@@ -38,7 +38,10 @@ import {
   type ApprovedActionDependencies,
   createApprovedActionExecutor,
 } from "../src/approvals/execute";
-import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
+import {
+  createApprovalResumeTick,
+  RESUME_NOT_CARRIED_ON_GROUP_LINE,
+} from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -67,6 +70,9 @@ import {
   mcpTools,
   mcpUserCredentials,
   pluginGrants,
+  responsibilities,
+  responsibilityEvents,
+  responsibilityRuns,
   revokedAccess,
   routineRuns,
   routines,
@@ -1279,6 +1285,8 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
     ) {
       const actions: string[] = [];
       const reprises: string[] = [];
+      /** Les lignes de groupe closes, comme `groupConversations` les reçoit. */
+      const fermes: { approvalId: string; text: string }[] = [];
       const tick = createApprovalResumeTick({
         approvalQueue: queue,
         approvalOwner: `${prefixe}-replica`,
@@ -1305,7 +1313,10 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         groupConversations: {
           continueWaiting: <T>(_approvalId: string, run: () => Promise<T>) =>
             run(),
-          closeWaiting: async () => false,
+          closeWaiting: async (approvalId: string, text: string) => {
+            fermes.push({ approvalId, text });
+            return false;
+          },
         },
         approvalContinuationRunner: async (input) => {
           reprises.push(input.ownerUserId);
@@ -1318,7 +1329,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         notify: async () => undefined,
         ecart,
       });
-      return { tick, actions, reprises };
+      return { tick, actions, reprises, fermes };
     }
 
     /** Fait passer la boucle jusqu'à ce que ces reprises soient finies. */
@@ -1347,7 +1358,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
       const attenteB = await enAttente(b);
       expect((await acces(a.id, true)).status).toBe(200);
 
-      const { tick, actions, reprises } = boucle();
+      const { tick, actions, reprises, fermes } = boucle();
       await jusquAuBout(tick, [attenteA.requestId, attenteB.requestId]);
 
       // Ni l'action validée de A, ni la suite de sa conversation ; celles de B partent.
@@ -1376,17 +1387,115 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         result: { content: "Envoyé." },
       });
 
+      // Une ligne de groupe qui attendait la décision de A serait close, sans dire pourquoi ; rien
+      // pour B, dont la conversation reprend.
+      expect(fermes).toEqual([
+        {
+          approvalId: attenteA.requestId,
+          text: RESUME_NOT_CARRIED_ON_GROUP_LINE,
+        },
+      ]);
+
       // Un passage de plus : rien ne repart pour A.
       await tick();
       expect(actions).toEqual([b.id]);
       expect(reprises).toEqual([b.id]);
     }, 30_000);
 
+    test("l'objectif de A qui attendait une validation est sauté, sans être remis en file", async () => {
+      const a = await personne("a");
+      const objectifId = `${a.id}-objectif`;
+      await database.insert(responsibilities).values({
+        id: objectifId,
+        ownerUserId: a.id,
+        agentId: a.botId,
+        channelId: a.conversation.id,
+        threadId: a.conversation.threadId,
+        title: "Le point du matin",
+        instruction: "Envoyer le point du matin.",
+        successCriteria: "Le point est envoyé.",
+      });
+      const evenementId = `${objectifId}-evenement`;
+      await database.insert(responsibilityEvents).values({
+        id: evenementId,
+        ownerUserId: a.id,
+        source: "manual",
+        externalId: randomUUID(),
+        type: "requested",
+        payload: {},
+      });
+      const request = await approvals.open(
+        approvalAction({
+          actorId: a.id,
+          botId: a.botId,
+          toolRef: "mail/send",
+          effect: "send",
+          scope: "*",
+          args: { objet: "Le point du matin" },
+          continuation: {
+            runId: randomUUID(),
+            threadId: a.conversation.threadId,
+            toolCallId: randomUUID(),
+            toolName: "mail_send",
+            args: {},
+            messages: [],
+            state: {},
+            context: [],
+            forwardedProps: {},
+            initiator: { kind: "responsibility", id: objectifId },
+          },
+        }),
+      );
+      demandes.push(request.id);
+      const runId = `${objectifId}-run`;
+      await database.insert(responsibilityRuns).values({
+        id: runId,
+        responsibilityId: objectifId,
+        eventId: evenementId,
+        status: "waiting",
+        waiting: { kind: "approval", approvalId: request.id },
+        continuation: {
+          waiting: { kind: "approval", approvalId: request.id },
+          response: null,
+        },
+      });
+      await approvalService.decide(a.id, request.id, "allow_once");
+      await database
+        .update(workItems)
+        .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, request.id),
+          ),
+        );
+      expect((await acces(a.id, true)).status).toBe(200);
+
+      // `responsibilityStore` est vide : remettre l'objectif en file lèverait une erreur.
+      const { tick, actions, reprises } = boucle();
+      await jusquAuBout(tick, [request.id]);
+
+      expect(actions).toEqual([]);
+      expect(reprises).toEqual([]);
+      const [run] = await database
+        .select()
+        .from(responsibilityRuns)
+        .where(eq(responsibilityRuns.id, runId));
+      expect(run).toMatchObject({
+        status: "skipped",
+        error:
+          "Not carried out: the access of the person it belongs to was removed.",
+        waiting: null,
+        continuation: null,
+      });
+      expect(run?.finishedAt).not.toBeNull();
+    }, 30_000);
+
     test("retirée pendant l'action validée : l'action est faite, mais aucun tour ne part en son nom", async () => {
       const a = await personne("a");
       const attenteA = await enAttente(a);
 
-      const { tick, actions, reprises } = boucle({
+      const { tick, actions, reprises, fermes } = boucle({
         // L'annuaire retire l'accès de A pendant que son action part.
         pendantLAction: async (actorId) => {
           if (actorId === a.id)
@@ -1399,6 +1508,12 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
 
       expect(actions).toEqual([a.id]);
       expect(reprises).toEqual([]);
+      expect(fermes).toEqual([
+        {
+          approvalId: attenteA.requestId,
+          text: RESUME_NOT_CARRIED_ON_GROUP_LINE,
+        },
+      ]);
       expect(await passage(attenteA.routineRunId)).toMatchObject({
         status: "skipped",
         error: RETIRE,

@@ -1272,7 +1272,8 @@ administratrice : l'écran ne la change pas. Chaque changement est inscrit au re
   tour du modèle, avec sa raison sur la page des tâches programmées (« Its owner's access was
   removed, so the routine did not run. »). Un passage sauté ne compte pas dans la règle des dix
   échecs. Cela vaut aussi quand l'annuaire retire l'accès par SCIM, qui ne met pas les tâches en
-  pause, et pour un passage déjà lancé au moment du retrait ;
+  pause, et pour un passage prévu avant le retrait qui n'avait pas encore commencé. Un tour déjà
+  en cours au moment du retrait n'est pas interrompu : il va au bout ;
 - **la reprise d'une décision qu'elle avait prise** : une demande de validation décidée avant le
   retrait, et pas encore reprise, n'est pas reprise. Ni l'action validée ni la suite de la
   conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
