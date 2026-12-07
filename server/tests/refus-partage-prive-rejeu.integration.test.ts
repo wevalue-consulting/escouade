@@ -1494,6 +1494,36 @@ describe("#511 : les suites de #471", () => {
   });
 
   /*
+   * Point 3, témoin. Un accord dont la reprise a échoué n'a rien fait partir : la carte d'un envoi
+   * identique, dans la même conversation, n'avertit pas.
+   */
+  test("point 3, témoin : après un accord dont la reprise a échoué, la carte d'un envoi identique n'avertit pas", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const bot = `${prefix}-reprise-en-echec`;
+    const run = nouveauRun("coupees", bot);
+    const premier = appel(run, "relais");
+    expect(await jouer(run, premier)).toStartWith("[suspendu] ");
+    const demandePremier = await seule(owner, premier, PRIVATE_SHARE_TOOL_REF);
+    await service.decide(owner, demandePremier.id, "allow_once");
+    await store.saveResult(owner, demandePremier.id, {
+      content: "Échec.",
+      error: "Échec.",
+    });
+    const repris = memeFil(run);
+    const second = appel(repris, "relais");
+    const texte = await jouer(repris, second);
+    expect(texte).toStartWith("[suspendu] ");
+    expect(texte).not.toContain("may already have been shared");
+    const demandeSecond = await seule(owner, second, PRIVATE_SHARE_TOOL_REF);
+    expect(
+      (await service.inbox(owner)).requests.find(
+        (request) => request.id === demandeSecond.id,
+      )?.action.policy?.reason,
+    ).toBe(PRIVATE_SHARE_POLICY.reason);
+    expect(partis("relais", bot)).toEqual([]);
+  });
+
+  /*
    * Point 7. Validations activées, la reprise de l'accord du partage fait partir le relais elle-même
    * (#409). Sur `main`, la fenêtre sautait cet accord sans le compter : la carte du partage d'un
    * second relais identique, dans la même conversation, n'avertissait pas.
