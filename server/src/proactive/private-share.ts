@@ -227,16 +227,28 @@ export type PrivateShareInput = {
  */
 export const PRIVATE_SHARE_CALL_SUFFIX = "#partage-prive";
 
+/** Escouade (#441) : les refus du partage privé que le propriétaire n'a pas donnés. */
+export type PrivateShareDenial =
+  | "not_shown_whole"
+  | "no_run"
+  | "withdrawn"
+  | "not_carried_out";
+
 export type PrivateShareVerdict =
   | { status: "allowed"; reason: string }
   | {
       status: "denied";
       message: string;
       /**
-       * Escouade (#217) : refusé avant toute carte, parce qu'elle ne montrerait pas le texte en
-       * entier. Absent quand la personne a refusé, ou qu'aucun tour ne peut demander.
+       * Pourquoi, quand ce n'est pas le propriétaire qui a refusé : absent seulement pour son refus.
+       * - `not_shown_whole` (#217) : refusé avant toute carte, qui ne montrerait pas le texte en
+       *   entier ;
+       * - `no_run` (#441) : aucun tour où lui demander ;
+       * - `withdrawn` (#441) : la demande a été retirée avant qu'il réponde ;
+       * - `not_carried_out` (#441) : il l'avait autorisé, mais son accord n'a pas pu servir (sa
+       *   reprise a échoué, ou l'accord ne pouvait plus servir, #458).
        */
-      refusal?: "not_shown_whole";
+      refusal?: PrivateShareDenial;
     }
   | {
       status: "pending";
@@ -300,6 +312,8 @@ function notAllowed(record: ApprovalRecord): PrivateShareVerdict {
       record.decision === "deny"
         ? "You declined sharing this with them. It was not sent."
         : "This share was not allowed: its request was closed before anyone allowed it. It was not sent.",
+    // Escouade (#441) : retirée sans réponse, personne n'a refusé.
+    ...(record.decision === null ? { refusal: "withdrawn" as const } : {}),
   };
 }
 /**
@@ -401,6 +415,8 @@ export function createPrivateShareCheck(deps: {
         status: "denied",
         message:
           "Sharing private information with other people needs your permission, and this send is not part of a run that can ask. It was not sent.",
+        // Escouade (#441) : personne n'a refusé, personne ne pouvait être demandé.
+        refusal: "no_run",
       };
     /*
      * Escouade (#217) : la carte ne montrerait pas ce texte en entier. Refusé ici, avant elle, avant
@@ -561,6 +577,7 @@ export function createPrivateShareCheck(deps: {
           status: "denied",
           message:
             "The permission for this share could not be carried out, and it is not used again. Nothing was sent.",
+          refusal: "not_carried_out",
         };
       // Une autre réponse que le renvoi : la reprise l'a envoyé elle-même (#409).
       if (!usableOnce(record)) return sent;
@@ -571,6 +588,7 @@ export function createPrivateShareCheck(deps: {
           status: "denied",
           message:
             "The permission for this share could not be used. Nothing was sent.",
+          refusal: "not_carried_out",
         };
       return sent;
     };

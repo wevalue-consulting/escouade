@@ -1451,10 +1451,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   motifs et dans les mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du
   propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais
   la question ni son pourquoi. Un envoi par une application connectée, retenu par le partage privé,
-  écrit `mcp.call_rejected` avec `refusal: private_share_denied`, `private_share_not_shown_whole`,
-  ou `private_share_pending` quand le partage attendait encore la réponse du propriétaire : rien
-  n'est parti, et personne n'a rien refusé. La colonne « Décision » dit ces motifs en phrase sous
-  « Refusé », pour une question comme pour un envoi (#409).
+  écrit `mcp.call_rejected` avec son motif dans `refusal`. `private_share_denied` est le seul refus
+  du propriétaire, à la carte du partage. Les autres motifs disent pourquoi rien n'est parti, sans
+  que personne ait refusé :
+  - `private_share_not_shown_whole` : la carte n'aurait pas montré le texte en entier ;
+  - `private_share_pending` : le partage attendait encore la réponse du propriétaire ;
+  - `private_share_no_run` (#441) : l'envoi ne venait d'aucun run où lui demander ;
+  - `private_share_withdrawn` (#441) : la demande a été retirée avant qu'il réponde ;
+  - `private_share_not_carried_out` (#441) : il l'avait autorisé une fois, mais son accord n'a pas
+    pu servir, par exemple parce que sa reprise a échoué (#458).
+
+  Avant #441, les trois derniers cas s'écrivaient `private_share_denied`, et la colonne les lisait
+  comme un refus du propriétaire : les lignes déjà écrites gardent ce code. La colonne « Décision »
+  dit ces motifs en phrase sous « Refusé », pour une question comme pour un envoi (#409).
   Un refus du propriétaire tient au rejeu (#432). Le même appel rejoué, au même contenu (par exemple
   par le rappel d'un collègue distant), ne part pas, avant comme après la reprise de sa demande,
   validations coupées comme activées, pour un relais comme pour une question. Seule une demande que
