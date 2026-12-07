@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import {
+  type AuditEvent,
+  decisionDetails,
+  searchTextOf,
+  subjectText,
+  whatText,
+} from "@/components/audit/audit-cells";
+import { chipText } from "@/components/audit/audit-filters";
+import { AuditPage } from "@/components/manage/audit-page";
+import { agentKeys } from "@/lib/agents/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { setLocale } from "@/lib/i18n";
+import { seedAuditPage } from "./seed-audit-page";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * Escouade (#189) : le registre d'audit en français.
+ *
+ * Relevé à l'audit de forme du 7 décembre : dans **Paramètres > Activité** comme dans
+ * **Administration > Registre**, la colonne Action lisait « Save a file » à côté de « VALIDÉ PAR
+ * L'AGENT », un choix de collègue IA « Choose a Bot for a message » et, dessous, « named by the person
+ * asking ». Interface en français, la colonne, ce qu'elle dit de l'application ou des données en
+ * cause, les filtres par type et la raison d'un choix de collègue IA sont en français ; la recherche
+ * trouve encore une ligne par son nom enregistré, et Administration le montre au survol.
+ */
+
+beforeAll(() => {
+  GlobalRegistrator.register();
+  setLocale("fr");
+});
+afterEach(() => cleanup());
+afterAll(async () => {
+  setLocale("en");
+  await settleReactWork();
+  await GlobalRegistrator.unregister();
+});
+
+function row(
+  id: string,
+  minute: number,
+  eventType: string,
+  targetType: string,
+  payload: Record<string, unknown>,
+  targetId: string | null = "personal-assistant",
+): AuditEvent {
+  return {
+    id,
+    actorUserId: "dev",
+    initiatorKind: "person",
+    initiatorId: null,
+    eventType,
+    targetType,
+    targetId,
+    payload: { bot: "personal-assistant", ...payload },
+    createdAt: `2026-12-07T11:${String(minute).padStart(2, "0")}:00Z`,
+  };
+}
+
+const OPEN = row("e1", 59, "computer.action_allowed", "computer", {
+  action: "computer_navigate",
+  url: "https://www.service-public.fr/",
+});
+const SAVE = row("e2", 58, "approval.person_decided", "approval", {
+  decision: "allow_once",
+  tool: "computer_write_file",
+  file: "reponse.txt",
+});
+const TEAM_LEAD = row("e3", 57, "bot.team_lead_marked", "agent", {});
+const ROUTED = row("e4", 56, "channel.routed", "agent", {
+  viaMention: true,
+  reason: "named by the person asking",
+});
+const SEARCH = row(
+  "e5",
+  55,
+  "mcp.call_succeeded",
+  "mcp_tool",
+  {},
+  "parallel/web_search",
+);
+
+const ROWS = [OPEN, SAVE, TEAM_LEAD, ROUTED, SEARCH];
+
+const WORDS = [
+  "Ouvrir une page",
+  "Enregistrer un fichier",
+  "Faire d'un collègue IA un chef d'équipe",
+  "Choisir un collègue IA pour un message",
+  "Rechercher sur le web",
+];
+
+const STORED = [
+  "computer_navigate",
+  "computer_write_file",
+  "bot.team_lead_marked",
+  "channel.routed",
+  "parallel/web_search",
+];
+
+test("chaque ligne dit en français ce qu'elle a fait, sur les deux pages", () => {
+  expect(ROWS.map((event) => whatText(event))).toEqual(WORDS);
+  expect(ROWS.map((event) => whatText(event, false))).toEqual(WORDS);
+});
+
+test("la raison d'un choix de collègue IA est en français, apostrophe droite comprise", () => {
+  expect(decisionDetails(ROUTED)).toEqual([
+    "Nommé par la personne qui demande",
+  ]);
+  expect(decisionDetails(ROUTED, false)).toEqual([
+    "Nommé par la personne qui demande",
+  ]);
+  const matched = row("e6", 54, "channel.routed", "agent", {
+    viaNameMatch: true,
+    reason: "matched a coworker’s name in the message",
+  });
+  expect(decisionDetails(matched)).toEqual(["Le message nomme ce collègue IA"]);
+  const fallback = row("e7", 53, "channel.routed", "agent", {
+    fallback: true,
+    reason: "fallback: unreachable",
+  });
+  expect(decisionDetails(fallback)).toEqual([
+    "Collègue IA par défaut : modèle injoignable",
+  ]);
+});
+
+test("ce qu'une ligne a donné ou lu se dit en français, et l'action d'une application garde son nom", () => {
+  const grant = row(
+    "e8",
+    52,
+    "configuration.changed",
+    "mcp_server",
+    {
+      change: "plugin_granted",
+      refs: ["gmail/send_email", "gmail/list_messages"],
+    },
+    "gmail",
+  );
+  expect(whatText(grant, false)).toBe("Donner des outils à un collègue IA");
+  expect(subjectText(grant, false)).toBe(
+    "Send email et list messages sur Gmail",
+  );
+  const data = row(
+    "e9",
+    51,
+    "component.function_granted",
+    "component",
+    { functions: ["botActivity", "recentRefusals"] },
+    "showActivityReport",
+  );
+  expect(subjectText(data, false)).toEndWith(
+    " · l'activité de vos collègues IA et ce qui a été refusé",
+  );
+});
+
+test("la recherche trouve une ligne par ses mots comme par son nom enregistré", () => {
+  const text = searchTextOf(SAVE, () => "Assistant général");
+  expect(text).toContain("enregistrer un fichier");
+  expect(text).toContain("computer_write_file");
+  expect(searchTextOf(ROUTED, () => "")).toContain("channel.routed");
+});
+
+test("un filtre par type nomme ses lignes en français", () => {
+  const names = {
+    labels: { bots: {}, people: {}, apps: {}, rules: {} },
+    vocabulary: undefined,
+    nameFor: () => "",
+  };
+  const chip = (types: string[]) =>
+    chipText("eventType", { eventType: types }, names);
+  expect(chip(["computer.action_allowed"])).toBe(
+    "Type : Actions de l'ordinateur, autorisées",
+  );
+  expect(chip(["mcp.call_succeeded"])).toBe(
+    "Type : Appels d'application, réussis",
+  );
+  expect(chip(["mcp.call_rejected"])).toBe(
+    "Type : Appels d'application, bloqués",
+  );
+  expect(chip(["mcp.call_failed"])).toBe(
+    "Type : Appels d'application, en échec",
+  );
+});
+
+test("Administration lit la colonne Action en français, et garde le nom enregistré au survol", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    localEvaluation: false,
+    edition: "team",
+  });
+  seedAuditPage(queryClient, "", { events: ROWS });
+  queryClient.setQueryData(agentKeys.list(false), [
+    { id: "personal-assistant", name: "Assistant général" },
+  ]);
+  queryClient.setQueryData(agentKeys.list(true), []);
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <AuditPage /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const whats = () =>
+    [...view.container.querySelectorAll("tbody tr")].map(
+      (tr) => tr.querySelector("[data-column=what] > div") as HTMLElement,
+    );
+  await waitFor(() => expect(whats()).toHaveLength(ROWS.length));
+  expect(whats().map((line) => line.textContent)).toEqual(WORDS);
+  expect(whats().map((line) => line.getAttribute("title"))).toEqual(STORED);
+  const table = view.container.querySelector("tbody")?.textContent ?? "";
+  expect(table).toContain("Nommé par la personne qui demande");
+  for (const english of [
+    "Open a page",
+    "Save a file",
+    "Make a Bot a team lead",
+    "Choose a Bot for a message",
+    "named by the person asking",
+    "Search the web",
+  ])
+    expect(table).not.toContain(english);
+});

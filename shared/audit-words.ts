@@ -1,4 +1,13 @@
+import {
+  AUDIT_ACTION_WORDS_FR,
+  AUDIT_CHANGE_WORDS_FR,
+  AUDIT_EVENT_WORDS_FR,
+  AUDIT_TYPE_WORDS_FR,
+  DATA_FUNCTION_WORDS_FR,
+  ROUTING_REASON_WORDS_FR,
+} from "./audit-words-fr";
 import { appToolName, connectorName, humanise } from "./tool-name";
+import type { ToolLanguage } from "./tool-name-fr";
 import { lowerFirst } from "./tool-name-words";
 
 /**
@@ -13,10 +22,33 @@ import { lowerFirst } from "./tool-name-words";
  *
  * The stored names are not lost: the CSV export carries them unchanged, the search box finds a row
  * by them, and Admin shows one on hover.
+ *
+ * Escouade (#189) : chaque fonction prend une langue, `en` par défaut, comme `tool-name.ts`. Les mots
+ * anglais ci-dessous restent mot pour mot, pour le serveur (la consigne d'une question au registre,
+ * `server/src/audit-ask.ts`) et pour l'interface en anglais ; le français est dans
+ * `audit-words-fr.ts`, indexé par les mêmes noms enregistrés, et l'interface le lit par
+ * `app/src/lib/i18n/audit-words.ts`.
  */
 
+/** La langue des mots du registre : celle de l'interface, `en` par défaut. */
+export type AuditLanguage = ToolLanguage;
+
+/**
+ * The words a table gives a stored name, in the language asked for. French falls back on English for
+ * a name its table lacks, which `shared/audit-words-fr.test.ts` forbids for every name here.
+ */
+function wordsIn(
+  english: Readonly<Record<string, string>>,
+  french: Readonly<Record<string, string>>,
+  name: string,
+  language: AuditLanguage,
+): string | undefined {
+  if (language === "fr" && Object.hasOwn(french, name)) return french[name];
+  return Object.hasOwn(english, name) ? english[name] : undefined;
+}
+
 /** A computer's or this computer's actions, by the tool name an action row records. */
-const ACTIONS: Readonly<Record<string, string>> = {
+export const AUDIT_ACTION_WORDS: Readonly<Record<string, string>> = {
   computer_navigate: "Open a page",
   computer_read: "Read a page",
   computer_snapshot: "Inspect a page",
@@ -234,21 +266,29 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
  * one of OpenBot's own (`bot/message_bot`), or an app's whole account (`gmail/*`). A name this has
  * no words for is split into words, never shown as stored.
  */
-export function auditActionWords(action: string): string {
+export function auditActionWords(
+  action: string,
+  language: AuditLanguage = "en",
+): string {
   const known = [
     action,
     action.replace(/^host\//, "host_"),
     `computer_${action}`,
-  ].find((name) => Object.hasOwn(ACTIONS, name));
-  if (known && ACTIONS[known]) return ACTIONS[known];
+  ].find((name) => Object.hasOwn(AUDIT_ACTION_WORDS, name));
+  const words = known
+    ? wordsIn(AUDIT_ACTION_WORDS, AUDIT_ACTION_WORDS_FR, known, language)
+    : undefined;
+  if (words) return words;
   const slash = action.indexOf("/");
   const app = action.slice(0, slash);
   const tool = action.slice(slash + 1);
   if (slash <= 0 || !tool)
     return humanise(action.replace(/^(computer|host)_/, ""));
-  return tool === "*"
-    ? `Use ${connectorName(app)}`
-    : appToolName(app, tool).label;
+  // An app's own action keeps the name the app gives it, in both languages (spec 11, non-objectifs).
+  if (tool !== "*") return appToolName(app, tool, language).label;
+  return language === "fr"
+    ? `Utiliser ${connectorName(app)}`
+    : `Use ${connectorName(app)}`;
 }
 
 /**
@@ -259,27 +299,41 @@ export function auditActionWords(action: string): string {
  */
 export function auditChangeWords(
   payload: Record<string, unknown>,
+  language: AuditLanguage = "en",
 ): string | undefined {
   const { change, kind } = payload;
+  const said = (name: string) =>
+    wordsIn(AUDIT_CHANGE_WORDS, AUDIT_CHANGE_WORDS_FR, name, language);
   if (change === "plugin_granted") {
-    if (kind === "skill") return "Give a Bot a skill";
-    if (kind === "bot") return "Let a Bot ask another Bot";
+    if (kind === "skill" || kind === "bot") return said(`${change}:${kind}`);
     // One row names every tool a Bot was given at once; see `grantTools` on the server.
-    return Array.isArray(payload.refs) && payload.refs.length > 1
-      ? "Give a Bot tools"
-      : "Give a Bot a tool";
+    return said(
+      Array.isArray(payload.refs) && payload.refs.length > 1
+        ? "plugin_granted:tools"
+        : "plugin_granted:tool",
+    );
   }
-  if (change === "plugin_revoked") {
-    if (kind === "skill") return "Take a skill from a Bot";
-    if (kind === "bot") return "Stop a Bot asking another Bot";
-    return "Take a tool from a Bot";
-  }
-  return typeof change === "string" && Object.hasOwn(CHANGES, change)
-    ? CHANGES[change]
-    : undefined;
+  if (change === "plugin_revoked")
+    return said(
+      kind === "skill" || kind === "bot"
+        ? `${change}:${kind}`
+        : "plugin_revoked:tool",
+    );
+  return typeof change === "string" ? said(change) : undefined;
 }
 
-const CHANGES: Readonly<Record<string, string>> = {
+/**
+ * Each change by the name its payload gives it, and a plugin's grant or revocation by that name and
+ * what it gave or took (`plugin_granted:skill`), as `auditChangeWords` works it out.
+ */
+export const AUDIT_CHANGE_WORDS: Readonly<Record<string, string>> = {
+  "plugin_granted:skill": "Give a Bot a skill",
+  "plugin_granted:bot": "Let a Bot ask another Bot",
+  "plugin_granted:tools": "Give a Bot tools",
+  "plugin_granted:tool": "Give a Bot a tool",
+  "plugin_revoked:skill": "Take a skill from a Bot",
+  "plugin_revoked:bot": "Stop a Bot asking another Bot",
+  "plugin_revoked:tool": "Take a tool from a Bot",
   mcp_server_added: "Turn on an app",
   mcp_server_removed: "Turn off an app",
   skill_installed: "Save a skill",
@@ -303,16 +357,27 @@ export const DATA_FUNCTION_WORDS: Readonly<Record<string, string>> = {
  * The data a component was given or read, in words: "your Bots' activity and what was refused".
  * A function with no words of its own is split into words, never shown as stored.
  */
-export function dataWords(functions: readonly string[]): string {
-  const words = functions.map((name) =>
-    Object.hasOwn(DATA_FUNCTION_WORDS, name)
-      ? (DATA_FUNCTION_WORDS[name] as string)
-      : humanise(name).toLowerCase(),
+export function dataWords(
+  functions: readonly string[],
+  language: AuditLanguage = "en",
+): string {
+  const words = functions.map(
+    (name) =>
+      wordsIn(DATA_FUNCTION_WORDS, DATA_FUNCTION_WORDS_FR, name, language) ??
+      humanise(name).toLowerCase(),
   );
   return words.length > 1
-    ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`
+    ? `${words.slice(0, -1).join(", ")} ${AND[language]} ${words.at(-1)}`
     : (words[0] ?? "");
 }
+
+/** The words a list or a place is said with, in each language. */
+const AND: Readonly<Record<AuditLanguage, string>> = { en: "and", fr: "et" };
+const MORE: Readonly<Record<AuditLanguage, string>> = {
+  en: "more",
+  fr: "autres",
+};
+const ON: Readonly<Record<AuditLanguage, string>> = { en: "on", fr: "sur" };
 
 /** How many of an app's tools a row names one by one before it says how many more. */
 const TOOLS_NAMED = 2;
@@ -322,38 +387,46 @@ const TOOLS_NAMED = 2;
  * goal, list goals and 5 more on Routines". What a row gave or took, for a page anybody
  * can open, where the refs themselves are never shown.
  */
-export function appToolsWords(refs: readonly string[]): string {
+export function appToolsWords(
+  refs: readonly string[],
+  language: AuditLanguage = "en",
+): string {
   const first = refs[0] ?? "";
   const app = first.slice(0, Math.max(first.indexOf("/"), 0)) || first;
   const named = refs
     .slice(0, refs.length > TOOLS_NAMED + 1 ? TOOLS_NAMED : refs.length)
     .map((ref, index) => {
-      const words = auditActionWords(ref);
+      const words = auditActionWords(ref, language);
       return index === 0 ? words : lowerFirst(words);
     });
   const more = refs.length - named.length;
+  const and = AND[language];
   const list =
     more > 0
-      ? `${named.join(", ")} and ${more} more`
+      ? `${named.join(", ")} ${and} ${more} ${MORE[language]}`
       : named.length > 1
-        ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`
+        ? `${named.slice(0, -1).join(", ")} ${and} ${named.at(-1)}`
         : (named[0] ?? "");
-  return `${list} on ${connectorName(app)}`;
+  return `${list} ${ON[language]} ${connectorName(app)}`;
 }
 
 /**
  * An event in words: its own entry above, or, for a type older rows carry that no longer has one,
  * its stored name split into words. Never the stored name as it is.
  */
-export function auditEventWords(eventType: string): string {
-  return Object.hasOwn(AUDIT_EVENT_WORDS, eventType)
-    ? (AUDIT_EVENT_WORDS[eventType] as string)
-    : humanise(
-        eventType
-          .replace(/^mcp\./, "app.")
-          .replace(/^agent\./, "bot.")
-          .replace(/\./g, " "),
-      );
+export function auditEventWords(
+  eventType: string,
+  language: AuditLanguage = "en",
+): string {
+  return (
+    wordsIn(AUDIT_EVENT_WORDS, AUDIT_EVENT_WORDS_FR, eventType, language) ??
+    humanise(
+      eventType
+        .replace(/^mcp\./, "app.")
+        .replace(/^agent\./, "bot.")
+        .replace(/\./g, " "),
+    )
+  );
 }
 
 /**
@@ -361,7 +434,7 @@ export function auditEventWords(eventType: string): string {
  * actions" and "App calls", then how they ended. The event words above say what a
  * row was for a person reading one row ("Use the computer"); a filter is about a kind of row.
  */
-const TYPE_WORDS: Record<string, string> = {
+export const AUDIT_TYPE_WORDS: Readonly<Record<string, string>> = {
   "computer.action_allowed": "Computer actions, allowed",
   "computer.action_refused": "Computer actions, blocked",
   "computer.action_failed": "Computer actions, failed",
@@ -378,6 +451,42 @@ const TYPE_WORDS: Record<string, string> = {
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */
-export function auditTypeWords(type: string): string {
-  return TYPE_WORDS[type] ?? auditEventWords(type);
+export function auditTypeWords(
+  type: string,
+  language: AuditLanguage = "en",
+): string {
+  return (
+    wordsIn(AUDIT_TYPE_WORDS, AUDIT_TYPE_WORDS_FR, type, language) ??
+    auditEventWords(type, language)
+  );
+}
+
+/**
+ * Escouade (#189) : every reason a `channel.routed` row records, as `auditReason` writes it
+ * (`server/src/routing/service.ts`): why the conversation went to that Bot. Under the Decision, each
+ * reads as recorded in English, and from `ROUTING_REASON_WORDS_FR` in French.
+ */
+export const ROUTING_REASONS: readonly string[] = [
+  "named by the person asking",
+  "matched a coworker’s name in the message",
+  "intent match",
+  "fallback",
+  "fallback: unreachable",
+  "fallback: unparsed",
+  "fallback: off-roster",
+  "fallback: unconfident",
+  "fallback: one-candidate",
+];
+
+/**
+ * Why a conversation went to its Bot, in the language asked for. A reason this has no words for, as
+ * an older or a newer server may record one, reads as recorded.
+ */
+export function auditRoutingReasonWords(
+  reason: string,
+  language: AuditLanguage = "en",
+): string {
+  return language === "fr" && Object.hasOwn(ROUTING_REASON_WORDS_FR, reason)
+    ? (ROUTING_REASON_WORDS_FR[reason] as string)
+    : reason;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { auditActionWords, auditEventWords } from "@openbot/shared/audit-words";
 import { createApp } from "../src/app";
 import {
   AUDIT_EXPORT_COLUMNS,
@@ -144,6 +145,34 @@ describe("auditEventsToCsv", () => {
     // backslash-escapes intact. Assert the shape rather than the full escape stack.
     expect(csv).toContain('"{""note""');
     expect(csv).toContain("hi");
+  });
+
+  /*
+   * Escouade (#189) : la colonne Action se lit en français dans l'interface, l'export garde les noms
+   * enregistrés, ceux qu'un collecteur et la recherche connaissent, et aucun des mots de la colonne,
+   * dans aucune langue.
+   */
+  test("keeps the stored names, never the What column's words in either language", () => {
+    const csv = auditEventsToCsv([
+      event({ payload: { action: "computer_write_file", bot: "bot-1" } }),
+      event({
+        eventType: "bot.team_lead_marked",
+        targetType: "agent",
+        targetId: "bot-1",
+        payload: {},
+      }),
+    ]);
+    const [, first = "", second = ""] = csv.trim().split("\n");
+    expect(first.split(",")[2]).toBe("computer.action_allowed");
+    expect(first).toContain("computer_write_file");
+    expect(second.split(",")[2]).toBe("bot.team_lead_marked");
+    for (const language of ["en", "fr"] as const)
+      for (const words of [
+        auditEventWords("computer.action_allowed", language),
+        auditActionWords("computer_write_file", language),
+        auditEventWords("bot.team_lead_marked", language),
+      ])
+        expect(csv).not.toContain(words);
   });
 
   test("a missing decision or bot leaves its column empty instead of guessing", () => {

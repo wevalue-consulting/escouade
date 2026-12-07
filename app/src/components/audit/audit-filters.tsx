@@ -8,7 +8,6 @@ import {
   auditFilterParams,
   hasAuditFilters,
 } from "@openbot/shared/audit-filters";
-import { auditTypeWords } from "@openbot/shared/audit-words";
 import { connectorName, humanise } from "@openbot/shared/tool-name";
 import { IconChevronDown, IconCirclePlus, IconX } from "@tabler/icons-react";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -41,6 +40,7 @@ import {
 } from "@/lib/audit/outcome";
 import type { AuditVocabulary } from "@/lib/audit/queries";
 import { intlLocale, t } from "@/lib/i18n";
+import { auditTypeWords } from "@/lib/i18n/audit-words";
 import { PRODUCT } from "@/lib/product-name";
 
 /**
