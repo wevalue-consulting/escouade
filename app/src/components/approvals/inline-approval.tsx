@@ -1,5 +1,4 @@
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -19,6 +18,8 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { noteWatched } from "@/lib/computers/activity";
 import { t } from "@/lib/i18n";
+import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
+import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
@@ -224,7 +225,9 @@ export function InlineApproval({
                   : undefined
               }
               caption={
-                request.action.policy?.reason ??
+                (request.action.policy
+                  ? approvalReasonForPerson(request.action.policy)
+                  : undefined) ??
                 (handOff
                   ? t("C'est à vous de le faire.", "This one is yours to do.")
                   : undefined)

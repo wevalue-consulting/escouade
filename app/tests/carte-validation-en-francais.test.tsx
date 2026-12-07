@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
+import { InlineApproval } from "@/components/approvals/inline-approval";
+import { WaitingForYou } from "@/components/approvals/waiting";
+import { setLocale } from "@/lib/i18n";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * Escouade (#255) : une carte de validation, interface en français, ne montre plus sa raison ni son
+ * titre en anglais.
+ *
+ * Relevé sur v0.2.7, actions sensibles sur « Demander à chaque fois » : les boutons étaient en
+ * français, mais la carte disait « Sending something to other people asks you every time. Your admin
+ * set this. » sous « Create event on Microsoft 365 ». Le serveur garde sa phrase anglaise (`reason`)
+ * et pose à côté son identifiant (`reasonId`) et la catégorie (`kind`) ; la carte écrit la phrase de
+ * l'identifiant (`app/src/lib/i18n/approval-reasons.ts`). Une carte par raison fixe de la porte
+ * (`server/tests/raisons-carte-validation.test.ts` vérifie que le serveur pose chacune), puis les
+ * titres, puis « Vous attendent ».
+ */
+
+beforeAll(() => {
+  GlobalRegistrator.register();
+  setLocale("fr");
+});
+afterEach(cleanup);
+afterAll(async () => {
+  setLocale("en");
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const originalFetch = global.fetch;
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+type Policy = {
+  behaviour: "ask" | "hand_off";
+  source: string;
+  reason: string;
+  reasonId?: string;
+  reasonMore?: string;
+  kind?: string;
+  closed?: boolean;
+};
+
+/** Une demande en attente, telle que `GET /api/approvals` la rend. */
+const request = (
+  id: string,
+  policy: Policy,
+  action: { toolRef: string; scope: string; target?: unknown } = {
+    toolRef: "microsoft-365/create_event",
+    scope: "microsoft-365",
+  },
+) => ({
+  id,
+  status: "pending",
+  createdAt: "2026-12-07T10:00:00Z",
+  action: {
+    botId: "assistant",
+    effect: "write",
+    threadId: `thread-${id}`,
+    toolCallId: `${id}-call`,
+    args: { subject: "Point d'équipe" },
+    target: null,
+    ...action,
+    policy,
+  },
+});
+
+/** Chaque raison fixe de la porte : la phrase anglaise du serveur, et ce que la carte française dit. */
+const CAS: { id: string; policy: Policy; fr: string }[] = [
+  {
+    id: "categorie-reglee",
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason:
+        "Sending something to other people asks you every time. Your admin set this.",
+      reasonId: "kind_asks_every_time_set",
+    },
+    fr: "Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre administrateur l'a réglé ainsi.",
+  },
+  {
+    id: "categorie-defaut",
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      kind: "deleting",
+      closed: true,
+      reason: "Deleting something asks you every time.",
+      reasonId: "kind_asks_every_time",
+    },
+    fr: "Supprimer quelque chose vous est soumis à chaque fois.",
+  },
+  {
+    id: "categorie-ouverte",
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      kind: "sharing",
+      reason: "Sharing something with other people asks you first.",
+      reasonId: "kind_asks_first",
+    },
+    fr: "Partager quelque chose avec d'autres personnes vous est soumis d'abord.",
+  },
+  {
+    id: "categorie-laissee",
+    policy: {
+      behaviour: "hand_off",
+      source: "safety",
+      kind: "payments",
+      reason:
+        "Paying, buying or moving money is yours to do. Your admin set this.",
+      reasonId: "kind_yours_set",
+    },
+    fr: "Payer, acheter ou déplacer de l'argent : c'est à vous de le faire. Votre administrateur l'a réglé ainsi.",
+  },
+  {
+    id: "mot-de-passe",
+    policy: {
+      behaviour: "hand_off",
+      source: "safety",
+      kind: "credentials",
+      reason:
+        "Changing a password or other sign-in detail on a website needs you to type it, so it's yours to do.",
+      reasonId: "credential_typed",
+    },
+    fr: "Changer un mot de passe ou un autre identifiant de connexion sur un site demande de le saisir : c'est à vous de le faire.",
+  },
+  {
+    id: "destructif",
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      kind: "deleting",
+      reason:
+        "The app marks this as deleting or overwriting something, so it asks you first.",
+      reasonId: "app_marks_destructive",
+    },
+    fr: "L'application indique que cette action supprime ou remplace quelque chose : elle vous est soumise d'abord.",
+  },
+  {
+    id: "relecture",
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      kind: "security_settings",
+      reason:
+        "The reviewer found this changes security, sharing or access settings, so it asks you first.",
+      reasonId: "reviewer_found_kind",
+    },
+    fr: "La relecture automatique a reconnu que cette action revient à changer des paramètres de sécurité, de partage ou d'accès : elle vous est soumise d'abord.",
+  },
+  {
+    id: "regle-main",
+    policy: {
+      behaviour: "hand_off",
+      source: "personal_rule",
+      reason: "A rule hands this kind of action to the person.",
+      reasonId: "rule_hands_off",
+    },
+    fr: "Une règle vous laisse la main pour ce type d'action.",
+  },
+  {
+    id: "regle-demande",
+    policy: {
+      behaviour: "ask",
+      source: "team_rule",
+      closed: true,
+      reason: "A rule asks before this kind of action.",
+      reasonId: "rule_asks",
+    },
+    fr: "Une règle demande votre validation avant ce type d'action.",
+  },
+  {
+    id: "regle-preautorisee",
+    policy: {
+      behaviour: "ask",
+      source: "personal_rule",
+      reason:
+        "A rule allows this only when the person asked for it, and this run's request did not.",
+      reasonId: "rule_needs_request",
+    },
+    fr: "Une règle n'autorise cette action que si vous l'avez demandée vous-même, et ce n'est pas le cas ici.",
+  },
+  {
+    id: "vigilance",
+    policy: {
+      behaviour: "ask",
+      source: "default",
+      reason: "You asked to review changes before they happen.",
+      reasonId: "review_changes",
+    },
+    fr: "Vigilance renforcée : vous avez demandé à valider chaque modification avant qu'elle soit faite.",
+  },
+  {
+    id: "tache",
+    policy: {
+      behaviour: "ask",
+      source: "task",
+      reason: "Tasks started from a check-in ask before every change.",
+      reasonId: "task_asks",
+    },
+    fr: "Une tâche lancée depuis un point de suivi demande votre validation avant chaque modification.",
+  },
+];
+
+function serving(requests: unknown[], conversationGrants: unknown[] = []) {
+  global.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/api/approvals")
+      return Response.json({
+        enabled: false,
+        rules: [],
+        teamRules: [],
+        questions: [],
+        requests,
+        conversationGrants,
+      });
+    if (url.startsWith("/api/agents"))
+      return Response.json({
+        agents: [{ id: "assistant", name: "Assistant général" }],
+      });
+    return Response.json({ error: "not served" }, { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function draw(node: ReactNode) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {node}
+    </QueryClientProvider>,
+  );
+}
+
+/** Les cartes, chacune dans sa région, une fois la liste d'attente lue. */
+async function cards(ids: readonly string[]) {
+  const view = draw(
+    ids.map((id) => (
+      <section aria-label={id} key={id}>
+        <InlineApproval toolCallId={`${id}-call`} fallback={null} />
+      </section>
+    )),
+  );
+  await view.findAllByRole("region", {
+    name: "En attente de votre validation",
+  });
+  return (id: string) => {
+    const card = view.getByRole("region", { name: id });
+    return { card, text: card.textContent ?? "" };
+  };
+}
+
+for (const cas of CAS)
+  test(`la raison « ${cas.policy.reasonId} » se lit en français sur la carte`, async () => {
+    serving([request(cas.id, cas.policy)]);
+    const { card, text } = (await cards([cas.id]))(cas.id);
+    expect(within(card).getByText(cas.fr)).toBeTruthy();
+    expect(text).not.toContain(cas.policy.reason);
+  });
+
+test("les sites qu'autoriser ouvrira suivent la raison, sans être perdus", async () => {
+  const sites =
+    "Cette action porte une adresse vers outil.exemple.net, un site pas encore ouvert ici : une adresse peut emporter vers ce site ce qu'il a lu. Cette action vous est soumise.";
+  serving([
+    request("sites", {
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason: `Sending something to other people asks you every time. ${sites}`,
+      reasonId: "kind_asks_every_time",
+      reasonMore: sites,
+    }),
+  ]);
+  const { card, text } = (await cards(["sites"]))("sites");
+  expect(
+    within(card).getByText(
+      `Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. ${sites}`,
+    ),
+  ).toBeTruthy();
+  expect(text).not.toContain("asks you every time");
+});
+
+test("en anglais, la carte garde la phrase du serveur, mot pour mot", async () => {
+  const [cas] = CAS;
+  if (!cas) throw new Error("Aucun cas.");
+  setLocale("en");
+  try {
+    serving([request(cas.id, cas.policy)]);
+    const view = draw(
+      <InlineApproval toolCallId={`${cas.id}-call`} fallback={null} />,
+    );
+    expect(await view.findByText(cas.policy.reason)).toBeTruthy();
+    expect(view.getByText("Create event on Microsoft 365")).toBeTruthy();
+  } finally {
+    setLocale("fr");
+  }
+});
+
+test("une raison sans identifiant (carte d'avant, relecture automatique) reste montrée telle quelle", async () => {
+  serving([
+    request("ancienne", {
+      behaviour: "ask",
+      source: "auto_review",
+      reason: "This changes a shared label.",
+    }),
+  ]);
+  const { card } = (await cards(["ancienne"]))("ancienne");
+  expect(within(card).getByText("This changes a shared label.")).toBeTruthy();
+});
+
+test("le titre de la carte relie l'action à là où elle se fait en français", async () => {
+  const ask: Policy = {
+    behaviour: "ask",
+    source: "default",
+    reason: "You asked to review changes before they happen.",
+    reasonId: "review_changes",
+  };
+  serving([
+    request("agenda", ask),
+    request("notion", ask, {
+      toolRef: "notion/notion-create-pages",
+      scope: "notion",
+    }),
+    request("dossier", ask, {
+      toolRef: "host/write_file",
+      scope: "host-grant-15407",
+      target: { relativePath: "todo.txt", displayName: "share" },
+    }),
+    request("clic", ask, {
+      toolRef: "computer_click",
+      scope: "fr.wikipedia.org",
+      target: { element: { role: "link", name: "Python" } },
+    }),
+  ]);
+  const card = await cards(["agenda", "notion", "dossier", "clic"]);
+  const title = (id: string, words: string) =>
+    expect(within(card(id).card).getByText(words)).toBeTruthy();
+  // Le nom d'une action d'application reste celui que l'application lui donne (spec 11).
+  title("agenda", "Create event sur Microsoft 365");
+  title("notion", "Create pages sur Notion");
+  title("dossier", "Enregistrer un fichier todo.txt dans share");
+  title("clic", "Cliquer sur le lien « Python » sur fr.wikipedia.org");
+});
+
+test("« Vous attendent » dit la même raison et la même action en français", async () => {
+  const [cas] = CAS;
+  if (!cas) throw new Error("Aucun cas.");
+  serving([
+    request(cas.id, cas.policy, {
+      toolRef: "computer_click",
+      scope: "fr.wikipedia.org",
+      target: { element: { role: "button", name: "Envoyer" } },
+    }),
+  ]);
+  const view = draw(<WaitingForYou />);
+  expect(await view.findByText(cas.fr)).toBeTruthy();
+  const text = document.body.textContent ?? "";
+  expect(text).toContain("cliquer sur le bouton « Envoyer »");
+  expect(text).not.toContain(cas.policy.reason);
+});
+
+test("ce que la personne a autorisé pour la conversation se lit aussi en français", async () => {
+  serving(
+    [],
+    [
+      {
+        id: "g1",
+        threadId: "thread-allowed",
+        botId: "assistant",
+        toolRef: "microsoft-365/create_event",
+        effect: "write",
+        scope: "microsoft-365",
+        createdAt: "2026-12-07T10:00:00Z",
+      },
+    ],
+  );
+  const view = draw(<ConversationAllowances threadId="thread-allowed" />);
+  expect(await view.findByText("Create event sur Microsoft 365")).toBeTruthy();
+});

@@ -3,6 +3,8 @@
 
 import {
   appToolName as appNameIn,
+  approvalPhrase as approvalPhraseIn,
+  approvalWords as approvalWordsIn,
   ownToolAttempt as attemptIn,
   ownToolLabel as labelIn,
   readToolName as nameIn,
@@ -39,4 +41,26 @@ export function ownToolLabel(name: string, running = false): string | null {
 /** Ce qu'une étape bloquée a tenté (« Enregistrer un fichier »), ou null. */
 export function ownToolAttempt(name: string): string | null {
   return attemptIn(name, locale());
+}
+
+/** Ce qu'une validation attend, en un mot comme en plusieurs : voir `approvalWords` et `approvalPhrase`. */
+type ApprovalAction = Parameters<typeof approvalWordsIn>[0];
+
+/**
+ * Escouade (#255) : ce qu'une validation demande de faire, et où, dans la langue de l'interface : le
+ * titre de sa carte, sa ligne dans « Vous attendent » et dans ce que la personne a autorisé pour la
+ * conversation. « Enregistrer un fichier todo.txt dans share », « Send email sur Gmail » : le nom de
+ * l'action d'une application reste celui que l'application lui donne (spec 11, non-objectifs). Voir
+ * `approvalPhrase` dans `shared/tool-name.ts`.
+ */
+export function approvalPhrase(action: ApprovalAction): string {
+  return approvalPhraseIn(action, locale());
+}
+
+/** L'action et l'endroit à part, pour une ligne qui les montre séparément. Voir `approvalWords`. */
+export function approvalWords(action: ApprovalAction): {
+  action: string;
+  place: string;
+} {
+  return approvalWordsIn(action, locale());
 }

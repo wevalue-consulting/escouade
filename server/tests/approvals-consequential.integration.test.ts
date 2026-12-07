@@ -932,6 +932,7 @@ describe("a tool its app marks destructive, called through the app", () => {
       kind: "deleting",
       closed: true,
       reason: "Deleting something asks you every time.",
+      reasonId: "kind_asks_every_time",
     });
     expect(offersStandingRule(request?.action ?? {})).toBeFalse();
     expect(vendorCalls).toEqual([]);

@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/client";
 import { z } from "zod";
+import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import { DEFAULT_ACTION_KIND_POLICY } from "@openbot/shared/standing-rule";
 import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
@@ -528,10 +529,14 @@ const DESTRUCTIVE_REASON =
  * every kind, open to standing answers, and `hand_off` only for a credential typed on a website
  * ({@link TYPED_CREDENTIAL}). The admin's setting for the kind is applied in {@link decideAction}.
  */
-export function safetyRequirement(
-  candidate: ApprovalCandidate,
-):
-  | { id: ActionKind; reason: string; behaviour: "hand_off" | "ask" }
+export function safetyRequirement(candidate: ApprovalCandidate):
+  | {
+      id: ActionKind;
+      reason: string;
+      /** Escouade (#255) : l'identifiant de `reason`, pour la carte (`ApprovalPolicyOutcome`). */
+      reasonId: ApprovalReasonId;
+      behaviour: "hand_off" | "ask";
+    }
   | undefined {
   if (candidate.effect === "read") return undefined;
   if (NOT_ACCOUNT_ACTIONS.test(candidate.toolRef)) return undefined;
@@ -571,8 +576,18 @@ export function safetyRequirement(
   if (handOff)
     return handOff.id === "credentials" &&
       candidate.toolRef.startsWith("computer_")
-      ? { id: handOff.id, reason: TYPED_CREDENTIAL, behaviour: "hand_off" }
-      : { id: handOff.id, reason: askReason(handOff.id), behaviour: "ask" };
+      ? {
+          id: handOff.id,
+          reason: TYPED_CREDENTIAL,
+          reasonId: "credential_typed",
+          behaviour: "hand_off",
+        }
+      : {
+          id: handOff.id,
+          reason: askReason(handOff.id),
+          reasonId: "kind_asks_first",
+          behaviour: "ask",
+        };
   // The Bot's own memory and settings are its own, as auto-review treats them (see `reviewable`).
   if (OWN_TOOLS.test(candidate.toolRef)) return undefined;
   const asks =
@@ -600,10 +615,20 @@ export function safetyRequirement(
       ? CONSEQUENTIAL.find((entry) => entry.id === "deleting")
       : undefined);
   if (asks)
-    return { id: asks.id, reason: askReason(asks.id), behaviour: "ask" };
+    return {
+      id: asks.id,
+      reason: askReason(asks.id),
+      reasonId: "kind_asks_first",
+      behaviour: "ask",
+    };
   // Whatever it is called, a tool its app marks destructive asks as deleting does.
   return named?.kind === "tool" && candidate.destructive === true
-    ? { id: "deleting", reason: DESTRUCTIVE_REASON, behaviour: "ask" }
+    ? {
+        id: "deleting",
+        reason: DESTRUCTIVE_REASON,
+        reasonId: "app_marks_destructive",
+        behaviour: "ask",
+      }
     : undefined;
 }
 
@@ -943,6 +968,7 @@ export function closedKind(
       source: "safety",
       kind,
       reason: closedReason(kind, "hand_off", true),
+      reasonId: "kind_yours_set",
     };
   if (set === "ask")
     return {
@@ -951,6 +977,10 @@ export function closedKind(
       kind,
       closed: true,
       reason: closedReason(kind, "ask", chosen !== undefined),
+      reasonId:
+        chosen === undefined
+          ? "kind_asks_every_time"
+          : "kind_asks_every_time_set",
     };
   return undefined;
 }
@@ -1094,6 +1124,7 @@ async function decideLayers(input: {
       source: "safety",
       kind: safety.id,
       reason: safety.reason,
+      reasonId: safety.reasonId,
     };
   /*
    * Escouade : une carte qui passe avant la règle de la lecture web (une catégorie que
@@ -1108,7 +1139,12 @@ async function decideLayers(input: {
       initiator: input.initiator,
     });
     return outside
-      ? { ...outcome, reason: `${outcome.reason} ${outside.reason}` }
+      ? {
+          ...outcome,
+          reason: `${outcome.reason} ${outside.reason}`,
+          // Escouade (#255) : la carte française dit la raison de l'identifiant, puis celle-ci.
+          ...(outcome.reasonId ? { reasonMore: outside.reason } : {}),
+        }
       : outcome;
   };
   /*
@@ -1134,6 +1170,7 @@ async function decideLayers(input: {
           source: matched.layer === "team_rule" ? "team_rule" : "personal_rule",
           ruleId: matched.rule.id,
           reason: "A rule hands this kind of action to the person.",
+          reasonId: "rule_hands_off",
           ...kindOf,
         } satisfies ApprovalPolicyOutcome)
       : undefined;
@@ -1236,6 +1273,7 @@ async function decideLayers(input: {
       source: "safety",
       kind: category,
       reason,
+      reasonId: "reviewer_found_kind",
       review,
     };
   }
@@ -1265,6 +1303,7 @@ async function decideLayers(input: {
       source: matched.layer === "team_rule" ? "team_rule" : "personal_rule",
       ruleId: matched.rule.id,
       reason: "A rule asks before this kind of action.",
+      reasonId: "rule_asks",
       ...(review ? { review } : {}),
       ...kindOf,
     };
@@ -1284,6 +1323,7 @@ async function decideLayers(input: {
           ruleId: matched.rule.id,
           reason:
             "A rule allows this only when the person asked for it, and this run's request did not.",
+          reasonId: "rule_needs_request",
           ...(review ? { review } : {}),
           ...kindOf,
         };
@@ -1303,6 +1343,7 @@ async function decideLayers(input: {
       source: "safety",
       kind: safety.id,
       reason: safety.reason,
+      reasonId: safety.reasonId,
       ...(review ? { review } : {}),
     };
   if (input.askBeforeChanges && candidate.effect !== "read")
@@ -1310,6 +1351,7 @@ async function decideLayers(input: {
       behaviour: "ask",
       source: "default",
       reason: "You asked to review changes before they happen.",
+      reasonId: "review_changes",
       ...(review ? { review } : {}),
     };
   return {

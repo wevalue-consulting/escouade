@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
   type ApprovalContinuation,
   currentApprovalContext,
@@ -98,6 +99,19 @@ export type ApprovalPolicyOutcome = {
      */
     | "task";
   reason: string;
+  /**
+   * Escouade (#255, spec 11 §1) : l'identifiant de `reason` quand c'est une phrase fixe de la porte,
+   * pour que la carte l'écrive dans la langue de l'interface (`app/src/lib/i18n/approval-reasons.ts`).
+   * `reason` ne change pas : le modèle, le registre, Slack et Teams le lisent en anglais. Absent pour
+   * une raison écrite par la relecture automatique, ou déjà en français.
+   */
+  reasonId?: ApprovalReasonId;
+  /**
+   * Escouade (#255) : ce que `naming` (policy.ts) ajoute après une raison qui a son identifiant, les
+   * sites qu'autoriser ouvrira (outside-content.ts). Déjà en français, et déjà dans `reason` : la carte
+   * française le met après la phrase de l'identifiant, pour ne jamais le perdre.
+   */
+  reasonMore?: string;
   ruleId?: string;
   /** The kind of action OpenBot recognised this as, where it is one (see `ActionKind`). */
   kind?: ActionKind;

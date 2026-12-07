@@ -10,9 +10,57 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const Combobox = ComboboxPrimitive.Root;
+
+/**
+ * Escouade (#255) : quand la liste est ouverte, Base UI dessine deux boutons cachés qui la ferment
+ * pour un lecteur d'écran (`ComboboxInternalDismissButton`) : l'un juste avant le champ, l'autre
+ * après la liste. Leur nom, « Dismiss », est écrit en dur dans Base UI, sans réglage, et
+ * `modal={false}` ne les retire pas quand le champ est hors de la liste (le destinataire d'une
+ * nouvelle conversation). L'interface française le faisait lire en anglais.
+ *
+ * `dismissNamedIn` renomme ces boutons dans l'élément qu'il reçoit, puis chaque bouton qui y
+ * apparaît ensuite : la liste se rouvre, et Base UI redessine le sien. React ne remet pas l'ancien
+ * nom, puisque la valeur qu'il pose ne change pas. En anglais, rien n'est touché.
+ */
+const BASE_UI_DISMISS = "Dismiss";
+
+function dismissNamedIn(element: HTMLElement | null): (() => void) | undefined {
+  const name = t("Fermer la liste", BASE_UI_DISMISS);
+  if (!element || name === BASE_UI_DISMISS) return undefined;
+  const rename = () => {
+    for (const button of element.querySelectorAll(
+      `[aria-label="${BASE_UI_DISMISS}"]`,
+    ))
+      button.setAttribute("aria-label", name);
+  };
+  rename();
+  const watch = new MutationObserver(rename);
+  watch.observe(element, { childList: true, subtree: true });
+  return () => watch.disconnect();
+}
+
+/** Le même, sur un élément dont l'appelant garde aussi la référence (`useComboboxAnchor`). */
+function useDismissNamed<T extends HTMLElement>(
+  ref: React.Ref<T> | undefined,
+): React.RefCallback<T> {
+  return React.useCallback(
+    (element: T | null) => {
+      if (typeof ref === "function") ref(element);
+      else if (ref) ref.current = element;
+      const stop = dismissNamedIn(element);
+      return () => {
+        stop?.();
+        if (typeof ref === "function") ref(null);
+        else if (ref) ref.current = null;
+      };
+    },
+    [ref],
+  );
+}
 
 function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />;
@@ -60,7 +108,7 @@ function ComboboxInput({
   showClear?: boolean;
 }) {
   return (
-    <InputGroup className={cn("w-auto", className)}>
+    <InputGroup className={cn("w-auto", className)} ref={dismissNamedIn}>
       <ComboboxPrimitive.Input
         render={<InputGroupInput disabled={disabled} />}
         {...props}
@@ -102,6 +150,7 @@ function ComboboxContent({
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
+        ref={dismissNamedIn}
         side={side}
         sideOffset={sideOffset}
         align={align}
@@ -219,11 +268,14 @@ function ComboboxSeparator({
 
 function ComboboxChips({
   className,
+  ref,
   ...props
 }: React.ComponentPropsWithRef<typeof ComboboxPrimitive.Chips> &
   ComboboxPrimitive.Chips.Props) {
+  const named = useDismissNamed(ref);
   return (
     <ComboboxPrimitive.Chips
+      ref={named}
       data-slot="combobox-chips"
       className={cn(
         "flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40",

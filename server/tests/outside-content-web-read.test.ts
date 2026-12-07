@@ -1552,6 +1552,34 @@ describe("une action qui n'est pas une lecture", () => {
       "outil.exemple.net, un site pas encore ouvert ici",
     );
   });
+
+  test("Escouade (#255) : la carte d'une catégorie fermée garde son identifiant, et les sites à part pour la carte française", async () => {
+    const closed = await decide(
+      mcpRead(
+        "gmail",
+        "send_email",
+        {
+          to: "collegue@exemple.fr",
+          body: "Voir https://outil.exemple.net/page",
+        },
+        "write",
+      ),
+      sortingMail(),
+    );
+    expect(closed).toMatchObject({
+      behaviour: "ask",
+      kind: "sending",
+      reasonId: "kind_asks_every_time",
+    });
+    // Ce que la carte française met après la phrase de l'identifiant : les sites, sans les perdre.
+    expect(closed.reasonMore).toContain(
+      "outil.exemple.net, un site pas encore ouvert ici",
+    );
+    // `reason` reste celui que le modèle et le registre lisent : la phrase anglaise, puis la même suite.
+    expect(closed.reason).toBe(
+      `Sending something to other people asks you every time. ${closed.reasonMore}`,
+    );
+  });
 });
 
 describe("une navigation envoyée tout droit par le navigateur", () => {

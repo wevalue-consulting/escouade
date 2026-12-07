@@ -1,3 +1,4 @@
+import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
   mutationOptions,
   type QueryClient,
@@ -81,6 +82,13 @@ export type ApprovalInboxData = {
         behaviour: "allow" | "ask" | "hand_off" | "deny";
         source: string;
         reason: string;
+        /**
+         * Escouade (#255) : l'identifiant d'une raison fixe de la porte, que la carte écrit dans la
+         * langue de l'interface (`@/lib/i18n/approval-reasons`). Absent : `reason` tel quel.
+         */
+        reasonId?: ApprovalReasonId;
+        /** Escouade (#255) : ce qui suit la raison de l'identifiant, déjà en français. */
+        reasonMore?: string;
         kind?: ActionKind;
         /**
          * Allow once and Deny only: no standing answer would take effect. The admin set this kind to

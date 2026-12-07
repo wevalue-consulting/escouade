@@ -172,18 +172,21 @@ export function connectorName(server: string): string {
  * action keeps the words it had: a computer's on the site or folder it acts on, a command on the
  * computer it runs on.
  */
-export function approvalWords(action: {
-  toolRef: string;
-  scope: string;
-  /** What the action is aimed at, as the server resolved it. A folder's carries its name. */
-  target?: unknown;
-  /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
-  account?: string;
-}): {
+export function approvalWords(
+  action: {
+    toolRef: string;
+    scope: string;
+    /** What the action is aimed at, as the server resolved it. A folder's carries its name. */
+    target?: unknown;
+    /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
+    account?: string;
+  },
+  language: ToolLanguage = "en",
+): {
   action: string;
   place: string;
 } {
-  const { action: words, place } = approvalParts(action);
+  const { action: words, place } = approvalParts(action, language);
   return { action: words, place };
 }
 
@@ -192,30 +195,54 @@ export function approvalWords(action: {
  * email on Gmail", "click on example.com", and a file as its step and its Activity row name it,
  * "save a file todo.txt in share". A step on a whole folder is "in" it.
  */
-export function approvalPhrase(action: {
-  toolRef: string;
-  scope: string;
-  target?: unknown;
-  /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
-  account?: string;
-}): string {
-  const { action: words, place, joiner } = approvalParts(action);
-  return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
+export function approvalPhrase(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    /** Which of the person's accounts at the app, where they hold several: "from dana@work.example". */
+    account?: string;
+  },
+  language: ToolLanguage = "en",
+): string {
+  const { action: words, place, joiner } = approvalParts(action, language);
+  return joiner
+    ? `${words} ${JOINERS[language][joiner]} ${place}`
+    : `${words} ${place}`;
 }
 
-function approvalParts(action: {
-  toolRef: string;
-  scope: string;
-  target?: unknown;
-  account?: string;
-}): { action: string; place: string; joiner: "on" | "in" | "" } {
+/**
+ * Escouade (#255) : les mots qui relient une action à là où elle se fait, dans la langue de
+ * l'interface : « Send email sur Gmail », « enregistrer un fichier todo.txt dans share ». Le nom de
+ * l'action d'une application reste le sien (spec 11, non-objectifs).
+ */
+const JOINERS: Record<ToolLanguage, Record<"on" | "in" | "from", string>> = {
+  en: { on: "on", in: "in", from: "from" },
+  fr: { on: "sur", in: "dans", from: "depuis" },
+};
+
+function approvalParts(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    account?: string;
+  },
+  language: ToolLanguage,
+): { action: string; place: string; joiner: "on" | "in" | "" } {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label } = appToolName(
+      app,
+      action.toolRef.slice(slash + 1),
+      language,
+    );
     const words = lowerFirst(label);
     return {
-      action: action.account ? `${words} from ${action.account}` : words,
+      action: action.account
+        ? `${words} ${JOINERS[language].from} ${action.account}`
+        : words,
       place: connectorName(app),
       joiner: "on",
     };
@@ -224,13 +251,16 @@ function approvalParts(action: {
    * A browser action on the site it acts on, with the control it presses when the page named one:
    * "click the link “Python” on en.wikipedia.org". Activity said "Approve computer_click".
    */
-  const browser = browserAction(action.toolRef, action.target);
+  const browser = browserAction(action.toolRef, action.target, language);
   if (browser) return { action: browser, place: action.scope, joiner: "on" };
   /*
    * A computer's or a folder's own action in the words its step and its Activity row use. The card
    * said "write file on todo.txt in share" above a step that read "Save a file todo.txt in share".
    */
-  const own = ownToolAttempt(action.toolRef.replace(/^host\//, "host_"));
+  const own = ownToolAttempt(
+    action.toolRef.replace(/^host\//, "host_"),
+    language,
+  );
   const words = own
     ? lowerFirst(own)
     : action.toolRef.replace(/^computer_|^host\//, "").replaceAll("_", " ");
@@ -246,7 +276,7 @@ function approvalParts(action: {
     if (file)
       return {
         action: words,
-        place: inFolder(file, folder) ?? file,
+        place: inFolder(file, folder, language) ?? file,
         joiner: "",
       };
     if (folder) return { action: words, place: folder, joiner: "in" };
@@ -341,6 +371,18 @@ const BROWSER_ACTIONS: Record<string, string> = {
   computer_scroll: "scroll the page",
 };
 
+/**
+ * Escouade (#255) : les mêmes, en français, à l'infinitif comme ce qu'une étape a tenté
+ * (« Cliquer », « Remplir », `computer-tools.tsx`).
+ */
+const BROWSER_ACTIONS_FR: Record<string, string> = {
+  computer_navigate: "ouvrir une page",
+  computer_click: "cliquer",
+  computer_type: "remplir un champ",
+  computer_key: "appuyer sur une touche",
+  computer_scroll: "faire défiler la page",
+};
+
 /** A page control's role in the words a person uses for it. */
 const CONTROL_WORDS: Record<string, string> = {
   link: "link",
@@ -357,10 +399,33 @@ const CONTROL_WORDS: Record<string, string> = {
 };
 
 /**
+ * Escouade (#255) : le rôle d'un contrôle, en français, avec son genre pour l'article : « le lien »,
+ * « la case à cocher », « l'onglet ».
+ */
+const CONTROL_WORDS_FR: Record<string, { word: string; feminine?: true }> = {
+  link: { word: "lien" },
+  button: { word: "bouton" },
+  checkbox: { word: "case à cocher", feminine: true },
+  radio: { word: "option", feminine: true },
+  option: { word: "option", feminine: true },
+  tab: { word: "onglet" },
+  menuitem: { word: "élément de menu" },
+  switch: { word: "interrupteur" },
+  textbox: { word: "champ" },
+  searchbox: { word: "champ de recherche" },
+  combobox: { word: "liste", feminine: true },
+};
+
+/**
  * A browser action in words, naming the control it presses from the label the server resolved
  * (`target.element`), never the ref and snapshot the model cited. Undefined for any other action.
  */
-function browserAction(toolRef: string, target: unknown): string | undefined {
+function browserAction(
+  toolRef: string,
+  target: unknown,
+  language: ToolLanguage = "en",
+): string | undefined {
+  if (language === "fr") return browserActionFr(toolRef, target);
   const base = BROWSER_ACTIONS[toolRef];
   if (!base) return undefined;
   const element =
@@ -379,6 +444,55 @@ function browserAction(toolRef: string, target: unknown): string | undefined {
   }
   if (toolRef === "computer_type" && name) return `fill in “${clipName(name)}”`;
   return base;
+}
+
+/**
+ * Escouade (#255) : une action du navigateur en français, nommée comme `browserAction` la nomme :
+ * « cliquer sur le lien « Python » », « cliquer sur une case à cocher », « remplir « Courriel » ».
+ */
+function browserActionFr(toolRef: string, target: unknown): string | undefined {
+  const base = Object.hasOwn(BROWSER_ACTIONS_FR, toolRef)
+    ? BROWSER_ACTIONS_FR[toolRef]
+    : undefined;
+  if (!base) return undefined;
+  const { name, role } = controlOf(target);
+  const control =
+    role && Object.hasOwn(CONTROL_WORDS_FR, role)
+      ? CONTROL_WORDS_FR[role]
+      : undefined;
+  if (toolRef === "computer_click") {
+    if (name) {
+      const article = !control
+        ? ""
+        : /^[aeéiou]/.test(control.word)
+          ? "l'"
+          : control.feminine
+            ? "la "
+            : "le ";
+      return `cliquer sur ${control ? `${article}${control.word} ` : ""}« ${clipName(name)} »`;
+    }
+    return control
+      ? `cliquer sur ${control.feminine ? "une" : "un"} ${control.word}`
+      : base;
+  }
+  if (toolRef === "computer_type" && name)
+    return `remplir « ${clipName(name)} »`;
+  return base;
+}
+
+/** Le contrôle qu'une action du navigateur vise : son nom lisible et son rôle, tels que le serveur les a lus. */
+function controlOf(target: unknown): { name: string; role?: string } {
+  const element =
+    target && typeof target === "object"
+      ? (target as { element?: { role?: unknown; name?: unknown } }).element
+      : undefined;
+  return {
+    name:
+      typeof element?.name === "string"
+        ? element.name.replace(/\s+/g, " ").trim()
+        : "",
+    ...(typeof element?.role === "string" ? { role: element.role } : {}),
+  };
 }
 
 /** A control's label, short enough for a title. */
@@ -402,9 +516,11 @@ function computerFile(target: unknown): string | undefined {
 export function inFolder(
   file: string | undefined,
   folder: string | undefined,
+  language: ToolLanguage = "en",
 ): string | undefined {
-  if (file && folder) return `${file} in ${folder}`;
-  if (folder) return `in ${folder}`;
+  const into = JOINERS[language].in;
+  if (file && folder) return `${file} ${into} ${folder}`;
+  if (folder) return `${into} ${folder}`;
   return file || undefined;
 }
 

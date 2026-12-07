@@ -1,4 +1,3 @@
-import { approvalPhrase } from "@openbot/shared/tool-name";
 import { IconCircleCheck } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -9,6 +8,7 @@ import {
   revokeConversationGrantMutationOptions,
 } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
+import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { queryClient } from "@/query-client";
 
 /** A kind of action, as the start of a sentence about where it is allowed. */
