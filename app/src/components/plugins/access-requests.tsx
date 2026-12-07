@@ -96,10 +96,14 @@ export function AccessRequestsSection({ app }: { app?: string }) {
   );
 }
 
-/** What the request asks for, as the thing an administrator would do. */
+/**
+ * What the request asks for, as the thing an administrator would do now for the Bot it names.
+ * Escouade (#657) : `asks`, the server's reading of it today. An app turned on for another Bot since
+ * is turned on for this one too, so its request reads as the give that approving still does.
+ */
 export function askedFor(request: AppAccessRequest): string {
   const bot = request.botName ?? t("un collègue IA", "a Bot");
-  switch (request.kind) {
+  switch (request.asks ?? request.kind) {
     case "enable":
       return t(
         `Activer ${request.appTitle} pour ${bot}`,
@@ -202,7 +206,7 @@ function GrantNote({ request }: { request: AppAccessRequest }) {
     `the Bot's page under ${request.appTitle}`,
   );
   const page =
-    request.kind === "grant" ? (
+    (request.asks ?? request.kind) === "grant" ? (
       <Link {...paths.pluginBot(request.appKey, request.agentId)}>{where}</Link>
     ) : (
       where

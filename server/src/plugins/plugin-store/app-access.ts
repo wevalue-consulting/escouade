@@ -178,13 +178,19 @@ export type AppAccessRequestRecord = {
  * demande attendait encore alors que le collègue IA tenait déjà son application.
  */
 export type SettleCause = {
-  /** La personne qui a fait le don. */
+  /**
+   * La personne qui a fait le don. Pour un don d'office (`defaults`), la marque que le don porte
+   * (`openbot:always-on`, `openbot:personal-defaults`), ou la personne dont la connexion ou
+   * l'actualisation a fait connaître les actions de l'application.
+   */
   by: string;
   /**
    * Par où : la validation d'une demande, une action donnée seule, des actions enregistrées
-   * ensemble sur la page de l'application, le don du propriétaire du collègue IA.
+   * ensemble sur la page de l'application, le don du propriétaire du collègue IA. Escouade (#657) :
+   * `defaults`, un don d'office de `personal-defaults.ts`, que personne n'a demandé : Routines à
+   * chaque collègue IA, et dans l'édition personnelle chaque application à chaque collègue IA.
    */
-  via: "approval" | "grant" | "grants_changed" | "owner_give";
+  via: "approval" | "grant" | "grants_changed" | "owner_give" | "defaults";
   /**
    * L'application donnée : la ligne nommée par la route pour un don fait depuis la page de
    * l'application (`grant`, `grants_changed`), la clé de l'application pour une validation ou le don

@@ -36,7 +36,14 @@ function fakeStore(
   const skills = new Set<string>(existingSkills);
   /** The Bots given every skill once. */
   const given = new Set<string>();
+  /** Escouade (#657) : chaque clôture demandée après un don d'office, dans l'ordre. */
+  const settled: { agentId: string; after: unknown }[] = [];
   const store = {
+    async settleAppAccessRequests(input: { agentId: string; after: unknown }) {
+      settled.push({ agentId: input.agentId, after: input.after });
+      return [];
+    },
+    async recordAppAccessEvent() {},
     async refreshTools(serverId: string, _actorId = "") {
       listed.set(serverId, vendors[serverId] ?? []);
       return { tools: listed.get(serverId)?.length ?? 0 };
@@ -104,7 +111,7 @@ function fakeStore(
     includeEveryBotInLearning: async () => [] as string[],
   };
   const wrapped = withPersonalDefaults(store, deps);
-  return { store: wrapped, grants, grantedBy, added, deps };
+  return { store: wrapped, grants, grantedBy, added, deps, settled };
 }
 
 afterEach(() => setEdition("team"));
@@ -200,6 +207,26 @@ describe("Routines, in every edition", () => {
     expect(isAlwaysOn("notion")).toBe(false);
     setEdition("team");
     expect(isAlwaysOn("routines")).toBe(true);
+  });
+
+  test("Escouade (#657) : chaque don d'office clôt ensuite les demandes qu'il rend sans objet, et un démarrage qui ne donne rien n'en clôt aucune", async () => {
+    const { store, deps, settled } = fakeStore({ routines: ROUTINES });
+    await ensureAlwaysOnApp(store, deps);
+    expect(settled).toEqual(
+      ["assistant", "researcher"].map((agentId) => ({
+        agentId,
+        after: {
+          by: "openbot:always-on",
+          via: "defaults",
+          app: "routines",
+          refs: ["routines/create_routine", "routines/list_routines"],
+        },
+      })),
+    );
+    settled.length = 0;
+    await ensureAlwaysOnApp(store, deps);
+    await store.listForAgent("assistant");
+    expect(settled).toEqual([]);
   });
 
   test("the team edition adds it and gives every Bot all its tools too", async () => {

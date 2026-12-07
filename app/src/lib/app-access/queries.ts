@@ -112,6 +112,13 @@ export type AppAccessRequest = {
    * demandée. La boîte ne montre que les demandes en attente.
    */
   status: "pending" | "approved" | "dismissed" | "cancelled" | "satisfied";
+  /**
+   * Escouade (#657) : ce que la valider ferait maintenant pour son collègue IA, que la boîte de
+   * l'administrateur envoie. Une demande `enable` dont l'application a été activée depuis pour un
+   * autre collègue IA ne demande plus que le don, et se lit « Donner … à … ». Absent hors de la
+   * boîte : `kind` le remplace.
+   */
+  asks?: AppAccessRequestKind;
   agentId: string | null;
   botName: string | null;
   requestedBy: string;

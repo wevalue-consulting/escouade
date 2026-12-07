@@ -243,6 +243,23 @@ test("switching an app on for a Bot says the same, with no link to a page the ap
   expect(row.queryByRole("link")).toBeNull();
 });
 
+test("Escouade (#657) : a request to turn on an app since turned on for another Bot reads as the give approving still does", async () => {
+  serving({ requests: [request({ kind: "enable", asks: "grant" })] });
+  const view = draw(() => <AccessRequestsSection app="composio-gmail" />);
+  const row = within(
+    (await view.findByText("Give Gmail to Expenses")).closest(
+      "[data-request]",
+    ) as HTMLElement,
+  );
+  expect(view.queryByText("Turn on Gmail for Expenses")).toBeNull();
+  // The app has its page now, so the note links to where the other actions are chosen.
+  expect(
+    row
+      .getByRole("link", { name: "the Bot's page under Gmail" })
+      .getAttribute("href"),
+  ).toBe("/admin/plugins/composio-gmail/bots/expenses");
+});
+
 test("connecting the shared account says nothing about actions", async () => {
   serving({ requests: [request({ kind: "connect_shared" })] });
   const view = draw(() => <AccessRequestsSection app="composio-gmail" />);

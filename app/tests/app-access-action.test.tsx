@@ -501,6 +501,13 @@ test.each([
     );
     const button = await view.findByRole("button", { name: spoken });
     expect(button.textContent).toBe(label);
+    // Escouade (#657) : the press gives the reads only, and the button says so, seen and heard.
+    const note = document.getElementById(
+      button.getAttribute("aria-describedby") ?? "",
+    );
+    expect(note?.textContent).toBe(
+      "Only Gmail's read-only actions will be given to Expenses. Choose any others on the Bot's page under Gmail.",
+    );
     expect(
       view.queryByRole("button", { name: "Request access to Gmail" }),
     ).toBeNull();
@@ -648,6 +655,8 @@ test.each([
     const link = await view.findByRole("button", { name });
     expect(link.getAttribute("href")).toBe(href);
     expect(link.getAttribute("target")).toBe("_blank");
+    // Escouade (#657) : nothing is given from here, so nothing is said about read-only actions.
+    expect(view.queryByText(/read-only/)).toBeNull();
   },
 );
 

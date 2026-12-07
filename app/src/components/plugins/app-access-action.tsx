@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
   type ConnectInNewTab,
   useConnectInNewTab,
@@ -244,6 +244,11 @@ export function AppAccessAction({
  * the same checks, the read-only actions only, and the same trail. Anything that sends or writes is
  * still chosen on the Bot's page.
  *
+ * Escouade (#657) : LE BOUTON DIT QU'IL NE DONNE QUE LES LECTURES. « Donner à … » laissait croire
+ * que tout était donné. Une ligne sous le bouton le dit, avec la boîte des demandes et ses mots
+ * (`GrantNote`), et le bouton la porte comme description (`aria-describedby`) : un lecteur d'écran
+ * l'entend avec lui.
+ *
  * A LINK WHERE IT CANNOT. A broker with no key, a set-up somebody left unfinished and a team account
  * nobody connected all need something only typed or consented to on the app's admin page. That page
  * opens in a new tab so the conversation stays where it is, and the card reads the app again when
@@ -262,6 +267,7 @@ function AdminAction({
     t("ce collègue IA", "this Bot");
   const approve = useMutation(approveBotAppMutationOptions(queryClient));
   const name = access.displayName;
+  const readsOnly = useId();
 
   const oneClick =
     access.state === "not_granted" ||
@@ -280,33 +286,45 @@ function AdminAction({
         )
       : t(`Donner ${name} à ${bot}`, `Give ${name} to ${bot}`);
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {approve.error ? (
-          <p className="text-destructive text-xs" role="alert">
-            {approve.error.message}
-          </p>
-        ) : null}
-        <Button
-          aria-label={approve.isPending ? undefined : spoken}
-          disabled={approve.isPending}
-          onClick={() =>
-            approve.mutate(
-              { agentId, app: access.key },
-              /*
-               * The grants a Bot is offered are read per conversation, so the turn after this has
-               * to be asked against a store that knows about them. See `ConnectAction`.
-               */
-              { onSuccess: () => void queryClient.invalidateQueries() },
-            )
-          }
-          size="sm"
+      <div className="flex flex-col items-end gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {approve.error ? (
+            <p className="text-destructive text-xs" role="alert">
+              {approve.error.message}
+            </p>
+          ) : null}
+          <Button
+            aria-describedby={readsOnly}
+            aria-label={approve.isPending ? undefined : spoken}
+            disabled={approve.isPending}
+            onClick={() =>
+              approve.mutate(
+                { agentId, app: access.key },
+                /*
+                 * The grants a Bot is offered are read per conversation, so the turn after this has
+                 * to be asked against a store that knows about them. See `ConnectAction`.
+                 */
+                { onSuccess: () => void queryClient.invalidateQueries() },
+              )
+            }
+            size="sm"
+          >
+            {approve.isPending
+              ? disabled
+                ? t("Activation…", "Turning on…")
+                : t("Attribution…", "Giving…")
+              : label}
+          </Button>
+        </div>
+        <p
+          className="max-w-64 text-right text-muted-foreground text-xs"
+          id={readsOnly}
         >
-          {approve.isPending
-            ? disabled
-              ? t("Activation…", "Turning on…")
-              : t("Attribution…", "Giving…")
-            : label}
-        </Button>
+          {t(
+            `${bot} ne recevra que les actions en lecture seule de ${name}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
+            `Only ${name}'s read-only actions will be given to ${bot}. Choose any others on the Bot's page under ${name}.`,
+          )}
+        </p>
       </div>
     );
   }
