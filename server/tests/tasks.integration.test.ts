@@ -343,6 +343,24 @@ const tasks = createTaskRunner({
   busyRetry: { firstMs: 10 * 60_000, maxMs: 10 * 60_000, tries: 1 },
 });
 
+/**
+ * A run's conversation, by its thread and its person: a channel's own thread, as index.ts's
+ * `sourceForCoordinationRun` finds it for these conversations, none of which is a group's.
+ */
+async function conversationOfRun(run: { actorId: string; threadId?: string }) {
+  const [row] = await database
+    .select({ channelId: channelThreads.channelId })
+    .from(channelThreads)
+    .where(
+      and(
+        eq(channelThreads.userId, run.actorId),
+        eq(channelThreads.threadId, run.threadId ?? ""),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
 /** The approval resume loop, as index.ts builds it, with whatever a test adds or swaps in. */
 const resumeTick = (
   extra: Partial<Parameters<typeof createApprovalResumeTick>[0]> = {},
@@ -358,10 +376,14 @@ const resumeTick = (
     // Read only for a responsibility's waiting run, which these turns never are.
     responsibilityStore: {} as ResponsibilityStore,
     // Not a group conversation: carried on as one Bot's, as the real one does for these.
-    groupConversations: { continueWaiting: (_approvalId, run) => run() },
+    groupConversations: {
+      continueWaiting: (_approvalId, run) => run(),
+      closeWaiting: async () => false,
+    },
     approvalContinuationRunner: runTurn,
     channelStore,
     actorFor,
+    sourceForCoordinationRun: conversationOfRun,
     notify: async () => undefined,
     ...extra,
   });
@@ -2270,13 +2292,18 @@ async function resumeRow(approvalId: string) {
 }
 
 /**
- * Ce que laisse un serveur arrêté pendant le tour repris : la reprise prise, l'action validée faite
- * et son résultat enregistré, jamais rendue, son bail passé. `attempts`, son essai d'alors.
+ * Ce que laisse un serveur arrêté pendant la reprise : la reprise prise, jamais rendue, son bail
+ * passé. `during` dit où elle a été coupée : pendant le tour repris (par défaut), l'action validée
+ * faite et son résultat enregistré ; pendant l'action, la demande consommée sans résultat ; ou avant
+ * que rien ne parte. `attempts`, son essai d'alors.
  */
 async function cutOffResume(
   owner: AgentActor,
   request: { id: string; actionDigest: string },
-  attempts?: number,
+  {
+    attempts,
+    during = "turn",
+  }: { attempts?: number; during?: "turn" | "action" | "nothing" } = {},
 ) {
   const [item] = await queue.claim({
     kind: "approval.resume",
@@ -2285,10 +2312,12 @@ async function cutOffResume(
     only: sql`"work_items"."key" = ${request.id}`,
   });
   if (!item) throw new Error("The resume was not queued.");
-  expect(
-    await approvalStore.consume(owner.id, request.id, request.actionDigest),
-  ).toBe(true);
-  await approvalStore.saveResult(owner.id, request.id, { content: "Sent." });
+  if (during !== "nothing")
+    expect(
+      await approvalStore.consume(owner.id, request.id, request.actionDigest),
+    ).toBe(true);
+  if (during === "turn")
+    await approvalStore.saveResult(owner.id, request.id, { content: "Sent." });
   await database
     .update(workItems)
     .set({
@@ -2366,7 +2395,7 @@ describe("#457 : une reprise de validation coupée par un redémarrage", () => {
       "I sent your reply to Sam.",
     );
     await approvalService.decide(owner.id, request.id, "allow_once");
-    await cutOffResume(owner, request, 5);
+    await cutOffResume(owner, request, { attempts: 5 });
     const runs = asked.length;
     const from = toldElsewhere.length;
 
@@ -2380,6 +2409,103 @@ describe("#457 : une reprise de validation coupée par un redémarrage", () => {
     expect(toldElsewhere.slice(from)).toHaveLength(1);
     expect((await resumeRow(request.id)).finishedAt).not.toBeNull();
     expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
+  });
+
+  /*
+   * Escouade (#457, revue de la PR 489) : coupée avant que rien ne parte, la reprise n'avait rien pu
+   * faire. L'action ne part qu'une fois, après `consume`, et le tour seulement après `saveResult`.
+   * Traitée comme coupée, la décision de la personne était perdue, et elle lisait qu'une partie
+   * était peut-être faite, même après un refus. Elle reprend le chemin normal, sans avis.
+   */
+  test("coupée avant l'action, elle est reprise comme un premier essai : l'action est faite une fois, le tour repris, sans avis", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffResume(owner, request, { during: "nothing" });
+    const before = sent.length;
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    await resumeTelling()();
+    await resumeTelling()();
+
+    expect(sent.length).toBe(before + 1);
+    expect(asked.length).toBe(runs + 1);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: "I sent your reply to Sam.",
+      lastMessageSourceId: `approval:${request.id}`,
+    });
+    expect(toldElsewhere.slice(from).map((told) => told.id)).not.toContain(
+      `approval:${request.id}:cut-off`,
+    );
+    expect((await approvalStore.get(owner.id, request.id)).status).toBe(
+      "completed",
+    );
+    const left = await resumeRow(request.id);
+    expect(left.finishedAt).not.toBeNull();
+    expect(left.lastError).toBeNull();
+  });
+
+  test("refusée puis coupée, elle est reprise avec le refus, sans avis", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "Understood, I won't send it.",
+    );
+    await approvalService.decide(owner.id, request.id, "deny");
+    await cutOffResume(owner, request, { during: "nothing" });
+    const before = sent.length;
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    await resumeTelling()();
+    await resumeTelling()();
+
+    // Rien d'envoyé, et le tour repris lit le refus de la personne.
+    expect(sent.length).toBe(before);
+    expect(asked.length).toBe(runs + 1);
+    expect(
+      asked
+        .at(-1)
+        ?.messages.some(
+          (message) =>
+            message.role === "tool" &&
+            String(message.content).includes("declined"),
+        ),
+    ).toBe(true);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: "Understood, I won't send it.",
+    });
+    expect(toldElsewhere.slice(from).map((told) => told.id)).not.toContain(
+      `approval:${request.id}:cut-off`,
+    );
+    expect((await approvalStore.get(owner.id, request.id)).status).toBe(
+      "completed",
+    );
+  });
+
+  test("coupée pendant l'action validée, elle n'est pas refaite : la conversation s'arrête, et la personne l'apprend", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffResume(owner, request, { during: "action" });
+    const before = sent.length;
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    await resumeTelling()();
+
+    // L'action a peut-être eu lieu : ni refaite, ni annoncée « inconnue » à un tour repris.
+    expect(sent.length).toBe(before);
+    expect(asked.length).toBe(runs);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: RESUME_CUT_OFF,
+      lastMessageSourceId: `approval:${request.id}:cut-off`,
+    });
+    expect(toldElsewhere.slice(from)).toHaveLength(1);
+    const closed = await approvalStore.get(owner.id, request.id);
+    expect(closed.status).toBe("completed");
+    expect(closed.result?.error).toContain("cut off");
   });
 
   test("une reprise rendue après un échec n'est pas prise pour coupée : elle est retentée, sans avis", async () => {

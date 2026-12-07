@@ -1809,7 +1809,10 @@ describe("headless turns obey the same switches", () => {
       auditStore,
       // Rien de ce qui suit n'est lu : le refus finit la demande avant l'action et la reprise.
       responsibilityStore: {} as ResponsibilityStore,
-      groupConversations: { continueWaiting: (_approvalId, run) => run() },
+      groupConversations: {
+        continueWaiting: (_approvalId, run) => run(),
+        closeWaiting: async () => false,
+      },
       approvalContinuationRunner: async () => {
         throw new Error("A refused approval is never carried on.");
       },
@@ -1817,6 +1820,7 @@ describe("headless turns obey the same switches", () => {
       actorFor: async () => {
         throw new Error("A refused approval tells no channel.");
       },
+      sourceForCoordinationRun: async () => null,
       notify: async () => undefined,
     });
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {

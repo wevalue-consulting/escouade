@@ -627,10 +627,15 @@ const resumeApproval = createApprovalResumeTick({
   auditStore: createAuditStore(database),
   // Read only for a responsibility's waiting run, which these turns never are.
   responsibilityStore: {} as ResponsibilityStore,
-  groupConversations: { continueWaiting: (_approvalId, run) => run() },
+  groupConversations: {
+    continueWaiting: (_approvalId, run) => run(),
+    closeWaiting: async () => false,
+  },
   approvalContinuationRunner: runTurn,
   channelStore,
   actorFor,
+  // Aucune reprise de ce fichier n'est coupée : rien n'y est cherché.
+  sourceForCoordinationRun: async () => null,
   notify: async () => undefined,
 });
 

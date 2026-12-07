@@ -2582,6 +2582,8 @@ const approvalSweep = repeatApprovalResumes(
     approvalContinuationRunner,
     channelStore,
     actorFor,
+    // Escouade (#457) : où dire qu'une reprise a été coupée, conversation directe ou de groupe.
+    sourceForCoordinationRun,
     // Assigned further down, once delivery is wired.
     notify: (scope, input) => deliveryNotifications(scope, input),
     transcriptHolds: waitForReplyInTranscript({

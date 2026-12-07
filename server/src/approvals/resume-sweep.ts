@@ -3,6 +3,7 @@ import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
+import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
 import {
   type AuditStore,
@@ -140,10 +141,20 @@ export function createApprovalResumeTick(deps: {
   /** Escouade (#375) : où s'écrit la clôture d'une reprise dont la demande n'existe plus. */
   auditStore: AuditStore;
   responsibilityStore: ResponsibilityStore;
-  groupConversations: Pick<GroupConversations, "continueWaiting">;
+  groupConversations: Pick<
+    GroupConversations,
+    "continueWaiting" | "closeWaiting"
+  >;
   approvalContinuationRunner: TurnRunner;
   channelStore: ChannelStore;
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
+  /**
+   * Escouade (#457) : la conversation d'une demande, directe ou de groupe, comme la boucle des
+   * réponses la cherche (`person-response-sweep.ts`), pour y dire qu'une reprise a été coupée.
+   */
+  sourceForCoordinationRun: (
+    run: RunAssertion,
+  ) => Promise<{ channelId: string } | null | undefined>;
   notify: (
     scope: DeliveryScope,
     input: { id: string; text: string; kind: "reply" },
@@ -218,18 +229,63 @@ export function createApprovalResumeTick(deps: {
         )})`;
 
   /*
-   * Escouade (#457) : UNE REPRISE COUPÉE N'EST JAMAIS REFAITE. Le serveur s'est arrêté pendant la
-   * reprise (un redémarrage, une panne) : elle est restée prise, son bail passé. L'action validée a
-   * pu être faite, et le tour qui reprenait la conversation a pu agir (envoyer, écrire), et rien ne
-   * dit jusqu'où il est allé. Refaite, la reprise refaisait ce tour depuis le même endroit, dès que
-   * le résultat de l'action était enregistré ; à son cinquième essai, elle restait prise, et
-   * personne n'était prévenu. C'est la règle des réponses reprises (#435, `person-response-sweep.ts`).
+   * Escouade (#457, revue de la PR 489) : une reprise coupée par un redémarrage a-t-elle pu agir ?
+   * Seule une reprise qui a pu agir n'est jamais refaite (`cutOff`, plus bas). Les autres reprennent
+   * le chemin normal, aussi sûr qu'un premier essai :
+   * - une demande encore `approved` ou `denied`, sans résultat : rien n'est parti. L'action ne part
+   *   qu'une fois, après `consume`, et le tour seulement après `saveResult` (`service.ts`, `resume`).
+   *   Traitée comme coupée, la décision de la personne était perdue, et elle lisait qu'une partie
+   *   était peut-être faite, même après un refus ;
+   * - une demande `completed` : tout est fait, seule la file n'était pas finie. Le chemin normal la
+   *   finit sans rien dire ;
+   * - une demande qui n'existe plus : le chemin normal la clôt, avec sa ligne au registre ;
+   * - le run d'un objectif qui attend cette demande, son résultat enregistré : la suite n'est qu'une
+   *   écriture en base (`resumeWaiting`, sans effet si le run n'attend plus), pas un tour. Coupé,
+   *   l'objectif restait « en attente » pour toujours.
+   * Une demande `consumed` sans résultat (coupée pendant l'action), ou dont le résultat est
+   * enregistré et le tour de la conversation peut-être parti, a pu agir.
+   */
+  const peutAvoirAgi = async (item: WorkItem): Promise<boolean> => {
+    const parsed = resumePayloadSchema.safeParse(item.payload);
+    if (!parsed.success) return true;
+    const { ownerUserId, approvalId } = parsed.data;
+    let request: Awaited<ReturnType<typeof approvalService.store.get>>;
+    try {
+      request = await approvalService.store.get(ownerUserId, approvalId);
+    } catch (error) {
+      if (error instanceof ApprovalNotFoundError) return false;
+      throw error;
+    }
+    if (request.status === "completed" || request.status === "pending")
+      return false;
+    if (!request.result) return request.status === "consumed";
+    const [objectif] = await database
+      .select({ id: responsibilityRuns.id })
+      .from(responsibilityRuns)
+      .where(
+        and(
+          eq(responsibilityRuns.status, "waiting"),
+          sql`${responsibilityRuns.waiting}->>'approvalId' = ${approvalId}`,
+        ),
+      )
+      .limit(1);
+    return !objectif;
+  };
+
+  /*
+   * Escouade (#457) : UNE REPRISE COUPÉE QUI A PU AGIR N'EST JAMAIS REFAITE. Le serveur s'est arrêté
+   * pendant la reprise (un redémarrage, une panne) : elle est restée prise, son bail passé. L'action
+   * validée a pu être faite, ou le tour qui reprenait la conversation a pu agir (envoyer, écrire),
+   * et rien ne dit jusqu'où il est allé. Refaite, la reprise refaisait ce tour depuis le même
+   * endroit ; à son cinquième essai, elle restait prise, et personne n'était prévenu. C'est la règle
+   * des réponses reprises (#435, `person-response-sweep.ts`).
    *
    * Finie d'abord, avec sa raison pour l'exploitant : rien ne la prend plus, et la tâche ne se lit
    * plus « au travail ». Une seule prise la tient à la fois (`claim`), et seule celle qui la finit
    * continue : l'avis part au plus une fois, même à plusieurs réplicas. Puis la demande est close
-   * (`completed`), avec cette raison si rien n'était enregistré, et le collègue IA le dit, dans la
-   * conversation et là où la personne a pu décider (Slack, téléphone).
+   * (`completed`), avec cette raison si rien n'était enregistré, la ligne d'un groupe qui l'attendait
+   * est close avec la phrase de la coupure, et le collègue IA le dit, dans la conversation, directe
+   * ou de groupe, et là où la personne a pu décider (Slack, téléphone).
    */
   const cutOff = async (item: WorkItem) => {
     if (
@@ -252,26 +308,24 @@ export function createApprovalResumeTick(deps: {
     const { ownerUserId, approvalId } = parsed.data;
     try {
       const request = await approvalService.store.get(ownerUserId, approvalId);
-      if (request.status !== "completed" && request.status !== "pending") {
-        if (!request.result)
-          await approvalService.store.saveResult(ownerUserId, approvalId, {
-            content: RESUME_CUT_OFF_REASON,
-            error: RESUME_CUT_OFF_REASON,
-          });
-        await approvalService.store.finish(ownerUserId, approvalId);
-      }
+      if (request.status === "completed" || request.status === "pending")
+        return;
+      if (!request.result)
+        await approvalService.store.saveResult(ownerUserId, approvalId, {
+          content: RESUME_CUT_OFF_REASON,
+          error: RESUME_CUT_OFF_REASON,
+        });
+      await approvalService.store.finish(ownerUserId, approvalId);
+      await groupConversations.closeWaiting(approvalId, RESUME_CUT_OFF_LINE);
       const threadId =
         request.action.continuation?.threadId ?? request.action.threadId;
-      const [source] = await database
-        .select({ channelId: channelThreads.channelId })
-        .from(channelThreads)
-        .where(
-          and(
-            eq(channelThreads.userId, ownerUserId),
-            eq(channelThreads.threadId, threadId),
-          ),
-        )
-        .limit(1);
+      const source = await deps.sourceForCoordinationRun({
+        actorId: ownerUserId,
+        botId: request.action.botId,
+        runId: request.action.runId,
+        threadId,
+        depth: 0,
+      });
       if (!source) return;
       const line = {
         id: `approval:${approvalId}:cut-off`,
@@ -334,10 +388,11 @@ export function createApprovalResumeTick(deps: {
       });
       if (!item) return "done";
       /*
-       * Escouade (#457) : coupée, jamais refaite, ni rendue pour un autre essai. Hors du `try`
-       * d'en dessous, qui rend la reprise, ou l'abandonne en reprenant la conversation.
+       * Escouade (#457) : coupée après avoir peut-être agi, jamais refaite, ni rendue pour un autre
+       * essai. Hors du `try` d'en dessous, qui rend la reprise, ou l'abandonne en reprenant la
+       * conversation. Coupée sans avoir rien pu faire, elle prend le chemin normal (`peutAvoirAgi`).
        */
-      if (item.cutOff) {
+      if (item.cutOff && (await peutAvoirAgi(item))) {
         await cutOff(item);
         return "done";
       }

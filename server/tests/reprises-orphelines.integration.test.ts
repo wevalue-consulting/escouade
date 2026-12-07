@@ -110,11 +110,15 @@ function passage(
     auditStore: overrides.auditStore ?? auditStore,
     // Lu seulement pour une responsabilité en attente, ce que ces demandes ne sont pas.
     responsibilityStore: {} as ResponsibilityStore,
-    groupConversations: { continueWaiting: (_approvalId, run) => run() },
+    groupConversations: {
+      continueWaiting: (_approvalId, run) => run(),
+      closeWaiting: async () => false,
+    },
     approvalContinuationRunner: runner,
     // Aucune de ces conversations n'a de canal : rien n'y est écrit, la reprise rend une réponse vide.
     channelStore: {} as ChannelStore,
     actorFor: async (id) => ({ id, role: "user" }),
+    sourceForCoordinationRun: async () => null,
     notify: async () => undefined,
   });
 }
