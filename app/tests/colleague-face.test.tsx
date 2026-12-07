@@ -2,7 +2,9 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   COLLEAGUE_FACES,
@@ -14,6 +16,10 @@ import {
   colleagueStatus,
   faceSeed,
 } from "@/components/agents/colleague-face";
+import { ChannelAvatar } from "@/components/channels/avatar";
+import { ConversationAvatar } from "@/components/channels/conversation-avatar";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { approvalInboxOptions } from "@/lib/approvals";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -117,19 +123,129 @@ test("deux têtes sur la même page ont chacune leur dégradé", () => {
   expect(new Set(ids).size).toBe(2);
 });
 
-test("sous 28 pixels, la tête est petite : ses animations s'arrêtent après quelques cycles", () => {
-  const small = (size: number) => {
-    const view = render(<ColleagueFace name="C" seed="c" size={size} />);
-    const value = view.container
+/** Les lectures déjà faites, pour que rien ne parte au serveur. */
+function withData(children: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  queryClient.setQueryData(agentListQueryOptions().queryKey, [
+    { id: "courrier", name: "Courrier", avatarSeed: "courrier" },
+  ] as never);
+  queryClient.setQueryData(approvalInboxOptions().queryKey, {
+    requests: [],
+  } as never);
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
+/** La tête dessinée bouge-t-elle sans fin, comme le décide `theme.css` (`[data-colleague-live]`) ? */
+function live(container: HTMLElement) {
+  const face = container.querySelector("svg.colleague-face");
+  if (!face) throw new Error("pas de tête");
+  return face.closest("[data-colleague-live]") !== null;
+}
+
+test("seule la tête de l'en-tête de la conversation ouverte bouge sans fin ; celle de la barre latérale, à 32 pixels, non", () => {
+  // La barre latérale dessine `ChannelAvatar` à 32 pixels (`channel-item-content.tsx`).
+  const sidebar = render(
+    withData(
+      <ChannelAvatar participantIds={["courrier"]} size={32} state="working" />,
+    ),
+  );
+  expect(
+    sidebar.container
       .querySelector("svg.colleague-face")
-      ?.classList.contains("small");
+      ?.classList.contains("working"),
+  ).toBe(true);
+  expect(live(sidebar.container)).toBe(false);
+  sidebar.unmount();
+  // Ni une tête seule, à aucune taille.
+  for (const size of [20, 28, 48]) {
+    const view = render(
+      <ColleagueFace name="C" seed="c" size={size} state="working" />,
+    );
+    expect(live(view.container)).toBe(false);
     view.unmount();
-    return value;
-  };
-  expect(small(20)).toBe(true);
-  expect(small(27)).toBe(true);
-  expect(small(28)).toBe(false);
-  expect(small(48)).toBe(false);
+  }
+  // L'en-tête de la conversation (`channel/$channelId.tsx`).
+  const header = render(
+    withData(
+      <ConversationAvatar
+        agentIds={["courrier"]}
+        channelId="c1"
+        size={22}
+        turn={{ channelId: "c1", working: true, thinking: false }}
+      />,
+    ),
+  );
+  expect(
+    header.container
+      .querySelector("svg.colleague-face")
+      ?.classList.contains("working"),
+  ).toBe(true);
+  expect(live(header.container)).toBe(true);
+});
+
+/**
+ * Le clin d'œil au changement d'état passe par l'API Web Animations, que happy-dom n'a pas : on
+ * pose un espion à sa place, et une préférence de mouvement choisie.
+ */
+function blinks(motion: "no-preference" | "reduce") {
+  const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+  const matchMedia = window.matchMedia;
+  const calls: Element[] = [];
+  Object.defineProperty(Element.prototype, "animate", {
+    configurable: true,
+    writable: true,
+    value(this: Element) {
+      calls.push(this);
+      return {} as Animation;
+    },
+  });
+  window.matchMedia = ((query: string) => ({
+    matches: query === `(prefers-reduced-motion: ${motion})`,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  try {
+    const view = render(<ColleagueFace name="C" seed="c" state="idle" />);
+    const mounted = calls.length;
+    view.rerender(<ColleagueFace name="C" seed="c" state="working" />);
+    const changed = calls.length - mounted;
+    const eyes = calls.every((call) => call.classList.contains("cf-eye"));
+    view.rerender(<ColleagueFace name="C" seed="c" state="working" />);
+    const same = calls.length - mounted - changed;
+    view.unmount();
+    return { mounted, changed, eyes, same };
+  } finally {
+    window.matchMedia = matchMedia;
+    if (animate) Object.defineProperty(Element.prototype, "animate", animate);
+    else delete (Element.prototype as { animate?: unknown }).animate;
+  }
+}
+
+test("la tête cligne des deux yeux quand son état change, pas au montage ni sans changement", () => {
+  expect(blinks("no-preference")).toEqual({
+    mounted: 0,
+    changed: 2,
+    eyes: true,
+    same: 0,
+  });
+});
+
+test("sous « mouvement réduit », la tête ne cligne pas quand son état change", () => {
+  expect(blinks("reduce")).toEqual({
+    mounted: 0,
+    changed: 0,
+    eyes: true,
+    same: 0,
+  });
 });
 
 test("BotOrb, utilisé par les écrans hérités, dessine la tête", () => {

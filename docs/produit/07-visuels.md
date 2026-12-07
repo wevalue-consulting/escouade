@@ -259,9 +259,16 @@ forme du 7 décembre), il choisit « Regard ». Il indique que Yacine est d'acco
   - « a fini » les fait sourire.
 - **Les marqueurs.** Le marqueur garde sa forme, sa couleur et sa place. Le « ! » bat trois fois au
   lieu de battre sans fin.
-- **Les mouvements.** Une animation qui dure le temps d'un tour s'arrête après quatre cycles sous
-  28 pixels (WCAG 2.2.2). Tout mouvement attend `prefers-reduced-motion: no-preference`. Les yeux
-  gardent la pose de l'état.
+- **Les mouvements.** Une animation qui dure le temps d'un tour s'arrête d'elle-même au bout de
+  5 s au plus, partout et quelle que soit la taille de la tête : listes, barre latérale (32 pixels),
+  marqueur d'un groupe (WCAG 2.2.2). La tête garde alors la pose de l'état, et le marqueur sa forme.
+  Seule la tête de l'en-tête de la conversation ouverte bouge tant que le collègue IA travaille ou
+  réfléchit : c'est l'indicateur d'état de la conversation. Arbitrage du pilotage, après la revue de
+  la PR 545. Tout mouvement attend `prefers-reduced-motion: no-preference`. Les yeux gardent la pose
+  de l'état.
+- **Le contraste des yeux.** Les yeux blancs gardent au moins 3:1 sur le haut du corps, dans toutes
+  les poses. L'accent de la teinte 2 passe pour cela de `#9af5d3` à `#7fe0be` (de 2,9:1 à 3,08:1,
+  mesuré dans Chromium). La teinte elle-même ne change pas.
 - **Ce qui ne change pas.** Le béret, le texte alternatif, `ColleagueFace` et ses props, et l'avatar
   déposé (#100). Le béret prend la couleur du texte, cerclée de celle du fond, pour se lire en
   sombre.

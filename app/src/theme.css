@@ -333,7 +333,11 @@ body {
   --colleague-1: #6450fb;
   --colleague-1-accent: #00e99d;
   --colleague-2: #00936a;
-  --colleague-2-accent: #9af5d3;
+  /*
+   * Un peu plus sombre que l'encre d'avant (#9af5d3) : avec elle, les yeux blancs tombaient à 2,9:1
+   * sur le haut du corps (pose « réfléchit »). À #7fe0be, 3,08:1 au pire, mesuré dans Chromium.
+   */
+  --colleague-2-accent: #7fe0be;
   --colleague-3: #2f6a91;
   --colleague-3-accent: #8cc3e6;
   --colleague-4: #e2541d;
@@ -354,18 +358,36 @@ body {
    */
   --colleague-beret: var(--foreground);
   --colleague-beret-edge: var(--background);
-  /* Le nombre de cycles d'une animation qui dure le temps d'un tour. */
-  --colleague-loops: infinite;
+}
+/*
+ * Combien de fois se joue chaque animation qui dure le temps d'un tour. Partout, dans les listes, la
+ * barre latérale et ailleurs, quelle que soit la taille de la tête, elle s'arrête au bout de 5 s au
+ * plus (WCAG 2.2.2) : la tête garde alors la pose de l'état, et le marqueur sa forme. Les nombres
+ * des allers-retours (`alternate`) sont pairs, pour finir sur la pose et non sur l'autre extrémité.
+ */
+.colleague-face,
+.colleague-marker {
+  --colleague-breathe-loops: 1; /* 2,6 s */
+  --colleague-ponder-loops: 1; /* 3,2 s */
+  --colleague-bob-loops: 8; /* 8 × 0,58 s = 4,64 s */
+  --colleague-scan-loops: 4; /* 4 × 1,15 s = 4,6 s */
+  --colleague-bubble-loops: 3; /* 0,4 s de retard + 3 × 1,4 s = 4,6 s */
+}
+/*
+ * Seule la tête de l'en-tête de la conversation ouverte (`ConversationAvatar`) bouge tant que le
+ * collègue IA travaille : c'est l'indicateur d'état de la conversation.
+ */
+[data-colleague-live] :is(.colleague-face, .colleague-marker) {
+  --colleague-breathe-loops: infinite;
+  --colleague-ponder-loops: infinite;
+  --colleague-bob-loops: infinite;
+  --colleague-scan-loops: infinite;
+  --colleague-bubble-loops: infinite;
 }
 /*
  * Les poses : où regardent les yeux selon l'état. Ce sont des positions, pas des mouvements : elles
  * restent sous reduced-motion, et l'état se lit encore sans animation.
  */
-/* Sous 28 pixels, dans la barre latérale, à côté du reste : quatre cycles, puis la pose (WCAG 2.2.2). */
-.colleague-face.small,
-.colleague-marker {
-  --colleague-loops: 4;
-}
 .colleague-face .cf-figure {
   transform-box: fill-box;
   transform-origin: 50% 92%;
@@ -421,16 +443,18 @@ body {
     animation: colleague-blink 240ms ease-in-out;
   }
   .colleague-face.thinking .cf-figure {
-    animation: colleague-breathe 2.6s ease-in-out var(--colleague-loops);
+    animation: colleague-breathe 2.6s ease-in-out var(--colleague-breathe-loops);
   }
   .colleague-face.thinking .cf-eyes {
-    animation: colleague-ponder 3.2s ease-in-out var(--colleague-loops);
+    animation: colleague-ponder 3.2s ease-in-out var(--colleague-ponder-loops);
   }
   .colleague-face.working .cf-figure {
-    animation: colleague-bob 0.58s ease-in-out var(--colleague-loops) alternate;
+    animation: colleague-bob 0.58s ease-in-out var(--colleague-bob-loops)
+      alternate;
   }
   .colleague-face.working .cf-eyes {
-    animation: colleague-scan 1.15s ease-in-out var(--colleague-loops) alternate;
+    animation: colleague-scan 1.15s ease-in-out var(--colleague-scan-loops)
+      alternate;
   }
   /* Il sautille deux fois, puis attend : l'attente peut durer, le mouvement non. */
   .colleague-face.waiting .cf-figure {
@@ -449,7 +473,7 @@ body {
   /* Les trois points du marqueur « au travail » s'allument tour à tour. */
   .colleague-face .marker-working .dot,
   .colleague-marker .marker-working .dot {
-    animation: colleague-bubble 1.4s ease-in-out var(--colleague-loops);
+    animation: colleague-bubble 1.4s ease-in-out var(--colleague-bubble-loops);
   }
   .colleague-face .marker-working .dot:nth-of-type(3),
   .colleague-marker .marker-working .dot:nth-of-type(3) {

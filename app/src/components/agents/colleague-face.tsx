@@ -18,8 +18,10 @@
  *
  * Où regardent les yeux est une pose, qui reste sous `prefers-reduced-motion`. Tout ce qui bouge n'y
  * est pas : les styles sont dans `theme.css`. Une animation qui dure le temps d'un tour s'arrête
- * avec lui, et le bouton Arrêter l'interrompt. Sous 28 pixels, dans la barre latérale, elle s'arrête
- * d'elle-même après quatre cycles (WCAG 2.2.2) ; le marqueur garde l'état visible.
+ * avec lui, et le bouton Arrêter l'interrompt. Partout, quelle que soit la taille, elle s'arrête
+ * aussi d'elle-même au bout de 5 s au plus (WCAG 2.2.2) ; la pose et le marqueur gardent l'état
+ * visible. Seule la tête de l'en-tête de la conversation ouverte bouge tant que le collègue IA
+ * travaille (`data-colleague-live`, posé par `ConversationAvatar`).
  *
  * Escouade (#86, spec 07) : l'état se voit aussi par une forme, pas seulement par une couleur ni par
  * l'expression. Un marqueur en bas à droite :
@@ -426,7 +428,7 @@ export function ColleagueFace({
     >
       <svg
         aria-hidden="true"
-        className={`colleague-face ${state}${size < SMALL_FACE ? " small" : ""}`}
+        className={`colleague-face ${state}`}
         data-look={`${hue}-${shape}`}
         height={size}
         overflow="visible"

@@ -9,7 +9,9 @@ import { readFileSync } from "node:fs";
  *
  * - Au repos, rien ne bouge.
  * - Tout mouvement attend `prefers-reduced-motion: no-preference`.
- * - Dans la barre latérale, une animation longue s'arrête d'elle-même (WCAG 2.2.2).
+ * - Hors de l'en-tête de la conversation ouverte, toute animation s'arrête au bout de 5 s au plus
+ *   (WCAG 2.2.2).
+ * - Chaque état a son mouvement propre.
  * - Seules la transformation et l'opacité bougent, sur le compositeur.
  * - Les teintes sont des jetons.
  */
@@ -102,26 +104,154 @@ test("au repos, rien ne bouge : aucune animation hors d'un état, sauf le clin d
   expect(css).not.toMatch(/\.colleague-face\.idle/);
 });
 
-test("aucune animation de tête n'est infinie en dur : la barre latérale l'arrête après quatre cycles", () => {
+/** Une durée CSS, en millisecondes. */
+function ms(value: string): number {
+  const match = value.match(/^(\d*\.?\d+)(ms|s)$/);
+  if (!match) throw new Error(`pas une durée : ${value}`);
+  return Number(match[1]) * (match[2] === "s" ? 1000 : 1);
+}
+
+/** Les têtes d'un sélecteur, sans les espaces autour. */
+const heads = (selector: string) =>
+  selector.split(/,(?![^(]*\))/).map((head) => head.trim());
+
+/** Les propriétés personnalisées de la règle dont le sélecteur est exactement celui-ci. */
+function custom(selector: string): Map<string, string> {
+  const rule = faceRules.find(
+    (candidate) =>
+      heads(candidate.selector).join(", ") === heads(selector).join(", "),
+  );
+  if (!rule) throw new Error(`pas de règle ${selector}`);
+  return new Map(
+    [...rule.body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((match) => [
+      match[1] ?? "",
+      (match[2] ?? "").trim(),
+    ]),
+  );
+}
+
+const BOUNDED = ".colleague-face, .colleague-marker";
+const LIVE = "[data-colleague-live] :is(.colleague-face, .colleague-marker)";
+
+test("hors de l'en-tête de la conversation ouverte, toute animation de tête s'arrête au bout de 5 s au plus (WCAG 2.2.2)", () => {
+  const bounded = custom(BOUNDED);
+  const live = custom(LIVE);
+  const delays = faceRules.filter((rule) =>
+    /\banimation-delay\s*:/.test(rule.body),
+  );
+  const measured: { selector: string; name: string; total: number }[] = [];
   for (const rule of animated) {
-    expect({
-      selector: rule.selector,
-      infinite: /\binfinite\b/.test(rule.body),
-    }).toEqual({ selector: rule.selector, infinite: false });
+    for (const [, value = ""] of rule.body.matchAll(
+      /\banimation\s*:\s*([^;]+);/g,
+    )) {
+      const tokens = value.trim().split(/\s+/);
+      const [duration = "0s", delay = "0s"] = tokens.filter((token) =>
+        /^\d*\.?\d+m?s$/.test(token),
+      );
+      // Le retard posé à part, comme celui du deuxième et du troisième point du marqueur.
+      const later = Math.max(
+        ms(delay),
+        ...delays
+          .filter((other) =>
+            heads(other.selector).some((head) =>
+              heads(rule.selector).some((own) => head.startsWith(`${own}:`)),
+            ),
+          )
+          .map((other) =>
+            ms(
+              other.body.match(/animation-delay\s*:\s*([^;]+);/)?.[1]?.trim() ??
+                "0s",
+            ),
+          ),
+      );
+      const counted = tokens.find(
+        (token) => /^\d*\.?\d+$/.test(token) || /^var\(/.test(token),
+      );
+      let loops = 1;
+      if (counted?.startsWith("var(")) {
+        const name = counted.match(/^var\((--[\w-]+)\)$/)?.[1] ?? "";
+        // Ailleurs, un nombre fini ; dans l'en-tête de la conversation ouverte, sans fin.
+        expect({ name, live: live.get(name) }).toEqual({
+          name,
+          live: "infinite",
+        });
+        loops = Number(bounded.get(name));
+      } else if (counted !== undefined) {
+        loops = Number(counted);
+      }
+      expect(tokens).not.toContain("infinite");
+      measured.push({
+        selector: rule.selector,
+        name: tokens[0] ?? "",
+        total: later + ms(duration) * loops,
+      });
+    }
   }
-  const loops = (selector: string) =>
-    faceRules
-      .find((rule) =>
-        rule.selector
-          .split(",")
-          .map((head) => head.trim())
-          .includes(selector),
-      )
-      ?.body.match(/--colleague-loops\s*:\s*([^;]+);/)?.[1]
-      ?.trim();
-  expect(loops(".colleague-face")).toBe("infinite");
-  expect(loops(".colleague-face.small")).toBe("4");
-  expect(loops(".colleague-marker")).toBe("4");
+  // Les neuf animations des têtes et des marqueurs, sans quoi la mesure ne prouverait rien.
+  expect(new Set(measured.map((animation) => animation.name)).size).toBe(9);
+  for (const animation of measured) {
+    expect({ ...animation, ok: animation.total <= 5000 }).toEqual({
+      ...animation,
+      ok: true,
+    });
+  }
+  // L'en-tête ne fait que lever la limite : il ne donne aucun autre nombre.
+  expect([...live.values()].every((value) => value === "infinite")).toBe(true);
+  expect([...live.keys()].sort()).toEqual([...bounded.keys()].sort());
+});
+
+test("les allers-retours s'arrêtent sur la pose : un nombre pair de cycles", () => {
+  const bounded = custom(BOUNDED);
+  const alternating = animated.flatMap((rule) =>
+    [...rule.body.matchAll(/\banimation\s*:\s*([^;]+);/g)]
+      .map((match) => match[1] ?? "")
+      .filter((value) => /\balternate\b/.test(value))
+      .map((value) => value.match(/var\((--[\w-]+)\)/)?.[1] ?? value),
+  );
+  expect(alternating.length).toBe(2);
+  for (const name of alternating) {
+    expect({ name, even: Number(bounded.get(name)) % 2 === 0 }).toEqual({
+      name,
+      even: true,
+    });
+  }
+});
+
+/** Les animations d'un état, sous `no-preference`, sur ces parties de la tête ou du marqueur. */
+function moves(state: string, part: string): string[] {
+  return animated
+    .filter(
+      (rule) =>
+        rule.at.join("|") === MOTION &&
+        heads(rule.selector).some((head) =>
+          new RegExp(`^\\.colleague-(face|marker)\\.${state} ${part}$`).test(
+            head,
+          ),
+        ),
+    )
+    .flatMap((rule) =>
+      [...rule.body.matchAll(/\banimation\s*:\s*([\w-]+)/g)].map(
+        (match) => match[1] ?? "",
+      ),
+    )
+    .sort();
+}
+
+test("chaque état a son mouvement propre, sur la tête elle-même", () => {
+  const head = "\\.cf-(figure|eyes)";
+  // Réfléchit : son corps respire, ses yeux se promènent.
+  expect(moves("thinking", head)).toEqual([
+    "colleague-breathe",
+    "colleague-ponder",
+  ]);
+  // Travaille : son corps bat la mesure, ses yeux balaient.
+  expect(moves("working", head)).toEqual(["colleague-bob", "colleague-scan"]);
+  // Attend : il sautille.
+  expect(moves("waiting", head)).toEqual(["colleague-hop"]);
+  // A fini : il rebondit une fois.
+  expect(moves("done", head)).toEqual(["colleague-boing"]);
+  // Le « ! » du marqueur « attend » bat.
+  expect(moves("waiting", "\\.badge")).toEqual(["colleague-pulse"]);
 });
 
 test("les images clés des têtes ne bougent que la transformation et l'opacité", () => {

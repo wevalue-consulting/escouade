@@ -126,11 +126,13 @@ Son visage suit aussi. Sa tête est une pastille à deux yeux, et ses yeux disen
 - quand il attend votre validation, il sautille deux fois, les yeux grands ouverts ;
 - quand il a fini, ses yeux sourient.
 
-Il cligne des yeux quand vous le survolez et quand son état change. Dans la liste des conversations,
-ses mouvements s'arrêtent d'eux-mêmes après quelques secondes ; le marqueur garde son état. Si votre
-système demande de réduire les animations, rien ne bouge : les yeux prennent seulement la pose de
-l'état. Un lecteur d'écran dit son
-nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
+Il cligne des yeux quand vous le survolez et quand son état change. Partout, dans la liste des
+conversations comme ailleurs, ses mouvements s'arrêtent d'eux-mêmes au bout de 5 secondes au plus :
+ses yeux gardent la pose de l'état, et le marqueur son état. Seule sa tête en haut de la
+conversation ouverte bouge tant qu'il travaille ou réfléchit. Si votre système demande de réduire
+les animations, rien ne bouge : les yeux prennent seulement la pose de l'état. Un lecteur d'écran
+dit son nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre
+validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
 ## Joindre un PDF
