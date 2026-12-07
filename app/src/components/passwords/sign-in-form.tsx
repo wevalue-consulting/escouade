@@ -351,7 +351,7 @@ export function SignInForm({
             className="flex flex-col gap-1 text-sm"
             htmlFor={`${id}-username`}
           >
-            {t("Identifiant ou adresse e-mail", "Username or email")}
+            {t("Identifiant ou adresse de courriel", "Username or email")}
             <Input
               id={`${id}-username`}
               autoComplete="username"

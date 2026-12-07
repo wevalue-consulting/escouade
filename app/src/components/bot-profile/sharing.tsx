@@ -358,7 +358,10 @@ function PublishDialog({
                 <>
                   <Field>
                     <FieldLabel htmlFor={`${formId}-people`}>
-                      {t("Personnes, par adresse e-mail", "People, by email")}
+                      {t(
+                        "Personnes, par adresse de courriel",
+                        "People, by email",
+                      )}
                     </FieldLabel>
                     <Input
                       id={`${formId}-people`}

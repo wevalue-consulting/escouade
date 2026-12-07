@@ -47,8 +47,9 @@ glossaire. Qui change le glossaire relit cet extrait.
 « Assistant général », premier collègue IA du paquet par défaut, garde son nom : c'est un nom propre.
 « assistant » reste écarté comme nom commun d'un collègue IA.
 
-L'écran « Plugins » de l'administration devient « Applications » (#197). Tant qu'il porte l'ancien
-nom, un texte qui y renvoie le nomme tel qu'il s'affiche.
+L'écran « Plugins » de l'administration s'appelle « Applications » (#197) : un texte qui y renvoie
+le nomme ainsi. Un test fixe ces mots du côté français de `t()` :
+`app/tests/glossaire-cote-francais.test.ts`.
 
 **Jamais Intelligence ni CopilotKit** dans un texte affiché : nommer la partie (l'interface, le
 serveur, la base de données) ou la fonction (Mémoire, Compétences, Apprentissage).

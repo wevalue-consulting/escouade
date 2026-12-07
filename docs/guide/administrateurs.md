@@ -646,7 +646,7 @@ pas proposée.
    d'Albert (`POST /v1/collections`, puis `POST /v1/documents` ; voir
    <https://albert.api.etalab.gouv.fr/docs>). Escouade ne crée, ne modifie et ne supprime ni
    collection ni document.
-2. **Administration → Plugins → Collections Albert** : ajouter l'application. Escouade lit
+2. **Administration → Applications → Collections Albert** : ajouter l'application. Escouade lit
    alors la liste des collections du compte (`GET /v1/me`, `GET /v1/collections`) et fait un outil
    par collection : `search_collection_12` cherche dans la collection 12, et sa description reprend
    le nom et la description de la collection. Rien ne part chez Albert avant cet ajout. Seules les
@@ -1340,7 +1340,7 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | Écran | Ce qui le rouvre |
 |---|---|
 | **Paramètres → Configuration**, lignes « More apps » et « Slack and Teams » | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` pour la première ; `OPENTAG_SHARED_SECRET` et `OPENTAG_URL` pour la seconde. Sans elles, ni ligne, ni pastille dans la barre latérale. Configurée, la ligne dit qu'elle est prête, sans lien. |
-| **Administration → Plugins → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
+| **Administration → Applications → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
 | **Administration → Autorisations → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
@@ -1798,7 +1798,7 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    MCP_ALLOWED_HOSTS=grist:8484
    ```
 
-3. **Administration → Plugins → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
+3. **Administration → Applications → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
    rien, l'activation est refusée avec une phrase qui nomme la variable en cause : « Grist n'est pas
    configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la
    configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. » Si une
@@ -1858,7 +1858,7 @@ par défaut ; nommez ceux que vous autorisez dans `.env` :
 MCP_ALLOWED_HOSTS=mcp.ministere.local
 ```
 
-Puis **Administration → Plugins**, ajout par adresse, et accordez les outils voulus sur la page
+Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
@@ -1892,7 +1892,7 @@ LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 # LASUITE_OIDC_SCOPES=openid
 ```
 
-4. **Administration → Plugins → Docs** : activer Docs, coller l'identifiant et le secret du
+4. **Administration → Applications → Docs** : activer Docs, coller l'identifiant et le secret du
    client. La page affiche l'URI de redirection exacte à déclarer.
 5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
@@ -2012,7 +2012,7 @@ LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
 LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 ```
 
-4. **Administration → Plugins → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
+4. **Administration → Applications → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
    client.
 5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
@@ -2118,7 +2118,7 @@ Pour Microsoft 365, vous posez trois choses :
    consentement d'administrateur** : la politique de Microsoft interdit aux utilisateurs de consentir
    eux-mêmes aux courriels, à l'agenda et aux fichiers.
 2. `MICROSOFT_365_TENANT_ID` dans `.env` : l'identifiant de l'annuaire ou un domaine vérifié.
-3. L'identifiant d'application et le secret dans **Administration → Plugins → Microsoft 365**.
+3. L'identifiant d'application et le secret dans **Administration → Applications → Microsoft 365**.
    Notez la date d'expiration du secret.
 
 Le pas à pas, le détail des permissions et les flux sortants sont dans
@@ -2184,7 +2184,7 @@ révoqué, il est dit révoqué, même quand le registre échoue (`credential-re
 journal du serveur). Avant #522, la page affichait alors une erreur.
 
 **La page Identifiants nomme ce que ses clés désignent (#522).** Une ligne rangée sous un connecteur
-montre son titre, celui de la page Connecteurs, au lieu de sa clé (`google-drive`) ; le jeton d'une
+montre son titre, celui de la page Applications, au lieu de sa clé (`google-drive`) ; le jeton d'une
 personne montre son nom, ou son adresse si elle n'en a pas, comme la page Personnes, au lieu de son
 identifiant. Rien d'autre n'est montré. Un connecteur retiré ou une personne effacée n'ont plus de
 nom à donner : la page garde alors la clé.
@@ -2310,7 +2310,7 @@ programme de préversion. Ouvert sur décision d'un administrateur, avec le comp
 3. Un client OAuth de type « Application Web », avec l'URI de redirection
    `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`, au caractère près.
 
-Puis, dans **Administration → Plugins → Google Drive** : activer Google Drive, coller l'identifiant
+Puis, dans **Administration → Applications → Google Drive** : activer Google Drive, coller l'identifiant
 et le secret du client, et accorder les outils voulus aux collègues IA (**Donner des outils…**). La
 page affiche l'URI de redirection exacte à déclarer.
 
@@ -2383,7 +2383,7 @@ d'application, si la messagerie en délivre).
    `smtp://` exigent STARTTLS (ports 143 et 587). Le clair n'est admis que pour un hôte nommé dans
    `MCP_ALLOWED_HOSTS`. Les domaines sont exacts : un sous-domaine s'écrit à part. Tant qu'une
    variable manque ou ne vaut rien, l'application n'est pas proposée et aucun appel ne part.
-2. **Administration → Plugins → Messagerie** : activer la messagerie, puis donner ses outils aux
+2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
    serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
@@ -2522,7 +2522,7 @@ interne, sans port publié, et écrit son adresse dans `.env` :
 SEARXNG_URL=http://searxng:8080
 ```
 
-Puis **Administration → Plugins**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
+Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
 outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
 comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
 avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Elle sert en
@@ -2977,7 +2977,9 @@ conversation au lieu d'un texte.
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
 
-Les exemples de la galerie et une partie des messages de ces deux écrans sont encore en anglais.
+Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
+montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des
+messages de ces deux écrans, ceux que le serveur écrit, est encore en anglais.
 
 ## Ce qui se passerait
 
