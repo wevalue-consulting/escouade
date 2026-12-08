@@ -82,7 +82,7 @@ Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y r
 | Champ | id | Options |
 |---|---|---|
 | Status | `PVTSSF_lADOD_eNUc4BufCCzhsjVNc` | À faire `f75ad846`, En cours `47fc9ee4`, PR ouverte `b447ef7b`, Fait `98236657` |
-| Étape | `PVTSSF_lADOD_eNUc4BufCCzhsjcEg` | v1 : instance WeValue `b86e378f`, Pilote administration `e208d023`, Plus tard `c79bf4a6` |
+| Étape | `PVTSSF_lADOD_eNUc4BufCCzhsjcEg` | v1 : première instance `b86e378f`, Pilote administration `e208d023`, Plus tard `c79bf4a6` |
 | Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
 | Palier | `PVTSSF_lADOD_eNUc4BufCCzhs_nQA` | A `ad9e8b0e`, B `b38f7aa4`, C `78064340`, D `bdf7d8c5`, E `38ec35d6` |
 

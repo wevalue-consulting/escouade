@@ -304,5 +304,5 @@ Les mots de l'interface suivent le
 | ProConnect | Le fournisseur d'identité des agents publics. | `PROCONNECT_*` |
 | Zone sensible | Une partie du code (authentification, validations, sortie réseau, migrations…) dont une PR attend une revue d'agent explicite, faite par une session qui n'a pas écrit le code. La liste est dans `CLAUDE.md`. | label `zone-sensible` |
 | Valuer | Un consultant de WeValue Consulting, utilisateur de la première instance. | |
-| Étape | Le jalon dans le Project : v1 (instance WeValue, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
+| Étape | Le jalon dans le Project : v1 (première instance, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
 | Lot | Le chantier technique, d'après les « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md` ; « hors lot » sinon. Les numéros des lots diffèrent entre ce plan et le `README.md` du dépôt : on les nomme. Le catalogue (spec 02) est rangé en briques publiques parce que ses fiches travaillent dans ces briques. | champ Lot |
