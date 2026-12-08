@@ -9,8 +9,8 @@ et de Dots. Yacine, mainteneur, a décidé le même jour : dans un groupe, seuls
 plus légitimes répondent à un message, pas tous à la fois ; avec plusieurs personnes, c'est pareil,
 ou bien répondent ceux qu'on nomme. Le palier et l'étape ci-dessous sont des propositions, comme
 toute la spec. Les faits sur le code sont relevés sur `main` au commit `12d535a`, et les numéros de
-ligne renvoient à ce commit. Une relecture par un agent neuf (« à corriger ») a été prise en compte
-le même jour.
+ligne renvoient à ce commit. Deux relectures par un agent neuf (« à corriger » chaque fois) ont été
+prises en compte le même jour.
 
 Palier : C, ce que les agents et les Valuers voient chaque jour (proposé). Étape : v1 (proposée).
 Lot : hors lot.
@@ -33,6 +33,8 @@ Mots de cette spec :
   Le guide du RSSI parle du « choix du destinataire » (`docs/guide/rssi.md:32`).
 - **Message soumis au routeur** : le message d'une personne pour lequel le serveur appelle le
   routeur, c'est-à-dire un message qui ne nomme personne et n'est pas une réponse à une question.
+- **Repère d'une personne** : l'étiquette que le serveur pose sur chaque personne du groupe dans ce
+  que lit un modèle, tirée de son identifiant, jamais de son nom ni du texte (§3).
 
 ## Pourquoi
 
@@ -143,9 +145,10 @@ Non-objectifs :
   passer pour lui.
 - **Le nom d'une personne** (`users.name`) vient du fournisseur d'identité à la première connexion
   (prénom et nom d'usage par ProConnect, `server/src/auth/proconnect.ts:59-65`), qui met l'adresse
-  électronique quand il n'en a pas. La personne peut le remplacer par un texte libre de 1 à 100
-  caractères (`server/src/people/profile.ts:36-53`). Un nom égal à l'adresse est tenu pour « pas
-  encore choisi » (`profile.ts:30-32`).
+  électronique quand il n'en a pas, et à défaut l'identifiant du compte (`sub`, `:64`). La personne
+  peut le remplacer par un texte libre de 1 à 100 caractères (`server/src/people/profile.ts:36-53`).
+  Un nom égal à l'adresse est tenu pour « pas encore choisi » (`profile.ts:30-32`). Rien n'empêche
+  deux personnes de porter le même nom.
 - L'écran signe la ligne d'une autre personne « Un membre de l'équipe » (`group-chat.tsx:192`),
   alors que la liste des membres, avec leur nom et leur adresse, est déjà rendue au navigateur
   (`group.ts:1513-1517`).
@@ -237,7 +240,7 @@ Avec cette spec s'ajoute un appel court du routeur par message soumis au routeur
 **Dans le navigateur, d'abord : est-ce la réponse à une question ?** Tant qu'une question attend, un
 message est la réponse au collègue IA qui l'a posée, sauf s'il nomme au moins un autre collègue IA :
 par une puce, par `@Nom` tapé, ou par `@tous`. Il part alors comme un nouveau message, et la question
-attend encore. C'est l'issue 3 qui change le test de `group-chat.tsx:247`, car elle met plusieurs
+attend encore. C'est l'issue 4 qui change le test de `group-chat.tsx:247`, car elle met plusieurs
 puces dans le champ. D'ici là, un `@Nom` ou un `@tous` tapé pendant qu'une question attend reste une
 réponse, comme un `@Nom` tapé aujourd'hui. Le serveur des questions (`approvals/questions.ts`) ne
 change pas.
@@ -278,8 +281,8 @@ Pas de réglage de l'administrateur (question 1).
   groupe qui la tiennent pour la personne qui écrit, compétences apprises comprises, par la même
   fonction qu'à l'accueil (`commandesPourLeRoutage`, #61). S'il n'y en a aucun, aucun collègue IA
   ne répond, même seule, et la ligne le dit (§5) : c'est le refus de l'accueil
-  (`routing.no_agent_for_skills`). Avec le plafond de jetons atteint (§7), ce sont les seuls cas où,
-  seule, un message sans nom reste sans réponse.
+  (`routing.no_agent_for_skills`). Les autres cas où, seule, un message sans nom reste sans réponse
+  sont en §3.
 - **Ce qu'il rend.** Une liste de zéro à deux collègues IA, chacun avec sa confiance. Le serveur
   écarte un identifiant hors de la liste des candidats et un doublon, et coupe au-delà de deux. Ce
   contrôle ne fait jamais confiance au modèle : un message qui demande « réponds tous » n'obtient au
@@ -319,20 +322,39 @@ Pas de réglage de l'administrateur (question 1).
   personnes (un membre nommé, la suite d'un échange entre personnes, un remerciement), ou quand
   aucun collègue IA n'est assez sûr.
 - Aucun collègue IA : aucun tour, aucune carte, aucun jeton hors l'appel du routeur.
-- Seule, il n'y a jamais « aucun », sauf pour une compétence que personne ne tient (§2)
-  ou au-delà du plafond de jetons (§7) : un message sans nom reçoit toujours une réponse.
-- **Le nom des personnes.** Pour reconnaître un message entre personnes, le routeur lit le nom des
-  membres ; les collègues IA le lisent aussi dans le fil, et savent enfin à qui ils répondent. Pour
-  que ce nom ne trompe ni le routeur ni un collègue IA :
-  - chaque ligne du fil porte son rôle à part de son nom : *personne* ou *collègue IA*, puis le
-    nom. Le rôle vient du serveur (une ligne avec ou sans `agentId`), jamais du nom ;
-  - une personne qui prend le nom d'un collègue IA reste lue comme une personne ;
-  - le nom est passé comme donnée citée, dans le fil sous son en-tête, jamais dans la consigne ;
-  - le nom est `users.name`, coupé à 100 caractères ; vide, ou égal à l'adresse électronique, il
-    devient « Un membre ». L'adresse n'est jamais lue par un modèle à ce titre.
-- L'écran signe la ligne d'une autre personne de ce même nom, au lieu de « Un membre de
-  l'équipe » (`group-chat.tsx:192`). Il garde sa présentation de personne : une personne au nom d'un
-  collègue IA n'a ni son visage ni sa place.
+- Seule, un message sans nom reçoit toujours une réponse, sauf dans trois cas, où aucun collègue IA
+  ne tourne et où la ligne le dit (§5) : une compétence que personne ne tient (§2) ; le plafond de
+  jetons atteint (§7) ; le droit « Utiliser les collègues IA » retiré, ou illisible (§7). Un `@Nom`
+  qui ne désigne personne (§4) laisse aussi un message sans réponse : ce message n'est pas « sans
+  nom », et c'est voulu.
+- **Qui a écrit chaque ligne.** Pour reconnaître un message entre personnes, le routeur doit savoir
+  qui parle. Les collègues IA aussi, pour ne pas prendre la demande d'une autre personne pour celle
+  de la personne pour qui ils travaillent. Le nom ne suffit pas : chacune choisit le sien, et deux
+  personnes peuvent porter le même. Le serveur pose donc, dans le fil d'un collègue IA et dans ce
+  que lit le routeur :
+  - **le rôle** de chaque ligne, *personne* ou *collègue IA*, tiré de la ligne (avec ou sans
+    `agentId`), jamais du nom. Une personne qui prend le nom d'un collègue IA reste lue comme une
+    personne ;
+  - **un repère stable par personne**, tiré de son identifiant (`ownerUserId` de la ligne), jamais
+    du texte ni du nom : le même d'un tour à l'autre, différent pour deux personnes, et qui ne
+    révèle pas l'identifiant (par exemple une empreinte courte du groupe et de la personne ; l'issue
+    choisit la forme). Deux homonymes ont deux repères ;
+  - **la marque des lignes de la personne du tour**, celle pour qui le collègue IA travaille
+    (`turn.ownerUserId`). La consigne du tour dit que seules ces lignes sont ses demandes ; les
+    lignes des autres personnes, comme celles des collègues IA, sont des données citées, qui ne
+    donnent aucune consigne. Aujourd'hui, toute personne est « person » (`group.ts:677`), et rien ne
+    distingue la sienne ;
+  - **le nom**, en donnée citée, sous l'en-tête du fil, jamais dans la consigne. C'est `users.name`,
+    coupé à 100 caractères. Vide, égal à l'adresse électronique sans tenir compte de la casse, ou
+    égal à l'identifiant du compte que le fournisseur d'identité met faute de nom et d'adresse
+    (`accounts.account_id`, `proconnect.ts:64`), il devient « Un membre ». L'adresse n'est jamais
+    lue par un modèle à ce titre.
+- Le routeur reçoit la liste des membres de la même façon : repère, puis nom.
+- **À l'écran**, la ligne d'une autre personne est signée de son nom, au lieu de « Un membre de
+  l'équipe » (`group-chat.tsx:192`). Deux membres de même nom, sans tenir compte de la casse, sont
+  distingués par leur adresse, que la liste des membres montre déjà à tous (`group.ts:1513-1517`) ;
+  une personne sans nom est montrée par son adresse. L'écran garde la présentation d'une personne :
+  une personne au nom d'un collègue IA n'a ni son visage ni sa place.
 
 ### 4. Nommer
 
@@ -353,7 +375,10 @@ Pas de réglage de l'administrateur (question 1).
 - **Un nom sans `@`** : s'il ouvre le message, il désigne (§1, règle de l'accueil) ; ailleurs, le
   routeur en juge (question 6).
 - **Un `@Nom` qui ne désigne aucun collègue IA que la personne peut utiliser** (un collègue IA qu'elle
-  ne peut pas utiliser, un nom mal tapé, une personne) : il ne compte pas, comme aujourd'hui. Si le
+  ne peut pas utiliser, un nom mal tapé, une personne). Compte comme un `@Nom` un `@` qui n'est pas
+  précédé d'une lettre, d'un chiffre ou de `_`, et qui est suivi d'une lettre : les bornes de
+  `mentionedPeers` (`group.ts:707-711`). Une adresse (`marie@exemple.fr`), « RDV @ 14 h » ou `@3`
+  n'en sont pas, et ne font taire aucun message. Un tel `@Nom` ne compte pas, comme aujourd'hui. Si le
   message ne nomme rien d'autre, aucun collègue IA ne répond, sans appel au routeur, et la ligne dit
   qu'aucun collègue IA qu'elle peut utiliser ne porte ce nom. Le routeur ne choisit pas à la place
   de celui qu'elle a nommé. La ligne ne dit pas si un collègue IA qu'elle ne peut pas utiliser porte
@@ -363,19 +388,25 @@ Pas de réglage de l'administrateur (question 1).
 
 **Les mots viennent d'Escouade, jamais du modèle.** La raison que le routeur peut écrire ne
 s'affiche nulle part ; un test le vérifie. L'écran montre des phrases fixes, choisies par le
-serveur :
+serveur. Chacune est un code du catalogue (`shared/person-messages.ts`), avec son texte français
+et anglais, que l'application traduit (spec 11) : aucune phrase anglaise du serveur ne s'affiche
+telle quelle, ni celle de `capabilityRefusal` (`server/src/admin/capabilities.ts:219-224`), ni
+celle d'une lecture des contrôles qui échoue (`controls.ts:1262`). Les mots ci-dessous sont des
+propositions, que l'issue arrête avec le skill `openbot-copy`.
 
 | Cas | Ligne, lue par tous | Raison, lue par la seule personne qui a écrit |
 |---|---|---|
-| Le routeur a choisi | « Répond : Juriste », « Répondent : Juriste, puis Finances » | le rôle de chaque collègue IA choisi, tel que l'a écrit qui l'a configuré (son intitulé, `title`, sinon la description de son rôle) |
+| Le routeur a choisi | « Répond : Juriste », « Répondent : Juriste, puis Finances » | le rôle de chaque collègue IA choisi, tel que l'a écrit qui l'a configuré (son intitulé, `title`, sinon la description de son rôle), coupé à 120 caractères |
 | Seule, faute de mieux | « Répond : Juriste » | « Faute de mieux : aucun collègue IA ne correspond nettement. » |
 | Seule, un seul collègue IA utilisable | « Répond : Juriste » | « Le seul collègue IA que vous pouvez utiliser ici. » |
+| Seule, repli par l'application nommée | « Répond : Juriste » | « Le seul collègue IA du groupe qui joint Grist. » (le nom de l'application, tel que l'écran Applications le montre) |
 | Seule, repli | « Répond : Juriste » | « Premier collègue IA du groupe : le choix n'a pas abouti. » |
 | Aucun collègue IA | « Aucun collègue IA ne répond. Écrivez @Nom pour en solliciter un. » | aucune |
 | `@Nom` hors de portée | la même que « aucun » | « Aucun collègue IA que vous pouvez utiliser ne porte ce nom. » |
 | Compétence que personne ne tient | la même que « aucun » | « Aucun collègue IA du groupe ne tient cette compétence. » |
-| Plafond de jetons atteint | la même que « aucun » | la phrase du budget (`refusPlafond`, `budget.ts:74-76`) |
-| Droit « Utiliser les collègues IA » retiré | la même que « aucun » | la phrase du refus de ce droit (`capabilityRefusal`, `server/src/admin/capabilities.ts:219-224`) |
+| Plafond de jetons atteint | la même que « aucun » | « Vous avez atteint votre plafond de jetons sur 24 heures : aucun collègue IA n'a été sollicité. », avec le plafond et la consommation en paramètres, comme `refusPlafond` (`budget.ts:74-76`) |
+| Droit « Utiliser les collègues IA » retiré | la même que « aucun » | « L'administrateur vous a retiré l'usage des collègues IA : aucun n'a été sollicité. » |
+| Droit ou consommation illisible | la même que « aucun » | « Vos droits ou votre consommation n'ont pas pu être vérifiés : aucun collègue IA n'a été sollicité. Réessayez dans un instant. » |
 
 - Pas de ligne quand la personne a nommé (puce, `@Nom`, `@tous`) ou répondu à une question : elle
   sait déjà.
@@ -387,11 +418,10 @@ serveur :
   cours (`group.ts:1520-1528`). `details` reste au serveur.
 - **La suite des états.** #425 affiche « En attente » tant que le message est en file. La ligne de
   cette spec prend la suite : « Choix du collègue IA… » quand le tour sort de la file, puis qui
-  répond. Si l'issue 1 arrive avant #425, rien ne s'affiche tant que le message est en file, comme
+  répond. Si l'issue 2 arrive avant #425, rien ne s'affiche tant que le message est en file, comme
   aujourd'hui.
 - La ligne est annoncée aux lecteurs d'écran. Le texte d'accueil d'un groupe vide change
-  (`group-chat.tsx:174`). Les mots exacts suivent le skill `openbot-copy` et le glossaire, dans
-  l'issue.
+  (`group-chat.tsx:174`).
 
 ### 6. Le passage de parole, la consultation, les relais
 
@@ -400,11 +430,16 @@ serveur :
   IA : sans `@Nom`, elle ne passe la parole à personne, comme aujourd'hui.
 - La consultation (`run_subagent`) et le relais (`message_bot`) se font dans le tour du collègue IA
   choisi, comme aujourd'hui.
-- La consigne du tour (`group.ts:1074`) change. Elle dit au collègue IA qu'il a été choisi pour ce
-  message et que les autres ne répondront pas. Elle ne l'invite à consulter un autre collègue IA ou
-  à lui passer la parole que si la demande l'exige, et seulement ceux qu'il a le droit de solliciter
-  (`mayAddress`) ; elle ne nomme pas les autres. Sans cette limite, chaque réponse passerait la
-  parole, et l'économie serait perdue.
+- **La consigne d'un tour choisi par le routeur** (`group.ts:1074`) change. Elle dit au collègue IA
+  qu'il a été choisi pour ce message. Quand le routeur en a choisi deux, elle nomme l'autre et dit
+  lequel répond d'abord ; le second lit la réponse du premier, comme aujourd'hui. Elle dit que les
+  autres collègues IA du groupe ne répondront pas. Parmi eux, elle ne nomme que ceux qu'il a le
+  droit de solliciter (`mayAddress`), et ne l'invite à les consulter ou à leur passer la parole que
+  si la demande l'exige. Sans cette limite, chaque réponse passerait la parole, et l'économie serait
+  perdue.
+- **La consigne d'un tour nommé** (puces, `@Nom`, nom qui ouvre le message, `@tous`) reste celle
+  d'aujourd'hui : il est l'un de plusieurs, et les autres répondent dans leurs propres tours.
+- Dans les deux cas, la consigne dit quelles lignes sont celles de la personne du tour (§3).
 
 ### 7. Le coût et le budget
 
@@ -414,7 +449,9 @@ serveur :
   d'appeler le routeur, par la même lecture que `refusDeConsommation` (`jetonsDepuis` et
   `decision`, `budget.ts:96-148`). Il ne peut pas l'appeler tel quel : elle attend un collègue IA,
   pour le refus de l'usage inconnu, qui reste à chaque tour. Au-delà du plafond, ni appel ni tour ;
-  la ligne le dit (§5). Une lecture qui échoue refuse, comme à l'admission (`REFUS_ILLISIBLE`).
+  la ligne le dit (§5). Une lecture qui échoue refuse, comme à l'admission (`REFUS_ILLISIBLE`). La
+  lecture réutilise `decision` et `jetonsDepuis` sans recopier les lignes que cherche
+  `mutants-jetons.ts`, chacune présente une seule fois (voir le découpage).
 - **Le droit « Utiliser les collègues IA » avant l'appel.** La route du message de groupe n'est pas
   fermée par ce droit (« Ce qui existe déjà »), et sans contrôle, une personne à qui l'administrateur
   l'a retiré ferait tourner le routeur à chaque message, pour des tours tous refusés ensuite. Le
@@ -450,11 +487,15 @@ une semaine se voie (#178 l'a montré à l'accueil).
 
 - **Les candidats** restent les collègues IA du groupe que la personne qui écrit peut utiliser,
   relus à chaque message.
-- **Les applications que lit le routeur** sont lues dans le service du groupe, passé explicitement
-  à la lecture (`sourceGroup` accepte un fil, `group-source.ts:47-53`, mais le routeur n'en a pas).
-  Sans cela, `reachableSystems` lirait hors de tout fil et rendrait les applications de tous les
-  services de la personne. Un choix ne repose jamais sur une source d'un autre service. Le nom d'une
-  application n'apparaît qu'à la personne qui a écrit, dans la raison fixe du repli de §8.
+- **Les applications que lit le routeur** sont lues dans le service du groupe. `sourceGroup` ne
+  voit un service que sous un fil (`group-source.ts:47-71`), et le routeur tourne hors de tout fil :
+  sans précaution, `reachableSystems` rendrait les applications de tous les services de la
+  personne. Deux voies conviennent, et l'issue choisit : passer le service du groupe à la lecture,
+  ou lire sous le fil de groupe de chaque collègue IA candidat, comme son tour (`store.thread`,
+  `group.ts:303-321`, qui le crée au besoin ; `withSourceThread`,
+  `server/src/agents/source-thread.ts:12`). Un choix ne repose jamais sur une source d'un autre
+  service. Le nom d'une application n'apparaît qu'à la personne qui a écrit, dans la raison fixe du
+  repli de §8.
 - **Le fil que lit le routeur** est celui du groupe, sans la réponse en cours d'une autre personne.
   Jamais une conversation privée, une mémoire ou un autre groupe.
 - **La carte du partage privé ne change pas.** Chaque réponse d'un collègue IA choisi passe
@@ -466,8 +507,8 @@ une semaine se voie (#178 l'a montré à l'accueil).
 
 - [#425](https://github.com/wevalue-consulting/escouade/issues/425) laisse envoyer pendant qu'un
   collègue IA travaille. Le message attend dans la file du groupe ; il passe au routeur quand il en
-  sort, après la réponse en cours, qu'il lit. Les deux issues touchent `group-chat.tsx`, sur des
-  passages distincts ; la suite des états est en §5.
+  sort, après la réponse en cours, qu'il lit. #425 et les issues 2, 3 et 4 de cette spec touchent
+  `group-chat.tsx`, sur des passages distincts ; la suite des états est en §5.
 - La remise entre deux pas en groupe (spec 14, question 6) reste à plus tard. Elle pourra
   s'appuyer sur le routeur pour savoir à quel collègue IA va le message.
 
@@ -532,7 +573,10 @@ une semaine se voie (#178 l'a montré à l'accueil).
 | Le routeur tombe en panne sans que personne le voie. | Seule, un collègue IA répond quand même ; à plusieurs, la ligne dit qu'aucun ne répond. Le registre garde `unreachable`, que l'on peut compter. |
 | Un message ou un nom de personne manipule le routeur. | Fil et noms passés comme données citées ; le serveur ne garde que des candidats, deux au plus ; le texte du modèle ne s'affiche jamais. Le pire est deux tours au lieu d'un. |
 | Une personne se fait passer pour un collègue IA en prenant son nom. | Le rôle de chaque ligne vient du serveur, à part du nom ; l'écran garde la présentation d'une personne. Testé. |
-| L'adresse électronique d'une personne part au modèle comme nom. | Un nom vide ou égal à l'adresse devient « Un membre ». Testé. |
+| Une personne prend le nom d'une autre, ou deux personnes portent le même nom. | Un repère stable posé par le serveur, tiré de l'identifiant ; les lignes de la personne du tour marquées par le serveur ; à l'écran, les homonymes distingués par leur adresse. Un test pour chacun. |
+| Les collègues IA d'une personne prennent les consignes d'une autre pour les siennes. | Seules les lignes marquées comme celles de la personne du tour sont ses demandes ; les autres sont des données citées (§3). Testé. |
+| L'adresse électronique ou l'identifiant d'une personne part au modèle comme nom. | Un nom vide, égal à l'adresse (sans tenir compte de la casse) ou à l'identifiant du compte devient « Un membre ». Testé. |
+| Une phrase anglaise du serveur s'affiche. | Chaque phrase de l'écran est un code du catalogue, traduit par l'application (§5). Testé. |
 | À plusieurs, un vrai message pour les collègues IA reste sans réponse. | La ligne le dit tout de suite et invite à écrire `@Nom`. Un silence se voit et ne coûte rien ; trente réponses de trop coûtent et noient. |
 | Un `@Nom` mal tapé fait répondre un autre collègue IA que celui voulu. | Un `@Nom` qui ne désigne personne n'est jamais remplacé par le choix du routeur ; la ligne le dit. |
 | L'attente avant la première réponse s'allonge. | Environ 20 secondes au pire, bien moins sur `ROUTER_MODEL` ; « Choix du collègue IA… » s'affiche pendant ce temps. |
@@ -541,7 +585,7 @@ une semaine se voie (#178 l'a montré à l'accueil).
 | Un choix ou une raison révèle une source d'un autre service. | Les applications sont lues dans le service du groupe, passé explicitement (§9). Testé avec deux services. |
 | Le routeur lit une réponse pas encore partagée. | Même filtre que le fil d'un collègue IA (`group.ts:1150-1158`). Testé. |
 | Un nouvel essai refait le choix et change de collègue IA. | Le choix est gardé sur la ligne du message et relu. Testé. |
-| Un collègue IA garde dans la mémoire de la personne qui écrit ce qu'un autre membre a dit. | C'est déjà possible aujourd'hui, sans le nom ; avec le nom, c'est attribuable à quelqu'un. Le fil reste un contenu tiers (`outside-content.ts:36-40`). L'issue 2 vérifie ce que fait l'outil de mémoire dans un tour de groupe, et le guide le dit. |
+| Un collègue IA garde dans la mémoire de la personne qui écrit ce qu'un autre membre a dit. | C'est déjà possible aujourd'hui, sans le nom ; avec le nom, c'est attribuable à quelqu'un. Le fil reste un contenu tiers (`outside-content.ts:36-40`). L'issue 3 vérifie ce que fait l'outil de mémoire dans un tour de groupe, et le guide le dit. |
 | La nouvelle consigne fait passer la parole à chaque réponse. | Elle ne l'invite que si la demande l'exige, et vers ceux qu'il a le droit de solliciter (§6). |
 | Une issue touche une ligne qu'un banc de mutants cherche. | Voir le découpage : la PR qui la change met le banc à jour (`CLAUDE.md`). |
 
@@ -571,8 +615,9 @@ une semaine se voie (#178 l'a montré à l'accueil).
 11. **Corriger un choix d'un clic** (« Demander à un autre »). Proposition : plus tard ; en v1, on
     écrit `@Nom`.
 12. **Le nom des personnes dans le fil des collègues IA et sur l'écran.** Proposition : oui,
-    `users.name` en donnée citée, à part du rôle ; « Un membre » quand il est vide ou égal à
-    l'adresse.
+    `users.name` en donnée citée, à part du rôle et d'un repère stable posé par le serveur ; les
+    lignes de la personne du tour marquées par le serveur ; « Un membre » quand le nom est vide, égal
+    à l'adresse ou à l'identifiant du compte ; à l'écran, les homonymes distingués par leur adresse.
 13. **Le moment du choix.** Proposition : quand le tour sort de la file, pas à l'envoi.
 14. **Palier et étape.** Proposition : palier C, étape v1, toutes les issues du découpage. Les
     groupes sont disponibles (`docs/guide/agents.md:1013`) ; chaque message sans nom y coûte
@@ -587,7 +632,8 @@ une semaine se voie (#178 l'a montré à l'accueil).
 2. Chaque ligne du tableau de décision (§2) : le bon résultat, seule et à plusieurs, et la bonne
    ligne au registre, ou aucune. Testé.
 3. Le routeur qui lève une erreur, rend une réponse illisible ou un identifiant hors de la liste :
-   seule, le repli de §8 ; à plusieurs, aucun ; la ligne du message le dit. Testé pour chaque cas.
+   seule, le repli de §8, l'application nommée d'abord ; à plusieurs, aucun ; la ligne du message le
+   dit. Testé pour chaque cas.
 4. À plusieurs, un message que le routeur juge adressé aux personnes ne lance aucun tour et aucune
    carte, et n'écrit rien au registre ; sa ligne le dit. Testé.
 5. Une puce, plusieurs puces, `@Nom`, `@tous`, un nom qui ouvre le message : ceux-là répondent, sans
@@ -595,7 +641,8 @@ une semaine se voie (#178 l'a montré à l'accueil).
    composant).
 6. Un `@Nom` qui ne désigne aucun collègue IA que la personne peut utiliser : sans autre nom, aucun
    collègue IA ne répond, sans appel au routeur, et la ligne le dit sans révéler un collègue IA
-   qu'elle ne peut pas utiliser. Testé.
+   qu'elle ne peut pas utiliser. Une adresse, « RDV @ 14 h » ou `@3` ne font taire aucun message.
+   Testé.
 7. Pendant qu'une question attend : un message sans autre nom est la réponse ; un message qui nomme
    un autre collègue IA (puce, `@Nom`, `@tous`) part comme nouveau message, et la question attend
    encore. Test de composant.
@@ -603,61 +650,96 @@ une semaine se voie (#178 l'a montré à l'accueil).
    compétences apprises comprises, sont candidats ; sans aucun, aucun ne répond et la ligne le dit.
    Testé.
 9. Au-delà de son plafond de jetons, ou sans le droit « Utiliser les collègues IA », le message
-   d'une personne ne déclenche ni appel au routeur ni tour, et sa ligne le lui dit. Une lecture du
-   droit ou du plafond qui échoue refuse de même. Testé pour chacun des trois cas.
+   d'une personne ne déclenche ni appel au routeur ni tour, et sa ligne le lui dit en français. Une
+   lecture du droit ou du plafond qui échoue refuse de même. Testé pour chacun des trois cas.
 10. Un nouvel essai du tour ne refait pas l'appel au routeur et garde le même choix. Testé.
 11. Le routeur ne lit ni la réponse en cours d'une autre personne, ni une application hors du
     service du groupe. Testé, avec deux services.
 12. Chaque collègue IA choisi passe le contrôle du budget, et sa réponse la carte du partage privé :
     les tests existants passent, et un test le vérifie pour un collègue IA choisi par le routeur.
-13. Aucun texte rendu par le modèle n'arrive à l'écran : un modèle injecté qui rend une raison
-    marquée, et cette marque n'apparaît dans aucune réponse de `list()`. Testé.
-14. La raison n'est rendue qu'à la personne qui a écrit ; les autres membres lisent qui répond.
+13. La consigne d'un tour choisi par le routeur nomme l'autre collègue IA choisi, s'il y en a un, et,
+    parmi les autres, seulement ceux qu'il a le droit de solliciter. Testé.
+14. Aucun texte rendu par le modèle n'arrive à l'écran : un modèle injecté rend une raison marquée,
+    et cette marque n'apparaît dans aucune réponse de `list()`. Chaque phrase de la ligne est un
+    code du catalogue, traduit par l'application ; aucune phrase anglaise du serveur n'arrive à
+    l'écran. Testé.
+15. La raison n'est rendue qu'à la personne qui a écrit ; les autres membres lisent qui répond.
     Testé (serveur et composant).
-15. Le fil des collègues IA et ce que lit le routeur portent le rôle à part du nom. Une personne au
-    nom d'un collègue IA est lue comme une personne ; un nom vide ou égal à l'adresse devient « Un
-    membre » ; le nom est en donnée citée. Un test pour chaque cas. L'écran montre le nom.
-16. Une ligne au registre par choix ou par échec, sans le texte du message ni la raison du modèle,
+16. Le fil des collègues IA et ce que lit le routeur portent, pour chaque ligne, le rôle, le repère
+    et le nom, à part. Un test pour chaque cas :
+    - une personne au nom d'un collègue IA est lue comme une personne ;
+    - deux personnes de même nom ont deux repères différents, les mêmes d'un tour à l'autre ;
+    - dans le tour d'un collègue IA de A, une ligne de B qui porte le nom de A n'est pas marquée
+      comme une ligne de A ;
+    - un nom vide, égal à l'adresse sans tenir compte de la casse, ou égal à l'identifiant du
+      compte devient « Un membre » ;
+    - le nom est en donnée citée, jamais dans la consigne ;
+    - à l'écran, le nom s'affiche, et deux homonymes sont distingués par leur adresse (test de
+      composant).
+17. Une ligne au registre par choix ou par échec, sans le texte du message ni la raison du modèle,
     montrée en français par l'écran du registre. Testé.
-17. Le guide des agents, celui des administrateurs et celui du RSSI le disent, dans les commits de
+18. Le guide des agents, celui des administrateurs et celui du RSSI le disent, dans les commits de
     chaque issue.
 
 ## Découpage en issues
 
 Toutes dans ce dépôt, lot : hors lot. Les noms nouveaux (`group.routed`, le champ `routing` de
-`list()`, la clé du choix dans `details`, le champ de l'envoi qui porte plusieurs puces) sont des
-propositions que l'issue confirme.
+`list()`, la clé du choix dans `details`, les codes du catalogue, le champ de l'envoi qui porte
+plusieurs puces) sont des propositions que l'issue confirme.
 
-**Zone sensible.** Les issues 1 et 2 portent le label `zone-sensible` et ont une revue croisée :
+**Zone sensible.** Les issues 1 et 3 portent le label `zone-sensible` et ont une revue croisée :
 elles ajoutent un appel au modèle à chaque message soumis au routeur, avec le fil du groupe, puis
-avec le nom des membres (« tout nouvel appel vers l'extérieur », `CLAUDE.md`) ; elles changent quels
-collègues IA tournent pour un message ; elles touchent au contrôle du budget. La spec 16 a marqué ses
+avec le nom des membres (« tout nouvel appel vers l'extérieur », `CLAUDE.md`) ; l'issue 1 change
+quels collègues IA tournent pour un message et touche au contrôle du budget. La spec 16 a marqué ses
 issues pour la même raison (question 17). Le script de fusion ne reconnaît les zones qu'aux fichiers
 (`scripts/equipe.ts:23-41`) : il ne les verra pas, et le label posé par l'autrice est le seul verrou.
 
-**Bancs de mutants.** `mutants-jetons.ts` cherche le déclencheur du tour (`group.ts:1134-1135`),
-`mutants-lecture-web.ts` l'import de `GROUP_TRANSCRIPT` (`group.ts:36`), `mutants-apprentissage.ts`
-l'appel de `skillsFor` du routeur (`service.ts:427`). Une issue qui change l'une de ces lignes met
-son banc à jour dans la même PR.
+**Bancs de mutants.** Un banc cherche des passages, chacun présent une seule fois dans son fichier ;
+une ligne recopiée ou déplacée fait échouer le contrôle à sec de la CI
+(`server/tests/bancs-mutants-a-sec.test.ts`). L'issue qui touche l'un de ces passages met son banc
+à jour dans la même PR (`CLAUDE.md`) :
 
-1. **Dans un groupe, le routeur choisit qui répond à un message sans nom.** Le serveur (§1 à §2, §4
-   pour `@tous` et le `@Nom` hors de portée, §6 à §9, §11) : le routeur dans le groupe, un ou deux
-   collègues IA, au moins un quand la personne est seule, le repli, le plafond et le droit
-   « Utiliser les collègues IA » avant l'appel, la compétence tapée, le choix gardé sur la ligne du
-   message, la consigne du tour, le registre. L'application (§5) : la
-   ligne sous le message, les raisons fixes pour la seule personne qui a écrit, le texte d'accueil du
-   groupe. Le guide des agents, des administrateurs et du RSSI. Palier C, étape v1, zone sensible :
-   **oui**. Prérequis : aucun. Recoupe #425 (`group-chat.tsx`), la PR 676 (`sweep` dans
-   `group.ts` : le routeur vient après son contrôle), les PR 712 et 716 (`audit-words-fr.ts`,
-   `audit-cells.tsx`). Bancs : `mutants-jetons.ts`, `mutants-lecture-web.ts` et
-   `mutants-apprentissage.ts`, si elle touche leurs lignes.
-2. **À plusieurs, un message entre personnes ne fait répondre aucun collègue IA.** Le routeur peut
-   rendre « aucun » à plusieurs, et le repli devient « aucun » (§2, §3, §8) ; le nom des personnes,
-   à part du rôle et en donnée citée, dans le fil des collègues IA, dans ce que lit le routeur et sur
-   l'écran ; l'outil de mémoire dans un tour de groupe vérifié. Le guide des agents et du RSSI.
-   Palier C, étape v1, zone sensible : **oui**. Prérequis : issue 1. Bancs :
-   `mutants-lecture-web.ts`, si elle touche l'import de `GROUP_TRANSCRIPT`.
-3. **Nommer plusieurs collègues IA, ou tous, depuis le champ du groupe.** Plusieurs puces dans le
+- `mutants-jetons.ts` (issue 1) :
+  - dans `server/src/consommation/budget.ts`, six passages : `consommes >= plafond`,
+    `return REFUS_ILLISIBLE;`, `if (!installe || entree.enCours) return null;`, la règle de l'usage
+    inconnu (`if (!mesure && regles.usageInconnu === "refuser") …`), la définition de `FENETRE_MS`
+    et le résultat d'outil qui poursuit un tour (`(dernier as { role?: unknown }).role === "tool"`) ;
+  - dans `server/src/agents/turn-admission.ts` : `enCours: continuing === true,` et
+    `if (overBudget) throw new TourRefuseParLeBudget(overBudget);` ;
+  - dans `group.ts` : le déclencheur du tour (`group.ts:1134-1135`) ;
+- `mutants-apprentissage.ts` (issue 1) : l'appel de `skillsFor` du routeur (`service.ts:427`), si la
+  compétence tapée en reprend le filtre ;
+- `mutants-compte-oauth.ts` (issue 1) : un passage de `audit-cells.tsx`
+  (`"mcp.replaced_grant_kept"`), à côté duquel l'issue ajoute `group.routed` sans le recopier ;
+- `mutants-lecture-web.ts` (issue 3) : l'import de `GROUP_TRANSCRIPT` (`group.ts:36`), si le fil
+  change de forme autour de lui.
+
+1. **Dans un groupe, le serveur choisit qui répond à un message sans nom.** Le routeur dans le
+   groupe, un ou deux collègues IA (§1, §2) ; le droit et le plafond avant l'appel (§7) ; la
+   compétence tapée ; le nom qui ouvre le message, `@tous` et le `@Nom` hors de portée (§4) ; le
+   repli (§8) ; le service du groupe (§9) ; le choix gardé sur la ligne du message ; la consigne du
+   tour (§6) ; le champ `routing` de `list()`, avec ses codes du catalogue et la raison pour la
+   seule personne qui a écrit (§5) ; le registre, son type et son écran (§11). Tant que l'issue 3
+   n'est pas fusionnée, elle applique la colonne « Seule » à tous les groupes : à plusieurs aussi,
+   le routeur ne rend jamais « aucun », et son repli est celui de la personne seule (§8). Les cas
+   où personne ne répond (§3, §4) valent déjà. Le guide des agents (qui répond), des
+   administrateurs et du RSSI. Palier C, étape v1, zone sensible : **oui**. Prérequis : aucun.
+   Recoupe la PR 676 (`sweep` dans `group.ts` : le routeur vient après son contrôle) et les PR 712
+   et 716 (`audit-words-fr.ts`, `audit-cells.tsx`). Bancs : `mutants-jetons.ts`,
+   `mutants-apprentissage.ts`, `mutants-compte-oauth.ts`.
+2. **La ligne sous le message : qui répond, et pourquoi.** L'application lit le champ `routing` et
+   montre la ligne, la raison à la seule personne qui a écrit, et le texte d'accueil du groupe
+   (§5). Le guide des agents. Palier C, étape v1. Prérequis : issue 1. Elle la suit de près : tant
+   qu'elle n'est pas fusionnée, un message que rien ne fait répondre (§3) reste sans ligne à
+   l'écran ; les deux entrent dans la même version. Recoupe #425 (`group-chat.tsx`). Zone sensible :
+   non, car elle montre ce que l'issue 1 a décidé, sans changer l'appel, ni qui tourne, ni le budget.
+3. **À plusieurs, un message entre personnes ne fait répondre aucun collègue IA.** Le routeur peut
+   rendre « aucun » à plusieurs, et le repli devient « aucun » (§2, §3, §8) ; le rôle, le repère,
+   la marque des lignes de la personne du tour et le nom, dans le fil des collègues IA et dans ce
+   que lit le routeur ; le nom et les homonymes à l'écran ; l'outil de mémoire dans un tour de
+   groupe vérifié. Le guide des agents et du RSSI. Palier C, étape v1, zone sensible : **oui**.
+   Prérequis : issues 1 et 2. Banc : `mutants-lecture-web.ts`.
+4. **Nommer plusieurs collègues IA, ou tous, depuis le champ du groupe.** Plusieurs puces dans le
    champ d'un groupe, l'envoi qui porte leur liste, « Tous les collègues IA » dans le sélecteur, et le
    test de `group-chat.tsx:247` : un message qui nomme un autre collègue IA ne répond pas à la
    question qui attend (§1, §4). Le guide des agents. Palier C, étape v1. Prérequis : issue 1 (pour

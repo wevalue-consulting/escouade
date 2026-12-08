@@ -188,7 +188,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   routeur de l'accueil choisit aussi qui répond dans un groupe, un message entre personnes ne fait
   répondre aucun collègue IA, et l'on nomme un, plusieurs ou tous les collègues IA. Relue par un
   agent qui ne l'avait pas écrite (4 bloquants, dont une personne qui pouvait passer pour un
-  collègue IA et un texte du modèle montré à l'écran, et 19 corrections), puis corrigée. À
+  collègue IA et un texte du modèle montré à l'écran, et 19 corrections), puis corrigée. Relue une
+  seconde fois (1 bloquant, deux personnes de même nom que rien ne distinguait, et 7 corrections),
+  puis corrigée : un repère par personne, posé par le serveur, et l'issue 1 coupée en deux. À
   confirmer par Félix.
 
 ## Gabarit
