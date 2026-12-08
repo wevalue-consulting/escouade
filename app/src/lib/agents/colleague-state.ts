@@ -26,12 +26,13 @@
  * minuteurs.
  */
 import type { Message } from "@ag-ui/core";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useState } from "react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import type { ChannelWork } from "@/lib/channels/queries";
 import { unansweredToolCalls } from "@/lib/copilot/repair-history";
+import { queryClient } from "@/query-client";
 
 /** Combien de temps « a fini » s'affiche avant le retour au repos (spec 07, question 2). */
 export const DONE_MS = 30_000;
@@ -172,23 +173,37 @@ function sameMemory(a: ColleagueMemory, b: ColleagueMemory): boolean {
  * c'est l'annonce qui la relit, et la fin d'un travail qui la fait relire. La tête n'en suit les
  * relectures que pendant qu'elle les attend : une barre latérale de lignes au repos ne se redessine
  * pas à chaque lecture de la boîte.
+ *
+ * Escouade (#540) : `inbox: false` pour un collègue IA dont l'attente d'une validation se lit
+ * ailleurs que dans la boîte (la ligne d'un groupe porte son statut `waiting`), ou qui n'en attend
+ * jamais (un spécialiste consulté rend la main au lieu de demander) : « a fini » vient alors dès la
+ * fin du travail, sans attendre une relecture de la boîte que rien ne déclencherait. La boîte est
+ * lue par le client du contexte, ou celui de l'app : une ligne d'outil dessinée sans fournisseur de
+ * requêtes, comme dans des tests, ne casse pas pour autant.
  */
 export function useColleagueState(
   signals: ColleagueSignals,
-  { doneMs = DONE_MS, settleMs = SETTLE_MS } = {},
+  { doneMs = DONE_MS, settleMs = SETTLE_MS, inbox = true } = {},
 ): ColleagueState {
   const [memory, setMemory] = useState(() => freshMemory(signals));
   // Seulement pour redessiner la tête à l'échéance : la mémoire se recalcule alors au rendu.
   const [, setWakes] = useState(0);
   const settling =
-    memory.stoppedAt !== null ||
-    (memory.working && !signals.working && !signals.waiting);
-  const readAt = useQuery({
-    ...approvalInboxOptions(),
-    enabled: false,
-    notifyOnChangeProps: settling ? ["dataUpdatedAt"] : [],
-  }).dataUpdatedAt;
-  const read = { ...signals, checkedAt: signals.checkedAt ?? readAt };
+    inbox &&
+    (memory.stoppedAt !== null ||
+      (memory.working && !signals.working && !signals.waiting));
+  const readAt = useQuery(
+    {
+      ...approvalInboxOptions(),
+      enabled: false,
+      notifyOnChangeProps: settling ? ["dataUpdatedAt"] : [],
+    },
+    useContext(QueryClientContext) ?? queryClient,
+  ).dataUpdatedAt;
+  const read = {
+    ...signals,
+    checkedAt: inbox ? (signals.checkedAt ?? readAt) : signals.checkedAt,
+  };
   const now = Date.now();
   let current = memory;
   const next = nextMemory(memory, read, now, doneMs, settleMs);

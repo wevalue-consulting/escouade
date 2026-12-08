@@ -1,0 +1,747 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import type { Message } from "@ag-ui/core";
+import {
+  CopilotChatConfigurationProvider,
+  CopilotKitProvider,
+} from "@copilotkit/react-core/v2";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { answerMessageId } from "@openbot/shared/handoff-markers";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
+import {
+  BotProfilePage,
+  PROFILE_FACE,
+} from "@/components/bot-profile/profile-page";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { GroupChat } from "@/components/channels/group-chat";
+import { SPEAKER_FACE } from "@/components/channels/speaker";
+import { CONSULTED_FACE } from "@/components/channels/subtask-step";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { approvalInboxOptions } from "@/lib/approvals";
+import { authKeys } from "@/lib/auth/queries";
+import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import {
+  ActiveBotProvider,
+  channelAgentId,
+  useActiveBot,
+} from "@/lib/copilot/active-bot";
+import { deliveryKey } from "@/lib/delivery";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { type GroupMessage, groupKeys } from "@/lib/groups";
+import { setLocale } from "@/lib/i18n";
+import { sharedUseKeys } from "@/lib/plugins/shared-use";
+import { teamBotKeys } from "@/lib/team-bots";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * Escouade (#540) : la présence du collègue IA. Sa tête (28 px) et son nom devant chacune de ses
+ * réponses, en tête-à-tête comme en groupe, une tête qui suit le tour (réfléchit, travaille, a fini),
+ * la tête de chaque spécialiste consulté sur la ligne de la consultation (20 px), et sa page qui
+ * s'ouvre sur lui (80 px). Le « Terminé quand » de l'issue, point par point :
+ *
+ * - en tête-à-tête comme en groupe, chaque réponse dit qui répond ;
+ * - la tête montre la réflexion et la consultation ;
+ * - le profil s'ouvre sur le collègue.
+ *
+ * Les vrais composants, en français ; seul `fetch` est simulé, comme le serveur y répond.
+ */
+
+type Profil = { id: string; name: string; avatarSeed: string };
+const REDACTION: Profil = {
+  id: "redaction",
+  name: "Rédaction",
+  avatarSeed: "tete-03",
+};
+const VEILLE: Profil = { id: "veille", name: "Veille", avatarSeed: "tete-05" };
+const SUBVENTIONS: Profil = {
+  id: "subventions",
+  name: "Subventions",
+  avatarSeed: "tete-04",
+};
+const CHEF = "chef-equipe";
+
+const GROUPE = "groupe-540";
+let groupe: GroupMessage[] = [];
+/** Le collègue IA que sert `/api/agents/<id>`, pour sa page. */
+let profil: AgentProfile | undefined;
+/** Le serveur ne répond pas encore : la page se charge. */
+let enAttente = false;
+
+const originalFetch = globalThis.fetch;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  setLocale("fr");
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      if (enAttente) return new Promise<Response>(() => {});
+      const path = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+        "http://localhost",
+      ).pathname;
+      if (path === "/api/me")
+        return Response.json({
+          user: { id: "moi", role: "user", email: "moi@exemple.test" },
+        });
+      if (path === "/api/agents")
+        return Response.json({ agents: [REDACTION, VEILLE, SUBVENTIONS] });
+      if (profil && path === `/api/agents/${profil.id}`)
+        return Response.json({ agent: profil });
+      if (path === `/api/groups/${GROUPE}`)
+        return Response.json({
+          service: null,
+          readOnly: false,
+          bots: [REDACTION, VEILLE, SUBVENTIONS].map(({ id, name }) => ({
+            id,
+            name,
+          })),
+          people: [
+            {
+              userId: "moi",
+              email: "moi@exemple.test",
+              name: null,
+              creator: true,
+            },
+          ],
+          messages: groupe,
+        });
+      if (path === "/api/approvals")
+        return Response.json({
+          enabled: true,
+          requests: [],
+          rules: [],
+          teamRules: [],
+          questions: [],
+        });
+      if (path.startsWith("/api/channels"))
+        return Response.json({ channels: [], nextCursor: null });
+      return Response.json({ error: "non servi" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  groupe = [];
+  profil = undefined;
+  enAttente = false;
+});
+
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  setLocale("en");
+  GlobalRegistrator.unregister();
+});
+
+function client() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+/**
+ * L'écran sous un routeur (la carte d'une consultation rendue porte un lien, la page d'un collègue
+ * IA aussi), monté une fois : ce qui change ensuite passe par `changer`, pour que la tête garde ce
+ * qu'elle sait du tour.
+ */
+function dessiner(queryClient: QueryClient, ui: () => ReactNode) {
+  const racine = createRootRoute({
+    component: () => (
+      <ActiveBotProvider>
+        <Ecran />
+        {ui()}
+        <Outlet />
+      </ActiveBotProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: racine.addChildren([
+      createRoute({
+        getParentRoute: () => racine,
+        path: "/channel/new",
+        component: () => null,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <RouterProvider router={router as never} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+}
+
+/** Le collègue IA de la conversation, déclaré à l'app comme `channel-chat.tsx` le fait. */
+function Ecran() {
+  useActiveBot(CHEF);
+  return null;
+}
+
+type Tour = { busy: boolean; messages: Message[] };
+let changer: (tour: Tour) => void = () => {};
+
+/** Le fil d'une conversation en tête-à-tête avec Rédaction, dont le tour change sous les yeux. */
+function Fil({ depart }: { depart: Tour }) {
+  const [tour, setTour] = useState(depart);
+  changer = setTour;
+  return (
+    <CopilotChatConfigurationProvider
+      agentId={channelAgentId("conversation-540")}
+      threadId="fil-540"
+    >
+      <ChatTranscript
+        busy={tour.busy}
+        messages={tour.messages}
+        restoring={false}
+        speaker={REDACTION}
+        threadId="fil-540"
+      />
+    </CopilotChatConfigurationProvider>
+  );
+}
+
+const user = (id: string, content: string): Message => ({
+  id,
+  role: "user",
+  content,
+});
+const assistant = (id: string, content: string): Message => ({
+  id,
+  role: "assistant",
+  content,
+});
+const appel = (id: string): Message => ({
+  id: `appel-${id}`,
+  role: "assistant",
+  content: "",
+  toolCalls: [
+    {
+      id,
+      type: "function",
+      function: {
+        name: "computer_navigate",
+        arguments: '{"url":"https://deliberations.exemple.fr/"}',
+      },
+    },
+  ],
+});
+const resultat = (id: string): Message => ({
+  id: `resultat-${id}`,
+  role: "tool",
+  toolCallId: id,
+  content: JSON.stringify("La page des délibérations est ouverte."),
+});
+
+/** L'en-tête de qui répond, sur la ligne du fil qui porte ce texte. */
+function enTeteDe(view: ReturnType<typeof render>, texte: string) {
+  const ligne = view
+    .getByText(texte)
+    .closest('[data-slot="message-scroller-item"]') as HTMLElement;
+  return ligne.querySelector('[data-slot="speaker"]') as HTMLElement | null;
+}
+
+/** Une tête : son état, sa taille, et qu'elle est cachée aux lecteurs d'écran. */
+function tete(dans: Element) {
+  const face = dans.querySelector("[data-colleague-state]") as HTMLElement;
+  return {
+    etat: face.getAttribute("data-colleague-state"),
+    taille: face.style.width,
+    cachee: face.closest('[aria-hidden="true"]') !== null,
+  };
+}
+
+/** La boîte des validations relue, sans carte : la fin d'un tour la fait relire. */
+async function boiteRelue(queryClient: QueryClient) {
+  // Relue après la fin du tour, pas dans la même milliseconde.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  act(() => {
+    queryClient.setQueryData(approvalInboxOptions().queryKey, {
+      enabled: true,
+      requests: [],
+      rules: [],
+      teamRules: [],
+      questions: [],
+    });
+  });
+}
+
+describe("en tête-à-tête, chaque réponse dit qui répond", () => {
+  test("la tête et le nom devant chaque réponse ; ceux d'un autre collègue IA devant la sienne", async () => {
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      REDACTION,
+      VEILLE,
+    ] as AgentProfile[]);
+    const depart: Tour = {
+      busy: false,
+      messages: [
+        user("u1", "Résume la délibération du 3 mars."),
+        assistant("a1", "Le conseil a voté le budget."),
+        user("u2", "Demande à Veille ce qui a changé."),
+        assistant("a2", "Je pose la question à Veille."),
+        assistant(
+          answerMessageId(VEILLE.id, "run-1"),
+          "Un décret de 2025 a changé les seuils.",
+        ),
+        assistant("a3", "Veille a répondu : les seuils ont changé."),
+      ],
+    };
+    const view = dessiner(queryClient, () => <Fil depart={depart} />);
+    await view.findByText("Le conseil a voté le budget.");
+
+    for (const reponse of [
+      "Le conseil a voté le budget.",
+      "Je pose la question à Veille.",
+      "Veille a répondu : les seuils ont changé.",
+    ]) {
+      const enTete = enTeteDe(view, reponse) as HTMLElement;
+      expect(enTete.textContent).toBe(REDACTION.name);
+      // Au-dessus de la réponse, sur sa ligne.
+      expect(
+        enTete.compareDocumentPosition(view.getByText(reponse)) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(tete(enTete)).toEqual({
+        etat: "idle",
+        taille: `${SPEAKER_FACE}px`,
+        cachee: true,
+      });
+    }
+
+    // La réponse de Veille, sous sa tête et son nom à elle, sur une ligne au-dessus de sa réponse.
+    const veille = await waitFor(() => {
+      const enTete = enTeteDe(view, "Un décret de 2025 a changé les seuils.");
+      expect(enTete?.textContent).toBe(VEILLE.name);
+      return enTete as HTMLElement;
+    });
+    expect(tete(veille).taille).toBe(`${SPEAKER_FACE}px`);
+    expect(veille.closest('[data-speaker="veille"]')).not.toBeNull();
+
+    // Les messages de la personne n'ont pas d'en-tête ; chaque réponse en a un, un seul.
+    expect(
+      view.container.querySelectorAll('[data-slot="speaker"]'),
+    ).toHaveLength(4);
+  });
+
+  test("les étapes et les phrases d'une même réponse ne redisent pas qui parle", async () => {
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: false,
+          messages: [
+            user("u1", "Ouvre les délibérations."),
+            appel("c1"),
+            resultat("c1"),
+            assistant("a1", "Elles sont ouvertes."),
+          ],
+        }}
+      />
+    ));
+    await view.findByText("Elles sont ouvertes.");
+    expect(
+      view.container.querySelectorAll('[data-slot="speaker"]'),
+    ).toHaveLength(1);
+    // Sur sa première ligne, l'étape, et pas sur la phrase qui la suit.
+    expect(enTeteDe(view, "Elles sont ouvertes.")).toBeNull();
+  });
+});
+
+describe("en groupe, chaque réponse dit qui répond", () => {
+  test("la tête et le nom au-dessus de chaque réponse, et la tête suit sa ligne", async () => {
+    const ligne = (
+      id: string,
+      agentId: string | null,
+      text: string,
+      status: GroupMessage["status"] = "completed",
+    ): GroupMessage => ({
+      id,
+      channelId: GROUPE,
+      ownerUserId: "moi",
+      agentId,
+      text,
+      status,
+      createdAt: new Date().toISOString(),
+    });
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:redaction", REDACTION.id, "L'ordre du jour est prêt."),
+      ligne("m-1:veille", VEILLE.id, "", "running"),
+      ligne("m-1:subventions", SUBVENTIONS.id, "", "waiting"),
+    ];
+    const queryClient = client();
+    const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
+    await view.findByText("L'ordre du jour est prêt.");
+
+    const enTete = (agentId: string) =>
+      view.container.querySelector(
+        `[data-speaker="${agentId}"] [data-slot="speaker"]`,
+      ) as HTMLElement;
+    for (const { id, name } of [REDACTION, VEILLE, SUBVENTIONS]) {
+      await waitFor(() => expect(enTete(id)?.textContent).toBe(name));
+      expect(tete(enTete(id)).taille).toBe(`${SPEAKER_FACE}px`);
+      expect(tete(enTete(id)).cachee).toBe(true);
+    }
+    expect(tete(enTete(REDACTION.id)).etat).toBe("idle");
+    expect(tete(enTete(VEILLE.id)).etat).toBe("thinking");
+    expect(tete(enTete(SUBVENTIONS.id)).etat).toBe("waiting");
+
+    // Veille a fini sous les yeux de la personne : sa tête a fini.
+    groupe = groupe.map((one) =>
+      one.agentId === VEILLE.id
+        ? { ...one, status: "completed", text: "Rien de neuf cette semaine." }
+        : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await view.findByText("Rien de neuf cette semaine.");
+    expect(tete(enTete(VEILLE.id)).etat).toBe("done");
+  });
+});
+
+/** Le résultat JSON d'une consultation, encodé une fois de plus, comme le magasin le garde. */
+function rendue(collegue: Profil, reponse: string): string {
+  return JSON.stringify(
+    JSON.stringify({
+      threadId: "55569917-dab5-85b7-81b6-84d597211f6e",
+      steps: 2,
+      colleague: { id: collegue.id, name: collegue.name },
+      answer: reponse,
+    }),
+  );
+}
+
+/** Un tour du chef d'équipe qui consulte Subventions et Veille ; leurs réponses, si elles sont là. */
+function consultation(reponses?: [string, string]): Message[] {
+  const appels = [SUBVENTIONS, VEILLE].map((collegue) => ({
+    id: `appel-${collegue.id}`,
+    collegue,
+  }));
+  return [
+    user("demande", "Où en est le dossier de subvention de Saint-Martin ?"),
+    {
+      id: "appels",
+      role: "assistant",
+      content: "",
+      toolCalls: appels.map(({ id, collegue }) => ({
+        id,
+        type: "function" as const,
+        function: {
+          name: "run_subagent",
+          arguments: JSON.stringify({
+            task: "Quels dispositifs pour l'école de Saint-Martin ?",
+            answer: "Une liste, avec les sources.",
+            colleague: collegue.id,
+          }),
+        },
+      })),
+    },
+    ...(reponses
+      ? appels.map(({ id, collegue }, rang) => ({
+          id: `resultat-${id}`,
+          role: "tool" as const,
+          toolCallId: id,
+          content: rendue(collegue, reponses[rang] ?? ""),
+        }))
+      : []),
+  ];
+}
+
+/** Le fil du chef d'équipe, sans en-tête de qui répond : seules les têtes des consultés comptent ici. */
+function FilDuChef({ depart }: { depart: Tour }) {
+  const [tour, setTour] = useState(depart);
+  changer = setTour;
+  return (
+    <CopilotChatConfigurationProvider
+      agentId={channelAgentId("conversation-du-chef")}
+      threadId="55569917-dab5-8e00-871d-f32189296876"
+    >
+      <ChatTranscript
+        busy={tour.busy}
+        messages={tour.messages}
+        restoring={false}
+      />
+    </CopilotChatConfigurationProvider>
+  );
+}
+
+describe("la tête montre la réflexion et la consultation", () => {
+  test("« Réflexion… » sous la tête qui réfléchit, la tête qui travaille pendant un outil, puis a fini", async () => {
+    const queryClient = client();
+    const demande = user("u1", "Ouvre les délibérations.");
+    const view = dessiner(queryClient, () => (
+      <Fil depart={{ busy: true, messages: [demande] }} />
+    ));
+
+    // Rien n'est encore dit : la tête et le nom au-dessus de « Réflexion… », et la tête réfléchit.
+    const reflexion = await view.findByText("Réflexion…");
+    const attente = reflexion.closest('[data-slot="thinking"]') as HTMLElement;
+    const avant = attente.querySelector('[data-slot="speaker"]') as HTMLElement;
+    expect(avant.textContent).toBe(REDACTION.name);
+    expect(avant.getAttribute("data-speaker-state")).toBe("thinking");
+    expect(tete(avant)).toEqual({
+      etat: "thinking",
+      taille: `${SPEAKER_FACE}px`,
+      cachee: true,
+    });
+
+    // Un appel d'outil attend son résultat : la tête de sa ligne travaille, et elle seule.
+    act(() => changer({ busy: true, messages: [demande, appel("c1")] }));
+    await waitFor(() =>
+      expect(
+        view.container.querySelector('[data-speaker-state="working"]'),
+      ).not.toBeNull(),
+    );
+    expect(
+      view.container.querySelectorAll('[data-slot="speaker"]'),
+    ).toHaveLength(1);
+    expect(view.queryByText("Réflexion…")).toBeNull();
+
+    // La réponse est là et le tour fini : la tête attend la relecture de la boîte des validations,
+    // puis, sans carte pour lui, elle a fini.
+    act(() =>
+      changer({
+        busy: false,
+        messages: [
+          demande,
+          appel("c1"),
+          resultat("c1"),
+          assistant("a1", "Elles sont ouvertes."),
+        ],
+      }),
+    );
+    await view.findByText("Elles sont ouvertes.");
+    const enTete = () =>
+      view.container.querySelector('[data-slot="speaker"]') as HTMLElement;
+    expect(enTete().getAttribute("data-speaker-state")).toBe("working");
+    await boiteRelue(queryClient);
+    await waitFor(() =>
+      expect(enTete().getAttribute("data-speaker-state")).toBe("done"),
+    );
+    expect(tete(enTete()).etat).toBe("done");
+  });
+
+  test("la ligne d'une consultation porte la tête de chaque spécialiste : il travaille, puis a fini", async () => {
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      SUBVENTIONS,
+      VEILLE,
+    ] as AgentProfile[]);
+    const view = dessiner(queryClient, () => (
+      <FilDuChef depart={{ busy: true, messages: consultation() }} />
+    ));
+
+    const ligne = (texte: string) =>
+      view.getByText(texte).closest("summary") as HTMLElement;
+    await view.findByText("Consulte Subventions et Veille…");
+    const enCours = ligne("Consulte Subventions et Veille…");
+    await waitFor(() =>
+      expect(enCours.querySelectorAll("[data-colleague-state]")).toHaveLength(
+        2,
+      ),
+    );
+    const tetes = () =>
+      [
+        ...ligne(
+          view.queryByText("Consulté Subventions et Veille")
+            ? "Consulté Subventions et Veille"
+            : "Consulte Subventions et Veille…",
+        ).querySelectorAll<HTMLElement>("[data-colleague-state]"),
+      ].map((face) => ({
+        nom: face.getAttribute("aria-label")?.split(",")[0],
+        etat: face.getAttribute("data-colleague-state"),
+        taille: face.style.width,
+        cachee: face.closest('[aria-hidden="true"]') !== null,
+      }));
+    expect(tetes()).toEqual(
+      [SUBVENTIONS, VEILLE].map(({ name }) => ({
+        nom: name,
+        etat: "working",
+        taille: `${CONSULTED_FACE}px`,
+        cachee: true,
+      })),
+    );
+
+    // Les deux ont rendu leur réponse sous les yeux de la personne : leurs têtes ont fini.
+    act(() =>
+      changer({
+        busy: false,
+        messages: [
+          ...consultation(["Deux dispositifs.", "Un décret de 2025."]),
+          assistant("synthese", "Deux dispositifs, et un décret à suivre."),
+        ],
+      }),
+    );
+    await view.findByText("Consulté Subventions et Veille");
+    await waitFor(() =>
+      expect(tetes().map((one) => one.etat)).toEqual(["done", "done"]),
+    );
+  });
+
+  test("une consultation rouverte plus tard montre ses spécialistes au repos", async () => {
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      SUBVENTIONS,
+      VEILLE,
+    ] as AgentProfile[]);
+    const view = dessiner(queryClient, () => (
+      <FilDuChef
+        depart={{
+          busy: false,
+          messages: [
+            ...consultation(["Deux dispositifs.", "Un décret de 2025."]),
+            assistant("synthese", "Deux dispositifs, et un décret à suivre."),
+          ],
+        }}
+      />
+    ));
+    const label = await view.findByText("Consulté Subventions et Veille");
+    const faces = (label.closest("summary") as HTMLElement).querySelectorAll(
+      "[data-colleague-state]",
+    );
+    expect(
+      [...faces].map((face) => face.getAttribute("data-colleague-state")),
+    ).toEqual(["idle", "idle"]);
+  });
+});
+
+describe("le profil s'ouvre sur le collègue", () => {
+  const LONG =
+    "Je relis les délibérations du conseil municipal, je repère les décisions qui engagent la commune, je prépare les extraits pour la préfecture et je signale les échéances à venir, jour par jour.";
+  const agent: AgentProfile = {
+    id: REDACTION.id,
+    name: REDACTION.name,
+    title: "Secrétariat du conseil",
+    roleDescription: LONG,
+    avatarSeed: REDACTION.avatarSeed,
+    visibility: "private",
+    endpoint: null,
+    builtIn: true,
+    hasAuth: false,
+    hasCallbackToken: false,
+    isolated: false,
+    isolationActive: false,
+    isolationOffReason: null,
+    hidden: false,
+    pinned: false,
+    systemOwned: false,
+    canManage: false,
+    mine: false,
+  };
+
+  function seed(queryClient: QueryClient) {
+    queryClient.setQueryData(botLifecycleKeys.activity(agent.id), {
+      inProgress: [],
+      scheduled: [],
+      completed: [],
+    });
+    queryClient.setQueryData(botLifecycleKeys.lifecycle(agent.id), {
+      paused: false,
+      notify: "all",
+    });
+    queryClient.setQueryData(approvalInboxOptions().queryKey, {
+      enabled: true,
+      requests: [],
+      rules: [],
+      teamRules: [],
+      questions: [],
+    });
+    queryClient.setQueryData(["tasks", "list"], []);
+    queryClient.setQueryData(["proactive", "suggestions"], []);
+    queryClient.setQueryData(authKeys.currentUser(), {
+      id: "moi",
+      email: "moi@exemple.test",
+      role: "user",
+    });
+    queryClient.setQueryData(teamBotKeys.all, { teamBots: [] });
+    queryClient.setQueryData(deploymentKeys.capabilities(), {
+      edition: "team",
+    });
+    queryClient.setQueryData(deliveryKey, { available: [], bindings: [] });
+    queryClient.setQueryData(sharedUseKeys.bot(agent.id), { apps: [] });
+  }
+
+  test("sa tête (80 px) au-dessus de son nom, puis ce qu'il fait, en entier, avant ses réglages", async () => {
+    const queryClient = client();
+    seed(queryClient);
+    profil = agent;
+    queryClient.setQueryData(agentKeys.detail(agent.id), agent);
+    const view = dessiner(queryClient, () => (
+      <BotProfilePage agentId={agent.id} />
+    ));
+
+    const titre = await view.findByRole("heading", {
+      name: REDACTION.name,
+      level: 1,
+    });
+    const entete = titre.closest('[data-slot="page-header"]') as HTMLElement;
+    const media = entete.querySelector(
+      '[data-slot="page-media"]',
+    ) as HTMLElement;
+    // La tête ouvre la page : avant le titre, à sa taille, cachée aux lecteurs d'écran (le titre la
+    // nomme), et la seule tête de l'en-tête.
+    expect(
+      media.compareDocumentPosition(titre) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(tete(media)).toEqual({
+      etat: "idle",
+      taille: `${PROFILE_FACE}px`,
+      cachee: true,
+    });
+    expect(entete.querySelectorAll("[data-colleague-state]")).toHaveLength(1);
+    // Ce qu'il fait, sous son nom : son sous-titre, puis son rôle entier, sans coupure.
+    const description = entete.querySelector("p") as HTMLElement;
+    expect(description.textContent).toBe(`Secrétariat du conseil${LONG}`);
+    expect(description.innerHTML).not.toContain("line-clamp");
+    expect(
+      titre.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Plus de petite tête à côté de son sous-titre, sous l'en-tête.
+    expect(view.getAllByText(LONG)).toHaveLength(1);
+  });
+
+  test("pendant le chargement, la place de la tête est gardée, sans tête", async () => {
+    const queryClient = client();
+    seed(queryClient);
+    enAttente = true;
+    const view = dessiner(queryClient, () => (
+      <BotProfilePage agentId={agent.id} />
+    ));
+    const titre = await view.findByRole("heading", {
+      name: "Collègue IA",
+      level: 1,
+    });
+    const media = (
+      titre.closest('[data-slot="page-header"]') as HTMLElement
+    ).querySelector('[data-slot="page-media"]') as HTMLElement;
+    const place = media.firstElementChild as HTMLElement;
+    expect(place.style.height).toBe(`${PROFILE_FACE}px`);
+    expect(place.getAttribute("aria-hidden")).toBe("true");
+    expect(media.querySelector("[data-colleague-state]")).toBeNull();
+  });
+});

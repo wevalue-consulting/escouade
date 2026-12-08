@@ -15,11 +15,13 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { waitingForNetwork } from "@/components/channels/offline-notice";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { AmorcesDuCollegue } from "@/components/starter-tour/amorces";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
   Combobox,
@@ -212,6 +214,8 @@ function NewConversation({ composition }: { composition: string }) {
     name: profile.name,
   }));
   const group = startsGroup(recipients);
+  /** Le collègue IA seul de cette conversation neuve, que présente son accueil ; pas un groupe. */
+  const solo = group ? undefined : selected[0];
   const me = useQuery({ ...currentUserQueryOptions(), enabled: group });
   const services = me.data?.services;
   const [pickedService, setPickedService] = useState("");
@@ -523,6 +527,36 @@ function NewConversation({ composition }: { composition: string }) {
                 setPickerOpen(true);
                 pickerInput.current?.focus();
               },
+            }
+          : {})}
+        /*
+         * Escouade (#540, F3) : l'accueil d'une conversation neuve avec un collègue IA seul, sa tête,
+         * son nom, ce qu'il fait, et ses amorces tant que rien n'est parti. La présentation reste
+         * après l'envoi : la conversation qui arrive la dessine au même endroit (`ChannelChat`).
+         */
+        {...(solo
+          ? {
+              intro: (
+                <ConversationIntro agent={solo}>
+                  {sent ? null : (
+                    <AmorcesDuCollegue
+                      agentId={solo.id}
+                      disabled={
+                        pending || Boolean(loadError) || waitingForUrlAgent
+                      }
+                      onSelect={(text) =>
+                        submit({
+                          text,
+                          commandIds: [],
+                          attachments: [],
+                          agentId: solo.id,
+                          isEmpty: false,
+                        })
+                      }
+                    />
+                  )}
+                </ConversationIntro>
+              ),
             }
           : {})}
         messages={sent ? [sent] : []}

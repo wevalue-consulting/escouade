@@ -14,6 +14,7 @@ import {
   MessageHeader,
   Message as MessageRow,
 } from "@/components/ui/message";
+import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -36,9 +37,9 @@ import {
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
-import { ChannelAvatar } from "./avatar";
 import { Composer, toAgentOptions } from "./composer";
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
+import { SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
 /**
@@ -376,18 +377,27 @@ function GroupLine({
         </MessageContent>
       </MessageRow>
     );
+  /*
+   * Escouade (#540) : sa tête (28 px) et son nom sur une ligne au-dessus de sa réponse, comme en
+   * tête-à-tête, et non plus dans une colonne à gauche. La tête suit sa ligne : elle réfléchit tant
+   * qu'il répond, attend une validation, puis a fini.
+   */
   return (
     <MessageRow align="start" data-speaker={message.agentId}>
-      <div className="shrink-0 pt-0.5">
-        <ChannelAvatar participantIds={[message.agentId]} size={24} />
-      </div>
       <MessageContent>
-        <MessageHeader className="text-xs font-medium text-muted-foreground">
-          {name}
-          {answeredBy
-            ? t(` · réponse ${de(answeredBy)}`, ` · answer from ${answeredBy}`)
-            : null}
-        </MessageHeader>
+        <GroupSpeaker
+          agentId={message.agentId}
+          detail={
+            answeredBy
+              ? t(
+                  ` · réponse ${de(answeredBy)}`,
+                  ` · answer from ${answeredBy}`,
+                )
+              : undefined
+          }
+          name={name}
+          status={message.status}
+        />
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
           <p
@@ -460,6 +470,50 @@ function GroupLine({
         )}
       </MessageContent>
     </MessageRow>
+  );
+}
+
+/**
+ * Escouade (#540) : la tête et le nom d'un collègue IA au-dessus de sa ligne, dans un groupe.
+ *
+ * Sa tête suit le statut de sa ligne : en file ou en cours, il réfléchit, comme le dit « Réflexion »
+ * dessous (le groupe ne montre pas ses appels d'outil) ; il attend une validation quand sa ligne
+ * attend ; il a fini pendant 30 secondes quand elle s'achève sous vos yeux, puis il est au repos.
+ * Une ligne en échec n'a rien fini. Le statut de la ligne dit déjà s'il attend une validation : la
+ * boîte n'est pas attendue (`inbox: false`). La graine de sa tête vient de la liste de la personne,
+ * comme dans la barre latérale ; son identifiant s'il n'y est pas.
+ */
+function GroupSpeaker({
+  agentId,
+  name,
+  status,
+  detail,
+}: {
+  agentId: string;
+  name: string;
+  status: GroupMessage["status"];
+  detail?: string | undefined;
+}) {
+  const { data: seed } = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) =>
+      agents.find((agent) => agent.id === agentId)?.avatarSeed,
+  });
+  const state = useColleagueState(
+    {
+      waiting: status === "waiting",
+      working: status === "running" || status === "queued",
+      thinking: true,
+    },
+    { inbox: false },
+  );
+  return (
+    <SpeakerHeader
+      detail={detail}
+      name={name}
+      seed={seed || agentId}
+      state={status === "failed" && state === "done" ? "idle" : state}
+    />
   );
 }
 

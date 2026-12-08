@@ -1764,6 +1764,8 @@ export function ChannelChat({
   });
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  // Escouade (#540) : le même nom et la même tête que « lit votre réponse », dès le premier rendu.
+  const speaker = { id: runtimeAgentId, name: botName, avatarSeed: botSeed };
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -1903,6 +1905,8 @@ export function ChannelChat({
               threadId={channel.threadId}
               // Escouade (#150) : ses cartes le lisent dès leur premier rendu.
               botOnScreen={runtimeAgentId}
+              // Escouade (#540) : sa tête et son nom devant chacune de ses réponses.
+              speaker={speaker}
               // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
               routine={
                 channel.active

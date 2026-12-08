@@ -40,7 +40,7 @@ Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écr
 **Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
 collègues IA**, présente les collègues de votre administration, avec leur rôle, dans l'ordre que
 fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre votre
-sujet en cours avec lui, ou une page blanche si vous n'en avez pas encore (voir
+sujet en cours avec lui, ou l'accueil d'un nouveau sujet si vous n'en avez pas encore (voir
 [Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Trois clics suffisent, deux quand votre
 nom est connu.
 
@@ -105,6 +105,13 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+**Chaque réponse dit qui répond** : la tête du collègue IA et son nom, sur une ligne au-dessus de
+sa réponse, en tête-à-tête comme en groupe. Ses étapes et ses phrases d'une même réponse n'en
+répètent pas : la tête revient au-dessus de sa réponse suivante, après votre message. Quand un autre
+collègue IA lui répond, sa réponse porte sa tête et son nom à lui. Avant que le collègue IA écrive
+quoi que ce soit, sa tête et son nom sont au-dessus de « Réflexion… », à l'endroit où sa réponse va
+s'écrire (#540).
+
 **Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
 la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
 la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler
@@ -134,7 +141,10 @@ chaque action en a un par étape. Le raisonnement est gardé avec la conversatio
 renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
 `mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
 
-Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
+Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Au-dessus
+de la réponse en cours, elle suit le tour : elle réfléchit, travaille pendant une action, attend
+votre validation, puis a fini ; celles des réponses d'avant sont au repos. Un tour arrêté avant sa
+fin, ou une réponse de groupe en échec, n'a rien fini : sa tête revient au repos (#540). Un
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
@@ -628,7 +638,10 @@ d'elle ? » :
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
 les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée, elle
-dit qui a été consulté : « Consulté Subventions et Courrier ».
+dit qui a été consulté : « Consulté Subventions et Courrier ». La ligne porte aussi la tête de
+chaque spécialiste consulté, trois au plus : elle travaille tant qu'il travaille, puis a fini
+pendant 30 secondes quand sa réponse arrive sous vos yeux. Refusée, en échec, ou rouverte plus tard,
+la consultation montre sa tête au repos (#540).
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
 question qui lui a été envoyée et où en est la consultation : **En cours**, **Réponse
@@ -707,8 +720,9 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
 ordinateur personnel.
 
-**Sa page** (écran **Collègues IA**, puis son nom) dit ce qu'il attend de vous, son état, ce qu'il
-fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que rien ne bouge sous
+**Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous
+ce qu'il fait, sa fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce
+qu'il attend de vous, son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que rien ne bouge sous
 vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en tête (#530). La ligne
 **Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant qu'il n'a rien
 fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton pour lui écrire
@@ -1092,16 +1106,25 @@ collègue IA. Si, entre-temps, vous écrivez dans un autre sujet, depuis un autr
 autre sujet qui reste le sujet en cours.
 
 **Écrire à <Nom>** sur la page du collègue IA, le bouton du dernier écran de la première connexion et
-les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent une page blanche
-avec ce collègue IA, et c'est votre premier message qui crée le sujet : ouvrir un collègue IA ne crée
-rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un nouveau sujet, avec le
+les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent l'accueil d'un
+nouveau sujet avec ce collègue IA, et c'est votre premier message qui crée le sujet : ouvrir un
+collègue IA ne crée rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un nouveau sujet, avec le
 texte qu'il confie ; un message tapé sur la page d'accueil aussi.
+
+**L'accueil d'un nouveau sujet** présente le collègue IA : sa tête, son nom, ce qu'il fait, et sous
+**Pour commencer**, quatre amorces au plus, propres à lui. Ce sont les tâches de première conversation
+que votre administrateur lui a données et que vous pouvez lancer, sans celles que la visite de départ
+montre déjà au-dessus de la zone de saisie. Un clic envoie l'amorce comme si vous l'aviez écrite. Un
+collègue IA qui n'en a pas n'en montre pas : l'accueil s'arrête à sa présentation. Les amorces
+disparaissent dès votre premier message ; la présentation reste en haut du sujet. Seule l'apparence
+par défaut présente le collègue IA ainsi ; les autres commencent la conversation à son premier
+message (#540).
 
 **L'en-tête d'un sujet** montre le nom du collègue IA, puis le titre du sujet, et deux boutons :
 
-- **Nouveau sujet** ouvre une page blanche avec ce collègue IA. Votre premier message crée le sujet,
-  qui devient le sujet en cours. Le bouton du panneau du collègue IA s'appelle aussi **Nouveau
-  sujet**.
+- **Nouveau sujet** ouvre l'accueil d'un nouveau sujet avec ce collègue IA. Votre premier message
+  crée le sujet, qui devient le sujet en cours. Le bouton du panneau du collègue IA s'appelle aussi
+  **Nouveau sujet**.
 - **Sujets** ouvre la liste de vos sujets avec ce collègue IA, du plus récent au plus ancien, les
   épinglés à leur place : titre, date et point des non-lus. Un sujet qui n'a encore aucun message
   s'appelle « Sujet sans message ». Le sujet en cours porte « Sujet en cours », la conversation
@@ -1115,7 +1138,7 @@ texte qu'il confie ; un message tapé sur la page d'accueil aussi.
 Pour un collègue IA supprimé, ou que vous ne pouvez plus utiliser, **Écrire à <Nom>** ouvre votre
 dernier sujet avec lui, à lire seulement, et **Nouveau sujet** n'est pas proposé. Si le serveur ne
 dit pas quel est le sujet en cours, l'écran le dit, avec **Réessayer** et **Nouveau sujet**, plutôt
-que d'ouvrir une page blanche à la place du sujet que vous cherchiez.
+que d'ouvrir un nouveau sujet à la place de celui que vous cherchiez.
 
 **Les mots d'un sujet.** Le panneau du collègue IA dit **Ce sujet** et **Supprimer le sujet…**, comme
 le menu de sa ligne dans la barre de gauche. Sur une carte de validation, **Pour cette
