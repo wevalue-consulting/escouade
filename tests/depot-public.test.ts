@@ -3,7 +3,7 @@
 
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -72,7 +72,10 @@ function findings() {
     [];
   const files = trackedFiles();
   for (const file of files) {
-    const bytes = readFileSync(join(REPO, file));
+    const path = join(REPO, file);
+    // Un fichier supprimé du poste, pas encore de l'index : il n'a plus rien à dire.
+    if (!existsSync(path)) continue;
+    const bytes = readFileSync(path);
     // Une image, une police ou une archive n'a pas de ligne à lire.
     if (bytes.includes(0)) continue;
     const lines = bytes.toString("utf8").split("\n");
