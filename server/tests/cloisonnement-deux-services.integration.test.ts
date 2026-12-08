@@ -3074,3 +3074,427 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     }
   });
 });
+
+/*
+ * #629 : la mémoire et le changement de service (spec 17, « Ce qu'on ajoute », 7). Les modules
+ * propres à cet essai sont chargés ici, avec lui.
+ */
+const { PersonalMemoryMiddleware, memoryTools } = await import(
+  "../src/memory/tools"
+);
+const { createMemoryRuntime } = await import("../src/memory/runtime");
+const { createMemoryRoutes } = await import("../src/memory/routes");
+const { withSourceThread } = await import("../src/agents/source-thread");
+const { AbstractAgent, EventType } = await import("@ag-ui/client");
+const { lastValueFrom, of, toArray } = await import("rxjs");
+type EntreeDuModele = import("@ag-ui/client").RunAgentInput;
+
+describe("#629 : un fait observé n'est rendu que tant que la personne est de ses services", () => {
+  const origine = "https://grist.example.invalid";
+  const MONTANT = "48 250 euros";
+  /** Un fait que A dicte elle-même : il est à elle, quel que soit son service. */
+  const DICTE = `Je relis les notes de service le lundi ${suite}.`;
+  const finances = {
+    service: "Finances",
+    org: "org-memoire-finances",
+    numero: 41,
+    variable: "LASUITE_GRIST_CLE_MEMOIRE_FINANCES",
+    document: "CreditsFictifs",
+    ligne: `Crédits de paiement fictifs : ${MONTANT}`,
+  };
+  const rh = {
+    service: "Ressources humaines",
+    org: "org-memoire-rh",
+    numero: 42,
+    variable: "LASUITE_GRIST_CLE_MEMOIRE_RH",
+    document: "EffectifsFictifs",
+    ligne: "Effectif fictif du service",
+  };
+  const espaces = [finances, rh];
+  const cleDe = new Map(espaces.map((espace) => [espace.org, randomUUID()]));
+  const anciens = new Map<string, string | undefined>();
+  const lectures: { compte: string; chemin: string }[] = [];
+  const annuaire = createServiceDirectory(database, names, false);
+  /** Le magasin des applications, avec les services déclarés et relus à chaque appel. */
+  const magasin = createPluginStore({
+    database,
+    auditStore: createAuditStore(database),
+    credentials: createCredentialStore(database),
+    encryptionKey: KEY,
+    brokerProvider: "composio",
+    policy: () => ({ mode: "enforce" as const, deny: [], allow: ["true"] }),
+    declaredSourceServices: annuaire.declared,
+    sourceServicesOf: (personne: string) => annuaire.servicesOf(personne),
+    sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
+  });
+  // La mémoire branchée comme dans `index.ts` : le magasin de la mémoire lit les services du tour.
+  const memoires = createMemoryStore(database, {
+    servicesOfTurn: magasin.servicesOfTurn,
+  });
+  const ingestion = createMemoryIngestion({
+    store: memoires,
+    plugins: magasin,
+    canUseBot: async (id, botId) =>
+      (await profiles.get({ id, role: "user" }, botId)) !== null,
+  });
+  const charger = createMemoryRuntime({
+    edition: "team",
+    defaults: { botTurn: () => {} },
+    ingestion,
+  }).loadForActor;
+  /** L'écran de la mémoire, par la vraie route, pour la personne connectée. */
+  let connectee = financesA;
+  const ecran = createMemoryRoutes(
+    memoires,
+    ingestion,
+    async (context, next) => {
+      context.set("actor", {
+        id: connectee,
+        email: `${connectee}@example.test`,
+        role: "user",
+      });
+      await next();
+    },
+  );
+  type Souvenir = { id: string; content: string; withheld: string | null };
+  async function listeDe(personne: string): Promise<Souvenir[]> {
+    connectee = personne;
+    const reponse = await ecran.request("http://openbot.test/");
+    expect(reponse.status).toBe(200);
+    return ((await reponse.json()) as { memories: Souvenir[] }).memories;
+  }
+
+  // Le transport de Grist appelle cette fonction ; la trace désigne le compte sans garder de clé.
+  const gristFictif: typeof fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requete = new Request(input, init);
+      const url = new URL(requete.url);
+      if (url.origin !== origine || requete.method !== "GET")
+        throw new Error("Requête inattendue du faux Grist.");
+      const espace = espaces.find(
+        (candidat) =>
+          requete.headers.get("authorization") ===
+          `Bearer ${cleDe.get(candidat.org)}`,
+      );
+      lectures.push({ compte: espace?.org ?? "inconnu", chemin: url.pathname });
+      if (!espace) return new Response(null, { status: 403 });
+      if (url.pathname === `/api/orgs/${espace.org}/workspaces`)
+        return Response.json([
+          {
+            name: "Dossier de test",
+            orgDomain: espace.org,
+            docs: [{ id: espace.document, name: espace.document }],
+          },
+        ]);
+      if (url.pathname === `/api/orgs/${espace.org}`)
+        return Response.json({ id: espace.numero, domain: espace.org });
+      if (url.pathname === `/api/docs/${espace.document}`)
+        return Response.json({
+          id: espace.document,
+          workspace: { org: { id: espace.numero } },
+        });
+      if (
+        url.pathname === `/api/docs/${espace.document}/tables/Tableau/records`
+      )
+        return Response.json({
+          records: [{ id: 1, fields: { Libelle: espace.ligne } }],
+        });
+      return new Response(null, { status: 404 });
+    },
+    { preconnect: () => {} },
+  );
+  async function avecGristFictif<T>(operation: () => Promise<T>) {
+    const fetchReel = globalThis.fetch;
+    try {
+      globalThis.fetch = gristFictif;
+      lectures.length = 0;
+      return await operation();
+    } finally {
+      globalThis.fetch = fetchReel;
+    }
+  }
+  const affecter = (personne: string, services: string[]) =>
+    database
+      .update(users)
+      .set({ groups: ["Lecteurs", ...services] })
+      .where(eq(users.id, personne));
+
+  let collegue = "";
+  let conversation = "";
+  const routine = `memoire-routine-${suite}`;
+
+  /** Le modèle simulé : il note ce qu'il reçoit, et ne répond rien. */
+  class Modele extends AbstractAgent {
+    readonly recu: EntreeDuModele[] = [];
+    run(input: EntreeDuModele) {
+      this.recu.push(input);
+      return of(
+        {
+          type: EventType.RUN_STARTED,
+          runId: input.runId,
+          threadId: input.threadId,
+        },
+        {
+          type: EventType.RUN_FINISHED,
+          runId: input.runId,
+          threadId: input.threadId,
+        },
+      );
+    }
+  }
+
+  /**
+   * Ce que reçoit le modèle au début d'un tour de cette personne avec le collègue IA : la mémoire
+   * passe par le même intergiciel que dans le résolveur d'agents, chargée par `loadForActor`.
+   */
+  async function promptDe(personne: string, fil = `memoire-${randomUUID()}`) {
+    if (!charger) throw new Error("La mémoire n'est pas chargée dans un tour.");
+    const load = charger(personne);
+    return withSourceThread(fil, async () => {
+      const modele = new Modele({ agentId: collegue });
+      await lastValueFrom(
+        new PersonalMemoryMiddleware(collegue, load)
+          .run(
+            {
+              runId: randomUUID(),
+              threadId: fil,
+              messages: [
+                {
+                  id: "question",
+                  role: "user",
+                  content: "Où en est le budget ?",
+                },
+              ],
+              context: [],
+              tools: [],
+              state: {},
+              forwardedProps: {},
+            },
+            modele,
+          )
+          .pipe(toArray()),
+      );
+      const [entree] = modele.recu;
+      if (!entree) throw new Error("Le modèle simulé n'a rien reçu.");
+      return JSON.stringify({
+        messages: entree.messages,
+        context: entree.context,
+      });
+    });
+  }
+
+  /** Les outils de mémoire d'un tour de cette personne avec le collègue IA. */
+  function outilsDe(personne: string) {
+    const outils = memoryTools({
+      store: memoires,
+      ingestion,
+      ownerUserId: personne,
+      agentId: collegue,
+    });
+    const outil = (nom: string) => {
+      const trouve = outils.find((candidat) => candidat.name === nom);
+      if (!trouve) throw new Error(`${nom} n'est pas un outil de mémoire`);
+      return trouve;
+    };
+    return {
+      retenir: (content: string) =>
+        outil("save_observed_memory").execute({ content, sourceApp: "Grist" }),
+      dicter: (content: string) =>
+        outil("remember_personal_fact").execute({ content }),
+      rappeler: (search?: string) =>
+        outil("recall_personal_memory").execute(search ? { search } : {}),
+    };
+  }
+
+  /** La tâche programmée de A, tournée par le vrai exécutant : son tour reçoit le même prompt. */
+  const passages = createRoutineStore(database);
+  const promptsDesPassages: string[] = [];
+  const executant = createRoutineRunner({
+    routineStore: passages,
+    channelStore: createChannelStore(
+      database,
+      profiles,
+      createThreadIdentity(`memoire-${suite}`),
+    ),
+    auditStore: createAuditStore(database),
+    ecart: async () => null,
+    runTurn: async ({ ownerUserId, agentId, threadId }) => {
+      if (agentId !== collegue)
+        throw new Error("Un autre collègue IA a tourné.");
+      promptsDesPassages.push(await promptDe(ownerUserId, threadId));
+      return { replyText: "Le point du budget est fait." };
+    },
+  });
+  async function passageDeA() {
+    const { runId } = await passages.insertRun(routine);
+    promptsDesPassages.length = 0;
+    await executant.run(runId);
+    const [passage] = await database
+      .select({ status: routineRuns.status })
+      .from(routineRuns)
+      .where(eq(routineRuns.id, runId));
+    expect(passage?.status).toBe("succeeded");
+    expect(promptsDesPassages).toHaveLength(1);
+    return promptsDesPassages[0] ?? "";
+  }
+
+  beforeAll(async () => {
+    const config: Record<string, string | undefined> = {
+      OPENBOT_SERVICES: names.join(","),
+      LASUITE_GRIST_URL: origine,
+      LASUITE_GRIST_ORG: undefined,
+      LASUITE_GRIST_API_KEY: undefined,
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: espaces.map((espace) => ({
+          service: espace.service,
+          organisation: espace.org,
+          variableCle: espace.variable,
+        })),
+      }),
+    };
+    for (const espace of espaces)
+      config[espace.variable] = cleDe.get(espace.org);
+    for (const [nom, valeur] of Object.entries(config)) {
+      anciens.set(nom, process.env[nom]);
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    // Un collègue IA public, que A et B utilisent tous deux.
+    const profil = await profiles.create(
+      { id: financesA, role: "user" },
+      {
+        name: `Suivi budgétaire ${suite}`,
+        title: "Budget",
+        roleDescription: "Suit les crédits.",
+        visibility: "public",
+      },
+    );
+    collegue = profil.id;
+    await database.insert(mcpServers).values({
+      id: "grist",
+      title: "Grist",
+      vendor: "La Suite numérique",
+      url: `${origine}/api`,
+      provenance: "first-party",
+    });
+    await database.insert(mcpTools).values({
+      serverId: "grist",
+      name: "read_records",
+      vendorName: "read_records",
+      inputSchema: { type: "object" },
+      effect: "read",
+    });
+    await magasin.grant("mcp", "grist/read_records", collegue, financesA);
+    const canal = await createChannelStore(
+      database,
+      profiles,
+      createThreadIdentity(`memoire-${suite}`),
+    ).direct({ id: financesA, role: "user" }, collegue);
+    conversation = canal.id;
+    await database.insert(routines).values({
+      id: routine,
+      ownerUserId: financesA,
+      agentId: collegue,
+      channelId: conversation,
+      instruction: "Faire le point du budget.",
+      cron: "0 8 * * *",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+  });
+
+  afterAll(async () => {
+    for (const [nom, valeur] of anciens) {
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    await affecter(financesA, [finances.service]);
+    await affecter(rhB, [rh.service]);
+    // Le collègue IA emporte ses faits observés et la tâche programmée.
+    if (collegue) await database.delete(agents).where(eq(agents.id, collegue));
+    if (conversation)
+      await database.delete(channels).where(eq(channels.id, conversation));
+    await database.delete(mcpServers).where(eq(mcpServers.id, "grist"));
+  });
+
+  test("essai à deux comptes : le montant lu dans Grist des finances, retenu pour A, ne va jamais à B et quitte le prompt de A quand elle change de service", async () => {
+    // Un tour de A : le collègue IA lit le tableau des finances, puis retient le montant lu.
+    const retenu = await withSourceThread(
+      `memoire-${randomUUID()}`,
+      async () => {
+        const lecture = await avecGristFictif(() =>
+          magasin.callTool({
+            actorId: financesA,
+            botId: collegue,
+            ref: "grist/read_records",
+            args: { docId: finances.document, tableId: "Tableau" },
+          }),
+        );
+        expect(lecture.text).toContain(MONTANT);
+        expect(new Set(lectures.map((lecture) => lecture.compte))).toEqual(
+          new Set([finances.org]),
+        );
+        const outils = outilsDe(financesA);
+        await outils.dicter(DICTE);
+        return JSON.parse(
+          await outils.retenir(
+            `Crédits de paiement des finances : ${MONTANT}.`,
+          ),
+        ) as { id: string; duplicate: boolean };
+      },
+    );
+    expect(retenu.duplicate).toBe(false);
+
+    // A, des finances : le fait est dans son prompt, son rappel et le tour de sa tâche programmée.
+    expect(await promptDe(financesA)).toContain(MONTANT);
+    expect(await outilsDe(financesA).rappeler("48 250")).toContain(MONTANT);
+    expect(await passageDeA()).toContain(MONTANT);
+
+    // B, des ressources humaines, avec le même collègue IA : ni prompt, ni rappel, ni liste.
+    async function rienPourB() {
+      expect(await promptDe(rhB)).not.toContain(MONTANT);
+      expect(await outilsDe(rhB).rappeler()).not.toContain(MONTANT);
+      expect(await outilsDe(rhB).rappeler("48 250")).not.toContain(MONTANT);
+      expect(JSON.stringify(await listeDe(rhB))).not.toContain(MONTANT);
+    }
+    await rienPourB();
+    // B rejoint aussi les finances : la mémoire de A reste à A.
+    await affecter(rhB, [finances.service, rh.service]);
+    await rienPourB();
+    await affecter(rhB, [rh.service]);
+
+    // A passe aux ressources humaines : le fait quitte son prompt, son rappel et sa tâche.
+    await affecter(financesA, [rh.service]);
+    const apres = await promptDe(financesA);
+    expect(apres).not.toContain(MONTANT);
+    expect(apres).toContain(DICTE);
+    expect(await outilsDe(financesA).rappeler("48 250")).not.toContain(MONTANT);
+    expect(await passageDeA()).not.toContain(MONTANT);
+    await rienPourB();
+
+    // L'écran de A le montre encore, marqué ; le fait dicté n'a pas de marque.
+    const liste = await listeDe(financesA);
+    expect(liste.find((souvenir) => souvenir.id === retenu.id)).toMatchObject({
+      content: `Crédits de paiement des finances : ${MONTANT}.`,
+      withheld: "left_service",
+    });
+    expect(
+      liste.find((souvenir) => souvenir.content === DICTE)?.withheld,
+    ).toBeNull();
+
+    // Tant que : A revient aux finances, le fait revient.
+    await affecter(financesA, [finances.service]);
+    expect(await promptDe(financesA)).toContain(MONTANT);
+
+    // A repart, et l'oublie depuis son écran : il ne revient plus, même aux finances.
+    await affecter(financesA, [rh.service]);
+    connectee = financesA;
+    const oubli = await ecran.request(`http://openbot.test/${retenu.id}`, {
+      method: "DELETE",
+    });
+    expect(oubli.status).toBe(204);
+    expect(JSON.stringify(await listeDe(financesA))).not.toContain(MONTANT);
+    await affecter(financesA, [finances.service]);
+    expect(await promptDe(financesA)).not.toContain(MONTANT);
+    expect(await passageDeA()).toContain(DICTE);
+  });
+});

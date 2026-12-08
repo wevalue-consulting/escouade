@@ -1,3 +1,7 @@
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "./approval-card-limits";
 import { policyRefusalForPerson } from "./policy-refusal";
 
 /**
@@ -119,6 +123,18 @@ export function notSentAgain(text: string): boolean {
  */
 export const SECRET_HIDDEN_ON_CARD =
   "Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would hide part of it because it looks like a password, a key or a token (such as password=…, token: …, api_key=…, Bearer …, or a field named like a password, a secret or a token). Allow once would then send it in clear without the person having read it. Nothing was sent and no card was shown. Leave such values out and try again; if the person wants to share a secret or change it, tell them to do it themselves.";
+/**
+ * Escouade (#485, suite de #232) : un envoi que la porte des validations reconnaît, refusé avant sa
+ * carte parce qu'elle n'en montrerait pas tout. La carte d'un envoi reconnu montre ses textes en
+ * entier, mais au plus {@link APPROVAL_CARD_ENTRIES} éléments par liste et autant de champs, et
+ * {@link APPROVAL_CARD_DEPTH} niveaux d'imbrication (`./approval-card-limits.ts`) : un 21e
+ * destinataire n'y figurerait pas, et « Autoriser une fois » l'enverrait quand même. Refusé par
+ * application connectée (`server/src/plugins/plugin-store/calls.ts`) ou par l'ordinateur des
+ * collègues IA (`server/src/computer/gateway.ts`), comme {@link SECRET_HIDDEN_ON_CARD}. Les limites
+ * que dit la phrase sont celles de la carte, lues à la même source ; la personne lit la sienne
+ * (`FOR_PERSON`), là comme dans la colonne « Décision » du registre.
+ */
+export const CUT_ON_CARD = `Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would not show all of it. The card shows at most ${APPROVAL_CARD_ENTRIES} entries in a list (such as ${APPROVAL_CARD_ENTRIES} recipients), at most ${APPROVAL_CARD_ENTRIES} fields and at most ${APPROVAL_CARD_DEPTH} levels of nesting; anything beyond that is left out. Allow once would then send what the person could not read. Nothing was sent and no card was shown. Tell the person why. They can send it themselves, or ask you to send it in smaller parts that each fit on the card: at most ${APPROVAL_CARD_ENTRIES} entries in each list, at most ${APPROVAL_CARD_ENTRIES} fields, and nothing nested more than ${APPROVAL_CARD_DEPTH} levels deep (rich formatting written as plain text).`;
 /**
  * Escouade (#454) : la marque de toute réponse « peut-être exécuté ». NE JAMAIS LA CHANGER.
  *
@@ -394,6 +410,14 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.",
       fr: "Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé.",
+    },
+  ],
+  // Escouade (#485) : un envoi refusé avant sa carte, qui n'en aurait pas tout montré.
+  [
+    CUT_ON_CARD,
+    {
+      en: `Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most ${APPROVAL_CARD_ENTRIES} items per list, ${APPROVAL_CARD_ENTRIES} recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.`,
+      fr: `Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle montre au plus ${APPROVAL_CARD_ENTRIES} éléments par liste, ${APPROVAL_CARD_ENTRIES} destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.`,
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],

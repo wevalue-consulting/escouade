@@ -2,7 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { SECRET_HIDDEN_ON_CARD } from "@openbot/shared/approval-outcomes";
+import {
+  CUT_ON_CARD,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import {
   type AuditEvent,
   decisionDetails,
@@ -101,4 +104,42 @@ test("en anglais, la même phrase pour la personne", () => {
     );
     expect(lu.join("\n")).not.toContain("Refused before asking the person");
   }
+});
+
+/**
+ * Escouade (#485) : de même, un envoi refusé avant sa carte, qui n'en aurait pas tout montré
+ * (`refusal: "cut_on_card"`). La ligne de l'ordinateur garde pour raison la phrase écrite pour le
+ * collègue IA ; celle d'une application connectée n'en a pas.
+ */
+const COUPES: AuditEvent[] = [
+  {
+    ...PAR_L_ORDINATEUR,
+    id: "o2",
+    payload: {
+      ...PAR_L_ORDINATEUR.payload,
+      refusal: "cut_on_card",
+      reason: CUT_ON_CARD,
+    },
+  },
+  {
+    ...PAR_UNE_APPLICATION,
+    id: "m2",
+    payload: { ...PAR_UNE_APPLICATION.payload, refusal: "cut_on_card" },
+  },
+];
+
+test("un envoi que la carte n'aurait pas montré en entier : la personne lit pourquoi, avec les limites de la carte", () => {
+  setLocale("fr");
+  for (const ligne of COUPES) {
+    const lu = decisionDetails(ligne);
+    expect(lu).toContain(
+      "Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle montre au plus 20 éléments par liste, 20 destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.",
+    );
+    expect(lu.join("\n")).not.toContain("Refused before asking the person");
+  }
+  setLocale("en");
+  for (const ligne of COUPES)
+    expect(decisionDetails(ligne)).toContain(
+      "Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most 20 items per list, 20 recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.",
+    );
 });

@@ -60,6 +60,10 @@
  */
 import { createHash } from "node:crypto";
 import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "@openbot/shared/approval-card-limits";
+import {
   PRIVATE_SHARE_ALREADY_SENT,
   PRIVATE_SHARE_MAYBE_SENT,
 } from "@openbot/shared/approval-outcomes";
@@ -184,12 +188,12 @@ function notShownWholeMessage(
       ? `it is longer than the ${APPROVAL_PREVIEW_CHARS} characters the approval card shows`
       : why === "masked"
         ? "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides"
-        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than 20 fields or list entries, anything nested more than 4 levels deep, or something that looks like a password, a key or a token)`;
+        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than ${APPROVAL_CARD_ENTRIES} fields or list entries, anything nested more than ${APPROVAL_CARD_DEPTH} levels deep, or something that looks like a password, a key or a token)`;
   const instead =
     why === "cut" && audience.kind === "group"
       ? `In a group conversation, do not shorten it: send it as several shorter messages instead, one part after another, each of ${APPROVAL_PREVIEW_CHARS} characters or fewer and without any password, key or token. Each message is put to the person on its own card and shown whole there, so nothing is lost. Tell the person why.`
       : why === "arguments"
-        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer, and nest nothing more than 4 levels deep. Tell the person why, and that they can share it themselves if they want to.`
+        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer, and nest nothing more than ${APPROVAL_CARD_DEPTH} levels deep. Tell the person why, and that they can share it themselves if they want to.`
         : `To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
   return `Refused before asking the person: sharing private information with ${audience.label ?? scope} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. ${instead}`;
 }

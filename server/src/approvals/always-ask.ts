@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "@openbot/shared/approval-card-limits";
 import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
 import {
   APPROVAL_PREVIEW_CHARS,
@@ -81,7 +85,7 @@ export function notShownWholeRefusal(
   )
     return null;
   if (shownWhole(args)) return null;
-  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most 20 fields, at most 20 entries in a list and at most 4 levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
+  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
 }
 
 /**
@@ -93,5 +97,13 @@ export function notShownWholeRefusal(
  *
  * Escouade (#482) : la phrase est écrite dans `shared/approval-outcomes.ts`, à côté de ce qu'en lit
  * la personne (`outcomeForPerson`, colonne « Décision » du registre), et reprise ici.
+ *
+ * Escouade (#485, suite de #232) : de même, le refus d'un envoi reconnu que sa carte ne montrerait
+ * pas en entier (`shownWholeOnSendCard` dans types.ts) : plus d'éléments dans une liste, ou plus de
+ * champs, qu'elle n'en montre, ou une imbrication plus profonde. `CUT_ON_CARD` dit ces limites, lues
+ * à la même source que la carte (`shared/approval-card-limits.ts`).
  */
-export { SECRET_HIDDEN_ON_CARD } from "@openbot/shared/approval-outcomes";
+export {
+  CUT_ON_CARD,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";

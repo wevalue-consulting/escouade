@@ -287,7 +287,8 @@ describe("les migrations de #32", () => {
     await applyMigrations(client, FOLDER);
     await expectSchemaAtHead(client);
 
-    // Les données conservées restent identiques. Une ancienne mémoire ne reçoit aucune preuve Grist.
+    // Les données conservées restent identiques. Une ancienne mémoire ne reçoit aucune preuve Grist,
+    // ni les services d'un tour (#629) : elle n'en a jamais eu.
     const memoriesAfter = await client`
       select * from personal_memories order by id
     `;
@@ -296,6 +297,7 @@ describe("les migrations de #32", () => {
         ({ intelligence_memory_id, intelligence_digest, ...kept }) => ({
           ...kept,
           grist_organizations: null,
+          turn_services: null,
         }),
       ),
     );

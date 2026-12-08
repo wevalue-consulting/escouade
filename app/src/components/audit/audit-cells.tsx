@@ -1,4 +1,7 @@
-import { SECRET_HIDDEN_ON_CARD } from "@openbot/shared/approval-outcomes";
+import {
+  CUT_ON_CARD,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import {
   type ConnectPrompt,
   readConnectPrompt,
@@ -736,6 +739,8 @@ function refusalLine(payload: Record<string, unknown>): string | undefined {
    */
   if (payload.refusal === "secret_hidden_on_card")
     return outcomeForPerson(SECRET_HIDDEN_ON_CARD);
+  // Escouade (#485) : de même, un envoi refusé avant sa carte, qui n'en aurait pas tout montré.
+  if (payload.refusal === "cut_on_card") return outcomeForPerson(CUT_ON_CARD);
   // Escouade (#409) : un envoi retenu par le partage privé (`lib/audit/partage-prive.ts`).
   return motifDuPartagePrive(payload.refusal);
 }
