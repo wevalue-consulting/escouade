@@ -21,9 +21,18 @@ l'issue 1 y ajoute les autres.
   administrateur a pu attribuer à ce service. Une attribution suppose une publication
   (`server/src/team-bots/team-bots.ts:492-493`). Sur une instance à un seul service
   (`OPENBOT_SERVICES=instance`), c'est tout collègue IA publié, quel que soit son public.
-- **Le service d'un collègue IA** : sur une instance à services, le service S quand sa publication
-  et son attribution ne visent que le groupe S et des personnes de S. Un collègue IA public, publié à
-  toute l'équipe, à un groupe qui n'est pas un service, ou à deux services, n'a pas de service.
+- **Le service d'un collègue IA** : sur une instance à services, le service S quand trois
+  conditions tiennent :
+  - son propriétaire est de S ;
+  - les groupes que visent sa publication et son attribution se réduisent à S : ni toute l'équipe,
+    ni un autre groupe ;
+  - il n'est pas public.
+
+  Ces conditions se relisent à chaque appel, comme le service d'une personne (`servicesOf`). Les
+  personnes nommées une à une dans la publication ne changent pas le service du collègue IA. Celles
+  qui ne sont pas de S au moment du tour s'en servent sans ses textes de service : suggestions,
+  compétences du collègue IA, références à Fichiers ou à Docs. Un collègue IA qui ne remplit pas
+  ces conditions n'a pas de service.
 - **Propriétaire** : la personne à qui appartient le collègue IA, celle qui l'a créé ou celle à qui
   la propriété a été transférée (`agent_profiles.owner_user_id`). Il n'y en a qu'un.
 - **Référent** : le propriétaire, ou une personne nommée par le propriétaire ou par un
@@ -32,7 +41,8 @@ l'issue 1 y ajoute les autres.
   administration, c'est un métier (gestionnaire RH, gestionnaire de dossiers).
 - **Membre** : une personne qui peut parler au collègue IA, par sa visibilité publique, sa
   publication ou son attribution. Le propriétaire en est toujours un
-  (`server/src/agents/profile-store.ts:253-261`).
+  (`server/src/agents/profile-store.ts:253-261`). L'administrateur joint tout collègue IA (`:254`),
+  sans en être membre pour cette spec, sauf s'il est dans son public.
 - **Suggestion** : une modification qu'un membre soumet aux référents, qui l'acceptent ou la
   refusent. Le mot « proposition » est déjà pris à l'écran par l'apprentissage
   (`docs/guide/agents.md:1323-1329`).
@@ -77,11 +87,15 @@ Objectifs :
   lit d'abord, avec le compte de la personne qui lui parle.
 - Un collègue IA qui survit au départ de son propriétaire : la propriété passe à un référent, ou un
   administrateur la confie.
-- **Le cloisonnement entre services tient** (spec 17, G1 et G2). Sur une instance à services, un
-  texte écrit par une personne d'un service n'est rendu, ni à l'écran ni au modèle, à une personne
-  d'un autre service. Ce n'est pas un avertissement : le produit refuse. Un référent n'obtient
-  aucun accès aux données des membres : ni à leurs conversations, ni à leur mémoire, ni à leurs
-  comptes.
+- **Le cloisonnement entre services tient pour ce que la spec ajoute** (spec 17, G1 et G2). Sur
+  une instance à services, une suggestion, une compétence du collègue IA ou le nom d'une référence
+  ne sont rendus, ni à l'écran ni au modèle, à une personne d'un autre service. Ce n'est pas un
+  avertissement : le produit refuse.
+- **« Ce qu'il fait », le nom et le titre restent de la configuration**, que lisent tous les
+  membres et l'administrateur, comme la spec 17 les traite (question 12). Le guide dit de n'y
+  mettre aucune donnée de service.
+- **Un référent n'obtient aucun accès aux données des membres** : ni à leurs conversations, ni à
+  leur mémoire, ni à leurs comptes.
 
 Non-objectifs :
 
@@ -222,7 +236,8 @@ un service), #631 (le registre et l'administrateur) et #632 (l'essai sur l'insta
 - **Les textes du collègue IA, eux, sont lus par tous ses membres** : ses consignes, et les
   compétences personnelles de son propriétaire posées sur lui. Sur un collègue IA publié à deux
   services, un texte écrit par une personne de l'un est lu par l'autre. Cette spec n'ajoute aucun
-  texte qui suive ce chemin.
+  texte qui suive ce chemin. Elle y ajoute seulement des auteurs : les référents d'un collègue IA
+  sans service écrivent « Ce qu'il fait », comme le propriétaire aujourd'hui.
 
 ### 6. Les documents de référence
 
@@ -249,6 +264,13 @@ dans ses consignes, en texte libre. Le collègue IA les lit alors avec ses outil
   d'un collègue IA qui a un service S est une personne de S : un administrateur d'un autre service
   ne l'est pas. Pas de plafond. Un référent qui n'est plus membre, ou plus de S, perd son rôle au
   même moment, parce que la règle se relit à chaque appel.
+- **Le propriétaire hors de S** (question 15). Le propriétaire est toujours référent. S'il n'est
+  pas de S, ou s'il en sort, le collègue IA perd son service au prochain appel. Ses textes de
+  service ne sont alors plus rendus à personne : rien ne passe à un autre service. Rien ne se perd
+  non plus : ils reviennent quand le service revient. La page le dit au propriétaire et aux
+  référents. Le propriétaire, ou l'administrateur, transfère alors la propriété à un référent de S
+  (point 2). À la publication, l'écran prévient un propriétaire qui vise un service dont il n'est
+  pas : le collègue IA n'aura pas de service.
 - **Ce que fait un référent** : changer le nom, le titre, « Ce qu'il fait » et la tête, poser ou
   retirer les compétences du collègue IA (issue 5), régler ses documents de référence (point 4),
   et décider des suggestions (point 3).
@@ -267,8 +289,8 @@ dans ses consignes, en texte libre. Le collègue IA les lit alors avec ses outil
 - **Dans le code.** `canManageAgent` se coupe en deux : régler, pour les référents, et posséder,
   pour le propriétaire. Les noms sont proposés : l'issue les fixe.
 - **Le public se choisit dans une liste** (question 14). Sur une instance à services, la
-  publication et l'attribution proposent les services déclarés et les groupes connus, plus un nom
-  libre.
+  publication et l'attribution proposent les services déclarés et les groupes connus de
+  l'annuaire, sans nom libre.
 - **Le registre** écrit la nomination et le retrait d'un référent, et chaque modification avec la
   personne qui l'a faite, comme aujourd'hui (`bot.updated`).
 - **L'écran.** La page du collègue IA montre ses référents à ses membres. Un membre sait ainsi à
@@ -278,7 +300,9 @@ dans ses consignes, en texte libre. Le collègue IA les lit alors avec ses outil
 
 **Le transfert.** Le propriétaire transfère la propriété à un référent. L'administrateur peut le
 faire pour tout collègue IA. Le nouveau propriétaire doit être un membre. Sur une instance à
-services, il doit être une personne d'un service visé par le public du collègue IA. Il doit aussi
+services, il doit être une personne d'un service visé par le public du collègue IA. Pour un
+collègue IA qui a le service S, ce doit être une personne de S, sans quoi le collègue IA perdrait
+son service. Il doit aussi
 avoir la capacité `teamBots`, sans quoi il ne pourrait pas régler la publication. L'ancien
 propriétaire devient référent s'il est encore membre. Le nouveau propriétaire est prévenu dans
 l'application, puis par l'avis de la spec 21 ([#727](https://github.com/wevalue-consulting/escouade/issues/727))
@@ -291,7 +315,7 @@ quand elle est livrée. Le registre écrit le transfert.
 | Le collègue IA, sa publication (`published_by` réécrit dans la même transaction) et son attribution | Ses conversations avec le collègue IA : elles sont à lui |
 | Ses référents, ses consignes, ses compétences du collègue IA, ses documents de référence | Sa mémoire, faits observés compris : elle est rangée par personne |
 | Les droits donnés par un administrateur | Ses objectifs et ses tâches programmées liés au collègue IA : ils agissent en son nom (question 4) |
-| Le droit de reprendre une application que l'ancien propriétaire avait donnée (`granted_as = owner`). Sans la capacité `ownerApps`, seul l'administrateur la reprend | Ses compétences personnelles posées sur le collègue IA : elles en sont retirées, et l'avis les nomme |
+| Le droit de reprendre une application que l'ancien propriétaire avait donnée (`granted_as = owner`). La reprise ne demande que d'être le propriétaire, pas la capacité `ownerApps` (`server/src/plugins/route-groups/app-access.ts:843-863`) | Ses compétences personnelles posées sur le collègue IA : elles en sont retirées, et l'avis les nomme |
 | | Ses connexions et ses identifiants |
 
 `published_by` doit changer : sinon, la suppression de la ligne de l'ancien propriétaire
@@ -315,7 +339,9 @@ l'administrateur et par l'annuaire (SCIM).
   référent ». L'administrateur le voit dans une liste. Il le confie à une personne qui remplit les
   conditions du transfert, ou il retire sa publication (question 3).
 
-Dans les deux cas, ce qui agit au nom de l'ancien propriétaire s'arrête : c'est #663.
+Dans les deux cas, ce qui agit au nom de l'ancien propriétaire s'arrête : c'est #663. Ses
+compétences personnelles posées sur le collègue IA en sont retirées, comme au transfert : sinon,
+elles répondraient à tous sans que personne puisse plus en changer le texte.
 
 **Rétablir l'accès** ne rend pas la propriété. Le registre dit qui l'avait, et l'administrateur la
 rend s'il le faut.
@@ -334,7 +360,7 @@ comme une configuration. On n'ajoute pas de mémoire cachée.
 - une suggestion n'est lue que par son auteur et par les référents de S, au moment de la lecture ;
 - l'administrateur ne la lit pas, sauf s'il est référent, donc de S ;
 - un collègue IA sans service ne reçoit pas de suggestion. Le formulaire et la carte le disent :
-  « Ce collègue IA sert plusieurs services : il ne reçoit pas de suggestion. »
+  « Ce collègue IA n'est pas réservé à un seul service : il ne reçoit pas de suggestion. »
 
 Sur une instance à un seul service, tout membre suggère, et les référents lisent.
 
@@ -398,9 +424,14 @@ des dossiers que le collègue IA lit d'abord quand la question les touche :
 **Même le nom d'une référence se cloisonne.** Le titre d'un document ou d'une collection peut
 révéler le sujet d'un dossier (#686). Sur une instance à services :
 
-- une référence à une source qui a un service (Grist, une collection) n'est montrée, à l'écran et
-  au modèle, qu'aux personnes de ce service, au moment du tour. C'est le filtre qui existe déjà
-  (`decideClassifiedSource`, `hiddenCollectionRefs`, `source-service.ts:63-118`) ;
+- une référence à un document Grist prend le service de son organisation. Elle n'est montrée, à
+  l'écran et au modèle, qu'aux personnes de ce service, au moment du tour. C'est la règle de Grist
+  qui existe déjà (`gristForServices`, `server/src/plugins/grist-config.ts:44-55`, lue par
+  `grist.ts:325-348` et `plugin-store/calls.ts:138-148`). Un document de l'organisation commune se
+  montre à tous ;
+- une référence à une collection Albert suit le filtre des collections (`hiddenCollectionRefs`,
+  `source-service.ts:86-118`). `decideClassifiedSource` n'est pas exporté (`:63`) : l'issue 4
+  passe par `decideSourceService`, ou l'ouvre ;
 - une référence à Fichiers ou à Docs porte le service du collègue IA. Elle n'est montrée qu'aux
   personnes de ce service. Un collègue IA sans service n'a pas de référence à Fichiers ou à Docs.
 
@@ -413,8 +444,9 @@ personne : le départ d'un référent ne les fige pas.
 **Sur une instance à services, la règle de #630** (question 9) :
 
 - une compétence du collègue IA porte le service S du collègue IA, fixé quand on l'écrit ;
-- son texte n'est rendu, ni à l'écran ni au modèle, qu'aux personnes de S, au moment du tour. Un
-  membre qui n'est plus de S utilise le collègue IA sans elle ;
+- son texte n'est rendu, ni à l'écran ni au modèle, qu'aux personnes de S, au moment du tour, et
+  tant que le collègue IA a encore le service S. Un membre qui n'est pas de S, ou plus, utilise le
+  collègue IA sans elle ;
 - l'administrateur d'un autre service voit son titre, son résumé et les outils qu'elle déclare,
   pas son texte (spec 17, question 12) ;
 - un collègue IA sans service n'a pas de compétence du collègue IA.
@@ -503,6 +535,17 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
     Un groupe qui n'est pas un service reste au choix : il dit qui parle au collègue IA, pas ce
     qu'il lit. Mais le collègue IA n'a alors pas de service. Le nom libre disparaît : un nom mal
     tapé vise aujourd'hui un groupe vide (`team-bots.ts:442-444`, `:494`). Proposé, avec l'issue 1.
+15. **Un propriétaire qui n'est pas du service.** Deux voies.
+    - (a) Un collègue IA n'a le service S que si son propriétaire est aussi de S, relu à chaque
+      appel. Un propriétaire hors de S retire au collègue IA son service, et donc ses textes de
+      service, jusqu'au transfert.
+    - (b) Un propriétaire hors de S garde le collègue IA et son service, mais ne garde que les
+      gestes du propriétaire : ni suggestion, ni compétence du collègue IA, ni référence.
+
+    Recommandation : (a). C'est une seule règle, au même endroit que celle des référents, et la
+    personne la comprend : « ce collègue IA est celui des Finances parce que son propriétaire et
+    son public en sont ». (b) demande une exception pour le propriétaire à chaque contrôle, et
+    laisse un collègue IA dont le propriétaire ne peut pas lire ce qu'il possède. Proposé.
 
 ## Terminé quand
 
@@ -514,7 +557,9 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
 3. Le registre écrit la nomination, le retrait d'un référent et chaque modification, avec la
    personne qui l'a faite. Testé.
 4. Sur une instance à services, la publication et l'attribution se choisissent dans la liste, et un
-   référent d'un collègue IA qui a un service est une personne de ce service. Testé.
+   référent d'un collègue IA qui a un service est une personne de ce service. Un collègue IA dont
+   le propriétaire n'est pas de ce service, ou en sort, n'a plus de service au prochain appel.
+   Testé.
 5. Le propriétaire transfère la propriété à un référent. L'ordinateur dédié est effacé avant :
    le nouveau propriétaire n'y trouve ni session ni fichier de l'ancien. Si l'effacement échoue, le
    transfert est refusé. `published_by` nomme le nouveau propriétaire. Testé.
@@ -573,7 +618,8 @@ mutants met ce banc à jour (`CLAUDE.md`) :
    - Terminé quand : critères 1 à 4.
    - Essai : A publie au service « Finances » un collègue IA et nomme C référent. Il tente de
      nommer B : refus. D tente de se nommer référent : refus. C change « Ce qu'il fait », puis
-     tente de le rendre public : refus.
+     tente de le rendre public : refus. B publie son propre collègue IA au service « Finances » : l'écran le prévient
+     que le collègue IA n'aura pas de service, et il n'en a pas.
 2. **Transférer la propriété, et le départ du propriétaire** (« Ce qu'on ajoute », 2).
    - Palier B, étape pilote administration.
    - Prérequis : issue 1 ; #663 fusionnée ; questions 3 à 5.
@@ -595,11 +641,14 @@ mutants met ce banc à jour (`CLAUDE.md`) :
    - Bancs de mutants : `mutants-compte-oauth.ts`, si `people/store.ts`, `app.ts` ou
      `identity/retire.ts` changent ; `mutants-invitation.ts`, si `team-bots.ts` change.
    - Terminé quand : critères 5 et 6.
-   - Essai : A a coché « Isolé » sur un collègue IA privé. Il s'y connecte à un site et y écrit un
-     fichier, puis le publie au service « Finances » et nomme C référent. A transfère la propriété
-     à C : C ne trouve sur l'ordinateur dédié ni la session ni le fichier de A. Puis l'accès de C
-     est retiré par SCIM, sans autre référent : le collègue IA est marqué « sans référent », et D
-     ne peut pas en recevoir la propriété.
+   - Essai :
+     - A a coché « Isolé » sur un collègue IA privé. Il s'y connecte à un site et y écrit un
+       fichier, puis le publie au service « Finances » et nomme C référent ;
+     - A transfère la propriété à C : C ne trouve sur l'ordinateur dédié ni la session ni le
+       fichier de A, et A devient référent ;
+     - l'accès de C est retiré par SCIM : la propriété passe à A ;
+     - l'accès de A est retiré par l'administrateur, sans autre référent : le collègue IA est
+       marqué « sans référent », et D ne peut pas en recevoir la propriété.
 3. **Les suggestions des membres** (« Ce qu'on ajoute », 3).
    - Palier B, étape pilote administration.
    - Prérequis : issue 1 ; questions 6 à 8, 12 et 13. Les suggestions de compétences attendent
@@ -623,7 +672,9 @@ mutants met ce banc à jour (`CLAUDE.md`) :
      - le même collègue IA, publié aussi aux « Ressources humaines » : A ne peut plus suggérer, et
        le formulaire dit pourquoi ;
      - A a une règle « Agir sans demander » pour ce collègue IA : la carte d'envoi s'ouvre quand
-       même.
+       même ;
+     - le propriétaire du collègue IA du service « Finances » passe aux « Ressources humaines » :
+       au prochain appel, A ne peut plus suggérer, et C ne lit plus la suggestion en attente.
 4. **Les documents de référence** (« Ce qu'on ajoute », 4).
    - Palier B (« lire ses documents », `CLAUDE.md`), étape pilote administration.
    - Prérequis : issue 1.
