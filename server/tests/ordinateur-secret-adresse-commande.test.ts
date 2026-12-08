@@ -58,6 +58,7 @@ const SNAPSHOT: SnapshotResult = {
       name: "Rapport annuel",
       url: "https://api.example.org/rapport?annee=2026",
     },
+    { ref: "e3", role: "textbox", name: "Commentaire" },
   ],
 };
 
@@ -101,9 +102,13 @@ const COMMANDES_SECRETES = [
  *
  * Par défaut, la porte laisse passer sans carte, comme une règle « Agir sans demander » : le refus doit
  * venir avant elle, quelle que soit sa réponse. `asks` la fait demander, comme une règle « Demander » :
- * une carte s'ouvre et l'action attend la personne (`HeadlessToolSuspension`).
+ * une carte s'ouvre et l'action attend la personne (`HeadlessToolSuspension`). `pageUrl` est l'adresse
+ * de la page déjà ouverte, que la capture renvoie.
  */
-async function setup(options: { asks?: boolean; policy?: ActionPolicy } = {}) {
+async function setup(
+  options: { asks?: boolean; policy?: ActionPolicy; pageUrl?: string } = {},
+) {
+  const snapshot = { ...SNAPSHOT, url: options.pageUrl ?? SNAPSHOT.url };
   const reached: string[] = [];
   const sent: string[] = [];
   const rows: AuditEventInput[] = [];
@@ -119,7 +124,7 @@ async function setup(options: { asks?: boolean; policy?: ActionPolicy } = {}) {
   };
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
-    if (path === "/snapshot") return Response.json(SNAPSHOT);
+    if (path === "/snapshot") return Response.json(snapshot);
     const body = typeof init?.body === "string" ? init.body : "";
     reached.push(path);
     sent.push(body);
@@ -142,6 +147,8 @@ async function setup(options: { asks?: boolean; policy?: ActionPolicy } = {}) {
       });
     if (path === "/files/write")
       return Response.json({ path: ".env", bytes: 1, appended: false });
+    if (path === "/type")
+      return Response.json({ action: "type", url: snapshot.url, elapsedMs: 1 });
     return Response.json({ error: `Unexpected ${path}` }, { status: 404 });
   }) as unknown as typeof fetch;
   const approvalGate: ApprovalGate = async (candidate) => {
@@ -374,6 +381,33 @@ describe("une commande dont la carte masquerait un secret (#794)", () => {
       eventType: "computer.action_allowed",
       payload: { action: "computer_run_command", command },
     });
+  });
+});
+
+describe("la page déjà ouverte (#794)", () => {
+  test("son adresse ne compte que pour une navigation : une frappe ou une commande sans secret, sur une page dont l'adresse porte un jeton, passe comme avant", async () => {
+    const pageUrl = "https://intranet.example.org/rapports?token=zz794page";
+    const { gateway, reached, sent, rows, asked } = await setup({ pageUrl });
+
+    const frappe = { ref: "e3", text: "Compte rendu 794", snapshotId: 9 };
+    await withApprovalContext(continuation("computer_type", frappe), () =>
+      gateway.type(SEAT, ACTOR, frappe),
+    );
+    await run(gateway, "ls rapports");
+
+    expect(asked).toHaveLength(2);
+    expect(reached).toEqual(["/type", "/exec"]);
+    expect(sent[0]).toContain("Compte rendu 794");
+    expect(rows.map((row) => row.eventType)).toEqual([
+      "computer.action_allowed",
+      "computer.action_allowed",
+    ]);
+    // La page de la frappe est au registre telle qu'une carte la montrerait : sans le jeton.
+    expect(rows[0]?.payload).toMatchObject({
+      action: "computer_type",
+      page: "https://intranet.example.org/rapports?token=[private value]",
+    });
+    expect(JSON.stringify(rows)).not.toContain("zz794");
   });
 });
 

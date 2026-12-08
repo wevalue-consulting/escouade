@@ -1077,6 +1077,14 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "      pageUrl,\n",
     suites: [ADDRESS_COMMAND_SUITE, ADDRESS_COMMAND_DB_SUITE],
   },
+  {
+    name: "l'adresse de la page déjà ouverte compte pour tout outil : une frappe ou une commande sans secret, sur une page à jeton, est refusée",
+    group: "refus",
+    file: GATEWAY,
+    from: '        (toolName === "computer_navigate" && hidesSecret(pageUrl)))\n',
+    to: "        hidesSecret(pageUrl))\n",
+    suites: [ADDRESS_COMMAND_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

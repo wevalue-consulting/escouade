@@ -163,20 +163,50 @@ fois par défaut (#177). Trois règles valent pour elle :
     modèle la porte, mais un lien suivi (`computer_click` sur un lien vers une autre page, ouvert
     comme une navigation) la tient de la page, et sa carte la montrait masquée dans sa cible. Le
     collègue IA lit la même raison qu'à la frappe (`SECRET_HIDDEN_ON_CARD`), qui lui dit de retirer
-    la valeur ou de laisser la personne faire elle-même. La personne voit dans la conversation la
-    ligne « Bloqué : Ouvrir », suivie du site seul (`NavigationStep`), ou le bloc de la commande
-    marqué « Bloqué » (`TerminalBlock`), qui dit la phrase de `outcomeForPerson` (« Refusé sans carte
-    de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été
-    envoyé. »), puis la réponse du collègue IA. La ligne `computer.action_refused` garde
+    la valeur ou de laisser la personne faire elle-même. La ligne `computer.action_refused` garde
     l'adresse (`page`) et la commande telles que la carte les aurait montrées, le secret remplacé
     par `[private value]` (`maskSecretsInText`, `subjectOf` dans `govern`). Cela vaut pour toute
     ligne d'une action de l'ordinateur, celle d'une règle de l'ordinateur qui refuse d'abord
     comprise : sans secret, le texte est le même, et la ligne d'une commande lancée la garde en
-    entier. Sans conversation, par les routes directes (`/navigate`, `/exec`), le refus répond 403.
-    Contrepartie : une adresse dont un paramètre a la forme d'un secret sans en être un
-    (`pageToken=…` d'une pagination, `token=…` d'un lien de désinscription) est refusée aussi, de
-    même qu'une commande qui écrit une clé dans un fichier (`echo "API_KEY=…" > .env`) ; le
-    collègue IA peut ouvrir l'adresse sans ce paramètre, ou la personne le faire elle-même.
+    entier.
+
+    Ce que la personne voit dans la conversation dépend du chemin de l'action. Le refus répond 403
+    par les routes directes de l'ordinateur (`/navigate`, `/exec`, `/click`), mais 400 par la route
+    des validations (`/api/approvals/computer/:botId`), et le navigateur ne lit un refus qu'à 403
+    (`failedComputerCall`, `app/src/lib/computers/call.ts`) : à 400, il lit un échec. La réponse du
+    collègue IA suit dans tous les cas.
+    - **Une navigation, d'ordinaire** : le navigateur l'envoie par la route directe, conversation
+      jointe. La ligne dit « Bloqué : Ouvrir », suivie du site seul (`NavigationStep`).
+    - **Une navigation qui repasse par la route des validations** : après un contenu tiers lu
+      (`directNavigationNeedsConversation`), ou dans une conversation qui demande avant chaque
+      étape. La ligne dit « A ouvert, sans succès », suivie du site seul.
+    - **Une commande, dans une conversation** : elle passe toujours par la route des validations
+      (`writes`, `app/src/lib/copilot/approval-tools.tsx`). Le bloc de la commande est marqué
+      « Non exécuté » (`TerminalBlock`, `commandStatus`), et dit la phrase de `outcomeForPerson` :
+      « Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à
+      une clé. Rien n'a été envoyé. »
+    - **Un lien suivi, dans une conversation** : c'est un `computer_click`, qui passe lui aussi par
+      la route des validations. La ligne dit « A cliqué, sans succès », suivie de la référence de
+      l'élément, sans la raison.
+    - **Sans conversation**, par les routes directes : le bloc de la commande est marqué
+      « Bloqué », avec la même phrase ; un lien suivi donne « Bloqué : Cliquer » et la phrase.
+    - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
+      comme une erreur. La ligne dit « sans succès », le bloc « Non exécuté », sans la phrase.
+
+    Contreparties, qui sont celles du repérage d'un secret (#483) :
+    - une adresse dont un paramètre a la forme d'un secret sans en être un est refusée aussi :
+      `pageToken=…` d'une pagination, `token=…` d'un lien de désinscription, ou un nom d'hôte qui
+      finit par `token` suivi d'un port (`http://vault-token:8200/`, lu comme `token:8200`) ;
+    - une commande qui nomme un secret sans le porter aussi : une variable après `Bearer`
+      (`curl -H "Authorization: Bearer $API_TOKEN" …`), la recherche d'un motif
+      (`grep -rn "password=" config/`, `grep -r "token:" .`), ou l'écriture d'une clé dans un
+      fichier (`echo "API_KEY=…" > .env`). Le collègue IA peut ouvrir l'adresse sans ce paramètre,
+      chercher un motif sans `=` ni `:`, ou laisser la personne le faire ;
+    - le masque prend tout ce qui suit le secret jusqu'à un espace ou un `;` : dans une adresse, les
+      paramètres d'après (`?token=abc&page=2` devient `?token=[private value]`), et pour
+      `vault-token:8200/…`, le port et le chemin. La ligne du registre les perd, et un rejeu des
+      règles sur l'historique (« Ce qui se passerait », l'essai d'une règle) lit cette adresse ou
+      cette commande masquée : une règle sur ces paramètres-là ne s'y rejoue pas pareil.
 
     Les autres outils de l'ordinateur, regardés pour #794 :
     - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
