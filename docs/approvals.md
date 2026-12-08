@@ -137,7 +137,7 @@ fois par défaut (#177). Deux règles valent pour elle :
       Entrée ou Ctrl+Entrée) ou un clic sur un bouton « Envoyer » (`computer_click`) ne porte pas le
       texte déjà dans le champ. La carte de ce geste ne le montre pas, et ce refus ne le voit pas ;
     - sans conversation, quand le navigateur envoie l'action par la route directe de l'ordinateur
-      (`/api/computer/:botId/type`) faute de conversation à joindre, la porte ne reçoit pas l'appel
+      (`/api/computers/:botId/type`) faute de conversation à joindre, la porte ne reçoit pas l'appel
       du modèle mais l'action seule, sans le texte ni `submit`. `pressesSend` ne reconnaît alors pas
       la frappe comme un envoi, et ce refus non plus.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
