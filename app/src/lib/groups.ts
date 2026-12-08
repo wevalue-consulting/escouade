@@ -1,8 +1,11 @@
 import {
+  type Mutation,
   mutationOptions,
   type QueryClient,
   queryOptions,
+  useMutationState,
 } from "@tanstack/react-query";
+import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -42,6 +45,17 @@ export type GroupConversation = {
 
 export const groupKeys = {
   detail: (channelId: string) => ["groups", channelId] as const,
+  /**
+   * Escouade (#556) : ce que la personne envoie au groupe, message ou réponse à une question, tant
+   * que ce n'est pas dans la conversation. Des clés d'envoi (mutations), pas de lecture : rien ne
+   * les invalide. Elles laissent l'écran du groupe retrouver un envoi parti d'un autre écran, ou
+   * d'une vue du groupe fermée depuis (`useOutgoingGroupLines`).
+   */
+  outgoing: (channelId: string) => ["groups", channelId, "outgoing"] as const,
+  send: (channelId: string) =>
+    ["groups", channelId, "outgoing", "message"] as const,
+  answer: (channelId: string) =>
+    ["groups", channelId, "outgoing", "answer"] as const,
 };
 
 /**
@@ -86,16 +100,27 @@ function awaitingFirstReply(data: GroupConversation | undefined) {
   );
 }
 
+/** A message the person posts to the group; `id` is the one its line will have there. */
+export type GroupMessageInput = {
+  id: string;
+  text: string;
+  agentId: string | null;
+};
+
+/**
+ * Escouade (#556) : HORS LIGNE, L'ENVOI ATTEND LE RÉSEAU, PUIS PART UNE FOIS. TanStack Query met en
+ * pause un envoi lancé hors ligne (`networkMode` par défaut) et le reprend une seule fois au retour
+ * du réseau, même si l'écran du groupe s'est fermé entre-temps : un envoi en pause n'est jamais
+ * retiré du cache. Le serveur, lui, ne garde qu'une ligne par `id`. La clé (`groupKeys.send`) est ce
+ * qui le laisse voir, en attente, sur l'écran du groupe.
+ */
 export function sendGroupMessageMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
   return mutationOptions({
-    mutationFn: async (input: {
-      id: string;
-      text: string;
-      agentId: string | null;
-    }) => {
+    mutationKey: groupKeys.send(channelId),
+    mutationFn: async (input: GroupMessageInput) => {
       await client(`/api/groups/${encodeURIComponent(channelId)}`, {
         method: "POST",
         body: input,
@@ -107,6 +132,72 @@ export function sendGroupMessageMutationOptions(
     },
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+  });
+}
+
+/**
+ * Answer a Bot's question in the group. The server posts the answer to the group and runs the Bot
+ * that asked on it (`approvals/questions.ts`), so the group is read again once it is in.
+ *
+ * Escouade (#556) : la même réponse que partout ailleurs, sous une clé du groupe, pour que l'écran
+ * du groupe la montre en attente comme un message (`useOutgoingGroupLines`). Hors ligne, elle
+ * attend le réseau de la même façon.
+ */
+export function answerGroupQuestionMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    ...answerPersonQuestionMutationOptions(queryClient),
+    mutationKey: groupKeys.answer(channelId),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+  });
+}
+
+/**
+ * The id the server gives an answer's line in the group (`approvals/questions.ts`), so a waiting
+ * answer is not drawn twice once its line has arrived.
+ */
+export function groupAnswerLineId(questionId: string): string {
+  return `person-response:${questionId}`;
+}
+
+/** Escouade (#556) : une ligne de la personne qui n'est pas encore dans la conversation du groupe. */
+export type OutgoingGroupLine = {
+  /** The id its line will have in the group once it is there. */
+  id: string;
+  text: string;
+  /** Rien n'est parti : l'envoi est en pause jusqu'au retour du réseau. */
+  waitingForNetwork: boolean;
+};
+
+/** One line from a send or an answer still in flight, read off the mutation that carries it. */
+function outgoingLine(
+  mutation: Mutation<unknown, Error, unknown, unknown>,
+): OutgoingGroupLine {
+  const waitingForNetwork = mutation.state.isPaused;
+  if (mutation.options.mutationKey?.at(-1) === "answer") {
+    const answer = mutation.state.variables as { id: string; response: string };
+    return {
+      id: groupAnswerLineId(answer.id),
+      text: answer.response,
+      waitingForNetwork,
+    };
+  }
+  const message = mutation.state.variables as GroupMessageInput;
+  return { id: message.id, text: message.text, waitingForNetwork };
+}
+
+/**
+ * Escouade (#556) : ce que la personne a envoyé à ce groupe et qui n'y est pas encore, dans l'ordre
+ * d'envoi. Lu dans le cache des envois, pas sur l'envoi d'un seul écran : un message écrit hors
+ * ligne reste visible quand la personne quitte le groupe et y revient avant le retour du réseau.
+ */
+export function useOutgoingGroupLines(channelId: string): OutgoingGroupLine[] {
+  return useMutationState({
+    filters: { mutationKey: groupKeys.outgoing(channelId), status: "pending" },
+    select: outgoingLine,
   });
 }
 

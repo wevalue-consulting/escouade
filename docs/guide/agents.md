@@ -266,8 +266,9 @@ partent avec elle quand elle est supprimée.
 ### Hors ligne
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
-saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
-cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+saisie de la conversation, avec un collègue IA comme en groupe : « Vous êtes hors ligne. Vos messages
+partiront au retour du réseau, si cette page reste ouverte. » Un lecteur d'écran l'annonce sans
+couper ce qu'il lit (#527, #556).
 
 Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
 attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau, même si vous
@@ -281,6 +282,17 @@ vous les avez écrits.
 Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
 retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
 l'envoi : il part avec le prochain message que vous y envoyez, ou vous le retirez.
+
+Dans une conversation de groupe, votre message n'est pas envoyé non plus : il attend en bas de la
+conversation, pâli, marqué « En attente du réseau ». Il part une seule fois au retour du réseau, même
+si vous avez quitté le groupe entre-temps, et prend sa place dans la conversation. Si vous revenez
+dans le groupe avant, il vous y attend. Une réponse à la question d'un collègue IA attend de la même
+façon. Dans un groupe, un message qui attend le réseau ne se retire pas, et un seul attend à la
+fois : tant qu'il n'est pas parti, la zone de saisie garde ce que vous écrivez ensuite, sans
+l'envoyer, comme pendant qu'un collègue IA répond. Fermer ou recharger la page avant le retour du
+réseau le perd. Si l'envoi échoue au retour du réseau, l'erreur s'affiche au-dessus de la zone de
+saisie et vos mots y reviennent. **Limite connue** : si vous avez quitté le groupe entre l'envoi et
+le retour du réseau, un envoi qui échoue n'est pas dit, et le message est perdu (#556).
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
 **Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
