@@ -750,6 +750,50 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("thinking");
   });
 
+  test("un groupe ouvert avant la lecture de la boîte, une question en attente : jamais « attend votre validation »", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:subventions", SUBVENTIONS.id, "", "waiting"),
+      ligne("m-1:redaction", REDACTION.id, "", "waiting"),
+    ];
+    // Subventions attend sa réponse à une question ; Rédaction, une validation. La boîte répond avec
+    // du retard : le groupe s'affiche avant de l'avoir lue.
+    boite = {
+      ...boiteVide(),
+      questions: [
+        {
+          id: "q-1",
+          botId: SUBVENTIONS.id,
+          threadId: "fil-q-1",
+          channelId: GROUPE,
+          question: "Quel montant pour l'école ?",
+          createdAt: "2026-12-08T09:00:00.000Z",
+        },
+      ],
+    };
+    boiteLente = true;
+    const queryClient = client();
+    const vus: (string | null)[] = [];
+    const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
+    const guet = setInterval(() => {
+      const face = enTeteDeGroupe(view, SUBVENTIONS.id);
+      if (!face) return;
+      const etat = tete(face).etat;
+      if (vus.at(-1) !== etat) vus.push(etat);
+    }, 5);
+    try {
+      // La boîte lue, Rédaction dit attendre sa validation.
+      await waitFor(() =>
+        expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("waiting"),
+      );
+    } finally {
+      clearInterval(guet);
+    }
+    expect(vus.length).toBeGreaterThan(0);
+    expect(vus).not.toContain("waiting");
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
+  });
+
   test("une ligne finie pendant qu'un autre collègue IA travaille encore a fini, sans attendre la boîte", async () => {
     groupe = [
       ligne("m-1", null, "Préparez le conseil de jeudi."),
@@ -1420,6 +1464,23 @@ describe("le profil s'ouvre sur le collègue", () => {
     ).toBeTruthy();
     // Plus de petite tête à côté de son sous-titre, sous l'en-tête.
     expect(view.getAllByText(LONG)).toHaveLength(1);
+  });
+
+  test("un collègue IA qui ne dit rien de lui : pas de paragraphe vide sous son nom", async () => {
+    const queryClient = client();
+    seed(queryClient);
+    const muet = { ...agent, title: "", roleDescription: "  " };
+    profil = muet;
+    queryClient.setQueryData(agentKeys.detail(agent.id), muet);
+    const view = dessiner(queryClient, () => (
+      <BotProfilePage agentId={agent.id} />
+    ));
+    const titre = await view.findByRole("heading", {
+      name: REDACTION.name,
+      level: 1,
+    });
+    const entete = titre.closest('[data-slot="page-header"]') as HTMLElement;
+    expect(entete.querySelector("p")).toBeNull();
   });
 
   test("pendant le chargement, la place de la tête est gardée, sans tête", async () => {

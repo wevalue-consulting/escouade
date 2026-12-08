@@ -1184,9 +1184,9 @@ sujets avec lui : ils restent à lire.
 La ligne se met à jour d'elle-même quand quelque chose se passe dans l'un de ses sujets, sans
 recharger la page.
 
-**Un clic** ouvre le sujet en cours avec ce collègue IA, ou une page blanche sans sujet (voir
-[Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Un sujet non lu qui n'est pas le sujet
-en cours se retrouve par le point de **Sujets**, dans l'en-tête.
+**Un clic** ouvre le sujet en cours avec ce collègue IA, ou l'accueil d'un nouveau sujet si vous
+n'en avez pas (voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Un sujet non lu qui
+n'est pas le sujet en cours se retrouve par le point de **Sujets**, dans l'en-tête.
 
 **L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. Une ligne
 est épinglée si vous avez épinglé le collègue IA, s'il vous est assigné, ou si vous aviez épinglé
@@ -1197,8 +1197,8 @@ reste en tête : ni la ligne ni le panneau ne proposent de le désépingler. Ép
 s'inscrivent au registre d'audit, comme dans **Collègues IA**.
 
 **Le clic droit sur une ligne** propose **Épingler** (ou **Désépingler**), **Nouveau sujet**, qui
-ouvre une page blanche avec ce collègue IA, et **Voir le profil**. Pour un collègue IA supprimé ou
-que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'il est épinglé.
+ouvre l'accueil d'un nouveau sujet avec ce collègue IA, et **Voir le profil**. Pour un collègue IA
+supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'il est épinglé.
 
 **Groupes** montre vos conversations de groupe, les épinglées d'abord, avec leur clic droit :
 épingler, renommer, supprimer.

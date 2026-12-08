@@ -556,7 +556,14 @@ function GroupSpeaker({
     setStatusSeen(status);
     setWaitingSince(status === "waiting" ? Date.now() : null);
   }
-  const inboxRead = waitingSince === null || boite.dataUpdatedAt > waitingSince;
+  /*
+   * La boîte lue, et après le passage à `waiting` s'il a eu lieu sous les yeux. Pas lue du tout (un
+   * groupe ouvert pendant qu'une question attend), une ligne `waiting` ne dit rien encore : sinon,
+   * le temps d'un aller-retour, sa question passerait pour une validation.
+   */
+  const inboxRead =
+    boite.data !== undefined &&
+    (waitingSince === null || boite.dataUpdatedAt > waitingSince);
   const state = useColleagueState(
     {
       waiting: status === "waiting" && inboxRead && !asks,
