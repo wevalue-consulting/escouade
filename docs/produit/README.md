@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [19](19-reagir-a-ce-qui-arrive.md) | Réagir à ce qui arrive : courrier, dépôts, tableaux | v1 (décrire les déclencheurs livrés, proposé), pilote administration (le reste, proposé), à confirmer par Félix | briques publiques (Grist, Fichiers), hors lot (le reste) |
 
 Prérequis communs :
 
@@ -181,6 +182,13 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, fait analyser Grok Bot et Dots, les deux produits dont
+  OpenBot reprenait les fonctions, et retient cinq specs pour les égaler : 18 à 22. Spec 19 écrite le
+  même jour ([#725](https://github.com/wevalue-consulting/escouade/issues/725)) : un courriel reçu,
+  un fichier déposé dans Fichiers ou une ligne Grist lance l'objectif d'un collègue IA, par une
+  relève faite par Escouade ; le contenu arrivé n'accorde rien. Relue par un agent qui ne l'avait pas
+  écrite (2 bloquants : Fichiers hors session avec ProConnect, et la boîte ouverte sans la personne ;
+  14 corrections), puis corrigée. Sa question 3 se tranche entre Félix et Yacine.
 
 ## Gabarit
 
