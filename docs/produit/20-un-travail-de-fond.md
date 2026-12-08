@@ -81,7 +81,8 @@ Objectifs :
   elle est écartée.
 - Chaque travail a un plafond de tours, de jetons et de durée, et s'arrête proprement quand il
   l'atteint.
-- Un contenu extérieur lu à un tour garde son effet sur les validations jusqu'à la fin du travail.
+- Un contenu extérieur lu avant le lancement ou à un tour garde son effet sur les validations
+  jusqu'à la fin du travail, quelle que soit la façon dont le tour finit.
 
 Non-objectifs :
 
@@ -92,8 +93,9 @@ Non-objectifs :
   ([spec 19, #725](https://github.com/wevalue-consulting/escouade/issues/725)) vient plus tard.
 - **Pas d'exécutions en parallèle pour un même travail**, ni de sous-agents en parallèle, en v1 de
   la fonction (question 12).
-- **Pas de nouvelle sorte de règle d'action.** Un travail suit une règle qui existe, celle de la
-  tâche confiée : chaque écriture demande (question 14).
+- **Pas de nouvelle sorte de règle d'action pour la personne.** Ses règles ne changent pas. La
+  conversation d'un travail a un mode de la porte des validations, proche de celui de la tâche
+  confiée : chaque écriture demande, les lectures suivent les règles de la personne (question 14).
 - **Pas de nouveau moteur.** Le travail passe par la file de travail qui existe
   (`server/src/work/queue.ts`), comme la tâche confiée.
 
@@ -114,7 +116,8 @@ Non-objectifs :
   pour un point de suivi (`server/src/index.ts:2813`). Une consultation dure 4 minutes
   (`toolkit/src/limits.ts:17`).
 - **Le dernier pas** n'a aucun outil (`toolChoice: { type: "none" }`) et reçoit une consigne
-  d'une ligne, `LAST_STEP_NOTICE` (`toolkit/src/copilotkit/last-step.ts:150-157`). Le collègue IA ne
+  d'une ligne, `LAST_STEP_NOTICE` (`toolkit/src/copilotkit/last-step.ts:150-157`, texte dans
+  `shared/run-notices.ts:17-18`). Le collègue IA ne
   peut donc, à ce pas, ni montrer une carte ni écrire quoi que ce soit par un outil.
 
 ### Ce qui revient déjà plus tard
@@ -136,9 +139,13 @@ Non-objectifs :
     #505).
   - Son exécution est un élément de la file, pris avec un bail de 3 minutes (`runner.ts:31-36`).
     Elle tourne au nom de la personne (`server/src/tasks/turn.ts:120`) : 8 pas et 5 minutes.
-  - **Chaque écriture demande**, quels que soient les réglages et les règles de la personne : le
-    magasin des validations reconnaît la conversation d'une tâche confiée (`turn.ts:62-70`,
-    `asksEveryChange`, `server/src/approvals/store.ts:433`, `server/src/index.ts:2290-2292`).
+  - **Tout appel demande, lectures comprises**, quels que soient les réglages et les règles de la
+    personne, sauf une lecture revue d'une application qu'elle a connectée avec son propre compte.
+    Une page web, une recherche ou une lecture avec la clé de l'instance (Grist, une collection
+    Albert) demandent donc aussi (`server/src/approvals/service.ts:481-497`, décision forcée à
+    `:583-594`). Le magasin des validations reconnaît la conversation d'une tâche confiée
+    (`turn.ts:62-70`, `asksEveryChange`, `server/src/approvals/store.ts:428-433`,
+    `server/src/index.ts:2290-2292`).
   - Son état se lit dans la file et dans les validations, sans être recopié
     (`server/src/tasks/state.ts:17-33`, `:46-57`). À l'écran : « En cours », « Attend votre
     réponse », « À relire », « Échec », « Terminée » (`app/src/lib/tasks/queries.ts:91-97`).
@@ -162,7 +169,13 @@ Non-objectifs :
 - **Le registre ne dit pas ce qui a été fait en détail.** Une ligne `mcp.call_succeeded` garde
   l'outil, la décision et, quand le transport les donne, des identifiants. Elle ne garde ni les
   arguments ni le résultat (`server/src/plugins/plugin-store/calls.ts:646-680`, `:1350-1385`). La
-  spec 17 (§9, #631) veut encore moins de texte au registre.
+  spec 17 (§9, #631) veut encore moins de texte au registre. Une action de l'ordinateur a sa
+  ligne, qui nomme l'action et l'initiateur (`computer.action_allowed`, `server/src/audit.ts:493`,
+  `server/src/computer/gateway.ts:1862-1876`).
+- **Des envois par l'ordinateur échappent encore à la porte.** #721, ouverte, relève trois envois
+  par l'ordinateur que la porte ne reconnaît pas comme des envois : la touche Entrée à part, le
+  clic sur un bouton d'envoi, une action sans conversation. Un tel envoi ne passe par aucune
+  carte.
 - **Le verrou.** Une seule exécution à la fois par conversation, tenue dans le processus
   (`server/src/runtime/local-thread-platform.ts:15-27`). Une exécution qui trouve la conversation
   prise est refusée (`ThreadBusyError`, 409, `toolkit/src/lease.ts:32-37`). Une tâche confiée qui
@@ -199,7 +212,8 @@ Non-objectifs :
 - **Les applications de la session.** La Messagerie ne sert que pendant la session de la personne :
   sans elle, ou dans une chaîne qui ne part pas d'elle, l'appel est refusé
   (`server/src/plugins/pendant-la-session.ts:5-25`).
-- **La porte des validations.** Une tâche confiée demande avant chaque écriture (plus haut).
+- **La porte des validations.** Dans une tâche confiée, tout appel demande, sauf une lecture revue
+  d'une application de la personne (plus haut).
 
 ### Le contenu extérieur
 
@@ -208,7 +222,8 @@ Non-objectifs :
   contenu tiers dans tous les messages, exécutions précédentes comprises
   (`server/src/approvals/outside-content.ts:31-36`, `hasReadOutsideContent` à `:267`).
 - **L'héritage.** Un sous-agent lancé par une conversation qui a lu un contenu tiers reçoit une
-  phrase fixe du serveur, `OUTSIDE_CONTENT_INHERITED` (`:88`), que la règle reconnaît.
+  phrase fixe du serveur, `OUTSIDE_CONTENT_INHERITED` (`:83-89`), que la règle reconnaît. Le
+  serveur la pose dans la tâche du sous-agent (`server/src/agents/subagent.ts:147-156`).
 - **La spec 15** (§4, #507) a fermé le cas d'un résumé écrit par le collègue IA après des lectures
   extérieures, puis remis au sujet suivant. Le résumé porte la phrase, sous un en-tête qui le
   présente comme une donnée, et le serveur remet sa version gardée au début de chaque exécution.
@@ -216,11 +231,16 @@ Non-objectifs :
 ### Ce que la personne voit
 
 - **L'activité d'un collègue IA** (`server/src/activity/activity.ts:1-10`) montre, pour la personne
-  seule, ses tâches programmées, ses objectifs, ses tâches confiées, ses validations, ses questions
-  et ses relances (`activity.tsx:66-71`). Elle ne montre rien de la progression à l'intérieur d'une
-  exécution ou d'un travail.
-- **« Vous attendent »** ne montre que ce qui attend la personne : à relire, attend votre réponse,
-  échec (`waitsOnYou`, `app/src/lib/tasks/groups.ts:25-31`). Ce qui tourne n'y est pas.
+  seule, ses tâches programmées, ses objectifs, ses relais, ses validations, ses questions et ses
+  relances (`app/src/lib/bot-lifecycle/queries.ts:49-55`). Elle ne montre aucune tâche confiée de
+  `server/src/tasks/`, et rien de la progression à l'intérieur d'une exécution.
+- **Un mot pour deux choses.** À l'écran de l'activité, « Tâche confiée » est le libellé d'un
+  relais (`app/src/components/bot-profile/activity.tsx:68`), que le glossaire appelle « passage de
+  relais ». Dans la spec 15 et ici, « tâche confiée » désigne la tâche démarrée depuis un point de
+  suivi. Cette spec garde le sens de la spec 15 ; l'écart du libellé est à régler à part.
+- **« Vous attendent »** garde toutes les tâches confiées pas encore terminées : à relire, attend
+  votre réponse, échec, et en cours. Une tâche qui tourne y reste, parce que la personne vient de
+  la lancer (`app/src/components/needs-you/needs-you.tsx:45-47`, `:70`).
 - **Les notifications** ne partent que d'un onglet ouvert (`app/src/lib/notifications/show.ts:61`).
   La spec 21 ([#727](https://github.com/wevalue-consulting/escouade/issues/727)) propose de prévenir
   ailleurs.
@@ -234,7 +254,8 @@ Non-objectifs :
   actions qu'on met en file, pas les exécutions. Deux exécutions du même collègue IA pour la même
   personne, une tâche programmée et la conversation par exemple, mêlent donc leurs actions sur le
   même navigateur. C'est un défaut qui existe déjà (question 10, issue 5).
-- **Un navigateur inactif** se ferme après 30 minutes (`agent-computer/src/profiles.ts:381-382`).
+- **Un navigateur inactif** se ferme après 30 minutes (`COMPUTER_BROWSER_IDLE_MS`,
+  `agent-computer/src/profiles.ts:339`).
   Une page ouverte ne survit pas forcément d'un tour au suivant.
 
 ### Le cloisonnement entre services
@@ -287,13 +308,20 @@ voit que le travail dépasse une exécution.
 - **Ce qui est figé.** Au lancement, le serveur fige le plan, les sources annoncées, le lieu de
   livraison et le plafond. Le collègue IA n'a aucun outil qui les change. Le plafond, la personne
   peut le baisser sur la carte, jamais le monter au-dessus de celui de l'instance.
+- **La marque du contenu extérieur, dès le lancement.** Le plan est écrit par le modèle, dans la
+  conversation de la personne. Si cette conversation avait lu un courriel ou une page, une consigne
+  glissée dans le plan pourrait passer au premier tour. Quand le collègue IA appelle l'outil de
+  proposition, le serveur évalue donc `hasReadOutsideContent` sur ce qu'il a sous les yeux, et le
+  garde avec la proposition. Au lancement, cela devient la marque du travail (§4, issue 3), comme
+  le sous-agent hérite de la conversation qui le lance (`server/src/agents/subagent.ts:147-156`).
 - **Ce que la carte ne vaut pas.** Elle ne vaut pas validation des actions du travail : chaque
   écriture garde sa propre carte (question 14). Les sources annoncées informent la personne. Elles
   ne sont pas une liste blanche : chaque lecture passe la porte de chaque appel comme aujourd'hui.
 
-**Une fois lancé.** Le travail a sa conversation, marquée comme celle d'une tâche confiée : hors du
-sujet en cours et de `direct()`, marquée dans la liste des sujets (spec 15, §1 et question 8,
-#505). La conversation de la personne garde une ligne « Travail lancé », avec son titre et un lien.
+**Une fois lancé.** Le travail a sa conversation, rangée comme celle d'une tâche confiée dans la
+liste des sujets : hors du sujet en cours et de `direct()`, marquée dans **Sujets** (spec 15, §1 et
+question 8, #505). Ce rangement ne lui donne pas la porte des validations de la tâche confiée
+(§3). La conversation de la personne garde une ligne « Travail lancé », avec son titre et un lien.
 La personne continue d'y parler au collègue IA : le travail ne tient pas ce verrou.
 
 ### 3. Un travail, des tours (issue 2)
@@ -304,8 +332,26 @@ Cet initiateur décide de trois choses (question 14) :
 - **les pas** : ceux d'un tour sans personne devant, avec le pas de réponse de la question 2 ;
 - **les applications de la session** : fermées, comme pour une tâche programmée. La Messagerie ne
   sert pas dans un travail de fond. La carte de lancement le dit si le plan la nomme ;
-- **la porte des validations** : chaque écriture demande, comme dans une tâche confiée, par le même
-  marquage de la conversation (`asksEveryChange`).
+- **la porte des validations** : un mode nouveau, pour la conversation d'un travail. Chaque
+  écriture demande, quels que soient les réglages et les règles de la personne. Les lectures
+  suivent ses règles, comme dans sa conversation.
+
+**Pourquoi un mode nouveau, et pas celui de la tâche confiée.** Dans une tâche confiée, tout appel
+demande, lectures comprises, sauf la lecture revue d'une application de la personne
+(`server/src/approvals/service.ts:481-497`). Repris tel quel, ce mode ferait demander chaque
+lecture de Grist, d'une collection Albert, d'une page ou d'une recherche. #578 et #579, qui lisent
+Grist, s'arrêteraient à chaque lecture sur « Attend votre réponse », et la personne ne pourrait pas
+s'en aller. La raison de cette règle ne vaut pas ici : la tâche confiée vient de ce qu'un collègue
+IA a remarqué, alors que le travail de fond vient d'une demande de la personne, qui a lu le plan
+et les sources avant de lancer (`service.ts:482-484`). Le mode nouveau garde ce qui fait la sûreté :
+- chaque écriture demande, ce dont la reprise après un redémarrage a besoin (§4) ;
+- une lecture web vers un site pas encore ouvert demande dès que le travail porte la marque du
+  contenu extérieur (§4) ;
+- la politique réseau de l'ordinateur et les règles qui refusent ne changent pas.
+
+Le mode est dans `server/src/approvals/`, zone sensible (issue 2). Un test le montre : dans la
+conversation d'un travail, une lecture Grist que les règles de la personne laissent passer ne
+demande pas, et une écriture que ses règles autoriseraient demande.
 
 **Un tour** est un élément de la file. Le suivant ne part qu'après la fin du précédent. La reprise
 après une validation continue le même tour : elle ne compte pas comme un tour de plus, mais ses
@@ -359,36 +405,60 @@ modèle ne grossit donc pas sans fin.
 
 **Le contenu extérieur, d'un tour à l'autre.** Un document piégé lu au tour 1 sortirait du contexte
 au tour 5, et la règle du contenu extérieur ne le verrait plus. Or le point est écrit par le
-collègue IA après ces lectures. C'est le cas que la spec 15 a fermé pour le résumé (§4, #507), et
-la règle est la même :
-- le point est remis sous un en-tête qui le présente comme une donnée, pas comme une consigne ;
-- dès qu'un tour du travail a lu un contenu extérieur (`hasReadOutsideContent`), le point porte une
-  phrase fixe du serveur, sur le modèle de `OUTSIDE_CONTENT_INHERITED`, que la règle reconnaît.
-  Tous les tours suivants sont jugés comme ayant lu un contenu extérieur, jusqu'à la fin du
-  travail ;
-- le serveur remet sa version gardée du point au début de chaque exécution du travail. Un texte
-  venu d'ailleurs ne la remplace pas ;
-- la ligne « Travail terminé » dans la conversation de la personne porte la même phrase quand le
-  travail en a lu.
+collègue IA après ces lectures. C'est le cas que la spec 15 a fermé pour le résumé (§4, #507). Ici,
+la marque est un **état du travail, tenu par le serveur**, et non une phrase qu'on espère retrouver
+dans le dernier point :
+- **elle se pose au lancement**, si la conversation qui a proposé le travail avait lu un contenu
+  extérieur (§2) ;
+- **elle se pose pendant un tour**, dès qu'une exécution du travail a un contenu extérieur sous les
+  yeux : quand la porte de chaque appel l'évalue (`hasReadOutsideContent`), et quand le serveur
+  enveloppe un contenu tiers pour le travail. Elle est écrite à ce moment, avant la fin du tour,
+  donc quelle que soit la façon dont le tour finit : réponse, coupure, délai, échec ou arrêt ;
+- **elle ne se retire jamais** avant la fin du travail ;
+- **elle est remise à chaque tour** : le serveur ajoute une phrase fixe, sur le modèle de
+  `OUTSIDE_CONTENT_INHERITED`, que la règle reconnaît, au point qu'il remet. Sans point, il la
+  remet seule ;
+- le point est remis sous un en-tête qui le présente comme une donnée, pas comme une consigne. Le
+  serveur remet sa version gardée au début de chaque exécution du travail ; un texte venu d'ailleurs
+  ne la remplace pas ;
+- la ligne « Travail terminé » dans la conversation de la personne porte la phrase quand le travail
+  a la marque.
 
-**Après un redémarrage.** La spec s'écarte ici de la tâche confiée, qui rejoue une exécution
-coupée. Un tour qui porte `cutOff` (`server/src/work/queue.ts:79-85`) n'est jamais rejoué. Comme
-chaque écriture d'un travail passe par une carte, le magasin des validations sait quelles écritures
-la personne a validées pendant ce tour.
-- **Aucune écriture validée pendant le tour coupé.** Le travail reprend au dernier point. Au pire,
-  il relit ce qu'il avait lu.
-- **Au moins une.** Le travail passe à « Attend votre réponse ». Une carte liste ces écritures, qui
-  ont pu être faites ou non, et la personne vérifie avant de continuer ou d'arrêter, comme pour une
-  reprise coupée (#435). Le tour suivant reçoit cette liste.
+**Un tour qui finit sans point.** La spec s'écarte ici de la tâche confiée, qui rejoue une exécution
+coupée ou en échec. Quatre fins ne laissent pas de point :
+- la coupure par un redémarrage (`cutOff`, `server/src/work/queue.ts:79-85`) ;
+- le délai de 5 minutes atteint ;
+- l'échec, une erreur levée pendant le tour ;
+- l'arrêt par la personne, qui arrête le travail lui-même (§5).
 
-Le registre ne sert pas à cette reprise : il ne garde ni les arguments ni les résultats
-(« Ce qui existe déjà »).
+Après les trois premières, le tour n'est jamais rejoué tel quel. Le serveur regarde d'abord ce que
+le tour a pu faire :
+- les écritures que la personne a validées pendant ce tour, que garde le magasin des validations,
+  puisque chaque écriture d'un travail passe par une carte ;
+- les actions de l'ordinateur qui ne sont pas des lectures, que le registre inscrit pour ce tour
+  (`computer.action_allowed`, avec l'action et l'initiateur du travail, entre le début et la fin du
+  tour). Elles comptent même sans carte, parce que des envois par l'ordinateur échappent encore à la
+  porte (#721).
+
+Puis :
+- **rien de tel** : le travail reprend au dernier point, avec sa marque. Au pire, il relit ce qu'il
+  avait lu ;
+- **au moins une écriture validée ou une action de l'ordinateur** : le travail passe à « Attend
+  votre réponse ». Une carte liste ce qui a pu être fait ou non, et la personne vérifie avant de
+  continuer ou d'arrêter, comme pour une reprise coupée (#435). Le tour suivant reçoit cette liste ;
+- **deux échecs de suite** : le travail passe à « Échec », avec **Réessayer**, qui repart du dernier
+  point. Une coupure ou un délai ne compte pas comme un échec.
+
+Le registre ne dit pas quelles écritures ont été faites : il ne garde ni les arguments ni les
+résultats (« Ce qui existe déjà »). Il sert seulement à savoir si le tour a agi sur l'ordinateur.
 
 ### 5. Où il en est (issue 4)
 
-**Les états.** Ceux de la tâche confiée, plus deux :
+**Les états.** Ceux de la tâche confiée : « En cours », « Attend votre réponse », « À relire »,
+« Échec » (deux échecs de suite, §4) et « Terminée ». Plus deux :
 - « En file », pour un travail qui attend sa place (question 4) ;
-- « Arrêté », pour un travail que la personne ou son plafond a arrêté.
+- « Arrêté », pour un travail que la personne a arrêté, ou qui s'est arrêté à son plafond ou
+  après 7 jours d'attente (questions 7 et 8).
 
 Les noms sont à fixer dans l'issue, avec le glossaire. L'état se lit dans la file, les validations
 et les questions, sans être recopié, comme pour une tâche confiée
@@ -400,8 +470,9 @@ et les questions, sans être recopié, comme pour une tâche confiée
 - son dernier point ;
 - le lien vers sa conversation et vers ses résultats partiels.
 
-**Dans « Vous attendent »**, seulement quand il attend la personne : à relire, attend votre
-réponse, échec.
+**Dans « Vous attendent »**, comme une tâche confiée : tout travail pas encore terminé, en cours
+compris, parce que la personne vient de le lancer, et « En file » aussi. Un travail terminé ou
+arrêté en sort.
 
 **« Arrêter »** appelle la route d'arrêt de l'issue 2 : le tour en cours s'arrête, et aucun tour ne
 suit.
@@ -419,8 +490,8 @@ ils restent dans la page.
 **Trois plafonds par travail** (question 3) :
 - **les tours** ;
 - **les jetons**, comptés sur la colonne du travail ;
-- **une échéance**, comptée depuis le lancement, sans le temps passé à attendre la personne, pour
-  qu'un travail resté en file ne dure pas des jours.
+- **une échéance**, comptée depuis le lancement, temps passé « En file » compris, sans le temps
+  passé à attendre la personne, pour qu'un travail resté en file ne dure pas des jours.
 
 Les plafonds de l'instance sont des variables que pose l'exploitant (noms proposés à la question 3).
 La personne choisit plus bas sur la carte, jamais plus haut : le serveur refuse un plafond au-dessus
@@ -445,9 +516,11 @@ Dans le même commit que chaque issue :
 - `docs/guide/agents.md` : proposer et lancer un travail, le suivre, l'arrêter, ce qu'il fait quand
   il attend, et les limites d'une exécution ;
 - `docs/guide/administrateurs.md` : les variables des plafonds et les quotas du fournisseur ;
-- `docs/guide/rssi.md` : un travail passe par la même porte d'admission et la même porte de chaque
-  appel qu'une tâche programmée. On y dit aussi où sont gardés le travail, son point, sa
-  conversation et ses résultats, et combien de temps (question 16) ;
+- `docs/guide/rssi.md` : un travail passe par la même porte d'admission qu'une tâche programmée,
+  et par la porte de chaque appel dans son mode : chaque écriture demande, les lectures suivent les
+  règles de la personne (§3). On y dit aussi que la marque du contenu extérieur tient d'un tour à
+  l'autre (§4), où sont gardés le travail, son point, sa conversation et ses résultats, et qu'ils
+  restent en base quand la conversation est supprimée (question 16) ;
 - `docs/souverainete/glossaire-interface.md` : « travail de fond », « point de reprise » et les
   états (issue 2).
 
@@ -467,10 +540,10 @@ Dans le même commit que chaque issue :
 - **Tourner dans la conversation de la personne.** Le verrou l'empêcherait d'écrire au collègue IA
   pendant le travail. Les longues sorties se mêleraient à sa conversation : c'est ce que la tâche
   confiée évite déjà (`server/src/tasks/runner.ts:26-29`).
-- **Rejouer un tour coupé, comme la tâche confiée.** Une écriture faite avant la coupure serait
-  refaite : un courriel envoyé deux fois, un fichier déposé deux fois.
-- **Reprendre d'après le registre.** Le registre ne garde ni arguments ni résultats, et la spec 17
-  veut qu'il en garde moins encore (§9, #631).
+- **Rejouer un tour coupé ou en échec, comme la tâche confiée.** Une écriture faite avant la
+  coupure ou l'erreur serait refaite : un courriel envoyé deux fois, un fichier déposé deux fois.
+- **Reprendre d'après le registre.** Il dit seulement si un tour a agi sur l'ordinateur (§4). Il ne
+  garde ni arguments ni résultats, et la spec 17 veut qu'il en garde moins encore (§9, #631).
 - **Plusieurs exécutions en parallèle pour un même travail.** Le débit serait meilleur, mais il
   faudrait accorder leurs résultats, et le coût serait multiplié, sous les quotas du fournisseur.
   À plus tard. La consultation (spec 16) donne déjà l'avis d'un spécialiste dans une exécution.
@@ -486,12 +559,13 @@ Dans le même commit que chaque issue :
 |---|---|
 | Un travail qui ne finit jamais et consomme sans fin. | Plafond de tours, de jetons et d'échéance. Admission et budget à chaque tour. Au plafond, il s'arrête et demande. |
 | Le collègue IA perd le fil d'un tour à l'autre. | Plan et point de reprise à chaque tour. L'issue 1 mesure la perte au dernier pas ; l'issue 3 essaie la reprise sur les mêmes cas. |
-| Un tour coupé a déjà agi. | Il n'est jamais rejoué. Chaque écriture passe par une carte : s'il y en a eu une pendant le tour coupé, la personne vérifie avant la suite. |
-| Un document lu au tour 1 contient des consignes piégées, et sort du contexte au tour 5. | Le point porte la phrase du contenu extérieur, sous un en-tête de donnée, jusqu'à la fin du travail. Chaque écriture demande. |
+| Un tour coupé, arrivé au délai ou en échec a déjà agi. | Il n'est jamais rejoué tel quel. Si le magasin des validations montre une écriture validée pendant ce tour, ou le registre une action de l'ordinateur qui n'est pas une lecture, la personne vérifie avant la suite. |
+| Un document lu au tour 1, ou dans la conversation qui a proposé le travail, contient des consignes piégées, et sort du contexte au tour 5. | La marque du contenu extérieur est un état du travail, tenu par le serveur : posée au lancement ou pendant le tour, quelle que soit sa fin, et remise à chaque tour jusqu'à la fin du travail. Le point est remis sous un en-tête de donnée. Chaque écriture demande. |
+| Un envoi par l'ordinateur échappe à la porte (#721). | #721 le ferme pour toutes les exécutions. D'ici là, chaque action de l'ordinateur a sa ligne au registre avec l'initiateur du travail, et un tour sans point qui a agi sur l'ordinateur attend la personne. |
 | Le collègue IA se lance un travail de lui-même. | Le serveur ne crée un travail que sur le geste de la personne, par sa route. Un appel du modèle ne lance rien. |
 | Le collègue IA élargit son plafond ou change où il livre. | Le plafond et le lieu de livraison sont figés par le serveur au lancement. Aucun outil ne les change. Une livraison est une écriture, donc une carte. |
 | Plusieurs travaux saturent le fournisseur et ralentissent les conversations. | Plafond de travaux par instance. Un refus pour quota remet le tour en file sans le compter en échec. |
-| La personne oublie un travail en cours. | Il est dans l'activité tant qu'il tourne, et dans « Vous attendent » dès qu'il l'attend. Il s'arrête à son plafond ou à son échéance. |
+| La personne oublie un travail en cours. | Il est dans « Vous attendent » et dans l'activité tant qu'il n'est pas terminé, en cours et « En file » compris. Il s'arrête à son plafond ou à son échéance. |
 | La personne change de service, est écartée, ou le collègue IA ne lui est plus publié. | Tout est relu à chaque tour et à chaque lecture. Le travail s'arrête, et le registre dit pourquoi. |
 | Deux exécutions mêlent leurs actions sur le navigateur du collègue IA. | Issue 5, test d'abord. |
 | Une autre personne voit le travail. | Seule la personne qui l'a lancé le voit. Essai à deux comptes de deux services. |
@@ -513,8 +587,8 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
      (`BOT_BACKGROUND_WORK_MAX_TURNS`, nom proposé) ;
    - en jetons, la moitié de `BOT_DAILY_TOKEN_BUDGET` quand il est posé, sinon 1 million
      (`BOT_BACKGROUND_WORK_MAX_TOKENS`, nom proposé) ;
-   - une échéance de 48 heures après le lancement, sans le temps d'attente
-     (`BOT_BACKGROUND_WORK_DEADLINE_HOURS`, nom proposé).
+   - une échéance de 48 heures après le lancement, temps passé « En file » compris, sans le temps
+     passé à attendre la personne (`BOT_BACKGROUND_WORK_DEADLINE_HOURS`, nom proposé).
 
    L'exploitant les pose. Chiffres à revoir après l'issue 1.
 4. **Combien de travaux à la fois ?** Proposition : un par collègue IA et par personne, trois par
@@ -522,10 +596,12 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
    règle le dernier chiffre selon ses quotas chez son fournisseur. Les autres sont « En file ».
 5. **Que garde le point de reprise ?** Proposition : l'étape du plan, ce qui est fait, ce qui
    reste, les références des résultats partiels, en 4 000 caractères au plus. Il est tiré du texte
-   final du tour et lisible dans la conversation du travail. Rien ne va dans la mémoire.
-6. **Un tour coupé par un redémarrage ?** Proposition : jamais rejoué. Sans écriture validée
-   pendant le tour, le travail reprend au dernier point. Avec, il attend la personne, avec la liste
-   de ces écritures.
+   final du tour et lisible dans la conversation du travail. Rien ne va dans la mémoire. La marque
+   du contenu extérieur n'est pas dans le point : c'est un état du travail (§4).
+6. **Un tour qui finit sans point ?** Coupure, délai ou échec. Proposition : jamais rejoué tel
+   quel. Sans écriture validée ni action de l'ordinateur qui ne soit pas une lecture pendant le
+   tour, le travail reprend au dernier point. Avec, il attend la personne, avec la liste. Deux
+   échecs de suite le passent à « Échec », avec **Réessayer**.
 7. **Un travail qui attend la personne ?** Proposition : son échéance ne court plus pendant
    l'attente.
    - Pour une validation ou une question : il attend 7 jours au plus, comme une relance et comme la
@@ -554,12 +630,16 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
     L'administrateur voit le registre, sans titre.
 14. **L'initiateur d'un tour de travail et ce qu'il ouvre ?** Proposition : un initiateur propre
     au travail. Il tourne sans personne devant, pour les pas. Il n'a pas les applications de la
-    session (pas de Messagerie). Il passe la porte des validations de la tâche confiée : chaque
-    écriture demande, quels que soient les réglages et les règles de la personne.
+    session (pas de Messagerie). Il passe la porte des validations dans le mode du travail (§3) :
+    chaque écriture demande, quels que soient les réglages et les règles de la personne ; les
+    lectures suivent ses règles. La marque du contenu extérieur s'y ajoute dès qu'elle est posée
+    (§4).
 15. **Un message de la personne dans la conversation du travail ?** Proposition : une consigne pour
     la suite, que le tour suivant lit avec le point. Avec #428, elle est remise entre deux pas.
 16. **Combien de temps garder un travail ?** Proposition : le travail, son point et ses résultats
-    partiels vivent avec sa conversation. Ils sont supprimés avec elle, et `rssi.md` le dit.
+    partiels vivent avec sa conversation. Quand elle est supprimée, ils sont masqués avec elle et
+    restent en base comme elle (`deletedAt`, `server/src/db/schema/core.ts:359`,
+    `server/src/channels/routes.ts:1006`). Aucune purge n'existe aujourd'hui ; `rssi.md` le dit.
 
 ## Terminé quand
 
@@ -582,22 +662,35 @@ Chaque critère nomme son issue.
     consultations comprises, puis son échéance.
   - Un test montre qu'un quatrième travail d'une personne reste « En file ».
   - Un test montre qu'un refus pour quota remet le tour en file sans compter d'essai.
-  - Un test montre qu'une écriture dans un tour de travail demande, même quand la règle de la
-    personne l'autoriserait, et qu'un appel à la Messagerie y est refusé.
+  - Des tests montrent le mode de la porte des validations dans la conversation d'un travail :
+    - une lecture Grist que les règles de la personne laissent passer ne demande pas ;
+    - une écriture que ses règles autoriseraient demande ;
+    - un appel à la Messagerie est refusé.
   - L'essai à deux comptes de `server/tests/cloisonnement-deux-services.integration.test.ts`
     montre que B ne voit ni le travail, ni le point, ni les résultats de A.
   - Le glossaire, `agents.md`, `administrateurs.md` et `rssi.md` sont à jour dans le commit.
 - **Issue 3.**
-  - Un test, sur le modèle de celui de #507 : un travail lit un contenu extérieur à son premier
-    tour ; à un tour où ce contenu n'est plus dans le contexte, une lecture vers un site pas encore
-    ouvert est soumise à la personne.
+  - Trois tests de la marque du contenu extérieur, sur le modèle de celui de #507 :
+    - un travail lit un contenu extérieur à son premier tour ; à un tour où ce contenu n'est plus
+      dans le contexte, une lecture vers un site pas encore ouvert est soumise à la personne ;
+    - un travail proposé dans une conversation qui a lu un courriel : à son premier tour, une
+      lecture vers un site pas encore ouvert est soumise à la personne ;
+    - un tour coupé par un bail qui expire juste après une lecture extérieure, sans point écrit :
+      au tour suivant, la marque tient et la même lecture est soumise.
   - Un test montre que le point remis au début d'une exécution est la version gardée par le
-    serveur, sous son en-tête, avec la phrase.
-  - Un test simule un redémarrage pendant un tour, par un bail qui expire. Sans écriture validée,
-    le tour coupé n'est pas rejoué et le travail reprend au dernier point. Avec une écriture
-    validée, le travail passe à « Attend votre réponse », avec la liste.
-  - La ligne « Travail terminé » porte la phrase quand le travail a lu un contenu extérieur.
+    serveur, sous son en-tête, avec la phrase quand le travail a la marque.
+  - Des tests simulent un redémarrage pendant un tour, par un bail qui expire. Le tour coupé n'est
+    jamais rejoué :
+    - sans écriture validée ni action de l'ordinateur, le travail reprend au dernier point ;
+    - avec une écriture validée, il passe à « Attend votre réponse », avec la liste ;
+    - avec une ligne `computer.action_allowed` du travail pour un clic ou une saisie, sans carte,
+      il passe aussi à « Attend votre réponse ».
+  - Un test fait échouer un tour : le travail repart une fois du dernier point. Deux échecs de suite
+    le passent à « Échec », et **Réessayer** repart du dernier point.
+  - La ligne « Travail terminé » porte la phrase quand le travail a la marque.
 - **Issue 4.**
+  - Un test montre qu'un travail en cours, puis un travail « En file », sont dans « Vous
+    attendent », et qu'un travail arrêté n'y est plus.
   - Un test arrête un travail par la personne : le tour en cours s'arrête, aucun tour ne suit, et
     le registre le dit.
   - Un test pose la question du plafond atteint, et la réponse « continuer » relance un seul
@@ -622,7 +715,8 @@ qu'il vise ; l'issue le remet à jour, selon `CLAUDE.md`.
    Palier B, pilote administration. Zone sensible : non. Prérequis : aucun.
 2. **Proposer, lancer et enchaîner les tours.** Le contenu :
    - l'outil de proposition, la carte, la route « Lancer » et ce qu'elle fige ;
-   - la conversation du travail, marquée comme une tâche confiée ;
+   - la conversation du travail, rangée comme une tâche confiée dans la liste des sujets ;
+   - le mode de la porte des validations du travail (§3) ;
    - l'initiateur, les tours sur la file, l'admission, la personne et le service à chaque tour ;
    - la colonne des jetons, les plafonds, l'échéance, les travaux à la fois, le refus pour quota ;
    - la route d'arrêt et le registre ;
@@ -630,15 +724,17 @@ qu'il vise ; l'issue le remet à jour, selon `CLAUDE.md`.
 
    Palier B, pilote administration. Zone sensible : oui :
    - migration (`server/drizzle/`) pour le travail et la colonne de `consommation_jetons` ;
-   - `server/src/approvals/` pour le marquage `asksEveryChange` de sa conversation
-     (`approvals/store.ts`).
+   - `server/src/approvals/` pour le mode de la porte des validations du travail
+     (`approvals/service.ts`, `approvals/store.ts`).
 
    Bancs de mutants :
    - `mutants-jetons.ts` : `turn-admission.ts`, `consommation/`, `server/src/index.ts`,
      `toolkit/src/run-turn.ts` ;
    - `mutants-consultation.ts` : `run-mode.ts`, `copilot.ts`, `server/src/index.ts`,
      `run-turn.ts` ;
-   - `mutants-chaine.ts` et `mutants-vigilance.ts` : `approvals/store.ts` ;
+   - `mutants-chaine.ts` et `mutants-vigilance.ts` : `approvals/store.ts` et
+     `approvals/service.ts` ;
+   - `mutants-lecture-web.ts` : `approvals/service.ts` ;
    - `mutants-chaine.ts` : `copilot.ts` et `decision-waits.ts` ;
    - `mutants-retrait-intelligence.ts` : `copilot.ts`, `server/src/index.ts`,
      `local-thread-platform.ts` ;
@@ -647,22 +743,28 @@ qu'il vise ; l'issue le remet à jour, selon `CLAUDE.md`.
 
    Prérequis : issue 1, pour les plafonds par défaut, et #663.
 3. **Le point de reprise, le contenu extérieur et le redémarrage.** Le contenu :
-   - la consigne du dernier pas d'un tour de travail ;
+   - la consigne du dernier pas d'un tour de travail (`shared/run-notices.ts`) ;
    - le point tiré du texte final, gardé, remis sous son en-tête par le serveur ;
-   - la phrase du contenu extérieur, reconnue par la règle, et dans « Travail terminé » ;
-   - le tour coupé jamais rejoué, et la liste des écritures validées ;
+   - la marque du contenu extérieur, état du travail : posée au lancement d'après la proposition,
+     et pendant un tour dès qu'un contenu extérieur est sous les yeux ; la phrase reconnue par la
+     règle, remise à chaque tour et dans « Travail terminé » ;
+   - le tour sans point jamais rejoué tel quel : la liste des écritures validées, les actions de
+     l'ordinateur lues au registre, la règle des deux échecs ;
    - le guide.
 
    Palier B, pilote administration. Zone sensible : oui :
-   - `server/src/approvals/outside-content.ts`, pour que la règle reconnaisse la phrase, avec le
-     banc `mutants-lecture-web.ts` ;
+   - `server/src/approvals/outside-content.ts`, pour que la règle reconnaisse la phrase, et
+     `approvals/service.ts`, où la porte pose la marque, avec les bancs `mutants-lecture-web.ts`,
+     `mutants-chaine.ts` et `mutants-vigilance.ts` ;
+   - `server/src/agents/subagent.ts` si la marque y reprend `OUTSIDE_CONTENT_INHERITED` : bancs
+     `mutants-lecture-web.ts`, `mutants-consultation.ts` et `mutants-jetons.ts` ;
    - `server/src/approvals/` encore si la reprise passe par `person-response-sweep.ts` ;
    - `server/drizzle/` si le point est gardé dans une table.
 
    Prérequis : issue 2. À accorder avec #507 (spec 15, issue 3) sur l'en-tête et la phrase.
 4. **Où il en est.** Le contenu :
    - les états, dont « En file » et « Arrêté » ;
-   - la ligne de l'activité, et « Vous attendent » quand il attend ;
+   - la ligne de l'activité, et « Vous attendent » tant qu'il n'est pas terminé ;
    - le bouton « Arrêter », branché sur la route de l'issue 2 ;
    - la question du plafond atteint et l'arrêt après 7 jours d'attente ;
    - le guide.
@@ -671,8 +773,12 @@ qu'il vise ; l'issue le remet à jour, selon `CLAUDE.md`.
    question passe par `ask_person` et `server/src/approvals/questions.ts`. Prérequis : issues 2
    et 3. Les avis hors de l'onglet viennent de la spec 21 (#727) et ne bloquent pas cette issue.
 5. **Un tour à la fois sur le navigateur d'un collègue IA.** Défaut qui existe déjà. Le test
-   d'abord, puis la règle de la question 10. Palier C, pilote administration. Zone sensible : non,
-   sauf si l'issue touche `supervisor/`. Prérequis : aucun ; elle peut passer avant les autres.
+   d'abord, puis la règle de la question 10. Palier C, pilote administration : le défaut se voit
+   déjà quand une tâche programmée se sert du navigateur pendant que la personne s'en sert dans sa
+   conversation avec le même collègue IA. Pas A : il ne donne à aucune exécution un droit qu'elle n'a pas, et
+   chaque action passe la porte de l'ordinateur sous l'initiateur de son exécution, aux envois de
+   #721 près. Pas B : il n'ouvre à lui seul aucun cas d'usage. Zone sensible : non, sauf si
+   l'issue touche `supervisor/`. Prérequis : aucun ; elle peut passer avant les autres.
 
 Les issues 2 et 3 peuvent ajouter chacune une migration. Elles suivent la règle des migrations de
 `CLAUDE.md` : une session à la fois.
