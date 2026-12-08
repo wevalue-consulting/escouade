@@ -32,6 +32,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [20](20-un-travail-de-fond.md) | Un travail de fond qui dure | pilote administration (proposé), à confirmer par Félix | hors lot |
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), à confirmer par Félix | hors lot (courriel), briques publiques (Tchap) |
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), à confirmer par Félix | hors lot |
+| [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), à confirmer par Félix | hors lot |
 
 Prérequis communs :
 
@@ -217,6 +218,16 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance, sans service en ligne. Relue par un agent qui ne l'avait pas écrite (4 bloquants, dont
   un fichier rendu dans un groupe hors du contrôle du partage privé et l'absence de Chromium dans le
   serveur de la composition ; 15 corrections), puis corrigée. À confirmer par Félix.
+- 8 décembre 2026 : Yacine, mainteneur, décide que dans un groupe seuls les collègues IA légitimes
+  répondent à un message, qu'il y ait une personne ou plusieurs, ou bien ceux qu'on nomme. Spec 23
+  écrite le même jour ([#734](https://github.com/wevalue-consulting/escouade/issues/734)) : le
+  routeur de l'accueil choisit aussi qui répond dans un groupe, un message entre personnes ne fait
+  répondre aucun collègue IA, et l'on nomme un, plusieurs ou tous les collègues IA. Relue par un
+  agent qui ne l'avait pas écrite (4 bloquants, dont une personne qui pouvait passer pour un
+  collègue IA et un texte du modèle montré à l'écran, et 19 corrections), puis corrigée. Relue une
+  seconde fois (1 bloquant, deux personnes de même nom que rien ne distinguait, et 7 corrections),
+  puis corrigée : un repère par personne, posé par le serveur, et l'issue 1 coupée en deux. À
+  confirmer par Félix.
 
 ## Gabarit
 
