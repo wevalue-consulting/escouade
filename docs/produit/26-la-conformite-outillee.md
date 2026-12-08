@@ -48,8 +48,9 @@ qui lui ouvre Escouade traite ses données, et celles des usagers que ses dossie
 - effacer quand la personne y a droit, sauf exceptions, dont la mission d'intérêt public (article 17) ;
 - tenir son registre des traitements, avec les destinataires et les délais d'effacement (article 30) ;
 - faire une analyse d'impact quand le traitement présente un risque élevé (article 35) ;
-- depuis le 2 août 2026, dire au public qu'un texte publié pour l'informer a été produit par une IA,
-  sauf relecture humaine sous responsabilité éditoriale (règlement sur l'IA, article 50) ;
+- depuis le 2 août 2026, dire au public qu'un texte publié pour l'informer sur des questions
+  d'intérêt public a été produit par une IA, sauf relecture humaine sous responsabilité éditoriale
+  (règlement sur l'IA, article 50) ;
 - depuis le 2 février 2025, prendre des mesures pour que ses agents sachent se servir de l'IA
   (article 4).
 
@@ -129,11 +130,28 @@ Toutes ces données sont dans la base PostgreSQL du déploiement, sauf les disqu
 | Canaux de remise : liaisons, appareils, boîtes | `server/src/db/schema/delivery.ts:20-105` | Retire une liaison ou un appareil |
 | Collègues IA dont elle est propriétaire | `agent_profiles` (`coworker.ts:30-38`) | Les modifie, les supprime |
 | Registre d'audit, et actions de l'ordinateur | `audit_events` (`core.ts:454`), `action_records` (`admin.ts:117`) | Rien : l'administrateur les lit |
+| Connexion : comptes du fournisseur d'identité, rôles, retrait | `accounts` (`core.ts:115-155` : jeton d'identité, jetons, mot de passe), `user_roles` (`core.ts:171`), `revoked_access` (`core.ts:256`), `verifications` (`core.ts:162`) | Rien |
+| Annuaire | `scim_users`, `scim_subjects`, `scim_identity_tombstones`, `scim_group_members` et les autres tables du module SCIM (`server/src/db/schema/scim.ts`) | Rien : l'annuaire les écrit |
+| Autres tables qui la nomment | `identity_link_challenges` (`identity.ts:75`), `sign_in_requests` (`passwords.ts:113`), `recorder_connections` (`server/src/db/schema/recorder.ts:40`), `team_bot_publications` et `team_bot_consents` (`team-bots.ts:23`, `:87`), `shared_use_requests` (`server/src/db/schema/shared-use.ts:92`), `composio_connections`, `brokered_*` et `pending_authorizations` (`plugins.ts:380-728`) | Selon la table |
 
-Trois de ces tables n'ont pas de clé étrangère vers `users` : les fils (`threads.ts:36-38`, « le
-propriétaire serveur n'est pas une personne »), le registre (`core.ts:458-463`, « append-only ») et
-les liens d'identité (`server/src/identity/retire.ts:34-36`, voulu pour qu'un compte extérieur reste
-refusé). Une suppression de la personne par cascade ne les atteindrait pas.
+Ce tableau est un relevé, pas l'inventaire : c'est l'issue 1 qui le rend complet et le fait tenir par
+un test (§1 de « Ce qu'on ajoute »).
+
+**Plusieurs colonnes nomment une personne sans clé étrangère vers `users`.** Relevé sur le dernier
+instantané du schéma (`server/drizzle/meta/0103_snapshot.json`) : `local_threads.owner_id`,
+`audit_events.actor_user_id` et `initiator_id`, `action_records.actor_user_id`,
+`model_usage.user_id`, `consommation_jetons.user_id`, `identity_links.user_id`,
+`identity_link_challenges.user_id`, `composio_connections.user_id`, `brokered_accounts.user_id`,
+`brokered_connections.user_id`, `brokered_identities.user_id`, `pending_authorizations.user_id`,
+`shared_use_requests.requested_by` et `decided_by`, `revoked_access.revoked_by`, et
+`scim_connection_bindings.decommission_cursor_user_id`. Certaines le sont exprès : les fils (« le
+propriétaire serveur n'est pas une personne », `threads.ts:36-38`), le registre (`core.ts:458-463`,
+en ajout seul), les liens d'identité (`server/src/identity/retire.ts:34-36`, pour qu'un compte
+extérieur reste refusé) et la consommation (« Pas de clé étrangère vers `users`, comme
+`model_usage` », `server/src/db/schema/consommation.ts:28`). D'autres tables ne nomment la personne
+que par son adresse ou dans du JSON : `revoked_access.email`, `verifications.identifier`, les
+identifiants `mcp_user_token` de `credentials` (`core.ts:54-61`), la charge de `audit_events` et
+celle de `work_items`. Une suppression de la personne par cascade n'atteindrait aucune de ces lignes.
 
 ### 2. Ce que « Supprimer » efface
 
@@ -148,7 +166,9 @@ refusé). Une suppression de la personne par cascade ne les atteindrait pas.
 - **Le guide ne le dit pas.** Il dit que la conversation « disparaît de votre liste »
   (`docs/guide/agents.md:1072-1088`), ce qui est vrai. Le guide du RSSI dit les messages en attente
   « supprimés avec elle » (`docs/guide/rssi.md:1088-1089`), ce que le code ne fait pas : la ligne
-  reste, cachée par le filtre. Ce point n'a pas été vérifié par un essai.
+  reste, cachée par le filtre. Ce point n'a pas été vérifié par un essai. L'écart des guides a son
+  issue, [#770](https://github.com/wevalue-consulting/escouade/issues/770) : elle rend les guides
+  exacts d'ici à l'effacement réel de l'issue 3.
 - **Un souvenir supprimé est vidé.** Son texte est effacé ; une ligne vide reste, pour qu'une
   synchronisation ne le ramène pas (`server/src/memory/store.ts:353-372`).
 - **« Effacer les données du navigateur »** retire le volume du profil, et garde celui de l'espace de
@@ -165,9 +185,13 @@ refusé). Une suppression de la personne par cascade ne les atteindrait pas.
 
 - **Le retrait de l'accès** ferme les sessions, met l'adresse dans `revoked_access` et met en pause
   les tâches programmées (`server/src/people/store.ts:317-354`, `docs/guide/administrateurs.md:1325-1341`).
-- **L'annuaire, par SCIM,** fait de même, puis retire les identifiants des connecteurs et arrête les
-  ordinateurs (`server/src/auth/scim.ts:83-120`, `server/src/admin/controls.ts:728-747`). Les liens
-  d'identité passent à « à reconnecter » et restent (`server/src/identity/retire.ts:30-38`).
+- **L'annuaire, par SCIM,** met l'adresse dans `revoked_access`, puis retire les identifiants des
+  connecteurs et arrête les ordinateurs (`server/src/auth/scim.ts:83-120`,
+  `server/src/admin/controls.ts:728-747`). Il ne met pas les tâches programmées en pause : le
+  lanceur relit le retrait avant chaque passage et le saute (`docs/guide/administrateurs.md:1330-1336`).
+  Un rétablissement par l'annuaire ne lève qu'un retrait posé par l'annuaire, jamais celui d'un
+  administrateur (`scim.ts:124-134`). Les liens d'identité passent à « à reconnecter » et restent
+  (`server/src/identity/retire.ts:30-38`).
 - **Rien n'efface.** Conversations, mémoire, fichiers et volumes restent ; l'arrêt d'un ordinateur
   garde son stockage (`supervisor/src/docker.ts:700-701`). Les tours qui agissaient encore au nom
   d'une personne retirée sont l'objet de [#663](https://github.com/wevalue-consulting/escouade/issues/663).
@@ -175,8 +199,21 @@ refusé). Une suppression de la personne par cascade ne les atteindrait pas.
   vient de créer, sans compte (`server/src/auth/account-issuer.ts:143-177`). Une suppression ordinaire
   emporterait, par cascade, ce que la personne a fait pour d'autres : ses compétences, même partagées
   (`plugins.ts:904-906`), les attributions de collègues IA d'équipe qu'elle a posées
-  (`server/src/db/schema/team-bots.ts:74-76`, [#736](https://github.com/wevalue-consulting/escouade/issues/736)).
-  Elle laisserait ses collègues IA sans propriétaire (`coworker.ts:36-38`).
+  (`server/src/db/schema/team-bots.ts:74-76`, [#736](https://github.com/wevalue-consulting/escouade/issues/736)),
+  et la publication des collègues IA qu'elle a publiés (`team-bots.ts:28-30`), que la spec 22
+  (PR 729) fait réécrire quand un référent reprend le collègue IA. Elle laisserait ses collègues IA
+  sans propriétaire (`coworker.ts:36-38`).
+- **Le retrait se lit par l'adresse.** Le code reconnaît une personne retirée en cherchant l'adresse
+  de sa ligne `users` dans `revoked_access` : à l'ouverture d'une session pour un compte qui existe
+  (`server/src/auth/index.ts:840-845`, `:888-900`), dans la liste des personnes, que lit la garde
+  des tâches et des décisions (`people/store.ts:239-246`, `server/src/people/ecart.ts:41-43`), à
+  « Rétablir » (`people/store.ts:378-389`), dans les droits
+  (`server/src/admin/capability-translate.ts:445-452`) et dans les accords des mots de passe
+  (`server/src/passwords/grants.ts:280-292`). À la création d'un compte, c'est l'adresse donnée par
+  le fournisseur qui est cherchée (`auth/index.ts:796`). Better Auth, lui, retrouve le compte d'une
+  personne qui revient par l'émetteur et l'identité que donne ProConnect, dans `accounts`
+  (`server/src/auth/account-issuer.ts:8-16`), et la configuration de ProConnect ne réécrit pas la
+  ligne `users` à la connexion.
 
 ### 4. Ce qui s'exporte
 
@@ -201,8 +238,11 @@ Aucun ne porte de mention : la recherche de « généré par », « rédigé par
 et de leurs équivalents anglais ne trouve rien dans `server/src`, `shared` et `app/src/lib`.
 
 Une règle par défaut soumet à la personne, à chaque fois, la création d'un événement ou d'un
-document Docs et l'écriture dans Grist (`server/src/approvals/always-ask.ts:16-24`) ; l'envoi d'un
-courriel aussi (`messagerie.ts:302`). Un brouillon n'y est pas soumis. Un connecteur sait déjà
+document Docs, le dépôt d'un fichier dans Fichiers, l'écriture dans Grist et l'envoi d'un courriel.
+La liste vit dans l'entrée du catalogue de chaque connecteur (`alwaysAsk`,
+`server/src/plugins/catalogue.ts:1049`, `:1108`, `:1165`, `:1210`, `:1264`), que lit
+`server/src/approvals/always-ask.ts`. Un brouillon n'y est pas soumis. `upload_file` ne dépose que
+du texte, un fichier `.md`, `.txt` ou `.csv` (`lasuite-drive.ts:205-206`). Un connecteur sait déjà
 préparer, avant la carte, le texte tel qu'il partira : la carte montre le nom d'un fichier tel que
 Fichiers l'écrira (`server/src/plugins/lasuite-drive.ts:711-720`), et les barres obliques sont
 retirées du sujet d'un courriel ou du titre d'un document avant la carte (`docs/guide/agents.md:857-866`,
@@ -221,16 +261,26 @@ retirées du sujet d'un courriel ou du titre d'un document avant la carte (`docs
 
 ### 7. Ce que demandent les textes
 
-Lus le 8 décembre 2026. Le RGPD sur le site de la CNIL. Le règlement sur l'IA dans sa version
-consolidée publiée par la Commission européenne, qui intègre les modifications de l'omnibus numérique
-sur l'IA. EUR-Lex refuse les lecteurs automatiques : la référence de l'omnibus au Journal officiel
-n'a pas été lue à la source. Des sources secondaires le donnent comme le règlement (UE) 2026/1744,
-publié en juillet 2026 : **non vérifié**.
+Lus le 8 décembre 2026, sans compte :
+
+- le RGPD sur le site de la CNIL, dont le chapitre 3 pour les droits des personnes
+  (<https://www.cnil.fr/fr/reglement-europeen-protection-donnees/chapitre3>) ;
+- le règlement sur l'IA dans sa version consolidée publiée par la Commission européenne, qui intègre
+  les modifications de l'omnibus numérique sur l'IA, sur l'AI Act Service Desk
+  (<https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-50> pour l'article 50) ;
+- la référence de l'omnibus dans le rectificatif du Conseil `ST 13206/26` du 22 septembre 2026
+  (<https://data.consilium.europa.eu/doc/document/ST-13206-2026-INIT/en/pdf>) : règlement (UE)
+  2026/1744 du Parlement européen et du Conseil du 8 juillet 2026, Journal officiel L 2026/1744 du
+  24 juillet 2026. Ce rectificatif ne corrige que la version allemande d'un article sans rapport
+  avec cette spec.
+
+EUR-Lex refuse les lecteurs automatiques : aucun texte n'y a été lu.
 
 RGPD (règlement (UE) 2016/679) :
 
 - **Article 12, paragraphe 3** : réponse dans un mois, prolongeable de deux. Une demande faite par
-  voie électronique reçoit sa réponse sous une forme électronique.
+  voie électronique reçoit sa réponse par voie électronique lorsque cela est possible, sauf si la
+  personne demande autre chose.
 - **Article 15** : confirmation, accès et copie des données, avec les finalités, les destinataires et
   la durée de conservation. La copie ne doit pas porter atteinte aux droits et libertés d'autrui
   (paragraphe 4).
@@ -257,9 +307,11 @@ Règlement sur l'IA (règlement (UE) 2024/1689, modifié) :
 - **Article 50, paragraphe 1** (fournisseur) : la personne qui interagit avec un système d'IA en est
   informée, sauf si c'est évident pour une personne raisonnablement attentive.
 - **Article 50, paragraphe 2** (fournisseur) : un texte de synthèse est marqué dans un format lisible
-  par machine. Ne s'applique pas à une fonction d'aide à l'édition courante qui ne change pas
-  substantiellement ce que le déployeur a fourni. L'article 111, paragraphe 4, ajouté par l'omnibus,
-  donne jusqu'au **2 décembre 2026** aux systèmes mis sur le marché avant le 2 août 2026.
+  par machine. L'obligation ne s'applique pas, entre autres, dans deux cas distincts : quand le
+  système exerce une fonction d'assistance pour la mise en forme standard, **ou** quand il ne
+  modifie pas de manière substantielle les données fournies par le déployeur, ni leur sens.
+  L'article 111, paragraphe 4, ajouté par l'omnibus, donne jusqu'au **2 décembre 2026** aux
+  systèmes mis sur le marché avant le 2 août 2026.
 - **Article 50, paragraphe 4** (déployeur) : un texte publié pour informer le public sur des
   questions d'intérêt public dit qu'il a été généré par une IA. L'obligation tombe quand le texte a
   été relu par un humain, ou soumis à un contrôle éditorial, et qu'une personne en porte la
@@ -295,6 +347,18 @@ serveur, le collecteur OTLP, les sauvegardes, le fournisseur du modèle, la dict
 nomme une personne sans ligne dans l'inventaire. Il échoue aussi quand une ligne de l'inventaire
 nomme une table qui n'existe plus. L'export, l'effacement et la fiche du registre lisent ce module :
 une table oubliée ne peut pas échapper aux trois sans faire échouer la CI.
+
+Une clé étrangère ne suffit pas à reconnaître une telle colonne : dix-sept n'en ont pas au dernier
+relevé (« Ce qui existe déjà », 1). La règle du test en réunit trois :
+
+- toute colonne qui a une clé étrangère vers `users.id` ;
+- toute colonne dont le nom est dans une liste fermée, tenue dans le test (`user_id`, `owner_id`,
+  `owner_user_id`, `actor_user_id`, `initiator_id`, `requested_by`, `decided_by`, `revoked_by`,
+  `published_by`, `uploaded_by`, `created_by`, `assigned_by`…), qu'elle ait une clé étrangère ou
+  non ;
+- une liste explicite des tables où la personne n'est que dans une adresse ou dans du JSON
+  (`revoked_access`, `verifications`, `credentials` de type `mcp_user_token`, `audit_events`,
+  `work_items`), qu'une revue complète quand une table de ce genre s'ajoute.
 
 ### 2. Exporter ses données (issue 2)
 
@@ -342,15 +406,32 @@ Une conversation supprimée est effacée après un délai (question 4 : 30 jours
 RSSI le temps d'un incident, et à un sous-agent encore au travail le temps de finir
 (`docs/guide/agents.md:1083-1086`).
 
-L'effacement retire la ligne de la conversation, et avec elle, par cascade, ses membres, ses pièces
-jointes, ses messages en attente et ses appels vocaux. Il retire à part ce qui n'a pas de clé
-étrangère : les fils (`local_threads`, `local_thread_runs`) et les lignes du groupe. Un seul serveur
-balaie, sous un verrou consultatif, comme la purge du registre (`server/src/audit-retention.ts`). Le
-registre garde la suppression (`channel.deleted`) et inscrit l'effacement (`channel.purged`, nom
-proposé), avec les nombres effacés.
+L'effacement se fait dans cet ordre :
+
+1. **Les fils, d'abord retirés de la mémoire du runner, puis de la base**, comme le fait déjà la
+   purge des fils de sous-agents (`discardOwned`, `server/src/channels/subthreads.ts:414-415`) : un
+   fil encore en mémoire serait sinon réécrit. Ils n'ont pas de clé étrangère vers la conversation et
+   sont visés à part : le fil de la conversation dans `local_threads`, et ceux des collègues IA d'un
+   groupe, que `group_bot_threads.thread_id` nomme sans clé étrangère (`group.ts:24`). Leurs
+   `local_thread_runs` suivent par cascade (`threads.ts:62-64`).
+2. **La ligne de la conversation**, et avec elle, par cascade : ses membres, ses pièces jointes, ses
+   messages en attente, ses appels vocaux, les lignes du groupe (`group_messages` et
+   `group_bot_threads`, `group.ts:20-22`, `:41-43`), sa tâche confiée (`bot_tasks`, une par
+   conversation, `tasks.ts:39-41`) et ses lignes de remise (`delivery.ts:19-29`).
+
+Les tâches programmées, les objectifs et les points de suivi gardent un `channel_id` sans clé
+étrangère (`coworker.ts:121`, `responsibilities.ts:47`, `proactive.ts:49`), pour qu'une conversation
+disparue ne les cache pas. Les tâches programmées lisent déjà une conversation absente comme une
+conversation supprimée (`server/src/routines/store.ts:914-918`, `:985`). L'issue vérifie que les
+objectifs et les points de suivi font de même, et un test le tient.
+
+Un seul serveur balaie, sous un verrou consultatif, comme la purge du registre
+(`server/src/audit-retention.ts`). Le registre garde la suppression (`channel.deleted`) et inscrit
+l'effacement (`channel.purged`, nom proposé), avec les nombres effacés.
 
 Les guides disent ce qui est vrai : `docs/guide/agents.md` (« Supprimer une conversation ») et la
-ligne des messages en attente de `docs/guide/rssi.md:1088-1089`.
+ligne des messages en attente de `docs/guide/rssi.md:1088-1089`, que #770 aura rendus exacts pour
+ce qui reste avant la purge.
 
 ### 4. Effacer une personne, et exporter pour elle (issue 4)
 
@@ -368,51 +449,88 @@ d'abord l'export pour elle.
 **Ce qui est effacé** : tout ce que l'inventaire marque « effacée », par une procédure en étapes,
 jamais par une suppression de la ligne de `users` (« Ce qui existe déjà », 3) :
 
-- ses conversations dont elle est le seul membre, avec leurs fils ;
+- ses conversations dont elle est le seul membre, effacées comme au §3, fils compris ;
 - **dans un groupe avec d'autres**, le texte de ses messages et ses pièces jointes, remplacés par
   « Message effacé ». Les réponses des collègues IA restent : elles appartiennent au groupe
   (question 5) ;
 - sa mémoire, son apprentissage, ses compétences personnelles et apprises, ses tâches, ses
-  validations et ses règles, ses préférences, ses consignes, sa consommation et ses canaux de remise ;
+  validations et ses règles, ses préférences, ses consignes et ses canaux de remise ;
+- sa consommation (`consommation_jetons`, `model_usage`) et ses demandes en cours
+  (`pending_authorizations`, `identity_link_challenges`, les `shared_use_requests` qu'elle a
+  faites), visées une à une : elles n'ont pas de clé étrangère vers `users` (« Ce qui existe déjà »,
+  1) ;
 - ses identifiants : révoqués chez le fournisseur par le chemin du retrait, puis retirés du coffre ;
 - ses mots de passe des sites et leurs accords ;
-- les deux volumes de son ordinateur, profil et espace de travail ;
+- les deux volumes de son ordinateur, profil et espace de travail, et ceux des ordinateurs dédiés de
+  ses collègues IA « Isolés » privés, effacés avec eux (question 7 ;
+  `docs/guide/administrateurs.md:3135-3137`) ;
+- **ses comptes de connexion** : ses lignes de `accounts` (`core.ts:115-155`), qui gardent le jeton
+  d'identité donné par ProConnect, avec son nom et son adresse, les jetons et un éventuel mot de
+  passe ; ses rôles (`user_roles`) ; ses lignes de `verifications` ;
 - son compte : nom, image et préférences vidés ; l'adresse de la ligne remplacée par une adresse
-  inerte. La ligne reste, pour que le registre et les tables qui la nomment ne déclenchent aucune
-  cascade.
+  inerte, propre à la ligne, sous le domaine réservé `invalid`. La ligne reste, pour que le registre
+  et les tables qui la nomment ne déclenchent aucune cascade.
+
+**Une personne effacée reste refusée.** Le retrait se lit par l'adresse de la ligne `users` (« Ce
+qui existe déjà », 3). Remplacer cette adresse, seule, ferait d'une personne effacée une personne qui
+n'est plus retirée : l'écran la montrerait « non retirée », et la garde des tâches et des décisions
+la laisserait passer. Si ses lignes de `accounts` restaient, elle reviendrait par ProConnect sur sa
+ligne `users`, avec une adresse que `revoked_access` ne connaît pas, et sa session s'ouvrirait.
+D'où trois gestes, dans la même transaction que le changement d'adresse :
+
+- **ses lignes de `accounts` sont retirées.** Better Auth ne retrouve plus son compte et passe par
+  la création d'un compte, que l'adresse réelle, gardée dans `revoked_access`, fait refuser
+  (`auth/index.ts:796`) ;
+- **l'adresse inerte est inscrite elle aussi dans `revoked_access`**, au nom de l'administrateur qui
+  efface. Toutes les lectures du retrait voient la ligne retirée, sans être changées. L'annuaire ne
+  lève pas ce retrait, qui n'est pas le sien (`scim.ts:124-134`). L'adresse réelle y est réinscrite
+  au même nom, pour la même raison ;
+- **une marque est posée sur la ligne** (`users.erased_at`, nom proposé, une migration). L'écran des
+  personnes montre « Effacée » au lieu de « Retirée », et « Rétablir » est refusé sur une personne
+  effacée (`people/store.ts:378-389`).
 
 **Ce qui reste, avec sa raison** :
 
 - **le registre**, en ajout seul et protégé (#549), jusqu'à `AUDIT_RETENTION_DAYS` : c'est la preuve
   de ce qui a été fait, et son effacement par personne contredirait sa garantie ;
-- **son adresse dans `revoked_access`**, tant que l'accès reste retiré : sans elle, une nouvelle
-  connexion ouvrirait un compte neuf (question 6) ;
+- **son adresse réelle et l'adresse inerte dans `revoked_access`**, tant que l'accès reste retiré :
+  sans elles, une nouvelle connexion ouvrirait un compte neuf, ou rouvrirait l'ancien (question 6) ;
 - **ses liens d'identité**, marqués « à reconnecter », pour la même raison (`retire.ts:34-36`) ;
+- **ses fiches de l'annuaire** (`scim_*`), écrites par le module SCIM : ce que l'effacement en fait
+  est la question 14 ;
 - **ses collègues IA publiés ou d'équipe** : l'effacement est refusé tant qu'un référent ne les a pas
   repris (spec 22, PR 729). Ses collègues IA privés sont effacés (question 7) ;
 - **les attributions qu'elle a posées** pour un collègue IA d'équipe : elles restent, ce qu'il faut
   corriger avant (#736).
 
 La procédure se reprend après une panne sans rien refaire de travers, comme le retrait des liens
-d'identité (`retire.ts`). Le registre inscrit `person.erased` (nom proposé), avec le motif et le
-nombre d'éléments par catégorie.
+d'identité (`retire.ts`). Elle garde en base l'étape atteinte, avec la marque : la même migration.
+Le registre inscrit `person.erased` (nom proposé), avec le motif et le nombre d'éléments par
+catégorie.
 
 **Exporter pour une personne sans accès.** L'administrateur lance l'export du §2 pour une personne
 dont l'accès est retiré, avec un motif de la même liste. Il le télécharge une fois, pour le lui
 remettre. Le registre le dit. Le guide lui demande de transmettre le fichier sans le lire (question
 3).
 
-### 5. La mention (issue 5)
+### 5. La mention (issues 5a et 5b)
 
 **Ce qui la porte** : ce qu'un collègue IA écrit hors d'Escouade, par un outil du tableau du §5 de
 « Ce qui existe déjà ». Par défaut (question 8) :
 
 - un document créé dans Docs : un dernier paragraphe ;
-- un fichier déposé dans Fichiers : une dernière ligne pour un texte, et les métadonnées du fichier
-  quand son format en a (OpenDocument, Word, PDF ; spec 18 pour les formats) ;
+- un fichier `.md` ou `.txt` déposé dans Fichiers : une dernière ligne. `upload_file` ne dépose
+  aujourd'hui que ces deux textes et le `.csv` ; un format bureautique viendra avec la spec 18 ;
+- un `.csv` déposé dans Fichiers : jamais, comme Grist, car une dernière ligne gâterait le tableau ;
 - un courriel ou un brouillon : rien par défaut, car il part aux domaines de l'organisation et n'est
   pas publié ; l'exploitant peut l'ouvrir ;
 - Grist : jamais, la mention gâterait les données d'un tableau.
+
+**Pourquoi Docs la porte par défaut**, alors qu'un document Docs n'est pas toujours publié pour
+informer le public : c'est là que se rédige ce qui le sera, une note, une page du site. La personne
+enlève la mention en un geste après sa relecture, qui est justement ce qui lève l'obligation de
+l'article 50, paragraphe 4 ; un document publié sans relecture la garde. Un courriel, lui, part tel
+quel à un collègue, et la mention n'y servirait pas l'article 50.
 
 **Le texte** est fixe, en français, avec le nom du produit : « Rédigé avec l'aide d'un collègue IA
 (Escouade). » La personne peut l'enlever ensuite dans Docs ou dans le fichier : relire et publier
@@ -427,10 +545,14 @@ sa boîte, où la personne le relit avant de l'envoyer. Une consigne au modèle 
 `documents-et-courriels` ou `aucune`. `aucune` se règle par écrit, et le guide du RSSI dit ce que
 l'administration prend alors sur elle.
 
-**Le marquage lisible par machine** (article 50, paragraphe 2) : une propriété dans les métadonnées
-des fichiers qui en ont, et un en-tête dans les courriels quand la mention y est ouverte. Rien
-d'invisible dans le texte : un caractère que l'écran ne montre pas est justement ce que le serveur
-retire de ce que lit un modèle (#381). Qui doit ce marquage, et s'il s'applique, est la question 9.
+**La mention visible et le marquage lisible par machine sont deux issues.** La mention visible
+(issue 5a) sert l'article 50, paragraphe 4, qui vise le déployeur : elle n'attend pas la question 9.
+
+**Le marquage lisible par machine** (article 50, paragraphe 2, issue 5b) : une propriété dans les
+métadonnées des fichiers qui en ont, et un en-tête dans les courriels quand la mention y est
+ouverte. Rien d'invisible dans le texte : un caractère que l'écran ne montre pas est justement ce
+que le serveur retire de ce que lit un modèle (#381). Qui doit ce marquage, et s'il s'applique, est
+la question 9 : l'issue 5b l'attend.
 
 Les specs 21 (Tchap) et 22 (collègue IA de service) écrivent à des personnes qui ne savent pas
 toujours qu'elles lisent un collègue IA : la mention de l'article 50, paragraphe 1, est à leur
@@ -469,8 +591,11 @@ venir » mis à jour).
 - **Exporter par le seul registre.** Il ne contient ni les conversations, ni la mémoire, ni les
   fichiers.
 - **Effacer une personne par une suppression de la ligne de `users`.** Les cascades emportent ce
-  qu'elle a fait pour d'autres (#736, ses compétences partagées) et laissent ses collègues IA sans
-  propriétaire. Les fils, le registre et les liens d'identité, sans clé étrangère, resteraient.
+  qu'elle a fait pour d'autres (#736, ses compétences partagées, ses publications) et laissent ses
+  collègues IA sans propriétaire. Les lignes sans clé étrangère vers `users` (« Ce qui existe
+  déjà », 1) resteraient. Et son adresse, ôtée de `users`, ne serait plus reconnue comme retirée.
+- **Remplacer l'adresse sans toucher à `accounts`.** La personne effacée reviendrait par ProConnect
+  sur sa ligne, que plus rien ne reconnaîtrait comme retirée (§4).
 - **Effacer tout de suite à « Supprimer ».** Un membre d'un groupe supprime la conversation pour tous
   (`docs/guide/agents.md:1137-1138`). Le RSSI n'aurait plus rien à lire après un incident.
 - **Laisser le modèle écrire la mention**, par une consigne. Il l'oublie ou la change, et la carte
@@ -490,9 +615,11 @@ venir » mis à jour).
 | Un fichier d'export volé | Téléchargé par la personne seule, depuis sa session ; effacé au bout de 48 heures ; registre |
 | Une table nouvelle échappe à l'export ou à l'effacement | Le test de l'inventaire (§1) |
 | L'effacement d'une personne emporte des données d'autres | Jamais de suppression de `users` ; #736 et la reprise des collègues IA publiés avant ; un test à deux personnes, l'une effacée, l'autre intacte |
-| L'effacement s'arrête au milieu | Une procédure en étapes, qui se reprend ; le registre dit ce qui a été fait |
+| L'effacement s'arrête au milieu | Une procédure en étapes, qui se reprend, son étape gardée en base ; le registre dit ce qui a été fait |
+| Une personne effacée revient par ProConnect | Ses lignes de `accounts` retirées ; l'adresse réelle et l'adresse inerte dans `revoked_access` ; la marque sur la ligne ; un test de retour par ProConnect |
+| La purge efface un fil qu'un tour réécrit | Le fil retiré de la mémoire du runner avant la base, comme `discardOwned` |
 | La purge efface ce qu'un incident demande | Le délai de 30 jours ; le registre garde la suppression et l'effacement |
-| La mention se perd ou ment | Posée par le serveur avant la carte ; un test par connecteur ; aucune mention dans Grist |
+| La mention se perd ou ment | Posée par le serveur avant la carte ; un test par connecteur ; aucune mention dans Grist ni dans un `.csv` |
 | Une lecture du texte de loi fausse | La spec ne tranche pas ; les questions 9 et 11 vont au juriste et au délégué à la protection des données |
 | Un gros historique fait un export trop lourd | Tâche de fond, un export par jour ; une taille au-delà de laquelle l'export se coupe en plusieurs fichiers, dite dans `LISEZMOI.md` |
 
@@ -508,18 +635,21 @@ venir » mis à jour).
    0 pour le balayage suivant.
 5. **Les messages d'une personne effacée dans un groupe.** Proposition : leur texte et leurs pièces
    jointes remplacés par « Message effacé » ; les réponses des collègues IA restent.
-6. **L'adresse gardée pour refuser la connexion.** Proposition : gardée dans `revoked_access` tant
-   que l'accès reste retiré, et le guide le dit. Autre voie : une empreinte de l'adresse, qui touche à
-   l'authentification.
+6. **L'adresse gardée pour refuser la connexion.** Proposition : l'adresse réelle et l'adresse
+   inerte gardées dans `revoked_access` tant que l'accès reste retiré, et le guide le dit. Une
+   personne réadmise plus tard reçoit un compte neuf et vide ; le geste qui lève le refus d'une
+   adresse qui n'a plus de ligne `users` n'existe pas encore et s'ajoute dans l'issue 4. Autre
+   voie : une empreinte de l'adresse, qui change toutes les lectures du retrait.
 7. **Les collègues IA d'une personne effacée.** Proposition : privés, effacés ; publiés ou d'équipe,
    l'effacement est refusé tant qu'un référent ne les a pas repris (spec 22).
-8. **Où porter la mention, par défaut.** Proposition : documents de Docs et fichiers de Fichiers,
-   oui ; courriels, non ; Grist, jamais.
+8. **Où porter la mention, par défaut.** Proposition : documents de Docs et fichiers `.md` et
+   `.txt` de Fichiers, oui ; courriels, non ; Grist et fichiers `.csv`, jamais.
 9. **Qui est fournisseur au sens du règlement sur l'IA, et le marquage lisible par machine
-   s'applique-t-il ?** Sans proposition : à trancher par un juriste avant l'issue 5. Pistes à
-   vérifier : l'éditeur d'Escouade, ou l'administration qui la met en service sous son nom ;
-   l'exception d'aide à l'édition ; la date du 2 décembre 2026, déjà passée, pour un système mis sur
-   le marché avant le 2 août 2026.
+   s'applique-t-il ?** Sans proposition : à trancher par un juriste avant l'issue 5b. Pistes à
+   vérifier : l'éditeur d'Escouade, ou l'administration qui la met en service sous son nom ; les
+   deux exceptions de l'article 50, paragraphe 2, la mise en forme standard et l'absence de
+   modification substantielle de ce que le déployeur a fourni ; la date du 2 décembre 2026, déjà
+   passée, pour un système mis sur le marché avant le 2 août 2026.
 10. **Les durées de conservation.** Proposition : une spec à part, après celle-ci, appuyée sur
     l'inventaire et la purge de l'issue 3.
 11. **Un collègue IA employé pour une décision sur une personne** (prestation, recrutement).
@@ -530,6 +660,12 @@ venir » mis à jour).
 13. **Palier et étape.** Proposition : palier D, étape pilote administration, avant l'ouverture de
     l'instance d'un premier client, pour toutes les issues. L'issue 3 pourrait passer avant : une
     personne qui supprime une conversation croit l'avoir effacée.
+14. **Les fiches de l'annuaire d'une personne effacée.** Le module SCIM (`@better-auth/scim`) garde
+    son profil (`scim_users` : nom, adresses) et ses groupes, et les écrit quand l'annuaire écrit.
+    Ce qu'il fait d'une écriture de l'annuaire qui vise une ligne effacée n'a pas été vérifié.
+    Proposition : l'effacement retire ses fiches de profil et de groupes, ne garde que ce que le
+    module exige pour refuser un nouveau rattachement, après lecture du module, et un test vérifie
+    qu'une écriture de l'annuaire ne remet jamais une adresse ou un nom sur une ligne effacée.
 
 ## Terminé quand
 
@@ -542,21 +678,29 @@ venir » mis à jour).
    Testé.
 4. Une autre personne, ou la même sans session, ne télécharge pas l'export ; il est effacé au bout de
    48 heures ; le registre inscrit la demande et le téléchargement, sans contenu. Testé.
-5. Une conversation supprimée est effacée après le délai, fils, lignes du groupe et pièces jointes
-   compris, par un seul serveur ; le registre le dit. Avant le délai, elle est encore là. Testé.
-6. L'effacement d'une personne retire tout ce que l'inventaire marque « effacée », garde le registre
-   et l'adresse de `revoked_access`, et ne change rien aux données d'une autre personne. Testé sur une
-   vraie base, avec deux personnes, et repris après une panne simulée à chaque étape.
+5. Une conversation supprimée est effacée après le délai, fils des collègues IA du groupe, lignes du
+   groupe, tâche confiée et pièces jointes compris, par un seul serveur ; ses fils sont retirés de la
+   mémoire du runner avant la base ; le registre le dit. Avant le délai, elle est encore là. Une
+   tâche programmée, un objectif ou un point de suivi qui la visait la montre supprimée. Testé.
+6. L'effacement d'une personne retire tout ce que l'inventaire marque « effacée », ses lignes de
+   `accounts` comprises, garde le registre et les deux adresses de `revoked_access`, et ne change
+   rien aux données d'une autre personne. Testé sur une vraie base, avec deux personnes, et repris
+   après une panne simulée à chaque étape.
 7. L'effacement est refusé tant que la personne a un accès, ou un collègue IA publié sans référent.
    Testé.
-8. Les deux volumes de l'ordinateur d'une personne effacée sont retirés. Testé dans le banc Docker du
-   superviseur.
-9. Un document créé dans Docs et un fichier déposé dans Fichiers portent la mention, la carte la
-   montre, et `OPENBOT_MENTION_IA=aucune` la retire. Testé pour chaque connecteur.
+8. Les deux volumes de l'ordinateur d'une personne effacée sont retirés, et ceux des ordinateurs
+   dédiés de ses collègues IA privés. Testé dans le banc Docker du superviseur.
+9. Un document créé dans Docs et un fichier `.md` ou `.txt` déposé dans Fichiers portent la mention,
+   la carte la montre, un `.csv` ne la porte pas, et `OPENBOT_MENTION_IA=aucune` la retire. Testé
+   pour chaque connecteur.
 10. La fiche du registre et l'analyse d'impact types existent dans `docs/securite/` ; un test échoue
     si une catégorie de l'inventaire manque à la fiche.
 11. Les guides des agents, des administrateurs et du RSSI le disent, dans les commits de chaque
     issue ; plus aucune phrase n'y dit qu'une donnée cachée est supprimée.
+12. Une personne effacée qui revient par ProConnect est refusée, sans qu'aucun compte s'ouvre ; la
+    liste des personnes, la garde des tâches et des décisions, les droits et les accords des mots de
+    passe la voient retirée ; l'écran la montre « Effacée » ; « Rétablir » est refusé. Testé sur une
+    vraie base.
 
 ## Découpage en issues
 
@@ -571,15 +715,33 @@ une ligne recopiée ou déplacée fait échouer le contrôle à sec de la CI
 jour dans la même PR (`CLAUDE.md`). Ceux que ces issues peuvent toucher :
 
 - `mutants-compte-oauth.ts` : des passages de `server/src/identity/retire.ts`, de
-  `server/src/people/store.ts`, de `server/src/plugins/lasuite-docs.ts` (`accountOf`) et de
-  `app/src/components/audit/audit-cells.tsx`, à côté desquels un type nouveau du registre s'ajoute ;
+  `server/src/people/store.ts`, de `server/src/plugins/lasuite-docs.ts` (`accountOf`), de
+  `app/src/components/audit/audit-cells.tsx` et de `shared/audit-filters.ts`
+  (`"credential.revoked:revocation_failed"`), à côté desquels un type nouveau du registre s'ajoute,
+  et de `server/src/app.ts`, à côté de la route qui retire une personne
+  (`person: await peopleStore.find(userId),`), là où s'ajoute la route d'effacement ;
 - `mutants-consultation.ts` : un passage de `audit-cells.tsx` ;
 - `mutants-chaine.ts` : un passage de `server/src/audit-retention.ts` (`if (chainesDesRuns) {`), si
   la purge de l'issue 3 rejoint ce balayage ;
+- `mutants-file-d-attente.ts` : des passages de `server/src/channels/routes.ts`, de
+  `server/src/channels/file-d-attente.ts` et de `server/scripts/cull-staged-attachments.ts`
+  (`jsonb_build_array(${attachments.id}::text))`), si la purge rejoint ce ménage ;
+- `mutants-retrait-intelligence.ts` : des passages de `server/src/runtime/postgres-agent-runner.ts`,
+  si la purge des fils passe par le runner ;
 - `mutants-memoire-service.ts` : des passages de `server/src/memory/store.ts`, si l'effacement y
   touche ;
-- `mutants-lasuite.ts` et `mutants-lecture-texte.ts` : des passages de `lasuite-docs.ts`, de
-  `lasuite-drive.ts` et de `microsoft-graph.ts`, si la mention y touche.
+- `mutants-apprentissage.ts` : une quarantaine de passages de `server/src/apprentissage/store.ts`,
+  dont les lectures par personne (`eq(skills.ownerUserId, userId)`) et `.delete(pluginGrants)`, que
+  l'export et l'effacement étendront ;
+- `mutants-lasuite.ts` : des passages de `lasuite-docs.ts`, dont ceux de `create_document`
+  (`for (const key of CREATE_KEYS) if (key in args) shown[key] = args[key];`,
+  `{ body: { title }, write: true },`), que la mention touchera presque sûrement, de `lasuite.ts`,
+  de `server/src/plugins/catalogue.ts` et de `server/src/approvals/always-ask.ts` ;
+- `mutants-lecture-texte.ts` : des passages de `lasuite-drive.ts` et de `microsoft-graph.ts`, si la
+  mention y touche ;
+- `mutants-invitation.ts` : le chemin du brouillon de réponse dans `microsoft-graph.ts`
+  (`` "/createReply`," ``) et des passages de `always-ask.ts`, si la mention sur un brouillon
+  Microsoft 365, ouverte par `documents-et-courriels`, y touche.
 
 1. **L'inventaire de ce que l'instance garde sur une personne, tenu par un test** (§1). Le guide du
    RSSI, section « Données personnelles ». Palier D, étape pilote administration. Prérequis :
@@ -588,23 +750,35 @@ jour dans la même PR (`CLAUDE.md`). Ceux que ces issues peuvent toucher :
    section « Mes données », le type du registre et ses mots. Le guide des agents. Palier D, étape
    pilote administration. Prérequis : issue 1. Zone sensible : **oui**, une migration
    (`server/drizzle/`) pour le fichier d'export. Bancs : `mutants-compte-oauth.ts`,
-   `mutants-consultation.ts`, si l'ajout du type touche leurs passages.
-3. **Ce qu'on supprime est effacé** (§3). La purge des conversations supprimées après le délai, et
-   les deux guides corrigés. Palier D, étape pilote administration (question 13). Prérequis :
-   issue 1. Zone sensible : non, sauf si elle ajoute une migration, par exemple un index sur
-   `deleted_at`. Banc : `mutants-chaine.ts`, si la purge rejoint le balayage du registre.
-4. **Effacer une personne, et exporter pour elle** (§4). La procédure en étapes, l'écran de
-   l'administrateur et son motif, les volumes de l'ordinateur, le type du registre. Les guides des
-   administrateurs et du RSSI. Palier D, étape pilote administration. Prérequis : issues 1 à 3, #736,
-   #663, et la reprise des collègues IA par leurs référents (spec 22). Zone sensible : **oui**, elle
-   touche `supervisor/`, `server/src/identity/` et les données des validations. Bancs :
-   `mutants-compte-oauth.ts`, `mutants-memoire-service.ts`.
-5. **La mention sur ce qui sort d'Escouade** (§5). Les connecteurs Docs, Fichiers, messagerie et
-   Microsoft 365, le réglage, les métadonnées. Le guide des agents et celui du RSSI. Palier D, étape
-   pilote administration. Prérequis : la question 9 tranchée pour le marquage lisible par machine ;
-   la spec 18 pour les formats bureautiques. Zone sensible : non, tant que la mention est posée dans
-   le connecteur, avant la carte, sans toucher `server/src/approvals/`. Bancs : `mutants-lasuite.ts`,
-   `mutants-lecture-texte.ts`, `mutants-compte-oauth.ts`, si la mention touche leurs passages.
+   `mutants-consultation.ts`, si l'ajout du type touche leurs passages ; `mutants-apprentissage.ts`
+   et `mutants-memoire-service.ts`, si l'export lit l'apprentissage et la mémoire par leurs passages.
+3. **Ce qu'on supprime est effacé** (§3). La purge des conversations supprimées après le délai, fils
+   retirés d'abord de la mémoire du runner, et les deux guides corrigés. Palier D, étape pilote
+   administration (question 13). Prérequis : issue 1. Zone sensible : non, sauf si elle ajoute une
+   migration, par exemple un index sur `deleted_at`. Bancs : `mutants-chaine.ts`, si la purge rejoint
+   le balayage du registre ; `mutants-file-d-attente.ts`, si elle rejoint le ménage des pièces
+   jointes ; `mutants-retrait-intelligence.ts`, si elle passe par le runner.
+4. **Effacer une personne, et exporter pour elle** (§4). La procédure en étapes et son état, les
+   lignes de `accounts`, l'adresse inerte dans `revoked_access` et la marque de la ligne effacée,
+   l'écran de l'administrateur et son motif, les volumes des ordinateurs, le type du registre. Les
+   guides des administrateurs et du RSSI. Palier D, étape pilote administration. Prérequis : issues 1
+   à 3, #736, #663, la reprise des collègues IA par leurs référents (spec 22) et la question 14. Zone
+   sensible : **oui**, elle touche `server/src/auth/` (les comptes de connexion, la ligne d'une
+   personne effacée face à SCIM), `server/drizzle/` (la marque et l'état de la procédure),
+   `supervisor/`, `server/src/identity/` et les données des validations. Bancs :
+   `mutants-compte-oauth.ts`, `mutants-memoire-service.ts`, `mutants-apprentissage.ts`.
+5. **La mention sur ce qui sort d'Escouade** (§5), en deux issues, pour que la mention visible
+   n'attende pas la question 9 :
+   - **5a, la mention visible.** Les connecteurs Docs, Fichiers, messagerie et Microsoft 365, et le
+     réglage. Le guide des agents et celui du RSSI. Palier D, étape pilote administration.
+     Prérequis : aucun ; elle sert l'article 50, paragraphe 4, qui vise le déployeur. Zone
+     sensible : non, tant que la mention est posée dans le connecteur, avant la carte, sans toucher
+     `server/src/approvals/`. Bancs : `mutants-lasuite.ts`, `mutants-lecture-texte.ts`,
+     `mutants-invitation.ts`, `mutants-compte-oauth.ts`, si la mention touche leurs passages ;
+   - **5b, le marquage lisible par machine.** Les métadonnées des fichiers et l'en-tête des
+     courriels. Palier D, étape pilote administration. Prérequis : issue 5a, la question 9 tranchée,
+     la spec 18 pour les formats bureautiques. Zone sensible : non. Bancs : ceux de l'issue 5a, si
+     le marquage touche leurs passages.
 6. **Le registre des traitements et l'analyse d'impact types, et la page « Avant de s'en servir »**
    (§6). Documents, et le test qui les relie à l'inventaire. Palier D, étape pilote administration.
    Prérequis : issue 1, et le dossier de #551. Zone sensible : non. Bancs : aucun.
