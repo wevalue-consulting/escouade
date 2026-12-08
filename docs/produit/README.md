@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [25](25-les-textes-de-reference-cites.md) | Les textes de référence, lus à la source et cités | pilote administration (proposé), à confirmer par Félix | briques publiques (proposé) |
 
 Prérequis communs :
 
@@ -181,6 +182,13 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, propose que les collègues IA lisent le droit et les
+  démarches à la source, et le citent de façon vérifiable. Spec 25 écrite le même jour
+  ([#764](https://github.com/wevalue-consulting/escouade/issues/764)) : Légifrance d'abord, par une
+  application intégrée en lecture seule, ouverte par l'exploitant ; chaque article cité avec sa
+  version et son lien ; une mention « Lu à la source » ou « Non vérifié » à côté de chaque lien de la
+  réponse ; une copie locale où rien ne sort ; puis service-public, l'annuaire, les entreprises, les
+  marchés publics et la jurisprudence par la même porte. À confirmer par Félix.
 
 ## Gabarit
 
