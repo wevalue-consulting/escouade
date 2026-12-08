@@ -206,3 +206,71 @@ describe.skipIf(!asked)("the rail of turns beside a conversation", () => {
     }
   }, 60_000);
 });
+
+test.skipIf(!asked)(
+  "les réponses gardent une colonne lisible et la bulle suit les couleurs du thème",
+  async () => {
+    const page = await open(1280, 800);
+    try {
+      const reply = page.getByText(LAST_REPLY, { exact: false });
+      const note = page.getByText("Question number 1 about the numbers");
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        const size = await reply.evaluate((element) => {
+          const wraps = element.closest(".conversation-reply");
+          if (!wraps) throw new Error("Colonne de lecture absente");
+          const style = getComputedStyle(element);
+          return {
+            font: style.fontSize,
+            leading: parseFloat(style.lineHeight),
+            width: wraps.getBoundingClientRect().width,
+          };
+        });
+        expect(size.font).toBe("16px");
+        expect(size.leading).toBeCloseTo(25.6, 1);
+        if (width === 1280) expect(size.width).toBeCloseTo(544, 0);
+        else {
+          expect(size.width).toBeGreaterThan(200);
+          expect(size.width).toBeLessThan(width);
+        }
+      }
+      for (const dark of [false, true]) {
+        await page.evaluate(
+          (dark) => document.documentElement.classList.toggle("dark", dark),
+          dark,
+        );
+        const measured = await note.evaluate((element) => {
+          const bubble = element.closest(".conversation-person-message");
+          if (!bubble) throw new Error("Bulle de la personne absente");
+          const style = getComputedStyle(bubble);
+          const sample = document.createElement("span");
+          sample.style.backgroundColor = "var(--secondary)";
+          sample.style.color = "var(--secondary-foreground)";
+          document.body.append(sample);
+          const expected = {
+            background: getComputedStyle(sample).backgroundColor,
+            color: getComputedStyle(sample).color,
+          };
+          sample.remove();
+          return {
+            background: style.backgroundColor,
+            color: style.color,
+            radii: [
+              style.borderTopLeftRadius,
+              style.borderTopRightRadius,
+              style.borderBottomRightRadius,
+              style.borderBottomLeftRadius,
+            ],
+            expected,
+          };
+        });
+        expect(measured.background).toBe(measured.expected.background);
+        expect(measured.color).toBe(measured.expected.color);
+        expect(measured.radii).toEqual(["14px", "14px", "4px", "14px"]);
+      }
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);

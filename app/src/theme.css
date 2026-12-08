@@ -581,63 +581,7 @@ body {
   }
 }
 
-/*
- * Le bandeau bleu nuit « Escouade » (`escouade-band.tsx`), avec le logo du site, et la barre latérale :
- * fond gris, titres de section en petites capitales, ligne choisie sur fond de carte avec un filet
- * violet à gauche, comme la liste des collègues IA du site.
- */
-:root {
-  --band-height: 3rem;
-}
-.escouade-band {
-  position: fixed;
-  inset: 0 0 auto 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  height: var(--band-height);
-  padding: 0 1.25rem;
-  background: var(--band);
-  color: var(--band-foreground);
-  /* L'anneau de focus du lien d'accueil : --ring ne ferait que 2,5:1 sur le bleu nuit (#528). */
-  --ring: var(--band-foreground);
-}
-/* En sombre, le bandeau et la barre latérale sont presque du même bleu : un filet les sépare. */
-.dark .escouade-band {
-  box-shadow: inset 0 -1px 0 var(--border);
-}
-.escouade-band-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.625rem;
-  font: 800 1.3125rem / 1 var(--font-heading);
-  letter-spacing: -0.02em;
-  color: inherit;
-  text-decoration: none;
-}
-/* Le logo sur le bandeau : le carré bleu nuit du logo se lit grâce à un filet clair. */
-.escouade-band-name svg {
-  border-radius: 0.5rem;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.28);
-}
-.escouade-band-person {
-  margin-left: auto;
-  font-weight: 600;
-  font-size: var(--text-sm);
-  opacity: 0.9;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-[data-slot="sidebar-wrapper"]:has([data-slot="escouade-band"]) {
-  padding-top: var(--band-height);
-}
-[data-slot="sidebar-wrapper"]:has([data-slot="escouade-band"])
-  [data-slot="sidebar-container"] {
-  top: var(--band-height);
-  height: calc(100svh - var(--band-height));
-}
+/* La marque et la navigation partagent la surface de la barre latérale. */
 [data-slot="sidebar-group-label"] {
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -676,7 +620,7 @@ body {
 /*
  * Couleurs forcées (contraste élevé de Windows) : le navigateur retire les fonds et les ombres. La
  * ligne choisie garderait seulement sa graisse ; elle prend un contour aux couleurs du système, sauf
- * quand le focus clavier dessine déjà le sien. Le bandeau, sur le fond du système, garde un filet.
+ * quand le focus clavier dessine déjà le sien.
  * L'anneau de focus des composants est une ombre (`ring-*`), retirée ici, et `outline-none` retire
  * leur contour : le focus clavier prend un contour à la couleur du texte du système (#528).
  */
@@ -691,9 +635,6 @@ body {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  .escouade-band {
-    border-block-end: 1px solid CanvasText;
-  }
 }
 
 /* La page colle à la barre latérale, sans panneau décollé ni ombre : bandes pleines, filets de 1 px. */
@@ -704,4 +645,24 @@ body {
     border-radius: 0;
     box-shadow: none;
   }
+}
+
+/* La colonne de lecture rétrécit avec la conversation et suit la taille de texte du navigateur. */
+.conversation-reply {
+  max-inline-size: 34em;
+  font-size: 1rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* Le SDK redéfinit les couleurs sous data-copilotkit. Les bulles gardent celles du thème choisi. */
+body {
+  --conversation-person-surface: var(--secondary);
+  --conversation-person-ink: var(--secondary-foreground);
+}
+
+.conversation-person-message {
+  border-radius: 14px 14px 4px 14px;
+  background-color: var(--conversation-person-surface);
+  color: var(--conversation-person-ink);
 }

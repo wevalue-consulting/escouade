@@ -238,8 +238,12 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   await waitFor(() =>
     expect(view.queryByRole("img", { name: /needs? you/ })).toBeNull(),
   );
-  await view.findByText(ANSWER);
-  await view.findByText(REPLY);
+  expect(
+    (await view.findByText(ANSWER)).closest(".conversation-person-message"),
+  ).toBeTruthy();
+  expect(
+    (await view.findByText(REPLY)).closest(".conversation-reply"),
+  ).toBeTruthy();
 });
 
 test.each([
