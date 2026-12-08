@@ -483,6 +483,14 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   la dernière ligne lue et comment reprendre à la suivante. Si une seule ligne dépasse la limite,
   il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
   de reprendre un montant dans votre synthèse.
+- **Un fichier texte qui n'est pas en UTF-8**, rangé dans OneDrive, SharePoint, Fichiers ou Google
+  Drive, comme un export en Windows-1252 (« ANSI ») de certains logiciels, est lu en Windows-1252,
+  avec ses accents : le collègue IA reçoit une note qui le dit (#654). Si une lettre reste fausse,
+  le fichier est dans un autre codage : enregistrez-le en UTF-8.
+- **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
+  (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
+  SharePoint, Fichiers ou Google Drive (#654). Un vrai classeur `.xls` reste refusé, même renommé
+  en `.csv`.
 
 ### Relire
 
