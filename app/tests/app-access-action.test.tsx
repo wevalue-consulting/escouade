@@ -22,7 +22,7 @@ import {
   appAccessSentence,
 } from "@/components/plugins/app-access-action";
 import type { AppAccess } from "@/lib/app-access/queries";
-import { appAccess } from "./app-access-fixture";
+import { appAccess, dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -712,3 +712,70 @@ test("Connect and allow opens the person's consent first, and gives the app once
   swap({ ...waiting, needsConnect: false });
   await waitFor(() => expect(gives()).toHaveLength(1));
 });
+
+test("élision dans les droits annoncés avant de donner une application", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({
+        displayName: "Anne",
+        state: "not_granted",
+        requestKind: "grant",
+      }),
+      undefined,
+      { admin: true },
+    );
+    expect(
+      await view.findByText(
+        /ne recevra que les actions en lecture seule d'Anne\./,
+      ),
+    ).toBeTruthy();
+  }));
+
+/*
+ * #557 : chaque bouton qui attend la connexion nomme l'application avec l'élision. Trois boutons
+ * différents l'écrivent : celui de la connexion, celui de l'édition personnelle et celui du
+ * propriétaire qui donne son application.
+ */
+test("#557 : la connexion attend « d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({ displayName: "Outlook", state: "not_connected" }),
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Connecter Outlook" }),
+    );
+    expect(await view.findByText("En attente d'Outlook…")).toBeTruthy();
+  }));
+
+test("#557 : dans l'édition personnelle, l'activation attend « d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({
+        displayName: "Outlook",
+        state: "disabled",
+        unavailable: "absent",
+      }),
+      undefined,
+      { admin: true, personal: true },
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Connecter Outlook" }),
+    );
+    expect(await view.findByText("En attente d'Outlook…")).toBeTruthy();
+  }));
+
+test("#557 : le propriétaire qui connecte avant d'autoriser attend « d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({
+        displayName: "Outlook",
+        state: "owner_grantable",
+        granted: false,
+        needsConnect: true,
+      }),
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: /une fois connecté$/ }),
+    );
+    expect(await view.findByText("En attente d'Outlook…")).toBeTruthy();
+  }));

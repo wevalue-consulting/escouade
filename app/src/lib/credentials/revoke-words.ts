@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { de } from "@openbot/shared/elision";
 import { revocationNotRecorded } from "@/lib/audit/not-recorded-words";
 import { t } from "@/lib/i18n";
 import type { DisconnectRevocation } from "@/lib/plugins/queries";
@@ -62,7 +63,7 @@ export function revokeConfirmation(credential: {
     const owner = credential.ownerName;
     // Revue de la PR 541 : « d'Anne », « de Dana », par la règle d'élision du nom du produit.
     return t(
-      `C'est le jeton ${owner ? deProduit(owner) : "d'une personne"} pour ${connector}. Si cette application le permet, ${PRODUCT} demande d'abord au fournisseur de le révoquer, puis le révoque dans ${PRODUCT} : les collègues IA ne pourront plus utiliser ce compte, et la personne devra se reconnecter. La révocation ne s'annule pas.`,
+      `C'est le jeton ${owner ? de(owner) : "d'une personne"} pour ${connector}. Si cette application le permet, ${PRODUCT} demande d'abord au fournisseur de le révoquer, puis le révoque dans ${PRODUCT} : les collègues IA ne pourront plus utiliser ce compte, et la personne devra se reconnecter. La révocation ne s'annule pas.`,
       `This is ${owner ? `${owner}'s` : "a person's"} token for ${connector}. If this connector allows it, ${PRODUCT} first asks the vendor to revoke it, then revokes it in ${PRODUCT}: Bots will no longer be able to use this account, and the person will have to connect again. Revoking can't be undone.`,
     );
   }

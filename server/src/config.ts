@@ -7,9 +7,10 @@
  * retiré, avec son code (voir `runtimeCapabilities`).
  */
 
+import { elide } from "@openbot/shared/elision";
 import { listenPort } from "@openbot/shared/listen-port";
 import { BROWSER_URL_ENV } from "@openbot/shared/openbot-browser";
-import { DEFAULT_PRODUCT_NAME, elide } from "@openbot/shared/product-name";
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 import {
   addressesBeyondThisMachine,
   deploymentAddresses,

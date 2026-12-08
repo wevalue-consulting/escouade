@@ -308,8 +308,13 @@ function RefusalList({
         {rows.map((row) => (
           <li className="text-sm" key={`${row.at}-${row.what}`}>
             <div className="flex items-baseline gap-2">
-              {/* In words, as Activity says it: the trail stores `computer.action_refused`. */}
-              <span className="font-medium">{auditEventWords(row.what)}</span>
+              {/*
+               * In words, as Activity says it: the trail stores `computer.action_refused`. Escouade
+               * (#573) : un type ancien se dit « Autre action », sans le code qu'Administration garde.
+               */}
+              <span className="font-medium">
+                {auditEventWords(row.what, false)}
+              </span>
               {row.bot ? (
                 <span className="text-xs text-muted-foreground">
                   {nameFor(row.bot)}

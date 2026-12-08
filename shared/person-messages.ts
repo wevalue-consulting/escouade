@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { elide } from "./elision";
 
 /**
  * Escouade (#187, spec 11 §2) : le catalogue des codes d'erreur que lit une personne.
@@ -49,16 +50,6 @@ function mo(bytes: number): string {
 /** Un nombre écrit en français, les milliers séparés par une espace fine insécable : « 2 000 ». */
 function milliers(value: number): string {
   return value.toLocaleString("fr-FR");
-}
-
-/**
- * « que » devant le nom du produit, élidé devant une voyelle : « qu'Escouade », « que Brigade ».
- * La même règle que `queProduit` de `app/src/lib/product-name.ts`, que `shared` ne peut pas importer.
- */
-const ELIDING = /^(?:[aeiouàâäéèêëîïôöùûüæœ]|y[^aeiouyàâäéèêëîïôöùûüæœ])/iu;
-
-function queProduit(name: string): string {
-  return ELIDING.test(name) ? `qu'${name}` : `que ${name}`;
 }
 
 /** Le texte d'un refus de PDF : le même début, une raison et quoi faire. */
@@ -791,7 +782,7 @@ const CATALOGUE = {
   "attachment.type_refused": {
     params: { name: "string", type: "string", product: "string" },
     fr: (p: { name: string; type: string; product: string }) =>
-      `« ${p.name} » n'est pas un type de fichier ${queProduit(p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
+      `« ${p.name} » n'est pas un type de fichier ${elide("que", p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
     en: (p: { name: string; type: string; product: string }) =>
       `'${p.name}' isn't a file type ${p.product} can read${p.type ? ` (${p.type})` : ""}.`,
   } satisfies Entry<{ name: string; type: string; product: string }>,

@@ -24,6 +24,27 @@
  * aucune autre.
  */
 
+import type { AuditEffect, AuditIntent } from "./audit-filters";
+
+export const AUDIT_INTENT_WORDS_FR: Readonly<Record<AuditIntent, string>> = {
+  activate: "Activer un bouton ou un lien",
+  type: "Saisir du texte ou appuyer sur une touche",
+  navigate: "Ouvrir une page",
+  read: "Faire défiler ou lire une page",
+  read_file: "Lire un fichier",
+  download_file: "Télécharger un fichier",
+  write_file: "Enregistrer un fichier",
+  list_files: "Lister les fichiers",
+  run_command: "Exécuter une commande",
+  read_tool: "Consulter des données dans une application",
+  write_tool: "Apporter une modification dans une application",
+};
+
+export const AUDIT_EFFECT_WORDS_FR: Readonly<Record<AuditEffect, string>> = {
+  read: "Lecture",
+  write: "Modification",
+};
+
 /** Les actions d'un ordinateur, par l'outil qu'une ligne enregistre. Voir `ACTIONS`. */
 export const AUDIT_ACTION_WORDS_FR: Readonly<Record<string, string>> = {
   computer_navigate: "Ouvrir une page",
@@ -297,6 +318,11 @@ export const AUDIT_TYPE_WORDS_FR: Readonly<Record<string, string>> = {
     "Déconnecter un compte, non révoqué chez le fournisseur",
   "credential.revoked:revocation_failed":
     "Retirer un identifiant, non révoqué chez le fournisseur",
+  "configuration.changed:host_access": "Anciennes actions sur un dossier",
+  "configuration.changed:host_access_refused":
+    "Anciennes actions sur un dossier, bloquées",
+  "configuration.changed:host_access_did_not_happen":
+    "Anciennes actions sur un dossier, en échec ou arrêtées",
 };
 
 /**

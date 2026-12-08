@@ -12,6 +12,7 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { CheckInOfferCard } from "@/lib/copilot/check-in-offer-tool";
+import { locale, setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -40,6 +41,7 @@ const BRIEF = {
 function drawn(
   options: {
     settings?: unknown[];
+    name?: string;
     allowed?: boolean;
     toolCallId?: string;
   } = {},
@@ -58,7 +60,7 @@ function drawn(
       });
     if (url === "/api/agents/assistant")
       return Response.json({
-        agent: { id: "assistant", name: "Personal Assistant" },
+        agent: { id: "assistant", name: options.name ?? "Personal Assistant" },
       });
     return Response.json({});
   }) as unknown as typeof fetch;
@@ -156,4 +158,40 @@ test("offers nothing where check-ins are turned off for the person", async () =>
   await settleReactWork();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(view.queryByText(/Keep an eye on/)).toBeNull();
+});
+
+test("#557 : le suivi enregistré et le suivi décliné nomment Anne", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const mine = drawn({
+      name: "Anne",
+      settings: [
+        {
+          id: "suivi",
+          agentId: "assistant",
+          channelId: "ch_1",
+          subject: BRIEF.subject,
+          sourceLink: BRIEF.link,
+          enabled: true,
+          intervalMinutes: 1440,
+        },
+      ],
+    });
+    expect(
+      await mine.view.findByText(
+        /Modifiez-le dans les points de suivi d'Anne\./,
+      ),
+    ).toBeTruthy();
+    cleanup();
+    const autre = drawn({ name: "Anne" });
+    fireEvent.click(
+      await autre.view.findByRole("button", { name: "Pas maintenant" }),
+    );
+    expect(
+      await autre.view.findByText(/depuis les points de suivi d'Anne\./),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
 });

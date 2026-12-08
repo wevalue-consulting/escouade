@@ -1620,12 +1620,23 @@ demandé : « Ouvrir une page », « Enregistrer un fichier », « Faire d'un co
 d'équipe », « Choisir un collègue IA pour un message ». Ce qu'elle dit dessous de l'application ou
 des données en cause l'est aussi (« Send email sur Gmail », « l'activité de vos collègues IA »),
 comme les filtres par type (« Actions de l'ordinateur, autorisées », « Appels d'application,
-réussis ») et la raison d'un choix de collègue IA, sous sa décision (« Nommé par la personne qui
+réussis », « Anciennes actions sur un dossier, bloquées »). La carte « Refus récents » d'une
+conversation dit ce qui a été refusé comme **Activité**.
+
+Dans le filtre **Action**, **Lire un fichier** permet de retrouver les lectures de fichiers.
+Dans le filtre **Effet**, **Lecture** retrouve les appels d'application qui lisent des données.
+Le filtre sélectionné reprend le même libellé.
+
+Sous une décision, le registre explique le choix du collègue IA (« Nommé par la personne qui
 demande »). Le rapport d'activité qu'un collègue IA affiche dans une conversation dit ce qui a été
 refusé avec les mêmes mots. L'export CSV garde les noms enregistrés (`computer.action_allowed`,
 `computer_write_file`), la recherche trouve encore une ligne par eux, et ils s'affichent au survol
-de l'action, sauf dans l'édition personnelle. Une ligne d'un type que le registre ne connaît plus
-garde son nom enregistré, découpé en mots anglais.
+de l'action, sauf dans l'édition personnelle. Une ligne d'un ancien type que le registre ne
+connaît plus, et dont l'action n'a pas de libellé non plus, se lit « Autre action ». Dans
+**Administration**, section **Registre**, la mention est suivie du type enregistré : « Autre action
+(type enregistré : …) ». Ce type permet de retrouver la ligne par la recherche et dans l'export ;
+dans **Paramètres**, section **Activité**, elle est seule, sans code interne. L'outil d'une
+application garde le nom que l'application lui donne.
 
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
@@ -1687,6 +1698,14 @@ l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel d
 exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
 à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
 
+Devant un nom qui commence par une voyelle, accentuée ou non, l'interface en français élide « de »
+(#557) : « Voir le détail d'Anne », « En attente d'Outlook », « C'est le jeton d'Élodie Martin ». La
+règle vaut pour les noms des collègues IA, des personnes, des applications, des groupes, des
+compétences et des fournisseurs d'identité, et pour le nom d'une colonne Grist dans un refus
+(« La valeur d'Adresse »). Le nom garde son orthographe, accents et guillemets compris. Devant un
+h, qu'on ne peut pas savoir muet ou aspiré, l'interface garde « de » (« de Hugo ») ; devant un y
+suivi d'une voyelle aussi (« de Yahoo »). L'interface en anglais ne change pas.
+
 Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
 s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou
 « connecteur ». « Courriel » remplace « e-mail » : **Identifiant ou adresse de courriel** dans le
@@ -1709,7 +1728,7 @@ Restent en anglais pour l'instant, dans l'interface en français :
   (« No reviewer model is configured, so this needs approval. ») ;
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
-- dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
+- dans le registre d'audit, deux raisons que le serveur transmet sous une décision (#196) ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il

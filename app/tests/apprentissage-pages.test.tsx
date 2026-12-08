@@ -164,6 +164,7 @@ test("une compétence apprise ne propose aucun collègue IA à sa page de modifi
   };
   const page = rendre(() => <EditSkill slug="atelier" />);
   await page.findByText("Compétence apprise", { exact: false });
+  expect(page.getByText(/prochaine utilisation d'Atelier/)).toBeTruthy();
   expect(page.queryByText("Collègues IA")).toBeNull();
   expect(requetes.map((r) => r.chemin)).not.toContain("/api/agents");
 });

@@ -1,4 +1,5 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
+import { de } from "@openbot/shared/elision";
 import { IconLock, IconWorld, IconX } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -666,7 +667,7 @@ export function ComputerView({
 
   const owner = name ? `${name}'s` : "the Bot's";
   const computerFr = name
-    ? `l'ordinateur de ${name}`
+    ? `l'ordinateur ${de(name)}`
     : "l'ordinateur du collègue IA";
   /**
    * The problem worth showing, which is not the same as the last one that happened.

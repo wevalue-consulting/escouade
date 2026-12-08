@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
@@ -224,7 +225,7 @@ function SignScreen() {
           <span className="flex-1 text-center">
             {opening === provider
               ? t(
-                  `Ouverture de ${providerName(provider)}…`,
+                  `Ouverture ${de(providerName(provider))}…`,
                   `Opening ${providerName(provider)}…`,
                 )
               : t(

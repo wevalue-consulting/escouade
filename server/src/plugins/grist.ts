@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { de } from "@openbot/shared/elision";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
@@ -643,7 +644,7 @@ function cellOf(value: unknown, column: string): Cell {
   if (typeof value === "number") {
     if (Number.isFinite(value)) return value;
     return refuse(
-      `La valeur de ${column} n'est pas un nombre fini. Rien n'a été écrit.`,
+      `La valeur ${de(column)} n'est pas un nombre fini. Rien n'a été écrit.`,
     );
   }
   if (typeof value === "string") {
@@ -655,7 +656,7 @@ function cellOf(value: unknown, column: string): Cell {
     return value;
   }
   return refuse(
-    `La valeur de ${column} doit être un texte, un nombre, true, false ou null ; une liste ou une date s'écrit en texte. Rien n'a été écrit.`,
+    `La valeur ${de(column)} doit être un texte, un nombre, true, false ou null ; une liste ou une date s'écrit en texte. Rien n'a été écrit.`,
   );
 }
 

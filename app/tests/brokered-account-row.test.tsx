@@ -34,6 +34,7 @@ import type { PluginServer, PluginsPage } from "@/lib/plugins/queries";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
 import { BROKERED_PROBE_OUTCOMES } from "../../server/src/plugins/store";
+import { dansLaLangue } from "./app-access-fixture";
 
 /**
  * The brokered account row, on both screens that draw it.
@@ -168,11 +169,11 @@ function asDay(iso: string): string {
 }
 
 /** A minimal but complete brokered `PluginServer` — the row shape only Composio produces. */
-function brokeredServer(authScheme: string): PluginServer {
+function brokeredServer(authScheme: string, title = "Gmail"): PluginServer {
   return {
     authScheme,
     id: APP_KEY,
-    title: "Gmail",
+    title,
     vendor: "Google",
     url: "https://example.invalid/composio",
     summary: "Mail.",
@@ -195,10 +196,11 @@ function brokeredServer(authScheme: string): PluginServer {
 function pluginsPage(
   composioConfigured: boolean,
   authScheme: string,
+  title?: string,
 ): PluginsPage {
   return {
     catalogue: [],
-    servers: [brokeredServer(authScheme)],
+    servers: [brokeredServer(authScheme, title)],
     skills: [],
     botsMayCallBack: true,
     redirectUri: null,
@@ -215,6 +217,7 @@ function pluginsPage(
  * separate on purpose: every case worth testing here is one where the two disagree.
  */
 type Deployment = {
+  title?: string;
   composioConfigured: boolean;
   recorded: boolean;
   confirms: boolean;
@@ -652,7 +655,9 @@ function installDeployment(deployment: Deployment): Server {
     }
     if (path.startsWith("/api/agents")) return json({ agents: [] });
     if (path.startsWith("/api/plugins")) {
-      return json(pluginsPage(state.composioConfigured, state.authScheme));
+      return json(
+        pluginsPage(state.composioConfigured, state.authScheme, state.title),
+      );
     }
     return new Response(null, { status: 404 });
   }) as typeof fetch;
@@ -1337,7 +1342,7 @@ function accountState(overrides: Partial<BrokeredAccount>): BrokeredAccount {
 }
 
 /** The row with both screens' arguments filled in, so only the account differs between cases. */
-function renderRow(account: BrokeredAccount) {
+function renderRow(account: BrokeredAccount, title = "Gmail") {
   return render(
     <QueryClientProvider client={queryClient()}>
       <BrokeredAccountRow
@@ -1345,7 +1350,7 @@ function renderRow(account: BrokeredAccount) {
         connectedDescription="A Bot granted its tools reads your Gmail as you."
         disconnectedDescription="No Bot can read this as you."
         provider="composio"
-        title="Gmail"
+        title={title}
       />
     </QueryClientProvider>,
   );
@@ -2922,3 +2927,87 @@ test("arriving to connect a key app opens its key form without a second press", 
 
   expect(await view.findByLabelText("API Key")).toBeTruthy();
 });
+
+test("élision du nom du fournisseur dans les explications du compte", () =>
+  dansLaLangue("fr", async () => {
+    installDeployment({
+      title: "Anne",
+      authScheme: "API_KEY",
+      composioConfigured: true,
+      confirms: false,
+      recorded: false,
+      fields: [PERPLEXITY_KEY],
+    });
+    const view = renderAccountScreen(queryClient());
+    expect(await view.findByText(/Nécessite une clé d'Anne\./)).toBeTruthy();
+  }));
+
+test("élision dans le résultat de vérification affiché à l'administrateur", () =>
+  dansLaLangue("fr", async () => {
+    installDeployment({
+      title: "Anne",
+      authScheme: "API_KEY",
+      checkable: true,
+      composioConfigured: true,
+      confirms: true,
+      recorded: true,
+      verified: false,
+      probe: PROBE,
+    });
+    const view = renderAdminScreen(queryClient());
+    expect(
+      await view.findByText(
+        /vérification auprès d'Anne\. Cela peut venir de la clé ou d'Anne lui-même\./,
+      ),
+    ).toBeTruthy();
+  }));
+
+/*
+ * #557 : les autres phrases d'une clé nomment l'application avec l'élision : la clé que rien ne
+ * pouvait vérifier, la clé dont on ne sait rien, et le lien vers la page qui donne la clé.
+ */
+test("#557 : une clé que l'application ne savait pas vérifier dit « auprès d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const view = renderRow(
+      accountState({ connected: true, kind: "fields", probe: null }),
+      "Outlook",
+    );
+    expect(
+      view.getByText(
+        /Elle n'a pas été vérifiée auprès d'Outlook\. À ce moment-là, Outlook n'offrait/,
+      ),
+    ).toBeTruthy();
+  }));
+
+test("#557 : une clé dont rien n'a été dit dit « auprès d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const view = renderRow(
+      accountState({ connected: true, kind: "fields" }),
+      "Outlook",
+    );
+    expect(
+      view.getByText(
+        "Connecté avec votre clé. Elle n'a pas été vérifiée auprès d'Outlook.",
+      ),
+    ).toBeTruthy();
+  }));
+
+test("#557 : le lien vers la clé dit « Obtenir une clé d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    installDeployment({
+      title: "Outlook",
+      authScheme: "API_KEY",
+      composioConfigured: true,
+      confirms: false,
+      fields: [PERPLEXITY_KEY],
+      guide: { steps: "Créez une clé.", url: "https://exemple.invalid/cle" },
+      recorded: false,
+    });
+    const view = renderAccountScreen(queryClient());
+    await userEvent.click(
+      await view.findByRole("button", { name: "Connecter" }),
+    );
+    expect(
+      view.getByRole("link", { name: /Obtenir une clé d'Outlook/ }),
+    ).toBeTruthy();
+  }));
