@@ -8,14 +8,16 @@ Statut : proposée, **à confirmer par Félix**. Écrite le 8 décembre 2026
 mainteneur, le 8 décembre 2026, à confirmer par Félix, parmi les fonctions qui feraient d'Escouade
 le meilleur outil souverain de sa catégorie. Le palier, l'étape et le lot ci-dessous sont des
 propositions, comme toute la spec. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`,
-et les numéros de ligne renvoient à ce commit. Relue cinq fois le même jour, chaque fois par un
-agent qui ne l'avait pas écrite (« à corriger » sur `617b1d4`, `f4d219f`, `4aafbc0`, `ebecdeb` puis
-`c594bc3`, PR 767). Les trois premières revues ont trouvé des sorties que la spec n'avait pas
-comptées. Depuis la troisième, la spec ne les énumère plus pour les fermer une à une : elle suit le
-principe des défauts fermés de la spec 08. Toute sortie a un comportement de niveau déclaré, ce qui
-n'en a pas ne sert qu'au premier niveau, et un test d'inventaire le tient. La quatrième et la
-cinquième revue ont porté sur l'application de ce principe : tout appel d'application, quel qu'en
-soit l'effet, le plafond d'un tour consulté, puis la mémoire après un classement vers le haut.
+et les numéros de ligne renvoient à ce commit. Relue six fois le même jour, chaque fois par un
+agent qui ne l'avait pas écrite (« à corriger » sur `617b1d4`, `f4d219f`, `4aafbc0`, `ebecdeb`,
+`c594bc3` puis `f785c67`, PR 767). Les trois premières revues ont trouvé des sorties que la spec
+n'avait pas comptées. Depuis la troisième, la spec ne les énumère plus pour les fermer une à une :
+elle suit le principe des défauts fermés de la spec 08. Toute sortie a un comportement de niveau
+déclaré, un outil ou une application qui n'en ont pas ne servent qu'au premier niveau, et un test
+d'inventaire le tient. Les trois revues
+suivantes ont porté sur l'application de ce principe : tout appel d'application, quel qu'en soit
+l'effet, le plafond d'un tour consulté, la mémoire après un classement vers le haut, et des
+promesses plus larges que le code.
 
 Palier : D, le premier client, l'administration, l'homologation (proposé) ; B si le premier client
 traite des données sensibles dans ses cas d'usage. Étape : pilote administration (proposée).
@@ -45,8 +47,9 @@ Mots de cette spec :
   porte de chaque appel juge les outils d'Escouade qu'il rappelle
   (`server/src/db/schema/coworker.ts:53-63`). Pour un tour consulté ou un sous-agent, qui tourne
   dans son propre fil et non dans une conversation (`server/src/agents/subagent.ts:355`), le
-  premier niveau en v1 aussi : il ne lit rien de plus haut, et sa réponse ne rapporte que du
-  premier niveau au tour qui l'a lancé.
+  premier niveau en v1 aussi : il est jugé comme une conversation du premier niveau, la porte lui
+  refuse toute application plus haute, et ses outils filtrés comme la mémoire ne lui rendent que ce
+  qu'ils rendent au premier niveau.
 - **Niveau d'une conversation** : le plus haut de ce qui y est entré, et de son plancher. Il monte,
   il ne redescend jamais.
 - **Objet qui dure** : une tâche programmée ou un objectif. Il garde une instruction au-delà d'un
@@ -61,9 +64,11 @@ Mots de cette spec :
 ## Pourquoi
 
 La première question d'un RSSI ou d'un délégué à la protection des données devant un outil d'IA
-est : « où part ce texte ? ». Escouade y répond pour l'instance entière. Rien ne sort sans une
-variable que l'exploitant a écrite (`server/src/sovereign-defaults.ts:3-14`), et le guide du RSSI
-liste chaque flux avec ce qui l'ouvre (`docs/guide/rssi.md:9-63`). Mais une fois le modèle ouvert,
+est : « où part ce texte ? ». Escouade y répond pour l'instance entière. Rien ne sort sans que
+l'exploitant, par une variable (`server/src/sovereign-defaults.ts:3-14`), ou un administrateur, à
+l'écran, l'ait ouvert, et le guide du RSSI liste les flux avec ce qui les ouvre
+(`docs/guide/rssi.md:9-63`), à une exception près, relevée à part : le relais OAuth des modèles
+([#777](https://github.com/wevalue-consulting/escouade/issues/777)). Mais une fois le modèle ouvert,
 tout part au même endroit. Une question banale et une note sur la situation d'un agent, d'un usager
 ou d'un marché en cours vont au même modèle, avec la même clé, et passent par la même dictée, la même
 recherche sur le web et les mêmes applications.
@@ -82,9 +87,9 @@ l'intérieur d'un service, quelle donnée peut aller où.
 
 Trois relectures de cette spec ont chacune trouvé des sorties oubliées : la voix, le poste,
 les outils qui listent les tâches. Escouade en a trop, et en gagnera d'autres. Une garantie qui
-dépend d'une liste écrite ne tient pas. Elle tient si toute sortie nouvelle est fermée au-dessus du
-premier niveau tant que personne n'a déclaré son comportement, et si un test échoue quand on
-l'oublie.
+dépend d'une liste écrite ne tient pas. Elle tient si un outil ou une application que personne n'a
+déclarés sont fermés au-dessus du premier niveau, et si un test empêche de fusionner une sortie
+nouvelle sans déclarer son comportement.
 
 ## Objectifs et non-objectifs
 
@@ -94,8 +99,8 @@ Objectifs :
 - Plusieurs points d'accès aux modèles, chacun avec son plafond.
 - Des niveaux que l'exploitant déclare, et un niveau par conversation qui ne redescend pas.
 - **Des défauts fermés.** Sur une instance à niveaux, chaque sortie a un comportement de niveau
-  déclaré ; ce qui n'en a pas ne sert qu'au premier niveau. Un test d'inventaire échoue quand une
-  sortie, un outil intégré ou une entrée du catalogue n'en a pas.
+  déclaré ; un outil ou une application qui n'en ont pas ne servent qu'au premier niveau. Un test
+  d'inventaire échoue quand une sortie, un outil intégré ou une entrée du catalogue n'en a pas.
 - **Une v1 courte**, qui sert le cas d'usage : le modèle de la conversation, les applications et
   leurs appels, les pièces jointes, les tâches programmées et les objectifs. Le reste est fermé
   au-dessus du premier niveau, et chaque ouverture devient une issue « plus tard », avec sa règle.
@@ -183,8 +188,9 @@ vérification des modèles ne portent aucun texte (`rssi.md:30`).
 
 ### 3. Les sorties d'aujourd'hui
 
-Les flux qui quittent le déploiement sont ouverts un par un par l'exploitant, et listés par le guide
-du RSSI (`rssi.md:9-63`) : dictée, OCR, voix, recherche web, collections Albert, applications,
+Les flux qui quittent le déploiement sont ouverts un par un, par l'exploitant ou par un
+administrateur, et listés par le guide du RSSI (`rssi.md:9-63`), sauf le relais OAuth des modèles
+(#777) : dictée, OCR, voix, recherche web, collections Albert, applications,
 courtiers, interface générative, ordinateur, agents externes, notifications mobiles, Slack, Teams,
 SMS. Aucun ne dépend de ce que contient la conversation. Trois chemins comptent ici, parce qu'ils
 échappent à un contrôle fait au début d'un tour :
@@ -435,7 +441,8 @@ liste écrite dans cette spec, qui tient la garantie dans la durée.
   écrit. `save_file_to_computer` écrit sur le poste, fermé au-dessus du premier niveau (point 8) :
   il est refusé dès que la conversation ou l'application lue est au-dessus.
 - **Les collections Albert** portent un niveau. Leur question part au point d'accès qui les sert :
-  leur niveau ne dépasse jamais le plafond de ce point d'accès, et l'écran le refuse.
+  elle est jugée au plafond de ce point d'accès au moment de l'appel, et l'écran refuse de classer
+  une collection plus haut que ce plafond.
 - **Les courtiers** (Composio, Arcade) : les applications qu'ils branchent sont fermées au-dessus du
   premier niveau en v1.
 
@@ -490,16 +497,16 @@ ce qu'une issue « plus tard » ouvrira. Le test d'inventaire y ajoutera ce que 
 | Sortie | Fermée au-dessus du premier niveau, en v1 | Plus tard |
 |---|---|---|
 | Voix en direct, `ask_agent` compris | Le serveur ne délivre pas de jeton d'appel dans une conversation au-dessus. Pendant un appel qu'il a ouvert, la conversation ne monte pas au-dessus : le choix « Niveau » et l'appel d'une application plus haute sont refusés, et une tâche plus haute attend, jusqu'à la fin de l'appel (question 13). Le serveur tient sa propre fenêtre par appel qu'il a ouvert, puisqu'il l'oublie aujourd'hui dès la poignée de main (`server/src/voice/routes.ts:86-90`) : au moins la durée du jeton (cinq minutes, `server/src/voice/provider.ts:128`) plus la limite que tient le navigateur (quinze minutes, `app/src/lib/voice/session.ts:180`), avec une marge ; il ne la ferme que sur la transcription de cet appel-là. | Un plafond de la voix ; le tour lancé par `ask_agent` prend ce plafond, et le serveur le reconnaît par l'appel qu'il a ouvert, pas par le navigateur. |
-| Dictée par le serveur et dictée du navigateur | Refusées ; le composeur ne les offre pas. | Un plafond. |
+| Dictée par le serveur et dictée du navigateur | La route de la dictée par le serveur la refuse. La dictée du navigateur ne passe pas par le serveur : il l'annonce fermée au navigateur, comme `OPENBOT_BROWSER_DICTATION` aujourd'hui (`rssi.md:36`), et le composeur ne l'offre pas ; c'est le navigateur qui l'applique. | Un plafond. |
 | OCR | Point 6. | Un plafond. |
 | Recherche web | Refusée à la porte de chaque appel. | Un plafond. |
-| Ordinateur des collègues IA : tous ses outils, terminal compris, et `save_file_to_computer` | Refusé à chaque appel, au niveau du moment. Le poste ne reçoit que des données du premier niveau : un poste par personne suffit, et un processus qui y tourne ne trouve rien de plus haut. | Un poste par niveau, choisi à chaque appel, et un réseau sans sortie par niveau, par le superviseur. |
+| Ordinateur des collègues IA : tous ses outils, terminal compris, et `save_file_to_computer` | Refusé à chaque appel, au niveau du moment. Le poste ne reçoit, par les collègues IA, que des données du premier niveau au moment où elles y entrent : un poste par personne suffit. Ce qu'une application y a posé avant d'être classée plus haut, ou ce que la personne y pose elle-même, y reste (« Ce que la spec garantit », 11). | Un poste par niveau, choisi à chaque appel, et un réseau sans sortie par niveau, par le superviseur. |
 | Interface générative | Le flux du serveur refuse un composant dès que la conversation dépasse le premier niveau, même au milieu d'un tour. | Un plafond. |
 | Déclencheurs | Point 7. | Un niveau posé à la création. |
-| Consultation et sous-agent | Refusés. Au premier niveau, le plafond du tour consulté ou du sous-agent est le premier niveau, quel que soit le modèle du spécialiste : la porte lui refuse tout appel à une application plus haute, et sa réponse ne rapporte que du premier niveau. | Un plafond, le plus bas du sien et de celui du tour qui consulte ; la conversation qui consulte monte au retour. |
+| Consultation et sous-agent | Refusés. Au premier niveau, le plafond du tour consulté ou du sous-agent est le premier niveau, quel que soit le modèle du spécialiste : la porte lui refuse tout appel à une application plus haute, et sa réponse ne rapporte que ce qu'il a pu lire au premier niveau. | Un plafond, le plus bas du sien et de celui du tour qui consulte ; la conversation qui consulte monte au retour. |
 | Relais | Ni départ ni arrivée au-dessus. | La conversation qui reçoit monte au niveau de celle qui envoie. |
 | Résumé porté d'un sujet (#507) | Pas porté au sujet suivant, qui commence sans résumé et le dit. | Le résumé porte le niveau du sujet. |
-| Mémoire | Rien n'est retenu au-dessus : `remember_personal_fact` et `save_observed_memory` sont refusés. Une source de mémoire n'importe que d'une application du premier niveau (question 14). Un classement n'agit pas en arrière : chaque fait importé garde son application (`server/src/memory/store.ts:520-527`), un fait formé par un collègue IA aussi (`:98-103`), et chaque tour reçoit ces faits hors de la porte (`server/src/memory/ingestion.ts:421-423` ; `server/src/memory/runtime.ts:43-47`). Donc un fait d'une application n'est donné à un tour que si le niveau actuel de cette application est inférieur ou égal à celui de la conversation, jugé à chaque tour, dans la requête qui filtre déjà les faits par leur source (`store.ts:125-138`) : classer une application plus haut retire ses faits des conversations plus basses, sans nouvelle lecture. Un fait sans application est du premier niveau. | Un niveau par fait écrit au-dessus, et un filtre. |
+| Mémoire | Rien n'est retenu au-dessus : `remember_personal_fact` et `save_observed_memory` sont refusés. Une source de mémoire n'importe que d'une application du premier niveau (question 14). `recall_personal_memory` rend des faits venus d'ailleurs : il est « filtrée ». Chaque tour reçoit les faits hors de la porte (`server/src/memory/ingestion.ts:421-423` ; `server/src/memory/runtime.ts:43-47`), par une seule requête, `eligibleRows` (`server/src/memory/store.ts:104-182`). Un classement n'agit pas en arrière, d'où deux règles. **Un fait qui garde son application**, importé par une source (`store.ts:520-527`, filtré par source à `:142-150`) ou formé par un point de suivi (`form_memory`, `server/src/proactive/engine.ts:424-441`), n'est donné à un tour que si le niveau actuel de cette application est inférieur ou égal à celui de la conversation, jugé à chaque tour dans `eligibleRows` : classer l'application plus haut le retire des conversations plus basses, sans nouvelle lecture. **Un fait dicté ou formé en conversation** porte le niveau de la conversation où il est formé, le premier en v1, et n'est donné qu'à une conversation d'un niveau égal ou supérieur. `save_observed_memory` ne garde pas l'application d'où vient son contenu (`sourceRef: null`, `server/src/memory/tools.ts:167` ; son `sourceApp` est un texte du modèle) : un classement ne l'atteint pas. `contextFor` ne reçoit pas la conversation (`ingestion.ts:421`) : l'issue la retrouve par le fil source (`withSourceThread`, `memory/tools.ts:55`). | Un niveau par fait écrit au-dessus, et un filtre ; proposé pour la même issue : `save_observed_memory` qui nomme l'outil lu dans ce tour, comme `form_memory`, pour qu'un classement atteigne aussi ces faits. |
 | Courtiers d'applications | Point 5. | Le plafond du courtier. |
 | Harnais du déploiement, agents externes, relais OAuth des modèles | Le tour leur est refusé ; leur plafond est le premier niveau, contre lequel la porte juge les outils qu'ils rappellent ; le serveur les arrête si la conversation monte. | Un plafond écrit par l'exploitant, au plus celui du point d'accès appelé. |
 | Notifications mobiles, Slack, Teams, SMS, salon Tchap (spec 21, proposée, PR 731) | Rien ne part d'une conversation au-dessus. Le courriel d'avis à texte fixe est « sans contenu ». | Un plafond. |
@@ -549,7 +556,7 @@ qui part.**
 
 | Ce qui la tient | Preuve |
 |---|---|
-| Toute sortie a un comportement déclaré, avec le contrôle qui l'applique et son test. Un outil ou une application absents de la table sont fermés au-dessus du premier niveau par la porte de chaque appel. | Le test d'inventaire, qui vérifie la déclaration (point 1). |
+| Toute sortie a un comportement déclaré, avec le contrôle qui l'applique et son test. Un outil ou une application absents de la table sont fermés au-dessus du premier niveau par la porte de chaque appel. Un outil offert par le navigateur ne passe pas par cette porte : sous réserve de la question 15, c'est le serveur qui le retire de `input.tools` au-dessus du premier niveau. | Le test d'inventaire, qui vérifie la déclaration (point 1). |
 | Chaque comportement fait ce qu'il dit. | Un test par sortie de la v1 et par sortie fermée du point 8. |
 | Aucun appel au modèle ne part vers un point d'accès dont le plafond est sous le niveau du moment. | Le résolveur ; le test qui échoue sur tout appel qui ne passe pas par lui, `createModelCompleter`, appel direct, `resolveModel(` ou chaîne remise au runtime ; l'essai à deux faux points d'accès, pour les chemins d'aujourd'hui ; la ligne de chaque appel, avec le plafond du moment. |
 | Aucun appel d'application, lecture ou écriture, ne part vers une application plus haute que le plafond du tour, et tout appel permis monte la conversation. | `mcp.call_rejected` avec le motif `level` ; `conversation.level_raised` ; le test avec un outil rangé en écriture. |
@@ -570,17 +577,23 @@ qui part.**
   qu'elle rend y est tenu pour du premier niveau, quel qu'il soit. C'est l'état de toute application
   le jour où l'exploitant écrit `OPENBOT_NIVEAUX`, et de toute application ajoutée ensuite, jusqu'à
   son classement.
-- **Ce qu'un classement vers le haut laisse derrière lui.** Il retire de la mémoire les faits de
-  l'application (point 8), mais ne monte ni les conversations ni les objets qui durent qui l'ont
-  déjà appelée : ils gardent son contenu dans leur historique, à leur niveau. Activer les niveaux
-  sur une instance en service laisse donc tout son historique au premier niveau. Le guide de
-  l'administrateur le dit, et demande de classer les applications avant d'écrire `OPENBOT_NIVEAUX`
-  puis dès leur ajout. Monter au classement les conversations qui ont appelé l'application, que la
-  porte connaît par le fil de chaque appel (`server/src/plugins/plugin-store/calls.ts:1355`), est
-  une issue « plus tard ».
+- **Ce qu'un classement vers le haut laisse derrière lui.** Il retire des conversations plus basses
+  les faits que la mémoire garde avec cette application : ceux d'une source et ceux d'un point de
+  suivi (point 8). Il n'atteint rien d'autre de ce que l'application a déjà fait entrer : les
+  conversations et les objets qui durent qui l'ont appelée, qui gardent son contenu dans leur
+  historique, à leur niveau ; les faits formés en conversation par `save_observed_memory`, qui ne
+  gardent pas leur application ; les fichiers que `save_file_to_computer` a posés sur le poste,
+  partagé par les collègues IA de la personne (`server/src/computer/computer-key.ts:16-22`).
+  Activer les niveaux sur une instance en service laisse donc tout cela au premier niveau. Le guide
+  de l'administrateur le dit, et demande de classer les applications dès l'écriture de
+  `OPENBOT_NIVEAUX`, avant de rouvrir l'instance aux personnes, puis dès leur ajout. Monter au
+  classement les conversations qui ont appelé l'application, que la porte connaît par le fil de
+  chaque appel (`server/src/plugins/plugin-store/calls.ts:1355`), est une issue « plus tard ».
 - **Une sortie que le test ne sait pas relever** : une bibliothèque qui ouvre sa propre connexion
   hors des modules qu'il lit, une sortie du navigateur qu'aucune variable du serveur n'ouvre. Le test
-  rend l'oubli visible ; il ne le rend pas impossible.
+  rend l'oubli visible ; il ne le rend pas impossible. Pour une sortie que tient le navigateur sans
+  passer par le serveur, comme la dictée du navigateur, le serveur ne fait que l'annoncer fermée :
+  un navigateur modifié peut passer outre.
 - **Ce que la personne dit dans un appel vocal**, ou ce que le navigateur a déjà envoyé au
   fournisseur de la voix : au premier niveau, par construction.
 - **Le premier niveau lui-même.** Il garde les sorties d'aujourd'hui : le terminal du poste n'y est
@@ -601,7 +614,8 @@ qui part.**
   consultation revient dans un autre tour. Les ouvrir demande une règle chacune, que les issues
   « plus tard » écriront.
 - **Un poste par niveau en v1.** Fermer l'ordinateur au-dessus du premier niveau est plus simple et
-  tient : le poste ne reçoit jamais de donnée plus haute.
+  tient : les collègues IA n'y posent que des données du premier niveau au moment où elles y
+  entrent.
 - **Laisser le modèle monter une conversation au-dessus du plafond de son tour.** Un contenu tiers
   piégé la monterait pour de bon, sans que personne l'ait décidé.
 - **Laisser finir le tour en cours quand le niveau dépasse son plafond.** Sûr aussi, mais la personne
@@ -626,7 +640,7 @@ qui part.**
 | La personne colle un texte réservé dans une conversation du premier niveau. | Les planchers ; le choix « Niveau » visible ; le guide des agents. Le risque reste : le niveau se déclare. |
 | Une sortie nouvelle échappe à la règle. | Fermée au-dessus du premier niveau tant qu'elle n'est pas déclarée ; le test d'inventaire échoue sur elle. |
 | Au-dessus du premier niveau, beaucoup de fonctions manquent (voix, ordinateur, consultation, web). | C'est le prix d'une garantie qui tient. Chaque refus dit quoi faire ; chaque ouverture est une issue « plus tard », rangée par la session de pilotage selon l'usage. |
-| À l'activation des niveaux, les applications non classées s'arrêtent au-dessus du premier niveau. | L'écran les liste avant ; le guide de l'administrateur dit de les classer avant d'écrire `OPENBOT_NIVEAUX`. |
+| À l'activation des niveaux, les applications non classées s'arrêtent au-dessus du premier niveau. | L'écran liste les applications non classées ; le guide de l'administrateur dit de les classer dès l'écriture de `OPENBOT_NIVEAUX`, avant de rouvrir l'instance aux personnes. |
 | Les cartes d'un appel vers plus bas se multiplient. | Classer les applications au bon niveau ; l'exploitant peut choisir le refus. |
 | Une tâche programmée écrite haut monte une conversation basse où elle écrit. | La ligne de montée nomme la tâche ; la personne la déplace ou la supprime à l'écran. |
 | Un appel vocal bloque la montée d'une conversation. | Le message dit de terminer l'appel ; la fenêtre que le serveur tient pour l'appel borne l'attente. |
@@ -646,8 +660,10 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
 4. **Un appel vers une application plus basse, lecture comprise : refus ou carte ?** Proposition :
    une carte fermée par défaut, que l'exploitant peut changer en refus.
 5. **Refuser les mentions réglementées comme noms de niveau ?** Proposition : oui, au démarrage, par
-   mot, sans tenir compte de la casse, des accents ni des tirets. Un nom est refusé s'il contient,
-   comme mot entier, l'un de ces mots : « secret », « restreint » ou « restreinte », « restricted »,
+   mot, sans tenir compte de la casse ni des accents. Les tirets, les espaces, les apostrophes, les
+   soulignés et tout signe qui n'est pas une lettre séparent les mots : « Secret-Défense » ou
+   « Diffusion-Restreinte » sont refusés. Un nom est refusé s'il contient, comme mot entier, l'un
+   de ces mots : « secret », « restreint » ou « restreinte », « restricted »,
    « confidentiel » ou « confidentielle », « confidential », « cosmic », « défense », « UE »,
    « EU », « NATO », « OTAN », ou les abréviations « DR », « CD », « SD » et « TSD ». Aucun ne se
    cherche à l'intérieur d'un mot : « Publique », « Bleu » ou « Secrétariat » restent permis. Ils
@@ -655,11 +671,10 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
    - les mentions françaises : « Diffusion Restreinte », « Secret », « Très Secret », et les anciens
      timbres d'avant 2021 (« Confidentiel Défense », « Secret Défense », « Très Secret Défense ») ;
    - les quatre marquages de l'Union européenne : RESTREINT UE / EU RESTRICTED, CONFIDENTIEL UE /
-     EU CONFIDENTIAL, SECRET UE / EU SECRET, TRÈS SECRET UE / EU TOP SECRET. Ils sont à l'article 2
-     de la décision 2013/488/UE, que la décision (UE) 2026/569 du Conseil, adoptée le 19 novembre
-     2026 et publiée au Journal officiel le 2 décembre 2026, abroge au 22 décembre 2026. Selon ses
-     résumés publiés, les marquages ne changent pas ; l'article qui les porte dans la nouvelle
-     décision reste à vérifier dans son texte, par l'issue 3 ;
+     EU CONFIDENTIAL, SECRET UE / EU SECRET, TRÈS SECRET UE / EU TOP SECRET. Ils sont à l'article 3,
+     paragraphe 2, de la décision (UE) 2026/569 du Conseil du 19 novembre 2026 (JO L du 2 décembre
+     2026), dont l'article 81 abroge au 22 décembre 2026 la décision 2013/488/UE, qui les portait à
+     son article 2 ;
    - les quatre marquages de l'OTAN : NATO RESTRICTED, NATO CONFIDENTIAL, NATO SECRET, COSMIC TOP
      SECRET.
 
@@ -687,10 +702,11 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
     monterait est refusé avec un message qui dit de terminer l'appel. Autre
     voie, écartée en v1 : couper l'appel quand le niveau monte ; c'est le navigateur qui tient la
     connexion, et le serveur ne la coupe pas.
-14. **La mémoire au-dessus du premier niveau.** Proposition : rien n'y est retenu en v1, et un fait
-    tiré d'une application n'est donné qu'à une conversation d'un niveau au moins égal au niveau
-    actuel de l'application (« Ce qu'on ajoute », 8). Autre voie, renvoyée à plus tard : un niveau
-    par fait écrit au-dessus du premier niveau.
+14. **La mémoire au-dessus du premier niveau.** Proposition : rien n'y est retenu en v1. Un fait
+    qui garde son application (d'une source, ou de `form_memory`) n'est donné qu'à une conversation
+    d'un niveau au moins égal au niveau actuel de l'application ; un fait dicté ou formé en
+    conversation porte le niveau de la conversation où il est formé (« Ce qu'on ajoute », 8). Autre
+    voie, renvoyée à plus tard : un niveau par fait écrit au-dessus du premier niveau.
 15. **Les outils que le navigateur offre au tour.** Une partie des outils d'un tour vient du
     navigateur (`input.tools`). Deux font passer un texte d'une conversation à toutes les autres :
     `save_skill` (`app/src/lib/copilot/skill-tools.tsx:119`) et `save_bot`
@@ -749,11 +765,13 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
   déclencheurs, la mémoire, les harnais et agents externes (arrêtés si la conversation monte).
 - Une consultation ou un sous-agent lancé au premier niveau, par un spécialiste dont le modèle a un
   plafond plus haut, se voit refuser l'appel à une application plus haute que le premier niveau.
-- Classer « Réservé » une application dont la mémoire a importé des faits retire ces faits de toute
-  conversation du premier niveau dès le tour suivant, sans nouvelle lecture ; un fait formé par un
-  collègue IA sur cette application aussi.
+- Classer « Réservé » une application retire de toute conversation du premier niveau, dès le tour
+  suivant et sans nouvelle lecture, les faits qu'une source de mémoire en a importés et ceux qu'un
+  point de suivi a formés sur elle (`form_memory`). Un fait formé en conversation porte le niveau de
+  cette conversation, et n'est donné à aucune conversation plus basse.
 - Le démarrage refuse un nom en double, un nom qui contient un mot de la question 5, une clé sans
-  adresse ; un test essaie chacun des marquages de la question 5.
+  adresse ; un test essaie chacun des marquages de la question 5, écrit avec des espaces et avec
+  des tirets.
 - Le guide du RSSI a sa section « Les niveaux de sensibilité », avec le comportement de chaque
   sortie et ce que la spec ne garantit pas ; les guides de l'administrateur et des agents sont à
   jour, celui de l'administrateur avec ce qu'un classement vers le haut laisse derrière lui.
@@ -806,7 +824,8 @@ vraiment. Toute issue qui ajoute une phrase à `shared/person-messages.ts` relit
      serveur à l'instant ; l'arrêt d'un tour, et la ligne du tableau de la spec 14 ; le résolveur
      des tours, des appels annexes et hors conversation ; le test qui le garde, et qui cherche aussi
      les appels directs à l'adresse du modèle (`channels/titler.ts`, `apprentissage/modele.ts`,
-     `voice/summary.ts`) ; la ligne de chaque appel ; la section du guide du RSSI ; l'essai à deux
+     `voice/summary.ts`) et le chemin du tour (`resolveModel(` et la chaîne remise au runtime,
+     `copilot.ts`) ; la ligne de chaque appel ; la section du guide du RSSI ; l'essai à deux
      faux points d'accès.
    - Bancs : pour `config.ts`, `index.ts` et `copilot.ts`, ceux de l'issue 2 ;
      `mutants-dictee-navigateur`, `mutants-retrait-intelligence` (`sovereign-defaults.ts`) ;
@@ -849,7 +868,8 @@ vraiment. Toute issue qui ajoute une phrase à `shared/person-messages.ts` relit
 6. **L'inventaire des sorties, et les outils intégrés fermés** (« Ce qu'on ajoute », 1, le test
    d'inventaire, et 8 pour la recherche web, l'ordinateur, l'interface générative, les
    consultations, les relais, le résumé d'un sujet et la mémoire).
-   - Prérequis : issue 3 ; questions 7, 14 et 15.
+   - Prérequis : issues 3 et 4 (le niveau d'une application, que lisent la mémoire et ses
+     sources) ; questions 7, 14 et 15.
    - Zone sensible : sortie réseau (l'ordinateur, la recherche web, l'interface générative). Label
      `zone-sensible`.
    - Bancs : `mutants-compte-oauth`, `mutants-grist`, `mutants-invitation`, `mutants-lasuite`,
@@ -887,7 +907,9 @@ la table des sorties, avec ses tests :
 - les consultations et les sous-agents (plafond le plus bas des deux, montée au retour) ;
 - les relais (la conversation qui reçoit monte) ;
 - le résumé porté d'un sujet qui porte son niveau ;
-- la mémoire à niveaux (un niveau par fait écrit au-dessus du premier niveau, un filtre) ;
+- la mémoire à niveaux (un niveau par fait écrit au-dessus du premier niveau, un filtre), et
+  `save_observed_memory` qui nomme l'outil lu dans ce tour, comme `form_memory`, pour qu'un
+  classement atteigne aussi les faits formés en conversation ;
 - monter, au classement d'une application vers le haut, les conversations qui l'ont appelée ;
 - les déclencheurs avec un niveau posé à la création ;
 - les harnais et les agents externes avec un plafond, le relais OAuth des modèles compris ;

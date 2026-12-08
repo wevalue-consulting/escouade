@@ -186,7 +186,7 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   les autres destinations d'une conversation. Spec 24 écrite le même jour
   ([#763](https://github.com/wevalue-consulting/escouade/issues/763)) : un modèle par collègue IA,
   plusieurs points d'accès aux modèles avec chacun son plafond, des niveaux que l'exploitant
-  déclare, un niveau par conversation qui ne redescend pas. Relue cinq fois, chaque fois par un
+  déclare, un niveau par conversation qui ne redescend pas. Relue six fois, chaque fois par un
   agent qui ne l'avait pas écrite. La première revue (4 bloquants, dont un spécialiste consulté qui
   pouvait faire entrer une donnée au-dessus du plafond du tour, et 7 corrections) a été corrigée
   chemin par chemin. La seconde (4 bloquants : un message remis entre deux pas, les tâches
@@ -201,7 +201,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   tout appel d'application, quel qu'en soit l'effet, et le plafond d'un tour consulté ou d'un
   sous-agent ; et 6 corrections) a été corrigée point par point. La cinquième (1 bloquant : les
   faits qu'une source de mémoire a importés d'une application classée plus haut ensuite ; et 8
-  corrections) aussi. À confirmer par Félix.
+  corrections) aussi. La sixième (1 bloquant : un fait formé en conversation ne garde pas son
+  application ; et 3 corrections) a fait relire contre le code chaque phrase qui promet. À
+  confirmer par Félix.
 
 ## Gabarit
 
