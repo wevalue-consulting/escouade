@@ -151,6 +151,17 @@ function RouteComponent() {
                         : channel.data.name
                     }
                     subject={subject}
+                    // Escouade (#506) : Épingler épingle le collègue IA, ses sujets ne s'épinglent plus.
+                    colleague={
+                      channel.data.agentIds.length === 1 && agentId
+                        ? {
+                            agentId,
+                            name: profile.data?.name ?? channel.data.name,
+                            pinned: profile.data?.pinned,
+                            assigned: profile.data?.assignedToMe,
+                          }
+                        : undefined
+                    }
                   />
                 ) : null
               }

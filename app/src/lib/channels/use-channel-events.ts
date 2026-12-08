@@ -8,7 +8,9 @@ import {
   type ChannelPage,
   type ChannelSummary,
   type ChannelWork,
+  type ColleagueRow,
   channelKeys,
+  rereadColleagues,
 } from "./queries";
 
 /**
@@ -361,6 +363,77 @@ export function followSubjects(
     });
 }
 
+/**
+ * Escouade (#506, spec 15 §3) : ce qu'un évènement fait à la barre de gauche.
+ *
+ * L'évènement ne dit pas de quel collègue IA est la conversation : la ligne par collègue IA est
+ * relue à chaque évènement, sauf celui de la file, qui ne change rien à la barre. Elle porte le
+ * travail, l'attente, les non-lus et le dernier message de tous les sujets, que le serveur calcule.
+ *
+ * La section **Groupes** est patchée comme la barre d'avant (`applyChannelEvent`). Un groupe qu'elle
+ * ne tient pas, au-delà de ses pages ou nouveau, la fait relire, sur un message ou une épingle
+ * seulement ; pas pour un sujet connu, qui n'est pas un groupe : sans quoi chaque message d'un sujet
+ * la ferait relire.
+ */
+export function followBar(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  // Même pendant sa première lecture, que l'évènement a pu manquer.
+  void rereadColleagues(queryClient);
+  queryClient.setQueryData(
+    channelKeys.groups(),
+    (data: ChannelCache | undefined) => {
+      if (!data) return data;
+      const patched = applyChannelEvent(data, activity);
+      if (patched !== "unknown") return patched;
+      if (
+        (activity.lastMessageAt !== null || activity.pinned !== undefined) &&
+        !knownSubject(queryClient, activity.channelId)
+      )
+        void queryClient.invalidateQueries({
+          queryKey: channelKeys.groups(),
+          exact: true,
+        });
+      return data;
+    },
+  );
+}
+
+/**
+ * Escouade (#506) : une conversation que le navigateur sait être un sujet, avec un collègue IA seul :
+ * le sujet en cours ou un non-lu d'une ligne de la barre, une ligne d'une liste de sujets ou de la
+ * liste des conversations.
+ */
+export function knownSubject(
+  queryClient: QueryClient,
+  channelId: string,
+): boolean {
+  const rows = queryClient.getQueryData<ColleagueRow[]>(
+    channelKeys.colleagues(),
+  );
+  if (
+    rows?.some(
+      (row) =>
+        row.currentChannelId === channelId || row.unread.includes(channelId),
+    )
+  )
+    return true;
+  const caches = [
+    queryClient.getQueryData<ChannelCache>(channelKeys.list()),
+    ...queryClient
+      .getQueriesData<ChannelCache>({ queryKey: channelKeys.subjectLists() })
+      .map(([, data]) => data),
+  ];
+  return caches.some((data) =>
+    data?.pages.some((page) =>
+      page.channels.some(
+        (channel) => channel.id === channelId && channel.agentIds.length === 1,
+      ),
+    ),
+  );
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -438,15 +511,21 @@ export function useChannelEvents() {
             if (!data) return data;
             const patched = applyChannelEvent(data, activity);
             if (patched !== "unknown") return patched;
-            // An unknown channel id means the roster is stale; refetch rather than patch.
+            /*
+             * An unknown channel id means the roster is stale; refetch rather than patch. Escouade
+             * (#506) : la liste seule ; la barre et les listes de sujets suivent l'évènement d'elles-mêmes
+             * (`followBar`, `followSubjects`), et la recherche ouverte n'a pas à se relire.
+             */
             void queryClient.invalidateQueries({
               queryKey: channelKeys.list(),
+              exact: true,
             });
             return data;
           },
         );
 
         followSubjects(queryClient, activity);
+        followBar(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {
@@ -475,6 +554,14 @@ export function useChannelEvents() {
           (activity.busy !== true && activity.work?.length === 0)
         ) {
           void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+          /*
+           * Escouade (#506) : et encore une fois après la relecture de la barre, que `followBar` vient
+           * de lancer : la ligne du collègue IA dit « a fini » quand la boîte a été relue après la fin
+           * de son travail, et la première relecture a pu revenir avant la barre.
+           */
+          void rereadColleagues(queryClient).then(() =>
+            queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+          );
         }
 
         /*
