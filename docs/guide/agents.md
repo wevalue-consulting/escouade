@@ -243,6 +243,10 @@ l'application, barre latérale et page en gris, au lieu d'un écran vide (#527).
 quand le serveur répond vite. Avec l'option « réduire les animations » du système, ces formes
 restent immobiles.
 
+Quand vous ouvrez la fiche d'un collègue IA, son titre apparaît en premier. Les rubriques
+s'affichent ensemble. Si vous gérez ce collègue, la fiche attend aussi l'état de ses applications
+partagées.
+
 ## Joindre un PDF
 
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus
