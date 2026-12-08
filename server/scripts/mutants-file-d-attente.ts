@@ -74,8 +74,16 @@ const MUTANTS: Mutant[] = [
     name: "les messages pris partent dans l'ordre inverse de leur arrivée",
     group: "ordre",
     file: FILE,
-    from: "      left.createdAt.getTime() - right.createdAt.getTime() ||",
-    to: "      right.createdAt.getTime() - left.createdAt.getTime() ||",
+    from: "  return [...rows].sort((left, right) => left.arrival - right.arrival);",
+    to: "  return [...rows].sort((left, right) => right.arrival - left.arrival);",
+    suites: [BASE],
+  },
+  {
+    name: "les messages pris se rangent à la milliseconde, puis par identifiant",
+    group: "ordre",
+    file: FILE,
+    from: "  return [...rows].sort((left, right) => left.arrival - right.arrival);",
+    to: "  return [...rows].sort(\n    (left, right) =>\n      left.createdAt.getTime() - right.createdAt.getTime() ||\n      left.id.localeCompare(right.id),\n  );",
     suites: [BASE],
   },
   {

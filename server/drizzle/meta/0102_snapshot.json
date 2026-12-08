@@ -1,5 +1,5 @@
 {
-  "id": "f7c88cd5-461e-414d-b2f7-345ffe666036",
+  "id": "22d8d5d4-bdca-4a0d-9ad6-1d819c9d5e34",
   "prevId": "6611ba03-040f-4fcc-a276-b6ced453a08d",
   "version": "7",
   "dialect": "postgresql",
@@ -12610,6 +12610,23 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "arrival": {
+          "name": "arrival",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "queued_messages_arrival_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
         "thread_id": {
           "name": "thread_id",
           "type": "text",
@@ -12694,13 +12711,7 @@
               "nulls": "last"
             },
             {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
+              "expression": "arrival",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

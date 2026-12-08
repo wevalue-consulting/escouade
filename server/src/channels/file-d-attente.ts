@@ -320,13 +320,13 @@ function wire(
   };
 }
 
-/** Le même ordre partout : celui d'arrivée, l'identifiant départageant deux lignes de la même heure. */
+/**
+ * Le même ordre partout : celui d'arrivée (`arrival`), que la base donne à l'ajout. Pas l'heure :
+ * relue en JavaScript, elle perd ses microsecondes, et deux messages de la même milliseconde se
+ * rangeaient par leur identifiant, tiré au hasard.
+ */
 function inOrder(rows: readonly Row[]): Row[] {
-  return [...rows].sort(
-    (left, right) =>
-      left.createdAt.getTime() - right.createdAt.getTime() ||
-      left.id.localeCompare(right.id),
-  );
+  return [...rows].sort((left, right) => left.arrival - right.arrival);
 }
 
 export type FileDAttenteDeps = {
@@ -497,7 +497,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             eq(queuedMessages.state, "pending"),
           ),
         )
-        .orderBy(asc(queuedMessages.createdAt), asc(queuedMessages.id));
+        .orderBy(asc(queuedMessages.arrival));
       if (
         options.server &&
         waiting.some((row) => row.serverAttempts >= MAX_SERVER_ATTEMPTS)
@@ -639,7 +639,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             inArray(queuedMessages.state, ["pending", "read"]),
           ),
         )
-        .orderBy(asc(queuedMessages.createdAt), asc(queuedMessages.id));
+        .orderBy(asc(queuedMessages.arrival));
       const files = await filesFor(rows);
       return {
         messages: rows.map((row) => wire(row, files)),

@@ -2,13 +2,16 @@
 -- une table, et trois colonnes sur `channel_threads`, vides ou à leur défaut. Aucune ligne existante
 -- n'est réécrite.
 --
--- `queued_messages` : un message par ligne, rangé par fil (`thread_id`), dans l'ordre d'arrivée.
+-- `queued_messages` : un message par ligne, rangé par fil (`thread_id`), dans l'ordre d'arrivée
+-- (`arrival`, un compteur que la base donne à chaque ajout : ni l'heure ni l'identifiant ne rangent
+-- la file).
 -- `channel_threads.working_turns` : les tours en cours dans le fil, chacun avec son échéance, qu'un
 -- tour n'efface que pour lui ; `working_until` : la plus lointaine de ces échéances, l'état
 -- « travaille » du fil ; `turn_ended_at` : la fin du dernier tour. La file ne part qu'une fois les
 -- tours finis, ou leurs échéances passées.
 CREATE TABLE "queued_messages" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"arrival" bigint GENERATED ALWAYS AS IDENTITY (sequence name "queued_messages_arrival_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"thread_id" text NOT NULL,
 	"channel_id" text NOT NULL,
 	"user_id" text NOT NULL,
@@ -31,6 +34,6 @@ ALTER TABLE "channel_threads" ADD COLUMN "turn_ended_at" timestamp with time zon
 ALTER TABLE "queued_messages" ADD CONSTRAINT "queued_messages_thread_id_channel_threads_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."channel_threads"("thread_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "queued_messages" ADD CONSTRAINT "queued_messages_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "queued_messages" ADD CONSTRAINT "queued_messages_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "queued_messages_thread_idx" ON "queued_messages" USING btree ("thread_id","created_at","id");--> statement-breakpoint
+CREATE INDEX "queued_messages_thread_idx" ON "queued_messages" USING btree ("thread_id","arrival");--> statement-breakpoint
 CREATE INDEX "queued_messages_channel_idx" ON "queued_messages" USING btree ("channel_id");--> statement-breakpoint
 CREATE INDEX "queued_messages_user_idx" ON "queued_messages" USING btree ("user_id");

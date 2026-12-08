@@ -6,7 +6,7 @@ import {
   MAX_QUEUED_PER_THREAD,
   TAB_TURN_WINDOW_MS,
 } from "@openbot/shared/file-d-attente";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { cullStagedAttachments } from "../scripts/cull-staged-attachments";
 import {
   createFileDAttente,
@@ -171,7 +171,7 @@ const rows = async (threadId: string) =>
     .select()
     .from(queuedMessages)
     .where(eq(queuedMessages.threadId, threadId))
-    .orderBy(queuedMessages.createdAt);
+    .orderBy(queuedMessages.arrival);
 
 async function refusal(promise: Promise<unknown>) {
   try {
@@ -400,6 +400,42 @@ describe("la file des messages, en base", () => {
       "Trois",
     ]);
     expect(await file.claim(owner, channelId)).toBeNull();
+  });
+
+  test("l'ordre d'arrivée tient dans une même milliseconde, quels que soient les identifiants", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    await file.add(owner, channelId, input(threadId, "Premier"));
+    await file.add(owner, channelId, input(threadId, "Second"));
+    // Écrits dans la même milliseconde, à 100 et 900 microsecondes, le second sous le plus petit
+    // identifiant : relue à la milliseconde, l'heure les départageait par l'identifiant.
+    const within = async (text: string, micros: number, id: string) =>
+      database
+        .update(queuedMessages)
+        .set({
+          id,
+          createdAt: sql`date_trunc('milliseconds', now()) + make_interval(secs => ${micros / 1_000_000})`,
+        })
+        .where(
+          and(
+            eq(queuedMessages.threadId, threadId),
+            eq(queuedMessages.text, text),
+          ),
+        );
+    await within("Premier", 100, `ffffffff${randomUUID().slice(8)}`);
+    await within("Second", 900, `00000000${randomUUID().slice(8)}`);
+    const texts = (messages: readonly { text: string }[] | undefined) =>
+      messages?.map((message) => message.text);
+    expect(texts((await file.list(owner, channelId)).messages)).toEqual([
+      "Premier",
+      "Second",
+    ]);
+    expect(texts((await file.claim(owner, channelId))?.messages)).toEqual([
+      "Premier",
+      "Second",
+    ]);
   });
 
   test("une prise ne compte pas ce qu'une autre a déjà pris : le message suivant part seul", async () => {

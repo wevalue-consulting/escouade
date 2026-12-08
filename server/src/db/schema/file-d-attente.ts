@@ -6,6 +6,7 @@ import {
 } from "@openbot/shared/file-d-attente";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   index,
   integer,
@@ -28,10 +29,11 @@ import { jsonb } from "./json";
  * jointure à faire ; les trois clés étrangères effacent la ligne avec le fil, la conversation ou la
  * personne.
  *
- * L'ORDRE EST CELUI D'ARRIVÉE (`created_at`, puis `id`), écrit après le verrou du fil
- * (`clock_timestamp()`), si bien que deux envois d'une même personne se rangent dans l'ordre où le
- * serveur les a acceptés. Un message rendu après un tour échoué garde son heure, donc sa place
- * devant ceux arrivés depuis.
+ * L'ORDRE EST CELUI D'ARRIVÉE (`arrival`), un compteur que la base donne à chaque ajout, après le
+ * verrou du fil : deux envois d'une même personne se rangent dans l'ordre où le serveur les a
+ * acceptés, même écrits dans la même milliseconde ou la même microseconde, et même si l'horloge
+ * recule. L'heure (`created_at`) ne range pas : elle dit depuis quand un message attend. Un message
+ * rendu après un tour échoué garde son numéro, donc sa place devant ceux arrivés depuis.
  *
  * CE QUI RESTE EN BASE. Retirer efface la ligne. Un message pris pour un tour (`sent`) porte
  * l'identifiant du message de l'historique qui le transporte (`message_id`) ; sa ligne s'efface
@@ -46,6 +48,8 @@ export const queuedMessages = pgTable(
   "queued_messages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** L'ordre d'arrivée, croissant, donné par la base à l'ajout. Seul à ranger la file. */
+    arrival: bigint("arrival", { mode: "number" }).generatedAlwaysAsIdentity(),
     threadId: text("thread_id")
       .notNull()
       .references(() => channelThreads.threadId, { onDelete: "cascade" }),
@@ -80,11 +84,7 @@ export const queuedMessages = pgTable(
   },
   (table) => [
     // La file d'un fil, dans l'ordre : chaque lecture, chaque prise et le compte de la limite.
-    index("queued_messages_thread_idx").on(
-      table.threadId,
-      table.createdAt,
-      table.id,
-    ),
+    index("queued_messages_thread_idx").on(table.threadId, table.arrival),
     // Les suppressions en cascade de la conversation et de la personne.
     index("queued_messages_channel_idx").on(table.channelId),
     index("queued_messages_user_idx").on(table.userId),

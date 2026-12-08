@@ -204,7 +204,7 @@ const queued = async (threadId: string) =>
     .select()
     .from(queuedMessages)
     .where(eq(queuedMessages.threadId, threadId))
-    .orderBy(queuedMessages.createdAt);
+    .orderBy(queuedMessages.arrival);
 
 const words = (threadId: string, text: string) => ({
   threadId,
