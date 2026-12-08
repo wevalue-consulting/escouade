@@ -3,11 +3,11 @@
 
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * Garde-fou du dépôt public (#598, #607) : deux motifs que la PR 606 et #607 ont retirés de l'arbre
+ * Garde-fou du dépôt public (#598, #607) : trois motifs que la PR 606 et #607 ont retirés de l'arbre
  * suivi n'y reviennent pas.
  *
  * - Une adresse de courriel sous `gouv.fr`. Une adresse d'exemple ou de test prend un domaine
@@ -15,9 +15,15 @@ import { join } from "node:path";
  * - « instance WeValue ». Une instance se dit en termes génériques : « la première instance »,
  *   « une instance ». Seul reste le nom de l'option d'Étape du Project, qui se renomme dans le
  *   Project et dans le texte en même temps (#607).
+ * - Le dépôt privé de l'instance, `escouade-wevalue`. Seule la règle « Clients » de `CLAUDE.md` le
+ *   nomme : c'est le dépôt de l'éditeur, sans rien de sa configuration (exception de la PR 606).
  *
- * Chaque exception porte sa raison et doit encore trouver sa ligne : une exception qui ne couvre
- * plus rien fait échouer le test, pour être retirée.
+ * Chaque fichier est lu en entier, pas ligne par ligne : les documents sont coupés vers 100
+ * colonnes, et « l'instance » en fin de ligne suivi de « WeValue » au début de la suivante compte
+ * aussi, même derrière une marque de citation ou de commentaire (`>`, `*`, `//`, `#`).
+ *
+ * Chaque exception porte sa raison. Elle ne couvre que ce qui est dans son texte, et doit encore le
+ * trouver : une exception qui ne couvre plus rien fait échouer le test, pour être retirée.
  *
  * Ne sont pas cherchés : « WeValue » seul, qui nomme l'éditeur et reste dans chaque en-tête de
  * licence ; « Valuer », qui attend une décision (#607) ; l'en-tête de licence d'un fichier écrit pour
@@ -32,17 +38,19 @@ const SELF = "tests/depot-public.test.ts";
 const MOTIFS = [
   {
     name: "adresse de courriel sous gouv.fr",
-    pattern: /[\w.+-]+@(?:[\w-]+\.)*gouv\.fr(?!\.?[\w-])/i,
+    // La partie locale ne compte pas : `${nom}@…` ou `<prenom.nom>@…` sont des adresses aussi.
+    pattern: /@(?:[\p{L}\p{N}_-]+\.)*gouv\.fr(?!\.?[\p{L}\p{N}_-])/giu,
   },
-  { name: "« instance WeValue »", pattern: /instance WeValue/i },
+  {
+    name: "« instance WeValue »",
+    pattern: /instance\s+(?:(?:>|\*|\/\/|#)\s*)*WeValue/giu,
+  },
+  { name: "dépôt privé escouade-wevalue", pattern: /escouade-wevalue/giu },
 ] as const;
 
 type Motif = (typeof MOTIFS)[number]["name"];
 
-/**
- * Ce qui garde un motif, et pourquoi. Une exception couvre chaque ligne de `file` qui contient
- * `text` et le motif.
- */
+/** Ce qui garde un motif, et pourquoi. Une exception couvre ce que contient `text` dans `file`. */
 const KEPT: { motif: Motif; file: string; text: string; why: string }[] = [
   {
     motif: "« instance WeValue »",
@@ -56,91 +64,169 @@ const KEPT: { motif: Motif; file: string; text: string; why: string }[] = [
     text: "v1 (instance WeValue, `docs/v1.md`)",
     why: "L'entrée « Étape » du vocabulaire cite la même option du Project (#607).",
   },
+  {
+    motif: "dépôt privé escouade-wevalue",
+    file: "CLAUDE.md",
+    text: "WeValue : `wevalue-consulting/escouade-wevalue` (à créer).",
+    why: "La règle « Clients » nomme le dépôt privé de l'éditeur, sans rien de sa configuration (exception de la PR 606).",
+  },
 ];
 
-function trackedFiles(): string[] {
-  const listed = execFileSync("git", ["ls-files", "-z"], {
-    cwd: REPO,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+type Hit = {
+  motif: Motif;
+  file: string;
+  line: number;
+  start: number;
+  end: number;
+  lines: string;
+};
+
+/** Les correspondances d'un motif dans un texte, avec la ligne où chacune commence. */
+function matches(
+  motif: (typeof MOTIFS)[number],
+  file: string,
+  text: string,
+): Hit[] {
+  return Array.from(text.matchAll(motif.pattern), (match) => {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const lineEnd = text.indexOf("\n", end);
+    return {
+      motif: motif.name,
+      file,
+      line: text.slice(0, start).split("\n").length,
+      start,
+      end,
+      lines: text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd),
+    };
   });
-  return listed.split("\0").filter((file) => file !== "" && file !== SELF);
+}
+
+/** L'exception couvre la correspondance si une occurrence de son texte l'englobe tout entière. */
+function covers(
+  kept: (typeof KEPT)[number],
+  hit: Hit,
+  texts: Map<string, string>,
+) {
+  if (kept.motif !== hit.motif || kept.file !== hit.file) return false;
+  const text = texts.get(hit.file) ?? "";
+  for (
+    let at = text.indexOf(kept.text);
+    at !== -1;
+    at = text.indexOf(kept.text, at + 1)
+  )
+    if (at <= hit.start && hit.end <= at + kept.text.length) return true;
+  return false;
+}
+
+/**
+ * L'arbre suivi, par `git ls-files`. Hors d'un dépôt git, ou sans git, la liste ne se lit pas :
+ * l'erreur est gardée, et le premier test échoue en la donnant.
+ */
+function trackedFiles(): { files: string[]; error: string } {
+  try {
+    const listed = execFileSync("git", ["ls-files", "-z"], {
+      cwd: REPO,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return {
+      files: listed.split("\0").filter((file) => file !== "" && file !== SELF),
+      error: "",
+    };
+  } catch (error) {
+    return { files: [], error: String(error) };
+  }
 }
 
 function findings() {
-  const found: { motif: Motif; file: string; line: number; text: string }[] =
-    [];
-  const files = trackedFiles();
+  const { files, error } = trackedFiles();
+  const texts = new Map<string, string>();
+  const found: Hit[] = [];
   for (const file of files) {
     const path = join(REPO, file);
-    // Un fichier supprimé du poste, pas encore de l'index : il n'a plus rien à dire.
-    if (!existsSync(path)) continue;
+    // Un fichier supprimé du poste mais encore dans l'index, un lien symbolique (git en garde la
+    // cible, pas le contenu) ou un sous-module (un dossier) : rien à lire ici.
+    if (!existsSync(path) || !lstatSync(path).isFile()) continue;
     const bytes = readFileSync(path);
-    // Une image, une police ou une archive n'a pas de ligne à lire.
+    // Une image, une police ou une archive n'a pas de texte à lire.
     if (bytes.includes(0)) continue;
-    const lines = bytes.toString("utf8").split("\n");
-    lines.forEach((text, index) => {
-      for (const { name, pattern } of MOTIFS)
-        if (pattern.test(text))
-          found.push({ motif: name, file, line: index + 1, text: text.trim() });
-    });
+    const text = bytes.toString("utf8");
+    texts.set(file, text);
+    for (const motif of MOTIFS) found.push(...matches(motif, file, text));
   }
-  return { files, found };
+  return { files, error, texts, found };
 }
 
-const { files, found } = findings();
+const { files, error, texts, found } = findings();
 
 test("l'arbre suivi est lu", () => {
-  // Une liste vide (git absent, mauvais dossier) ferait passer le reste sans rien lire.
+  // Sans liste (pas de dépôt git, pas de git), le reste passerait sans rien lire.
+  expect(error).toBe("");
   expect(files.length).toBeGreaterThan(1000);
   expect(files).toContain("CLAUDE.md");
-  expect(files).toContain("server/tests/proconnect.test.ts");
 });
 
 test("aucun des motifs n'est dans l'arbre suivi, hors exceptions dites", () => {
   const unexplained = found
-    .filter(
+    .filter((hit) => !KEPT.some((kept) => covers(kept, hit, texts)))
+    .map(
       (hit) =>
-        !KEPT.some(
-          (kept) =>
-            kept.motif === hit.motif &&
-            kept.file === hit.file &&
-            hit.text.includes(kept.text),
-        ),
-    )
-    .map((hit) => `${hit.file}:${hit.line} (${hit.motif}) ${hit.text}`);
+        `${hit.file}:${hit.line} (${hit.motif}) ${hit.lines.trim().replaceAll("\n", " ⏎ ")}`,
+    );
   expect(unexplained).toEqual([]);
 });
 
-test("chaque exception couvre encore une ligne", () => {
+test("chaque exception couvre encore une correspondance", () => {
   const stale = KEPT.filter(
-    (kept) =>
-      !found.some(
-        (hit) =>
-          kept.motif === hit.motif &&
-          kept.file === hit.file &&
-          hit.text.includes(kept.text),
-      ),
+    (kept) => !found.some((hit) => covers(kept, hit, texts)),
   ).map((kept) => `${kept.file} : « ${kept.text} » (${kept.why})`);
   expect(stale).toEqual([]);
 });
 
 test("le motif des adresses lit une adresse et laisse un site de l'État", () => {
   const [address] = MOTIFS;
+  const seen = (text: string) => matches(address, "x", text).length > 0;
   // Écrites en deux morceaux, pour qu'une recherche dans le dépôt ne les trouve pas ici.
   const at = (local: string, domain: string) => `${local}@${domain}`;
-  expect(address.pattern.test(at("agent", "service.gouv.fr"))).toBe(true);
-  expect(address.pattern.test(at("Agent", "Service.GOUV.FR"))).toBe(true);
-  expect(address.pattern.test(`${at("vous", "gouv.fr")}.`)).toBe(true);
-  expect(address.pattern.test(at("agent", "service.exemple.fr"))).toBe(false);
-  expect(address.pattern.test(at("agent", "gouv.fr.exemple.net"))).toBe(false);
-  expect(address.pattern.test("https://albert.api.etalab.gouv.fr/v1")).toBe(
-    false,
-  );
+  expect(seen(at("agent", "service.gouv.fr"))).toBe(true);
+  expect(seen(at("Agent", "Service.GOUV.FR"))).toBe(true);
+  expect(seen(`${at("vous", "gouv.fr")}.`)).toBe(true);
+  expect(seen(at("{{nom}}", "service.gouv.fr"))).toBe(true);
+  expect(seen(at("<prenom.nom>", "préfecture.gouv.fr"))).toBe(true);
+  expect(seen(at("agent", "service.exemple.fr"))).toBe(false);
+  expect(seen(at("agent", "gouv.fr.exemple.net"))).toBe(false);
+  expect(seen("https://albert.api.etalab.gouv.fr/v1")).toBe(false);
   // Un hôte de l'État devant « @ » n'est pas une adresse sous gouv.fr.
   expect(
-    address.pattern.test(
-      `https://${at("legifrance.gouv.fr", "outil.exemple.net")}/S`,
-    ),
+    seen(`https://${at("legifrance.gouv.fr", "outil.exemple.net")}/S`),
   ).toBe(false);
+});
+
+test("le motif de l'instance la lit aussi coupée en fin de ligne", () => {
+  const [, instance] = MOTIFS;
+  const lines = (text: string) =>
+    matches(instance, "x", text).map((hit) => hit.line);
+  expect(lines("une instance WeValue ici")).toEqual([1]);
+  expect(lines("début\npour l'instance\nWeValue.")).toEqual([2]);
+  expect(lines("l'Instance  \n   WeValue")).toEqual([1]);
+  expect(lines("> l'instance\n> WeValue")).toEqual([1]);
+  expect(lines(" * l'instance\n * WeValue")).toEqual([1]);
+  expect(lines("// l'instance\n// WeValue")).toEqual([1]);
+  expect(lines("l'instance WeValue")).toEqual([1]);
+  expect(lines("l'instance de WeValue")).toEqual([]);
+  expect(lines("la première instance")).toEqual([]);
+});
+
+test("une exception ne couvre que son texte", () => {
+  const [, instance] = MOTIFS;
+  const text = "v1 : instance WeValue `b86e378f`, et instance WeValue ailleurs";
+  const known = new Map([["CLAUDE.md", text]]);
+  expect(
+    matches(instance, "CLAUDE.md", text).map((hit) =>
+      KEPT.some((kept) => covers(kept, hit, known)),
+    ),
+  ).toEqual([true, false]);
 });
