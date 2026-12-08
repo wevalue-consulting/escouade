@@ -1158,7 +1158,8 @@ est épinglée si vous avez épinglé le collègue IA, s'il vous est assigné, o
 l'un de ses sujets. Les sujets ne s'épinglent plus : **Épingler** sur la ligne, ou
 **Épingler <Nom>** dans le panneau d'un sujet, épingle le collègue IA, comme dans **Collègues IA**.
 **Désépingler** retire l'épingle du collègue IA et celles de ses sujets. Un collègue IA assigné
-reste en tête : ni la ligne ni le panneau ne proposent de le désépingler.
+reste en tête : ni la ligne ni le panneau ne proposent de le désépingler. Épingler et désépingler
+s'inscrivent au registre d'audit, comme dans **Collègues IA**.
 
 **Le clic droit sur une ligne** propose **Épingler** (ou **Désépingler**), **Nouveau sujet**, qui
 ouvre une page blanche avec ce collègue IA, et **Voir le profil**. Pour un collègue IA supprimé ou

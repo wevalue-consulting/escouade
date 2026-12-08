@@ -44,11 +44,11 @@ import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
   type ColleagueRow as ColleagueRowData,
-  channelKeys,
   channelQueryOptions,
   channelSearchQueryOptions,
   colleaguesQueryOptions,
   groupListQueryOptions,
+  rereadColleagues,
 } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { t } from "@/lib/i18n";
@@ -443,10 +443,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       waitingSeen.current !== undefined &&
       waitingSeen.current !== waitingRead
     )
-      void queryClient.invalidateQueries({
-        queryKey: channelKeys.colleagues(),
-        exact: true,
-      });
+      void rereadColleagues(queryClient);
     waitingSeen.current = waitingRead;
   }, [waitingRead, queryClient]);
   const openColleague = useOpenColleague();
@@ -577,6 +574,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   role="alert"
                 >
                   {colleagues.error.message}
+                </p>
+              ) : null}
+              {/* Escouade (#506) : la première page des groupes seulement ; les suivantes, plus bas. */}
+              {groups.isLoadingError ? (
+                <p
+                  className="px-2.5 py-2 text-destructive text-xs"
+                  role="alert"
+                >
+                  {groups.error.message}
                 </p>
               ) : null}
               {rows.length > 0 ? (

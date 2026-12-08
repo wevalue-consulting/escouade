@@ -772,13 +772,27 @@ describe("la recherche, sur le serveur", () => {
       400,
     );
     // Une marque diacritique seule, que les accents retirés laissent vide : pas le motif `%%`.
-    expect(
-      (
-        await app.request(
-          `/api/channels/search?q=${encodeURIComponent("\u0301")}`,
-        )
-      ).status,
-    ).toBe(400);
+    const mark = await app.request(
+      `/api/channels/search?q=${encodeURIComponent("\u0301")}`,
+    );
+    expect(mark.status).toBe(200);
+    expect(((await mark.json()) as Found).channels).toEqual([]);
+  });
+
+  test("un signe du clavier, « ^ » ou « ` », se cherche tel quel, comme la base le garde", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    const power = await conversation(owner, [albertine]);
+    await store.rename(owner, power.id, "Calculer x^2");
+    const plain = await conversation(owner, [albertine]);
+    await store.rename(owner, plain.id, "Calculer x2");
+
+    expect((await search(owner, "x^2")).channels.map((c) => c.id)).toEqual([
+      power.id,
+    ]);
+    expect((await search(owner, "^")).channels.map((c) => c.id)).toEqual([
+      power.id,
+    ]);
   });
 
   test("un sujet sans nom ni résumé se trouve par ses premiers mots", async () => {

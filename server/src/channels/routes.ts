@@ -1919,6 +1919,39 @@ export function createChannelRoutes(
   };
 
   /**
+   * Escouade (#506) : épingler ou désépingler un collègue IA depuis la barre de gauche s'inscrit au
+   * registre comme depuis `/bots` (`bot.pinned`, `bot.unpinned`) : c'est la même épingle. Écrit après
+   * le geste seulement, sans jamais le faire échouer, comme `recordDeleted`.
+   */
+  const recordColleaguePinned = async (
+    context: Context<{ Variables: AppVariables }>,
+    agentId: string,
+    pinned: boolean,
+  ): Promise<void> => {
+    if (!auditStore) return;
+    const actor = context.var.actor;
+    const eventType = pinned ? "bot.pinned" : "bot.unpinned";
+    try {
+      await recordAuditEvent(auditStore, {
+        eventType,
+        targetType: "agent",
+        targetId: agentId,
+        actorUserId: actor.id,
+        payload: { bot: agentId, actor: actor.email },
+      });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "channel-audit-write-failed",
+          eventType,
+          agentId,
+          error: String(error),
+        }),
+      );
+    }
+  };
+
+  /**
    * Escouade (#505) : poser le sujet en cours après un geste de la personne, sans jamais faire échouer
    * ce geste. Le message, ou la conversation, est déjà enregistré ; un pointeur manqué laisse le repli
    * répondre, et le journal le dit.
@@ -1991,6 +2024,11 @@ export function createChannelRoutes(
         context.req.param("agentId"),
         pinned,
       );
+      await recordColleaguePinned(
+        context,
+        context.req.param("agentId"),
+        pinned,
+      );
       return context.json({ pinned });
     } catch (error) {
       return mapStoreError(context, error);
@@ -2006,16 +2044,14 @@ export function createChannelRoutes(
   routes.get("/search", requireUser, async (context) => {
     /*
      * Un caractère de contrôle collé dans la recherche se lit comme une espace : la base refuse
-     * le caractère NUL dans un texte, et aucun titre n'en contient. Une recherche que les accents
-     * retirés laissent vide, une marque diacritique seule, est vide aussi : son motif serait `%%`,
-     * qui trouve tout.
+     * le caractère NUL dans un texte, et aucun titre n'en contient.
      */
     const text =
       context.req
         .query("q")
         ?.replace(/\p{Cc}/gu, " ")
         .trim() ?? "";
-    if (!folded(text))
+    if (!text)
       return context.json(invalidRequest("Say what to search for in q."), 400);
     if ([...text].length > MAX_SEARCH_CODE_POINTS)
       return context.json(
@@ -2024,6 +2060,12 @@ export function createChannelRoutes(
         ),
         400,
       );
+    /*
+     * Une marque diacritique seule, collée, que les accents retirés laissent vide, ne trouve rien :
+     * son motif serait `%%`, qui trouve tout. La barre le dit comme une recherche sans résultat.
+     */
+    if (!folded(text))
+      return context.json({ colleagues: [], channels: [], more: false });
     try {
       const [rows, page] = await Promise.all([
         // Un collègue IA masqué se trouve aussi par son nom : chercher, c'est le demander.

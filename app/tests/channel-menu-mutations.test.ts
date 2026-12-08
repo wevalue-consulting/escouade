@@ -29,12 +29,16 @@ function capturingFetch(status: number, body: unknown) {
 
 function invalidationRecorder() {
   const invalidated: unknown[] = [];
+  const cancelled: unknown[] = [];
   const queryClient = {
     invalidateQueries: async (filter: unknown) => {
       invalidated.push(filter);
     },
+    cancelQueries: async (filter: unknown) => {
+      cancelled.push(filter);
+    },
   } as unknown as QueryClient;
-  return { queryClient, invalidated };
+  return { queryClient, invalidated, cancelled };
 }
 
 /*
@@ -148,12 +152,12 @@ test("marking read PUTs the read route and patches lastReadAt in place", async (
 });
 
 /*
- * Escouade (#506) : et la barre de gauche, seule : une relecture partie avant le marquage la
- * laisserait dire le sujet non lu (voir `markChannelReadMutationOptions`).
+ * Escouade (#506) : et la barre de gauche, seule, sa lecture en vol annulée d'abord : partie avant
+ * le marquage, elle la laisserait dire le sujet non lu (voir `markChannelReadMutationOptions`).
  */
 test("a landed mark-read refreshes the Bots badge and the left bar, and never the roster the socket patches", async () => {
   capturingFetch(204, undefined);
-  const { queryClient, invalidated } = invalidationRecorder();
+  const { queryClient, invalidated, cancelled } = invalidationRecorder();
   const options = markChannelReadMutationOptions(queryClient);
   await options.onSuccess?.(
     undefined,
@@ -161,6 +165,9 @@ test("a landed mark-read refreshes the Bots badge and the left bar, and never th
     undefined,
     mutationContext(queryClient),
   );
+  expect(cancelled).toEqual([
+    { queryKey: channelKeys.colleagues(), exact: true },
+  ]);
   expect(invalidated).toEqual([
     { queryKey: ["bot-lifecycle", "attention"] },
     { queryKey: channelKeys.colleagues(), exact: true },

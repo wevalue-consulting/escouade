@@ -315,6 +315,9 @@ describe("la recherche", () => {
 
   test("le motif de la base : sans accents, ses signes lus tels quels", () => {
     expect(folded("  Élan Été ")).toBe("elan ete");
+    // Les signes du clavier ne sont pas des accents : la base les garde, la recherche aussi.
+    expect(folded("x^2 `code`")).toBe("x^2 `code`");
+    expect(folded("́")).toBe("");
     expect(searchPattern("Été")).toBe("%ete%");
     expect(searchPattern("100%_\\")).toBe("%100\\%\\_\\\\%");
   });

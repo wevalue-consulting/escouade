@@ -10,6 +10,7 @@ import {
   type ChannelWork,
   type ColleagueRow,
   channelKeys,
+  rereadColleagues,
 } from "./queries";
 
 /**
@@ -378,10 +379,8 @@ export function followBar(
   queryClient: QueryClient,
   activity: ChannelActivityEvent,
 ) {
-  void queryClient.invalidateQueries({
-    queryKey: channelKeys.colleagues(),
-    exact: true,
-  });
+  // Même pendant sa première lecture, que l'évènement a pu manquer.
+  void rereadColleagues(queryClient);
   queryClient.setQueryData(
     channelKeys.groups(),
     (data: ChannelCache | undefined) => {
@@ -560,14 +559,9 @@ export function useChannelEvents() {
            * de lancer : la ligne du collègue IA dit « a fini » quand la boîte a été relue après la fin
            * de son travail, et la première relecture a pu revenir avant la barre.
            */
-          void queryClient
-            .invalidateQueries({
-              queryKey: channelKeys.colleagues(),
-              exact: true,
-            })
-            .then(() =>
-              queryClient.invalidateQueries({ queryKey: ["approvals"] }),
-            );
+          void rereadColleagues(queryClient).then(() =>
+            queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+          );
         }
 
         /*

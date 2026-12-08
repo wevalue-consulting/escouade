@@ -159,11 +159,14 @@ export function colleaguesNamed(
   return needle ? rows.filter((row) => folded(row.name).includes(needle)) : [];
 }
 
-/** Sans casse ni accents. */
+/**
+ * Sans casse ni accents. Seuls les accents qui se combinent à une lettre partent : « ^ » ou « ` »
+ * tapés seuls restent, comme dans la base, qui ne les retire pas (`ACCENTED`).
+ */
 export function folded(text: string): string {
   return text
     .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
+    .replace(/(?=\p{M})\p{Diacritic}/gu, "")
     .toLocaleLowerCase()
     .trim();
 }

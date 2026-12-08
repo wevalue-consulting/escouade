@@ -1,5 +1,9 @@
 import type { QueueWire } from "@openbot/shared/file-d-attente";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  type QueryClient,
+  queryOptions,
+} from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
@@ -189,8 +193,8 @@ export function colleaguesQueryOptions() {
     queryFn: async (): Promise<ColleagueRow[]> => {
       const response = await client("/api/channels/colleagues", {
         fallback: t(
-          "Impossible de charger vos conversations.",
-          "Couldn't load your conversations.",
+          "Impossible de charger vos conversations. Rechargez la page.",
+          "Couldn't load your conversations. Reload the page.",
         ),
       });
       return ((await response.json()) as { colleagues: ColleagueRow[] })
@@ -201,6 +205,20 @@ export function colleaguesQueryOptions() {
         ? COLLEAGUES_WORKING_REFETCH_MS
         : false,
   });
+}
+
+/**
+ * Escouade (#506) : relire la barre de gauche après un changement que le serveur ne lui annonce pas
+ * (un évènement, un marquage lu, une carte de validation). La lecture en vol est d'abord annulée :
+ * partie avant le changement, elle reviendrait sans lui. `invalidateQueries` seul relance bien une
+ * lecture quand la barre a déjà ses lignes, mais il laisse finir sa première lecture, qui reviendrait
+ * par exemple avec un sujet déjà lu encore non lu.
+ */
+export function rereadColleagues(queryClient: QueryClient): Promise<void> {
+  const filters = { queryKey: channelKeys.colleagues(), exact: true };
+  return queryClient
+    .cancelQueries(filters)
+    .then(() => queryClient.invalidateQueries(filters));
 }
 
 /**
@@ -217,8 +235,8 @@ export function groupListQueryOptions() {
         : "";
       const response = await client(`/api/channels?kind=group${cursor}`, {
         fallback: t(
-          "Impossible de charger vos groupes.",
-          "Couldn't load your groups.",
+          "Impossible de charger vos groupes. Rechargez la page.",
+          "Couldn't load your groups. Reload the page.",
         ),
       });
       return (await response.json()) as ChannelPage;

@@ -680,6 +680,89 @@ describe("une ligne par collègue IA (#506)", () => {
     expect((await app.request(`/search?q=${"a".repeat(201)}`)).status).toBe(
       400,
     );
+    // Deux cents tout juste, ce que le champ de la barre laisse taper, passent.
+    expect((await app.request(`/search?q=${"a".repeat(200)}`)).status).toBe(
+      200,
+    );
+  });
+
+  test("une marque diacritique seule ne trouve rien, sans rien demander au magasin ; « ^ » se cherche", async () => {
+    const asked: unknown[] = [];
+    const app = appFor(
+      fakeStore({
+        async colleagues() {
+          asked.push("colleagues");
+          return [];
+        },
+        async list(_actor, query) {
+          asked.push(query?.search);
+          return { channels: [], nextCursor: null };
+        },
+      }),
+    );
+    const mark = await app.request(`/search?q=${encodeURIComponent("\u0301")}`);
+    expect(mark.status).toBe(200);
+    expect(await json(mark)).toEqual({
+      colleagues: [],
+      channels: [],
+      more: false,
+    });
+    expect(asked).toEqual([]);
+    // Un signe du clavier n'est pas un accent : la recherche le garde.
+    for (const sign of ["^", "`"])
+      expect(
+        (await app.request(`/search?q=${encodeURIComponent(sign)}`)).status,
+      ).toBe(200);
+    expect(asked).toEqual(["colleagues", "^", "colleagues", "`"]);
+  });
+
+  test("épingler depuis la barre s'inscrit au registre comme depuis /bots, pas une épingle refusée", async () => {
+    const audited: AuditEventInput[] = [];
+    const auditStore: AuditStore = {
+      insert: async (event) => void audited.push(event),
+    };
+    const appWith = (store: ChannelStore) => {
+      const app = new Hono<{ Variables: AppVariables }>();
+      app.route(
+        "/",
+        createChannelRoutes(store, requireUser, undefined, auditStore),
+      );
+      return app;
+    };
+    const app = appWith(fakeStore());
+    for (const pinned of [true, false])
+      expect(
+        (await app.request("/colleagues/agent-1/pin", put({ pinned }))).status,
+      ).toBe(200);
+    expect(audited).toEqual([
+      {
+        eventType: "bot.pinned",
+        targetType: "agent",
+        targetId: "agent-1",
+        actorUserId: actor.id,
+        payload: { bot: "agent-1", actor: actor.email },
+      },
+      {
+        eventType: "bot.unpinned",
+        targetType: "agent",
+        targetId: "agent-1",
+        actorUserId: actor.id,
+        payload: { bot: "agent-1", actor: actor.email },
+      },
+    ]);
+
+    const refused = appWith(
+      fakeStore({
+        async setColleaguePinned() {
+          throw new AgentNotFoundError("agent-9");
+        },
+      }),
+    );
+    expect(
+      (await refused.request("/colleagues/agent-9/pin", put({ pinned: true })))
+        .status,
+    ).toBe(404);
+    expect(audited).toHaveLength(2);
   });
 });
 

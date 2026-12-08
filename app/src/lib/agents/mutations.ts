@@ -1,5 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { channelKeys } from "@/lib/channels/queries";
+import { channelKeys, rereadColleagues } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import {
@@ -48,7 +48,7 @@ function invalidateAgents(queryClient: QueryClient) {
 function invalidateAgentsAndBar(queryClient: QueryClient) {
   return Promise.all([
     invalidateAgents(queryClient),
-    queryClient.invalidateQueries({ queryKey: channelKeys.colleagues() }),
+    rereadColleagues(queryClient),
   ]);
 }
 

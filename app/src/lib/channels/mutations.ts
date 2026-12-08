@@ -17,6 +17,7 @@ import {
   type ChannelPage,
   type ColleagueRow,
   channelKeys,
+  rereadColleagues,
 } from "./queries";
 
 /**
@@ -153,12 +154,12 @@ export function setColleaguePinnedMutationOptions(queryClient: QueryClient) {
           body: { pinned: variables.pinned },
           fallback: variables.pinned
             ? t(
-                "Impossible d'épingler ce collègue IA.",
-                "Couldn't pin this Bot.",
+                "Impossible d'épingler ce collègue IA. Réessayez.",
+                "Couldn't pin this Bot. Try again.",
               )
             : t(
-                "Impossible de désépingler ce collègue IA.",
-                "Couldn't unpin this Bot.",
+                "Impossible de désépingler ce collègue IA. Réessayez.",
+                "Couldn't unpin this Bot. Try again.",
               ),
         },
       );
@@ -211,7 +212,8 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * Escouade (#506) : la barre de gauche, elle, se relit après chaque marquage qui aboutit. Elle ne se
  * patche pas depuis la WebSocket : chaque évènement la fait relire au serveur (`followBar`). Une
  * relecture partie avant le marquage, celle du message qui le déclenche, reviendrait avec le sujet
- * non lu, et rallumerait le point. La relecture d'après le marquage l'annule, puis lit la vérité.
+ * non lu, et rallumerait le point, même s'il s'agit de sa première lecture. La relecture d'après le
+ * marquage l'annule, puis lit la vérité (`rereadColleagues`).
  * Elle fait aussi perdre sa ligne à un collègue IA masqué dont le dernier non-lu vient d'être lu :
  * le navigateur ne sait pas qui est masqué.
  */
@@ -230,10 +232,7 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
         // Escouade (#506) : la barre, relue après le marquage (plus haut).
-        queryClient.invalidateQueries({
-          queryKey: channelKeys.colleagues(),
-          exact: true,
-        }),
+        rereadColleagues(queryClient),
       ]),
     onMutate: (channelId) => {
       const now = new Date().toISOString();

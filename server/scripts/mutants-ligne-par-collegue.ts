@@ -10,18 +10,22 @@
  * l'heure du dernier message ; la seconde ligne est le titre du sujet en cours, son nom ou ses
  * premiers mots ; épinglées d'abord, puis par dernier message ; les groupes à part (`?kind=group`).
  * Désépingler retire l'épingle du collègue IA et celles de ses sujets, pas celles d'un groupe, d'un
- * autre collègue IA ni d'une autre personne, et annonce chaque sujet désépinglé à la personne seule.
- * La recherche, sur le serveur : les noms sans casse ni accents, les titres, résumés et premiers mots
- * sans accents, ses signes lus tels quels, une recherche vide une fois les accents retirés refusée,
- * de la plus récente à la plus ancienne, cinquante au plus et le dire.
+ * autre collègue IA ni d'une autre personne, et annonce chaque sujet désépinglé à la personne seule ;
+ * épingler et désépingler depuis la barre s'inscrivent au registre comme dans `/bots`. La recherche,
+ * sur le serveur : les noms sans casse ni accents, les titres, résumés et premiers mots sans accents,
+ * ses signes lus tels quels, « ^ » et « ` » compris ; une recherche vide refusée, une marque
+ * diacritique seule sans résultat ; deux cents caractères au plus ; de la plus récente à la plus
+ * ancienne, cinquante au plus et le dire.
  *
  * Côté application : le clic mène à l'adresse du collègue IA ; la ligne du collègue IA à l'écran est
  * la page courante ; le point ne compte pas le sujet à l'écran et se dit au lecteur d'écran ; le menu
- * n'offre ni l'épingle d'un assigné, ni Nouveau sujet ni le profil d'un collègue IA supprimé ; le
- * panneau d'un sujet épingle le collègue IA ; la barre se relit à chaque évènement, à chaque carte qui
- * arrive, quand on masque un collègue IA, après chaque marquage lu qui aboutit, et toutes les 15
- * secondes tant que l'un travaille ; marquer lu éteint le point tout de suite ; la recherche attend la fin de la frappe ; « Nouveau message » et
- * l'état vide.
+ * n'offre ni l'épingle d'un assigné, ni Nouveau sujet ni le profil d'un collègue IA supprimé, et dit
+ * une épingle refusée ; le panneau d'un sujet épingle le collègue IA et attend la barre ; la barre se
+ * relit, sa lecture en vol annulée d'abord, la première comprise, à chaque évènement, à chaque carte
+ * qui arrive, quand on masque un collègue IA, après chaque marquage lu qui aboutit, et toutes les 15
+ * secondes tant que l'un travaille ; marquer lu éteint le point tout de suite ; la recherche attend la
+ * fin de la frappe, et ne redit pas le compte d'avant ; les échecs de lecture se disent ; « Nouveau
+ * message » et l'état vide.
  *
  *   bun server/scripts/mutants-ligne-par-collegue.ts         # depuis la racine
  *   bun server/scripts/mutants-ligne-par-collegue.ts 1 4     # seulement ces numéros
@@ -246,6 +250,22 @@ const MUTANTS: Mutant[] = [
     suites: [BASE],
   },
   {
+    name: "épingler depuis la barre ne s'inscrit pas au registre",
+    group: "épingle",
+    file: ROUTES,
+    from: '      await recordColleaguePinned(\n        context,\n        context.req.param("agentId"),\n        pinned,\n      );\n',
+    to: "",
+    suites: [ROUTES_SUITE],
+  },
+  {
+    name: "désépingler depuis la barre s'inscrit comme une épingle",
+    group: "épingle",
+    file: ROUTES,
+    from: '    const eventType = pinned ? "bot.pinned" : "bot.unpinned";',
+    to: '    const eventType = "bot.pinned";',
+    suites: [ROUTES_SUITE],
+  },
+  {
     name: "la route d'épingle prend autre chose qu'un booléen",
     group: "épingle",
     file: ROUTES,
@@ -421,8 +441,16 @@ const MUTANTS: Mutant[] = [
     name: "un nom accentué ne se trouve pas sans ses accents",
     group: "recherche",
     file: REGLES,
-    from: '    .replace(/\\p{Diacritic}/gu, "")\n',
+    from: '    .replace(/(?=\\p{M})\\p{Diacritic}/gu, "")\n',
     to: "",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "un signe du clavier, « ^ » ou « ` », disparaît de la recherche",
+    group: "recherche",
+    file: REGLES,
+    from: '    .replace(/(?=\\p{M})\\p{Diacritic}/gu, "")\n',
+    to: '    .replace(/\\p{Diacritic}/gu, "")\n',
     suites: [PUR, BASE],
   },
   {
@@ -506,7 +534,7 @@ const MUTANTS: Mutant[] = [
     name: "une recherche vide est acceptée",
     group: "recherche",
     file: ROUTES,
-    from: '    if (!folded(text))\n      return context.json(invalidRequest("Say what to search for in q."), 400);\n',
+    from: '    if (!text)\n      return context.json(invalidRequest("Say what to search for in q."), 400);\n',
     to: "",
     suites: [ROUTES_SUITE, BASE],
   },
@@ -514,9 +542,17 @@ const MUTANTS: Mutant[] = [
     name: "une marque diacritique seule cherche tout",
     group: "recherche",
     file: ROUTES,
-    from: "    if (!folded(text))\n",
-    to: "    if (!text)\n",
-    suites: [BASE],
+    from: "    if (!folded(text))\n      return context.json({ colleagues: [], channels: [], more: false });\n",
+    to: "",
+    suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "une recherche de 200 caractères tout juste est refusée",
+    group: "recherche",
+    file: ROUTES,
+    from: "    if ([...text].length > MAX_SEARCH_CODE_POINTS)",
+    to: "    if ([...text].length >= MAX_SEARCH_CODE_POINTS)",
+    suites: [ROUTES_SUITE],
   },
   {
     name: "une recherche trop longue est acceptée",
@@ -635,6 +671,30 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
+    name: "épingler depuis la barre ne relit pas Collègues IA ni les profils",
+    group: "application, menu",
+    file: MUTATIONS,
+    from: "        queryClient.invalidateQueries({ queryKey: agentKeys.all }),\n",
+    to: "",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "une épingle refusée ne se dit pas sous la ligne",
+    group: "application, menu",
+    file: LIGNE,
+    from: "                    { onError: (thrown) => setPinProblem(thrown.message) },",
+    to: "                    {},",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "le panneau suit le profil sans attendre la barre",
+    group: "application, menu",
+    file: PANNEAU,
+    from: "    ? row.isSuccess\n      ? (row.data?.pinned ?? colleague.pinned)\n      : undefined",
+    to: "    ? (row.data?.pinned ?? colleague.pinned)",
+    suites: [APP_BARRE],
+  },
+  {
     name: "épingler une ligne ne relit pas la barre",
     group: "application, menu",
     file: MUTATIONS,
@@ -680,8 +740,24 @@ const MUTANTS: Mutant[] = [
     name: "un évènement ne relit pas les lignes",
     group: "application, en direct",
     file: EVENEMENTS,
-    from: "  void queryClient.invalidateQueries({\n    queryKey: channelKeys.colleagues(),\n    exact: true,\n  });\n  queryClient.setQueryData(\n    channelKeys.groups(),",
+    from: "  void rereadColleagues(queryClient);\n  queryClient.setQueryData(\n    channelKeys.groups(),",
     to: "  queryClient.setQueryData(\n    channelKeys.groups(),",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "un évènement arrivé pendant la première lecture de la barre est perdu",
+    group: "application, en direct",
+    file: EVENEMENTS,
+    from: "  void rereadColleagues(queryClient);\n  queryClient.setQueryData(\n    channelKeys.groups(),",
+    to: "  void queryClient.invalidateQueries({\n    queryKey: channelKeys.colleagues(),\n    exact: true,\n  });\n  queryClient.setQueryData(\n    channelKeys.groups(),",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "la barre se relit sans annuler sa lecture en vol",
+    group: "application, en direct",
+    file: REQUETES,
+    from: "  return queryClient\n    .cancelQueries(filters)\n    .then(() => queryClient.invalidateQueries(filters));",
+    to: "  return queryClient.invalidateQueries(filters);",
     suites: [APP_BARRE],
   },
   {
@@ -712,16 +788,16 @@ const MUTANTS: Mutant[] = [
     name: "la fin d'un travail ne relit pas la boîte après la barre",
     group: "application, en direct",
     file: EVENEMENTS,
-    from: '            })\n            .then(() =>\n              queryClient.invalidateQueries({ queryKey: ["approvals"] }),\n            );',
-    to: "            });",
+    from: '          void rereadColleagues(queryClient).then(() =>\n            queryClient.invalidateQueries({ queryKey: ["approvals"] }),\n          );',
+    to: "          void rereadColleagues(queryClient);",
     suites: [APP_BARRE],
   },
   {
     name: "une carte qui arrive ne relit pas la barre",
     group: "application, en direct",
     file: BARRE,
-    from: "      void queryClient.invalidateQueries({\n        queryKey: channelKeys.colleagues(),\n        exact: true,\n      });\n    waitingSeen.current = waitingRead;",
-    to: "    waitingSeen.current = waitingRead;",
+    from: "      void rereadColleagues(queryClient);\n    waitingSeen.current = waitingRead;",
+    to: "      void 0;\n    waitingSeen.current = waitingRead;",
     suites: [APP_BARRE],
   },
   {
@@ -736,7 +812,7 @@ const MUTANTS: Mutant[] = [
     name: "masquer un collègue IA ne relit pas la barre",
     group: "application, en direct",
     file: AGENTS,
-    from: "    queryClient.invalidateQueries({ queryKey: channelKeys.colleagues() }),\n",
+    from: "    rereadColleagues(queryClient),\n",
     to: "",
     suites: [APP_BARRE],
   },
@@ -768,8 +844,16 @@ const MUTANTS: Mutant[] = [
     name: "un marquage lu qui aboutit ne relit pas la barre",
     group: "application, en direct",
     file: MUTATIONS,
-    from: "        queryClient.invalidateQueries({\n          queryKey: channelKeys.colleagues(),\n          exact: true,\n        }),\n      ]),",
+    from: "        rereadColleagues(queryClient),\n      ]),",
     to: "        undefined,\n      ]),",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "un marquage lu pendant la première lecture de la barre la laisse finir",
+    group: "application, en direct",
+    file: MUTATIONS,
+    from: "        rereadColleagues(queryClient),\n      ]),",
+    to: "        queryClient.invalidateQueries({\n          queryKey: channelKeys.colleagues(),\n          exact: true,\n        }),\n      ]),",
     suites: [APP_BARRE],
   },
   {
@@ -838,6 +922,22 @@ const MUTANTS: Mutant[] = [
     file: BARRE,
     from: '              aria-label={t("Nouveau message", "New message")}',
     to: '              aria-label={t("Nouvelle conversation", "New conversation")}',
+    suites: [APP_BARRE],
+  },
+  {
+    name: "la région vivante redit le compte d'avant pendant la frappe",
+    group: "application, recherche",
+    file: BARRE,
+    from: "  const settled = found.isSuccess && text === typed;",
+    to: "  const settled = found.isSuccess;",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "la section Groupes tait l'échec de sa lecture",
+    group: "application, recherche",
+    file: BARRE,
+    from: "              {groups.isLoadingError ? (",
+    to: "              {false ? (",
     suites: [APP_BARRE],
   },
   {

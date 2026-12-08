@@ -220,18 +220,23 @@ function newClient() {
   return client;
 }
 
+/**
+ * `rows` absent, ou `groups` à `null` : la barre, ou sa section Groupes, n'a encore rien lu, et sa
+ * première lecture part au montage.
+ */
 function renderSidebar(
-  rows: ColleagueRow[],
-  groups: ChannelSummary[] = [],
+  rows: ColleagueRow[] | undefined,
+  groups: ChannelSummary[] | null = [],
   start = "/",
   channelPage: () => ReactNode = () => null,
 ) {
   const client = newClient();
-  client.setQueryData(channelKeys.colleagues(), rows);
-  client.setQueryData(channelKeys.groups(), {
-    pages: [{ channels: groups, nextCursor: null }],
-    pageParams: [""],
-  });
+  if (rows) client.setQueryData(channelKeys.colleagues(), rows);
+  if (groups)
+    client.setQueryData(channelKeys.groups(), {
+      pages: [{ channels: groups, nextCursor: null }],
+      pageParams: [""],
+    });
   const root = createRootRoute({
     component: () => (
       <SidebarProvider>
@@ -272,6 +277,43 @@ function renderSidebar(
       .querySelector("[data-colleague-state]")
       ?.getAttribute("data-colleague-state");
   return { client, view, router, user, row, stateOf };
+}
+
+/** Une réponse du faux serveur, rendue `ms` plus tard. */
+function later(response: Response, ms: number): Response {
+  return new Promise((resolve) =>
+    setTimeout(() => resolve(response), ms),
+  ) as unknown as Response;
+}
+
+/** La page d'un sujet ouvert, qui le marque lu comme celle de l'application. */
+function OpenSubject() {
+  const { channelId } = useParams({ strict: false }) as { channelId: string };
+  useMarkOpenChannelRead(channelId);
+  return null;
+}
+
+/** La liste des conversations, que la page d'un sujet lit pour savoir s'il est lu. */
+function subjectRoster(lastMessageAt: string, lastReadAt: string) {
+  return {
+    pages: [
+      {
+        channels: [
+          {
+            ...group("sujet-courrier"),
+            name: "Courrier",
+            agentIds: ["courrier"],
+            summary: "Sujet de courrier",
+            lastMessageAt,
+            lastMessageAgentId: "courrier",
+            lastReadAt,
+          },
+        ],
+        nextCursor: null,
+      },
+    ],
+    pageParams: [""],
+  };
 }
 
 describe("deux sections", () => {
@@ -450,6 +492,31 @@ describe("le clic droit et les épingles", () => {
     expect(await view.findByRole("menuitem", { name: "Unpin" })).toBeTruthy();
   });
 
+  test("épingler depuis la barre fait relire Collègues IA et les profils, qui disent la même épingle", async () => {
+    answer = (call) =>
+      call.method === "PUT" ? Response.json({ pinned: true }) : undefined;
+    const { client, view, row } = renderSidebar([colleague("courrier")]);
+    client.setQueryData(agentKeys.detail("courrier"), { id: "courrier" });
+    fireEvent.contextMenu(await row("courrier"), { button: 2 });
+    fireEvent.click(await view.findByRole("menuitem", { name: "Pin" }));
+    await waitFor(() =>
+      expect(
+        client.getQueryState(agentKeys.detail("courrier"))?.isInvalidated,
+      ).toBe(true),
+    );
+  });
+
+  test("une épingle refusée le dit sous la ligne, et dit quoi faire", async () => {
+    answer = (call) =>
+      call.method === "PUT" ? new Response(null, { status: 502 }) : undefined;
+    const { view, row } = renderSidebar([colleague("courrier")]);
+    fireEvent.contextMenu(await row("courrier"), { button: 2 });
+    fireEvent.click(await view.findByRole("menuitem", { name: "Pin" }));
+    expect((await view.findByRole("alert")).textContent).toBe(
+      "Couldn't pin this Bot. Try again.",
+    );
+  });
+
   test("Désépingler une ligne épinglée ; une ligne assignée ne se désépingle pas", async () => {
     answer = (call) =>
       call.method === "PUT" ? Response.json({ pinned: false }) : undefined;
@@ -579,6 +646,31 @@ test("dans le panneau d'un sujet, un collègue IA masqué, sans ligne, se désé
   );
 });
 
+test("dans le panneau d'un sujet, le bouton d'épingle attend la barre avant de lire le profil", async () => {
+  // La barre ne répond pas : son collègue IA a peut-être une ligne qui dit autre chose que le profil.
+  answer = (call) =>
+    call.url === "/api/channels/colleagues"
+      ? (new Promise(() => {}) as unknown as Response)
+      : undefined;
+  const client = newClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConversationActions
+        channelId="sujet-courrier"
+        colleague={{ agentId: "courrier", name: "Courrier", pinned: true }}
+        leave={async () => {}}
+        name="Le courrier du jour"
+        subject
+      />
+    </QueryClientProvider>,
+  );
+  const button = (await view.findByRole("button", {
+    name: /pin Courrier/i,
+  })) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(view.queryByRole("button", { name: "Unpin Courrier" })).toBeNull();
+});
+
 test("dans le panneau d'un sujet, un collègue IA masqué et assigné ne se désépingle pas", async () => {
   const client = newClient();
   client.setQueryData(channelKeys.colleagues(), []);
@@ -600,6 +692,25 @@ test("dans le panneau d'un sujet, un collègue IA masqué et assigné ne se dés
   );
   expect(await view.findByRole("button", { name: /Delete/ })).toBeTruthy();
   expect(view.queryByRole("button", { name: /Unpin/ })).toBeNull();
+});
+
+describe("les échecs de lecture", () => {
+  test("la barre et la section Groupes disent leur échec, et quoi faire", async () => {
+    answer = (call) =>
+      call.url === "/api/channels/colleagues" ||
+      call.url.startsWith("/api/channels?kind=group")
+        ? new Response(null, { status: 502 })
+        : undefined;
+    const { view } = renderSidebar(undefined, null);
+    await waitFor(() =>
+      expect(
+        view.getAllByRole("alert").map((alert) => alert.textContent),
+      ).toEqual([
+        "Couldn't load your conversations. Reload the page.",
+        "Couldn't load your groups. Reload the page.",
+      ]),
+    );
+  });
 });
 
 describe("la recherche, sur le serveur", () => {
@@ -646,6 +757,26 @@ describe("la recherche, sur le serveur", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/channel/ancien"),
     );
+  });
+
+  test("pendant la frappe, le compte de la recherche d'avant n'est pas redit", async () => {
+    answer = (call) =>
+      call.url.startsWith("/api/channels/search")
+        ? Response.json({
+            colleagues: [],
+            channels: [{ ...group("g2"), summary: "Budget commun" }],
+            more: false,
+          })
+        : undefined;
+    const { view, user } = renderSidebar([colleague("courrier")]);
+    const field = await view.findByRole("searchbox", {
+      name: "Search conversations",
+    });
+    await user.type(field, "budget");
+    expect(await view.findByText("1 result.")).toBeTruthy();
+    // Une lettre de plus : la frappe n'est pas arrêtée, la région vivante se tait.
+    await user.type(field, "s");
+    expect(view.queryByText("1 result.")).toBeNull();
   });
 
   test("le champ ne prend pas plus de 200 caractères, la borne du serveur", async () => {
@@ -800,25 +931,10 @@ describe("en direct", () => {
       }
       if (call.url !== "/api/channels/colleagues") return undefined;
       const unread = lastReadAt < lastMessageAt ? ["sujet-courrier"] : [];
-      return new Promise((resolve) =>
-        setTimeout(
-          () =>
-            resolve(
-              Response.json({
-                colleagues: [colleague("courrier", { unread })],
-              }),
-            ),
-          50,
-        ),
-      ) as unknown as Response;
-    };
-    /** La page d'un sujet ouvert, qui le marque lu comme celle de l'application. */
-    const OpenSubject = () => {
-      const { channelId } = useParams({ strict: false }) as {
-        channelId: string;
-      };
-      useMarkOpenChannelRead(channelId);
-      return null;
+      return later(
+        Response.json({ colleagues: [colleague("courrier", { unread })] }),
+        50,
+      );
     };
     const { client, router, row } = renderSidebar(
       [colleague("courrier")],
@@ -826,25 +942,10 @@ describe("en direct", () => {
       "/channel/sujet-courrier",
       OpenSubject,
     );
-    client.setQueryData(channelKeys.list(), {
-      pages: [
-        {
-          channels: [
-            {
-              ...group("sujet-courrier"),
-              name: "Courrier",
-              agentIds: ["courrier"],
-              summary: "Sujet de courrier",
-              lastMessageAt: "2026-12-08T09:00:00.000Z",
-              lastMessageAgentId: "courrier",
-              lastReadAt: "2026-12-08T09:00:00.000Z",
-            },
-          ],
-          nextCursor: null,
-        },
-      ],
-      pageParams: [""],
-    });
+    client.setQueryData(
+      channelKeys.list(),
+      subjectRoster("2026-12-08T09:00:00.000Z", "2026-12-08T09:00:00.000Z"),
+    );
     await row("courrier");
     // Le collègue IA écrit dans le sujet ouvert : la barre se relit, puis le sujet se marque lu.
     act(() =>
@@ -867,6 +968,86 @@ describe("en direct", () => {
     );
     await act(() => router.navigate({ to: "/" }));
     expect((await row("courrier")).textContent).not.toContain("Unread");
+  });
+
+  test("un marquage lu qui aboutit pendant la première lecture de la barre ne laisse pas le point", async () => {
+    /*
+     * La personne arrive sur un sujet non lu : la barre n'a encore rien lu. Le faux serveur ne
+     * marque le sujet lu qu'une fois la première lecture de la barre arrivée, qui le dit non lu et
+     * répond 50 ms plus tard : le marquage aboutit pendant qu'elle est en vol.
+     */
+    const lastMessageAt = "2026-12-08T10:00:00.000Z";
+    let lastReadAt = "2026-12-08T09:00:00.000Z";
+    let barAsked: () => void = () => {};
+    const barArrived = new Promise<void>((resolve) => {
+      barAsked = resolve;
+    });
+    answer = (call) => {
+      if (
+        call.method === "PUT" &&
+        call.url === "/api/channels/sujet-courrier/read"
+      )
+        return barArrived.then(() => {
+          lastReadAt = lastMessageAt;
+          return new Response(null, { status: 204 });
+        }) as unknown as Response;
+      if (call.url !== "/api/channels/colleagues") return undefined;
+      const unread = lastReadAt < lastMessageAt ? ["sujet-courrier"] : [];
+      barAsked();
+      return later(
+        Response.json({ colleagues: [colleague("courrier", { unread })] }),
+        50,
+      );
+    };
+    const { client, router, row } = renderSidebar(
+      undefined,
+      [],
+      "/channel/sujet-courrier",
+      OpenSubject,
+    );
+    client.setQueryData(
+      channelKeys.list(),
+      subjectRoster(lastMessageAt, "2026-12-08T09:00:00.000Z"),
+    );
+    await waitFor(() => expect(lastReadAt).toBe(lastMessageAt));
+    await waitFor(() => {
+      expect(client.isMutating()).toBe(0);
+      expect(client.isFetching()).toBe(0);
+    });
+    await act(() => router.navigate({ to: "/" }));
+    expect((await row("courrier")).textContent).not.toContain("Unread");
+  });
+
+  test("un évènement arrivé pendant la première lecture de la barre n'est pas perdu", async () => {
+    // Le faux serveur dit les non-lus au moment où la lecture arrive, et répond 50 ms plus tard.
+    let unread: string[] = [];
+    answer = (call) =>
+      call.url === "/api/channels/colleagues"
+        ? later(
+            Response.json({
+              colleagues: [colleague("courrier", { unread: [...unread] })],
+            }),
+            50,
+          )
+        : undefined;
+    const { client, row } = renderSidebar(undefined);
+    await waitFor(() =>
+      expect(calls.map((call) => call.url)).toContain(
+        "/api/channels/colleagues",
+      ),
+    );
+    // Le collègue IA écrit pendant que la première lecture est en vol.
+    unread = ["vieux-sujet"];
+    act(() =>
+      ServerSocket.opened[0]?.say({
+        channelId: "vieux-sujet",
+        lastMessage: "Voici le point.",
+        lastMessageAt: "2026-12-08T10:00:00.000Z",
+        lastMessageAgentId: "courrier",
+      }),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect((await row("courrier")).textContent).toContain("Unread");
   });
 
   test("masquer un collègue IA dans Collègues IA relit la barre", async () => {
