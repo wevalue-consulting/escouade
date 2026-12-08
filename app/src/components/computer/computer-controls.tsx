@@ -1,5 +1,6 @@
 import { IconDeviceDesktop } from "@tabler/icons-react";
 import { useEffect, useRef } from "react";
+import { ComputerUnavailable } from "./computer-unavailable";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { t } from "@/lib/i18n";
@@ -57,10 +58,12 @@ export function ComputerControlButton({
  */
 export function ComputerChatControls({
   computerId,
+  accessDenied,
   open,
   onOpenChange,
 }: {
   computerId?: string;
+  accessDenied?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -85,6 +88,7 @@ export function ComputerChatControls({
     // Surface each new prompt once; closing the Computer remains a real dismissal.
     if (promptKey) onOpenChange(true);
   }, [promptKey, onOpenChange]);
+  if (accessDenied) return <ComputerUnavailable />;
   return (
     <Button
       aria-expanded={open}

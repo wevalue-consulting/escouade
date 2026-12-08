@@ -545,13 +545,25 @@ describe("OpenDots frame", () => {
         isolated: true,
       }),
     ];
-    const { view } = draw("/channel/trip?watch=true");
+    const { view, router, user } = draw("/channel/trip");
     await waitFor(() =>
       expect(view.getByTestId("opendots-crumb").textContent).toBe("Brook"),
     );
-    const toggle = view.getByRole("button", { name: "Show computer" });
-    expect(toggle.hasAttribute("disabled")).toBe(true);
+    const toggle = view.getByRole("button", {
+      name: "Computer unavailable",
+      description: "You don't have access to this Bot's computer.",
+    });
+    toggle.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).not.toBe(toggle);
+    await user.tab();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    await user.keyboard("{Enter}[Space]");
+    await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(router.state.location.search).not.toHaveProperty("watch");
+    expect(view.queryByTestId("opendots-computer-pane")).toBeNull();
   });
 
   test("le sélecteur omet un collègue IA dont le poste est refusé", async () => {

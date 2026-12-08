@@ -11,6 +11,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { agentKeys } from "@/lib/agents/queries";
@@ -456,8 +457,25 @@ test("la conversation garde le volet fermé quand le profil refuse le poste, mê
   profile = { id, ...rights };
   queryClient.setQueryData(agentKeys.detail(id), profile);
   const { view } = drawConversation("?watch=true");
-  const button = await view.findByRole("button", { name: "Open Computer" });
-  expect(button.hasAttribute("disabled")).toBe(true);
+  const button = await view.findByRole("button", {
+    name: "Computer unavailable",
+    description: "You don't have access to this Bot's computer.",
+  });
+  const reader = view.getByText(
+    "You don't have access to this Bot's computer.",
+  );
+  expect(button.getAttribute("aria-describedby")).toBe(reader.id);
+  expect(reader.checkVisibility()).toBe(true);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  const user = userEvent.setup({ document });
+  const settings = view.getByRole("button", {
+    name: "This conversation's Bot",
+  });
+  settings.focus();
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(button);
+  await user.keyboard("{Enter}[Space]");
+  await user.click(button);
   expect(view.queryByRole("region", { name: "Computer sidebar" })).toBeNull();
   // Le droit du poste change, le fil et son URL restent les mêmes.
   profile = {

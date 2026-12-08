@@ -182,6 +182,7 @@ function RouteComponent() {
           </div>
           <div className="flex flex-row gap-1.5">
             <ComputerChatControls
+              accessDenied={profile.data?.canUseComputer === false}
               computerId={computerId}
               open={isWatching}
               onOpenChange={(open) => show(open ? "watch" : null)}

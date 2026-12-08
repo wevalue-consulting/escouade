@@ -13,11 +13,14 @@ import {
   ComputerControlButton,
 } from "@/components/computer/computer-controls";
 import type { ControlState } from "@/lib/computers/control";
+import { locale, setLocale } from "@/lib/i18n";
+import { queryClient } from "@/query-client";
 
 const originalFetch = globalThis.fetch;
 beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   globalThis.fetch = originalFetch;
 });
 afterAll(() => GlobalRegistrator.unregister());
@@ -290,6 +293,37 @@ test("the header's Computer toggle is an icon alone; taking control lives in the
   fireEvent.click(view.getByRole("button", { name: "Close Computer" }));
   expect(view.queryByText("Live computer sidebar")).toBeNull();
   expect(backend.calls.filter((call) => call.body)).toHaveLength(0);
+});
+
+test("le bouton distingue le profil en attente du refus explicite", () => {
+  const langue = locale();
+  setLocale("fr");
+  try {
+    let ouvert = false;
+    const ouvrir = () => {
+      ouvert = true;
+    };
+    const view = render(
+      <ComputerChatControls open={false} onOpenChange={ouvrir} />,
+    );
+    const attente = view.getByRole("button", {
+      name: "Ouvrir l'ordinateur du collègue IA",
+    });
+    expect(attente.hasAttribute("disabled")).toBe(true);
+    expect(attente.getAttribute("aria-describedby")).toBeNull();
+
+    view.rerender(
+      <ComputerChatControls accessDenied open={false} onOpenChange={ouvrir} />,
+    );
+    const refus = view.getByRole("button", {
+      name: "Ordinateur indisponible",
+      description: "Vous n'avez pas accès au poste de ce collègue IA.",
+    });
+    fireEvent.click(refus);
+    expect(ouvert).toBe(false);
+  } finally {
+    setLocale(langue);
+  }
 });
 
 test("an active human prompt opens once and does not fight closing the Computer", async () => {

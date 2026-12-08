@@ -160,25 +160,12 @@ function RouteComponent() {
    * Keyed on the Bot, so the hooks below never see it change under them. They cannot be called
    * conditionally, and the guards above return before any of them run.
    */
-  return (
-    <BotChat
-      agentId={agentId}
-      key={agentId}
-      name={bot.name}
-      canUseComputer={computerDrivable(bot)}
-    />
-  );
+  return <BotChat agentId={agentId} key={agentId} bot={bot} />;
 }
 
-function BotChat({
-  agentId,
-  name,
-  canUseComputer,
-}: {
-  agentId: string;
-  name: string;
-  canUseComputer: boolean;
-}) {
+function BotChat({ agentId, bot }: { agentId: string; bot: AgentProfile }) {
+  const name = bot.name;
+  const canUseComputer = computerDrivable(bot);
   // Tool calls here act on this Bot's own computer.
   useActiveBot(agentId);
   /*
@@ -247,6 +234,7 @@ function BotChat({
              */}
             <div className="flex flex-wrap items-start gap-2">
               <ComputerChatControls
+                accessDenied={bot.canUseComputer === false}
                 computerId={computerId}
                 open={canUseComputer && watch === true}
                 onOpenChange={showComputer}
