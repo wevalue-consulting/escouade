@@ -157,16 +157,18 @@ Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est ver
 
 ### Versions
 
-Toute session peut poser un tag. Une version passe par trois temps : la PR de journal, sa fusion, le tag sur le commit qui en sort. **Une seule version à la fois.** Une version est en cours tant qu'une PR « Journal des versions » est ouverte, ou que la dernière fusionnée n'a pas son tag :
+Toute session peut poser un tag. Une version passe par trois temps : la PR de journal, sa fusion, le tag sur le commit qui en sort. **Une seule version à la fois.** Une version est en cours tant qu'une PR de journal est ouverte, ou que le dernier journal fusionné sur `main` n'a pas son tag. Les commandes ne passent pas par la recherche de GitHub, qui indexe avec retard :
 
 ```bash
-git fetch --tags
-gh pr list --search "Journal des versions in:title" --json number,title   # doit être vide
-gh pr list --state merged --search "Journal des versions in:title" -L 1 --json title --jq '.[0].title'   # sa version…
-git tag -l "<version lue juste au-dessus>"                                    # …doit exister
+git fetch origin --tags
+gh pr list --state open -L 200 --json number,title --jq '.[] | select(.title | startswith("Journal des versions : entrées assemblées avant v")) | "\(.number) \(.title)"'   # doit être vide
+V=$(git log origin/main -1 --format=%s --grep "^Journal des versions : entrées assemblées avant v" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+git tag -l "$V"   # doit afficher $V
 ```
 
-Si une version est en cours, la session n'en commence pas une autre. Sinon, elle prend le numéro qui suit le dernier tag (`git tag --sort=-v:refname | head -1`, dernier chiffre plus un, sauf décision d'un humain), lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et ouvre une PR titrée « Journal des versions : entrées assemblées avant v<x.y.z> ». Juste après, elle relit la liste des PR de journal ouvertes : s'il y en a deux, la plus ancienne garde le tour, et l'autre se ferme.
+Si une version est en cours, la session n'en commence pas une autre. Sinon, elle prend le numéro qui suit le dernier tag (`git tag --sort=-v:refname | head -1`, dernier chiffre plus un, sauf décision d'un humain), lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et ouvre une PR titrée exactement « Journal des versions : entrées assemblées avant v<x.y.z> ». Juste après, elle relance la deuxième commande : s'il y a deux PR de journal, la plus ancienne garde le tour, et la session de la plus récente ferme la sienne.
+
+Un journal fusionné depuis plus d'une heure sans son tag bloque toutes les versions suivantes : n'importe quelle session peut alors poser ce tag manquant, par la procédure ci-dessous, sur le commit du journal.
 
 La PR de journal fusionne comme les autres. Le tag se pose sur le commit qui en sort, quand la CI de `main` y est verte (plus haut, « Fusionner ») : un tag annoté, poussé seul (`git tag -a v<x.y.z> <sha> -m "<contenu>"`, puis `git push origin v<x.y.z>`), jamais avec `--tags` ni `-f`. Un tag posé ne se déplace ni ne se supprime. Si le push du tag est refusé, la session s'arrête sans rien forcer et le dit sur la PR de journal. Personne ne publie de release GitHub.
 
