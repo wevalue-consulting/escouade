@@ -1798,7 +1798,11 @@ const fileDAttente = createFileDAttente({
 // Tools run here, not in the browser. Each connector still executes through the plugin store, so the
 // grant, the policy and the audit row are exactly where they were.
 // Memory lives in OpenBot's own tables (`personal_memories`), and only there. See memory/store.ts.
-const personalMemoryStore = createMemoryStore(database);
+// Escouade (#629) : un fait observé porte les services du tour, et n'est rendu que tant que la
+// personne en est. Les services se relisent à chaque appel, comme à la porte des applications.
+const personalMemoryStore = createMemoryStore(database, {
+  servicesOfTurn: pluginStore.servicesOfTurn,
+});
 const recorderExtension = createRecorderExtension({
   config,
   database,

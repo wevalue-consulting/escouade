@@ -18,6 +18,12 @@ export type MemoryRecord = {
   sourceLink: string | null;
   observedAt: string | null;
   updatedAt: string;
+  /**
+   * Escouade (#629) : pourquoi un fait observé n'est plus rendu à vos collègues IA. `left_service` :
+   * il vient d'un service que vous avez quitté. `service_unknown` : il a été formé avant que vos
+   * services ne soient notés.
+   */
+  withheld?: "left_service" | "service_unknown" | null;
 };
 export type MemorySource = {
   id: string;

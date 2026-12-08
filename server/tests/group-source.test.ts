@@ -7,6 +7,7 @@ import {
   sourceThreadId,
   withSourceThread,
   type SourceGroupReader,
+  turnServices,
 } from "../src/plugins/group-source";
 
 test("le fil serveur reste celui du groupe pendant le relais puis relit son service", async () => {
@@ -77,4 +78,26 @@ test("l'outil qui montre une application conserve le fil de son offre", async ()
   );
   await tool?.execute({ app: "compte" });
   expect(source).toBe("groupe");
+});
+
+test("#629 : les services du tour, ceux du groupe dans un groupe, aucun sans services déclarés", async () => {
+  const sourceGroupOfThread: SourceGroupReader = async (thread) =>
+    thread === "groupe" ? { service: "Archives", readOnly: false } : null;
+  const directory = {
+    declaredSourceServices: ["Archives", "Finances"],
+    sourceServicesOf: async () => ["Finances", "Archives"],
+    sourceGroupOfThread,
+  };
+  expect(await turnServices(directory, "personne")).toEqual([
+    "Finances",
+    "Archives",
+  ]);
+  expect(
+    await withSourceThread("groupe", () => turnServices(directory, "personne")),
+  ).toEqual(["Archives"]);
+  expect(
+    await withSourceThread("groupe", () =>
+      turnServices({ ...directory, declaredSourceServices: [] }, "personne"),
+    ),
+  ).toBeNull();
 });
