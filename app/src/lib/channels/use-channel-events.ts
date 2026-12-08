@@ -334,6 +334,8 @@ export function useChannelEvents() {
         // Recover events missed while the socket was disconnected.
         void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
         void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+        // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
+        void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
       };
 
       socket.onmessage = (message) => {
@@ -346,6 +348,9 @@ export function useChannelEvents() {
           void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
           void queryClient.invalidateQueries({
             queryKey: channelKeys.details(),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.queues(),
           });
           return;
         }

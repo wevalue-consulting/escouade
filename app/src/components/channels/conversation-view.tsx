@@ -625,7 +625,10 @@ export function ConversationView({
    *
    * UN ENVOI RATÉ RETIENT LA FILE JUSQU'AU TOUR SUIVANT, comme `heldBack` plus haut : sans quoi
    * l'échec la rendrait, la relecture la redonnerait à prendre, et l'onglet tournerait contre un
-   * serveur qui refuse. C'est la personne qui relance, en envoyant.
+   * serveur qui refuse. Le serveur ne la renvoie pas non plus de lui-même : rendue par l'onglet,
+   * elle attend la personne (`release`), et une prise dont le message est déjà entré dans le fil
+   * s'efface au lieu de revenir. C'est la personne qui relance, en écrivant : son message se met
+   * derrière ceux qui attendent (`queueBehindServer`), et tous partent ensemble, dans l'ordre.
    *
    * Ce qui a été écrit hors ligne, dans la file de l'onglet, part d'abord ; la file du serveur au
    * tour suivant.
@@ -645,11 +648,17 @@ export function ConversationView({
     try {
       await queue.add(draft);
       setQueueRefusal(undefined);
+      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.
+      serverHeldBack.current = false;
     } catch (error) {
       setQueueRefusal(error instanceof Error ? error.message : undefined);
       throw error;
     }
   }, []);
+  // Un refus dit pendant un tour ne vaut plus une fois le tour fini.
+  useEffect(() => {
+    if (!inFlight && !serverBusy) setQueueRefusal(undefined);
+  }, [inFlight, serverBusy]);
   useEffect(() => {
     if (inFlight) {
       serverHeldBack.current = false;
@@ -729,7 +738,14 @@ export function ConversationView({
             messages={messages}
             onRemoveQueued={(id) => {
               if (serverQueue?.messages.some((message) => message.id === id)) {
-                serverQueue.remove(id);
+                // Parti entre-temps (409) : le refus est dit, comme celui d'une mise en attente.
+                void serverQueue
+                  .remove(id)
+                  .catch((error) =>
+                    setQueueRefusal(
+                      error instanceof Error ? error.message : undefined,
+                    ),
+                  );
                 return;
               }
               apply({ id, type: "remove" });
@@ -822,7 +838,10 @@ export function ConversationView({
               : undefined
           }
           {...(queueWhileBusy && serverQueue && online
-            ? { onQueueToServer: queueOnServer }
+            ? {
+                onQueueToServer: queueOnServer,
+                queueBehindServer: serverWaiting > 0,
+              }
             : {})}
           onStop={onStop}
           // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.

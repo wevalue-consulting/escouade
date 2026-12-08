@@ -2,16 +2,29 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { TAB_TURN_WINDOW_MS } from "@openbot/shared/file-d-attente";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
+import {
+  EmptyTurnError,
+  TurnStoppedError,
+  TurnTimedOutError,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, like, sql } from "drizzle-orm";
+import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import { createApprovalQuestions } from "../src/approvals/questions";
-import { createFileDAttente } from "../src/channels/file-d-attente";
+import {
+  createFileDAttente,
+  MAX_SERVER_ATTEMPTS,
+  recordTurnState,
+} from "../src/channels/file-d-attente";
 import {
   answersFromQueue,
   channelBotOf,
   createFileServeur,
   type FileServeurDeps,
-  MAX_SERVER_ATTEMPTS,
   type QueueTurn,
+  queueTurn,
 } from "../src/channels/file-d-attente-serveur";
 import { createDatabase } from "../src/db/client";
 import {
@@ -30,8 +43,10 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
  * Escouade (#427) : le serveur prend les messages que personne n'a pris, 30 secondes après la fin du
- * tour, une seule fois même à deux balayages ; il les rend quand le tour échoue ; ils répondent à la
- * question sur laquelle le tour a fini ; et ce qui reste d'un onglet fermé s'efface ou revient.
+ * tour (ou la fin de la fenêtre d'un onglet disparu), une seule fois même à deux balayages ; un tour
+ * qui a eu lieu ne repart pas, quelle qu'en soit l'issue ; il les rend quand le tour échoue avant
+ * d'entrer dans le fil ; ils répondent à la question sur laquelle le tour a fini ; rien ne part au
+ * nom d'une personne écartée ; et ce qui reste d'un onglet fermé s'efface ou revient.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -97,7 +112,7 @@ async function endedAgo(threadId: string, seconds: number) {
   await database
     .update(channelThreads)
     .set({
-      turnStartedAt: null,
+      workingUntil: null,
       turnEndedAt: sql`now() - make_interval(secs => ${seconds})`,
     })
     .where(eq(channelThreads.threadId, threadId));
@@ -122,10 +137,62 @@ function serveur(overrides: Partial<FileServeurDeps> = {}) {
     runTurn: async (turn) => {
       turns.push(turn);
     },
+    ecart: async () => null,
     log: () => undefined,
     ...overrides,
   });
   return { drain, file, turns };
+}
+
+/** Un passage, et la fin des tours qu'il a lancés : le passage ne les attend pas. */
+async function passe(
+  drain: ReturnType<typeof serveur>["drain"],
+): Promise<number> {
+  const started = await drain.pass();
+  await drain.idle();
+  return started;
+}
+
+/** Attend qu'une condition tienne, une seconde au plus. */
+async function until(condition: () => boolean) {
+  for (let n = 0; n < 200 && !condition(); n++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+/**
+ * Le vrai tour de la file (`queueTurn`), dont le lanceur écrit le message dans l'historique du fil,
+ * comme un tour qui a commencé, puis finit sur `error`.
+ */
+function entersThenEnds(error: Error) {
+  const said: string[] = [];
+  const runTurn = queueTurn({
+    channels: {
+      recordActivity: async (_actor, _channelId, activity) => {
+        said.push(activity.text ?? "");
+      },
+      signalBusy: (threadId, busy) => recordTurnState(database, threadId, busy),
+    },
+    actorFor: async (id) => ({ id, role: "user" }) as never,
+    runner: (async (input: {
+      threadId: string;
+      userMessage: { id: string; content: unknown };
+    }) => {
+      await database
+        .update(localThreads)
+        .set({
+          messages: [
+            {
+              id: input.userMessage.id,
+              role: "user",
+              content: input.userMessage.content,
+            },
+          ],
+        })
+        .where(eq(localThreads.id, input.threadId));
+      throw error;
+    }) as unknown as LanceurDesReprises,
+  });
+  return { runTurn, said };
 }
 
 const queued = async (threadId: string) =>
@@ -150,11 +217,11 @@ describe("le serveur prend ce que personne n'a pris", () => {
     await file.add(c.userId, c.channelId, words(c.threadId, "Second"));
 
     await endedAgo(c.threadId, 10);
-    expect(await drain.pass()).toBe(0);
+    expect(await passe(drain)).toBe(0);
     expect(turns).toEqual([]);
 
     await endedAgo(c.threadId, 31);
-    expect(await drain.pass()).toBe(1);
+    expect(await passe(drain)).toBe(1);
     expect(turns).toHaveLength(1);
     expect(turns[0]).toMatchObject({
       ownerUserId: c.userId,
@@ -176,15 +243,118 @@ describe("le serveur prend ce que personne n'a pris", () => {
     await endedAgo(c.threadId, 120);
     // Une exécution tourne dans ce processus.
     const busyHere = serveur({ running: () => true });
-    expect(await busyHere.drain.pass()).toBe(0);
+    expect(await passe(busyHere.drain)).toBe(0);
     // Un tour a commencé et n'a pas fini, sur un autre réplica ou entre deux exécutions.
-    await database
-      .update(channelThreads)
-      .set({ turnStartedAt: sql`now()` })
-      .where(eq(channelThreads.threadId, c.threadId));
+    await recordTurnState(database, c.threadId, true);
     const elsewhere = serveur();
-    expect(await elsewhere.drain.pass()).toBe(0);
+    expect(await passe(elsewhere.drain)).toBe(0);
     expect(elsewhere.turns).toEqual([]);
+  });
+
+  test("un fil remis au travail entre le choix et la prise n'est pas pris", async () => {
+    const c = await conversation();
+    const { drain, file } = serveur();
+    await file.add(c.userId, c.channelId, words(c.threadId, "Pas encore"));
+    await endedAgo(c.threadId, 31);
+    const thread = (await drain.due()).find(
+      (due) => due.threadId === c.threadId,
+    );
+    expect(thread).toBeDefined();
+    // Un tour part, sur ce réplica ou un autre, avant que le serveur ne prenne.
+    await recordTurnState(database, c.threadId, true);
+    expect(
+      await file.take(thread as NonNullable<typeof thread>, { server: true }),
+    ).toBeNull();
+    expect((await queued(c.threadId))[0]?.state).toBe("pending");
+  });
+
+  test("un onglet fermé en plein tour : la file part 30 secondes après la fin de sa fenêtre, sans « a fini »", async () => {
+    const c = await conversation();
+    const { drain, file, turns } = serveur();
+    await recordTurnState(database, c.threadId, true, TAB_TURN_WINDOW_MS);
+    await file.add(c.userId, c.channelId, words(c.threadId, "Pendant"));
+    await database
+      .update(queuedMessages)
+      .set({
+        createdAt: sql`${queuedMessages.createdAt} - interval '10 minutes'`,
+      })
+      .where(eq(queuedMessages.threadId, c.threadId));
+    // La fenêtre est ouverte : le tour de l'onglet tient la file.
+    expect(await passe(drain)).toBe(0);
+    // Plus de battement : la fenêtre est passée depuis 10 secondes. Un onglet rechargé a encore la main.
+    const windowEnded = (seconds: number) =>
+      database
+        .update(channelThreads)
+        .set({
+          workingUntil: sql`now() - make_interval(secs => ${seconds})`,
+        })
+        .where(eq(channelThreads.threadId, c.threadId));
+    await windowEnded(10);
+    expect(await passe(drain)).toBe(0);
+    await windowEnded(31);
+    expect(await passe(drain)).toBe(1);
+    expect(turns.map((turn) => turn.text)).toEqual(["Pendant"]);
+  });
+
+  test("un long tour ne retient pas les autres fils : le passage n'attend pas les tours", async () => {
+    const first = await conversation();
+    const second = await conversation();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running: string[] = [];
+    const { drain, file } = serveur({
+      runTurn: async (turn) => {
+        running.push(turn.threadId);
+        await gate;
+      },
+    });
+    await file.add(first.userId, first.channelId, words(first.threadId, "A"));
+    await file.add(
+      second.userId,
+      second.channelId,
+      words(second.threadId, "B"),
+    );
+    await endedAgo(first.threadId, 31);
+    await endedAgo(second.threadId, 31);
+    expect(await drain.pass()).toBe(2);
+    await until(() => running.length === 2);
+    expect([...running].sort()).toEqual(
+      [first.threadId, second.threadId].sort(),
+    );
+    release();
+    await drain.idle();
+    expect(await queued(first.threadId)).toEqual([]);
+    expect(await queued(second.threadId)).toEqual([]);
+  });
+
+  test("l'arrêt du serveur : le tour lancé le reçoit, et le passage ne lance plus rien", async () => {
+    const first = await conversation();
+    const second = await conversation();
+    const stop = new AbortController();
+    const { drain, file, turns } = serveur();
+    await file.add(
+      first.userId,
+      first.channelId,
+      words(first.threadId, "Avant"),
+    );
+    await endedAgo(first.threadId, 31);
+    await drain.pass(stop.signal);
+    await drain.idle();
+    const launched = turns.find((turn) => turn.threadId === first.threadId);
+    expect(launched?.signal).toBe(stop.signal);
+    stop.abort();
+    await file.add(
+      second.userId,
+      second.channelId,
+      words(second.threadId, "Après"),
+    );
+    await endedAgo(second.threadId, 31);
+    expect(await drain.pass(stop.signal)).toBe(0);
+    expect((await queued(second.threadId)).map((row) => row.state)).toEqual([
+      "pending",
+    ]);
   });
 
   test("deux balayages en même temps : un seul tour", async () => {
@@ -193,7 +363,7 @@ describe("le serveur prend ce que personne n'a pris", () => {
     const second = serveur();
     await first.file.add(c.userId, c.channelId, words(c.threadId, "Une fois"));
     await endedAgo(c.threadId, 31);
-    await Promise.all([first.drain.pass(), second.drain.pass()]);
+    await Promise.all([passe(first.drain), passe(second.drain)]);
     expect(first.turns.length + second.turns.length).toBe(1);
   });
 
@@ -207,7 +377,7 @@ describe("le serveur prend ce que personne n'a pris", () => {
     await file.add(c.userId, c.channelId, words(c.threadId, "Un"));
     await file.add(c.userId, c.channelId, words(c.threadId, "Deux"));
     await endedAgo(c.threadId, 31);
-    await drain.pass();
+    await passe(drain);
     const back = await queued(c.threadId);
     expect(
       back.map((row) => [row.text, row.state, row.serverAttempts]),
@@ -215,27 +385,104 @@ describe("le serveur prend ce que personne n'a pris", () => {
       ["Un", "pending", 1],
       ["Deux", "pending", 1],
     ]);
-    for (let n = 1; n < MAX_SERVER_ATTEMPTS + 2; n++) await drain.pass();
+    for (let n = 1; n < MAX_SERVER_ATTEMPTS + 2; n++) await passe(drain);
     expect((await queued(c.threadId)).map((row) => row.serverAttempts)).toEqual(
       [MAX_SERVER_ATTEMPTS, MAX_SERVER_ATTEMPTS],
     );
-    // Toujours affichés, et la personne les prend elle-même.
-    expect((await file.list(c.userId, c.channelId)).messages).toHaveLength(2);
-    expect(await file.claim(c.userId, c.channelId)).not.toBeNull();
+    // Un message arrivé ensuite ne part pas avant eux : le serveur ne prend plus rien de ce fil.
+    await file.add(c.userId, c.channelId, words(c.threadId, "Trois"));
+    await endedAgo(c.threadId, 31);
+    expect(await passe(drain)).toBe(0);
+    // Toujours affichés, et la personne les prend elle-même, dans l'ordre.
+    expect((await file.list(c.userId, c.channelId)).messages).toHaveLength(3);
+    expect(
+      (await file.claim(c.userId, c.channelId))?.messages.map(
+        (message) => message.text,
+      ),
+    ).toEqual(["Un", "Deux", "Trois"]);
   });
 
-  test("un tour refusé parce qu'un autre tourne ne compte pas comme un essai", async () => {
+  test.each([
+    [
+      "une validation demandée",
+      new HeadlessToolSuspension("J'attends votre validation.", {
+        kind: "approval",
+        requestId: "a1",
+      }),
+    ],
+    [
+      "une question",
+      new Error(
+        "The turn stopped to ask a question, and a routine has nobody to ask.",
+      ),
+    ],
+    ["un arrêt", new TurnStoppedError("The turn was stopped.", "person")],
+    [
+      "une échéance",
+      new TurnTimedOutError("The routine's turn was stopped after 300s."),
+    ],
+    ["un tour vide", new EmptyTurnError()],
+    [
+      "une erreur du modèle après le départ",
+      new Error("Le fournisseur ne répond pas."),
+    ],
+  ])(
+    "un tour fini sur %s a eu lieu : la file s'efface, et rien ne repart",
+    async (_issue, error) => {
+      const c = await conversation();
+      const { runTurn, said } = entersThenEnds(error);
+      const { drain, file } = serveur({ runTurn });
+      await file.add(c.userId, c.channelId, words(c.threadId, "Fais-le"));
+      await endedAgo(c.threadId, 31);
+      expect(await passe(drain)).toBe(1);
+      expect(await queued(c.threadId)).toEqual([]);
+      // Une validation demandée est dite dans la conversation, comme pour les autres tours sans navigateur.
+      expect(said.includes(error.message)).toBe(
+        error instanceof HeadlessToolSuspension,
+      );
+      await endedAgo(c.threadId, 31);
+      expect(await passe(drain)).toBe(0);
+    },
+  );
+
+  test("une personne écartée : rien ne part en son nom, et ses messages l'attendent", async () => {
     const c = await conversation();
-    const busy = new Error("La conversation est déjà en cours.");
-    busy.name = "ThreadBusyError";
-    const { drain, file } = serveur({
-      runTurn: async () => {
-        throw busy;
+    const { drain, file, turns } = serveur({
+      ecart: async () => "person_removed",
+    });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Encore moi"));
+    await endedAgo(c.threadId, 31);
+    expect(await passe(drain)).toBe(0);
+    expect(turns).toEqual([]);
+    expect(
+      (await queued(c.threadId)).map((row) => [row.state, row.serverAttempts]),
+    ).toEqual([["pending", MAX_SERVER_ATTEMPTS]]);
+  });
+
+  test("une vérification de la personne illisible ne laisse rien partir, et le passage suivant relit", async () => {
+    const c = await conversation();
+    const { drain, file, turns } = serveur({
+      ecart: async () => {
+        throw new Error("La base ne répond pas.");
       },
     });
     await file.add(c.userId, c.channelId, words(c.threadId, "Plus tard"));
     await endedAgo(c.threadId, 31);
-    await drain.pass();
+    expect(await passe(drain)).toBe(0);
+    expect(turns).toEqual([]);
+    expect((await queued(c.threadId))[0]?.serverAttempts).toBe(0);
+  });
+
+  test("un tour refusé parce qu'un autre tourne ne compte pas comme un essai", async () => {
+    const c = await conversation();
+    const { drain, file } = serveur({
+      runTurn: async (turn) => {
+        throw new ThreadBusyError(turn.threadId);
+      },
+    });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Plus tard"));
+    await endedAgo(c.threadId, 31);
+    await passe(drain);
     expect((await queued(c.threadId))[0]?.serverAttempts).toBe(0);
   });
 
@@ -266,7 +513,7 @@ describe("le serveur prend ce que personne n'a pris", () => {
       attachmentIds: [note?.id as string],
     });
     await endedAgo(c.threadId, 31);
-    await drain.pass();
+    await passe(drain);
     expect(turns[0]?.content).toEqual([
       { type: "text", text: "/resumer Lis ceci" },
       {
@@ -282,7 +529,7 @@ describe("le serveur prend ce que personne n'a pris", () => {
     const { drain, file, turns } = serveur();
     await file.add(c.userId, c.channelId, words(c.threadId, "Pour l'externe"));
     await endedAgo(c.threadId, 31);
-    await drain.pass();
+    await passe(drain);
     expect(turns.map((turn) => turn.agentId)).toEqual([c.agentId]);
   });
 });
@@ -320,7 +567,7 @@ describe("après un tour fini sur une question", () => {
     );
     await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
     await endedAgo(c.threadId, 31);
-    await drain.pass();
+    await passe(drain);
     expect(turns).toHaveLength(1);
     expect(turns[0]?.content).toBe(
       "In response to your question: Quel dossier ?\n\nLe second",
@@ -342,7 +589,7 @@ describe("après un tour fini sur une question", () => {
     );
     await file.add(c.userId, c.channelId, words(c.threadId, "Le premier"));
     await endedAgo(c.threadId, 31);
-    expect(await drain.pass()).toBe(1);
+    expect(await passe(drain)).toBe(1);
     expect(turns).toEqual([]);
     const [response] = await database
       .select({ payload: workItems.payload })
@@ -391,11 +638,33 @@ describe("ce qui reste d'un onglet fermé", () => {
       .update(queuedMessages)
       .set({ claimedAt: sql`now() - interval '3 minutes'` })
       .where(eq(queuedMessages.threadId, c.threadId));
-    await database
-      .update(channelThreads)
-      .set({ turnStartedAt: sql`now()` })
-      .where(eq(channelThreads.threadId, c.threadId));
+    // Le battement de l'onglet tient son tour au travail, au-delà de la durée d'une prise oubliée.
+    await recordTurnState(database, c.threadId, true, TAB_TURN_WINDOW_MS);
     await serveur().drain.tidy();
     expect((await queued(c.threadId))[0]?.state).toBe("sent");
+  });
+
+  test("onglet fermé, son run continue ici : la prise reste prise, puis s'efface quand le message est dans le fil", async () => {
+    const c = await conversation();
+    const file = createFileDAttente({ database });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Toujours là"));
+    const claimed = await file.claim(c.userId, c.channelId);
+    await database
+      .update(queuedMessages)
+      .set({ claimedAt: sql`now() - interval '3 minutes'` })
+      .where(eq(queuedMessages.threadId, c.threadId));
+    // Plus de battement, mais le run tourne dans ce processus.
+    await serveur({
+      running: (threadId) => threadId === c.threadId,
+    }).drain.tidy();
+    expect((await queued(c.threadId))[0]?.state).toBe("sent");
+    // Fini : son message est dans la mémoire du runner, pas encore en base.
+    const ended = createFileDAttente({
+      database,
+      inMemory: (threadId, messageId) =>
+        threadId === c.threadId && messageId === claimed?.messageId,
+    });
+    await serveur({ file: ended }).drain.tidy();
+    expect(await queued(c.threadId)).toEqual([]);
   });
 });

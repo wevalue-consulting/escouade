@@ -225,10 +225,23 @@ reprise après une validation ou une réponse à une question, y compris entre d
 - **Il part à la fin du tour, en un seul message.** Plusieurs messages en attente partent ensemble,
   dans l'ordre où vous les avez écrits, avec leurs pièces jointes et leurs compétences `/`. Ils ne
   partent qu'une fois, même si la conversation est ouverte dans deux onglets.
-- **Sans page ouverte**, le serveur les envoie lui-même 30 secondes après la fin du tour, avec les
-  mêmes contrôles que pour une tâche programmée : un collègue IA en pause, ou un budget atteint, ne
-  les reçoit pas. Si l'envoi échoue, ils reviennent en attente, à leur place ; après trois échecs,
-  le serveur ne réessaie plus, et ils partent quand vous rouvrez la conversation.
+- **Sans page ouverte**, le serveur les envoie lui-même 30 secondes après la fin du tour, en votre
+  nom. Le tour passe les mêmes contrôles qu'un tour lancé sans navigateur : un collègue IA en pause,
+  un accès retiré (droit d'utiliser les collègues IA, modèle autorisé) ou un budget atteint ne les
+  reçoit pas. Rien ne part au nom d'une personne écartée : ses messages l'attendent. Si l'envoi
+  échoue, ils reviennent en attente, à leur place ; après trois échecs, le serveur ne réessaie plus,
+  et ils partent quand vous rouvrez la conversation. Tant qu'un message attend ainsi, le serveur
+  n'envoie rien de plus récent avant lui.
+- **Une page rechargée ou fermée en plein tour** ne retient pas vos messages : la page redit au
+  serveur, toutes les 30 secondes, que son tour continue. Sans nouvelles d'elle pendant 2 minutes,
+  le serveur tient ce tour pour fini, et vos messages partent 30 secondes plus tard si aucune page
+  ouverte ne les a pris.
+- **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
+  renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
+  met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
+- **Un tour qui a eu lieu ne repart pas.** S'il s'est arrêté sur une validation à donner, une
+  question, un arrêt, une échéance ou une erreur du modèle, vos messages sont déjà dans la
+  conversation : ils n'y sont pas envoyés une seconde fois.
 - **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
   une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
   conversation.
@@ -241,6 +254,10 @@ Un message en attente est effacé du serveur dès qu'il est dans la conversation
 retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
 conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend comme avant, dans
 la conversation de groupe.
+
+**Limite connue** : si un second collègue IA rejoint la conversation pendant que des messages y
+attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation et
+partent avec elle quand elle est supprimée.
 
 ### Hors ligne
 

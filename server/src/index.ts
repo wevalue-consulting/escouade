@@ -1779,6 +1779,13 @@ const runsInThisProcess = (threadId: string) =>
 const fileDAttente = createFileDAttente({
   database,
   running: runsInThisProcess,
+  // Un run fini est dans la mémoire du runner avant que son instantané soit écrit en base.
+  inMemory: (threadId, messageId) =>
+    durableRunner
+      .peekThread(threadId)
+      ?.messages.some(
+        (message) => (message as { id?: unknown }).id === messageId,
+      ) === true,
 });
 
 /*
@@ -2797,9 +2804,13 @@ const fileServeur = createFileServeur({
     actorFor,
     runner: approvalContinuationRunner,
   }),
+  // Escouade (#645) : rien ne part au nom d'une personne écartée.
+  ecart: ecartDeLaPersonne,
 });
+// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
+const queueStop = new AbortController();
 const queueSweep = repeatAfterEach(async () => {
-  await fileServeur.pass().catch((error) =>
+  await fileServeur.pass(queueStop.signal).catch((error) =>
     console.error(
       JSON.stringify({
         type: "queue-sweep-failed",
@@ -3551,6 +3562,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     personResponseSweep.stop();
     groupSweep.stop();
     queueSweep.stop();
+    queueStop.abort();
     groupTurnReaper.stop();
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();

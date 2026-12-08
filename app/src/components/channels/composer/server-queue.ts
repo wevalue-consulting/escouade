@@ -6,6 +6,7 @@ import {
   messagesReunis,
   type QueuedAttachmentWire,
   type QueuedMessageWire,
+  TAB_TURN_HEARTBEAT_MS,
 } from "@openbot/shared/file-d-attente";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { attachmentUrl, classifyAttachment } from "@/lib/channels/attachments";
@@ -38,8 +39,8 @@ export type ServerQueue = {
   working: boolean;
   /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
   add: (draft: ComposerDraft) => Promise<void>;
-  /** **Retirer**, tant qu'il attend. */
-  remove: (id: string) => void;
+  /** **Retirer**, tant qu'il attend. Lève s'il est parti entre-temps, refus que l'écran dit. */
+  remove: (id: string) => Promise<void>;
   /** Prend ce qui attend pour un seul tour, ou rien. */
   claim: () => Promise<ServerClaim | null>;
   /** Le tour de la prise est parti (`true`) ou a échoué : la prise s'efface ou revient en file. */
@@ -47,6 +48,26 @@ export type ServerQueue = {
 };
 
 export type ServerClaim = { messageId: string; draft: ComposerDraft };
+
+/**
+ * Le battement du tour de cet onglet, du premier tour au dernier (`channel-chat.tsx`, `takeTurn`) :
+ * `beat` toutes les {@link TAB_TURN_HEARTBEAT_MS}. Le serveur tient le fil « au travail » tant
+ * qu'il l'entend ; un onglet rechargé ou fermé en plein tour se tait, et la file part sans lui. Rend
+ * l'arrêt du battement.
+ */
+export function beatTurn(
+  beat: () => void,
+  timers: {
+    every: (run: () => void, ms: number) => unknown;
+    stop: (handle: unknown) => void;
+  } = {
+    every: (run, ms) => setInterval(run, ms),
+    stop: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+  },
+): () => void {
+  const handle = timers.every(beat, TAB_TURN_HEARTBEAT_MS);
+  return () => timers.stop(handle);
+}
 
 /** Une pièce jointe gardée, sous la forme que la zone de saisie lui donne après l'envoi. */
 export function queuedAttachment(file: QueuedAttachmentWire): Attachment {
@@ -131,7 +152,9 @@ export function useServerQueue(
         }),
       });
     },
-    remove: (id) => remove.mutate({ channelId, id }),
+    remove: async (id) => {
+      await remove.mutateAsync({ channelId, id });
+    },
     claim: async () => {
       const claimed = await claimQueue(channelId);
       return claimed

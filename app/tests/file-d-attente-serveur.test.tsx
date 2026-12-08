@@ -3,6 +3,14 @@
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TAB_TURN_HEARTBEAT_MS } from "@openbot/shared/file-d-attente";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import {
   act,
   cleanup,
@@ -14,6 +22,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
 import type { QueuedMessage } from "@/components/channels/composer/queue";
 import {
+  beatTurn,
   claimedDraft,
   queuedAttachment,
   type ServerClaim,
@@ -21,6 +30,12 @@ import {
 } from "@/components/channels/composer/server-queue";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import {
+  channelKeys,
+  channelQueueQueryOptions,
+  QUEUE_REREAD_WHILE_WORKING_MS,
+} from "@/lib/channels/queries";
+import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -32,6 +47,10 @@ import { settleReactWork } from "./settle-react-work";
  * après un rechargement, un changement de conversation, ou depuis un autre appareil), **Retirer**
  * le retire du serveur, et l'onglet prend ce qui attend à la fin du tour, en un seul message, sous
  * l'identifiant de la prise.
+ *
+ * Et ce qui tient sans l'onglet : son tour bat tant qu'il dure (le serveur oublie un onglet qui se
+ * tait), l'écran relit la file tant qu'un tour tourne et au retour de la WebSocket, et après un envoi
+ * raté, ce que la personne écrit se met derrière ce qui attend au lieu de partir avant.
  */
 
 const NativeResponse = globalThis.Response;
@@ -89,7 +108,7 @@ function fakeQueue(overrides: Partial<ServerQueue> = {}) {
     add: async (draft) => {
       calls.added.push(draft);
     },
-    remove: (id) => {
+    remove: async (id) => {
       calls.removed.push(id);
     },
     claim: async () => {
@@ -333,4 +352,216 @@ test("une pièce jointe gardée reprend la forme que la zone de saisie lui donne
     status: "ready",
     metadata: { attachmentId: FILE.id, filename: "note.pdf" },
   });
+});
+
+test("après un envoi raté, ce que la personne écrit se met derrière ce qui attend, et tout repart dans l'ordre", async () => {
+  let claims = 0;
+  let fail = true;
+  const sent: ComposerDraft[] = [];
+  const { queue, calls, finished } = fakeQueue({
+    messages: [waiting("q1", "Raté")],
+    claim: async () => {
+      claims += 1;
+      const messageId = `prise-${claims}`;
+      return { messageId, draft: claimedDraft({ messageId, messages: [] }) };
+    },
+  });
+  const view = (current: ServerQueue) => (
+    <ConversationView
+      channelId="c1"
+      messages={[]}
+      onSubmit={async (draft) => {
+        if (fail) throw new Error("Le serveur ne répond pas.");
+        sent.push(draft);
+      }}
+      queueWhileBusy
+      serverQueue={current}
+    />
+  );
+  const { container, rerender } = render(view(queue));
+  await waitFor(() => expect(finished).toEqual([["prise-1", false]]));
+  fail = false;
+  // Aucun tour : sans la file, ce message partirait seul, avant « Raté ».
+  await type(container, "Je relance");
+  await waitFor(() => expect(calls.added).toHaveLength(1));
+  expect(calls.added[0]?.text).toBe("Je relance");
+  expect(sent).toHaveLength(0);
+  // Le serveur le garde derrière ; la relecture le montre, et l'onglet reprend tout.
+  rerender(
+    view({
+      ...queue,
+      messages: [waiting("q1", "Raté"), waiting("q2", "Je relance")],
+    }),
+  );
+  await waitFor(() =>
+    expect(finished).toEqual([
+      ["prise-1", false],
+      ["prise-2", true],
+    ]),
+  );
+  expect(sent).toHaveLength(1);
+});
+
+test("Retirer un message déjà parti : le refus du serveur est dit", async () => {
+  const { queue } = fakeQueue({
+    working: true,
+    messages: [waiting("q1", "Parti entre-temps")],
+    remove: async () => {
+      throw new Error("Ce message est déjà parti.");
+    },
+  });
+  const { container, getAllByRole } = render(
+    <ConversationView
+      channelId="c1"
+      messages={[]}
+      onSubmit={() => {}}
+      queueWhileBusy
+      serverQueue={queue}
+    />,
+  );
+  const [first] = getAllByRole("button", { name: /Retirer|Remove/ });
+  fireEvent.click(first as HTMLElement);
+  await waitFor(() =>
+    expect(
+      Array.from(container.querySelectorAll('[role="alert"]')).map(
+        (alert) => alert.textContent,
+      ),
+    ).toContain("Ce message est déjà parti."),
+  );
+});
+
+test("un refus dit pendant un tour s'efface quand le tour finit", async () => {
+  const { queue } = fakeQueue({
+    add: async () => {
+      throw new Error("10 messages attendent déjà.");
+    },
+  });
+  const view = (pending: boolean) => (
+    <ConversationView
+      channelId="c1"
+      messages={[]}
+      onSubmit={() => {}}
+      pending={pending}
+      queueWhileBusy
+      serverQueue={queue}
+    />
+  );
+  const { container, rerender } = render(view(true));
+  await type(container, "Encore un");
+  const alerts = () =>
+    Array.from(container.querySelectorAll('[role="alert"]')).map(
+      (alert) => alert.textContent,
+    );
+  await waitFor(() =>
+    expect(alerts()).toContain("10 messages attendent déjà."),
+  );
+  rerender(view(false));
+  await waitFor(() =>
+    expect(alerts()).not.toContain("10 messages attendent déjà."),
+  );
+});
+
+test("le tour de l'onglet bat toutes les 30 secondes jusqu'à ce qu'on l'arrête", () => {
+  const timers: { run?: () => void; ms?: number; stopped: unknown[] } = {
+    stopped: [],
+  };
+  let beats = 0;
+  const stop = beatTurn(
+    () => {
+      beats += 1;
+    },
+    {
+      every: (run, ms) => {
+        timers.run = run;
+        timers.ms = ms;
+        return "minuteur";
+      },
+      stop: (handle) => {
+        timers.stopped.push(handle);
+      },
+    },
+  );
+  expect(timers.ms).toBe(TAB_TURN_HEARTBEAT_MS);
+  expect(TAB_TURN_HEARTBEAT_MS).toBe(30_000);
+  timers.run?.();
+  timers.run?.();
+  expect(beats).toBe(2);
+  expect(timers.stopped).toEqual([]);
+  stop();
+  expect(timers.stopped).toEqual(["minuteur"]);
+});
+
+test("l'écran relit la file tant que le serveur sait un tour en cours, et pas au-delà", () => {
+  const interval = channelQueueQueryOptions("c1").refetchInterval;
+  if (typeof interval !== "function") throw new Error("relecture fixe");
+  const at = (working: boolean | undefined) =>
+    interval({
+      state: {
+        data: working === undefined ? undefined : { messages: [], working },
+      },
+    } as Parameters<typeof interval>[0]);
+  expect(at(true)).toBe(QUEUE_REREAD_WHILE_WORKING_MS);
+  // Moins que les 30 secondes après lesquelles le serveur prendrait la file à la place de l'onglet.
+  expect(QUEUE_REREAD_WHILE_WORKING_MS).toBeLessThan(30_000);
+  expect(at(false)).toBe(false);
+  expect(at(undefined)).toBe(false);
+});
+
+/** La WebSocket du navigateur, tenue pour que le test parle à la place du serveur. */
+class SocketDuServeur {
+  static ouvertes: SocketDuServeur[] = [];
+  readyState = 1;
+  onopen: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  constructor(readonly url: string | URL) {
+    SocketDuServeur.ouvertes.push(this);
+  }
+  close() {}
+  send() {}
+  dit(event: unknown) {
+    this.onmessage?.(
+      new MessageEvent("message", { data: JSON.stringify(event) }),
+    );
+  }
+}
+
+test("au retour de la WebSocket, et sur une resynchronisation, l'écran relit la file", async () => {
+  const originalSocket = globalThis.WebSocket;
+  SocketDuServeur.ouvertes = [];
+  globalThis.WebSocket = SocketDuServeur as unknown as typeof WebSocket;
+  try {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const key = channelKeys.queue("c1");
+    const relue = () => queryClient.getQueryState(key)?.isInvalidated;
+    queryClient.setQueryData(key, { messages: [], working: true });
+    function Page() {
+      useChannelEvents();
+      return null;
+    }
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Page }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(SocketDuServeur.ouvertes).toHaveLength(1));
+    const socket = SocketDuServeur.ouvertes[0] as SocketDuServeur;
+    expect(relue()).toBe(false);
+    act(() => socket.onopen?.(new Event("open")));
+    expect(relue()).toBe(true);
+
+    queryClient.setQueryData(key, { messages: [], working: true });
+    expect(relue()).toBe(false);
+    act(() => socket.dit({ resync: true }));
+    expect(relue()).toBe(true);
+  } finally {
+    globalThis.WebSocket = originalSocket;
+  }
 });

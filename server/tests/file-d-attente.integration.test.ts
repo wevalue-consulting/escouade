@@ -2,10 +2,15 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { MAX_QUEUED_PER_THREAD } from "@openbot/shared/file-d-attente";
-import { eq } from "drizzle-orm";
+import {
+  MAX_QUEUED_PER_THREAD,
+  TAB_TURN_WINDOW_MS,
+} from "@openbot/shared/file-d-attente";
+import { eq, inArray, sql } from "drizzle-orm";
+import { cullStagedAttachments } from "../scripts/cull-staged-attachments";
 import {
   createFileDAttente,
+  MAX_SERVER_ATTEMPTS,
   QueueRefusedError,
   recordTurnState,
 } from "../src/channels/file-d-attente";
@@ -17,6 +22,7 @@ import {
   channelMemberships,
   channels,
   channelThreads,
+  localThreads,
   queuedMessages,
   users,
 } from "../src/db/schema";
@@ -34,7 +40,11 @@ const createdUsers: string[] = [];
 const createdChannels: string[] = [];
 const createdAgents: string[] = [];
 
+const createdThreads: string[] = [];
+
 afterEach(async () => {
+  for (const threadId of createdThreads.splice(0))
+    await database.delete(localThreads).where(eq(localThreads.id, threadId));
   for (const channelId of createdChannels.splice(0))
     await database.delete(channels).where(eq(channels.id, channelId));
   for (const agentId of createdAgents.splice(0))
@@ -114,6 +124,26 @@ const input = (
   commandIds: extra.commandIds ?? [],
   attachmentIds: extra.attachmentIds ?? [],
 });
+
+/** L'historique enregistré du fil, avec ces messages : un tour qui y est entré. */
+async function history(threadId: string, ownerId: string, ids: string[]) {
+  await database.insert(localThreads).values({
+    id: threadId,
+    ownerId,
+    agentId: "bot",
+    messages: ids.map((id) => ({ id, role: "user", content: "Parti" })),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  createdThreads.push(threadId);
+}
+
+const rows = async (threadId: string) =>
+  database
+    .select()
+    .from(queuedMessages)
+    .where(eq(queuedMessages.threadId, threadId))
+    .orderBy(queuedMessages.createdAt);
 
 async function refusal(promise: Promise<unknown>) {
   try {
@@ -355,12 +385,114 @@ describe("la file des messages, en base", () => {
     await file.add(owner, channelId, input(threadId, "Arrivé pendant le tour"));
     await file.release(owner, channelId, claimed?.messageId as string);
 
+    // Rendus par l'onglet, ils attendent la personne : le serveur ne les reprend pas.
+    expect(
+      (await rows(threadId)).map((row) => [row.text, row.serverAttempts]),
+    ).toEqual([
+      ["Premier", MAX_SERVER_ATTEMPTS],
+      ["Deuxième", MAX_SERVER_ATTEMPTS],
+      ["Arrivé pendant le tour", 0],
+    ]);
+    expect(
+      await file.take({ channelId, threadId, userId: owner }, { server: true }),
+    ).toBeNull();
+    // La personne, elle, les reprend tous, dans l'ordre.
     const again = await file.claim(owner, channelId);
     expect(again?.messages.map((message) => message.text)).toEqual([
       "Premier",
       "Deuxième",
       "Arrivé pendant le tour",
     ]);
+  });
+
+  test("un envoi raté dont le message est entré dans le fil : la prise s'efface, rien ne repart", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    await file.add(owner, channelId, input(threadId, "Parti, puis raté"));
+    const claimed = await file.claim(owner, channelId);
+    // Le run a commencé, puis a échoué : le message est dans l'historique.
+    await history(threadId, owner, [claimed?.messageId as string]);
+    await file.release(owner, channelId, claimed?.messageId as string);
+    expect(await rows(threadId)).toEqual([]);
+  });
+
+  test("le battement garde au travail le tour d'un onglet, et ne remet pas au travail un tour fini", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    const workingFor = async () => {
+      const [row] = await database
+        .select({
+          longer: sql<boolean>`${channelThreads.workingUntil} > now() + interval '1 minute'`,
+          until: channelThreads.workingUntil,
+        })
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId));
+      return row;
+    };
+    await recordTurnState(database, threadId, true, TAB_TURN_WINDOW_MS);
+    // Le dernier battement est presque passé.
+    await database
+      .update(channelThreads)
+      .set({ workingUntil: sql`now() + interval '5 seconds'` })
+      .where(eq(channelThreads.threadId, threadId));
+    expect((await workingFor())?.longer).toBe(false);
+    await file.alive(owner, channelId);
+    expect((await workingFor())?.longer).toBe(true);
+    // « A fini » est arrivé ; un battement en route ne remet pas le fil au travail.
+    await recordTurnState(database, threadId, false);
+    await file.alive(owner, channelId);
+    expect((await workingFor())?.until).toBeNull();
+    expect((await file.list(owner, channelId)).working).toBe(false);
+  });
+
+  test("un onglet fermé en plein tour ne retient la file que le temps de sa fenêtre", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    await recordTurnState(database, threadId, true, TAB_TURN_WINDOW_MS);
+    await file.add(owner, channelId, input(threadId, "Écrit pendant le tour"));
+    expect((await file.list(owner, channelId)).working).toBe(true);
+    expect(await file.claim(owner, channelId)).toBeNull();
+    // Plus de battement depuis la fenêtre : l'onglet a disparu sans dire « a fini ».
+    await database
+      .update(channelThreads)
+      .set({ workingUntil: sql`now() - interval '1 second'` })
+      .where(eq(channelThreads.threadId, threadId));
+    expect((await file.list(owner, channelId)).working).toBe(false);
+    // L'onglet rechargé les prend.
+    expect(
+      (await file.claim(owner, channelId))?.messages.map(
+        (message) => message.text,
+      ),
+    ).toEqual(["Écrit pendant le tour"]);
+  });
+
+  test("les pièces jointes d'un message en attente survivent au nettoyage des pièces jointes jamais envoyées", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const kept = await upload(channelId, owner, "gardee.txt");
+    const forgotten = await upload(channelId, owner, "oubliee.txt");
+    await createFileDAttente({ database }).add(
+      owner,
+      channelId,
+      input(threadId, "Avec un fichier", { attachmentIds: [kept] }),
+    );
+    await database
+      .update(attachments)
+      .set({ createdAt: sql`now() - interval '2 days'` })
+      .where(inArray(attachments.id, [kept, forgotten]));
+    await cullStagedAttachments(database, { olderThanHours: 24 });
+    const left = await database
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(inArray(attachments.id, [kept, forgotten]));
+    expect(left.map((row) => row.id)).toEqual([kept]);
   });
 
   test("une ligne s'efface quand son texte est dans l'historique", async () => {

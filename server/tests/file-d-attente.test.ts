@@ -6,11 +6,15 @@ import {
   MAX_QUEUED_TEXT,
   messagesReunis,
   type QueuedMessageWire,
+  TAB_TURN_WINDOW_MS,
 } from "@openbot/shared/file-d-attente";
 import { personError } from "@openbot/shared/person-messages";
+import { type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import {
+  ABANDONED_TURN_MS,
   createFileDAttenteRoutes,
   type FileDAttente,
   parseQueueInput,
@@ -177,16 +181,32 @@ describe("recordTurnState", () => {
     return { writes, database: database as never };
   }
 
-  test("un tour qui commence pose « travaille »", async () => {
+  /** Les paramètres de l'expression écrite, tels que Postgres les recevra. */
+  const paramsOf = (value: unknown) =>
+    new PgDialect().sqlToQuery(sql`${value as SQL}`).params;
+
+  test("un tour du serveur pose « travaille » jusqu'à son échéance", async () => {
     const { writes, database } = recording();
     await recordTurnState(database, "thread-1", true);
-    expect(Object.keys(writes[0] ?? {})).toEqual(["turnStartedAt"]);
+    expect(Object.keys(writes[0] ?? {})).toEqual(["workingUntil"]);
+    expect(paramsOf(writes[0]?.workingUntil)).toEqual([
+      ABANDONED_TURN_MS / 1000,
+    ]);
+  });
+
+  test("le tour d'un onglet, pour la fenêtre courte que son battement repousse", async () => {
+    const { writes, database } = recording();
+    await recordTurnState(database, "thread-1", true, TAB_TURN_WINDOW_MS);
+    expect(paramsOf(writes[0]?.workingUntil)).toEqual([
+      TAB_TURN_WINDOW_MS / 1000,
+    ]);
+    expect(TAB_TURN_WINDOW_MS).toBeLessThan(ABANDONED_TURN_MS);
   });
 
   test("un tour qui finit le vide et garde l'heure de sa fin", async () => {
     const { writes, database } = recording();
     await recordTurnState(database, "thread-1", false);
-    expect(writes[0]?.turnStartedAt).toBeNull();
+    expect(writes[0]?.workingUntil).toBeNull();
     expect(writes[0]?.turnEndedAt).toBeDefined();
   });
 });
@@ -220,6 +240,7 @@ describe("les routes de la file", () => {
       claim: record("claim", null),
       release: record("release"),
       settle: record("settle"),
+      alive: record("alive"),
       ...overrides,
     } as unknown as FileDAttente;
     const app = new Hono<{ Variables: AppVariables }>();
@@ -322,10 +343,14 @@ describe("les routes de la file", () => {
         )
       ).status,
     ).toBe(204);
+    expect(
+      (await app.request("/api/channels/c1/queue/alive", post({}))).status,
+    ).toBe(204);
     expect(calls).toEqual([
       ["remove", "user-1", "c1", "q1"],
       ["release", "user-1", "c1", "m1"],
       ["settle", "user-1", "c1", "m1"],
+      ["alive", "user-1", "c1"],
     ]);
   });
 

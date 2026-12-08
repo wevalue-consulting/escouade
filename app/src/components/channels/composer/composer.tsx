@@ -204,6 +204,12 @@ export type ComposerProps = {
    * pièces jointes y sont restées.
    */
   onQueueToServer?: (draft: ComposerDraft) => Promise<void>;
+  /**
+   * Escouade (#427) : des messages attendent sur le serveur hors de tout tour (un envoi raté les a
+   * retenus pour la personne). Ce qui est envoyé passe alors par `onQueueToServer` même sans tour,
+   * pour se mettre derrière eux : envoyé seul, il partirait avant eux et l'ordre serait perdu.
+   */
+  queueBehindServer?: boolean;
   /** Stop the Bot mid-answer; while pending, the send button becomes a stop button. */
   onStop?: () => void;
   /**
@@ -407,6 +413,7 @@ export function Composer({
   onSubmit,
   onQueue,
   onQueueToServer,
+  queueBehindServer = false,
   onStop,
   disabled = false,
   onSendHeld,
@@ -1288,7 +1295,7 @@ export function Composer({
        * borrowing them for a parked message would let the first turn lock out every correction
        * typed while it worked — the exact thing this exists to allow.
        */
-      if (isBusy) {
+      if (isBusy || (queueBehindServer && onQueueToServer)) {
         if (onQueueToServer) {
           setValue([]);
           dismissRejections();
@@ -1443,6 +1450,7 @@ export function Composer({
       isBusy,
       onQueue,
       onQueueToServer,
+      queueBehindServer,
       onSendHeld,
       onSubmit,
       releaseStagedRows,

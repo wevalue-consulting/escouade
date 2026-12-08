@@ -1,3 +1,4 @@
+import { TAB_TURN_WINDOW_MS } from "@openbot/shared/file-d-attente";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { isStarterTourAgent } from "@openbot/shared/starter-tour";
@@ -1291,9 +1292,16 @@ export function createChannelStore(
         if (!membership) throw new ChannelNotFoundError(channelId);
 
         await requireWritableGroup(tx, declaredServices, channelId, actor.id);
-        // Escouade (#427) : le tour de l'onglet aussi, pour que la file attende sa fin.
+        // Escouade (#427) : le tour de l'onglet aussi, pour que la file attende sa fin. Pour une
+        // fenêtre courte, que le battement de l'onglet repousse : un onglet fermé en plein tour ne
+        // dit jamais « a fini ».
         if (membership.threadId)
-          await recordTurnState(tx, membership.threadId, busy);
+          await recordTurnState(
+            tx,
+            membership.threadId,
+            busy,
+            TAB_TURN_WINDOW_MS,
+          );
         await announceWork(
           channelId,
           membership.threadId

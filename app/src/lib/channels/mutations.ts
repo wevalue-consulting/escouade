@@ -290,8 +290,10 @@ export async function claimQueue(channelId: string): Promise<ClaimWire | null> {
 }
 
 /**
- * Le tour qui portait la prise a réussi (`settled`) : ses lignes s'effacent ; ou échoué : elles
- * reviennent en attente, à leur place. Sans réponse, le ménage du serveur s'en charge.
+ * Le tour qui portait la prise a réussi (`settled`) : ses lignes s'effacent. Ou il a échoué : entré
+ * dans le fil, son message y est déjà et les lignes s'effacent aussi ; sinon elles reviennent en
+ * attente, à leur place, et attendent la personne (le serveur ne les renvoie pas de lui-même). Sans
+ * réponse, le ménage du serveur s'en charge.
  */
 export async function finishQueueClaim(
   channelId: string,
@@ -301,5 +303,17 @@ export async function finishQueueClaim(
   await tryClient(`${queuePath(channelId)}/${settled ? "settle" : "release"}`, {
     method: "POST",
     body: { messageId },
+  });
+}
+
+/**
+ * Le battement du tour de cet onglet : tant qu'il le redit, le serveur tient le fil « au travail »
+ * (`TAB_TURN_WINDOW_MS`), et la file attend. Un onglet fermé ne le redit plus, et la file part sans
+ * lui. Sans réponse, le battement suivant le redit.
+ */
+export async function keepTurnAlive(channelId: string): Promise<void> {
+  await tryClient(`${queuePath(channelId)}/alive`, {
+    method: "POST",
+    body: {},
   });
 }

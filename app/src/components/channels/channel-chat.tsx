@@ -23,7 +23,10 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
-import { useServerQueue } from "@/components/channels/composer/server-queue";
+import {
+  beatTurn,
+  useServerQueue,
+} from "@/components/channels/composer/server-queue";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -48,6 +51,7 @@ import {
 } from "@/lib/approvals";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
+  keepTurnAlive,
   recordChannelActivityMutationOptions,
   setChannelBusy,
 } from "@/lib/channels/mutations";
@@ -1057,6 +1061,12 @@ export function ChannelChat({
   const [turnsInFlight, setTurnsInFlight] = useState(0);
   /* Authoritative once this screen unmounts, where `setTurnsInFlight` becomes a no-op. */
   const turnsRef = useRef(0);
+  /**
+   * Escouade (#427) : l'arrêt du battement du tour en cours (`beatTurn`). Le serveur tient le fil
+   * « au travail » tant qu'il l'entend, et non jusqu'à un « a fini » qu'un onglet fermé ne dit
+   * jamais.
+   */
+  const stopBeating = useRef<(() => void) | undefined>(undefined);
   /** Whether this chat is still on screen, for a turn that finishes after it closed. */
   const onScreen = useRef(true);
   useEffect(() => {
@@ -1547,6 +1557,9 @@ export function ChannelChat({
     setTurnsInFlight(turnsRef.current);
     if (turnsRef.current === 1) {
       void setChannelBusy({ channelId: channel.id, busy: true });
+      const channelId = channel.id;
+      stopBeating.current?.();
+      stopBeating.current = beatTurn(() => void keepTurnAlive(channelId));
     }
     try {
       const reply = await work();
@@ -1571,6 +1584,8 @@ export function ChannelChat({
       // Sent from here rather than from an effect on `turnsInFlight`: this runs after unmount, that
       // does not, and the last turn out is what takes the roster's working indicator down.
       if (turnsRef.current === 0) {
+        stopBeating.current?.();
+        stopBeating.current = undefined;
         void setChannelBusy({ channelId: channel.id, busy: false });
       }
       // And the conversation open now, if the person came back, reads what this turn stored.

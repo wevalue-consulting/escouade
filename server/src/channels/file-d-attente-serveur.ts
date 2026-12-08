@@ -6,7 +6,9 @@ import {
   messagesReunis,
   type QueuedAttachmentWire,
 } from "@openbot/shared/file-d-attente";
-import { and, eq, lt, not, sql } from "drizzle-orm";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { isThreadBusy } from "@openbot/toolkit/lease";
+import { and, eq, not, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
 import {
@@ -21,8 +23,10 @@ import {
   localThreads,
   queuedMessages,
 } from "../db/schema";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import {
   type FileDAttente,
+  MAX_SERVER_ATTEMPTS,
   type QueueThread,
   SERVER_DRAIN_DELAY_MS,
   travailleEnBase,
@@ -45,17 +49,26 @@ import type { ChannelStore } from "./routes";
  *   conversation (`approvals/questions.ts`). Une question posée sous un autre tour (routine, relais)
  *   reprend ce tour par la boucle des réponses ; une question du tour de la personne est close, et
  *   la réponse part comme le tour suivant de la conversation.
- * - **Un tour qui échoue** les rend à la file, à leur place, avec un essai de plus. Après
- *   {@link MAX_SERVER_ATTEMPTS} essais, le serveur ne les reprend plus : ils restent affichés, et la
- *   personne les envoie ou les retire. Un tour refusé parce qu'un autre tourne ne compte pas.
+ * - **Un tour qui a eu lieu ne repart pas**, quelle qu'en soit l'issue : une validation demandée
+ *   (la conversation dit ce qu'elle attend, comme les autres tours sans navigateur), une question,
+ *   un arrêt, une échéance, un tour vide, une erreur du modèle. Son message est dans le fil ; les
+ *   lignes s'effacent.
+ * - **Un tour qui échoue avant d'entrer dans le fil** (refus de la porte d'admission, panne) les
+ *   rend à la file, à leur place, avec un essai de plus. Après {@link MAX_SERVER_ATTEMPTS} essais,
+ *   le serveur ne reprend plus rien de ce fil, pas même un message arrivé ensuite, pour ne pas le
+ *   faire partir avant eux : ils restent affichés, et la personne les envoie ou les retire. Un tour
+ *   refusé parce qu'un autre tourne ne compte pas.
+ * - **Une personne écartée** (accès retiré, plus de rôle, #645) : rien ne part en son nom. Ses
+ *   messages attendent, comme après trois essais.
  * - **Ce qui reste en base.** Une ligne prise dont le message est déjà dans l'historique (l'onglet a
  *   été fermé avant de le dire) s'efface ici. Une ligne prise depuis {@link STALE_CLAIM_MS} sans
  *   que son message soit dans l'historique ni que le fil travaille (l'onglet a été fermé entre la
- *   prise et le tour) revient en attente.
+ *   prise et le tour) revient en attente ; pas tant qu'un run de ce processus tourne dans ce fil (un
+ *   onglet fermé dont le run continue ici), et elle s'efface si ce run a déjà mis son message dans
+ *   le fil, en mémoire avant la base.
+ * - **Plusieurs tours à la fois.** Un passage lance les tours dus sans attendre leur fin, au plus
+ *   {@link MAX_SERVER_TURNS} à la fois par processus : un long tour ne retient pas les autres fils.
  */
-
-/** Combien de fois le serveur essaie un tour avant de laisser la personne décider. */
-export const MAX_SERVER_ATTEMPTS = 3;
 
 /** Au-delà, une prise sans tour ni message dans l'historique est celle d'un onglet fermé. */
 export const STALE_CLAIM_MS = 2 * 60_000;
@@ -65,6 +78,9 @@ export const SERVER_DRAIN_EVERY_MS = 10_000;
 
 /** Combien de fils un passage prend au plus : le suivant prend la suite. */
 const THREADS_PER_PASS = 20;
+
+/** Combien de tours de la file un processus fait tourner à la fois. */
+export const MAX_SERVER_TURNS = 4;
 
 /** Le contenu du message d'une prise, tel que l'onglet l'aurait envoyé (`toMessageContent`). */
 export type TurnContent =
@@ -113,6 +129,11 @@ export type QueueTurn = {
  * arrive, et le tour de la personne lancé par le lanceur des reprises, dont la porte d'admission
  * est celle des tours sans navigateur (`serverTurnAdmission` : pause, contrôles, budget, ligne
  * d'utilisation). Un refus de la porte lève : la prise revient en file.
+ *
+ * S'ARRÊTER POUR LA PERSONNE N'EST PAS ÉCHOUER, comme pour les autres tours sans navigateur
+ * (`routines/runner.ts`, `delivery/router.ts`, `approvals/person-response-sweep.ts`) : un tour allé
+ * jusqu'à une action à valider a eu lieu, la carte attend la personne. La conversation dit ce qu'elle
+ * attend, et le tour rend la main sans erreur.
  */
 export function queueTurn(deps: {
   channels: Pick<ChannelStore, "recordActivity" | "signalBusy">;
@@ -151,6 +172,14 @@ export function queueTurn(deps: {
           { text: result.replyText, agentId: turn.agentId, at: new Date() },
           { id: `queue-reply:${turn.messageId}` },
         );
+    } catch (error) {
+      if (!(error instanceof HeadlessToolSuspension)) throw error;
+      await deps.channels.recordActivity(
+        actor,
+        turn.channelId,
+        { text: error.message, agentId: turn.agentId, at: new Date() },
+        { id: `queue-waiting:${turn.messageId}` },
+      );
     } finally {
       await deps.channels.signalBusy(turn.threadId, false);
     }
@@ -180,14 +209,21 @@ export type FileServeurDeps = {
     text: string,
   ) => Promise<"resumed" | "here">;
   runTurn: (turn: QueueTurn) => Promise<void>;
+  /**
+   * La personne écartée (#645), lue en base avant chaque prise, comme avant chaque passage d'une
+   * tâche programmée. Exigée, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
   log?: (entry: Record<string, unknown>) => void;
 };
 
 /**
  * Le collègue IA d'une conversation qui n'en a qu'un. Une conversation devenue de groupe depuis
- * (deux collègues IA ou plus) n'en a pas : ses messages restent en file, affichés, et la personne
- * les retire ou les renvoie. Un collègue IA externe est un collègue IA comme un autre : il reçoit
- * les messages après son tour, par le même tour.
+ * (deux collègues IA ou plus) n'en a pas : le serveur n'envoie pas ses messages, qui restent en
+ * base, retenus pour la personne, et partent avec la conversation quand elle est supprimée. L'écran
+ * d'une conversation de groupe (`group-chat.tsx`) a sa propre file et ne les montre pas. Un collègue
+ * IA externe est un collègue IA comme un autre : il reçoit les messages après son tour, par le même
+ * tour.
  */
 export function channelBotOf(database: Database) {
   return async (channelId: string): Promise<string | null> => {
@@ -231,23 +267,27 @@ export function answersFromQueue(
 const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${queuedMessages.messageId})))`;
 
 /** Le fil de la ligne travaille, d'après la base. */
-const threadWorking = sql`exists (select 1 from ${channelThreads} left join ${localThreads} on ${localThreads.id} = ${channelThreads.threadId} where ${channelThreads.threadId} = ${queuedMessages.threadId} and ${travailleEnBase})`;
-
-const isBusy = (error: unknown) =>
-  error instanceof Error && error.name === "ThreadBusyError";
+const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channelThreads.threadId} = ${queuedMessages.threadId} and ${travailleEnBase})`;
 
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
   const log = deps.log ?? ((entry) => console.error(JSON.stringify(entry)));
+  /** Les tours de la file que ce processus fait tourner, par fil. */
+  const turns = new Map<string, Promise<void>>();
 
   /** Ce qui reste d'un onglet fermé : effacé quand c'est parti, rendu quand ça n'est jamais parti. */
   const tidy = async (): Promise<void> => {
     await database
       .delete(queuedMessages)
       .where(and(eq(queuedMessages.state, "sent"), inHistory));
-    await database
-      .update(queuedMessages)
-      .set({ state: "pending", messageId: null, claimedAt: null })
+    const stale = await database
+      .selectDistinct({
+        threadId: queuedMessages.threadId,
+        channelId: queuedMessages.channelId,
+        userId: queuedMessages.userId,
+        messageId: queuedMessages.messageId,
+      })
+      .from(queuedMessages)
       .where(
         and(
           eq(queuedMessages.state, "sent"),
@@ -256,11 +296,19 @@ export function createFileServeur(deps: FileServeurDeps) {
           not(threadWorking),
         ),
       );
+    for (const { messageId, ...thread } of stale) {
+      // Un run de ce processus la porte peut-être encore : il l'écrira dans le fil en finissant.
+      if (!messageId || deps.running(thread.threadId)) continue;
+      // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
+      // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
+      await file.afterFailure(thread, messageId, "same");
+    }
   };
 
   /**
-   * Les fils dont des messages attendent, qui ne travaillent pas, dont le tour a fini depuis
-   * {@link SERVER_DRAIN_DELAY_MS}, et dont le premier message attend depuis autant.
+   * Les fils dont des messages attendent, qui ne travaillent pas, dont le tour a fini (ou dont
+   * l'échéance est passée) depuis {@link SERVER_DRAIN_DELAY_MS}, dont le premier message attend
+   * depuis autant, et dont aucun message n'attend la personne.
    */
   const due = async (): Promise<QueueThread[]> =>
     database
@@ -274,22 +322,19 @@ export function createFileServeur(deps: FileServeurDeps) {
         channelThreads,
         eq(channelThreads.threadId, queuedMessages.threadId),
       )
-      .leftJoin(localThreads, eq(localThreads.id, channelThreads.threadId))
-      .where(
-        and(
-          eq(queuedMessages.state, "pending"),
-          lt(queuedMessages.serverAttempts, MAX_SERVER_ATTEMPTS),
-          not(travailleEnBase),
-        ),
-      )
+      .where(and(eq(queuedMessages.state, "pending"), not(travailleEnBase)))
       .groupBy(
         queuedMessages.threadId,
         queuedMessages.channelId,
         queuedMessages.userId,
         channelThreads.turnEndedAt,
+        channelThreads.workingUntil,
       )
       .having(
-        sql`greatest(coalesce(${channelThreads.turnEndedAt}, '-infinity'::timestamptz), min(${queuedMessages.createdAt})) < now() - make_interval(secs => ${SERVER_DRAIN_DELAY_MS / 1000})`,
+        and(
+          sql`max(${queuedMessages.serverAttempts}) < ${MAX_SERVER_ATTEMPTS}`,
+          sql`greatest(coalesce(${channelThreads.turnEndedAt}, '-infinity'::timestamptz), coalesce(${channelThreads.workingUntil}, '-infinity'::timestamptz), min(${queuedMessages.createdAt})) < now() - make_interval(secs => ${SERVER_DRAIN_DELAY_MS / 1000})`,
+        ),
       )
       .orderBy(sql`min(${queuedMessages.createdAt})`)
       .limit(THREADS_PER_PASS);
@@ -331,39 +376,90 @@ export function createFileServeur(deps: FileServeurDeps) {
     });
   };
 
+  /**
+   * Le tour d'une prise, jusqu'au bout. Parti : les lignes s'effacent. Une erreur : entré dans le
+   * fil, son message ne repart pas ; sinon la prise revient en file, avec un essai de plus, sauf
+   * quand un autre tour tournait (`isThreadBusy`).
+   */
+  const carry = async (
+    thread: QueueThread,
+    agentId: string,
+    claimed: ClaimWire,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    try {
+      await deliver(thread, agentId, claimed, signal);
+      await file.drop(thread, claimed.messageId);
+    } catch (error) {
+      const after = await file.afterFailure(
+        thread,
+        claimed.messageId,
+        isThreadBusy(error) ? "same" : "counted",
+      );
+      log({
+        type: "queue-server-turn-failed",
+        threadId: thread.threadId,
+        error: error instanceof Error ? error.name : "UnknownError",
+        messages: after,
+      });
+    }
+  };
+
   return {
     tidy,
     due,
 
-    /** Un passage : le ménage, puis chaque fil dû, un par un. Rend le nombre de prises parties. */
+    /**
+     * Un passage : le ménage, puis chaque fil dû, tant que ce processus a de la place pour un tour.
+     * Les tours partent sans que le passage les attende ({@link MAX_SERVER_TURNS}). Rend le nombre
+     * de prises lancées. `signal` : l'arrêt du serveur, qui arrête aussi les tours en cours.
+     */
     async pass(signal?: AbortSignal): Promise<number> {
       await tidy();
-      let sent = 0;
+      let started = 0;
       for (const thread of await due()) {
-        if (signal?.aborted) break;
-        if (deps.running(thread.threadId)) continue;
-        const agentId = await deps.agentOf(thread.channelId);
-        if (!agentId) continue;
-        const claimed = await file.take(
-          thread,
-          lt(queuedMessages.serverAttempts, MAX_SERVER_ATTEMPTS),
-        );
-        if (!claimed) continue;
-        await file.announce(thread);
+        if (signal?.aborted || turns.size >= MAX_SERVER_TURNS) break;
+        if (turns.has(thread.threadId) || deps.running(thread.threadId))
+          continue;
+        let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
         try {
-          await deliver(thread, agentId, claimed, signal);
-          await file.drop(thread, claimed.messageId);
-          sent += 1;
+          ecartee = await deps.ecart(thread.userId);
         } catch (error) {
-          await file.giveBack(thread, claimed.messageId, !isBusy(error));
+          // Une vérification illisible ne laisse rien partir ; le passage suivant relit.
           log({
-            type: "queue-server-turn-failed",
+            type: "queue-owner-unchecked",
             threadId: thread.threadId,
             error: error instanceof Error ? error.name : "UnknownError",
           });
+          continue;
         }
+        const agentId = ecartee ? null : await deps.agentOf(thread.channelId);
+        if (!agentId) {
+          // Écartée, ou une conversation devenue de groupe : ils attendent la personne.
+          await file.holdForPerson(thread);
+          continue;
+        }
+        const claimed = await file.take(thread, { server: true });
+        if (!claimed) continue;
+        await file.announce(thread);
+        const turn = carry(thread, agentId, claimed, signal)
+          .catch((error) =>
+            log({
+              type: "queue-server-turn-unsettled",
+              threadId: thread.threadId,
+              error: error instanceof Error ? error.name : "UnknownError",
+            }),
+          )
+          .finally(() => turns.delete(thread.threadId));
+        turns.set(thread.threadId, turn);
+        started += 1;
       }
-      return sent;
+      return started;
+    },
+
+    /** Attend la fin des tours lancés. Pour les tests et l'arrêt. */
+    async idle(): Promise<void> {
+      while (turns.size > 0) await Promise.allSettled([...turns.values()]);
     },
   };
 }

@@ -8,6 +8,7 @@ import {
   type QueuedAttachmentWire,
   type QueuedMessageWire,
   type QueueWire,
+  TAB_TURN_WINDOW_MS,
 } from "@openbot/shared/file-d-attente";
 import {
   invalidRequest,
@@ -53,7 +54,11 @@ import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
  *   conditionnel, puis lance le tour avec l'identifiant du message qui les porte. Deux onglets, deux
  *   balayages ou deux réplicas qui prennent en même temps : un seul obtient les lignes. Le serveur
  *   prend ce que personne n'a pris (`file-d-attente-serveur.ts`).
- * - **Un tour qui échoue les rend** à la file, à leur place. Un tour qui réussit efface leurs lignes.
+ * - **Un tour qui échoue avant que leur message entre dans le fil les rend** à la file, à leur
+ *   place. Un tour qui a eu lieu (réussi, ou fini sur une validation, une question, un arrêt, une
+ *   erreur) efface leurs lignes : leur message est dans l'historique, il ne repart pas.
+ * - **« Travaille » est une échéance** (`channel_threads.working_until`) : un onglet fermé en plein
+ *   tour ne retient la file que le temps de sa fenêtre, pas jusqu'à l'échéance d'un tour.
  *
  * L'état de la file passe par la notification Postgres et la WebSocket des conversations
  * (`events.ts`), au seul propriétaire du fil : l'évènement dit que la file a changé, l'application la
@@ -64,13 +69,20 @@ import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
 export const SERVER_DRAIN_DELAY_MS = 30_000;
 
 /**
- * Au-delà, un « travaille » posé sans « a fini » est celui d'un onglet fermé ou d'un serveur arrêté
- * en plein tour : la file ne l'attend plus. Compté depuis le dernier signe du tour, son début ou la
- * fin de sa dernière exécution, si bien qu'un long tour de l'onglet, fait de plusieurs exécutions,
- * reste « au travail » tant que ses exécutions se suivent. Le double de l'échéance d'un tour sans
- * navigateur, comme une routine en cours (`working.ts`).
+ * L'échéance de l'état « travaille » posé par un tour du serveur : au-delà, un « travaille » sans
+ * « a fini » est celui d'un serveur arrêté en plein tour, et la file ne l'attend plus. Le double de
+ * l'échéance d'un tour sans navigateur, comme une routine en cours (`working.ts`). Le tour d'un
+ * onglet a une fenêtre bien plus courte, que son battement repousse ({@link TAB_TURN_WINDOW_MS}) :
+ * un onglet fermé ou rechargé en plein tour ne retient la file que deux minutes.
  */
 export const ABANDONED_TURN_MS = 2 * TURN_LIMITS.turnTimeoutMs;
+
+/**
+ * Combien de fois le serveur essaie un tour avant de laisser la personne décider. Une prise que
+ * l'onglet rend après un envoi raté est posée à ce nombre d'emblée : c'est la personne qui relance,
+ * pas le serveur (`release`).
+ */
+export const MAX_SERVER_ATTEMPTS = 3;
 
 /** Les compétences d'un message : autant que le menu `/` peut en poser, avec de la marge. */
 const MAX_COMMANDS = 20;
@@ -181,29 +193,35 @@ export function parseQueueInput(
 }
 
 /**
- * Vrai quand ce fil travaille d'après ce que la base en garde : un tour a commencé et n'a pas fini,
- * et son dernier signe date de moins de {@link ABANDONED_TURN_MS}. Une expression SQL, pour que la
- * lecture de la file et le balayage du serveur posent la même question.
+ * Vrai quand ce fil travaille d'après ce que la base en garde : un tour a commencé, n'a pas fini, et
+ * son échéance n'est pas passée. Faux, et jamais nul, sans tour : la condition se nie sans perdre
+ * de ligne. Une expression SQL sur `channel_threads`, pour que la lecture de la file, les prises et
+ * le balayage du serveur posent la même question.
  */
-export const travailleEnBase = sql<boolean>`(${channelThreads.turnStartedAt} is not null and greatest(${channelThreads.turnStartedAt}, ${localThreads.updatedAt}) > now() - make_interval(secs => ${ABANDONED_TURN_MS / 1000}))`;
+export const travailleEnBase = sql<boolean>`(${channelThreads.workingUntil} is not null and ${channelThreads.workingUntil} > now())`;
 
 /**
- * Garde en base l'état « travaille » d'un fil : posé au début d'un tour, vidé à sa fin, avec l'heure
- * de la fin. Appelé par chaque signal de tour (`ChannelStore.signalBusy` et `signalChannelBusy`). Un
- * fil qu'aucune conversation ne montre (le fil de brouillon d'un relais) n'a pas de ligne : rien
- * n'est écrit.
+ * Garde en base l'état « travaille » d'un fil : posé au début d'un tour, pour `windowMs`, vidé à sa
+ * fin, avec l'heure de la fin. Appelé par chaque signal de tour : `ChannelStore.signalBusy` pour un
+ * tour du serveur ({@link ABANDONED_TURN_MS}), `signalChannelBusy` pour celui d'un onglet
+ * ({@link TAB_TURN_WINDOW_MS}, que son battement repousse, `alive`). Une échéance déjà plus lointaine
+ * est gardée. Un fil qu'aucune conversation ne montre (le fil de brouillon d'un relais) n'a pas de
+ * ligne : rien n'est écrit.
  */
 export async function recordTurnState(
   database: Pick<Database, "update">,
   threadId: string,
   busy: boolean,
+  windowMs: number = ABANDONED_TURN_MS,
 ): Promise<void> {
   await database
     .update(channelThreads)
     .set(
       busy
-        ? { turnStartedAt: sql`now()` }
-        : { turnStartedAt: null, turnEndedAt: sql`now()` },
+        ? {
+            workingUntil: sql`greatest(coalesce(${channelThreads.workingUntil}, now()), now() + make_interval(secs => ${windowMs / 1000}))`,
+          }
+        : { workingUntil: null, turnEndedAt: sql`now()` },
     )
     .where(eq(channelThreads.threadId, threadId));
 }
@@ -242,6 +260,12 @@ export type FileDAttenteDeps = {
    * est en mémoire (spec 12). Absent, la base seule répond.
    */
   running?: (threadId: string) => boolean;
+  /**
+   * Vrai quand ce message est déjà dans le fil tel que ce processus le tient en mémoire : un run fini
+   * y est avant que son instantané soit écrit en base (`PostgresAgentRunner.peekThread`). Absent,
+   * la base seule répond.
+   */
+  inMemory?: (threadId: string, messageId: string) => boolean;
 };
 
 export type FileDAttente = ReturnType<typeof createFileDAttente>;
@@ -309,10 +333,32 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     const [row] = await database
       .select({ working: travailleEnBase })
       .from(channelThreads)
-      .leftJoin(localThreads, eq(localThreads.id, channelThreads.threadId))
       .where(eq(channelThreads.threadId, threadId))
       .limit(1);
     return row?.working === true;
+  };
+
+  /**
+   * Le message d'une prise est entré dans le fil : son tour a eu lieu, quelle qu'en soit l'issue (une
+   * réponse, une validation demandée, une question, un arrêt, une échéance, une erreur du modèle). Il
+   * ne repart donc pas : ses lignes s'effacent. Lu dans la mémoire de ce processus, puis en base.
+   */
+  const delivered = async (
+    thread: QueueThread,
+    messageId: string,
+  ): Promise<boolean> => {
+    if (deps.inMemory?.(thread.threadId, messageId)) return true;
+    const [found] = await database
+      .select({ id: localThreads.id })
+      .from(localThreads)
+      .where(
+        and(
+          eq(localThreads.id, thread.threadId),
+          sql`${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${messageId}::text))`,
+        ),
+      )
+      .limit(1);
+    return found !== undefined;
   };
 
   /** Dit au propriétaire du fil, sur ses onglets et ses appareils, que sa file a changé. */
@@ -334,26 +380,46 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
 
   /**
    * Prend les messages en attente d'un fil, dans l'ordre : « en attente » → « envoyé », sous un
-   * nouvel identifiant de message. Le passage est conditionnel : de deux prises qui se croisent, la
-   * seconde attend la première, relit l'état, et ne prend rien. `extra` restreint ce que le serveur
-   * prend (les messages qu'il n'a pas déjà essayé trop de fois).
+   * nouvel identifiant de message. Rien quand le fil travaille.
+   *
+   * - **Le fil relu au moment de prendre**, ligne de `channel_threads` verrouillée : un tour qui
+   *   commence (`recordTurnState` écrit cette ligne) attend la prise, ou la prise le voit. Un tour
+   *   parti entre la décision de prendre et la prise, sur ce réplica ou un autre, n'est donc pas
+   *   doublé par un second.
+   * - **Une seule prise** : le passage est conditionnel, de deux prises qui se croisent la seconde
+   *   ne trouve plus rien « en attente ».
+   * - **`server` : tout ou rien.** Le serveur ne prend rien d'un fil dont un message attend la
+   *   personne (essais épuisés, ou rendu par l'onglet après un envoi raté) : il ne fait pas partir
+   *   un message plus récent avant lui.
    */
   const take = async (
     thread: QueueThread,
-    extra?: ReturnType<typeof sql>,
+    options: { server?: boolean } = {},
   ): Promise<ClaimWire | null> => {
     const messageId = crypto.randomUUID();
-    const taken = await database
-      .update(queuedMessages)
-      .set({ state: "sent", messageId, claimedAt: sql`now()` })
-      .where(
-        and(
-          eq(queuedMessages.threadId, thread.threadId),
-          eq(queuedMessages.state, "pending"),
-          ...(extra ? [extra] : []),
-        ),
-      )
-      .returning();
+    const taken = await database.transaction(async (tx) => {
+      const [state] = await tx
+        .select({ working: travailleEnBase })
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, thread.threadId))
+        .for("update");
+      if (!state || state.working) return [];
+      return tx
+        .update(queuedMessages)
+        .set({ state: "sent", messageId, claimedAt: sql`now()` })
+        .where(
+          and(
+            eq(queuedMessages.threadId, thread.threadId),
+            eq(queuedMessages.state, "pending"),
+            ...(options.server
+              ? [
+                  sql`not exists (select 1 from ${queuedMessages} as attend where attend.thread_id = ${thread.threadId} and attend.state = 'pending' and attend.server_attempts >= ${MAX_SERVER_ATTEMPTS})`,
+                ]
+              : []),
+          ),
+        )
+        .returning();
+    });
     if (taken.length === 0) return null;
     const ordered = inOrder(taken);
     const files = await filesFor(ordered);
@@ -365,13 +431,17 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
 
   /**
    * Rend à la file les messages d'une prise dont le tour n'a pas eu lieu, à leur place : leur heure
-   * d'arrivée ne change pas. `counted` : un essai du serveur de plus, pour qu'un tour qui échoue
-   * toujours ne soit pas relancé sans fin (`file-d-attente-serveur.ts`).
+   * d'arrivée ne change pas.
+   *
+   * - `"counted"` : un essai du serveur de plus, pour qu'un tour qui échoue toujours ne soit pas
+   *   relancé sans fin (`file-d-attente-serveur.ts`) ;
+   * - `"held"` : ils attendent la personne, et le serveur ne les reprend plus (`release`) ;
+   * - `"same"` : rien ne change, un refus parce qu'un autre tour tournait.
    */
   const giveBack = async (
     thread: QueueThread,
     messageId: string,
-    counted = false,
+    attempts: "same" | "counted" | "held" = "same",
   ): Promise<void> => {
     const back = await database
       .update(queuedMessages)
@@ -379,9 +449,13 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         state: "pending",
         messageId: null,
         claimedAt: null,
-        ...(counted
+        ...(attempts === "counted"
           ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
-          : {}),
+          : attempts === "held"
+            ? {
+                serverAttempts: sql`greatest(${queuedMessages.serverAttempts}, ${MAX_SERVER_ATTEMPTS})`,
+              }
+            : {}),
       })
       .where(
         and(
@@ -410,11 +484,51 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
       );
   };
 
+  /**
+   * Le tour d'une prise a fini sur une erreur. Entré dans le fil, son message ne repart pas : les
+   * lignes s'effacent, et la conversation dit déjà ce qui s'est passé. Sinon, elles reviennent en
+   * file, `attempts` disant ce que le serveur pourra en faire ({@link giveBack}).
+   */
+  const afterFailure = async (
+    thread: QueueThread,
+    messageId: string,
+    attempts: "same" | "counted" | "held",
+  ): Promise<"dropped" | "back"> => {
+    if (await delivered(thread, messageId)) {
+      await drop(thread, messageId);
+      await announce(thread);
+      return "dropped";
+    }
+    await giveBack(thread, messageId, attempts);
+    return "back";
+  };
+
+  /**
+   * Ce qui attend dans ce fil attend désormais la personne : le serveur ne le prend plus (une
+   * personne écartée, une conversation devenue de groupe). Elle le voit, l'envoie ou le retire.
+   */
+  const holdForPerson = async (thread: QueueThread): Promise<void> => {
+    await database
+      .update(queuedMessages)
+      .set({
+        serverAttempts: sql`greatest(${queuedMessages.serverAttempts}, ${MAX_SERVER_ATTEMPTS})`,
+      })
+      .where(
+        and(
+          eq(queuedMessages.threadId, thread.threadId),
+          eq(queuedMessages.state, "pending"),
+        ),
+      );
+  };
+
   return {
     threadOf,
     working,
     announce,
     take,
+    delivered,
+    afterFailure,
+    holdForPerson,
 
     /** La file de cette personne dans cette conversation : ce qui attend encore, dans l'ordre. */
     async list(actorId: string, channelId: string): Promise<QueueWire> {
@@ -591,19 +705,24 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     /**
      * L'onglet prend les messages en attente de son fil pour le tour qui suit la fin du sien. Rien
      * quand il n'y a rien à prendre, ou que le fil travaille encore : une exécution tourne, ici ou
-     * sur un autre réplica, ou un tour n'a pas fini entre deux exécutions. L'onglet reprend quand
-     * l'évènement « a fini » lui fait relire la file.
+     * sur un autre réplica, ou un tour n'a pas fini entre deux exécutions (relu au moment de
+     * prendre, `take`). L'onglet reprend quand l'évènement « a fini » lui fait relire la file.
      */
     async claim(actorId: string, channelId: string): Promise<ClaimWire | null> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
-      if (await working(thread.threadId)) return null;
+      if (running(thread.threadId)) return null;
       const claimed = await take(thread);
       if (claimed) await announce(thread);
       return claimed;
     },
 
-    /** Le tour qui portait ces messages a échoué : ils reviennent en attente, à leur place. */
+    /**
+     * Le tour qui portait ces messages a échoué dans l'onglet. Entré dans le fil (le run a commencé,
+     * puis a échoué), son message y est déjà : les lignes s'effacent. Sinon ils reviennent en
+     * attente, à leur place, et attendent la personne : le serveur ne les reprend pas, c'est elle
+     * qui relance en écrivant de nouveau, ou en rouvrant la conversation.
+     */
     async release(
       actorId: string,
       channelId: string,
@@ -611,7 +730,28 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     ): Promise<void> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
-      await giveBack(thread, messageId);
+      await afterFailure(thread, messageId, "held");
+    },
+
+    /**
+     * Le battement du tour d'un onglet : tant que l'onglet le redit, son tour reste « au travail »
+     * ({@link TAB_TURN_WINDOW_MS}). Sans effet sur un fil dont le tour a fini : un battement en
+     * route quand « a fini » arrive ne remet pas le fil au travail.
+     */
+    async alive(actorId: string, channelId: string): Promise<void> {
+      const thread = await threadOf(actorId, channelId);
+      if (!thread) throw notFound();
+      await database
+        .update(channelThreads)
+        .set({
+          workingUntil: sql`greatest(${channelThreads.workingUntil}, now() + make_interval(secs => ${TAB_TURN_WINDOW_MS / 1000}))`,
+        })
+        .where(
+          and(
+            eq(channelThreads.threadId, thread.threadId),
+            sql`${channelThreads.workingUntil} is not null`,
+          ),
+        );
     },
 
     /**
@@ -640,7 +780,8 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
  * - `POST` : met un message en attente (`threadId`, `text`, `commandIds`, `attachmentIds`) ;
  * - `DELETE /:id` : **Retirer**, tant que le message attend ;
  * - `POST /claim` : l'onglet prend les messages en attente pour le tour suivant ;
- * - `POST /release` et `POST /settle` (`messageId`) : ce tour a échoué, ou réussi.
+ * - `POST /release` et `POST /settle` (`messageId`) : ce tour a échoué, ou réussi ;
+ * - `POST /alive` : le battement du tour de l'onglet.
  */
 export function createFileDAttenteRoutes(
   file: FileDAttente,
@@ -711,6 +852,11 @@ export function createFileDAttenteRoutes(
       context.req.param("channelId"),
       await messageIdOf(context),
     );
+    return context.body(null, 204);
+  });
+
+  routes.post("/:channelId/queue/alive", async (context) => {
+    await file.alive(context.var.actor.id, context.req.param("channelId"));
     return context.body(null, 204);
   });
 

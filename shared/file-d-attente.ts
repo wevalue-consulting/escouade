@@ -25,6 +25,17 @@ export const MAX_QUEUED_PER_THREAD = 10;
 export const MAX_QUEUED_TEXT = 16_000;
 
 /**
+ * Le tour d'un onglet reste « au travail » pour le serveur tant que l'onglet le redit : il le redit
+ * toutes les {@link TAB_TURN_HEARTBEAT_MS}, et le serveur l'oublie {@link TAB_TURN_WINDOW_MS} après
+ * le dernier signe. Un onglet rechargé ou fermé en plein tour ne dit jamais « a fini » ; son tour
+ * cesse alors de tenir la file au bout de la fenêtre, et non au bout de l'échéance d'un tour du
+ * serveur. La fenêtre couvre trois battements manqués et le battement d'un onglet en arrière-plan,
+ * que le navigateur peut ne laisser partir qu'une fois par minute.
+ */
+export const TAB_TURN_HEARTBEAT_MS = 30_000;
+export const TAB_TURN_WINDOW_MS = 2 * 60_000;
+
+/**
  * L'état d'un message de la file.
  *
  * - `pending` : en attente. Seul état où **Retirer** le retire.
@@ -63,8 +74,9 @@ export type QueueWire = {
   messages: QueuedMessageWire[];
   /**
    * Le serveur sait qu'un tour tourne dans ce fil : un tour qu'il fait tourner, ou celui d'un onglet
-   * qui le lui a dit, entre deux exécutions comprises. L'application y met un message en attente
-   * plutôt que de l'envoyer.
+   * qui le lui redit, entre deux exécutions comprises. L'application y met un message en attente
+   * plutôt que de l'envoyer, et relit la file tant que c'est vrai : un tour dont l'onglet a disparu
+   * cesse de l'être sans évènement.
    */
   working: boolean;
 };

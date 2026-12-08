@@ -1,5 +1,5 @@
 {
-  "id": "53dd3244-ece8-4cd1-8e6a-55389cd7d470",
+  "id": "bd217211-1a05-4cd1-bcb8-bbd3061dce19",
   "prevId": "6611ba03-040f-4fcc-a276-b6ced453a08d",
   "version": "7",
   "dialect": "postgresql",
@@ -768,8 +768,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "turn_started_at": {
-          "name": "turn_started_at",
+        "working_until": {
+          "name": "working_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

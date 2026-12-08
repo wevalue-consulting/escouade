@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { attachmentUrl } from "@openbot/shared/attachments";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import {
   answersFromQueue,
@@ -119,6 +120,23 @@ describe("queueTurn", () => {
       throw new Error("Ce collègue IA est en pause.");
     });
     await expect(run(turn)).rejects.toThrow("en pause");
+    expect(events.at(-1)).toEqual(["busy", "thread-1", false]);
+  });
+
+  test("un tour arrêté sur une validation a eu lieu : il ne lève pas, et la conversation dit ce qu'elle attend", async () => {
+    const { run, events } = harness(async () => {
+      throw new HeadlessToolSuspension("J'attends votre validation.", {
+        kind: "approval",
+        requestId: "a1",
+      });
+    });
+    await run(turn);
+    expect(events.at(-2)).toEqual([
+      "activity",
+      "c1",
+      "J'attends votre validation.",
+      "queue-waiting:m1",
+    ]);
     expect(events.at(-1)).toEqual(["busy", "thread-1", false]);
   });
 });

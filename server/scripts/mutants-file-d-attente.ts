@@ -5,7 +5,11 @@
  * d'un autre membre est refusé ; dix messages en attente au plus, et la longueur d'un message ;
  * l'ordre d'arrivée ; une seule prise, jamais pendant le tour ; **Retirer** tant qu'il attend ; le
  * serveur attend 30 secondes après la fin du tour ; l'application garde sur le serveur et prend à la
- * fin du tour.
+ * fin du tour. Depuis la revue : un tour qui a eu lieu ne repart pas (validation, question, arrêt,
+ * échéance) ; un onglet fermé ne retient la file que le temps de sa fenêtre, que son battement
+ * repousse ; le serveur prend tout ou rien, ne part pas au nom d'une personne écartée, ne bloque pas
+ * sur un tour et s'arrête avec le serveur ; un envoi raté de l'onglet attend la personne ; les
+ * pièces jointes en attente survivent au ménage.
  *
  *   bun server/scripts/mutants-file-d-attente.ts         # depuis la racine
  *   bun server/scripts/mutants-file-d-attente.ts 1 4     # seulement ces numéros
@@ -20,13 +24,23 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const ROUTE = "server/tests/file-d-attente.test.ts";
 const BASE = "server/tests/file-d-attente.integration.test.ts";
 const BALAYAGE = "server/tests/file-d-attente-serveur.integration.test.ts";
+const LANCEUR = "server/tests/file-d-attente-serveur.test.ts";
+const ACTIVITE = "server/tests/channel-activity.integration.test.ts";
 const ECRAN = "app/tests/file-d-attente-serveur.test.tsx";
-const NEEDS_DATABASE = new Set([BASE, BALAYAGE]);
+const CONVERSATION = "app/tests/channel-failed-run-restore.test.tsx";
+const NEEDS_DATABASE = new Set([BASE, BALAYAGE, ACTIVITE]);
 
 // Les fichiers mutés.
 const FILE = "server/src/channels/file-d-attente.ts";
 const SERVEUR = "server/src/channels/file-d-attente-serveur.ts";
 const VUE = "app/src/components/channels/conversation-view.tsx";
+const ROUTES = "server/src/channels/routes.ts";
+const MENAGE = "server/scripts/cull-staged-attachments.ts";
+const SAISIE = "app/src/components/channels/composer/composer.tsx";
+const CHAT = "app/src/components/channels/channel-chat.tsx";
+const BATTEMENT = "app/src/components/channels/composer/server-queue.ts";
+const LECTURES = "app/src/lib/channels/queries.ts";
+const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -65,17 +79,17 @@ const MUTANTS: Mutant[] = [
     name: "une seconde prise reprend des messages déjà partis",
     group: "une seule fois",
     file: FILE,
-    from: '          eq(queuedMessages.state, "pending"),\n          ...(extra ? [extra] : []),',
-    to: "          ...(extra ? [extra] : []),",
+    from: '            eq(queuedMessages.state, "pending"),\n            ...(options.server',
+    to: "            ...(options.server",
     suites: [BASE],
   },
   {
     name: "l'onglet prend les messages entre deux exécutions du tour",
     group: "une seule fois",
     file: FILE,
-    from: "      if (await working(thread.threadId)) return null;",
-    to: "",
-    suites: [BASE],
+    from: "      if (!state || state.working) return [];",
+    to: "      if (!state) return [];",
+    suites: [BASE, BALAYAGE],
   },
   {
     name: "Retirer retire un message déjà parti",
@@ -98,8 +112,8 @@ const MUTANTS: Mutant[] = [
     name: "un message écrit pendant un tour attend dans l'onglet",
     group: "écran",
     file: VUE,
-    from: "            ? { onQueueToServer: queueOnServer }",
-    to: "            ? {}",
+    from: "                onQueueToServer: queueOnServer,\n",
+    to: "",
     suites: [ECRAN],
   },
   {
@@ -114,8 +128,236 @@ const MUTANTS: Mutant[] = [
     name: "Retirer laisse le message sur le serveur",
     group: "écran",
     file: VUE,
-    from: "                serverQueue.remove(id);\n",
+    from: "                void serverQueue\n                  .remove(id)\n",
+    to: "                void Promise.resolve()\n",
+    suites: [ECRAN],
+  },
+
+  // Bloquant 1 : un tour qui a eu lieu ne repart pas.
+  {
+    name: "une validation demandée par un tour du serveur est une erreur du tour",
+    group: "tour",
+    file: SERVEUR,
+    from: "      if (!(error instanceof HeadlessToolSuspension)) throw error;",
+    to: "      throw error;",
+    suites: [LANCEUR, BALAYAGE],
+  },
+  {
+    name: "un tour fini en erreur, dont le message est entré dans le fil, repart",
+    group: "tour",
+    file: FILE,
+    from: "    if (await delivered(thread, messageId)) {",
+    to: "    if (false) {",
+    suites: [BASE, BALAYAGE],
+  },
+  {
+    name: "l'historique du fil n'est pas relu pour savoir si le message y est entré",
+    group: "tour",
+    file: FILE,
+    from: "jsonb_build_object('id', ",
+    to: "jsonb_build_object('identifiant', ",
+    suites: [BASE, BALAYAGE],
+  },
+  {
+    name: "un tour refusé parce qu'un autre tournait compte un essai",
+    group: "tour",
+    file: SERVEUR,
+    from: '        isThreadBusy(error) ? "same" : "counted",',
+    to: '        "counted",',
+    suites: [BALAYAGE],
+  },
+
+  // Bloquant 2 : un onglet fermé ne retient la file que le temps de sa fenêtre.
+  {
+    name: "« travaille » ne passe jamais tout seul",
+    group: "onglet fermé",
+    file: FILE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: " is not null and ${channelThreads.workingUntil} > now())`;",
+    to: " is not null)`;",
+    suites: [BASE, BALAYAGE],
+  },
+  {
+    name: "le tour d'un onglet tient le fil aussi longtemps qu'un tour sans navigateur",
+    group: "onglet fermé",
+    file: ROUTES,
+    from: "            busy,\n            TAB_TURN_WINDOW_MS,\n",
+    to: "            busy,\n",
+    suites: [ACTIVITE],
+  },
+  {
+    name: "le battement ne repousse pas la fenêtre",
+    group: "onglet fermé",
+    file: FILE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "          workingUntil: sql`greatest(${channelThreads.workingUntil}, now() + make_interval(secs => ${TAB_TURN_WINDOW_MS / 1000}))`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    to: "          workingUntil: sql`greatest(${channelThreads.workingUntil}, now())`,",
+    suites: [BASE],
+  },
+  {
+    name: "un battement en retard remet au travail un tour fini",
+    group: "onglet fermé",
+    file: FILE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "            sql`${channelThreads.workingUntil} is not null`,",
     to: "",
+    suites: [BASE],
+  },
+  {
+    name: "le tour de l'onglet ne bat pas",
+    group: "onglet fermé",
+    file: CHAT,
+    from: "      stopBeating.current = beatTurn(() => void keepTurnAlive(channelId));",
+    to: "",
+    suites: [CONVERSATION],
+  },
+  {
+    name: "le battement continue après la fin du tour",
+    group: "onglet fermé",
+    file: CHAT,
+    from: "        stopBeating.current?.();\n        stopBeating.current = undefined;\n",
+    to: "",
+    suites: [CONVERSATION],
+  },
+  {
+    name: "le battement est plus lent que dit",
+    group: "onglet fermé",
+    file: BATTEMENT,
+    from: "  const handle = timers.every(beat, TAB_TURN_HEARTBEAT_MS);",
+    to: "  const handle = timers.every(beat, TAB_TURN_HEARTBEAT_MS * 4);",
+    suites: [ECRAN],
+  },
+  {
+    name: "l'écran ne relit pas la file pendant un tour",
+    group: "onglet fermé",
+    file: LECTURES,
+    from: "      query.state.data?.working ? QUEUE_REREAD_WHILE_WORKING_MS : false,",
+    to: "      false,",
+    suites: [ECRAN],
+  },
+  {
+    name: "l'écran ne relit pas la file au retour de la WebSocket",
+    group: "onglet fermé",
+    file: EVENEMENTS,
+    from: "        // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.\n        void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });\n",
+    to: "",
+    suites: [ECRAN],
+  },
+
+  {
+    name: "le ménage rend la prise d'un run qui tourne encore dans ce processus",
+    group: "onglet fermé",
+    file: SERVEUR,
+    from: "      if (!messageId || deps.running(thread.threadId)) continue;",
+    to: "      if (!messageId) continue;",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "le ménage rend une prise dont le message est déjà dans la mémoire du runner",
+    group: "onglet fermé",
+    file: SERVEUR,
+    from: '      await file.afterFailure(thread, messageId, "same");',
+    to: '      await file.giveBack(thread, messageId, "same");',
+    suites: [BALAYAGE],
+  },
+
+  // Corrections.
+  {
+    name: "le serveur fait partir un message plus récent avant un message qui attend la personne",
+    group: "ordre",
+    file: FILE,
+    from: "and attend.state = 'pending' and attend.server_attempts",
+    to: "and attend.state = 'aucun' and attend.server_attempts",
+    suites: [BASE],
+  },
+  {
+    name: "un envoi raté dans l'onglet est repris par le serveur",
+    group: "onglet",
+    file: FILE,
+    from: '      await afterFailure(thread, messageId, "held");',
+    to: '      await afterFailure(thread, messageId, "same");',
+    suites: [BASE],
+  },
+  {
+    name: "un message part au nom d'une personne écartée",
+    group: "serveur",
+    file: SERVEUR,
+    from: "        const agentId = ecartee ? null : await deps.agentOf(thread.channelId);",
+    to: "        const agentId = await deps.agentOf(thread.channelId);",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "un passage ne lance qu'un tour à la fois",
+    group: "serveur",
+    file: SERVEUR,
+    from: "        if (signal?.aborted || turns.size >= MAX_SERVER_TURNS) break;",
+    to: "        if (signal?.aborted || turns.size >= 1) break;",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "l'arrêt du serveur n'arrête pas le passage",
+    group: "serveur",
+    file: SERVEUR,
+    from: "        if (signal?.aborted || turns.size >= MAX_SERVER_TURNS) break;",
+    to: "        if (turns.size >= MAX_SERVER_TURNS) break;",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "le tour du serveur ne reçoit pas l'arrêt",
+    group: "serveur",
+    file: SERVEUR,
+    from: "      content: turnContent(said, joined.attachments),\n      ...(signal ? { signal } : {}),\n",
+    to: "      content: turnContent(said, joined.attachments),\n",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "le ménage des pièces jointes efface celles d'un message en attente",
+    group: "pièces jointes",
+    file: MENAGE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "jsonb_build_array(${attachments.id}::text))`,",
+    to: "jsonb_build_array('aucune'))`,",
+    suites: [BASE],
+  },
+  {
+    name: "après un envoi raté, ce que la personne écrit part avant ce qui attend",
+    group: "écran",
+    file: VUE,
+    from: "                queueBehindServer: serverWaiting > 0,\n",
+    to: "",
+    suites: [ECRAN],
+  },
+  {
+    name: "la zone de saisie n'écoute pas « derrière la file »",
+    group: "écran",
+    file: SAISIE,
+    from: "      if (isBusy || (queueBehindServer && onQueueToServer)) {",
+    to: "      if (isBusy) {",
+    suites: [ECRAN],
+  },
+  {
+    name: "écrire ne relance pas ce qui attend après un envoi raté",
+    group: "écran",
+    file: VUE,
+    from: "      setQueueRefusal(undefined);\n      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.\n      serverHeldBack.current = false;\n",
+    to: "      setQueueRefusal(undefined);\n",
+    suites: [ECRAN],
+  },
+  {
+    name: "un refus reste dit après la fin du tour",
+    group: "écran",
+    file: VUE,
+    from: "    if (!inFlight && !serverBusy) setQueueRefusal(undefined);",
+    to: "",
+    suites: [ECRAN],
+  },
+  {
+    name: "le refus de Retirer est tu",
+    group: "écran",
+    file: VUE,
+    from: "                  .catch((error) =>\n                    setQueueRefusal(\n                      error instanceof Error ? error.message : undefined,\n                    ),\n                  );",
+    to: "                  .catch(() => undefined);",
     suites: [ECRAN],
   },
 ];
