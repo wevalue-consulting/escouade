@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), à confirmer par Félix | hors lot |
 
 Prérequis communs :
 
@@ -181,6 +182,14 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, décide que dans un groupe seuls les collègues IA légitimes
+  répondent à un message, qu'il y ait une personne ou plusieurs, ou bien ceux qu'on nomme. Spec 23
+  écrite le même jour ([#734](https://github.com/wevalue-consulting/escouade/issues/734)) : le
+  routeur de l'accueil choisit aussi qui répond dans un groupe, un message entre personnes ne fait
+  répondre aucun collègue IA, et l'on nomme un, plusieurs ou tous les collègues IA. Relue par un
+  agent qui ne l'avait pas écrite (4 bloquants, dont une personne qui pouvait passer pour un
+  collègue IA et un texte du modèle montré à l'écran, et 19 corrections), puis corrigée. À
+  confirmer par Félix.
 
 ## Gabarit
 
