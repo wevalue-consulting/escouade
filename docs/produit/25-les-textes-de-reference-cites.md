@@ -200,31 +200,35 @@ Non-objectifs :
   l'API Légifrance et reçoit un identifiant et un secret de client, échangés contre un jeton OAuth
   2.0. Sa fiche sur data.gouv.fr la dit en accès restreint, avec des « appels API […] limités par
   quotas par jetons d'accès », et soumise à la Licence Ouverte 2.0, aux conditions de PISTE et à
-  celles de l'API Légifrance. Le Swagger public auquel renvoie cette fiche décrit une version
-  ancienne de l'API (1.6.2.5) : dans une discussion publique sur la fiche, le 22 juillet 2025, un
-  utilisateur relève que PISTE sert la version 2.4.2. Ce Swagger donne au bac d'essai l'hôte
-  `sandbox-api.piste.gouv.fr` et la base `/dila/legifrance-beta/lf-engine-app`, plus servie :
-  le 8 décembre 2026, un appel anonyme, sans jeton, à `/list/ping` sous cette base reçoit une 404,
-  et sous `/dila/legifrance/lf-engine-app` une 400 qui demande un jeton. Cette seconde base est
-  celle du document de la DILA « Utilisation de l'API Légifrance : exemples de cas pratique »
-  (version du 17 septembre 2025, dont le dépôt de pylegifrance garde une copie), avec le jeton
-  `sandbox-oauth.piste.gouv.fr/api/oauth/token`. Pour la production, seul pylegifrance donne des
-  adresses : le jeton `oauth.piste.gouv.fr/api/oauth/token`, non vérifié, et l'API sous
-  `api.piste.gouv.fr`, avec la même base, qui répond sans jeton par la même 400. Ce que la spec
-  tire du Swagger vient donc de la version 1.6.2.5 : les appels de lecture y sont des `POST` ;
+  celles de l'API Légifrance. Le catalogue public des API de PISTE, lisible sans compte, donne pour
+  Légifrance la version 2.4.2 et les hôtes, sans leurs chemins : en production
+  `api.piste.gouv.fr`, et `oauth.piste.gouv.fr` pour le jeton ; au bac d'essai
+  `sandbox-api.piste.gouv.fr` et `sandbox-oauth.piste.gouv.fr`. Le Swagger public auquel renvoie
+  la fiche de data.gouv.fr décrit une version ancienne de l'API (1.6.2.5), et une base du bac
+  d'essai, `/dila/legifrance-beta/lf-engine-app`, plus servie : le 8 décembre 2026, un appel
+  anonyme, sans jeton, à `/list/ping` sous cette base reçoit une 404, et sous
+  `/dila/legifrance/lf-engine-app` une 400 qui demande un jeton, sur l'hôte du bac d'essai comme
+  sur celui de la production. Cette seconde base est celle du document de la DILA « Utilisation de
+  l'API Légifrance : exemples de cas pratique » (version du 17 septembre 2025, dont le dépôt de
+  pylegifrance garde une copie), avec le jeton `sandbox-oauth.piste.gouv.fr/api/oauth/token` au bac
+  d'essai. pylegifrance donne les mêmes chemins en production : la même base, et le jeton
+  `oauth.piste.gouv.fr/api/oauth/token`, dont le chemin est non vérifié. Ce que la spec tire du
+  Swagger vient donc de la version 1.6.2.5 : les appels de lecture y sont des `POST` ;
   `getArticleByCid` rend toutes les versions d'un article, chacune avec ses dates et son état ;
   `getArticleWithIdAndNum` prend l'identifiant d'un texte et un numéro d'article ; un texte
   consolidé ou un code se lit par son CID et une date (`/consult/legiPart`, `/consult/lawDecree`,
   `/consult/code`). L'issue 1 relève les adresses, les appels, `searchedString` et la liste des
-  états sur le Swagger que sert PISTE. Les conditions d'utilisation de l'API, lues par une
-  extraction brute de leur PDF, la disent en bêta : la DILA n'y garantit aucun niveau minimal de
-  disponibilité (IV.1), ni la fiabilité des données, de leur contenu, de leur complétude ou de leur
-  fraîcheur (VI). Des quotas limitent, par seconde, par minute et par jour, soit le nombre de
+  états sur le Swagger que sert PISTE. Les conditions d'utilisation de l'API que nomme le catalogue
+  (version 1.0 du 15 décembre 2022), lues par une extraction du texte de leur PDF, ne garantissent
+  aucun niveau minimal de disponibilité : la DILA s'engage sur les moyens et vise 95 % par jour en
+  production, sans aucun engagement sur le bac d'essai, qu'elle utilise pour ses propres tests
+  (IV.1). Elle n'y garantit ni la fiabilité des données, ni leur contenu, leur complétude ou leur
+  fraîcheur (VI.1). Des quotas limitent, par seconde, par minute et par jour, soit le nombre de
   requêtes, soit la bande passante, et se lisent sur PISTE (IV.3). Le compte PISTE est nominatif, et
-  les accès à l'API sont réservés à l'application, jamais rendus publics ni divulgués à un tiers
-  (III.3). Et ces données « ne sont pas opposables » : seuls les PDF signés publiés au Journal
-  officiel le sont. La fiche de LEGI le dit aussi : le droit opposable n'est authentifié que sur
-  `legifrance.gouv.fr`. Le montant des quotas est non vérifié.
+  les clés d'authentification à l'API sont réservées à l'application, jamais rendues publiques ni
+  divulguées à un tiers (III.3). Et ces données « ne sont pas opposables » : seuls les PDF signés
+  publiés au Journal officiel le sont. La fiche de LEGI le dit aussi : le droit opposable n'est
+  authentifié que sur `legifrance.gouv.fr`. Le montant des quotas est non vérifié.
 - **Légifrance en données ouvertes.** La DILA publie les bases LEGI (codes, lois et règlements
   consolidés, depuis 1945) et JORF (édition « Lois et décrets » du Journal officiel, depuis 1990) en
   XML, sur un serveur HTTPS public (`echanges.dila.gouv.fr/OPENDATA/`), avec leurs DTD. Sur
@@ -292,8 +296,9 @@ deux pour la production (le jeton, l'API), deux pour le bac d'essai, que choisit
 vide ou `sandbox` arrête le démarrage du serveur, avec une phrase qui le dit, comme une adresse de
 SearXNG fautive (`searxngProblem`, `server/src/config.ts:1899-1904`) : jamais la production par
 défaut sur une faute de frappe. L'exploitant ne saisit aucune adresse, et le guide du RSSI nomme les
-quatre. Celles que donnent aujourd'hui la DILA et pylegifrance sont dans « Ce que publient les
-sources » : seules les deux bases de l'API y ont été essayées, par un appel sans jeton. L'issue 1
+quatre. Celles que donnent aujourd'hui PISTE (les hôtes), la DILA et pylegifrance (les chemins)
+sont dans « Ce que publient les sources » : seules les deux bases de l'API y ont été essayées, par
+un appel sans jeton. L'issue 1
 les relève sur le Swagger que sert PISTE, et les essaie sur le bac d'essai. Le transport n'appelle
 que les deux de l'environnement choisi, ne suit aucune redirection, et refuse une réponse trop
 longue sans la lire jusqu'au bout.
@@ -627,7 +632,7 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
   recherche sur le web » : créer l'application sur PISTE, accepter les conditions, poser les
   variables, ajouter l'application, la déclarer « Commune à tous les services » sur une instance à
   services (point 1, « Le service »), accorder les outils ; puis la copie locale. Le compte PISTE
-  est nominatif, et ses accès ne se divulguent à aucun tiers (conditions de l'API, III.3) : chaque
+  est nominatif, et ses clés ne se divulguent à aucun tiers (conditions de l'API, III.3) : chaque
   exploitant crée sa propre application, qui ne passe pas d'un exploitant à l'autre.
 - **Le guide du RSSI** : une ligne dans « Ce qui sort du déploiement » (fermée par défaut, ce qui
   l'ouvre, les adresses, les deux destinataires, PISTE que gère l'AIFE et la DILA, ce qui part
@@ -674,7 +679,7 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 |---|---|
 | Les mots d'une recherche portent une donnée du dossier (un nom de bénéficiaire) | Bornés à 200 caractères, nettoyés ; la compétence demande des mots de droit ; ils ne partent qu'à l'API de l'État (PISTE, DILA) ; le guide du RSSI le dit ; la copie locale (issue 4) supprime le flux |
 | Le collègue IA cite une référence sans l'avoir lue | La mention « Non vérifié » ou « Référence vérifiée » à l'écran, tirée de la seule partie structurée des résultats ; la mention nomme la référence lue, que la personne compare au texte du lien ; `check_references` pour une liste ; la compétence. Limite : une référence écrite sans lien, cas probable d'une référence inventée, n'a aucune mention ; la compétence demande un lien pour chaque référence, et le guide des agents dit qu'une référence sans mention n'a pas été vérifiée |
-| Des données non opposables, sans garantie de fraîcheur, de complétude ni de disponibilité (API en bêta) | La mention dit « lu », pas « opposable » ; le guide des agents renvoie au PDF signé du Journal officiel pour ce qui doit faire foi ; la date de la lecture est montrée ; une API indisponible rend un refus qui le dit, jamais une réponse de mémoire |
+| Des données non opposables, sans garantie de fraîcheur, de complétude ni de disponibilité (conditions de l'API, IV.1 et VI.1) | La mention dit « lu », pas « opposable » ; le guide des agents renvoie au PDF signé du Journal officiel pour ce qui doit faire foi ; la date de la lecture est montrée ; une API indisponible rend un refus qui le dit, jamais une réponse de mémoire |
 | La copie locale, ou une recherche dans le JORF, rend des mesures nominatives cherchables par nom | Exclues de la copie à l'import, par leur nature (point 7) ; la liste des natures relue avec la fiche ; `search_texts` les exclut aussi de ses filtres si l'API le permet (à vérifier dans l'issue 1) ; la compétence ne met aucun nom dans une recherche |
 | Un champ d'outil emporte la demande de la personne vers PISTE | Chaque champ de `get_article` et de `check_references` a sa forme, vérifiée avant l'envoi ; `searchedString` ne part jamais ; le guide du RSSI nomme les champs |
 | Une version périmée présentée comme en vigueur | Chaque réponse porte la version que l'API dit avoir rendue, la date demandée et les dates de cette version ; la mention les montre à la personne (point 3) ; la copie locale dit son âge |
@@ -868,7 +873,15 @@ fichiers que l'issue 1 touchera :
    « Attend : » tant que l'application n'existe pas (`CLAUDE.md`, « Rendre une carte »). En
    attendant, les tests partent de réponses écrites d'après la documentation publique de PISTE ;
    l'issue dit lesquelles restent à confronter au bac d'essai. Recoupe #551 (la matrice des flux).
-   Bancs : ceux du paragraphe ci-dessus, pour chaque fichier que l'issue touche.
+   Bancs : ceux du paragraphe ci-dessus, pour chaque fichier que l'issue touche. L'issue dit aussi :
+   - si la réservation inutilisée d'un essai revient au plafond quand le magasin le relance après
+     une panne, et quel refus lit alors la personne, celui du plafond ou la panne de PISTE ;
+   - la règle propre à `search_texts` aux deux endroits de `consultation.ts` qui ferment la
+     recherche sur le web, la porte (`luEnConsultation`) et la liste (`createConsultationScope`) ;
+   - que le bac d'essai est sans engagement de service (conditions de l'API, IV.1) : un essai qui
+     y échoue par indisponibilité se refait, et ne dit rien du code ;
+   - que le Swagger que sert PISTE, s'il ne se lit qu'avec un compte, se relève dans le geste
+     humain du prérequis : une session d'agent ne se connecte pas.
 2. **La compétence, Veille et Documentation.** La compétence `cite-a-legal-text`, la consigne, le
    paquet par défaut, la proposition de départ de Veille, et la démonstration sur un projet de
    délibération fictif (§2, §4, §6). Le guide des agents. Palier C, étape pilote administration.
@@ -915,14 +928,15 @@ Pages publiques lues le 8 décembre 2026, sans compte ni connexion.
   [Swagger public de l'API Légifrance](https://raw.githubusercontent.com/betagouv/api_gouv_swaggers/main/swaggers/api-legifrance-v2.json),
   auquel renvoie la fiche, en version 1.6.2.5 (appels, champs, états juridiques ; sa base du bac
   d'essai n'est plus servie) ;
-  [discussions de la fiche](https://www.data.gouv.fr/dataservices/legifrance/discussions) (celle
-  du 22 juillet 2025 : PISTE sert la version 2.4.2) ;
   [page d'accueil de PISTE](https://piste.gouv.fr/) (« Gérée par l'Agence pour l'informatique
   financière de l'Etat ») ;
-  [conditions d'utilisation de l'API Légifrance, sur PISTE](https://piste.gouv.fr/images/cgu/DILA_Legifrance_Beta_v2.pdf)
-  (PDF, lu par une extraction brute de son texte : compte nominatif, bêta, disponibilité, quotas,
-  données non opposables).
-- Les adresses de PISTE : le document de la DILA « Utilisation de l'API Légifrance : exemples de
+  [catalogue des API de PISTE](https://piste.gouv.fr/api-catalog-sandbox?filter=legifrance)
+  (Légifrance : version 2.4.2, hôtes de production et du bac d'essai, conditions
+  `CGU_Legifrance_API_VF_15-12-2022`) ;
+  [conditions d'utilisation de l'API Légifrance, sur PISTE](https://piste.gouv.fr/images/cgu/CGU_Legifrance_API_VF_15-12-2022.pdf)
+  (PDF, version 1.0 du 15 décembre 2022, lu par une extraction de son texte : compte nominatif,
+  disponibilité, quotas, données non opposables).
+- Les chemins de l'API : le document de la DILA « Utilisation de l'API Légifrance : exemples de
   cas pratique », d'après
   [sa copie dans le dépôt de pylegifrance](https://github.com/pylegifrance/pylegifrance/blob/main/docs/raw/legifrance/exemples-d-utilisation-de-l-api.md)
   (bac d'essai) ;
