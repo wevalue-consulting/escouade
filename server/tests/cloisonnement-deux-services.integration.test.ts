@@ -29,8 +29,8 @@ import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
-import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { consultationInitiator } from "../src/agents/consultation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
@@ -92,7 +92,10 @@ import { createMemoryIngestion } from "../src/memory/ingestion";
 import { createMemoryStore } from "../src/memory/store";
 import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
 import { createPeopleStore } from "../src/people/store";
-import { createPluginStore } from "../src/plugins/store";
+import {
+  createPluginStore,
+  type PluginStoreOptions,
+} from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import { createRecorderExtension } from "../src/recorder/wiring";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
@@ -417,7 +420,7 @@ describe("#625 : une collection Albert appartient à un service", () => {
   const passage = "Résultat fictif de la collection.";
   const appels: string[] = [];
   const registre = createAuditStore(database);
-  const magasin = createPluginStore({
+  const optionsMagasin: PluginStoreOptions = {
     database,
     auditStore: registre,
     credentials: createCredentialStore(database),
@@ -435,7 +438,8 @@ describe("#625 : une collection Albert appartient à un service", () => {
       });
       return { text: passage, isError: false };
     },
-  });
+  };
+  const magasin = createPluginStore(optionsMagasin);
   const taches = createRoutineStore(database);
   const fils = createChannelStore(
     database,
@@ -672,6 +676,138 @@ describe("#625 : une collection Albert appartient à un service", () => {
     } finally {
       await directory.setByAdmin(financesA, admin, ["Finances"]);
       await memoires.removeSource(financesA, source.id);
+    }
+  });
+
+  test("#686 : le catalogue de chaque tour annonce uniquement les collections de la personne", async () => {
+    // Dans le catalogue Albert, le titre et la description de la collection figurent tous deux
+    // dans la description de l'outil. Les libellés de cet essai sont entièrement fictifs.
+    const collections = [
+      {
+        outil: "search_collection_21",
+        titre: "Dossier Ambre",
+        detail: "Prévisions pour le lot Aster.",
+      },
+      {
+        outil: "search_collection_22",
+        titre: "Dossier Turquoise",
+        detail: "Calendrier des ateliers.",
+      },
+      {
+        outil: "search_collection_23",
+        titre: "Dossier Ivoire",
+        detail: "Plan du centre fictif.",
+      },
+      {
+        outil: "search_collection_24",
+        titre: "Dossier Lilas",
+        detail: "Fiche à classer.",
+      },
+    ] as const;
+    const [finances, rh, commune, nonClassee] = collections;
+    type Collection = (typeof collections)[number];
+    const annonce = (c: Collection) => ({
+      name: `mcp__albert__${c.outil}`,
+      ref: `albert/${c.outil}`,
+      description: `${c.titre}. ${c.detail}`,
+    });
+    const profil = await profiles.create(
+      { id: admin, role: "admin" },
+      {
+        name: `Classement ${suite}`,
+        title: "Catalogue d'essai",
+        roleDescription: "Cherche dans les collections fictives.",
+        visibility: "public",
+      },
+    );
+    const verifier = async (
+      actorId: string,
+      attendues: readonly Collection[],
+      store = magasin,
+    ) => {
+      const outils = await grantedTools({ store, botId: profil.id, actorId });
+      expect(
+        outils
+          .map(({ name, ref, description }) => ({ name, ref, description }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      ).toEqual(attendues.map(annonce));
+      // Le modèle reçoit aussi le schéma des arguments. Aucune mention d'une collection écartée
+      // ne doit subsister sur une autre partie de l'offre.
+      const offre = JSON.stringify(outils);
+      for (const c of collections.filter((c) => !attendues.includes(c))) {
+        expect(offre).not.toContain(c.titre);
+        expect(offre).not.toContain(c.detail);
+        expect(offre).not.toContain(c.outil);
+      }
+    };
+    const historique = createPluginStore({
+      ...optionsMagasin,
+      declaredSourceServices: [],
+    });
+    const nombreAppels = appels.length;
+    try {
+      for (const id of [financesA, rhB])
+        expect(
+          await profiles.get({ id, role: "user" }, profil.id),
+        ).not.toBeNull();
+      await database.insert(mcpTools).values(
+        collections.map((c) => ({
+          serverId: "albert",
+          name: c.outil,
+          vendorName: c.outil,
+          description: annonce(c).description,
+          inputSchema: { type: "object" },
+          effect: "read",
+        })),
+      );
+      for (const c of collections)
+        await magasin.grant("mcp", annonce(c).ref, profil.id, admin);
+      await magasin.setSourceServiceScope("albert", finances.outil, {
+        kind: "service",
+        name: "Finances",
+      });
+      await magasin.setSourceServiceScope("albert", rh.outil, {
+        kind: "service",
+        name: "Ressources humaines",
+      });
+      await magasin.setSourceServiceScope("albert", commune.outil, {
+        kind: "common",
+      });
+      await verifier(financesA, [finances, commune]);
+      await verifier(rhB, [rh, commune]);
+      // Le classement et l'appartenance changent séparément. Chaque appel construit un nouveau tour.
+      await magasin.setSourceServiceScope("albert", nonClassee.outil, {
+        kind: "service",
+        name: "Ressources humaines",
+      });
+      await verifier(rhB, [rh, commune, nonClassee]);
+      expect(
+        await directory.setByAdmin(financesA, admin, ["Ressources humaines"]),
+      ).toBe("ok");
+      await verifier(financesA, [rh, commune, nonClassee]);
+      await magasin.setSourceServiceScope("albert", rh.outil, {
+        kind: "service",
+        name: "Finances",
+      });
+      await verifier(rhB, [commune, nonClassee]);
+      await magasin.setSourceServiceScope("albert", nonClassee.outil, null);
+      expect(
+        (await magasin.listSourceServiceScopes("albert")).sources,
+      ).toContainEqual({
+        toolName: nonClassee.outil,
+        scope: null,
+      });
+      await verifier(rhB, collections, historique);
+      expect(appels).toHaveLength(nombreAppels);
+    } finally {
+      await directory.setByAdmin(financesA, admin, ["Finances"]);
+      await database
+        .delete(pluginGrants)
+        .where(eq(pluginGrants.agentId, profil.id));
+      await database
+        .delete(agentProfiles)
+        .where(eq(agentProfiles.agentId, profil.id));
+      await database.delete(agents).where(eq(agents.id, profil.id));
     }
   });
 });

@@ -19,6 +19,7 @@ import {
   SkillNotEditableError,
   type SkillRecord,
 } from "./model";
+import { hiddenAlbertRefs } from "./source-scopes";
 
 /**
  * Escouade : qui peut récrire ou supprimer une compétence, dit en SQL pour que l'écriture elle-même
@@ -79,6 +80,14 @@ export function skillMethods(context: StoreContext) {
         rows.map((row) => row.slug),
       );
       const declared = await toolsDeclaredBy(rows.map((row) => row.id));
+      const hidden =
+        actor && !actor.isAdmin
+          ? await hiddenAlbertRefs(
+              context,
+              actor.id,
+              Array.from(declared.values()).flat(),
+            )
+          : new Set<string>();
       return rows.map((row) => ({
         id: row.id,
         slug: row.slug,
@@ -89,7 +98,7 @@ export function skillMethods(context: StoreContext) {
         origin: row.origin,
         installedBy: row.installedBy,
         grantedTo: grants.get(row.slug) ?? [],
-        tools: declared.get(row.id) ?? [],
+        tools: (declared.get(row.id) ?? []).filter((ref) => !hidden.has(ref)),
       }));
     },
 

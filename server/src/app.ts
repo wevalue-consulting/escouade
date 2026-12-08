@@ -1964,8 +1964,11 @@ export function createApp(
              * ask: a deployment with no connectors routes exactly as it did.
              */
             reachableSystems: pluginStore
-              ? async (agentId) => {
-                  const granted = await pluginStore.listForAgent(agentId);
+              ? async (agentId, actorId) => {
+                  const granted = await pluginStore.listForAgent(
+                    agentId,
+                    actorId,
+                  );
                   return [
                     ...new Set(
                       granted.tools.map(

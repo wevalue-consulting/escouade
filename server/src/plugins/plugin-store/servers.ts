@@ -51,7 +51,6 @@ import {
 import { transportFor } from "../transport";
 import type { StoreContext } from "./context";
 import { withdrawalRevocationAsSaid } from "./grant-client";
-import { recordWithoutStopping } from "./record-without-stopping";
 import {
   BROKERED_ID_PREFIXES,
   BROKERED_SCREEN_NAMES,
@@ -73,6 +72,8 @@ import {
   storableTools,
   unlistedAdvertisedTools,
 } from "./model";
+import { recordWithoutStopping } from "./record-without-stopping";
+import { hiddenAlbertRefs } from "./source-scopes";
 
 /** Adding, removing, refreshing and listing MCP servers and brokered apps, and an app's account mode. */
 export function serverMethods(context: StoreContext) {
@@ -2213,7 +2214,7 @@ export function serverMethods(context: StoreContext) {
       return this.refreshTools(serverId, userId);
     },
 
-    async listServers(): Promise<ServerRecord[]> {
+    async listServers(actorId?: string): Promise<ServerRecord[]> {
       const rows = await database
         .select()
         .from(mcpServers)
@@ -2283,7 +2284,7 @@ export function serverMethods(context: StoreContext) {
         ).map((held) => held.app),
       );
 
-      return rows.map((row) => {
+      const servers = rows.map((row) => {
         const entry = catalogueEntry(row.id);
         const toolkit = toolkitOfFor(brokerProvider, row.url);
         /*
@@ -2391,6 +2392,26 @@ export function serverMethods(context: StoreContext) {
             })),
         };
       });
+      if (actorId === undefined || !options.declaredSourceServices?.length)
+        return servers;
+      const albert = servers.find((server) => server.id === "albert");
+      if (albert) {
+        const hidden = await hiddenAlbertRefs(context, actorId, [
+          ...albert.tools.map((tool) => tool.ref),
+          ...albert.withdrawn.map((tool) => tool.ref),
+          ...albert.skippedTools.map((name) => `albert/${name}`),
+        ]);
+        albert.tools = albert.tools.filter((tool) => !hidden.has(tool.ref));
+        albert.withdrawn = albert.withdrawn.filter(
+          (tool) => !hidden.has(tool.ref),
+        );
+        albert.skippedTools = albert.skippedTools.filter(
+          (name) => !hidden.has(`albert/${name}`),
+        );
+        // Le diagnostic du dernier inventaire peut nommer des outils écartés.
+        albert.lastError = null;
+      }
+      return servers;
     },
 
     /**

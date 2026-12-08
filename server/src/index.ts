@@ -2109,7 +2109,7 @@ const loadVendors = async () =>
  * lands on the whole catalogue: the narrowing is worth an accuracy point, never a capability.
  */
 const selectionForActor = (actorId: string): ToolSelection => ({
-  loadSkills: (botId) => grantedSkills({ store: pluginStore, botId }),
+  loadSkills: (botId) => grantedSkills({ store: pluginStore, botId, actorId }),
   // The deployment's own model and key, the same pair the intent router uses, so selection is
   // never a second thing to configure. It throws on a missing key, which reads as "could not
   // choose" and leaves the whole catalogue offered.

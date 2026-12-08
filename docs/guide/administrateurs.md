@@ -652,7 +652,9 @@ pas proposée.
    l'accorder. Choisissez **Commune à tous les services** si tous les services peuvent lire son contenu. Une collection
    sans classement reste fermée. Chaque recherche demande à la fois un droit du collègue IA sur la
    collection et le droit de la personne de lire cette source. La règle vaut aussi pour un
-   administrateur.
+   administrateur. Elle s'applique dès la liste des outils. Dans une conversation, le collègue IA
+   reçoit le nom et la description des seules collections qu'il peut lire pour cette personne.
+   Une tâche programmée utilise les droits de la personne qui l'a programmée.
 
    **Si toute l'instance forme un seul service**, le droit accordé au collègue IA suffit.
    Vérifiez que toutes les personnes qui peuvent lui parler peuvent lire la collection.

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../db/client";
 import { mcpTools, sourceServiceScopes } from "../../db/schema";
 import { collectionIdOf } from "../albert-collections";
-import { sourceServiceKey } from "../source-service";
+import { hiddenCollectionRefs, sourceServiceKey } from "../source-service";
 import type { StoreContext } from "./context";
 
 export type SourceServiceScope =
@@ -36,6 +36,37 @@ export async function readSourceServiceScope(
     .from(sourceServiceScopes)
     .where(sourceIs(serverId, toolName));
   return row ? scopeFromRow(row) : null;
+}
+
+/** Lit le classement en une fois. Les appartenances sont fraîches à chaque offre. */
+export async function hiddenAlbertRefs(
+  { database, options }: StoreContext,
+  actorId: string,
+  refs: Iterable<string>,
+): Promise<Set<string>> {
+  return hiddenCollectionRefs(
+    {
+      declared: options.declaredSourceServices ?? [],
+      servicesOf: options.sourceServicesOf ?? (async () => []),
+    },
+    async (names) => {
+      const rows = await database
+        .select({
+          name: sourceServiceScopes.toolName,
+          serviceName: sourceServiceScopes.serviceName,
+        })
+        .from(sourceServiceScopes)
+        .where(
+          and(
+            eq(sourceServiceScopes.serverId, "albert"),
+            inArray(sourceServiceScopes.toolName, names),
+          ),
+        );
+      return rows.map((row) => ({ name: row.name, scope: scopeFromRow(row) }));
+    },
+    actorId,
+    refs,
+  );
 }
 
 export function sourceScopeMethods({

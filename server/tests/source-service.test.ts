@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
-import { grantedTools } from "../src/plugins/tools";
 import { accessFor } from "../src/plugins/access";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import type { SourceServiceScope } from "../src/plugins/plugin-store/source-scopes";
 import {
   decideSourceService,
+  hiddenCollectionRefs,
   sourceServiceKey,
 } from "../src/plugins/source-service";
+import { grantedSkills, grantedTools } from "../src/plugins/tools";
 
 const bot = {
   provenance: "first-party",
@@ -165,4 +166,108 @@ test("chaque lecture d'une source classée repasse au magasin, même avec les m�
   });
   expect(await lecture!.execute({})).toContain("lecture 1");
   expect(await lecture!.execute({})).toContain("lecture 2");
+});
+
+describe("le catalogue des collections Albert", () => {
+  const refs = [
+    "albert/un",
+    "albert/deux",
+    "albert/trois",
+    "albert/quatre",
+    "agenda/un",
+  ];
+  const scopes = async (names: string[]) => {
+    expect(names).toEqual(["un", "deux", "trois", "quatre"]);
+    return [
+      { name: "un", scope: finances },
+      { name: "deux", scope: finances },
+      { name: "trois", scope: { kind: "common" } as const },
+    ];
+  };
+
+  test("l'offre relit une fois les appartenances de la personne et conserve les outils communs", async () => {
+    const lectures: string[] = [];
+    let services = ["Finances"];
+    const directory = {
+      declared: ["Finances"],
+      servicesOf: async (id: string) => {
+        lectures.push(id);
+        return services;
+      },
+    };
+    expect(
+      await hiddenCollectionRefs(directory, scopes, "lectrice", refs),
+    ).toEqual(new Set(["albert/quatre"]));
+    services = [];
+    expect(
+      await hiddenCollectionRefs(directory, scopes, "lectrice", refs),
+    ).toEqual(new Set(["albert/un", "albert/deux", "albert/quatre"]));
+    expect(lectures).toEqual(["lectrice", "lectrice"]);
+  });
+
+  test("sans personne identifiée ou sans annuaire, seules les collections communes sont proposées", async () => {
+    const annuaire = async () => {
+      throw new Error("Indisponible");
+    };
+    for (const id of ["", "lectrice"]) {
+      expect(
+        await hiddenCollectionRefs(
+          { declared: ["Finances"], servicesOf: annuaire },
+          scopes,
+          id,
+          refs,
+        ),
+      ).toEqual(new Set(["albert/un", "albert/deux", "albert/quatre"]));
+    }
+  });
+
+  test("un classement indisponible retire les seules collections et l'instance historique le laisse de côté", async () => {
+    let lectures = 0;
+    const classement = async () => {
+      lectures++;
+      throw new Error("Indisponible");
+    };
+    expect(
+      await hiddenCollectionRefs(
+        { declared: [], servicesOf: async () => [] },
+        classement,
+        "lectrice",
+        refs,
+      ),
+    ).toEqual(new Set());
+    expect(lectures).toBe(0);
+    expect(
+      await hiddenCollectionRefs(
+        { declared: ["Finances"], servicesOf: async () => [] },
+        classement,
+        "lectrice",
+        refs,
+      ),
+    ).toEqual(new Set(refs.slice(0, 4)));
+    expect(lectures).toBe(1);
+  });
+
+  test("les outils et les compétences du modèle sont demandés pour la personne du tour", async () => {
+    const demandes: unknown[][] = [];
+    const liste = {
+      listForAgent: async (...args: unknown[]) => {
+        demandes.push(args);
+        return { tools: [], skills: [] };
+      },
+    };
+    const tour = { botId: "collegue", actorId: "lectrice" };
+    await grantedSkills({ ...tour, store: liste });
+    await grantedTools({
+      ...tour,
+      store: {
+        ...liste,
+        accountChoicesForServers: async () => new Map(),
+        callTool: async () => ({ text: "", isError: false }),
+      },
+    });
+    expect(demandes).toEqual([
+      ["collegue", "lectrice"],
+      ["collegue", "lectrice"],
+    ]);
+  });
 });

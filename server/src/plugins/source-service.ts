@@ -27,11 +27,13 @@ type SourceAccess =
   | { allowed: true; scope: SourceServiceScope | null }
   | { allowed: false; reason: string };
 
+type ServiceDirectory = {
+  declared: readonly string[];
+  servicesOf(actorId: string): Promise<readonly string[]>;
+};
+
 export async function decideSourceService(
-  directory: {
-    declared: readonly string[];
-    servicesOf(actorId: string): Promise<readonly string[]>;
-  },
+  directory: ServiceDirectory,
   getScope: (
     serverId: string,
     toolName: string | null,
@@ -54,6 +56,15 @@ export async function decideSourceService(
   );
   if (!directory.declared.length || !key) return { allowed: true, scope: null };
   const scope = await getScope(input.serverId, key.toolName);
+  return decideClassifiedSource(directory, scope, input);
+}
+
+/** La même décision sert à présenter une collection et à autoriser sa lecture. */
+async function decideClassifiedSource(
+  directory: ServiceDirectory,
+  scope: SourceServiceScope | null,
+  input: { title: string; actorId: string },
+): Promise<SourceAccess> {
   if (scope?.kind === "common") return { allowed: true, scope };
   if (!scope || !directory.declared.includes(scope.name))
     return {
@@ -69,4 +80,46 @@ export async function decideSourceService(
     allowed: false,
     reason: `${input.title} appartient au service ${scope.name}, dont vous ne faites pas partie : rien n'a été lu.`,
   };
+}
+
+/** Seules les références Albert demandent un classement. Une offre ne garde aucun droit en cache. */
+export async function hiddenCollectionRefs(
+  directory: ServiceDirectory,
+  readScopes: (
+    names: string[],
+  ) => Promise<{ name: string; scope: SourceServiceScope }[]>,
+  actorId: string,
+  refs: Iterable<string>,
+): Promise<Set<string>> {
+  const hidden = new Set<string>();
+  if (!directory.declared.length) return hidden;
+  for (const ref of refs) {
+    if (ref.startsWith("albert/")) hidden.add(ref);
+  }
+  if (!hidden.size) return hidden;
+
+  const names = Array.from(hidden, (ref) => ref.slice("albert/".length));
+  const rows = await readScopes(names).catch((error) => {
+    console.warn(
+      JSON.stringify({
+        type: "catalogue-albert-classement-illisible",
+        erreur: error instanceof Error ? error.name : typeof error,
+      }),
+    );
+    return [];
+  });
+  let memberships: Promise<readonly string[]> | undefined;
+  const current = {
+    declared: directory.declared,
+    servicesOf: (id: string) =>
+      (memberships ??= directory.servicesOf(id).catch(() => [])),
+  };
+  for (const row of rows) {
+    const decision = await decideClassifiedSource(current, row.scope, {
+      title: "Cette collection",
+      actorId,
+    });
+    if (decision.allowed) hidden.delete(`albert/${row.name}`);
+  }
+  return hidden;
 }
