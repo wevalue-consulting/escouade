@@ -1667,7 +1667,14 @@ fait (#410).
   échec. La conversation dit ce qu'elle attend, et la nouvelle demande reprendra la suite.
 - La conversation est occupée par un autre tour : rien n'a tourné. La réponse attend, sans
   compter d'essai : 5 secondes, puis une attente qui double jusqu'à une minute, environ neuf
-  minutes en tout, comme le run d'un objectif.
+  minutes en tout au plus, comme le run d'un objectif. C'est le cas d'une réponse donnée pendant
+  que l'onglet travaille encore, ou pendant une tâche ou un relais dans la même conversation
+  (#426). Si la conversation se libère pendant ces attentes, la réponse est reprise une seule
+  fois, d'ordinaire dans la minute qui suit, et la personne ne lit aucun échec. Si elle est encore
+  occupée au bout de ces attentes, la personne est prévenue de renvoyer sa réponse (point
+  suivant). Cela peut arriver après une tâche comme après un onglet : un tour du serveur est
+  arrêté à son échéance (cinq minutes au plus), mais il peut garder la conversation le temps de
+  finir l'outil en cours, et plusieurs tours à la suite peuvent la tenir plus longtemps.
 - Le tour échoue, ou la conversation reste occupée au-delà : le collègue IA le dit, avec la raison
   en mots simples : **I couldn't pick up your answer (…), so please send it again.** L'erreur
   elle-même reste sur la ligne de la file (`last_error`), et au journal (`person-response-error`).

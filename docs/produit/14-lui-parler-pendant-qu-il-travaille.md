@@ -154,10 +154,15 @@ Non-objectifs :
   sinon par un balayage du serveur (`server/src/approvals/questions.ts:123-202`,
   `server/src/approvals/person-response-sweep.ts:57-87`).
 - Ce n'est donc pas un précédent : aucun tour n'attend la réponse.
-- À vérifier : une réponse donnée pendant un autre tour part au balayage. Il ne la tente qu'une fois
-  (`person-response-sweep.ts:62`) et compte la tentative dès qu'il la prend
-  (`server/src/work/queue.ts:307`, `:331`). Le tour en cours tient le verrou : la tentative échoue,
-  et la réponse ne serait jamais remise.
+- Tranché (#426) : une réponse donnée pendant un autre tour part au balayage, qui ne la reprend
+  qu'une fois (`PERSON_RESPONSE_ATTEMPTS`, `server/src/approvals/questions.ts`) et compte la
+  tentative dès qu'il la prend. On craignait que le refus du verrou compte cette tentative, et que
+  la réponse ne soit jamais remise. Ce n'est pas le cas depuis #410 : un refus du verrou la rend
+  sans compter de tentative, avec une attente qui double (`BUSY_RETRY`, environ neuf minutes en
+  tout), et elle est reprise une fois la conversation libre. Le test
+  `server/tests/reponse-pendant-un-tour.test.ts` le montre pendant le tour d'un onglet et pendant
+  une tâche du serveur. Une conversation encore occupée au bout des attentes : la personne est
+  prévenue de renvoyer sa réponse.
 
 ### Les validations
 
@@ -373,6 +378,10 @@ Non-objectifs :
 - D'abord un test : une réponse donnée pendant un autre tour est-elle perdue ?
 - Si oui, elle attend la fin du tour en cours sans compter de tentative, comme un relais. Une fois la
   file de l'issue 3 en place, elle peut y passer.
+- Fait (#426) : le test dit qu'elle n'est pas perdue (« Les questions du collègue IA », plus haut),
+  et le code ne change pas. Une différence avec le relais reste, par choix de #410 : le relais
+  attend sans plafond, la réponse environ neuf minutes, puis la personne est prévenue de la
+  renvoyer.
 
 ### 8. Le guide
 
