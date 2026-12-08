@@ -191,8 +191,11 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   service-public, l'annuaire, les entreprises, les marchés publics et la jurisprudence par la même
   porte. Une revue d'agent la dit « à corriger » le même jour (deux bloquants : la version d'un
   article prise pour l'article, et la mention posée sur des textes que l'outil n'avait pas rendus ;
-  la règle des services de la spec 17, les licences, les bancs de mutants) ; elle est corrigée.
-  À confirmer par Félix.
+  la règle des services de la spec 17, les licences, les bancs de mutants) ; elle est corrigée. Une
+  seconde revue la dit encore « à corriger » (deux bloquants : les textes entiers et les articles du
+  seul Journal officiel, sans version au sens de la spec ; la mention qui jugeait l'adresse du lien
+  sans montrer la référence lue ; ce qui passe par PISTE, que gère l'AIFE, les champs des outils et
+  les états juridiques) ; elle est corrigée le même jour. À confirmer par Félix.
 
 ## Gabarit
 
