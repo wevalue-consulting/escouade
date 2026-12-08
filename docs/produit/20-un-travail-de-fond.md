@@ -344,10 +344,14 @@ demande, lectures comprises, sauf la lecture revue d'une application de la perso
 (`server/src/approvals/service.ts:481-497`). Repris tel quel, ce mode ferait demander chaque
 lecture de Grist, d'une collection Albert, d'une page ou d'une recherche. #578 et #579, qui lisent
 Grist, s'arrêteraient à chaque lecture sur « Attend votre réponse », et la personne ne pourrait pas
-s'en aller. La raison de cette règle ne vaut pas ici : une tâche confiée part de ce qu'un collègue
-IA a remarqué, sans que la personne ait rien lancé (`service.ts:482-484`). Un travail de fond, même
-proposé par le collègue IA (§2), ne part que lorsque la personne a lu le plan et les sources et l'a
-lancé elle-même. Le mode nouveau garde ce qui fait la sûreté :
+s'en aller. Les deux partent d'un geste de la personne : elle démarre l'élément d'un point de
+suivi (`POST /suggestions/:id/start`, `server/src/proactive/routes.ts:145-150`,
+`server/src/tasks/runner.ts:18`), comme elle lance un travail. La règle de la tâche confiée tient à
+ce qu'elle démarre : un élément qu'un point de suivi a tiré de ses sources, sous un titre et une
+raison écrits par le collègue IA, et pas une demande qu'elle a écrite elle-même
+(`service.ts:482-484`). Le travail, même proposé par le collègue IA (§2), montre son plan et ses
+sources sur la carte avant qu'elle le lance, et la marque posée à la proposition dit au serveur si
+la conversation avait lu un contenu extérieur. Le mode nouveau garde ce qui fait la sûreté :
 - la personne lance elle-même le plan, par la route du serveur (§2) ;
 - chaque écriture demande, ce dont la reprise après un redémarrage a besoin (§4) ;
 - une lecture web vers un site pas encore ouvert demande dès que le travail porte la marque du
@@ -457,9 +461,15 @@ Puis :
 
 Le registre ne sert pas ici : il ne garde ni les arguments ni les résultats (« Ce qui existe
 déjà »). Le magasin des validations suffit, puisqu'aucune écriture d'un travail ne passe sans
-carte. Une seule y échappe, comme dans la conversation de la personne : l'action qu'une
-application connue range à tort parmi les lectures, parce que sa liste revue des écritures ne la
-nomme pas (`server/src/plugins/mcp.ts:452-454`). La reprise ne la voit pas.
+carte. Une action rangée à tort parmi les lectures y échappe, comme dans la conversation de la
+personne, par deux voies :
+- la liste revue des écritures d'une application connue ne la nomme pas
+  (`server/src/plugins/mcp.ts:452-454`) ;
+- le courtier la marque comme une lecture : `readOnlyHint` chez Composio
+  (`server/src/plugins/composio.ts:342`), `read_only` chez Arcade
+  (`server/src/plugins/arcade.ts:95`).
+
+La reprise ne la voit pas.
 
 ### 5. Où il en est (issue 4)
 
@@ -729,7 +739,7 @@ qu'il vise ; l'issue le remet à jour, selon `CLAUDE.md`.
    - la conversation du travail, rangée comme une tâche confiée dans la liste des sujets ;
    - le mode de la porte des validations du travail (§3). Si le travail se range dans `botTasks`,
      il y a sa propre origine : `asksEveryChange` reconnaît une tâche confiée à son origine
-     `check_in` (`server/src/approvals/store.ts:433-445`), et la conversation d'un travail ne doit
+     `check_in` (`server/src/approvals/store.ts:433-453`, filtre à `:447`), et la conversation d'un travail ne doit
      pas tomber dans le mode de la tâche confiée ;
    - l'initiateur, les tours sur la file, l'admission, la personne et le service à chaque tour ;
    - la colonne des jetons, les plafonds, l'échéance, les travaux à la fois, le refus pour quota ;
