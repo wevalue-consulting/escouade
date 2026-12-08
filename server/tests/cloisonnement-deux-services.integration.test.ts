@@ -2485,3 +2485,414 @@ describe("l'ordinateur de chaque personne sur une instance à services (#627)", 
     ]);
   });
 });
+
+describe("#626 : les organisations Grist du service de la personne", () => {
+  const origine = "https://grist.example.invalid";
+  const finances = {
+    service: "Finances",
+    org: "org-finances",
+    numero: 11,
+    variable: "LASUITE_GRIST_CLE_FINANCES",
+    document: "BudgetFictif",
+    titre: "Exécution du budget",
+    ligne: "Engagement fictif des finances",
+  };
+  const rh = {
+    service: "Ressources humaines",
+    org: "org-rh",
+    numero: 22,
+    variable: "LASUITE_GRIST_CLE_RH",
+    document: "StageFictif",
+    titre: "Accueil des stagiaires",
+    ligne: "Stage fictif des ressources humaines",
+  };
+  const commune = {
+    org: "org-commune",
+    numero: 33,
+    variable: "LASUITE_GRIST_CLE_COMMUNE",
+    document: "JardinFictif",
+    titre: "Jardin commun",
+    ligne: "Parcelle fictive commune",
+  };
+  const espaces = [finances, rh, commune];
+  const cleDe = new Map(espaces.map((espace) => [espace.org, randomUUID()]));
+  const anciens = new Map<string, string | undefined>();
+  const requetes: { compte: string; chemin: string }[] = [];
+  let collegue: string;
+  let applicationCreee = false;
+  const annuaire = createServiceDirectory(database, names, false);
+  const optionsGrist = {
+    database,
+    auditStore: createAuditStore(database),
+    credentials: createCredentialStore(database),
+    encryptionKey: KEY,
+    brokerProvider: "composio" as const,
+    policy: () => ({ mode: "enforce" as const, deny: [], allow: ["true"] }),
+    declaredSourceServices: annuaire.declared,
+    sourceServicesOf: (personne: string) => annuaire.servicesOf(personne),
+  };
+  const magasin = createPluginStore(optionsGrist);
+  const outils = ["list_documents", "read_records"];
+  // Le transport de production appelle cette fonction en mémoire. Un mauvais compte obtient un
+  // refus du faux et sa requête reste comptée. La trace désigne le compte sans garder de clé.
+  const gristFictif: typeof fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requete = new Request(input, init);
+      const url = new URL(requete.url);
+      if (url.origin !== origine || requete.method !== "GET")
+        throw new Error("Requête inattendue du faux Grist.");
+      const compte = espaces.find(
+        (espace) =>
+          requete.headers.get("authorization") ===
+          `Bearer ${cleDe.get(espace.org)}`,
+      );
+      requetes.push({ compte: compte?.org ?? "inconnu", chemin: url.pathname });
+      if (!compte) return new Response(null, { status: 403 });
+      const { org, numero, document, titre, ligne } = compte;
+      if (url.pathname === `/api/orgs/${org}/workspaces`)
+        return Response.json([
+          {
+            name: "Dossier de test",
+            orgDomain: org,
+            docs: [{ id: document, name: titre }],
+          },
+        ]);
+      if (url.pathname === `/api/orgs/${org}`)
+        return Response.json({ id: numero, domain: org });
+      if (url.pathname === `/api/docs/${document}`)
+        return Response.json({
+          id: document,
+          workspace: { org: { id: numero } },
+        });
+      if (url.pathname === `/api/docs/${document}/tables`)
+        return Response.json({
+          tables: [
+            {
+              id: "Tableau",
+              columns: [
+                { id: "Libelle", fields: { type: "Text", isFormula: false } },
+              ],
+            },
+          ],
+        });
+      if (url.pathname === `/api/docs/${document}/tables/Tableau/records`)
+        return Response.json({
+          records: [{ id: 1, fields: { Libelle: ligne } }],
+        });
+      return new Response(null, { status: 404 });
+    },
+    { preconnect: () => {} },
+  );
+  // Le remplacement dure le temps d'un appel, y compris si le magasin refuse.
+  async function avecGristFictif<T>(operation: () => Promise<T>) {
+    const fetchReel = globalThis.fetch;
+    try {
+      globalThis.fetch = gristFictif;
+      requetes.length = 0;
+      return await operation();
+    } finally {
+      globalThis.fetch = fetchReel;
+    }
+  }
+  function appeler(
+    personne: string,
+    outil: string,
+    args: Record<string, unknown> = {},
+  ) {
+    return avecGristFictif(() =>
+      magasin.callTool({
+        actorId: personne,
+        botId: collegue,
+        ref: `grist/${outil}`,
+        args,
+      }),
+    );
+  }
+  const affecter = (personne: string, services: string[]) =>
+    database
+      .update(users)
+      .set({ groups: ["Lecteurs", ...services] })
+      .where(eq(users.id, personne));
+  beforeAll(async () => {
+    const config: Record<string, string | undefined> = {
+      OPENBOT_SERVICES: names.join(","),
+      LASUITE_GRIST_URL: origine,
+      LASUITE_GRIST_ORG: undefined,
+      LASUITE_GRIST_API_KEY: undefined,
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: [finances, rh].map((espace) => ({
+          service: espace.service,
+          organisation: espace.org,
+          variableCle: espace.variable,
+        })),
+        commune: { organisation: commune.org, variableCle: commune.variable },
+      }),
+    };
+    for (const espace of espaces)
+      config[espace.variable] = cleDe.get(espace.org);
+    for (const [nom, valeur] of Object.entries(config)) {
+      anciens.set(nom, process.env[nom]);
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    const profil = await profiles.create(
+      { id: financesA, role: "user" },
+      {
+        name: `Grist de test ${suite}`,
+        title: "Tableaux",
+        roleDescription: "Consulte les tableaux.",
+        visibility: "public",
+      },
+    );
+    collegue = profil.id;
+    await database.insert(mcpServers).values({
+      id: "grist",
+      title: "Grist",
+      vendor: "La Suite numérique",
+      url: `${origine}/api`,
+      provenance: "first-party",
+    });
+    applicationCreee = true;
+    await database.insert(mcpTools).values(
+      outils.map((name) => ({
+        serverId: "grist",
+        name,
+        vendorName: name,
+        inputSchema: { type: "object" },
+        effect: "read" as const,
+      })),
+    );
+    for (const outil of outils)
+      await magasin.grant("mcp", `grist/${outil}`, collegue, financesA);
+  });
+  afterAll(async () => {
+    for (const [nom, valeur] of anciens) {
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    if (collegue) await database.delete(agents).where(eq(agents.id, collegue));
+    if (applicationCreee)
+      await database.delete(mcpServers).where(eq(mcpServers.id, "grist"));
+  });
+  async function verifierListe(personne: string, attendus: typeof espaces) {
+    const liste = await appeler(personne, "list_documents");
+    expect(liste.isError).toBe(false);
+    expect(
+      requetes.map(({ compte, chemin }) => [compte, chemin]).sort(),
+    ).toEqual(
+      attendus
+        .map((espace) => [espace.org, `/api/orgs/${espace.org}/workspaces`])
+        .sort(),
+    );
+    const documentsParOrganisation = liste.text
+      .split("Organisation Grist ")
+      .slice(1)
+      .map((bloc) => {
+        const org = bloc.split("\n", 1)[0];
+        const ids = Array.from(
+          bloc.matchAll(/docId: ([A-Za-z0-9]+)/g),
+          ([, id]) => id,
+        );
+        return [org, ...ids];
+      });
+    expect(documentsParOrganisation.sort()).toEqual(
+      attendus.map((espace) => [espace.org, espace.document]).sort(),
+    );
+    for (const espace of espaces) {
+      expect(liste.text.includes(espace.org)).toBe(attendus.includes(espace));
+      expect(liste.text.includes(espace.titre)).toBe(attendus.includes(espace));
+    }
+  }
+  async function verifierLecture(
+    personne: string,
+    espace: (typeof espaces)[number],
+  ) {
+    const lecture = await appeler(personne, "read_records", {
+      docId: espace.document,
+      tableId: "Tableau",
+    });
+    expect(lecture.isError).toBe(false);
+    expect(lecture.text).toContain(espace.ligne);
+    expect(requetes.filter((r) => r.chemin.startsWith("/api/docs/"))).toEqual([
+      { compte: espace.org, chemin: `/api/docs/${espace.document}` },
+      {
+        compte: espace.org,
+        chemin: `/api/docs/${espace.document}/tables/Tableau/records`,
+      },
+    ]);
+  }
+  test("chaque service liste son organisation et la commune et lit avec le compte attendu", async () => {
+    await verifierListe(financesA, [finances, commune]);
+    await verifierLecture(financesA, finances);
+    await verifierListe(rhB, [rh, commune]);
+    await verifierLecture(rhB, rh);
+    await verifierLecture(rhB, commune);
+    await expect(
+      appeler(rhB, "read_records", {
+        docId: finances.document,
+        tableId: "Tableau",
+      }),
+    ).rejects.toThrow("Ce document n'est pas dans l'espace Grist");
+    expect(
+      requetes.every(
+        ({ compte }) => compte === rh.org || compte === commune.org,
+      ),
+    ).toBe(true);
+    expect(requetes.some(({ chemin }) => chemin.startsWith("/api/docs/"))).toBe(
+      false,
+    );
+  });
+  test("la double affectation, puis le retrait d'un service, s'appliquent au même collègue public", async () => {
+    try {
+      await affecter(rhB, names);
+      await verifierListe(rhB, [finances, rh, commune]);
+      await verifierLecture(rhB, finances);
+      await verifierLecture(rhB, rh);
+      await affecter(rhB, []);
+      await verifierListe(rhB, [commune]);
+      await verifierLecture(rhB, commune);
+    } finally {
+      await affecter(rhB, ["Ressources humaines"]);
+    }
+  });
+  test("une mémoire importée de la liste Grist suit les organisations de A au rappel et dans le contexte", async () => {
+    const memoires = createMemoryStore(database);
+    const ingestion = createMemoryIngestion({
+      store: memoires,
+      plugins: magasin,
+      canUseBot: async (id, botId) =>
+        (await profiles.get({ id, role: "user" }, botId)) !== null,
+    });
+    const { source } = await avecGristFictif(() =>
+      ingestion.createSource(financesA, {
+        agentId: collegue,
+        toolRef: "grist/list_documents",
+        title: "Liste des tableaux fictifs",
+        args: {},
+      }),
+    );
+    try {
+      const avant = await avecGristFictif(() =>
+        ingestion.sync(financesA, source.id),
+      );
+      expect(avant.imported).toBe(1);
+      expect(requetes.map((r) => r.compte).sort()).toEqual(
+        [finances.org, commune.org].sort(),
+      );
+      const souvenir = async () =>
+        (await ingestion.recall(financesA, collegue)).find(
+          (row) => row.sourceId === source.id,
+        );
+      expect((await avecGristFictif(souvenir))?.content).toContain(
+        finances.titre,
+      );
+      expect(
+        await avecGristFictif(() => ingestion.contextFor(financesA, collegue)),
+      ).toContain(finances.titre);
+      await affecter(financesA, ["Ressources humaines"]);
+      expect(await avecGristFictif(souvenir)).toBeUndefined();
+      expect(
+        await avecGristFictif(() => ingestion.contextFor(financesA, collegue)),
+      ).not.toContain(finances.titre);
+      expect(requetes).toEqual([]);
+
+      const apres = await avecGristFictif(() =>
+        ingestion.sync(financesA, source.id),
+      );
+      expect(apres.imported).toBe(1);
+      expect(requetes.map((r) => r.compte).sort()).toEqual(
+        [rh.org, commune.org].sort(),
+      );
+      const contenu = (await avecGristFictif(souvenir))?.content;
+      expect(contenu).toContain(rh.titre);
+      expect(contenu).not.toContain(finances.titre);
+      const contexte = await avecGristFictif(() =>
+        ingestion.contextFor(financesA, collegue),
+      );
+      expect(contexte).toContain(rh.titre);
+      expect(contexte).not.toContain(finances.titre);
+    } finally {
+      await affecter(financesA, ["Finances"]);
+      await memoires.removeSource(financesA, source.id);
+    }
+  });
+  test("une écriture revalide les organisations à la sortie de la carte, y compris pour un résultat déjà exécuté", async () => {
+    const outil = "add_records";
+    await database.insert(mcpTools).values({
+      serverId: "grist",
+      name: outil,
+      vendorName: outil,
+      inputSchema: {},
+      effect: "write",
+    });
+    await magasin.grant("mcp", `grist/${outil}`, collegue, financesA);
+    const derniereLecture = await appeler(financesA, "read_records", {
+      docId: finances.document,
+      tableId: "Tableau",
+    });
+    const preuve = derniereLecture.gristOrganizations;
+    expect(preuve?.length).toBe(1);
+    try {
+      for (const { dejaExecute, retrait } of [
+        { dejaExecute: false, retrait: true },
+        { dejaExecute: true, retrait: true },
+        { dejaExecute: true, retrait: false },
+      ]) {
+        await affecter(financesA, [finances.service]);
+        let cartes = 0;
+        const avecCarte = createPluginStore({
+          ...optionsGrist,
+          approvalGate: async () => {
+            cartes++;
+            // Le retrait se produit après le précontrôle, juste avant la reprise.
+            if (retrait) await affecter(financesA, [rh.service]);
+            requetes.length = 0;
+            return {
+              ...(dejaExecute
+                ? {
+                    replay: {
+                      text: "Écriture terminée.",
+                      isError: false,
+                      gristOrganizations: preuve,
+                    },
+                  }
+                : {}),
+              complete: async () => {},
+            };
+          },
+        });
+        const reprise = avecGristFictif(() =>
+          avecCarte.callTool({
+            ref: `grist/${outil}`,
+            args: {
+              docId: finances.document,
+              tableId: "Tableau",
+              columns: ["Libelle"],
+              rows: [["Essai"]],
+            },
+            botId: collegue,
+            actorId: financesA,
+          }),
+        );
+        if (retrait)
+          await expect(reprise).rejects.toThrow(
+            dejaExecute
+              ? "Les organisations Grist de ce résultat ne sont plus autorisées."
+              : "Ce document n'est pas dans l'espace Grist",
+          );
+        else expect((await reprise).text).toBe("Écriture terminée.");
+        expect(cartes).toBe(1);
+        expect(requetes.map(({ compte, chemin }) => [compte, chemin])).toEqual(
+          dejaExecute
+            ? []
+            : [rh, commune].map((espace) => [
+                espace.org,
+                `/api/orgs/${espace.org}/workspaces`,
+              ]),
+        );
+      }
+    } finally {
+      await affecter(financesA, [finances.service]);
+    }
+  });
+});

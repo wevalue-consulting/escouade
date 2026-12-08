@@ -122,6 +122,70 @@ async function source() {
     })
   ).source;
 }
+test("les souvenirs Grist ne reviennent que pour les organisations qui ont fourni leur contenu", async () => {
+  const source = await store.createSource(owner, {
+    agentId: bot,
+    toolRef: "grist/list_documents",
+    title: "Catalogue fictif",
+    args: {},
+  });
+  const record = (id: string, content: string) => ({
+    externalId: id,
+    content,
+    provenance: "Banc Grist",
+    digest: content,
+  });
+  const stable = record("stable", "Répertoire vérifié");
+  const modifie = record("note", "Note importée");
+  async function rappel(organizations: string[]) {
+    const rows = await store.retrieve(owner, [source.id], "", undefined, {
+      sourceIds: [source.id],
+      organizations,
+    });
+    return rows
+      .filter((row) => row.sourceId === source.id)
+      .map((row) => row.content)
+      .sort();
+  }
+  try {
+    // Ligne antérieure à la migration : pas d'affectation rétrospective sur la foi du service actuel.
+    await store.completeSync(owner, source.id, [stable]);
+    expect(await rappel(["org-a"])).toEqual([]);
+    // Le contenu identique acquiert une preuve lors de sa prochaine lecture autorisée.
+    await store.completeSync(
+      owner,
+      source.id,
+      [stable, modifie],
+      ["org-a", "org-commune"],
+    );
+    expect(await rappel(["org-a"])).toEqual([]);
+    expect(await rappel(["org-commune", "org-a"])).toEqual([
+      "Note importée",
+      "Répertoire vérifié",
+    ]);
+    const note = (await store.list(owner)).find(
+      (row) => row.sourceId === source.id && row.externalId === "note",
+    );
+    if (!note) throw new Error("La note importée manque.");
+    expect(note).not.toHaveProperty("gristOrganizations");
+    await store.update(owner, note.id, { content: "Note relue par A" });
+    // A a changé de service. Le contenu relu dans B peut revenir, la note éditée issue de A garde son origine.
+    await store.completeSync(
+      owner,
+      source.id,
+      [stable, record("note", "Nouvelle note")],
+      ["org-b"],
+    );
+    expect(await rappel(["org-b"])).toEqual(["Répertoire vérifié"]);
+    expect(await rappel(["org-a", "org-commune"])).toEqual([
+      "Note relue par A",
+    ]);
+    expect(await rappel([])).toEqual([]);
+  } finally {
+    await store.removeSource(owner, source.id);
+  }
+});
+
 test("facts are owner scoped on list, edit and delete", async () => {
   const fact = await store.create(owner, { content: "Private preference" });
   expect((await store.list(other)).some((row) => row.id === fact.id)).toBe(

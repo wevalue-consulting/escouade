@@ -280,7 +280,12 @@ export function createMemoryIngestion(options: {
           "The connected app could not be read. Check its connection and source settings.",
         );
       const records = normalizeConnectorRecords(result.text);
-      await store.completeSync(ownerUserId, id, records);
+      await store.completeSync(
+        ownerUserId,
+        id,
+        records,
+        result.gristOrganizations,
+      );
       return {
         imported: records.length,
         source: await store.getSource(ownerUserId, id),
@@ -332,10 +337,12 @@ export function createMemoryIngestion(options: {
             !source.syncError)),
     );
     const eligible: string[] = [];
+    const gristSourceIds: string[] = [];
     for (const source of sources) {
       try {
         await authorize(source);
         eligible.push(source.id);
+        if (source.toolRef.startsWith("grist/")) gristSourceIds.push(source.id);
       } catch (error) {
         if (
           !(error instanceof MemoryRefusedError) &&
@@ -345,7 +352,16 @@ export function createMemoryIngestion(options: {
         await store.failSync(ownerUserId, source.id, error.message);
       }
     }
-    return eligible;
+    const organizations = gristSourceIds.length
+      ? await plugins.gristOrganizationsOf(ownerUserId)
+      : null;
+    return {
+      ids: eligible,
+      grist:
+        organizations === null
+          ? undefined
+          : { sourceIds: gristSourceIds, organizations },
+    };
   }
   async function formedFor(botId: string, ownerUserId: string) {
     const grants = await plugins.listForAgent(botId, ownerUserId);
@@ -355,6 +371,16 @@ export function createMemoryIngestion(options: {
         grants.tools.map((tool) => tool.ref.split("/")[0] ?? ""),
       ),
     };
+  }
+  async function recall(ownerUserId: string, botId: string, search = "") {
+    const sources = await eligibleSources(ownerUserId, botId);
+    return store.retrieve(
+      ownerUserId,
+      sources.ids,
+      search.slice(0, 200),
+      await formedFor(botId, ownerUserId),
+      sources.grist,
+    );
   }
   return {
     authorize,
@@ -381,23 +407,9 @@ export function createMemoryIngestion(options: {
         }
       }
     },
-    async recall(ownerUserId: string, botId: string, search = "") {
-      return store.retrieve(
-        ownerUserId,
-        await eligibleSources(ownerUserId, botId),
-        search.slice(0, 200),
-        await formedFor(botId, ownerUserId),
-      );
-    },
+    recall,
     async contextFor(ownerUserId: string, botId: string) {
-      return quoteMemoryContext(
-        await store.retrieve(
-          ownerUserId,
-          await eligibleSources(ownerUserId, botId),
-          "",
-          await formedFor(botId, ownerUserId),
-        ),
-      );
+      return quoteMemoryContext(await recall(ownerUserId, botId));
     },
     /**
      * The memory source OpenBot would switch on by itself for each app this person connected that the

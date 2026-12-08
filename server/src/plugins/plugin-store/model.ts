@@ -1581,6 +1581,7 @@ export type PluginStoreOptions = {
   callVendor?: (
     connection: {
       sourceService?: SourceServiceScope;
+      gristServices?: readonly string[];
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
@@ -1599,6 +1600,7 @@ export type PluginStoreOptions = {
      * account this call ran in, or refused it this action.
      */
   ) => Promise<{
+    gristOrganizations?: readonly string[];
     text: string;
     isError: boolean;
     accountGone?: true;

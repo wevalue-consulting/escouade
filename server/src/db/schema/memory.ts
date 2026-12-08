@@ -58,6 +58,8 @@ export const personalMemories = pgTable(
     }),
     externalId: text("external_id"),
     importDigest: text("import_digest"),
+    /** Organisations Grist qui ont fourni le texte importé. Une ancienne ligne peut être sans preuve. */
+    gristOrganizations: text("grist_organizations").array(),
     content: text("content").notNull(),
     provenance: text("provenance").notNull(),
     enabled: boolean("enabled").notNull().default(true),

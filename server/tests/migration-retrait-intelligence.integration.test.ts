@@ -287,13 +287,16 @@ describe("les migrations de #32", () => {
     await applyMigrations(client, FOLDER);
     await expectSchemaAtHead(client);
 
-    // Chaque mémoire est là, chaque colonne qui reste à l'identique : seules les deux d'Intelligence partent.
+    // Les données conservées restent identiques. Une ancienne mémoire ne reçoit aucune preuve Grist.
     const memoriesAfter = await client`
       select * from personal_memories order by id
     `;
     expect(memoriesAfter.map((row) => ({ ...row }))).toEqual(
       memoriesBefore.map(
-        ({ intelligence_memory_id, intelligence_digest, ...kept }) => kept,
+        ({ intelligence_memory_id, intelligence_digest, ...kept }) => ({
+          ...kept,
+          grist_organizations: null,
+        }),
       ),
     );
     // Chaque fil de conversation est là, avec le modèle choisi, sous le nouveau nom.

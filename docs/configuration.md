@@ -738,17 +738,14 @@ du proxy ci-dessus.
 
 ## Grist (La Suite numérique) : la clé d'un compte de service
 
-Un collègue IA lit, ajoute et met à jour des enregistrements dans les documents Grist de
-l'**organisation réservée** à Escouade, et nulle part ailleurs. Grist est installé par
-[`docker/grist/`](../docker/grist/compose.yaml) ([`docs/grist.md`](grist.md)) ; l'organisation et son
-compte de service y sont décrits. L'application est servie dans le déploiement
-(`server/src/plugins/grist.ts`), par l'API REST de Grist : aucun serveur MCP.
+Un collègue IA lit, ajoute et met à jour des enregistrements dans les organisations Grist
+autorisées pour la personne du tour. Avec des services nommés, chaque organisation a son compte
+de service et sa clé. En mode historique, les outils accordés au collègue IA portent sur une seule
+organisation.
+L'application utilise l'API REST de Grist. Voir [Installer Grist et créer les comptes](grist.md)
+et le [guide du RSSI](guide/rssi.md#grist).
 
-Tout collègue IA à qui un administrateur donne les outils Grist passe par **la même clé**, celle du
-compte de service, quelle que soit la personne qui lui parle : n'y mettre que ce que tous les agents
-de l'instance peuvent voir par un collègue IA (voir le [guide du RSSI](guide/rssi.md#grist)).
-
-**Ce que le collègue IA fait** : lister les documents de l'organisation réservée, lister les tables
+**Ce que le collègue IA fait** : lister les documents des organisations autorisées, lister les tables
 d'un document et leurs colonnes, lire des enregistrements (filtre par valeurs exactes, tri), ajouter
 des enregistrements, mettre à jour des enregistrements désignés par leur identifiant. **Chaque
 écriture est soumise à la personne, à chaque fois**, Vigilance renforcée désactivée comprise : seuls
@@ -758,18 +755,20 @@ calculée par une formule est refusée avant la carte.
 
 ### Variables
 
-Fermé par défaut : sans les trois variables, aucun appel ne part vers Grist, et le serveur démarre
-quand même. Une variable posée mais invalide ferme aussi l'application ; elle n'est jamais complétée
-ni devinée. Le modèle et l'administrateur lisent alors laquelle est en cause.
+Sans configuration Grist, le serveur démarre et l'application reste fermée. Sur une instance à
+services, une configuration Grist incomplète empêche le démarrage. En mode historique, une
+configuration Grist incomplète laisse l'application fermée.
 
 | Variable | Signification |
 |---|---|
 | `LASUITE_GRIST_URL` | L'origine de Grist, sans chemin : `http://grist:8484` sur le réseau de Grist, ou `https://grist.ministere.fr`. Le chemin de l'API (`/api`) est celui du code. Même règle que les adresses de Docs : https, sans identifiant, paramètre ni fragment ; http seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud. |
-| `LASUITE_GRIST_API_KEY` | La clé du compte de service. Jamais en base, ni dans le coffre des clés, ni dans un journal ou un résultat : elle est lue dans la configuration à chaque appel et n'est envoyée qu'à l'origine ci-dessus, en `Authorization: Bearer`. Des caractères imprimables, sans espace. |
-| `LASUITE_GRIST_ORG` | Le nom de l'organisation réservée, tel qu'il paraît dans `/o/<nom>/` : lettres minuscules, chiffres et tirets. Ni `current`, ni un nombre, ni un site personnel (`docs`, `docs-…`), que Grist lit autrement. |
+| `LASUITE_GRIST_SERVICES` | Avec des services nommés, objet JSON contenant `services`, une liste d'entrées avec `service`, `organisation` et `variableCle`. Le champ facultatif `commune` contient `organisation` et `variableCle`. Une commune peut couvrir les services sans organisation propre. [Exemple complet](guide/administrateurs.md#brancher-grist). |
+| `LASUITE_GRIST_CLE_…` | Une variable secrète distincte par organisation, dont le nom figure dans `variableCle`. Après le préfixe, utilisez des majuscules, des chiffres ou des traits de soulignement. Chaque clé va uniquement à l'origine Grist déclarée. |
+| `LASUITE_GRIST_API_KEY` | Mode historique. La clé du compte dédié à l'unique organisation. Utilisez des caractères imprimables, sans espace. |
+| `LASUITE_GRIST_ORG` | Mode historique. Le nom de l'organisation dans `/o/<nom>/`. Pour tous les modes, il contient des minuscules, des chiffres ou des tirets. Les nombres seuls, `current`, `docs` et les sites personnels `docs-…` sont réservés. |
 
-Une nouvelle clé (changement, ou fuite) s'écrit dans `LASUITE_GRIST_API_KEY`, puis le serveur est
-redémarré ([`docs/grist.md`](grist.md#changer-la-clé-du-compte-dédié)).
+Pour une rotation, remplacez la valeur de la variable du compte concerné et redémarrez Escouade.
+Voir [Changer la clé du compte dédié](grist.md#changer-la-clé-du-compte-dédié).
 
 ### Limites
 
@@ -786,9 +785,10 @@ redémarré ([`docs/grist.md`](grist.md#changer-la-clé-du-compte-dédié)).
 Du serveur Escouade : l'API de Grist (`LASUITE_GRIST_URL` + `/api`), et rien d'autre. Aucune
 redirection n'est suivie : une réponse 3xx est une erreur, et la clé ne part jamais vers une autre
 adresse. L'adresse enregistrée en base pour l'application, et toute clé du coffre posée sur sa ligne,
-sont ignorées. Avant toute lecture ou écriture d'un document, Escouade demande à Grist l'organisation
-du document et refuse s'il n'est pas dans l'organisation réservée : Grist ouvre aussi au compte les
-documents publics de toute organisation, et ceux qui lui sont partagés directement. Ce qui part :
+sont ignorées. Sur une instance à services, Escouade cherche l'identifiant du document dans les
+listes des organisations de la personne et de l'organisation commune, si elle existe. Si le document
+y figure, Escouade vérifie son organisation auprès de Grist avant d'en lire ou d'en écrire les
+enregistrements. En mode historique, cette vérification porte sur l'unique organisation configurée. Ce qui part :
 les identifiants de documents, de tables et de colonnes, les filtres, et les valeurs écrites.
 
 Le réseau, quand Escouade et Grist tournent sur la même machine : le serveur d'Escouade rejoint le

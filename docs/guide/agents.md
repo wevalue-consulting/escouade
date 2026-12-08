@@ -507,8 +507,8 @@ se tromper. Avant d'utiliser la synthèse :
   accès : la carte la montre alors en entier et dit qui la voit ; vérifiez-le avant d'autoriser.
 - **Dans un brouillon Outlook**, avec Microsoft 365 : le collègue IA le range dans vos Brouillons et
   ne l'envoie jamais. Il ne dépose aucun fichier dans OneDrive ni dans SharePoint.
-- **Pas dans Grist** : tout collègue IA qui a les outils Grist lirait la synthèse, quelle que soit la
-  personne qui lui parle (voir « Grist »).
+- **Pas dans Grist pour une synthèse personnelle** : les agents qui ont accès à l'organisation
+  peuvent lire ses documents (voir « Grist »).
 
 ## Créer un collègue IA
 
@@ -1032,10 +1032,12 @@ Toute personne du groupe peut supprimer la conversation : elle disparaît alors 
 ## Grist
 
 **Disponible en test.** Un collègue IA à qui l'administrateur a accordé les outils Grist lit les
-tableaux de l'espace Grist réservé à Escouade, cherche des enregistrements, en ajoute et en met à
-jour. Exemple : « Ajoute au suivi les dossiers reçus cette semaine. » Il ne voit que cet espace,
-jamais vos autres documents Grist. Ce qui y est, tout collègue IA qui a les outils Grist peut le
-lire, quelle que soit la personne qui lui parle : n'y mettez que ce que tous peuvent voir.
+tableaux Grist, cherche des enregistrements, en ajoute et en met à jour. Exemple : « Ajoute au
+suivi les dossiers reçus cette semaine. » Si votre instance déclare des services, la liste des
+documents indique les organisations Grist de vos services et les tableaux de chacune. Si vous
+relevez de deux services ayant chacun une organisation, vous voyez les deux. L'organisation
+commune, quand elle existe, est aussi accessible aux personnes sans service. En mode historique,
+les outils accordés au collègue IA portent sur une seule organisation réservée aux documents communs.
 
 Les lectures se font sans vous déranger. Chaque ajout ou mise à jour s'arrête sur une carte qui
 montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'offre que **Autoriser
