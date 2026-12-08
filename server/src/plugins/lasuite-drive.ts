@@ -54,6 +54,7 @@ import {
   START_LINE_SCHEMA,
   startLineOf,
   type TextLines,
+  textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
 
@@ -981,6 +982,9 @@ async function appeler(
     }
     const pdf =
       mediaTypeOf(mimeType) === ACCEPTED_PDF_MIME || /\.pdf$/i.test(name);
+    // Escouade (#654) : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte.
+    // Un classeur binaire renommé est refusé à la lecture (`readLines`).
+    const textUnderExcelType = textFileUnderExcelType(mimeType, name);
     /*
      * Escouade (#571) : un document Word ou OpenDocument se lit par le même lecteur isolé qu'une
      * pièce jointe (`documents/office-result.ts`), après le téléchargement, qui garde ses portes.
@@ -1006,13 +1010,18 @@ async function appeler(
           identifiers,
         };
       }
-      if (!pdf && !office && claimsToBeLegacyOffice(mimeType, name)) {
+      if (
+        !pdf &&
+        !office &&
+        !textUnderExcelType &&
+        claimsToBeLegacyOffice(mimeType, name)
+      ) {
         return {
           ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
           identifiers,
         };
       }
-      if (!pdf && !office && !isTextual(mimeType)) {
+      if (!pdf && !office && !textUnderExcelType && !isTextual(mimeType)) {
         return {
           ...refusal(
             `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
@@ -1169,6 +1178,13 @@ async function appeler(
         ...refusal(
           `Le fichier compte ${lines.lines} ligne${lines.lines > 1 ? "s" : ""}. Aucune ligne à lire depuis la ligne ${startLine}.`,
         ),
+        identifiers,
+      };
+    }
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    if (lines.kind === "legacy-office") {
+      return {
+        ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
         identifiers,
       };
     }

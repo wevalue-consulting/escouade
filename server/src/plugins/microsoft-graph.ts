@@ -55,6 +55,7 @@ import {
   START_LINE_SCHEMA,
   startLineOf,
   type TextLines,
+  textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
 
@@ -1500,6 +1501,9 @@ async function appeler(
      * portes. L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
      */
     const office = !pdf && claimsToBeOffice(file.file.mimeType, name);
+    // Escouade (#654) : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte.
+    // Un classeur binaire renommé est refusé à la lecture (`readLines`).
+    const textUnderExcelType = textFileUnderExcelType(file.file.mimeType, name);
     // Un PDF ou un document se lit depuis son début : un départ ailleurs est refusé, pas ignoré.
     if ((pdf || office) && startLine > 1) {
       return {
@@ -1513,6 +1517,7 @@ async function appeler(
       toolName === "read_file" &&
       !pdf &&
       !office &&
+      !textUnderExcelType &&
       claimsToBeLegacyOffice(file.file.mimeType, name)
     ) {
       return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
@@ -1521,6 +1526,7 @@ async function appeler(
       toolName === "read_file" &&
       !pdf &&
       !office &&
+      !textUnderExcelType &&
       !isTextual(file.file.mimeType)
     ) {
       // Entre `<…>` : l'interface ne fait pas de lien d'une adresse nue (#367, point 1).
@@ -1682,6 +1688,9 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    if (lu.kind === "legacy-office")
+      return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     const shown = `${atLineStart}\n\n${cleanText(lu.text)}`;
     /*
      * L'appel qui lit la suite, avec les identifiants que `graphIdSegment` a déjà vérifiés : rien
