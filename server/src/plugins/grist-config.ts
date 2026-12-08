@@ -1,26 +1,17 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
+import { createHash } from "node:crypto";
 import { productName } from "@openbot/shared/product-name";
 import { type AddressRule, addressRuleBroken } from "./lasuite";
 
 /**
- * La configuration Grist du déploiement : où est Grist, avec quelle clé de service, et quelle
- * organisation lui est réservée (spec 05, « Ce qu'on ajoute », 1).
- *
- * Grist n'a pas d'hôte unique : chaque administration héberge le sien (`docker/grist/`). L'entrée
- * `grist` du catalogue n'épingle donc pas son hôte : l'exploitant l'écrit dans `.env`, avec la clé
- * et l'organisation, et ce module est le seul à les lire. Lu à chaque usage, jamais mis en cache.
- *
- * FERMÉ PAR DÉFAUT. Tant que les trois variables ne sont pas posées et valides, l'application est
- * fermée : aucun appel ne part vers Grist. Une variable posée mais invalide ferme tout, elle n'est
- * jamais complétée ni devinée. Le serveur démarre quand même : un déploiement sans Grist est normal
- * (spec 05, voie écartée 7).
- *
- * LA CLÉ ne passe ni par la base, ni par le coffre des clés, ni par un journal : elle vit dans la
- * configuration du serveur, ce module la rend au seul transport `grist.ts`, qui ne l'envoie qu'à
- * l'origine lue ici. Aucune phrase de ce module ne la recopie, même quand elle ne vaut rien.
+ * L'origine unique des tableaux Grist et les comptes de service configurés par l'exploitant.
+ * Le mode historique utilise une organisation. Une instance à services doit déclarer quelles
+ * organisations ses services peuvent lire, et peut ouvrir une organisation commune.
+ * Le transport relit ces valeurs à chaque usage. Les clés restent dans l'environnement du serveur,
+ * les erreurs désignent le réglage à corriger sans en reprendre le contenu.
  */
-
 export type GristConfiguration = {
   /** L'origine de Grist, sans barre finale : `http://grist:8484`. */
   origin: string;
@@ -28,14 +19,55 @@ export type GristConfiguration = {
   apiUrl: string;
   /** La clé du compte de service. Ne sort de ce module que vers le transport. */
   apiKey: string;
+  /** En mode services, le nom que l'exploitant doit vérifier en cas de refus de la clé. */
+  keyVariable?: string;
   /** Le nom de l'organisation réservée, tel qu'il paraît dans `/o/<nom>/`. */
   org: string;
 };
 
+type Environment = Record<string, string | undefined>;
+export type GristDeployment = { origin: string; apiUrl: string } & (
+  | { mode: "instance"; configuration: GristConfiguration }
+  | {
+      mode: "services";
+      services: ReadonlyMap<string, GristConfiguration>;
+      common: GristConfiguration | null;
+    }
+);
+
+export function gristOrganizationId(space: GristConfiguration): string {
+  return createHash("sha256")
+    .update(JSON.stringify([space.origin, space.org]))
+    .digest("hex");
+}
+
+/** Une organisation commune est accessible même à une personne sans service. */
+export function gristForServices(
+  deployment: GristDeployment,
+  memberships: readonly string[],
+): GristConfiguration[] {
+  if (deployment.mode === "instance") return [deployment.configuration];
+  const spaces = [...deployment.services]
+    .filter(([name]) => memberships.includes(name))
+    .map(([, space]) => space);
+  if (deployment.common) spaces.push(deployment.common);
+  return spaces;
+}
+
+export const GRIST_SERVICES_REQUIRED =
+  "Grist est activé sur une instance à services. Dans LASUITE_GRIST_SERVICES, associez chaque service à son organisation Grist et à sa variable de clé, ou déclarez une organisation commune.";
+
+/** Uniquement les réglages qui ouvrent Grist, jamais d'autre secret du serveur. */
+export function gristRequested(environment: Environment): boolean {
+  return [...GRIST_VARIABLES, "LASUITE_GRIST_SERVICES"].some((name) =>
+    Boolean(environment[name]?.trim()),
+  );
+}
+
 /** Le chemin de l'API REST de Grist. Jamais lu d'ailleurs. */
 export const GRIST_API_PATH = "/api";
 
-/** Les trois variables qui ouvrent l'application, toutes requises. */
+/** Les trois variables requises dans le mode historique. */
 export const GRIST_VARIABLES = [
   "LASUITE_GRIST_URL",
   "LASUITE_GRIST_API_KEY",
@@ -87,6 +119,15 @@ const RULES: Record<AddressRule, (name: string) => string> = {
   path: (name) => `${name} doit être l'origine de Grist seule, sans chemin.`,
 };
 
+function readGristOrigin(
+  url: string,
+  allowedHosts: ReadonlySet<string>,
+): { ok: true; origin: string } | { ok: false; cause: string } {
+  const rule = addressRuleBroken(url, allowedHosts, "origin");
+  if (rule) return { ok: false, cause: RULES[rule]("LASUITE_GRIST_URL") };
+  return { ok: true, origin: new URL(url).origin };
+}
+
 /**
  * La configuration Grist de ce déploiement, ou ce qui ne va pas, en une phrase qui nomme la
  * variable : « LASUITE_GRIST_URL n'est pas posée. ».
@@ -118,8 +159,8 @@ export function gristConfiguration(
   }
   const [[, url], [, apiKey], [, org]] = values;
 
-  const rule = addressRuleBroken(url, allowedHosts, "origin");
-  if (rule) return { ok: false, cause: RULES[rule]("LASUITE_GRIST_URL") };
+  const address = readGristOrigin(url, allowedHosts);
+  if (!address.ok) return address;
   if (!API_KEY.test(apiKey)) {
     // La clé n'est jamais recopiée, même refusée.
     return {
@@ -131,7 +172,7 @@ export function gristConfiguration(
   const orgProblem = orgRefusal(org);
   if (orgProblem) return { ok: false, cause: orgProblem };
 
-  const origin = new URL(url).origin;
+  const { origin } = address;
   return {
     ok: true,
     configuration: {
@@ -140,6 +181,165 @@ export function gristConfiguration(
       apiKey,
       org,
     },
+  };
+}
+
+type GristDeploymentResult =
+  | { ok: true; deployment: GristDeployment }
+  | { ok: false; cause: string };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** N'introduit aucune valeur du JSON ni aucune clé dans un diagnostic. */
+export function gristDeploymentConfiguration(
+  environment: Environment,
+  allowedHosts: ReadonlySet<string>,
+  declared: readonly string[],
+): GristDeploymentResult {
+  const value = environment.LASUITE_GRIST_SERVICES?.trim();
+  if (!declared.length) {
+    if (value)
+      return {
+        ok: false,
+        cause:
+          "LASUITE_GRIST_SERVICES demande des services nommés dans OPENBOT_SERVICES.",
+      };
+    const read = gristConfiguration(environment, allowedHosts);
+    if (!read.ok) return read;
+    const { origin, apiUrl } = read.configuration;
+    return {
+      ok: true,
+      deployment: {
+        mode: "instance",
+        origin,
+        apiUrl,
+        configuration: read.configuration,
+      },
+    };
+  }
+  if (!value) {
+    return {
+      ok: false,
+      cause: gristRequested(environment)
+        ? GRIST_SERVICES_REQUIRED
+        : "Pour activer Grist sur cette instance à services, renseignez LASUITE_GRIST_URL et LASUITE_GRIST_SERVICES.",
+    };
+  }
+  if (
+    environment.LASUITE_GRIST_ORG?.trim() ||
+    environment.LASUITE_GRIST_API_KEY?.trim()
+  ) {
+    return {
+      ok: false,
+      cause:
+        "Retirez LASUITE_GRIST_ORG et LASUITE_GRIST_API_KEY quand LASUITE_GRIST_SERVICES est renseignée.",
+    };
+  }
+  const url = environment.LASUITE_GRIST_URL?.trim();
+  if (!url) return { ok: false, cause: "LASUITE_GRIST_URL n'est pas posée." };
+  const address = readGristOrigin(url, allowedHosts);
+  if (!address.ok) return address;
+  const { origin } = address;
+  const apiUrl = origin + GRIST_API_PATH;
+  let entries: unknown;
+  try {
+    entries = JSON.parse(value);
+  } catch {
+    return {
+      ok: false,
+      cause: "LASUITE_GRIST_SERVICES doit contenir un objet JSON valide.",
+    };
+  }
+  if (
+    !isObject(entries) ||
+    !Array.isArray(entries.services) ||
+    Object.keys(entries).some((k) => k !== "services" && k !== "commune")
+  ) {
+    return {
+      ok: false,
+      cause:
+        "LASUITE_GRIST_SERVICES attend un tableau services et, si nécessaire, une organisation commune.",
+    };
+  }
+  const services = new Map<string, GristConfiguration>();
+  const organisations = new Set<string>();
+  const keys = new Set<string>();
+  const readSpace = (
+    entry: Record<string, unknown>,
+  ): GristConfiguration | string => {
+    const { organisation, variableCle } = entry;
+    if (typeof organisation !== "string" || orgRefusal(organisation))
+      return "LASUITE_GRIST_SERVICES contient un nom d'organisation Grist invalide.";
+    if (
+      typeof variableCle !== "string" ||
+      !/^LASUITE_GRIST_CLE_[A-Z0-9_]+$/.test(variableCle)
+    )
+      return "Dans LASUITE_GRIST_SERVICES, variableCle doit nommer une variable commençant par LASUITE_GRIST_CLE_ (majuscules, chiffres et traits de soulignement).";
+    const apiKey = environment[variableCle];
+    if (!apiKey || !API_KEY.test(apiKey))
+      return "Une variable de clé de LASUITE_GRIST_SERVICES est vide ou ne contient pas une clé d'API utilisable.";
+    if (organisations.has(organisation) || keys.has(apiKey))
+      return "Donnez à chaque service et à l'organisation commune une organisation Grist et une clé distinctes.";
+    organisations.add(organisation);
+    keys.add(apiKey);
+    return {
+      origin,
+      apiUrl,
+      org: organisation,
+      apiKey,
+      keyVariable: variableCle,
+    };
+  };
+  for (const entry of entries.services) {
+    if (
+      !isObject(entry) ||
+      Object.keys(entry).some(
+        (k) => !["service", "organisation", "variableCle"].includes(k),
+      ) ||
+      typeof entry.service !== "string" ||
+      !declared.includes(entry.service) ||
+      services.has(entry.service)
+    )
+      return {
+        ok: false,
+        cause:
+          "Chaque entrée de services doit nommer une seule fois un service déclaré dans OPENBOT_SERVICES, son organisation et sa variable de clé.",
+      };
+    const space = readSpace(entry);
+    if (typeof space === "string") return { ok: false, cause: space };
+    services.set(entry.service, space);
+  }
+  let common: GristConfiguration | null = null;
+  if ("commune" in entries) {
+    const entry = entries.commune;
+    if (
+      !isObject(entry) ||
+      Object.keys(entry).some(
+        (k) => k !== "organisation" && k !== "variableCle",
+      )
+    )
+      return {
+        ok: false,
+        cause:
+          "L'organisation commune de LASUITE_GRIST_SERVICES attend organisation et variableCle.",
+      };
+    const space = readSpace(entry);
+    if (typeof space === "string") return { ok: false, cause: space };
+    common = space;
+  }
+  if (!common && declared.some((name) => !services.has(name)))
+    return { ok: false, cause: GRIST_SERVICES_REQUIRED };
+  // Le même ordre qu'OPENBOT_SERVICES, même si les lignes du JSON sont réordonnées.
+  const ordered = new Map<string, GristConfiguration>();
+  for (const name of declared) {
+    const space = services.get(name);
+    if (space) ordered.set(name, space);
+  }
+  return {
+    ok: true,
+    deployment: { mode: "services", origin, apiUrl, services: ordered, common },
   };
 }
 
@@ -161,6 +361,15 @@ export function gristClosedForModel(cause: string): string {
  * Ce que lit l'administrateur, dans Administration > Applications, quand Grist est fermé (spec 05),
  * suivi de ce qui ne va pas.
  */
-export function gristClosedForAdmin(cause: string): string {
+export function gristClosedForAdmin(
+  cause: string,
+  environment: Environment = {},
+): string {
+  const declared = environment.OPENBOT_SERVICES?.trim();
+  if (
+    (declared && declared !== "instance") ||
+    environment.LASUITE_GRIST_SERVICES?.trim()
+  )
+    return `Grist est fermé. ${cause}`;
   return `Grist n'est pas configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la configuration du serveur, puis redémarrez ${productName()}. ${cause}`;
 }

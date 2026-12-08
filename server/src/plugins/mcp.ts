@@ -508,6 +508,8 @@ export async function listTools(connection: Connection): Promise<ListedTool[]> {
 }
 
 export type McpCallResult = {
+  /** Empreintes internes des organisations Grist qui ont fourni le résultat. */
+  gristOrganizations?: readonly string[];
   /** The result as text, which is what a model reads. Truncated visibly if it was enormous. */
   text: string;
   /** True when the server itself reported the call as an error rather than failing to answer. */

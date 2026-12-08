@@ -1385,8 +1385,8 @@ Après la mise à jour, les sources existantes sans classement restent fermées 
 services. Si une personne change de service, sa prochaine demande et sa prochaine tâche programmée
 utilisent ses nouveaux droits. Un refus est inscrit au registre sous `mcp.call_rejected`, avec
 le motif `other_service`. Les sources de mémoire ajoutées à la main avec un compte partagé suivent
-la même règle. Pour Grist, le choix de l'organisation et de la clé de chaque service relève
-du [suivi Grist par service](https://github.com/wevalue-consulting/escouade/issues/626).
+la même règle. Pour Grist, l'exploitant déclare les organisations et leurs comptes dans la
+configuration du serveur. Voir [Brancher Grist](#brancher-grist).
 
 ## Autorisations
 
@@ -2179,14 +2179,13 @@ sur ce collègue IA.
 ## Brancher Grist
 
 **Disponible en test.** Un collègue IA lit, ajoute et met à jour des enregistrements dans les
-documents Grist de l'**organisation réservée** à Escouade, avec la clé d'un compte de service. Escouade
-appelle l'API de Grist par son application, sans serveur MCP.
+organisations Grist de la personne du tour. Une tâche programmée utilise les services de la
+personne qui l'a créée. Un administrateur qui utilise le collègue IA suit la même règle.
 
-**Ce qu'il faut.** Grist installé par `docker/grist/` ([`docs/grist.md`](../grist.md)), son
-organisation réservée et son compte de service, éditeur de cette seule organisation
-([`docs/grist.md`](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié)). Ce qui est
-dans cette organisation, tout collègue IA qui a les outils Grist peut le lire, quelle que soit la
-personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peuvent voir.
+Installez Grist et créez une organisation par service, chacune avec son propre compte de service
+éditeur. Si vous déclarez une organisation commune, réservez-la aux documents lisibles par tous,
+y compris les personnes sans service. Un service sans organisation propre a alors accès à la
+commune. Voir [Créer les organisations et les comptes](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié).
 
 1. **Le réseau**, quand Grist tourne sur la même machine qu'Escouade : le serveur d'Escouade rejoint
    le réseau de Grist (`grist_grist`, créé par la composition de Grist), où il n'y a que Grist. Dans
@@ -2207,7 +2206,26 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    pas de réseau commun : Escouade appelle l'adresse https de Grist, derrière son proxy TLS. Avec
    l'image tout-en-un, le même réseau s'ajoute à son conteneur ; son navigateur n'écoute 4100 que
    sur `127.0.0.1`, et Grist ne joint donc que l'API, sur 3001.
-2. **Dans `.env`** d'Escouade, puis redémarrer :
+2. **Sur une instance à services**, déclarez la correspondance dans l'environnement du serveur.
+   Dans cet exemple fictif, le serveur reçoit les valeurs des trois variables de clé par son
+   gestionnaire de secrets. L'objet JSON contient seulement leurs noms. Les noms de services
+   doivent correspondre à ceux de `OPENBOT_SERVICES`. Utilisez des organisations et des clés distinctes.
+
+   ```dotenv
+   OPENBOT_SERVICES=Finances,Ressources humaines
+   LASUITE_GRIST_URL=https://grist.example.test
+   LASUITE_GRIST_SERVICES='{"services":[{"service":"Finances","organisation":"finances","variableCle":"LASUITE_GRIST_CLE_FINANCES"},{"service":"Ressources humaines","organisation":"rh","variableCle":"LASUITE_GRIST_CLE_RH"}],"commune":{"organisation":"commun","variableCle":"LASUITE_GRIST_CLE_COMMUN"}}'
+   ```
+
+   Gardez le JSON sur une seule ligne dans `.env`. Le champ `commune` est facultatif. En son
+   absence, chaque service déclaré doit avoir son organisation. Si Grist est configuré et que la
+   correspondance manque, le serveur refuse de démarrer avec ce message.
+
+   > Grist est activé sur une instance à services. Dans LASUITE_GRIST_SERVICES, associez chaque service à son organisation Grist et à sa variable de clé, ou déclarez une organisation commune.
+
+   **En mode historique** (`OPENBOT_SERVICES=instance` ou personne seule sans service déclaré),
+   les outils des collègues IA accèdent à une seule organisation. Réservez-la aux données communes.
+   Configurez ces trois variables dans `.env`, puis redémarrez.
 
    ```bash
    LASUITE_GRIST_URL=http://grist:8484
@@ -2217,32 +2235,31 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    MCP_ALLOWED_HOSTS=grist:8484
    ```
 
-3. **Administration → Applications → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
-   rien, l'activation est refusée avec une phrase qui nomme la variable en cause : « Grist n'est pas
+3. Dans **Administration → Applications → Grist**, activez l'application. En mode historique,
+   l'activation indique le réglage manquant. Par exemple : « Grist n'est pas
    configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la
-   configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. » Si une
-   variable disparaît une fois Grist activé, Escouade démarre quand même ; Grist est indisponible,
-   et chaque appel est refusé avec la variable en cause.
+   configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. »
+   Dans ce mode, le serveur peut démarrer avec une configuration Grist incomplète. Les appels à
+   Grist restent fermés jusqu'à sa correction.
 4. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
 Le détail des variables et des limites est dans
 [la configuration](../configuration.md#grist-la-suite-numérique--la-clé-dun-compte-de-service).
 
-**Ce que le collègue IA fait** : lister les documents de l'organisation réservée, lister les tables
+**Ce que le collègue IA fait** : lister les documents des organisations ouvertes à la personne, lister les tables
 d'un document et leurs colonnes (avec celles calculées par une formule), lire des enregistrements
 (100 par appel, filtre par valeurs exactes, tri), ajouter des enregistrements et mettre à jour des
 enregistrements désignés par leur identifiant (20 par appel).
 **Ce qu'il ne fait pas** : supprimer, toucher aux tables, aux colonnes ou aux formules ; ces outils
-n'existent pas. Il n'ouvre aucun document hors de l'organisation réservée, même public ou partagé
-avec le compte de service : Escouade le vérifie auprès de Grist avant chaque lecture et chaque
-écriture.
+n'existent pas. Chaque lecture et chaque écriture exige que le document appartienne à une organisation
+ouverte à la personne. Cette règle vaut aussi pour un document public ou partagé avec le compte de service.
 
 **Ce que la personne voit.** Chaque ajout et chaque mise à jour lui est soumis, à chaque fois, même
 Vigilance renforcée désactivée : une carte dans la conversation montre le document, la table, les
 colonnes et chaque valeur, et n'offre que **Autoriser une fois** et **Refuser**. Une écriture que la
 carte ne montrerait pas en entier, ou qui serait refusée ensuite, est refusée avant elle : plus de
 20 enregistrements ou 20 colonnes, un texte de plus de 2 000 caractères, une colonne calculée par une
-formule, un document hors de l'organisation réservée. Le collègue IA lit pourquoi, et peut découper
+formule, un document hors des organisations autorisées. Le collègue IA lit pourquoi, et peut découper
 l'écriture.
 
 **Ce que la conversation montre d'une lecture** : chaque enregistrement en JSON, dans une zone de code

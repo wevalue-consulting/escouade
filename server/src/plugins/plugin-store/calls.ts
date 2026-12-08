@@ -35,10 +35,12 @@ import { accountArgumentFor } from "../account-argument";
 import {
   classifyTool,
   closedEntryRefusal,
+  gristDeploymentFor,
   labelledRead,
   reviewedRead,
   tokenHeaderFor,
 } from "../catalogue";
+import { gristForServices, gristOrganizationId } from "../grist-config";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
 import { notionDestinationReader } from "../notion-destination";
@@ -48,7 +50,11 @@ import { readSourceServiceScope } from "./source-scopes";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
 import { withReadRetries } from "../transient";
-import { transportFor, type VendorTransport } from "../transport";
+import {
+  refusalBeforeApprovalFor,
+  transportFor,
+  type VendorTransport,
+} from "../transport";
 import { withVendorDeadline } from "../vendor-deadline";
 import { accountBook, type PinnedAccount } from "./accounts";
 import { appCallPolicyContext } from "./call-policy";
@@ -122,7 +128,22 @@ export function callMethods(context: StoreContext) {
         authScheme: app ? app.authScheme : row.authScheme,
       },
     );
+  const scopedGrist = Boolean(options.declaredSourceServices?.length);
+  async function membershipsOf(actorId: string): Promise<readonly string[]> {
+    return actorId ? ((await options.sourceServicesOf?.(actorId)) ?? []) : [];
+  }
+  async function gristOrganizationsOf(
+    actorId: string,
+  ): Promise<readonly string[] | null> {
+    if (!scopedGrist) return null;
+    const deployment = gristDeploymentFor();
+    if (!actorId || deployment?.mode !== "services") return [];
+    return gristForServices(deployment, await membershipsOf(actorId)).map(
+      gristOrganizationId,
+    );
+  }
   return {
+    gristOrganizationsOf,
     async decideSourceService(input: {
       serverId: string;
       toolName: string;
@@ -216,6 +237,7 @@ export function callMethods(context: StoreContext) {
       isError: boolean;
       note?: string;
       recheckSourceService?: true;
+      gristOrganizations?: readonly string[];
     }> {
       const [serverId, ...rest] = input.ref.split("/");
       const toolName = rest.join("/");
@@ -308,9 +330,7 @@ export function callMethods(context: StoreContext) {
         throw new PluginRefusedError(reason, null);
       }
 
-      const verifyService = async () => {
-        const verdict = await scopeFor(server, toolName, input.actorId);
-        if (verdict.allowed) return verdict.scope;
+      const rejectService = async (reason: string): Promise<never> => {
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -322,10 +342,30 @@ export function callMethods(context: StoreContext) {
             server: serverId,
             tool: toolName,
             refusal: "other_service",
-            reason: verdict.reason,
+            reason,
           },
         });
-        throw new OtherServiceError(verdict.reason, null);
+        throw new OtherServiceError(reason, null);
+      };
+      const verifyService = async () => {
+        const verdict = await scopeFor(server, toolName, input.actorId);
+        return verdict.allowed ? verdict.scope : rejectService(verdict.reason);
+      };
+      const gristByService = scopedGrist && access.transport === "grist";
+      const gristConnection = async () => {
+        const base = { url: effectiveUrl(row, entry), signal: input.signal };
+        const deployment = gristDeploymentFor();
+        const gristServices = await membershipsOf(input.actorId);
+        if (
+          !input.actorId ||
+          deployment?.mode !== "services" ||
+          !gristForServices(deployment, gristServices).length
+        ) {
+          return rejectService(
+            "Aucune organisation Grist n'est ouverte à cette personne. Rien n'a été envoyé à Grist.",
+          );
+        }
+        return { ...base, gristServices };
       };
       const sourceService = await verifyService();
 
@@ -709,9 +749,12 @@ export function callMethods(context: StoreContext) {
        * `sensitive_tool_arguments`, avec ses chemins et catégories : un RSSI trouve au registre tous
        * les refus pour secret sous une seule catégorie (#144).
        */
-      const early = await transportFor(
+      const early = await refusalBeforeApprovalFor(
         access.transport,
-      ).refusalBeforeApproval?.(toolName, vendorArgs);
+        toolName,
+        vendorArgs,
+        gristByService ? await gristConnection() : undefined,
+      );
       if (early) {
         const secret = typeof early === "string" ? null : early.inspection;
         await recordAuditEvent(auditStore, {
@@ -1138,8 +1181,21 @@ export function callMethods(context: StoreContext) {
           text: string;
           isError: boolean;
           note?: string;
+          gristOrganizations?: readonly string[];
         };
-        return sourceService
+        if (gristByService) {
+          const current = await gristOrganizationsOf(input.actorId);
+          if (
+            !Array.isArray(answer?.gristOrganizations) ||
+            !answer.gristOrganizations.length ||
+            !answer.gristOrganizations.every((id) => current?.includes(id))
+          ) {
+            return rejectService(
+              "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis.",
+            );
+          }
+        }
+        return sourceService || gristByService
           ? { ...answer, recheckSourceService: true }
           : answer;
       }
@@ -1230,6 +1286,7 @@ export function callMethods(context: StoreContext) {
               token,
               tokenHeader: tokenHeaderFor(entry),
               ...(currentService ? { sourceService: currentService } : {}),
+              ...(gristByService ? await gristConnection() : {}),
               ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,
               ...(pinned?.accountId && runsAs !== undefined
@@ -1306,6 +1363,9 @@ export function callMethods(context: StoreContext) {
           text: result.text,
           isError: result.isError,
           ...(result.note ? { note: result.note } : {}),
+          ...(gristByService && result.gristOrganizations
+            ? { gristOrganizations: result.gristOrganizations }
+            : {}),
         };
         await approval?.complete(answer);
         /*
@@ -1313,7 +1373,7 @@ export function callMethods(context: StoreContext) {
          * from in here, the catch would write a second `mcp.call_failed` row about the same call.
          */
         if (!result.accountGone && !result.actionNotAllowed) {
-          return sourceService
+          return sourceService || gristByService
             ? { ...answer, recheckSourceService: true }
             : answer;
         }

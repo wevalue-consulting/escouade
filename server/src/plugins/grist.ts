@@ -3,13 +3,18 @@
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
-import { gristFor } from "./catalogue";
+import { gristDeploymentFor } from "./catalogue";
 import {
   inspectToolArguments,
   type ToolArgumentInspection,
 } from "./content-governance";
 import { asResult } from "./google-drive-rest";
-import { type GristConfiguration, ofProduct } from "./grist-config";
+import {
+  type GristConfiguration,
+  gristForServices,
+  gristOrganizationId,
+  ofProduct,
+} from "./grist-config";
 import { jsonWithin } from "./lasuite-docs";
 import {
   citationMarkdown,
@@ -29,8 +34,9 @@ import type { SecretRefusal } from "./transport";
  * Même contrat que `lasuite-docs.ts` (`listTools`, `callTool`), choisi par l'entrée `grist` du
  * catalogue. Chaque appel part avec la clé du compte de service, lue dans la configuration
  * (`grist-config.ts`) à chaque appel : jamais celle d'une connexion, d'une ligne de la base ou du
- * coffre. Le compte n'est membre que de l'organisation réservée à ce déploiement ; ce module vérifie
- * en plus, auprès de Grist et avant toute lecture ou écriture d'un document, que le document en est.
+ * coffre. En mode services, chaque organisation a son compte. Le document doit figurer dans
+ * l'inventaire d'une organisation ouverte à la personne du tour. Son organisation canonique est
+ * ensuite vérifiée, comme dans l'espace unique du mode historique.
  *
  * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU :
  * - aucune suppression, aucun changement de schéma (tables, colonnes, types), aucune formule ;
@@ -114,7 +120,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_documents",
     description:
-      "List the Grist documents of the space reserved for this deployment, with their folder and the docId the other tools take. Reads only.",
+      "Liste les documents des organisations Grist ouvertes à la personne, avec leur dossier et le docId à utiliser pour les autres outils. Lecture seule.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -237,7 +243,12 @@ const TOOLS: readonly McpTool[] = Object.freeze([
  * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celles d'avant une écriture
  * comprises, jamais l'écriture une fois partie (`write`, voir `grist`) : voir `arret-des-appels.ts`.
  */
-type Connection = { url: string; token?: string; signal?: AbortSignal };
+type Connection = {
+  url: string;
+  token?: string;
+  signal?: AbortSignal;
+  gristServices?: readonly string[];
+};
 type Environment = Record<string, string | undefined>;
 type Cell = string | number | boolean | null;
 
@@ -290,17 +301,20 @@ export const GRIST_REFUSALS = {
     "Grist n'a pas répondu en 30 secondes. Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer.",
 } as const;
 
-/** Pas d'appel du tout : la configuration manque, ou la connexion nomme une autre adresse. */
-function configurationFor(
+type Spaces =
+  | { scoped: false; configuration: GristConfiguration }
+  | { scoped: true; configurations: GristConfiguration[] };
+
+/** Les organisations viennent de la porte et de la configuration de l'instance. */
+function spacesFor(
   connection: Connection | null,
   environment: Environment,
-): GristConfiguration {
-  const configuration = gristFor(environment);
-  if (!configuration) {
+): Spaces {
+  const configuration = gristDeploymentFor(environment);
+  if (!configuration)
     return refuse(
       "Grist n'est pas configuré sur ce déploiement. Rien n'a été envoyé à Grist.",
     );
-  }
   if (
     connection !== null &&
     connection.url.replace(/\/+$/, "") !== configuration.apiUrl
@@ -309,7 +323,29 @@ function configurationFor(
       "Cette connexion ne mène pas au Grist de ce déploiement. Rien n'a été envoyé à Grist.",
     );
   }
-  return configuration;
+  if (
+    configuration.mode === "instance" &&
+    connection?.gristServices === undefined
+  ) {
+    return { scoped: false, configuration: configuration.configuration };
+  }
+  if (
+    configuration.mode !== "services" ||
+    connection?.gristServices === undefined
+  ) {
+    return refuse(
+      "Le périmètre Grist de cette personne est indisponible. Rien n'a été envoyé à Grist.",
+    );
+  }
+  const configurations = gristForServices(
+    configuration,
+    connection.gristServices,
+  );
+  if (!configurations.length)
+    return refuse(
+      "Aucune organisation Grist n'est ouverte à cette personne. Rien n'a été envoyé à Grist.",
+    );
+  return { scoped: true, configurations };
 }
 
 type Call = {
@@ -425,10 +461,11 @@ async function grist(
 }
 
 /** Ce que Grist a refusé, dit au modèle : la clé, l'organisation, ou la requête elle-même. */
-function vendorRefusal(status: number, detail: string, nothing: string): never {
+function vendorRefusal(status: number, detail: string, call: Call): never {
+  const { nothing, configuration } = call;
   if (status === 401) {
     return fail(
-      `Grist n'a pas accepté la clé du compte de service (401) : elle a peut-être expiré ou été changée. ${nothing} Un administrateur doit vérifier LASUITE_GRIST_API_KEY.`,
+      `Grist n'a pas accepté la clé du compte de service (401) : elle a peut-être expiré ou été changée. ${nothing} Un administrateur doit vérifier ${configuration.keyVariable ?? "LASUITE_GRIST_API_KEY"}.`,
     );
   }
   if (status === 429) {
@@ -486,6 +523,15 @@ function tableIdOrRefuse(
   return tableId;
 }
 
+function organizationUnavailable(call: Call): never {
+  const setting = call.configuration.keyVariable
+    ? "LASUITE_GRIST_SERVICES"
+    : "LASUITE_GRIST_ORG";
+  return fail(
+    `Grist ne montre pas l'organisation ${call.configuration.org} au compte de service. ${call.nothing} Un administrateur doit vérifier ${setting} et que le compte en est membre.`,
+  );
+}
+
 /**
  * L'identifiant de l'organisation réservée, demandé à Grist par son nom. Le nom n'est pas comparé :
  * Grist peut le rendre sous la forme `o-<id>` (voir l'en-tête).
@@ -497,12 +543,10 @@ async function reservedOrgId(call: Call): Promise<number> {
     `/orgs/${encodeURIComponent(call.configuration.org)}`,
   );
   if (answer.status === 403 || answer.status === 404) {
-    return fail(
-      `Grist ne montre pas l'organisation ${call.configuration.org} au compte de service. ${call.nothing} Un administrateur doit vérifier LASUITE_GRIST_ORG et que le compte en est membre.`,
-    );
+    return organizationUnavailable(call);
   }
   if (answer.status >= 400) {
-    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+    return vendorRefusal(answer.status, String(answer.body), call);
   }
   const id = (answer.body as { id?: unknown } | null)?.id;
   if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
@@ -528,7 +572,7 @@ async function documentInSpace(call: Call, docId: string): Promise<string> {
     return refuse(GRIST_REFUSALS.outsideSpace());
   }
   if (answer.status >= 400) {
-    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+    return vendorRefusal(answer.status, String(answer.body), call);
   }
   const document = answer.body as {
     id?: unknown;
@@ -562,7 +606,7 @@ async function tablesOf(call: Call, docId: string): Promise<ListedTable[]> {
     { query: { expand: "column" } },
   );
   if (answer.status >= 400) {
-    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+    return vendorRefusal(answer.status, String(answer.body), call);
   }
   const tables = (answer.body as { tables?: unknown } | null)?.tables;
   if (!Array.isArray(tables)) {
@@ -728,7 +772,7 @@ function recordsOf(plan: WritePlan) {
  *
  * `arret` : l'arrêt du tour, au moment d'écrire (#379) ; ces lectures-là sont coupées, et rien n'est
  * écrit. Absent avant la carte (`refusalBeforeApproval`), que l'interface des transports appelle
- * sans lui.
+ * sans lui sur une instance historique.
  */
 async function checkedWrite(
   configuration: GristConfiguration,
@@ -795,14 +839,25 @@ export async function refusalBeforeApproval(
   args: Record<string, unknown>,
   environment: Environment = process.env,
   timeoutMs: number = GRIST_TIMEOUT_MS,
+  connection?: Connection,
 ): Promise<string | SecretRefusal | null> {
   if (!isWrite(toolName)) return null;
   try {
+    const spaces = spacesFor(connection ?? null, environment);
+    if (spaces.scoped) writePlan(toolName, args);
+    const configuration = await spaceForDocument(
+      spaces,
+      args,
+      timeoutMs,
+      "Rien n'a été écrit.",
+      connection?.signal,
+    );
     await checkedWrite(
-      configurationFor(null, environment),
+      configuration,
       toolName,
       args,
       timeoutMs,
+      connection?.signal,
     );
     return null;
   } catch (error) {
@@ -842,10 +897,64 @@ function recordLine(record: { id?: unknown; fields?: unknown }): string {
 const champ = (value: unknown): string =>
   typeof value === "string" ? surUneLigne(value).trim() : "";
 
+type Workspace = {
+  name?: unknown;
+  docs?: { id?: unknown; name?: unknown }[];
+  isSupportWorkspace?: boolean;
+};
+
+async function workspaces(call: Call): Promise<Workspace[]> {
+  const { configuration } = call;
+  const answer = await grist(
+    call,
+    "GET",
+    `/orgs/${encodeURIComponent(configuration.org)}/workspaces`,
+  );
+  if (answer.status === 403 || answer.status === 404) {
+    return organizationUnavailable(call);
+  }
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call);
+  }
+  if (!Array.isArray(answer.body)) {
+    return fail(`Grist a répondu sans la liste des dossiers. ${call.nothing}`);
+  }
+  return answer.body as Workspace[];
+}
+
+/** Cherche l'identifiant dans l'inventaire autorisé avant tout accès au document. */
+async function spaceForDocument(
+  spaces: Spaces,
+  args: Record<string, unknown>,
+  timeoutMs: number,
+  nothing: string,
+  arret?: AbortSignal,
+): Promise<GristConfiguration> {
+  if (!spaces.scoped) return spaces.configuration;
+  const requested = docIdOrRefuse(args, nothing);
+  for (const configuration of spaces.configurations) {
+    for (const workspace of await workspaces({
+      configuration,
+      timeoutMs,
+      nothing,
+      arret,
+    })) {
+      if (
+        !workspace.isSupportWorkspace &&
+        Array.isArray(workspace.docs) &&
+        workspace.docs.some((doc) => doc.id === requested)
+      )
+        return configuration;
+    }
+  }
+  return refuse(GRIST_REFUSALS.outsideSpace());
+}
+
 async function listDocuments(
   configuration: GristConfiguration,
   timeoutMs: number,
   arret?: AbortSignal,
+  limit = MAX_DOCUMENTS,
 ): Promise<McpCallResult> {
   const call: Call = {
     configuration,
@@ -853,63 +962,83 @@ async function listDocuments(
     nothing: "Rien n'a été lu.",
     arret,
   };
-  const answer = await grist(
-    call,
-    "GET",
-    `/orgs/${encodeURIComponent(configuration.org)}/workspaces`,
-  );
-  if (answer.status === 403 || answer.status === 404) {
-    return fail(
-      `Grist ne montre pas l'organisation ${configuration.org} au compte de service. Rien n'a été lu. Un administrateur doit vérifier LASUITE_GRIST_ORG et que le compte en est membre.`,
-    );
-  }
-  if (answer.status >= 400) {
-    return vendorRefusal(answer.status, String(answer.body), call.nothing);
-  }
-  if (!Array.isArray(answer.body)) {
-    return fail("Grist a répondu sans la liste des dossiers. Rien n'a été lu.");
-  }
+  const available = await workspaces(call);
+  const scoped = Boolean(configuration.keyVariable);
   const lines: string[] = [];
   const ids: string[] = [];
   let more = false;
-  for (const workspace of answer.body as {
-    name?: unknown;
-    docs?: unknown;
-    isSupportWorkspace?: unknown;
-  }[]) {
+  for (const workspace of available) {
     // Le dossier d'exemples de l'organisation de support, que Grist ajoute (voir l'en-tête).
     if (workspace.isSupportWorkspace === true) continue;
     // Le nom d'un dossier, au milieu de la ligne : son Markdown échappé (#367, point 5).
     const folder = markdownText(champ(workspace.name));
     for (const document of Array.isArray(workspace.docs)
-      ? (workspace.docs as { id?: unknown; name?: unknown }[])
+      ? workspace.docs
       : []) {
       const id = docIdOf(document.id);
       if (!id) continue;
-      if (ids.length >= MAX_DOCUMENTS) {
+      if (ids.length >= limit) {
         more = true;
         break;
       }
       ids.push(id);
       // Le nom ouvre l'élément de liste : échappé comme une ligne (#367, point 5).
       const name = champ(document.name);
+      const title = name
+        ? markdownLine(name)
+        : scoped
+          ? "(sans titre)"
+          : "(untitled)";
       lines.push(
-        `- ${name ? markdownLine(name) : "(untitled)"} — docId: ${id} — folder: ${folder}`,
+        `- ${title} — docId: ${id} — ${scoped ? "dossier" : "folder"}: ${folder}`,
       );
     }
     if (more) break;
   }
   if (lines.length === 0) {
     return asResult(
-      "The Grist space reserved for this deployment has no document the service account can open.",
+      scoped
+        ? "Cette organisation Grist ne contient aucun document accessible au compte de service."
+        : "The Grist space reserved for this deployment has no document the service account can open.",
     );
   }
   if (more) {
     lines.push(
-      `(The first ${MAX_DOCUMENTS} documents are listed; the space has more.)`,
+      scoped
+        ? `Les ${limit} premiers documents de cette organisation sont affichés.`
+        : `(The first ${limit} documents are listed; the space has more.)`,
     );
   }
   return { ...asResult(lines.join("\n")), identifiers: { docIds: ids } };
+}
+
+async function listSpaces(
+  spaces: Spaces,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<McpCallResult> {
+  if (!spaces.scoped)
+    return listDocuments(spaces.configuration, timeoutMs, signal);
+  const orgs = spaces.configurations.map((space) => space.org).join(", ");
+  const sections = [`Organisations Grist : ${orgs}`];
+  const docIds: string[] = [];
+  for (const space of spaces.configurations) {
+    sections.push(`Organisation Grist ${space.org}`);
+    const remaining = MAX_DOCUMENTS - docIds.length;
+    if (!remaining) {
+      sections.push(`La limite de ${MAX_DOCUMENTS} documents est atteinte.`);
+      continue;
+    }
+    const result = await listDocuments(space, timeoutMs, signal, remaining);
+    sections.push(result.text);
+    const ids = result.identifiers?.docIds;
+    if (Array.isArray(ids)) docIds.push(...ids);
+  }
+  return {
+    ...asResult(sections.join("\n")),
+    identifiers: { docIds },
+    gristOrganizations: spaces.configurations.map(gristOrganizationId),
+  };
 }
 
 async function listTables(
@@ -1037,7 +1166,7 @@ async function readRecords(
     );
   }
   if (answer.status >= 400) {
-    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+    return vendorRefusal(answer.status, String(answer.body), call);
   }
   const records = (answer.body as { records?: unknown } | null)?.records;
   if (!Array.isArray(records)) {
@@ -1099,7 +1228,7 @@ async function writeRecords(
     { body: { records }, write: true },
   );
   if (answer.status >= 400) {
-    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+    return vendorRefusal(answer.status, String(answer.body), call);
   }
   if (plan.ids === null) {
     const created = (answer.body as { records?: unknown } | null)?.records;
@@ -1161,22 +1290,46 @@ async function appeler(
 ): Promise<McpCallResult> {
   const arret = connection.signal;
   try {
-    // `connection.token` n'est jamais lu : la clé est celle de la configuration, et d'elle seule.
-    const configuration = configurationFor(connection, environment);
+    const spaces = spacesFor(connection, environment);
     if (toolName === "list_documents")
-      return await listDocuments(configuration, timeoutMs, arret);
-    if (toolName === "list_tables")
-      return await listTables(configuration, args, timeoutMs, arret);
-    if (toolName === "read_records")
-      return await readRecords(configuration, args, timeoutMs, arret);
-    if (isWrite(toolName))
-      return await writeRecords(
-        configuration,
-        toolName,
+      return await listSpaces(spaces, timeoutMs, arret);
+    if (
+      toolName === "list_tables" ||
+      toolName === "read_records" ||
+      isWrite(toolName)
+    ) {
+      if (spaces.scoped && isWrite(toolName)) writePlan(toolName, args);
+      if (spaces.scoped && toolName === "read_records") {
+        tableIdOrRefuse(args, "Rien n'a été lu.");
+        filterOf(args.filter);
+        sortOf(args.sort);
+      }
+      const configuration = await spaceForDocument(
+        spaces,
         args,
         timeoutMs,
+        isWrite(toolName) ? "Rien n'a été écrit." : "Rien n'a été lu.",
         arret,
       );
+      const result =
+        toolName === "list_tables"
+          ? await listTables(configuration, args, timeoutMs, arret)
+          : toolName === "read_records"
+            ? await readRecords(configuration, args, timeoutMs, arret)
+            : await writeRecords(
+                configuration,
+                toolName,
+                args,
+                timeoutMs,
+                arret,
+              );
+      return spaces.scoped
+        ? {
+            ...result,
+            gristOrganizations: [gristOrganizationId(configuration)],
+          }
+        : result;
+    }
     return {
       text: `Grist has no tool called ${toolName}.`,
       isError: true,

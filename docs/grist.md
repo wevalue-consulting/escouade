@@ -250,8 +250,14 @@ refuse le fichier. Trois pièges, tenus par `tests/grist-compose.test.ts` :
 
 ## L'organisation réservée à Escouade et son compte dédié
 
-L'espace réservé à Escouade est une **organisation Grist** (site d'équipe), et le compte dédié n'est
-membre que d'elle. Le compte dédié est un **compte de service** Grist : il n'a qu'une clé d'API, ne
+Sur une instance à services, créez **une organisation Grist et un compte de service par service**.
+Le compte est éditeur de sa seule organisation. Pour ouvrir des documents à tous, créez une autre
+organisation et son propre compte. Si un service utilise uniquement les documents communs,
+l'organisation commune suffit pour ce service. Les personnes sans service y ont aussi accès.
+Une personne rattachée à deux organisations retrouve les documents de chacune dans la liste.
+Sur une instance historique, créez une seule organisation pour les données partagées par tous.
+
+Le compte dédié est un **compte de service** Grist : il n'a qu'une clé d'API, ne
 se connecte pas à l'écran et n'existe pas chez le fournisseur d'identité. La règle de ce qu'on met
 dans l'organisation, et les limites de cette séparation, sont dans le
 [guide du RSSI](guide/rssi.md#lespace-réservé-et-le-compte-dédié).
@@ -261,6 +267,12 @@ est désactivé, la clé est refusée. **Le créer avec le compte d'un administr
 celui d'une personne de passage. Toute personne connectée peut créer ses propres comptes de service :
 Grist n'en réserve pas la création à l'administrateur.
 
+Répétez la procédure ci-dessous pour chaque organisation. Remplacez le nom de l'exemple à chaque
+création. Dans le gestionnaire de secrets du serveur Escouade, donnez à chaque clé son nom de
+variable, par exemple `LASUITE_GRIST_CLE_FINANCES`. Reportez ces noms dans
+`LASUITE_GRIST_SERVICES`. Le [guide d'administration](guide/administrateurs.md#brancher-grist)
+donne un exemple complet.
+
 Avec la fonction `api` de l'étape 5 de Démarrer, depuis une machine qui atteint Grist :
 
 ```sh
@@ -269,7 +281,7 @@ api -d '{"name": "Escouade", "domain": "escouade"}' "$GRIST/api/orgs"
 
 # 2. Le compte de service, avec une date d'expiration. Rend son identifiant, son login
 #    (…@serviceaccounts.invalid) et sa clé : la ranger tout de suite dans les secrets du
-#    déploiement d'Escouade (LASUITE_GRIST_API_KEY ; LASUITE_GRIST_ORG=escouade).
+#    serveur Escouade, dans la variable réservée à cette organisation.
 api -d '{"label": "Escouade", "description": "Clé de service pour Escouade", "expiresAt": "2027-12-31"}' \
   "$GRIST/api/service-accounts"
 
@@ -294,8 +306,9 @@ api -X PATCH -d '{"expiresAt": "2028-12-31"}' "$GRIST/api/service-accounts/<id d
 api "$GRIST/api/service-accounts"                                        # les comptes, leur expiration, s'ils ont une clé
 ```
 
-Après un changement, écrire la nouvelle clé dans la configuration du déploiement d'Escouade
-(`LASUITE_GRIST_API_KEY`) et le redémarrer : entre les deux, les outils Grist d'Escouade échouent. Quand le faire : voir le
+Après un changement, remplacez la clé dans la variable de cette organisation, puis redémarrez
+Escouade. En mode historique, cette variable est `LASUITE_GRIST_API_KEY`. Jusqu'au redémarrage,
+les appels qui utilisent l'ancienne clé échouent. Quand le faire : voir le
 [guide du RSSI](guide/rssi.md#changer-la-clé-du-compte-dédié).
 
 ## Sauvegarder

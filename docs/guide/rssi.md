@@ -48,7 +48,7 @@ ligne.
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité (aussi, après la déconnexion de Fichiers par la personne, pour éprouver sa connexion Docs, #464), son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite ; le point de jetons aussi après la déconnexion de Docs par la personne, pour éprouver sa connexion Fichiers, #464), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
-| Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
+| Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'exploitant déclare une origine dans `LASUITE_GRIST_URL` (HTTPS, ou HTTP pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Sur une instance à services, `LASUITE_GRIST_SERVICES` associe chaque organisation au compte qui lui est dédié. En mode historique, `LASUITE_GRIST_ORG` et `LASUITE_GRIST_API_KEY` désignent une seule organisation et son compte. Les appels vont à l'API de cette origine (`/api`) avec la clé de l'organisation concernée. Aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
 | Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Hors des noms de dossiers, ces champs ont leur Markdown échappé, et une adresse n'arrive que valide, entre `<…>`, sinon elle est dite illisible (#346, #358, voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire)). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
@@ -1677,16 +1677,16 @@ par son application Grist ([#88](https://github.com/wevalue-consulting/escouade/
 
 ### L'espace réservé et le compte dédié
 
-- **Espace = organisation Grist** (site d'équipe) réservée à Escouade. Le compte dédié n'est membre
-  que d'elle : avec sa clé, Grist ne liste aucune autre organisation.
+- **Un compte de service par organisation Grist** (site d'équipe). Sur une instance à services,
+  l'exploitant déclare une organisation distincte pour chaque service, avec une éventuelle
+  organisation commune. Chaque compte dédié est membre d'une seule organisation.
 - **Limite** : Grist ouvre aussi à ce compte, si l'on connaît leur identifiant, les documents qu'un
   propriétaire rend publics, dans n'importe quelle organisation, et ceux qu'il partage directement
-  avec le login du compte (`…@serviceaccounts.invalid`). La séparation tient donc à la vérification
-  d'Escouade, qui n'ouvre que les documents de l'organisation réservée (voir ci-dessous), pas à
-  Grist seul.
-- **Règle** : ne mettre dans cette organisation que ce que tous les agents de l'instance peuvent voir
-  par un collègue IA. Ce qui y est, tout collègue IA à qui l'administrateur d'Escouade a accordé les
-  outils Grist peut le lire, quelle que soit la personne qui lui parle.
+  avec le login du compte (`…@serviceaccounts.invalid`). Escouade vérifie que le document appartient
+  à une organisation ouverte à la personne avant toute lecture de son contenu.
+- **Données communes**. L'organisation déclarée commune est accessible à toutes les personnes
+  admises aux outils, y compris sans service. En mode historique, cette règle s'applique à
+  l'unique organisation. Avec des services nommés, les autres organisations sont réservées à leurs membres.
 - **Le compte dédié est un compte de service Grist**, créé par un administrateur durable de Grist :
   lui seul change la clé, et elle est refusée si son compte est désactivé. Le compte de service n'a
   qu'une clé d'API, ne se connecte pas à l'écran et n'existe pas chez le fournisseur d'identité. Il
@@ -1698,9 +1698,9 @@ par son application Grist ([#88](https://github.com/wevalue-consulting/escouade/
   lui donnent son créateur et les propriétaires qui lui partagent un document. Parmi les comptes de
   service, seul le compte dédié est membre de l'organisation réservée : la liste de ses membres le
   montre.
-- **Le registre de Grist ne voit que ce compte** : celui d'Escouade dit qui a demandé chaque écriture.
-- **Date d'expiration obligatoire** : passé cette date, la clé est refusée et les outils Grist
-  d'Escouade échouent. La noter, et la repousser avant.
+- **Le registre de Grist identifie le compte de l'organisation concernée.** Celui d'Escouade indique qui a demandé chaque écriture.
+- **Date d'expiration obligatoire** : passé cette date, les appels qui utilisent la clé expirée
+  échouent. Noter la date et la repousser avant l'échéance.
 
 ### Changer la clé du compte dédié
 
@@ -1708,10 +1708,10 @@ Seule la personne qui a créé le compte le peut. Les commandes sont dans
 [`docs/grist.md`](../grist.md#changer-la-clé-du-compte-dédié).
 
 1. Nouvelle clé (`POST /api/service-accounts/<id>/apikey`) : l'ancienne est refusée aussitôt.
-2. La nouvelle clé dans la configuration du déploiement d'Escouade, puis Escouade redémarré. Entre
-   les deux, les outils Grist d'Escouade échouent : rien n'est écrit avec l'ancienne clé.
+2. Remplacer la clé dans la variable de cette organisation, puis redémarrer Escouade. Jusque-là,
+   les appels qui utilisent l'ancienne clé échouent.
 3. En cas de fuite, avant tout : retirer la clé (`DELETE /api/service-accounts/<id>/apikey`). Plus
-   aucune clé n'est valide jusqu'à l'étape 1.
+   aucune clé n'est valide pour ce compte jusqu'à l'étape 1.
 
 À faire au moins à chaque départ d'une personne qui a pu lire la clé, à tout soupçon de fuite, et
 avant la date d'expiration.
@@ -1722,18 +1722,24 @@ avant la date d'expiration.
 le déploiement (`server/src/plugins/grist.ts`), par l'API REST de Grist, sans serveur MCP. Réglages :
 [configuration](../configuration.md#grist-la-suite-numérique--la-clé-dun-compte-de-service).
 
-- **Fermée par défaut** : sans `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG`
-  valides, aucun appel ne part, et le serveur démarre quand même. Une valeur douteuse ferme
-  l'application ; elle n'est jamais complétée.
+- **Fermée par défaut**. Sans configuration Grist, le serveur démarre. Quand Grist est configuré
+  avec des services nommés, le serveur vérifie `LASUITE_GRIST_SERVICES` avant son démarrage.
+  Chaque service doit avoir son organisation, sauf si l'exploitant déclare une organisation commune.
 - **La clé du compte de service** vit dans la configuration du serveur, lue à chaque appel : ni dans
   la base, ni dans le coffre des clés, ni dans un journal, un résultat ou le registre. Elle ne part
   que vers l'origine de `LASUITE_GRIST_URL`, sans suivre de redirection. L'adresse gardée en base pour
   l'application, et une clé du coffre posée sur sa ligne, sont ignorées.
-- **L'organisation réservée, vérifiée à chaque appel.** Avant toute lecture ou écriture d'un
-  document, Escouade demande à Grist l'organisation du document (`GET /api/docs/{docId}`, champ
-  `workspace.org`) et la compare, par son identifiant, à celle de `LASUITE_GRIST_ORG`. Un document
+- **L'organisation vérifiée à chaque appel.** Sur une instance à services, la porte relit les
+  appartenances de la personne du tour. Le transport vérifie le document dans l'inventaire des
+  organisations autorisées avant de lire son contenu. Chaque requête utilise la clé de
+  l'organisation concernée. Les données Grist synchronisées en mémoire gardent la preuve de leur
+  origine. Le rappel vérifie que la personne a encore accès à toutes les organisations qui ont
+  fourni le texte. Une ancienne importation sans preuve demande une nouvelle synchronisation.
+  En mode historique, Escouade demande à Grist l'organisation du document (`GET /api/docs/{docId}`,
+  champ `workspace.org`) et la compare, par son identifiant, à celle de `LASUITE_GRIST_ORG`. Un document
   public d'une autre organisation, ou partagé directement avec le compte, est refusé : « Ce document
-  n'est pas dans l'espace Grist d'Escouade. Rien n'a été lu ni écrit. » Vérifié contre la source de
+  n'est pas dans l'espace Grist d'Escouade. Rien n'a été lu ni écrit. N'utilise que les documents
+  que donne list_documents. » Vérifié contre la source de
   Grist 1.7.23 (références dans l'en-tête de `grist.ts`).
 - **Les identifiants venus du modèle sont vérifiés avant tout appel** : un document en lettres et
   chiffres, une table ou une colonne en lettres, chiffres et `_`, jamais les tables de métadonnées de
@@ -2890,10 +2896,10 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   - `<GRIST_URL>/boot` refusé par le proxy (404) ; une requête avec l'en-tête `X-Boot-Key` dont la
     réponse ne contient pas `invalid Boot key` (le code 401 seul ne prouve rien) ; aucune ligne
     `BOOT KEY` dans le journal depuis le dernier démarrage ;
-  - les membres de l'organisation réservée ; avec la clé du compte de service, `GET /api/orgs` ne
-    liste que cette organisation ; la date d'expiration du compte et son créateur ;
+  - pour chaque organisation, ses membres, la date d'expiration du compte dédié et son créateur.
+    Vérifier avec ce compte que `GET /api/orgs` liste uniquement son organisation ;
   - `docker network inspect grist_grist` : deux conteneurs, Grist et le serveur d'Escouade ;
-    `LASUITE_GRIST_API_KEY` seulement dans le `.env` d'Escouade, jamais dans un fichier versionné ;
+    les valeurs des clés Grist uniquement dans les secrets du serveur Escouade, hors des fichiers versionnés ;
     depuis le conteneur de Grist, le port 4100 du serveur d'Escouade ne répond pas
     (`docker compose exec grist curl -s -m 3 http://<serveur d'Escouade>:4100/health`, refusé) ;
   - avec un proxy en conteneur, `docker network inspect grist_proxy` : deux conteneurs, Grist et le

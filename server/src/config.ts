@@ -37,6 +37,8 @@ import { type Edition, parseEdition } from "./edition";
 import { declareServices } from "./identity/service-declaration";
 import { modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
+import { gristSetupCause } from "./plugins/catalogue";
+import { gristRequested } from "./plugins/grist-config";
 import { searxngAddressProblem } from "./plugins/searxng-address";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
 import { type WebBotAuth, webBotAuthFromEnv } from "./web-bot-auth";
@@ -2124,6 +2126,17 @@ function memorySourceDefaults(environment: Environment): boolean {
 /** Le serveur vérifie la déclaration avant toute ouverture de connexion. */
 export function loadServerConfig(environment: Environment = process.env) {
   const config = loadConfig(environment);
+  const services = declareServices(
+    environment.OPENBOT_SERVICES,
+    config.singleUser,
+  );
+  if (
+    (services.length || environment.LASUITE_GRIST_SERVICES?.trim()) &&
+    gristRequested(environment)
+  ) {
+    const cause = gristSetupCause(environment, services);
+    if (cause) throw new Error(cause);
+  }
   return {
     ...config,
     scimEnabled: Boolean(
@@ -2131,6 +2144,6 @@ export function loadServerConfig(environment: Environment = process.env) {
         config.auth &&
         environment.SCIM_BEARER_TOKEN?.trim(),
     ),
-    services: declareServices(environment.OPENBOT_SERVICES, config.singleUser),
+    services,
   };
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "personal_memories" ADD COLUMN "grist_organizations" text[];

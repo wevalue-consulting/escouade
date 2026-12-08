@@ -37,6 +37,7 @@ import {
 import { isNeverAllowedHostname } from "../computer/target";
 // `edition.ts` imports only types, so asking it which edition is running adds no cycle.
 import { currentEdition } from "../edition";
+import { declareServices } from "../identity/service-declaration";
 // Escouade (#11) : l'adresse et la clé d'Albert, celles des modèles. `albert-config.ts` n'importe pas
 // le catalogue.
 import {
@@ -48,9 +49,10 @@ import {
 // Escouade : la configuration Grist du déploiement. `grist-config.ts` n'importe pas le catalogue.
 import {
   type GristConfiguration,
+  type GristDeployment,
   gristClosedForAdmin,
   gristClosedForModel,
-  gristConfiguration,
+  gristDeploymentConfiguration,
 } from "./grist-config";
 // Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
 import {
@@ -505,31 +507,50 @@ function laSuiteOriginOf(
   return null;
 }
 
-/**
- * Escouade : la configuration Grist de ce déploiement, ou null quand elle manque ou ne vaut rien.
- * Le seul chemin du catalogue vers `LASUITE_GRIST_*` ; `MCP_ALLOWED_HOSTS` y décide du http.
- */
+function readGristDeployment(
+  environment: Record<string, string | undefined>,
+  declared?: readonly string[],
+) {
+  // Les lectures hors démarrage gardent le mode historique si aucune déclaration n'est présente.
+  // Une déclaration incorrecte ne doit jamais rouvrir l'ancienne clé.
+  let services: readonly string[];
+  try {
+    services = declared ?? declareServices(environment.OPENBOT_SERVICES, true);
+  } catch {
+    return {
+      ok: false as const,
+      cause:
+        "OPENBOT_SERVICES doit contenir une liste de services valide pour Grist.",
+    };
+  }
+  return gristDeploymentConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+    services,
+  );
+}
+
+/** Les organisations configurées sur l'origine de ce déploiement, sans mise en cache. */
+export function gristDeploymentFor(
+  environment: Record<string, string | undefined> = process.env,
+): GristDeployment | null {
+  const read = readGristDeployment(environment);
+  return read.ok ? read.deployment : null;
+}
+
+/** L'unique organisation du mode historique. Une instance à services n'a pas de clé par défaut. */
 export function gristFor(
   environment: Record<string, string | undefined> = process.env,
 ): GristConfiguration | null {
-  const read = gristConfiguration(
-    environment,
-    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
-  );
-  return read.ok ? read.configuration : null;
+  const deployment = gristDeploymentFor(environment);
+  return deployment?.mode === "instance" ? deployment.configuration : null;
 }
 
-/**
- * Escouade : ce qui manque à la configuration Grist, en une phrase qui nomme la variable, ou null
- * quand Grist peut servir.
- */
 export function gristSetupCause(
   environment: Record<string, string | undefined> = process.env,
+  declared?: readonly string[],
 ): string | null {
-  const read = gristConfiguration(
-    environment,
-    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
-  );
+  const read = readGristDeployment(environment, declared);
   return read.ok ? null : read.cause;
 }
 
@@ -1160,10 +1181,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
    * revue, ses outils étaient tous des écritures (`classifyTool`), qui passaient sans carte quand la
    * Vigilance renforcée est désactivée, et qu'un spécialiste consulté ne voyait pas (`reviewedRead`).
    *
-   * L'hôte, la clé du compte de service et l'organisation sont ceux de la configuration
-   * (`grist-config.ts`), relue à chaque usage : fermé tant qu'elle manque. La clé est celle d'un
-   * compte de service, la même pour tout le monde (`deployment-config`) : un collègue IA ne voit que
-   * l'organisation réservée, vérifiée à chaque appel auprès de Grist. Lecture libre ; les deux
+   * L'hôte et les comptes de service viennent de la configuration, relue à chaque usage
+   * (`grist-config.ts`). Le transport vérifie les organisations permises à la personne.
+   * Les lectures sont libres dans ces organisations ; les deux
    * écritures sont soumises à la personne à chaque fois (`alwaysAsk`). Ni suppression, ni schéma, ni
    * formule : ces outils n'existent pas.
    */
@@ -1172,9 +1192,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Grist",
     vendor: "La Suite numérique",
     summary:
-      "Tableaux Grist de l'espace réservé à ce déploiement : lire, ajouter et mettre à jour des enregistrements. Chaque écriture est soumise à la personne qui la demande.",
+      "Tableaux Grist des organisations accessibles à la personne. Elle peut lire, ajouter et mettre à jour des enregistrements. Chaque écriture lui est soumise.",
     personalSummary:
-      "Vos tableaux Grist de l'espace réservé : lire, ajouter et mettre à jour des enregistrements. Chaque écriture vous est soumise.",
+      "Vos tableaux Grist. Vous pouvez lire, ajouter et mettre à jour des enregistrements dans les organisations auxquelles vous avez accès. Chaque écriture vous est soumise.",
     host: null,
     configuredBy: "grist",
     path: "/api",
@@ -1434,7 +1454,7 @@ export function closedEntryRefusal(
     const cause = gristSetupCause(environment);
     if (cause)
       return reader === "admin"
-        ? gristClosedForAdmin(cause)
+        ? gristClosedForAdmin(cause, environment)
         : gristClosedForModel(cause);
   }
   // Escouade : La Suite est fermée tant que sa configuration manque ou ne vaut rien.
@@ -1515,7 +1535,7 @@ export function hostAdmissible(
   if (entry.host !== null) return entry.host === host;
   // Escouade : l'origine écrite par l'exploitant, et elle seule ; rien sans configuration.
   if (entry.configuredBy === "grist") {
-    return gristFor(environment)?.origin === host;
+    return gristDeploymentFor(environment)?.origin === host;
   }
   if (
     entry.configuredBy === "lasuite" ||
@@ -1546,7 +1566,7 @@ export function resolveServerUrl(
 
   // Escouade : pour Grist, l'origine de sa configuration ; celle d'un appelant n'est jamais lue.
   if (entry.configuredBy === "grist") {
-    const origin = gristFor(environment)?.origin ?? null;
+    const origin = gristDeploymentFor(environment)?.origin ?? null;
     if (origin === null || !hostAdmissible(entry, origin, environment))
       return null;
     return { url: `${origin}${entry.path}`, entry };

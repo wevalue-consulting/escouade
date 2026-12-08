@@ -105,6 +105,7 @@ export type VendorTransport = {
     connection: {
       /** Périmètre vérifié pour la personne de cet appel. */
       sourceService?: SourceServiceScope;
+      gristServices?: readonly string[];
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
@@ -284,6 +285,29 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   messagerie,
   "albert-collections": albertCollections,
 };
+
+/** Le contrôle de Grist ouvre les mêmes organisations avant la carte et à l'exécution. */
+export function refusalBeforeApprovalFor(
+  kind: TransportKind,
+  tool: string,
+  args: Record<string, unknown>,
+  connection?: {
+    url: string;
+    gristServices?: readonly string[];
+    signal?: AbortSignal;
+  },
+) {
+  if (kind === "grist" && connection) {
+    return grist.refusalBeforeApproval(
+      tool,
+      args,
+      undefined,
+      undefined,
+      connection,
+    );
+  }
+  return transportFor(kind).refusalBeforeApproval?.(tool, args);
+}
 
 /**
  * The transport for a resolved kind.

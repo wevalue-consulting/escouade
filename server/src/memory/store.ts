@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   and,
+  arrayContained,
   desc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
   lte,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -24,6 +27,14 @@ import {
   parseMemoryPatch,
   parseMemorySourceInput,
 } from "./types";
+
+type GristRecallScope = {
+  sourceIds: string[];
+  organizations: readonly string[];
+};
+// Le justificatif sert au contrôle du rappel. Les réponses de l'API gardent leurs champs habituels.
+const { gristOrganizations: gristProof, ...memoryFields } =
+  getTableColumns(personalMemories);
 
 /**
  * A person's memory: OpenBot's own tables (`personal_memories`, `memory_sources`), and nothing else.
@@ -56,7 +67,7 @@ export function createMemoryStore(database: Database) {
     ownerUserId: string,
     eligibleSourceIds: string[],
     formed: { botId: string; heldServerIds: ReadonlySet<string> } | undefined,
-    narrow: { term?: string },
+    narrow: { term?: string; grist?: GristRecallScope },
   ) {
     const held = [...(formed?.heldServerIds ?? [])];
     const formedByThisBot = formed
@@ -83,14 +94,27 @@ export function createMemoryStore(database: Database) {
           : sql`false`,
       ),
     );
+    const grist = narrow.grist;
     return database
-      .select()
+      .select(memoryFields)
       .from(personalMemories)
       .where(
         and(
           eq(personalMemories.ownerUserId, ownerUserId),
           eq(personalMemories.enabled, true),
           isNull(personalMemories.deletedAt),
+          grist
+            ? or(
+                isNull(personalMemories.sourceId),
+                notInArray(personalMemories.sourceId, grist.sourceIds),
+                grist.organizations.length
+                  ? and(
+                      sql`cardinality(${gristProof}) > 0`,
+                      arrayContained(gristProof, [...grist.organizations]),
+                    )
+                  : undefined,
+              )
+            : undefined,
           formedByThisBot
             ? or(formedByThisBot, personOrSource)
             : personOrSource,
@@ -106,7 +130,7 @@ export function createMemoryStore(database: Database) {
   return {
     async list(ownerUserId: string): Promise<MemoryRecord[]> {
       const rows = await database
-        .select()
+        .select(memoryFields)
         .from(personalMemories)
         .where(
           and(
@@ -127,7 +151,7 @@ export function createMemoryStore(database: Database) {
           ...parseMemoryInput(input),
           reviewState: "confirmed",
         })
-        .returning();
+        .returning(memoryFields);
       if (!row) throw new Error("Memory insert returned no row.");
       return row;
     },
@@ -249,7 +273,7 @@ export function createMemoryStore(database: Database) {
             isNull(personalMemories.deletedAt),
           ),
         )
-        .returning();
+        .returning(memoryFields);
       if (!row) throw new MemoryNotFoundError();
       return row;
     },
@@ -395,6 +419,7 @@ export function createMemoryStore(database: Database) {
       ownerUserId: string,
       sourceId: string,
       records: ImportedMemory[],
+      gristOrganizations?: readonly string[],
     ) {
       await database.transaction(async (transaction) => {
         const [source] = await transaction
@@ -409,6 +434,7 @@ export function createMemoryStore(database: Database) {
           )
           .for("update");
         if (!source) throw new MemoryNotFoundError();
+        const keepContent = sql`${personalMemories.reviewState} = 'edited' OR ${personalMemories.deletedAt} IS NOT NULL`;
         for (const record of records) {
           await transaction
             .insert(personalMemories)
@@ -418,6 +444,9 @@ export function createMemoryStore(database: Database) {
               sourceId,
               externalId: record.externalId,
               importDigest: record.digest,
+              gristOrganizations: gristOrganizations
+                ? [...gristOrganizations]
+                : null,
               content: record.content,
               provenance: `${source.title}: ${record.provenance}`,
               formedBy: "import",
@@ -428,12 +457,16 @@ export function createMemoryStore(database: Database) {
             .onConflictDoUpdate({
               target: [personalMemories.sourceId, personalMemories.externalId],
               set: {
-                content: sql`CASE WHEN ${personalMemories.reviewState} = 'edited' OR ${personalMemories.deletedAt} IS NOT NULL THEN ${personalMemories.content} ELSE ${record.content} END`,
-                provenance: `${source.title}: ${record.provenance}`,
+                content: sql`CASE WHEN ${keepContent} THEN ${personalMemories.content} ELSE excluded.content END`,
+                provenance: gristOrganizations
+                  ? sql`CASE WHEN ${keepContent} THEN ${personalMemories.provenance} ELSE excluded.provenance END`
+                  : `${source.title}: ${record.provenance}`,
+                // Une édition conservée garde la preuve du texte dont elle provient.
+                gristOrganizations: sql`CASE WHEN ${keepContent} THEN ${gristProof} ELSE excluded.grist_organizations END`,
                 importDigest: record.digest,
                 updatedAt: new Date(),
               },
-              setWhere: sql`${personalMemories.importDigest} IS DISTINCT FROM ${record.digest}`,
+              setWhere: sql`${personalMemories.importDigest} IS DISTINCT FROM excluded.import_digest OR (NOT (${keepContent}) AND ${gristProof} IS DISTINCT FROM excluded.grist_organizations)`,
             });
         }
         await transaction
@@ -458,10 +491,12 @@ export function createMemoryStore(database: Database) {
        * this argument none are returned.
        */
       formed?: { botId: string; heldServerIds: ReadonlySet<string> },
+      grist?: GristRecallScope,
     ): Promise<MemoryRecord[]> {
       const term = search.trim();
       const local = await eligibleRows(ownerUserId, eligibleSourceIds, formed, {
         term,
+        grist,
       });
       return local;
     },
