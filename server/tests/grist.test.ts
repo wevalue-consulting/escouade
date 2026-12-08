@@ -859,6 +859,20 @@ describe("écrire, avec les règles de la carte", () => {
         "La valeur de Nom doit être un texte, un nombre, true, false ou null ; une liste ou une date s'écrit en texte. Rien n'a été écrit.",
       );
     }
+    // #557 : devant une colonne qui commence par une voyelle, « de » s'élide.
+    const enAdresse = (value: unknown) => () =>
+      writePlan("add_records", {
+        docId: "Suivi1",
+        tableId: "Dossiers",
+        columns: ["Adresse"],
+        rows: [[value]],
+      });
+    expect(enAdresse(Number.POSITIVE_INFINITY)).toThrow(
+      "La valeur d'Adresse n'est pas un nombre fini. Rien n'a été écrit.",
+    );
+    expect(enAdresse(["L", 1])).toThrow(
+      "La valeur d'Adresse doit être un texte, un nombre, true, false ou null ; une liste ou une date s'écrit en texte. Rien n'a été écrit.",
+    );
   });
 
   test("la forme : des colonnes valides et uniques, une valeur par colonne, des identifiants d'enregistrement", () => {

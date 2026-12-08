@@ -1612,6 +1612,14 @@ l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel d
 exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
 à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
 
+Devant un nom qui commence par une voyelle, accentuée ou non, l'interface en français élide « de »
+(#557) : « Voir le détail d'Anne », « En attente d'Outlook », « C'est le jeton d'Élodie Martin ». La
+règle vaut pour les noms des collègues IA, des personnes, des applications, des groupes, des
+compétences et des fournisseurs d'identité, et pour le nom d'une colonne Grist dans un refus
+(« La valeur d'Adresse »). Le nom garde son orthographe, accents et guillemets compris. Devant un
+h, qu'on ne peut pas savoir muet ou aspiré, l'interface garde « de » (« de Hugo ») ; devant un y
+suivi d'une voyelle aussi (« de Yahoo »). L'interface en anglais ne change pas.
+
 Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
 s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou
 « connecteur ». « Courriel » remplace « e-mail » : **Identifiant ou adresse de courriel** dans le

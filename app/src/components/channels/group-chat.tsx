@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -312,7 +313,7 @@ function GroupLine({
         <MessageHeader className="text-xs font-medium text-muted-foreground">
           {name}
           {answeredBy
-            ? t(` · réponse de ${answeredBy}`, ` · answer from ${answeredBy}`)
+            ? t(` · réponse ${de(answeredBy)}`, ` · answer from ${answeredBy}`)
             : null}
         </MessageHeader>
         {(message.status === "running" || message.status === "queued") &&

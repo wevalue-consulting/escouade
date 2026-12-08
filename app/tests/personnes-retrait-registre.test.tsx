@@ -43,7 +43,7 @@ afterAll(async () => {
 
 const MEMBER = {
   id: "membre-1",
-  email: "membre@example.test",
+  email: "alice@example.test",
   name: "Membre Un",
   image: null,
   role: "user",
@@ -160,6 +160,9 @@ test("les services déclarés se choisissent et les services vides restent visib
     scim: false,
   };
   const { view, user } = draw();
+  expect(
+    await view.findByRole("form", { name: "Services d'alice@example.test" }),
+  ).toBeTruthy();
   const archives = await view.findByRole("checkbox", { name: "Archives" });
   expect(
     (view.getByRole("checkbox", { name: "Finances" }) as HTMLInputElement)
