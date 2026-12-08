@@ -187,7 +187,10 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   ([#763](https://github.com/wevalue-consulting/escouade/issues/763)) : un modèle par collègue IA,
   plusieurs points d'accès aux modèles avec chacun son plafond, des niveaux que l'exploitant
   déclare, un niveau par conversation qui ne redescend pas, et rien qui part au-dessus du plafond
-  d'une destination. À confirmer par Félix.
+  d'une destination ; un tour ne voit jamais une donnée au-dessus du sien. Relue par un agent qui ne
+  l'avait pas écrite (4 bloquants, dont un spécialiste consulté qui pouvait faire entrer une donnée
+  au-dessus du plafond du tour, et une lecture dont les arguments partaient vers une application
+  plus basse, et 7 corrections), puis corrigée. À confirmer par Félix.
 
 ## Gabarit
 
