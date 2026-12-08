@@ -81,3 +81,15 @@ export async function sourceMemberships(
   if (service) return [service];
   return actorId ? ((await options.sourceServicesOf?.(actorId)) ?? []) : [];
 }
+
+/**
+ * Escouade (#629) : les services du tour, relus à chaque appel. Dans un groupe, celui du groupe ;
+ * sinon ceux de la personne. `null` sur une instance sans services déclarés.
+ */
+export async function turnServices(
+  options: Directory,
+  actorId: string,
+): Promise<readonly string[] | null> {
+  if (!options.declaredSourceServices?.length) return null;
+  return sourceMemberships(options, actorId);
+}

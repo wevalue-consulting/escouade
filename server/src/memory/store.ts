@@ -33,8 +33,37 @@ type GristRecallScope = {
   organizations: readonly string[];
 };
 // Le justificatif sert au contrôle du rappel. Les réponses de l'API gardent leurs champs habituels.
-const { gristOrganizations: gristProof, ...memoryFields } =
-  getTableColumns(personalMemories);
+const {
+  gristOrganizations: gristProof,
+  turnServices,
+  ...memoryFields
+} = getTableColumns(personalMemories);
+
+/**
+ * Escouade (#629) : les services du tour, relus à chaque appel (`servicesOfTurn` du magasin des
+ * applications). `null` : l'instance ne déclare pas de services.
+ */
+export type ServicesOfTurn = (
+  ownerUserId: string,
+) => Promise<readonly string[] | null>;
+
+/**
+ * Pourquoi un fait observé n'est plus rendu (#629). `left_service` : la personne n'est plus de l'un
+ * des services du tour où il a été observé. `service_unknown` : il a été formé sans services
+ * déclarés, ou avant qu'Escouade ne les note, et l'instance en déclare maintenant.
+ */
+export type ServiceWithholding = "left_service" | "service_unknown";
+
+/** Un fait observé reste rendu tant que la personne est de chacun des services de son tour. */
+function withheldFor(
+  turn: readonly string[] | null,
+  current: readonly string[],
+): ServiceWithholding | null {
+  if (turn === null) return "service_unknown";
+  return turn.every((service) => current.includes(service))
+    ? null
+    : "left_service";
+}
 
 /**
  * A person's memory: OpenBot's own tables (`personal_memories`, `memory_sources`), and nothing else.
@@ -43,7 +72,15 @@ const { gristOrganizations: gristProof, ...memoryFields } =
  * Intelligence. Rien ici n'appelle de service extérieur ; le rappel est une recherche dans les
  * lignes de la personne (le rappel vectoriel est l'issue #8).
  */
-export function createMemoryStore(database: Database) {
+export function createMemoryStore(
+  database: Database,
+  options: {
+    /** Sans lui, l'instance est traitée comme sans services déclarés. `index.ts` le branche. */
+    servicesOfTurn?: ServicesOfTurn;
+  } = {},
+) {
+  const servicesOfTurn: ServicesOfTurn =
+    options.servicesOfTurn ?? (async () => null);
   const getSource = async (ownerUserId: string, id: string) => {
     const [row] = await database
       .select()
@@ -60,16 +97,32 @@ export function createMemoryStore(database: Database) {
 
   /**
    * The rows a Bot may recall, every filter in the query. Bot-formed memories go only to the Bot that
-   * formed them, and only while it still holds their source app; imported ones only through a source
-   * this Bot may use; the person's own to every Bot of theirs.
+   * formed them, only while it still holds their source app, and, on an instance with services, only
+   * while the person is of every service of the turn that formed them (#629); imported ones only
+   * through a source this Bot may use; the person's own to every Bot of theirs.
    */
   function eligibleRows(
     ownerUserId: string,
     eligibleSourceIds: string[],
-    formed: { botId: string; heldServerIds: ReadonlySet<string> } | undefined,
+    formed:
+      | {
+          botId: string;
+          heldServerIds: ReadonlySet<string>;
+          services: readonly string[] | null;
+        }
+      | undefined,
     narrow: { term?: string; grist?: GristRecallScope },
   ) {
     const held = [...(formed?.heldServerIds ?? [])];
+    const services = formed?.services ?? null;
+    // Un fait sans services connus (NULL) n'est contenu dans aucune liste : une instance à services
+    // ne le rend pas, et ne lui attribue aucun service d'après l'affectation actuelle.
+    const inTurnServices =
+      services === null
+        ? undefined
+        : services.length > 0
+          ? arrayContained(turnServices, [...services])
+          : sql`cardinality(${turnServices}) = 0`;
     const formedByThisBot = formed
       ? and(
           eq(personalMemories.formedBy, "bot"),
@@ -83,6 +136,7 @@ export function createMemoryStore(database: Database) {
                 )
               : sql`false`,
           ),
+          inTurnServices,
         )
       : undefined;
     const personOrSource = and(
@@ -128,9 +182,17 @@ export function createMemoryStore(database: Database) {
   }
 
   return {
-    async list(ownerUserId: string): Promise<MemoryRecord[]> {
+    /**
+     * Everything the person's memory holds, for their screen. A fact a Bot observed that is no longer
+     * recalled because of the person's services says why (`withheld`, #629): the person still sees
+     * it, and forgets it if they want.
+     */
+    async list(
+      ownerUserId: string,
+    ): Promise<(MemoryRecord & { withheld: ServiceWithholding | null })[]> {
+      const current = await servicesOfTurn(ownerUserId);
       const rows = await database
-        .select(memoryFields)
+        .select({ ...memoryFields, turnServices })
         .from(personalMemories)
         .where(
           and(
@@ -140,7 +202,13 @@ export function createMemoryStore(database: Database) {
         )
         .orderBy(desc(personalMemories.updatedAt))
         .limit(500);
-      return rows;
+      return rows.map(({ turnServices: turn, ...row }) => ({
+        ...row,
+        withheld:
+          row.formedBy === "bot" && current !== null
+            ? withheldFor(turn, current)
+            : null,
+      }));
     },
     async create(ownerUserId: string, input: unknown) {
       const [row] = await database
@@ -162,6 +230,9 @@ export function createMemoryStore(database: Database) {
      * a second Bot forming the same fact keeps its own row. Forgetting is the person's, so a fact
      * they forgot from any Bot stays forgotten, even when a Bot reads the same record again
      * tomorrow.
+     *
+     * Escouade (#629) : le fait porte les services du tour, lus au moment où il est formé. Un fait
+     * déjà formé garde ceux de sa première observation.
      */
     async formMemory(ownerUserId: string, input: FormedMemoryInput) {
       const parsed = formedMemorySchema.safeParse({
@@ -204,6 +275,7 @@ export function createMemoryStore(database: Database) {
           forgotten: !!existing.deletedAt,
         };
       const observedAt = parsed.data.observedAt ?? new Date();
+      const services = await servicesOfTurn(ownerUserId);
       const [row] = await database
         .insert(personalMemories)
         .values({
@@ -221,6 +293,7 @@ export function createMemoryStore(database: Database) {
           sourceApp: parsed.data.sourceApp,
           sourceRef: input.sourceRef ?? null,
           sourceLink: parsed.data.sourceLink ?? null,
+          turnServices: services === null ? null : [...services],
           observedAt,
           importDigest: digest,
         })
@@ -488,16 +561,20 @@ export function createMemoryStore(database: Database) {
       /**
        * The Bot asking and the app servers it currently holds. Bot-formed memories are returned
        * only to the Bot that formed them, and only while it still holds their source app; without
-       * this argument none are returned.
+       * this argument none are returned. The person's services are read here, at each recall.
        */
       formed?: { botId: string; heldServerIds: ReadonlySet<string> },
       grist?: GristRecallScope,
     ): Promise<MemoryRecord[]> {
       const term = search.trim();
-      const local = await eligibleRows(ownerUserId, eligibleSourceIds, formed, {
-        term,
-        grist,
-      });
+      const local = await eligibleRows(
+        ownerUserId,
+        eligibleSourceIds,
+        formed
+          ? { ...formed, services: await servicesOfTurn(ownerUserId) }
+          : undefined,
+        { term, grist },
+      );
       return local;
     },
   };

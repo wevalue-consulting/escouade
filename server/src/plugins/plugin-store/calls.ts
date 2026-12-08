@@ -1,4 +1,4 @@
-import { sourceGroup, sourceMemberships } from "../group-source";
+import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
@@ -149,6 +149,8 @@ export function callMethods(context: StoreContext) {
   }
   return {
     sourceGroupOf: (actorId: string) => sourceGroup(options, actorId),
+    /** Escouade (#629) : les services que porte un fait observé, et ceux qui le rendent. */
+    servicesOfTurn: (actorId: string) => turnServices(options, actorId),
     gristOrganizationsOf,
     async decideSourceService(input: {
       serverId: string;
