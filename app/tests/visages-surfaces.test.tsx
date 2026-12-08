@@ -32,6 +32,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   type ChannelSummary,
   type ChannelWork,
+  type ColleagueRow,
   channelKeys,
 } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
@@ -200,10 +201,37 @@ function reread(client: QueryClient, approvals: ApprovalInboxData) {
   });
 }
 
+/*
+ * Escouade (#506, spec 15 §3) : la barre de gauche a une ligne par collègue IA, tous ses sujets
+ * réunis. Le serveur dit s'il travaille ou attend (`ColleagueRow.working`, `waiting`) ; la tête en
+ * tire « a fini » une fois la boîte relue. La section **Groupes** garde les règles d'une
+ * conversation : la boîte des validations, son `busy` et son `work`.
+ */
 describe("barre latérale", () => {
+  function colleague(
+    agentId: string,
+    more: Partial<ColleagueRow> = {},
+  ): ColleagueRow {
+    return {
+      agentId,
+      name: ROSTER.find((bot) => bot.id === agentId)?.name ?? agentId,
+      active: true,
+      pinned: false,
+      assigned: false,
+      currentChannelId: `sujet-${agentId}`,
+      title: `Conversation ${agentId}`,
+      lastMessageAt: null,
+      unread: [],
+      working: false,
+      waiting: false,
+      ...more,
+    };
+  }
+
   function renderSidebar(
-    channels: ChannelSummary[],
+    rows: ColleagueRow[],
     approvals: ApprovalInboxData,
+    groups: ChannelSummary[] = [],
   ) {
     const client = newClient();
     client.setQueryData(deploymentKeys.capabilities(), {
@@ -234,8 +262,9 @@ describe("barre latérale", () => {
       lastPingId: null,
     });
     client.setQueryData(approvalInboxOptions().queryKey, approvals);
-    client.setQueryData(channelKeys.list(), {
-      pages: [{ channels, nextCursor: null }],
+    client.setQueryData(channelKeys.colleagues(), rows);
+    client.setQueryData(channelKeys.groups(), {
+      pages: [{ channels: groups, nextCursor: null }],
       pageParams: [""],
     });
     const router = createRouter({
@@ -253,7 +282,7 @@ describe("barre latérale", () => {
         <RouterProvider router={router} />
       </QueryClientProvider>,
     );
-    /** La ligne d'une conversation : le lien qui porte son titre. */
+    /** La ligne d'un collègue IA ou d'un groupe : le lien qui porte son titre. */
     const row = async (id: string) => {
       const title = await view.findByText(`Conversation ${id}`);
       const link = title.closest("a");
@@ -264,105 +293,98 @@ describe("barre latérale", () => {
       (await row(id))
         .querySelector("[data-colleague-state]")
         ?.getAttribute("data-colleague-state");
-    return { client, view, row, stateOf };
+    /** La barre relue, telle que le serveur la rend après un évènement. */
+    const bar = (next: ColleagueRow[]) =>
+      act(() => {
+        client.setQueryData(channelKeys.colleagues(), next);
+      });
+    return { client, view, row, stateOf, bar };
   }
 
-  test("attend une validation : une carte en attente pour son collègue, dans cette conversation", async () => {
+  test("attend une validation : une carte attend dans l'un de ses sujets", async () => {
     const { row, stateOf } = renderSidebar(
-      [conversation("a", "veille"), conversation("b", "veille")],
-      inbox([{ botId: "veille", threadId: "fil-a" }]),
+      [colleague("veille", { waiting: true }), colleague("courrier")],
+      inbox([]),
     );
-    expect(await stateOf("a")).toBe("waiting");
-    expect((await row("a")).textContent).toContain("Waiting for your approval");
-    // La même carte n'arrête pas ce collègue dans une autre conversation.
-    expect(await stateOf("b")).toBe("idle");
+    expect(await stateOf("veille")).toBe("waiting");
+    expect((await row("veille")).textContent).toContain(
+      "Waiting for your approval",
+    );
+    expect(await stateOf("courrier")).toBe("idle");
   });
 
-  test("au travail : le drapeau busy, ou du work dans la conversation", async () => {
+  test("au travail : l'un de ses sujets travaille, la ligne le dit « En cours »", async () => {
     const { row, stateOf } = renderSidebar(
+      [colleague("veille", { working: true })],
+      inbox([]),
+    );
+    expect(await stateOf("veille")).toBe("working");
+    expect((await row("veille")).textContent).toContain("Working");
+  });
+
+  test("a fini quand le travail s'arrête, une fois la boîte relue ; la carte passe avant le travail", async () => {
+    const { client, stateOf, bar } = renderSidebar(
       [
-        conversation("occupee", "veille", { busy: true }),
-        conversation("routine", "veille", { work: [routine("veille")] }),
-        conversation("relais", "veille", { work: [routine("accueil")] }),
+        colleague("veille", { working: true }),
+        colleague("courrier", { working: true, waiting: true }),
       ],
       inbox([]),
     );
-    expect(await stateOf("occupee")).toBe("working");
-    expect(await stateOf("routine")).toBe("working");
-    // Un relais nomme le collègue interrogé : celui de la ligne attend sa réponse, au travail lui
-    // aussi, comme la ligne le dit « En cours » à côté.
-    expect(await stateOf("relais")).toBe("working");
-    expect((await row("relais")).textContent).toContain("Working");
-  });
-
-  test("a fini quand le travail s'arrête, et l'ordre : la carte passe avant le travail", async () => {
-    const working = conversation("c", "veille", { busy: true });
-    const { client, stateOf } = renderSidebar(
-      [working, conversation("d", "veille", { busy: true })],
-      inbox([{ botId: "veille", threadId: "fil-d" }]),
-    );
-    expect(await stateOf("c")).toBe("working");
-    expect(await stateOf("d")).toBe("waiting");
-    act(() => {
-      client.setQueryData(channelKeys.list(), {
-        pages: [
-          {
-            channels: [
-              { ...working, busy: false },
-              conversation("d", "veille", { busy: true }),
-            ],
-            nextCursor: null,
-          },
-        ],
-        pageParams: [""],
-      });
-    });
+    expect(await stateOf("veille")).toBe("working");
+    expect(await stateOf("courrier")).toBe("waiting");
+    bar([
+      colleague("veille"),
+      colleague("courrier", { working: true, waiting: true }),
+    ]);
     // Tant que la boîte n'est pas relue, une carte a peut-être arrêté le travail : au travail.
-    expect(await stateOf("c")).toBe("working");
-    reread(client, inbox([{ botId: "veille", threadId: "fil-d" }]));
-    await waitFor(async () => expect(await stateOf("c")).toBe("done"));
-  });
-
-  test("le travail s'arrête, puis sa carte arrive à la relecture : il attend, sans « a fini » entre les deux", async () => {
-    const working = conversation("e", "veille", { busy: true });
-    const { client, stateOf } = renderSidebar([working], inbox([]));
-    expect(await stateOf("e")).toBe("working");
-    act(() => {
-      client.setQueryData(channelKeys.list(), {
-        pages: [{ channels: [{ ...working, busy: false }], nextCursor: null }],
-        pageParams: [""],
-      });
-    });
-    expect(await stateOf("e")).toBe("working");
-    reread(client, inbox([{ botId: "veille", threadId: "fil-e" }]));
-    await waitFor(async () => expect(await stateOf("e")).toBe("waiting"));
-  });
-
-  test("une liste relue sans le busy d'un tour en cours ne fait pas « a fini » : retour au repos", async () => {
-    const working = conversation("f", "veille", { busy: true });
-    const { client, stateOf } = renderSidebar([working], inbox([]));
-    expect(await stateOf("f")).toBe("working");
-    // Créer, épingler, renommer : la liste est relue, et le serveur n'y met `busy` que pour une
-    // conversation qui a du `work`.
-    list(client, [conversation("f", "veille")]);
+    expect(await stateOf("veille")).toBe("working");
     reread(client, inbox([]));
+    await waitFor(async () => expect(await stateOf("veille")).toBe("done"));
+  });
+
+  test("le travail s'arrête sur une carte : il attend, sans « a fini » entre les deux", async () => {
+    const { client, stateOf, bar } = renderSidebar(
+      [colleague("veille", { working: true })],
+      inbox([]),
+    );
+    expect(await stateOf("veille")).toBe("working");
+    bar([colleague("veille")]);
+    expect(await stateOf("veille")).toBe("working");
+    bar([colleague("veille", { waiting: true })]);
+    reread(client, inbox([{ botId: "veille", threadId: "fil-sujet" }]));
     const seen: (string | null | undefined)[] = [];
     await waitFor(async () => {
-      seen.push(await stateOf("f"));
-      expect(seen.at(-1)).toBe("idle");
+      seen.push(await stateOf("veille"));
+      expect(seen.at(-1)).toBe("waiting");
     });
-    await pause();
-    seen.push(await stateOf("f"));
     expect(seen).not.toContain("done");
-    expect(seen.at(-1)).toBe("idle");
+  });
+
+  test("un groupe : une carte en attente pour son collègue dans ce fil, ou son travail", async () => {
+    const { row } = renderSidebar(
+      [],
+      inbox([{ botId: "veille", threadId: "fil-g1" }]),
+      [
+        { ...conversation("g1", "veille"), agentIds: ["veille", "accueil"] },
+        {
+          ...conversation("g2", "veille", { work: [routine("veille")] }),
+          agentIds: ["veille", "accueil"],
+        },
+      ],
+    );
+    // Les têtes d'un groupe portent un seul marqueur ; son état se dit dans la phrase cachée.
+    expect((await row("g1")).textContent).toContain(
+      "Waiting for your approval",
+    );
+    expect((await row("g2")).textContent).toContain("Working");
   });
 
   test("aucune ligne ne porte la pastille du béret ni ne dit « chef d'équipe »", async () => {
     const { row } = renderSidebar(
-      [conversation("chef", "courrier"), conversation("autre", "veille")],
+      [colleague("courrier"), colleague("veille")],
       inbox([]),
     );
-    for (const id of ["chef", "autre"]) {
+    for (const id of ["courrier", "veille"]) {
       const line = await row(id);
       expect(line.querySelector("[data-mark='team-lead']")).toBeNull();
       expect(line.textContent).not.toContain("Team lead");
@@ -546,7 +568,11 @@ test("la présentation d'une conversation vide dit le nom, sans béret", () => {
     </QueryClientProvider>,
   );
   expect(view.container.querySelector("[data-mark='team-lead']")).toBeNull();
-  expect(view.getByRole("img").getAttribute("aria-label")).toBe("Courrier");
+  // Escouade (#540) : la tête est cachée aux lecteurs d'écran, le titre dit son nom.
+  expect(
+    view.getByRole("img", { hidden: true }).getAttribute("aria-label"),
+  ).toBe("Courrier");
+  expect(view.getByRole("heading", { name: "Courrier" })).toBeTruthy();
 });
 
 describe("annonce", () => {

@@ -117,7 +117,6 @@ import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
-import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
 import {
   attachmentModality,
@@ -131,6 +130,13 @@ import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import { ResearchResults } from "./research-results";
+import {
+  LiveSpeaker,
+  outilOuvert,
+  prisesDeParole,
+  SpeakerHeader,
+  type TranscriptSpeaker,
+} from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   dropRepeatedAppCards,
@@ -197,7 +203,17 @@ type ChatTranscriptProps = {
    * answer will appear.
    */
   working?: React.ReactNode;
+  /**
+   * Escouade (#540) : le collègue IA de cette conversation en tête-à-tête. Sa tête et son nom sont
+   * devant chacune de ses réponses, et devant « Réflexion… » ; la tête de la réponse en cours suit
+   * le tour. Absent, le fil ne dit pas qui répond (une conversation dont le collègue IA est encore
+   * choisi).
+   */
+  speaker?: TranscriptSpeaker;
 };
+
+/** Escouade (#540) : aucune ligne ne prend la parole, quand le fil ne connaît pas son collègue IA. */
+const NO_RUNS: ReadonlySet<string> = new Set();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
@@ -304,9 +320,13 @@ function RestoringTranscript() {
  *
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
+ *
+ * Escouade (#540) : sous la tête et le nom de qui va répondre (`speaker`), la tête qui réfléchit, à
+ * l'endroit où sa réponse va s'écrire. Sa réponse arrivée prend la même tête au même endroit : elle
+ * ne saute pas. Sans collègue IA connu (une conversation dont il est encore choisi), le mot seul.
  */
-export function Thinking() {
-  return (
+export function Thinking({ speaker }: { speaker?: React.ReactNode }) {
+  const line = (
     <p
       className="tool-line-running text-muted-foreground text-sm"
       // `status` rather than `alert`: this is progress, not something that interrupts what somebody
@@ -316,6 +336,13 @@ export function Thinking() {
       {/* Escouade (#24) : le même mot que le libellé de réflexion (`chat-labels.ts`). */}
       {t("Réflexion…", "Thinking")}
     </p>
+  );
+  if (!speaker) return line;
+  return (
+    <div className="flex flex-col gap-2" data-slot="thinking">
+      {speaker}
+      {line}
+    </div>
   );
 }
 
@@ -958,6 +985,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * Another Bot's answer, asked for by this one: drawn under that Bot's face and name, as a group
    * conversation draws each Bot, so it reads as the Bot that was asked speaking rather than as this
    * Bot saying something new. The id is what says whose it is; see `answerMessageId`.
+   *
+   * Escouade (#540) : sa tête (28 px) et son nom sur une ligne au-dessus de sa réponse, comme chaque
+   * réponse de la conversation, et non plus dans une colonne à gauche.
    */
   const answerer = isUser ? null : answeredBy(messageId);
   /*
@@ -977,11 +1007,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
       align={align}
       {...(answerer ? { "data-speaker": answerer } : {})}
     >
-      {answerer ? (
-        <div className="shrink-0 pt-0.5">
-          <ChannelAvatar participantIds={[answerer]} size={24} />
-        </div>
-      ) : null}
       <MessageContent className={finished ? "group/answer" : undefined}>
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
@@ -1066,15 +1091,26 @@ const TranscriptMessage = memo(function TranscriptMessage({
   );
 });
 
-/** Whose answer this is, by the name the person knows the Bot by. */
+/**
+ * Whose answer this is, by the name the person knows the Bot by.
+ *
+ * Escouade (#540) : avec sa tête, comme le collègue IA de la conversation devant chacune de ses
+ * réponses (`SpeakerHeader`).
+ */
 function AnswererName({ botId }: { botId: string }) {
   const { data: bots } = useQuery(agentListQueryOptions());
   // Nothing until the roster arrives, rather than a placeholder that is replaced a moment later.
   if (!bots) return null;
+  const bot = bots.find((known) => known.id === botId);
   return (
-    <MessageHeader className="text-xs font-medium text-muted-foreground">
-      {bots.find((bot) => bot.id === botId)?.name ??
-        t("Un collègue IA qui n'est plus là", "A Bot no longer here")}
+    <MessageHeader className="mb-2">
+      <SpeakerHeader
+        name={
+          bot?.name ??
+          t("Un collègue IA qui n'est plus là", "A Bot no longer here")
+        }
+        seed={bot?.avatarSeed || botId}
+      />
     </MessageHeader>
   );
 }
@@ -2237,6 +2273,7 @@ export function ChatTranscript({
   stopped,
   onRetry,
   working,
+  speaker,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2371,6 +2408,43 @@ export function ChatTranscript({
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
+
+  /*
+   * Escouade (#540) : où le collègue IA prend la parole, et la tête qui suit le tour : celle de sa
+   * dernière prise de parole depuis le dernier message de la personne. Tant qu'il n'a rien dit dans
+   * ce tour, c'est la tête au-dessus de « Réflexion… » qui le suit.
+   */
+  const runs = speaker ? prisesDeParole(items) : NO_RUNS;
+  let liveRun = -1;
+  for (let index = items.length - 1; index >= turnStart; index--) {
+    if (runs.has(items[index]?.id ?? "")) {
+      liveRun = index;
+      break;
+    }
+  }
+  const toolOpen = busy && outilOuvert(items.slice(turnStart));
+  const liveSpeaker = speaker ? (
+    <LiveSpeaker
+      busy={busy}
+      speaker={speaker}
+      stopped={stopped !== undefined}
+      threadId={threadId}
+      toolOpen={toolOpen}
+    />
+  ) : null;
+  /** La tête et le nom au-dessus de la première ligne de chaque réponse du collègue IA. */
+  const speakerAt = (id: string, index: number) =>
+    speaker && runs.has(id) ? (
+      <Arriving>
+        <div className="pb-2">
+          {index === liveRun ? (
+            liveSpeaker
+          ) : (
+            <SpeakerHeader name={speaker.name} seed={speaker.avatarSeed} />
+          )}
+        </div>
+      </Arriving>
+    ) : null;
 
   /*
    * Decided once, from the rows present when the scroller mounts, and forgotten while restoring so
@@ -2608,6 +2682,7 @@ export function ChatTranscript({
         messageId={item.id}
         {...openingProps(item.id)}
       >
+        {speakerAt(item.id, index)}
         <ToolRow
           active={busy && index === items.length - 1}
           id={item.id}
@@ -2623,6 +2698,7 @@ export function ChatTranscript({
         messageId={item.id}
         {...openingProps(item.id)}
       >
+        {speakerAt(item.id, index)}
         <TranscriptActivity message={item.message} />
       </MessageScrollerItem>
     ) : item.kind === "text" ? (
@@ -2632,6 +2708,7 @@ export function ChatTranscript({
         scrollAnchor={anchorRows.has(item.id)}
         {...openingProps(item.id)}
       >
+        {speakerAt(item.id, index)}
         <TranscriptMessage
           threadId={threadId}
           messageId={item.id}
@@ -2666,6 +2743,7 @@ export function ChatTranscript({
         messageId={item.id}
         {...openingProps(item.id)}
       >
+        {speakerAt(item.id, index)}
         {/* Ouvert tant qu'il est la dernière chose d'un tour en cours. */}
         <TranscriptReasoning
           live={busy && index === items.length - 1}
@@ -2797,7 +2875,9 @@ export function ChatTranscript({
                     {stopped ? (
                       <Stopped onRetry={onRetry} reason={stopped} />
                     ) : waitingOnTheModel ? (
-                      <Thinking />
+                      <Thinking
+                        speaker={liveRun === -1 ? liveSpeaker : undefined}
+                      />
                     ) : null}
                     {working}
                     {queued.map((message) => (

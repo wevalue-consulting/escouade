@@ -5,6 +5,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { ColleagueFace } from "@/components/agents/colleague-face";
 import { ManageSection } from "@/components/bot-profile/manage";
 import {
   BotProfile,
@@ -12,13 +14,42 @@ import {
 } from "@/components/bot-profile/profile";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
 import { PageShell } from "@/components/layout/page-shell";
-import { agentQueryOptions } from "@/lib/agents/queries";
+import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import { shownSubtitle } from "@/lib/agents/subtitle";
 import { t } from "@/lib/i18n";
+
+/** Escouade (#540) : la taille de la tête qui ouvre la page d'un collègue IA (de 64 à 96 px). */
+export const PROFILE_FACE = 80;
+
+/**
+ * Escouade (#540) : ce qu'il fait, sous son nom : son sous-titre, puis la description de son rôle,
+ * en entier. C'est sa page : on y lit tout ce qu'il dit de lui. Rien s'il n'en dit rien, plutôt
+ * qu'un paragraphe vide sous le titre.
+ */
+function profileDescription(agent: AgentProfile): ReactNode {
+  const subtitle = agent.title ? shownSubtitle(agent.title) : "";
+  if (!subtitle && !agent.roleDescription?.trim()) return undefined;
+  return (
+    <>
+      {subtitle ? (
+        <span className="block font-medium text-foreground">{subtitle}</span>
+      ) : null}
+      {agent.roleDescription?.trim() ? (
+        <span className="block">{agent.roleDescription}</span>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * La page d'un collègue IA (`/bots/$agentId`), hors de sa route pour qu'un test la monte
  * (`place-reservee.test.tsx`). Escouade (#530) : rien ne se dessine sous le titre avant que la forme
  * de la page soit connue (`useBotPageSettled`), pour que rien ne bouge sous les yeux.
+ *
+ * Escouade (#540) : la page s'ouvre sur lui, sa tête (80 px), son nom et ce qu'il fait, avant ses
+ * réglages (audit de forme du 7 décembre, F10). La place de la tête est gardée pendant le
+ * chargement, pour que le titre ne descende pas quand elle arrive. La tête est cachée aux lecteurs
+ * d'écran : le titre, juste dessous, dit son nom.
  */
 export function BotProfilePage({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
@@ -32,7 +63,25 @@ export function BotProfilePage({ agentId }: { agentId: string }) {
         label: t("Collègues IA", "Bots"),
         linkProps: { to: "/bots" },
       }}
-      // No description: the Bot's own role, under its orb just below, says what this page is about.
+      // Escouade (#540) : sa tête au-dessus de son nom, et ce qu'il fait dessous.
+      media={
+        agent.data ? (
+          <span aria-hidden="true" className="flex">
+            <ColleagueFace
+              name={agent.data.name}
+              seed={agent.data.avatarSeed || agent.data.id}
+              size={PROFILE_FACE}
+            />
+          </span>
+        ) : agent.isPending ? (
+          <span
+            aria-hidden="true"
+            className="block"
+            style={{ height: PROFILE_FACE, width: PROFILE_FACE }}
+          />
+        ) : undefined
+      }
+      description={agent.data ? profileDescription(agent.data) : undefined}
       title={agent.data?.name ?? t("Collègue IA", "Bot")}
     >
       {agent.isPending ? null : agent.error ? (

@@ -44,7 +44,9 @@ function EligibleStarterSuggestions(props: Props) {
     refetchOnWindowFocus: true,
   });
   // Demandé seulement là où des propositions peuvent encore s'afficher : une fois la conversation de
-  // départ retenue, ni la page d'accueil ni une autre conversation ne relisent l'accueil.
+  // départ retenue, ni la page d'accueil ni une autre conversation ne relisent l'accueil pour elles.
+  // Escouade (#540) : l'accueil d'un nouveau sujet le lit, lui, pour les amorces de son collègue IA
+  // (`AmorcesDuCollegue`).
   const visible =
     !!preferences.data && showStarterTour(preferences.data, props.channelId);
   const accueil = useQuery({

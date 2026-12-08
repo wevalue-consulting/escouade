@@ -18,6 +18,7 @@ import {
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
+import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
@@ -884,6 +885,12 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
 export function createFileDAttenteRoutes(
   file: FileDAttente,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
+  /**
+   * Escouade (#505) : la personne vient d'écrire dans cette conversation. Un message mis en attente
+   * est le sien, écrit dans ce sujet : il en fait son sujet en cours (`markCurrentSubject`), même
+   * si c'est le serveur qui l'enverra plus tard. Ne fait jamais échouer la mise en attente.
+   */
+  personWrote?: (actor: AgentActor, channelId: string) => Promise<unknown>,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.use("/:channelId/queue", requireUser);
@@ -933,16 +940,23 @@ export function createFileDAttenteRoutes(
   routes.post("/:channelId/queue", async (context) => {
     const parsed = parseQueueInput(await context.req.json().catch(() => null));
     if (!parsed.ok) throw parsed.error;
-    return context.json(
-      {
-        message: await file.add(
-          context.var.actor.id,
-          context.req.param("channelId"),
-          parsed.value,
-        ),
-      },
-      201,
+    const channelId = context.req.param("channelId");
+    const message = await file.add(
+      context.var.actor.id,
+      channelId,
+      parsed.value,
     );
+    await personWrote?.(context.var.actor, channelId).catch((error) =>
+      console.error(
+        JSON.stringify({
+          type: "current-subject-write-failed",
+          after: "queue-add",
+          channelId,
+          error: String(error),
+        }),
+      ),
+    );
+    return context.json({ message }, 201);
   });
 
   routes.post("/:channelId/queue/claim", async (context) =>
