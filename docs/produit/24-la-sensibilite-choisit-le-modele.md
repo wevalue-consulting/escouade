@@ -8,12 +8,14 @@ Statut : proposée, **à confirmer par Félix**. Écrite le 8 décembre 2026
 mainteneur, le 8 décembre 2026, à confirmer par Félix, parmi les fonctions qui feraient d'Escouade
 le meilleur outil souverain de sa catégorie. Le palier, l'étape et le lot ci-dessous sont des
 propositions, comme toute la spec. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`,
-et les numéros de ligne renvoient à ce commit. Relue trois fois le même jour, chaque fois par un
-agent qui ne l'avait pas écrite (« à corriger » sur `617b1d4`, `f4d219f` puis `4aafbc0`, PR 767).
-Chaque revue a trouvé des sorties que la spec n'avait pas comptées. Cette version ne les énumère plus
-pour les fermer une à une : elle suit le principe des défauts fermés de la spec 08. Toute sortie a
-un comportement de niveau déclaré, ce qui n'en a pas ne sert qu'au premier niveau, et un test
-d'inventaire le tient.
+et les numéros de ligne renvoient à ce commit. Relue quatre fois le même jour, chaque fois par un
+agent qui ne l'avait pas écrite (« à corriger » sur `617b1d4`, `f4d219f`, `4aafbc0` puis `ebecdeb`,
+PR 767). Les trois premières revues ont trouvé des sorties que la spec n'avait pas comptées. Depuis
+la troisième, la spec ne les énumère plus pour les fermer une à une : elle suit le principe des
+défauts fermés de la spec 08. Toute sortie a un comportement de niveau déclaré, ce qui n'en a pas
+ne sert qu'au premier niveau, et un test d'inventaire le tient. La quatrième revue a porté sur
+l'application de ce principe : tout appel d'application, quel qu'en soit l'effet, et le plafond
+d'un tour consulté.
 
 Palier : D, le premier client, l'administration, l'homologation (proposé) ; B si le premier client
 traite des données sensibles dans ses cas d'usage. Étape : pilote administration (proposée).
@@ -41,7 +43,10 @@ Mots de cette spec :
 - **Plafond d'un tour** : le plafond du point d'accès qui sert le tour. Pour un collègue IA servi
   par un harnais ou relié à un agent externe, le premier niveau en v1 : c'est contre lui que la
   porte de chaque appel juge les outils d'Escouade qu'il rappelle
-  (`server/src/db/schema/coworker.ts:53-63`).
+  (`server/src/db/schema/coworker.ts:53-63`). Pour un tour consulté ou un sous-agent, qui tourne
+  dans son propre fil et non dans une conversation (`server/src/agents/subagent.ts:355`), le
+  premier niveau en v1 aussi : il ne lit rien de plus haut, et sa réponse ne rapporte que du
+  premier niveau au tour qui l'a lancé.
 - **Niveau d'une conversation** : le plus haut de ce qui y est entré, et de son plancher. Il monte,
   il ne redescend jamais.
 - **Objet qui dure** : une tâche programmée ou un objectif. Il garde une instruction au-delà d'un
@@ -92,7 +97,7 @@ Objectifs :
   déclaré ; ce qui n'en a pas ne sert qu'au premier niveau. Un test d'inventaire échoue quand une
   sortie, un outil intégré ou une entrée du catalogue n'en a pas.
 - **Une v1 courte**, qui sert le cas d'usage : le modèle de la conversation, les applications et
-  leurs lectures, les pièces jointes, les tâches programmées et les objectifs. Le reste est fermé
+  leurs appels, les pièces jointes, les tâches programmées et les objectifs. Le reste est fermé
   au-dessus du premier niveau, et chaque ouverture devient une issue « plus tard », avec sa règle.
 - **Une garantie simple** : au-dessus du premier niveau, rien ne sort que par une sortie déclarée,
   jugée au moment de l'appel, au niveau de ce qui part.
@@ -157,10 +162,13 @@ Non-objectifs :
 | Routeur | le message sans destinataire | le collègue IA par défaut | `server/src/routing/model.ts:7-14`, `:282-299` |
 | Relecture automatique | l'action à relire | demander à la personne | `server/src/approvals/policy.ts:805-807`, `:923` |
 | Choix des outils | la demande | offrir tout ce qui convient | `server/src/routing/model.ts:12-14` |
-| Titre | le début de l'échange | la conversation garde le nom de ses collègues IA | `server/src/channels/summary.ts:1-2` |
-| Apprentissage | les conversations privées terminées, si la personne l'active | rien n'est proposé | `rssi.md:33` |
-| Résumé d'un appel vocal | la transcription | la transcription reste, sans résumé | `server/src/voice/summary.ts:24-35` |
+| Titre | le début de l'échange | la conversation garde le nom de ses collègues IA | `server/src/channels/summary.ts:1-2` ; l'appel, `server/src/channels/titler.ts:61-63` |
+| Apprentissage | les conversations privées terminées, si la personne l'active | rien n'est proposé | `rssi.md:33` ; l'appel, `server/src/apprentissage/modele.ts:148-150` |
+| Résumé d'un appel vocal | la transcription | la transcription reste, sans résumé | `server/src/voice/summary.ts:24-35` ; l'appel, `:75-77` |
 | Résumé d'un sujet (#507, spec 15) | un extrait du sujet qui se clôt | le sujet suivant commence sans résumé, et le dit | spec 15 |
+
+Le titre, l'apprentissage et le résumé d'un appel vocal ne passent pas par `createModelCompleter` :
+ils appellent eux-mêmes l'adresse du modèle (`chatCompletionsUrl`, `anthropicMessagesUrl`).
 
 Hors de toute conversation, le serveur appelle aussi le modèle (`createModelCompleter`,
 `server/src/routing/model.ts:60`) pour les traductions d'une règle écrite en français
@@ -262,7 +270,7 @@ appeler (`webhook`, `github`, `linear`, `sentry`, `pagerduty`, `email`, `slack`,
 |---|---|---|
 | **Plafond** | Elle reçoit ce qui part si son plafond couvre le niveau de ce qui part. Sinon, refus ; vers une application plus basse, une carte fermée (point 5). | les points d'accès, les applications, les collections Albert |
 | **Filtrée** | Elle ne rend que les objets d'un niveau inférieur ou égal à celui de la conversation. | `list_routines`, `list_goals`, `list_triggers`, les conversations proposées par titre |
-| **Sans contenu** | Elle ne porte rien de la conversation : permise à tout niveau. | la liste des modèles, le courriel d'avis à texte fixe (spec 21) |
+| **Sans contenu** | Elle ne porte rien de la conversation : permise à tout niveau. | la liste des modèles, le courriel d'avis à texte fixe (spec 21, proposée, PR 731) |
 | **Fermée au-dessus du premier niveau** | Elle ne sert que dans une conversation du premier niveau, pour des données du premier niveau. **C'est le défaut** de toute sortie qui n'en déclare pas d'autre. | tout le reste en v1 (point 8) |
 
 **Jugée au moment de l'appel, au niveau de ce qui part.** Chaque appel à une sortie est jugé au
@@ -284,11 +292,12 @@ et de ceux des services de la personne (question 3). Il monte, et ne redescend j
 - quand un message entre : au niveau choisi, au moins au plancher des services de son autrice ;
 - quand un collègue IA y prend un tour, à son plancher, partout où il répond : conversation, groupe
   où on le nomme ou l'ajoute, tâche qu'il exécute (question 11) ;
-- quand un collègue IA lit une application plus haute (point 5) ;
+- quand un collègue IA appelle une application plus haute, quel que soit l'effet de l'outil
+  (point 5) ;
 - quand une tâche programmée ou un objectif plus haut y écrit (point 7).
 
-**Le modèle ne monte jamais une conversation au-dessus du plafond de son tour.** Une lecture qui le
-ferait est refusée avant d'être faite. Sinon un contenu tiers piégé pourrait monter une conversation
+**Le modèle ne monte jamais une conversation au-dessus du plafond de son tour.** Un appel qui le
+ferait est refusé avant d'être fait. Sinon un contenu tiers piégé pourrait monter une conversation
 pour de bon et lui fermer ses sorties. La personne monte le niveau elle-même, et le message de refus
 le lui dit.
 
@@ -303,21 +312,29 @@ d'agent externe n'a pas de pas que le serveur voie (spec 14, tableau des tours) 
 l'arrête comme « Arrêter », et ce cas se teste à part.
 
 **Le test d'inventaire.** Une table au serveur (proposée : `server/src/niveaux/sorties.ts`) déclare
-le comportement de chaque sortie. Un test échoue quand l'une de ces sources nomme une sortie que la
-table ne déclare pas :
+le comportement de chaque sortie, et, pour chacune, le contrôle qui l'applique et le test de ce
+contrôle. Un test échoue quand l'une de ces sources nomme une sortie que la table ne déclare pas, ou
+quand une ligne de la table ne nomme ni contrôle ni test :
 
 - chaque outil intégré que le serveur peut offrir à un collègue IA : tâches, objectifs,
   déclencheurs, mémoire, recherche, consultation, relais, ordinateur, et ceux qui viendront ;
 - chaque entrée du catalogue figé des applications (`server/src/plugins/catalogue.ts`), et chacun de
   ses outils qui écrit ailleurs que dans son application ;
-- chaque module de `server/src` qui ouvre une connexion vers l'extérieur, rattaché à une sortie
-  déclarée, comme le test du résolveur rattache chaque appel au modèle (point 4) ;
-- chaque variable qui ouvre un flux (`server/src/sovereign-defaults.ts` et la configuration), celles
-  des sorties que tient le navigateur comprises : voix, dictée du navigateur, interface générative.
+- chaque module de `server/src` qui ouvre une connexion vers l'extérieur : le test exige que la
+  connexion passe par la décision de la table, comme le test du résolveur exige que chaque appel au
+  modèle passe par lui (point 4) ;
+- chaque variable qui ouvre un flux, c'est-à-dire toute lecture de `process.env` dans `server/src`,
+  pas seulement dans `server/src/sovereign-defaults.ts` et la configuration : par exemple
+  `OPENBOT_MODEL_OAUTH_FILE`, lue dans `server/src/index.ts:3344`
+  ([#777](https://github.com/wevalue-consulting/escouade/issues/777)). Celles des sorties que tient
+  le navigateur sont comprises : voix, dictée du navigateur, interface générative.
 
-Une sortie nouvelle est donc fermée au-dessus du premier niveau tant que personne n'a déclaré autre
-chose, et la déclarer est un geste relu dans une PR. C'est ce test, pas la liste écrite dans cette
-spec, qui tient la garantie dans la durée.
+**Déclarer n'est pas fermer.** Le test d'inventaire vérifie la déclaration ; un test par
+comportement vérifie qu'elle s'applique. Pour un outil ou une application, la porte de chaque appel
+lit la table et ferme au-dessus du premier niveau ce qu'elle n'y trouve pas : là, le défaut tient à
+l'exécution. Pour un module ou une variable, une sortie nouvelle ne peut pas être fusionnée sans sa
+ligne, son contrôle et son test, et la déclarer est un geste relu dans une PR. C'est ce test, pas la
+liste écrite dans cette spec, qui tient la garantie dans la durée.
 
 ### 2. Un modèle par collègue IA (issue 1)
 
@@ -360,26 +377,34 @@ spec, qui tient la garantie dans la durée.
   - pour un appel hors conversation, le premier niveau, sur le point d'accès par défaut : il ne lit
     qu'un texte de l'administrateur et des noms de l'instance, jamais une conversation.
 - **Une garde contre l'oubli.** Un test échoue si un module du serveur appelle un modèle sans passer
-  par le résolveur. Les harnais et les agents externes appellent leur modèle hors du serveur : ils
-  sont fermés au-dessus du premier niveau en v1 (point 8).
+  par le résolveur : par `createModelCompleter`, ou directement à l'adresse du modèle
+  (`chatCompletionsUrl`, `anthropicMessagesUrl`), comme le font aujourd'hui le titre
+  (`server/src/channels/titler.ts:61-63`), l'apprentissage
+  (`server/src/apprentissage/modele.ts:148-150`) et le résumé d'un appel vocal
+  (`server/src/voice/summary.ts:75-77`). Les harnais et les agents externes appellent leur modèle
+  hors du serveur : ils sont fermés au-dessus du premier niveau en v1 (point 8).
 - **Le résolveur écrit la preuve** : une ligne par appel qu'il permet (point 10).
 
 ### 5. Les applications (issue 4)
 
 - **Le niveau d'une application.** L'administrateur le pose à l'écran des applications, comme le
-  service de la spec 17. Il vaut dans les deux sens : ce qu'on y lit est de ce niveau, et c'est son
-  plafond pour ce qu'on lui envoie. Une application qui mêle des niveaux se classe à son plus haut ;
-  le guide de l'administrateur dit que c'est aussi le plafond le plus haut pour ce qu'on lui envoie,
-  et demande de classer au plus bas de ce qu'elle laisse sortir une application qui renvoie ailleurs.
-  Un niveau par outil plutôt que par application viendra plus tard.
+  service de la spec 17. Il vaut dans les deux sens : ce qui en revient est de ce niveau, et c'est
+  son plafond pour ce qu'on lui envoie. Une application qui mêle des niveaux se classe à son plus
+  haut, même si elle renvoie hors du déploiement (une messagerie) : le guide de l'administrateur le
+  dit, avec ce que cela coûte (« Ce que la spec garantit », 11). Un niveau par outil plutôt que par
+  application viendra plus tard.
 - **Une application non classée est fermée** au-dessus du premier niveau, en lecture comme en
   écriture, et l'écran la signale (question 10).
 - **Les outils intégrés ne sont pas des applications.** Tâches, objectifs, déclencheurs et mémoire
   ont chacun leur comportement déclaré (points 7 et 8), pas un niveau d'application. Sans cela, la
   question 10 fermerait les tâches programmées sur toute instance à niveaux.
-- **Ce que le modèle reçoit.** La porte de chaque appel refuse, avant tout envoi, la lecture d'une
-  application plus haute que le plafond du tour, et inscrit `mcp.call_rejected` avec le motif
-  `level` (nom proposé). Une lecture permise monte la conversation au niveau de l'application.
+- **Ce que le modèle reçoit.** Le résultat de tout appel entre dans le tour, que l'outil lise ou
+  écrive. `classifyTool` range d'ailleurs en écriture un outil non annoncé et tous les outils d'un
+  serveur ajouté par adresse (`server/src/plugins/catalogue.ts:1640`, `:1650-1652`), ce qui est
+  prudent pour les cartes, mais ouvrirait les niveaux. Donc, quel que soit l'effet de l'outil : la
+  porte de chaque appel refuse, avant tout envoi, tout appel à une application plus haute que le
+  plafond du tour, et inscrit `mcp.call_rejected` avec le motif `level` (nom proposé) ; tout appel
+  permis monte la conversation au niveau de l'application.
 - **Ce qui part vers l'application.** Un appel, lecture comprise, envoie des arguments. Vers une
   application plus basse que la conversation, il passe par une carte fermée (« Autoriser une fois »,
   « Refuser ») qui nomme les deux niveaux, comme celle du contenu extérieur. Aucune règle ni
@@ -440,20 +465,20 @@ ce qu'une issue « plus tard » ouvrira. Le test d'inventaire y ajoutera ce que 
 
 | Sortie | Fermée au-dessus du premier niveau, en v1 | Plus tard |
 |---|---|---|
-| Voix en direct, `ask_agent` compris | Le serveur ne délivre pas de jeton d'appel dans une conversation au-dessus. Pendant un appel qu'il a ouvert, la conversation ne monte pas au-dessus : le choix « Niveau » et une lecture plus haute sont refusés, et une tâche plus haute attend, jusqu'à la fin de l'appel (sa transcription enregistrée) ou sa durée maximale (question 13). | Un plafond de la voix ; le tour lancé par `ask_agent` prend ce plafond, et le serveur le reconnaît par l'appel qu'il a ouvert, pas par le navigateur. |
+| Voix en direct, `ask_agent` compris | Le serveur ne délivre pas de jeton d'appel dans une conversation au-dessus. Pendant un appel qu'il a ouvert, la conversation ne monte pas au-dessus : le choix « Niveau » et l'appel d'une application plus haute sont refusés, et une tâche plus haute attend, jusqu'à la fin de l'appel (question 13). Le serveur tient sa propre fenêtre par appel qu'il a ouvert, puisqu'il l'oublie aujourd'hui dès la poignée de main (`server/src/voice/routes.ts:86-90`) : au moins la durée du jeton (cinq minutes, `server/src/voice/provider.ts:128`) plus la limite que tient le navigateur (quinze minutes, `app/src/lib/voice/session.ts:180`), avec une marge ; il ne la ferme que sur la transcription de cet appel-là. | Un plafond de la voix ; le tour lancé par `ask_agent` prend ce plafond, et le serveur le reconnaît par l'appel qu'il a ouvert, pas par le navigateur. |
 | Dictée par le serveur et dictée du navigateur | Refusées ; le composeur ne les offre pas. | Un plafond. |
 | OCR | Point 6. | Un plafond. |
 | Recherche web | Refusée à la porte de chaque appel. | Un plafond. |
 | Ordinateur des collègues IA : tous ses outils, terminal compris, et `save_file_to_computer` | Refusé à chaque appel, au niveau du moment. Le poste ne reçoit que des données du premier niveau : un poste par personne suffit, et un processus qui y tourne ne trouve rien de plus haut. | Un poste par niveau, choisi à chaque appel, et un réseau sans sortie par niveau, par le superviseur. |
 | Interface générative | Le flux du serveur refuse un composant dès que la conversation dépasse le premier niveau, même au milieu d'un tour. | Un plafond. |
 | Déclencheurs | Point 7. | Un niveau posé à la création. |
-| Consultation et sous-agent | Refusés. | Un plafond, le plus bas du sien et de celui du tour qui consulte ; la conversation qui consulte monte au retour. |
+| Consultation et sous-agent | Refusés. Au premier niveau, le plafond du tour consulté ou du sous-agent est le premier niveau, quel que soit le modèle du spécialiste : la porte lui refuse tout appel à une application plus haute, et sa réponse ne rapporte que du premier niveau. | Un plafond, le plus bas du sien et de celui du tour qui consulte ; la conversation qui consulte monte au retour. |
 | Relais | Ni départ ni arrivée au-dessus. | La conversation qui reçoit monte au niveau de celle qui envoie. |
 | Résumé porté d'un sujet (#507) | Pas porté au sujet suivant, qui commence sans résumé et le dit. | Le résumé porte le niveau du sujet. |
 | Mémoire | Rien n'est retenu au-dessus : `remember_personal_fact` et `save_observed_memory` sont refusés. Une source de mémoire n'importe que d'une application du premier niveau. Tous les faits sont donc du premier niveau, donnés à toute conversation (question 14). | Un niveau par fait, et un filtre. |
 | Courtiers d'applications | Point 5. | Le plafond du courtier. |
 | Harnais du déploiement, agents externes, relais OAuth des modèles | Le tour leur est refusé ; leur plafond est le premier niveau, contre lequel la porte juge les outils qu'ils rappellent ; le serveur les arrête si la conversation monte. | Un plafond écrit par l'exploitant, au plus celui du point d'accès appelé. |
-| Notifications mobiles, Slack, Teams, SMS, salon Tchap (spec 21) | Rien ne part d'une conversation au-dessus. Le courriel d'avis à texte fixe est « sans contenu ». | Un plafond. |
+| Notifications mobiles, Slack, Teams, SMS, salon Tchap (spec 21, proposée, PR 731) | Rien ne part d'une conversation au-dessus. Le courriel d'avis à texte fixe est « sans contenu ». | Un plafond. |
 
 ### 9. Ce que voit la personne (issues 3 à 7)
 
@@ -468,9 +493,10 @@ catalogue `shared/person-messages.ts`. Propositions :
   « Réservé ». Ce qu'il a fait reste. » ;
 - un tour, une tâche ou un objectif refusé : « <Collègue IA> ne peut pas travailler au niveau
   « Réservé » : aucun de ses modèles n'y est permis. Rien n'a été envoyé. » ;
-- une lecture refusée : « <Collègue IA> n'a pas lu <Application> : elle est classée « Réservé »,
-  au-dessus de ce que son modèle peut recevoir. Pour qu'il la lise, choisissez « Réservé » dans le
-  composeur. » La dernière phrase ne vient que si un modèle du collègue IA y est permis ;
+- un appel d'application refusé : « <Collègue IA> n'a pas utilisé <Application> : elle est classée
+  « Réservé », au-dessus de ce que son modèle peut recevoir. Pour qu'il s'en serve, choisissez
+  « Réservé » dans le composeur. » La dernière phrase ne vient que si un modèle du collègue IA y est
+  permis ;
 - la carte d'un appel vers plus bas : « Cette conversation est au niveau « Réservé ». <Application>
   est classée « Interne » : ce que <Collègue IA> lui envoie quittera ce niveau. » ;
 - une sortie fermée : « <Fonction> n'est pas permise au niveau « Réservé ». », avec ce que la
@@ -499,9 +525,11 @@ qui part.**
 
 | Ce qui la tient | Preuve |
 |---|---|
-| Toute sortie a un comportement déclaré ; sinon, fermée au-dessus du premier niveau. | Le test d'inventaire (point 1). |
+| Toute sortie a un comportement déclaré, avec le contrôle qui l'applique et son test. Un outil ou une application absents de la table sont fermés au-dessus du premier niveau par la porte de chaque appel. | Le test d'inventaire, qui vérifie la déclaration (point 1). |
 | Chaque comportement fait ce qu'il dit. | Un test par sortie de la v1 et par sortie fermée du point 8. |
-| Aucun appel au modèle ne part vers un point d'accès dont le plafond est sous le niveau du moment. | Le résolveur ; le test qui échoue sur tout appel qui ne passe pas par lui ; l'essai à deux faux points d'accès ; la ligne de chaque appel, avec le plafond du moment. |
+| Aucun appel au modèle ne part vers un point d'accès dont le plafond est sous le niveau du moment. | Le résolveur ; le test qui échoue sur tout appel qui ne passe pas par lui, `createModelCompleter` ou appel direct ; l'essai à deux faux points d'accès ; la ligne de chaque appel, avec le plafond du moment. |
+| Aucun appel d'application, lecture ou écriture, ne part vers une application plus haute que le plafond du tour, et tout appel permis monte la conversation. | `mcp.call_rejected` avec le motif `level` ; `conversation.level_raised` ; le test avec un outil rangé en écriture. |
+| Un tour consulté, un sous-agent, un harnais ou un agent externe ne fait rien entrer au-dessus du premier niveau : son plafond est le premier niveau. | La porte de chaque appel, jugée contre ce plafond ; un test par genre de tour. |
 | Aucun appel d'application ne part vers plus bas sans la carte. | `mcp.call_rejected`, `mcp.call_succeeded` avec les deux niveaux, la décision de chaque carte. |
 
 **Ce qu'elle ne garantit pas :**
@@ -510,7 +538,10 @@ qui part.**
   premier niveau part au modèle de ce niveau. Les planchers réduisent ce risque, sans l'ôter.
 - **Ce qu'une sortie fait de ce qu'elle reçoit**, ni un plafond juste. Une application qui renvoie
   ailleurs, un plafond trop haut écrit par l'exploitant : le registre montre après coup ce qui y est
-  parti, il ne l'empêche pas.
+  parti, il ne l'empêche pas. Une application qui mêle des niveaux, classée à son plus haut (point
+  5), reçoit sans carte ce qu'une conversation de ce niveau lui envoie, même si elle le renvoie hors
+  du déploiement. L'autre choix, la classer au plus bas, ferait entrer son contenu haut dans une
+  conversation basse : il est écarté.
 - **Une sortie que le test ne sait pas relever** : une bibliothèque qui ouvre sa propre connexion
   hors des modules qu'il lit, une sortie du navigateur qu'aucune variable du serveur n'ouvre. Le test
   rend l'oubli visible ; il ne le rend pas impossible.
@@ -562,7 +593,7 @@ qui part.**
 | À l'activation des niveaux, les applications non classées s'arrêtent au-dessus du premier niveau. | L'écran les liste avant ; le guide de l'administrateur dit de les classer avant d'écrire `OPENBOT_NIVEAUX`. |
 | Les cartes d'un appel vers plus bas se multiplient. | Classer les applications au bon niveau ; l'exploitant peut choisir le refus. |
 | Une tâche programmée écrite haut monte une conversation basse où elle écrit. | La ligne de montée nomme la tâche ; la personne la déplace ou la supprime à l'écran. |
-| Un appel vocal bloque la montée d'une conversation. | Le message dit de terminer l'appel ; la durée maximale de l'appel borne l'attente. |
+| Un appel vocal bloque la montée d'une conversation. | Le message dit de terminer l'appel ; la fenêtre que le serveur tient pour l'appel borne l'attente. |
 | Un point d'accès mal déclaré (plafond trop haut). | Écrit par l'exploitant comme l'adresse ; le registre montre, avec le plafond du moment, ce qui y est parti. |
 
 ## Questions ouvertes
@@ -596,7 +627,7 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
 6. **Le masquage des noms : ici ou à part ?** Proposition : à part, dans #590. Plus tard, un plafond
    pourra exiger le masquage au lieu de refuser.
 7. **Ce que la v1 rend conscient du niveau.** Proposition : le modèle de la conversation et ses
-   appels annexes, les applications et leurs lectures, les pièces jointes, les tâches programmées et
+   appels annexes, les applications et leurs appels, les pièces jointes, les tâches programmées et
    les objectifs avec leurs outils de liste. Tout le reste est fermé au-dessus du premier niveau
    (« Ce qu'on ajoute », 8), et chaque ouverture est une issue « plus tard ».
 8. **L'apprentissage au-dessus du premier niveau ?** Proposition : non. Ce qu'il produit se partage
@@ -610,13 +641,23 @@ Chaque question porte une proposition, qui se tranche avec elle (règle du READM
     conversation à son plancher si un de ses modèles y est permis, sinon il ne répond pas.
 12. **Le tour en cours quand le niveau dépasse son plafond.** Proposition : il s'arrête à son pas
     suivant ; ce qu'il a fait reste, et le message en attente ouvre le tour suivant.
-13. **Un appel vocal en cours.** Proposition : tant qu'il dure, la conversation reste au premier
-    niveau, et ce qui la monterait est refusé avec un message qui dit de terminer l'appel. Autre
+13. **Un appel vocal en cours.** Proposition : tant qu'il dure, dans la fenêtre que le serveur tient
+    pour lui (« Ce qu'on ajoute », 8), la conversation reste au premier niveau, et ce qui la
+    monterait est refusé avec un message qui dit de terminer l'appel. Autre
     voie, écartée en v1 : couper l'appel quand le niveau monte ; c'est le navigateur qui tient la
     connexion, et le serveur ne la coupe pas.
 14. **La mémoire au-dessus du premier niveau.** Proposition : rien n'y est retenu en v1. Autre voie,
     renvoyée à plus tard : un niveau par fait, et un filtre au début de chaque tour.
-15. **Palier, étape et lot.** Proposition : D, pilote administration, lot homologation ; B si le
+15. **Les outils que le navigateur offre au tour.** Une partie des outils d'un tour vient du
+    navigateur (`input.tools`). Deux font passer un texte d'une conversation à toutes les autres :
+    `save_skill` (`app/src/lib/copilot/skill-tools.tsx:119`) et `save_bot`
+    (`app/src/lib/copilot/bot-tools.tsx:98`). Une compétence ou des consignes rédigées dans une
+    conversation « Réservé » partiraient ensuite avec chaque tour qui les tient, à tout niveau,
+    même si la personne voit le texte entier et appuie sur le bouton. Proposition : le test
+    d'inventaire et la porte lisent tout outil offert au tour, par le serveur ou par le navigateur,
+    puisque le serveur voit `input.tools` et chaque appel dans le flux ; `save_skill` et `save_bot`
+    gardent le défaut, fermés au-dessus du premier niveau.
+16. **Palier, étape et lot.** Proposition : D, pilote administration, lot homologation ; B si le
     premier client traite des données sensibles dans ses cas d'usage. À confirmer par Félix.
 
 La version précédente avait dix-neuf questions. Celles sur le résumé porté d'un sujet (ancienne 7),
@@ -633,9 +674,13 @@ entier », devient la question 10 : fermée au-dessus du premier niveau seulemen
   un test le dit pour le résolveur et pour la table des sorties.
 - Un collègue IA a son modèle, que son tour emploie ; `model_usage` le note avec le point d'accès.
 - **Le test d'inventaire** échoue quand on ajoute un outil intégré, une entrée du catalogue, un
-  module qui ouvre une connexion vers l'extérieur ou une variable qui ouvre un flux sans déclarer son
-  comportement de niveau ; une sortie non déclarée est fermée au-dessus du premier niveau, test à
-  l'appui.
+  module qui ouvre une connexion vers l'extérieur ou une lecture de `process.env` qui ouvre un flux
+  sans déclarer son comportement de niveau, et quand une ligne de la table ne nomme ni contrôle ni
+  test. Un outil ou une application absents de la table sont fermés au-dessus du premier niveau par
+  la porte de chaque appel, test à l'appui.
+- La garde du résolveur trouve un appel au modèle par `createModelCompleter` et un appel direct à
+  son adresse (`chatCompletionsUrl`, `anthropicMessagesUrl`) ; le titre, l'apprentissage et le
+  résumé d'un appel vocal passent par le résolveur.
 - Un essai d'intégration, avec deux faux points d'accès de plafonds différents, montre qu'une
   conversation « Réservé » n'envoie **aucune** requête au point d'accès de plafond plus bas : ni
   tour, ni appel annexe, ni, quand l'essai refuse la carte, recherche dans une collection Albert d'un
@@ -646,7 +691,9 @@ entier », devient la question 10 : fermée au-dessus du premier niveau seulemen
 - Le choix « Niveau » monte la conversation au serveur avant tout dépôt ; une pièce garde son
   niveau ; un PDF scanné déposé au-dessus du premier niveau ne part pas à l'OCR, et un PDF lu à son
   dépôt se relit après un redémarrage, quel que soit le niveau de la conversation depuis.
-- La lecture d'une application plus haute que le plafond du tour est refusée avant tout envoi ; un
+- Tout appel à une application plus haute que le plafond du tour est refusé avant tout envoi, et
+  tout appel permis monte la conversation au niveau de l'application, quel que soit l'effet de
+  l'outil : le test le montre avec un outil rangé en écriture d'un serveur ajouté par adresse. Un
   appel vers une application plus basse passe par la carte fermée, et rien ne part avant la
   décision ; une application non classée est fermée au-dessus du premier niveau.
 - `save_file_to_computer` est refusé quand la conversation ou l'application lue est au-dessus du
@@ -657,9 +704,12 @@ entier », devient la question 10 : fermée au-dessus du premier niveau seulemen
 - Le plancher d'un collègue IA vaut dans une conversation, un groupe et une tâche, chacun par un
   test ; le niveau ne redescend jamais, par aucune route.
 - Chaque sortie du tableau « fermé au-dessus du premier niveau » est refusée au-dessus, au moment de
-  l'appel, chacune par un test : la voix (pas de jeton, et pas de montée pendant un appel ouvert),
-  l'ordinateur à chaque appel, l'interface générative au milieu d'un tour, les déclencheurs, la
-  mémoire, les harnais et agents externes (arrêtés si la conversation monte).
+  l'appel, chacune par un test : la voix (pas de jeton, et pas de montée dans la fenêtre que le
+  serveur tient pour un appel ouvert, jusqu'à la transcription de cet appel ou la fin de la
+  fenêtre), l'ordinateur à chaque appel, l'interface générative au milieu d'un tour, les
+  déclencheurs, la mémoire, les harnais et agents externes (arrêtés si la conversation monte).
+- Une consultation ou un sous-agent lancé au premier niveau, par un spécialiste dont le modèle a un
+  plafond plus haut, se voit refuser l'appel à une application plus haute que le premier niveau.
 - Le démarrage refuse un nom en double, un nom qui contient un mot de la question 5, une clé sans
   adresse ; un test essaie chacun des marquages de la question 5.
 - Le guide du RSSI a sa section « Les niveaux de sensibilité », avec le comportement de chaque
@@ -712,18 +762,21 @@ vraiment. Toute issue qui ajoute une phrase à `shared/person-messages.ts` relit
      automatique, `server/src/approvals/policy.ts:805-807`, `:923`). Label `zone-sensible`.
    - Contenu : la déclaration ; la colonne du niveau ; les planchers ; le choix « Niveau » envoyé au
      serveur à l'instant ; l'arrêt d'un tour, et la ligne du tableau de la spec 14 ; le résolveur
-     des tours, des appels annexes et hors conversation ; le test qui le garde ; la ligne de chaque
-     appel ; la section du guide du RSSI ; l'essai à deux faux points d'accès.
+     des tours, des appels annexes et hors conversation ; le test qui le garde, et qui cherche aussi
+     les appels directs à l'adresse du modèle (`channels/titler.ts`, `apprentissage/modele.ts`,
+     `voice/summary.ts`) ; la ligne de chaque appel ; la section du guide du RSSI ; l'essai à deux
+     faux points d'accès.
    - Bancs : pour `config.ts`, `index.ts` et `copilot.ts`, ceux de l'issue 2 ;
      `mutants-dictee-navigateur`, `mutants-retrait-intelligence` (`sovereign-defaults.ts`) ;
      `mutants-invitation`, `mutants-lasuite`, `mutants-lecture-web`, `mutants-vigilance`
-     (`approvals/policy.ts`) ; `mutants-apprentissage` (`apprentissage/cablage.ts`) ;
+     (`approvals/policy.ts`) ; `mutants-apprentissage` (`apprentissage/cablage.ts`,
+     `apprentissage/modele.ts`) ;
      `mutants-chaine`, `mutants-jetons` (`admin/gate.ts`) ; `mutants-jetons`
      (`agents/turn-admission.ts`) ; `mutants-file-d-attente` (`channels/file-d-attente-serveur.ts`,
      `composer/composer.tsx`) ; `mutants-consultation`, `mutants-file-d-attente`,
      `mutants-hors-ligne` (`conversation-view.tsx`, `channel-chat.tsx`) ; `mutants-elision`. Aucun
-     banc ne vise `routing/model.ts`, `channels/summary.ts`, `voice/summary.ts`, `audit-ask.ts` ni
-     les cinq fichiers de traduction.
+     banc ne vise `routing/model.ts`, `channels/summary.ts`, `channels/titler.ts`,
+     `voice/summary.ts`, `audit-ask.ts` ni les cinq fichiers de traduction.
 4. **Les applications et les pièces jointes** (« Ce qu'on ajoute », 5 et 6).
    - Prérequis : issue 3 ; questions 4 et 10.
    - Zone sensible : règles d'approbation (la carte), migrations (niveau d'une application, d'une
@@ -754,7 +807,7 @@ vraiment. Toute issue qui ajoute une phrase à `shared/person-messages.ts` relit
 6. **L'inventaire des sorties, et les outils intégrés fermés** (« Ce qu'on ajoute », 1, le test
    d'inventaire, et 8 pour la recherche web, l'ordinateur, l'interface générative, les
    consultations, les relais, le résumé d'un sujet et la mémoire).
-   - Prérequis : issue 3 ; questions 7 et 14.
+   - Prérequis : issue 3 ; questions 7, 14 et 15.
    - Zone sensible : sortie réseau (l'ordinateur, la recherche web, l'interface générative). Label
      `zone-sensible`.
    - Bancs : `mutants-compte-oauth`, `mutants-grist`, `mutants-invitation`, `mutants-lasuite`,
