@@ -77,6 +77,8 @@ en dur.
 | member | membre | |
 | Save / Cancel / Delete / Edit / Close / Back / Next / Done / Retry | Enregistrer / Annuler / Supprimer / Modifier / Fermer / Retour / Suivant / Terminé / Réessayer | |
 | Loading… | Chargement… | |
+| Queued (a message written while a Bot works, read on a later turn) | En attente : sous le message, en conversation avec un collègue IA comme en groupe (#427, #425) | En attente du réseau, pour ce message |
+| Waiting for the network (a message written offline, not sent yet) | En attente du réseau : jamais « En attente » seul, qui dit que le message est parti (#527, #556) | En attente |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |
 

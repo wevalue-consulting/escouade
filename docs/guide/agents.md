@@ -256,8 +256,9 @@ reprise après une validation ou une réponse à une question, y compris entre d
 
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
 retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
-conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend comme avant, dans
-la conversation de groupe.
+conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend son tour, dans la
+conversation de groupe (voir
+[Écrire pendant qu'un collègue IA travaille](#écrire-pendant-quun-collègue-ia-travaille)).
 
 **Limite connue** : si un second collègue IA rejoint la conversation pendant que des messages y
 attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation et
@@ -289,7 +290,8 @@ si vous avez quitté le groupe entre-temps, et prend sa place dans la conversati
 dans le groupe avant, il vous y attend. Une réponse à la question d'un collègue IA attend de la même
 façon. Dans un groupe, un message qui attend le réseau ne se retire pas, et un seul attend à la
 fois : tant qu'il n'est pas parti, la zone de saisie garde ce que vous écrivez ensuite, sans
-l'envoyer, comme pendant qu'un collègue IA répond. Fermer ou recharger la page avant le retour du
+l'envoyer. Écrit pendant qu'un collègue IA travaille, il attend le réseau, puis son tour : une fois
+parti, il est marqué « En attente » (#425). Fermer ou recharger la page avant le retour du
 réseau le perd. Si l'envoi échoue au retour du réseau, l'erreur s'affiche au-dessus de la zone de
 saisie et vos mots y reviennent. **Limite connue** : si vous avez quitté le groupe entre l'envoi et
 le retour du réseau, un envoi qui échoue n'est pas dit, et le message est perdu (#556).
@@ -1148,6 +1150,31 @@ L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
+
+### Écrire pendant qu'un collègue IA travaille
+
+**Disponible.** Vous pouvez écrire dans le groupe pendant qu'un collègue IA y travaille : la zone de
+saisie n'attend plus la fin de son tour (#425). Votre message part tout de suite et prend sa place
+dans la conversation, pâli, marqué « En attente ». Le collègue IA qui travaille ne le lit pas, car il
+a lu la conversation au début de son tour. Votre message a son propre tour, après celui en cours :
+il n'est plus « En attente » dès qu'un collègue IA commence à y répondre.
+
+- **Chaque message a son tour**, dans l'ordre d'arrivée dans le groupe. Plusieurs messages écrits
+  pendant un même tour ne partent pas ensemble, à la différence d'une conversation avec un seul
+  collègue IA : chacun reçoit ses réponses.
+- **Un collègue IA qui commence après votre envoi le voit déjà.** Si le message précédent s'adresse
+  à plusieurs collègues IA, ceux qui commencent leur réponse après votre envoi lisent déjà votre
+  message dans la conversation. Il reçoit ses propres réponses à son tour.
+- **Tout le groupe voit « En attente »** sous votre message. Un lecteur d'écran vous l'annonce, une
+  fois : « Votre message est en attente. Il sera lu à son tour. » Le message d'un autre membre qui
+  attend ne vous est pas annoncé.
+- **Il ne se retire pas** : il est déjà dans la conversation que lisent les autres membres.
+- **Une réponse à la question d'un collègue IA** attend son tour de la même façon.
+- **Hors ligne**, il attend d'abord le réseau, marqué « En attente du réseau », puis son tour, et ne
+  part qu'une fois (voir [Hors ligne](#hors-ligne)).
+
+Le collègue IA ne reçoit pas votre message en plein tour, entre deux étapes : dans un groupe, cela
+viendra plus tard.
 
 ## Grist
 
