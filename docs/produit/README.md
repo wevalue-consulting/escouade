@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [24](24-la-sensibilite-choisit-le-modele.md) | Un niveau de sensibilité qui choisit le modèle | pilote administration (proposé), à confirmer par Félix | homologation (proposé) |
 
 Prérequis communs :
 
@@ -181,6 +182,12 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, propose qu'un niveau de sensibilité choisisse le modèle et
+  les autres destinations d'une conversation. Spec 24 écrite le même jour
+  ([#763](https://github.com/wevalue-consulting/escouade/issues/763)) : un modèle par collègue IA,
+  plusieurs points d'accès aux modèles avec chacun son plafond, des niveaux que l'exploitant
+  déclare, un niveau par conversation qui ne redescend pas, et rien qui part au-dessus du plafond
+  d'une destination. À confirmer par Félix.
 
 ## Gabarit
 
