@@ -11,7 +11,10 @@ import {
 } from "../agents/chaine";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import { directNavigationNeedsConversation } from "../approvals/outside-content";
-import { ApprovalNeedsConversationError } from "../approvals/types";
+import {
+  ApprovalNeedsConversationError,
+  ApprovalRefusedError,
+} from "../approvals/types";
 import { type AuditReader, type AuditStore, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
@@ -1335,6 +1338,13 @@ function statusFor(error: unknown): 400 | 403 | 404 | 409 | 413 | 500 | 503 {
   if (error instanceof ActionUnfinishedError) return 409;
   // Nothing is broken here either: the call has to come again with its conversation first.
   if (error instanceof ApprovalNeedsConversationError) return 409;
+  /*
+   * Escouade (#721) : la porte des validations a refusé l'action avant elle, par exemple une frappe
+   * qui cache un secret (`SECRET_HIDDEN_ON_CARD`). Un refus, comme celui d'une règle : rien n'a été
+   * fait, et la phrase dit pourquoi au collègue IA. Pas une panne (500), qui enverrait chercher un
+   * ordinateur en panne.
+   */
+  if (error instanceof ApprovalRefusedError) return 403;
   // A person holding the wheel, or a person driving before taking it. Nothing is broken; the caller
   // has to wait or take control first, and 409 is how both of those are already reported.
   if (

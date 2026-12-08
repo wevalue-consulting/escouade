@@ -450,6 +450,36 @@ describe("une frappe à part qui cache un secret, puis l'envoi (#721)", () => {
       "sending",
     ]);
   });
+
+  test("une touche qui envoie, dont l'appel porte ce que sa carte masquerait, est refusée avant elle comme une frappe (#482)", async () => {
+    const { gateway, calls, rows, asked } = await setup();
+    // L'appel du modèle, que la carte montre, porte un argument de plus qui ressemble à un secret.
+    const args = {
+      key: "Enter",
+      ref: "e1",
+      snapshotId: SNAPSHOT.snapshotId,
+      note: "token: zz721touche",
+    };
+    const refused = await underCall("computer_key", args, () =>
+      gateway.key(SEAT, ACTOR, {
+        key: "Enter",
+        ref: "e1",
+        snapshotId: SNAPSHOT.snapshotId,
+      }),
+    ).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(ApprovalRefusedError);
+    expect((refused as Error).message).toBe(SECRET_HIDDEN_ON_CARD);
+    expect(calls).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(rows[0]?.payload).toMatchObject({
+      action: "computer_key",
+      key: "Enter",
+      element: { role: "textbox", name: "Message" },
+      refusal: "secret_hidden_on_card",
+    });
+    expect(JSON.stringify(rows)).not.toContain("zz721");
+  });
 });
 
 /** Les routes de l'ordinateur, pour une personne, sans conversation : la route directe. */

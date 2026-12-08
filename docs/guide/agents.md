@@ -811,14 +811,15 @@ Rien n'est envoyé. Le collègue IA vous dit pourquoi : vous pouvez lui demander
 plusieurs fois, chacun sur sa propre carte, ou le faire vous-même. Le registre garde le refus, avec
 sa raison, mais jamais le contenu.
 
-La même règle vaut pour ce que le collègue IA envoie depuis son ordinateur, sur un site : un message
-qu'il tape dans une zone de message puis envoie avec Entrée, ou ce qu'il tape dans un champ de mot de
-passe, est refusé d'avance, sans carte et quelles que soient vos règles, s'il contient un tel
-secret (`password=…`, `token: …`, `Bearer …`). Rien n'est tapé ni envoyé ; le collègue IA vous dit
-pourquoi. Le registre garde le refus, avec la touche, le champ et la page, mais jamais le texte. Ce
-contrôle ne voit que le texte que le collègue IA tape et envoie d'un même geste : une touche Entrée
-seule ou un clic sur **Envoyer**, après une frappe à part, ne porte pas le texte déjà dans le champ.
-Par une application comme par l'ordinateur, un message ordinaire qui a la forme d'un secret est
+La même règle vaut pour ce que le collègue IA tape depuis son ordinateur, sur un site : tout ce
+qu'il tape dans une page, envoyé avec Entrée ou non, est refusé d'avance, sans carte et quelles que
+soient vos règles, s'il contient un tel secret (`password=…`, `token: …`, `Bearer …`). Une touche
+Entrée ou un clic sur **Envoyer**, plus tard, enverrait ce texte sans le montrer sur sa carte, et
+bien des pages l'enregistrent dès qu'il est tapé. Rien n'est tapé ni envoyé ; le collègue IA vous dit
+pourquoi. Le registre garde le refus, avec la touche, le champ et la page, mais jamais le texte. Hors
+d'une conversation, quand le navigateur n'en a aucune à joindre, la frappe est refusée de même, et
+un message que le collègue IA y enverrait avec Entrée attend une conversation où vous demander.
+Par une application comme par l'ordinateur, un texte ordinaire qui a la forme d'un secret est
 refusé aussi, par exemple « Le secret : on part vendredi » ou « Mon token : demain » : demandez au
 collègue IA de le reformuler.
 

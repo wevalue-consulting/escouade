@@ -15,7 +15,7 @@ import { createComputerRoutes } from "../src/computer/routes";
 import type { SnapshotResult } from "../src/computer/schema";
 import { createDatabase } from "../src/db/client";
 import { approvalRequests } from "../src/db/schema/approvals";
-import { auditEvents, users } from "../src/db/schema/core";
+import { users } from "../src/db/schema/core";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -103,7 +103,6 @@ afterAll(async () => {
   await database
     .delete(approvalRequests)
     .where(eq(approvalRequests.ownerUserId, owner));
-  await database.delete(auditEvents).where(eq(auditEvents.actorUserId, owner));
   await database.delete(users).where(inArray(users.id, [owner]));
   await database.$client.close();
 });

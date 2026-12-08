@@ -1147,10 +1147,13 @@ pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon
 autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour ces mêmes catégories, un
 envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est
 refusé avant elle, quel que soit le réglage (`mcp.call_rejected`, `refusal: secret_hidden_on_card`) :
-**Autoriser une fois** l'enverrait en clair. Cela vaut aussi pour un envoi par l'ordinateur des
-collègues IA, un message tapé puis envoyé d'Entrée dans une zone de message ou un identifiant tapé
-(#482) : rien n'est tapé, et le registre garde une ligne `computer.action_refused` avec le même
-code, sans le texte. De même, quel que soit le réglage, un envoi que cette carte ne montrerait pas
+**Autoriser une fois** l'enverrait en clair. Cela vaut aussi pour l'ordinateur des collègues IA, et
+pour toute frappe, envoyée d'Entrée ou non (#482, #721) : une touche Entrée ou un clic sur
+**Envoyer**, après une frappe à part, enverrait le texte sans le porter. Rien n'est tapé, et le
+registre garde une ligne `computer.action_refused` avec le même code, sans le texte. Sans
+conversation, par la route directe de l'ordinateur, la porte reçoit le texte et la touche Entrée :
+un secret y est refusé (403), et un envoi y est reconnu, donc attend une conversation où demander
+(409). De même, quel que soit le réglage, un envoi que cette carte ne montrerait pas
 en entier, parce qu'il dépasse 20 éléments par liste (un courriel à 21 destinataires) ou 20 champs,
 ou 4 niveaux d'imbrication, est refusé avant elle (#485, `refusal: cut_on_card`, sans le contenu) :
 l'agent l'aurait autorisé sans en voir la fin.

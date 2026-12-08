@@ -132,14 +132,37 @@ fois par défaut (#177). Trois règles valent pour elle :
     texte tapé. « Ce qui se passerait » lit ce code comme pour une application connectée, et la
     colonne « Décision » du registre dit ce refus dans les mots de la personne, pour l'ordinateur comme
     pour une application connectée (`outcomeForPerson`, `shared/approval-outcomes.ts`).
-  - **Reste ouvert.** Ce refus ne voit que le texte que porte l'appel qui envoie :
-    - après une frappe à part (`computer_type` sans `submit`), une touche seule (`computer_key`,
-      Entrée ou Ctrl+Entrée) ou un clic sur un bouton « Envoyer » (`computer_click`) ne porte pas le
-      texte déjà dans le champ. La carte de ce geste ne le montre pas, et ce refus ne le voit pas ;
-    - sans conversation, quand le navigateur envoie l'action par la route directe de l'ordinateur
-      (`/api/computers/:botId/type`) faute de conversation à joindre, la porte ne reçoit pas l'appel
-      du modèle mais l'action seule, sans le texte ni `submit`. `pressesSend` ne reconnaît alors pas
-      la frappe comme un envoi, et ce refus non plus.
+  - **Toute frappe, envoi reconnu ou non** (#721). Après une frappe à part (`computer_type` sans
+    `submit`), une touche seule (`computer_key`, Entrée ou Ctrl+Entrée) ou un clic sur un bouton
+    d'envoi (`computer_click`) envoie le texte déjà dans le champ sans le porter : la carte de ce
+    geste ne le montre pas, et ce refus ne le verrait pas. À la frappe, la porte ne peut donc pas
+    savoir si le texte partira, et beaucoup de pages l'envoient d'elles-mêmes (un brouillon
+    enregistré, une édition partagée). Le refus vaut donc pour toute frappe : une frappe dont la carte
+    masquerait un secret est refusée avant la porte, quelle que soit la règle, sous le même code et
+    avec la même ligne au registre, et rien n'est tapé. La touche ou le clic qui suit n'a plus de
+    secret à envoyer. Contrepartie : une frappe hors de tout envoi, dans un champ de recherche ou un
+    document, qui a la forme d'un secret (« Mon token : demain ») est refusée aussi ; le collègue IA
+    peut reformuler.
+  - **Sans conversation, de même** (#721). Le navigateur envoie la frappe par la route directe de
+    l'ordinateur (`/api/computers/:botId/type`) quand il n'a pas de conversation à joindre. La porte
+    n'y recevait que la cible et la touche, ni le texte ni `submit` : `pressesSend` n'y reconnaissait
+    pas un envoi, la catégorie des envois, qui demande par défaut, ne le voyait pas, et la frappe
+    partait selon les règles seules. Elle reçoit maintenant l'action telle qu'elle est arrivée, texte
+    et `submit` compris, comme l'appel du modèle dans une conversation (`govern` les ajoute à son
+    sujet, que le registre ne reprend pas). Un secret y est refusé comme plus haut. Un envoi y est
+    reconnu : la porte demande, et répond qu'il lui faut la conversation (`needsConversation`, 409),
+    que le navigateur rejoint s'il en a une. Rien ne part sans elle. Un refus de la porte y répond
+    403, comme le refus d'une règle, et non plus 500, qui le faisait passer pour une panne.
+  - **Reste ouvert.**
+    - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
+      le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
+      et comme une carte ordinaire : coupé au-delà de 2 000 caractères.
+    - Ce refus lit le texte que porte une frappe. Une frappe touche par touche (`computer_key`), un
+      collage ou un secret coupé en deux frappes lui échappent.
+    - Un clic sur un bouton au libellé français (« Envoyer », « Répondre », « Publier ») n'est pas
+      reconnu comme un envoi (`CONSEQUENTIAL`, `policy.ts`, ne lit que « Send », « Reply » et
+      « Comment ») : sa carte n'est pas celle d'un envoi, qui demande par défaut. Le secret, lui, est
+      refusé à la frappe, avant ce clic.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
   textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
   limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
