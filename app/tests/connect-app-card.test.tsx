@@ -13,6 +13,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConnectAppCard } from "@/components/channels/connect-app-card";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -56,6 +57,7 @@ type Row = { serverId: string; holder?: string; revoked?: boolean };
 function mounted(
   options: {
     connections?: Row[];
+    title?: string;
     /**
      * What `POST /connect` answers: a page to visit, a form to fill in, or an account the vendor
      * already held, which the route records on the press and lists from then on.
@@ -138,7 +140,7 @@ function mounted(
           message="You have not connected your Notion account. Connect it and ask again."
           place={{ toolCallId, latest: true }}
           serverId="srv_notion"
-          title="Notion"
+          title={options.title ?? "Notion"}
         />
       );
       const { asked } = options;
@@ -329,3 +331,26 @@ test("once connected in front of the person, the conversation carries on by itse
   await settleReactWork();
   expect(asked).toHaveLength(1);
 });
+
+test.each([
+  ["fr", "Connecter", "Saisissez-la sur la page d'Anne", "En attente d'Anne…"],
+  ["en", "Connect", "Enter it on Anne's page", "Waiting for Anne…"],
+] as const)(
+  "élision dans la carte de connexion, en %s",
+  (langue, connecter, saisir, attente) =>
+    dansLaLangue(langue, async () => {
+      const form = mounted({ title: "Anne", answers: "fields" });
+      fireEvent.click(
+        await form.view.findByRole("button", { name: connecter }),
+      );
+      expect(await form.view.findByRole("link", { name: saisir })).toBeTruthy();
+      form.view.unmount();
+      const consent = mounted({ title: "Anne", answers: "url" });
+      fireEvent.click(
+        await consent.view.findByRole("button", { name: connecter }),
+      );
+      expect(
+        await consent.view.findByRole("button", { name: attente }),
+      ).toBeTruthy();
+    }),
+);

@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import {
   IconCircleMinus,
   IconCirclePlus,
@@ -514,7 +515,7 @@ function RecentUse({
     <Field aria-labelledby="app-grants-replay" aria-live="polite">
       <FieldLabel id="app-grants-replay">
         {t(
-          `Sur l'activité récente de ${botName}`,
+          `Sur l'activité récente ${de(botName)}`,
           `On ${botName}'s recent activity`,
         )}
       </FieldLabel>

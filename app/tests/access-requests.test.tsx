@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import type { AppAccessRequest } from "@/lib/app-access/queries";
 import { Route as PluginsIndexRoute } from "@/routes/_authed/admin/plugins/index";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -330,3 +331,14 @@ test("the Plugins list puts every request first and counts them on each app's ro
   const notion = within(view.getByTestId("plugin-notion"));
   expect(notion.queryByText(/request/)).toBeNull();
 });
+
+test("élision dans l'explication des droits que donne une validation", () =>
+  dansLaLangue("fr", async () => {
+    serving({ requests: [request({ appTitle: "Anne", botName: "Marc" })] });
+    const view = draw(() => <AccessRequestsSection app="composio-gmail" />);
+    expect(
+      await view.findByText(
+        /Valider ne donne à Marc que les actions en lecture seule d'Anne\./,
+      ),
+    ).toBeTruthy();
+  }));

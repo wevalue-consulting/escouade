@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
+import { de } from "@openbot/shared/elision";
 import { invalidToolCallForPerson as invalidIn } from "@openbot/shared/invalid-tool-call";
 import { providerRefusalForPerson as refusalIn } from "@openbot/shared/provider-refusal";
 import type { MemorySource } from "@/lib/memory";
@@ -213,7 +214,7 @@ export function activityTitle(title: string): string {
   if (title === "Delegated task") return "Tâche confiée";
   if (title === "Follow-up") return "Relance";
   if (title === "Routine") return "Tâche programmée";
-  if (title.startsWith("Run of ")) return `Exécution de ${title.slice(7)}`;
+  if (title.startsWith("Run of ")) return `Exécution ${de(title.slice(7))}`;
   return title;
 }
 

@@ -1,4 +1,5 @@
 import type { AppAccess } from "@/lib/app-access/queries";
+import { type Locale, locale, setLocale } from "@/lib/i18n";
 
 /**
  * One app as `GET /api/plugins/for/:agentId/apps` answers it: Gmail, through Composio, under each
@@ -27,4 +28,14 @@ export function appAccess(overrides: Partial<AppAccess> = {}): AppAccess {
     request: null,
     ...overrides,
   };
+}
+
+export async function dansLaLangue(langue: Locale, essai: () => Promise<void>) {
+  const avant = locale();
+  setLocale(langue);
+  try {
+    await essai();
+  } finally {
+    setLocale(avant);
+  }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { de, elide } from "@openbot/shared/elision";
 import { appConfig } from "@/lib/generated/application-config";
 
 /**
@@ -15,20 +16,12 @@ import { appConfig } from "@/lib/generated/application-config";
  */
 export const PRODUCT = appConfig.brand.productName;
 
-/**
- * Une voyelle, accentuée ou non, devant laquelle « de » et « que » s'élident. Un « y » élide devant
- * une consonne (« d'Yves »), pas devant une voyelle, où il se prononce comme une consonne (« de
- * Yahoo »). Pas le « h » : muet ou aspiré, on ne le sait pas d'un nom propre, et « de » devant un
- * « h » reste lisible.
- */
-const ELIDING = /^(?:[aeiouàâäéèêëîïôöùûüæœ]|y[^aeiouyàâäéèêëîïôöùûüæœ])/iu;
-
 /** « de » devant `name`, élidé devant une voyelle : « d'Escouade », « de Brigade ». */
 export function deProduit(name: string = PRODUCT): string {
-  return ELIDING.test(name) ? `d'${name}` : `de ${name}`;
+  return de(name);
 }
 
 /** « que » devant `name`, élidé devant une voyelle : « qu'Escouade », « que Brigade ». */
 export function queProduit(name: string = PRODUCT): string {
-  return ELIDING.test(name) ? `qu'${name}` : `que ${name}`;
+  return elide("que", name);
 }

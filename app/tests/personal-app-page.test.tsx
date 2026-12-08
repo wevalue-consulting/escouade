@@ -31,6 +31,7 @@ import {
   type PluginsPage,
   pluginKeys,
 } from "@/lib/plugins/queries";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -778,3 +779,21 @@ test("Gmail's page names each tool as a person would, and says what each one doe
     "Replaces selected fields on an existing saved Google contact.",
   );
 });
+
+test("élision dans la description des actions et le nom accessible de leur recherche", () =>
+  dansLaLangue("fr", async () => {
+    const app = { ...gmailServer, id: "anne", title: "Anne" };
+    const view = draw(
+      "team",
+      [app],
+      "anne",
+      () => <PluginBotPage agentId="bot-1" pluginKey="anne" />,
+      [{ id: "bot-1", name: "Marc", hidden: false }],
+    );
+    expect(
+      await view.findByText(/Les actions d'Anne que Marc peut appeler\./),
+    ).toBeTruthy();
+    expect(
+      view.getByLabelText("Rechercher dans les actions d'Anne"),
+    ).toBeTruthy();
+  }));

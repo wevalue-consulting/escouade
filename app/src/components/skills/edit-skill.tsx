@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { SkillAgents } from "@/components/skills/skill-agents";
@@ -75,7 +76,7 @@ export function EditSkill({ slug }: { slug: string }) {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {t(
-            `Les modifications s'appliquent à la prochaine utilisation de ${skill.title}. Les collègues IA qui l'ont la gardent.`,
+            `Les modifications s'appliquent à la prochaine utilisation ${de(skill.title)}. Les collègues IA qui l'ont la gardent.`,
             `Changes apply the next time someone uses ${skill.title}. Bots that have it keep it.`,
           )}
         </p>
