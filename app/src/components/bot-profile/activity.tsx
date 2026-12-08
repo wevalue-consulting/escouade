@@ -379,11 +379,12 @@ function NoActivityYet({
     <PageEmpty
       action={
         // A link, since it goes somewhere: drawn as a button, read as a link. Through cn(), as
-        // Button does, so the outline's border wins over the base's transparent one.
+        // Button does, so the outline's border wins over the base's transparent one. Escouade
+        // (#505) : comme chaque « Écrire à », l'adresse du collègue IA, son sujet en cours.
         <Link
           className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
-          search={{ agent: agentId }}
-          to="/channel/new"
+          params={{ agentId }}
+          to="/bots/$agentId/conversation"
         >
           <IconMessage />
           {agentName

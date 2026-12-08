@@ -17,6 +17,7 @@ import {
   decideApproval,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
@@ -91,6 +92,25 @@ export const CHOICE_WORDS: Record<
   },
 };
 
+/**
+ * Escouade (#505, spec 15 §2, question 11) : les mêmes mots, sur une carte tirée d'un sujet. La
+ * portée ne change pas, le fil, donc le sujet : « Pour ce sujet » le dit dans les mots de l'écran.
+ * Un groupe, une tâche confiée, une consultation et la page des validations gardent « Pour cette
+ * conversation ».
+ */
+export const SUBJECT_CHOICE_WORDS: typeof CHOICE_WORDS = {
+  ...CHOICE_WORDS,
+  allow_conversation: {
+    label: t("Pour ce sujet", "Allow for this topic"),
+    description: t(
+      "Le collègue IA le fait maintenant, puis à nouveau dans ce sujet sans demander.",
+      "The Bot does it now, and again in this topic without asking.",
+    ),
+    done: t("Autorisé pour ce sujet", "Allowed for this topic"),
+    tone: "positive",
+  },
+};
+
 export function InlineApproval({
   toolCallId,
   fallback,
@@ -101,6 +121,8 @@ export function InlineApproval({
   const cache = useQueryClient();
   const inbox = useQuery(approvalInboxOptions());
   const reduceMotion = useReducedMotion();
+  // Escouade (#505) : « Pour ce sujet » sous l'écran d'un sujet, « Pour cette conversation » ailleurs.
+  const words = useInSubject() ? SUBJECT_CHOICE_WORDS : CHOICE_WORDS;
   /*
    * Escouade (#84, spec 03 §4) : la bulle de la première carte, tant que `approvalCardExplained` est
    * faux. Elle passe à vrai quand la personne ferme la bulle ou répond à une carte ; une bulle perdue
@@ -157,8 +179,8 @@ export function InlineApproval({
     label:
       handOff && choice === "deny"
         ? t("Ne pas le faire", "Don't do it")
-        : CHOICE_WORDS[choice].label,
-    description: CHOICE_WORDS[choice].description,
+        : words[choice].label,
+    description: words[choice].description,
   }));
   const bubble = useBubbleClaim(
     bubbleId,
@@ -209,7 +231,7 @@ export function InlineApproval({
               <ApprovalBubble
                 denyLabel={
                   options.find((option) => option.value === "deny")?.label ??
-                  CHOICE_WORDS.deny.label
+                  words.deny.label
                 }
                 id={bubbleId}
                 onClose={closeBubble}
@@ -220,8 +242,8 @@ export function InlineApproval({
               answer={
                 answered
                   ? {
-                      label: CHOICE_WORDS[answered].done,
-                      tone: CHOICE_WORDS[answered].tone,
+                      label: words[answered].done,
+                      tone: words[answered].tone,
                     }
                   : undefined
               }

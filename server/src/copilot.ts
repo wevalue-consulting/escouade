@@ -3214,7 +3214,11 @@ export function mountCopilotRuntime(
     basePath?: string;
     /** Le runner durable : les conversations dans la base du déploiement. */
     runner: PostgresAgentRunner;
-    onRunBusy?: (input: { threadId: string; busy: boolean }) => void;
+    onRunBusy?: (input: {
+      threadId: string;
+      busy: boolean;
+      runId: string;
+    }) => void;
   },
 ) {
   /*

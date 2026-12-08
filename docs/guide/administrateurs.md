@@ -1147,7 +1147,13 @@ pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon
 autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour ces mêmes catégories, un
 envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est
 refusé avant elle, quel que soit le réglage (`mcp.call_rejected`, `refusal: secret_hidden_on_card`) :
-**Autoriser une fois** l'enverrait en clair.
+**Autoriser une fois** l'enverrait en clair. Cela vaut aussi pour un envoi par l'ordinateur des
+collègues IA, un message tapé puis envoyé d'Entrée dans une zone de message ou un identifiant tapé
+(#482) : rien n'est tapé, et le registre garde une ligne `computer.action_refused` avec le même
+code, sans le texte. De même, quel que soit le réglage, un envoi que cette carte ne montrerait pas
+en entier, parce qu'il dépasse 20 éléments par liste (un courriel à 21 destinataires) ou 20 champs,
+ou 4 niveaux d'imbrication, est refusé avant elle (#485, `refusal: cut_on_card`, sans le contenu) :
+l'agent l'aurait autorisé sans en voir la fin.
 
 ### Vigilance renforcée par défaut
 
@@ -1566,6 +1572,13 @@ moins `1`) ; la purge supprime les lignes plus anciennes. Non posée, le registr
 limite. La base refuse toute autre modification ou suppression d'une ligne, sauf de la part du compte
 de base de données de l'application, qui possède la table (voir le
 [guide du RSSI](rssi.md#le-registre-daudit)).
+
+**Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
+même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. D'une
+compétence écrite par une autre personne, **Administration → Compétences** montre le titre, le
+résumé et les outils, pas les consignes. L'administrateur ne la pose sur aucun collègue IA : il
+peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les siens. Voir le
+[guide du RSSI](rssi.md#cloisonnement-entre-services).
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
@@ -3478,6 +3491,9 @@ conversation au lieu d'un texte.
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
+- Les données qu'un composant lit sur le registre (`botActivity`, `recentRefusals`) ne comptent,
+  sur une instance à services, que les collègues IA que la personne qui l'affiche peut joindre
+  (#631).
 
 Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
 montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des

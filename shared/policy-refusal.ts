@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { de } from "./elision";
 
 /**
  * Le refus d'une action par la politique du déploiement : la phrase écrite pour le collègue IA, et
@@ -145,7 +146,7 @@ export function policyRefusalForPerson(text: string): string | undefined {
     case "command":
       return `${start}la commande \`${subject.command}\` est bloquée ${by}`;
     case "tool":
-      return `${start}l'outil ${subject.tool} de ${subject.server} est bloqué ${by}`;
+      return `${start}l'outil ${subject.tool} ${de(subject.server)} est bloqué ${by}`;
     case "file":
       return `${start}le fichier ${subject.path} est bloqué ${by}`;
     case "page": {

@@ -11,6 +11,7 @@ export * from "./coworker";
 export * from "./defaults";
 export * from "./delivery";
 export * from "./demonstrations";
+export * from "./file-d-attente";
 export * from "./group";
 export * from "./identity";
 export * from "./lifecycle";

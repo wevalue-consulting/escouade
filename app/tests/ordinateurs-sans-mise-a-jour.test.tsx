@@ -10,12 +10,14 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ComputersPage } from "@/components/manage/computers-page";
-import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { agentKeys } from "@/lib/agents/queries";
 import { hostAccessKeys } from "@/lib/computers/host-access";
 import { type ComputerFleet, computerKeys } from "@/lib/computers/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { locale, setLocale } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -54,18 +56,21 @@ const fleet: ComputerFleet = {
   computers: [fromAnOlderServer],
 };
 
-async function renderTeamPage() {
+async function renderPage(
+  computers: ComputerFleet["computers"] = fleet.computers,
+  edition: "team" | "personal" = "team",
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     localEvaluation: false,
-    edition: "team",
+    edition,
   });
-  client.setQueryData(computerKeys.fleet(), fleet);
+  client.setQueryData(computerKeys.fleet(), { ...fleet, computers });
   client.setQueryData(agentKeys.list(true), []);
-  client.setQueryData(agentKeys.list(false), [] as AgentProfile[]);
+  client.setQueryData(agentKeys.list(false), [{ id: "anne", name: "Anne" }]);
   client.setQueryData(hostAccessKeys.status(), {
     connected: false,
     grants: [],
@@ -80,12 +85,12 @@ async function renderTeamPage() {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  await view.findByRole("heading", { name: "Computers" });
+  await view.findByRole("heading", { name: /^(Computers?|Ordinateurs?)$/ });
   return view;
 }
 
 test("l'écran des ordinateurs garde Arrêter et Réinitialiser, et ne propose plus de mise à jour", async () => {
-  const view = await renderTeamPage();
+  const view = await renderPage();
   const row = view
     .getByTitle("person:ada")
     .closest("[data-slot=item]") as HTMLElement;
@@ -107,4 +112,67 @@ test("l'écran des ordinateurs garde Arrêter et Réinitialiser, et ne propose p
   within(row).getByRole("button", { name: "Reset" }).click();
   const dialog = await view.findByRole("dialog");
   expect(dialog.textContent).toContain("Reset Ada's computer?");
+});
+
+test("#557 : l'administration nomme le poste et le navigateur de leur propriétaire", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const person = {
+      ...fromAnOlderServer,
+      person: { ...fromAnOlderServer.person, name: "Anne" },
+    };
+    const view = await renderPage([
+      person,
+      {
+        ...person,
+        computer: "navigation",
+        botId: "person-0123456789abcdef0123456789abcdef",
+      },
+    ]);
+    expect(view.getByText("L'ordinateur d'Anne")).toBeTruthy();
+    expect(view.getByText(`Le navigateur ${PRODUCT} d'Anne`)).toBeTruthy();
+    cleanup();
+    const personal = await renderPage(
+      [{ ...person, botId: "anne" }],
+      "personal",
+    );
+    fireEvent.click(personal.getByRole("button", { name: "Réinitialiser" }));
+    expect(
+      await personal.findByRole("heading", {
+        name: "Réinitialiser le navigateur d'Anne ?",
+      }),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
+});
+
+test("un poste personnel sans identité reste lisible dans l'administration", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const poste = {
+      computer: "poste",
+      kind: "person" as const,
+      running: false,
+      startedAt: null,
+    };
+    const view = await renderPage([
+      poste,
+      { ...poste, computer: "poste-partagé", botId: "anne" },
+      {
+        ...poste,
+        computer: "poste-nommé",
+        person: { name: " ", email: "anne@example.test" },
+      },
+      { ...poste, computer: "poste-identifié", personId: "Marc" },
+    ]);
+    expect(view.getByText("L'ordinateur d'une personne")).toBeTruthy();
+    expect(view.getByText("Une personne · Anne")).toBeTruthy();
+    expect(view.getByText("L'ordinateur d'anne@example.test")).toBeTruthy();
+    expect(view.getByText("L'ordinateur de Marc")).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
 });

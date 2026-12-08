@@ -28,6 +28,7 @@ export function DeleteConversationDialog({
   name,
   onOpenChange,
   open,
+  subject = false,
 }: {
   channelId: string;
   /** Navigates away from the conversation. Only passed where it is the one on screen. */
@@ -35,6 +36,11 @@ export function DeleteConversationDialog({
   name: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  /**
+   * Escouade (#505) : un sujet, la conversation de la personne avec ce collègue IA seul. Il n'a
+   * qu'une personne : la boîte ne parle pas des participants.
+   */
+  subject?: boolean;
 }) {
   const queryClient = useQueryClient();
   const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));
@@ -64,10 +70,15 @@ export function DeleteConversationDialog({
             {t(`Supprimer « ${name} » ?`, `Delete ${name}?`)}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              "Elle disparaît pour tous les participants à la conversation.",
-              "It disappears for everyone in the conversation.",
-            )}
+            {subject
+              ? t(
+                  "Il disparaît de vos sujets, avec ses messages.",
+                  "It disappears from your topics, with its messages.",
+                )
+              : t(
+                  "Elle disparaît pour tous les participants à la conversation.",
+                  "It disappears for everyone in the conversation.",
+                )}
           </DialogDescription>
         </DialogHeader>
         {deleteChannel.error ? (

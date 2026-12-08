@@ -95,7 +95,7 @@ const channel: AgentChannel = {
 /** The run inputs that actually left the browser, in order. */
 let runs: RunAgentInput[] = [];
 let runPaths: string[] = [];
-let creates: { agentIds: string[] }[] = [];
+let creates: { agentIds: string[]; writing?: boolean }[] = [];
 let chosen: { agentId?: string; text?: string }[] = [];
 let preferences: { starterTourChannelId?: string } = {};
 let failModel = false;
@@ -405,7 +405,7 @@ for (const path of ["/", `/channel/new?agent=${BOT}`]) {
     const view = draw(path);
     fireEvent.click(await view.findByRole("button", named(0)));
     await waitFor(() => expect(runs).toHaveLength(1), { timeout: 5000 });
-    expect(creates).toEqual([{ agentIds: [BOT] }]);
+    expect(creates).toEqual([{ agentIds: [BOT], writing: true }]);
     expect(chosen[0]?.agentId).toBe(BOT);
     expect(
       runs[0]?.messages.find((message) => message.role === "user")?.content,
@@ -546,7 +546,7 @@ for (const path of ["/", `/channel/new?agent=${BOT}`]) {
     const view = draw(path);
     fireEvent.click(await view.findByRole("button", named(1)));
     await waitFor(() => expect(creates).toHaveLength(1), { timeout: 5000 });
-    expect(creates).toEqual([{ agentIds: [SPECIALIST] }]);
+    expect(creates).toEqual([{ agentIds: [SPECIALIST], writing: true }]);
     expect(chosen[0]?.agentId).toBe(SPECIALIST);
     expect(chosen[0]?.text).toBe(PROPOSITIONS[1]?.message);
     expect(preferences.starterTourChannelId).toBe("tour-channel-1");

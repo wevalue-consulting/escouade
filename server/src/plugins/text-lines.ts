@@ -9,14 +9,17 @@
  *
  * Une ligne finit par un saut de ligne (LF) ; une fin CRLF compte pour une, son CR reste au bout de
  * la ligne. Le décodage est celui de `readOpening` et de `response.text()` : UTF-8, la marque
- * d'ordre des octets retirée, un octet mal formé remplacé.
+ * d'ordre des octets retirée, un octet mal formé remplacé. Escouade (#654) : un fichier qui n'est
+ * pas de l'UTF-8 se lit en Windows-1252, et un classeur binaire n'est pas lu (`TextFileDecoder`).
  *
  * La mémoire reste bornée comme dans `readOpening` : les lignes d'avant le départ sont comptées,
  * jamais gardées, et la lecture s'arrête dès que la place est dépassée ; le reste du corps n'est
  * pas téléchargé. Les lignes d'avant le départ, elles, se téléchargent : le délai de la requête
  * borne ce parcours.
  */
+import { mediaTypeOf } from "@openbot/shared/attachments";
 import { cutAtCodeUnits } from "../channels/text";
+import { hasCompoundFileSignature } from "../documents/zip-archive";
 
 /** Le plus grand numéro de ligne de départ admis. */
 export const MAX_START_LINE = 10_000_000;
@@ -46,6 +49,33 @@ export function startLineOf(value: unknown): number | null {
     : null;
 }
 
+/**
+ * Escouade (#654) : les types d'un classeur Excel ancien qu'un poste Windows où Excel est installé
+ * peut donner à un `.csv`. Celui que OneDrive et SharePoint donnent vraiment n'a pas été relevé sur
+ * un vrai compte.
+ */
+const LEGACY_EXCEL_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.ms-excel",
+  "application/x-msexcel",
+]);
+
+/**
+ * Escouade (#654) : un fichier nommé `.csv` ou `.txt` que son type annoncé dit classeur Excel
+ * ancien. Le nom l'emporte alors sur le type : le fichier se lit comme un texte, au lieu d'être
+ * refusé comme un `.xls` (`claimsToBeLegacyOffice`) ou comme un type qui n'est pas du texte
+ * (`isTextual`). Son contenu décide ensuite : un classeur binaire, même renommé, n'est pas lu
+ * (`readLines`). Un `.xls`, lui, reste refusé sur son nom, avant tout téléchargement.
+ */
+export function textFileUnderExcelType(
+  claimedType: string | undefined,
+  name: string,
+): boolean {
+  return (
+    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? "")) &&
+    /\.(?:csv|txt)$/i.test(name)
+  );
+}
+
 /** Ce que la lecture a donné. Les numéros de ligne et les positions comptent depuis le début du fichier. */
 export type TextLines =
   | {
@@ -65,9 +95,114 @@ export type TextLines =
        * la lecture suivante reprend à la ligne d'après. Toute autre lecture finit en fin de ligne.
        */
       lineCut: boolean;
+      /** Escouade (#654) : le fichier n'est pas de l'UTF-8 et a été lu en Windows-1252. */
+      encoding?: "windows-1252";
     }
   /** Le départ est après la fin du fichier, qui compte `lines` lignes. */
-  | { kind: "beyond"; lines: number };
+  | { kind: "beyond"; lines: number }
+  /**
+   * Escouade (#654) : le fichier commence par la signature d'un fichier composite (D0 CF 11 E0) :
+   * un classeur `.xls` ou un document `.doc`, même renommé, ou un document Office chiffré. Rien
+   * n'en est lu.
+   */
+  | { kind: "legacy-office" };
+
+/** Les octets de la signature d'un fichier composite (`hasCompoundFileSignature`). */
+const SIGNATURE_BYTES = 8;
+
+/**
+ * Escouade (#654) : le décodage d'un fichier texte, morceau par morceau.
+ *
+ * UTF-8, comme `response.text()`, la marque d'ordre des octets retirée. Mais le codage se décide au
+ * premier caractère hors ASCII : s'il n'est pas de l'UTF-8 valide, le fichier est un export en
+ * Windows-1252 (« ANSI »), comme en produisent certains logiciels, et il est lu en entier dans ce
+ * codage ; la note le dit au modèle (`textLinesNote`). Avant ce caractère, le fichier n'a que de
+ * l'ASCII, qui se lit de même dans les deux codages : rien n'est relu, et la mémoire reste bornée.
+ * Un fichier dont le premier caractère hors ASCII est de l'UTF-8 reste en UTF-8 : un octet mal
+ * formé plus loin y est remplacé (U+FFFD), comme avant.
+ *
+ * Les huit premiers octets sont lus avant tout : la signature d'un fichier composite arrête la
+ * lecture (`legacyOffice`), sans rien décoder.
+ */
+class TextFileDecoder {
+  /** Le fichier commence par la signature d'un fichier composite. */
+  legacyOffice = false;
+  /** Le codage choisi : null tant que tout ce qui a été lu est de l'ASCII. */
+  private encoding: "utf-8" | "windows-1252" | null = null;
+  private signatureRead = false;
+  /** Les octets en attente : le début du fichier avant sa signature, ou un caractère commencé. */
+  private held = new Uint8Array(0);
+  private readonly utf8 = new TextDecoder();
+  private readonly windows1252 = new TextDecoder("windows-1252");
+
+  get readAsWindows1252(): boolean {
+    return this.encoding === "windows-1252";
+  }
+
+  /** Le texte d'un morceau du corps ; `done` à la fin du corps, sans morceau. */
+  decode(value: Uint8Array | undefined, done: boolean): string {
+    const bytes = joined(this.held, value);
+    this.held = new Uint8Array(0);
+    if (!this.signatureRead) {
+      if (bytes.length < SIGNATURE_BYTES && !done) {
+        this.held = bytes.slice();
+        return "";
+      }
+      this.signatureRead = true;
+      if (hasCompoundFileSignature(bytes)) {
+        this.legacyOffice = true;
+        return "";
+      }
+    }
+    if (this.encoding === null) {
+      const at = firstNonAscii(bytes);
+      if (at === -1) return this.utf8.decode(bytes, { stream: !done });
+      const end = at + utf8SequenceLength(bytes[at] ?? 0);
+      if (end > bytes.length && !done) {
+        // Le caractère continue dans le morceau suivant : il l'attend.
+        this.held = bytes.slice(at);
+        return this.utf8.decode(bytes.subarray(0, at), { stream: true });
+      }
+      this.encoding = validUtf8(bytes.subarray(at, end))
+        ? "utf-8"
+        : "windows-1252";
+    }
+    const decoder = this.encoding === "utf-8" ? this.utf8 : this.windows1252;
+    return decoder.decode(bytes, { stream: !done });
+  }
+}
+
+function joined(held: Uint8Array, value: Uint8Array | undefined): Uint8Array {
+  if (value === undefined) return held;
+  if (held.length === 0) return value;
+  const both = new Uint8Array(held.length + value.length);
+  both.set(held);
+  both.set(value, held.length);
+  return both;
+}
+
+function firstNonAscii(bytes: Uint8Array): number {
+  for (let at = 0; at < bytes.length; at++)
+    if ((bytes[at] ?? 0) >= 0x80) return at;
+  return -1;
+}
+
+/** La longueur d'un caractère UTF-8 d'après son premier octet ; 1 s'il n'en commence aucun. */
+function utf8SequenceLength(lead: number): number {
+  if (lead >= 0xc2 && lead <= 0xdf) return 2;
+  if (lead >= 0xe0 && lead <= 0xef) return 3;
+  if (lead >= 0xf0 && lead <= 0xf4) return 4;
+  return 1;
+}
+
+function validUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Les lignes d'un fichier à partir de `startLine`, tant qu'elles tiennent dans `maxCharacters`.
@@ -86,7 +221,12 @@ export async function readLines(
       ? { kind: "beyond", lines: 0 }
       : linesAtEnd("", startLine, 0);
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextFileDecoder();
+  /** Escouade (#654) : le codage, dit dans le résultat quand ce n'est pas l'UTF-8. */
+  const decoded = (read: TextLines): TextLines =>
+    read.kind === "lines" && decoder.readAsWindows1252
+      ? { ...read, encoding: "windows-1252" }
+      : read;
   /** La ligne où en est la lecture. */
   let line = 1;
   /** Les caractères passés avant `startLine`. */
@@ -98,9 +238,8 @@ export async function readLines(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      const chunk = done
-        ? decoder.decode()
-        : decoder.decode(value, { stream: true });
+      const chunk = decoder.decode(value, done);
+      if (decoder.legacyOffice) return { kind: "legacy-office" };
       let at = 0;
       while (line < startLine && at < chunk.length) {
         const end = chunk.indexOf("\n", at);
@@ -121,7 +260,7 @@ export async function readLines(
        * le fichier continue après la coupe, à coup sûr : la note peut dire qu'il y a une suite.
        */
       if (text.length > maxCharacters + 1) {
-        return linesCut(text, startLine, skipped, maxCharacters);
+        return decoded(linesCut(text, startLine, skipped, maxCharacters));
       }
       if (done) break;
     }
@@ -133,7 +272,7 @@ export async function readLines(
   // Le départ tombe juste après le dernier saut de ligne : il n'y a pas de ligne là.
   if (text === "" && startLine > 1)
     return { kind: "beyond", lines: startLine - 1 };
-  return linesAtEnd(text, startLine, skipped, maxCharacters);
+  return decoded(linesAtEnd(text, startLine, skipped, maxCharacters));
 }
 
 /**
@@ -211,8 +350,27 @@ function newlinesIn(text: string): number {
  * Une lecture coupée commence par `[truncated`, comme la note qu'elle remplace : la consigne de
  * `docs/guide/execution-budget.md` et son script reconnaissent une coupe à ce début. Vide quand le
  * fichier a été lu en entier depuis sa première ligne : rien à dire.
+ *
+ * Escouade (#654) : un fichier lu en Windows-1252 le dit après, par {@link WINDOWS_1252_NOTE}.
  */
 export function textLinesNote(
+  read: Extract<TextLines, { kind: "lines" }>,
+  nextCall: (startLine: number) => string,
+): string {
+  const lines = linesNote(read, nextCall);
+  if (read.encoding !== "windows-1252") return lines;
+  return lines === "" ? WINDOWS_1252_NOTE : `${lines}\n${WINDOWS_1252_NOTE}`;
+}
+
+/**
+ * Escouade (#654) : ce que la note dit d'un fichier lu en Windows-1252. Un constat, en anglais comme
+ * les autres notes de ces outils, qui ne porte rien du fichier.
+ */
+export const WINDOWS_1252_NOTE =
+  '[Encoding: this file is not valid UTF-8, so it was decoded as Windows-1252 ("ANSI"), as many Windows programs export, and converted. If a letter still looks wrong, the file uses another encoding.]';
+
+/** La note des lignes lues, sans le codage. */
+function linesNote(
   read: Extract<TextLines, { kind: "lines" }>,
   nextCall: (startLine: number) => string,
 ): string {

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { TAB_TURN_WINDOW_MS } from "@openbot/shared/file-d-attente";
 import { eq, inArray, sql } from "drizzle-orm";
 import {
   AgentNotFoundError,
@@ -605,5 +606,78 @@ describe("finding or making a person's channel with one Bot", () => {
 
     expect(found.id).not.toBe(shared.id);
     expect(found.agentIds).toEqual([agentId]);
+  });
+});
+
+/*
+ * Escouade (#427) : la file des messages attend la fin du tour d'un onglet. Un onglet fermé en plein
+ * tour ne dit jamais « a fini » : son tour tient le fil pour une fenêtre courte, que son battement
+ * repousse (`file-d-attente.ts`, `alive`), et non pour l'échéance d'un tour sans navigateur.
+ */
+describe("Escouade (#427) : le tour d'un onglet", () => {
+  test("tient le fil au travail le temps de la fenêtre de l'onglet, et « a fini » le libère", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner, "Knowledge");
+    const channel = await createChannel(owner, [agentId]);
+    const left = async () => {
+      const [row] = await database
+        .select({
+          seconds: sql<
+            number | null
+          >`extract(epoch from ${channelThreads.workingUntil} - now())::float8`,
+        })
+        .from(channelThreads)
+        .where(eq(channelThreads.channelId, channel.id));
+      return row?.seconds ?? null;
+    };
+
+    await store.signalChannelBusy(owner, channel.id, true);
+    const seconds = await left();
+    expect(seconds).toBeGreaterThan(TAB_TURN_WINDOW_MS / 1000 - 30);
+    expect(seconds).toBeLessThanOrEqual(TAB_TURN_WINDOW_MS / 1000);
+
+    await store.signalChannelBusy(owner, channel.id, false);
+    expect(await left()).toBeNull();
+  });
+
+  test("« a fini » d'un onglet ne libère pas le fil d'un tour du serveur, ni l'inverse", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner, "Knowledge");
+    const channel = await createChannel(owner, [agentId]);
+    const [row] = await database
+      .select({ threadId: channelThreads.threadId })
+      .from(channelThreads)
+      .where(eq(channelThreads.channelId, channel.id));
+    const threadId = row?.threadId as string;
+    const left = async () => {
+      const [found] = await database
+        .select({
+          seconds: sql<
+            number | null
+          >`extract(epoch from ${channelThreads.workingUntil} - now())::float8`,
+        })
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId));
+      return found?.seconds ?? null;
+    };
+
+    // Une tâche programmée tourne ; le tour de l'onglet, refusé par son verrou, commence et finit.
+    await store.signalBusy(threadId, true, "routine:r1");
+    await store.signalChannelBusy(owner, channel.id, true, "onglet:t1");
+    await store.signalChannelBusy(owner, channel.id, false, "onglet:t1");
+    // Il reste l'échéance de la tâche, plus longue que la fenêtre d'un onglet.
+    expect(await left()).toBeGreaterThan(TAB_TURN_WINDOW_MS / 1000 + 60);
+
+    // L'inverse : le tour d'un onglet tourne, une livraison refusée par son verrou part.
+    await store.signalBusy(threadId, false, "routine:r1");
+    expect(await left()).toBeNull();
+    await store.signalChannelBusy(owner, channel.id, true, "onglet:t2");
+    await store.signalBusy(threadId, true, "livraison:r2");
+    await store.signalBusy(threadId, false, "livraison:r2");
+    const seconds = await left();
+    expect(seconds).toBeGreaterThan(TAB_TURN_WINDOW_MS / 1000 - 30);
+    expect(seconds).toBeLessThanOrEqual(TAB_TURN_WINDOW_MS / 1000);
+    await store.signalChannelBusy(owner, channel.id, false, "onglet:t2");
+    expect(await left()).toBeNull();
   });
 });

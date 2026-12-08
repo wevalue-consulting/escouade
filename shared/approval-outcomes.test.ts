@@ -269,3 +269,26 @@ test("Escouade (#454) : un appel resté sans réponse se lit en français, raiso
     "Not run: no result came back for this call before the conversation moved on.",
   );
 });
+
+test("Escouade (#482) : un envoi refusé avant sa carte, qui aurait masqué un secret, se lit pour la personne", () => {
+  // La phrase écrite pour le collègue IA, que la ligne de l'ordinateur garde pour raison au registre.
+  expect(outcomes.SECRET_HIDDEN_ON_CARD).toStartWith(
+    "Refused before asking the person",
+  );
+  expect(outcomeForPerson(outcomes.SECRET_HIDDEN_ON_CARD)).toBe(
+    "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.",
+  );
+  expect(outcomeForPerson(outcomes.SECRET_HIDDEN_ON_CARD, "fr")).toBe(
+    "Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé.",
+  );
+});
+
+test("Escouade (#485) : un envoi refusé avant sa carte, qui n'en aurait pas tout montré, se lit pour la personne, avec les limites de la carte", () => {
+  expect(outcomes.CUT_ON_CARD).toStartWith("Refused before asking the person");
+  expect(outcomeForPerson(outcomes.CUT_ON_CARD)).toBe(
+    "Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most 20 items per list, 20 recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.",
+  );
+  expect(outcomeForPerson(outcomes.CUT_ON_CARD, "fr")).toBe(
+    "Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle montre au plus 20 éléments par liste, 20 destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.",
+  );
+});

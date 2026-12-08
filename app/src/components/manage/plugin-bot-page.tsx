@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import {
   IconBolt,
   IconListDetails,
@@ -466,7 +467,7 @@ export function PluginBotPage({
     <PageShell
       backButton={back}
       description={t(
-        `Les actions de ${appTitle} que ${botName} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
+        `Les actions ${de(appTitle)} que ${botName} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
         `Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`,
       )}
       title={t(`${botName} et ${appTitle}`, `${botName} and ${appTitle}`)}
@@ -519,7 +520,7 @@ export function PluginBotPage({
 
           <Input
             aria-label={t(
-              `Rechercher dans les actions de ${appTitle}`,
+              `Rechercher dans les actions ${de(appTitle)}`,
               `Search ${appTitle} actions`,
             )}
             className="mt-6"

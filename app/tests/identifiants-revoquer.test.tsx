@@ -21,13 +21,13 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { revocationNotRecorded } from "@/lib/audit/not-recorded-words";
 import {
   type CredentialRevocation,
   revokeConfirmation,
   revokeOutcome,
 } from "@/lib/credentials/revoke-words";
 import { deploymentKeys } from "@/lib/deployment/queries";
-import { revocationNotRecorded } from "@/lib/audit/not-recorded-words";
 import { type Locale, locale, setLocale } from "@/lib/i18n";
 import { deProduit } from "@/lib/product-name";
 import { Route as CredentialsRoute } from "@/routes/_authed/admin/credentials";
@@ -81,10 +81,12 @@ const writes: string[] = [];
 /** Ce que le serveur répond à la révocation. */
 let answer: { status: number; body: unknown };
 let before: Locale;
+let ownerName: string;
 
 const originalFetch = global.fetch;
 beforeEach(() => {
   before = locale();
+  ownerName = PERSON_TOKEN.ownerName;
   setLocale("fr");
   writes.length = 0;
   answer = {
@@ -104,7 +106,9 @@ beforeEach(() => {
         return Response.json(answer.body, { status: answer.status });
       }
       if (path === "/api/admin/credentials")
-        return Response.json({ credentials: [PERSON_TOKEN, MODEL_KEY] });
+        return Response.json({
+          credentials: [{ ...PERSON_TOKEN, ownerName }, MODEL_KEY],
+        });
       return new Response(null, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
@@ -184,10 +188,12 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
     );
   });
 
-  test("revue de la PR 541 : « de » s'élide devant un nom qui commence par une voyelle", () => {
-    expect(
-      revokeConfirmation({ ...PERSON_TOKEN, ownerName: "Anne Dupont" }),
-    ).toContain("C'est le jeton d'Anne Dupont pour Google Drive.");
+  test("#557 : le dialogue de révocation nomme Anne Dupont", async () => {
+    ownerName = "Anne Dupont";
+    const dialog = await askToRevoke(draw());
+    expect(dialog.textContent).toContain(
+      "C'est le jeton d'Anne Dupont pour Google Drive.",
+    );
   });
 
   test("#522 : la liste nomme le connecteur et la personne, et garde la clé de ce qu'elle ne sait pas nommer", async () => {

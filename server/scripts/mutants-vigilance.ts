@@ -13,7 +13,13 @@
  * envoi dont un argument hors du texte serait coupé ou masqué sur la carte (#232, mutants 65 et
  * suivants) ; enfin, la carte d'un envoi reconnu par la porte des validations, qui ne masque jamais
  * un secret et montre ses textes en entier dans Escouade, et un secret refusé avant toute règle
- * (#232, point 2, mutants 71 et suivants).
+ * (#232, point 2, mutants 71 et suivants), envoi par l'ordinateur des collègues IA compris (#482,
+ * mutants 85 et suivants) ; enfin, un envoi reconnu que sa carte ne montrerait pas en entier, plus
+ * d'éléments par liste ou plus de niveaux d'imbrication qu'elle n'en montre, refusé avant elle, et
+ * les limites de la carte dites à la même source par la carte et par le refus (#485, mutants 91 et
+ * suivants), jugé sur le candidat de la porte et sur ce qui partirait, étiquette de version comprise,
+ * car la carte la montre et la relit en base dans l'ordre de `jsonb` (revue de la PR 748, mutants
+ * 106 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -46,6 +52,10 @@ const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
 const SEND_CARD_SUITE = "server/tests/carte-envoi-secret.test.ts";
+const COMPUTER_SEND_SUITE = "server/tests/ordinateur-envoi-secret.test.ts";
+const SEND_WHOLE_SUITE = "server/tests/carte-envoi-entiere.test.ts";
+const BROKERED_SUITE =
+  "server/tests/brokered-multiple-accounts.integration.test.ts";
 const GROUP_SUITE = "server/tests/group-conversations.integration.test.ts";
 const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
 const POLICY_UNIT_SUITE = "server/tests/approvals-policy.test.ts";
@@ -62,6 +72,7 @@ const NEEDS_DATABASE = new Set([
   SHARE_SUITE,
   TASK_APPS_SUITE,
   GROUP_SUITE,
+  BROKERED_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -73,6 +84,10 @@ const INDEX = "server/src/index.ts";
 const SHARE = "server/src/proactive/private-share.ts";
 const CALLS = "server/src/plugins/plugin-store/calls.ts";
 const TYPES = "server/src/approvals/types.ts";
+const GATEWAY = "server/src/computer/gateway.ts";
+const CARD_LIMITS_FILE = "shared/approval-card-limits.ts";
+const OUTCOMES = "shared/approval-outcomes.ts";
+const WHAT_IF = "server/src/what-if.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -750,7 +765,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le refus d'un argument trop imbriqué ne le dit plus au collègue IA",
     group: "refus",
     file: SHARE,
-    from: " anything nested more than 4 levels deep,",
+    from: ` anything nested more than \${APPROVAL_CARD_DEPTH} levels deep,`,
     to: "",
     suites: [SHARE_UNIT_SUITE],
   },
@@ -759,8 +774,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le refus avant la carte classe l'appel sans l'adresse du serveur que la porte lit",
     group: "refus",
     file: CALLS,
-    from: "        recognizedSend(gateCandidate) &&\n",
-    to: "        recognizedSend({ ...gateCandidate, target: undefined }) &&\n",
+    from: "        recognizedSend(gateCandidate) &&\n        hidesSecret(vendorArgs)\n",
+    to: "        recognizedSend({ ...gateCandidate, target: undefined }) &&\n        hidesSecret(vendorArgs)\n",
     suites: [TASK_APPS_SUITE],
   },
   {
@@ -770,6 +785,209 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "        hidesSecret(vendorArgs)\n",
     to: "        hidesSecret(JSON.stringify(vendorArgs))\n",
     suites: [TASK_APPS_SUITE],
+  },
+  // Un envoi par l'ordinateur des collègues IA (#482, suite de #232, point 2).
+  {
+    name: "un envoi par l'ordinateur dont la carte masquerait un secret est tapé quand même",
+    group: "refus",
+    file: GATEWAY,
+    from: "      hidesSecret(gateCandidate.args)\n",
+    to: "      false\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur ne lit plus le texte tapé, que la carte montre",
+    group: "refus",
+    file: GATEWAY,
+    from: "      hidesSecret(gateCandidate.args)\n",
+    to: "      hidesSecret({ ...subject, signal: undefined })\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur classe l'action sans le champ visé que la porte lit",
+    group: "refus",
+    file: GATEWAY,
+    from: "      recognizedSend(gateCandidate) &&\n      hidesSecret(gateCandidate.args)\n",
+    to: "      recognizedSend({ ...gateCandidate, target: undefined }) &&\n      hidesSecret(gateCandidate.args)\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur qui cache un secret est consigné comme un refus de la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: '          kind: "secret_hidden_on_card",\n',
+    to: '          kind: "approval",\n',
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le registre garde le texte d'un envoi par l'ordinateur refusé avant la carte",
+    group: "refus",
+    file: GATEWAY,
+    from: "          reason: SECRET_HIDDEN_ON_CARD,\n",
+    to: "          reason: SECRET_HIDDEN_ON_CARD + JSON.stringify(gateCandidate.args),\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "un envoi par l'ordinateur refusé au registre part quand même par la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: "      throw new ApprovalRefusedError(SECRET_HIDDEN_ON_CARD);\n",
+    to: "",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  // Un envoi reconnu que sa carte ne montrerait pas en entier (#485, suite de #232).
+  {
+    name: "un envoi reconnu que sa carte ne montrerait pas en entier l'ouvre quand même",
+    group: "refus",
+    file: CALLS,
+    from: "        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        false\n",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "le refus d'un envoi que la carte couperait est consigné comme un secret masqué",
+    group: "refus",
+    file: CALLS,
+    from: '            refusal: "cut_on_card",\n',
+    to: '            refusal: "secret_hidden_on_card",\n',
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "un envoi refusé au registre, que la carte couperait, va quand même à la carte",
+    group: "refus",
+    file: CALLS,
+    from: "        throw new PluginRefusedError(CUT_ON_CARD, null);\n",
+    to: "",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "un envoi par l'ordinateur que sa carte ne montrerait pas en entier est tapé quand même",
+    group: "refus",
+    file: GATEWAY,
+    from: "      !shownWholeOnSendCard(gateCandidate.args)\n",
+    to: "      false\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur que la carte couperait ne lit plus l'appel du modèle, qu'elle montre",
+    group: "refus",
+    file: GATEWAY,
+    from: "      !shownWholeOnSendCard(gateCandidate.args)\n",
+    to: "      !shownWholeOnSendCard({ ...subject, signal: undefined })\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur que la carte couperait est consigné comme un refus de la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: '          kind: "cut_on_card",\n',
+    to: '          kind: "approval",\n',
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "un envoi par l'ordinateur que la carte couperait, refusé au registre, part quand même par la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: "      throw new ApprovalRefusedError(CUT_ON_CARD);\n",
+    to: "",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "la carte d'un envoi reconnu est jugée comme une carte ordinaire : un texte long y est refusé",
+    group: "refus",
+    file: TYPES,
+    from: "  return isDeepStrictEqual(approvalPreview(args, 0, WHOLE_TEXT_LIMITS), args);\n",
+    to: "  return isDeepStrictEqual(approvalPreview(args, 0, CARD_LIMITS), args);\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "la carte montre un niveau d'imbrication de plus que ce que dit le refus",
+    group: "refus",
+    file: TYPES,
+    from: "  if ((limits.bounded && depth > APPROVAL_CARD_DEPTH) || depth > DEEPEST)\n",
+    to: "  if ((limits.bounded && depth > APPROVAL_CARD_DEPTH + 1) || depth > DEEPEST)\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "la carte montre un élément de liste, ou un champ, de plus que ce que dit le refus",
+    group: "refus",
+    file: TYPES,
+    from: "  const most = limits.bounded ? APPROVAL_CARD_ENTRIES : undefined;\n",
+    to: "  const most = limits.bounded ? APPROVAL_CARD_ENTRIES + 1 : undefined;\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "la carte ne borne plus que les listes : un 21e champ y passerait sans être vu",
+    group: "refus",
+    file: TYPES,
+    from: "      entries.slice(0, most).map(([key, value]) => [\n",
+    to: "      entries.map(([key, value]) => [\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "la limite des éléments monte à 21, pour la carte comme pour le refus : un 21e destinataire passe",
+    group: "refus",
+    file: CARD_LIMITS_FILE,
+    from: "export const APPROVAL_CARD_ENTRIES = 20;\n",
+    to: "export const APPROVAL_CARD_ENTRIES = 21;\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "la limite d'imbrication monte à 5, pour la carte comme pour le refus : un cinquième niveau passe",
+    group: "refus",
+    file: CARD_LIMITS_FILE,
+    from: "export const APPROVAL_CARD_DEPTH = 4;\n",
+    to: "export const APPROVAL_CARD_DEPTH = 5;\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "le refus dit au collègue IA une autre limite d'imbrication que celle de la carte",
+    group: "refus",
+    file: OUTCOMES,
+    from: `at most \${APPROVAL_CARD_DEPTH} levels of nesting; anything beyond`,
+    to: "at most 5 levels of nesting; anything beyond",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  {
+    name: "« Ce qui se passerait » ne connaît plus le refus d'un envoi que la carte couperait",
+    group: "refus",
+    file: WHAT_IF,
+    from: "  cut_on_card: {\n",
+    to: "  cut_on_card_oublie: {\n",
+    suites: [SEND_WHOLE_SUITE],
+  },
+  // Revue de la PR 748 : le candidat de la porte, ce qui partirait, et l'étiquette de version.
+  {
+    name: "le refus d'un envoi que la carte couperait classe l'appel sans l'adresse du serveur que la porte lit",
+    group: "refus",
+    file: CALLS,
+    from: "        recognizedSend(gateCandidate) &&\n        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        recognizedSend({ ...gateCandidate, target: undefined }) &&\n        !shownWholeOnSendCard(vendorArgs)\n",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "le refus d'un envoi que la carte couperait juge l'appel du modèle, compte choisi compris et version oubliée, et non ce qui partirait",
+    group: "refus",
+    file: CALLS,
+    from: "        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        !shownWholeOnSendCard(args)\n",
+    suites: [TASK_APPS_SUITE, BROKERED_SUITE],
+  },
+  {
+    name: "l'étiquette de version que le serveur ajoute ne compte plus : vingt champs du modèle s'ouvrent sur une carte, relue en base, qui en cache un",
+    group: "refus",
+    file: CALLS,
+    from: "        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        !shownWholeOnSendCard(modelArgs)\n",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur que la carte couperait classe l'action sans le champ visé que la porte lit",
+    group: "refus",
+    file: GATEWAY,
+    from: "      recognizedSend(gateCandidate) &&\n      !shownWholeOnSendCard(gateCandidate.args)\n",
+    to: "      recognizedSend({ ...gateCandidate, target: undefined }) &&\n      !shownWholeOnSendCard(gateCandidate.args)\n",
+    suites: [COMPUTER_SEND_SUITE],
   },
 ];
 

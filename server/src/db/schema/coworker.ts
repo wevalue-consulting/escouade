@@ -13,7 +13,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import { agents, users } from "./core";
+import { agents, channels, users } from "./core";
 import { jsonb } from "./json";
 import { responsibilities } from "./responsibilities";
 
@@ -87,6 +87,18 @@ export const agentPreferences = pgTable(
       .references(() => agents.id, { onDelete: "cascade" }),
     hiddenAt: timestamp("hidden_at", { withTimezone: true }),
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /**
+     * Escouade (#505, spec 15 §1) : le sujet en cours de cette personne avec ce collègue IA, celui où
+     * elle lui a écrit en dernier. Posé par le serveur quand elle envoie un message dans un sujet ou
+     * en crée un, jamais par un tour du serveur (`channels/sujet-en-cours.ts`). Lu par une seule
+     * fonction, qui l'ignore s'il ne désigne plus un sujet de la personne (supprimé, par exemple).
+     * Une conversation supprimée en base le remet à vide.
+     */
+    currentChannelId: text("current_channel_id").references(() => channels.id, {
+      onDelete: "set null",
+    }),
+    /** L'heure de ce dernier message, à l'horloge du serveur ; jamais celle du navigateur. */
+    currentChannelAt: timestamp("current_channel_at", { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.userId, table.agentId] })],
 );
