@@ -1576,7 +1576,8 @@ de base de données de l'application, qui possède la table (voir le
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. D'une
 compétence écrite par une autre personne, **Administration → Compétences** montre le titre, le
-résumé et les outils, pas les consignes. Voir le
+résumé et les outils, pas les consignes. L'administrateur ne la pose sur aucun collègue IA : il
+peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les siens. Voir le
 [guide du RSSI](rssi.md#cloisonnement-entre-services).
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous

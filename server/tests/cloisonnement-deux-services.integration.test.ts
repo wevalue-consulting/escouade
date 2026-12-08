@@ -32,11 +32,11 @@ import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
-import { consultationInitiator } from "../src/agents/consultation";
 import {
   canUseComputer,
   computerAccessCheck,
 } from "../src/agents/computer-access";
+import { consultationInitiator } from "../src/agents/consultation";
 import { deploymentComputerSeats } from "../src/agents/isolation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -66,10 +66,6 @@ import {
   type GroupBot,
   GroupNotFoundError,
 } from "../src/channels/group";
-import {
-  groupScopeForThread,
-  sourceThreadId,
-} from "../src/plugins/group-source";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
@@ -111,6 +107,10 @@ import { createMemoryIngestion } from "../src/memory/ingestion";
 import { createMemoryStore } from "../src/memory/store";
 import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
 import { createPeopleStore } from "../src/people/store";
+import {
+  groupScopeForThread,
+  sourceThreadId,
+} from "../src/plugins/group-source";
 import {
   createPluginStore,
   type PluginStoreOptions,
@@ -3533,6 +3533,8 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
   const MOTIF_ACCUEIL = `${tag}-motif accueil`;
   const MOTIF_B = `${tag}-motif de B`;
   const SKILL = `rh-${suite}`;
+  /** Une compétence de l'instance, qu'aucune personne n'a écrite. */
+  const COMMUNE = `commune-${suite}`;
   const COMPOSANT = `cloison-631-${suite}`;
   /** Un administrateur du service « Finances ». */
   const adminFinances = `cloison-admin-finances-${suite}`;
@@ -3639,7 +3641,9 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
           ),
         );
     if (tables) {
-      await database.delete(tables.skills).where(eq(tables.skills.slug, SKILL));
+      await database
+        .delete(tables.skills)
+        .where(inArray(tables.skills.slug, [SKILL, COMMUNE]));
       await database
         .delete(tables.components)
         .where(eq(tables.components.name, COMPOSANT));
@@ -3874,13 +3878,36 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
       instructionsWithheld?: true;
       tools?: string[];
     };
-    const deLaPage = async (app: ReturnType<typeof routes>) => {
+    const deLaPage = async (app: ReturnType<typeof routes>, slug = SKILL) => {
       const reponse = await app.request("/");
       expect(reponse.status).toBe(200);
       const texte = await reponse.text();
       const { skills } = JSON.parse(texte) as { skills: Lue[] };
-      return { texte, lue: skills.find((skill) => skill.slug === SKILL) };
+      return { texte, lue: skills.find((skill) => skill.slug === slug) };
     };
+    const poser = (
+      app: ReturnType<typeof routes>,
+      slug: string,
+      agentId: string,
+    ) =>
+      app.request("/grants", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "skill", ref: slug, agentId }),
+      });
+    const retirer = (
+      app: ReturnType<typeof routes>,
+      slug: string,
+      agentId: string,
+    ) =>
+      app.request(
+        `/grants?kind=skill&ref=${encodeURIComponent(slug)}&agentId=${encodeURIComponent(agentId)}`,
+        { method: "DELETE" },
+      );
+    const tenuePar = async (agentId: string) =>
+      (await avecServices.listForAgent(agentId, adminFinances)).skills.map(
+        (skill) => skill.slug,
+      );
 
     // L'administrateur : le titre, le résumé et les outils déclarés, sans les consignes.
     const admin = await deLaPage(asAdmin);
@@ -3906,15 +3933,63 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
     expect(await (await asB.request(`/for/${deB}`)).text()).toContain(DOSSIER);
 
     // Le témoin : sans services, l'administrateur lisait les consignes.
-    const sansServices = await deLaPage(
-      routes(store, { id: adminFinances, role: "admin" }),
-    );
+    const adminSansServices = routes(store, {
+      id: adminFinances,
+      role: "admin",
+    });
+    const sansServices = await deLaPage(adminSansServices);
     expect(sansServices.lue?.instructions).toBe(
       `Ouvre le ${DOSSIER} et résume-le.`,
     );
+
+    /*
+     * Ni par un collègue IA qu'il lance : l'administrateur ne pose la compétence de B sur aucun, ni
+     * public, ni celui de B. Le tour de ce collègue IA lui rendrait les consignes qu'il ne lit pas.
+     */
+    for (const agentId of [accueil, deB]) {
+      const posee = await poser(asAdmin, SKILL, agentId);
+      expect(posee.status).toBe(403);
+      expect(await posee.json()).toMatchObject({
+        code: "skill.withheld_grant",
+      });
+    }
+    expect(await tenuePar(accueil)).not.toContain(SKILL);
+    // Le témoin : sans services, la même pose passait.
+    expect((await poser(adminSansServices, SKILL, accueil)).status).toBe(200);
+    expect(await tenuePar(accueil)).toContain(SKILL);
+    // Et l'administrateur la retire, avec ou sans services.
+    expect((await retirer(asAdmin, SKILL, accueil)).status).toBe(200);
+    expect(await tenuePar(accueil)).not.toContain(SKILL);
+
+    /*
+     * Une compétence de l'instance, qu'aucune personne n'a écrite : rien n'est retenu. Ses consignes
+     * sont rendues à l'administrateur comme à B, et l'administrateur la pose.
+     */
+    await avecServices.installSkill({
+      slug: COMMUNE,
+      title: `Accueil ${suite}`,
+      summary: "Répondre aux questions d'accueil.",
+      instructions: `Consigne commune ${tag}.`,
+      ownerUserId: null,
+      by: adminFinances,
+    });
+    for (const app of [asAdmin, asB]) {
+      const commune = await deLaPage(app, COMMUNE);
+      expect(commune.lue).toMatchObject({
+        instructions: `Consigne commune ${tag}.`,
+      });
+      expect(Object.keys(commune.lue ?? {})).not.toContain(
+        "instructionsWithheld",
+      );
+    }
+    expect((await poser(asAdmin, COMMUNE, accueil)).status).toBe(200);
+    expect(await tenuePar(accueil)).toContain(COMMUNE);
   });
 
   test("B appelle `botActivity` et `recentRefusals` : aucun collègue IA réservé aux finances", async () => {
+    // B a masqué son collègue IA de sa liste : elle le joint toujours, et ses lignes comptent.
+    await profiles.setHidden(B, deB, true);
+    expect((await profiles.list(B)).map((bot) => bot.id)).not.toContain(deB);
     // Le collègue IA réservé aux finances, que B ne peut pas joindre ; ceux qu'elle peut joindre.
     expect(await profiles.get(B, publie)).toBeNull();
     expect(await profiles.get(B, accueil)).not.toBeNull();
@@ -3924,24 +3999,26 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
     expect(siens.has(deB)).toBe(true);
 
     /*
-     * Un mois chargé pour le collègue IA des finances : sans le filtre, il serait en tête. Vingt
-     * jours avant : hors de la semaine que comptent les autres essais du rapport d'activité
-     * (`activity-report-counts`, `personal-activity-report`), sur la même base, où ces lignes, que
-     * le registre garde, feraient sortir leur collègue IA des douze premiers.
+     * Un mois chargé pour le collègue IA des finances : sans le filtre, il serait parmi les douze
+     * premiers que rend `botActivity`, et l'essai le verrait. Cinquante lignes y suffisent sur une
+     * base neuve : les autres essais n'y mettent des centaines de lignes que pour des collègues IA
+     * qui n'existent pas, et que B ne joint donc pas ; vingt pour celui d'accueil, que B joint.
+     * Vingt jours avant : hors de la semaine que comptent les autres essais du rapport d'activité
+     * (`activity-report-counts`, `personal-activity-report`), sur la même base.
      */
     await database.execute(
       sql`insert into audit_events (event_type, target_type, target_id, payload, created_at)
           select 'computer.action_allowed', 'computer', ${publie},
                  jsonb_build_object('bot', ${publie}::text, 'action', 'computer_read'),
                  now() - interval '20 days'
-          from generate_series(1, 1000)`,
+          from generate_series(1, 50)`,
     );
     await database.execute(
       sql`insert into audit_events (event_type, target_type, target_id, payload, created_at)
           select 'computer.action_allowed', 'computer', ${accueil},
                  jsonb_build_object('bot', ${accueil}::text, 'action', 'computer_read'),
                  now() - interval '20 days'
-          from generate_series(1, 600)`,
+          from generate_series(1, 20)`,
     );
     const refus = (bot: string, motif: string, n: number) =>
       database.execute(
@@ -3975,7 +4052,12 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
       config(),
       auth(rhB, ["Lecteurs", "Ressources humaines"]),
       { rolesForUser: async () => ["user"] },
-      ...(Array.from({ length: 6 }) as never[]),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
       profiles,
       undefined,
       undefined,
@@ -4017,5 +4099,22 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
     expect(refuses.bots).not.toContain(publie);
     expect(refuses.texte).not.toContain(MOTIF_FINANCES);
     for (const bot of refuses.bots) expect(siens.has(bot ?? "")).toBe(true);
+
+    // Une personne qui ne joint aucun collègue IA ne lit aucune ligne, pas celles de toute l'instance.
+    const seul = composants.createComponentStore(database);
+    const activiteVide = (await seul.callFunction(
+      "botActivity",
+      { days: 30 },
+      "fr",
+      [],
+    )) as { rows: unknown[] };
+    expect(activiteVide.rows).toEqual([]);
+    const refusVides = (await seul.callFunction(
+      "recentRefusals",
+      { limit: 50 },
+      "fr",
+      [],
+    )) as { rows: unknown[] };
+    expect(refusVides.rows).toEqual([]);
   });
 });

@@ -205,7 +205,7 @@ describe("l'outil `message_bot` devant la porte, sur une instance à services (#
       approvalGate: async (candidate) => {
         vus.push(candidate);
         // Une décision déjà rendue : l'outil s'arrête là, rien n'est envoyé.
-        return { replay: "déjà traité" };
+        return { replay: "déjà traité", complete: async () => {} };
       },
       privateShare: {
         check: (async () => ({

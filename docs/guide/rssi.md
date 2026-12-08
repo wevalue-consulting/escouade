@@ -2371,8 +2371,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 Sur une instance à services (`OPENBOT_SERVICES` nomme au moins un service), chaque personne
 travaille dans le sien. L'administrateur garde la configuration de toute l'instance et le registre.
 Il lit les sources (applications, collections, documents) selon ses propres services, comme toute
-personne. Ce qu'une personne confie à ses collègues IA ne lui est pas rendu, ni par le registre, ni
-par les compétences, ni par les composants (#631, spec 17, question 12) :
+personne. Le registre ne lui rend pas ce qu'une personne confie à ses collègues IA, et les consignes
+de la compétence d'une autre personne ne lui sont montrées ni à l'écran ni par l'API. Un chemin vers
+ces consignes reste ouvert : il est dans les limites, plus bas. Une personne, elle, ne lit par les
+composants que l'activité des collègues IA qu'elle peut joindre (#631, spec 17, question 12).
 
 - **Les relais.** La ligne `agent.handoff_offered` ne garde que la longueur du texte parti
   (`characters`), jamais la tâche ni la réponse relayée. C'est vrai aussi entre deux collègues IA
@@ -2390,11 +2392,18 @@ par les compétences, ni par les composants (#631, spec 17, question 12) :
 - **Les questions** (`ask_person`) suivent la règle de #560 : une question à la seule personne de la
   conversation garde son texte et son pourquoi, avec la marque `ownerOnly`.
 - **Les compétences.** D'une compétence qu'une autre personne a écrite, l'administrateur voit le
-  titre, le résumé et les outils déclarés. Il n'en lit pas les consignes : ni sur **Administration
-  > Compétences** (`GET /api/plugins`), ni dans ce que tient un collègue IA
+  titre, le résumé et les outils déclarés, pas les consignes : ni sur **Administration →
+  Compétences** (`GET /api/plugins`), ni dans ce que tient un collègue IA
   (`GET /api/plugins/for/<collègue IA>`), où la règle vaut pour toute personne qui n'est pas
-  l'autrice. La réponse le dit (`instructionsWithheld: true`) et l'écran ne propose pas de les
-  modifier. Une compétence de l'instance, sans propriétaire, garde ses consignes.
+  l'autrice. La réponse le dit (`instructionsWithheld: true`). Ni la page de la compétence ni le
+  panneau de modification (**Capacités → Compétences**) ne proposent de les modifier.
+- **La pose d'une compétence.** L'administrateur ne pose la compétence d'une autre personne sur aucun
+  collègue IA, ni public, ni celui de l'autrice : posée sur un collègue IA qu'il lance, elle lui
+  rendrait les consignes par le tour. La route la refuse (`POST /api/plugins/grants`, code
+  `skill.withheld_grant`), comme celle d'une compétence apprise. Il peut la retirer : sur la page de
+  la compétence, seuls les interrupteurs des collègues IA qui la proposent restent actifs.
+  L'autrice la pose sur les siens. Une compétence de l'instance, sans propriétaire, garde ses
+  consignes et se pose comme avant.
 - **Les fonctions de données des composants.** `botActivity` et `recentRefusals` ne comptent que
   les lignes des collègues IA que la personne qui appelle peut joindre : les publics, les siens,
   ceux qu'on lui a publiés ou attribués, masqués compris. Une ligne qui ne nomme aucun collègue IA
@@ -2406,14 +2415,22 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
 **Limites.**
 
 - L'administrateur voit et peut lancer tous les collègues IA. S'il parle au collègue IA d'une autre
-  personne et choisit l'une de ses compétences, le serveur donne les consignes au collègue IA, qui
-  peut les citer.
+  personne qui propose l'une de ses compétences et la choisit, le serveur donne les consignes au
+  collègue IA, qui peut les citer. C'est le chemin qui reste vers ces consignes. Une pose faite par
+  un administrateur avant #631 reste aussi en place : il la retire depuis la page de la compétence.
 - L'API d'écriture d'une compétence (`POST /api/plugins/skills`) accepte encore qu'un administrateur
-  réécrive ou supprime la compétence d'une autre personne. L'écran ne le propose plus.
+  réécrive la compétence d'une autre personne. L'écran ne le propose plus. Il peut aussi la
+  supprimer, depuis sa page comme par l'API (`DELETE /api/plugins/skills/<compétence>`) : la
+  suppression ne lui montre pas les consignes.
+- `recentRefusals` rend à une personne le motif d'un refus sur un collègue IA qu'elle joint, même
+  quand c'est une personne d'un autre service qui l'a provoqué sur un collègue IA public. Ce motif
+  est la raison du refus que garde le registre (`reason`, ou la règle qui a refusé), et il peut
+  évoquer ce que l'autre personne demandait.
 
 Vérifié par `server/tests/cloisonnement-deux-services.integration.test.ts` (bloc « #631 », l'essai à
-deux comptes de deux services : les deux relais, une ligne écrite avant, la compétence de B, les
-fonctions appelées par B), `server/tests/registre-relais-services.test.ts`,
+deux comptes de deux services : les deux relais, une ligne écrite avant, la compétence de B et sa
+pose refusée, les fonctions appelées par B), `server/tests/competence-autrui-pose.integration.test.ts`,
+`server/tests/registre-relais-services.test.ts`,
 `server/tests/registre-relais-services.integration.test.ts` et
 `app/tests/admin-skills-pages.test.tsx`.
 

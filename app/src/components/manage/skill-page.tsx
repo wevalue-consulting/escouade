@@ -147,6 +147,12 @@ export function SkillPage({ slug }: { slug: string }) {
               ". Le changement s'applique aussitôt.",
               ". It takes effect at once.",
             )}
+            {skill.instructionsWithheld
+              ? t(
+                  " Seule la personne qui l'a écrite peut la proposer sur un collègue IA. Vous pouvez la retirer.",
+                  " Only the person who wrote it can offer it on a Bot. You can take it off.",
+                )
+              : null}
           </>
         }
         title={t("Collègues IA", "Bots")}
@@ -198,8 +204,13 @@ export function SkillPage({ slug }: { slug: string }) {
                         )}
                         checked={held}
                         disabled={
-                          setGrant.isPending &&
-                          setGrant.variables?.agentId === bot.id
+                          /*
+                           * Escouade (#631) : la compétence d'une autre personne, sur une instance
+                           * à services, se retire ici mais ne se pose pas (le serveur le refuse).
+                           */
+                          (skill.instructionsWithheld === true && !held) ||
+                          (setGrant.isPending &&
+                            setGrant.variables?.agentId === bot.id)
                         }
                         onCheckedChange={(next) => {
                           setError(null);
