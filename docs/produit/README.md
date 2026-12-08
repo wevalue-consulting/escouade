@@ -186,9 +186,13 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   démarches à la source, et le citent de façon vérifiable. Spec 25 écrite le même jour
   ([#764](https://github.com/wevalue-consulting/escouade/issues/764)) : Légifrance d'abord, par une
   application intégrée en lecture seule, ouverte par l'exploitant ; chaque article cité avec sa
-  version et son lien ; une mention « Lu à la source » ou « Non vérifié » à côté de chaque lien de la
-  réponse ; une copie locale où rien ne sort ; puis service-public, l'annuaire, les entreprises, les
-  marchés publics et la jurisprudence par la même porte. À confirmer par Félix.
+  version et son lien ; une mention à côté de chaque lien de la réponse (« Lu à la source »,
+  « Référence vérifiée » ou « Non vérifié ») ; une copie locale où rien ne sort ; puis
+  service-public, l'annuaire, les entreprises, les marchés publics et la jurisprudence par la même
+  porte. Une revue d'agent la dit « à corriger » le même jour (deux bloquants : la version d'un
+  article prise pour l'article, et la mention posée sur des textes que l'outil n'avait pas rendus ;
+  la règle des services de la spec 17, les licences, les bancs de mutants) ; elle est corrigée.
+  À confirmer par Félix.
 
 ## Gabarit
 

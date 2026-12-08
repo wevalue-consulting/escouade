@@ -11,7 +11,8 @@ façon vérifiable. Le palier, l'étape et le lot ci-dessous sont des propositio
 spec. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`, et les numéros de ligne
 renvoient à ce commit. Les faits sur les sources publiques ont été lus sur leurs pages publiques le
 8 décembre 2026, sans compte ni connexion (« Sources consultées », en fin de spec) ; ce qui n'a pas
-pu l'être est marqué « non vérifié ».
+pu l'être est marqué « non vérifié ». Une revue d'agent (« à corriger », sur la PR 766) a été prise
+en compte le même jour.
 
 Palier : C, ce que les agents voient chaque jour ou chaque semaine (proposé) ; B si le premier
 client retient un cas d'usage qui cite des textes, comme le projet de délibération
@@ -26,23 +27,28 @@ Mots de cette spec :
   la même pour tout le monde.
 - **Référence** : ce qui désigne un texte ou un article sans ambiguïté : sa nature, son numéro, sa
   date, et pour un article son numéro dans un code ou un texte (« article L2121-7 du code général
-  des collectivités territoriales »). Légifrance donne aussi à chaque article et à chaque texte un
-  identifiant stable (`LEGIARTI…`, `LEGITEXT…`, `JORFTEXT…`).
-- **Version en vigueur à une date** : un article consolidé change au fil des textes qui le
-  modifient ; à une date donnée, une seule version s'applique. Une citation sans date ne dit pas
-  laquelle.
-- **Lu à la source** : une référence que le collègue IA a lue, dans la conversation, par un outil
-  qui interroge la source de référence, et non tirée de sa mémoire ou d'une page quelconque.
+  des collectivités territoriales »).
+- **Article, version d'article** : un article consolidé change au fil des textes qui le modifient,
+  et chaque modification en crée une nouvelle version. Légifrance donne à chaque version son propre
+  identifiant (`LEGIARTI…`), et relie toutes les versions d'un même article par un identifiant
+  commun, le CID ; les textes et les sections suivent la même règle (« Sources consultées »). Dans
+  cette spec, *l'article* se désigne par son CID, ou par un code et un numéro ; *la version*, par
+  son `LEGIARTI`.
+- **Version en vigueur à une date** : à une date donnée, une seule version d'un article
+  s'applique. Une citation sans date ne dit pas laquelle.
+- **Lu à la source** : une version d'article dont l'outil de lecture (`get_article`, point 1) a
+  rendu le texte dans cette conversation. Une référence seulement trouvée par une recherche, ou
+  seulement vérifiée par `check_references`, n'est pas lue ; un article cité dans le texte d'un
+  article lu ne l'est pas non plus.
 
 ## Pourquoi
 
 Un agent public ne peut pas se fier à un texte de loi cité « de mémoire » par un modèle. Un modèle
 invente des références qui ont l'air justes, cite un article abrogé, ou la version d'avant une
-réforme. Les cas d'usage recueillis le disent :
-
-- pour un projet de délibération, « rien ne vérifie qu'une référence de texte existe », et la
-  question reste à trancher entre une consigne seule et une vérification (#577, « Ce qui manque ») ;
-- pour une synthèse sourcée, « rien ne vérifie la source » (#576).
+réforme. Le cas d'usage du projet de délibération le dit : « rien ne vérifie qu'une référence de
+texte existe », et la question reste à trancher entre une consigne seule et une vérification
+(#577, « Ce qui manque »). La synthèse sourcée (#576) a un manque voisin, mais autre : rien ne
+vérifie la page d'un document joint à laquelle renvoie un chiffre. Cette spec ne le ferme pas.
 
 Les sources qui font foi sont publiques, et l'État les ouvre : la DILA publie Légifrance par une
 API et en données ouvertes, l'annuaire de l'administration et les fiches de service-public en
@@ -151,39 +157,51 @@ Non-objectifs :
 
 ### Le service et les tâches
 
-- **Une source lue avec une clé du déploiement** se classe par service sur une instance à services
-  (spec 17, point 3). Le classement ne vise que les accès au jeton du déploiement et les collections
-  Albert (`sourceServiceKey`, `server/src/plugins/source-service.ts:8-24`). Une entrée
-  `deployment-config` n'y entre pas : son accès est `credential: "none"`
-  (`server/src/plugins/access.ts:112`). Une source publique ainsi déclarée serait donc offerte à
-  tous les services, ce qui est juste pour une donnée publique, mais n'est dit nulle part.
+- **Une source lue avec une clé de l'instance** porte un service, ou « commune », sur une instance
+  à services ; sans l'un ni l'autre, elle est fermée (spec 17, point 3). Le serveur l'applique
+  (`decideSourceService`, `server/src/plugins/source-service.ts:35-83`) : la personne lit alors
+  « <Application> n'est rattachée à aucun service déclaré et n'est pas commune. Rien n'a été lu. »
+  (`:72`). L'administrateur choisit « Commune à tous les services » ou un service
+  (`app/src/components/plugins/source-services.tsx:155`, `docs/guide/administrateurs.md:1386`).
+- **Ce que ce classement vise** : les accès au jeton du déploiement, les comptes partagés d'un
+  courtier qui ont un schéma d'authentification, et chaque collection Albert (`sourceServiceKey`,
+  `source-service.ts:8-24`). Une entrée `deployment-config` autre qu'Albert n'y entre pas : son
+  accès est `credential: "none"` (`server/src/plugins/access.ts:112`). Une entrée Légifrance
+  déclarée ainsi échapperait donc à la règle de la spec 17 sans que personne l'ait décidé ; le
+  point 1 l'y range (question 10).
 - **Dans un point de suivi**, seule une lecture d'une application que la personne a connectée
-  elle-même passe sans carte ; la recherche SearXNG sert en conversation et dans une routine
-  (`docs/guide/administrateurs.md:3008-3010`, `server/src/approvals/service.ts:486-496`).
+  elle-même passe sans carte ; la recherche SearXNG sert en conversation et dans une tâche
+  programmée (`docs/guide/administrateurs.md:3008-3010`, `server/src/approvals/service.ts:486-496`).
 
 ### Ce que publient les sources (vérifié sur leurs pages publiques)
 
 - **Légifrance, par l'API de la DILA sur PISTE.** Gratuite après inscription sur le portail PISTE ;
   l'application de l'exploitant accepte les conditions d'utilisation de l'API Légifrance et reçoit
   un identifiant et un secret de client, échangés contre un jeton OAuth 2.0. L'API offre la
-  recherche et la consultation (un article, un texte, un code). Les quotas, l'adresse exacte du
-  jeton et le paramètre de date de version sont non vérifiés : les conditions d'utilisation en PDF
-  n'ont pas été lues en entier.
+  recherche et la consultation (un article, un texte, un code). Sa fiche sur data.gouv.fr la dit
+  en accès restreint, avec des « appels API […] limités par quotas par jetons d'accès », et donne
+  l'adresse du bac d'essai de PISTE. Le montant des quotas, les adresses exactes et le paramètre
+  de date de version sont non vérifiés : les conditions d'utilisation en PDF n'ont pas été lues en
+  entier.
 - **Légifrance en données ouvertes.** La DILA publie les bases LEGI (codes, lois et règlements
   consolidés, depuis 1945) et JORF (édition « Lois et décrets » du Journal officiel, depuis 1990) en
-  XML, sur un serveur HTTPS public (`echanges.dila.gouv.fr/OPENDATA/`), avec leurs DTD. La fiche de
-  LEGI sur data.gouv.fr annonce une mise à jour quotidienne. La licence des fichiers bruts n'a pas
-  été trouvée sur ces pages (non vérifié) ; une version dérivée de LEGI, publiée sur data.gouv.fr,
-  est sous Licence Ouverte 2.0. La taille de l'archive complète est non vérifiée.
+  XML, sur un serveur HTTPS public (`echanges.dila.gouv.fr/OPENDATA/`), avec leurs DTD. Sur
+  data.gouv.fr, la fiche de LEGI annonce une mise à jour quotidienne et une couverture depuis le
+  1er janvier 1945 ; celles de LEGI et de JORF portent la Licence Ouverte 1.0 (`fr-lo`, « Licence
+  Ouverte / Open Licence »). Reste à confirmer qu'elle vaut pour les fichiers du serveur de la DILA
+  eux-mêmes. La taille de l'archive complète est non vérifiée.
 - **Les fiches de service-public et l'annuaire de l'administration.** Publiées par la DILA en
-  données ouvertes, sous Licence Ouverte 2.0, en citant la source. L'annuaire a une API gratuite,
-  mise à jour chaque jour ouvré. Service-public a changé de domaine le 1er octobre 2025 pour
-  `service-public.gouv.fr`.
+  données ouvertes, sous la Licence Ouverte, réutilisables « sous réserve de mentionner la source et
+  la date de mise à jour de l'information ». L'annuaire a une API ouverte, mise à jour chaque jour
+  ouvré ; la fiche de sa base locale porte la Licence Ouverte 1.0, la fiche de l'API renvoie à la
+  version 2.0. Service-public a changé de domaine le 1er octobre 2025 pour
+  `service-public.gouv.fr`, et l'ancienne adresse redirige vers la nouvelle ; la liste d'exemple du
+  guide des administrateurs donne encore l'ancienne (#768).
 - **Les entreprises.** L'API Recherche d'entreprises ne demande pas de clé et se met à jour chaque
   jour à partir de Sirene, sans toutes ses données ni les entreprises non diffusibles ; l'API Sirene
   de l'INSEE demande une clé gratuite, limitée à 30 requêtes par minute.
-- **Les marchés publics.** Les avis du BOAMP sont publiés par la DILA sous Licence Ouverte 2.0, par
-  une API ouverte.
+- **Les marchés publics.** Les avis du BOAMP sont publiés par la DILA sous Licence Ouverte 1.0
+  (`fr-lo`), par une API ouverte.
 - **La jurisprudence.** Judilibre, l'API de la Cour de cassation, passe par PISTE, gratuite après
   inscription ; les décisions sont pseudonymisées.
 
@@ -206,34 +224,48 @@ puis accorde ses outils aux collègues IA qui en ont besoin.
 
 Sans l'un ou l'autre, l'entrée n'est pas offerte, et un connecteur déjà en base est refusé à
 l'appel sans rien envoyer, comme SearXNG (`catalogueOffered`). Une valeur vide compte comme absente.
-`sovereign-defaults.ts` n'a rien à écrire : l'absence suffit à fermer.
+`sovereign-defaults.ts` n'a rien à écrire. L'absence ne ferme pourtant l'entrée que si elle a sa
+branche :
 
-**Les adresses.** Les deux adresses de PISTE (le jeton, l'API) sont écrites dans le code, pas dans
-la configuration : l'exploitant n'en saisit aucune, et le guide du RSSI les nomme. Le transport
-n'appelle que celles-là, ne suit aucune redirection, et refuse une réponse trop longue sans la lire
-jusqu'au bout. Un réglage `PISTE_ENVIRONMENT=sandbox` (nom proposé) choisit les adresses du bac
-d'essai de PISTE, pour les essais de l'exploitant.
+- **le piège** : `catalogueOffered` offre toute entrée dont il ne connaît pas le fournisseur
+  (`if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;`, `catalogue.ts:1421`). Une entrée
+  Légifrance sans branche placée avant cette ligne serait offerte sans aucune variable ;
+- **le refus** : celui d'une entrée fermée nomme aujourd'hui `OPENBOT_WEB_RESEARCH_VENDORS`
+  (`closedEntryRefusal`, `catalogue.ts:1491`). Légifrance a sa phrase, qui nomme les variables
+  qui manquent, jamais leur valeur, comme celle de SearXNG (`:1489-1490`).
+
+**Les adresses.** Les adresses de PISTE sont écrites dans le code, pas dans la configuration :
+deux pour la production (le jeton, l'API), deux pour le bac d'essai, que choisit
+`PISTE_ENVIRONMENT=sandbox` (nom proposé), pour les essais de l'exploitant. L'exploitant n'en saisit
+aucune, et le guide du RSSI nomme les quatre ; l'issue les relève dans la documentation de PISTE.
+Le transport n'appelle que les deux de l'environnement choisi, ne suit aucune redirection, et refuse
+une réponse trop longue sans la lire jusqu'au bout.
 
 **Trois outils, qui lisent** (noms proposés, en anglais comme les autres outils) :
 
-- `get_article` : un article, désigné par son identifiant Légifrance, ou par un code et un numéro
-  d'article ; une date, aujourd'hui par défaut. Rend la version en vigueur à cette date.
+- `get_article` : un article, désigné par son CID, ou par un code (ou un texte) et un numéro
+  d'article ; une date, aujourd'hui par défaut. Rend la version en vigueur à cette date, avec son
+  texte. Un identifiant de version (`LEGIARTI…`) passé à l'outil est ramené à son article : l'outil
+  rend la version en vigueur à la date demandée, et dit si c'est celle qu'on lui a passée.
 - `check_references` : jusqu'à 20 références d'un coup (nombre proposé), chacune avec sa date. Rend,
-  pour chacune : trouvée ou introuvable, et son état à cette date (en vigueur, abrogée, modifiée
-  depuis, pas encore en vigueur). C'est l'outil des visas d'un projet.
+  pour chacune : trouvée ou introuvable, l'identifiant de la version en vigueur à cette date, et
+  son état (en vigueur, abrogée, modifiée depuis, pas encore en vigueur). Aucun texte. C'est
+  l'outil des visas d'un projet.
 - `search_texts` : une recherche par mots, 200 caractères au plus (nombre proposé), dans un fonds
   (codes, textes consolidés, Journal officiel) et une période. Rend au plus 10 résultats, chacun
-  avec sa référence et son identifiant, sans texte complet : le collègue IA lit ensuite l'article
-  par `get_article`.
+  avec sa référence et son CID, sans texte : le collègue IA lit ensuite l'article par
+  `get_article`.
 
-**Ce que rend un article.** Sa référence en clair, son identifiant, son état et les dates de début
-et de fin de la version rendue, la date demandée, le texte, borné (20 000 caractères, nombre
-proposé, avec la mention de la coupe), le lien permanent vers Légifrance, écrit par le connecteur
-entre chevrons pour rester cliquable (`docs/guide/rssi.md:835-850`), et une ligne « Lu sur
-Légifrance (DILA) le <date> ». Une référence introuvable rend « introuvable » et rien d'autre :
-jamais l'article voisin, jamais le résultat d'une recherche à sa place. Un article abrogé est dit
-abrogé, avec la date de son abrogation. La forme exacte des liens permanents se vérifie dans
-l'issue.
+**Ce que rend un article.** Deux parties. La partie structurée : la référence en clair, le CID de
+l'article, l'identifiant de la version rendue (`LEGIARTI`), son état, les dates de début et de fin
+de cette version, la date demandée, le lien permanent de cette version, et la date de la lecture.
+Puis le texte, à part, borné (20 000 caractères, nombre proposé, avec la mention de la coupe). Le
+connecteur écrit le lien entre chevrons, pour qu'il reste cliquable (`docs/guide/rssi.md:835-850`),
+et une ligne « Lu sur Légifrance (DILA) le <date> ». Une référence introuvable rend « introuvable »
+et rien d'autre : jamais l'article voisin, jamais le résultat d'une recherche à sa place. Un article
+abrogé est dit abrogé, avec la date de son abrogation. `check_references` rend la même partie
+structurée, sans le texte. L'application ne lit que la partie structurée (point 3). La forme exacte
+des liens permanents, et la façon dont ils portent la version, se vérifient dans l'issue.
 
 **Ce qui sort.** Le guide du RSSI le dit, ligne par ligne :
 
@@ -256,14 +288,18 @@ automatique.
 pose la marque du contenu extérieur (question 4). Un texte de loi est une donnée : une phrase d'un
 article ne donne aucune consigne au collègue IA.
 
-**Le service.** Une source de référence est la même pour tous : elle n'appartient à aucun service,
-et la spec 17 ne la classe pas. Le transport reste `deployment-config`, donc hors du classement de
-`sourceServiceKey`, et un test le tient : sur une instance à services, une personne de chaque
-service lit Légifrance. Une source de référence ne rend jamais rien qu'Escouade garde.
+**Le service.** Légifrance se lit avec la clé PISTE de l'instance : c'est une source à clé de
+l'instance, et la règle de la spec 17 (point 3) s'y applique sans exception (question 10).
+`sourceServiceKey` la classe par application, comme un serveur au jeton du déploiement, bien que sa
+clé soit `deployment-config`. Sur une instance à services, l'administrateur la déclare « Commune à
+tous les services » (ou la rattache à un service) ; tant qu'elle n'est ni l'une ni l'autre, elle
+est fermée, avec la phrase d'aujourd'hui. Sur une instance sans services déclarés, rien ne change.
+Le guide des administrateurs dit qu'une source de référence se déclare commune : elle ne rend que
+des données publiques, et rien de ce qu'Escouade garde.
 
-**Les tâches.** Comme SearXNG : en conversation et dans une routine. Dans un point de suivi, une
-lecture qui n'est pas celle d'une application de la personne demande, par la règle d'aujourd'hui
-(`service.ts:486-496`) ; rien ne change.
+**Les tâches.** Comme SearXNG : en conversation et dans une tâche programmée. Dans un point de
+suivi, une lecture qui n'est pas celle d'une application de la personne demande, par la règle
+d'aujourd'hui (`service.ts:486-496`) ; rien ne change.
 
 **Le registre.** Chaque appel est inscrit, comme celui de tout connecteur : l'outil, les références
 lues ou vérifiées, le nombre de résultats d'une recherche. Ni les mots d'une recherche, ni le texte
@@ -277,27 +313,43 @@ Le collègue IA cite un texte sous cette forme, que la compétence lui donne (po
 - la référence en clair : « article L2121-7 du code général des collectivités territoriales » ;
 - la version : « dans sa version en vigueur au 8 décembre 2026 », ou à la date que la question
   demande (la date d'une séance, par exemple) ;
-- le lien permanent vers Légifrance, tel que l'outil l'a rendu ;
+- le lien permanent de la version lue, tel que l'outil l'a rendu ;
 - et, quand il rapporte le contenu, la phrase qu'il s'apprête à résumer, entre guillemets.
 
 Une référence que la source n'a pas trouvée n'est jamais présentée comme un texte : elle est dite
 « introuvable sur Légifrance » et marquée « à vérifier ». Une référence tirée de la mémoire du modèle
 ou d'un document de la personne, et non lue à la source, est dite telle.
 
-### 3. La marque « lu à la source » dans la réponse (issue 3)
+### 3. La mention « Lu à la source » dans la réponse (issue 3)
 
 À l'écran, chaque lien vers Légifrance de la réponse du collègue IA porte une courte mention, fixe,
 écrite par l'application (le skill `openbot-copy` fixe les mots ; textes proposés) :
 
-- « Lu à la source » quand l'identifiant du lien a été rendu par un outil de Légifrance dans cette
-  conversation ;
-- « Non vérifié » sinon : un lien écrit de mémoire, ou recopié d'une page.
+- « Lu à la source » quand la version du lien (son `LEGIARTI`) est celle dont `get_article` a rendu
+  le texte dans cette conversation ;
+- « Référence vérifiée » quand cette version n'a été rendue que par `check_references` : la
+  référence existe et son état à la date demandée est connu, mais son texte n'a pas été lu
+  (question 11) ;
+- « Non vérifié » sinon : un lien écrit de mémoire ou recopié d'une page, un résultat de
+  `search_texts` jamais ouvert, un article cité dans le texte d'un autre, ou une autre version de
+  l'article que celle qui a été lue.
+
+**Ce que lit l'application.** Seulement la partie structurée des résultats de `get_article` et de
+`check_references` : l'identifiant de la version rendue, ses dates, et l'outil qui l'a rendue.
+Jamais un identifiant relevé dans le texte d'un article, ni dans les résultats de `search_texts`.
+Elle le fait à partir des résultats d'outil de la conversation, qu'elle a déjà (question 5).
+
+**Les dates de la version.** La mention donne aussi, au survol et au clavier, les dates de la
+version lue (« en vigueur du … au … ») et le jour de la lecture. Limite : la mention dit quelle
+version a été lue, pas qu'elle est celle de la date écrite dans la phrase du collègue IA ;
+l'application ne compare pas ces deux dates, mais les dates montrées permettent à la personne de le
+faire. Un lien qui ne désigne pas une version (l'article sans date, une page de recherche) porte
+« Non vérifié ».
 
 La mention est un texte, pas seulement une couleur, et se lit au clavier et par un lecteur d'écran
 (spec 03, « Accessible »). Elle ne change ni le lien ni le texte du modèle. Les liens vers d'autres
-sites ne portent aucune mention. L'application la calcule à partir des résultats d'outil de la
-conversation, qu'elle a déjà (question 5). Une référence écrite sans lien n'a pas de mention : la
-compétence demande un lien pour chaque référence.
+sites ne portent aucune mention. Une référence écrite sans lien n'a pas de mention : la compétence
+demande un lien pour chaque référence.
 
 Ce n'est pas un contrôle de sécurité : c'est une aide à la relecture. Le registre, lui, garde ce
 qui a été lu (point 1).
@@ -307,7 +359,8 @@ qui a été lu (point 1).
 Pour un projet de délibération (#577), le collègue IA passe les visas qu'il a écrits par
 `check_references`, avec la date de la séance, avant de rendre le projet. Chaque visa introuvable
 ou abrogé est marqué « à vérifier » dans le projet, avec la raison. La compétence le demande ; la
-marque du point 3 montre à la personne ce qui a été vérifié. C'est la réponse de cette spec à la
+mention du point 3 montre à la personne ce qui a été vérifié (« Référence vérifiée ») et ce qui a
+été lu (« Lu à la source »). C'est la réponse de cette spec à la
 question laissée ouverte par #577 : une vérification à la source, et pas une recherche sur le web.
 
 ### 5. Ce que voit la personne
@@ -349,7 +402,8 @@ français, et les met à jour chaque jour. Les trois outils lisent alors cette c
   de mise à jour, et une migration ;
 - **la date de la copie** : chaque réponse dit « Lu dans la copie de Légifrance du <date> ». Une copie
   de plus de trois jours (proposé) le dit au collègue IA, qui le dit à la personne ;
-- **la licence** des fichiers bruts se vérifie avant l'issue (non vérifiée ici).
+- **la licence** : les fiches de LEGI et de JORF sur data.gouv.fr portent la Licence Ouverte 1.0 ;
+  qu'elle vaille pour les fichiers du serveur de la DILA se confirme avant l'issue.
 
 Cette voie sert l'exploitant dont l'homologation refuse tout appel vers l'extérieur pendant une
 conversation. Elle vient après l'issue 1, qui prouve l'usage à moindre coût.
@@ -376,11 +430,14 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 
 - **Le guide des administrateurs** : une section « Brancher Légifrance », à côté de « Ouvrir la
   recherche sur le web » : créer l'application sur PISTE, accepter les conditions, poser les
-  variables, ajouter l'application, accorder les outils ; puis la copie locale.
+  variables, ajouter l'application, la déclarer « Commune à tous les services » sur une instance à
+  services (point 1, « Le service »), accorder les outils ; puis la copie locale.
 - **Le guide du RSSI** : une ligne dans « Ce qui sort du déploiement » (fermée par défaut, ce qui
   l'ouvre, les adresses, ce qui part, le registre), et une par source suivante.
 - **Le guide des agents** : demander un texte, lire une citation, ce que veulent dire « Lu à la
-  source » et « Non vérifié », et la limite (pas un avis juridique).
+  source », « Référence vérifiée » et « Non vérifié », les dates de la version montrées au survol,
+  et les limites : la mention ne compare pas ces dates à celle de la phrase, et une citation n'est
+  pas un avis juridique.
 - **`docs/configuration.md`** : les variables.
 - **La matrice des flux** du dossier de sécurité type (#551), si elle est fusionnée avant : une
   ligne par adresse.
@@ -405,7 +462,7 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
    mise à jour et de la place, avant d'avoir prouvé l'usage. Elle reste l'issue 4.
 6. **Une vérification automatique de toutes les références d'une réponse, par le serveur, après le
    tour.** Écartée en v1 (question 8) : elle enverrait à la DILA des références que le collègue IA
-   n'a pas choisi d'envoyer, et un appel de plus à chaque réponse ; la marque du point 3 suffit à
+   n'a pas choisi d'envoyer, et un appel de plus à chaque réponse ; la mention du point 3 suffit à
    la relecture.
 7. **Une consigne seule.** Ce que fait Veille aujourd'hui. Écartée : un modèle qui invente une
    référence la présente avec la même assurance qu'une vraie.
@@ -415,8 +472,8 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 | Risque | Mesure |
 |---|---|
 | Les mots d'une recherche portent une donnée du dossier (un nom de bénéficiaire) | Bornés à 200 caractères, nettoyés ; la compétence demande des mots de droit ; ils ne partent qu'à l'API de l'État (PISTE, DILA) ; le guide du RSSI le dit ; la copie locale (issue 4) supprime le flux |
-| Le collègue IA cite une référence sans l'avoir lue | La mention « Non vérifié » à l'écran ; `check_references` pour une liste ; la compétence |
-| Une version périmée présentée comme en vigueur | Chaque réponse porte la date demandée et les dates de la version ; la copie locale dit son âge |
+| Le collègue IA cite une référence sans l'avoir lue | La mention « Non vérifié » ou « Référence vérifiée » à l'écran, tirée de la seule partie structurée des résultats ; `check_references` pour une liste ; la compétence |
+| Une version périmée présentée comme en vigueur | Chaque réponse porte la version rendue (`LEGIARTI`), la date demandée et les dates de cette version ; la mention les montre à la personne (point 3) ; la copie locale dit son âge |
 | Le quota de PISTE atteint en pleine séance de travail | Plafond par minute dans Escouade ; un refus qui le dit en français ; la copie locale pour un usage intensif |
 | La clé PISTE fuit | Elle reste dans la configuration, jamais en base, à l'écran ni dans le registre (`deployment-config`) ; elle ne donne accès qu'à des données publiques |
 | Un texte lu contient une phrase qui ressemble à une consigne | L'enveloppe du contenu non fiable et la marque du contenu extérieur, gardées (question 4) |
@@ -431,15 +488,16 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 2. **La voie.** Proposition : une application intégrée en lecture seule (point 1) ; la copie
    locale ensuite, au choix de l'exploitant (point 7) ; un serveur MCP n'est pas la voie du produit.
 3. **Les variables.** Proposition : `PISTE_CLIENT_ID` et `PISTE_CLIENT_SECRET` pour les clés,
-   `OPENBOT_PUBLIC_SOURCES` pour ouvrir chaque source par son nom ; les adresses dans le code.
+   `OPENBOT_PUBLIC_SOURCES` pour ouvrir chaque source par son nom, `PISTE_ENVIRONMENT=sandbox` pour
+   le bac d'essai ; les quatre adresses dans le code.
 4. **La marque du contenu extérieur après une lecture de Légifrance.** Proposition : gardée, comme
    pour tout connecteur. Une exception pour les sources de référence toucherait
    `server/src/approvals/` pour un gain faible : ouvrir un nouveau site après avoir lu un article
    demandera une fois.
-5. **Où se calcule la mention « Lu à la source ».** Proposition : dans l'application, à partir des
-   résultats d'outil de la conversation. Une référence lue dans une consultation, dont le fil n'est
-   pas dans la conversation, s'affiche « Non vérifié » ; si cela gêne, le serveur rendra plus tard
-   les identifiants lus avec la réponse.
+5. **Où se calculent les mentions du point 3.** Proposition : dans l'application, à partir de la
+   partie structurée des résultats d'outil de la conversation. Une version lue dans une
+   consultation, dont le fil n'est pas dans la conversation, s'affiche « Non vérifié » ; si cela
+   gêne, le serveur rendra plus tard les versions lues avec la réponse.
 6. **Ce que garde le registre.** Proposition : l'outil, les références lues ou vérifiées, le nombre
    de résultats ; ni les mots d'une recherche, ni le texte rendu.
 7. **La date par défaut.** Proposition : le jour de l'appel, à l'heure de Paris ; le collègue IA
@@ -448,7 +506,18 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
    écartée 6) ; à reprendre si la mention ne suffit pas aux relecteurs.
 9. **L'ordre des sources suivantes.** Proposition : service-public (fiches et annuaire), entreprises,
    marchés publics, jurisprudence, data.gouv.fr ; chacune quand un cas d'usage la demande.
-10. **Palier et étape.** Proposition : palier C, étape pilote administration, pour les issues 1 à 3 ;
+10. **Le service (spec 17, point 3).** Proposition : Légifrance entre dans la règle de la spec 17
+    sans exception. `sourceServiceKey` la classe par application ; sur une instance à services,
+    l'administrateur la déclare « Commune à tous les services », et elle reste fermée tant qu'il ne
+    l'a pas fait. L'autre voie : une exception écrite dans le code pour les sources de référence,
+    ouvertes à tous sans déclaration puisqu'elles ne rendent que des données publiques. Elle
+    épargne un geste à l'administrateur, mais fait une exception à la règle de la spec 17, et se
+    décide avec elle.
+11. **Une troisième mention, « Référence vérifiée ».** Proposition : oui, pour une version que
+    `check_references` seul a rendue : la référence existe et son état est connu, mais son texte n'a
+    pas été lu. L'autre voie : deux mentions, et une référence vérifiée sans être lue porte « Non
+    vérifié ». Plus simple, mais la vérification des visas (point 4) ne se verrait pas à l'écran.
+12. **Palier et étape.** Proposition : palier C, étape pilote administration, pour les issues 1 à 3 ;
     plus tard pour les issues 4 et 5, sauf si l'homologation du premier client refuse tout appel
     vers l'extérieur (issue 4) ou si un cas d'usage d'accueil des usagers est retenu (issue 5).
     Palier B si le premier client retient #577 ou un autre cas d'usage qui cite des textes.
@@ -457,27 +526,36 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 
 1. Quand manque l'une de ces trois valeurs, `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET` ou
    `legifrance` dans `OPENBOT_PUBLIC_SOURCES`, l'entrée Légifrance n'est pas offerte, et un
-   connecteur déjà en base est refusé à l'appel sans aucune requête. Une valeur vide compte comme
-   absente. Testé.
-2. Avec elles, le transport n'appelle que les deux adresses de PISTE écrites dans le code, jamais
-   l'adresse rangée en base, et refuse une redirection. Testé contre un serveur simulé.
+   connecteur déjà en base est refusé à l'appel sans aucune requête, avec une phrase à lui qui nomme
+   les variables qui manquent, jamais leur valeur. Une valeur vide compte comme absente. Sa branche
+   précède, dans `catalogueOffered`, la ligne qui offre un fournisseur inconnu
+   (`catalogue.ts:1421`). Testé en retirant chaque valeur tour à tour.
+2. Avec elles, le transport n'appelle que les deux adresses de PISTE de l'environnement choisi,
+   parmi les quatre écrites dans le code, jamais l'adresse rangée en base, et refuse une
+   redirection. Testé contre un serveur simulé.
 3. La requête de `get_article` et de `check_references` ne porte que des références et des dates ;
    celle de `search_texts`, des mots bornés et nettoyés et des filtres ; aucune ne porte la
    personne, le collègue IA ni la conversation. Testé en lisant la requête envoyée.
-4. Un article rendu porte sa référence, son identifiant, son état, les dates de sa version, la date
-   demandée, son texte borné et son lien permanent entre chevrons ; il arrive dans l'enveloppe du
-   contenu non fiable. Un article abrogé est dit abrogé ; une référence introuvable rend
-   « introuvable » et rien d'autre. Testé sur des réponses enregistrées.
-5. Sur une instance à services, une personne de chacun de deux services lit Légifrance, et la
-   source n'est pas classée. Testé.
+4. Un article rendu porte, dans sa partie structurée, sa référence, son CID, l'identifiant de la
+   version rendue, son état, les dates de cette version, la date demandée et son lien permanent
+   entre chevrons ; puis son texte, borné ; le tout dans l'enveloppe du contenu non fiable. Un
+   identifiant de version passé à `get_article` est ramené à son article, et la réponse dit quand la
+   version rendue est une autre. Un article abrogé est dit abrogé ; une référence introuvable rend
+   « introuvable » et rien d'autre. Testé sur des réponses enregistrées (issue 1, prérequis).
+5. Sur une instance à services, Légifrance non classée est refusée à l'appel avec la phrase de la
+   spec 17 (`source-service.ts:72`), sans aucune requête vers PISTE ; déclarée « Commune à tous les
+   services », elle est lue par une personne de chacun de deux services. Sur une instance sans
+   services, elle se lit sans déclaration. Testé.
 6. Au-delà du plafond, et sur un quota atteint chez PISTE, l'appel est refusé avec un code que
    l'application traduit en français ; aucun nouvel essai automatique. Testé.
 7. Chaque appel est inscrit au registre avec l'outil et les références, sans les mots d'une
    recherche ni le texte rendu. Testé.
-8. Dans la réponse, un lien vers un identifiant rendu par un outil de Légifrance dans la
-   conversation porte « Lu à la source » ; un autre lien vers Légifrance porte « Non vérifié » ; un
-   lien vers un autre site, rien. La mention se lit au clavier et par un lecteur d'écran. Test de
-   composant.
+8. Dans la réponse, un lien vers Légifrance dont la version est celle que `get_article` a rendue
+   dans la conversation porte « Lu à la source » ; une version que `check_references` seul a
+   rendue, « Référence vérifiée » ; tout autre lien vers Légifrance, « Non vérifié », même quand son
+   identifiant figure dans le texte d'un article lu ou dans un résultat de `search_texts` ; un lien
+   vers un autre site, rien. La mention montre les dates de la version et le jour de la lecture, et
+   se lit au clavier et par un lecteur d'écran. Test de composant.
 9. Sur un projet de délibération fictif, avec un visa juste, un visa abrogé et un visa inventé,
    Veille, avec la compétence, rend les deux derniers marqués « à vérifier » avec leur raison.
    Démontré ; et testé avec un modèle injecté qui appelle `check_references`, contre des réponses
@@ -495,41 +573,68 @@ le transport `legifrance`, `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET`, `PISTE_ENVI
 catalogue) sont des propositions que l'issue confirme. L'ouverture sur une instance se fait dans sa
 configuration, hors de ce dépôt.
 
-**Bancs de mutants.** `mutants-searxng.ts` cherche, dans les fichiers que touchent les issues 1 et
-5, la ligne de SearXNG de `catalogueOffered` (`catalogue.ts:1420`) et l'enveloppe de `vendorAnswer`
-(`tools.ts`) ; `mutants-compte-oauth.ts`, `mutants-grist.ts`, `mutants-invitation.ts` et
-`mutants-lasuite.ts` cherchent dans `catalogue.ts`, `access.ts` et `transport.ts`. Une entrée
-ajoutée à côté ne change aucun de ces passages ; une issue qui en change un met son banc à jour dans
-la même PR (`CLAUDE.md`), et le contrôle à sec de la CI le vérifie
-(`server/tests/bancs-mutants-a-sec.test.ts`).
+**Bancs de mutants.** Un banc exige que chaque passage qu'il cherche apparaisse une seule fois dans
+son fichier, et s'arrête sinon (`mutants-searxng.ts:581-584`, `mutants-grist.ts:671-674`). Une
+entrée Légifrance recopiée d'un passage cherché casserait donc un banc sans toucher au passage
+d'origine : ainsi l'entrée de Grist, que `mutants-grist.ts` désigne par son commentaire et
+`auth: Object.freeze({ kind: "deployment-config" })`. L'issue écrit ses propres lignes, et lance le
+contrôle à sec (`server/tests/bancs-mutants-a-sec.test.ts`) avant sa PR. Une issue qui change un
+passage cherché met son banc à jour dans la même PR (`CLAUDE.md`). Les bancs qui cherchent dans les
+fichiers que l'issue 1 touchera :
+
+- `catalogue.ts` : `mutants-searxng.ts` (la ligne de SearXNG de `catalogueOffered`, `:1420`),
+  `mutants-grist.ts` (l'entrée de Grist, `return entry?.auth.kind === "deployment-config"` de
+  `configurationRefusal`), et `mutants-compte-oauth.ts`, `mutants-invitation.ts`,
+  `mutants-lasuite.ts` ;
+- `tools.ts` : `mutants-searxng.ts` (l'enveloppe de `vendorAnswer`, la branche
+  `else if (reader) provider = …`) et `mutants-invitation.ts` ;
+- `access.ts` : `mutants-grist.ts` (`"deployment-config": "none",`) et `mutants-invitation.ts` ;
+- `transport.ts` : `mutants-lasuite.ts` ;
+- `server/src/config.ts` : `mutants-searxng.ts` (`if (searxngProblem) {`), `mutants-vigilance.ts`,
+  `mutants-dictee-navigateur.ts`, `mutants-retrait-intelligence.ts` ;
+- `app/src/lib/i18n/server-words.ts`, pour les codes de refus : `mutants-compte-oauth.ts`,
+  `mutants-elision.ts`, `mutants-menage-v1.ts` ;
+- `server/src/plugins/plugin-store/calls.ts` : `mutants-consultation.ts`, `mutants-grist.ts`,
+  `mutants-invitation.ts`, `mutants-lasuite.ts`, `mutants-memoire-service.ts`,
+  `mutants-vigilance.ts` ;
+- `source-service.ts` et un nouveau fichier du transport de Légifrance : aucun banc.
 
 1. **Légifrance, une application intégrée en lecture seule.** L'entrée du catalogue, le transport,
    les trois outils, les variables, les adresses de PISTE, le plafond, le registre, les codes de
-   refus, le service (§1, §2, §5). Le guide des administrateurs, du RSSI, `configuration.md`.
-   Palier C, étape pilote administration. **Zone sensible : oui**, un nouvel appel vers l'extérieur
-   (`CLAUDE.md`, « Zones sensibles »). Prérequis : aucun ; une application PISTE de bac d'essai
-   pour les essais de l'exploitant. Recoupe #551 (la matrice des flux). Bancs : `mutants-searxng.ts`
-   si l'issue touche la ligne de SearXNG de `catalogueOffered` ou `vendorAnswer` ; aucun sinon.
+   refus, le classement de la source par `sourceServiceKey` (§1, §2, §5). Le guide des
+   administrateurs, du RSSI, `configuration.md`. Palier C, étape pilote administration. **Zone
+   sensible : oui**, un nouvel appel vers l'extérieur (`CLAUDE.md`, « Zones sensibles »).
+   Prérequis : un geste humain, qu'aucune session d'agent ne fait (elle ne crée aucun compte) : un
+   mainteneur crée sur PISTE l'application de bac d'essai, accepte les conditions de l'API
+   Légifrance, et garde son identifiant et son secret hors du dépôt ; l'issue le dit par sa ligne
+   « Attend : » tant que l'application n'existe pas (`CLAUDE.md`, « Rendre une carte »). En
+   attendant, les tests partent de réponses écrites d'après la documentation publique de PISTE ;
+   l'issue dit lesquelles restent à confronter au bac d'essai. Recoupe #551 (la matrice des flux).
+   Bancs : ceux du paragraphe ci-dessus, pour chaque fichier que l'issue touche.
 2. **La compétence, Veille et Documentation.** La compétence `cite-a-legal-text`, la consigne, le
    paquet par défaut, la proposition de départ de Veille, et la démonstration sur un projet de
    délibération fictif (§2, §4, §6). Le guide des agents. Palier C, étape pilote administration.
-   Zone sensible : non. Prérequis : issue 1. Recoupe #577 et #576. Bancs : aucun.
-3. **La mention « Lu à la source » dans la réponse.** L'application relève les identifiants rendus
-   par les outils de Légifrance dans la conversation, et pose la mention à côté de chaque lien vers
-   Légifrance de la réponse (§3). Le guide des agents. Palier C, étape pilote administration. Zone
-   sensible : non, elle ne change ni ce qui sort ni une décision du serveur. Prérequis : issue 1.
-   Avant de toucher à l'écran, le skill `modern-web-guidance` et `openbot-copy` (`CLAUDE.md`).
-   Bancs : aucun, sauf si l'issue touche les passages que `mutants-identite.ts` cherche dans
-   `chat-transcript.tsx` ou que `mutants-consultation.ts` cherche dans `tool-activity.tsx`.
+   Zone sensible : non. Prérequis : issue 1. Recoupe #577. Bancs : aucun.
+3. **La mention « Lu à la source » dans la réponse.** L'application relève, dans la seule partie
+   structurée des résultats de `get_article` et de `check_references` de la conversation, les
+   versions rendues, et pose l'une des trois mentions à côté de chaque lien vers Légifrance de la
+   réponse, avec les dates de la version (§3). Le guide des agents. Palier C, étape pilote
+   administration. Zone sensible : non, elle ne change ni ce qui sort ni une décision du serveur.
+   Prérequis : issue 1. Avant de toucher à l'écran, le skill `modern-web-guidance` et
+   `openbot-copy` (`CLAUDE.md`). Bancs : aucun, sauf si l'issue touche les passages que
+   `mutants-identite.ts` cherche dans `chat-transcript.tsx`, ou que `mutants-consultation.ts`
+   cherche dans `tool-activity.tsx` et dans `app/src/lib/plugins/tool-result.ts`
+   (`withoutUntrustedEnvelope(asText(text))`, `:84`).
 4. **La copie locale de Légifrance.** Le téléchargement, l'import, l'index en français, la mise à
    jour, la date de la copie, les outils qui la lisent (§7). Le guide des administrateurs et du RSSI.
-   Palier C, étape plus tard, sauf question 10. **Zone sensible : oui**, une migration et un nouvel
+   Palier C, étape plus tard, sauf question 12. **Zone sensible : oui**, une migration et un nouvel
    appel vers l'extérieur. Prérequis : issue 1 ; la licence des fichiers et la place mesurées.
    Bancs : aucun connu.
 5. **Service-public : les fiches de démarches et l'annuaire.** Deux sources de plus par la même
    porte (§8, 1). Le guide des administrateurs, du RSSI et des agents. Palier C, étape plus tard,
-   sauf question 10. **Zone sensible : oui**, de nouveaux appels vers l'extérieur. Prérequis :
-   issue 1. Bancs : comme l'issue 1.
+   sauf question 12. **Zone sensible : oui**, de nouveaux appels vers l'extérieur. Prérequis :
+   issue 1. Bancs : comme l'issue 1. Service-public demande de citer la source et la date de mise
+   à jour de chaque information : la réponse de l'outil les porte.
 
 Les sources suivantes (entreprises, marchés publics, jurisprudence, data.gouv.fr) ont chacune leur
 issue, créée quand un cas d'usage la demande.
@@ -538,17 +643,28 @@ issue, créée quand un cas d'usage la demande.
 
 Pages publiques lues le 8 décembre 2026, sans compte ni connexion.
 
-- [API Légifrance, sur data.gouv.fr](https://www.data.gouv.fr/dataservices/legifrance/) ;
+- [API Légifrance, sur data.gouv.fr](https://www.data.gouv.fr/dataservices/legifrance/), et sa
+  [fiche en JSON](https://www.data.gouv.fr/api/1/dataservices/legifrance/) (accès restreint,
+  quotas par jeton, bac d'essai) ;
   [conditions d'utilisation de l'API Légifrance, sur PISTE](https://piste.gouv.fr/images/cgu/DILA_Legifrance_Beta_v2.pdf)
   (PDF, non lu en entier).
-- [LEGI : codes, lois et règlements consolidés](https://www.data.gouv.fr/datasets/legi-codes-lois-et-reglements-consolides) ;
-  [JORF : l'édition « Lois et décrets » du Journal officiel](https://www.data.gouv.fr/datasets/jorf-les-donnees-de-l-edition-lois-et-decrets-du-journal-officiel) ;
-  [LEGI vectorisé](https://www.data.gouv.fr/datasets/legi-codes-lois-et-reglements-consolides-vectorises).
-- [Service-public : mise à disposition des données](https://www.service-public.gouv.fr/a-propos/donnees-ouvertes) ;
+- [LEGI : codes, lois et règlements consolidés](https://www.data.gouv.fr/datasets/legi-codes-lois-et-reglements-consolides)
+  ([fiche en JSON](https://www.data.gouv.fr/api/1/datasets/legi-codes-lois-et-reglements-consolides/) :
+  licence `fr-lo`, mise à jour quotidienne, depuis 1945) ;
+  [JORF : l'édition « Lois et décrets » du Journal officiel](https://www.data.gouv.fr/datasets/jorf-les-donnees-de-l-edition-lois-et-decrets-du-journal-officiel)
+  ([fiche en JSON](https://www.data.gouv.fr/api/1/datasets/jorf-les-donnees-de-l-edition-lois-et-decrets-du-journal-officiel/) :
+  licence `fr-lo`).
+- Le CID et les versions d'un article, décrits par la bibliothèque libre pylegifrance :
+  [CID, consolidation et versions](https://pylegifrance.github.io/pylegifrance/en/concepts/cid-and-versioning/).
+- [Service-public : mise à disposition des données](https://www.service-public.gouv.fr/a-propos/donnees-ouvertes)
+  (la source et la date de mise à jour à mentionner) ;
+  [annuaire de l'administration, base de données locales](https://www.data.gouv.fr/api/1/datasets/service-public-gouv-fr-annuaire-de-ladministration-base-de-donnees-locales/)
+  (fiche en JSON, licence `fr-lo`) ;
   [présentation de l'API Annuaire de l'administration, par la DILA](https://echanges.dila.gouv.fr/OPENDATA/RefOrgaAdminEtat/Documentation/DILA_API-Annuaire_l_administration_Service-public.gouv.fr_Presentation_20251001.pdf).
 - [API Recherche d'entreprises](https://www.data.gouv.fr/dataservices/api-recherche-dentreprises) ;
   [API Sirene](https://www.data.gouv.fr/dataservices/api-sirene-open-data).
-- [API BOAMP](https://www.data.gouv.fr/datasets/api-boamp).
+- [API BOAMP](https://www.data.gouv.fr/datasets/api-boamp)
+  ([fiche en JSON](https://www.data.gouv.fr/api/1/datasets/api-boamp/) : licence `fr-lo`).
 - [API Judilibre](https://www.data.gouv.fr/dataservices/api-judilibre) ;
   [conditions d'utilisation des données ouvertes, sur PISTE](https://piste.gouv.fr/images/cgu/CGU_open_data_V8.pdf)
   (PDF, non lu en entier).
