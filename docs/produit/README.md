@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), à confirmer par Félix | hors lot (courriel), briques publiques (Tchap) |
 
 Prérequis communs :
 
@@ -181,6 +182,13 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, fait analyser Grok Bot et Dots, les deux produits dont
+  OpenBot reprenait les fonctions, et retient cinq specs pour les égaler : 18 à 22. Spec 21 écrite le
+  même jour ([#727](https://github.com/wevalue-consulting/escouade/issues/727)) : un avis par
+  courriel, qui ne porte qu'un lien, part par le relais SMTP de l'instance quand un collègue IA attend
+  la personne ; puis Tchap, où l'on reçoit ces avis, écrit à un collègue IA et décide une carte. Elle
+  passe avant les specs 19 et 20. Relue par un agent qui ne l'avait pas écrite (1 bloquant, la
+  liaison d'un compte Tchap, et 19 corrections), puis corrigée. À confirmer par Félix.
 
 ## Gabarit
 
