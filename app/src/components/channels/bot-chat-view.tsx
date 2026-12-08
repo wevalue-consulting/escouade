@@ -64,6 +64,9 @@ export function BotReasoningContent({
  * `<CopilotChatMessageView>` de l'interface le reçoit (`app/tests/images-markdown.test.tsx`).
  */
 export const BOT_MESSAGE_VIEW = {
+  userMessage: {
+    messageRenderer: { className: "conversation-person-message" },
+  },
   assistantMessage: TelemetryAssistantMessage,
   reasoningMessage: { contentView: BotReasoningContent },
 };

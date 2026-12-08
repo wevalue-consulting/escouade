@@ -98,6 +98,11 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
+Vous retrouvez le nom d'Escouade en haut de la barre latérale. La barre au-dessus de la
+conversation donne accès à ses commandes. Vos messages apparaissent dans une bulle grise,
+en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
+d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
+
 **Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
 la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
 la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler

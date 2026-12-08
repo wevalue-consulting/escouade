@@ -36,7 +36,7 @@ const { Route: Authed } = await import("@/routes/_authed");
 const originalFetch = globalThis.fetch;
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
-  // `/api/me`, que le bandeau lit aussi, ne répond pas : c'est le serveur lent de l'audit.
+  // `/api/me` ne répond pas : c'est le serveur lent de l'audit.
   globalThis.fetch = (() =>
     new Promise<Response>(() => {})) as unknown as typeof fetch;
 });
@@ -128,11 +128,12 @@ test("a slow guard shows the shell, sidebar and page in skeletons, then the page
   const frame = view.container.querySelector<HTMLElement>(
     "[data-slot=sidebar-wrapper]",
   );
-  // The app's own frame, at the app's sidebar width, with the band above it.
+  // La marque est déjà en place dans la barre latérale, sans bandeau au-dessus de la page.
   expect(frame?.style.getPropertyValue("--sidebar-width")).toBe("340px");
+  expect(view.container.querySelector("[data-slot=escouade-band]")).toBeNull();
   expect(
-    view.container.querySelector("[data-slot=escouade-band]"),
-  ).not.toBeNull();
+    frame?.querySelector("[data-slot=sidebar] [data-slot=sidebar-brand]"),
+  ).toBeTruthy();
   expect(view.container.querySelector("[data-slot=sidebar]")).not.toBeNull();
   // The page panel keeps the slot the theme lays it out by, against the sidebar.
   const panel = view.container.querySelector("[data-pending-shell]");

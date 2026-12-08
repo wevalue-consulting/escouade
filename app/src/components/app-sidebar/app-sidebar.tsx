@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
 import { useRef, useState } from "react";
 import { BrandName } from "@/components/edition/brand-name";
+import { SidebarBrand } from "@/components/layout/escouade-band";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,7 +42,6 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
-import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { useNavigationItems } from "@/lib/navigation";
@@ -268,7 +268,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               className="font-semibold text-[14px] tracking-tighter h-full leading-tight hover:bg-foreground/5 hover:text-sidebar-foreground active:bg-foreground/5 active:text-sidebar-foreground"
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
-                  <BrandName>{appConfig.brand.productName}</BrandName>
+                  <SidebarBrand />
                 </Link>
               )}
             />

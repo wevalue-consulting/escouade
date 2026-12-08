@@ -5,6 +5,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
 import { Streamdown } from "streamdown";
+import { cn } from "@/lib/utils";
 import {
   markdownComponents,
   markdownPlugins,
@@ -69,7 +70,7 @@ function ResultMarkdownRenderer(
   return (
     <div ref={ref}>
       <Streamdown
-        className={props.className}
+        className={cn("conversation-reply", props.className)}
         components={markdownComponents}
         plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}

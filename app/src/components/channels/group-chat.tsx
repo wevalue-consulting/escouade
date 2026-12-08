@@ -295,8 +295,8 @@ function GroupLine({
               {name}
             </MessageHeader>
           )}
-          <Bubble align={mine ? "end" : "start"} variant="muted">
-            <BubbleContent>
+          <Bubble align={mine ? "end" : "start"} variant="secondary">
+            <BubbleContent className="conversation-person-message">
               <span className="whitespace-pre-wrap">{message.text}</span>
             </BubbleContent>
           </Bubble>
@@ -373,6 +373,7 @@ function GroupLine({
           >
             <BubbleContent className="w-full">
               <Streamdown
+                className="conversation-reply"
                 components={markdownComponents}
                 plugins={markdownPlugins}
                 rehypePlugins={markdownRehypePlugins}

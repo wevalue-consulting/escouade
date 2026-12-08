@@ -212,6 +212,12 @@ describe("une image écrite en Markdown ne se charge pas : elle s'affiche en tex
       cleanup();
       // La page `/bot` passe sa réponse et son raisonnement par les rendus d'Escouade.
       const vue = render(page(BOT_MESSAGE_VIEW));
+      expect(
+        vue.getByText("Le résumé ?").closest(".conversation-person-message"),
+      ).toBeTruthy();
+      expect(
+        vue.container.querySelector(".conversation-reply")?.textContent,
+      ).toContain(TEXTES_ANGLAIS[0]);
       expect(images(vue.container)).toEqual({
         ...AUCUNE_IMAGE,
         textes: [...TEXTES_ANGLAIS, ...TEXTES_ANGLAIS],

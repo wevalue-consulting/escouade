@@ -25,6 +25,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { settleReactWork } from "./settle-react-work";
 
@@ -214,6 +215,24 @@ test.each([
     expect(app.router.state.location.pathname).toBe(path);
   },
 );
+
+test("sur mobile, la marque apparaît dans le volet de navigation ouvert", async () => {
+  const app = renderNarrowApp();
+  await app.view.findByRole("button", { name: "Show sidebar" });
+  expect(
+    app.view.queryByRole("link", { name: appConfig.brand.productName }),
+  ).toBeNull();
+  const sheet = await app.openSheet();
+  const home = within(sheet).getByRole("link", {
+    name: appConfig.brand.productName,
+  });
+  expect(home.getAttribute("href")).toBe("/");
+  expect(home.closest("[data-sidebar=header]")).toBeTruthy();
+  expect(home.querySelector("[data-logo=escouade]")).toBeTruthy();
+  expect(
+    within(sheet).getByRole("button", { name: /Dana Fresh/ }),
+  ).toBeTruthy();
+});
 
 test("tant qu'un enregistrement n'a pas de destination, la barre latérale n'offre pas « Teach a Bot », même là où un navigateur peut tourner", async () => {
   const app = renderNarrowApp();

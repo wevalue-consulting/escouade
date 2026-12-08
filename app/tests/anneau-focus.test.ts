@@ -239,22 +239,6 @@ describe("anneau de focus (#528)", () => {
   );
 
   /*
-   * Le bandeau bleu nuit garde le même fond en clair et en sombre ; --ring du thème clair n'y fait
-   * que 2,5:1. Le bandeau prend donc son propre anneau, lu ici dans son bloc et résolu dans chaque
-   * thème.
-   */
-  test.each(THEMES)(
-    "%s : l'anneau de focus à 3:1 sur le bandeau",
-    (_, tokens) => {
-      const band = declared(theme, ".escouade-band").get("--ring") ?? "";
-      const reference = band.match(/^var\((--[\w-]+)\)$/)?.[1];
-      const ring = reference ? hex(tokens, reference) : band;
-      expect(ring).toMatch(/^#[0-9a-f]{6}$/i);
-      expect(ratio(ring, hex(tokens, "--band"))).toBeGreaterThanOrEqual(3);
-    },
-  );
-
-  /*
    * Le contour natif est à pleine opacité de --ring : la règle de base de tous les éléments, et le
    * contour de 3 px des liens et des boutons qui n'ont pas `outline-none`. En couleurs forcées, le
    * navigateur retire l'ombre de l'anneau : un contour aux couleurs du système le remplace.

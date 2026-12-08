@@ -18,6 +18,7 @@ import {
 } from "@tabler/icons-react";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
+import { SidebarBrand, SidebarPerson } from "@/components/layout/escouade-band";
 import {
   Sidebar,
   SidebarContent,
@@ -170,8 +171,14 @@ export function AdminSidebar({
             <SidebarMenuButton
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
-                  <IconArrowLeft className="mr-2 h-4 w-4" />
-                  {t("Retour à l'application", "Back to app")}
+                  <IconArrowLeft
+                    aria-hidden="true"
+                    className="size-4 shrink-0"
+                  />
+                  <span className="sr-only">
+                    {t("Retour à l'application", "Back to app")} ·{" "}
+                  </span>
+                  <SidebarBrand />
                 </Link>
               )}
             />
@@ -225,6 +232,7 @@ export function AdminSidebar({
           </SidebarGroup>
         ))}
       </SidebarContent>
+      <SidebarPerson />
       <SidebarRail />
     </Sidebar>
   );

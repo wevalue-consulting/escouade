@@ -542,8 +542,8 @@ function Queued({
          * message sent by mistake rather than as a file waiting its turn.
          */}
         {text ? (
-          <Bubble align="end" className="opacity-60" variant="muted">
-            <BubbleContent>
+          <Bubble align="end" className="opacity-60" variant="secondary">
+            <BubbleContent className="conversation-person-message">
               {/* Shown exactly as typed, for the same reason a sent message is. */}
               <span className="whitespace-pre-wrap">{text}</span>
             </BubbleContent>
@@ -986,16 +986,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
-            A Bot's message takes the whole column, not the width of its words: block content
-            inside it — a fenced code block, a table — should span the transcript rather than
-            shrink to its own text. A person's bubble keeps fitting what they said.
+            Le texte du collègue IA dispose de sa largeur de lecture. La bulle de la personne
+            s'ajuste à la longueur de son message.
           */}
           <Bubble
             align={align}
-            variant={isUser ? "default" : "ghost"}
+            variant={isUser ? "secondary" : "ghost"}
             className={isUser ? undefined : "w-full"}
           >
-            <BubbleContent className={isUser ? undefined : "w-full"}>
+            <BubbleContent
+              className={isUser ? "conversation-person-message" : "w-full"}
+            >
               {isUser ? (
                 // A person's own message is shown exactly as they typed it. Rendering it as markdown
                 // would silently reformat what they said, and an asterisk in a sentence is not
@@ -1038,6 +1039,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                  */
                 <div ref={resultRef}>
                   <Streamdown
+                    className="conversation-reply"
                     components={markdownComponents}
                     mode={mode}
                     plugins={markdownPlugins}
