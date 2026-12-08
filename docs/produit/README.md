@@ -199,7 +199,10 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   (un bloquant : des règles tirées de la forme des identifiants, fausses pour les articles de loi ;
   elles se fondent désormais sur ce que l'API dit avoir rendu, et la mention sur le lien permanent
   rendu) ; elle est corrigée le même jour, avec les données non opposables, les consultations, les
-  prestataires des sources suivantes et les mesures nominatives du JORF. À confirmer par Félix.
+  prestataires des sources suivantes et les mesures nominatives du JORF. Une quatrième revue la dit
+  « OK » ; ses corrections (le Swagger cité, ancien, et la base du bac d'essai ; la raison de
+  `readTools` ; les relances du magasin ; le plafond) sont prises le même jour. À confirmer par
+  Félix.
 
 ## Gabarit
 

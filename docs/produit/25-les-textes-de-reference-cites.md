@@ -9,10 +9,12 @@ mainteneur, le même jour, après un relevé de ce qui distinguerait Escouade pa
 souverains : des collègues IA qui lisent le droit et les démarches à la source, et le citent de
 façon vérifiable. Le palier, l'étape et le lot ci-dessous sont des propositions, comme toute la
 spec. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`, et les numéros de ligne
-renvoient à ce commit. Les faits sur les sources publiques ont été lus sur leurs pages publiques le
+renvoient à ce commit. Sur `main` au commit `925cd50`, seul `docs/guide/administrateurs.md` a bougé
+dans les passages cités : ses lignes 2994-3011, 3008-3010 et 3291-3303 y sont 3001-3018, 3015-3017
+et 3298-3310. Les faits sur les sources publiques ont été lus sur leurs pages publiques le
 8 décembre 2026, sans compte ni connexion (« Sources consultées », en fin de spec) ; ce qui n'a pas
-pu l'être est marqué « non vérifié ». Trois revues d'agent (« à corriger », sur la PR 766) ont été
-prises en compte le même jour.
+pu l'être est marqué « non vérifié ». Trois revues d'agent « à corriger », puis une quatrième
+« OK » avec des corrections, toutes sur la PR 766, ont été prises en compte le même jour.
 
 Palier : C, ce que les agents voient chaque jour ou chaque semaine (proposé) ; B si le premier
 client retient un cas d'usage qui cite des textes, comme le projet de délibération
@@ -81,7 +83,9 @@ Objectifs :
   chacune si elle est en vigueur à une date, introuvable, ou à vérifier, avec la raison (abrogée,
   transférée, non consolidée…) : les visas d'un projet de délibération, par exemple.
 - La personne voit, dans la réponse, quelles références ont été lues à la source ou vérifiées dans
-  le sujet, lesquelles ne l'ont pas été, et la référence que la source a rendue.
+  le sujet, lesquelles ne l'ont pas été, et la référence que la source a rendue. Seule une
+  référence qui porte un lien vers Légifrance a une mention : une référence sans lien n'en a pas,
+  et c'est une limite (point 3).
 - Rien ne sort sans une variable écrite par l'exploitant. Ce qui sort est dit dans le guide du
   RSSI, et ne porte jamais la personne, le collègue IA ni la conversation.
 - Une voie où rien ne sort : une copie locale des données ouvertes de Légifrance, au choix de
@@ -196,19 +200,31 @@ Non-objectifs :
   l'API Légifrance et reçoit un identifiant et un secret de client, échangés contre un jeton OAuth
   2.0. Sa fiche sur data.gouv.fr la dit en accès restreint, avec des « appels API […] limités par
   quotas par jetons d'accès », et soumise à la Licence Ouverte 2.0, aux conditions de PISTE et à
-  celles de l'API Légifrance. Le Swagger public de l'API, auquel renvoie cette fiche, décrit le bac
-  d'essai : l'hôte `sandbox-api.piste.gouv.fr`, la base `/dila/legifrance-beta/lf-engine-app`, le
-  jeton `sandbox-oauth.piste.gouv.fr/api/oauth/token`. Les appels de lecture y sont des `POST`.
+  celles de l'API Légifrance. Le Swagger public auquel renvoie cette fiche décrit une version
+  ancienne de l'API (1.6.2.5) : dans une discussion publique sur la fiche, le 22 juillet 2025, un
+  utilisateur relève que PISTE sert la version 2.4.2. Ce Swagger donne au bac d'essai l'hôte
+  `sandbox-api.piste.gouv.fr` et la base `/dila/legifrance-beta/lf-engine-app`, plus servie :
+  le 8 décembre 2026, un appel anonyme, sans jeton, à `/list/ping` sous cette base reçoit une 404,
+  et sous `/dila/legifrance/lf-engine-app` une 400 qui demande un jeton. Cette seconde base est
+  celle du document de la DILA « Utilisation de l'API Légifrance : exemples de cas pratique »
+  (version du 17 septembre 2025, dont le dépôt de pylegifrance garde une copie), avec le jeton
+  `sandbox-oauth.piste.gouv.fr/api/oauth/token`. Pour la production, seul pylegifrance donne des
+  adresses : le jeton `oauth.piste.gouv.fr/api/oauth/token`, non vérifié, et l'API sous
+  `api.piste.gouv.fr`, avec la même base, qui répond sans jeton par la même 400. Ce que la spec
+  tire du Swagger vient donc de la version 1.6.2.5 : les appels de lecture y sont des `POST` ;
   `getArticleByCid` rend toutes les versions d'un article, chacune avec ses dates et son état ;
   `getArticleWithIdAndNum` prend l'identifiant d'un texte et un numéro d'article ; un texte
   consolidé ou un code se lit par son CID et une date (`/consult/legiPart`, `/consult/lawDecree`,
-  `/consult/code`). Les conditions d'utilisation de l'API, lues par une extraction brute de leur
-  PDF, la disent en bêta : la DILA n'y garantit aucun niveau minimal de disponibilité (IV.1), ni la
-  fiabilité des données, de leur contenu, de leur complétude ou de leur fraîcheur (VI). Des quotas
-  limitent les requêtes par seconde, par minute et par jour, et se lisent sur PISTE (IV.2). Et ces
-  données « ne sont pas opposables » : seuls les PDF signés publiés au Journal officiel le sont. La
-  fiche de LEGI le dit aussi : le droit opposable n'est authentifié que sur `legifrance.gouv.fr`. Le
-  montant des quotas et les adresses de production sont non vérifiés.
+  `/consult/code`). L'issue 1 relève les adresses, les appels, `searchedString` et la liste des
+  états sur le Swagger que sert PISTE. Les conditions d'utilisation de l'API, lues par une
+  extraction brute de leur PDF, la disent en bêta : la DILA n'y garantit aucun niveau minimal de
+  disponibilité (IV.1), ni la fiabilité des données, de leur contenu, de leur complétude ou de leur
+  fraîcheur (VI). Des quotas limitent, par seconde, par minute et par jour, soit le nombre de
+  requêtes, soit la bande passante, et se lisent sur PISTE (IV.3). Le compte PISTE est nominatif, et
+  les accès à l'API sont réservés à l'application, jamais rendus publics ni divulgués à un tiers
+  (III.3). Et ces données « ne sont pas opposables » : seuls les PDF signés publiés au Journal
+  officiel le sont. La fiche de LEGI le dit aussi : le droit opposable n'est authentifié que sur
+  `legifrance.gouv.fr`. Le montant des quotas est non vérifié.
 - **Légifrance en données ouvertes.** La DILA publie les bases LEGI (codes, lois et règlements
   consolidés, depuis 1945) et JORF (édition « Lois et décrets » du Journal officiel, depuis 1990) en
   XML, sur un serveur HTTPS public (`echanges.dila.gouv.fr/OPENDATA/`), avec leurs DTD. Sur
@@ -276,9 +292,11 @@ deux pour la production (le jeton, l'API), deux pour le bac d'essai, que choisit
 vide ou `sandbox` arrête le démarrage du serveur, avec une phrase qui le dit, comme une adresse de
 SearXNG fautive (`searxngProblem`, `server/src/config.ts:1899-1904`) : jamais la production par
 défaut sur une faute de frappe. L'exploitant ne saisit aucune adresse, et le guide du RSSI nomme les
-quatre. Celles du bac d'essai sont dans le Swagger public (« Ce que publient les sources ») ; celles
-de la production se relèvent dans l'issue. Le transport n'appelle que les deux de l'environnement
-choisi, ne suit aucune redirection, et refuse une réponse trop longue sans la lire jusqu'au bout.
+quatre. Celles que donnent aujourd'hui la DILA et pylegifrance sont dans « Ce que publient les
+sources » : seules les deux bases de l'API y ont été essayées, par un appel sans jeton. L'issue 1
+les relève sur le Swagger que sert PISTE, et les essaie sur le bac d'essai. Le transport n'appelle
+que les deux de l'environnement choisi, ne suit aucune redirection, et refuse une réponse trop
+longue sans la lire jusqu'au bout.
 
 **Trois outils, qui lisent** (noms proposés, en anglais comme les autres outils) :
 
@@ -292,7 +310,7 @@ choisi, ne suit aucune redirection, et refuse une réponse trop longue sans la l
   vigueur à la date demandée est une autre. Quand seul le JORF a l'article, l'outil rend l'article
   publié, avec sa date de publication, et le dit non consolidé : parce que l'API ne l'a trouvé que
   là, jamais d'après la forme de son identifiant.
-- `check_references` : jusqu'à 20 références d'un coup (nombre proposé), chacune un article, un
+- `check_references` : jusqu'à 15 références d'un coup (nombre proposé), chacune un article, un
   texte ou un code, avec sa date. L'outil les cherche de la même façon, LEGI d'abord, et rend pour
   chacune : trouvée ou introuvable, la version que l'API dit avoir rendue, et son état à cette
   date (« Les états »). Aucun texte. C'est l'outil des visas d'un projet, qui citent des articles
@@ -314,7 +332,7 @@ version (`ConsultTextResponse`). Les formes connues, en exemples, et pour aucune
 
 | Objet | Son CID (exemple) | Sa version rendue (exemple) | D'après |
 |---|---|---|---|
-| Un article d'un code | `LEGIARTI…`, l'identifiant de sa première version | `LEGIARTI…` | pylegifrance |
+| Un article d'un code | `LEGIARTI…` (que ce soit celui de sa première version : non vérifié) | `LEGIARTI…` | pylegifrance |
 | Un article d'une loi, d'une ordonnance, d'un décret ou d'un arrêté consolidés | `JORFARTI…`, l'identifiant de sa publication au Journal officiel | `LEGIARTI…` | pylegifrance |
 | Une loi ou un décret consolidés | `JORFTEXT…` (`JORFTEXT000033279563`) | `LEGITEXT…`, distinct du CID (`LEGITEXT000033280430`) | Swagger, `LODAListResult` |
 | Un texte ou un code lu à une date | `JORFTEXT…` pour une loi, `LEGITEXT…` pour un code | un identifiant daté (`LEGITEXT000006070994_01-08-2016`) | Swagger, `ConsultTextResponse` ; pylegifrance |
@@ -350,10 +368,10 @@ l'API ne part. En particulier jamais `searchedString`, que `/consult/legiPart`,
 personne.
 
 **Les états.** L'API connaît dix-sept états juridiques (l'énumération de ses filtres, dans le
-Swagger) ; pylegifrance en cite deux autres, `VIGUEUR_AVEC_TERME` et `VIGUEUR_DIFFEREE`. L'outil
-prend la version que l'API rend pour la date demandée : celle dont les dates couvrent cette date,
-sinon la dernière avant elle. Il en tire un seul résultat, par une table fermée (proposée ; le sens
-de chaque état se vérifie dans l'issue, avec le lexique de l'API), dans cet ordre :
+Swagger 1.6.2.5) ; pylegifrance en cite deux autres, `VIGUEUR_AVEC_TERME` et `VIGUEUR_DIFFEREE`.
+L'outil prend la version que l'API rend pour la date demandée : celle dont les dates couvrent cette
+date, sinon la dernière avant elle. Il en tire un seul résultat, par une table fermée (proposée ;
+le sens de chaque état se vérifie dans l'issue, avec le lexique de l'API), dans cet ordre :
 
 1. **non consolidé** : l'API n'a trouvé l'objet que dans le JORF. L'outil dit sa date de
    publication et « état non suivi par Légifrance » ;
@@ -404,10 +422,17 @@ ajuster aux quotas de PISTE quand ils seront lus). Il compte les requêtes envoy
 appels d'outil. Une référence en coûte au plus trois (proposé : trouver l'article, lire ses
 versions dans LEGI, puis le JORF si LEGI n'a rien), et la relecture de la liste des codes une : un
 appel réserve ce maximum avant sa première requête, et il est refusé en entier s'il dépasserait le
-plafond. Les quotas de PISTE se comptent par seconde, par minute et par jour : le plafond suit
-celui de la minute, et l'issue dit ce qu'elle fait des deux autres. Un quota atteint chez PISTE
-rend au collègue IA un refus qui le dit, et à la personne une phrase en français ; aucun nouvel
-essai automatique.
+plafond. Un appel plein de `check_references` réserve donc 15 × 3 + 1 = 46 requêtes : il tient
+dans le plafond, mais deux ne tiennent pas dans la même minute. Les quotas de PISTE se comptent par
+seconde, par minute et par jour, en requêtes ou en bande passante : le plafond suit celui de la
+minute en requêtes, et l'issue dit ce qu'elle fait des autres. Un quota atteint chez PISTE rend au
+collègue IA un refus qui le dit, et à la personne une phrase en français ; aucun nouvel essai
+automatique. Or le magasin relance aujourd'hui deux fois une lecture qui reçoit un 429, un 5xx ou
+une réponse qui dit « rate limit » (`withReadRetries`,
+`server/src/plugins/plugin-store/calls.ts:1379-1382`, `server/src/plugins/transient.ts`) : le
+refus pour quota, comme celui du plafond, est donc rendu comme une réponse en erreur marquée
+`definitive`, que le magasin ne relance pas, jamais comme une erreur levée. Une panne passagère de
+PISTE reste relancée, et chaque nouvel essai compte dans le plafond.
 
 **Le contenu extérieur.** La réponse arrive dans l'enveloppe de tout connecteur (`vendorAnswer`) et
 pose la marque du contenu extérieur (question 4). Un texte de loi est une donnée : une phrase d'un
@@ -601,7 +626,9 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 - **Le guide des administrateurs** : une section « Brancher Légifrance », à côté de « Ouvrir la
   recherche sur le web » : créer l'application sur PISTE, accepter les conditions, poser les
   variables, ajouter l'application, la déclarer « Commune à tous les services » sur une instance à
-  services (point 1, « Le service »), accorder les outils ; puis la copie locale.
+  services (point 1, « Le service »), accorder les outils ; puis la copie locale. Le compte PISTE
+  est nominatif, et ses accès ne se divulguent à aucun tiers (conditions de l'API, III.3) : chaque
+  exploitant crée sa propre application, qui ne passe pas d'un exploitant à l'autre.
 - **Le guide du RSSI** : une ligne dans « Ce qui sort du déploiement » (fermée par défaut, ce qui
   l'ouvre, les adresses, les deux destinataires, PISTE que gère l'AIFE et la DILA, ce qui part
   champ par champ, le registre), et une par source suivante.
@@ -646,7 +673,7 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
 | Risque | Mesure |
 |---|---|
 | Les mots d'une recherche portent une donnée du dossier (un nom de bénéficiaire) | Bornés à 200 caractères, nettoyés ; la compétence demande des mots de droit ; ils ne partent qu'à l'API de l'État (PISTE, DILA) ; le guide du RSSI le dit ; la copie locale (issue 4) supprime le flux |
-| Le collègue IA cite une référence sans l'avoir lue | La mention « Non vérifié » ou « Référence vérifiée » à l'écran, tirée de la seule partie structurée des résultats ; la mention nomme la référence lue, que la personne compare au texte du lien ; `check_references` pour une liste ; la compétence |
+| Le collègue IA cite une référence sans l'avoir lue | La mention « Non vérifié » ou « Référence vérifiée » à l'écran, tirée de la seule partie structurée des résultats ; la mention nomme la référence lue, que la personne compare au texte du lien ; `check_references` pour une liste ; la compétence. Limite : une référence écrite sans lien, cas probable d'une référence inventée, n'a aucune mention ; la compétence demande un lien pour chaque référence, et le guide des agents dit qu'une référence sans mention n'a pas été vérifiée |
 | Des données non opposables, sans garantie de fraîcheur, de complétude ni de disponibilité (API en bêta) | La mention dit « lu », pas « opposable » ; le guide des agents renvoie au PDF signé du Journal officiel pour ce qui doit faire foi ; la date de la lecture est montrée ; une API indisponible rend un refus qui le dit, jamais une réponse de mémoire |
 | La copie locale, ou une recherche dans le JORF, rend des mesures nominatives cherchables par nom | Exclues de la copie à l'import, par leur nature (point 7) ; la liste des natures relue avec la fiche ; `search_texts` les exclut aussi de ses filtres si l'API le permet (à vérifier dans l'issue 1) ; la compétence ne met aucun nom dans une recherche |
 | Un champ d'outil emporte la demande de la personne vers PISTE | Chaque champ de `get_article` et de `check_references` a sa forme, vérifiée avant l'envoi ; `searchedString` ne part jamais ; le guide du RSSI nomme les champs |
@@ -699,16 +726,24 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
     montre la référence lue, et la personne compare (point 3). Comparer au texte libre d'un lien ou
     d'une phrase (« art. L. 2121-7 », « l'article 7 de la loi ») donnerait de faux écarts ; à
     reprendre si les relecteurs le demandent.
-13. **Un spécialiste consulté.** Une consultation admet une lecture revue (`luEnConsultation`,
-    `server/src/agents/consultation.ts:88-97`), mais ferme par leur nom les outils de recherche sur
-    le web, sur une décision de Félix du 4 décembre 2026 : une requête écrite après un contenu tiers
-    partirait vers les moteurs (`consultation.ts:25-29`). L'entrée Légifrance déclare ses trois
-    outils dans `readTools`, sans quoi le catalogue les classerait en écritures
-    (`catalogue.ts:1645`). Proposition : `get_article` et `check_references` admis en consultation,
-    puisque leurs champs ont une forme fixe ; `search_texts`, qui envoie des mots libres, fermé par
-    son nom comme la recherche sur le web. L'autre voie : les trois fermés, plus simple, mais un
-    spécialiste consulté ne pourrait plus vérifier un visa. La proposition prolonge une décision de
-    Félix, et se confirme avec elle.
+13. **Un spécialiste consulté.** Une consultation admet une lecture revue, hors des entrées de
+    recherche sur le web (`luEnConsultation`, `server/src/agents/consultation.ts:88-97`). Celles-ci
+    sont fermées entières, par leur clé dans `RESEARCH_TOOLS` (`rechercheSurLeWeb`, `:79-82`), et
+    non outil par outil, sur une décision de Félix du 4 décembre 2026 : une requête écrite après un
+    contenu tiers partirait vers les moteurs (`:25-29`). L'entrée Légifrance nomme ses trois outils
+    dans `readTools`. Sans cette liste, ils resteraient des lectures, puisqu'ils sont annoncés, hors
+    de `writeTools` et sans effet enregistré (`catalogue.ts:1652-1655`), mais aucun ne serait une
+    lecture revue (`reviewedRead`, `catalogue.ts:1726-1734`). Or, pour une
+    entrée à clé de l'exploitant, `reviewedRead` décide deux choses : la consultation, et les
+    propositions de départ du paquet (`examples/service-public/agents.yaml:13-16`,
+    `server/src/accueil/propositions.ts:105-110`) ; sans elle, la proposition de Veille (issue 2)
+    serait écartée au démarrage. Proposition : `get_article` et `check_references` admis en
+    consultation, puisque leurs champs ont une forme fixe ; `search_texts`, qui envoie des mots
+    libres, fermé seul, par une règle propre à cet outil dans `consultation.ts`. Pas par
+    `RESEARCH_TOOLS` : y ajouter `legifrance` fermerait les trois outils, et ferait de l'entrée un
+    fournisseur de recherche sur le web (`shared/research.ts`). L'autre voie : les trois fermés,
+    plus simple, mais un spécialiste consulté ne pourrait plus vérifier un visa. La proposition
+    prolonge une décision de Félix, et se confirme avec elle.
 14. **Palier et étape.** Proposition : palier C, étape pilote administration, pour les issues 1
     à 3 ; plus tard pour les issues 4 et 5, sauf si l'homologation du premier client refuse tout
     appel vers l'extérieur (issue 4) ou si un cas d'usage d'accueil des usagers est retenu
@@ -751,7 +786,8 @@ Une source ne s'ajoute que quand un cas d'usage la demande, et chacune est son i
    services, elle se lit sans déclaration. Testé.
 6. Au-delà du plafond, compté en requêtes vers PISTE, et sur un quota atteint chez PISTE, l'appel
    est refusé avec un code que l'application traduit en français ; aucun nouvel essai automatique.
-   Testé.
+   Le refus est marqué `definitive`. Le test passe par l'appel du magasin, où vivent les relances :
+   il compte une seule requête vers PISTE sur un quota atteint, et aucune au-delà du plafond. Testé.
 7. Chaque appel est inscrit au registre avec l'outil et les références, sans les mots d'une
    recherche ni le texte rendu. Testé.
 8. Dans la réponse, un lien vers Légifrance dont l'adresse est le lien permanent d'une version
@@ -812,8 +848,7 @@ fichiers que l'issue 1 touchera :
 - `app/src/components/audit/audit-cells.tsx`, si le registre affiche les références lues :
   `mutants-compte-oauth.ts`, `mutants-consultation.ts` ;
 - `server/src/agents/consultation.ts`, pour la règle des consultations (question 13) :
-  `mutants-consultation.ts` ; `shared/research.ts`, si la liste des outils fermés y vit :
-  `mutants-searxng.ts` ;
+  `mutants-consultation.ts`. La règle n'ajoute rien à `RESEARCH_TOOLS` (`shared/research.ts`) ;
 - `server/src/plugins/searxng.ts`, si l'issue en extrait le nettoyage des mots :
   `mutants-searxng.ts` ;
 - `docs/guide/administrateurs.md` : `mutants-compte-oauth.ts` (`## Brancher Google Drive`) ;
@@ -822,7 +857,9 @@ fichiers que l'issue 1 touchera :
 1. **Légifrance, une application intégrée en lecture seule.** L'entrée du catalogue, le transport,
    les trois outils, les variables, les adresses de PISTE, le plafond, le registre, les codes de
    refus, le classement de la source par `sourceServiceKey`, la règle des consultations
-   (question 13), la vérification de la table des identifiants (§1, §2, §5). Le guide des
+   (question 13), la vérification de la table des identifiants (§1, §2, §5), et les adresses, les
+   appels, `searchedString` et la liste des états relevés sur le Swagger que sert PISTE, celui de
+   data.gouv.fr étant ancien (« Ce que publient les sources »). Le guide des
    administrateurs, du RSSI, `configuration.md`. Palier C, étape pilote administration. **Zone
    sensible : oui**, un nouvel appel vers l'extérieur (`CLAUDE.md`, « Zones sensibles »).
    Prérequis : un geste humain, qu'aucune session d'agent ne fait (elle ne crée aucun compte) : un
@@ -853,8 +890,10 @@ fichiers que l'issue 1 touchera :
    jour, la date de la copie, les outils qui la lisent (§7). Le guide des administrateurs et du RSSI.
    Palier C, étape plus tard, sauf question 14. **Zone sensible : oui**, une migration et un nouvel
    appel vers l'extérieur. Prérequis : issue 1 ; la licence des fichiers et la place mesurées ;
-   la liste des natures nominatives exclues à l'import (§7).
-   Bancs : aucun connu.
+   la liste des natures nominatives exclues à l'import (§7). Bancs : comme l'issue 1, pour les
+   fichiers qu'elle touche : `catalogue.ts` (l'entrée offerte sans clé PISTE, « Terminé quand »
+   10), `server-words.ts` (le refus d'une copie pas encore importée) et le guide des
+   administrateurs.
 5. **Service-public : les fiches de démarches et l'annuaire.** Deux sources de plus par la même
    porte (§8, 1). Le guide des administrateurs, du RSSI et des agents. Palier C, étape plus tard,
    sauf question 14. **Zone sensible : oui**, de nouveaux appels vers l'extérieur. Prérequis :
@@ -874,12 +913,23 @@ Pages publiques lues le 8 décembre 2026, sans compte ni connexion.
   [fiche en JSON](https://www.data.gouv.fr/api/1/dataservices/legifrance/) (accès restreint,
   quotas par jeton, Licence Ouverte 2.0, bac d'essai) ;
   [Swagger public de l'API Légifrance](https://raw.githubusercontent.com/betagouv/api_gouv_swaggers/main/swaggers/api-legifrance-v2.json),
-  auquel renvoie la fiche (adresses du bac d'essai, appels, champs, états juridiques) ;
+  auquel renvoie la fiche, en version 1.6.2.5 (appels, champs, états juridiques ; sa base du bac
+  d'essai n'est plus servie) ;
+  [discussions de la fiche](https://www.data.gouv.fr/dataservices/legifrance/discussions) (celle
+  du 22 juillet 2025 : PISTE sert la version 2.4.2) ;
   [page d'accueil de PISTE](https://piste.gouv.fr/) (« Gérée par l'Agence pour l'informatique
   financière de l'Etat ») ;
   [conditions d'utilisation de l'API Légifrance, sur PISTE](https://piste.gouv.fr/images/cgu/DILA_Legifrance_Beta_v2.pdf)
-  (PDF, lu par une extraction brute de son texte : bêta, disponibilité, quotas, données non
-  opposables).
+  (PDF, lu par une extraction brute de son texte : compte nominatif, bêta, disponibilité, quotas,
+  données non opposables).
+- Les adresses de PISTE : le document de la DILA « Utilisation de l'API Légifrance : exemples de
+  cas pratique », d'après
+  [sa copie dans le dépôt de pylegifrance](https://github.com/pylegifrance/pylegifrance/blob/main/docs/raw/legifrance/exemples-d-utilisation-de-l-api.md)
+  (bac d'essai) ;
+  [`pylegifrance/config.py`](https://github.com/pylegifrance/pylegifrance/blob/main/pylegifrance/config.py)
+  (production, d'une bibliothèque tierce) ; quatre appels anonymes, sans jeton, à `/list/ping` sous
+  les deux bases, au bac d'essai et en production (404 sous `legifrance-beta`, 400 qui demande un
+  jeton sous `legifrance`).
 - [LEGI : codes, lois et règlements consolidés](https://www.data.gouv.fr/datasets/legi-codes-lois-et-reglements-consolides)
   ([fiche en JSON](https://www.data.gouv.fr/api/1/datasets/legi-codes-lois-et-reglements-consolides/) :
   licence `fr-lo`, mise à jour quotidienne, depuis 1945) ;
