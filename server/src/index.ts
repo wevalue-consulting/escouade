@@ -1,4 +1,5 @@
 import "./sovereign-defaults";
+import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import {
   DEFAULT_PRODUCT_NAME,
@@ -83,6 +84,7 @@ import {
 } from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
 import { createQuestionAuthority } from "./approvals/question-authority";
+import { createApprovalQuestions } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
@@ -132,12 +134,21 @@ import {
   createChannelEventHub,
   startChannelActivityListener,
 } from "./channels/events";
+import { createFileDAttente, forgetTurn } from "./channels/file-d-attente";
+import {
+  answersFromQueue,
+  channelBotOf,
+  createFileServeur,
+  queueTurn,
+  SERVER_DRAIN_EVERY_MS,
+} from "./channels/file-d-attente-serveur";
 import {
   createGroupConversations,
   createGroupStore,
   type GroupBot,
   purgeSettledGroupTurns,
 } from "./channels/group";
+import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
@@ -212,8 +223,6 @@ import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
 import { createMemoryDefaults } from "./memory/defaults";
-import { initializeGroupServices } from "./channels/group-service";
-import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { createMemoryIngestion } from "./memory/ingestion";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
@@ -248,6 +257,7 @@ import { useRoutineTools } from "./plugins/builtin-routines";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
+import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
@@ -1757,6 +1767,27 @@ const modelChoices = createModelChoices({
   catalogue: modelCatalogue,
 });
 
+/**
+ * Escouade (#427) : la file des messages écrits pendant un tour, gardée en base, servie par
+ * `/api/channels/:id/queue`. Une exécution en cours dans ce processus se lit sur le verrou des
+ * tours du serveur et dans le store du runtime pour un run du navigateur ; la base garde l'état
+ * « travaille » de chaque fil pour les autres réplicas et entre deux exécutions.
+ */
+const runsInThisProcess = (threadId: string) =>
+  durableRunner.locks.blocks(threadId, "") ||
+  ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
+const fileDAttente = createFileDAttente({
+  database,
+  running: runsInThisProcess,
+  // Un run fini est dans la mémoire du runner avant que son instantané soit écrit en base.
+  inMemory: (threadId, messageId) =>
+    durableRunner
+      .peekThread(threadId)
+      ?.messages.some(
+        (message) => (message as { id?: unknown }).id === messageId,
+      ) === true,
+});
+
 /*
  * Escouade (#181) : pas de courtier `host-access`. Il servait les dossiers de l'ordinateur à
  * l'application de bureau d'OpenBot, qu'Escouade ne livre pas : il n'est plus construit, ses routes
@@ -2409,8 +2440,11 @@ const copilotRuntime = mountCopilotRuntime(
     productTelemetry,
     runner: durableRunner,
     decisionWaits: createDecisionWaits(database),
+    // Escouade (#427) : sous le nom du run qui tient le verrou, pour que sa fin ne retire que lui.
     onRunBusy: (input) => {
-      void channelStore.signalBusy(input.threadId, input.busy).catch(() => {});
+      void channelStore
+        .signalBusy(input.threadId, input.busy, `execution:${input.runId}`)
+        .catch(() => {});
     },
   },
 );
@@ -2703,7 +2737,11 @@ const deliveryRouter = createDeliveryRouter({
       { text: input.text, agentId: null, at: new Date() },
       { id: `delivery-input:${input.runId}` },
     );
-    await channelStore.signalBusy(input.threadId, true);
+    await channelStore.signalBusy(
+      input.threadId,
+      true,
+      `livraison:${input.runId}`,
+    );
     try {
       const result = await approvalContinuationRunner({
         ownerUserId: input.ownerUserId,
@@ -2730,7 +2768,11 @@ const deliveryRouter = createDeliveryRouter({
         );
       return result;
     } finally {
-      await channelStore.signalBusy(input.threadId, false);
+      await channelStore.signalBusy(
+        input.threadId,
+        false,
+        `livraison:${input.runId}`,
+      );
     }
   },
   audit: (event) =>
@@ -2753,6 +2795,44 @@ const deliveryRouter = createDeliveryRouter({
 deliveryNotifications = (scope, input) => deliveryRouter.notify(scope, input);
 
 /*
+ * Escouade (#427) : les messages écrits pendant un tour que personne n'a pris partent 30 secondes
+ * après la fin du tour, en un seul tour de la personne, par la porte d'admission des tours sans
+ * navigateur, comme un message arrivé par la messagerie ci-dessus. Voir file-d-attente-serveur.ts.
+ */
+const queueQuestions = createApprovalQuestions(
+  database,
+  authoriseQuestion,
+  config.services,
+);
+const fileServeur = createFileServeur({
+  database,
+  file: fileDAttente,
+  running: runsInThisProcess,
+  agentOf: channelBotOf(database),
+  ...answersFromQueue(queueQuestions),
+  runTurn: queueTurn({
+    channels: channelStore,
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
+    actorFor,
+    runner: approvalContinuationRunner,
+  }),
+  // Escouade (#645) : rien ne part au nom d'une personne écartée.
+  ecart: ecartDeLaPersonne,
+});
+// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
+const queueStop = new AbortController();
+const queueSweep = repeatAfterEach(async () => {
+  await fileServeur.pass(queueStop.signal).catch((error) =>
+    console.error(
+      JSON.stringify({
+        type: "queue-sweep-failed",
+        error: error instanceof Error ? error.name : "UnknownError",
+      }),
+    ),
+  );
+}, SERVER_DRAIN_EVERY_MS);
+
+/*
  * Started work: an item a check-in raised, started by the person, runs as a task in a conversation
  * of its own with the item's Bot, as the person's own turn through the approval continuation runner,
  * so every send or change meets the approval gate. See tasks/runner.ts.
@@ -2768,6 +2848,8 @@ const taskRunner = createTaskRunner({
   scopeFor: deliveryScopeFor,
   runTask: createTaskTurn({
     channels: channelStore,
+    // Escouade (#427) : un essai refusé par le verrou retire son tour de la file des messages.
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
     actorFor,
     runTurn: approvalContinuationRunner,
     // Escouade (#603) : la ligne d'une tâche dont le tour a été arrêté.
@@ -3427,6 +3509,7 @@ const app = createApp(
     },
     models: modelCatalogue,
     modelChoices,
+    fileDAttente,
     // The checklist onboarding ends on. Facts and verdicts about this configuration, never values.
     setup: createSetupSources({
       productName: tenantPackage.productName,
@@ -3492,6 +3575,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     approvalResumeReaper.stop();
     personResponseSweep.stop();
     groupSweep.stop();
+    queueSweep.stop();
+    queueStop.abort();
     groupTurnReaper.stop();
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();

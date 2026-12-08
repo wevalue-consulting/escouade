@@ -120,6 +120,8 @@ export type ChannelActivityEvent = {
    * held is ignored. See `newerWork`.
    */
   workAt?: string;
+  /** Escouade (#427) : la file des messages en attente de cette personne a changé. */
+  queue?: true;
 };
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -332,6 +334,8 @@ export function useChannelEvents() {
         // Recover events missed while the socket was disconnected.
         void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
         void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+        // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
+        void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
       };
 
       socket.onmessage = (message) => {
@@ -345,10 +349,23 @@ export function useChannelEvents() {
           void queryClient.invalidateQueries({
             queryKey: channelKeys.details(),
           });
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.queues(),
+          });
           return;
         }
 
         const activity = parsed;
+        /*
+         * Escouade (#427) : la file de la personne a changé, sur cet onglet, un autre ou un autre
+         * appareil. Un signal sans contenu : la file est relue, et rien d'autre ne bouge. Un tour qui
+         * commence ou finit change aussi ce que la file dit du travail en cours.
+         */
+        if (activity.queue || activity.busy !== undefined)
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.queue(activity.channelId),
+          });
+        if (activity.queue) return;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
           queryKey: ["groups", activity.channelId],

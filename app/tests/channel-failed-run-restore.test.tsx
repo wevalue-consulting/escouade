@@ -3,6 +3,7 @@ import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TAB_TURN_HEARTBEAT_MS } from "@openbot/shared/file-d-attente";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -63,6 +64,10 @@ let recorded = new Map<string, unknown[]>();
 /** The thread's stored messages: what was said, and nothing about how a run ended. */
 let stored = new Map<string, Message[]>();
 let stopRequests: string[] = [];
+/** Escouade (#427) : les battements reçus, par conversation (`/queue/alive`). */
+let beatsHeard: string[] = [];
+/** Escouade (#427) : les signaux du tour reçus, dans l'ordre, avec le nom du tour qu'ils disent. */
+let turnSignalsHeard: { said: string; turn: unknown }[] = [];
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
@@ -253,8 +258,28 @@ beforeAll(() => {
         ]);
         return NativeResponse.json({ stopped: true });
       }
-      if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
+      if (/\/api\/channels\/[^/]+\/busy$/.test(url.pathname)) {
+        const body = (await request().json()) as {
+          busy: boolean;
+          turn?: unknown;
+        };
+        turnSignalsHeard.push({
+          said: body.busy ? "travaille" : "a fini",
+          turn: body.turn,
+        });
         return new NativeResponse(null, { status: 204 });
+      }
+      if (/\/api\/channels\/[^/]+\/activity$/.test(url.pathname))
+        return new NativeResponse(null, { status: 204 });
+      const beat = url.pathname.match(
+        /^\/api\/channels\/([^/]+)\/queue\/alive$/,
+      );
+      if (beat) {
+        beatsHeard.push(decodeURIComponent(beat[1] ?? ""));
+        const body = (await request().json()) as { turn?: unknown };
+        turnSignalsHeard.push({ said: "bat", turn: body.turn });
+        return new NativeResponse(null, { status: 204 });
+      }
       if (url.pathname === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
       const thread = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
@@ -278,6 +303,8 @@ afterEach(() => {
   recorded = new Map();
   stored = new Map();
   stopRequests = [];
+  beatsHeard = [];
+  turnSignalsHeard = [];
   stalled = null;
   stepsRun = 0;
 });
@@ -464,4 +491,50 @@ test("a run refused because the conversation could not be read back (#242) says 
   // The words go back in the box, to send again once the base answers.
   const box = live.getByRole("textbox", { name: "Message" });
   await waitFor(() => expect(box.textContent).toBe("Summarise my inbox"));
+});
+
+test("Escouade (#427) : a turn in flight beats every 30 seconds, so the server knows it is still working, and the beat stops with the turn", async () => {
+  // The interval the turn opens, caught as it is opened; its beat is played rather than waited for.
+  const beats: { run: () => void; handle: unknown }[] = [];
+  const cleared: unknown[] = [];
+  const realSetInterval = globalThis.setInterval;
+  const realClearInterval = globalThis.clearInterval;
+  globalThis.setInterval = ((run: () => void, ms?: number) => {
+    const handle = realSetInterval(run, ms);
+    if (ms === TAB_TURN_HEARTBEAT_MS) beats.push({ run, handle });
+    return handle;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((
+    handle?: Parameters<typeof clearInterval>[0],
+  ) => {
+    if (beats.some((beat) => beat.handle === handle)) cleared.push(handle);
+    realClearInterval(handle);
+  }) as typeof clearInterval;
+  try {
+    plans = [{ kind: "stalls", text: "Reading your inbox" }];
+    const live = open();
+    const user = await send(live, "Summarise my inbox");
+    await live.findByText("Reading your inbox");
+    expect(beats).toHaveLength(1);
+    beats[0]?.run();
+    await waitFor(() => expect(beatsHeard).toEqual([channel.id]));
+    expect(cleared).toEqual([]);
+    await user.click(await live.findByRole("button", { name: "Stop the Bot" }));
+    // The turn is over: a closed tab would have gone quiet the same way, and the server stops waiting.
+    await waitFor(() => expect(cleared).toEqual([beats[0]?.handle]));
+    // « Travaille », the beat and « a fini » reach the server in that order, under one turn's name.
+    await waitFor(() =>
+      expect(turnSignalsHeard.map((signal) => signal.said)).toEqual([
+        "travaille",
+        "bat",
+        "a fini",
+      ]),
+    );
+    const named = new Set(turnSignalsHeard.map((signal) => signal.turn));
+    expect(named.size).toBe(1);
+    expect([...named][0]).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+  } finally {
+    globalThis.setInterval = realSetInterval;
+    globalThis.clearInterval = realClearInterval;
+  }
 });

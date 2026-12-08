@@ -1,3 +1,4 @@
+import type { QueueWire } from "@openbot/shared/file-d-attente";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -114,7 +115,45 @@ export const channelKeys = {
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
+  /** Escouade (#427) : les messages qui attendent la fin du tour, gardés sur le serveur. */
+  queue: (channelId: string) => ["channels", "queue", channelId] as const,
+  /** Toutes les files, à relire ensemble au retour de la WebSocket. */
+  queues: () => ["channels", "queue"] as const,
 };
+
+/**
+ * Escouade (#427) : tant que le serveur sait un tour en cours, la file est relue à ce rythme. Le
+ * tour d'un onglet fermé ou rechargé cesse de tenir la file sans évènement (sa fenêtre passe), et
+ * l'onglet qui attendait doit le voir avant que le serveur ne prenne la file à sa place, 30 secondes
+ * plus tard.
+ */
+export const QUEUE_REREAD_WHILE_WORKING_MS = 15_000;
+
+/**
+ * Escouade (#427) : la file de la personne dans cette conversation, et si le serveur la sait au
+ * travail. Relue quand la WebSocket des conversations dit que la file a changé, qu'un tour a
+ * commencé ou fini, ou qu'elle s'est reconnectée (`use-channel-events.ts`), et régulièrement tant
+ * qu'un tour est en cours.
+ */
+export function channelQueueQueryOptions(channelId: string) {
+  return queryOptions({
+    queryKey: channelKeys.queue(channelId),
+    refetchInterval: (query) =>
+      query.state.data?.working ? QUEUE_REREAD_WHILE_WORKING_MS : false,
+    queryFn: async (): Promise<QueueWire> => {
+      const response = await client(
+        `/api/channels/${encodeURIComponent(channelId)}/queue`,
+        {
+          fallback: t(
+            "Les messages en attente n'ont pas pu être chargés.",
+            "Couldn't load the messages waiting to be sent.",
+          ),
+        },
+      );
+      return (await response.json()) as QueueWire;
+    },
+  });
+}
 
 /** One page of channels, and where the next one starts. */
 export type ChannelPage = {

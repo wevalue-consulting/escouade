@@ -1,3 +1,4 @@
+import { TAB_TURN_WINDOW_MS } from "@openbot/shared/file-d-attente";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { isStarterTourAgent } from "@openbot/shared/starter-tour";
@@ -41,6 +42,7 @@ import {
   type ChannelActivityEvent,
   type ChannelEventHub,
 } from "./events";
+import { recordTurnState, tabTurnKey } from "./file-d-attente";
 import {
   GroupRefusedError,
   groupServiceScope,
@@ -281,8 +283,12 @@ export type ChannelStore = {
    * the scratch thread a handoff answers in — resolves to nothing and signals nowhere, which is
    * the point of a scratch thread. Announced, never written: `busy` is a moment, not a fact about
    * the channel, and a missed one costs a dot until the next real event rather than any data.
+   *
+   * Escouade (#427) : sauf pour la file des messages, qui garde en base les tours en cours de ce fil,
+   * chacun sous son nom, `turn` (`recordTurnState`). Un tour ne retire que le sien : nommer le tour
+   * qui commence et celui qui finit du même nom, et deux tours différents de noms différents.
    */
-  signalBusy(threadId: string, busy: boolean): Promise<void>;
+  signalBusy(threadId: string, busy: boolean, turn: string): Promise<void>;
   /**
    * The same signal, from a person's own run, by the channel they are in.
    *
@@ -296,6 +302,8 @@ export type ChannelStore = {
     actor: AgentActor,
     channelId: string,
     busy: boolean,
+    /** Escouade (#427) : le tour de l'onglet, tel que la file le garde (`tabTurnKey`). */
+    turn?: string,
   ): Promise<void>;
   /**
    * Tell a channel's members what it is waiting on now, without saying a turn started or ended.
@@ -1221,7 +1229,7 @@ export function createChannelStore(
       );
     },
 
-    async signalBusy(threadId, busy) {
+    async signalBusy(threadId, busy, turn) {
       // The channel this thread is shown in, if any. A scratch thread maps to nothing, so a hop
       // running there signals nowhere and the branch below returns without announcing.
       const [mapped] = await database
@@ -1233,6 +1241,8 @@ export function createChannelStore(
         .where(eq(channelThreads.threadId, threadId))
         .limit(1);
       if (!mapped) return;
+      // Escouade (#427) : la file des messages en attente lit cet état pour attendre la fin du tour.
+      await recordTurnState(database, threadId, busy, turn);
       await announceWork(
         mapped.channelId,
         { threadId, userId: mapped.userId },
@@ -1253,7 +1263,12 @@ export function createChannelStore(
       await announceWork(mapped.channelId, { threadId, userId: mapped.userId });
     },
 
-    async signalChannelBusy(actor, channelId, busy) {
+    async signalChannelBusy(
+      actor,
+      channelId,
+      busy,
+      turn = tabTurnKey(undefined),
+    ) {
       await database.transaction(async (tx) => {
         const [membership] = await tx
           .select({
@@ -1288,6 +1303,17 @@ export function createChannelStore(
         if (!membership) throw new ChannelNotFoundError(channelId);
 
         await requireWritableGroup(tx, declaredServices, channelId, actor.id);
+        // Escouade (#427) : le tour de l'onglet aussi, pour que la file attende sa fin. Pour une
+        // fenêtre courte, que le battement de l'onglet repousse : un onglet fermé en plein tour ne
+        // dit jamais « a fini ».
+        if (membership.threadId)
+          await recordTurnState(
+            tx,
+            membership.threadId,
+            busy,
+            turn,
+            TAB_TURN_WINDOW_MS,
+          );
         await announceWork(
           channelId,
           membership.threadId
@@ -1657,6 +1683,7 @@ export function createChannelRoutes(
   routes.post("/:channelId/busy", requireUser, async (context) => {
     const body = (await context.req.json().catch(() => null)) as {
       busy?: unknown;
+      turn?: unknown;
     } | null;
     if (typeof body?.busy !== "boolean") {
       return context.json(invalidRequest("busy must be true or false"), 400);
@@ -1670,6 +1697,8 @@ export function createChannelRoutes(
         context.var.actor,
         context.req.param("channelId"),
         body.busy,
+        // Escouade (#427) : le tour de cet onglet, pour que la file sache lequel finit.
+        tabTurnKey(body.turn),
       );
       return context.body(null, 204);
     } catch (error) {

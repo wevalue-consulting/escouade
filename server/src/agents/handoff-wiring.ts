@@ -246,7 +246,13 @@ export async function startHandoffDelivery(deps: {
       },
       // The asking conversation shown as working while a hop runs in it. Keyed by thread, resolved
       // to its channel by the store; a scratch thread maps to none and signals nowhere.
-      setBusy: (input) => channelStore.signalBusy(input.threadId, input.busy),
+      // Escouade (#427) : un tour par fil qui demande, pour la file des messages de ce fil.
+      setBusy: (input) =>
+        channelStore.signalBusy(
+          input.threadId,
+          input.busy,
+          `relais-aller:${input.threadId}`,
+        ),
       // Who answered, for another Bot's answer in the conversation a forward hop quotes.
       botNames: botNamesFrom(database),
       newRunId: () => randomUUID(),

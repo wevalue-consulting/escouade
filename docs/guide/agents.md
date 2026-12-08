@@ -211,6 +211,58 @@ avec le modèle choisi.
 Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
 pouvez les modifier et les renvoyer comme un nouveau message.
 
+### Lui écrire pendant qu'il travaille
+
+**Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est
+gardé par le serveur et attend la fin de son tour, marqué « En attente » sous la conversation
+(#427). Cela vaut pour tout tour : celui que vous avez lancé, une tâche programmée, un relais, la
+reprise après une validation ou une réponse à une question, y compris entre deux étapes de ce tour.
+
+- **Il ne se perd pas.** Recharger la page, ouvrir une autre conversation ou fermer l'onglet ne le
+  perd pas. Vous le retrouvez en revenant, et il se voit aussi depuis un autre onglet ou un autre
+  appareil.
+- **Retirer** le retire tant qu'il attend. Une fois parti au collègue IA, il ne se retire plus.
+- **Il part à la fin du tour, en un seul message.** Plusieurs messages en attente partent ensemble,
+  dans l'ordre où vous les avez écrits, avec leurs pièces jointes et leurs compétences `/`. Ils ne
+  partent qu'une fois, même si la conversation est ouverte dans deux onglets.
+- **Sans page ouverte**, le serveur les envoie lui-même 30 secondes après la fin du tour, en votre
+  nom. Le tour passe les mêmes contrôles qu'un tour lancé sans navigateur : un collègue IA en pause,
+  un accès retiré (droit d'utiliser les collègues IA, modèle autorisé) ou un budget atteint ne les
+  reçoit pas. Rien ne part au nom d'une personne écartée : ses messages l'attendent. Si l'envoi
+  échoue, ils reviennent en attente, à leur place ; après trois échecs, le serveur ne réessaie plus,
+  et ils partent quand vous rouvrez la conversation. Tant qu'un message attend ainsi, le serveur
+  n'envoie rien de plus récent avant lui.
+- **Une page rechargée ou fermée en plein tour** ne retient pas vos messages : la page redit au
+  serveur, toutes les 30 secondes, que son tour continue. Sans nouvelles d'elle pendant 2 minutes,
+  le serveur tient ce tour pour fini, et vos messages partent 30 secondes plus tard si aucune page
+  ouverte ne les a pris.
+- **Deux tours qui se croisent** retiennent vos messages jusqu'à la fin des deux : votre page qui
+  finit son tour pendant une tâche programmée, ou une livraison qui arrive pendant le tour de votre
+  page, ne les fait pas partir au milieu de l'autre tour.
+- **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
+  renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
+  met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
+- **Un tour qui a eu lieu ne repart pas.** S'il s'est arrêté sur une validation à donner, une
+  question, un arrêt, une échéance ou une erreur du modèle, vos messages sont déjà dans la
+  conversation : ils n'y sont pas envoyés une seconde fois.
+- **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
+  une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
+  conversation.
+- Un collègue IA externe les reçoit de la même façon, après son tour.
+- **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
+  8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
+  message est refusé et vos mots restent dans la zone de saisie. Si un envoi raté en laisse
+  davantage en attente, ils partent en plusieurs tours, dans l'ordre, chacun dans ces limites.
+
+Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
+retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
+conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend comme avant, dans
+la conversation de groupe.
+
+**Limite connue** : si un second collègue IA rejoint la conversation pendant que des messages y
+attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation et
+partent avec elle quand elle est supprimée.
+
 ### Hors ligne
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de

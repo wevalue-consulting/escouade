@@ -23,6 +23,10 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import {
+  tabTurnSignals,
+  useServerQueue,
+} from "@/components/channels/composer/server-queue";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -47,6 +51,7 @@ import {
 } from "@/lib/approvals";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
+  keepTurnAlive,
   recordChannelActivityMutationOptions,
   setChannelBusy,
 } from "@/lib/channels/mutations";
@@ -1056,6 +1061,18 @@ export function ChannelChat({
   const [turnsInFlight, setTurnsInFlight] = useState(0);
   /* Authoritative once this screen unmounts, where `setTurnsInFlight` becomes a no-op. */
   const turnsRef = useRef(0);
+  /**
+   * Escouade (#427) : les signaux du tour en cours, « travaille », battement et « a fini », sous
+   * l'identifiant du tour et dans l'ordre (`tabTurnSignals`). Le serveur tient le fil « au travail »
+   * tant qu'il entend le battement, et non jusqu'à un « a fini » qu'un onglet fermé ne dit jamais.
+   */
+  const [turnSignals] = useState(() =>
+    tabTurnSignals({
+      busy: (channelId, busy, turn) =>
+        setChannelBusy({ channelId, busy, turn }),
+      alive: keepTurnAlive,
+    }),
+  );
   /** Whether this chat is still on screen, for a turn that finishes after it closed. */
   const onScreen = useRef(true);
   useEffect(() => {
@@ -1544,9 +1561,7 @@ export function ChannelChat({
 
     turnsRef.current += 1;
     setTurnsInFlight(turnsRef.current);
-    if (turnsRef.current === 1) {
-      void setChannelBusy({ channelId: channel.id, busy: true });
-    }
+    if (turnsRef.current === 1) turnSignals.start(channel.id);
     try {
       const reply = await work();
       /*
@@ -1569,9 +1584,7 @@ export function ChannelChat({
       setTurnsInFlight(turnsRef.current);
       // Sent from here rather than from an effect on `turnsInFlight`: this runs after unmount, that
       // does not, and the last turn out is what takes the roster's working indicator down.
-      if (turnsRef.current === 0) {
-        void setChannelBusy({ channelId: channel.id, busy: false });
-      }
+      if (turnsRef.current === 0) turnSignals.end();
       // And the conversation open now, if the person came back, reads what this turn stored.
       if (!onScreen.current) turnFinishedAway(channel.id);
     }
@@ -1675,6 +1688,15 @@ export function ChannelChat({
    * race.
    */
   const question = useConversationQuestion(channel.id, channel.threadId);
+  /*
+   * Escouade (#427) : la file des messages écrits pendant un tour, gardée sur le serveur. Une
+   * conversation de groupe a la sienne (`group-chat.tsx`).
+   */
+  const serverQueue = useServerQueue(
+    channel.id,
+    channel.threadId,
+    channel.agentIds.length === 1,
+  );
   /*
    * The question a message sent now answers. The inbox above is polled, so a person who answers the
    * moment the Bot asks can be ahead of it: their answer went as a plain message, the question stayed
@@ -2028,7 +2050,25 @@ export function ChannelChat({
                   await answerTo(draft.text, asked);
                   return;
                 }
-                await say(draft.text, draft.attachments);
+                /*
+                 * Escouade (#427) : un message pris dans la file du serveur part sous l'identifiant
+                 * de la prise, que le serveur retrouve dans le fil enregistré si cet onglet se ferme
+                 * avant d'avoir dit qu'il est parti.
+                 */
+                await say(
+                  draft.text,
+                  draft.attachments,
+                  draft.messageId
+                    ? {
+                        id: draft.messageId,
+                        role: "user",
+                        content: toMessageContent(
+                          draft.text.trim(),
+                          draft.attachments,
+                        ),
+                      }
+                    : undefined,
+                );
               }}
               /**
                * Stop through the core so the abort signal reaches frontend tools; `say` repairs any
@@ -2049,6 +2089,7 @@ export function ChannelChat({
                * above.
                */
               queueWhileBusy
+              {...(serverQueue ? { serverQueue } : {})}
               restoring={historyLoading}
               /*
                * The run, not the turn. Stop reaches a run through the core's abort controller, and that

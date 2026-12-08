@@ -1085,6 +1085,32 @@ ligne.
     en `dry-run`, elle note sans bloquer).
   - **À venir** : délégation ProConnect limitée à la session de l'agent pour l'accès aux services de
     l'État.
+- **Les messages écrits pendant un tour** (#427) : ils attendent en base (`queued_messages`), dans
+  le fil de la personne, et suivent la conversation : supprimés avec elle, effacés dès que leur
+  texte est dans l'historique ou que la personne les retire. Limites : 10 messages par fil, 16 000
+  caractères par message (aussi contrainte de la base), 8 pièces jointes pour toute la file. Une
+  prise n'emporte jamais davantage, même quand un envoi raté rendu à la file en laisse plus : le
+  reste part au tour suivant. Les pièces jointes d'un message en attente ne sont pas effacées par le
+  ménage des pièces jointes jamais envoyées (`cull-staged-attachments.ts`).
+  - **Seule la personne à qui appartient le fil** y écrit et la lit : chacun ne voit que sa propre
+    file, et nommer le fil d'un autre reçoit la même réponse qu'une conversation introuvable.
+  - **Sans page ouverte, le serveur les envoie en son nom**, inscrits au registre comme une action
+    de la personne (`initiator.kind == "person"`) : c'est son message, écrit pendant le tour. Le
+    tour passe la porte d'admission des tours sans navigateur (pause du collègue IA, droit
+    d'utiliser les collègues IA, modèle autorisé, budget) et, avant la prise, la vérification de la
+    personne écartée (#645) : rien ne part au nom d'une personne écartée. Chaque action du tour
+    passe par la passerelle, ses règles et le registre, comme celles d'un tour lancé depuis la
+    conversation.
+  - **Rien ne part au milieu d'un tour** : l'état « travaille » du fil est tenu tour par tour
+    (`channel_threads.working_turns`), chaque tour avec son échéance, que lui seul efface. Un tour
+    refusé par le verrou du fil, ou une page qui finit le sien, ne libère pas la file d'un autre
+    tour. Échéance d'un tour du serveur : deux fois le délai d'un tour sans navigateur ; d'une
+    page : 2 minutes, repoussées toutes les 30 secondes par son battement.
+  - **Un message ne repart pas deux fois** : un tour qui a commencé (son message est dans
+    l'historique) n'est pas relancé, qu'il ait fini sur une validation, une question, un arrêt ou
+    une erreur. Un envoi raté depuis la page attend la personne ; le serveur ne le renvoie pas.
+  - **À venir** (#428) : qu'un message en attente ne décide jamais une validation est à vérifier et
+    à écrire avec la lecture des messages en cours de tour.
 
 ## Les PDF joints
 

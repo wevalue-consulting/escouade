@@ -164,6 +164,47 @@ const CATALOGUE = {
     en: () =>
       "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
   } satisfies Entry<Record<never, never>>,
+  /**
+   * Escouade (#427, spec 14 §1) : la file des messages écrits pendant un tour
+   * (`server/src/channels/file-d-attente.ts`).
+   */
+  "queue.full": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `${p.limit} messages attendent déjà. Attendez que le collègue IA les lise, ou retirez-en un.`,
+    en: (p: { limit: number }) =>
+      `${p.limit} messages are already waiting. Wait for the Bot to read them, or remove one.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Un message compte au plus ${milliers(p.limit)} caractères. Raccourcissez-le.`,
+    en: (p: { limit: number }) =>
+      `A message can be at most ${p.limit} characters. Shorten it.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.attachment_limit": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Les messages en attente portent au plus ${p.limit} fichiers ensemble. Retirez-en un, ou attendez que le collègue IA ait fini.`,
+    en: (p: { limit: number }) =>
+      `Waiting messages can carry ${p.limit} files between them. Remove one, or wait for the Bot to finish.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.not_found": {
+    params: {},
+    fr: () => "Ce message en attente est introuvable.",
+    en: () => "Couldn't find that waiting message.",
+  } satisfies Entry<Record<never, never>>,
+  "queue.already_sent": {
+    params: {},
+    fr: () =>
+      "Ce message est déjà parti au collègue IA. Il ne peut plus être retiré.",
+    en: () => "This message has already gone to the Bot and can't be removed.",
+  } satisfies Entry<Record<never, never>>,
+  "queue.failed": {
+    params: {},
+    fr: () => "Impossible de mettre ce message en attente. Réessayez.",
+    en: () => "Couldn't queue that message. Try again.",
+  } satisfies Entry<Record<never, never>>,
   "agent.not_found": {
     params: {},
     fr: () => "Ce collègue IA est introuvable.",

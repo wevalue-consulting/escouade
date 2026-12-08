@@ -1,4 +1,3 @@
-import { withSourceThread } from "./agents/source-thread";
 import { MAX_IMAGE_BYTES } from "@openbot/shared/attachments";
 import {
   CSP_RAPPORT_SEUL,
@@ -36,6 +35,7 @@ import {
 import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
+import { withSourceThread } from "./agents/source-thread";
 import type { ApprentissageConfig } from "./apprentissage/config";
 import {
   type CompetenceDuMenu,
@@ -85,6 +85,10 @@ import {
   createChannelAttachmentRoutes,
 } from "./channels/attachments";
 import type { ChannelEventHub } from "./channels/events";
+import {
+  createFileDAttenteRoutes,
+  type FileDAttente,
+} from "./channels/file-d-attente";
 import { createGroupRoutes, type GroupConversations } from "./channels/group";
 import {
   createModelChoiceRoutes,
@@ -612,6 +616,11 @@ export function createApp(
     models?: ModelCatalogueReader;
     /** Each person's pick per conversation. Absent, `/api/channels/:id/model` is not mounted. */
     modelChoices?: ModelChoices;
+    /**
+     * Escouade (#427) : la file des messages écrits pendant un tour, gardée sur le serveur. Absente,
+     * `/api/channels/:id/queue` n'est pas montée. Voir channels/file-d-attente.ts.
+     */
+    fileDAttente?: FileDAttente;
     /**
      * The deployment's own model, for writing a boundary from an admin's description
      * (computer/policy-translate.ts), team approval rules from one (approvals/rule-translate.ts), a
@@ -2136,6 +2145,11 @@ export function createApp(
     app.route(
       "/api/channels",
       createModelChoiceRoutes(coworker.modelChoices, requireUser),
+    );
+  if (coworker?.fileDAttente)
+    app.route(
+      "/api/channels",
+      createFileDAttenteRoutes(coworker.fileDAttente, requireUser),
     );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));
