@@ -115,7 +115,7 @@ export function AgentProfile({
       </section>
 
       <div className="flex flex-col gap-2">
-        {/* Escouade (#505) : une page blanche ; le premier envoi en fait le sujet en cours. */}
+        {/* Escouade (#505, #540) : l'accueil d'un nouveau sujet ; le premier envoi le crée. */}
         <Button
           className="w-full text-sm!"
           onClick={() =>

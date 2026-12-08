@@ -80,8 +80,15 @@ test("the Personal Assistant's stored subtitle shows the new wording, and no Lan
 
 test("the orb is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
-  const orb = view.getByRole("img");
+  // Escouade (#540) : named once, by the heading beside it; the face itself is hidden from screen
+  // readers, as everywhere its name is written next to it.
+  expect(
+    view.getByRole("heading", { name: "Expense Review", level: 1 }),
+  ).toBeTruthy();
+  expect(view.queryByRole("img")).toBeNull();
+  const orb = view.getByRole("img", { hidden: true });
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
+  expect(orb.closest('[aria-hidden="true"]')).not.toBeNull();
   expect(orb.querySelector("svg.colleague-face")).not.toBeNull();
 });
 

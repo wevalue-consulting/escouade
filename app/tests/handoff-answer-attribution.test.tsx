@@ -90,6 +90,7 @@ test("another Bot's answer is drawn under that Bot's name, and this Bot's own li
     answer?.querySelector('[data-slot="message-header"]')?.textContent,
   ).toBe("Knowledge");
   expect(answer?.textContent).toContain(ANSWER);
-  // The asking Bot's own line is its own, unlabelled, as every line of a one-Bot conversation is.
+  // The asking Bot's own line is its own: no other Bot's mark on it. Escouade (#540) : son en-tête à
+  // lui vient de `speaker`, que cette vue ne reçoit pas ici (`presence-collegue-540.test.tsx`).
   expect(view.container.querySelectorAll("[data-speaker]")).toHaveLength(1);
 });

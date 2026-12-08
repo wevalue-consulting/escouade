@@ -568,7 +568,11 @@ test("la présentation d'une conversation vide dit le nom, sans béret", () => {
     </QueryClientProvider>,
   );
   expect(view.container.querySelector("[data-mark='team-lead']")).toBeNull();
-  expect(view.getByRole("img").getAttribute("aria-label")).toBe("Courrier");
+  // Escouade (#540) : la tête est cachée aux lecteurs d'écran, le titre dit son nom.
+  expect(
+    view.getByRole("img", { hidden: true }).getAttribute("aria-label"),
+  ).toBe("Courrier");
+  expect(view.getByRole("heading", { name: "Courrier" })).toBeTruthy();
 });
 
 describe("annonce", () => {

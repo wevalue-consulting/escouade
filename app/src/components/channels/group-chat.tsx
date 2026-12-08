@@ -14,6 +14,7 @@ import {
   MessageHeader,
   Message as MessageRow,
 } from "@/components/ui/message";
+import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -36,9 +37,9 @@ import {
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
-import { ChannelAvatar } from "./avatar";
 import { Composer, toAgentOptions } from "./composer";
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
+import { SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
 /**
@@ -117,6 +118,21 @@ export function GroupChat({ channelId }: { channelId: string }) {
       });
     wasWorking.current = working;
   }, [working, queryClient]);
+  /*
+   * Escouade (#540) : et dès qu'une ligne passe à `waiting`, même si un autre collègue IA travaille
+   * ensuite. Ce qu'elle attend (une question, une validation) est dans la boîte : sa tête le lit
+   * (`GroupSpeaker`), et la question arrive au-dessus de la saisie sans attendre la fin du groupe.
+   */
+  const enAttente = waitingLines(messages).join("\n");
+  const attentesVues = useRef(enAttente);
+  useEffect(() => {
+    const avant = attentesVues.current.split("\n");
+    attentesVues.current = enAttente;
+    if (enAttente.split("\n").some((id) => id !== "" && !avant.includes(id)))
+      void queryClient.invalidateQueries({
+        queryKey: approvalInboxOptions().queryKey,
+      });
+  }, [enAttente, queryClient]);
 
   /*
    * LAND AT THE BOTTOM BEFORE THE FIRST PAINT, THEN FOLLOW ONLY A READER WHO IS STILL THERE.
@@ -315,6 +331,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
   );
 }
 
+/** Escouade (#540) : les lignes de collègues IA qui attendent, dans l'ordre de la conversation. */
+export function waitingLines(messages: readonly GroupMessage[]): string[] {
+  return messages
+    .filter((message) => message.agentId && message.status === "waiting")
+    .map((message) => message.id);
+}
+
 /**
  * The newest open question a Bot asked in this group, from an inbox read. Each Bot here asks from a
  * thread of its own, so it is found by the conversation, not by a thread.
@@ -376,18 +399,28 @@ function GroupLine({
         </MessageContent>
       </MessageRow>
     );
+  /*
+   * Escouade (#540) : sa tête (28 px) et son nom sur une ligne au-dessus de sa réponse, comme en
+   * tête-à-tête, et non plus dans une colonne à gauche. La tête suit sa ligne : elle réfléchit tant
+   * qu'il répond, attend une validation, puis a fini.
+   */
   return (
     <MessageRow align="start" data-speaker={message.agentId}>
-      <div className="shrink-0 pt-0.5">
-        <ChannelAvatar participantIds={[message.agentId]} size={24} />
-      </div>
       <MessageContent>
-        <MessageHeader className="text-xs font-medium text-muted-foreground">
-          {name}
-          {answeredBy
-            ? t(` · réponse ${de(answeredBy)}`, ` · answer from ${answeredBy}`)
-            : null}
-        </MessageHeader>
+        <GroupSpeaker
+          agentId={message.agentId}
+          channelId={message.channelId}
+          detail={
+            answeredBy
+              ? t(
+                  ` · réponse ${de(answeredBy)}`,
+                  ` · answer from ${answeredBy}`,
+                )
+              : undefined
+          }
+          name={name}
+          status={message.status}
+        />
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
           <p
@@ -460,6 +493,92 @@ function GroupLine({
         )}
       </MessageContent>
     </MessageRow>
+  );
+}
+
+/**
+ * Escouade (#540) : la tête et le nom d'un collègue IA au-dessus de sa ligne, dans un groupe.
+ *
+ * Sa tête suit le statut de sa ligne : en file ou en cours, il réfléchit, comme le dit « Réflexion »
+ * dessous (le groupe ne montre pas ses appels d'outil) ; il attend une validation quand sa ligne
+ * attend ; il a fini pendant 30 secondes quand elle s'achève sous vos yeux, puis il est au repos.
+ * Une ligne en échec n'a rien fini. Le statut de la ligne dit déjà s'il attend : la boîte n'est pas
+ * attendue (`inbox: false`). La graine de sa tête vient de la liste de la personne, comme dans la
+ * barre latérale ; son identifiant s'il n'y est pas.
+ *
+ * Une ligne `waiting` peut aussi attendre une réponse à sa question, qui n'est pas une validation
+ * (spec 07, comme `waitingKeys`) : sa tête ne dit pas « attend votre validation » quand la boîte a
+ * une question de lui dans ce groupe (celui qui la pose, comme pour la question au-dessus de la
+ * saisie : `askerId`). La question naît avec le passage à `waiting`, et le groupe relit alors la
+ * boîte : jusqu'à cette relecture, la tête ne sait pas encore ce qu'il attend, et ne dit pas
+ * « attend votre validation ». Une ligne déjà `waiting` à l'ouverture lit la boîte telle qu'elle est.
+ *
+ * Une demande d'accès au compte d'un membre est une ligne à part, ajoutée terminée (`consent`,
+ * `postConsents` côté serveur) : sa tête est au repos, sans règle de plus.
+ *
+ * « A fini » seulement pour une ligne terminée (`completed`) : une ligne en échec, ou qui attend une
+ * réponse après avoir travaillé, n'a rien fini. Sa tête revient au repos.
+ */
+function GroupSpeaker({
+  agentId,
+  channelId,
+  name,
+  status,
+  detail,
+}: {
+  agentId: string;
+  channelId: string;
+  name: string;
+  status: GroupMessage["status"];
+  detail?: string | undefined;
+}) {
+  const { data: seed } = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) =>
+      agents.find((agent) => agent.id === agentId)?.avatarSeed,
+  });
+  // Lue dans le cache, que le groupe relit lui-même.
+  const boite = useQuery({
+    ...approvalInboxOptions(),
+    enabled: false,
+    select: (inbox) =>
+      inbox.questions.some(
+        (question) =>
+          question.channelId === channelId &&
+          (question.conversationBotId ?? question.botId) === agentId,
+      ),
+  });
+  const asks = boite.data === true;
+  // Quand sa ligne est passée à `waiting` sous les yeux de la personne ; null sinon.
+  const [statusSeen, setStatusSeen] = useState(status);
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  if (status !== statusSeen) {
+    setStatusSeen(status);
+    setWaitingSince(status === "waiting" ? Date.now() : null);
+  }
+  /*
+   * La boîte lue, et après le passage à `waiting` s'il a eu lieu sous les yeux. Pas lue du tout (un
+   * groupe ouvert pendant qu'une question attend), une ligne `waiting` ne dit rien encore : sinon,
+   * le temps d'un aller-retour, sa question passerait pour une validation.
+   */
+  const inboxRead =
+    boite.data !== undefined &&
+    (waitingSince === null || boite.dataUpdatedAt > waitingSince);
+  const state = useColleagueState(
+    {
+      waiting: status === "waiting" && inboxRead && !asks,
+      working: status === "running" || status === "queued",
+      thinking: true,
+    },
+    { inbox: false },
+  );
+  return (
+    <SpeakerHeader
+      detail={detail}
+      name={name}
+      seed={seed || agentId}
+      state={status !== "completed" && state === "done" ? "idle" : state}
+    />
   );
 }
 
