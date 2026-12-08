@@ -101,6 +101,8 @@ function serve(
   ownerUserId = actor.id,
   options: {
     isolated?: boolean;
+    servicesEnabled?: boolean;
+    published?: boolean;
     isolationAvailable?: boolean;
     visibility?: AgentProfile["visibility"];
     instructions?: string;
@@ -124,6 +126,7 @@ function serve(
     hasAuth: false,
     hasCallbackToken: false,
     isolated: options.isolated ?? false,
+    published: options.published ?? false,
     ...(options.instructions === undefined
       ? {}
       : { instructions: options.instructions }),
@@ -157,7 +160,10 @@ function serve(
     undefined,
     // The addresses this deployment runs, as app.ts names them from its configuration.
     { token: "deployment-token", endpoints: [MANAGED, PICKED] },
-    { available: options.isolationAvailable ?? true },
+    {
+      available: options.isolationAvailable ?? true,
+      servicesEnabled: options.servicesEnabled,
+    },
   );
   globalThis.fetch = Object.assign(
     async (
@@ -165,6 +171,12 @@ function serve(
       init?: Parameters<typeof fetch>[1],
     ) => {
       if (path === "/api/admin/enterprise/me") return me();
+      if (path === "/api/capabilities") {
+        return Response.json({
+          edition: "team",
+          servicesEnabled: options.servicesEnabled ?? false,
+        });
+      }
       if (typeof path !== "string" || !path.startsWith("/api/agents/")) {
         throw new Error(`unexpected ${String(path)}`);
       }
@@ -379,6 +391,46 @@ test("an isolated Bot's Visibility row says, before it is made public and while 
   expect(
     await plain.findByText(`Everyone on ${PRODUCT} can find and use it.`),
   ).toBeTruthy();
+});
+
+test.each([
+  { visibility: "public" as const, published: false },
+  { visibility: "private" as const, published: true },
+])(
+  "sur une instance à services, le réglage coché explique le poste de chacun (%o)",
+  async (profil) => {
+    serve(MANAGED, actor.id, {
+      ...profil,
+      isolated: true,
+      servicesEnabled: true,
+    });
+    const view = draw();
+    expect(
+      await view.findByText(
+        /Isolated stays selected.*works on each person's computer/,
+      ),
+    ).toBeTruthy();
+    expect((await isolatedSwitch(view)).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(
+      view.queryByText(ISOLATED_PUBLIC_SHARES_LOGINS, { exact: false }),
+    ).toBeNull();
+    expect(updates).toEqual([]);
+  },
+);
+
+test("l'écran de visibilité annonce le poste de chacun avant de rendre public un collègue IA isolé", async () => {
+  serve(MANAGED, actor.id, { isolated: true, servicesEnabled: true });
+  const view = draw();
+  expect(
+    await view.findByText(
+      /Only you can see it.*a public Bot works on each person's computer/,
+    ),
+  ).toBeTruthy();
+  expect((await isolatedSwitch(view)).getAttribute("aria-checked")).toBe(
+    "true",
+  );
 });
 
 test("other edits leave Isolated alone", async () => {

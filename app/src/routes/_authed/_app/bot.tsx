@@ -23,6 +23,7 @@ import { observeApprovalAgent } from "@/lib/copilot/approval-context";
 import { useBotActivity } from "@/lib/copilot/bot-activity";
 import { useBotThread } from "@/lib/copilot/bot-thread";
 import { chatLabels } from "@/lib/copilot/chat-labels";
+import { computerDrivable } from "@/lib/copilot/computer-available";
 import { useStoppedTurn } from "@/lib/copilot/stopped-turn";
 import { t } from "@/lib/i18n";
 import { searchTextEntry } from "@/lib/search-text";
@@ -159,10 +160,25 @@ function RouteComponent() {
    * Keyed on the Bot, so the hooks below never see it change under them. They cannot be called
    * conditionally, and the guards above return before any of them run.
    */
-  return <BotChat agentId={agentId} key={agentId} name={bot.name} />;
+  return (
+    <BotChat
+      agentId={agentId}
+      key={agentId}
+      name={bot.name}
+      canUseComputer={computerDrivable(bot)}
+    />
+  );
 }
 
-function BotChat({ agentId, name }: { agentId: string; name: string }) {
+function BotChat({
+  agentId,
+  name,
+  canUseComputer,
+}: {
+  agentId: string;
+  name: string;
+  canUseComputer: boolean;
+}) {
   // Tool calls here act on this Bot's own computer.
   useActiveBot(agentId);
   /*
@@ -201,12 +217,13 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
       search: (previous) => ({ ...previous, watch: open ? true : undefined }),
     });
   // A command in the chat clicked opens the Computer on its terminal.
-  useOpenComputerOnRequest(agentId, () => showComputer(true));
+  const computerId = canUseComputer ? agentId : undefined;
+  useOpenComputerOnRequest(computerId, () => showComputer(true));
 
   return (
     <DetailPanel
       title={t("Ordinateur", "Computer")}
-      open={watch === true}
+      open={canUseComputer && watch === true}
       onClose={() => showComputer(false)}
       waiting={threadId ? <ConversationApprovals threadId={threadId} /> : null}
       detail={<ComputerViewPanel agentId={agentId} name={name} />}
@@ -230,8 +247,8 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
              */}
             <div className="flex flex-wrap items-start gap-2">
               <ComputerChatControls
-                computerId={agentId}
-                open={watch === true}
+                computerId={computerId}
+                open={canUseComputer && watch === true}
                 onOpenChange={showComputer}
               />
               <Button onClick={startNew} size="sm" variant="ghost">
@@ -240,12 +257,14 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
               </Button>
             </div>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              "Demandez-lui d'ouvrir une page et regardez-le travailler.",
-              "Ask it to open a page and watch it work.",
-            )}
-          </p>
+          {canUseComputer ? (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Demandez-lui d'ouvrir une page et regardez-le travailler.",
+                "Ask it to open a page and watch it work.",
+              )}
+            </p>
+          ) : null}
         </header>
         {/*
          * Both banners render as plain siblings in this fixed order, never one nested inside the

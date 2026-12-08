@@ -55,6 +55,8 @@ import {
   ISOLATION_UNAVAILABLE,
   ISOLATION_WITHDRAWN,
   isolatedExplained,
+  isolatedOnServices,
+  publicComputerOnServices,
 } from "@/lib/agents/isolation";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import {
@@ -108,8 +110,8 @@ const TEXT_SCHEMAS: Record<TextField, ZodType<string>> = {
 /** Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else. */
 export function SetupSections({ agent }: { agent: AgentProfile }) {
   // One person and one shared computer: nobody to see a Bot, and no computer of its own to give it.
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const deployment = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = deployment?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const [editing, setEditing] = useState<TextField | null>(null);
   const save = (patch: Partial<AgentFormValues>) =>
@@ -172,6 +174,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
             <>
               <Separator />
               <VisibilityRow
+                servicesEnabled={deployment?.servicesEnabled}
                 agent={agent}
                 onSave={(visibility) => save({ visibility })}
               />
@@ -222,14 +225,34 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
 
 /** Two named choices that write on pick: no draft worth holding, so no dialog. */
 function VisibilityRow({
+  servicesEnabled,
   agent,
   onSave,
 }: {
   agent: AgentProfile;
+  servicesEnabled: boolean | undefined;
   onSave: (visibility: AgentProfile["visibility"]) => Promise<unknown>;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const description =
+    agent.visibility === "private"
+      ? t(
+          "Vous seul pouvez le voir et démarrer des conversations avec lui.",
+          "Only you can see it and start conversations with it.",
+        )
+      : t(
+          `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser.`,
+          `Everyone on ${PRODUCT} can find and use it.`,
+        );
+  const partageDuPoste =
+    agent.isolationActive && servicesEnabled !== undefined
+      ? servicesEnabled
+        ? publicComputerOnServices()
+        : agent.visibility === "private"
+          ? ISOLATED_MAKING_PUBLIC
+          : ISOLATED_PUBLIC_SHARES_LOGINS
+      : null;
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -239,25 +262,7 @@ function VisibilityRow({
         <ItemTitle>{t("Visibilité", "Visibility")}</ItemTitle>
         <ItemDescription>
           {error ??
-            (agent.visibility === "private"
-              ? agent.isolationActive
-                ? t(
-                    `Vous seul pouvez le voir et démarrer des conversations avec lui. ${ISOLATED_MAKING_PUBLIC}`,
-                    `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`,
-                  )
-                : t(
-                    "Vous seul pouvez le voir et démarrer des conversations avec lui.",
-                    "Only you can see it and start conversations with it.",
-                  )
-              : agent.isolationActive
-                ? t(
-                    `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
-                    `Everyone on ${PRODUCT} can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
-                  )
-                : t(
-                    `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser.`,
-                    `Everyone on ${PRODUCT} can find and use it.`,
-                  ))}
+            (partageDuPoste ? `${description} ${partageDuPoste}` : description)}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -354,7 +359,9 @@ function IsolatedRow({
           ? ISOLATION_WITHDRAWN
           : agent.isolationOffReason === "deployment"
             ? ISOLATION_GONE
-            : sharedSummary(isPublic)
+            : agent.isolationOffReason === "services"
+              ? isolatedOnServices()
+              : sharedSummary(isPublic)
       : !available
         ? ISOLATION_UNAVAILABLE
         : !allowed && agent.canManage

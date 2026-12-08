@@ -38,6 +38,8 @@ export type AgentProfile = {
    * switch back restores it. `agents/isolation.ts` decides whether it is in effect now.
    */
   isolated: boolean;
+  /** Une publication existe, quelle que soit son audience. */
+  published?: boolean;
   /**
    * What the personal starter is told, kept apart from `roleDescription`, which says what it does.
    *

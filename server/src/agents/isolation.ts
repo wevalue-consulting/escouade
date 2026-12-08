@@ -1,23 +1,15 @@
 /**
- * Isolated Bots: a Bot with a computer of its own instead of its owner's.
+ * La case « Isolé » conserve le choix du propriétaire. Le superviseur et son droit
+ * `isolatedComputers` déterminent si son collègue peut avoir un poste dédié.
+ * Le retrait du droit prend effet au tour suivant et conserve la case cochée.
  *
- * By default every Bot a person uses runs on that person's one computer. An owner may tick Isolated
- * when making a Bot, which gives it a computer keyed by the Bot, kept between runs, and shared by
- * everyone who uses that Bot. Two things can stand between the tick and the computer, and this module
- * is where both are answered, so the screen, the write path and the run path never disagree:
+ * Sur une instance à services, seul le propriétaire d'un collègue privé non publié
+ * obtient ce poste dédié. Public ou publié, le collègue prend le poste de chaque
+ * personne, y compris celui du propriétaire.
  *
- * - The deployment. Only a provider that makes computers can make one more (the Docker or Podman
- *   supervisor). The one shared computer cannot.
- * - The "Isolated Bots" switch (`isolatedComputers`), which an administrator can turn off for
- *   everybody or allow only for chosen groups or roles. Withdrawing it does not untick anything: the
- *   owner's Bots run on their shared computer from the next run, and giving the switch back restores
- *   them, which is why the flag and the verdict are two different facts.
- *
- * Escouade (#605) : un collègue IA privé que son propriétaire a publié (pour l'équipe, des personnes
- * ou des groupes) ne garde son ordinateur à lui que pour son propriétaire. Cet ordinateur porte les
- * sites où le propriétaire s'est connecté : toute autre personne pour qui il agit, administrateur
- * compris, prend son propre ordinateur. Un collègue IA public garde l'ordinateur que tous partagent,
- * comme l'écran le dit (spec 17, issue 5).
+ * Sur l'instance historique, un collègue coché et public conserve son poste dédié.
+ * Le propriétaire d'un collègue coché, privé et publié conserve aussi son poste dédié.
+ * Les autres personnes admises au collègue publié prennent leur propre poste (#605).
  */
 import { eq } from "drizzle-orm";
 import { DEFAULT_CAPABILITIES } from "../admin/capabilities";
@@ -66,7 +58,7 @@ export async function mayIsolate(userId: string): Promise<boolean> {
 }
 
 /** Why an isolated Bot is running on a shared computer instead. */
-export type IsolationOffReason = "deployment" | "admin";
+export type IsolationOffReason = "deployment" | "admin" | "services";
 
 export type IsolationState = {
   /** Whether its next run gets the computer of its own. */
@@ -78,6 +70,17 @@ export type IsolationState = {
   isolationOffReason: IsolationOffReason | null;
 };
 
+/** Sur une instance à services, un collègue public ou publié prend toujours le poste de la personne. */
+function personalSeats(
+  agent: { visibility?: string; published?: boolean },
+  servicesEnabled: boolean,
+): boolean {
+  return (
+    servicesEnabled &&
+    (agent.visibility === "public" || agent.published === true)
+  );
+}
+
 /**
  * The verdict for one Bot, given what the deployment can do and whether its owner holds the switch.
  *
@@ -86,15 +89,23 @@ export type IsolationState = {
  * was removed) is never isolated, because nobody holds the switch for it.
  */
 export function isolationState(
-  agent: { isolated: boolean; ownerUserId: string | null },
+  agent: {
+    isolated: boolean;
+    ownerUserId: string | null;
+    visibility?: string;
+    published?: boolean;
+  },
   deploymentAvailable: boolean,
   ownerMayIsolate: boolean,
+  servicesEnabled = false,
 ): IsolationState {
   if (!agent.isolated)
     return { isolationActive: false, isolationOffReason: null };
   if (!deploymentAvailable) {
     return { isolationActive: false, isolationOffReason: "deployment" };
   }
+  if (personalSeats(agent, servicesEnabled))
+    return { isolationActive: false, isolationOffReason: "services" };
   if (!agent.ownerUserId) {
     return { isolationActive: false, isolationOffReason: null };
   }
@@ -104,23 +115,14 @@ export function isolationState(
 }
 
 /**
- * Whether this Bot, acting for this person, runs on a computer of its own on its next run, as far as
- * the Bot and its owner decide it.
- *
- * For the computer key: an isolated Bot whose owner still holds the switch is keyed by the Bot, and
- * every other Bot by the person acting. Whether the deployment's provider can make a computer per key
- * is the provider's own answer and is not asked here. A Bot that does not exist, or was deleted, is
- * not isolated.
- *
- * Escouade (#605) : `personId` est la personne pour qui l'ordinateur agit, celle qui parle ou celle
- * d'un tour sans navigateur. Pour un collègue IA privé publié, la réponse n'est oui que pour son
- * propriétaire : toute autre personne prend son propre ordinateur, jamais celui qui porte les
- * sessions du propriétaire. La publication est relue à chaque appel, comme l'interrupteur.
+ * Relit la visibilité, la publication et le droit du propriétaire à chaque choix de siège.
+ * `personId` est la personne pour qui le tour travaille, y compris pour un tour en arrière-plan.
  */
 export async function runsIsolated(
   database: Pick<Database, "select">,
   botId: string,
   personId: string,
+  servicesEnabled = false,
 ): Promise<boolean> {
   const [row] = await database
     .select({
@@ -138,31 +140,27 @@ export async function runsIsolated(
     .where(eq(agentProfiles.agentId, botId))
     .limit(1);
   if (!row || row.deletedAt || !row.isolated || !row.ownerUserId) return false;
+  const published = row.published !== null;
+  if (personalSeats({ visibility: row.visibility, published }, servicesEnabled))
+    return false;
+  // La publication peut avoir été retirée depuis la lecture du profil qui a admis la personne.
   if (
-    row.published !== null &&
-    row.visibility !== "public" &&
-    personId !== row.ownerUserId
+    personId !== row.ownerUserId &&
+    (servicesEnabled || (published && row.visibility !== "public"))
   )
     return false;
   return mayIsolate(row.ownerUserId);
 }
 
-/**
- * Escouade (#605, suite) : le résolveur de sièges du déploiement, celui que `index.ts` branche sur la
- * passerelle de l'ordinateur, et que l'essai à deux comptes appelle tel quel.
- *
- * Le verdict se demande pour la personne pour qui l'ordinateur agit (`seatFor(botId, personId)`),
- * jamais pour le propriétaire du collègue IA : sinon un administrateur qui parle à un collègue IA
- * « Isolé » publié retrouverait l'ordinateur, et les sessions, de son propriétaire. Un fournisseur
- * qui ne fait pas un ordinateur par collègue IA (l'ordinateur partagé) donne à chacun un siège pour
- * la personne.
- */
+/** Le serveur et les essais à deux comptes utilisent ce même résolveur. */
 export function deploymentComputerSeats(
   database: Database,
   provider: Pick<ComputerProvider, "isolation">,
+  servicesEnabled = false,
 ): ComputerSeatResolver {
   return createComputerSeatResolver({
-    runsIsolated: (botId, personId) => runsIsolated(database, botId, personId),
+    runsIsolated: (botId, personId) =>
+      runsIsolated(database, botId, personId, servicesEnabled),
     bot: botOwnership(database),
     canIsolate: provider.isolation === "per-person",
   });

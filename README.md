@@ -67,10 +67,11 @@ service CopilotKit (`THREAD_STORE=postgres`, seul mode). Le détail figure dans 
 
 - **Un poste par personne.** Le superviseur (`COMPUTER_SUPERVISOR_URL`) crée un conteneur par
   personne, avec un dossier et un profil de navigateur pour chacun de ses collègues IA, sans
-  frontière entre eux ; un collègue IA marqué « Isolé » reçoit son propre conteneur, partagé par
-  toutes les personnes qui l'utilisent. L'ordinateur partagé (`AGENT_COMPUTER_URL`, image
-  tout-en-un) sert tout le monde : à plusieurs personnes, le serveur refuse d'y démarrer sans
-  `OPENBOT_SHARED_COMPUTER=true`. `COMPUTER_RUNTIME=runsc` exécute les conteneurs sous gVisor, ce
+  frontière entre eux. Si l'instance déclare des services, un collègue IA « Isolé » privé et non
+  publié a un poste dédié à son propriétaire. Public ou publié, il utilise le poste de la personne
+  qui lui parle. Le serveur refuse le poste partagé entre personnes. En mode
+  `OPENBOT_SERVICES=instance`, l'exploitant peut l'accepter par `OPENBOT_SHARED_COMPUTER=true`.
+  `COMPUTER_RUNTIME=runsc` exécute les conteneurs sous gVisor, ce
   qui isole le conteneur de l'hôte, pas les collègues IA entre eux.
 - **Un terminal, pas seulement un navigateur.** Un collègue IA peut lancer une commande dans son
   espace de travail. La commande passe par la même passerelle que le reste : une règle peut l'interdire,

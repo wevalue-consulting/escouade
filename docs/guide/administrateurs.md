@@ -879,9 +879,10 @@ INITIAL_ADMIN_EMAILS=<vos adresses d'administrateur>
 SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaines de votre organisation, séparés par des virgules>
 ```
 
-Sur l'image tout-en-un, sans superviseur, plusieurs personnes partageraient alors un seul ordinateur :
-Escouade refuse de démarrer tant que vous n'avez pas donné un ordinateur à chaque personne
-(`COMPUTER_SUPERVISOR_URL`) ou accepté ce partage (`OPENBOT_SHARED_COMPUTER=true`). Voir
+Sur l'image tout-en-un, si `OPENBOT_SERVICES` nomme des services, configurez le superviseur
+(`COMPUTER_SUPERVISOR_URL`) ou retirez `AGENT_COMPUTER_URL` pour démarrer sans ordinateur.
+Avec `OPENBOT_SERVICES=instance`, l'exploitant peut encore accepter le partage du poste entre
+plusieurs personnes par `OPENBOT_SHARED_COMPUTER=true`. Voir
 [Ordinateur des collègues IA](#ordinateur-des-collègues-ia).
 
 Domaines ProConnect : `fca.integ01.dev-agentconnect.fr` (intégration, Internet),
@@ -3094,24 +3095,26 @@ mot de passe ou le code. Le détail est dans le guide du RSSI,
 [Les mots de passe des sites](rssi.md#les-mots-de-passe-des-sites).
 
 **Où vivent les sessions.** Une connexion réussie reste dans le profil de navigateur du collègue IA,
-sur le disque de son ordinateur, pour les conversations suivantes. Chaque collègue IA a son profil
-pour chaque personne : connecter l'un ne connecte pas l'autre. Mais le profil n'est pas une frontière :
+sur le disque de son ordinateur, pour les conversations suivantes. Le poste utilisé détermine
+qui peut retrouver ces sessions.
 
 - **les collègues IA d'une même personne partagent son ordinateur**, et une commande lancée par l'un
   dans le terminal peut lire le disque, donc les profils des autres ;
-- **sur l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans `COMPUTER_SUPERVISOR_URL`, l'image
-  tout-en-un comprise), un seul ordinateur sert toutes les personnes : une commande peut lire les
-  sessions des autres personnes, et aucun collègue IA ne peut y être isolé. Pour séparer les
-  personnes, donnez-leur un ordinateur chacune (superviseur) ;
-- **un collègue IA Isolé** (avec le superviseur) a son propre ordinateur. **Public**, il le partage
-  avec tous ceux qui l'utilisent : une connexion faite pour lui vaut pour eux tous. **Privé et
-  publié** (à l'équipe, à des personnes ou à des groupes), son ordinateur reste à son propriétaire
-  seul (#605). Les personnes de la publication n'ont pas d'ordinateur avec lui, et un administrateur
-  qui lui parle ou en prend la main travaille sur son propre ordinateur, sans les sessions du
-  propriétaire. La carte de publication le dit au propriétaire. La règle est relue à chaque tour :
-  publier ou retirer la publication change d'ordinateur dès le tour suivant. **Privé et non
-  publié**, il reste à son propriétaire, mais un administrateur qui l'utilise travaille encore sur
-  cet ordinateur, dans les sessions du propriétaire.
+- **sur une instance à services**, le superviseur donne un ordinateur à chaque personne. Un collègue
+  IA « Isolé » privé et non publié a un ordinateur dédié à son propriétaire. Un autre administrateur
+  peut parler à ce collègue IA. Il ne peut ni ouvrir l'écran du poste dédié ni y travailler.
+  Dans **Administration → Ordinateurs**, il garde les commandes **Arrêter** et **Réinitialiser** ;
+- **dès qu'un collègue IA « Isolé » est public ou publié**, y compris à un seul groupe ou à une
+  personne, chaque personne travaille sur son propre poste, propriétaire compris. La case reste
+  cochée. La règle s'applique dès le tour suivant. Si le propriétaire le rend de nouveau privé et
+  retire sa publication, il retrouve son poste dédié et les sessions qui y sont restées ;
+- **avec `OPENBOT_SERVICES=instance`**, un collègue IA « Isolé » public partage son poste et ses
+  sessions entre ses utilisateurs. Privé et publié, il garde son poste pour le propriétaire (#605).
+  Privé et non publié, un administrateur peut aussi travailler sur son poste. Si le déploiement
+  utilise un seul ordinateur pour tous, les sessions de toutes les personnes sont sur le même disque.
+
+Après le passage au mode à services, une ancienne capture de page enregistrée au seul nom du
+collègue IA, sans identifiant de poste, n'est plus affichée dans la conversation.
 
 Supprimer un identifiant ne déconnecte pas le collègue IA. **Réinitialiser**, sur une ligne
 d'**Administration → Ordinateurs**, déconnecte de tout les collègues IA de cette ligne ; la personne
@@ -3165,7 +3168,7 @@ est dans le guide du RSSI, [L'accord de connexion](rssi.md#laccord-de-connexion)
 
 ## Ordinateur des collègues IA
 
-**Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
+**En mode historique**, `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
 fichiers, terminal) ; dans `.env`, `AGENT_COMPUTER_URL=http://localhost:4100` et `COMPUTER_TOKEN`. En
 production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`).
 
@@ -3173,10 +3176,10 @@ production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPER
 Kubernetes. Si l'environnement du serveur porte encore `COMPUTER_SANDBOX_NAMESPACE`,
 `COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE` ou `COMPUTER_PROVIDER=sandbox` (quelle
 que soit la casse : `Sandbox` aussi), Escouade refuse de démarrer et nomme la variable : retirez-la,
-et donnez un ordinateur aux collègues IA par le superviseur ou par l'ordinateur partagé.
+puis configurez le superviseur si les collègues IA doivent disposer d'un ordinateur.
 `COMPUTER_SANDBOX=on`, le bac à sable de Chromium, n'est pas concernée.
 
-**Image tout-en-un.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
+**Image tout-en-un en mode historique.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
 fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son
 propre dossier (`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit
 les fichiers d'un autre avec ses outils de fichiers. Seule une personne seule sur son poste
@@ -3186,7 +3189,18 @@ posé à `on` ou `off` l'emporte.
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
 
-**Ordinateur partagé à plusieurs personnes : refusé sauf acceptation écrite** (#180). Quand plusieurs
+**Avant la mise à jour d'une instance à services.** Dès que `OPENBOT_SERVICES` nomme un service,
+configurez le superviseur ou démarrez sans ordinateur. Le superviseur a la priorité si les deux
+adresses sont configurées. Avec seulement l'adresse du poste partagé, le serveur s'arrête avec
+ce message (#627) :
+
+> Cette instance déclare des services dans OPENBOT_SERVICES. L'ordinateur partagé est refusé, même avec OPENBOT_SHARED_COMPUTER=true. Configurez COMPUTER_SUPERVISOR_URL pour donner un ordinateur à chaque personne, ou retirez AGENT_COMPUTER_URL pour démarrer sans ordinateur.
+
+L'image tout-en-un contient déjà une adresse de poste partagé. Pour démarrer sans ordinateur avec
+cette image, passez `-e AGENT_COMPUTER_URL=` à `docker run`. Avec la composition du dépôt, le
+superviseur est configuré par défaut.
+
+**Mode historique à plusieurs personnes** (`OPENBOT_SERVICES=instance`, #180). Quand plusieurs
 personnes peuvent se connecter (un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`
 configurés) et que les ordinateurs viennent de `AGENT_COMPUTER_URL` sans superviseur, Escouade refuse
 de démarrer et dit : « Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues
@@ -3201,10 +3215,8 @@ redémarrez Escouade. » Deux issues :
   l'environnement du serveur. Inscrivez ce choix dans les décisions de votre déploiement, et
   envisagez de retirer le terminal aux collègues IA (`deny: intent == "run_command"`).
 
-Une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur) n'est pas concernée.
-**Avant de passer à la version qui apporte ce refus**, un déploiement en image tout-en-un avec un
-fournisseur d'identité pose `OPENBOT_SHARED_COMPUTER=true` ou un superviseur : sinon il ne redémarre
-pas.
+Une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur ni service nommé) peut garder son
+ordinateur partagé.
 
 ### L'écran Ordinateurs
 

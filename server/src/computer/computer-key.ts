@@ -1,22 +1,14 @@
 /**
  * Whose computer a Bot runs on.
  *
- * WHY. Every layer used to key a computer by the Bot alone, so a public Bot, which includes every
- * built-in one, had one computer and one set of logins that everybody in the deployment shared:
- * whoever signed it into a site signed it in for everyone. A computer now belongs to a person, and
- * every Bot that person uses runs on it, each with its own browser profile and folder inside. So
- * logins belong to the pair (person, Bot), and two people on one public Bot never meet.
+ * Le poste personnel héberge les collègues d'une même personne. Chacun y dispose
+ * de son profil de navigateur et de son dossier.
  *
- * A Bot whose owner ticked "Isolated" gets a computer of its own instead, keyed by the Bot. That is
- * the old behaviour, kept on request: everyone who uses that Bot shares its computer. It holds only
- * while the owner still has the `isolatedComputers` capability; when an administrator withdraws it,
- * the Bot runs on each person's own computer from its next run rather than stopping. Whether a Bot
- * is isolated is decided once, in agents/isolation.ts (`runsIsolated`); this file only turns that
- * verdict into a computer.
- *
- * Escouade (#605) : le verdict se demande pour une personne. Un collègue IA privé publié n'a son
- * ordinateur à lui que pour son propriétaire ; pour toute autre personne, il prend place sur
- * l'ordinateur de celle-ci, jamais sur celui qui porte les sessions du propriétaire.
+ * Le verdict `runsIsolated` attribue ou non un poste dédié. Sur une instance à services,
+ * le poste dédié reste réservé au propriétaire d'un collègue privé non publié.
+ * Un collègue public ou publié prend le poste de la personne du tour, propriétaire compris.
+ * Sur l'instance historique, le propriétaire d'un collègue privé publié garde le poste
+ * dédié s'il y a droit (#605).
  *
  * Who "the person" is: whoever the computer acts for. The person in the conversation, or, for a
  * background turn (a routine, a hand-off, an approval), the owner of that turn.
@@ -129,12 +121,7 @@ export function seatOf(
 }
 
 export type ComputerSeatResolverOptions = {
-  /**
-   * Whether the Bot runs on a computer of its own when it acts for this person: `runsIsolated` from
-   * agents/isolation.ts. True only for a Bot ticked Isolated whose owner holds the switch right now,
-   * so an administrator turning it off moves the Bot onto each person's computer from its next run;
-   * and, for a private Bot its owner published, only when the person is its owner (#605).
-   */
+  /** Verdict de `agents/isolation.ts` pour ce collègue, son propriétaire et la personne du tour. */
   runsIsolated: (botId: string, personId: string) => Promise<boolean>;
   /** Who owns the Bot and whether it is private. Null for a Bot with no profile row. */
   bot: (botId: string) => Promise<BotOwnership | null>;

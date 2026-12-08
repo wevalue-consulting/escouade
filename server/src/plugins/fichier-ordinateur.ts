@@ -4,8 +4,11 @@ import {
   MAX_COMPUTER_FILE_BYTES,
   readBytesAtMost,
 } from "@openbot/shared/file-download";
-import { canUseComputer } from "../agents/computer-access";
-import type { AgentActor, AgentProfile } from "../agents/profile-types";
+import {
+  canUseComputer,
+  type ComputerAccessProfile,
+} from "../agents/computer-access";
+import type { AgentActor } from "../agents/profile-types";
 import type { AuditInitiator } from "../audit";
 import type { ComputerGateway } from "../computer/gateway";
 import type { McpCallResult } from "./mcp";
@@ -26,11 +29,12 @@ export function preparerDepotSurOrdinateur(options: {
   gateway?: Pick<ComputerGateway, "seatFor" | "saveFileToComputer">;
   isolation?: "shared" | "per-person";
   singleUser: boolean;
+  servicesEnabled?: boolean;
   actorFor: (id: string) => Promise<AgentActor>;
   profileFor: (
     actor: AgentActor,
     botId: string,
-  ) => Promise<Pick<AgentProfile, "ownerUserId" | "visibility"> | null>;
+  ) => Promise<ComputerAccessProfile | null>;
 }): PrepareComputerFile {
   return async ({ actorId, botId, initiator }) => {
     const { gateway } = options;
@@ -43,7 +47,7 @@ export function preparerDepotSurOrdinateur(options: {
     const siegePersonnel = async () => {
       const actor = await options.actorFor(actorId);
       const profile = await options.profileFor(actor, botId);
-      if (!canUseComputer(profile, actor))
+      if (!canUseComputer(profile, actor, options.servicesEnabled))
         throw new Error(
           "Ce collègue IA ne peut pas utiliser l'ordinateur pour cette personne.",
         );

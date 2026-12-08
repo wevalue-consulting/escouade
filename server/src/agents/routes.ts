@@ -1,3 +1,4 @@
+import { canUseComputer } from "./computer-access";
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
 import type { Context, MiddlewareHandler } from "hono";
@@ -418,7 +419,7 @@ export function createAgentRoutes(
    *
    * Absent is no: a deployment that never said it can make a second computer is not trusted to.
    */
-  isolation?: { available: boolean },
+  isolation?: { available: boolean; servicesEnabled?: boolean },
   /**
    * The name this server's container reaches the person's machine by (`OPENBOT_THIS_MACHINE_HOST`),
    * so a connection test dials an agent on their loopback where a run will. See onThisMachine.
@@ -426,9 +427,10 @@ export function createAgentRoutes(
   dial?: { thisMachineHost?: string },
 ) {
   const isolationAvailable = isolation?.available ?? false;
-  /** The dto with the one fact only this closure knows: whether the coworker runs on our own Bot. */
+  /** Capacités du collègue dans ce déploiement, pour la personne qui consulte son profil. */
   const dto = (actor: AgentActor, agent: AgentProfile) => ({
     ...agentDto(actor, agent),
+    canUseComputer: canUseComputer(agent, actor, isolation?.servicesEnabled),
     // A string comparison on purpose: two absent values must not read as "runs on our Bot".
     builtIn:
       typeof agent.endpoint === "string" && agent.endpoint === managedEndpoint,
@@ -470,6 +472,7 @@ export function createAgentRoutes(
         agent,
         isolationAvailable,
         agent.ownerUserId ? (owners.get(agent.ownerUserId) ?? false) : false,
+        isolation?.servicesEnabled,
       ),
     }));
   };

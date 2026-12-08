@@ -592,11 +592,13 @@ outils. Ce poste n'est pas à lui seul :
 - avec le superviseur (`COMPUTER_SUPERVISOR_URL`), vous avez un poste, que partagent tous vos
   collègues IA. Chacun y a son dossier et son profil de navigateur, mais une commande lancée par
   l'un peut lire les fichiers et les sessions des autres ;
-- un collègue IA marqué « Isolé » a son propre poste, partagé par toutes les personnes qui
-  l'utilisent, avec les comptes connectés dessus. Si vous le publiez sans le rendre public, son
-  poste reste le vôtre : personne d'autre n'y travaille ;
-- sur l'ordinateur partagé (`AGENT_COMPUTER_URL`, l'image tout-en-un), un seul poste sert tout le
-  monde. À plusieurs personnes, Escouade ne démarre ainsi que si l'exploitant l'a accepté
+- si votre administration a déclaré des services, « Isolé » vous réserve un poste dédié pour votre
+  collègue IA privé et non publié. Dès qu'il est public
+  ou publié, il travaille sur le poste de la personne qui lui parle, y compris si c'est vous.
+  La case reste cochée. Votre poste dédié et ses connexions restent en place ;
+- si toute l'instance forme un seul service (`OPENBOT_SERVICES=instance`), un collègue IA « Isolé »
+  public peut partager son poste entre ses utilisateurs. Privé et publié, il garde son poste pour
+  son propriétaire. L'exploitant peut également choisir un seul ordinateur pour toute l'instance
   (`OPENBOT_SHARED_COMPUTER=true`).
 
 Le guide du RSSI en donne le détail (« Isolation »). À côté de la conversation :
@@ -606,8 +608,8 @@ Le guide du RSSI en donne le détail (« Isolation »). À côté de la conversa
 
 Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son contenu.
 
-Ce poste est celui du collègue IA, pas le vôtre : il ne peut pas ouvrir d'application sur votre
-ordinateur.
+Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
+ordinateur personnel.
 
 **Sa page** (écran **Collègues IA**, puis son nom) dit ce qu'il attend de vous, son état, ce qu'il
 fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que rien ne bouge sous
@@ -945,9 +947,10 @@ encore à saisir un identifiant une fois, à prendre la main ou à refuser.
   « Bonjour jean.dupont » après la connexion), le collègue IA peut le lire.
 - **Après la connexion, il reste connecté** : la session est gardée dans son navigateur, pour les
   conversations suivantes, jusqu'à ce que le site y mette fin ou que ses données soient effacées. Elle
-  vaut pour ce collègue IA et vous seul. Un collègue IA **Isolé** a son propre ordinateur, partagé par
-  tous ceux qui l'utilisent : le connecter le connecte pour eux aussi. Publié sans être public, il ne
-  partage cet ordinateur avec personne : les personnes à qui vous le publiez n'y travaillent pas.
+  reste sur le poste utilisé pendant cette conversation. Sur une instance à services, publier un
+  collègue IA « Isolé » laisse cette session sur le poste où vous l'avez ouverte. Les autres
+  personnes utilisent leur propre poste. En mode historique, les utilisateurs d'un collègue IA
+  « Isolé » public partagent aussi les connexions ouvertes sur son poste.
 
 ## Retrouver ses conversations
 
