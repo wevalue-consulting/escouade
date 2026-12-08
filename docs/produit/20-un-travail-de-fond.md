@@ -3,7 +3,7 @@
 
 # Spec 20 · Un travail de fond qui dure
 
-Statut : proposée. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#726](https://github.com/wevalue-consulting/escouade/issues/726)), après l'analyse des deux produits
 dont OpenBot reprenait les fonctions, Grok Bot et Dots, puis relue le même jour par un agent qui ne
 l'avait pas écrite, et corrigée. Yacine, mainteneur, a retenu cette spec le 8 décembre 2026. **À

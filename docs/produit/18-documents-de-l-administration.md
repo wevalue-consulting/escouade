@@ -3,7 +3,7 @@
 
 # Spec 18 · Produire les documents de l'administration
 
-Statut : proposée. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#724](https://github.com/wevalue-consulting/escouade/issues/724)), relue le même jour par un agent
 qui ne l'avait pas écrite (4 bloquants), et corrigée. Yacine, mainteneur, a retenu le même jour
 cette spec, parmi celles qu'une analyse de deux produits comparables a proposées : un collègue IA

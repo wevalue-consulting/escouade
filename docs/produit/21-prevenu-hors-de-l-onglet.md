@@ -3,7 +3,7 @@
 
 # Spec 21 · Être prévenu hors de l'onglet : courriel, puis Tchap
 
-Statut : proposée. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#727](https://github.com/wevalue-consulting/escouade/issues/727)), après l'analyse des deux
 produits de référence d'OpenBot, Grok Bot et Dots. Relue le même jour par un agent qui ne l'avait
 pas écrite (« à corriger » : un bloquant sur la liaison Tchap, dix-neuf corrections), puis corrigée.

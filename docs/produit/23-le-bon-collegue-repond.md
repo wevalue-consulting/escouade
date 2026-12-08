@@ -3,7 +3,7 @@
 
 # Spec 23 · Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme
 
-Statut : proposée, **à confirmer par Félix**. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#734](https://github.com/wevalue-consulting/escouade/issues/734)), après l'analyse de Grok Bot
 et de Dots. Yacine, mainteneur, a décidé le même jour : dans un groupe, seuls les collègues IA les
 plus légitimes répondent à un message, pas tous à la fois ; avec plusieurs personnes, c'est pareil,
