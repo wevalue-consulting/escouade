@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   AbstractAgent,
@@ -47,8 +47,9 @@ import { runnerSansBase } from "./support/runner-local";
  *
  * Réponse de ce fichier : elle n'est pas perdue. Depuis #410, un refus du verrou rend la réponse sans
  * compter d'essai (`isThreadBusy`, `uncounted`), avec une attente qui double (`BUSY_RETRY`), et elle
- * est reprise une fois la conversation libre, comme un relais (`agents/handoff-runner.ts`).
- * Retirer cette garde fait échouer le premier groupe : le refus compte l'essai, la personne lit
+ * est reprise une fois la conversation libre, comme un relais (`agents/handoff-runner.ts`). À une
+ * différence près, choisie par #410 : le relais attend sans plafond, la réponse environ neuf minutes,
+ * puis la personne est prévenue de la renvoyer. Retirer cette garde fait échouer le premier groupe : le refus compte l'essai, la personne lit
  * qu'il faut renvoyer sa réponse, et le tour repris ne part jamais.
  *
  * Par le vrai runner (`PostgresAgentRunner`, sans base), ses vrais verrous, le vrai lanceur des
@@ -69,12 +70,23 @@ const OCCUPEE = notPickedUpLine("the conversation was busy with another reply");
 const runner = runnerSansBase();
 const platform = createLocalThreadPlatform(runner);
 
+/**
+ * Les autres tours encore ouverts. Un test qui échoue avant de finir le sien le laisserait tenir le
+ * runner partagé (son verrou, son run en cours) pour les tests suivants : `afterEach` le finit.
+ */
+const ouverts = new Set<AutreTour>();
+
+afterEach(async () => {
+  for (const autre of [...ouverts]) await autre.finir().catch(() => undefined);
+});
+
 afterAll(() => {
   runner.dispose();
 });
 
+/** Sous le délai d'un test bun (5 s par défaut), pour que son message paraisse. */
 async function until(done: () => boolean, what: string) {
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 3_000;
   while (!done()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
     await Bun.sleep(5);
@@ -124,6 +136,21 @@ class Travaille extends AbstractAgent {
 /** Ce qui tient la conversation pendant que la personne répond, et le moyen de le finir. */
 type AutreTour = { finir: () => Promise<void> };
 
+/** Un autre tour, suivi jusqu'à sa fin (`ouverts`). Le finir deux fois ne fait rien de plus. */
+function suivi(agent: Travaille, fin: Promise<unknown>): AutreTour {
+  // Lue par `finir` ; un rejet arrivé avant ne tombe pas sur un autre test.
+  fin.catch(() => undefined);
+  const autre: AutreTour = {
+    finir: async () => {
+      ouverts.delete(autre);
+      agent.finir();
+      await fin;
+    },
+  };
+  ouverts.add(autre);
+  return autre;
+}
+
 /** Le tour d'un onglet : un run du navigateur, lancé sur le runner comme `/api/copilotkit` le fait. */
 async function tourDeLOnglet(threadId: string): Promise<AutreTour> {
   const agent = new Travaille();
@@ -149,16 +176,12 @@ async function tourDeLOnglet(threadId: string): Promise<AutreTour> {
       } as never)
       .pipe(toArray()),
   );
+  const autre = suivi(agent, fin);
   await until(
     () => agent.lance && !libre(threadId),
     "the browser run to hold the thread",
   );
-  return {
-    finir: async () => {
-      agent.finir();
-      await fin;
-    },
-  };
+  return autre;
 }
 
 /** Le tour d'une tâche du serveur (une tâche programmée, un relais) : il prend le verrou. */
@@ -179,16 +202,12 @@ async function tourDuServeur(threadId: string): Promise<AutreTour> {
     threadId,
     instruction: "Prépare le compte rendu.",
   });
+  const autre = suivi(agent, fin);
   await until(
     () => agent.lance && runner.locks.blocks(threadId, "un-autre-run"),
     "the server turn to hold the thread",
   );
-  return {
-    finir: async () => {
-      agent.finir();
-      await fin;
-    },
-  };
+  return autre;
 }
 
 /** Le modèle du tour repris : il lit ce qu'on lui envoie, et répond. */
@@ -232,6 +251,12 @@ type Ligne = {
  * `release` le rend quand il n'en était pas un (`uncounted`), et la boucle ne prend qu'une réponse
  * sous son nombre d'essais (`TO_CARRY_ON` de `person-response-sweep.ts`, pour une réponse ni coupée
  * ni en avis de délai, les seules de ce fichier).
+ *
+ * UNE DOUBLURE. `TO_CARRY_ON` est écrite en SQL, et ne se lit pas sans base : la prise d'ici en
+ * reprend la première clause, à la main. Ce que ce fichier en déduit (une réponse finie, ou arrêtée
+ * à son essai, n'est plus prise) est vérifié avec la vraie règle, en base, par
+ * `tasks.integration.test.ts` (« une reprise qui échoue est dite à la personne… », qui repasse la
+ * boucle après l'échec).
  */
 function fileEnMemoire() {
   const lignes = new Map<string, Ligne>();
@@ -290,7 +315,8 @@ function fileEnMemoire() {
       if (payload) ligne.payload = { ...ligne.payload, ...payload };
       ligne.claimedBy = null;
       ligne.dueAt = Date.now() + delayMs;
-      ligne.lastError = reason;
+      // Sans raison, la vraie file garde celle d'avant.
+      if (reason !== undefined) ligne.lastError = reason;
       attentes.push(delayMs);
       return true;
     },
@@ -460,7 +486,8 @@ describe("#426 : une réponse donnée pendant qu'un autre tour tient la conversa
         finished: true,
       });
 
-      // Une fois : elle n'est pas reprise de nouveau.
+      // Une fois : la boucle la finit, et elle n'est pas reprise de nouveau. Qu'une réponse finie
+      // ne soit plus prise tient ici à la doublure de la file (`fileEnMemoire`), pas à `TO_CARRY_ON`.
       enMemoire.rendreDue(key);
       await tick();
       expect(lus).toHaveLength(1);
@@ -499,7 +526,9 @@ describe("#426 : une réponse donnée pendant qu'un autre tour tient la conversa
     expect(prevenu).toEqual([
       { id: `person-response:${key}:failed`, text: OCCUPEE },
     ]);
-    // Son essai est compté : elle n'est plus reprise, même la conversation libre.
+    // Son essai est compté : elle n'est plus reprise, même la conversation libre. La boucle compte
+    // l'essai ; qu'il ne soit plus pris tient ici à la doublure de la file (`fileEnMemoire`), et en
+    // base à `TO_CARRY_ON` (`tasks.integration.test.ts`).
     expect(enMemoire.ligne(key)).toMatchObject({
       attempts: PERSON_RESPONSE_ATTEMPTS,
       finished: false,
@@ -512,11 +541,16 @@ describe("#426 : une réponse donnée pendant qu'un autre tour tient la conversa
     expect(lus).toEqual([]);
   });
 
-  test("ses attentes durent plus longtemps qu'un tour du serveur ne peut tenir la conversation", () => {
+  /*
+   * Une comparaison de constantes, rien de plus. Elle ne borne pas le temps qu'un tour du serveur
+   * tient la conversation : depuis #603, un tour arrêté à son échéance garde le verrou jusqu'à la fin
+   * de l'outil en cours (`run-turn.ts`), et plusieurs tours à la suite peuvent la tenir plus
+   * longtemps que ces attentes. La personne est alors prévenue (le test d'avant).
+   */
+  test("ses attentes durent plus longtemps que l'échéance d'un tour du serveur et son délai d'arrêt", () => {
     let attente = 0;
     for (let essai = 0; essai < BUSY_RETRY.tries; essai += 1)
       attente += Math.min(BUSY_RETRY.firstMs * 2 ** essai, BUSY_RETRY.maxMs);
-    // Une tâche, un relais ou une autre reprise : son échéance, puis le délai de son arrêt.
     expect(attente).toBeGreaterThan(
       TURN_LIMITS.turnTimeoutMs + TURN_LIMITS.abortGraceMs,
     );
