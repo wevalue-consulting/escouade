@@ -737,11 +737,21 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
     ) ||
     // Escouade (#793) : en français, sur le nom tel que {@link asLabel} le rend : « Répondre »,
     // « Votre réponse », « Ajouter un commentaire », « Rédiger », « Discussion », « Écrire à
-    // ~équipe », « Quoi de neuf ? ». « Message » est le même mot dans les deux langues.
-    /\b(repondre|reponses?|commentaires?|commenter|rediger|discussion|tchat|ecrire a|quoi de neuf)\b/.test(
+    // ~équipe », « Quoi de neuf ? ». « Message » est le même mot dans les deux langues. Au singulier
+    // seul, comme l'anglais : « Commentaires (facultatif) » d'un formulaire, comme « Comments »,
+    // n'écrit pas un message (revue de la PR 796).
+    /\b(repondre|reponse|commentaire|commenter|rediger|discussion|tchat|ecrire a|quoi de neuf)\b/.test(
       field,
     );
-  return writes && !/\b(search|recherch\w*|chercher)\b/.test(field);
+  // Escouade (#793, revue de la PR 796) : un champ de recherche français s'ouvre sur son verbe
+  // (« Rechercher un message », « Recherche dans la conversation », « Chercher une discussion »).
+  // Ailleurs dans le nom, « recherche » nomme souvent un canal, une équipe ou une direction
+  // (« Envoyer un message à #recherche », « Direction de la recherche »), où Entrée envoie.
+  return (
+    writes &&
+    !/\bsearch\b/.test(field) &&
+    !/^(recherch\w*|chercher)\b/.test(field)
+  );
 }
 
 /**

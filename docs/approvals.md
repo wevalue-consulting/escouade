@@ -176,10 +176,16 @@ fois par défaut (#177). Trois règles valent pour elle :
     passait pour « Post », l'accent coupant le mot. Pour une touche, Entrée envoie dans un champ
     nommé « Répondre », « Votre réponse », « Ajouter un commentaire », « Rédiger », « Discussion »,
     « Tchat », « Écrire à … » ou « Quoi de neuf ? » (« Message » est le même mot dans les deux
-    langues), et pas dans un champ de recherche : « Rechercher un message », qui passait pour une
-    zone de message, n'en est plus une. Contreparties, une carte de plus : « Votre réponse » d'un
-    formulaire, où Entrée n'envoie pas toujours, et « Transférer » ou « Répondre » d'une messagerie
-    qui ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais.
+    langues). Au singulier seul, comme l'anglais : « Commentaires (facultatif) » d'un formulaire
+    n'est pas une zone de message, pas plus que « Comments » (revue de la PR 796). Et pas dans un
+    champ de recherche, dont le nom s'ouvre sur « Rechercher », « Recherche » ou « Chercher » :
+    « Rechercher un message », qui passait pour une zone de message, n'en est plus une. Ailleurs
+    dans le nom, « recherche » nomme souvent un canal, une équipe ou une direction : Entrée dans
+    « Envoyer un message à #recherche » ou « Message to #recherche » reste un envoi, comme avant. En
+    anglais, l'exclusion de `search` vaut où qu'il soit dans le nom, comme avant cette PR : Entrée
+    dans « Message #search-team » n'est pas un envoi. Contreparties, une carte de plus : « Votre
+    réponse » d'un formulaire, où Entrée n'envoie pas toujours, et « Transférer » ou « Répondre »
+    d'une messagerie qui ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais.
   - **Reste ouvert.**
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,

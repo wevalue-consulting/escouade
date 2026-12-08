@@ -128,8 +128,10 @@ describe("un clic sur un bouton d'envoi en français (#793)", () => {
     ["précédé d'une marque de gauche à droite", "\u200eEnvoyer", "sending"],
     ["coupé d'un trait d'union conditionnel", "En\u00advoyer", "sending"],
     ["coupé d'une espace de largeur nulle", "Pu\u200bblier", "publishing"],
+    // Le nom accessible d'une icône seule, tel que l'instantané le relève de son `aria-label`
+    // (`agent-computer/src/aria-snapshot.ts`) : ici, la chaîne que la passerelle reçoit.
     [
-      "nom accessible d'une icône seule (aria-label)",
+      "nom accessible d'une icône seule, tel que l'instantané le donne",
       "Envoyer (Ctrl+Entrée)",
       "sending",
     ],
@@ -198,9 +200,8 @@ describe("Entrée dans un champ nommé en français (#793)", () => {
     "Répondre",
     "Votre réponse",
     "Écrire une réponse",
-    "Réponses",
     "Ajouter un commentaire",
-    "Commentaires",
+    "Commentaire",
     "Commenter",
     "Rédiger",
     "Discussion",
@@ -210,6 +211,13 @@ describe("Entrée dans un champ nommé en français (#793)", () => {
     // « Message » est le même mot dans les deux langues.
     "Envoyer un message à #général",
     "Corps du message",
+    // « Recherche » nomme aussi un canal, une équipe ou une direction : la zone envoie toujours
+    // (revue de la PR 796). Seul un nom qui s'ouvre sur le verbe est un champ de recherche.
+    "Envoyer un message à #recherche",
+    "Message to #recherche",
+    "Message pour #recherche-innovation",
+    "Envoyer un message à Direction de la recherche",
+    "Répondre à l'équipe Recherche",
     // Les variantes du nom.
     "RÉPONSE",
     "Reponse",
@@ -229,7 +237,15 @@ describe("Entrée dans un champ nommé en français (#793)", () => {
     "Rechercher dans les messages",
     "Rechercher un message",
     "Recherche",
+    "Recherche dans la conversation",
+    "RECHERCHER UNE RÉPONSE",
     "Chercher une discussion",
+    // Le singulier seul, comme en anglais (« Comments » n'est pas une zone de message) : un nom au
+    // pluriel désigne une liste, ou le champ facultatif d'un formulaire (revue de la PR 796).
+    "Commentaires (facultatif)",
+    "Commentaires",
+    "Réponses",
+    "Comments",
     "Objet",
     "Destinataires",
     "Nom",
