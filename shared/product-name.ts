@@ -26,8 +26,6 @@ export function productName(): string {
   return current;
 }
 
-export { elide } from "./elision";
-
 /** Un nom vide garde le nom par défaut. Le paquet en exige déjà un (`tenant.product_name`). */
 export function setProductName(name: string): void {
   current = name.trim() || DEFAULT_PRODUCT_NAME;
