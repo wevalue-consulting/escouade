@@ -278,7 +278,10 @@ describe("les routes de la file", () => {
     await next();
   };
 
-  function fakeFile(overrides: Partial<FileDAttente> = {}) {
+  function fakeFile(
+    overrides: Partial<FileDAttente> = {},
+    personWrote?: Parameters<typeof createFileDAttenteRoutes>[2],
+  ) {
     const calls: unknown[][] = [];
     const record =
       (name: string, result: unknown = undefined) =>
@@ -297,7 +300,10 @@ describe("les routes de la file", () => {
       ...overrides,
     } as unknown as FileDAttente;
     const app = new Hono<{ Variables: AppVariables }>();
-    app.route("/api/channels", createFileDAttenteRoutes(file, requireUser));
+    app.route(
+      "/api/channels",
+      createFileDAttenteRoutes(file, requireUser, personWrote),
+    );
     return { app, calls };
   }
 
@@ -327,6 +333,53 @@ describe("les routes de la file", () => {
         },
       ],
     ]);
+  });
+
+  test("un message mis en attente fait de son sujet le sujet en cours (#505), après l'ajout seulement", async () => {
+    const wrote: unknown[][] = [];
+    const { app, calls } = fakeFile({}, async (who, channelId) => {
+      wrote.push([who.id, channelId, calls.length]);
+    });
+    const response = await app.request(
+      "/api/channels/c1/queue",
+      post({ threadId: "thread-1", text: "Et aussi" }),
+    );
+    expect(response.status).toBe(201);
+    // Appelé une fois, pour la personne connectée, après l'ajout (un appel déjà noté).
+    expect(wrote).toEqual([["user-1", "c1", 1]]);
+  });
+
+  test("un ajout refusé ne déplace pas le sujet en cours, et un pointeur qui échoue ne fait pas échouer l'ajout", async () => {
+    const wrote: string[] = [];
+    const refused = fakeFile(
+      {
+        add: async () => {
+          throw new QueueRefusedError(personError("queue.full", { limit: 10 }), 409);
+        },
+      },
+      async (_who, channelId) => {
+        wrote.push(channelId);
+      },
+    );
+    expect(
+      (
+        await refused.app.request(
+          "/api/channels/c1/queue",
+          post({ threadId: "thread-1", text: "Encore" }),
+        )
+      ).status,
+    ).toBe(409);
+    expect(wrote).toEqual([]);
+
+    const failing = fakeFile({}, async () => {
+      throw new Error("connection reset");
+    });
+    const response = await failing.app.request(
+      "/api/channels/c1/queue",
+      post({ threadId: "thread-1", text: "Encore" }),
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ message: { id: "q1" } });
   });
 
   test("un refus de la file part tel quel, avec son code", async () => {

@@ -73,6 +73,11 @@ function fakeStore(
   };
   const base: ChannelStore = {
     direct: unexpected,
+    currentSubject: unexpected,
+    // Escouade (#505) : le pointeur posé après une création ou un message, sans effet sur ces tests.
+    async markCurrentSubject() {
+      return true;
+    },
     list: unexpected,
     recordActivity: unexpected,
     signalBusy: unexpected,
@@ -338,6 +343,141 @@ describe("channel list limit", () => {
 
     expect(response.status).toBe(200);
     expect(calls.queries).toEqual([{}]);
+  });
+});
+
+/**
+ * Escouade (#505, spec 15 §1) : seules les routes d'un geste de la personne posent le sujet en cours.
+ * Ce que la base décide (un sujet, pas une tâche ni un groupe, l'heure du serveur) est prouvé dans
+ * `sujet-en-cours.integration.test.ts`.
+ */
+describe("le sujet en cours", () => {
+  function subjectApp(overrides: Partial<ChannelStore> = {}) {
+    const marked: unknown[][] = [];
+    const store = fakeStore({
+      async markCurrentSubject(receivedActor, channelId) {
+        marked.push([receivedActor.id, channelId]);
+        return true;
+      },
+      async recordActivity() {},
+      ...overrides,
+    });
+    return { app: appFor(store), marked };
+  }
+  const post = (body: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  test("créer un sujet le pose ; créer un groupe ne pose rien", async () => {
+    const { app, marked } = subjectApp();
+    expect((await app.request("/", post({ agentIds: ["agent-1"] }))).status).toBe(
+      201,
+    );
+    expect(marked).toEqual([["user-1", "channel-1"]]);
+    expect(
+      (await app.request("/", post({ agentIds: ["agent-1", "agent-2"] })))
+        .status,
+    ).toBe(201);
+    expect(marked).toEqual([["user-1", "channel-1"]]);
+  });
+
+  test("un message de la personne le pose ; une réponse du collègue IA, non", async () => {
+    const { app, marked } = subjectApp();
+    const at = new Date().toISOString();
+    expect(
+      (
+        await app.request(
+          "/channel-7/activity",
+          post({ text: "Bonjour", agentId: null, at }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await app.request(
+          "/channel-8/activity",
+          post({ text: "Bonjour à vous", agentId: "agent-1", at }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(marked).toEqual([["user-1", "channel-7"]]);
+  });
+
+  test("un message refusé ne le pose pas", async () => {
+    const { app, marked } = subjectApp({
+      async recordActivity() {
+        throw new ChannelNotFoundError("channel-7");
+      },
+    });
+    const response = await app.request(
+      "/channel-7/activity",
+      post({ text: "Bonjour", agentId: null, at: new Date().toISOString() }),
+    );
+    expect(response.status).toBe(404);
+    expect(marked).toEqual([]);
+  });
+
+  test("un pointeur qui ne s'écrit pas ne fait échouer ni la création ni le message", async () => {
+    const { app } = subjectApp({
+      async markCurrentSubject() {
+        throw new Error("connection reset");
+      },
+    });
+    expect((await app.request("/", post({ agentIds: ["agent-1"] }))).status).toBe(
+      201,
+    );
+    expect(
+      (
+        await app.request(
+          "/channel-7/activity",
+          post({ text: "Bonjour", agentId: null, at: new Date().toISOString() }),
+        )
+      ).status,
+    ).toBe(204);
+  });
+
+  test("l'adresse lit le sujet en cours pour la personne connectée, et exige le collègue IA", async () => {
+    const asked: unknown[][] = [];
+    const { app } = subjectApp({
+      async currentSubject(receivedActor, agentId) {
+        asked.push([receivedActor.id, agentId]);
+        return agentId === "agent-1" ? "channel-3" : null;
+      },
+    });
+    expect(await json(await app.request("/current?agentId=agent-1"))).toEqual({
+      channelId: "channel-3",
+    });
+    expect(await json(await app.request("/current?agentId=agent-9"))).toEqual({
+      channelId: null,
+    });
+    expect((await app.request("/current")).status).toBe(400);
+    expect(asked).toEqual([
+      ["user-1", "agent-1"],
+      ["user-1", "agent-9"],
+    ]);
+  });
+
+  test("la liste des sujets d'un collègue IA demande agentId et alone=true ensemble", async () => {
+    const queries: unknown[] = [];
+    const { app } = subjectApp({
+      async list(_actor, query) {
+        queries.push(query);
+        return { channels: [], nextCursor: null };
+      },
+    });
+    expect(
+      (await app.request("/?agentId=agent-1&alone=true&limit=5")).status,
+    ).toBe(200);
+    for (const query of [
+      "agentId=agent-1",
+      "alone=true",
+      "agentId=agent-1&alone=false",
+      "agentId=&alone=true",
+    ])
+      expect((await app.request(`/?${query}`)).status).toBe(400);
+    expect(queries).toEqual([{ limit: 5, subjectsOf: "agent-1" }]);
   });
 });
 
@@ -1066,7 +1206,12 @@ describe("channel store integration", () => {
     const created = await persistentStore.create(actor, [agentId]);
     createdChannelIds.push(created.id);
 
-    expect(await persistentStore.get(actor, created.id)).toEqual(created);
+    // Escouade (#505) : la lecture dit aussi le titre du sujet, et s'il est celui d'une tâche confiée.
+    expect(await persistentStore.get(actor, created.id)).toEqual({
+      ...created,
+      title: null,
+      task: false,
+    });
   });
 
   test("does not expose a member's channel to another user through public agents", async () => {
@@ -1184,6 +1329,8 @@ describe("channel store integration", () => {
     expect(await persistentStore.get(actor, created.id)).toEqual({
       ...created,
       active: false,
+      title: null,
+      task: false,
     });
   });
 

@@ -2149,7 +2149,15 @@ export function createApp(
   if (coworker?.fileDAttente)
     app.route(
       "/api/channels",
-      createFileDAttenteRoutes(coworker.fileDAttente, requireUser),
+      createFileDAttenteRoutes(
+        coworker.fileDAttente,
+        requireUser,
+        // Escouade (#505) : un message mis en attente fait de son sujet le sujet en cours.
+        channelStore
+          ? (actor, channelId) =>
+              channelStore.markCurrentSubject(actor, channelId)
+          : undefined,
+      ),
     );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));

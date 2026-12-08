@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+
+/**
+ * Escouade (#505, spec 15 §1) : le sujet en cours ne bouge que par un geste de la personne.
+ *
+ * Le pointeur s'écrit par `markCurrentSubject`. Ses seuls appels sont les routes où la personne crée un
+ * sujet ou y écrit (`POST /api/channels`, `POST /:id/activity`, `POST /:id/queue`). Un tour du
+ * serveur (tâche programmée, relais, relance, reprise, remise d'une messagerie, voix) passe par
+ * `recordActivity`, qui ne le touche pas : la suite d'intégration le prouve sur une vraie base. Cette
+ * garde dit où l'appel a le droit d'être, pour qu'un nouvel appel ailleurs se voie à la relecture.
+ */
+test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", async () => {
+  // Depuis le dossier de ce fichier : relatif au dossier de travail, le motif ne lirait rien.
+  const source = join(import.meta.dir, "..", "src");
+  const files = await Array.fromAsync(
+    new Bun.Glob("**/*.ts").scan({ cwd: source }),
+  );
+  const callers: Record<string, number> = {};
+  for (const file of files) {
+    const text = await Bun.file(join(source, file)).text();
+    // Un appel, pas une mention dans un commentaire (`markCurrentSubject`) ni la déclaration du type.
+    const calls = text.match(/markCurrentSubject\(\s*(?!actor: AgentActor)/g);
+    if (calls) callers[file] = calls.length;
+  }
+  expect(callers).toEqual({
+    // Le branchement de la file des messages en attente sur la route `POST /:id/queue`.
+    "app.ts": 1,
+    // La définition, et celle du magasin qui la relaie.
+    "channels/sujet-en-cours.ts": 1,
+    // Le magasin, puis l'unique appel des routes, dans `markSubject`.
+    "channels/routes.ts": 2,
+  });
+
+  const routes = await Bun.file(join(source, "channels/routes.ts")).text();
+  // `markSubject` n'est appelé que par la création d'un sujet et par un message de la personne.
+  expect(
+    [...routes.matchAll(/markSubject\(context, [^,]+, "([^"]+)"\)/g)].map(
+      (match) => match[1],
+    ),
+  ).toEqual(["channel-create", "channel-activity"]);
+
+  const queue = await Bun.file(join(source, "channels/file-d-attente.ts")).text();
+  // La file appelle `personWrote` une fois, à l'ajout d'un message par la personne.
+  expect(queue.match(/personWrote\?\.\(/g)).toHaveLength(1);
+});
