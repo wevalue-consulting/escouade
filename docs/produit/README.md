@@ -248,11 +248,11 @@ Les mots de l'interface suivent le
 | Ordinateur du collègue IA | L'environnement isolé où un collègue IA lance un navigateur ou un shell. | `computer`, `agent-computer` |
 | Bac à sable public | L'instance de démonstration ouverte aux visiteurs du site (spec 04). Le mode bac à sable est le réglage qui la restreint. Jamais « bac à sable » seul, pour ne pas confondre avec l'ordinateur du collègue IA. | à créer |
 | Escouade | Ce fork. OpenBot est le projet d'origine (MIT). | `openbot` dans les noms |
-| Instance WeValue | Le déploiement d'Escouade utilisé par les Valuers ([#19](https://github.com/wevalue-consulting/escouade/issues/19)), configuré dans le dépôt privé `escouade-wevalue`, qui porte aussi la configuration du bac à sable public. Son fournisseur de modèles est choisi dans ce dépôt privé. | |
+| Première instance | Le premier déploiement d'Escouade, utilisé par les Valuers ([#19](https://github.com/wevalue-consulting/escouade/issues/19)), configuré dans son dépôt privé, qui porte aussi la configuration du bac à sable public. Son fournisseur de modèles est choisi dans ce dépôt privé. | |
 | Albert | Le service de modèles de l'État, opéré par la DINUM (direction interministérielle du numérique). | |
 | La Suite numérique | Les outils collaboratifs de l'État : Docs, Fichiers, Tchap, Visio, Grist. | |
 | ProConnect | Le fournisseur d'identité des agents publics. | `PROCONNECT_*` |
 | Zone sensible | Une partie du code (authentification, validations, sortie réseau, migrations…) dont une PR attend une revue d'agent explicite, faite par une session qui n'a pas écrit le code. La liste est dans `CLAUDE.md`. | label `zone-sensible` |
-| Valuer | Un consultant de WeValue Consulting, utilisateur de l'instance WeValue. | |
+| Valuer | Un consultant de WeValue Consulting, utilisateur de la première instance. | |
 | Étape | Le jalon dans le Project : v1 (instance WeValue, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
 | Lot | Le chantier technique, d'après les « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md` ; « hors lot » sinon. Les numéros des lots diffèrent entre ce plan et le `README.md` du dépôt : on les nomme. Le catalogue (spec 02) est rangé en briques publiques parce que ses fiches travaillent dans ces briques. | champ Lot |

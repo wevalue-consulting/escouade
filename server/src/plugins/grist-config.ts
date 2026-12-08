@@ -344,7 +344,7 @@ export function gristDeploymentConfiguration(
 }
 
 /**
- * « d'Escouade », « de WeValue » : le nom du produit après « de », construit à l'appel
+ * « d'Escouade », « de Brigade » : le nom du produit après « de », construit à l'appel
  * (`productName`).
  */
 export function ofProduct(): string {

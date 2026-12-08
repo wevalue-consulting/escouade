@@ -592,8 +592,8 @@ du README).
    le refus, et inscrit ce choix dans ses propres décisions. La composition du dépôt et `start.sh`
    utilisent déjà le superviseur, qui l'emporte ; reste concernée l'image tout-en-un (le chart
    l'était aussi jusqu'à son retrait, le 6 décembre 2026, #105). Pour une telle instance, le partage est
-   une décision consciente, qui peut la conduire à couper le terminal ; le refus
-   l'écrit noir sur blanc, et protège une administration qui n'aurait pas pris cette décision.
+   une décision consciente ; le refus l'écrit noir sur blanc, et protège une administration qui
+   n'aurait pas pris cette décision.
    Écartées : (b), un avertissement au démarrage sans refus ; (c), passer une telle instance au superviseur,
    qui demande plus de mémoire et une socket Docker montée.
 6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide
@@ -622,8 +622,9 @@ du README).
    - Avant l'homologation : le reste de la spec 08, sauf la part de #178 qui passe au pilote
      (découpage, point 4), et #183.
 
-   Sur une instance qui suit le profil souverain, plusieurs issues ne changent rien : #175, car son adresse de modèle est écrite ;
-   #179, car l'image refuse déjà la clé d'exemple ; la part mémoire de #178. Ce qu'un Valuer voit ou
+   Sur une instance qui suit le profil souverain et tourne sur l'image, plusieurs issues ne changent
+   rien : #175, car son adresse de modèle est écrite ; #179, car l'image refuse déjà la clé
+   d'exemple ; la part mémoire de #178. Ce qu'un Valuer voit ou
    risque se règle ainsi : « Toujours ici » sur un envoi, à l'écran ; un navigateur qui joint tout
    Internet reste voulu pour la Veille, et #112 lui ferme les adresses privées et SearXNG ; des écrans
    en anglais sans effet, par #182.
