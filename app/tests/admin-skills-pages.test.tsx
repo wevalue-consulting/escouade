@@ -321,6 +321,32 @@ describe("a skill's page", () => {
     ]);
   });
 
+  // Escouade (#631) : sur une instance à services, les consignes d'une compétence d'une autre
+  // personne ne sont pas rendues. Pas de formulaire vide, qui les effacerait à l'enregistrement.
+  test("another person's skill whose instructions are withheld: no form, its tools, and its switches", async () => {
+    skills = [
+      skill({
+        ownerUserId: "someone-else",
+        instructions: "",
+        instructionsWithheld: true,
+        tools: ["notion/search_pages"],
+      }),
+    ];
+    const { view } = renderAt("/admin/skills/triage");
+
+    expect(
+      await view.findByText(
+        "Another person wrote this skill. You can see its title, summary and tools, but not its instructions.",
+      ),
+    ).toBeTruthy();
+    expect(view.getByText("notion/search_pages")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(
+      view.getByRole("switch", { name: "Grace offers Triage the inbox" }),
+    ).toBeTruthy();
+  });
+
   test("a skill that is not there says so", async () => {
     const { view } = renderAt("/admin/skills/gone");
     expect(await view.findByText("Skill not found")).toBeTruthy();

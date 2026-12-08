@@ -371,6 +371,8 @@ describe("what a Bot holds, and no tool called as a Bot from outside a run", () 
         called.push(`list:${agentId}`);
         return { mcp: [], skills: [] };
       },
+      // Escouade (#631) : aucune compétence dont les consignes seraient retenues à qui lit.
+      skillsWithheldFrom: async () => new Set<string>(),
       listServers: async () => [],
       listSkills: async () => [],
     } as never;

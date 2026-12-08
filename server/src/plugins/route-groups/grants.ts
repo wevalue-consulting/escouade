@@ -672,7 +672,31 @@ export function mountGrantRoutes({
     if (!(await canUseBot(context.var.actor, agentId))) {
       return context.json({ error: "There is no such Bot." }, 404);
     }
-    const held = await store.listForAgent(agentId, context.var.actor.id);
+    const listed = await store.listForAgent(agentId, context.var.actor.id);
+    /*
+     * Escouade (#631) : sur une instance à services, sans les consignes d'une compétence d'une autre
+     * personne, que ce collègue IA tient. Le navigateur ne s'en sert pas : le serveur donne au tour
+     * celles de la compétence choisie (`picked-skill.ts`).
+     */
+    const withheld = await store.skillsWithheldFrom(
+      context.var.actor.id,
+      listed.skills.map((skill) => skill.slug),
+    );
+    const held =
+      withheld.size === 0
+        ? listed
+        : {
+            ...listed,
+            skills: listed.skills.map((skill) =>
+              withheld.has(skill.slug)
+                ? {
+                    ...skill,
+                    instructions: "",
+                    instructionsWithheld: true as const,
+                  }
+                : skill,
+            ),
+          };
     /*
      * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` (#61). À part de
      * `skills`, qui dit ce que le collègue IA tient et que lisent aussi sa page, ses réglages et un

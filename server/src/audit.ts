@@ -1462,7 +1462,15 @@ function botCondition(bots: string[] | undefined) {
   );
 }
 
-export function createAuditReader(database: Database): AuditReader {
+export function createAuditReader(
+  database: Database,
+  /**
+   * Escouade (#631) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). Le texte
+   * d'un relais n'y est rendu par aucune ligne, quelle que soit sa date (`audit-partage-prive.ts`).
+   * Absent : l'instance n'a pas de services.
+   */
+  options: { servicesEnabled?: boolean } = {},
+): AuditReader {
   return {
     list: async (query) => {
       const conditions = [
@@ -1532,6 +1540,7 @@ export function createAuditReader(database: Database): AuditReader {
 
       return {
         // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
+        // Escouade (#631) : sur une instance à services, celui de tout relais.
         events: await withoutPrivateShareText(
           database,
           page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
@@ -1539,6 +1548,7 @@ export function createAuditReader(database: Database): AuditReader {
             createdAt: event.createdAt.toISOString(),
             payload: event.payload as Record<string, unknown>,
           })),
+          { servicesEnabled: options.servicesEnabled === true },
         ),
         nextCursor:
           hasNextPage && last

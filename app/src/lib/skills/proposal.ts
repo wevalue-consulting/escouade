@@ -218,7 +218,14 @@ export function describeSkill(skill: PluginSkill): string {
       ? `Declared tools: ${skill.tools.join(", ")}`
       : "Declared tools: (none)",
     "Instructions:",
-    skill.instructions,
+    /*
+     * Escouade (#631) : sur une instance à services, les consignes d'une compétence d'une autre
+     * personne ne sont pas rendues. Le dire, pour que le modèle ne prenne pas un texte vide pour une
+     * compétence sans consignes, et ne la réécrive pas sans l'avoir lue.
+     */
+    skill.instructionsWithheld
+      ? "(withheld: another person wrote this skill, and this deployment does not show its instructions to anyone else. It cannot be improved from here: say so, and do not rewrite it.)"
+      : skill.instructions,
   ].join("\n");
 }
 
