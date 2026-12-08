@@ -2,6 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import {
+  AUDIT_EFFECT_WORDS,
+  AUDIT_INTENT_WORDS,
+  type AuditEffect,
+  type AuditIntent,
+} from "@openbot/shared/audit-filters";
+import {
   appToolsWords as appToolsWordsIn,
   auditActionWords as auditActionWordsIn,
   auditChangeWords as auditChangeWordsIn,
@@ -10,6 +16,10 @@ import {
   auditTypeWords as auditTypeWordsIn,
   dataWords as dataWordsIn,
 } from "@openbot/shared/audit-words";
+import {
+  AUDIT_EFFECT_WORDS_FR,
+  AUDIT_INTENT_WORDS_FR,
+} from "@openbot/shared/audit-words-fr";
 import { locale } from "./index";
 
 /**
@@ -21,6 +31,16 @@ import { locale } from "./index";
  * La langue est lue à chaque appel, pas au chargement du module : un test qui passe l'interface en
  * français après l'avoir importée lit le français.
  */
+
+export function auditIntentWords(intent: AuditIntent): string {
+  const words = locale() === "fr" ? AUDIT_INTENT_WORDS_FR : AUDIT_INTENT_WORDS;
+  return Object.hasOwn(words, intent) ? words[intent] : intent;
+}
+
+export function auditEffectWords(effect: AuditEffect): string {
+  const words = locale() === "fr" ? AUDIT_EFFECT_WORDS_FR : AUDIT_EFFECT_WORDS;
+  return Object.hasOwn(words, effect) ? words[effect] : effect;
+}
 
 /** Ce qu'une ligne a fait, par l'action qu'elle enregistre. Voir `auditActionWords`. */
 export function auditActionWords(action: string): string {

@@ -1474,12 +1474,19 @@ demandé : « Ouvrir une page », « Enregistrer un fichier », « Faire d'un co
 d'équipe », « Choisir un collègue IA pour un message ». Ce qu'elle dit dessous de l'application ou
 des données en cause l'est aussi (« Send email sur Gmail », « l'activité de vos collègues IA »),
 comme les filtres par type (« Actions de l'ordinateur, autorisées », « Appels d'application,
-réussis ») et la raison d'un choix de collègue IA, sous sa décision (« Nommé par la personne qui
+réussis »).
+
+Dans le filtre **Action**, **Lire un fichier** permet de retrouver les lectures de fichiers.
+Dans le filtre **Effet**, **Lecture** retrouve les appels d'application qui lisent des données.
+Le filtre sélectionné reprend le même libellé.
+
+Sous une décision, le registre explique le choix du collègue IA (« Nommé par la personne qui
 demande »). Le rapport d'activité qu'un collègue IA affiche dans une conversation dit ce qui a été
 refusé avec les mêmes mots. L'export CSV garde les noms enregistrés (`computer.action_allowed`,
 `computer_write_file`), la recherche trouve encore une ligne par eux, et ils s'affichent au survol
-de l'action, sauf dans l'édition personnelle. Une ligne d'un type que le registre ne connaît plus
-garde son nom enregistré, découpé en mots anglais.
+de l'action, sauf dans l'édition personnelle. Pour un ancien type inconnu, la colonne **Action**
+affiche une mention en français suivie du nom enregistré. Ce nom permet de retrouver la ligne
+dans l'export.
 
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
@@ -1563,7 +1570,7 @@ Restent en anglais pour l'instant, dans l'interface en français :
   (« No reviewer model is configured, so this needs approval. ») ;
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
-- dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
+- dans le registre d'audit, deux raisons que le serveur transmet sous une décision (#196) ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il

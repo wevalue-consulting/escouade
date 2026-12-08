@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { AUDIT_EFFECT_WORDS, AUDIT_INTENT_WORDS } from "./audit-filters";
 import {
   AUDIT_ACTION_WORDS,
   AUDIT_CHANGE_WORDS,
@@ -19,7 +20,9 @@ import {
 import {
   AUDIT_ACTION_WORDS_FR,
   AUDIT_CHANGE_WORDS_FR,
+  AUDIT_EFFECT_WORDS_FR,
   AUDIT_EVENT_WORDS_FR,
+  AUDIT_INTENT_WORDS_FR,
   AUDIT_TYPE_WORDS_FR,
   DATA_FUNCTION_WORDS_FR,
   ROUTING_REASON_WORDS_FR,
@@ -33,6 +36,8 @@ import {
  */
 
 const TABLES: [string, Record<string, string>, Record<string, string>][] = [
+  ["AUDIT_INTENT_WORDS", AUDIT_INTENT_WORDS, AUDIT_INTENT_WORDS_FR],
+  ["AUDIT_EFFECT_WORDS", AUDIT_EFFECT_WORDS, AUDIT_EFFECT_WORDS_FR],
   ["AUDIT_ACTION_WORDS", AUDIT_ACTION_WORDS, AUDIT_ACTION_WORDS_FR],
   ["AUDIT_EVENT_WORDS", AUDIT_EVENT_WORDS, AUDIT_EVENT_WORDS_FR],
   ["AUDIT_CHANGE_WORDS", AUDIT_CHANGE_WORDS, AUDIT_CHANGE_WORDS_FR],
@@ -68,6 +73,17 @@ describe("les mots du registre en français", () => {
         .filter(([, words]) => words.trim() === "")
         .map(([key]) => key);
       expect({ name, empty }).toEqual({ name, empty: [] });
+    }
+  });
+
+  test("un type ancien garde son code exact en français et ses mots historiques en anglais", () => {
+    const code = "agent.Legacy_Action.v1";
+    for (const nommer of [auditEventWords, auditTypeWords]) {
+      expect(nommer(code, "fr")).toBe(
+        "Autre action (type enregistré : agent.Legacy_Action.v1)",
+      );
+      expect(nommer(code, "en")).toBe("Bot legacy action v1");
+      expect(nommer(code)).toBe("Bot legacy action v1");
     }
   });
 

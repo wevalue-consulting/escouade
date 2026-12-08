@@ -416,22 +416,27 @@ export function appToolsWords(
   return `${list} ${ON[language]} ${connectorName(app)}`;
 }
 
-/**
- * An event in words: its own entry above, or, for a type older rows carry that no longer has one,
- * its stored name split into words. Never the stored name as it is.
- */
+/** Un ancien type peut manquer dans le vocabulaire de la langue demandée. */
+function recordedWords(table: Readonly<Record<string, string>>, type: string) {
+  return Object.hasOwn(table, type) ? table[type] : undefined;
+}
+
+/** Le français précise le code exact des types anciens. L'anglais garde leurs mots historiques. */
 export function auditEventWords(
   eventType: string,
   language: AuditLanguage = "en",
 ): string {
-  return (
-    wordsIn(AUDIT_EVENT_WORDS, AUDIT_EVENT_WORDS_FR, eventType, language) ??
-    humanise(
-      eventType
-        .replace(/^mcp\./, "app.")
-        .replace(/^agent\./, "bot.")
-        .replace(/\./g, " "),
-    )
+  const words = recordedWords(
+    language === "fr" ? AUDIT_EVENT_WORDS_FR : AUDIT_EVENT_WORDS,
+    eventType,
+  );
+  if (words !== undefined) return words;
+  if (language === "fr") return `Autre action (type enregistré : ${eventType})`;
+  return humanise(
+    eventType
+      .replace(/^mcp\./, "app.")
+      .replace(/^agent\./, "bot.")
+      .replace(/\./g, " "),
   );
 }
 
@@ -462,8 +467,10 @@ export function auditTypeWords(
   language: AuditLanguage = "en",
 ): string {
   return (
-    wordsIn(AUDIT_TYPE_WORDS, AUDIT_TYPE_WORDS_FR, type, language) ??
-    auditEventWords(type, language)
+    recordedWords(
+      language === "fr" ? AUDIT_TYPE_WORDS_FR : AUDIT_TYPE_WORDS,
+      type,
+    ) ?? auditEventWords(type, language)
   );
 }
 

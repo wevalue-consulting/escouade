@@ -2,6 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  type AuditEffect,
+  type AuditIntent,
+  auditFiltersFromParams,
+} from "@openbot/shared/audit-filters";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,7 +14,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   type AuditEvent,
   decisionDetails,
@@ -17,11 +23,15 @@ import {
   subjectText,
   whatText,
 } from "@/components/audit/audit-cells";
-import { chipText } from "@/components/audit/audit-filters";
+import {
+  AuditFilterChips,
+  type ChipFilters,
+  chipText,
+} from "@/components/audit/audit-filters";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
-import { setLocale } from "@/lib/i18n";
+import { locale, setLocale } from "@/lib/i18n";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -91,7 +101,8 @@ const SEARCH = row(
   "parallel/web_search",
 );
 
-const ROWS = [OPEN, SAVE, TEAM_LEAD, ROUTED, SEARCH];
+const ANCIEN = row("e10", 50, "agent.Legacy_Action.v1", "agent", {});
+const ROWS = [OPEN, SAVE, TEAM_LEAD, ROUTED, SEARCH, ANCIEN];
 
 const WORDS = [
   "Ouvrir une page",
@@ -99,6 +110,7 @@ const WORDS = [
   "Faire d'un collègue IA un chef d'équipe",
   "Choisir un collègue IA pour un message",
   "Rechercher sur le web",
+  "Autre action (type enregistré : agent.Legacy_Action.v1)",
 ];
 
 const STORED = [
@@ -107,6 +119,7 @@ const STORED = [
   "bot.team_lead_marked",
   "channel.routed",
   "parallel/web_search",
+  "agent.Legacy_Action.v1",
 ];
 
 test("chaque ligne dit en français ce qu'elle a fait, sur les deux pages", () => {
@@ -179,6 +192,9 @@ test("un filtre par type nomme ses lignes en français", () => {
   };
   const chip = (types: string[]) =>
     chipText("eventType", { eventType: types }, names);
+  expect(chip([ANCIEN.eventType])).toBe(
+    "Type : Autre action (type enregistré : agent.Legacy_Action.v1)",
+  );
   expect(chip(["computer.action_allowed"])).toBe(
     "Type : Actions de l'ordinateur, autorisées",
   );
@@ -237,3 +253,103 @@ test("Administration lit la colonne Action en français, et garde le nom enregis
   ])
     expect(table).not.toContain(english);
 });
+
+test("une ancienne adresse du registre conserve les codes inconnus dans les deux filtres", () => {
+  const filtres = auditFiltersFromParams(
+    new URLSearchParams({
+      intent: "ancienne_action,toString",
+      effect: "constructor",
+    }),
+  );
+  const langue = locale();
+  try {
+    for (const [choix, action, effet] of [
+      ["fr", "Action : ancienne_action, toString", "Effet : constructor"],
+      ["en", "Action: ancienne_action, toString", "Effect: constructor"],
+    ] as const) {
+      setLocale(choix);
+      const view = render(
+        <AuditFilterChips
+          filters={filtres}
+          labels={{ bots: {}, people: {}, apps: {}, rules: {} }}
+          vocabulary={undefined}
+          nameFor={() => ""}
+          onChange={() => {}}
+          onOpen={() => {}}
+        />,
+      );
+      expect(view.getByRole("button", { name: action })).toBeTruthy();
+      expect(view.getByRole("button", { name: effet })).toBeTruthy();
+      view.unmount();
+    }
+  } finally {
+    setLocale(langue);
+  }
+});
+
+const ACTIONS = {
+  activate: "Activer un bouton ou un lien",
+  type: "Saisir du texte ou appuyer sur une touche",
+  navigate: "Ouvrir une page",
+  read: "Faire défiler ou lire une page",
+  read_file: "Lire un fichier",
+  download_file: "Télécharger un fichier",
+  write_file: "Enregistrer un fichier",
+  list_files: "Lister les fichiers",
+  run_command: "Exécuter une commande",
+  read_tool: "Consulter des données dans une application",
+  write_tool: "Apporter une modification dans une application",
+} satisfies Record<AuditIntent, string>;
+
+const EFFETS = {
+  read: "Lecture",
+  write: "Modification",
+} satisfies Record<AuditEffect, string>;
+
+for (const [cle, titre, choix, role] of [
+  ["intent", "Action", ACTIONS, "menuitemcheckbox"],
+  ["effect", "Effet", EFFETS, "menuitemradio"],
+] as const) {
+  test(`les choix du filtre ${titre} et ses libellés actifs sont en français`, async () => {
+    let selection: ChipFilters = {};
+    const filtres = (valeur: ChipFilters) => (
+      <AuditFilterChips
+        filters={valeur}
+        onChange={(suivant) => {
+          selection = suivant;
+        }}
+        onOpen={() => {}}
+        labels={{ bots: {}, people: {}, apps: {}, rules: {} }}
+        vocabulary={undefined}
+        nameFor={() => ""}
+      />
+    );
+    const user = userEvent.setup({ document });
+    const optionsAttendues = Object.entries(choix);
+    for (const [index, [code, libelle]] of optionsAttendues.entries()) {
+      const actifs = { [cle]: cle === "intent" ? [code] : code };
+      const view = render(filtres(actifs));
+      await user.click(
+        view.getByRole("button", { name: `${titre} : ${libelle}` }),
+      );
+      if (index === 0) {
+        const options = await view.findAllByRole(role);
+        expect(options.map((option) => option.textContent)).toEqual(
+          Object.values(choix),
+        );
+      }
+      expect(
+        (await view.findByRole(role, { name: libelle })).getAttribute(
+          "aria-checked",
+        ),
+      ).toBe("true");
+      const [autreCode, autreLibelle] =
+        optionsAttendues[(index + 1) % optionsAttendues.length]!;
+      fireEvent.click(await view.findByRole(role, { name: autreLibelle }));
+      expect(selection).toEqual({
+        [cle]: cle === "intent" ? [code, autreCode] : autreCode,
+      });
+      view.unmount();
+    }
+  });
+}
