@@ -595,7 +595,10 @@ outils. Ce poste n'est pas à lui seul :
 - si votre administration a déclaré des services, « Isolé » vous réserve un poste dédié pour votre
   collègue IA privé et non publié. Dès qu'il est public
   ou publié, il travaille sur le poste de la personne qui lui parle, y compris si c'est vous.
-  La case reste cochée. Votre poste dédié et ses connexions restent en place ;
+  La case reste cochée. Votre poste dédié et ses connexions restent en place.
+  Si vous décochez « Isolé » pour un collègue IA privé et publié, les membres peuvent toujours
+  discuter avec lui. Seuls son propriétaire et les administrateurs gardent les outils de leur
+  propre ordinateur. Cochez de nouveau la case pour les rendre aux autres membres ;
 - si toute l'instance forme un seul service (`OPENBOT_SERVICES=instance`), un collègue IA « Isolé »
   public peut partager son poste entre ses utilisateurs. Privé et publié, il garde son poste pour
   son propriétaire. L'exploitant peut également choisir un seul ordinateur pour toute l'instance

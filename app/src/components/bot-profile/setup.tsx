@@ -9,7 +9,7 @@ import {
   IconTag,
   IconTextCaption,
 } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import type { ZodType } from "zod";
 import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
@@ -69,7 +69,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
-import { queryClient } from "@/query-client";
+import { teamBotsQueryOptions } from "@/lib/team-bots";
 
 type TextField = "name" | "title" | "roleDescription" | "instructions";
 
@@ -112,7 +112,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   // One person and one shared computer: nobody to see a Bot, and no computer of its own to give it.
   const deployment = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const personal = deployment?.edition === "personal";
-  const update = useMutation(updateAgentMutationOptions(queryClient));
+  const update = useMutation(updateAgentMutationOptions(useQueryClient()));
   const [editing, setEditing] = useState<TextField | null>(null);
   const save = (patch: Partial<AgentFormValues>) =>
     update.mutateAsync({
@@ -181,6 +181,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
               <Separator />
               <IsolatedRow
                 agent={agent}
+                servicesEnabled={deployment?.servicesEnabled}
                 onSave={(isolated) => save({ isolated })}
               />
             </>
@@ -329,9 +330,11 @@ function VisibilityRow({
  */
 function IsolatedRow({
   agent,
+  servicesEnabled,
   onSave,
 }: {
   agent: AgentProfile;
+  servicesEnabled?: boolean;
   onSave: (isolated: boolean) => Promise<unknown>;
 }) {
   const { data: capabilities } = useQuery(agentCapabilitiesQueryOptions());
@@ -346,6 +349,38 @@ function IsolatedRow({
     agent.canManage &&
     !agent.systemOwned &&
     (agent.isolated || (available && allowed));
+
+  const privateOnServices =
+    servicesEnabled === true && !isPublic && agent.mine && editable;
+  // Pour un profil privé, le motif « services » confirme déjà la publication.
+  const publications = useQuery({
+    ...teamBotsQueryOptions(),
+    enabled: privateOnServices && agent.isolationOffReason !== "services",
+  });
+  const published =
+    agent.isolationOffReason === "services" ||
+    (publications.isError
+      ? undefined
+      : publications.data?.teamBots?.some((bot) => bot.id === agent.id));
+  let effect: string | null = null;
+  if (privateOnServices && published !== false) {
+    if (published === undefined) {
+      effect = t(
+        "Si ce collègue IA est publié, les personnes admises peuvent utiliser les outils de leur ordinateur quand la case est cochée. Quand elle est décochée, seuls le propriétaire et les administrateurs gardent ces outils. Les autres membres peuvent toujours discuter avec lui.",
+        "If this Bot is published, people it is published to can use their own computer tools when Isolated is on. When it is off, only the owner and admins keep those tools. Other members can still chat with the Bot.",
+      );
+    } else {
+      effect = agent.isolated
+        ? t(
+            "Si vous décochez cette case, les personnes admises à la publication pourront toujours discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs garderont les outils de leur propre ordinateur.",
+            "If you turn this off, people this Bot is published to will still be able to chat with it. Only its owner and admins will keep their own computer tools.",
+          )
+        : t(
+            "Les personnes admises à la publication peuvent discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs ont accès aux outils de leur ordinateur. Cochez cette case pour que chaque membre puisse utiliser les outils de son propre ordinateur.",
+            "Members of the publication can chat with this Bot. Currently, only you and admins can use your own computer tools. Turn this on so each member can use their own computer tools.",
+          );
+    }
+  }
 
   const summary = agent.systemOwned
     ? t(
@@ -377,14 +412,24 @@ function IsolatedRow({
         <ItemTitle id={`isolated-${agent.id}`}>
           {t("Isolé", "Isolated")}
         </ItemTitle>
-        <ItemDescription className="line-clamp-none">
-          {error ?? summary}
+        <ItemDescription
+          className="line-clamp-none"
+          id={`isolation-effect-${agent.id}`}
+        >
+          {summary}
+          {effect ? ` ${effect}` : ""}
         </ItemDescription>
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
       </ItemContent>
       <ItemActions>
         {agent.canManage && !agent.systemOwned ? (
           <Switch
             aria-labelledby={`isolated-${agent.id}`}
+            aria-describedby={`isolation-effect-${agent.id}`}
             checked={agent.isolated}
             disabled={saving || !editable}
             onCheckedChange={async (next) => {

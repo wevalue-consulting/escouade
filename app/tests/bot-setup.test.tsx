@@ -18,7 +18,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { KEY_FROM_OPENBOT } from "@/components/agents/callback-token-panel";
 import { SetupSections } from "@/components/bot-profile/setup";
@@ -103,6 +103,7 @@ function serve(
     isolated?: boolean;
     servicesEnabled?: boolean;
     published?: boolean;
+    publicationList?: () => Promise<Response>;
     isolationAvailable?: boolean;
     visibility?: AgentProfile["visibility"];
     instructions?: string;
@@ -171,6 +172,14 @@ function serve(
       init?: Parameters<typeof fetch>[1],
     ) => {
       if (path === "/api/admin/enterprise/me") return me();
+      if (path === "/api/team-bots")
+        return (
+          options.publicationList?.() ??
+          Response.json({
+            teamBots: options.published ? [{ id: profile.id }] : [],
+            publishable: [],
+          })
+        );
       if (path === "/api/capabilities") {
         return Response.json({
           edition: "team",
@@ -419,6 +428,97 @@ test.each([
     expect(updates).toEqual([]);
   },
 );
+
+test("#690 : avant chaque changement de la case, le propriétaire lit qui gardera les outils du poste", async () => {
+  serve(MANAGED, actor.id, {
+    published: true,
+    servicesEnabled: true,
+    isolated: true,
+  });
+  const view = draw();
+  const toggle = await isolatedSwitch(view);
+  const description = () =>
+    document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+      ?.textContent ?? "";
+  await waitFor(() => {
+    expect(description()).toContain(
+      "If you turn this off, people this Bot is published to will still be able to chat with it.",
+    );
+    expect(description()).toContain(
+      "Only its owner and admins will keep their own computer tools.",
+    );
+  });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(updates).toEqual([]);
+
+  const user = userEvent.setup({ document });
+  await user.click(toggle);
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(description()).toContain(
+      "Members of the publication can chat with this Bot.",
+    );
+    expect(description()).toContain(
+      "Currently, only you and admins can use your own computer tools.",
+    );
+    expect(description()).toContain(
+      "Turn this on so each member can use their own computer tools.",
+    );
+  });
+  expect(updates).toHaveLength(1);
+  expect(updates[0]).toMatchObject({ isolated: false });
+});
+
+test.each([
+  { published: false, servicesEnabled: true },
+  { published: true, servicesEnabled: false },
+])(
+  "#690 : le profil privé non publié ou historique garde son explication (%o)",
+  async (options) => {
+    serve(MANAGED, actor.id, { ...options, isolated: false });
+    const view = draw();
+    const toggle = await isolatedSwitch(view);
+    await waitFor(() =>
+      expect(
+        document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ).toBe("Runs on your computer, alongside your other Bots."),
+    );
+    await userEvent.setup({ document }).click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(
+      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(ISOLATED_EXPLAINED);
+  },
+);
+
+test("#690 : une publication en chargement ou en erreur garde une explication conditionnelle", async () => {
+  let refuse!: (response: Response) => void;
+  const attente = new Promise<Response>((resolve) => {
+    refuse = resolve;
+  });
+  serve(MANAGED, actor.id, {
+    servicesEnabled: true,
+    publicationList: () => attente,
+  });
+  const view = draw();
+  const toggle = await isolatedSwitch(view);
+  const condition =
+    /If this Bot is published, people it is published to can use their own computer tools when Isolated is on/;
+  await view.findByText(condition);
+  await act(async () => {
+    refuse(new Response(null, { status: 503 }));
+    await attente;
+  });
+  expect(
+    document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+      ?.textContent,
+  ).toMatch(condition);
+  expect(updates).toEqual([]);
+});
 
 test("l'écran de visibilité annonce le poste de chacun avant de rendre public un collègue IA isolé", async () => {
   serve(MANAGED, actor.id, { isolated: true, servicesEnabled: true });
