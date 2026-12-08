@@ -140,6 +140,8 @@ function harness(options: {
   const channelStore: ChannelStore = {
     create: () => unreachable("channels.create"),
     list: () => unreachable("channels.list"),
+    colleagues: () => unreachable("channels.colleagues"),
+    setColleaguePinned: () => unreachable("channels.setColleaguePinned"),
     setPinned: () => unreachable("channels.setPinned"),
     markRead: () => unreachable("channels.markRead"),
     rename: () => unreachable("channels.rename"),

@@ -41,6 +41,17 @@ function invalidateAgents(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: agentKeys.all });
 }
 
+/**
+ * Escouade (#506) : la barre de gauche aussi. Épingler, masquer ou supprimer un collègue IA dans
+ * `/bots` change sa ligne, et aucun évènement de la WebSocket ne le dit.
+ */
+function invalidateAgentsAndBar(queryClient: QueryClient) {
+  return Promise.all([
+    invalidateAgents(queryClient),
+    queryClient.invalidateQueries({ queryKey: channelKeys.colleagues() }),
+  ]);
+}
+
 export function createAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (input: AgentInput): Promise<AgentProfile> =>
@@ -92,7 +103,7 @@ export function setAgentHiddenMutationOptions(queryClient: QueryClient) {
         { method: "POST", fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: () => invalidateAgentsAndBar(queryClient),
   });
 }
 
@@ -104,7 +115,7 @@ export function setAgentPinnedMutationOptions(queryClient: QueryClient) {
         { method: "POST", fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: () => invalidateAgentsAndBar(queryClient),
   });
 }
 
@@ -116,7 +127,7 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: () => invalidateAgentsAndBar(queryClient),
   });
 }
 

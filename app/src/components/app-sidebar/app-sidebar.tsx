@@ -1,9 +1,13 @@
 import { IconLogout, IconPlus, IconSearch } from "@tabler/icons-react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, type LinkOptions, useParams } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BrandName } from "@/components/edition/brand-name";
 import { SidebarBrand } from "@/components/layout/escouade-band";
 import {
@@ -39,9 +43,13 @@ import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
-  channelListQueryOptions,
+  type ColleagueRow as ColleagueRowData,
+  channelKeys,
+  channelQueryOptions,
+  channelSearchQueryOptions,
+  colleaguesQueryOptions,
+  groupListQueryOptions,
 } from "@/lib/channels/queries";
-import { isSubject } from "@/lib/channels/sujet";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
@@ -56,10 +64,18 @@ import { BotsNavBadge } from "../bot-profile/attention";
 import { BrowserNavItem } from "../browser/browser-nav-item";
 import { navigationRender } from "../layout/navigation-target";
 import { OpenBotVersion } from "../layout/openbot-version";
-import { Button } from "../ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { Button, buttonVariants } from "../ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "../ui/empty";
 import { Channel } from "./channel";
+import { ChannelItemContent } from "./channel-item-content";
 import { ChannelPagination } from "./channel-pagination";
+import { ColleagueRow } from "./colleague-row";
 import { useSignOut } from "./use-sign-out";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
@@ -221,18 +237,188 @@ function ChannelRow({
         busyFlag={channel.busy}
         waiting={waitingIn(waiting, channel.threadId, channel.agentIds)}
         working={workingInRow(channel)}
-        subject={isSubject(channel)}
       />
     </motion.div>
   );
 }
 
+/** Escouade (#506) : la recherche part quand on s'arrête de taper, pas à chaque lettre. */
+const SEARCH_SETTLE_MS = 250;
+
+/** La valeur, une fois qu'elle n'a pas changé pendant `delay`. */
+function useSettled(value: string, delay: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+/** Le titre d'une section de la barre : un vrai titre, pour qu'on y saute au lecteur d'écran. */
+function SectionTitle({ id, children }: { id: string; children: string }) {
+  return (
+    <h2
+      id={id}
+      className="px-2.5 pt-3 pb-1 font-medium text-[12px] text-muted-foreground leading-4"
+    >
+      {children}
+    </h2>
+  );
+}
+
+/**
+ * Escouade (#506, spec 15 §3) : ce que trouve la recherche, sur le serveur : les collègues IA par leur
+ * nom, qui mènent à leur sujet en cours, puis les sujets et les groupes par leur titre ou leurs
+ * premiers mots, qui mènent à la conversation trouvée.
+ */
+function SearchResults({
+  text,
+  typed,
+  emphasis,
+}: {
+  /** Le texte cherché, une fois la frappe arrêtée. */
+  text: string;
+  /** Le texte tapé, à redire tel quel quand rien ne correspond. */
+  typed: string;
+  emphasis: MessageListEmphasis;
+}) {
+  const found = useQuery({
+    ...channelSearchQueryOptions(text),
+    enabled: text.length > 0,
+  });
+  const colleagues = found.data?.colleagues ?? [];
+  const channels = found.data?.channels ?? [];
+  const count = colleagues.length + channels.length;
+  const settled = found.isSuccess && text === typed;
+  return (
+    <>
+      {/* Dit au lecteur d'écran, sans voler le focus du champ de recherche. */}
+      <p aria-live="polite" className="sr-only">
+        {settled
+          ? count === 0
+            ? t("Aucun résultat.", "No results.")
+            : count === 1
+              ? t("1 résultat.", "1 result.")
+              : t(`${count} résultats.`, `${count} results.`)
+          : ""}
+      </p>
+      {found.isError ? (
+        <p className="px-2.5 py-2 text-destructive text-xs" role="alert">
+          {found.error.message}
+        </p>
+      ) : null}
+      {settled && count === 0 ? (
+        <div className="py-4">
+          <Empty className="border border-dashed min-h-[40dvh]">
+            <EmptyHeader>
+              <EmptyTitle>
+                {t(
+                  "Aucune conversation ne correspond à votre recherche",
+                  "No conversations match your search",
+                )}
+              </EmptyTitle>
+              <EmptyDescription className="text-pretty">
+                {t(
+                  `Aucun collègue IA, aucun sujet ni aucun groupe ne contient « ${typed} » dans son nom ou son titre.`,
+                  `No Bot, topic or group has “${typed}” in its name or title.`,
+                )}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </div>
+      ) : null}
+      {colleagues.length > 0 ? (
+        <section aria-labelledby="sidebar-found-colleagues">
+          <SectionTitle id="sidebar-found-colleagues">
+            {t("Collègues IA", "Bots")}
+          </SectionTitle>
+          {colleagues.map((row) => (
+            <ColleagueRow
+              emphasis={emphasis}
+              key={row.agentId}
+              open={false}
+              row={row}
+            />
+          ))}
+        </section>
+      ) : null}
+      {channels.length > 0 ? (
+        <section aria-labelledby="sidebar-found-conversations">
+          <SectionTitle id="sidebar-found-conversations">
+            {t("Sujets et groupes", "Topics and groups")}
+          </SectionTitle>
+          {channels.map((channel) => (
+            <Link
+              className="flex flex-row py-2 px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg"
+              key={channel.id}
+              params={{ channelId: channel.id }}
+              to={
+                channel.agentIds.length > 1
+                  ? "/group/$channelId"
+                  : "/channel/$channelId"
+              }
+            >
+              <ChannelItemContent
+                emphasis={emphasis}
+                lastMessageAt={relativeTimeShort(
+                  channel.lastMessageAt ?? channel.createdAt,
+                )}
+                name={channel.name}
+                participantIds={channel.agentIds}
+                title={
+                  channel.summary ||
+                  untitledLine(channel) ||
+                  t("Sujet sans message", "Topic with no messages")
+                }
+              />
+            </Link>
+          ))}
+          {found.data?.more ? (
+            <p className="px-2.5 py-2 text-muted-foreground text-xs">
+              {t(
+                "Les 50 plus récents. Précisez votre recherche pour trouver les autres.",
+                "The 50 most recent. Narrow your search to find the others.",
+              )}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Escouade (#506) : le collègue IA de la conversation à l'écran, si c'est l'un de ses sujets. Lu dans
+ * le cache de la conversation, que son écran charge : la barre ne demande rien de plus.
+ */
+function useOpenColleague(): string | undefined {
+  const channelId = useParams({
+    strict: false,
+    select: (params) => (params as { channelId?: string }).channelId,
+  });
+  const open = useQuery({
+    ...channelQueryOptions(channelId ?? ""),
+    enabled: false,
+  }).data;
+  return open && open.id === channelId && open.agentIds.length === 1
+    ? open.agentIds[0]
+    : undefined;
+}
+
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const emphasis = useMessageListEmphasis();
+  const queryClient = useQueryClient();
   const { data: currentUser } = useQuery(currentUserQueryOptions());
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
-  const channels = useInfiniteQuery(channelListQueryOptions());
+  /*
+   * Escouade (#506, spec 15 §3) : deux sections. **Conversations**, une ligne par collègue IA, toutes
+   * à la fois : un collègue IA dont le dernier sujet est loin dans l'historique a la sienne.
+   * **Groupes**, les conversations de groupe, par pages.
+   */
+  const colleagues = useQuery(colleaguesQueryOptions());
+  const groups = useInfiniteQuery(groupListQueryOptions());
   // One socket for the app, opened where the roster is kept live.
   useChannelEvents();
   /*
@@ -240,24 +426,43 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
    * elle : l'annonce (`ColleagueAnnouncer`, montée à côté dans `_app.tsx`) relit la boîte toutes
    * les 10 secondes, et chaque observation qui a le sien en ajoute un.
    */
-  const waiting =
-    useQuery({
-      ...approvalInboxOptions(),
-      refetchInterval: false,
-      select: waitingKeys,
-    }).data ?? NO_WAITING;
-  const [search, setSearch] = useState("");
-  const scrollRoot = useRef<HTMLDivElement>(null);
-  const searching = search.trim().length > 0;
-  const visibleChannels = pinnedFirst(matchingChannels(channels.data, search));
+  const waitingRead = useQuery({
+    ...approvalInboxOptions(),
+    refetchInterval: false,
+    select: waitingKeys,
+  }).data;
+  const waiting = waitingRead ?? NO_WAITING;
   /*
-   * FILTERING DOES NOT ANIMATE. Rows exit and relayout on every keystroke otherwise, which is a
-   * list thrashing under somebody who is still typing — and the moving target is the very thing
-   * they are trying to read. Order animation is for a channel that was just spoken in, which is
-   * occasional; this is not.
+   * Escouade (#506) : l'attente d'une ligne vient du serveur, qui ne l'annonce pas : une carte qui
+   * arrive ou se règle fait relire la barre. Pas à la première lecture, qui arrive avec elle.
    */
-  const animateOrder =
-    !searching && (channels.data?.length ?? 0) <= MAX_ANIMATED_ROWS;
+  const waitingSeen = useRef<readonly string[] | undefined>(undefined);
+  useEffect(() => {
+    if (waitingRead === undefined) return;
+    if (
+      waitingSeen.current !== undefined &&
+      waitingSeen.current !== waitingRead
+    )
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.colleagues(),
+        exact: true,
+      });
+    waitingSeen.current = waitingRead;
+  }, [waitingRead, queryClient]);
+  const openColleague = useOpenColleague();
+  const [search, setSearch] = useState("");
+  const typed = search.trim();
+  const searchText = useSettled(typed, SEARCH_SETTLE_MS);
+  const scrollRoot = useRef<HTMLDivElement>(null);
+  const searching = typed.length > 0;
+  const rows: readonly ColleagueRowData[] = colleagues.data ?? [];
+  const groupRows = pinnedFirst(groups.data ?? []);
+  const empty =
+    colleagues.isSuccess &&
+    groups.isSuccess &&
+    rows.length === 0 &&
+    groupRows.length === 0;
+  const animateOrder = groupRows.length <= MAX_ANIMATED_ROWS;
   const navigation = useNavigationItems();
 
   return (
@@ -274,10 +479,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 </Link>
               )}
             />
-            {/* Square, as tall as the name beside it, with the sidebar's hover rather than `muted`, which
-                is nearly the sidebar's own colour. */}
+            {/*
+             * Square, as tall as the name beside it, with the sidebar's hover rather than `muted`,
+             * which is nearly the sidebar's own colour. Escouade (#506) : « Nouveau message » : un
+             * seul collègue IA choisi fait un nouveau sujet, plusieurs font un groupe.
+             */}
             <Button
-              aria-label={t("Nouvelle conversation", "New conversation")}
+              aria-label={t("Nouveau message", "New message")}
               className="aspect-square h-full w-auto hover:bg-foreground/5 dark:hover:bg-foreground/5"
               size="icon"
               variant="ghost"
@@ -297,8 +505,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent ref={scrollRoot} className="scroll-fade-b">
-        <SidebarMenu>
-          <SidebarGroup className="gap-px">
+        <SidebarGroup className="gap-px">
+          <SidebarMenu>
             <SidebarMenuItem>
               <InputGroup className="bg-background text-sm rounded-lg h-9">
                 <InputGroupInput
@@ -308,6 +516,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   )}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder={t("Rechercher…", "Search…")}
+                  type="search"
                   value={search}
                 />
                 <InputGroupAddon>
@@ -315,81 +524,100 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 </InputGroupAddon>
               </InputGroup>
             </SidebarMenuItem>
-            <div className="w-full h-2" />
-            {/*
-             * TWO DIFFERENT NOTHINGS, AND SAYING THE WRONG ONE IS ALARMING. A roster nobody has
-             * used yet needs telling how to start. A roster that simply does not match what is in
-             * the box has to say so and quote it back — told "you don't have channels yet" while
-             * holding a typo, a person reads their conversations as gone.
-             */}
-            {searching && visibleChannels.length === 0 ? (
-              <div className="py-4">
-                <Empty className="border border-dashed min-h-[40dvh]">
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      {channels.hasNextPage
-                        ? t(
-                            "Aucune conversation chargée ne correspond à votre recherche",
-                            "No loaded conversations match your search",
-                          )
-                        : t(
-                            "Aucune conversation ne correspond à votre recherche",
-                            "No conversations match your search",
-                          )}
-                    </EmptyTitle>
-                    <EmptyDescription className="text-pretty">
-                      {channels.hasNextPage
-                        ? t(
-                            "Chargez les conversations plus anciennes pour chercher plus loin dans votre historique.",
-                            "Load older conversations to search more of your history.",
-                          )
-                        : t(
-                            `Aucune conversation ne contient « ${search.trim()} » dans son nom ou son dernier message.`,
-                            `No conversation has “${search.trim()}” in its name or latest message.`,
-                          )}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </div>
-            ) : null}
-            {!searching && channels.data?.length === 0 ? (
-              <div className="py-4">
-                <Empty className="border border-dashed min-h-[40dvh]">
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      {t(
-                        "Aucune conversation pour l'instant",
-                        "No conversations yet",
-                      )}
-                    </EmptyTitle>
-                    <EmptyDescription className="text-pretty">
-                      {t(
-                        "Commencez une conversation avec un collègue IA : elle apparaîtra ici.",
-                        "Start a conversation with a Bot and it shows up here.",
-                      )}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </div>
-            ) : null}
-            <AnimatePresence initial={false}>
-              {visibleChannels.map((channel) => (
-                <ChannelRow
-                  emphasis={emphasis}
-                  key={channel.id}
-                  animateOrder={animateOrder}
-                  channel={channel}
-                  waiting={waiting}
-                />
-              ))}
-            </AnimatePresence>
-            <ChannelPagination
-              query={channels}
-              scrollRoot={scrollRoot}
-              searching={searching}
+          </SidebarMenu>
+          <div className="w-full h-2" />
+          {searching ? (
+            <SearchResults
+              emphasis={emphasis}
+              text={searchText}
+              typed={typed}
             />
-          </SidebarGroup>
-        </SidebarMenu>
+          ) : empty ? (
+            /*
+             * Escouade (#506) : personne à qui l'on a parlé. L'état vide le dit et mène aux
+             * collègues IA, où l'on en choisit un.
+             */
+            <div className="py-4">
+              <Empty className="border border-dashed min-h-[40dvh]">
+                <EmptyHeader>
+                  <EmptyTitle>
+                    {t(
+                      "Vous n'avez encore parlé à aucun collègue IA",
+                      "You haven't talked to any Bot yet",
+                    )}
+                  </EmptyTitle>
+                  <EmptyDescription className="text-pretty">
+                    {t(
+                      "Choisissez-en un : sa conversation apparaîtra ici.",
+                      "Pick one and your conversation shows up here.",
+                    )}
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  {/* Un lien, dessiné comme un bouton : il mène quelque part. */}
+                  <Link
+                    className={buttonVariants({
+                      size: "sm",
+                      variant: "outline",
+                    })}
+                    to="/bots"
+                  >
+                    {t("Voir les collègues IA", "See the Bots")}
+                  </Link>
+                </EmptyContent>
+              </Empty>
+            </div>
+          ) : (
+            <nav aria-label={t("Vos conversations", "Your conversations")}>
+              {colleagues.isError ? (
+                <p
+                  className="px-2.5 py-2 text-destructive text-xs"
+                  role="alert"
+                >
+                  {colleagues.error.message}
+                </p>
+              ) : null}
+              {rows.length > 0 ? (
+                <section aria-labelledby="sidebar-conversations">
+                  <SectionTitle id="sidebar-conversations">
+                    {t("Conversations", "Conversations")}
+                  </SectionTitle>
+                  {rows.map((row) => (
+                    <ColleagueRow
+                      emphasis={emphasis}
+                      key={row.agentId}
+                      open={row.agentId === openColleague}
+                      row={row}
+                    />
+                  ))}
+                </section>
+              ) : null}
+              {groupRows.length > 0 ? (
+                <section aria-labelledby="sidebar-groups">
+                  <SectionTitle id="sidebar-groups">
+                    {t("Groupes", "Groups")}
+                  </SectionTitle>
+                  <AnimatePresence initial={false}>
+                    {groupRows.map((channel) => (
+                      <ChannelRow
+                        emphasis={emphasis}
+                        key={channel.id}
+                        animateOrder={animateOrder}
+                        channel={channel}
+                        waiting={waiting}
+                      />
+                    ))}
+                  </AnimatePresence>
+                  <ChannelPagination
+                    query={groups}
+                    scrollRoot={scrollRoot}
+                    searching={false}
+                  />
+                </section>
+              ) : null}
+            </nav>
+          )}
+        </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu className="gap-px">

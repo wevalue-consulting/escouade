@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#506, spec 15 §3) : une ligne par collègue IA dans la barre de gauche.
+ *
+ * Les règles de la ligne, sans la base : le magasin des conversations (`ChannelStore.colleagues`,
+ * channels/routes.ts) lit ce qu'il faut, en quelques lectures groupées, et ce module en fait les
+ * lignes. Pures, elles se testent sans base (`server/tests/ligne-par-collegue.test.ts`).
+ *
+ * - **Qui a une ligne** : un collègue IA avec qui la personne a au moins une conversation seule à
+ *   seul, la conversation d'une tâche confiée comprise ; et un collègue IA qu'elle a épinglé, ou qui
+ *   lui est assigné, même sans sujet, s'il est encore là et qu'elle peut l'utiliser. Un collègue IA
+ *   masqué dans `/bots` n'en a pas, sauf si l'une de ces conversations a un message non lu.
+ * - **Épinglée** : le collègue IA est épinglé, lui est assigné, ou l'une de ses conversations l'est.
+ * - **Ce qu'elle dit**, tous sujets confondus : il travaille si l'une travaille (un tour en cours,
+ *   un relais, une tâche programmée) ; il attend si une validation attend dans l'une d'elles ; les
+ *   conversations qui ont un message non lu ; l'heure du dernier message. Et le sujet en cours, avec
+ *   son titre, lu par la règle unique (`currentSubjects`, channels/sujet-en-cours.ts).
+ * - **L'ordre** : épinglées d'abord, puis par dernier message, comme la barre d'avant.
+ */
+
+/** Une conversation de la personne avec ce collègue IA seul, telle que la barre la lit. */
+export type AloneConversation = {
+  id: string;
+  agentId: string;
+  /** Le fil de la personne dans cette conversation. */
+  threadId: string;
+  /** Le dernier message, sinon la création : l'ordre de la barre (`ROSTER_ORDER`). */
+  recency: Date;
+  lastMessageAt: Date | null;
+  /** Un message du collègue IA que la personne n'a pas encore eu à l'écran. */
+  unseen: boolean;
+  /** La personne a épinglé cette conversation (avant #506, quand les sujets s'épinglaient). */
+  pinned: boolean;
+  /** Un tour y tourne en ce moment, de l'onglet ou du serveur (`channel_threads.working_until`). */
+  turnRunning: boolean;
+};
+
+/** Ce que la personne a dit de ce collègue IA dans `/bots`, et s'il lui est assigné. */
+export type ColleagueProfile = {
+  name: string;
+  /** Encore là, et la personne peut l'utiliser. */
+  active: boolean;
+  pinned: boolean;
+  hidden: boolean;
+  assigned: boolean;
+};
+
+export type ColleagueFacts = {
+  conversations: readonly AloneConversation[];
+  /** Par collègue IA : chacun de ceux des conversations, et ceux que `/bots` montre. */
+  profiles: ReadonlyMap<string, ColleagueProfile>;
+  /** Le sujet en cours avec chacun, et son titre (son nom, sinon ses premiers mots), ou null. */
+  current: ReadonlyMap<string, { channelId: string; title: string | null }>;
+  /** Les conversations qui attendent un relais ou une tâche programmée (`workIn`). */
+  withWork: ReadonlySet<string>;
+  /** Les validations en attente de la personne : quel collègue IA, dans quel fil. */
+  pending: readonly { botId: string; threadId: string }[];
+};
+
+/** Une ligne de la barre de gauche. */
+export type ColleagueRow = {
+  agentId: string;
+  name: string;
+  /** Encore là, et la personne peut l'utiliser : Épingler et Nouveau sujet ne valent que pour lui. */
+  active: boolean;
+  pinned: boolean;
+  /** Assigné par un administrateur : la ligne reste en tête, Désépingler n'y change rien. */
+  assigned: boolean;
+  /** Masqué dans `/bots`. Une ligne masquée n'est rendue qu'avec un non-lu, sauf à la recherche. */
+  hidden: boolean;
+  /** Le sujet en cours, où mène le clic, ou null sans sujet. */
+  currentChannelId: string | null;
+  /** Le titre du sujet en cours, ou null s'il n'a ni nom ni message. */
+  title: string | null;
+  /** L'heure du dernier message, tous sujets confondus, ou null. */
+  lastMessageAt: Date | null;
+  /** Les conversations qui ont un message non lu. */
+  unread: string[];
+  working: boolean;
+  waiting: boolean;
+  /** Pour l'ordre seulement. */
+  recency: Date | null;
+};
+
+/**
+ * Les lignes, dans l'ordre de la barre. `includeHidden` garde les collègues IA masqués sans non-lu :
+ * la recherche les trouve par leur nom.
+ */
+export function colleagueRows(
+  facts: ColleagueFacts,
+  { includeHidden = false }: { includeHidden?: boolean } = {},
+): ColleagueRow[] {
+  const byAgent = new Map<string, AloneConversation[]>();
+  for (const conversation of facts.conversations) {
+    const list = byAgent.get(conversation.agentId) ?? [];
+    list.push(conversation);
+    byAgent.set(conversation.agentId, list);
+  }
+
+  const rows: ColleagueRow[] = [];
+  for (const [agentId, profile] of facts.profiles) {
+    const conversations = byAgent.get(agentId) ?? [];
+    const kept = profile.pinned || profile.assigned;
+    // Sans conversation, seul un collègue IA épinglé ou assigné, et qu'elle peut encore utiliser.
+    if (conversations.length === 0 && !(kept && profile.active)) continue;
+    const unread = conversations
+      .filter((conversation) => conversation.unseen)
+      .map((conversation) => conversation.id);
+    if (profile.hidden && unread.length === 0 && !includeHidden) continue;
+    const threads = new Set(conversations.map((c) => c.threadId));
+    const current = facts.current.get(agentId) ?? null;
+    rows.push({
+      agentId,
+      name: profile.name,
+      active: profile.active,
+      pinned:
+        profile.pinned ||
+        profile.assigned ||
+        conversations.some((conversation) => conversation.pinned),
+      assigned: profile.assigned,
+      hidden: profile.hidden,
+      currentChannelId: current?.channelId ?? null,
+      title: current?.title ?? null,
+      lastMessageAt: latest(conversations.map((c) => c.lastMessageAt)),
+      unread,
+      working: conversations.some(
+        (conversation) =>
+          conversation.turnRunning || facts.withWork.has(conversation.id),
+      ),
+      waiting: facts.pending.some(
+        (card) => card.botId === agentId && threads.has(card.threadId),
+      ),
+      recency: latest(conversations.map((c) => c.recency)),
+    });
+  }
+  return rows.sort(barOrder);
+}
+
+/** Épinglées d'abord, puis la plus récente ; un collègue IA sans conversation après les autres. */
+export function barOrder(left: ColleagueRow, right: ColleagueRow): number {
+  if (left.pinned !== right.pinned) return left.pinned ? -1 : 1;
+  const a = left.recency?.getTime() ?? Number.NEGATIVE_INFINITY;
+  const b = right.recency?.getTime() ?? Number.NEGATIVE_INFINITY;
+  if (a !== b) return b - a;
+  return right.agentId.localeCompare(left.agentId);
+}
+
+/**
+ * Les lignes dont le nom contient ce texte, sans tenir compte de la casse ni des accents : « redac »
+ * trouve « Rédaction ».
+ */
+export function colleaguesNamed(
+  rows: readonly ColleagueRow[],
+  text: string,
+): ColleagueRow[] {
+  const needle = folded(text);
+  return needle ? rows.filter((row) => folded(row.name).includes(needle)) : [];
+}
+
+/** Sans casse ni accents. */
+export function folded(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase()
+    .trim();
+}
+
+/**
+ * Les lettres accentuées que la base retire pour comparer, et ce qu'elle met à leur place, une à une :
+ * la même chose que {@link folded} pour le français. `translate` de PostgreSQL ne dépend pas de la
+ * langue de la base, contrairement à `lower` ou à `unaccent`, qui n'est pas installé.
+ */
+export const ACCENTED = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ";
+export const PLAIN = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy";
+
+/**
+ * Le motif `ilike` d'une recherche : le texte sans accents, entouré de `%`, ses `%`, `_` et `\\`
+ * échappés pour être lus tels quels.
+ */
+export function searchPattern(text: string): string {
+  return `%${folded(text).replace(/[\\%_]/g, (sign) => `\\${sign}`)}%`;
+}
+
+function latest(dates: readonly (Date | null)[]): Date | null {
+  let found: Date | null = null;
+  for (const date of dates)
+    if (date && (!found || date.getTime() > found.getTime())) found = date;
+  return found;
+}

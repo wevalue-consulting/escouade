@@ -1,0 +1,677 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { MiddlewareHandler } from "hono";
+import { Hono } from "hono";
+import { HANDOFF_KIND } from "../src/agents/handoff";
+import { createAgentProfileStore } from "../src/agents/profile-store";
+import type { AgentActor } from "../src/agents/profile-types";
+import type { AppVariables } from "../src/auth/guards";
+import {
+  createChannelRoutes,
+  createChannelStore,
+} from "../src/channels/routes";
+import { currentSubject } from "../src/channels/sujet-en-cours";
+import { createThreadIdentity } from "../src/channels/thread-identity";
+import { createDatabase } from "../src/db/client";
+import {
+  agentPreferences,
+  agentProfiles,
+  agents,
+  approvalRequests,
+  channelAgents,
+  channelMemberships,
+  channels,
+  channelThreads,
+  users,
+  workItems,
+} from "../src/db/schema";
+import { createTeamBots } from "../src/team-bots/team-bots";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+/**
+ * Escouade (#506, spec 15 §3, « Terminé quand », issue 2) : une ligne par collègue IA dans la barre
+ * de gauche, sur une vraie base, par ses routes : `GET /colleagues`, `PUT /colleagues/:agentId/pin`,
+ * `GET /search` et `GET /?kind=group`. Les règles pures sont dans `ligne-par-collegue.test.ts`, l'écran
+ * dans `app/tests/ligne-par-collegue.test.tsx`.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const profileStore = createAgentProfileStore(
+  database,
+  new URL("https://managed.example.test/ag-ui"),
+);
+const store = createChannelStore(
+  database,
+  profileStore,
+  createThreadIdentity("test-deployment"),
+);
+const teamBots = createTeamBots({
+  database,
+  connectedServers: async () => new Set(),
+});
+
+const prefix = `ligne-par-collegue-${randomUUID()}`;
+const createdUserIds: string[] = [];
+const createdAgentIds: string[] = [];
+const createdChannelIds: string[] = [];
+
+let signedIn: AgentActor | undefined;
+const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
+  context,
+  next,
+) => {
+  if (!signedIn) throw new Error("No person signed in for this request.");
+  context.set("actor", { ...signedIn, email: `${signedIn.id}@example.test` });
+  await next();
+};
+const app = new Hono<{ Variables: AppVariables }>();
+app.route("/api/channels", createChannelRoutes(store, requireUser));
+
+afterEach(async () => {
+  signedIn = undefined;
+  const ids = createdChannelIds.splice(0);
+  for (let start = 0; start < ids.length; start += 500) {
+    const slice = ids.slice(start, start + 500);
+    await database
+      .delete(channelThreads)
+      .where(inArray(channelThreads.channelId, slice));
+    await database.delete(channels).where(inArray(channels.id, slice));
+  }
+  for (const agentId of createdAgentIds.splice(0)) {
+    await database
+      .delete(agentProfiles)
+      .where(eq(agentProfiles.agentId, agentId));
+    await database.delete(agents).where(eq(agents.id, agentId));
+  }
+  for (const userId of createdUserIds.splice(0))
+    await database.delete(users).where(eq(users.id, userId));
+});
+
+afterAll(async () => {
+  await database.$client.close();
+});
+
+async function createUser(
+  role: AgentActor["role"] = "user",
+  groups: string[] = [],
+): Promise<AgentActor> {
+  const id = `${prefix}-user-${randomUUID()}`;
+  await database
+    .insert(users)
+    .values({ id, email: `${id}@example.test`, name: "Agente", groups });
+  createdUserIds.push(id);
+  return { id, role };
+}
+
+async function createAgent(owner: AgentActor, name = "Albertine") {
+  const profile = await profileStore.create(owner, {
+    name,
+    title: "Courrier",
+    roleDescription: "Répond au courrier.",
+    visibility: "private",
+  });
+  createdAgentIds.push(profile.id);
+  return profile.id;
+}
+
+/** Une conversation, plus récente que toutes celles d'avant : son heure de création suffit. */
+async function conversation(owner: AgentActor, agentIds: string[]) {
+  const channel = await store.create(owner, agentIds);
+  createdChannelIds.push(channel.id);
+  return channel;
+}
+
+/** Un message, de la personne (`agentId` nul) ou d'un collègue IA, à l'heure dite. */
+async function said(
+  owner: AgentActor,
+  channelId: string,
+  agentId: string | null,
+  at = new Date(),
+) {
+  await store.recordActivity(owner, channelId, {
+    text: agentId ? "Voici le point." : "Où en est le courrier ?",
+    agentId,
+    at,
+  });
+}
+
+type Row = {
+  agentId: string;
+  name: string;
+  active: boolean;
+  pinned: boolean;
+  assigned: boolean;
+  currentChannelId: string | null;
+  title: string | null;
+  lastMessageAt: string | null;
+  unread: string[];
+  working: boolean;
+  waiting: boolean;
+};
+
+async function bar(owner: AgentActor): Promise<Row[]> {
+  signedIn = owner;
+  const response = await app.request("/api/channels/colleagues");
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { colleagues: Row[] }).colleagues;
+}
+
+async function rowOf(owner: AgentActor, agentId: string) {
+  return (await bar(owner)).find((row) => row.agentId === agentId);
+}
+
+async function pin(owner: AgentActor, agentId: string, pinned: boolean) {
+  signedIn = owner;
+  return app.request(`/api/channels/colleagues/${agentId}/pin`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pinned }),
+  });
+}
+
+type Found = {
+  colleagues: Row[];
+  channels: { id: string; agentIds: string[] }[];
+  more: boolean;
+};
+
+async function search(owner: AgentActor, q: string): Promise<Found> {
+  signedIn = owner;
+  const response = await app.request(
+    `/api/channels/search?q=${encodeURIComponent(q)}`,
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as Found;
+}
+
+/**
+ * Mille conversations d'un coup, sans passer par `create` : `count` sujets avec ce collègue IA,
+ * du plus ancien au plus récent à partir de `from`.
+ */
+async function manySubjects(
+  owner: AgentActor,
+  agentId: string,
+  count: number,
+  from: Date,
+) {
+  const rows = Array.from({ length: count }, (_, index) => ({
+    id: `channel_${randomUUID()}`,
+    threadId: `${prefix}-thread-${randomUUID()}`,
+    at: new Date(from.getTime() + index * 1_000),
+  }));
+  for (let start = 0; start < rows.length; start += 500) {
+    const slice = rows.slice(start, start + 500);
+    await database.insert(channels).values(
+      slice.map((row) => ({
+        id: row.id,
+        name: "Albertine",
+        description: "Private agent channel.",
+        createdAt: row.at,
+        lastMessage: "Voici le point.",
+        lastMessageAt: row.at,
+        lastMessageAgentId: agentId,
+      })),
+    );
+    await database
+      .insert(channelMemberships)
+      .values(slice.map((row) => ({ channelId: row.id, userId: owner.id })));
+    await database
+      .insert(channelAgents)
+      .values(slice.map((row) => ({ channelId: row.id, agentId })));
+    await database.insert(channelThreads).values(
+      slice.map((row) => ({
+        channelId: row.id,
+        userId: owner.id,
+        threadId: row.threadId,
+      })),
+    );
+  }
+  createdChannelIds.push(...rows.map((row) => row.id));
+  return rows;
+}
+
+describe("une ligne par collègue IA", () => {
+  test("une ligne par collègue IA avec un sujet, les groupes à part", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const bastien = await createAgent(owner, "Bastien");
+    await createAgent(owner, "Camille");
+    const first = await conversation(owner, [albertine]);
+    const second = await conversation(owner, [albertine]);
+    await conversation(owner, [bastien]);
+    const group = await conversation(owner, [albertine, bastien]);
+
+    const rows = await bar(owner);
+    // Camille, sans sujet ni épingle, n'a pas de ligne ; le groupe n'en fait pas une.
+    expect(rows.map((row) => row.agentId)).toEqual([bastien, albertine]);
+    expect(rows.find((row) => row.agentId === albertine)).toMatchObject({
+      name: "Albertine",
+      active: true,
+      currentChannelId: second.id,
+    });
+
+    signedIn = owner;
+    const groups = await app.request("/api/channels?kind=group");
+    expect(groups.status).toBe(200);
+    const { channels: listed } = (await groups.json()) as {
+      channels: { id: string }[];
+    };
+    expect(listed.map((channel) => channel.id)).toEqual([group.id]);
+    expect(listed.map((channel) => channel.id)).not.toContain(first.id);
+  });
+
+  test("le sujet en cours de la ligne est celui de la règle unique, et le clic y mène par l'adresse", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    const old = await conversation(owner, [albertine]);
+    await conversation(owner, [albertine]);
+    await store.rename(owner, old.id, "Le courrier du jour");
+    // La personne écrit dans l'ancien : il devient le sujet en cours.
+    await store.markCurrentSubject(owner, old.id);
+
+    const row = await rowOf(owner, albertine);
+    expect(row?.currentChannelId).toBe(old.id);
+    expect(row?.currentChannelId).toBe(
+      await currentSubject(database, owner.id, albertine),
+    );
+    expect(row?.title).toBe("Le courrier du jour");
+
+    // Sans nom donné, le titre est ses premiers mots, comme l'en-tête de la conversation.
+    const bastien = await createAgent(owner, "Bastien");
+    const unnamed = await conversation(owner, [bastien]);
+    await said(owner, unnamed.id, null);
+    expect((await rowOf(owner, bastien))?.title).toBe(
+      "Où en est le courrier ?",
+    );
+  });
+
+  test("un collègue IA dont le dernier sujet est au-delà de 50 conversations a sa ligne", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const bastien = await createAgent(owner, "Bastien");
+    const lone = await conversation(owner, [albertine]);
+    await manySubjects(owner, bastien, 60, new Date(Date.now() + 60_000));
+
+    signedIn = owner;
+    const page = await app.request("/api/channels");
+    const { channels: firstPage } = (await page.json()) as {
+      channels: { id: string }[];
+    };
+    expect(firstPage.map((channel) => channel.id)).not.toContain(lone.id);
+
+    const row = await rowOf(owner, albertine);
+    expect(row?.currentChannelId).toBe(lone.id);
+  });
+
+  test("un collègue IA masqué n'a de ligne qu'avec un non-lu", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    const subject = await conversation(owner, [albertine]);
+    await said(owner, subject.id, null);
+    await profileStore.setHidden(owner, albertine, true);
+    expect(await rowOf(owner, albertine)).toBeUndefined();
+
+    await said(owner, subject.id, albertine, new Date(Date.now() + 1_000));
+    expect((await rowOf(owner, albertine))?.unread).toEqual([subject.id]);
+
+    signedIn = owner;
+    await app.request(`/api/channels/${subject.id}/read`, { method: "PUT" });
+    expect(await rowOf(owner, albertine)).toBeUndefined();
+  });
+
+  test("un collègue IA épinglé ou assigné a sa ligne sans sujet ; supprimé, ses sujets la gardent", async () => {
+    const owner = await createUser();
+    const member = await createUser("user", ["support"]);
+    const admin = await createUser("admin");
+    const pinnedBot = await createAgent(member, "Épinglé");
+    const assigned = await createAgent(owner, "Assigné");
+    const deleted = await createAgent(member, "Parti");
+    await teamBots.publish(owner, assigned, {
+      audience: "people",
+      emails: [],
+      groups: ["support"],
+    });
+    await teamBots.assign(admin, assigned, "support");
+    expect((await pin(member, pinnedBot, true)).status).toBe(200);
+    const kept = await conversation(member, [deleted]);
+    await profileStore.softDelete(member, deleted);
+
+    const rows = await bar(member);
+    expect(rows.find((row) => row.agentId === pinnedBot)).toMatchObject({
+      pinned: true,
+      currentChannelId: null,
+    });
+    expect(rows.find((row) => row.agentId === assigned)).toMatchObject({
+      pinned: true,
+      assigned: true,
+    });
+    expect(rows.find((row) => row.agentId === deleted)).toMatchObject({
+      name: "Parti",
+      active: false,
+      currentChannelId: kept.id,
+    });
+  });
+});
+
+describe("ce que dit la ligne, tous sujets confondus", () => {
+  test("il travaille si l'un de ses sujets a un tour en cours", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    await conversation(owner, [albertine]);
+    const busy = await conversation(owner, [albertine]);
+    expect((await rowOf(owner, albertine))?.working).toBe(false);
+
+    await database
+      .update(channelThreads)
+      .set({ workingUntil: sql`now() + interval '1 minute'` })
+      .where(eq(channelThreads.channelId, busy.id));
+    expect((await rowOf(owner, albertine))?.working).toBe(true);
+
+    // Une échéance passée ne fait plus travailler : l'onglet fermé en plein tour.
+    await database
+      .update(channelThreads)
+      .set({ workingUntil: sql`now() - interval '1 second'` })
+      .where(eq(channelThreads.channelId, busy.id));
+    expect((await rowOf(owner, albertine))?.working).toBe(false);
+
+    // Un relais en cours dans l'un de ses sujets le fait travailler aussi.
+    const key = `${prefix}-relais-${randomUUID()}`;
+    await database.insert(workItems).values({
+      kind: HANDOFF_KIND,
+      key,
+      payload: {
+        fromBotId: albertine,
+        toBotId: "ana",
+        actorId: owner.id,
+        threadId: busy.threadId,
+        runId: "run-1",
+        depth: 1,
+        task: "trouver le créneau",
+      },
+    });
+    try {
+      expect((await rowOf(owner, albertine))?.working).toBe(true);
+    } finally {
+      await database.delete(workItems).where(eq(workItems.key, key));
+    }
+  });
+
+  test("il attend si une validation attend dans l'un de ses sujets, pas dans un groupe", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const bastien = await createAgent(owner, "Bastien");
+    await conversation(owner, [albertine]);
+    const second = await conversation(owner, [albertine]);
+    await conversation(owner, [bastien]);
+    const group = await conversation(owner, [albertine, bastien]);
+    const request = (id: string, botId: string, threadId: string) => ({
+      id: `${prefix}-${id}-${randomUUID()}`,
+      ownerUserId: owner.id,
+      runId: `run-${id}`,
+      toolCallId: `call-${id}`,
+      actionDigest: `digest-${id}`,
+      action: {
+        actorId: owner.id,
+        botId,
+        toolRef: "mail/send",
+        effect: "send" as const,
+        scope: "once",
+        args: {},
+        runId: `run-${id}`,
+        threadId,
+        toolCallId: `call-${id}`,
+        actionDigest: `digest-${id}`,
+      },
+    });
+    await database
+      .insert(approvalRequests)
+      .values([
+        request("sujet", albertine, second.threadId),
+        request("groupe", bastien, group.threadId),
+      ] as never);
+
+    const rows = await bar(owner);
+    expect(rows.find((row) => row.agentId === albertine)?.waiting).toBe(true);
+    expect(rows.find((row) => row.agentId === bastien)?.waiting).toBe(false);
+
+    // Validée, elle n'attend plus.
+    await database
+      .update(approvalRequests)
+      .set({ status: "approved" })
+      .where(eq(approvalRequests.ownerUserId, owner.id));
+    expect((await rowOf(owner, albertine))?.waiting).toBe(false);
+  });
+
+  test("les non-lus et le dernier message de tous ses sujets ; la conversation d'une autre personne n'y entre pas", async () => {
+    const owner = await createUser();
+    const other = await createUser();
+    const albertine = await createAgent(owner);
+    const quiet = await conversation(owner, [albertine]);
+    const loud = await conversation(owner, [albertine]);
+    const early = new Date(Date.now() + 1_000);
+    const late = new Date(Date.now() + 2_000);
+    await said(owner, loud.id, albertine, early);
+    await said(owner, quiet.id, null, late);
+
+    const row = await rowOf(owner, albertine);
+    expect(row?.unread).toEqual([loud.id]);
+    expect(row?.lastMessageAt).toBe(late.toISOString());
+    // Lu, le point s'éteint.
+    signedIn = owner;
+    await app.request(`/api/channels/${loud.id}/read`, { method: "PUT" });
+    expect((await rowOf(owner, albertine))?.unread).toEqual([]);
+    // L'autre personne n'a aucune ligne : ce ne sont pas ses conversations.
+    expect(await bar(other)).toEqual([]);
+  });
+});
+
+describe("les épingles (question 6)", () => {
+  test("Désépingler retire l'épingle du collègue IA et celles de ses sujets, pas celles des autres", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const bastien = await createAgent(owner, "Bastien");
+    const subject = await conversation(owner, [albertine]);
+    const elsewhere = await conversation(owner, [bastien]);
+    const group = await conversation(owner, [albertine, bastien]);
+    for (const channel of [subject, elsewhere, group])
+      await store.setPinned(owner, channel.id, true);
+    // Une autre personne dans le même sujet, qui l'a épinglé : son épingle reste.
+    const other = await createUser();
+    await database.insert(channelMemberships).values({
+      channelId: subject.id,
+      userId: other.id,
+      pinnedAt: new Date(),
+    });
+    expect((await pin(owner, albertine, true)).status).toBe(200);
+    expect((await rowOf(owner, albertine))?.pinned).toBe(true);
+
+    expect((await pin(owner, albertine, false)).status).toBe(200);
+    expect((await rowOf(owner, albertine))?.pinned).toBe(false);
+    const pins = await database
+      .select({
+        channelId: channelMemberships.channelId,
+        pinnedAt: channelMemberships.pinnedAt,
+      })
+      .from(channelMemberships)
+      .where(eq(channelMemberships.userId, owner.id));
+    const pinnedIds = pins
+      .filter((row) => row.pinnedAt !== null)
+      .map((row) => row.channelId)
+      .sort();
+    expect(pinnedIds).toEqual([elsewhere.id, group.id].sort());
+    const [theirs] = await database
+      .select({ pinnedAt: channelMemberships.pinnedAt })
+      .from(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, subject.id),
+          eq(channelMemberships.userId, other.id),
+        ),
+      );
+    expect(theirs?.pinnedAt).not.toBeNull();
+    const [preference] = await database
+      .select({ pinnedAt: agentPreferences.pinnedAt })
+      .from(agentPreferences)
+      .where(
+        and(
+          eq(agentPreferences.userId, owner.id),
+          eq(agentPreferences.agentId, albertine),
+        ),
+      );
+    expect(preference?.pinnedAt ?? null).toBeNull();
+  });
+
+  test("un collègue IA assigné reste en tête après Désépingler", async () => {
+    const owner = await createUser();
+    const member = await createUser("user", ["support"]);
+    const admin = await createUser("admin");
+    const assigned = await createAgent(owner, "Assigné");
+    await teamBots.publish(owner, assigned, {
+      audience: "people",
+      emails: [],
+      groups: ["support"],
+    });
+    await teamBots.assign(admin, assigned, "support");
+    expect((await pin(member, assigned, false)).status).toBe(200);
+    expect((await rowOf(member, assigned))?.pinned).toBe(true);
+  });
+
+  test("on n'épingle pas un collègue IA qu'on ne peut pas utiliser", async () => {
+    const owner = await createUser();
+    const stranger = await createUser();
+    const albertine = await createAgent(owner);
+    expect((await pin(stranger, albertine, true)).status).toBe(404);
+    expect(await bar(stranger)).toEqual([]);
+  });
+});
+
+describe("la recherche, sur le serveur", () => {
+  test("trouve un collègue IA par son nom, un sujet par son titre ou son résumé, un groupe par son titre, au-delà des lignes chargées", async () => {
+    const owner = await createUser();
+    const other = await createUser();
+    const redaction = await createAgent(owner, "Rédaction");
+    const bastien = await createAgent(owner, "Bastien");
+    const titled = await conversation(owner, [bastien]);
+    await store.rename(owner, titled.id, "Budget de l'été");
+    const summarized = await conversation(owner, [bastien]);
+    await database
+      .update(channels)
+      .set({ summary: "Préparer le budget des fêtes" })
+      .where(eq(channels.id, summarized.id));
+    const group = await conversation(owner, [redaction, bastien]);
+    await store.rename(owner, group.id, "Budget commun");
+    // Cinquante conversations plus récentes : les trouvées sont au-delà de la première page.
+    const recent = await manySubjects(
+      owner,
+      redaction,
+      60,
+      new Date(Date.now() + 60_000),
+    );
+    await database
+      .update(channels)
+      .set({ summary: "Point du jour" })
+      .where(
+        inArray(
+          channels.id,
+          recent.map((row) => row.id),
+        ),
+      );
+    // Celle d'une autre personne, et une supprimée, ne se trouvent pas.
+    const strangerBot = await createAgent(other, "Budget");
+    const foreign = await conversation(other, [strangerBot]);
+    await store.rename(other, foreign.id, "Budget secret");
+    const gone = await conversation(owner, [bastien]);
+    await store.rename(owner, gone.id, "Budget supprimé");
+    await store.softDelete(owner, gone.id);
+
+    const byName = await search(owner, "redac");
+    expect(byName.colleagues.map((row) => row.agentId)).toEqual([redaction]);
+
+    const byTitle = await search(owner, "BUDGET");
+    expect(byTitle.colleagues).toEqual([]);
+    expect(byTitle.more).toBe(false);
+    expect(byTitle.channels.map((channel) => channel.id).sort()).toEqual(
+      [titled.id, summarized.id, group.id].sort(),
+    );
+    // Sans accents : « l'ete » trouve « l'été ».
+    expect((await search(owner, "l'ete")).channels.map((c) => c.id)).toEqual([
+      titled.id,
+    ]);
+    // Les plus récentes d'abord, sans qu'une épinglée passe devant.
+    await store.setPinned(owner, titled.id, true);
+    expect((await search(owner, "budget")).channels.map((c) => c.id)).toEqual([
+      group.id,
+      summarized.id,
+      titled.id,
+    ]);
+    // Plus de cinquante : les cinquante plus récentes, et la barre invite à préciser.
+    const many = await search(owner, "point du jour");
+    expect(many.channels).toHaveLength(50);
+    expect(many.more).toBe(true);
+  });
+
+  test("un collègue IA masqué se trouve par son nom, sans avoir de ligne", async () => {
+    const owner = await createUser();
+    const archives = await createAgent(owner, "Archives");
+    const subject = await conversation(owner, [archives]);
+    await said(owner, subject.id, null);
+    await profileStore.setHidden(owner, archives, true);
+    expect(await rowOf(owner, archives)).toBeUndefined();
+    expect(
+      (await search(owner, "archi")).colleagues.map((row) => row.agentId),
+    ).toEqual([archives]);
+  });
+
+  test("un signe de la recherche se lit tel quel, et une recherche vide est refusée", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    const percent = await conversation(owner, [albertine]);
+    await store.rename(owner, percent.id, "Hausse de 5 %");
+    const plain = await conversation(owner, [albertine]);
+    await store.rename(owner, plain.id, "Hausse de 5 points");
+
+    expect((await search(owner, "5 %")).channels.map((c) => c.id)).toEqual([
+      percent.id,
+    ]);
+    signedIn = owner;
+    expect((await app.request("/api/channels/search?q=%20")).status).toBe(400);
+  });
+});
+
+describe("la mesure", () => {
+  test("la route par collègue IA répond en moins de 200 ms avec un millier de conversations", async () => {
+    const owner = await createUser();
+    const bots = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        createAgent(owner, `Collègue ${index}`),
+      ),
+    );
+    for (const agentId of bots)
+      await manySubjects(owner, agentId, 100, new Date());
+
+    await bar(owner); // à froid : la première lecture prépare les plans
+    const times: number[] = [];
+    let rows: Row[] = [];
+    for (let run = 0; run < 7; run++) {
+      const started = performance.now();
+      rows = await bar(owner);
+      times.push(performance.now() - started);
+    }
+    times.sort((a, b) => a - b);
+    const median = times[Math.floor(times.length / 2)] ?? Infinity;
+    console.log(
+      JSON.stringify({
+        type: "mesure-ligne-par-collegue",
+        conversations: 1000,
+        medianMs: Math.round(median),
+        maxMs: Math.round(times.at(-1) ?? 0),
+      }),
+    );
+    expect(rows).toHaveLength(10);
+    expect(rows.every((row) => row.unread.length === 100)).toBe(true);
+    expect(median).toBeLessThan(200);
+  }, 60_000);
+});

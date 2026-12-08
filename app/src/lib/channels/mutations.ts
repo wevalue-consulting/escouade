@@ -7,11 +7,17 @@ import {
   mutationOptions,
   type QueryClient,
 } from "@tanstack/react-query";
+import { agentKeys } from "@/lib/agents/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { settingsKeys } from "@/lib/settings/queries";
-import { type AgentChannel, type ChannelPage, channelKeys } from "./queries";
+import {
+  type AgentChannel,
+  type ChannelPage,
+  type ColleagueRow,
+  channelKeys,
+} from "./queries";
 
 /**
  * Start a new channel with one or more coworkers.
@@ -132,6 +138,40 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * Escouade (#506, question 6 de la spec 15) : épingler la ligne d'un collègue IA épingle le collègue
+ * IA, comme dans `/bots` ; la désépingler retire son épingle et celles de ses sujets. Ses sujets
+ * désépinglés s'annoncent par la WebSocket ; l'épingle du collègue IA, non : la barre et `/bots`
+ * sont relus ici.
+ */
+export function setColleaguePinnedMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: { agentId: string; pinned: boolean }) => {
+      await client(
+        `/api/channels/colleagues/${encodeURIComponent(variables.agentId)}/pin`,
+        {
+          method: "PUT",
+          body: { pinned: variables.pinned },
+          fallback: variables.pinned
+            ? t(
+                "Impossible d'épingler ce collègue IA.",
+                "Couldn't pin this Bot.",
+              )
+            : t(
+                "Impossible de désépingler ce collègue IA.",
+                "Couldn't unpin this Bot.",
+              ),
+        },
+      );
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+        queryClient.invalidateQueries({ queryKey: agentKeys.all }),
+      ]),
+  });
+}
+
+/**
  * Name a conversation, or clear its name with an empty one so it goes back to its summary.
  *
  * Only the person who started it may; the server refuses anybody else, and the roster's `canRename`
@@ -210,6 +250,20 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       queryClient.setQueriesData(
         { queryKey: channelKeys.subjectLists() },
         markRead,
+      );
+      /*
+       * Escouade (#506) : la barre de gauche aussi, ses groupes et la ligne du collègue IA, dont le
+       * point s'éteint quand plus aucun de ses sujets n'est non lu.
+       */
+      queryClient.setQueryData(channelKeys.groups(), markRead);
+      queryClient.setQueryData(
+        channelKeys.colleagues(),
+        (rows: ColleagueRow[] | undefined) =>
+          rows?.map((row) =>
+            row.unread.includes(channelId)
+              ? { ...row, unread: row.unread.filter((id) => id !== channelId) }
+              : row,
+          ),
       );
     },
   });
