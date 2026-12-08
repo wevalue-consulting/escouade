@@ -1,9 +1,14 @@
+import { personError } from "@openbot/shared/person-messages";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { personError } from "@openbot/shared/person-messages";
 import { questionPartSchema } from "../agents/escalation";
-import { groupSourceForRun, submitGroupTurn } from "../channels/group";
+import {
+  GroupRefusedError,
+  groupSourceForRun,
+  submitGroupTurn,
+} from "../channels/group";
 import type { Database } from "../db/client";
+import { groupBotThreads } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import { ApprovalNotFoundError, ApprovalRefusedError } from "./types";
 
@@ -11,6 +16,8 @@ const questionSchema = z.object({
   actorId: z.string().min(1),
   botId: z.string().min(1),
   threadId: z.string().min(1),
+  /** Origine des sources conservée par le serveur quand le relais utilise un autre fil. */
+  sourceThreadId: z.string().min(1).optional(),
   runId: z.string().min(1),
   question: z.string().min(1).max(6000),
   why: z.string().max(6000).optional(),
@@ -64,7 +71,8 @@ export const questionConversationBot = (question: PersonQuestion) =>
  * conversation's turn does not have.
  */
 export const questionContinuesInConversation = (question: PersonQuestion) =>
-  question.initiator === undefined || question.initiator.kind === "person";
+  (!question.sourceThreadId || question.sourceThreadId === question.threadId) &&
+  (question.initiator === undefined || question.initiator.kind === "person");
 export const questionResponseMessage = (
   question: PersonQuestion,
   response: string,
@@ -106,6 +114,7 @@ export type ApprovalQuestions = ReturnType<typeof createApprovalQuestions>;
 export function createApprovalQuestions(
   database: Database,
   authorise: (question: PersonQuestion) => Promise<void>,
+  declaredServices: readonly string[] = [],
 ) {
   const owned = (owner: string, key?: string) =>
     and(
@@ -173,17 +182,47 @@ export function createApprovalQuestions(
             personError("approval.question_answered"),
           );
         if (group) {
+          if (
+            parsed.data.sourceThreadId &&
+            parsed.data.sourceThreadId !== parsed.data.threadId
+          ) {
+            // Le tour mis en file relira le service de ce groupe. Deux fils de groupes différents
+            // ne doivent donc jamais être confondus au moment de publier la réponse.
+            const [origin] = await tx
+              .select({
+                channelId: groupBotThreads.channelId,
+                owner: groupBotThreads.ownerUserId,
+              })
+              .from(groupBotThreads)
+              .where(eq(groupBotThreads.threadId, parsed.data.sourceThreadId))
+              .limit(1);
+            if (
+              origin &&
+              (origin.owner !== owner || origin.channelId !== group.channelId)
+            )
+              throw new ApprovalRefusedError(
+                personError("approval.question_source_changed"),
+              );
+          }
           await tx
             .update(workItems)
             .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })
             .where(owned(owner, id));
-          await submitGroupTurn(tx, {
-            ownerUserId: owner,
-            channelId: group.channelId,
-            messageId: `person-response:${id}`,
-            agentIds: [group.botId],
-            text: answer,
-            inResponseTo: parsed.data.question,
+          await submitGroupTurn(
+            tx,
+            {
+              ownerUserId: owner,
+              channelId: group.channelId,
+              messageId: `person-response:${id}`,
+              agentIds: [group.botId],
+              text: answer,
+              inResponseTo: parsed.data.question,
+            },
+            declaredServices,
+          ).catch((error) => {
+            if (error instanceof GroupRefusedError)
+              throw new ApprovalRefusedError(error.body);
+            throw error;
           });
           return { id, queued: true as const };
         }

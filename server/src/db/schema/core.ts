@@ -303,6 +303,8 @@ export const channels = pgTable(
      * from the identity provider before this one can decide anything.
      */
     allowedGroups: text("allowed_groups").array().notNull().default([]),
+    /** Service du groupe. NULL avant attribution, chaîne vide pour un ancien groupe sans service commun. */
+    service: text("service"),
     packageId: uuid("package_id").references(() => deploymentPackages.id, {
       onDelete: "set null",
     }),

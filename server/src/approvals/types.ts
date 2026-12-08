@@ -15,6 +15,7 @@ import {
   withApprovalContext,
 } from "@openbot/toolkit/continuation";
 import { z } from "zod";
+import { sourceThreadId } from "../agents/source-thread";
 import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
@@ -221,6 +222,8 @@ export type ApprovalCandidate = {
   ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
+  /** Fil d'origine retenu par le serveur pour un relais ou un sous-agent. */
+  sourceThreadId?: string;
   /** Une autorisation du seul connecteur ne retire pas la demande que le poste exige encore. */
   demandeDuPoste?: true;
   runId: string;
@@ -782,8 +785,12 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
     .digest("hex");
   const chaine =
     chaineDesProps(continuation.forwardedProps) ?? chaineCourante();
+  const origin = sourceThreadId();
   return {
     ...candidate,
+    ...(origin && origin !== continuation.threadId
+      ? { sourceThreadId: origin }
+      : {}),
     continuation,
     runId: continuation.runId,
     threadId: continuation.threadId,

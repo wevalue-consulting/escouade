@@ -14,7 +14,8 @@ import type { LoadPersonalMemory } from "./tools";
 export function createMemoryRuntime(options: {
   edition: Edition;
   defaults: Pick<MemoryDefaults, "botTurn">;
-  ingestion: Pick<MemoryIngestion, "contextFor" | "syncDue">;
+  ingestion: Pick<MemoryIngestion, "contextFor" | "syncDue"> &
+    Partial<Pick<MemoryIngestion, "groupOf">>;
   log?: (line: string) => void;
 }): {
   /** For the agent resolver. Absent without memory, and then no turn gets the memory middleware. */
@@ -39,9 +40,10 @@ export function createMemoryRuntime(options: {
     }
   };
   return {
-    loadForActor: (ownerUserId) => (botId) => {
+    loadForActor: (ownerUserId) => async (botId) => {
       // Apps connected since this Bot's last turn become its memory sources. Never waits.
-      options.defaults.botTurn(ownerUserId, botId);
+      if (!(await options.ingestion.groupOf?.(ownerUserId)))
+        options.defaults.botTurn(ownerUserId, botId);
       return options.ingestion.contextFor(ownerUserId, botId);
     },
     async sweep() {

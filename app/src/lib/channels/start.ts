@@ -168,12 +168,16 @@ export function useStartChannel() {
     text: string,
     /** The one Bot the first message is addressed to with `@`, or null for every Bot in turn. */
     agentId: string | null = null,
+    service?: string,
   ) =>
     startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
-        const channel = await createGroup.mutateAsync(ids);
+        const channel = await createGroup.mutateAsync({
+          agentIds: ids,
+          service,
+        });
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },

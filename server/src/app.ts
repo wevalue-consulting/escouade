@@ -1,3 +1,4 @@
+import { withSourceThread } from "./agents/source-thread";
 import { MAX_IMAGE_BYTES } from "@openbot/shared/attachments";
 import {
   CSP_RAPPORT_SEUL,
@@ -2413,7 +2414,7 @@ export function createApp(
       }
 
       // Escouade (#83) : les entrées que cet appel écrit portent la chaîne signée dans l'assertion.
-      return avecChaine(verdict.run.chaine, async () => {
+      const call = async () => {
         try {
           const deploymentResult = await deploymentToolCaller?.({
             name: parsedCall.value.ref,
@@ -2518,7 +2519,11 @@ export function createApp(
             isError: true,
           });
         }
-      });
+      };
+      return withSourceThread(
+        verdict.run.sourceThreadId ?? verdict.run.threadId,
+        () => avecChaine(verdict.run.chaine, call),
+      );
     });
   }
 

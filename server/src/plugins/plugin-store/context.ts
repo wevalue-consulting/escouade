@@ -1,3 +1,4 @@
+import { groupScopeForThread } from "../group-source";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { productName } from "@openbot/shared/product-name";
 import { researchRoleOf } from "@openbot/shared/research";
@@ -2505,7 +2506,12 @@ export function createStoreContext(options: PluginStoreOptions) {
   }
 
   return {
-    options,
+    options: {
+      ...options,
+      sourceGroupOfThread:
+        options.sourceGroupOfThread ??
+        groupScopeForThread(database, options.declaredSourceServices ?? []),
+    },
     database,
     auditStore,
     credentials,

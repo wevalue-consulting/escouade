@@ -25,7 +25,7 @@ afterEach(() => {
 
 let people: Record<string, unknown>[] = [];
 const requests: string[] = [];
-function serving(initial: Record<string, unknown>[]) {
+function serving(initial: Record<string, unknown>[], readOnly = false) {
   people = initial;
   requests.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -51,7 +51,7 @@ function serving(initial: Record<string, unknown>[]) {
         user: { id: "me", role: "user", email: "me@example.test" },
       });
     }
-    return Response.json({ bots: [], people, messages: [] });
+    return Response.json({ bots: [], people, messages: [], readOnly });
   }) as unknown as typeof fetch;
 }
 
@@ -115,4 +115,15 @@ test("adding someone by email lists them without reopening the dialog", async ()
     ),
   );
   expect(await view.findByText("Sam")).toBeTruthy();
+});
+
+test("#628 : la liste des membres reste consultable en lecture seule", async () => {
+  serving([ME, ALEX], true);
+  const view = draw();
+  fireEvent.click(await view.findByRole("button", { name: "2 people" }));
+  await view.findByText("Alex");
+  expect(view.queryByRole("textbox", { name: "Their email" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "Remove alex@example.test" }),
+  ).toBeNull();
 });

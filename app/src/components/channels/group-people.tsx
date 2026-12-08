@@ -47,6 +47,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const [email, setEmail] = useState("");
   const people = group.data?.people ?? [];
   if (!group.data) return null;
+  const readOnly = group.data.readOnly === true;
   const iCreated = people.some(
     (person) => person.creator && person.userId === me?.id,
   );
@@ -70,10 +71,15 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
               {t("Personnes dans ce groupe", "People in this group")}
             </DialogTitle>
             <DialogDescription>
-              {t(
-                "Chaque personne ici voit toute la conversation. Chaque collègue IA du groupe lui répond.",
-                "Everyone here sees the whole conversation. Every Bot in it answers them.",
-              )}
+              {readOnly
+                ? t(
+                    "Vous pouvez consulter la liste des membres.",
+                    "You can view the membership list.",
+                  )
+                : t(
+                    "Chaque personne ici voit toute la conversation. Chaque collègue IA du groupe lui répond.",
+                    "Everyone here sees the whole conversation. Every Bot in it answers them.",
+                  )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -100,7 +106,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                             : person.email}
                         </ItemDescription>
                       </ItemContent>
-                      {removable ? (
+                      {removable && !readOnly ? (
                         <ItemActions>
                           <Button
                             aria-label={
@@ -127,31 +133,33 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                 );
               })}
             </div>
-            <form
-              className="flex items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                add.mutate(email.trim(), { onSuccess: () => setEmail("") });
-              }}
-            >
-              <Input
-                aria-label={t("Son adresse électronique", "Their email")}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder={t(
-                  "Ajouter une personne par son adresse électronique",
-                  "Add someone by email",
-                )}
-                type="email"
-                value={email}
-              />
-              <Button
-                disabled={!email.trim() || add.isPending}
-                size="sm"
-                type="submit"
+            {readOnly ? null : (
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  add.mutate(email.trim(), { onSuccess: () => setEmail("") });
+                }}
               >
-                {t("Ajouter", "Add")}
-              </Button>
-            </form>
+                <Input
+                  aria-label={t("Son adresse électronique", "Their email")}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder={t(
+                    "Ajouter une personne par son adresse électronique",
+                    "Add someone by email",
+                  )}
+                  type="email"
+                  value={email}
+                />
+                <Button
+                  disabled={!email.trim() || add.isPending}
+                  size="sm"
+                  type="submit"
+                >
+                  {t("Ajouter", "Add")}
+                </Button>
+              </form>
+            )}
             {add.error || remove.error ? (
               <p className="text-destructive text-sm" role="alert">
                 {(add.error ?? remove.error)?.message}

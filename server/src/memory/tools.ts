@@ -1,3 +1,4 @@
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import {
   type AbstractAgent,
   type BaseEvent,
@@ -41,6 +42,7 @@ const PERSONAL_MEMORY_CONTEXTS: ReadonlySet<string> = new Set([
   FORMER_PERSONAL_MEMORY_CONTEXT,
 ]);
 export class PersonalMemoryMiddleware extends Middleware {
+  private readonly origin = sourceThreadId();
   constructor(
     private readonly botId: string,
     private readonly load: LoadPersonalMemory,
@@ -48,7 +50,13 @@ export class PersonalMemoryMiddleware extends Middleware {
     super();
   }
   run(input: RunAgentInput, next: AbstractAgent): Observable<BaseEvent> {
-    return defer(() => from(this.load(this.botId))).pipe(
+    return defer(() =>
+      from(
+        withSourceThread(this.origin ?? input.threadId, () =>
+          this.load(this.botId),
+        ),
+      ),
+    ).pipe(
       switchMap((content) =>
         this.runNext(
           {
@@ -103,6 +111,7 @@ export function offeredMemoryTools(
 }
 
 export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
+  const origin = sourceThreadId();
   function tool<T>(
     name: string,
     description: string,
@@ -118,7 +127,9 @@ export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
         const parsed = parameters.safeParse(args);
         if (!parsed.success) return "Refused. Invalid memory arguments.";
         try {
-          return JSON.stringify(await execute(parsed.data));
+          return JSON.stringify(
+            await withSourceThread(origin, () => execute(parsed.data)),
+          );
         } catch (error) {
           if (
             error instanceof MemoryRefusedError ||

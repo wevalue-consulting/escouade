@@ -1,3 +1,4 @@
+import { sourceThreadId, withSourceThread } from "./source-thread";
 /**
  * The tool every Bot uses to give a piece of its own work to a subagent.
  *
@@ -425,41 +426,45 @@ export function createSubagents(options: {
               ? AbortSignal.any([execution.signal, minuterie.signal])
               : (minuterie?.signal ?? execution?.signal);
           try {
-            const { replyText } = await runTurn({
-              ownerUserId: parent.actorId,
-              // Il poursuit le tour du collègue qui l'a lancé, déjà admis (#69, #562).
-              continuing: true,
-              telemetry: {
-                trigger: "subagent",
-                surface: parent.surface,
-                parentRunId: parent.runId,
-                inheritedRootTaskId: parent.rootTaskId,
-              },
-              routineId: SUBAGENT_TOOL,
-              agentId: collegue?.id ?? parent.botId,
-              threadId,
-              runId,
-              instruction: parsed.data.task,
-              userMessage: {
-                id: crypto.randomUUID(),
-                role: "user",
-                content: framed(
-                  parsed.data.task,
-                  parsed.data.answer,
-                  inherited,
-                ),
-              },
-              initiator: collegue
-                ? consultationInitiator(
-                    parent.runId ?? parent.threadId,
-                    parent.initiator,
-                  )
-                : parent.initiator,
-              depth: (parent.depth ?? 0) + 1,
-              // Escouade (#83) : la consultation porte la chaîne de la demande qui la lance.
-              ...(chaine ? { chain: chaine } : {}),
-              ...(signal ? { signal } : {}),
-            });
+            const { replyText } = await withSourceThread(
+              sourceThreadId() ?? parent.threadId,
+              () =>
+                runTurn({
+                  ownerUserId: parent.actorId,
+                  // Il poursuit le tour du collègue qui l'a lancé, déjà admis (#69, #562).
+                  continuing: true,
+                  telemetry: {
+                    trigger: "subagent",
+                    surface: parent.surface,
+                    parentRunId: parent.runId,
+                    inheritedRootTaskId: parent.rootTaskId,
+                  },
+                  routineId: SUBAGENT_TOOL,
+                  agentId: collegue?.id ?? parent.botId,
+                  threadId,
+                  runId,
+                  instruction: parsed.data.task,
+                  userMessage: {
+                    id: crypto.randomUUID(),
+                    role: "user",
+                    content: framed(
+                      parsed.data.task,
+                      parsed.data.answer,
+                      inherited,
+                    ),
+                  },
+                  initiator: collegue
+                    ? consultationInitiator(
+                        parent.runId ?? parent.threadId,
+                        parent.initiator,
+                      )
+                    : parent.initiator,
+                  depth: (parent.depth ?? 0) + 1,
+                  // Escouade (#83) : la consultation porte la chaîne de la demande qui la lance.
+                  ...(chaine ? { chain: chaine } : {}),
+                  ...(signal ? { signal } : {}),
+                }),
+            );
             return answer({
               answer: enveloppe(replyText),
               threadId,

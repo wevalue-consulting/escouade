@@ -997,25 +997,36 @@ d'autres personnes de votre administration.
 
 - **La créer.** **Nouvelle conversation** (le **+** en haut de la liste des conversations), puis
   choisissez au moins deux collègues IA dans le champ **À :**, vingt au plus, et envoyez votre
-  message. Chaque collègue IA répond à son tour, dans l'ordre où vous les avez choisis. Commencez
+  message. Sur une instance à plusieurs services, choisissez aussi le service du groupe parmi les
+  vôtres. Il faut appartenir à un service pour y créer un groupe.
+  Chaque collègue IA répond à son tour, dans l'ordre où vous les avez choisis. Commencez
   votre message par `@Nom` pour ne vous adresser qu'à l'un d'eux. Un collègue IA peut passer la
   parole à un autre en le nommant de même, dans les limites des passages de relais que fixe votre
   administration.
 - **Ajouter une personne.** Le bouton en haut de la conversation dit combien de personnes y sont
   (« 1 personne ») et ouvre **Personnes dans ce groupe**. Écrivez l'adresse électronique de la
   personne, puis **Ajouter**. Seule une personne qui s'est déjà connectée à Escouade peut être
-  ajoutée ; sinon, le refus s'affiche sous le champ, en anglais pour l'instant. Toute personne du
-  groupe peut en ajouter une autre. La personne ajoutée lit **toute** la conversation, y compris
+  ajoutée. Sur une instance à services, elle doit aussi appartenir au service de ce groupe.
+  Le motif d'un refus s'affiche sous le champ. La personne ajoutée lit **toute** la conversation, y compris
   ce qui a été écrit avant son arrivée, et la retrouve dans sa liste.
 - **Retirer une personne.** Seule la personne qui a créé le groupe (« A créé ce groupe ») voit
   **Retirer** en face des autres. La conversation quitte alors la liste de la personne retirée.
 - **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne. La personne qui a
   créé le groupe ne peut pas le quitter tant que d'autres y sont.
 
-Un collègue IA répond à chaque message avec les accès de la personne qui l'a écrit : ses
-applications connectées et ses règles de validation. C'est à elle qu'il demande une validation, et
-la ligne du groupe dit « En attente de votre réponse. » chez elle. Un collègue IA que vous ne pouvez
-pas utiliser ne répond pas à vos messages.
+Dans un groupe de service, un collègue IA consulte les sources du service du groupe, les sources
+communes et les applications connectées au nom de la personne qui écrit. Si vous appartenez aux
+finances et aux ressources humaines, un groupe des ressources humaines peut ainsi consulter son
+propre tableau Grist, même lorsque vous pourriez aussi consulter le budget dans un autre groupe.
+
+Les validations sont demandées à la personne qui a écrit le message. Chez elle, la ligne du groupe
+dit « En attente de votre réponse. » Un collègue IA que vous ne pouvez pas utiliser ne répond pas à
+vos messages.
+
+Si vous quittez le service, le groupe reste consultable en lecture seule. Vous pouvez relire son
+historique. Lors du passage à plusieurs services, un groupe existant prend le premier service dans
+l'ordre déclaré auquel appartiennent tous ses membres. Si aucun service ne leur est commun, le
+groupe reste en lecture seule.
 
 Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au groupe sans votre
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
@@ -1026,7 +1037,7 @@ groupe ne la lit pas : sa ligne dit que le propriétaire du collègue IA a refus
 le groupe.
 L'apprentissage ne relit jamais une conversation de groupe.
 
-Toute personne du groupe peut supprimer la conversation : elle disparaît alors pour tous (voir
+Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
 
 ## Grist

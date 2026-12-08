@@ -19,6 +19,7 @@ import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { failureReason, plainFailure } from "../tasks/state";
 import type { WorkItem, WorkQueue } from "../work/queue";
+import { runInSourceThread } from "../plugins/group-source";
 import { PERSON_QUESTION_RETENTION_MS } from "./purge";
 import { resumePersonQuestion } from "./question-resume";
 import {
@@ -93,7 +94,7 @@ export function lanceurDesReprises(
     "turnTimeoutMs" | "abortGraceMs"
   >,
 ): LanceurDesReprises {
-  return createTurnRunner(options) as LanceurDesReprises;
+  return runInSourceThread(createTurnRunner(options)) as LanceurDesReprises;
 }
 
 /**

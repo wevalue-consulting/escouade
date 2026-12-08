@@ -111,7 +111,7 @@ export type ChannelThread = {
  * channel must not learn which Bot somebody else asked, or which Bot their routine runs as.
  */
 export async function workIn(
-  database: Database,
+  database: Pick<Database, "select">,
   channels: readonly ChannelThread[],
 ): Promise<Map<string, ChannelWork[]>> {
   const found = new Map<string, ChannelWork[]>();

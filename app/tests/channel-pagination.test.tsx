@@ -162,7 +162,7 @@ function channel(id: string): ChannelSummary {
   };
 }
 
-function renderSidebar() {
+function renderSidebar(first = channel("Recent conversation")) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -210,9 +210,7 @@ function renderSidebar() {
     questions: [],
   } as unknown as ApprovalInboxData);
   queryClient.setQueryData(channelKeys.list(), {
-    pages: [
-      { channels: [channel("Recent conversation")], nextCursor: "older/page" },
-    ],
+    pages: [{ channels: [first], nextCursor: "older/page" }],
     pageParams: [""],
   });
   const routeTree = createRootRoute({
@@ -356,3 +354,24 @@ test("search loads older history explicitly and includes new matches", async () 
   expect(await view.findByText("Recent conversation")).toBeTruthy();
   expect(view.getByText("Archived conversation")).toBeTruthy();
 });
+
+test.each([true, false])(
+  "#628 : le menu du groupe respecte la lecture seule (%s)",
+  async (readOnly) => {
+    const view = renderSidebar({
+      ...channel("Groupe finances"),
+      agentIds: ["a", "b"],
+      readOnly,
+      canRename: !readOnly,
+    });
+    const link = (await view.findByText("Groupe finances")).closest("a")!;
+    fireEvent.contextMenu(link, { button: 2 });
+    await view.findByRole("menuitem", { name: "Pin conversation" });
+    expect(
+      !!view.queryByRole("menuitem", { name: "Rename conversation…" }),
+    ).toBe(!readOnly);
+    expect(
+      !!view.queryByRole("menuitem", { name: "Delete conversation…" }),
+    ).toBe(!readOnly);
+  },
+);

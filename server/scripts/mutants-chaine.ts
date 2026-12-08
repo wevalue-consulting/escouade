@@ -296,8 +296,8 @@ const MUTANTS: MutantDeLaChaine[] = [
     name: "T3 /api/agent-tools/call écrit hors de la chaîne signée",
     group: "registre",
     file: APP,
-    from: "      return avecChaine(verdict.run.chaine, async () => {\n",
-    to: "      return avecChaine(undefined, async () => {\n",
+    from: "        () => avecChaine(verdict.run.chaine, call),\n",
+    to: "        () => avecChaine(undefined, call),\n",
     suites: [DISTANT_SUITE],
   },
   {

@@ -4,8 +4,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../db/client";
 import { mcpTools, sourceServiceScopes } from "../../db/schema";
 import { collectionIdOf } from "../albert-collections";
-import { hiddenCollectionRefs, sourceServiceKey } from "../source-service";
+import {
+  decideSourceService,
+  hiddenCollectionRefs,
+  sourceServiceKey,
+} from "../source-service";
+import { sourceGroup, sourceMemberships } from "../group-source";
 import type { StoreContext } from "./context";
+import { CatalogueEntryUnknownError } from "./model";
 
 export type SourceServiceScope =
   | { kind: "common" }
@@ -47,7 +53,7 @@ export async function hiddenAlbertRefs(
   return hiddenCollectionRefs(
     {
       declared: options.declaredSourceServices ?? [],
-      servicesOf: options.sourceServicesOf ?? (async () => []),
+      servicesOf: (id) => sourceMemberships(options, id),
     },
     async (names) => {
       const rows = await database
@@ -67,6 +73,65 @@ export async function hiddenAlbertRefs(
     actorId,
     refs,
   );
+}
+
+/** Les applications dont le groupe ne peut ni proposer les outils ni annoncer le nom. */
+export async function hiddenSourceServers(
+  context: StoreContext,
+  actorId: string,
+  ids: Iterable<string>,
+): Promise<Set<string>> {
+  const hidden = new Set<string>();
+  const group = await sourceGroup(context.options, actorId);
+  if (!group) return hidden;
+  for (const id of new Set(ids)) {
+    if (id === "albert") continue; // Le classement d'Albert porte sur chaque collection.
+    const server = await context.requireServer(id).catch((error) => {
+      if (error instanceof CatalogueEntryUnknownError) return null;
+      throw error;
+    });
+    if (server) {
+      const { row, app, access } = server;
+      const decision = await decideSourceService(
+        {
+          declared: context.options.declaredSourceServices ?? [],
+          servicesOf: async () => [group],
+        },
+        (server, tool) =>
+          readSourceServiceScope(context.database, server, tool),
+        {
+          serverId: app?.id ?? row.id,
+          actorId,
+          title: row.title,
+          toolName: "",
+          access,
+          accountMode: app?.accountMode ?? row.accountMode,
+          authScheme: app?.authScheme ?? row.authScheme,
+        },
+      );
+      if (decision.allowed) continue;
+    }
+    hidden.add(id);
+  }
+  return hidden;
+}
+
+export async function hiddenGrantedRefs(
+  context: StoreContext,
+  actorId: string,
+  refs: string[],
+): Promise<Set<string>> {
+  const serverOf = (ref: string) => ref.split("/", 1)[0] ?? "";
+  const hiddenServers = await hiddenSourceServers(
+    context,
+    actorId,
+    refs.map(serverOf),
+  );
+  const hidden = await hiddenAlbertRefs(context, actorId, refs);
+  if (hiddenServers.size)
+    for (const ref of refs)
+      if (hiddenServers.has(serverOf(ref))) hidden.add(ref);
+  return hidden;
 }
 
 export function sourceScopeMethods({

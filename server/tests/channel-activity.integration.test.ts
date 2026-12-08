@@ -100,6 +100,69 @@ async function createChannel(owner: AgentActor, agentIds: string[]) {
  * as a separate entry with the same id.
  */
 describe("reading a person's channels", () => {
+  test("#628 : après un changement de service, les réglages personnels restent disponibles sur un groupe en lecture seule", async () => {
+    const owner = await createUser();
+    const team = createChannelStore(
+      database,
+      profileStore,
+      createThreadIdentity("test-deployment"),
+      ["Finances", "Archives"],
+    );
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, owner.id));
+    const bots = [
+      await createAgent(owner, "Comptes"),
+      await createAgent(owner, "Achats"),
+    ];
+    const group = await team.create(owner, bots, undefined, "Finances");
+    createdChannelIds.push(group.id);
+    await team.rename(owner, group.id, "Comptes du mois");
+    await team.recordActivity(owner, group.id, {
+      text: "Clôture",
+      agentId: null,
+      at: new Date(),
+    });
+    await team.signalChannelBusy(owner, group.id, false);
+    await database
+      .update(users)
+      .set({ groups: ["Archives"] })
+      .where(eq(users.id, owner.id));
+    expect((await team.list(owner)).channels[0]).toMatchObject({
+      id: group.id,
+      readOnly: true,
+      canRename: false,
+    });
+    const refused = { body: { code: "group.read_only" } };
+    await expect(
+      team.rename(owner, group.id, "Nouveau titre"),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      team.recordActivity(owner, group.id, {
+        text: "Nouvelle activité",
+        agentId: null,
+        at: new Date(),
+      }),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      team.signalChannelBusy(owner, group.id, true),
+    ).rejects.toMatchObject(refused);
+    await expect(team.softDelete(owner, group.id)).rejects.toMatchObject(
+      refused,
+    );
+    await team.setPinned(owner, group.id, true);
+    await team.markRead(owner, group.id);
+    const [item] = (await team.list(owner)).channels;
+    expect(item).toMatchObject({
+      id: group.id,
+      pinned: true,
+      summary: "Comptes du mois",
+      lastMessage: "Clôture",
+    });
+    expect(item?.lastReadAt).toBeInstanceOf(Date);
+  });
+
   test("answers a page rather than everything", async () => {
     const owner = await createUser();
     const agentId = await createAgent(owner);

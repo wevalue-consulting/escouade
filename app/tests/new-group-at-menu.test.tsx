@@ -62,6 +62,7 @@ const CLAUDE = agent({ id: "claude-agent-sdk", name: "Claude Agent SDK" });
 const ASSISTANT = agent({ id: "picked-harness", name: "Personal Assistant" });
 
 /** Every write that left the browser, as `METHOD /path body`. */
+let memberServices: readonly string[] | undefined;
 let sent: { method: string; path: string; body: unknown }[] = [];
 let originalFetch: typeof fetch;
 let originalRect: typeof Range.prototype.getBoundingClientRect;
@@ -97,6 +98,10 @@ beforeAll(() => {
         method,
         path: url.pathname,
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+    if (url.pathname === "/api/me")
+      return NativeResponse.json({
+        user: { id: "membre", role: "user", services: memberServices },
       });
     if (url.pathname === "/api/groups" && method === "POST")
       return NativeResponse.json(
@@ -135,6 +140,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   sent = [];
+  memberServices = undefined;
 });
 
 afterAll(async () => {
@@ -344,4 +350,50 @@ test("a new conversation with its one Bot picked offers that Bot to @, and sends
   expect(sent.some((write) => write.path.startsWith("/api/groups"))).toBe(
     false,
   );
+});
+
+test.each([{ services: ["Finances"] }, { services: ["Finances", "RH"] }])(
+  "#628 : créer un groupe dans son service %s",
+  async ({ services }) => {
+    memberServices = services;
+    const view = renderNewConversation([CLAUDE, ASSISTANT]);
+    await addToTo(view, "Personal Assistant");
+    await addToTo(view, "Claude Agent SDK");
+    const user = userEvent.setup({ document });
+    if (services.length === 1) {
+      await view.findByText("Group service: Finances");
+    } else {
+      const select = await view.findByLabelText("Group service (required)");
+      expect((select as HTMLSelectElement).value).toBe("");
+      expect(
+        view
+          .getByRole("button", { hidden: true, name: "Send message" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      await user.selectOptions(select, "RH");
+    }
+    await user.click(
+      await view.findByRole("textbox", { hidden: true, name: "Message" }),
+    );
+    await user.keyboard("Vérifier le budget{Enter}");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]?.body).toEqual({
+      agentIds: [ASSISTANT.id, CLAUDE.id],
+      service: services.at(-1),
+    });
+  },
+);
+
+test("#628 : sans service, la création du groupe reste fermée", async () => {
+  memberServices = [];
+  const view = renderNewConversation([CLAUDE, ASSISTANT]);
+  await addToTo(view, "Personal Assistant");
+  await addToTo(view, "Claude Agent SDK");
+  await view.findByText("You must belong to a service to create a group.");
+  expect(
+    view
+      .getByRole("button", { hidden: true, name: "Send message" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(sent).toEqual([]);
 });

@@ -90,6 +90,8 @@ export type ChannelSummary = AgentChannel & {
    * it enforces too. Absent from a server that predates renaming, which reads as no.
    */
   canRename?: boolean;
+  /** Le serveur conserve la lecture du groupe pour cette personne. */
+  readOnly?: boolean;
   /**
    * Whether a turn is running in this channel right now.
    *

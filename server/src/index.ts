@@ -212,6 +212,8 @@ import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
 import { createMemoryDefaults } from "./memory/defaults";
+import { initializeGroupServices } from "./channels/group-service";
+import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { createMemoryIngestion } from "./memory/ingestion";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
@@ -507,10 +509,12 @@ setProductName(tenantPackage.productName);
 const deploymentId =
   config.deploymentId ?? (await deploymentNameOf(database, tenantPackage));
 const threadIdentity = createThreadIdentity(deploymentId);
+await initializeGroupServices(database, config.services ?? []);
 const baseChannelStore = createChannelStore(
   database,
   agentProfileStore,
   threadIdentity,
+  config.services,
 );
 /**
  * A person spoke in one of their conversations. Bound once memory defaults exist (memory/defaults.ts):
@@ -806,8 +810,10 @@ const { channelSourceForRun, sourceForCoordinationRun } =
   createRunSources(database);
 
 // Escouade (#196) : la règle d'une question enregistrée, dans approvals/question-authority.ts.
+const groupScopeOfThread = groupScopeForThread(database, config.services ?? []);
 const authoriseQuestion = createQuestionAuthority({
   sourceForCoordinationRun,
+  groupScopeOfThread,
   botAvailable: async (actorId, botId) =>
     Boolean(await agentProfileStore.get(await actorFor(actorId), botId)),
 });
@@ -1277,6 +1283,7 @@ await ensureSingleUserIdentity(database, {
 const pluginStore = withPersonalDefaults(
   createPluginStore({
     sourceServicesOf: serviceDirectory.servicesOf,
+    sourceGroupOfThread: groupScopeOfThread,
     declaredSourceServices: config.services,
     prepareComputerFile: preparerDepotSurOrdinateur({
       servicesEnabled,
@@ -2063,12 +2070,14 @@ const signRunForActor =
         );
       return previousAssertion as string;
     }
+    const source = sourceThreadId();
     return mintRunAssertion(
       {
         botId,
         actorId,
         runId,
         threadId,
+        ...(source ? { sourceThreadId: source } : {}),
         initiator,
         ...(depth ? { depth } : {}),
         ...(chaine ? { chaine } : {}),
@@ -2091,8 +2100,8 @@ const signRunForActor =
  * Read per request rather than held, because a connector added a minute ago has to count.
  * Let failures reach buildAgents, which reports the missing guidance once and keeps the run usable.
  */
-const loadVendors = async () =>
-  connectedSystems(await pluginStore.listServers());
+const loadVendors = async (actorId?: string) =>
+  connectedSystems(await pluginStore.listServers(actorId));
 
 /*
  * How a run's tools are narrowed to the ones it is about.
@@ -2538,7 +2547,11 @@ const approvalContinuationRunner = lanceurDesReprises({
  * apply unchanged; Bots answering each other reuse the handoff desk's grant and caps.
  */
 const groupConversations = createGroupConversations({
-  store: createGroupStore(database, () => threadIdentity.mint()),
+  store: createGroupStore(
+    database,
+    () => threadIdentity.mint(),
+    config.services,
+  ),
   queue: createWorkQueue(database),
   owner: workOwner("group"),
   roster: async (ownerUserId, channelId) => {
@@ -2603,8 +2616,13 @@ const groupConversations = createGroupConversations({
       turn.channelId,
       busy,
     ),
-  createChannel: async (ownerUserId, agentIds) =>
-    channelStore.create(await actorFor(ownerUserId), agentIds),
+  createChannel: async (ownerUserId, agentIds, service) =>
+    channelStore.create(
+      await actorFor(ownerUserId),
+      agentIds,
+      undefined,
+      service,
+    ),
   // The owner says whether a Bot's words may reach the other people in a group.
   privateShare: createPrivateShareCheck({ approvals: approvalService.store }),
   // A Team Bot's consent card raised in a group turn is drawn in the shared transcript.

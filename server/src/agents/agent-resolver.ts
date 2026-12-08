@@ -82,7 +82,7 @@ export type ActorAgentResolverDependencies = {
     depth?: number,
   ) => SignRun;
   computerGuidance?: ComputerGuidance;
-  loadVendors?: () => Promise<readonly string[]>;
+  loadVendors?: (actorId: string) => Promise<readonly string[]>;
   selectionForActor?: (actorId: string) => ToolSelection;
   agentFetch?: AgentFetch;
   /**
@@ -154,6 +154,7 @@ export function createActorAgentResolver(
      * message, which for a check-in is OpenBot's own instruction, and its reads are already only what
      * the person connected (`proactive/scope.ts`), so a narrowing could only drop an app.
      */
+    const { loadVendors } = deps;
     const checkIn = isProactiveInitiator(context?.initiator);
     const runnable = checkIn ? registered.map(onOpenBotRunner) : registered;
     return resolveRuntimeAgents(
@@ -164,7 +165,7 @@ export function createActorAgentResolver(
       deps.loadToolsForActor?.(actor.id, context?.initiator),
       deps.signRunForActor?.(actor.id, context?.initiator, context?.depth),
       deps.computerGuidance,
-      deps.loadVendors,
+      loadVendors ? () => loadVendors(actor.id) : undefined,
       checkIn ? undefined : deps.selectionForActor?.(actor.id),
       deps.agentFetch,
       context?.subagent

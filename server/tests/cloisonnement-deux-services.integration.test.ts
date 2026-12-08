@@ -60,6 +60,16 @@ import {
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createAuth } from "../src/auth";
 import { createRoleRepository } from "../src/auth/guards";
+import {
+  createGroupConversations,
+  createGroupStore,
+  type GroupBot,
+  GroupNotFoundError,
+} from "../src/channels/group";
+import {
+  groupScopeForThread,
+  sourceThreadId,
+} from "../src/plugins/group-source";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
@@ -2531,7 +2541,10 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     declaredSourceServices: annuaire.declared,
     sourceServicesOf: (personne: string) => annuaire.servicesOf(personne),
   };
-  const magasin = createPluginStore(optionsGrist);
+  const magasin = createPluginStore({
+    ...optionsGrist,
+    sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
+  });
   const outils = ["list_documents", "read_records"];
   // Le transport de production appelle cette fonction en mémoire. Un mauvais compte obtient un
   // refus du faux et sa requête reste comptée. La trace désigne le compte sans garder de clé.
@@ -2721,6 +2734,171 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       },
     ]);
   }
+  test("#628 : le même collègue lit le tableau du service du groupe, même si A appartient aux deux", async () => {
+    const fils = createThreadIdentity(`groupe-grist-${suite}`);
+    const canaux = createChannelStore(
+      database,
+      profiles,
+      fils,
+      annuaire.declared,
+    );
+    const crees: string[] = [];
+    const file = createWorkQueue(database);
+    const demandes: string[] = [];
+    const autre = await profiles.create(
+      { id: financesA, role: "user" },
+      {
+        name: "Secrétariat de test",
+        title: "Secrétariat",
+        roleDescription: "Relit les comptes rendus.",
+        visibility: "public",
+      },
+    );
+    let tableau = finances.document;
+    // Le modèle simulé liste les documents, puis lit celui demandé. Il ne fournit aucun service
+    // ni aucun fil au connecteur : le tour doit porter à lui seul le service du groupe.
+    const groupes = createGroupConversations({
+      store: createGroupStore(database, () => fils.mint(), annuaire.declared),
+      queue: file,
+      owner: `groupe-grist-${suite}`,
+      auditStore: optionsGrist.auditStore,
+      caps: { maxDepth: 1, maxPerRun: 2 },
+      mayAddress: async () => false,
+      roster: async (owner, id) => {
+        const acteur: AgentActor = { id: owner, role: "user" };
+        const canal = await canaux.get(acteur, id);
+        if (!canal || canal.agentIds.length < 2) return null;
+        const accessibles: GroupBot[] = [];
+        for (const id of canal.agentIds) {
+          const profil = await profiles.get(acteur, id);
+          if (profil) accessibles.push(profil);
+        }
+        return accessibles;
+      },
+      createChannel: async (owner, agentIds, service) => {
+        const canal = await canaux.create(
+          { id: owner, role: "user" },
+          agentIds,
+          undefined,
+          service,
+        );
+        crees.push(canal.id);
+        return canal;
+      },
+      runTurn: async ({ ownerUserId, agentId, threadId }) => {
+        // Si le raccord du tour disparaît, le modèle simulé s'arrête avant toute lecture.
+        if (!threadId || sourceThreadId() !== threadId)
+          throw new Error("Le modèle simulé n'a pas reçu le fil du groupe.");
+        const outil = (name: string, args: Record<string, unknown> = {}) =>
+          magasin.callTool({
+            actorId: ownerUserId,
+            botId: agentId,
+            ref: `grist/${name}`,
+            args,
+          });
+        const liste = await outil("list_documents");
+        try {
+          const lecture = await outil("read_records", {
+            docId: tableau,
+            tableId: "Tableau",
+          });
+          return { replyText: `${liste.text}\n${lecture.text}` };
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            !error.message.includes("Ce document n'est pas dans l'espace Grist")
+          )
+            throw error;
+          return { replyText: `${liste.text}\n${error.message}` };
+        }
+      },
+      progressEveryMs: 0,
+    });
+    async function demander(canal: string, espace: typeof finances) {
+      tableau = espace.document;
+      const id = randomUUID();
+      demandes.push(id);
+      await groupes.send(financesA, canal, {
+        id,
+        agentId: collegue,
+        text: "Lire le tableau demandé.",
+      });
+      expect(await avecGristFictif(() => groupes.sweep())).toBe(true);
+      const historique = await groupes.list(financesA, canal);
+      const reponse = historique.messages.find(
+        (message) => message.id === `${id}:${collegue}`,
+      );
+      expect(reponse?.status).toBe("completed");
+      return reponse?.text ?? "";
+    }
+    try {
+      await affecter(financesA, [finances.service, rh.service]);
+      const agentIds = [collegue, autre.id];
+      const groupeFinances = await groupes.create(financesA, {
+        agentIds,
+        service: finances.service,
+      });
+      const budget = await demander(groupeFinances.id, finances);
+      expect(budget).toContain(finances.ligne);
+      expect(budget).toContain(finances.titre);
+      expect(budget).not.toContain(rh.titre);
+      const email = `${rhB}@example.test`;
+      await expect(
+        groupes.addMember(financesA, groupeFinances.id, { email }),
+      ).rejects.toThrow(
+        `${email} ne fait pas partie du service Finances : elle ne peut pas rejoindre ce groupe.`,
+      );
+      await expect(groupes.list(rhB, groupeFinances.id)).rejects.toBeInstanceOf(
+        GroupNotFoundError,
+      );
+
+      const groupeRH = await groupes.create(financesA, {
+        agentIds,
+        service: rh.service,
+      });
+      await groupes.addMember(financesA, groupeRH.id, { email });
+      const accueil = await demander(groupeRH.id, rh);
+      expect(accueil).toContain(rh.ligne);
+      expect(accueil).toContain(rh.titre);
+      expect(accueil).toContain(commune.titre);
+      expect(accueil).not.toContain(finances.titre);
+      expect(
+        requetes
+          .filter((r) => r.chemin.endsWith("/records"))
+          .map((r) => r.compte),
+      ).toEqual([rh.org]);
+
+      const refuse = await demander(groupeRH.id, finances);
+      expect(refuse).toContain("Ce document n'est pas dans l'espace Grist");
+      expect(refuse).not.toContain(finances.ligne);
+      expect(
+        requetes.every(
+          ({ compte, chemin }) =>
+            compte !== finances.org && !chemin.startsWith("/api/docs/"),
+        ),
+      ).toBe(true);
+      const historiqueB = await groupes.list(rhB, groupeRH.id);
+      expect(historiqueB.service).toBe(rh.service);
+      expect(
+        historiqueB.messages.some((message) => message.text === accueil),
+      ).toBe(true);
+      expect(
+        historiqueB.messages.some((message) =>
+          message.text.includes(finances.ligne),
+        ),
+      ).toBe(false);
+    } finally {
+      await affecter(financesA, [finances.service]);
+      if (demandes.length)
+        await database
+          .delete(workItems)
+          .where(inArray(workItems.key, demandes));
+      if (crees.length)
+        await database.delete(channels).where(inArray(channels.id, crees));
+      await database.delete(agents).where(eq(agents.id, autre.id));
+    }
+  });
+
   test("chaque service liste son organisation et la commune et lit avec le compte attendu", async () => {
     await verifierListe(financesA, [finances, commune]);
     await verifierLecture(financesA, finances);

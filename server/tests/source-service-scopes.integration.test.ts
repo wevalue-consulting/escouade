@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomInt, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
+import { withSourceThread } from "../src/agents/source-thread";
 import { createAuditStore } from "../src/audit";
 import { createRequireUser } from "../src/auth/guards";
 import { createCredentialStore } from "../src/credentials";
@@ -76,12 +77,18 @@ const outilsDuTest = [
 const store = createPluginStore({
   database,
   declaredSourceServices: services,
+  sourceGroupOfThread: async (thread, actor) =>
+    thread === "fil-groupe-fictif" && actor === "double"
+      ? { service: "Finances", readOnly: false }
+      : null,
   sourceServicesOf: async (id) =>
-    id === "admin"
-      ? ["Finances"]
-      : id === "user"
-        ? ["Ressources humaines"]
-        : [],
+    id === "double"
+      ? services
+      : id === "admin"
+        ? ["Finances"]
+        : id === "user"
+          ? ["Ressources humaines"]
+          : [],
   auditStore: createAuditStore(database),
   credentials: createCredentialStore(database),
   brokerProvider: "composio",
@@ -425,5 +432,80 @@ test("le membre voit ses références Albert dans les retraits, les outils écar
       .update(mcpServers)
       .set({ skippedTools: ancien.skipped })
       .where(eq(mcpServers.id, "albert"));
+  }
+});
+
+test("le groupe présente les applications de son service, communes et personnelles par ses trois catalogues", async () => {
+  const keys = ["finances", "rh", "commune", "personnelle"].map((key) => ({
+    key,
+    id: `${identifiant}-${key}`,
+  }));
+  const ids = keys.map((app) => app.id);
+  const archives = "archiver";
+  try {
+    await database.insert(mcpServers).values(
+      keys.map(({ key, id }) => ({
+        id,
+        title: key,
+        vendor: "Exemple",
+        provenance: "custom",
+        url: `https://${key}.example.invalid`,
+        ...(key === "personnelle" ? { entraScope: "scope-fictif" } : {}),
+      })),
+    );
+    await database
+      .insert(mcpTools)
+      .values(ids.map((serverId) => ({ serverId, name: archives })));
+    await database.insert(pluginGrants).values(
+      ids.map((id) => ({
+        kind: "mcp",
+        ref: `${id}/${archives}`,
+        agentId: collegue,
+      })),
+    );
+    for (const { key, id } of keys) {
+      if (key === "personnelle") continue;
+      await store.setSourceServiceScope(
+        id,
+        null,
+        key === "commune"
+          ? { kind: "common" }
+          : {
+              kind: "service",
+              name: key === "finances" ? "Finances" : "Ressources humaines",
+            },
+      );
+    }
+    const input = {
+      userId: "double",
+      agentId: collegue,
+      composioConfigured: false,
+    };
+    const verifier = async (expected: string[]) => {
+      const listed = (await store.listServers(input.userId)).map((s) => s.id);
+      const apps = (await store.appAccessForBot(input)).map((app) => app.key);
+      for (const { key, id } of keys) {
+        expect(listed.includes(id)).toBe(expected.includes(key));
+        expect(apps.includes(id)).toBe(expected.includes(key));
+        expect(Boolean(await store.inspectApp({ ...input, app: id }))).toBe(
+          expected.includes(key),
+        );
+      }
+    };
+    await verifier(keys.map((app) => app.key));
+    await withSourceThread("fil-groupe-fictif", () =>
+      verifier(["finances", "commune", "personnelle"]),
+    );
+  } finally {
+    await database.delete(pluginGrants).where(
+      and(
+        eq(pluginGrants.agentId, collegue),
+        inArray(
+          pluginGrants.ref,
+          ids.map((id) => `${id}/${archives}`),
+        ),
+      ),
+    );
+    await database.delete(mcpServers).where(inArray(mcpServers.id, ids));
   }
 });

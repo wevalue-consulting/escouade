@@ -92,6 +92,8 @@ export type RunAssertion = {
    * simply cannot hand work on.
    */
   threadId?: string;
+  /** Fil source signé pour le périmètre des sources partagées du tour. */
+  sourceThreadId?: string;
   /**
    * How many Bots deep this run already is. Absent means it began with a person, which is zero.
    *
@@ -192,6 +194,9 @@ export function readRunAssertion(
       botId: payload.botId,
       actorId: payload.actorId,
       runId: payload.runId,
+      ...(typeof payload.sourceThreadId === "string" && payload.sourceThreadId
+        ? { sourceThreadId: payload.sourceThreadId }
+        : {}),
       ...(typeof payload.threadId === "string" && payload.threadId
         ? { threadId: payload.threadId }
         : {}),

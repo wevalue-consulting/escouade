@@ -1,3 +1,4 @@
+import { sourceGroup, sourceMemberships } from "../group-source";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
@@ -107,15 +108,19 @@ export function callMethods(context: StoreContext) {
     personAccountOf,
   } = context;
   const accounts = accountBook(context);
-  const scopeFor = (
+  const scopeFor = async (
     { row, app, access }: Awaited<ReturnType<typeof requireServer>>,
     toolName: string,
     actorId: string,
-  ) =>
-    decideSourceService(
+    threadId?: string,
+  ) => {
+    const group = await sourceGroup(options, actorId, threadId);
+    return decideSourceService(
       {
         declared: options.declaredSourceServices ?? [],
-        servicesOf: options.sourceServicesOf ?? (async () => []),
+        servicesOf: group
+          ? async () => [group]
+          : (options.sourceServicesOf ?? (async () => [])),
       },
       (serverId, tool) => readSourceServiceScope(database, serverId, tool),
       {
@@ -128,21 +133,22 @@ export function callMethods(context: StoreContext) {
         authScheme: app ? app.authScheme : row.authScheme,
       },
     );
+  };
   const scopedGrist = Boolean(options.declaredSourceServices?.length);
-  async function membershipsOf(actorId: string): Promise<readonly string[]> {
-    return actorId ? ((await options.sourceServicesOf?.(actorId)) ?? []) : [];
-  }
   async function gristOrganizationsOf(
     actorId: string,
+    threadId?: string,
   ): Promise<readonly string[] | null> {
     if (!scopedGrist) return null;
     const deployment = gristDeploymentFor();
     if (!actorId || deployment?.mode !== "services") return [];
-    return gristForServices(deployment, await membershipsOf(actorId)).map(
-      gristOrganizationId,
-    );
+    return gristForServices(
+      deployment,
+      await sourceMemberships(options, actorId, threadId),
+    ).map(gristOrganizationId);
   }
   return {
+    sourceGroupOf: (actorId: string) => sourceGroup(options, actorId),
     gristOrganizationsOf,
     async decideSourceService(input: {
       serverId: string;
@@ -348,14 +354,31 @@ export function callMethods(context: StoreContext) {
         throw new OtherServiceError(reason, null);
       };
       const verifyService = async () => {
-        const verdict = await scopeFor(server, toolName, input.actorId);
-        return verdict.allowed ? verdict.scope : rejectService(verdict.reason);
+        try {
+          const verdict = await scopeFor(
+            server,
+            toolName,
+            input.actorId,
+            input.threadId,
+          );
+          return verdict.allowed
+            ? verdict.scope
+            : rejectService(verdict.reason);
+        } catch (error) {
+          if (error instanceof PluginRefusedError)
+            return rejectService(error.message);
+          throw error;
+        }
       };
       const gristByService = scopedGrist && access.transport === "grist";
       const gristConnection = async () => {
         const base = { url: effectiveUrl(row, entry), signal: input.signal };
         const deployment = gristDeploymentFor();
-        const gristServices = await membershipsOf(input.actorId);
+        const gristServices = await sourceMemberships(
+          options,
+          input.actorId,
+          input.threadId,
+        );
         if (
           !input.actorId ||
           deployment?.mode !== "services" ||
@@ -1184,7 +1207,10 @@ export function callMethods(context: StoreContext) {
           gristOrganizations?: readonly string[];
         };
         if (gristByService) {
-          const current = await gristOrganizationsOf(input.actorId);
+          const current = await gristOrganizationsOf(
+            input.actorId,
+            input.threadId,
+          );
           if (
             !Array.isArray(answer?.gristOrganizations) ||
             !answer.gristOrganizations.length ||

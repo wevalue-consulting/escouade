@@ -28,6 +28,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { RunAssertion } from "./callback-token";
+import { sourceThreadId } from "./source-thread";
 
 /** What the model is offered. One name, so a transcript can find every escalation by searching. */
 export const ESCALATE_TOOL = "ask_person";
@@ -47,6 +48,7 @@ export type EscalationRoute = (input: {
   actorId: string;
   botId: string;
   threadId?: string;
+  sourceThreadId?: string;
   runId: string;
   /** Preserved for a durable question routed from an unattended routine or delegated run. */
   initiator?: AuditInitiator;
@@ -297,11 +299,15 @@ export function escalationTool(options: {
       let thrown: string | undefined;
       let outcome: { reached: string } | { refusal: string };
       const parts = parsed.data.parts?.map(freeText);
+      const origin = from.sourceThreadId ?? sourceThreadId();
       try {
         outcome = await route({
           actorId: from.actorId,
           botId: from.botId,
           ...(from.threadId ? { threadId: from.threadId } : {}),
+          ...(origin && origin !== from.threadId
+            ? { sourceThreadId: origin }
+            : {}),
           runId: from.runId,
           ...(from.initiator ? { initiator: from.initiator } : {}),
           question,

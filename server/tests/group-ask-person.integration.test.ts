@@ -5,9 +5,17 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { wireCoordination } from "../src/agents/coordination-wiring";
 import { PUT_TO } from "../src/agents/escalation";
+import { HANDOFF_KIND } from "../src/agents/handoff";
+import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
-import { createApprovalQuestions } from "../src/approvals/questions";
+import { sourceThreadId } from "../src/agents/source-thread";
+import { createQuestionAuthority } from "../src/approvals/question-authority";
+import { resumePersonQuestion } from "../src/approvals/question-resume";
+import {
+  createApprovalQuestions,
+  personQuestionSchema,
+} from "../src/approvals/questions";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
@@ -20,8 +28,9 @@ import {
   groupSourceForRun,
 } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
+import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
-import { loadConfig } from "../src/config";
+import { loadConfig, loadServerConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -35,7 +44,12 @@ import { deliveryOutbox, pushDevices } from "../src/db/schema/delivery";
 import { createDeliveryRouter } from "../src/delivery/router";
 import { createDeliveryScopes } from "../src/delivery/scope";
 import { createDeliveryStore } from "../src/delivery/store";
+import { createServiceDirectory } from "../src/identity/services";
 import { createPeopleStore } from "../src/people/store";
+import {
+  groupScopeForThread,
+  sourceMemberships,
+} from "../src/plugins/group-source";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
@@ -254,20 +268,21 @@ async function group() {
 }
 
 /** The `ask_person` tool a Bot's group turn is handed, wired as the server wires it. */
-async function askPerson(botId: string, threadId: string) {
+async function askPerson(botId: string, threadId: string, assertion?: string) {
   const audit: AuditEventInput[] = [];
-  const source = (run: Parameters<typeof groupSourceForRun>[1]) =>
-    groupSourceForRun(database, run);
+  const sources = createRunSources(database);
   const { coordinationForActor } = wireCoordination({
     handoffDesk: {
       send: async () => ({ ok: false, refusal: "No Bot to hand to." }),
     } as never,
-    config: loadConfig(testEnvironment()),
+    config: loadServerConfig({
+      ...testEnvironment(),
+      OPENBOT_SERVICES: "Finances,Archives",
+    }),
     approvalService: { store: {} } as never,
     agentProfileStore: profileStore,
     actorFor,
-    // A group Bot's thread is not a channel's own, so only the group lookup finds it.
-    channelSourceForRun: async () => null,
+    channelSourceForRun: sources.channelSourceForRun,
     database,
     pluginStore: { botsReachableFrom: async () => [] } as never,
     bootAuditStore: {
@@ -276,7 +291,7 @@ async function askPerson(botId: string, threadId: string) {
       },
     } as never,
     peopleStore: createPeopleStore(database, []),
-    sourceForCoordinationRun: source,
+    sourceForCoordinationRun: sources.sourceForCoordinationRun,
     channelStore,
     notify: (scope, input) => router.notify(scope, input),
   });
@@ -287,7 +302,7 @@ async function askPerson(botId: string, threadId: string) {
     tools: [],
     context: [],
     state: {},
-    forwardedProps: {},
+    forwardedProps: assertion ? { openbotRun: assertion } : {},
   });
   const tool = tools.find((candidate) => candidate.name === "ask_person");
   if (!tool) throw new Error("the group turn was not offered ask_person");
@@ -382,6 +397,159 @@ test("delivery reaches a Bot in its own group thread, and in nothing that is not
       threadId: conversation.errandsThread,
     }),
   ).toBe(false);
+});
+
+test("la reprise d'une question de relais retrouve le service d'origine après relecture de la file", async () => {
+  const origine = await group();
+  const destination = await channelStore.create(actor, [origine.errands]);
+  createdChannels.push(destination.id);
+  const declared = ["Finances", "Archives"];
+  await database
+    .update(channels)
+    .set({ service: "Finances" })
+    .where(eq(channels.id, origine.channelId));
+  await database
+    .update(users)
+    .set({ groups: declared })
+    .where(eq(users.id, owner));
+  const cle = `${prefix}-relais-question`;
+  const rep = "replica-question";
+  const travail = {
+    fromBotId: origine.budget,
+    toBotId: origine.errands,
+    actorId: owner,
+    threadId: destination.threadId,
+    sourceThreadId: origine.budgetThread,
+    depth: 1,
+    runId: randomUUID(),
+    task: "Préciser le mois de la note.",
+  };
+  const file = createWorkQueue(database);
+  const lecteurs = groupScopeForThread(database, declared);
+  const autoriser = createQuestionAuthority({
+    ...createRunSources(database),
+    groupScopeOfThread: lecteurs,
+    botAvailable: async (id, botId) =>
+      !!(await profileStore.get(await actorFor(id), botId)),
+  });
+  const directory = createServiceDirectory(database, declared, false);
+  try {
+    await file.offer({ kind: HANDOFF_KIND, key: cle, payload: travail });
+    const [prise] = await file.claim({
+      kind: HANDOFF_KIND,
+      owner: rep,
+      leaseMs: 60_000,
+      limit: 1,
+      only: eq(workItems.key, cle),
+      maxAttempts: 1,
+    });
+    expect(prise?.key).toBe(cle);
+    const assertion = signHandoffDeliveryRun(
+      travail,
+      loadConfig(testEnvironment()).keyEncryptionKey,
+      randomUUID(),
+      { key: cle, owner: rep },
+    );
+    const { tool } = await askPerson(origine.errands, randomUUID(), assertion);
+    await tool.execute({ question: "Quel mois retenir ?" });
+    const apresRedemarrage = createApprovalQuestions(
+      database,
+      autoriser,
+      declared,
+    );
+    const question = (await apresRedemarrage.list(owner)).find(
+      (q) => q.channelId === destination.id,
+    );
+    if (!question) throw new Error("La question devait être enregistrée.");
+    answeredIds.push(question.id);
+    expect(
+      await apresRedemarrage.respond(owner, question.id, "Mars.", {
+        inConversation: true,
+      }),
+    ).toEqual({ id: question.id, queued: true });
+    const [ligne] = await database
+      .select()
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, "person.response"),
+          eq(workItems.key, question.id),
+        ),
+      );
+    if (!ligne) throw new Error("La réponse devait être en file.");
+    const sauvee = personQuestionSchema.parse(ligne.payload.question);
+    expect(sourceThreadId()).toBeUndefined();
+    const servicesLus: string[][] = [];
+    await resumePersonQuestion({
+      ownerUserId: owner,
+      question: sauvee,
+      response: "Mars.",
+      messageId: `person-response:${question.id}`,
+      runTurn: async (input) => {
+        expect(input.threadId).toBe(destination.threadId);
+        servicesLus.push([
+          ...(await sourceMemberships(
+            {
+              declaredSourceServices: declared,
+              sourceServicesOf: directory.servicesOf,
+              sourceGroupOfThread: lecteurs,
+            },
+            owner,
+            input.threadId,
+          )),
+        ]);
+        return { replyText: "Mars." };
+      },
+    });
+    expect(servicesLus).toEqual([["Finances"]]);
+    await database
+      .update(users)
+      .set({ groups: ["Archives"] })
+      .where(eq(users.id, owner));
+    await expect(autoriser(sauvee)).rejects.toMatchObject({
+      body: { code: "group.read_only" },
+    });
+  } finally {
+    await database.update(users).set({ groups: [] }).where(eq(users.id, owner));
+    await database
+      .delete(workItems)
+      .where(and(eq(workItems.kind, HANDOFF_KIND), eq(workItems.key, cle)));
+  }
+});
+
+test("une question de groupe reste ouverte si la personne a quitté le service avant de répondre", async () => {
+  const conversation = await group();
+  const { tool } = await askPerson(
+    conversation.errands,
+    conversation.errandsThread,
+  );
+  await tool.execute({ question: QUESTION });
+  const [question] = await waiting(conversation.channelId);
+  if (!question) throw new Error("La question devait être ouverte.");
+  await database
+    .update(channels)
+    .set({ service: "Finances" })
+    .where(eq(channels.id, conversation.channelId));
+  const serviceQuestions = createApprovalQuestions(
+    database,
+    authoriseQuestion,
+    ["Finances"],
+  );
+  await expect(
+    serviceQuestions.respond(owner, question.id, ANSWER),
+  ).rejects.toMatchObject({ body: { code: "group.read_only" } });
+  expect(
+    (await waiting(conversation.channelId)).map((item) => item.id),
+  ).toEqual([question.id]);
+  expect(
+    (await conversations.list(owner, conversation.channelId)).messages,
+  ).toEqual([]);
+  expect(
+    await database
+      .select({ id: workItems.key })
+      .from(workItems)
+      .where(eq(workItems.key, `person-response:${question.id}`)),
+  ).toEqual([]);
 });
 
 test("an answer goes into the group, and the Bot that asked answers it there", async () => {

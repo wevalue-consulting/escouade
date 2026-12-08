@@ -211,6 +211,7 @@ function ChannelRow({
         }
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
+        readOnly={channel.readOnly}
         unread={unread}
         // A turn running, or work the conversation waits on between turns: a hop, a routine.
         busy={(channel.busy ?? false) || (channel.work?.length ?? 0) > 0}

@@ -73,7 +73,7 @@ import {
   unlistedAdvertisedTools,
 } from "./model";
 import { recordWithoutStopping } from "./record-without-stopping";
-import { hiddenAlbertRefs } from "./source-scopes";
+import { hiddenAlbertRefs, hiddenSourceServers } from "./source-scopes";
 
 /** Adding, removing, refreshing and listing MCP servers and brokered apps, and an app's account mode. */
 export function serverMethods(context: StoreContext) {
@@ -2411,7 +2411,12 @@ export function serverMethods(context: StoreContext) {
         // Le diagnostic du dernier inventaire peut nommer des outils écartés.
         albert.lastError = null;
       }
-      return servers;
+      const hiddenServers = await hiddenSourceServers(
+        context,
+        actorId,
+        servers.map((server) => server.id),
+      );
+      return servers.filter((server) => !hiddenServers.has(server.id));
     },
 
     /**

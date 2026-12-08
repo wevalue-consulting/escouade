@@ -1,3 +1,4 @@
+import { hiddenSourceServers } from "./source-scopes";
 import { randomUUID } from "node:crypto";
 import {
   and,
@@ -1037,6 +1038,8 @@ export function appAccessMethods(context: StoreContext) {
       ownerGrantsAllowed?: boolean;
     }): Promise<AppAccess[]> {
       const granted = await grantedServerIds(input.agentId);
+      const hidden = await hiddenSourceServers(context, input.userId, granted);
+      for (const id of hidden) granted.delete(id);
       if (granted.size === 0) return [];
       const byRow = await appsByRow(await allRows());
       const apps = new Map<string, AppCandidate>();
@@ -1085,6 +1088,14 @@ export function appAccessMethods(context: StoreContext) {
         await grantedServerIds(input.agentId),
       );
       if (!candidate) return null;
+      if (input.userId && candidate.rowIds.length) {
+        const hidden = await hiddenSourceServers(
+          context,
+          input.userId,
+          candidate.rowIds,
+        );
+        if (candidate.rowIds.every((id) => hidden.has(id))) return null;
+      }
       const [described] = await describe([candidate], input);
       return described ?? null;
     },

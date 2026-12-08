@@ -33,6 +33,8 @@ export type GroupPerson = {
 };
 export type GroupBot = { id: string; name: string };
 export type GroupConversation = {
+  service?: string | null;
+  readOnly?: boolean;
   bots: GroupBot[];
   people: GroupPerson[];
   messages: GroupMessage[];
@@ -111,10 +113,13 @@ export function sendGroupMessageMutationOptions(
 /** Start a group; the Bots answer in the order given. */
 export function createGroupMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
+    mutationFn: async (input: {
+      agentIds: string[];
+      service?: string;
+    }): Promise<AgentChannel> => {
       const response = await client("/api/groups", {
         method: "POST",
-        body: { agentIds },
+        body: input,
         fallback: t(
           "Le groupe n'a pas pu être créé.",
           "The group could not be started.",
