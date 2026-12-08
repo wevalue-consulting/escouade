@@ -1573,6 +1573,13 @@ limite. La base refuse toute autre modification ou suppression d'une ligne, sauf
 de base de données de l'application, qui possède la table (voir le
 [guide du RSSI](rssi.md#le-registre-daudit)).
 
+**Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
+même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. D'une
+compétence écrite par une autre personne, **Administration → Compétences** montre le titre, le
+résumé et les outils, pas les consignes. L'administrateur ne la pose sur aucun collègue IA : il
+peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les siens. Voir le
+[guide du RSSI](rssi.md#cloisonnement-entre-services).
+
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
 validation, ou du propriétaire au partage de sa conversation privée (#399). Une question posée par un
@@ -3484,6 +3491,9 @@ conversation au lieu d'un texte.
   **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
+- Les données qu'un composant lit sur le registre (`botActivity`, `recentRefusals`) ne comptent,
+  sur une instance à services, que les collègues IA que la personne qui l'affiche peut joindre
+  (#631).
 
 Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
 montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des

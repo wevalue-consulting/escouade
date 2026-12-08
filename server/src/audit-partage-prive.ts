@@ -52,11 +52,23 @@
  * destinataire, le motif d'un échec (`reason`), la décision et ses champs codés. Une ligne qui ne
  * porte aucun texte (`characters` depuis #560, une décision déjà rebâtie) passe telle quelle, comme
  * toute ligne d'un autre type.
+ *
+ * Escouade (#631) : SUR UNE INSTANCE À SERVICES, LE TEXTE D'UN RELAIS EST RETIRÉ QUELLE QUE SOIT LA
+ * LIGNE. L'administrateur y garde le registre, mais ne lit plus ce qu'une personne confie à ses
+ * propres collègues IA (`texteDuRelaisAuRegistre`, spec 17, question 12) :
+ *
+ * - **un relais par le bureau** perd sa tâche, même vers un collègue IA privé de la personne de la
+ *   ligne. Le profil d'aujourd'hui n'y change rien, pas même un collègue IA repassé en privé par un
+ *   administrateur ;
+ * - **un relais de groupe** perd la réponse relayée, même avec la marque `ownerOnly` ;
+ * - **la décision de la porte sur un relais** est rebâtie, même avec la marque `ownerOnly`.
+ *
+ * Une question (`agent.escalated`, `agent.escalation_failed`) suit toujours la règle de #560.
  */
 import { isDeepStrictEqual } from "node:util";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { inArray } from "drizzle-orm";
-import { botOfTheSamePerson } from "./agents/meme-personne";
+import { texteDuRelaisAuRegistre } from "./agents/meme-personne";
 import {
   outcomeAuRegistre,
   outcomeRelueAuRegistre,
@@ -80,10 +92,20 @@ const QUESTION_TEXT = ["question", "why", "failure"] as const;
 /** Ce qui est retiré d'une question relue, dans cet ordre : le texte, et qui a été joint. */
 const QUESTION_WITHHELD = ["question", "why", "reached", "failure"] as const;
 
-/** Les champs à retirer de cette ligne si la règle ne garde pas son texte, ou rien à relire. */
-function textOf(event: AuditEvent): readonly string[] | null {
+/**
+ * Les champs à retirer de cette ligne si la règle ne garde pas son texte, ou rien à relire. Sur une
+ * instance à services, la marque ne garde pas le texte d'un relais (#631).
+ */
+function textOf(
+  event: AuditEvent,
+  servicesEnabled: boolean,
+): readonly string[] | null {
   const payload = event.payload ?? {};
-  if (payload[OWNER_ONLY] === true) return null;
+  if (
+    payload[OWNER_ONLY] === true &&
+    !(servicesEnabled && event.eventType === RELAY)
+  )
+    return null;
   if (event.eventType === RELAY)
     return RELAY_TEXT.some((key) => key in payload) ? RELAY_TEXT : null;
   if (QUESTIONS.has(event.eventType))
@@ -123,14 +145,20 @@ const FIXED = new Set([
 /**
  * La décision d'une ligne de la porte, sans phrase libre, et les champs qu'elle a perdus ; rien si
  * la ligne porte la marque, si personne n'a relu une action qui n'est pas un relais, ou si elle n'a
- * déjà plus rien à retirer.
+ * déjà plus rien à retirer. Sur une instance à services, la marque ne garde pas la raison d'un
+ * relais (#631).
  */
 function gateWithoutText(
   event: AuditEvent,
+  servicesEnabled: boolean,
 ): { outcome: ApprovalPolicyOutcome; withheld: string[] } | null {
   const payload = event.payload ?? {};
   if (event.eventType !== GATE) return null;
-  if (payload[OWNER_ONLY] === true) return null;
+  if (
+    payload[OWNER_ONLY] === true &&
+    !(servicesEnabled && payload.tool === RELAY_TOOL)
+  )
+    return null;
   const was = payload.outcome;
   if (!was || typeof was !== "object") return null;
   const before = was as ApprovalPolicyOutcome;
@@ -172,20 +200,27 @@ function gateWithoutText(
  * ne le garde pas. L'ordre et le nombre des lignes ne changent pas : la pagination du lecteur reste
  * juste. Une seule lecture des profils pour la page, et seulement s'il y a un relais à relire. Une
  * lecture qui échoue est un doute : le texte est retiré.
+ *
+ * Escouade (#631) : `servicesEnabled`, une instance à services. Aucun texte de relais n'y reste.
+ * Absent : l'instance n'a pas de services.
  */
 export async function withoutPrivateShareText(
   database: Database,
   events: AuditEvent[],
+  options: { servicesEnabled?: boolean } = {},
 ): Promise<AuditEvent[]> {
+  const servicesEnabled = options.servicesEnabled === true;
   const gate = new Map<
     AuditEvent,
     NonNullable<ReturnType<typeof gateWithoutText>>
   >();
   for (const event of events) {
-    const masked = gateWithoutText(event);
+    const masked = gateWithoutText(event, servicesEnabled);
     if (masked) gate.set(event, masked);
   }
-  const toRead = events.filter((event) => textOf(event) !== null);
+  const toRead = events.filter(
+    (event) => textOf(event, servicesEnabled) !== null,
+  );
   if (toRead.length === 0 && gate.size === 0) return events;
   const targets = [
     ...new Set(
@@ -230,11 +265,14 @@ export async function withoutPrivateShareText(
           withheld: masked.withheld,
         },
       };
-    const keys = textOf(event);
+    const keys = textOf(event, servicesEnabled);
     if (!keys) return event;
     const target = deskRelayTarget(event);
     const profile = target ? profiles.get(target) : undefined;
-    if (profile && botOfTheSamePerson(profile, event.actorUserId ?? ""))
+    if (
+      profile &&
+      texteDuRelaisAuRegistre(profile, event.actorUserId ?? "", servicesEnabled)
+    )
       return event;
     return withheld(event, keys);
   });

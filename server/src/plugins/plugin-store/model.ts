@@ -284,7 +284,13 @@ export type SkillRecord = {
   ownerUserId: string | null;
   title: string;
   summary: string;
+  /** Vide quand `instructionsWithheld` le dit. */
   instructions: string;
+  /**
+   * Escouade (#631) : les consignes ne sont pas rendues à qui lit : la compétence est à une autre
+   * personne, sur une instance à services. Absent : elles le sont.
+   */
+  instructionsWithheld?: true;
   origin: string;
   installedBy: string | null;
   grantedTo: string[];
@@ -326,6 +332,11 @@ export type GrantedPlugins = {
     title: string;
     summary: string;
     instructions: string;
+    /**
+     * Escouade (#631) : seulement dans la réponse de `GET /api/plugins/for/:agentId`, quand les
+     * consignes ne sont pas rendues à qui la lit (`skillsWithheldFrom`). Le tour, lui, les a toutes.
+     */
+    instructionsWithheld?: true;
     /**
      * What this skill says it needs, as refs. Never a superset of `tools` above in effect: selection
      * intersects the two, because a skill naming a tool the Bot lacks must load nothing rather than

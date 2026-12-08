@@ -993,6 +993,16 @@ const CATALOGUE = {
       `${file} couldn't be read. Try again; if it keeps happening, the document is probably damaged.`,
     NAME,
   ),
+
+  // Escouade (#631) : les compétences, sur une instance à services
+  // (`server/src/plugins/route-groups/grants.ts`).
+  "skill.withheld_grant": {
+    params: {},
+    fr: () =>
+      "Une autre personne a écrit cette compétence. Seule cette personne peut la proposer sur un collègue IA.",
+    en: () =>
+      "Another person wrote this skill. Only that person can offer it on a Bot.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;
