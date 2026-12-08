@@ -18,6 +18,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { ComputerUnavailable } from "@/components/computer/computer-unavailable";
 import { NavigationTarget } from "@/components/layout/navigation-target";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -318,20 +319,26 @@ function Topbar({
         {place.botId && name ? (
           <PauseControl botId={place.botId} name={name} />
         ) : null}
-        <IconAction
-          disabled={computerRefused}
-          aria-expanded={computerOpen && !computerRefused}
-          className={cn(
-            "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
-            computerOpen && "bg-(--opendots-tab) text-foreground",
-          )}
-          label={
-            computerOpen && !computerRefused ? "Hide computer" : "Show computer"
-          }
-          onClick={onToggleComputer}
-        >
-          <IconDeviceDesktop />
-        </IconAction>
+        {place.ownsWatch && bot?.canUseComputer === false ? (
+          <ComputerUnavailable />
+        ) : (
+          <IconAction
+            disabled={computerRefused}
+            aria-expanded={computerOpen && !computerRefused}
+            className={cn(
+              "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
+              computerOpen && "bg-(--opendots-tab) text-foreground",
+            )}
+            label={
+              computerOpen && !computerRefused
+                ? "Hide computer"
+                : "Show computer"
+            }
+            onClick={onToggleComputer}
+          >
+            <IconDeviceDesktop />
+          </IconAction>
+        )}
       </div>
     </header>
   );

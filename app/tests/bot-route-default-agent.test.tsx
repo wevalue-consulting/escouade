@@ -16,6 +16,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { frontendApprovalSnapshot } from "@/lib/copilot/approval-context";
 import { Route as BotRoute } from "@/routes/_authed/_app/bot";
@@ -439,11 +440,16 @@ test("un refus explicite laisse la conversation accessible et garde son écran f
   expect(
     await view.findByRole("heading", { name: "General Assistant" }),
   ).toBeTruthy();
-  expect(
-    view
-      .getByRole("button", { name: "Open Computer" })
-      .hasAttribute("disabled"),
-  ).toBe(true);
+  const reason = view.getByRole("button", {
+    name: "Computer unavailable",
+    description: "You don't have access to this Bot's computer.",
+  });
+  const user = userEvent.setup({ document });
+  view.getByRole("button", { name: "New chat" }).focus();
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(reason);
+  await user.keyboard("{Enter}[Space]");
+  await user.click(reason);
   expect(view.queryByRole("region", { name: "Computer sidebar" })).toBeNull();
   expect(appelsPoste).toEqual([]);
 });

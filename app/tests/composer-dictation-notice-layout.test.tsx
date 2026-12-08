@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { PRODUCT } from "@/lib/product-name";
+import { stylesheet } from "./compile-app-styles";
 
 /**
  * The microphone's notice never moves the message box and never lands on anything. Home centres the
@@ -26,7 +26,6 @@ import { PRODUCT } from "@/lib/product-name";
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 // Escouade (#121) : le nom du produit est celui du paquet avec lequel l'app est construite.
 const NOTICE = `${PRODUCT} couldn't find a microphone. Connect one, then try again.`;
@@ -46,44 +45,6 @@ async function bundle(): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package for ${id}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let browser: Browser;

@@ -550,10 +550,13 @@ function authoredComponents(): ReadonlySet<string> {
  */
 export function ChannelChat({
   channel,
+  computerId,
   runtimeAgentId,
   onTurn,
 }: {
   channel: AgentChannel;
+  /** Poste que la personne a le droit de consulter dans cette conversation. */
+  computerId?: string;
   runtimeAgentId: string;
   /**
    * Escouade (#86) : au travail et réfléchit, à chaque changement, pour la tête du collègue IA dans
@@ -1948,21 +1951,23 @@ export function ChannelChat({
                   {channel.active ? (
                     <ConversationAllowances threadId={channel.threadId} />
                   ) : null}
-                  <HandoffResumeNotice
-                    botId={runtimeAgentId}
-                    agent={agent}
-                    ready={isReady && !restoring && channel.active}
-                    run={async () => {
-                      setRunsInFlight((count) => count + 1);
-                      try {
-                        await whileObserved(agent, () =>
-                          copilotkit.runAgent({ agent }),
-                        );
-                      } finally {
-                        setRunsInFlight((count) => count - 1);
-                      }
-                    }}
-                  />
+                  {computerId ? (
+                    <HandoffResumeNotice
+                      botId={computerId}
+                      agent={agent}
+                      ready={isReady && !restoring && channel.active}
+                      run={async () => {
+                        setRunsInFlight((count) => count + 1);
+                        try {
+                          await whileObserved(agent, () =>
+                            copilotkit.runAgent({ agent }),
+                          );
+                        } finally {
+                          setRunsInFlight((count) => count - 1);
+                        }
+                      }}
+                    />
+                  ) : null}
                   {voiceArchive.error && (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {t(

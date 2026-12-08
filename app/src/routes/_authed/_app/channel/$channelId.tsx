@@ -182,6 +182,7 @@ function RouteComponent() {
           </div>
           <div className="flex flex-row gap-1.5">
             <ComputerChatControls
+              accessDenied={profile.data?.canUseComputer === false}
               computerId={computerId}
               open={isWatching}
               onOpenChange={(open) => show(open ? "watch" : null)}
@@ -207,6 +208,7 @@ function RouteComponent() {
         <BotPausedBanner agentId={agentId} />
       ) : null}
       <ChannelBody
+        computerId={computerId}
         channel={channel.data}
         isPending={channel.isPending}
         hasError={Boolean(channel.error)}
@@ -222,11 +224,13 @@ function RouteComponent() {
  */
 function ChannelBody({
   channel,
+  computerId,
   isPending,
   hasError,
   onTurn,
 }: {
   channel: AgentChannel | undefined;
+  computerId?: string;
   isPending: boolean;
   hasError: boolean;
   onTurn: (turn: ConversationTurn) => void;
@@ -262,6 +266,7 @@ function ChannelBody({
   return (
     <ChannelChat
       channel={channel}
+      computerId={computerId}
       key={channel.id}
       onTurn={onTurn}
       runtimeAgentId={runtimeAgentId}

@@ -618,6 +618,12 @@ Le guide du RSSI en donne le détail (« Isolation »). À côté de la conversa
 - l'**écran** montre ce qu'il regarde ;
 - la liste **Activité** montre ce qu'il a lancé, lu et enregistré dans cette conversation.
 
+Si le bouton indique **Ordinateur indisponible**, le message à côté précise que vous
+n'avez pas accès au poste de ce collègue IA. Vous pouvez toujours lui écrire. La touche Tab
+permet d'atteindre ce bouton. Un lecteur d'écran annonce aussi le motif. Si une tâche attend
+un passage de relais, le bouton **Reprendre la tâche** apparaît une fois que le profil du collègue
+IA a confirmé votre accès au poste. Si le profil ne se charge pas, rechargez la conversation.
+
 Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son contenu.
 
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre

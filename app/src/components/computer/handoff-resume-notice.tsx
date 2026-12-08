@@ -33,12 +33,15 @@ export function HandoffResumeNotice({
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!ready) return;
-    let live = true;
+    const lookup = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
       let stored = pendingHandoff(botId);
       if (!stored) {
-        const state = await readControl(botId).catch(() => null);
+        const state = await readControl(botId, undefined, lookup.signal).catch(
+          () => null,
+        );
+        if (lookup.signal.aborted) return;
         const request = state?.request;
         if (request?.toolCallId) {
           const candidate = {
@@ -54,7 +57,6 @@ export function HandoffResumeNotice({
           }
         }
       }
-      if (!live) return;
       if (stored && !findPendingTool(agent.messages, stored)) {
         const toolCallId = stored.toolCallId;
         const answered = agent.messages.some(
@@ -79,7 +81,7 @@ export function HandoffResumeNotice({
     };
     void check();
     return () => {
-      live = false;
+      lookup.abort();
       clearTimeout(timer);
       controller.current?.abort("detached");
     };
