@@ -96,10 +96,10 @@ est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appe
 
 ## La carte d'un envoi reconnu
 
-Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée que la
-porte des validations reconnaît (`recognizedSend`, `policy.ts` : envoyer, partager, publier, ou un
-identifiant) suit sa carte, qui demande à chaque fois par défaut (#177). Deux règles valent pour
-elle :
+Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée, ou par
+l'ordinateur des collègues IA (#482), que la porte des validations reconnaît (`recognizedSend`,
+`policy.ts` : envoyer, partager, publier, ou un identifiant) suit sa carte, qui demande à chaque
+fois par défaut (#177). Deux règles valent pour elle :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
@@ -113,6 +113,19 @@ elle :
   exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : une clé comme
   `passengers` ou `max_tokens` fait aussi refuser l'envoi. Le registre garde une ligne `mcp.call_rejected`
   avec `refusal: "secret_hidden_on_card"`, jamais la valeur.
+  - **Par l'ordinateur des collègues IA, de même** (#482). La porte reconnaît un envoi à une touche
+    qui envoie (`pressesSend`, `policy.ts` : Ctrl+Entrée ou Cmd+Entrée, Entrée dans une zone de
+    message, de réponse ou de commentaire, `computer_type` avec `submit` compris) et un identifiant
+    tapé. La carte montre l'appel du modèle (`continuation.args`), texte tapé compris : s'il en
+    masquait une partie, l'action est refusée avant la porte (`govern`, `computer/gateway.ts`),
+    quelle que soit la règle, sur le même candidat que la porte (`gateCandidate` : outil, page,
+    champ visé, appel), et rien n'est tapé. Un identifiant tapé qui cache un secret, que la porte
+    aurait confié à la personne, est refusé de la même façon. Le registre garde une ligne
+    `computer.action_refused` avec `refusal: "secret_hidden_on_card"` et la raison donnée au
+    collègue IA : la touche, le champ et la page, comme pour toute action de l'ordinateur, jamais le
+    texte tapé. « Ce qui se passerait » lit ce code comme pour une application connectée. Reste
+    ouvert : une touche seule (`computer_key`, Entrée ou Ctrl+Entrée après une frappe à part) ne
+    porte pas le texte déjà dans le champ ; sa carte ne le montre pas, et ce refus ne le voit pas.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
   textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`) ; il garde vingt champs et
   quatre niveaux au plus. Slack et Teams gardent leur limite (`shownWholeInChat`) : une carte

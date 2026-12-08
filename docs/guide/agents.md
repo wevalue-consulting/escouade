@@ -725,6 +725,14 @@ sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait env
 vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
 envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.
 
+La même règle vaut pour ce que le collègue IA envoie depuis son ordinateur, sur un site : un message
+qu'il tape dans une zone de message puis envoie avec Entrée, ou ce qu'il tape dans un champ de mot de
+passe, est refusé d'avance, sans carte et quelles que soient vos règles, s'il contient un tel
+secret (`password=…`, `token: …`, `Bearer …`). Rien n'est tapé ni envoyé ; le collègue IA vous dit
+pourquoi. Le registre garde le refus, avec la touche, le champ et la page, mais jamais le texte. Ce
+contrôle ne voit que le texte que le collègue IA tape et envoie d'un même geste : une touche Entrée
+seule, après une frappe à part, ne porte pas le texte déjà dans le champ.
+
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
 sans demander, si aucune règle plus stricte ne vise ce partage et s'il ne contient aucun secret

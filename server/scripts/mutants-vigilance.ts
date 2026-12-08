@@ -13,7 +13,8 @@
  * envoi dont un argument hors du texte serait coupé ou masqué sur la carte (#232, mutants 65 et
  * suivants) ; enfin, la carte d'un envoi reconnu par la porte des validations, qui ne masque jamais
  * un secret et montre ses textes en entier dans Escouade, et un secret refusé avant toute règle
- * (#232, point 2, mutants 71 et suivants).
+ * (#232, point 2, mutants 71 et suivants), envoi par l'ordinateur des collègues IA compris (#482,
+ * mutants 85 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -46,6 +47,7 @@ const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
 const SEND_CARD_SUITE = "server/tests/carte-envoi-secret.test.ts";
+const COMPUTER_SEND_SUITE = "server/tests/ordinateur-envoi-secret.test.ts";
 const GROUP_SUITE = "server/tests/group-conversations.integration.test.ts";
 const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
 const POLICY_UNIT_SUITE = "server/tests/approvals-policy.test.ts";
@@ -73,6 +75,7 @@ const INDEX = "server/src/index.ts";
 const SHARE = "server/src/proactive/private-share.ts";
 const CALLS = "server/src/plugins/plugin-store/calls.ts";
 const TYPES = "server/src/approvals/types.ts";
+const GATEWAY = "server/src/computer/gateway.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -770,6 +773,55 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "        hidesSecret(vendorArgs)\n",
     to: "        hidesSecret(JSON.stringify(vendorArgs))\n",
     suites: [TASK_APPS_SUITE],
+  },
+  // Un envoi par l'ordinateur des collègues IA (#482, suite de #232, point 2).
+  {
+    name: "un envoi par l'ordinateur dont la carte masquerait un secret est tapé quand même",
+    group: "refus",
+    file: GATEWAY,
+    from: "      hidesSecret(gateCandidate.args)\n",
+    to: "      false\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur ne lit plus le texte tapé, que la carte montre",
+    group: "refus",
+    file: GATEWAY,
+    from: "      hidesSecret(gateCandidate.args)\n",
+    to: "      hidesSecret({ ...subject, signal: undefined })\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur classe l'action sans le champ visé que la porte lit",
+    group: "refus",
+    file: GATEWAY,
+    from: "      recognizedSend(gateCandidate) &&\n",
+    to: "      recognizedSend({ ...gateCandidate, target: undefined }) &&\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le refus d'un envoi par l'ordinateur qui cache un secret est consigné comme un refus de la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: '          kind: "secret_hidden_on_card",\n',
+    to: '          kind: "approval",\n',
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "le registre garde le texte d'un envoi par l'ordinateur refusé avant la carte",
+    group: "refus",
+    file: GATEWAY,
+    from: "          reason: SECRET_HIDDEN_ON_CARD,\n",
+    to: "          reason: SECRET_HIDDEN_ON_CARD + JSON.stringify(gateCandidate.args),\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "un envoi par l'ordinateur refusé au registre part quand même par la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: "      throw new ApprovalRefusedError(SECRET_HIDDEN_ON_CARD);\n",
+    to: "",
+    suites: [COMPUTER_SEND_SUITE],
   },
 ];
 
