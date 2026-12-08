@@ -90,6 +90,8 @@ export function notShownWholeRefusal(
  * secret (`hidesSecret` dans types.ts). Même contrat que {@link notShownWholeRefusal} : la personne
  * ne valide jamais ce qu'elle n'a pas pu lire, et « Autoriser une fois » n'envoie jamais en clair ce
  * que la carte cachait. Un texte long n'est pas refusé : la carte le montre en entier dans Escouade.
+ *
+ * Escouade (#482) : la phrase est écrite dans `shared/approval-outcomes.ts`, à côté de ce qu'en lit
+ * la personne (`outcomeForPerson`, colonne « Décision » du registre), et reprise ici.
  */
-export const SECRET_HIDDEN_ON_CARD =
-  "Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would hide part of it because it looks like a password, a key or a token (such as password=…, token: …, api_key=…, Bearer …, or a field named like a password, a secret or a token). Allow once would then send it in clear without the person having read it. Nothing was sent and no card was shown. Leave such values out and try again; if the person wants to share a secret or change it, tell them to do it themselves.";
+export { SECRET_HIDDEN_ON_CARD } from "@openbot/shared/approval-outcomes";

@@ -731,7 +731,10 @@ passe, est refusé d'avance, sans carte et quelles que soient vos règles, s'il 
 secret (`password=…`, `token: …`, `Bearer …`). Rien n'est tapé ni envoyé ; le collègue IA vous dit
 pourquoi. Le registre garde le refus, avec la touche, le champ et la page, mais jamais le texte. Ce
 contrôle ne voit que le texte que le collègue IA tape et envoie d'un même geste : une touche Entrée
-seule, après une frappe à part, ne porte pas le texte déjà dans le champ.
+seule ou un clic sur **Envoyer**, après une frappe à part, ne porte pas le texte déjà dans le champ.
+Par une application comme par l'ordinateur, un message ordinaire qui a la forme d'un secret est
+refusé aussi, par exemple « Le secret : on part vendredi » ou « Mon token : demain » : demandez au
+collègue IA de le reformuler.
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer

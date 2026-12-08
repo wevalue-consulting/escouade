@@ -111,6 +111,15 @@ export function notSentAgain(text: string): boolean {
   );
 }
 /**
+ * Escouade (#232, point 2 ; #482) : un envoi que la porte des validations reconnaît, refusé avant sa
+ * carte parce qu'elle en masquerait un secret, par application connectée
+ * (`server/src/plugins/plugin-store/calls.ts`) ou par l'ordinateur des collègues IA
+ * (`server/src/computer/gateway.ts`). La ligne de l'ordinateur la garde pour raison au registre ;
+ * la personne lit la sienne (`FOR_PERSON`), là comme dans la colonne « Décision ».
+ */
+export const SECRET_HIDDEN_ON_CARD =
+  "Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would hide part of it because it looks like a password, a key or a token (such as password=…, token: …, api_key=…, Bearer …, or a field named like a password, a secret or a token). Allow once would then send it in clear without the person having read it. Nothing was sent and no card was shown. Leave such values out and try again; if the person wants to share a secret or change it, tell them to do it themselves.";
+/**
  * Escouade (#454) : la marque de toute réponse « peut-être exécuté ». NE JAMAIS LA CHANGER.
  *
  * Le serveur reconnaît une réponse provisoire à son début, pas à sa phrase entière (`resultRank`,
@@ -377,6 +386,14 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "Not sent again: this may already have been shared on your permission, and whether that send arrived is not known. Nothing went out this time: check with the people it was for.",
       fr: "Non renvoyé : ce contenu a peut-être déjà été partagé sur votre accord, sans que l'on sache si cet envoi est arrivé. Rien n'est parti cette fois-ci : vérifiez auprès de ses destinataires.",
+    },
+  ],
+  // Escouade (#482) : un envoi refusé avant sa carte, qui en aurait masqué un secret.
+  [
+    SECRET_HIDDEN_ON_CARD,
+    {
+      en: "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.",
+      fr: "Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé.",
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],

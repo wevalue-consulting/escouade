@@ -269,3 +269,16 @@ test("Escouade (#454) : un appel resté sans réponse se lit en français, raiso
     "Not run: no result came back for this call before the conversation moved on.",
   );
 });
+
+test("Escouade (#482) : un envoi refusé avant sa carte, qui aurait masqué un secret, se lit pour la personne", () => {
+  // La phrase écrite pour le collègue IA, que la ligne de l'ordinateur garde pour raison au registre.
+  expect(outcomes.SECRET_HIDDEN_ON_CARD).toStartWith(
+    "Refused before asking the person",
+  );
+  expect(outcomeForPerson(outcomes.SECRET_HIDDEN_ON_CARD)).toBe(
+    "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.",
+  );
+  expect(outcomeForPerson(outcomes.SECRET_HIDDEN_ON_CARD, "fr")).toBe(
+    "Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé.",
+  );
+});

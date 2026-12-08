@@ -21,7 +21,10 @@
  */
 
 import { createHash } from "node:crypto";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  DECLINED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import type {
   ControlRequestInput,
   RequestHelpInput,
@@ -30,7 +33,6 @@ import type {
 import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { SECRET_HIDDEN_ON_CARD } from "../approvals/always-ask";
 import { recognizedSend } from "../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
@@ -879,12 +881,16 @@ export function createComputerGateway(
     };
     /*
      * Escouade (#482, suite de #232, point 2, tranché le 7 décembre 2026) : un envoi que la porte
-     * reconnaît (une frappe suivie d'Entrée dans une zone de message, un identifiant tapé) ne s'ouvre
-     * jamais sur une carte qui masquerait un secret : « Autoriser une fois » le taperait et l'enverrait
-     * en clair. Refusé ici, avant la porte, quelle que soit la règle qui s'appliquerait, comme un envoi
-     * par application connectée (plugins/plugin-store/calls.ts). Un texte long n'est pas refusé : la
-     * carte d'un envoi reconnu le montre en entier dans Escouade. La ligne du registre est celle de
-     * toute action de l'ordinateur (la touche, le champ, la page), jamais le texte tapé.
+     * reconnaît (une frappe suivie d'Entrée dans une zone de message) ne s'ouvre jamais sur une carte
+     * qui masquerait un secret : « Autoriser une fois » le taperait et l'enverrait en clair. Refusé
+     * ici, avant la porte, quelle que soit la règle qui s'appliquerait, comme un envoi par application
+     * connectée (plugins/plugin-store/calls.ts). La décision vaut aussi pour la catégorie des
+     * identifiants. Un identifiant tapé sur un site, pourtant, est toujours confié à la personne
+     * (`TYPED_CREDENTIAL`, `hand_off`) : sa carte n'offre que « Fait » et « Refuser », et rien n'y est
+     * tapé à sa place. Pour lui, le refus remplace cette carte par une réponse au collègue IA, qui dit
+     * à la personne de le faire elle-même. Un texte long n'est pas refusé : la carte d'un envoi
+     * reconnu le montre en entier dans Escouade. La ligne du registre est celle de toute action de
+     * l'ordinateur (la touche, le champ, la page), jamais le texte tapé.
      */
     if (
       !validation &&
