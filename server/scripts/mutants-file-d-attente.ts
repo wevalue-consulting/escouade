@@ -9,7 +9,10 @@
  * échéance) ; un onglet fermé ne retient la file que le temps de sa fenêtre, que son battement
  * repousse ; le serveur prend tout ou rien, ne part pas au nom d'une personne écartée, ne bloque pas
  * sur un tour et s'arrête avec le serveur ; un envoi raté de l'onglet attend la personne ; les
- * pièces jointes en attente survivent au ménage.
+ * pièces jointes en attente survivent au ménage. Depuis la seconde revue : un tour ne retire que sa
+ * propre échéance, et un tour refusé par le verrou retire la sienne sans éteindre le point de
+ * l'autre ; les signaux du tour de l'onglet partent dans l'ordre, sous son nom ; une prise rendue ne
+ * fait pas partir plus que ce qu'un message porte.
  *
  *   bun server/scripts/mutants-file-d-attente.ts         # depuis la racine
  *   bun server/scripts/mutants-file-d-attente.ts 1 4     # seulement ces numéros
@@ -79,8 +82,8 @@ const MUTANTS: Mutant[] = [
     name: "une seconde prise reprend des messages déjà partis",
     group: "une seule fois",
     file: FILE,
-    from: '            eq(queuedMessages.state, "pending"),\n            ...(options.server',
-    to: "            ...(options.server",
+    from: '            eq(queuedMessages.threadId, thread.threadId),\n            eq(queuedMessages.state, "pending"),\n          ),\n        )\n        .orderBy(',
+    to: "            eq(queuedMessages.threadId, thread.threadId),\n          ),\n        )\n        .orderBy(",
     suites: [BASE],
   },
   {
@@ -181,44 +184,33 @@ const MUTANTS: Mutant[] = [
     name: "le tour d'un onglet tient le fil aussi longtemps qu'un tour sans navigateur",
     group: "onglet fermé",
     file: ROUTES,
-    from: "            busy,\n            TAB_TURN_WINDOW_MS,\n",
-    to: "            busy,\n",
+    from: "            busy,\n            turn,\n            TAB_TURN_WINDOW_MS,\n",
+    to: "            busy,\n            turn,\n",
     suites: [ACTIVITE],
   },
   {
-    name: "le battement ne repousse pas la fenêtre",
+    name: "le battement ne repousse ni ne rétablit la fenêtre",
     group: "onglet fermé",
     file: FILE,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: "          workingUntil: sql`greatest(${channelThreads.workingUntil}, now() + make_interval(secs => ${TAB_TURN_WINDOW_MS / 1000}))`,",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    to: "          workingUntil: sql`greatest(${channelThreads.workingUntil}, now())`,",
-    suites: [BASE],
-  },
-  {
-    name: "un battement en retard remet au travail un tour fini",
-    group: "onglet fermé",
-    file: FILE,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: "            sql`${channelThreads.workingUntil} is not null`,",
-    to: "",
+    from: "      await recordTurnState(\n        database,\n        thread.threadId,\n        true,\n        turn,\n        TAB_TURN_WINDOW_MS,\n      );\n    },",
+    to: "    },",
     suites: [BASE],
   },
   {
     name: "le tour de l'onglet ne bat pas",
     group: "onglet fermé",
-    file: CHAT,
-    from: "      stopBeating.current = beatTurn(() => void keepTurnAlive(channelId));",
-    to: "",
-    suites: [CONVERSATION],
+    file: BATTEMENT,
+    from: "          return send.alive(turn.channelId, turn.turn);",
+    to: "          return Promise.resolve();",
+    suites: [CONVERSATION, ECRAN],
   },
   {
     name: "le battement continue après la fin du tour",
     group: "onglet fermé",
-    file: CHAT,
-    from: "        stopBeating.current?.();\n        stopBeating.current = undefined;\n",
-    to: "",
-    suites: [CONVERSATION],
+    file: BATTEMENT,
+    from: "      stopBeat?.();\n      stopBeat = undefined;\n      const turn = current;",
+    to: "      const turn = current;",
+    suites: [CONVERSATION, ECRAN],
   },
   {
     name: "le battement est plus lent que dit",
@@ -267,8 +259,8 @@ const MUTANTS: Mutant[] = [
     name: "le serveur fait partir un message plus récent avant un message qui attend la personne",
     group: "ordre",
     file: FILE,
-    from: "and attend.state = 'pending' and attend.server_attempts",
-    to: "and attend.state = 'aucun' and attend.server_attempts",
+    from: "        waiting.some((row) => row.serverAttempts >= MAX_SERVER_ATTEMPTS)",
+    to: "        waiting.some(() => false)",
     suites: [BASE],
   },
   {
@@ -359,6 +351,108 @@ const MUTANTS: Mutant[] = [
     from: "                  .catch((error) =>\n                    setQueueRefusal(\n                      error instanceof Error ? error.message : undefined,\n                    ),\n                  );",
     to: "                  .catch(() => undefined);",
     suites: [ECRAN],
+  },
+
+  // Seconde revue, bloquant : un tour ne retire que sa propre échéance.
+  {
+    name: "la fin d'un tour libère le fil des autres tours",
+    group: "tour par tour",
+    file: FILE,
+    from: "            workingUntil: otherTurnsUntil(turn),\n",
+    to: "            workingUntil: sql`null`,\n",
+    suites: [BASE, BALAYAGE, ACTIVITE],
+  },
+  {
+    name: "la fin d'un tour efface les autres de la liste",
+    group: "tour par tour",
+    file: FILE,
+    from: "            workingTurns: otherTurns(turn),\n",
+    to: "            workingTurns: sql`'{}'::jsonb`,\n",
+    suites: [BASE],
+  },
+  {
+    name: "un tour qui commence efface l'échéance des autres",
+    group: "tour par tour",
+    file: FILE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "            workingTurns: sql`${otherTurns(turn)} || jsonb_build_object(",
+    to: "            workingTurns: sql`jsonb_build_object(",
+    suites: [BASE],
+  },
+  {
+    name: "le tour de l'onglet n'a pas de nom à lui",
+    group: "tour par tour",
+    file: FILE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "    ? `onglet:${turn}`",
+    to: '    ? "onglet"',
+    suites: [ROUTE],
+  },
+  {
+    name: "le battement ne dit pas le nom du tour",
+    group: "tour par tour",
+    file: FILE,
+    from: "      tabTurnKey(await turnOf(context)),",
+    to: "      tabTurnKey(undefined),",
+    suites: [ROUTE],
+  },
+  {
+    name: "un tour de la file refusé par le verrou éteint le point de l'autre tour",
+    group: "tour par tour",
+    file: SERVEUR,
+    from: "      if (refused) await deps.forgetTurn(turn.threadId, busyTurn);\n      else await",
+    to: "      await",
+    suites: [LANCEUR],
+  },
+  {
+    name: "un tour de la file refusé par le verrou garde le fil au travail",
+    group: "tour par tour",
+    file: SERVEUR,
+    from: "      if (refused) await deps.forgetTurn(turn.threadId, busyTurn);\n      else await deps.channels.signalBusy(turn.threadId, false, busyTurn);",
+    to: "      if (!refused) await deps.channels.signalBusy(turn.threadId, false, busyTurn);",
+    suites: [LANCEUR, BALAYAGE],
+  },
+  {
+    name: "le dernier tour de l'onglet ne dit pas « a fini »",
+    group: "tour par tour",
+    file: CHAT,
+    from: "      if (turnsRef.current === 0) turnSignals.end();\n",
+    to: "",
+    suites: [CONVERSATION],
+  },
+  {
+    name: "les signaux du tour de l'onglet partent sans s'attendre",
+    group: "tour par tour",
+    file: BATTEMENT,
+    from: "    chain = chain.then(signal).catch(() => undefined);",
+    to: "    void Promise.resolve().then(signal).catch(() => undefined);",
+    suites: [ECRAN],
+  },
+  {
+    name: "deux battements en attente partent tous les deux",
+    group: "tour par tour",
+    file: BATTEMENT,
+    from: "        if (beatWaiting) return;\n",
+    to: "",
+    suites: [ECRAN],
+  },
+
+  // Seconde revue, correction : une prise rendue ne fait pas partir plus qu'un message.
+  {
+    name: "une prise emporte plus de dix messages",
+    group: "limites",
+    file: FILE,
+    from: "    if (ids.length >= MAX_QUEUED_PER_THREAD) break;\n",
+    to: "",
+    suites: [ROUTE, BASE],
+  },
+  {
+    name: "une prise emporte plus de huit pièces jointes",
+    group: "limites",
+    file: FILE,
+    from: "      files + row.attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE\n",
+    to: "      files + row.attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE * 2\n",
+    suites: [ROUTE, BASE],
   },
 ];
 

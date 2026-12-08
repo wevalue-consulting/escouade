@@ -1,10 +1,12 @@
 -- La file des messages écrits pendant un tour, gardée sur le serveur (#427, spec 14 §1). Additive :
--- une table, et deux colonnes vides sur `channel_threads`. Aucune ligne existante n'est réécrite.
+-- une table, et trois colonnes sur `channel_threads`, vides ou à leur défaut. Aucune ligne existante
+-- n'est réécrite.
 --
 -- `queued_messages` : un message par ligne, rangé par fil (`thread_id`), dans l'ordre d'arrivée.
--- `channel_threads.working_until` : l'état « travaille » du fil, comme une échéance que chaque signe
--- du tour repousse, entre deux exécutions comprises ; `turn_ended_at` : la fin du dernier tour. La
--- file ne part qu'une fois le tour fini, ou son échéance passée.
+-- `channel_threads.working_turns` : les tours en cours dans le fil, chacun avec son échéance, qu'un
+-- tour n'efface que pour lui ; `working_until` : la plus lointaine de ces échéances, l'état
+-- « travaille » du fil ; `turn_ended_at` : la fin du dernier tour. La file ne part qu'une fois les
+-- tours finis, ou leurs échéances passées.
 CREATE TABLE "queued_messages" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"thread_id" text NOT NULL,
@@ -23,6 +25,7 @@ CREATE TABLE "queued_messages" (
 	CONSTRAINT "queued_messages_text_length_check" CHECK (char_length("queued_messages"."text") <= 16000)
 );
 --> statement-breakpoint
+ALTER TABLE "channel_threads" ADD COLUMN "working_turns" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "channel_threads" ADD COLUMN "working_until" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "channel_threads" ADD COLUMN "turn_ended_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "queued_messages" ADD CONSTRAINT "queued_messages_thread_id_channel_threads_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."channel_threads"("thread_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

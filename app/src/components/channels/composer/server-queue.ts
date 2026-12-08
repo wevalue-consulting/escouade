@@ -17,6 +17,7 @@ import {
   removeQueuedMessageMutationOptions,
 } from "@/lib/channels/mutations";
 import { channelQueueQueryOptions } from "@/lib/channels/queries";
+import { newId } from "@/lib/new-id";
 import { queryClient } from "@/query-client";
 import type { ComposerDraft } from "./draft";
 import type { QueuedMessage } from "./queue";
@@ -67,6 +68,66 @@ export function beatTurn(
 ): () => void {
   const handle = timers.every(beat, TAB_TURN_HEARTBEAT_MS);
   return () => timers.stop(handle);
+}
+
+/** Ce que les signaux du tour d'un onglet envoient au serveur (`lib/channels/mutations.ts`). */
+export type TabTurnSend = {
+  busy: (channelId: string, busy: boolean, turn: string) => Promise<unknown>;
+  alive: (channelId: string, turn: string) => Promise<unknown>;
+};
+
+/**
+ * Les signaux du tour de cet onglet (`channel-chat.tsx`, `takeTurn`) : « travaille » au premier
+ * tour, le battement ({@link beatTurn}), « a fini » au dernier.
+ *
+ * - **Sous un nom à lui.** Chaque tour tire un identifiant, redit par chaque signal : le serveur
+ *   tient une échéance par tour (`recordTurnState`), et la fin de celui-ci ne retire que la sienne,
+ *   jamais celle d'un tour du serveur qui tourne en même temps.
+ * - **Dans l'ordre.** Chaque signal part quand le précédent a eu sa réponse, ou son échec : partis
+ *   ensemble, « a fini » pouvait arriver avant « travaille », ou un battement après « a fini », et
+ *   le serveur gardait le fil « au travail » jusqu'à la fin de la fenêtre de l'onglet.
+ * - **Un battement à la fois.** Un battement qui attend encore son tour dans la file des signaux
+ *   (le serveur lent à répondre) n'en appelle pas un second : il redit déjà la même chose.
+ */
+export function tabTurnSignals(
+  send: TabTurnSend,
+  options: {
+    newTurn?: () => string;
+    beat?: (beat: () => void) => () => void;
+  } = {},
+): { start: (channelId: string) => void; end: () => void } {
+  const newTurn = options.newTurn ?? newId;
+  const beat = options.beat ?? ((run: () => void) => beatTurn(run));
+  let chain: Promise<unknown> = Promise.resolve();
+  let current: { channelId: string; turn: string } | undefined;
+  let stopBeat: (() => void) | undefined;
+  let beatWaiting = false;
+  const next = (signal: () => Promise<unknown>) => {
+    chain = chain.then(signal).catch(() => undefined);
+  };
+  return {
+    start(channelId) {
+      stopBeat?.();
+      const turn = { channelId, turn: newTurn() };
+      current = turn;
+      next(() => send.busy(turn.channelId, true, turn.turn));
+      stopBeat = beat(() => {
+        if (beatWaiting) return;
+        beatWaiting = true;
+        next(() => {
+          beatWaiting = false;
+          return send.alive(turn.channelId, turn.turn);
+        });
+      });
+    },
+    end() {
+      stopBeat?.();
+      stopBeat = undefined;
+      const turn = current;
+      current = undefined;
+      if (turn) next(() => send.busy(turn.channelId, false, turn.turn));
+    },
+  };
 }
 
 /** Une pièce jointe gardée, sous la forme que la zone de saisie lui donne après l'envoi. */

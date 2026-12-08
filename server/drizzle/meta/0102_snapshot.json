@@ -1,5 +1,5 @@
 {
-  "id": "bd217211-1a05-4cd1-bcb8-bbd3061dce19",
+  "id": "f7c88cd5-461e-414d-b2f7-345ffe666036",
   "prevId": "6611ba03-040f-4fcc-a276-b6ced453a08d",
   "version": "7",
   "dialect": "postgresql",
@@ -767,6 +767,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "working_turns": {
+          "name": "working_turns",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "working_until": {
           "name": "working_until",

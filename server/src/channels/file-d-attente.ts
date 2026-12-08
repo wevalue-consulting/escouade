@@ -49,7 +49,9 @@ import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
  *   une autre personne, reçoit la même réponse qu'une conversation introuvable.
  * - **Les limites** (question 8) : {@link MAX_QUEUED_PER_THREAD} messages en attente par fil,
  *   {@link MAX_QUEUED_TEXT} caractères par message, et {@link MAX_ATTACHMENTS_PER_MESSAGE} pièces
- *   jointes pour toute la file, puisque ses messages partent ensemble en un seul message.
+ *   jointes pour toute la file, puisque ses messages partent ensemble en un seul message. L'ajout ne
+ *   compte que ce qui attend : une prise rendue à la file peut les faire dépasser, et la prise
+ *   suivante n'emporte alors que ce qu'un message porte, le reste au tour d'après.
  * - **Une seule prise.** L'onglet prend les messages (« en attente » → « envoyé ») par un passage
  *   conditionnel, puis lance le tour avec l'identifiant du message qui les porte. Deux onglets, deux
  *   balayages ou deux réplicas qui prennent en même temps : un seul obtient les lignes. Le serveur
@@ -57,8 +59,10 @@ import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
  * - **Un tour qui échoue avant que leur message entre dans le fil les rend** à la file, à leur
  *   place. Un tour qui a eu lieu (réussi, ou fini sur une validation, une question, un arrêt, une
  *   erreur) efface leurs lignes : leur message est dans l'historique, il ne repart pas.
- * - **« Travaille » est une échéance** (`channel_threads.working_until`) : un onglet fermé en plein
- *   tour ne retient la file que le temps de sa fenêtre, pas jusqu'à l'échéance d'un tour.
+ * - **« Travaille » est une échéance par tour** (`channel_threads.working_turns`, et la plus lointaine
+ *   dans `working_until`) : un onglet fermé en plein tour ne retient la file que le temps de sa
+ *   fenêtre, pas jusqu'à l'échéance d'un tour ; et un tour n'efface que la sienne, si bien qu'un tour
+ *   refusé par le verrou, ou l'onglet qui finit le sien, ne libère pas la file d'un autre tour.
  *
  * L'état de la file passe par la notification Postgres et la WebSocket des conversations
  * (`events.ts`), au seul propriétaire du fil : l'évènement dit que la file a changé, l'application la
@@ -201,27 +205,100 @@ export function parseQueueInput(
 export const travailleEnBase = sql<boolean>`(${channelThreads.workingUntil} is not null and ${channelThreads.workingUntil} > now())`;
 
 /**
- * Garde en base l'état « travaille » d'un fil : posé au début d'un tour, pour `windowMs`, vidé à sa
- * fin, avec l'heure de la fin. Appelé par chaque signal de tour : `ChannelStore.signalBusy` pour un
- * tour du serveur ({@link ABANDONED_TURN_MS}), `signalChannelBusy` pour celui d'un onglet
- * ({@link TAB_TURN_WINDOW_MS}, que son battement repousse, `alive`). Une échéance déjà plus lointaine
- * est gardée. Un fil qu'aucune conversation ne montre (le fil de brouillon d'un relais) n'a pas de
- * ligne : rien n'est écrit.
+ * La clé du tour d'un onglet dans `working_turns` : l'identifiant que l'onglet tire au début de son
+ * tour et redit à chaque signal (`POST /busy`, `POST /queue/alive`), sous un préfixe que les tours
+ * du serveur n'ont pas. Un onglet d'une version précédente n'en envoie pas : tous ses tours partagent
+ * alors une seule clé, comme avant.
+ */
+export function tabTurnKey(turn: unknown): string {
+  return typeof turn === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(turn)
+    ? `onglet:${turn}`
+    : "onglet";
+}
+
+/**
+ * Les messages, pris dans l'ordre, qui tiennent dans un seul message : {@link MAX_QUEUED_PER_THREAD}
+ * au plus, et {@link MAX_ATTACHMENTS_PER_MESSAGE} pièces jointes pour eux tous, ce que les lecteurs
+ * de documents lisent en une exécution. L'ajout tient ces limites pour ce qui attend ; une prise
+ * rendue à la file (`giveBack`) peut les dépasser, et le reste part alors au tour suivant. Le premier
+ * part toujours : l'ajout l'a déjà tenu dans les limites d'un message.
+ */
+export function oneMessage(
+  rows: readonly { id: string; attachmentIds: readonly string[] }[],
+): string[] {
+  const ids: string[] = [];
+  let files = 0;
+  for (const row of rows) {
+    if (ids.length >= MAX_QUEUED_PER_THREAD) break;
+    if (
+      ids.length > 0 &&
+      files + row.attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE
+    )
+      break;
+    ids.push(row.id);
+    files += row.attachmentIds.length;
+  }
+  return ids;
+}
+
+/**
+ * Retire `turn` de l'état « travaille » du fil, sans rien annoncer : pour un tour refusé par le
+ * verrou, qui ne dit pas « a fini » pour ne pas éteindre le point « au travail » de l'autre tour
+ * (#512), mais dont l'inscription ne doit pas retenir la file jusqu'à son échéance.
+ */
+export function forgetTurn(
+  database: Pick<Database, "update">,
+  threadId: string,
+  turn: string,
+): Promise<void> {
+  return recordTurnState(database, threadId, false, turn);
+}
+
+/** Les autres tours inscrits sur ce fil dont l'échéance n'est pas passée, `turn` mis à part. */
+const otherTurns = (turn: string) =>
+  sql`(select coalesce(jsonb_object_agg(tour.key, tour.value), '{}'::jsonb) from jsonb_each_text(${channelThreads.workingTurns}) as tour where tour.key <> ${turn}::text and tour.value::timestamptz > now())`;
+
+/** La plus lointaine de leurs échéances, ou rien. */
+const otherTurnsUntil = (turn: string) =>
+  sql`(select max(tour.value::timestamptz) from jsonb_each_text(${channelThreads.workingTurns}) as tour where tour.key <> ${turn}::text and tour.value::timestamptz > now())`;
+
+/**
+ * Garde en base l'état « travaille » d'un fil, **tour par tour** : `turn` s'inscrit au début du tour
+ * pour `windowMs` (une échéance déjà plus lointaine est gardée), et se retire à la fin, avec l'heure
+ * de la fin. `working_until` est réécrit avec : la plus lointaine des échéances qui restent.
+ *
+ * - **Un tour ne retire que la sienne.** Un tour refusé par le verrou du fil, parce qu'un autre
+ *   tourne, dit « a fini » sans rien libérer ; l'onglet qui finit son tour ne libère pas celui du
+ *   serveur, ni l'inverse.
+ * - Appelé par chaque signal de tour : `ChannelStore.signalBusy` pour un tour du serveur
+ *   ({@link ABANDONED_TURN_MS}), `signalChannelBusy` pour celui d'un onglet
+ *   ({@link TAB_TURN_WINDOW_MS}), que son battement repousse ou rétablit (`alive`).
+ * - Une échéance passée ne compte plus, et s'efface à l'écriture suivante : un tour qui ne dit
+ *   jamais « a fini » (onglet fermé, serveur arrêté) ne retient le fil que jusqu'à elle.
+ * - Un fil qu'aucune conversation ne montre (le fil de brouillon d'un relais) n'a pas de ligne : rien
+ *   n'est écrit.
  */
 export async function recordTurnState(
   database: Pick<Database, "update">,
   threadId: string,
   busy: boolean,
+  turn: string,
   windowMs: number = ABANDONED_TURN_MS,
 ): Promise<void> {
+  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), now() + make_interval(secs => ${windowMs / 1000}))`;
   await database
     .update(channelThreads)
     .set(
       busy
         ? {
-            workingUntil: sql`greatest(coalesce(${channelThreads.workingUntil}, now()), now() + make_interval(secs => ${windowMs / 1000}))`,
+            workingTurns: sql`${otherTurns(turn)} || jsonb_build_object(${turn}::text, ${until})`,
+            workingUntil: sql`greatest(${otherTurnsUntil(turn)}, ${until})`,
           }
-        : { workingUntil: null, turnEndedAt: sql`now()` },
+        : {
+            workingTurns: otherTurns(turn),
+            workingUntil: otherTurnsUntil(turn),
+            turnEndedAt: sql`now()`,
+          },
     )
     .where(eq(channelThreads.threadId, threadId));
 }
@@ -391,6 +468,8 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
    * - **`server` : tout ou rien.** Le serveur ne prend rien d'un fil dont un message attend la
    *   personne (essais épuisés, ou rendu par l'onglet après un envoi raté) : il ne fait pas partir
    *   un message plus récent avant lui.
+   * - **Ce qui tient dans un message** ({@link oneMessage}) : une prise rendue peut laisser plus de
+   *   dix messages, ou plus de huit pièces jointes, en attente ; le reste part au tour suivant.
    */
   const take = async (
     thread: QueueThread,
@@ -404,18 +483,35 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         .where(eq(channelThreads.threadId, thread.threadId))
         .for("update");
       if (!state || state.working) return [];
+      // Relu après le verrou : un ajout attend la fin de la prise (clé étrangère sur ce fil).
+      const waiting = await tx
+        .select({
+          id: queuedMessages.id,
+          attachmentIds: queuedMessages.attachmentIds,
+          serverAttempts: queuedMessages.serverAttempts,
+        })
+        .from(queuedMessages)
+        .where(
+          and(
+            eq(queuedMessages.threadId, thread.threadId),
+            eq(queuedMessages.state, "pending"),
+          ),
+        )
+        .orderBy(asc(queuedMessages.createdAt), asc(queuedMessages.id));
+      if (
+        options.server &&
+        waiting.some((row) => row.serverAttempts >= MAX_SERVER_ATTEMPTS)
+      )
+        return [];
+      const ids = oneMessage(waiting);
+      if (ids.length === 0) return [];
       return tx
         .update(queuedMessages)
         .set({ state: "sent", messageId, claimedAt: sql`now()` })
         .where(
           and(
-            eq(queuedMessages.threadId, thread.threadId),
+            inArray(queuedMessages.id, ids),
             eq(queuedMessages.state, "pending"),
-            ...(options.server
-              ? [
-                  sql`not exists (select 1 from ${queuedMessages} as attend where attend.thread_id = ${thread.threadId} and attend.state = 'pending' and attend.server_attempts >= ${MAX_SERVER_ATTEMPTS})`,
-                ]
-              : []),
           ),
         )
         .returning();
@@ -735,23 +831,25 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
 
     /**
      * Le battement du tour d'un onglet : tant que l'onglet le redit, son tour reste « au travail »
-     * ({@link TAB_TURN_WINDOW_MS}). Sans effet sur un fil dont le tour a fini : un battement en
-     * route quand « a fini » arrive ne remet pas le fil au travail.
+     * ({@link TAB_TURN_WINDOW_MS}). Il repousse l'échéance de ce tour, et la rétablit si elle n'y
+     * est plus : un onglet encore en plein tour retrouve sa place au battement suivant, quoi qu'il
+     * soit arrivé à la sienne. L'onglet n'envoie pas de battement après son « a fini » : ses signaux
+     * partent l'un après l'autre (`tabTurnSignals`, `app/.../composer/server-queue.ts`).
      */
-    async alive(actorId: string, channelId: string): Promise<void> {
+    async alive(
+      actorId: string,
+      channelId: string,
+      turn: string,
+    ): Promise<void> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
-      await database
-        .update(channelThreads)
-        .set({
-          workingUntil: sql`greatest(${channelThreads.workingUntil}, now() + make_interval(secs => ${TAB_TURN_WINDOW_MS / 1000}))`,
-        })
-        .where(
-          and(
-            eq(channelThreads.threadId, thread.threadId),
-            sql`${channelThreads.workingUntil} is not null`,
-          ),
-        );
+      await recordTurnState(
+        database,
+        thread.threadId,
+        true,
+        turn,
+        TAB_TURN_WINDOW_MS,
+      );
     },
 
     /**
@@ -816,6 +914,16 @@ export function createFileDAttenteRoutes(
     return body.messageId;
   };
 
+  /** Le tour que l'onglet nomme dans le corps de la requête (`turn`), s'il en nomme un. */
+  const turnOf = async (context: {
+    req: { json: () => Promise<unknown> };
+  }): Promise<unknown> => {
+    const body = (await context.req.json().catch(() => null)) as {
+      turn?: unknown;
+    } | null;
+    return body?.turn;
+  };
+
   routes.get("/:channelId/queue", async (context) =>
     context.json(
       await file.list(context.var.actor.id, context.req.param("channelId")),
@@ -856,7 +964,11 @@ export function createFileDAttenteRoutes(
   });
 
   routes.post("/:channelId/queue/alive", async (context) => {
-    await file.alive(context.var.actor.id, context.req.param("channelId"));
+    await file.alive(
+      context.var.actor.id,
+      context.req.param("channelId"),
+      tabTurnKey(await turnOf(context)),
+    );
     return context.body(null, 204);
   });
 

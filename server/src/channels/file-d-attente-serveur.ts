@@ -137,6 +137,11 @@ export type QueueTurn = {
  */
 export function queueTurn(deps: {
   channels: Pick<ChannelStore, "recordActivity" | "signalBusy">;
+  /**
+   * Retire ce tour de l'état « travaille » du fil sans rien annoncer (`forgetTurn`), pour un tour
+   * refusé par le verrou : le point « au travail » est celui de l'autre tour (#512).
+   */
+  forgetTurn: (threadId: string, turn: string) => Promise<void>;
   actorFor: (userId: string) => Promise<AgentActor>;
   runner: LanceurDesReprises;
 }): (turn: QueueTurn) => Promise<void> {
@@ -148,7 +153,10 @@ export function queueTurn(deps: {
       { text: turn.text, agentId: null, at: new Date() },
       { id: `queue-input:${turn.messageId}` },
     );
-    await deps.channels.signalBusy(turn.threadId, true);
+    // Sous son propre nom : sa fin, ou son refus, ne retire que lui (`recordTurnState`).
+    const busyTurn = `file:${turn.messageId}`;
+    await deps.channels.signalBusy(turn.threadId, true, busyTurn);
+    let refused = false;
     try {
       const result = await deps.runner({
         ownerUserId: turn.ownerUserId,
@@ -173,6 +181,7 @@ export function queueTurn(deps: {
           { id: `queue-reply:${turn.messageId}` },
         );
     } catch (error) {
+      refused = isThreadBusy(error);
       if (!(error instanceof HeadlessToolSuspension)) throw error;
       await deps.channels.recordActivity(
         actor,
@@ -181,7 +190,9 @@ export function queueTurn(deps: {
         { id: `queue-waiting:${turn.messageId}` },
       );
     } finally {
-      await deps.channels.signalBusy(turn.threadId, false);
+      // Refusé par le verrou, la conversation est à un autre tour : son point reste allumé.
+      if (refused) await deps.forgetTurn(turn.threadId, busyTurn);
+      else await deps.channels.signalBusy(turn.threadId, false, busyTurn);
     }
   };
 }

@@ -134,7 +134,7 @@ import {
   createChannelEventHub,
   startChannelActivityListener,
 } from "./channels/events";
-import { createFileDAttente } from "./channels/file-d-attente";
+import { createFileDAttente, forgetTurn } from "./channels/file-d-attente";
 import {
   answersFromQueue,
   channelBotOf,
@@ -2440,8 +2440,11 @@ const copilotRuntime = mountCopilotRuntime(
     productTelemetry,
     runner: durableRunner,
     decisionWaits: createDecisionWaits(database),
+    // Escouade (#427) : sous le nom du run qui tient le verrou, pour que sa fin ne retire que lui.
     onRunBusy: (input) => {
-      void channelStore.signalBusy(input.threadId, input.busy).catch(() => {});
+      void channelStore
+        .signalBusy(input.threadId, input.busy, `execution:${input.runId}`)
+        .catch(() => {});
     },
   },
 );
@@ -2734,7 +2737,11 @@ const deliveryRouter = createDeliveryRouter({
       { text: input.text, agentId: null, at: new Date() },
       { id: `delivery-input:${input.runId}` },
     );
-    await channelStore.signalBusy(input.threadId, true);
+    await channelStore.signalBusy(
+      input.threadId,
+      true,
+      `livraison:${input.runId}`,
+    );
     try {
       const result = await approvalContinuationRunner({
         ownerUserId: input.ownerUserId,
@@ -2761,7 +2768,11 @@ const deliveryRouter = createDeliveryRouter({
         );
       return result;
     } finally {
-      await channelStore.signalBusy(input.threadId, false);
+      await channelStore.signalBusy(
+        input.threadId,
+        false,
+        `livraison:${input.runId}`,
+      );
     }
   },
   audit: (event) =>
@@ -2801,6 +2812,7 @@ const fileServeur = createFileServeur({
   ...answersFromQueue(queueQuestions),
   runTurn: queueTurn({
     channels: channelStore,
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
     actorFor,
     runner: approvalContinuationRunner,
   }),
@@ -2836,6 +2848,8 @@ const taskRunner = createTaskRunner({
   scopeFor: deliveryScopeFor,
   runTask: createTaskTurn({
     channels: channelStore,
+    // Escouade (#427) : un essai refusé par le verrou retire son tour de la file des messages.
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
     actorFor,
     runTurn: approvalContinuationRunner,
     // Escouade (#603) : la ligne d'une tâche dont le tour a été arrêté.

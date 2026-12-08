@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { attachmentUrl } from "@openbot/shared/attachments";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
 import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import {
   answersFromQueue,
@@ -75,9 +76,12 @@ describe("queueTurn", () => {
         recordActivity: async (_actor, channelId, activity, source) => {
           events.push(["activity", channelId, activity.text, source?.id]);
         },
-        signalBusy: async (threadId, busy) => {
-          events.push(["busy", threadId, busy]);
+        signalBusy: async (threadId, busy, name) => {
+          events.push(["busy", threadId, busy, name]);
         },
+      },
+      forgetTurn: async (threadId, name) => {
+        events.push(["forget", threadId, name]);
       },
       actorFor: async (id) => ({ id }) as never,
       runner: (async (input: unknown) => {
@@ -97,7 +101,7 @@ describe("queueTurn", () => {
       "Et le budget",
       "queue-input:m1",
     ]);
-    expect(events[1]).toEqual(["busy", "thread-1", true]);
+    expect(events[1]).toEqual(["busy", "thread-1", true, "file:m1"]);
     const input = (events[2] as [string, Record<string, unknown>])[1];
     expect(input).toMatchObject({
       ownerUserId: "user-1",
@@ -112,7 +116,7 @@ describe("queueTurn", () => {
       "C'est noté.",
       "queue-reply:m1",
     ]);
-    expect(events[4]).toEqual(["busy", "thread-1", false]);
+    expect(events[4]).toEqual(["busy", "thread-1", false, "file:m1"]);
   });
 
   test("un refus de la porte d'admission lève, et le fil ne reste pas « au travail »", async () => {
@@ -120,7 +124,7 @@ describe("queueTurn", () => {
       throw new Error("Ce collègue IA est en pause.");
     });
     await expect(run(turn)).rejects.toThrow("en pause");
-    expect(events.at(-1)).toEqual(["busy", "thread-1", false]);
+    expect(events.at(-1)).toEqual(["busy", "thread-1", false, "file:m1"]);
   });
 
   test("un tour arrêté sur une validation a eu lieu : il ne lève pas, et la conversation dit ce qu'elle attend", async () => {
@@ -137,7 +141,43 @@ describe("queueTurn", () => {
       "J'attends votre validation.",
       "queue-waiting:m1",
     ]);
-    expect(events.at(-1)).toEqual(["busy", "thread-1", false]);
+    expect(events.at(-1)).toEqual(["busy", "thread-1", false, "file:m1"]);
+  });
+});
+
+describe("queueTurn refusé par le verrou", () => {
+  test("il ne retire que son propre tour, sans éteindre le point « au travail » de l'autre", async () => {
+    const events: unknown[][] = [];
+    const run = queueTurn({
+      channels: {
+        recordActivity: async () => {},
+        signalBusy: async (threadId, busy, name) => {
+          events.push(["busy", threadId, busy, name]);
+        },
+      },
+      forgetTurn: async (threadId, name) => {
+        events.push(["forget", threadId, name]);
+      },
+      actorFor: async (id) => ({ id }) as never,
+      runner: (async () => {
+        throw new ThreadBusyError("thread-1");
+      }) as unknown as LanceurDesReprises,
+    });
+    await expect(
+      run({
+        ownerUserId: "user-1",
+        channelId: "c1",
+        threadId: "thread-1",
+        agentId: "bot-1",
+        messageId: "m1",
+        text: "Et le budget",
+        content: "Et le budget",
+      }),
+    ).rejects.toBeInstanceOf(ThreadBusyError);
+    expect(events).toEqual([
+      ["busy", "thread-1", true, "file:m1"],
+      ["forget", "thread-1", "file:m1"],
+    ]);
   });
 });
 

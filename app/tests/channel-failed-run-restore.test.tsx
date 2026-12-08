@@ -66,6 +66,8 @@ let stored = new Map<string, Message[]>();
 let stopRequests: string[] = [];
 /** Escouade (#427) : les battements reçus, par conversation (`/queue/alive`). */
 let beatsHeard: string[] = [];
+/** Escouade (#427) : les signaux du tour reçus, dans l'ordre, avec le nom du tour qu'ils disent. */
+let turnSignalsHeard: { said: string; turn: unknown }[] = [];
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
@@ -256,13 +258,26 @@ beforeAll(() => {
         ]);
         return NativeResponse.json({ stopped: true });
       }
-      if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
+      if (/\/api\/channels\/[^/]+\/busy$/.test(url.pathname)) {
+        const body = (await request().json()) as {
+          busy: boolean;
+          turn?: unknown;
+        };
+        turnSignalsHeard.push({
+          said: body.busy ? "travaille" : "a fini",
+          turn: body.turn,
+        });
+        return new NativeResponse(null, { status: 204 });
+      }
+      if (/\/api\/channels\/[^/]+\/activity$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
       const beat = url.pathname.match(
         /^\/api\/channels\/([^/]+)\/queue\/alive$/,
       );
       if (beat) {
         beatsHeard.push(decodeURIComponent(beat[1] ?? ""));
+        const body = (await request().json()) as { turn?: unknown };
+        turnSignalsHeard.push({ said: "bat", turn: body.turn });
         return new NativeResponse(null, { status: 204 });
       }
       if (url.pathname === "/api/voice/sessions")
@@ -289,6 +304,7 @@ afterEach(() => {
   stored = new Map();
   stopRequests = [];
   beatsHeard = [];
+  turnSignalsHeard = [];
   stalled = null;
   stepsRun = 0;
 });
@@ -506,6 +522,17 @@ test("Escouade (#427) : a turn in flight beats every 30 seconds, so the server k
     await user.click(await live.findByRole("button", { name: "Stop the Bot" }));
     // The turn is over: a closed tab would have gone quiet the same way, and the server stops waiting.
     await waitFor(() => expect(cleared).toEqual([beats[0]?.handle]));
+    // « Travaille », the beat and « a fini » reach the server in that order, under one turn's name.
+    await waitFor(() =>
+      expect(turnSignalsHeard.map((signal) => signal.said)).toEqual([
+        "travaille",
+        "bat",
+        "a fini",
+      ]),
+    );
+    const named = new Set(turnSignalsHeard.map((signal) => signal.turn));
+    expect(named.size).toBe(1);
+    expect([...named][0]).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
   } finally {
     globalThis.setInterval = realSetInterval;
     globalThis.clearInterval = realClearInterval;

@@ -85,10 +85,19 @@ export function recordChannelActivityMutationOptions() {
 export async function setChannelBusy(variables: {
   channelId: string;
   busy: boolean;
+  /**
+   * Escouade (#427) : l'identifiant du tour de cet onglet, que son battement redit
+   * (`tabTurnSignals`). Le serveur garde une échéance par tour, et la fin de celui-ci ne retire que
+   * la sienne.
+   */
+  turn?: string;
 }) {
   await tryClient(`/api/channels/${variables.channelId}/busy`, {
     method: "POST",
-    body: { busy: variables.busy },
+    body: {
+      busy: variables.busy,
+      ...(variables.turn ? { turn: variables.turn } : {}),
+    },
   });
 }
 
@@ -311,9 +320,12 @@ export async function finishQueueClaim(
  * (`TAB_TURN_WINDOW_MS`), et la file attend. Un onglet fermé ne le redit plus, et la file part sans
  * lui. Sans réponse, le battement suivant le redit.
  */
-export async function keepTurnAlive(channelId: string): Promise<void> {
+export async function keepTurnAlive(
+  channelId: string,
+  turn: string,
+): Promise<void> {
   await tryClient(`${queuePath(channelId)}/alive`, {
     method: "POST",
-    body: {},
+    body: { turn },
   });
 }

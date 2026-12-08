@@ -114,6 +114,34 @@ async function upload(channelId: string, userId: string, name = "note.txt") {
   return row.id;
 }
 
+/**
+ * Les échéances des tours de ce fil, déplacées à `seconds` secondes d'ici (dans le passé si
+ * négatif) : comme si leurs derniers signes dataient d'autant.
+ */
+async function deadlinesIn(threadId: string, seconds: number) {
+  await database
+    .update(channelThreads)
+    .set({
+      workingTurns: sql`(select coalesce(jsonb_object_agg(tour.key, to_jsonb(now() + make_interval(secs => ${seconds}))), '{}'::jsonb) from jsonb_each(${channelThreads.workingTurns}) as tour)`,
+      workingUntil: sql`case when ${channelThreads.workingUntil} is null then null else now() + make_interval(secs => ${seconds}) end`,
+    })
+    .where(eq(channelThreads.threadId, threadId));
+}
+
+/** Ce que la base garde de l'état « travaille » du fil. */
+async function turnsOf(threadId: string) {
+  const [row] = await database
+    .select({
+      turns: channelThreads.workingTurns,
+      until: channelThreads.workingUntil,
+      longer: sql<boolean>`${channelThreads.workingUntil} > now() + interval '1 minute'`,
+      beyondTab: sql<boolean>`${channelThreads.workingUntil} > now() + make_interval(secs => ${TAB_TURN_WINDOW_MS / 1000})`,
+    })
+    .from(channelThreads)
+    .where(eq(channelThreads.threadId, threadId));
+  return row;
+}
+
 const input = (
   threadId: string,
   text: string,
@@ -165,7 +193,7 @@ describe("la file des messages, en base", () => {
     const file = createFileDAttente({ database, running: () => running });
 
     // Un tour du serveur tourne (verrou en mémoire), et la base le sait.
-    await recordTurnState(database, threadId, true);
+    await recordTurnState(database, threadId, true, "routine:r1");
     await file.add(owner, channelId, input(threadId, "Pendant le tour"));
     expect((await file.list(owner, channelId)).working).toBe(true);
     // Il ne prend rien tant que l'exécution tourne.
@@ -178,7 +206,7 @@ describe("la file des messages, en base", () => {
     // Ni l'onglet ni un autre réplica ne les prend avant la fin du tour.
     expect(await file.claim(owner, channelId)).toBeNull();
 
-    await recordTurnState(database, threadId, false);
+    await recordTurnState(database, threadId, false, "routine:r1");
     const listed = await file.list(owner, channelId);
     expect(listed.working).toBe(false);
     expect(listed.messages.map((message) => message.text)).toEqual([
@@ -374,6 +402,24 @@ describe("la file des messages, en base", () => {
     expect(await file.claim(owner, channelId)).toBeNull();
   });
 
+  test("une prise ne compte pas ce qu'une autre a déjà pris : le message suivant part seul", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    for (let n = 1; n <= MAX_QUEUED_PER_THREAD; n++)
+      await file.add(owner, channelId, input(threadId, `Pris ${n}`));
+    expect((await file.claim(owner, channelId))?.messages).toHaveLength(
+      MAX_QUEUED_PER_THREAD,
+    );
+    await file.add(owner, channelId, input(threadId, "Après"));
+    expect(
+      (await file.claim(owner, channelId))?.messages.map(
+        (message) => message.text,
+      ),
+    ).toEqual(["Après"]);
+  });
+
   test("un tour qui échoue les rend à la file, à leur place ; un message arrivé entre-temps les suit", async () => {
     const owner = await person();
     const { channelId, threads } = await conversation([owner]);
@@ -418,35 +464,154 @@ describe("la file des messages, en base", () => {
     expect(await rows(threadId)).toEqual([]);
   });
 
-  test("le battement garde au travail le tour d'un onglet, et ne remet pas au travail un tour fini", async () => {
+  test("le battement garde au travail le tour d'un onglet, et le rétablit s'il a disparu", async () => {
     const owner = await person();
     const { channelId, threads } = await conversation([owner]);
     const threadId = threads[owner] as string;
     const file = createFileDAttente({ database });
-    const workingFor = async () => {
-      const [row] = await database
-        .select({
-          longer: sql<boolean>`${channelThreads.workingUntil} > now() + interval '1 minute'`,
-          until: channelThreads.workingUntil,
-        })
-        .from(channelThreads)
-        .where(eq(channelThreads.threadId, threadId));
-      return row;
-    };
-    await recordTurnState(database, threadId, true, TAB_TURN_WINDOW_MS);
+    await recordTurnState(
+      database,
+      threadId,
+      true,
+      "onglet:t1",
+      TAB_TURN_WINDOW_MS,
+    );
     // Le dernier battement est presque passé.
+    await deadlinesIn(threadId, 5);
+    expect((await turnsOf(threadId))?.longer).toBe(false);
+    await file.alive(owner, channelId, "onglet:t1");
+    expect((await turnsOf(threadId))?.longer).toBe(true);
+    // Son échéance a disparu, quoi qu'il lui soit arrivé : le battement suivant la rétablit.
     await database
       .update(channelThreads)
-      .set({ workingUntil: sql`now() + interval '5 seconds'` })
+      .set({ workingTurns: {}, workingUntil: null })
       .where(eq(channelThreads.threadId, threadId));
-    expect((await workingFor())?.longer).toBe(false);
-    await file.alive(owner, channelId);
-    expect((await workingFor())?.longer).toBe(true);
-    // « A fini » est arrivé ; un battement en route ne remet pas le fil au travail.
-    await recordTurnState(database, threadId, false);
-    await file.alive(owner, channelId);
-    expect((await workingFor())?.until).toBeNull();
     expect((await file.list(owner, channelId)).working).toBe(false);
+    await file.alive(owner, channelId, "onglet:t1");
+    expect((await file.list(owner, channelId)).working).toBe(true);
+    // « A fini » de ce tour : il ne reste rien.
+    await recordTurnState(database, threadId, false, "onglet:t1");
+    expect(await turnsOf(threadId)).toMatchObject({ turns: {}, until: null });
+    expect((await file.list(owner, channelId)).working).toBe(false);
+  });
+
+  test("un tour refusé par le verrou pendant le tour d'un onglet ne libère pas la file", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    await recordTurnState(
+      database,
+      threadId,
+      true,
+      "onglet:t1",
+      TAB_TURN_WINDOW_MS,
+    );
+    await file.add(owner, channelId, input(threadId, "Pendant le tour"));
+    // Une livraison, puis une tâche programmée, arrivent sur le fil : le verrou les refuse, et
+    // chacune dit « a fini » en partant, comme le font leurs `finally`.
+    for (const refused of ["livraison:r1", "routine:r2"]) {
+      await recordTurnState(database, threadId, true, refused);
+      await recordTurnState(database, threadId, false, refused);
+    }
+    expect((await file.list(owner, channelId)).working).toBe(true);
+    expect(await file.claim(owner, channelId)).toBeNull();
+    expect(Object.keys((await turnsOf(threadId))?.turns ?? {})).toEqual([
+      "onglet:t1",
+    ]);
+    // Le tour de l'onglet finit : la file part.
+    await recordTurnState(database, threadId, false, "onglet:t1");
+    expect(
+      (await file.claim(owner, channelId))?.messages.map(
+        (message) => message.text,
+      ),
+    ).toEqual(["Pendant le tour"]);
+  });
+
+  test("« a fini » d'un onglet pendant un tour du serveur ne libère pas la file", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    await recordTurnState(database, threadId, true, "file:m1");
+    await file.add(owner, channelId, input(threadId, "Pendant la tâche"));
+    // Le tour de l'onglet, refusé par le verrou du tour du serveur, commence puis finit.
+    await recordTurnState(
+      database,
+      threadId,
+      true,
+      "onglet:t1",
+      TAB_TURN_WINDOW_MS,
+    );
+    await recordTurnState(database, threadId, false, "onglet:t1");
+    expect((await file.list(owner, channelId)).working).toBe(true);
+    expect(await file.claim(owner, channelId)).toBeNull();
+    // L'échéance qui reste est celle du tour du serveur, pas la fenêtre de l'onglet.
+    expect((await turnsOf(threadId))?.beyondTab).toBe(true);
+  });
+
+  test("une prise rendue ne fait pas dépasser un message : dix messages et huit pièces jointes, le reste au tour suivant", async () => {
+    const owner = await person();
+    const { channelId, threads } = await conversation([owner]);
+    const threadId = threads[owner] as string;
+    const file = createFileDAttente({ database });
+    const texts = (claimed: { messages: { text: string }[] } | null) =>
+      claimed?.messages.map((message) => message.text);
+    // Dix messages pris, dix de plus écrits pendant leur tour, puis le tour échoue.
+    for (let n = 1; n <= MAX_QUEUED_PER_THREAD; n++)
+      await file.add(owner, channelId, input(threadId, `Avant ${n}`));
+    const first = await file.claim(owner, channelId);
+    for (let n = 1; n <= MAX_QUEUED_PER_THREAD; n++)
+      await file.add(owner, channelId, input(threadId, `Pendant ${n}`));
+    await file.release(owner, channelId, first?.messageId as string);
+    const again = await file.claim(owner, channelId);
+    expect(texts(again)).toEqual(texts(first));
+    await file.settle(owner, channelId, again?.messageId as string);
+    expect(texts(await file.claim(owner, channelId))).toEqual(
+      Array.from(
+        { length: MAX_QUEUED_PER_THREAD },
+        (_, n) => `Pendant ${n + 1}`,
+      ),
+    );
+
+    // Huit pièces jointes prises, huit de plus pendant le tour : un message n'en porte que huit.
+    const other = await conversation([owner]);
+    const otherThread = other.threads[owner] as string;
+    const four = async () =>
+      Promise.all(
+        Array.from({ length: 4 }, (_, n) =>
+          upload(other.channelId, owner, `piece-${n}.txt`),
+        ),
+      );
+    await file.add(
+      owner,
+      other.channelId,
+      input(otherThread, "A", { attachmentIds: await four() }),
+    );
+    await file.add(
+      owner,
+      other.channelId,
+      input(otherThread, "B", { attachmentIds: await four() }),
+    );
+    const carried = await file.claim(owner, other.channelId);
+    await file.add(
+      owner,
+      other.channelId,
+      input(otherThread, "C", { attachmentIds: await four() }),
+    );
+    await file.add(
+      owner,
+      other.channelId,
+      input(otherThread, "D", { attachmentIds: await four() }),
+    );
+    await file.release(owner, other.channelId, carried?.messageId as string);
+    const joined = await file.claim(owner, other.channelId);
+    expect(texts(joined)).toEqual(["A", "B"]);
+    expect(
+      joined?.messages.flatMap((message) => message.attachments),
+    ).toHaveLength(8);
+    await file.settle(owner, other.channelId, joined?.messageId as string);
+    expect(texts(await file.claim(owner, other.channelId))).toEqual(["C", "D"]);
   });
 
   test("un onglet fermé en plein tour ne retient la file que le temps de sa fenêtre", async () => {
@@ -454,15 +619,18 @@ describe("la file des messages, en base", () => {
     const { channelId, threads } = await conversation([owner]);
     const threadId = threads[owner] as string;
     const file = createFileDAttente({ database });
-    await recordTurnState(database, threadId, true, TAB_TURN_WINDOW_MS);
+    await recordTurnState(
+      database,
+      threadId,
+      true,
+      "onglet:t1",
+      TAB_TURN_WINDOW_MS,
+    );
     await file.add(owner, channelId, input(threadId, "Écrit pendant le tour"));
     expect((await file.list(owner, channelId)).working).toBe(true);
     expect(await file.claim(owner, channelId)).toBeNull();
     // Plus de battement depuis la fenêtre : l'onglet a disparu sans dire « a fini ».
-    await database
-      .update(channelThreads)
-      .set({ workingUntil: sql`now() - interval '1 second'` })
-      .where(eq(channelThreads.threadId, threadId));
+    await deadlinesIn(threadId, -1);
     expect((await file.list(owner, channelId)).working).toBe(false);
     // L'onglet rechargé les prend.
     expect(

@@ -27,6 +27,7 @@ import {
   queuedAttachment,
   type ServerClaim,
   type ServerQueue,
+  tabTurnSignals,
 } from "@/components/channels/composer/server-queue";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { attachmentUrl } from "@/lib/channels/attachments";
@@ -489,6 +490,71 @@ test("le tour de l'onglet bat toutes les 30 secondes jusqu'à ce qu'on l'arrête
   expect(timers.stopped).toEqual([]);
   stop();
   expect(timers.stopped).toEqual(["minuteur"]);
+});
+
+test("les signaux du tour de l'onglet partent dans l'ordre, sous le nom du tour, un battement en attente à la fois", async () => {
+  const sent: string[] = [];
+  const answers: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  /** Chaque signal attend sa réponse, que le test donne quand il veut. */
+  const held = (said: string) => {
+    sent.push(said);
+    return new Promise<void>((resolve, reject) =>
+      answers.push({ resolve, reject }),
+    );
+  };
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const answer = async () => {
+    answers.shift()?.resolve();
+    await flush();
+  };
+  let beat: (() => void) | undefined;
+  let stopped = 0;
+  const turns = ["t1", "t2"];
+  const signals = tabTurnSignals(
+    {
+      busy: (channelId, busy, turn) =>
+        held(`${channelId} ${busy ? "travaille" : "a fini"} ${turn}`),
+      alive: (channelId, turn) => held(`${channelId} bat ${turn}`),
+    },
+    {
+      newTurn: () => turns.shift() as string,
+      beat: (run) => {
+        beat = run;
+        return () => {
+          stopped += 1;
+        };
+      },
+    },
+  );
+
+  signals.start("c1");
+  await flush();
+  expect(sent).toEqual(["c1 travaille t1"]);
+  // « Travaille » n'a pas encore sa réponse : le battement et « a fini » l'attendent.
+  beat?.();
+  beat?.();
+  signals.end();
+  expect(stopped).toBe(1);
+  await flush();
+  expect(sent).toEqual(["c1 travaille t1"]);
+  await answer();
+  // Un seul des deux battements part : le second redisait le premier, qui attendait encore.
+  expect(sent).toEqual(["c1 travaille t1", "c1 bat t1"]);
+  await answer();
+  expect(sent).toEqual(["c1 travaille t1", "c1 bat t1", "c1 a fini t1"]);
+
+  // Le tour suivant a son propre nom, et part après la réponse à « a fini » du précédent.
+  signals.start("c2");
+  await flush();
+  expect(sent).toHaveLength(3);
+  await answer();
+  expect(sent.at(-1)).toBe("c2 travaille t2");
+  signals.end();
+  // « Travaille » échoue : « a fini » part quand même, après lui.
+  answers.shift()?.reject(new Error("réseau"));
+  await flush();
+  expect(sent.at(-1)).toBe("c2 a fini t2");
+  expect(sent).toHaveLength(5);
 });
 
 test("l'écran relit la file tant que le serveur sait un tour en cours, et pas au-delà", () => {

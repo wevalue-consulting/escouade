@@ -236,6 +236,9 @@ reprise après une validation ou une réponse à une question, y compris entre d
   serveur, toutes les 30 secondes, que son tour continue. Sans nouvelles d'elle pendant 2 minutes,
   le serveur tient ce tour pour fini, et vos messages partent 30 secondes plus tard si aucune page
   ouverte ne les a pris.
+- **Deux tours qui se croisent** retiennent vos messages jusqu'à la fin des deux : votre page qui
+  finit son tour pendant une tâche programmée, ou une livraison qui arrive pendant le tour de votre
+  page, ne les fait pas partir au milieu de l'autre tour.
 - **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
   renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
   met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
@@ -248,7 +251,8 @@ reprise après une validation ou une réponse à une question, y compris entre d
 - Un collègue IA externe les reçoit de la même façon, après son tour.
 - **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
   8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
-  message est refusé et vos mots restent dans la zone de saisie.
+  message est refusé et vos mots restent dans la zone de saisie. Si un envoi raté en laisse
+  davantage en attente, ils partent en plusieurs tours, dans l'ordre, chacun dans ces limites.
 
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
 retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une

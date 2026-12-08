@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@openbot/shared/attachments";
 import {
   type ClaimWire,
+  MAX_QUEUED_PER_THREAD,
   MAX_QUEUED_TEXT,
   messagesReunis,
   type QueuedMessageWire,
@@ -17,9 +19,11 @@ import {
   ABANDONED_TURN_MS,
   createFileDAttenteRoutes,
   type FileDAttente,
+  oneMessage,
   parseQueueInput,
   QueueRefusedError,
   recordTurnState,
+  tabTurnKey,
 } from "../src/channels/file-d-attente";
 
 /*
@@ -185,29 +189,78 @@ describe("recordTurnState", () => {
   const paramsOf = (value: unknown) =>
     new PgDialect().sqlToQuery(sql`${value as SQL}`).params;
 
-  test("un tour du serveur pose « travaille » jusqu'à son échéance", async () => {
+  test("un tour du serveur s'inscrit sous son nom, jusqu'à son échéance", async () => {
     const { writes, database } = recording();
-    await recordTurnState(database, "thread-1", true);
-    expect(Object.keys(writes[0] ?? {})).toEqual(["workingUntil"]);
-    expect(paramsOf(writes[0]?.workingUntil)).toEqual([
-      ABANDONED_TURN_MS / 1000,
+    await recordTurnState(database, "thread-1", true, "file:m1");
+    expect(Object.keys(writes[0] ?? {})).toEqual([
+      "workingTurns",
+      "workingUntil",
     ]);
+    expect(paramsOf(writes[0]?.workingTurns)).toContain("file:m1");
+    expect(paramsOf(writes[0]?.workingTurns)).toContain(
+      ABANDONED_TURN_MS / 1000,
+    );
   });
 
   test("le tour d'un onglet, pour la fenêtre courte que son battement repousse", async () => {
     const { writes, database } = recording();
-    await recordTurnState(database, "thread-1", true, TAB_TURN_WINDOW_MS);
-    expect(paramsOf(writes[0]?.workingUntil)).toEqual([
+    await recordTurnState(
+      database,
+      "thread-1",
+      true,
+      "onglet:t1",
+      TAB_TURN_WINDOW_MS,
+    );
+    expect(paramsOf(writes[0]?.workingUntil)).toContain(
       TAB_TURN_WINDOW_MS / 1000,
-    ]);
+    );
     expect(TAB_TURN_WINDOW_MS).toBeLessThan(ABANDONED_TURN_MS);
   });
 
-  test("un tour qui finit le vide et garde l'heure de sa fin", async () => {
+  test("un tour qui finit ne retire que lui, et garde l'heure de sa fin", async () => {
     const { writes, database } = recording();
-    await recordTurnState(database, "thread-1", false);
-    expect(writes[0]?.workingUntil).toBeNull();
+    await recordTurnState(database, "thread-1", false, "onglet:t1");
+    // Les autres tours restent : seul celui-ci est mis à part, sans échéance nouvelle.
+    expect(paramsOf(writes[0]?.workingTurns)).toEqual(["onglet:t1"]);
+    expect(paramsOf(writes[0]?.workingUntil)).toEqual(["onglet:t1"]);
     expect(writes[0]?.turnEndedAt).toBeDefined();
+  });
+
+  test("le tour d'un onglet porte le nom qu'il tire, sous un préfixe que les tours du serveur n'ont pas", () => {
+    expect(tabTurnKey("a1-B_2")).toBe("onglet:a1-B_2");
+    // Un onglet d'une version précédente n'en dit pas ; un nom qui n'en est pas n'est pas repris.
+    expect(tabTurnKey(undefined)).toBe("onglet");
+    expect(tabTurnKey("file:m1")).toBe("onglet");
+    expect(tabTurnKey("x".repeat(65))).toBe("onglet");
+  });
+});
+
+describe("oneMessage", () => {
+  const row = (id: string, files = 0) => ({
+    id,
+    attachmentIds: Array.from({ length: files }, (_, n) => `${id}-${n}`),
+  });
+
+  test("après une prise rendue, une prise ne joint que ce qui tient dans un message, dans l'ordre", () => {
+    const twenty = Array.from({ length: 20 }, (_, n) => row(`m${n}`));
+    expect(oneMessage(twenty)).toEqual(
+      twenty.slice(0, MAX_QUEUED_PER_THREAD).map((message) => message.id),
+    );
+    // Huit pièces jointes au plus pour le message ; le suivant attend, et rien ne passe devant lui.
+    expect(
+      oneMessage([row("a", 4), row("b", 4), row("c", 1), row("d")]),
+    ).toEqual(["a", "b"]);
+    expect(MAX_ATTACHMENTS_PER_MESSAGE).toBe(8);
+    expect(oneMessage([row("a", 3), row("b"), row("c", 5)])).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  test("le premier part toujours", () => {
+    expect(oneMessage([row("a", 8), row("b", 1)])).toEqual(["a"]);
+    expect(oneMessage([])).toEqual([]);
   });
 });
 
@@ -344,13 +397,18 @@ describe("les routes de la file", () => {
       ).status,
     ).toBe(204);
     expect(
+      (await app.request("/api/channels/c1/queue/alive", post({ turn: "t1" })))
+        .status,
+    ).toBe(204);
+    expect(
       (await app.request("/api/channels/c1/queue/alive", post({}))).status,
     ).toBe(204);
     expect(calls).toEqual([
       ["remove", "user-1", "c1", "q1"],
       ["release", "user-1", "c1", "m1"],
       ["settle", "user-1", "c1", "m1"],
-      ["alive", "user-1", "c1"],
+      ["alive", "user-1", "c1", "onglet:t1"],
+      ["alive", "user-1", "c1", "onglet"],
     ]);
   });
 
