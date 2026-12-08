@@ -3,11 +3,9 @@
 /**
  * Escouade (#651) : un fichier texte lu par tranches de lignes entières.
  *
- * `readOpening` (`google-drive-rest.ts`) lit le début d'un fichier jusqu'au plafond d'un résultat
- * d'outil, puis s'arrête, au milieu d'une ligne s'il le faut : un montant coupé se lit alors comme
- * un montant entier, et la suite est hors d'atteinte. Ici, la lecture part d'une ligne donnée et
- * s'arrête à la fin de la dernière ligne qui tient dans la place donnée. Un appel suivant reprend à
- * la ligne d'après : aucune ligne n'est coupée, aucune n'est lue deux fois.
+ * Microsoft 365, Google Drive et Fichiers donnent la dernière ligne lue et proposent de
+ * reprendre à la suivante. Si une seule ligne dépasse le plafond, la note signale qu'elle est
+ * incomplète.
  *
  * Une ligne finit par un saut de ligne (LF) ; une fin CRLF compte pour une, son CR reste au bout de
  * la ligne. Le décodage est celui de `readOpening` et de `response.text()` : UTF-8, la marque
@@ -17,14 +15,36 @@
  * jamais gardées, et la lecture s'arrête dès que la place est dépassée ; le reste du corps n'est
  * pas téléchargé. Les lignes d'avant le départ, elles, se téléchargent : le délai de la requête
  * borne ce parcours.
- *
- * Utilisé par `read_file` de Microsoft 365 seulement. Google Drive et Fichiers lisent encore par
- * `readOpening`.
  */
 import { cutAtCodeUnits } from "../channels/text";
 
 /** Le plus grand numéro de ligne de départ admis. */
 export const MAX_START_LINE = 10_000_000;
+
+export const START_LINE_SCHEMA = {
+  type: "integer",
+  description:
+    "Première ligne à lire dans un fichier texte. La lecture commence à la ligne 1 par défaut. Pour continuer, reprenez le numéro indiqué dans la note précédente.",
+};
+
+/**
+ * Escouade (#651) : la ligne de départ demandée, ou null. Absente, c'est la première. Un
+ * entier de 1 à `MAX_START_LINE`, ou le même écrit en chiffres : un modèle envoie parfois un
+ * nombre en texte. Rien d'autre : ni signe, ni décimale, ni exposant.
+ */
+export function startLineOf(value: unknown): number | null {
+  if (value === undefined || value === null) return 1;
+  const number =
+    typeof value === "string" && /^\d{1,8}$/.test(value)
+      ? Number(value)
+      : value;
+  return typeof number === "number" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= MAX_START_LINE
+    ? number
+    : null;
+}
 
 /** Ce que la lecture a donné. Les numéros de ligne et les positions comptent depuis le début du fichier. */
 export type TextLines =

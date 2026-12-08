@@ -52,6 +52,8 @@ import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   MAX_START_LINE,
   readLines,
+  START_LINE_SCHEMA,
+  startLineOf,
   type TextLines,
   textLinesNote,
 } from "./text-lines";
@@ -274,11 +276,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       properties: {
         driveId: { type: "string", description: "The file's driveId." },
         itemId: { type: "string", description: "The file's itemId." },
-        startLine: {
-          type: "integer",
-          description:
-            "Text files only: the line to start reading at, 1 for the first. Default 1. Take it from the note of the previous call.",
-        },
+        startLine: START_LINE_SCHEMA,
       },
       required: ["driveId", "itemId"],
     },
@@ -356,25 +354,6 @@ const GRAPH_ID = /^[A-Za-z0-9!_=-]{1,1024}$/;
 export function graphIdSegment(value: unknown): string | null {
   if (typeof value !== "string" || !GRAPH_ID.test(value)) return null;
   return encodeURIComponent(value);
-}
-
-/**
- * Escouade (#651) : la ligne de départ de `read_file`, ou null. Absente, c'est la première. Un
- * entier de 1 à `MAX_START_LINE`, ou le même écrit en chiffres : un modèle envoie parfois un
- * nombre en texte. Rien d'autre : ni signe, ni décimale, ni exposant.
- */
-function startLineOf(value: unknown): number | null {
-  if (value === undefined || value === null) return 1;
-  const number =
-    typeof value === "string" && /^\d{1,8}$/.test(value)
-      ? Number(value)
-      : value;
-  return typeof number === "number" &&
-    Number.isInteger(number) &&
-    number >= 1 &&
-    number <= MAX_START_LINE
-    ? number
-    : null;
 }
 
 /**
