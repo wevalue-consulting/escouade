@@ -4,12 +4,13 @@
 # Spec 20 · Un travail de fond qui dure
 
 Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
-([#726](https://github.com/wevalue-consulting/escouade/issues/726)), après l'analyse des deux produits
-dont OpenBot reprenait les fonctions, Grok Bot et Dots, puis relue le même jour par un agent qui ne
-l'avait pas écrite, et corrigée. Yacine, mainteneur, a retenu cette spec le 8 décembre 2026. **À
-confirmer par Félix** : la règle est de décider à deux. Palier proposé : B, parce qu'elle rend
-possibles des cas d'usage de l'agent du client (#576 à #579). Étape proposée : pilote
-administration. Lot : hors lot. Les références au code sont relues sur `main` au commit `12d535a`.
+([#726](https://github.com/wevalue-consulting/escouade/issues/726)), après l'analyse des deux
+produits dont OpenBot reprenait les fonctions, Grok Bot et Dots, puis relue le même jour par un
+agent qui ne l'avait pas écrite, et corrigée. Yacine, mainteneur, a retenu cette spec le 8 décembre
+2026. **Avec l'accord de Félix le 8 décembre 2026** : la règle est de décider à deux. Palier
+proposé : B, parce qu'elle rend possibles des cas d'usage de l'agent du client (#576 à #579). Étape
+proposée : pilote administration. Lot : hors lot. Les références au code sont relues sur `main` au
+commit `12d535a`.
 
 Un **travail de fond** est un travail qu'une personne confie à un collègue IA et qui dure plus
 qu'une exécution. Il avance sans elle, tour après tour, dans une conversation à part. Entre deux

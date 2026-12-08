@@ -7,9 +7,9 @@ Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 déce
 ([#724](https://github.com/wevalue-consulting/escouade/issues/724)), relue le même jour par un agent
 qui ne l'avait pas écrite (4 bloquants), et corrigée. Yacine, mainteneur, a retenu le même jour
 cette spec, parmi celles qu'une analyse de deux produits comparables a proposées : un collègue IA
-rend son travail dans le format de l'administration, et non plus seulement dans la conversation.
-La décision est **à confirmer par Félix**. Les références au code sont relues sur `main` au commit
-`12d535a`.
+rend son travail dans le format de l'administration, et non plus seulement dans la conversation. La
+décision a reçu l'**accord de Félix le 8 décembre 2026**. Les références au code sont relues sur
+`main` au commit `12d535a`.
 
 Palier proposé : B (l'agent du client et ses cas d'usage). Étape proposée : pilote administration,
 sauf l'issue 1, proposée en v1 (question 1). Lot : hors lot.
@@ -526,12 +526,12 @@ ligne du fichier le dit : « Fichier de l'ordinateur du collègue IA, non vérif
 ### Tranchée
 
 - **La fonction, son palier et son étape.** Yacine, mainteneur, le 8 décembre 2026 : palier B,
-  pilote administration. À confirmer par Félix.
+  pilote administration. Avec l'accord de Félix le 8 décembre 2026.
 
 ### Proposées
 
-Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans #724. Comme la
-décision de la spec, chacune est à confirmer par Félix.
+Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans #724. Félix a donné
+son accord à la spec le 8 décembre 2026, sans trancher ces questions une par une.
 
 1. **L'étape de l'issue 1** (« Copier »). Proposition : v1. Elle est petite et sert à chaque
    réponse collée dans un document, sur la première instance comme chez le premier client.

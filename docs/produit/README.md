@@ -229,8 +229,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   puis corrigée : un repère par personne, posé par le serveur, et l'issue 1 coupée en deux. À
   confirmer par Félix.
 - 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
-  sont fusionnées le même soir (PR 729 à 733, et 735). Les étapes restent proposées, et les
-  questions ouvertes de chaque spec restent ouvertes.
+  sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
+  spec restent ouvertes.
 
 ## Gabarit
 
