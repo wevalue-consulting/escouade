@@ -78,13 +78,53 @@ export function groupQueryOptions(channelId: string) {
       return (await response.json()) as GroupConversation;
     },
     refetchInterval: (query) =>
-      query.state.data?.messages.some(
-        (message) =>
-          message.status === "running" || message.status === "queued",
-      ) || awaitingFirstReply(query.state.data)
+      groupWorking(query.state.data?.messages ?? []) ||
+      awaitingFirstReply(query.state.data)
         ? 1_500
         : false,
   });
+}
+
+/** A Bot is answering in this group: one of its lines is still being written. */
+export function groupWorking(messages: readonly GroupMessage[]): boolean {
+  return messages.some(
+    (message) => message.status === "running" || message.status === "queued",
+  );
+}
+
+/**
+ * Escouade (#425) : les messages de personnes qu'aucun tour n'a encore lus, pendant qu'un collègue
+ * IA travaille.
+ *
+ * Le serveur accepte un message pendant un tour et met son tour en file (`group.ts`, `send`). Les
+ * tours passent un par un, dans l'ordre de la file, et chaque collègue IA lit la conversation au
+ * début du sien : un message écrit pendant un tour attend le tour suivant, le sien. Ce tour commence
+ * quand la première ligne d'un collègue IA qui lui répond paraît, sous l'identifiant
+ * `<message>:<collègue IA>` (`runBot`). La réponse à une question suit la même règle, sous
+ * l'identifiant `person-response:<question>`.
+ *
+ * Lu à rebours : on s'arrête au dernier message dont le tour a commencé. Les tours suivent l'ordre
+ * de la file, donc un message plus ancien que lui n'attend plus, même sans ligne à lui (un tour que
+ * le serveur a abandonné). Et rien n'attend quand aucun collègue IA ne travaille : un message sans
+ * ligne dans une conversation au repos n'est pas « En attente » pour toujours, et un message envoyé
+ * au repos ne l'est pas le temps que son tour commence.
+ */
+export function waitingForTurn(
+  messages: readonly GroupMessage[],
+): ReadonlySet<string> {
+  const waiting = new Set<string>();
+  if (!groupWorking(messages)) return waiting;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message === undefined || message.agentId !== null) continue;
+    const turn = `${message.id}:`;
+    if (
+      messages.some((line) => line.agentId !== null && line.id.startsWith(turn))
+    )
+      break;
+    waiting.add(message.id);
+  }
+  return waiting;
 }
 
 /**

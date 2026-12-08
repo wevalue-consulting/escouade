@@ -1,7 +1,7 @@
 import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import {
   QuestionNotice,
@@ -21,9 +21,11 @@ import {
   answerGroupQuestionMutationOptions,
   type GroupMessage,
   groupQueryOptions,
+  groupWorking,
   type OutgoingGroupLine,
   sendGroupMessageMutationOptions,
   useOutgoingGroupLines,
+  waitingForTurn,
 } from "@/lib/groups";
 import { t } from "@/lib/i18n";
 import {
@@ -57,6 +59,11 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * ou réponse, est dessiné au bas de la conversation tant qu'il n'y est pas, pâli et marqué « En
  * attente du réseau » tant qu'il attend le réseau. L'envoi lui-même attend le réseau dans TanStack
  * Query et part une fois à son retour (`sendGroupMessageMutationOptions`).
+ *
+ * Escouade (#425) : ÉCRIRE PENDANT QU'UN COLLÈGUE IA TRAVAILLE. L'envoi n'est plus retenu pendant un
+ * tour. Le message part au serveur, qui met son tour en file, et il reste pâli, marqué « En
+ * attente », jusqu'à ce que son tour commence (`waitingForTurn`). Écrit hors ligne, il attend
+ * d'abord le réseau (« En attente du réseau »), puis son tour.
  */
 export function GroupChat({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
@@ -69,9 +76,9 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const bots = group.data?.bots ?? [];
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const messages = group.data?.messages ?? [];
-  const working = messages.some(
-    (message) => message.status === "running" || message.status === "queued",
-  );
+  const working = groupWorking(messages);
+  // Escouade (#425) : les messages qu'aucun tour n'a encore lus, pendant qu'un collègue IA travaille.
+  const queued = waitingForTurn(messages);
   /*
    * Escouade (#556) : ce que la personne a envoyé et qui n'est pas encore dans la conversation, y
    * compris depuis une vue de ce groupe fermée depuis. Une ligne arrivée n'est plus dessinée en
@@ -218,11 +225,12 @@ export function GroupChat({ channelId }: { channelId: string }) {
                   : undefined
               }
               mine={message.ownerUserId === me?.id}
+              queued={queued.has(message.id)}
               readOnly={readOnly}
             />
           ))}
           {outgoing.map((line) => (
-            <OutgoingLine key={line.id} line={line} />
+            <OutgoingLine key={line.id} line={line} queued={working} />
           ))}
         </div>
       </div>
@@ -241,6 +249,18 @@ export function GroupChat({ channelId }: { channelId: string }) {
           ) : null}
           {/* Escouade (#556) : le bandeau d'une conversation avec un collègue IA, au même endroit. */}
           <OfflineNotice />
+          {/*
+           * Les lignes de la conversation seulement, pas l'envoi en cours : une ligne y est quand le
+           * serveur a pris le message. Refusé, il n'est jamais annoncé en attente.
+           */}
+          <QueuedAnnouncer
+            ids={messages
+              .filter(
+                (message) =>
+                  queued.has(message.id) && message.ownerUserId === me?.id,
+              )
+              .map((message) => message.id)}
+          />
           {/* The same drawer a conversation with one Bot draws its question in. */}
           {question ? (
             <div
@@ -270,8 +290,11 @@ export function GroupChat({ channelId }: { channelId: string }) {
              * vue de ce groupe fermée depuis, qui attend le réseau, retient aussi l'envoi suivant,
              * comme un envoi en cours l'a toujours fait : une personne qui réécrit le même message
              * en revenant ne l'envoie pas deux fois.
+             *
+             * Escouade (#425) : plus `working`. Un collègue IA qui travaille ne retient plus l'envoi :
+             * le serveur met le tour du message en file, et le message s'affiche « En attente ».
              */
-            pending={sending.length > 0 || working}
+            pending={sending.length > 0}
             autoFocus
             onSubmit={async (draft) => {
               if (!draft.text) return;
@@ -309,12 +332,15 @@ function GroupLine({
   name,
   answeredBy,
   mine,
+  queued,
   readOnly,
 }: {
   message: GroupMessage;
   name: string;
   answeredBy?: string;
   mine: boolean;
+  /** Escouade (#425) : un message de personne qu'aucun tour n'a encore lu. */
+  queued: boolean;
   readOnly: boolean;
 }) {
   if (message.agentId === null)
@@ -326,11 +352,27 @@ function GroupLine({
               {name}
             </MessageHeader>
           )}
-          <Bubble align={mine ? "end" : "start"} variant="secondary">
+          {/*
+           * Escouade (#425) : en attente, comme le message en attente d'une conversation avec un
+           * collègue IA (`Queued`, `chat-transcript.tsx`) : pâli, et marqué dessous. Le mot est
+           * écrit, pas seulement la couleur. Chaque membre le voit, car c'est l'état du message dans
+           * la conversation partagée ; seule la personne qui l'a écrit l'entend annoncer
+           * (`QueuedAnnouncer`).
+           */}
+          <Bubble
+            align={mine ? "end" : "start"}
+            className={queued ? "opacity-60" : undefined}
+            variant="secondary"
+          >
             <BubbleContent className="conversation-person-message">
               <span className="whitespace-pre-wrap">{message.text}</span>
             </BubbleContent>
           </Bubble>
+          {queued ? (
+            <MessageFooter>
+              <span>{queuedLabel()}</span>
+            </MessageFooter>
+          ) : null}
         </MessageContent>
       </MessageRow>
     );
@@ -430,14 +472,25 @@ function GroupLine({
  * ligne de la conversation la remplace dès qu'elle arrive. En ligne, c'est ce qu'on voit le temps
  * d'un envoi. Pas de « Retirer » : un envoi en pause ne se reprend pas (TanStack Query ne
  * l'annule pas), comme le premier message d'une nouvelle conversation.
+ *
+ * Escouade (#425) : parti pendant qu'un collègue IA travaille (`queued`), il est déjà « En attente »
+ * le temps de l'envoi : le serveur va mettre son tour en file, et la ligne de la conversation qui le
+ * remplace le dira aussi. Sans cela, la bulle paraîtrait envoyée, puis pâlirait.
  */
-function OutgoingLine({ line }: { line: OutgoingGroupLine }) {
+function OutgoingLine({
+  line,
+  queued,
+}: {
+  line: OutgoingGroupLine;
+  queued: boolean;
+}) {
+  const waiting = line.waitingForNetwork || queued;
   return (
     <MessageRow align="end">
       <MessageContent>
         <Bubble
           align="end"
-          className={line.waitingForNetwork ? "opacity-60" : undefined}
+          className={waiting ? "opacity-60" : undefined}
           variant="secondary"
         >
           <BubbleContent className="conversation-person-message">
@@ -449,9 +502,89 @@ function OutgoingLine({ line }: { line: OutgoingGroupLine }) {
             {/* `status`, as on a queued message: the banner above the composer has said why. */}
             <span role="status">{waitingForNetwork()}</span>
           </MessageFooter>
+        ) : queued ? (
+          <MessageFooter>
+            <span>{queuedLabel()}</span>
+          </MessageFooter>
         ) : null}
       </MessageContent>
     </MessageRow>
+  );
+}
+
+/**
+ * Escouade (#425) : le mot d'un message qui attend son tour. Celui d'un message en attente dans une
+ * conversation avec un collègue IA (`Queued`, `chat-transcript.tsx`). « En attente du réseau » reste
+ * le mot d'un message qui n'est pas parti (`waitingForNetwork`).
+ */
+function queuedLabel(): string {
+  return t("En attente", "Queued");
+}
+
+/** Combien de temps la phrase reste dans la région avant qu'elle ne se vide. */
+const QUEUED_ANNOUNCEMENT_MS = 10_000;
+
+/**
+ * Escouade (#425) : l'annonce, pour un lecteur d'écran, qu'un message de la personne attend son tour.
+ *
+ * UNE RÉGION POLIE, TOUJOURS DANS LA PAGE, VIDE AU REPOS. Une région créée avec son texte n'est pas
+ * toujours lue (`OfflineNotice`) : le « En attente » écrit sous chaque bulle n'est donc pas une
+ * région, il se lit en parcourant la conversation. Une seule région, et non une par message (Modern
+ * Web Guidance, accessibilité, « Live Regions » : peu de régions, polies, sans bruit), et seulement
+ * pour les messages de la personne : le message d'un autre membre qui attend ne l'interrompt pas.
+ *
+ * Annoncé une fois par message, quand sa ligne entre en attente dans la conversation, donc une fois
+ * que le serveur l'a pris : un message refusé n'est jamais dit « en attente » avant l'erreur. Ce qui
+ * attendait déjà à l'ouverture du groupe n'est pas annoncé : ce n'est pas un changement. Un message
+ * qui sort de l'attente entre deux tours, puis y revient, n'est pas annoncé de nouveau. La phrase se
+ * vide au bout de dix secondes (`clearAfterMs`), comme celle de `ColleagueAnnouncer`.
+ *
+ * Exporté pour être vérifié seul, avec un délai court.
+ */
+export function QueuedAnnouncer({
+  ids,
+  clearAfterMs = QUEUED_ANNOUNCEMENT_MS,
+}: {
+  ids: readonly string[];
+  clearAfterMs?: number;
+}) {
+  const seen = useRef<Set<string> | null>(null);
+  const [announcement, setAnnouncement] = useState<number | null>(null);
+  // Une valeur, pour que l'effet ne coure qu'à un changement de la liste, pas à chaque rendu.
+  const key = JSON.stringify(ids);
+  useEffect(() => {
+    const now = JSON.parse(key) as string[];
+    if (seen.current === null) {
+      seen.current = new Set(now);
+      return;
+    }
+    const known = seen.current;
+    const fresh = now.filter((id) => !known.has(id));
+    for (const id of fresh) known.add(id);
+    // Un nouveau numéro, donc un nouveau nœud : la même phrase redite est relue.
+    if (fresh.length > 0) setAnnouncement((last) => (last ?? 0) + 1);
+  }, [key]);
+  useEffect(() => {
+    if (announcement === null) return;
+    const timer = setTimeout(() => setAnnouncement(null), clearAfterMs);
+    return () => clearTimeout(timer);
+  }, [announcement, clearAfterMs]);
+  return (
+    <div
+      aria-atomic="true"
+      aria-live="polite"
+      className="sr-only"
+      data-slot="queued-announcer"
+    >
+      {announcement === null ? null : (
+        <p key={announcement}>
+          {t(
+            "Votre message est en attente. Il sera lu à son tour.",
+            "Your message is queued. It will be read in turn.",
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
