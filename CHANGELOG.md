@@ -3452,6 +3452,42 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - Sur une instance à services, la case « Isolé » d'un collègue IA privé et publié explique
   avant son changement qui pourra utiliser les outils de son ordinateur (#690).
 - Quand vous n'avez pas accès au poste d'un collègue IA, la conversation l'indique à côté du bouton de l'ordinateur. Le bouton reste lisible au clavier et au lecteur d'écran (#691).
+- **Validations : un envoi que sa carte ne montrerait pas en entier est refusé avant elle** (#485,
+  suite de #232) : la carte d'un envoi, d'un partage, d'une publication ou d'un changement
+  d'identifiant montre ses textes en entier, mais au plus 20 éléments par liste ou champs, et 4
+  niveaux d'imbrication. Un envoi qui les dépasse, un courriel à 21 destinataires par exemple, est
+  refusé avant la carte, quelles que soient les règles, par application connectée comme par
+  l'ordinateur des collègues IA : rien n'est envoyé, le collègue IA dit pourquoi et propose de
+  l'envoyer en plusieurs fois, et le registre garde `refusal: cut_on_card`, jamais le contenu. Ces
+  deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : la carte, ce refus
+  et les autres refus qui les citent les lisent à la même source.
+- Dans l'interface en français, « de » s'élide devant un nom qui commence par une voyelle :
+  « Voir le détail d'Anne », « En attente d'Outlook », « C'est le jeton d'Anne Dupont ». Les noms
+  des collègues IA, des personnes, des applications et des groupes suivent une seule règle, qui
+  garde « de » devant un h (« de Hugo ») (#557).
+- Dans le registre en français, les filtres par action et par effet sont traduits, ainsi que les
+  anciennes actions sur un dossier du filtre par type. Une ligne d'un ancien type inconnu se lit
+  « Autre action » : l'administration y ajoute le type enregistré, qui la retrouve par la recherche
+  et dans l'export CSV, et la page Activité n'affiche aucun code interne (#573).
+- Sur une instance à services, un fait qu'un collègue IA retient de lui-même porte les services de
+  la conversation, et ne lui est rendu que tant que la personne est de chacun d'eux, tâches
+  programmées comprises. Après un changement de service, **Vos souvenirs** le montre avec la mention
+  « D'un service que vous avez quitté », et la personne peut l'oublier. Ce qu'elle mémorise
+  elle-même reste. Un fait retenu avant cette version ne sert plus sur une instance à services.
+  Migration `0103_services_du_tour` (une colonne vide). L'essai à deux comptes de deux services le
+  vérifie, et le guide des agents le dit (#629).
+- **Cloisonnement : le registre et l'administrateur** (#631, spec 17) : sur une instance à
+  services, la ligne d'un relais ne garde que sa longueur, même entre deux collègues IA privés de la
+  même personne, dans un groupe comme hors d'un groupe, et la porte n'en garde pas la raison du
+  relecteur. Le registre ne rend plus le texte d'aucun relais, quelle que soit la date de la ligne,
+  ni par l'API ni par l'export CSV ; en base, rien n'est réécrit. D'une compétence écrite par une
+  autre personne, l'administrateur voit le titre, le résumé et les outils, pas les consignes, et il
+  ne la pose sur aucun collègue IA (il peut la retirer). `botActivity` et `recentRefusals` ne comptent que les collègues IA que la personne qui les appelle
+  peut joindre. Sans services, rien ne change.
+- Travail en équipe : plus de revue croisée, une PR `zone-sensible` se relit par un relecteur neuf de
+  n'importe quelle famille et `bun scripts/equipe.ts fusionner` ne regarde plus la famille ; toute
+  session peut poser un tag, une version à la fois ; le `CLAUDE.md` écrit l'autorisation permanente
+  de pousser, fusionner et taguer (#746).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
