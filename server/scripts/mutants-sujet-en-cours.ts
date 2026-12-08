@@ -250,15 +250,11 @@ const MUTANTS: Mutant[] = [
     suites: [BASE],
   },
 
-  // L'application : l'adresse d'un collègue IA.
-  {
-    name: "l'adresse reste dans l'historique, et Retour y ramène",
-    group: "adresse",
-    file: ADRESSE,
-    from: "          params: { channelId },\n          replace: true,",
-    to: "          params: { channelId },\n          replace: false,",
-    suites: [APP_SUJET],
-  },
+  /*
+   * L'application : l'adresse d'un collègue IA. Que Retour n'y ramène pas (`replace`) n'a pas de
+   * mutant : le routeur remplace toujours l'adresse d'une redirection levée en `beforeLoad`
+   * (`followRedirect` de @tanstack/router-core), et `sujet-en-cours.test.tsx` le vérifie quand même.
+   */
   {
     name: "l'adresse croit une réponse gardée au lieu de relire le serveur",
     group: "adresse",
