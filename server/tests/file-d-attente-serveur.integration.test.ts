@@ -89,7 +89,10 @@ async function conversation(type: "built_in" | "remote_ag_ui" = "built_in") {
   return { userId, agentId, channelId, threadId };
 }
 
-/** Le tour fini il y a `seconds` secondes, et les messages arrivés avant. */
+/**
+ * Le tour fini il y a `seconds` secondes, et les messages arrivés avant. Leur heure recule d'autant,
+ * sans changer leur ordre d'arrivée.
+ */
 async function endedAgo(threadId: string, seconds: number) {
   await database
     .update(channelThreads)
@@ -100,7 +103,9 @@ async function endedAgo(threadId: string, seconds: number) {
     .where(eq(channelThreads.threadId, threadId));
   await database
     .update(queuedMessages)
-    .set({ createdAt: sql`now() - make_interval(secs => ${seconds + 60})` })
+    .set({
+      createdAt: sql`${queuedMessages.createdAt} - make_interval(secs => ${seconds + 60})`,
+    })
     .where(eq(queuedMessages.threadId, threadId));
 }
 

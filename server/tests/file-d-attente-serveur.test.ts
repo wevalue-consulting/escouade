@@ -73,7 +73,6 @@ describe("queueTurn", () => {
       channels: {
         recordActivity: async (_actor, channelId, activity, source) => {
           events.push(["activity", channelId, activity.text, source?.id]);
-          return true;
         },
         signalBusy: async (threadId, busy) => {
           events.push(["busy", threadId, busy]);

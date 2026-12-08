@@ -195,7 +195,7 @@ describe("les routes de la file", () => {
   const actor = {
     id: "user-1",
     email: "personne@example.test",
-    role: "member" as const,
+    role: "user" as const,
   };
   const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
     context,
