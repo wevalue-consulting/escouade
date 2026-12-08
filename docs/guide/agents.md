@@ -143,8 +143,13 @@ renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : av
 
 Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Au-dessus
 de la réponse en cours, elle suit le tour : elle réfléchit, travaille pendant une action, attend
-votre validation, puis a fini ; celles des réponses d'avant sont au repos. Un tour arrêté avant sa
-fin, ou une réponse de groupe en échec, n'a rien fini : sa tête revient au repos (#540). Un
+votre validation, puis a fini ; celles des réponses d'avant sont au repos. Elle dit la même chose
+que sa tête dans l'en-tête de la conversation : elle travaille aussi pendant qu'un autre collègue IA
+lui répond, qu'une tâche programmée tourne, ou qu'il lit votre réponse à sa question, comme la ligne
+sous la conversation. Un tour arrêté avant sa fin, ou une réponse de groupe en échec, n'a rien
+fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Dans un groupe, une
+question qu'il vous pose, ou l'accès à votre compte qu'il vous demande, n'est pas une validation : sa
+tête reste au repos pendant qu'il attend votre réponse (#540). Un
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
@@ -640,8 +645,9 @@ Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il con
 les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée, elle
 dit qui a été consulté : « Consulté Subventions et Courrier ». La ligne porte aussi la tête de
 chaque spécialiste consulté, trois au plus : elle travaille tant qu'il travaille, puis a fini
-pendant 30 secondes quand sa réponse arrive sous vos yeux. Refusée, en échec, ou rouverte plus tard,
-la consultation montre sa tête au repos (#540).
+pendant 30 secondes quand sa réponse arrive sous vos yeux. En échec, ou rouverte plus tard, la
+consultation montre sa tête au repos ; un spécialiste qui n'a pas pu être consulté (un refus) n'a
+pas de tête sur la ligne (#540).
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
 question qui lui a été envoyée et où en est la consultation : **En cours**, **Réponse
@@ -1116,9 +1122,10 @@ texte qu'il confie ; un message tapé sur la page d'accueil aussi.
 que votre administrateur lui a données et que vous pouvez lancer, sans celles que la visite de départ
 montre déjà au-dessus de la zone de saisie. Un clic envoie l'amorce comme si vous l'aviez écrite. Un
 collègue IA qui n'en a pas n'en montre pas : l'accueil s'arrête à sa présentation. Les amorces
-disparaissent dès votre premier message ; la présentation reste en haut du sujet. Seule l'apparence
-par défaut présente le collègue IA ainsi ; les autres commencent la conversation à son premier
-message (#540).
+disparaissent dès votre premier message ; la présentation reste en haut du sujet. Les lecteurs
+d'écran lisent son nom une fois, dans le titre : sa tête leur est cachée. Un nouveau groupe, avec
+plusieurs collègues IA, n'a pas d'accueil. Seule l'apparence par défaut présente le collègue IA
+ainsi ; les autres commencent la conversation à son premier message (#540).
 
 **L'en-tête d'un sujet** montre le nom du collègue IA, puis le titre du sujet, et deux boutons :
 

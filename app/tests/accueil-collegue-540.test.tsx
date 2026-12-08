@@ -26,6 +26,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BotLookProvider } from "@/components/agents/bot-look";
 import {
   AMORCES_MONTREES,
@@ -143,7 +144,21 @@ const greffe: AgentProfile = {
   mine: true,
 };
 
+/** Un second collègue IA, pour former un groupe. */
+const subventions: AgentProfile = {
+  ...greffe,
+  id: AUTRE,
+  name: "Subventions",
+  title: "Dossiers de subvention",
+  roleDescription: "Suit les dossiers.",
+  avatarSeed: "tete-04",
+};
+
 let servi: Accueil = accueil();
+/** Combien de fois la page a lu `/api/accueil`. */
+let accueilLus = 0;
+/** Les préférences de la personne, telles que le serveur les garde. */
+let preferences: Record<string, unknown> = {};
 let routes: { text?: string; agentId?: string }[] = [];
 let creations: { agentIds?: string[] }[] = [];
 
@@ -169,13 +184,17 @@ beforeAll(() => {
           user: { id: "moi", email: "moi@exemple.test", role: "user" },
         });
       if (url.pathname === "/api/settings/preferences")
-        return Response.json({ preferences: {} });
-      if (url.pathname === "/api/accueil")
+        return Response.json({ preferences });
+      if (url.pathname === "/api/accueil") {
+        accueilLus += 1;
         return Response.json({ accueil: servi });
+      }
       if (url.pathname === "/api/agents")
-        return Response.json({ agents: [greffe] });
+        return Response.json({ agents: [greffe, subventions] });
       if (url.pathname === `/api/agents/${GREFFE}`)
         return Response.json({ agent: greffe });
+      if (url.pathname === `/api/agents/${AUTRE}`)
+        return Response.json({ agent: subventions });
       if (url.pathname === "/api/route" && method === "POST") {
         routes.push(JSON.parse(String(init?.body)));
         return Response.json({ agentId: GREFFE, reason: "choisi" });
@@ -196,6 +215,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   servi = accueil();
+  accueilLus = 0;
+  preferences = {};
   routes = [];
   creations = [];
 });
@@ -246,7 +267,7 @@ function dessiner() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queryClient.setQueryData(agentKeys.list(false), [greffe]);
+  queryClient.setQueryData(agentKeys.list(false), [greffe, subventions]);
   queryClient.setQueryData(deploymentKeys.capabilities(), { edition: "team" });
   const router = createRouter({
     routeTree: arbre,
@@ -314,18 +335,70 @@ describe("l'accueil d'une conversation neuve", () => {
   });
 
   test("sans amorce retenue pour lui, l'accueil s'arrête à sa présentation", async () => {
+    /*
+     * Ce que le serveur rend quand il ne retient rien : les trois tâches générales, adressées au
+     * collègue IA de départ, dans `propositions` comme dans `retenues` (`server/src/accueil`). La
+     * visite de départ a déjà eu lieu dans une autre conversation : elle ne les montre pas.
+     */
+    const generales = [
+      amorce(
+        GREFFE,
+        "Faire la synthèse d'un document",
+        "Je vais joindre un document.",
+      ),
+      amorce(GREFFE, "Reformuler un courrier", "Je vais coller un texte."),
+      amorce(
+        GREFFE,
+        "Extraire les dates d'un texte",
+        "Je vais coller un texte daté.",
+      ),
+    ];
     servi = accueil({
       generales: true,
-      propositions: [],
-      retenues: [],
-      depart: [],
+      propositions: generales,
+      retenues: generales,
+      depart: [GREFFE],
     });
+    preferences = { starterTourChannelId: "conversation-de-depart" };
     const view = dessiner();
     await view.findByRole("heading", { name: "Greffe", level: 1 });
+    await waitFor(() => expect(accueilLus).toBeGreaterThan(0));
     await settleReactWork();
+    expect(
+      view.queryByRole("region", { name: "Tâches de démarrage" }),
+    ).toBeNull();
     expect(view.queryByRole("region", { name: "Pour commencer" })).toBeNull();
     expect(
-      view.queryByRole("button", { name: /Préparer un extrait/ }),
+      view.queryByRole("button", { name: /Reformuler un courrier/ }),
+    ).toBeNull();
+  });
+
+  test("un groupe n'a pas d'accueil : ni tête ni amorces d'un seul collègue IA", async () => {
+    const view = dessiner();
+    await within(
+      await view.findByRole("region", { name: "Pour commencer" }),
+    ).findAllByRole("button");
+
+    // Un second collègue IA rejoint le premier dans À : : c'est un groupe.
+    await userEvent
+      .setup({ document })
+      .type(await view.findByRole("combobox", { hidden: true }), "Subventions");
+    fireEvent.click(
+      await view.findByRole("option", { hidden: true, name: /Subventions/ }),
+    );
+    await view.findByRole("button", {
+      hidden: true,
+      name: "Retirer Subventions",
+    });
+
+    await waitFor(() =>
+      expect(
+        view.container.querySelector('[data-slot="conversation-intro"]'),
+      ).toBeNull(),
+    );
+    expect(view.queryByRole("region", { name: "Pour commencer" })).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Greffe", level: 1 }),
     ).toBeNull();
   });
 });

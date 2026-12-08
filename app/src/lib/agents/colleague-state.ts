@@ -312,6 +312,11 @@ export type ConversationTurn = {
   channelId: string;
   working: boolean;
   thinking: boolean;
+  /**
+   * Escouade (#540) : le dernier tour s'est arrêté sans réponse (une panne, un refus) : il n'a rien
+   * fini, sa tête revient au repos au lieu de dire « a fini ».
+   */
+  stopped?: boolean;
 };
 
 /**

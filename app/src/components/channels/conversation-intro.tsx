@@ -54,8 +54,15 @@ export function ConversationIntro({
   return (
     <div data-slot="conversation-intro">
       <div className={`flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}>
-        <div className="relative isolate grid shrink-0 place-items-center">
-          <div aria-hidden className="orb-pattern" />
+        {/*
+         * Escouade (#540) : la tête est cachée aux lecteurs d'écran, comme partout où son nom est
+         * écrit à côté : le titre juste à droite le dit, une fois.
+         */}
+        <div
+          aria-hidden="true"
+          className="relative isolate grid shrink-0 place-items-center"
+        >
+          <div className="orb-pattern" />
           <BotOrb
             name={agent.name}
             seed={agent.avatarSeed || agent.id}

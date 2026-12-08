@@ -387,6 +387,8 @@ function GroupLine({
       <MessageContent>
         <GroupSpeaker
           agentId={message.agentId}
+          channelId={message.channelId}
+          consent={message.consent !== undefined}
           detail={
             answeredBy
               ? t(
@@ -479,19 +481,28 @@ function GroupLine({
  * Sa tête suit le statut de sa ligne : en file ou en cours, il réfléchit, comme le dit « Réflexion »
  * dessous (le groupe ne montre pas ses appels d'outil) ; il attend une validation quand sa ligne
  * attend ; il a fini pendant 30 secondes quand elle s'achève sous vos yeux, puis il est au repos.
- * Une ligne en échec n'a rien fini. Le statut de la ligne dit déjà s'il attend une validation : la
- * boîte n'est pas attendue (`inbox: false`). La graine de sa tête vient de la liste de la personne,
- * comme dans la barre latérale ; son identifiant s'il n'y est pas.
+ * Une ligne en échec n'a rien fini. Le statut de la ligne dit déjà s'il attend : la boîte n'est pas
+ * attendue (`inbox: false`). La graine de sa tête vient de la liste de la personne, comme dans la
+ * barre latérale ; son identifiant s'il n'y est pas.
+ *
+ * Une ligne `waiting` peut aussi attendre une réponse à sa question, ou l'accord d'un membre pour
+ * son propre compte. Ni l'une ni l'autre n'est une validation (spec 07, comme `waitingKeys`) : sa
+ * tête ne dit pas « attend votre validation » quand la boîte a une question de lui dans ce groupe,
+ * ou que sa ligne demande un accord (`consent`).
  */
 function GroupSpeaker({
   agentId,
+  channelId,
   name,
   status,
+  consent,
   detail,
 }: {
   agentId: string;
+  channelId: string;
   name: string;
   status: GroupMessage["status"];
+  consent: boolean;
   detail?: string | undefined;
 }) {
   const { data: seed } = useQuery({
@@ -499,9 +510,22 @@ function GroupSpeaker({
     select: (agents) =>
       agents.find((agent) => agent.id === agentId)?.avatarSeed,
   });
+  // Lue dans le cache, que le groupe relit lui-même.
+  const asks =
+    useQuery({
+      ...approvalInboxOptions(),
+      enabled: false,
+      select: (inbox) =>
+        inbox.questions.some(
+          (question) =>
+            question.channelId === channelId &&
+            (question.botId === agentId ||
+              question.conversationBotId === agentId),
+        ),
+    }).data === true;
   const state = useColleagueState(
     {
-      waiting: status === "waiting",
+      waiting: status === "waiting" && !consent && !asks,
       working: status === "running" || status === "queued",
       thinking: true,
     },

@@ -51,6 +51,10 @@ type Props = {
  * Les amorces sous la présentation du collègue IA (`ConversationIntro`), dans une conversation qui
  * n'existe pas encore. Un clic envoie le message, comme une proposition de la visite de départ. Rien
  * tant que l'accueil ou les préférences se chargent : la liste ne change pas sous la souris.
+ *
+ * L'accueil est relu à chaque nouveau sujet, même une fois la conversation de départ retenue : le
+ * serveur le recalcule (collègues visibles, applications ouvertes), et les amorces suivent ce que la
+ * personne peut faire aujourd'hui.
  */
 export function AmorcesDuCollegue({
   agentId,
@@ -90,7 +94,7 @@ export function AmorcesDuCollegue({
       </h2>
       <ul className="mt-3 grid grid-cols-1 gap-3 @lg:grid-cols-2">
         {amorces.map((amorce) => (
-          <li className="min-w-0" key={`${amorce.agentId}:${amorce.title}`}>
+          <li className="min-w-0" key={`${amorce.title}\n${amorce.message}`}>
             <button
               className="flex h-full w-full min-w-0 flex-col gap-0.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left outline-none transition-colors hover:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none dark:border-transparent"
               data-amorce=""

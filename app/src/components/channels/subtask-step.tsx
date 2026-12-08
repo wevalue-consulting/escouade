@@ -273,7 +273,7 @@ function TeteDuConsulte({
     <span aria-hidden="true" className="contents">
       <BotOrb
         name={nom}
-        seed={profil?.avatarSeed ?? id}
+        seed={profil?.avatarSeed || id}
         size={CONSULTED_FACE}
         state={running ? "working" : "idle"}
       />

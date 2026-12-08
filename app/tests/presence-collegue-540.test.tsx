@@ -14,6 +14,7 @@ import {
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { ligneDeLaPersonne } from "@openbot/shared/consultation";
 import { answerMessageId } from "@openbot/shared/handoff-markers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -49,6 +50,7 @@ import { type GroupMessage, groupKeys } from "@/lib/groups";
 import { setLocale } from "@/lib/i18n";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import { teamBotKeys } from "@/lib/team-bots";
+import { type VoiceChatEntry, withVoiceChats } from "@/lib/voice/archive";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -84,6 +86,23 @@ let groupe: GroupMessage[] = [];
 let profil: AgentProfile | undefined;
 /** Le serveur ne répond pas encore : la page se charge. */
 let enAttente = false;
+
+type Boite = {
+  enabled: boolean;
+  requests: unknown[];
+  rules: unknown[];
+  teamRules: unknown[];
+  questions: unknown[];
+};
+const boiteVide = (): Boite => ({
+  enabled: true,
+  requests: [],
+  rules: [],
+  teamRules: [],
+  questions: [],
+});
+/** La boîte des validations, telle que le serveur la rend. */
+let boite: Boite = boiteVide();
 
 const originalFetch = globalThis.fetch;
 
@@ -127,14 +146,7 @@ beforeAll(() => {
           ],
           messages: groupe,
         });
-      if (path === "/api/approvals")
-        return Response.json({
-          enabled: true,
-          requests: [],
-          rules: [],
-          teamRules: [],
-          questions: [],
-        });
+      if (path === "/api/approvals") return Response.json(boite);
       if (path.startsWith("/api/channels"))
         return Response.json({ channels: [], nextCursor: null });
       return Response.json({ error: "non servi" }, { status: 404 });
@@ -148,6 +160,7 @@ afterEach(() => {
   groupe = [];
   profil = undefined;
   enAttente = false;
+  boite = boiteVide();
 });
 
 afterAll(async () => {
@@ -201,7 +214,12 @@ function Ecran() {
   return null;
 }
 
-type Tour = { busy: boolean; messages: Message[] };
+type Tour = {
+  busy: boolean;
+  messages: Message[];
+  /** Le tour s'est arrêté sans réponse, avec cette raison. */
+  stopped?: string;
+};
 let changer: (tour: Tour) => void = () => {};
 
 /** Le fil d'une conversation en tête-à-tête avec Rédaction, dont le tour change sous les yeux. */
@@ -219,6 +237,7 @@ function Fil({ depart }: { depart: Tour }) {
         restoring={false}
         speaker={REDACTION}
         threadId="fil-540"
+        {...(tour.stopped ? { stopped: tour.stopped } : {})}
       />
     </CopilotChatConfigurationProvider>
   );
@@ -368,24 +387,96 @@ describe("en tête-à-tête, chaque réponse dit qui répond", () => {
     // Sur sa première ligne, l'étape, et pas sur la phrase qui la suit.
     expect(enTeteDe(view, "Elles sont ouvertes.")).toBeNull();
   });
+
+  test("après un appel vocal, sa réponse suivante redit qui répond", async () => {
+    const appelVocal: VoiceChatEntry = {
+      id: "vocal-1",
+      channelId: "conversation-540",
+      anchorMessageId: "a1",
+      startedAt: "2026-12-08T09:00:00.000Z",
+      endedAt: "2026-12-08T09:02:00.000Z",
+      transcript: [],
+      durationSeconds: 120,
+      summary: "La personne a demandé le compte rendu du conseil.",
+      summaryStatus: "ready",
+    };
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: false,
+          messages: withVoiceChats(
+            [
+              user("u1", "Résume la délibération du 3 mars."),
+              assistant("a1", "Le conseil a voté le budget."),
+              assistant("a2", "Voici le compte rendu promis pendant l'appel."),
+            ],
+            [appelVocal],
+          ),
+        }}
+      />
+    ));
+    await view.findByText("Voici le compte rendu promis pendant l'appel.");
+    expect(
+      view.container.querySelector('[data-message-id="voice-chat:vocal-1"]'),
+    ).not.toBeNull();
+    expect(
+      enTeteDe(view, "Voici le compte rendu promis pendant l'appel.")
+        ?.textContent,
+    ).toBe(REDACTION.name);
+    expect(
+      view.container.querySelectorAll('[data-slot="speaker"]'),
+    ).toHaveLength(2);
+  });
+
+  test("une nouvelle demande : la réponse d'avant au repos, et la tête passe à « Réflexion… »", async () => {
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: true,
+          messages: [
+            user("u1", "Résume la délibération du 3 mars."),
+            assistant("a1", "Le conseil a voté le budget."),
+            user("u2", "Et celle du 10 mars ?"),
+          ],
+        }}
+      />
+    ));
+    const reflexion = await view.findByText("Réflexion…");
+    const enCours = (
+      reflexion.closest('[data-slot="thinking"]') as HTMLElement
+    ).querySelector('[data-slot="speaker"]') as HTMLElement;
+    expect(enCours.getAttribute("data-speaker-state")).toBe("thinking");
+    expect(
+      enTeteDe(view, "Le conseil a voté le budget.")?.getAttribute(
+        "data-speaker-state",
+      ),
+    ).toBe("idle");
+  });
 });
+
+const ligne = (
+  id: string,
+  agentId: string | null,
+  text: string,
+  status: GroupMessage["status"] = "completed",
+): GroupMessage => ({
+  id,
+  channelId: GROUPE,
+  ownerUserId: "moi",
+  agentId,
+  text,
+  status,
+  createdAt: new Date().toISOString(),
+});
+
+/** L'en-tête de la ligne d'un collègue IA, dans un groupe. */
+const enTeteDeGroupe = (view: ReturnType<typeof render>, agentId: string) =>
+  view.container.querySelector(
+    `[data-speaker="${agentId}"] [data-slot="speaker"]`,
+  ) as HTMLElement;
 
 describe("en groupe, chaque réponse dit qui répond", () => {
   test("la tête et le nom au-dessus de chaque réponse, et la tête suit sa ligne", async () => {
-    const ligne = (
-      id: string,
-      agentId: string | null,
-      text: string,
-      status: GroupMessage["status"] = "completed",
-    ): GroupMessage => ({
-      id,
-      channelId: GROUPE,
-      ownerUserId: "moi",
-      agentId,
-      text,
-      status,
-      createdAt: new Date().toISOString(),
-    });
     groupe = [
       ligne("m-1", null, "Préparez le conseil de jeudi."),
       ligne("m-1:redaction", REDACTION.id, "L'ordre du jour est prêt."),
@@ -421,6 +512,58 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     await view.findByText("Rien de neuf cette semaine.");
     expect(tete(enTete(VEILLE.id)).etat).toBe("done");
   });
+
+  test("une ligne en échec n'a rien fini, et une question n'est pas une validation", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:veille", VEILLE.id, "", "running"),
+      ligne("m-1:subventions", SUBVENTIONS.id, "", "waiting"),
+    ];
+    // Subventions attend la réponse à sa question, posée dans ce groupe : pas une validation.
+    boite = {
+      ...boiteVide(),
+      questions: [
+        {
+          id: "q-1",
+          botId: SUBVENTIONS.id,
+          conversationBotId: SUBVENTIONS.id,
+          threadId: "subventions-group-thread",
+          channelId: GROUPE,
+          question: "Quel montant pour l'école ?",
+          createdAt: "2026-12-08T09:00:00.000Z",
+        },
+      ],
+    };
+    const queryClient = client();
+    const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("thinking"),
+    );
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(approvalInboxOptions().queryKey),
+      ).toBeDefined(),
+    );
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle"),
+    );
+
+    // La ligne de Veille échoue sous les yeux de la personne : elle n'a rien fini.
+    groupe = groupe.map((one) =>
+      one.agentId === VEILLE.id ? { ...one, status: "failed" } : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await waitFor(() =>
+      expect(
+        enTeteDeGroupe(view, VEILLE.id)
+          .closest("[data-speaker]")
+          ?.querySelector(".tool-line-running"),
+      ).toBeNull(),
+    );
+    expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle");
+  });
 });
 
 /** Le résultat JSON d'une consultation, encodé une fois de plus, comme le magasin le garde. */
@@ -433,6 +576,50 @@ function rendue(collegue: Profil, reponse: string): string {
       answer: reponse,
     }),
   );
+}
+
+/** Une consultation en échec, telle que le serveur la rend. */
+function echouee(collegue: Profil, personne: string): string {
+  return JSON.stringify(
+    JSON.stringify({
+      threadId: "55569917-dab5-85b7-81b6-84d597211f6e",
+      steps: 1,
+      colleague: { id: collegue.id, name: collegue.name },
+      error: `${collegue.name} n'a pas répondu à temps. Réponds sans sa réponse et dis-le.`,
+      personne,
+    }),
+  );
+}
+
+/** Un refus, derrière `Refused.`, avec la ligne de la personne. */
+function refusee(modele: string, personne: string): string {
+  return JSON.stringify(`Refused. ${modele}${ligneDeLaPersonne(personne)}`);
+}
+
+/** La consultation de Subventions et Veille, avec ce que chacune a rendu, tel quel. */
+function consultationFinie(contenus: [string, string]): Message[] {
+  return [
+    ...consultation(),
+    ...[SUBVENTIONS, VEILLE].map((collegue, rang) => ({
+      id: `resultat-appel-${collegue.id}`,
+      role: "tool" as const,
+      toolCallId: `appel-${collegue.id}`,
+      content: contenus[rang] ?? "",
+    })),
+  ];
+}
+
+/** Les têtes de la ligne repliée d'une consultation, la première ligne qui en porte. */
+function tetesDeLaLigne(view: ReturnType<typeof render>) {
+  const resume = [...view.container.querySelectorAll("summary")].find(
+    (one) => one.querySelector("[data-colleague-state]") !== null,
+  );
+  return [
+    ...(resume?.querySelectorAll<HTMLElement>("[data-colleague-state]") ?? []),
+  ].map((face) => ({
+    nom: face.getAttribute("aria-label")?.split(",")[0],
+    etat: face.getAttribute("data-colleague-state"),
+  }));
 }
 
 /** Un tour du chef d'équipe qui consulte Subventions et Veille ; leurs réponses, si elles sont là. */
@@ -490,6 +677,175 @@ function FilDuChef({ depart }: { depart: Tour }) {
 }
 
 describe("la tête montre la réflexion et la consultation", () => {
+  test("« Réflexion… » après un outil : la tête de la réponse réfléchit, sans en dessiner une autre", async () => {
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: true,
+          messages: [
+            user("u1", "Ouvre les délibérations."),
+            appel("c1"),
+            resultat("c1"),
+          ],
+        }}
+      />
+    ));
+    const reflexion = await view.findByText("Réflexion…");
+    // La ligne seule, sans tête ni nom : ils sont déjà sur l'étape, en haut de la réponse.
+    expect(reflexion.closest('[data-slot="thinking"]')).toBeNull();
+    const enTetes = view.container.querySelectorAll('[data-slot="speaker"]');
+    expect(enTetes).toHaveLength(1);
+    expect(enTetes[0]?.getAttribute("data-speaker-state")).toBe("thinking");
+  });
+
+  test("un tour arrêté sans réponse n'a rien fini : la tête revient au repos", async () => {
+    const queryClient = client();
+    const demande = user("u1", "Ouvre les délibérations.");
+    const view = dessiner(queryClient, () => (
+      <Fil depart={{ busy: true, messages: [demande, appel("c1")] }} />
+    ));
+    const etat = () =>
+      view.container
+        .querySelector('[data-slot="speaker"]')
+        ?.getAttribute("data-speaker-state");
+    await waitFor(() => expect(etat()).toBe("working"));
+
+    act(() =>
+      changer({
+        busy: false,
+        messages: [demande, appel("c1"), resultat("c1")],
+        stopped: "Le service des modèles ne répond pas.",
+      }),
+    );
+    await boiteRelue(queryClient);
+    await waitFor(() => expect(etat()).not.toBe("working"));
+    expect(etat()).toBe("idle");
+  });
+
+  test("une validation attendue dans cette conversation : la tête attend", async () => {
+    boite = {
+      ...boiteVide(),
+      requests: [
+        {
+          id: "validation-1",
+          status: "pending",
+          createdAt: "2026-12-08T09:00:00.000Z",
+          decidedAt: null,
+          action: {
+            botId: REDACTION.id,
+            toolRef: "computer/navigate",
+            effect: "read",
+            scope: "computer",
+            threadId: "fil-540",
+            toolCallId: "autre-appel",
+            args: {},
+            target: {},
+            policy: {
+              behaviour: "ask",
+              source: "rule",
+              reason: "Vous avez demandé à être consulté avant.",
+            },
+          },
+        },
+      ],
+    };
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: false,
+          messages: [
+            user("u1", "Ouvre les délibérations."),
+            assistant("a1", "Je les ouvre dès que vous validez."),
+          ],
+        }}
+      />
+    ));
+    await view.findByText("Je les ouvre dès que vous validez.");
+    await waitFor(() =>
+      expect(
+        enTeteDe(view, "Je les ouvre dès que vous validez.")?.getAttribute(
+          "data-speaker-state",
+        ),
+      ).toBe("waiting"),
+    );
+  });
+
+  test("une consultation en échec sous les yeux de la personne : sa tête n'a rien fini", async () => {
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      SUBVENTIONS,
+      VEILLE,
+    ] as AgentProfile[]);
+    const view = dessiner(queryClient, () => (
+      <FilDuChef depart={{ busy: true, messages: consultation() }} />
+    ));
+    await waitFor(() =>
+      expect(tetesDeLaLigne(view).map((one) => one.etat)).toEqual([
+        "working",
+        "working",
+      ]),
+    );
+
+    act(() =>
+      changer({
+        busy: false,
+        messages: [
+          ...consultationFinie([
+            echouee(
+              SUBVENTIONS,
+              "Subventions n'a pas répondu dans les 4 minutes.",
+            ),
+            rendue(VEILLE, "Un décret de 2025."),
+          ]),
+          assistant(
+            "synthese",
+            "Un décret à suivre ; Subventions n'a pas pu répondre.",
+          ),
+        ],
+      }),
+    );
+    await view.findByText(
+      "Un décret à suivre ; Subventions n'a pas pu répondre.",
+    );
+    await waitFor(() =>
+      expect(tetesDeLaLigne(view)).toEqual([
+        { nom: SUBVENTIONS.name, etat: "idle" },
+        { nom: VEILLE.name, etat: "done" },
+      ]),
+    );
+  });
+
+  test("un spécialiste qu'on n'a pas pu consulter n'a pas de tête sur la ligne", async () => {
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      SUBVENTIONS,
+      VEILLE,
+    ] as AgentProfile[]);
+    const view = dessiner(queryClient, () => (
+      <FilDuChef
+        depart={{
+          busy: false,
+          messages: [
+            ...consultationFinie([
+              rendue(SUBVENTIONS, "Deux dispositifs."),
+              refusee(
+                "Consultation refusée : Veille est en pause. Réponds sans lui et dis-le.",
+                "Veille est en pause : il n'a pas été consulté.",
+              ),
+            ]),
+            assistant("synthese", "Deux dispositifs ; Veille est en pause."),
+          ],
+        }}
+      />
+    ));
+    await view.findByText("Deux dispositifs ; Veille est en pause.");
+    await waitFor(() =>
+      expect(tetesDeLaLigne(view)).toEqual([
+        { nom: SUBVENTIONS.name, etat: "idle" },
+      ]),
+    );
+  });
+
   test("« Réflexion… » sous la tête qui réfléchit, la tête qui travaille pendant un outil, puis a fini", async () => {
     const queryClient = client();
     const demande = user("u1", "Ouvre les délibérations.");

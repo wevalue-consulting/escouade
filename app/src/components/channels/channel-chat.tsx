@@ -29,6 +29,7 @@ import {
   useServerQueue,
 } from "@/components/channels/composer/server-queue";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
+import { useConversationColleague } from "@/components/channels/conversation-avatar";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ProgressRow } from "@/components/channels/progress-row";
@@ -1137,15 +1138,6 @@ export function ChannelChat({
     joinCarries,
     messages: agent.messages,
   });
-  useEffect(() => {
-    onTurn?.({
-      channelId: channel.id,
-      working: turn.working,
-      thinking: turn.thinking,
-    });
-    return () =>
-      onTurn?.({ channelId: channel.id, working: false, thinking: false });
-  }, [onTurn, channel.id, turn.working, turn.thinking]);
   /*
    * Le tour vient de s'arrêter : une validation l'a peut-être arrêté. La boîte est relue tout de
    * suite, et la tête attend cette relecture pour dire « a fini » ou « attend votre validation »
@@ -1762,10 +1754,54 @@ export function ChannelChat({
     answerId: answered?.id ?? null,
     botSpokeSince: answered !== null && botLinesHeard > answered.heard,
   });
+  /*
+   * Escouade (#540) : ce que la conversation dit de son tour, à l'en-tête (`onTurn`) et à la tête de
+   * la réponse en cours, par le même calcul (`useConversationColleague`). Il lit la réponse de la
+   * personne à sa question : il est au travail, comme le dit la ligne sous le fil. Un tour arrêté
+   * sans réponse (`runError`) n'a rien fini.
+   */
+  const colleagueWorking = turn.working || readingAnswer;
+  const colleagueThinking = turn.thinking && !readingAnswer;
+  const colleagueStopped = runError !== null;
+  useEffect(() => {
+    onTurn?.({
+      channelId: channel.id,
+      working: colleagueWorking,
+      thinking: colleagueThinking,
+      // Dit seulement quand il s'est arrêté : un tour ordinaire garde la forme qu'il a toujours eue.
+      ...(colleagueStopped ? { stopped: true } : {}),
+    });
+    return () =>
+      onTurn?.({ channelId: channel.id, working: false, thinking: false });
+  }, [
+    onTurn,
+    channel.id,
+    colleagueWorking,
+    colleagueThinking,
+    colleagueStopped,
+  ]);
+  const colleagueState = useConversationColleague({
+    channelId: channel.id,
+    agentIds: channel.agentIds,
+    threadId: channel.threadId,
+    work: channel.work,
+    turn: {
+      channelId: channel.id,
+      working: colleagueWorking,
+      thinking: colleagueThinking,
+      stopped: colleagueStopped,
+    },
+  });
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
-  // Escouade (#540) : le même nom et la même tête que « lit votre réponse », dès le premier rendu.
-  const speaker = { id: runtimeAgentId, name: botName, avatarSeed: botSeed };
+  // Escouade (#540) : le même nom et la même tête que « lit votre réponse », dès le premier rendu,
+  // et le même état que la tête de l'en-tête.
+  const speaker = {
+    id: runtimeAgentId,
+    name: botName,
+    avatarSeed: botSeed,
+    state: colleagueState,
+  };
 
   const sayRef = useRef(say);
   sayRef.current = say;

@@ -15,6 +15,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   type AgentChannel,
@@ -341,7 +342,11 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 
+/** Escouade (#540) : ce que la conversation dit de son tour à la tête de l'en-tête. */
+let turns: ConversationTurn[] = [];
+
 function conversation() {
+  turns = [];
   queryClient.setQueryData<ChannelCache>(channelKeys.list(), {
     pages: [
       {
@@ -365,7 +370,11 @@ function conversation() {
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
         <BotsNavBadge />
-        <ChannelChat channel={channel} runtimeAgentId={BOT} />
+        <ChannelChat
+          channel={channel}
+          onTurn={(turn) => turns.push(turn)}
+          runtimeAgentId={BOT}
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -491,6 +500,8 @@ test("an answer the server carries on is read until the Bot says where it stands
   await waitFor(() => expect(answers).toMatchObject([{ response: "Chicago" }]));
   await view.findByText(/is reading your answer/);
   expect(runs).toHaveLength(0);
+  // Escouade (#540) : il lit la réponse, au travail, et la tête de l'en-tête le dit comme la ligne.
+  expect(turns.at(-1)).toMatchObject({ working: true, thinking: false });
 
   // The server could not pick it up: the Bot's line, announced, and the transcript unchanged.
   await act(async () => {
@@ -513,4 +524,5 @@ test("an answer the server carries on is read until the Bot says where it stands
   );
   expect(view.getByText("Chicago")).toBeTruthy();
   expect(runs).toHaveLength(0);
+  expect(turns.at(-1)?.working).toBe(false);
 });

@@ -18,20 +18,13 @@
  */
 
 import { answeredBy } from "@openbot/shared/handoff-markers";
-import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useContext } from "react";
+import type { ReactNode } from "react";
 import {
   ColleagueFace,
   type ColleagueState,
 } from "@/components/agents/colleague-face";
-import {
-  useColleagueState,
-  waitingIn,
-  waitingKeys,
-} from "@/lib/agents/colleague-state";
-import { approvalInboxOptions } from "@/lib/approvals";
 import { VOICE_CHAT_ACTIVITY } from "@/lib/voice/archive";
-import { queryClient } from "@/query-client";
+import { useConversationColleague } from "./conversation-avatar";
 import type { TranscriptItem } from "./tool-activity";
 
 /** La taille de la tête devant une réponse. */
@@ -43,6 +36,13 @@ export type TranscriptSpeaker = {
   name: string;
   /** La graine de sa tête ; son identifiant s'il n'en a pas. */
   avatarSeed: string;
+  /**
+   * Où il en est, tel que l'écran de la conversation le calcule pour la tête de l'en-tête
+   * (`useConversationColleague`) : son tour, mais aussi un relais ou une tâche programmée dont il
+   * attend la réponse, et la réponse de la personne qu'il lit. Absent quand la conversation n'existe
+   * pas encore : le fil le calcule alors de son propre tour, par le même calcul.
+   */
+  state?: ColleagueState;
 };
 
 /**
@@ -82,47 +82,63 @@ export function SpeakerHeader({
   );
 }
 
-/**
- * La tête de la réponse en cours, ou de la dernière : elle suit le tour de la conversation.
- *
- * - une validation l'attend : la boîte, lue dans le cache sans être relue d'ici (l'annonce et
- *   l'en-tête la relisent), dit une demande pour lui dans ce fil ;
- * - le tour est en cours (`busy`) : il travaille quand un appel d'outil attend son résultat
- *   (`toolOpen`), et réfléchit sinon ;
- * - le tour vient de finir : « a fini » pendant 30 secondes, une fois la boîte relue sans carte pour
- *   lui, puis au repos. Pas pour un tour qui s'est arrêté sans réponse (`stopped`) : il n'a rien
- *   fini.
- *
- * Les mêmes règles que la tête de l'en-tête (`ConversationAvatar`), par le même calcul.
- */
-export function LiveSpeaker({
-  speaker,
-  busy,
-  toolOpen,
-  threadId,
-  stopped = false,
-}: {
+type LiveSpeakerProps = {
   speaker: TranscriptSpeaker;
   busy: boolean;
   toolOpen: boolean;
   threadId?: string | undefined;
   stopped?: boolean;
-}) {
-  const keys = useQuery(
-    { ...approvalInboxOptions(), enabled: false, select: waitingKeys },
-    useContext(QueryClientContext) ?? queryClient,
-  ).data;
-  const state = useColleagueState({
-    waiting:
-      threadId !== undefined && waitingIn(keys ?? [], threadId, [speaker.id]),
-    working: busy,
-    thinking: !toolOpen,
+};
+
+/**
+ * La tête de la réponse en cours, ou de la dernière : elle suit le collègue IA de la conversation,
+ * comme la tête de l'en-tête et par le même calcul (`useConversationColleague`) :
+ *
+ * - une validation l'attend dans ce fil : il attend ;
+ * - son tour est en cours : il travaille quand un appel d'outil attend son résultat, et réfléchit
+ *   sinon ; un relais ou une tâche programmée dont il attend la réponse, ou la réponse de la
+ *   personne qu'il lit : il travaille aussi ;
+ * - le travail vient de finir : « a fini » pendant 30 secondes, une fois la boîte relue sans carte
+ *   pour lui, puis au repos. Pas pour un tour qui s'est arrêté sans réponse : il n'a rien fini.
+ *
+ * L'écran de la conversation donne l'état (`speaker.state`). Sans lui, une conversation qui n'existe
+ * pas encore, le fil le calcule de son propre tour (`busy`, `toolOpen`, `stopped`).
+ */
+export function LiveSpeaker(props: LiveSpeakerProps) {
+  const { speaker } = props;
+  if (speaker.state === undefined) return <OwnTurnSpeaker {...props} />;
+  return (
+    <SpeakerHeader
+      name={speaker.name}
+      seed={speaker.avatarSeed}
+      state={speaker.state}
+    />
+  );
+}
+
+/** La tête d'un fil dont l'écran ne dit pas l'état : celui de son propre tour, même calcul. */
+function OwnTurnSpeaker({
+  speaker,
+  busy,
+  toolOpen,
+  threadId,
+  stopped = false,
+}: LiveSpeakerProps) {
+  const state = useConversationColleague({
+    agentIds: [speaker.id],
+    threadId,
+    turn: {
+      channelId: "",
+      working: busy,
+      thinking: busy && !toolOpen,
+      stopped,
+    },
   });
   return (
     <SpeakerHeader
       name={speaker.name}
       seed={speaker.avatarSeed}
-      state={stopped && state === "done" ? "idle" : state}
+      state={state}
     />
   );
 }
