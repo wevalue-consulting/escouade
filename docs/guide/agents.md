@@ -145,14 +145,15 @@ Sa tête vous dit où il en est, dans la conversation comme dans la liste des co
 de la réponse en cours, elle suit le tour : elle réfléchit, travaille pendant une action, attend
 votre validation, puis a fini ; celles des réponses d'avant sont au repos. Elle dit la même chose
 que sa tête dans l'en-tête de la conversation : elle travaille aussi pendant qu'un autre collègue IA
-lui répond, qu'une tâche programmée tourne, ou qu'il lit votre réponse à sa question, comme la ligne
-sous la conversation. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une erreur,
-n'a rien fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un relais ou
-une tâche programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule une réponse
-terminée a fini : une réponse en échec n'a rien fini ; une question qu'il vous pose n'est pas une
-validation, et sa tête reste au repos pendant qu'il attend votre réponse ; l'accès à votre compte
-qu'il vous demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa
-tête, le dit par sa forme :
+lui répond ou qu'une tâche programmée tourne, comme la ligne sous la conversation. Pendant qu'il lit
+votre réponse à sa question, c'est cette ligne qui porte sa tête au travail, avec celle de
+l'en-tête. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une erreur, n'a rien
+fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un relais ou une tâche
+programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule une réponse terminée a
+fini : une réponse en échec n'a rien fini ; une question qu'il vous pose n'est pas une validation,
+et sa tête reste au repos pendant qu'il attend votre réponse ; l'accès à votre compte qu'il vous
+demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa tête, le dit
+par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
 - un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
@@ -644,12 +645,13 @@ d'elle ? » :
    proposée qui reste à faire.
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
-les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée, elle
-dit qui a été consulté : « Consulté Subventions et Courrier ». La ligne porte aussi la tête de
+les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée,
+elle dit qui a été consulté : « Consulté Subventions et Courrier ». La ligne porte aussi la tête de
 chaque spécialiste consulté, trois au plus : elle travaille tant qu'il travaille, puis a fini
-pendant 30 secondes quand sa réponse arrive sous vos yeux. En échec, ou rouverte plus tard, la
-consultation montre sa tête au repos ; un spécialiste qui n'a pas pu être consulté (un refus) n'a
-pas de tête sur la ligne (#540).
+pendant 30 secondes quand sa réponse arrive sous vos yeux. En échec, arrêtée avant sa réponse (par
+**Arrêter le collègue IA** ou sur une erreur), ou rouverte plus tard, la consultation montre sa tête
+au repos ; un spécialiste qui n'a pas pu être consulté (un refus) n'a pas de tête sur la ligne
+(#540).
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
 question qui lui a été envoyée et où en est la consultation : **En cours**, **Réponse

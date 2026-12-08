@@ -917,6 +917,7 @@ function IconStack({ kinds }: { kinds: StepKind[] }) {
     <span aria-hidden className="flex items-center">
       {kinds.map((kind, index) => (
         <span
+          data-kind={kind}
           key={kind}
           style={{ zIndex: kinds.length - index }}
           className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${

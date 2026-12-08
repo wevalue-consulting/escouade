@@ -160,8 +160,11 @@ beforeAll(() => {
           messages: groupe,
         });
       if (path === "/api/approvals") {
-        if (boiteLente)
-          await new Promise((resolve) => setTimeout(resolve, 150));
+        // Jamais dans la même milliseconde que la demande : la tête compare l'heure de la lecture
+        // à celle du passage à `waiting`, ou de la fin du travail, strictement.
+        await new Promise((resolve) =>
+          setTimeout(resolve, boiteLente ? 150 : 5),
+        );
         return Response.json(boite);
       }
       if (path.startsWith("/api/channels"))
@@ -472,6 +475,29 @@ describe("en tête-à-tête, chaque réponse dit qui répond", () => {
   });
 });
 
+describe("la tête du tour en cours ne lit que ce tour", () => {
+  test("un appel resté sans réponse dans un tour d'avant ne fait pas travailler la tête", async () => {
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: true,
+          messages: [
+            user("u1", "Ouvre les délibérations."),
+            appel("c0"),
+            assistant("a1", "La page ne répond pas."),
+            user("u2", "Et celle du 10 mars ?"),
+          ],
+        }}
+      />
+    ));
+    const reflexion = await view.findByText("Réflexion…");
+    const enCours = (
+      reflexion.closest('[data-slot="thinking"]') as HTMLElement
+    ).querySelector('[data-slot="speaker"]') as HTMLElement;
+    expect(enCours.getAttribute("data-speaker-state")).toBe("thinking");
+  });
+});
+
 const ligne = (
   id: string,
   agentId: string | null,
@@ -585,11 +611,13 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     await waitFor(() =>
       expect(view.container.querySelector(".tool-line-running")).toBeNull(),
     );
-    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
-    expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle");
+    // La boîte relue après le passage (Rédaction dit alors attendre sa validation) : les deux
+    // questions de ce groupe laissent leurs têtes au repos.
     await waitFor(() =>
       expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("waiting"),
     );
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
+    expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle");
   });
 
   test("une ligne en échec n'a rien fini ; une demande d'accès, ligne à part, est au repos", async () => {
@@ -733,6 +761,8 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     await waitFor(() =>
       expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("thinking"),
     );
+    // En file, Subventions réfléchit déjà, comme une ligne en cours.
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("thinking");
     groupe = groupe.map((one) =>
       one.agentId === VEILLE.id
         ? { ...one, status: "completed" as const, text: "Rien de neuf." }
@@ -1073,6 +1103,32 @@ describe("la tête montre la réflexion et la consultation", () => {
     );
   });
 
+  test("une consultation arrêtée avant sa réponse : ses spécialistes n'ont rien fini", async () => {
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      SUBVENTIONS,
+      VEILLE,
+    ] as AgentProfile[]);
+    const view = dessiner(queryClient, () => (
+      <FilDuChef depart={{ busy: true, messages: consultation() }} />
+    ));
+    await waitFor(() =>
+      expect(tetesDeLaLigne(view).map((one) => one.etat)).toEqual([
+        "working",
+        "working",
+      ]),
+    );
+
+    // Le tour s'arrête (Arrêter, ou une panne) avant que les consultations rendent quoi que ce soit.
+    act(() => changer({ busy: false, messages: consultation() }));
+    await waitFor(() =>
+      expect(tetesDeLaLigne(view)).toEqual([
+        { nom: SUBVENTIONS.name, etat: "idle" },
+        { nom: VEILLE.name, etat: "idle" },
+      ]),
+    );
+  });
+
   test("un spécialiste qu'on n'a pas pu consulter n'a pas de tête sur la ligne", async () => {
     const queryClient = client();
     queryClient.setQueryData(agentKeys.list(false), [
@@ -1136,7 +1192,15 @@ describe("la tête montre la réflexion et la consultation", () => {
     expect(view.queryByText("Réflexion…")).toBeNull();
 
     // La réponse est là et le tour fini : la tête attend la relecture de la boîte des validations,
-    // puis, sans carte pour lui, elle a fini.
+    // puis, sans carte pour lui, elle a fini. Les lectures parties pendant le tour sont revenues :
+    // sur la page, la fin du tour relance la sienne et annule celles qui couraient encore
+    // (`invalidateQueries` dans `channel-chat.tsx`). Celle de la fin prend le temps d'un réseau lent.
+    await waitFor(() =>
+      expect(
+        queryClient.isFetching({ queryKey: approvalInboxOptions().queryKey }),
+      ).toBe(0),
+    );
+    boiteLente = true;
     act(() =>
       changer({
         busy: false,
@@ -1199,6 +1263,8 @@ describe("la tête montre la réflexion et la consultation", () => {
         cachee: true,
       })),
     );
+    // Les têtes prennent la place de l'icône des sous-tâches, quand toutes en sont.
+    expect(enCours.querySelector('[data-kind="subtask"]')).toBeNull();
 
     // Les deux ont rendu leur réponse sous les yeux de la personne : leurs têtes ont fini.
     act(() =>

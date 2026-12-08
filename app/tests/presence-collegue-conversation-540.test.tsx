@@ -75,6 +75,14 @@ let arrets: string[] = [];
 let ouvert = false;
 
 /**
+ * Le temps d'un aller-retour au serveur. La tête ne dit « a fini » qu'après une relecture de la boîte
+ * strictement plus tardive que la fin du travail (`nextMemory`) : une lecture finie dans la même
+ * milliseconde a pu partir avant. Servie sans délai, la relecture de la fin du tour tombait parfois
+ * dans cette milliseconde, et la tête attendait `SETTLE_MS` (12 s) au travail.
+ */
+const reseau = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+/**
  * Le tour que le serveur déroule : Rédaction ouvre les délibérations, puis le modèle tombe en panne,
  * ou la personne l'arrête.
  */
@@ -171,7 +179,8 @@ beforeAll(() => {
       const request = () =>
         input instanceof Request ? input : new Request(url, init);
       const method = request().method.toUpperCase();
-      if (url.pathname === "/api/approvals")
+      if (url.pathname === "/api/approvals") {
+        await reseau();
         return NativeResponse.json({
           enabled: true,
           requests: [],
@@ -179,6 +188,7 @@ beforeAll(() => {
           teamRules: [],
           questions: [],
         });
+      }
       if (url.pathname === "/api/agents")
         return NativeResponse.json({
           agents: [
@@ -396,4 +406,45 @@ test("un tour que la personne arrête n'a rien fini : la tête de la réponse et
   await waitFor(() => expect(enTete()).not.toBe("working"));
   expect(reponse()).toBe("idle");
   expect(enTete()).toBe("idle");
+});
+
+test("deux tours arrêtés de suite : ni l'un ni l'autre n'a fini", async () => {
+  mode = "sse";
+  const { view, enTete } = ouvrir();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  /** La tête devant la réponse en cours : la dernière du fil. Celles d'avant sont au repos. */
+  const reponse = () => {
+    const speakers = [
+      ...view.container.querySelectorAll('[data-slot="speaker"]'),
+    ];
+    for (const avant of speakers.slice(0, -1))
+      expect(avant.getAttribute("data-speaker-state")).toBe("idle");
+    return speakers.at(-1)?.getAttribute("data-speaker-state");
+  };
+  for (const demande of ["Ouvre les délibérations.", "Ouvre celles de mars."]) {
+    ouvert = false;
+    await user.type(
+      await view.findByRole("textbox", { name: "Message" }),
+      demande,
+    );
+    await user.click(view.getByRole("button", { name: "Envoyer le message" }));
+    await waitFor(() => expect(ouvert).toBe(true));
+    await waitFor(() => expect(reponse()).toBe("thinking"));
+
+    // La personne l'arrête après une étape, une fois, puis encore au tour suivant : le second
+    // arrêt n'est pas pris pour la fin d'un travail repris après le premier.
+    await user.click(
+      await view.findByRole("button", { name: "Arrêter le collègue IA" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.queryByRole("button", { name: "Arrêter le collègue IA" }),
+      ).toBeNull(),
+    );
+    await waitFor(() => expect(reponse()).not.toBe("working"));
+    await waitFor(() => expect(enTete()).not.toBe("working"));
+    expect(reponse()).toBe("idle");
+    expect(enTete()).toBe("idle");
+  }
+  expect(arrets).toEqual([channel.threadId, channel.threadId]);
 });
