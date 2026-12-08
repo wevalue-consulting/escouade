@@ -48,8 +48,8 @@ describe("l'annuaire Entra", () => {
       }),
     ).toBe("contoso.onmicrosoft.com");
     expect(
-      microsoftDirectory({ MICROSOFT_365_TENANT_ID: "ministere.exemple.fr" }),
-    ).toBe("ministere.exemple.fr");
+      microsoftDirectory({ MICROSOFT_365_TENANT_ID: "ministere.gouv.fr" }),
+    ).toBe("ministere.gouv.fr");
   });
 
   test("les annuaires génériques et les valeurs douteuses sont refusés", () => {
