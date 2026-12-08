@@ -167,6 +167,10 @@ function memoryStore() {
           })),
       };
     },
+    // Escouade (#631) : l'édition personnelle n'a pas de services, rien n'est retenu.
+    async skillsWithheldFrom() {
+      return new Set<string>();
+    },
   };
   const deps: PersonalDefaultsDeps = {
     tools: async () => [],

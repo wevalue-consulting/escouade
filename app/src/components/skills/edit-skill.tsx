@@ -68,6 +68,24 @@ export function EditSkill({ slug }: { slug: string }) {
     );
   }
 
+  if (skill.instructionsWithheld) {
+    return (
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
+        {/*
+         * Escouade (#631) : la même garde que la page de la compétence (`manage/skill-page.tsx`).
+         * Sur une instance à services, les consignes d'une compétence qu'une autre personne a écrite
+         * arrivent vides. Un formulaire les montrerait vides, et l'enregistrer les effacerait.
+         */}
+        <p className="text-muted-foreground text-sm">
+          {t(
+            "Une autre personne a écrit cette compétence, et vous ne voyez pas ses consignes : elle ne se modifie pas ici.",
+            "Another person wrote this skill, and you can't see its instructions, so it can't be edited here.",
+          )}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
       <header>

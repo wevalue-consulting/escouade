@@ -115,13 +115,14 @@ export function AgentProfile({
       </section>
 
       <div className="flex flex-col gap-2">
+        {/* Escouade (#505, #540) : l'accueil d'un nouveau sujet ; le premier envoi le crée. */}
         <Button
           className="w-full text-sm!"
           onClick={() =>
             void navigate({ search: { agent: agentId }, to: "/channel/new" })
           }
         >
-          {t("Nouvelle conversation", "New conversation")}
+          {t("Nouveau sujet", "New topic")}
         </Button>
         <Button
           className="w-full text-sm!"

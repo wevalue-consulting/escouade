@@ -33,6 +33,9 @@ import {
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
+/** Escouade (#540) : la taille de la tête d'un spécialiste consulté, sur ses lignes. */
+export const CONSULTED_FACE = 20;
+
 /**
  * A piece of work a Bot gave to a subagent, as one step of the line its turn's work folds into.
  *
@@ -208,7 +211,7 @@ export type EtatDeConsultation =
   | "en-echec"
   | "refusee";
 
-function etatDeLaConsultation(
+export function etatDeLaConsultation(
   step: StepDetails,
   running: boolean,
 ): EtatDeConsultation {
@@ -252,7 +255,10 @@ function useCollegueConsulte(id: string, acces: boolean) {
   return { profil, accessible };
 }
 
-/** Escouade (#127) : la tête du collègue consulté. Son nom est écrit à côté : la tête ne le redit pas. */
+/**
+ * Escouade (#127) : la tête du collègue consulté. Son nom est écrit à côté : la tête ne le redit pas.
+ * Escouade (#540) : 20 px, comme sur la ligne repliée de la consultation (`TeteConsultee`).
+ */
 function TeteDuConsulte({
   id,
   nom,
@@ -267,8 +273,8 @@ function TeteDuConsulte({
     <span aria-hidden="true" className="contents">
       <BotOrb
         name={nom}
-        seed={profil?.avatarSeed ?? id}
-        size={18}
+        seed={profil?.avatarSeed || id}
+        size={CONSULTED_FACE}
         state={running ? "working" : "idle"}
       />
     </span>

@@ -19,7 +19,10 @@
  * les limites de la carte dites à la même source par la carte et par le refus (#485, mutants 91 et
  * suivants), jugé sur le candidat de la porte et sur ce qui partirait, étiquette de version comprise,
  * car la carte la montre et la relit en base dans l'ordre de `jsonb` (revue de la PR 748, mutants
- * 106 et suivants).
+ * 106 et suivants) ; enfin, par l'ordinateur, une frappe qui cache un secret refusée à la frappe,
+ * avant la touche ou le clic qui l'enverrait sans la porter, et, sans conversation, la route directe
+ * qui passe à la porte le texte et `submit`, et y rend un refus comme un refus (#721, mutants 110 et
+ * suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -53,6 +56,8 @@ const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
 const SEND_CARD_SUITE = "server/tests/carte-envoi-secret.test.ts";
 const COMPUTER_SEND_SUITE = "server/tests/ordinateur-envoi-secret.test.ts";
+const NO_CONVERSATION_SUITE =
+  "server/tests/ordinateur-envoi-sans-conversation.integration.test.ts";
 const SEND_WHOLE_SUITE = "server/tests/carte-envoi-entiere.test.ts";
 const BROKERED_SUITE =
   "server/tests/brokered-multiple-accounts.integration.test.ts";
@@ -73,6 +78,7 @@ const NEEDS_DATABASE = new Set([
   TASK_APPS_SUITE,
   GROUP_SUITE,
   BROKERED_SUITE,
+  NO_CONVERSATION_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -85,6 +91,7 @@ const SHARE = "server/src/proactive/private-share.ts";
 const CALLS = "server/src/plugins/plugin-store/calls.ts";
 const TYPES = "server/src/approvals/types.ts";
 const GATEWAY = "server/src/computer/gateway.ts";
+const COMPUTER_ROUTES = "server/src/computer/routes.ts";
 const CARD_LIMITS_FILE = "shared/approval-card-limits.ts";
 const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
@@ -800,15 +807,15 @@ const MUTANTS: MutantDeVigilance[] = [
     group: "refus",
     file: GATEWAY,
     from: "      hidesSecret(gateCandidate.args)\n",
-    to: "      hidesSecret({ ...subject, signal: undefined })\n",
+    to: "      hidesSecret({ ...subject, text: undefined, signal: undefined })\n",
     suites: [COMPUTER_SEND_SUITE],
   },
   {
     name: "le refus d'un envoi par l'ordinateur classe l'action sans le champ visé que la porte lit",
     group: "refus",
     file: GATEWAY,
-    from: "      recognizedSend(gateCandidate) &&\n      hidesSecret(gateCandidate.args)\n",
-    to: "      recognizedSend({ ...gateCandidate, target: undefined }) &&\n      hidesSecret(gateCandidate.args)\n",
+    from: "        recognizedSend(gateCandidate) !== undefined) &&\n      hidesSecret(gateCandidate.args)\n",
+    to: "        recognizedSend({ ...gateCandidate, target: undefined }) !== undefined) &&\n      hidesSecret(gateCandidate.args)\n",
     suites: [COMPUTER_SEND_SUITE],
   },
   {
@@ -988,6 +995,39 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "      recognizedSend(gateCandidate) &&\n      !shownWholeOnSendCard(gateCandidate.args)\n",
     to: "      recognizedSend({ ...gateCandidate, target: undefined }) &&\n      !shownWholeOnSendCard(gateCandidate.args)\n",
     suites: [COMPUTER_SEND_SUITE],
+  },
+  // Les envois par l'ordinateur que la porte ne reconnaissait pas (#721, suite de #482).
+  {
+    name: "une frappe qui cache un secret, hors d'un envoi reconnu, est tapée quand même : Entrée seule ou un clic l'enverra",
+    group: "refus",
+    file: GATEWAY,
+    from: '      (toolName === "computer_type" ||\n',
+    to: "      (false ||\n",
+    suites: [COMPUTER_SEND_SUITE],
+  },
+  {
+    name: "sans conversation, la porte ne reçoit plus le texte tapé : la route directe tape le secret",
+    group: "refus",
+    file: GATEWAY,
+    from: "          text: input.text,\n",
+    to: "",
+    suites: [COMPUTER_SEND_SUITE, NO_CONVERSATION_SUITE],
+  },
+  {
+    name: "sans conversation, la porte ne sait plus qu'Entrée suit la frappe : l'envoi n'y est pas reconnu et part selon les règles seules",
+    group: "refus",
+    file: GATEWAY,
+    from: "          ...(input.submit ? { submit: true as const } : {}),\n",
+    to: "",
+    suites: [COMPUTER_SEND_SUITE, NO_CONVERSATION_SUITE],
+  },
+  {
+    name: "un refus de la porte sur la route directe de l'ordinateur redevient une panne",
+    group: "refus",
+    file: COMPUTER_ROUTES,
+    from: "  if (error instanceof ApprovalRefusedError) return 403;\n",
+    to: "",
+    suites: [COMPUTER_SEND_SUITE, NO_CONVERSATION_SUITE],
   },
 ];
 

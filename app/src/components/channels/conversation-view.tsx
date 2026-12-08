@@ -32,6 +32,7 @@ import {
 } from "@/components/channels/composer/offline-outbox";
 import type { ServerQueue } from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
+import type { TranscriptSpeaker } from "@/components/channels/speaker";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
@@ -67,6 +68,7 @@ export function ConversationView({
   initialValue,
   botOnScreen,
   serverQueue,
+  speaker,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -169,6 +171,11 @@ export function ConversationView({
    * serveur, et cet onglet le prend à la fin de chaque tour. Voir `composer/server-queue.ts`.
    */
   serverQueue?: ServerQueue;
+  /**
+   * Escouade (#540) : le collègue IA de cette conversation en tête-à-tête, dont la tête et le nom
+   * sont devant chacune de ses réponses. Voir `ChatTranscript`.
+   */
+  speaker?: TranscriptSpeaker;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -755,6 +762,7 @@ export function ConversationView({
             {...(stopped ? { stopped } : {})}
             {...(retry ? { onRetry: retry } : {})}
             working={working}
+            {...(speaker ? { speaker } : {})}
           />
         </BotOnScreen>
       </div>

@@ -1,7 +1,7 @@
 import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import {
   QuestionNotice,
@@ -10,21 +10,23 @@ import {
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
   MessageContent,
+  MessageFooter,
   MessageHeader,
   Message as MessageRow,
 } from "@/components/ui/message";
+import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import {
-  type ApprovalInboxData,
-  answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
-} from "@/lib/approvals";
+import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
+  answerGroupQuestionMutationOptions,
   type GroupMessage,
-  groupKeys,
   groupQueryOptions,
+  groupWorking,
+  type OutgoingGroupLine,
   sendGroupMessageMutationOptions,
+  useOutgoingGroupLines,
+  waitingForTurn,
 } from "@/lib/groups";
 import { t } from "@/lib/i18n";
 import {
@@ -35,8 +37,9 @@ import {
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
-import { ChannelAvatar } from "./avatar";
 import { Composer, toAgentOptions } from "./composer";
+import { OfflineNotice, waitingForNetwork } from "./offline-notice";
+import { SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
 /**
@@ -51,6 +54,17 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * The question waits above the composer, and what the person sends while it does is their answer,
  * unless they address another Bot. The server puts the answer in the transcript and runs the Bot
  * that asked on it (`approvals/questions.ts`).
+ *
+ * Escouade (#556) : HORS LIGNE, COMME DANS UNE CONVERSATION AVEC UN SEUL COLLÈGUE IA. Le bandeau
+ * hors ligne est au-dessus de la zone de saisie (`OfflineNotice`). Ce que la personne envoie, message
+ * ou réponse, est dessiné au bas de la conversation tant qu'il n'y est pas, pâli et marqué « En
+ * attente du réseau » tant qu'il attend le réseau. L'envoi lui-même attend le réseau dans TanStack
+ * Query et part une fois à son retour (`sendGroupMessageMutationOptions`).
+ *
+ * Escouade (#425) : ÉCRIRE PENDANT QU'UN COLLÈGUE IA TRAVAILLE. L'envoi n'est plus retenu pendant un
+ * tour. Le message part au serveur, qui met son tour en file, et il reste pâli, marqué « En
+ * attente », jusqu'à ce que son tour commence (`waitingForTurn`). Écrit hors ligne, il attend
+ * d'abord le réseau (« En attente du réseau »), puis son tour.
  */
 export function GroupChat({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
@@ -63,8 +77,18 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const bots = group.data?.bots ?? [];
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const messages = group.data?.messages ?? [];
-  const working = messages.some(
-    (message) => message.status === "running" || message.status === "queued",
+  const working = groupWorking(messages);
+  // Escouade (#425) : les messages qu'aucun tour n'a encore lus, pendant qu'un collègue IA travaille.
+  const queued = waitingForTurn(messages);
+  /*
+   * Escouade (#556) : ce que la personne a envoyé et qui n'est pas encore dans la conversation, y
+   * compris depuis une vue de ce groupe fermée depuis. Une ligne arrivée n'est plus dessinée en
+   * attente : la conversation est relue avant que l'envoi ne se termine, et l'une peut se voir une
+   * fois avant que l'autre ne s'efface.
+   */
+  const sending = useOutgoingGroupLines(channelId);
+  const outgoing = sending.filter(
+    (line) => !messages.some((message) => message.id === line.id),
   );
 
   const inbox = useQuery(approvalInboxOptions());
@@ -74,13 +98,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const asker = useQuery(agentListQueryOptions()).data?.find(
     (bot) => bot.id === askerId,
   );
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const answer = useMutation(
+    answerGroupQuestionMutationOptions(queryClient, channelId),
+  );
+  // Settled once the group has been read again: the answer is in the transcript, and the Bot's turn
+  // on it is queued.
   const answerTo = async (text: string, asked: WaitingQuestion) => {
     await answer.mutateAsync({ id: asked.id, response: text });
-    // The answer is in the transcript now, and the Bot's turn on it is queued.
-    await queryClient.invalidateQueries({
-      queryKey: groupKeys.detail(channelId),
-    });
   };
   /*
    * The inbox is read every 10 s, and a Bot that asks ends its turn on the question. Read again the
@@ -94,6 +118,21 @@ export function GroupChat({ channelId }: { channelId: string }) {
       });
     wasWorking.current = working;
   }, [working, queryClient]);
+  /*
+   * Escouade (#540) : et dès qu'une ligne passe à `waiting`, même si un autre collègue IA travaille
+   * ensuite. Ce qu'elle attend (une question, une validation) est dans la boîte : sa tête le lit
+   * (`GroupSpeaker`), et la question arrive au-dessus de la saisie sans attendre la fin du groupe.
+   */
+  const enAttente = waitingLines(messages).join("\n");
+  const attentesVues = useRef(enAttente);
+  useEffect(() => {
+    const avant = attentesVues.current.split("\n");
+    attentesVues.current = enAttente;
+    if (enAttente.split("\n").some((id) => id !== "" && !avant.includes(id)))
+      void queryClient.invalidateQueries({
+        queryKey: approvalInboxOptions().queryKey,
+      });
+  }, [enAttente, queryClient]);
 
   /*
    * LAND AT THE BOTTOM BEFORE THE FIRST PAINT, THEN FOLLOW ONLY A READER WHO IS STILL THERE.
@@ -108,11 +147,14 @@ export function GroupChat({ channelId }: { channelId: string }) {
   // Once per mount, which is once per channel: the route keys `GroupChat` on its channel id.
   const landed = useRef(false);
   const newest = messages.at(-1);
-  const newestIsMine = newest !== undefined && newest.ownerUserId === me?.id;
-  const lastKey = `${messages.length}:${newest?.status ?? ""}`;
+  // Escouade (#556) : une ligne en attente est la dernière, et c'est celle de la personne.
+  const newestIsMine =
+    outgoing.length > 0 ||
+    (newest !== undefined && newest.ownerUserId === me?.id);
+  const lastKey = `${messages.length}:${newest?.status ?? ""}:${outgoing.length}`;
   useLayoutEffect(() => {
     const element = viewportRef.current;
-    if (element === null || lastKey === "0:") return;
+    if (element === null || lastKey === "0::0") return;
     if (
       shouldFollowGroup({
         landed: landed.current,
@@ -169,7 +211,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
               {t("Groupe en lecture seule.", "Read-only group.")}
             </p>
           ) : null}
-          {messages.length === 0 && !readOnly ? (
+          {messages.length === 0 && outgoing.length === 0 && !readOnly ? (
             <p className="text-sm text-muted-foreground">
               {t(
                 `Écrivez à ${bots.map((bot) => bot.name).join(" et ")}. Chaque collègue IA répond à son tour ; commencez par @Nom pour ne vous adresser qu'à un seul.`,
@@ -199,8 +241,12 @@ export function GroupChat({ channelId }: { channelId: string }) {
                   : undefined
               }
               mine={message.ownerUserId === me?.id}
+              queued={queued.has(message.id)}
               readOnly={readOnly}
             />
+          ))}
+          {outgoing.map((line) => (
+            <OutgoingLine key={line.id} line={line} queued={working} />
           ))}
         </div>
       </div>
@@ -217,6 +263,20 @@ export function GroupChat({ channelId }: { channelId: string }) {
               {answer.error.message}
             </p>
           ) : null}
+          {/* Escouade (#556) : le bandeau d'une conversation avec un collègue IA, au même endroit. */}
+          <OfflineNotice />
+          {/*
+           * Les lignes de la conversation seulement, pas l'envoi en cours : une ligne y est quand le
+           * serveur a pris le message. Refusé, il n'est jamais annoncé en attente.
+           */}
+          <QueuedAnnouncer
+            ids={messages
+              .filter(
+                (message) =>
+                  queued.has(message.id) && message.ownerUserId === me?.id,
+              )
+              .map((message) => message.id)}
+          />
           {/* The same drawer a conversation with one Bot draws its question in. */}
           {question ? (
             <div
@@ -241,7 +301,16 @@ export function GroupChat({ channelId }: { channelId: string }) {
             commands={[]}
             compact
             disabled={bots.length === 0}
-            pending={send.isPending || answer.isPending || working}
+            /*
+             * Escouade (#556) : `sending`, et non l'envoi de cette vue seule. Un message parti d'une
+             * vue de ce groupe fermée depuis, qui attend le réseau, retient aussi l'envoi suivant,
+             * comme un envoi en cours l'a toujours fait : une personne qui réécrit le même message
+             * en revenant ne l'envoie pas deux fois.
+             *
+             * Escouade (#425) : plus `working`. Un collègue IA qui travaille ne retient plus l'envoi :
+             * le serveur met le tour du message en file, et le message s'affiche « En attente ».
+             */
+            pending={sending.length > 0}
             autoFocus
             onSubmit={async (draft) => {
               if (!draft.text) return;
@@ -262,6 +331,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
   );
 }
 
+/** Escouade (#540) : les lignes de collègues IA qui attendent, dans l'ordre de la conversation. */
+export function waitingLines(messages: readonly GroupMessage[]): string[] {
+  return messages
+    .filter((message) => message.agentId && message.status === "waiting")
+    .map((message) => message.id);
+}
+
 /**
  * The newest open question a Bot asked in this group, from an inbox read. Each Bot here asks from a
  * thread of its own, so it is found by the conversation, not by a thread.
@@ -279,12 +355,15 @@ function GroupLine({
   name,
   answeredBy,
   mine,
+  queued,
   readOnly,
 }: {
   message: GroupMessage;
   name: string;
   answeredBy?: string;
   mine: boolean;
+  /** Escouade (#425) : un message de personne qu'aucun tour n'a encore lu. */
+  queued: boolean;
   readOnly: boolean;
 }) {
   if (message.agentId === null)
@@ -296,26 +375,52 @@ function GroupLine({
               {name}
             </MessageHeader>
           )}
-          <Bubble align={mine ? "end" : "start"} variant="secondary">
+          {/*
+           * Escouade (#425) : en attente, comme le message en attente d'une conversation avec un
+           * collègue IA (`Queued`, `chat-transcript.tsx`) : pâli, et marqué dessous. Le mot est
+           * écrit, pas seulement la couleur. Chaque membre le voit, car c'est l'état du message dans
+           * la conversation partagée ; seule la personne qui l'a écrit l'entend annoncer
+           * (`QueuedAnnouncer`).
+           */}
+          <Bubble
+            align={mine ? "end" : "start"}
+            className={queued ? "opacity-60" : undefined}
+            variant="secondary"
+          >
             <BubbleContent className="conversation-person-message">
               <span className="whitespace-pre-wrap">{message.text}</span>
             </BubbleContent>
           </Bubble>
+          {queued ? (
+            <MessageFooter>
+              <span>{queuedLabel()}</span>
+            </MessageFooter>
+          ) : null}
         </MessageContent>
       </MessageRow>
     );
+  /*
+   * Escouade (#540) : sa tête (28 px) et son nom sur une ligne au-dessus de sa réponse, comme en
+   * tête-à-tête, et non plus dans une colonne à gauche. La tête suit sa ligne : elle réfléchit tant
+   * qu'il répond, attend une validation, puis a fini.
+   */
   return (
     <MessageRow align="start" data-speaker={message.agentId}>
-      <div className="shrink-0 pt-0.5">
-        <ChannelAvatar participantIds={[message.agentId]} size={24} />
-      </div>
       <MessageContent>
-        <MessageHeader className="text-xs font-medium text-muted-foreground">
-          {name}
-          {answeredBy
-            ? t(` · réponse ${de(answeredBy)}`, ` · answer from ${answeredBy}`)
-            : null}
-        </MessageHeader>
+        <GroupSpeaker
+          agentId={message.agentId}
+          channelId={message.channelId}
+          detail={
+            answeredBy
+              ? t(
+                  ` · réponse ${de(answeredBy)}`,
+                  ` · answer from ${answeredBy}`,
+                )
+              : undefined
+          }
+          name={name}
+          status={message.status}
+        />
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
           <p
@@ -388,6 +493,217 @@ function GroupLine({
         )}
       </MessageContent>
     </MessageRow>
+  );
+}
+
+/**
+ * Escouade (#540) : la tête et le nom d'un collègue IA au-dessus de sa ligne, dans un groupe.
+ *
+ * Sa tête suit le statut de sa ligne : en file ou en cours, il réfléchit, comme le dit « Réflexion »
+ * dessous (le groupe ne montre pas ses appels d'outil) ; il attend une validation quand sa ligne
+ * attend ; il a fini pendant 30 secondes quand elle s'achève sous vos yeux, puis il est au repos.
+ * Une ligne en échec n'a rien fini. Le statut de la ligne dit déjà s'il attend : la boîte n'est pas
+ * attendue (`inbox: false`). La graine de sa tête vient de la liste de la personne, comme dans la
+ * barre latérale ; son identifiant s'il n'y est pas.
+ *
+ * Une ligne `waiting` peut aussi attendre une réponse à sa question, qui n'est pas une validation
+ * (spec 07, comme `waitingKeys`) : sa tête ne dit pas « attend votre validation » quand la boîte a
+ * une question de lui dans ce groupe (celui qui la pose, comme pour la question au-dessus de la
+ * saisie : `askerId`). La question naît avec le passage à `waiting`, et le groupe relit alors la
+ * boîte : jusqu'à cette relecture, la tête ne sait pas encore ce qu'il attend, et ne dit pas
+ * « attend votre validation ». Une ligne déjà `waiting` à l'ouverture lit la boîte telle qu'elle est.
+ *
+ * Une demande d'accès au compte d'un membre est une ligne à part, ajoutée terminée (`consent`,
+ * `postConsents` côté serveur) : sa tête est au repos, sans règle de plus.
+ *
+ * « A fini » seulement pour une ligne terminée (`completed`) : une ligne en échec, ou qui attend une
+ * réponse après avoir travaillé, n'a rien fini. Sa tête revient au repos.
+ */
+function GroupSpeaker({
+  agentId,
+  channelId,
+  name,
+  status,
+  detail,
+}: {
+  agentId: string;
+  channelId: string;
+  name: string;
+  status: GroupMessage["status"];
+  detail?: string | undefined;
+}) {
+  const { data: seed } = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) =>
+      agents.find((agent) => agent.id === agentId)?.avatarSeed,
+  });
+  // Lue dans le cache, que le groupe relit lui-même.
+  const boite = useQuery({
+    ...approvalInboxOptions(),
+    enabled: false,
+    select: (inbox) =>
+      inbox.questions.some(
+        (question) =>
+          question.channelId === channelId &&
+          (question.conversationBotId ?? question.botId) === agentId,
+      ),
+  });
+  const asks = boite.data === true;
+  // Quand sa ligne est passée à `waiting` sous les yeux de la personne ; null sinon.
+  const [statusSeen, setStatusSeen] = useState(status);
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  if (status !== statusSeen) {
+    setStatusSeen(status);
+    setWaitingSince(status === "waiting" ? Date.now() : null);
+  }
+  /*
+   * La boîte lue, et après le passage à `waiting` s'il a eu lieu sous les yeux. Pas lue du tout (un
+   * groupe ouvert pendant qu'une question attend), une ligne `waiting` ne dit rien encore : sinon,
+   * le temps d'un aller-retour, sa question passerait pour une validation.
+   */
+  const inboxRead =
+    boite.data !== undefined &&
+    (waitingSince === null || boite.dataUpdatedAt > waitingSince);
+  const state = useColleagueState(
+    {
+      waiting: status === "waiting" && inboxRead && !asks,
+      working: status === "running" || status === "queued",
+      thinking: true,
+    },
+    { inbox: false },
+  );
+  return (
+    <SpeakerHeader
+      detail={detail}
+      name={name}
+      seed={seed || agentId}
+      state={status !== "completed" && state === "done" ? "idle" : state}
+    />
+  );
+}
+
+/**
+ * Escouade (#556) : ce que la personne a envoyé et qui n'est pas encore dans la conversation.
+ *
+ * Sa bulle, à sa place, comme le message en attente d'une conversation avec un collègue IA
+ * (`Queued`, `chat-transcript.tsx`) : pâlie et marquée « En attente du réseau » tant que rien n'est
+ * parti. Au retour du réseau, l'envoi reprend : la bulle se montre comme un message envoyé, et la
+ * ligne de la conversation la remplace dès qu'elle arrive. En ligne, c'est ce qu'on voit le temps
+ * d'un envoi. Pas de « Retirer » : un envoi en pause ne se reprend pas (TanStack Query ne
+ * l'annule pas), comme le premier message d'une nouvelle conversation.
+ *
+ * Escouade (#425) : parti pendant qu'un collègue IA travaille (`queued`), il est déjà « En attente »
+ * le temps de l'envoi : le serveur va mettre son tour en file, et la ligne de la conversation qui le
+ * remplace le dira aussi. Sans cela, la bulle paraîtrait envoyée, puis pâlirait.
+ */
+function OutgoingLine({
+  line,
+  queued,
+}: {
+  line: OutgoingGroupLine;
+  queued: boolean;
+}) {
+  const waiting = line.waitingForNetwork || queued;
+  return (
+    <MessageRow align="end">
+      <MessageContent>
+        <Bubble
+          align="end"
+          className={waiting ? "opacity-60" : undefined}
+          variant="secondary"
+        >
+          <BubbleContent className="conversation-person-message">
+            <span className="whitespace-pre-wrap">{line.text}</span>
+          </BubbleContent>
+        </Bubble>
+        {line.waitingForNetwork ? (
+          <MessageFooter>
+            {/* `status`, as on a queued message: the banner above the composer has said why. */}
+            <span role="status">{waitingForNetwork()}</span>
+          </MessageFooter>
+        ) : queued ? (
+          <MessageFooter>
+            <span>{queuedLabel()}</span>
+          </MessageFooter>
+        ) : null}
+      </MessageContent>
+    </MessageRow>
+  );
+}
+
+/**
+ * Escouade (#425) : le mot d'un message qui attend son tour. Celui d'un message en attente dans une
+ * conversation avec un collègue IA (`Queued`, `chat-transcript.tsx`). « En attente du réseau » reste
+ * le mot d'un message qui n'est pas parti (`waitingForNetwork`).
+ */
+function queuedLabel(): string {
+  return t("En attente", "Queued");
+}
+
+/** Combien de temps la phrase reste dans la région avant qu'elle ne se vide. */
+const QUEUED_ANNOUNCEMENT_MS = 10_000;
+
+/**
+ * Escouade (#425) : l'annonce, pour un lecteur d'écran, qu'un message de la personne attend son tour.
+ *
+ * UNE RÉGION POLIE, TOUJOURS DANS LA PAGE, VIDE AU REPOS. Une région créée avec son texte n'est pas
+ * toujours lue (`OfflineNotice`) : le « En attente » écrit sous chaque bulle n'est donc pas une
+ * région, il se lit en parcourant la conversation. Une seule région, et non une par message (Modern
+ * Web Guidance, accessibilité, « Live Regions » : peu de régions, polies, sans bruit), et seulement
+ * pour les messages de la personne : le message d'un autre membre qui attend ne l'interrompt pas.
+ *
+ * Annoncé une fois par message, quand sa ligne entre en attente dans la conversation, donc une fois
+ * que le serveur l'a pris : un message refusé n'est jamais dit « en attente » avant l'erreur. Ce qui
+ * attendait déjà à l'ouverture du groupe n'est pas annoncé : ce n'est pas un changement. Un message
+ * qui sort de l'attente entre deux tours, puis y revient, n'est pas annoncé de nouveau. La phrase se
+ * vide au bout de dix secondes (`clearAfterMs`), comme celle de `ColleagueAnnouncer`.
+ *
+ * Exporté pour être vérifié seul, avec un délai court.
+ */
+export function QueuedAnnouncer({
+  ids,
+  clearAfterMs = QUEUED_ANNOUNCEMENT_MS,
+}: {
+  ids: readonly string[];
+  clearAfterMs?: number;
+}) {
+  const seen = useRef<Set<string> | null>(null);
+  const [announcement, setAnnouncement] = useState<number | null>(null);
+  // Une valeur, pour que l'effet ne coure qu'à un changement de la liste, pas à chaque rendu.
+  const key = JSON.stringify(ids);
+  useEffect(() => {
+    const now = JSON.parse(key) as string[];
+    if (seen.current === null) {
+      seen.current = new Set(now);
+      return;
+    }
+    const known = seen.current;
+    const fresh = now.filter((id) => !known.has(id));
+    for (const id of fresh) known.add(id);
+    // Un nouveau numéro, donc un nouveau nœud : la même phrase redite est relue.
+    if (fresh.length > 0) setAnnouncement((last) => (last ?? 0) + 1);
+  }, [key]);
+  useEffect(() => {
+    if (announcement === null) return;
+    const timer = setTimeout(() => setAnnouncement(null), clearAfterMs);
+    return () => clearTimeout(timer);
+  }, [announcement, clearAfterMs]);
+  return (
+    <div
+      aria-atomic="true"
+      aria-live="polite"
+      className="sr-only"
+      data-slot="queued-announcer"
+    >
+      {announcement === null ? null : (
+        <p key={announcement}>
+          {t(
+            "Votre message est en attente. Il sera lu à son tour.",
+            "Your message is queued. It will be read in turn.",
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 

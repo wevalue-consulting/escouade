@@ -30,7 +30,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Streamdown } from "streamdown";
+import { ColleagueFace } from "@/components/agents/colleague-face";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
@@ -78,7 +80,11 @@ import {
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
-import { SubtaskStep } from "./subtask-step";
+import {
+  CONSULTED_FACE,
+  etatDeLaConsultation,
+  SubtaskStep,
+} from "./subtask-step";
 import { InvalidCallBody, ToolLine } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -911,6 +917,7 @@ function IconStack({ kinds }: { kinds: StepKind[] }) {
     <span aria-hidden className="flex items-center">
       {kinds.map((kind, index) => (
         <span
+          data-kind={kind}
           key={kind}
           style={{ zIndex: kinds.length - index }}
           className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
@@ -1149,6 +1156,80 @@ export function enConsultation(noms: string[], sousTaches: number): string {
       );
 }
 
+/** Escouade (#540) : un spécialiste consulté, tel que la ligne repliée le montre. */
+export type Consulte = {
+  id: string;
+  nom: string;
+  /** La graine de sa tête, prise dans la liste de la personne ; son identifiant sinon. */
+  seed: string;
+  /** Une de ses consultations est en cours. */
+  running: boolean;
+  /** Une de ses consultations a rendu une réponse. */
+  rendue: boolean;
+};
+
+/** Au plus trois têtes sur la ligne : le libellé, lui, les nomme tous. */
+const TETES_MONTREES = 3;
+
+/**
+ * Escouade (#540) : les spécialistes que montre la ligne repliée d'un groupe d'étapes, une fois
+ * chacun, dans l'ordre de leurs consultations. Une consultation refusée n'a consulté personne : elle
+ * n'a pas de tête, comme elle n'a pas de nom dans le libellé (`summarise`).
+ */
+export function consultesDe(
+  steps: readonly StepDetails[],
+  active: boolean,
+  roster: readonly { id: string; avatarSeed?: string }[] | undefined,
+): Consulte[] {
+  const parId = new Map<string, Consulte>();
+  for (const step of steps) {
+    const consultation = step.subtask?.consultation;
+    if (!consultation || step.refused) continue;
+    const cle = consultation.id.toLowerCase();
+    const running = active && step.pending;
+    const rendue = etatDeLaConsultation(step, running) === "rendue";
+    const deja = parId.get(cle);
+    if (deja) {
+      deja.running ||= running;
+      deja.rendue ||= rendue;
+      continue;
+    }
+    const seed = roster?.find(
+      (bot) => bot.id.toLowerCase() === cle,
+    )?.avatarSeed;
+    parId.set(cle, {
+      id: consultation.id,
+      nom: nomDuConsulte(step),
+      seed: seed || consultation.id,
+      running,
+      rendue,
+    });
+  }
+  return [...parId.values()];
+}
+
+/**
+ * Escouade (#540) : la tête d'un spécialiste consulté (20 px), avec son état. Il travaille tant que
+ * sa consultation est en cours ; il a fini pendant 30 secondes quand elle rend sa réponse sous vos
+ * yeux, puis il est au repos. Refusée, en échec ou arrêtée, il n'a rien fini. Rouverte plus tard, la
+ * consultation est au repos. Un spécialiste consulté n'attend jamais de validation : il rend la main
+ * (`inbox: false`).
+ */
+function TeteConsultee({ consulte }: { consulte: Consulte }) {
+  const state = useColleagueState(
+    { waiting: false, working: consulte.running },
+    { inbox: false },
+  );
+  return (
+    <ColleagueFace
+      name={consulte.nom}
+      seed={consulte.seed}
+      size={CONSULTED_FACE}
+      state={consulte.running ? "working" : consulte.rendue ? state : "idle"}
+    />
+  );
+}
+
 export function ToolActivity({
   group,
   active,
@@ -1201,13 +1282,34 @@ export function ToolActivity({
     (step) => !estUneConsultation(step),
   ).length;
   const issues = steps.filter((step) => step.failed || step.refused).length;
-  const kinds = [...new Set(steps.map((step) => step.kind))];
+  /*
+   * Escouade (#540) : la consultation se voit. La ligne porte la tête de chaque spécialiste consulté,
+   * avec son état, à la place de l'icône des sous-tâches quand toutes en sont.
+   */
+  const consultes = consulte ? consultesDe(steps, active, roster) : [];
+  const parLesTetes =
+    consultes.length > 0 &&
+    steps
+      .filter((step) => step.kind === "subtask")
+      .every((step) => estUneConsultation(step) && !step.refused);
+  const kinds = [...new Set(steps.map((step) => step.kind))].filter(
+    (kind) => !parLesTetes || kind !== "subtask",
+  );
   // The folded line draws its own steps, so a waiting approval gets its card beside it, not inside.
   return (
     <>
       <ToolLine
         bare
-        icon={<IconStack kinds={kinds} />}
+        face={
+          consultes.length > 0 ? (
+            <span className="flex items-center gap-0.5">
+              {consultes.slice(0, TETES_MONTREES).map((one) => (
+                <TeteConsultee consulte={one} key={one.id} />
+              ))}
+            </span>
+          ) : undefined
+        }
+        icon={kinds.length > 0 ? <IconStack kinds={kinds} /> : undefined}
         label={
           running && consulting.length
             ? enConsultation(consulting, working)

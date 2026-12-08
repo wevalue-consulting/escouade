@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Skeleton } from "@/components/ui/skeleton";
 import { shownSubtitle } from "@/lib/agents/subtitle";
@@ -22,10 +23,17 @@ const HALO_ROOM = "@max-[52rem]:ps-6";
  *
  * The empty-state pattern sits behind the orb as a halo (`.orb-pattern` in styles.css), so it follows
  * the `--empty-pattern*` tokens and a skin that turns the pattern off turns this off too.
+ *
+ * Escouade (#540) : `children`, sous la présentation et dans le même retrait, pour l'accueil d'une
+ * conversation neuve : les amorces propres à ce collègue IA (`AmorcesDuCollegue`). Toujours dans le
+ * même bloc, qu'il y en ait ou non : la présentation est le premier enfant du fil, et le fil prend
+ * un premier enfant qui change pour des lignes ajoutées au-dessus (`ChatTranscript`).
  */
 export function ConversationIntro({
   agent,
+  children,
 }: {
+  children?: ReactNode;
   agent: {
     id: string;
     name: string;
@@ -44,37 +52,47 @@ export function ConversationIntro({
     .filter((part): part is string => Boolean(part?.trim()))
     .join(" · ");
   return (
-    <div className={`flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}>
-      <div className="relative isolate grid shrink-0 place-items-center">
-        <div aria-hidden className="orb-pattern" />
-        <BotOrb
-          name={agent.name}
-          seed={agent.avatarSeed || agent.id}
-          size={96}
-        />
-      </div>
-      <div className="min-w-0">
-        <h1 className="font-bold text-3xl tracking-tight">{agent.name}</h1>
-        {/* Two lines at most: a role can run to a paragraph, and the intro introduces, it doesn't brief.
+    <div data-slot="conversation-intro">
+      <div className={`flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}>
+        {/*
+         * Escouade (#540) : la tête est cachée aux lecteurs d'écran, comme partout où son nom est
+         * écrit à côté : le titre juste à droite le dit, une fois.
+         */}
+        <div
+          aria-hidden="true"
+          className="relative isolate grid shrink-0 place-items-center"
+        >
+          <div className="orb-pattern" />
+          <BotOrb
+            name={agent.name}
+            seed={agent.avatarSeed || agent.id}
+            size={96}
+          />
+        </div>
+        <div className="min-w-0">
+          <h1 className="font-bold text-3xl tracking-tight">{agent.name}</h1>
+          {/* Two lines at most: a role can run to a paragraph, and the intro introduces, it doesn't brief.
             The whole role is on the Bot's page and in the detail pane. */}
-        {about ? (
-          <p
-            className="mt-1 line-clamp-2 max-w-[60ch] text-muted-foreground"
-            title={about}
-          >
-            {about}
-          </p>
-        ) : null}
-        {personal ? null : (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <span className="inline-flex h-6.5 items-center rounded-lg bg-muted px-2.5 font-semibold text-[13px] text-muted-foreground">
-              {agent.visibility === "public"
-                ? t("Public", "Public")
-                : t("Privé", "Private")}
-            </span>
-          </div>
-        )}
+          {about ? (
+            <p
+              className="mt-1 line-clamp-2 max-w-[60ch] text-muted-foreground"
+              title={about}
+            >
+              {about}
+            </p>
+          ) : null}
+          {personal ? null : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="inline-flex h-6.5 items-center rounded-lg bg-muted px-2.5 font-semibold text-[13px] text-muted-foreground">
+                {agent.visibility === "public"
+                  ? t("Public", "Public")
+                  : t("Privé", "Private")}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
+      {children ? <div className={`pt-4 ${HALO_ROOM}`}>{children}</div> : null}
     </div>
   );
 }

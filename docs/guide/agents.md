@@ -39,8 +39,10 @@ renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
 **Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
 collègues IA**, présente les collègues de votre administration, avec leur rôle, dans l'ordre que
-fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
-clics suffisent, deux quand votre nom est connu.
+fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre votre
+sujet en cours avec lui, ou l'accueil d'un nouveau sujet si vous n'en avez pas encore (voir
+[Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Trois clics suffisent, deux quand votre
+nom est connu.
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
 Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
@@ -103,6 +105,13 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+**Chaque réponse dit qui répond** : la tête du collègue IA et son nom, sur une ligne au-dessus de
+sa réponse, en tête-à-tête comme en groupe. Ses étapes et ses phrases d'une même réponse n'en
+répètent pas : la tête revient au-dessus de sa réponse suivante, après votre message. Quand un autre
+collègue IA lui répond, sa réponse porte sa tête et son nom à lui. Avant que le collègue IA écrive
+quoi que ce soit, sa tête et son nom sont au-dessus de « Réflexion… », à l'endroit où sa réponse va
+s'écrire (#540).
+
 **Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
 la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
 la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler
@@ -132,8 +141,19 @@ chaque action en a un par étape. Le raisonnement est gardé avec la conversatio
 renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
 `mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
 
-Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
-marqueur, en bas à droite de sa tête, le dit par sa forme :
+Sa tête vous dit où il en est, dans la conversation comme dans la barre de gauche. Au-dessus de la
+réponse en cours, elle suit le tour : elle réfléchit, travaille pendant une action, attend votre
+validation, puis a fini ; celles des réponses d'avant sont au repos. Elle dit la même chose que sa
+tête dans l'en-tête de la conversation : elle travaille aussi pendant qu'un autre collègue IA lui
+répond ou qu'une tâche programmée tourne, comme la ligne sous la conversation. Pendant qu'il lit
+votre réponse à sa question, c'est cette ligne qui porte sa tête au travail, avec celle de
+l'en-tête. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une erreur, n'a rien
+fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un relais ou une tâche
+programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule une réponse terminée a
+fini : une réponse en échec n'a rien fini ; une question qu'il vous pose n'est pas une validation,
+et sa tête reste au repos pendant qu'il attend votre réponse ; l'accès à votre compte qu'il vous
+demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa tête, le dit
+par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
 - un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
@@ -205,7 +225,9 @@ bouton **Réessayer**.
 
 Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
 conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
-modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
+modèle, puis réessayer. Dans un sujet, un refus « trop long » ou « trop volumineux » dit de
+commencer un nouveau sujet ; dans un groupe ou la conversation d'une tâche confiée, une nouvelle
+conversation (#505). Si vous changez de modèle avant de réessayer, la nouvelle tentative part
 avec le modèle choisi.
 
 Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
@@ -256,8 +278,9 @@ reprise après une validation ou une réponse à une question, y compris entre d
 
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
 retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
-conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend comme avant, dans
-la conversation de groupe.
+conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend son tour, dans la
+conversation de groupe (voir
+[Écrire pendant qu'un collègue IA travaille](#écrire-pendant-quun-collègue-ia-travaille)).
 
 **Limite connue** : si un second collègue IA rejoint la conversation pendant que des messages y
 attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation et
@@ -266,8 +289,9 @@ partent avec elle quand elle est supprimée.
 ### Hors ligne
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
-saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
-cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+saisie de la conversation, avec un collègue IA comme en groupe : « Vous êtes hors ligne. Vos messages
+partiront au retour du réseau, si cette page reste ouverte. » Un lecteur d'écran l'annonce sans
+couper ce qu'il lit (#527, #556).
 
 Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
 attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau, même si vous
@@ -281,6 +305,18 @@ vous les avez écrits.
 Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
 retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
 l'envoi : il part avec le prochain message que vous y envoyez, ou vous le retirez.
+
+Dans une conversation de groupe, votre message n'est pas envoyé non plus : il attend en bas de la
+conversation, pâli, marqué « En attente du réseau ». Il part une seule fois au retour du réseau, même
+si vous avez quitté le groupe entre-temps, et prend sa place dans la conversation. Si vous revenez
+dans le groupe avant, il vous y attend. Une réponse à la question d'un collègue IA attend de la même
+façon. Dans un groupe, un message qui attend le réseau ne se retire pas, et un seul attend à la
+fois : tant qu'il n'est pas parti, la zone de saisie garde ce que vous écrivez ensuite, sans
+l'envoyer. Écrit pendant qu'un collègue IA travaille, il attend le réseau, puis son tour : une fois
+parti, il est marqué « En attente » (#425). Fermer ou recharger la page avant le retour du
+réseau le perd. Si l'envoi échoue au retour du réseau, l'erreur s'affiche au-dessus de la zone de
+saisie et vos mots y reviennent. **Limite connue** : si vous avez quitté le groupe entre l'envoi et
+le retour du réseau, un envoi qui échoue n'est pas dit, et le message est perdu (#556).
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
 **Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
@@ -609,8 +645,13 @@ d'elle ? » :
    proposée qui reste à faire.
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
-les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée, elle
-dit qui a été consulté : « Consulté Subventions et Courrier ».
+les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée,
+elle dit qui a été consulté : « Consulté Subventions et Courrier ». La ligne porte aussi la tête de
+chaque spécialiste consulté, trois au plus : elle travaille tant qu'il travaille, puis a fini
+pendant 30 secondes quand sa réponse arrive sous vos yeux. En échec, arrêtée avant sa réponse (par
+**Arrêter le collègue IA** ou sur une erreur), ou rouverte plus tard, la consultation montre sa tête
+au repos ; un spécialiste qui n'a pas pu être consulté (un refus) n'a pas de tête sur la ligne
+(#540).
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
 question qui lui a été envoyée et où en est la consultation : **En cours**, **Réponse
@@ -689,12 +730,13 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
 ordinateur personnel.
 
-**Sa page** (écran **Collègues IA**, puis son nom) dit ce qu'il attend de vous, son état, ce qu'il
-fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que rien ne bouge sous
-vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en tête (#530). La ligne
-**Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant qu'il n'a rien
-fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton pour lui écrire
-et lui confier une première tâche (#530).
+**Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous sa
+fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de vous,
+son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que
+rien ne bouge sous vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en tête
+(#530). La ligne **Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant
+qu'il n'a rien fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton
+pour lui écrire et lui confier une première tâche (#530).
 
 ## Valider ou refuser une action
 
@@ -710,7 +752,7 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | Bouton à l'écran | Ce qu'il fait |
 |---|---|
 | **Autoriser une fois** | Il le fait cette fois. La prochaine fois, il redemande. |
-| **Pour cette conversation** | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
+| **Pour cette conversation**, **Pour ce sujet** dans un sujet | Il refait la même action, au même endroit, sans redemander, dans cette conversation, ou ce sujet, seulement. |
 | **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
@@ -793,14 +835,15 @@ Rien n'est envoyé. Le collègue IA vous dit pourquoi : vous pouvez lui demander
 plusieurs fois, chacun sur sa propre carte, ou le faire vous-même. Le registre garde le refus, avec
 sa raison, mais jamais le contenu.
 
-La même règle vaut pour ce que le collègue IA envoie depuis son ordinateur, sur un site : un message
-qu'il tape dans une zone de message puis envoie avec Entrée, ou ce qu'il tape dans un champ de mot de
-passe, est refusé d'avance, sans carte et quelles que soient vos règles, s'il contient un tel
-secret (`password=…`, `token: …`, `Bearer …`). Rien n'est tapé ni envoyé ; le collègue IA vous dit
-pourquoi. Le registre garde le refus, avec la touche, le champ et la page, mais jamais le texte. Ce
-contrôle ne voit que le texte que le collègue IA tape et envoie d'un même geste : une touche Entrée
-seule ou un clic sur **Envoyer**, après une frappe à part, ne porte pas le texte déjà dans le champ.
-Par une application comme par l'ordinateur, un message ordinaire qui a la forme d'un secret est
+La même règle vaut pour ce que le collègue IA tape depuis son ordinateur, sur un site : tout ce
+qu'il tape dans une page, envoyé avec Entrée ou non, est refusé d'avance, sans carte et quelles que
+soient vos règles, s'il contient un tel secret (`password=…`, `token: …`, `Bearer …`). Une touche
+Entrée ou un clic sur **Envoyer**, plus tard, enverrait ce texte sans le montrer sur sa carte, et
+bien des pages l'enregistrent dès qu'il est tapé. Rien n'est tapé ni envoyé ; le collègue IA vous dit
+pourquoi. Le registre garde le refus, avec la touche, le champ et la page, mais jamais le texte. Hors
+d'une conversation, quand le navigateur n'en a aucune à joindre, la frappe est refusée de même, et
+un message que le collègue IA y enverrait avec Entrée attend une conversation où vous demander.
+Par une application comme par l'ordinateur, un texte ordinaire qui a la forme d'un secret est
 refusé aussi, par exemple « Le secret : on part vendredi » ou « Mon token : demain » : demandez au
 collègue IA de le reformuler.
 
@@ -1049,6 +1092,132 @@ encore à saisir un identifiant une fois, à prendre la main ou à refuser.
   personnes utilisent leur propre poste. En mode historique, les utilisateurs d'un collègue IA
   « Isolé » public partagent aussi les connexions ouvertes sur son poste.
 
+## Un collègue IA, des sujets
+
+**Disponible.** Votre conversation avec un collègue IA seul s'appelle un **sujet**. Vous pouvez en
+avoir plusieurs avec le même collègue IA, un par affaire : le budget, un courrier, une note à
+préparer. Un groupe, la conversation d'une tâche confiée et une consultation restent des
+conversations (#505).
+
+**Le sujet en cours** est celui où vous avez écrit en dernier à ce collègue IA. Il change quand vous
+lui écrivez dans un sujet ou en commencez un, à l'heure du serveur, et quand vous lui parlez dans un
+sujet pendant un appel vocal : ce que vous lui demandez de vive voix part comme un message. Il ne
+change pas quand le collègue IA écrit de lui-même (une tâche programmée, un relais, une relance, une
+reprise), ni quand vous programmez une tâche, même dans une nouvelle conversation, ni quand vous
+écrivez dans la conversation d'une tâche confiée ou dans un groupe. Tant que vous n'avez écrit
+dans aucun sujet, ou si le vôtre a été supprimé, le sujet en cours est le plus récent avec ce
+collègue IA, hors tâches confiées ; un sujet épinglé n'y passe pas avant. Une relance du collègue IA
+qui ne vise aucune conversation arrive dans le sujet en cours. Le sujet en cours est le vôtre : avec
+un collègue IA partagé, celui d'une autre personne n'est jamais le vôtre, et sa relance n'y arrive
+pas.
+
+Un message écrit pendant que le collègue IA répond attend la fin de sa réponse. Il fait de son sujet
+le sujet en cours quand vous l'écrivez, pas quand il part, même s'il répond à une question du
+collègue IA. Si, entre-temps, vous écrivez dans un autre sujet, depuis un autre onglet, c'est cet
+autre sujet qui reste le sujet en cours.
+
+**Écrire à <Nom>** sur la page du collègue IA, le bouton du dernier écran de la première connexion et
+les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent l'accueil d'un
+nouveau sujet avec ce collègue IA, et c'est votre premier message qui crée le sujet : ouvrir un
+collègue IA ne crée rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un
+nouveau sujet, avec le texte qu'il confie ; un message tapé sur la page d'accueil aussi.
+
+**L'accueil d'un nouveau sujet** présente le collègue IA : sa tête, son nom, ce qu'il fait, et sous
+**Pour commencer**, quatre amorces au plus, propres à lui. Ce sont les tâches de première
+conversation que votre administrateur lui a données et que vous pouvez lancer, sans celles que la
+visite de départ montre déjà au-dessus de la zone de saisie ; une fois la visite faite, elles y
+reviennent. Un clic envoie l'amorce comme si vous l'aviez écrite. Un collègue IA qui n'en a pas n'en
+montre pas : l'accueil s'arrête à sa présentation. Les amorces disparaissent dès votre premier
+message ; la présentation reste en haut du sujet. Les lecteurs d'écran lisent son nom une fois, dans
+le titre : sa tête leur est cachée. Un nouveau groupe, avec plusieurs collègues IA, n'a pas
+d'accueil. Seule l'apparence par défaut présente le collègue IA ainsi ; les autres commencent la
+conversation à son premier message (#540).
+
+**L'en-tête d'un sujet** montre le nom du collègue IA, puis le titre du sujet, et deux boutons :
+
+- **Nouveau sujet** ouvre l'accueil d'un nouveau sujet avec ce collègue IA. Votre premier message
+  crée le sujet, qui devient le sujet en cours. Le bouton du panneau du collègue IA s'appelle aussi
+  **Nouveau sujet**.
+- **Sujets** ouvre la liste de vos sujets avec ce collègue IA, du plus récent au plus ancien, les
+  épinglés à leur place : titre, date et point des non-lus. Un sujet qui n'a encore aucun message
+  s'appelle « Sujet sans message ». Le sujet en cours porte « Sujet en cours », la conversation
+  d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu **…** de sa ligne le
+  renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
+  message non lu, parmi ceux que la liste a déjà chargés : les 50 plus récents, et ceux
+  qu'**Afficher plus** a ajoutés. Un sujet que vous ouvrez est lu, que vous l'ayez ouvert
+  depuis **Sujets** ou depuis la barre de gauche, et une réponse que vous lisez à l'écran aussi :
+  son point s'éteint tout de suite, sans recharger la page.
+
+Pour un collègue IA supprimé, ou que vous ne pouvez plus utiliser, **Écrire à <Nom>** ouvre votre
+dernier sujet avec lui, à lire seulement, et **Nouveau sujet** n'est pas proposé. Si le serveur ne
+dit pas quel est le sujet en cours, l'écran le dit, avec **Réessayer** et **Nouveau sujet**, plutôt
+que d'ouvrir un nouveau sujet à la place de celui que vous cherchiez.
+
+**Les mots d'un sujet.** Le panneau du collègue IA dit **Ce sujet** et **Supprimer le sujet…**, comme
+le menu de sa ligne dans **Sujets**. Sur une carte de validation, **Pour cette
+conversation** devient **Pour ce sujet** : l'autorisation vaut pour ce sujet seulement, et la ligne
+qui la rappelle, au-dessus de la zone de saisie, dit « Autorisé dans ce sujet ». La page
+**Validations** garde « Pour cette conversation ».
+
+## La barre de gauche
+
+**Disponible.** La barre de gauche a deux sections (#506). **Conversations** a une ligne par
+collègue IA, quel que soit le nombre de vos sujets avec lui. **Groupes** a vos conversations de
+groupe. **Collègues IA**, en bas de la barre, mène toujours à la liste de tous les collègues IA.
+
+**Qui a une ligne.** Un collègue IA avec qui vous avez au moins un sujet, même ancien (la
+conversation d'une tâche confiée compte aussi) ; un collègue IA que vous avez épinglé, ou qu'un
+administrateur vous a assigné, même sans sujet. Un collègue IA que vous avez masqué dans
+**Collègues IA** n'en a pas, sauf si l'un de ses sujets a un message que vous n'avez pas lu. Un
+collègue IA supprimé, ou que vous ne pouvez plus utiliser, garde sa ligne tant que vous avez des
+sujets avec lui : ils restent à lire.
+
+**Ce que dit la ligne**, tous ses sujets confondus :
+
+- son visage et son nom ;
+- « En cours », et son visage au travail, si l'un de ses sujets travaille : une réponse, un relais,
+  une tâche programmée ; son visage qui attend si une validation vous attend dans l'un d'eux ;
+- un point si l'un de ses sujets a un message que vous n'avez pas lu, sauf celui qui est à l'écran ;
+- l'heure du dernier message ;
+- en seconde ligne, le titre du sujet en cours, « Sujet sans message » s'il n'a encore ni nom ni
+  message, « Aucun sujet pour l'instant » sans sujet.
+
+La ligne se met à jour d'elle-même quand quelque chose se passe dans l'un de ses sujets, sans
+recharger la page.
+
+**Un clic** ouvre le sujet en cours avec ce collègue IA, ou l'accueil d'un nouveau sujet si vous
+n'en avez pas (voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Un sujet non lu qui
+n'est pas le sujet en cours se retrouve par le point de **Sujets**, dans l'en-tête.
+
+**L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. Une ligne
+est épinglée si vous avez épinglé le collègue IA, s'il vous est assigné, ou si vous aviez épinglé
+l'un de ses sujets. Les sujets ne s'épinglent plus : **Épingler** sur la ligne, ou
+**Épingler <Nom>** dans le panneau d'un sujet, épingle le collègue IA, comme dans **Collègues IA**.
+**Désépingler** retire l'épingle du collègue IA et celles de ses sujets. Un collègue IA assigné
+reste en tête : ni la ligne ni le panneau ne proposent de le désépingler. Épingler et désépingler
+s'inscrivent au registre d'audit, comme dans **Collègues IA**.
+
+**Le clic droit sur une ligne** propose **Épingler** (ou **Désépingler**), **Nouveau sujet**, qui
+ouvre l'accueil d'un nouveau sujet avec ce collègue IA, et **Voir le profil**. Pour un collègue IA
+supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'il est épinglé.
+
+**Groupes** montre vos conversations de groupe, les épinglées d'abord, avec leur clic droit :
+épingler, renommer, supprimer.
+
+**Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
+barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
+groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi ». Le reste
+des messages n'est pas cherché. La recherche montre les 50 conversations les plus récentes qui
+correspondent, et vous invite à la préciser s'il y en a d'autres. Un collègue IA masqué se trouve
+aussi par son nom.
+
+**Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
+pour commencer un nouveau sujet, plusieurs pour un groupe.
+
+Tant que vous n'avez parlé à aucun collègue IA, la barre le dit et propose **Voir les collègues
+IA**.
+
 ## Retrouver ses conversations
 
 **Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
@@ -1072,6 +1241,9 @@ base répond de nouveau.
 ### Supprimer une conversation
 
 **Disponible.** Une conversation supprimée disparaît de votre liste et de celle des autres membres.
+Pour un sujet, le bouton s'appelle **Supprimer le sujet…**, et la boîte qui demande confirmation dit
+que le sujet disparaît de vos sujets, avec ses messages : personne d'autre que vous n'y participe. Ce
+qui suit vaut pareil.
 Les fils de ses sous-agents et de ses consultations sont supprimés avec elle : ceux des
 sous-agents, à qui le collègue IA a confié une partie de la tâche, et ceux des collègues qu'il a
 consultés. Ils ne sont plus lisibles par personne, même par leur adresse. Dans une conversation à
@@ -1092,7 +1264,7 @@ Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
 **Disponible.** Une conversation de groupe réunit plusieurs collègues IA et, si vous le voulez,
 d'autres personnes de votre administration.
 
-- **La créer.** **Nouvelle conversation** (le **+** en haut de la liste des conversations), puis
+- **La créer.** **Nouveau message** (le **+** en haut de la barre de gauche), puis
   choisissez au moins deux collègues IA dans le champ **À :**, vingt au plus, et envoyez votre
   message. Sur une instance à plusieurs services, choisissez aussi le service du groupe parmi les
   vôtres. Il faut appartenir à un service pour y créer un groupe.
@@ -1136,6 +1308,32 @@ L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
+
+### Écrire pendant qu'un collègue IA travaille
+
+**Disponible.** Vous pouvez écrire dans le groupe pendant qu'un collègue IA y travaille : la zone de
+saisie n'attend plus la fin de son tour (#425). Votre message part tout de suite et prend sa place
+dans la conversation, pâli, marqué « En attente ». Le collègue IA qui travaille ne le lit pas, car il
+a lu la conversation au début de son tour. Votre message a son propre tour, après celui en cours :
+il n'est plus « En attente » dès qu'un collègue IA commence à y répondre.
+
+- **Chaque message a son tour**, dans l'ordre d'arrivée dans le groupe. Plusieurs messages écrits
+  pendant un même tour ne partent pas ensemble, à la différence d'une conversation avec un seul
+  collègue IA : chacun reçoit ses réponses.
+- **Un collègue IA qui commence après votre envoi le voit déjà.** Si le message précédent s'adresse
+  à plusieurs collègues IA, ceux qui commencent leur réponse après votre envoi lisent déjà votre
+  message dans la conversation. Il reçoit ses propres réponses à son tour.
+- **Tout le groupe voit « En attente »** sous votre message. Un lecteur d'écran vous l'annonce une
+  fois, quand le serveur a pris le message : « Votre message est en attente. Il sera lu à son
+  tour. » Un message refusé n'est pas annoncé : l'erreur s'affiche au-dessus de la zone de saisie,
+  et vos mots y reviennent. Le message d'un autre membre qui attend ne vous est pas annoncé.
+- **Il ne se retire pas** : il est déjà dans la conversation que lisent les autres membres.
+- **Une réponse à la question d'un collègue IA** attend son tour de la même façon.
+- **Hors ligne**, il attend d'abord le réseau, marqué « En attente du réseau », puis son tour, et ne
+  part qu'une fois (voir [Hors ligne](#hors-ligne)).
+
+Le collègue IA ne reçoit pas votre message en plein tour, entre deux étapes : dans un groupe, cela
+viendra plus tard.
 
 ## Grist
 
@@ -1572,12 +1770,23 @@ demandé : « Ouvrir une page », « Enregistrer un fichier », « Faire d'un co
 d'équipe », « Choisir un collègue IA pour un message ». Ce qu'elle dit dessous de l'application ou
 des données en cause l'est aussi (« Send email sur Gmail », « l'activité de vos collègues IA »),
 comme les filtres par type (« Actions de l'ordinateur, autorisées », « Appels d'application,
-réussis ») et la raison d'un choix de collègue IA, sous sa décision (« Nommé par la personne qui
+réussis », « Anciennes actions sur un dossier, bloquées »). La carte « Refus récents » d'une
+conversation dit ce qui a été refusé comme **Activité**.
+
+Dans le filtre **Action**, **Lire un fichier** permet de retrouver les lectures de fichiers.
+Dans le filtre **Effet**, **Lecture** retrouve les appels d'application qui lisent des données.
+Le filtre sélectionné reprend le même libellé.
+
+Sous une décision, le registre explique le choix du collègue IA (« Nommé par la personne qui
 demande »). Le rapport d'activité qu'un collègue IA affiche dans une conversation dit ce qui a été
 refusé avec les mêmes mots. L'export CSV garde les noms enregistrés (`computer.action_allowed`,
 `computer_write_file`), la recherche trouve encore une ligne par eux, et ils s'affichent au survol
-de l'action, sauf dans l'édition personnelle. Une ligne d'un type que le registre ne connaît plus
-garde son nom enregistré, découpé en mots anglais.
+de l'action, sauf dans l'édition personnelle. Une ligne d'un ancien type que le registre ne
+connaît plus, et dont l'action n'a pas de libellé non plus, se lit « Autre action ». Dans
+**Administration**, section **Registre**, la mention est suivie du type enregistré : « Autre action
+(type enregistré : …) ». Ce type permet de retrouver la ligne par la recherche et dans l'export ;
+dans **Paramètres**, section **Activité**, elle est seule, sans code interne. L'outil d'une
+application garde le nom que l'application lui donne.
 
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
@@ -1669,7 +1878,7 @@ Restent en anglais pour l'instant, dans l'interface en français :
   (« No reviewer model is configured, so this needs approval. ») ;
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
-- dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
+- dans le registre d'audit, deux raisons que le serveur transmet sous une décision (#196) ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il

@@ -98,6 +98,7 @@ import { type ChannelStore, createChannelRoutes } from "./channels/routes";
 import type { ThreadIdentity } from "./channels/thread-identity";
 import { createThreadRoutes } from "./channels/thread-routes";
 import { createThreadReader } from "./channels/thread-status";
+import { botsJoignables } from "./components/joignables";
 import { createComponentRoutes } from "./components/routes";
 import type { SandboxedStore } from "./components/sandboxed";
 import { createSandboxedRoutes } from "./components/sandboxed-routes";
@@ -2149,7 +2150,15 @@ export function createApp(
   if (coworker?.fileDAttente)
     app.route(
       "/api/channels",
-      createFileDAttenteRoutes(coworker.fileDAttente, requireUser),
+      createFileDAttenteRoutes(
+        coworker.fileDAttente,
+        requireUser,
+        // Escouade (#505) : un message mis en attente fait de son sujet le sujet en cours.
+        channelStore
+          ? (actor, channelId) =>
+              channelStore.markCurrentSubject(actor, channelId)
+          : undefined,
+      ),
     );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));
@@ -2289,6 +2298,11 @@ export function createApp(
         auditStore,
         canUseBot,
         sandboxedStore,
+        // Escouade (#631) : sur une instance à services, les fonctions de données ne comptent que
+        // les lignes des collègues IA que la personne peut joindre.
+        config.services?.length && agentProfileStore
+          ? botsJoignables(agentProfileStore)
+          : undefined,
       ),
     );
   }
