@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { loadConfig } from "../src/config";
 import { testEnvironment } from "./support/environment";

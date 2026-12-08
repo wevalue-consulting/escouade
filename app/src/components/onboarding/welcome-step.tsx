@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
 import { ALWAYS_ASKS_SHORT } from "@/components/approvals/ask-first-copy";
 import { AskFirstSwitch } from "@/components/onboarding/ask-first-switch";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";

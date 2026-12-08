@@ -721,8 +721,8 @@ describe("Escouade (#177) : sans réglage, chaque catégorie demande à chaque f
   /*
    * Tranché par #177 : la même préséance vaut quand l'administrateur a choisi lui-même « Demander à
    * chaque fois ». La règle « Vous laisser la main » est plus stricte que « Demander », et un
-   * réglage choisi ne doit pas se lire autrement que le même réglage par défaut. C'est le cas de
-   * l'instance WeValue, qui règle ses catégories à l'écran (guide de l'administrateur).
+   * réglage choisi ne doit pas se lire autrement que le même réglage par défaut. C'est le cas
+   * d'une instance qui règle ses catégories à l'écran (guide de l'administrateur).
    */
   test("la même règle garde son effet quand l'administrateur a choisi lui-même « Demander à chaque fois »", async () => {
     const owner = await person();

@@ -468,7 +468,7 @@ def validation() -> Diagram:
     d.rect(x, y, w, 44, "solid", "solidline")
     d.text(x + 20, y + 28, "Courrier demande votre accord", 15, "bold", "onsolid")
     d.caps(x + 20, y + 72, "Envoyer un courriel")
-    d.text(x + 20, y + 96, "À : cabinet@ministere.gouv.fr", 13.5, "body", "ink")
+    d.text(x + 20, y + 96, "À : cabinet@ministere.exemple.fr", 13.5, "body", "ink")
     d.text(x + 20, y + 116, "Objet : projet de réponse, dossier 2026-118", 13.5, "body", "ink", maxw=w - 40)
     btns = [("Autoriser une fois", "solid", "onsolid"), ("Pour cette conversation", "card", "blue"),
             ("Toujours ici", "card", "blue"), ("Refuser", "card", "red")]

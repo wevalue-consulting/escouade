@@ -32,7 +32,7 @@
 <rect x="500" y="40" width="452" height="44" rx="0" fill="#000091" stroke="#8f8ff8" stroke-width="1"/>
 <text x="520" y="68" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="15" fill="#ffffff" font-weight="700">Courrier demande votre accord</text>
 <text x="520" y="112" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#8f8ff8" font-weight="700" letter-spacing="1.6">ENVOYER UN COURRIEL</text>
-<text x="520" y="136" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#ececf4">À : cabinet@ministere.gouv.fr</text>
+<text x="520" y="136" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#ececf4">À : cabinet@ministere.exemple.fr</text>
 <text x="520" y="156" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#ececf4">Objet : projet de réponse, dossier 2026-118</text>
 <rect x="520" y="180" width="200" height="40" rx="0" fill="#000091" stroke="#8f8ff8" stroke-width="1.6"/>
 <text x="620" y="205" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#ffffff" font-weight="700" text-anchor="middle">Autoriser une fois</text>

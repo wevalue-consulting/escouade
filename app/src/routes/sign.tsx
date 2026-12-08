@@ -329,7 +329,7 @@ function SignScreen() {
                 autoComplete="email"
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder={t(
-                  "vous@administration.gouv.fr",
+                  "vous@administration.exemple.fr",
                   "you@company.com",
                 )}
                 required
