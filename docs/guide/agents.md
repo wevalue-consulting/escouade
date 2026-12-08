@@ -768,6 +768,16 @@ qu'elle ne demande à chaque fois ne s'applique plus ; il reprend effet si l'adm
 rouvre. Une règle « Vous laisser la main », la vôtre ou celle de l'équipe, garde son effet : le
 collègue IA vous laisse faire l'action vous-même.
 
+Sur un site, depuis son ordinateur, Escouade reconnaît un envoi au bouton que le collègue IA clique,
+en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous**, **Transférer**,
+**Commenter** ou **Valider l'envoi** pour un envoi, **Publier** ou **Poster** pour une publication,
+**Partager** ou **Inviter** pour un partage. Majuscules, accents et espaces n'y changent rien, et une
+icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
+(Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi. Un mot
+qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
+clic ordinaire. Un bouton **Supprimer**, **Payer** ou **Changer le mot de passe** en français n'est
+pas encore reconnu : il suit vos règles comme un clic ordinaire.
+
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
 n'offre que **Autoriser une fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne

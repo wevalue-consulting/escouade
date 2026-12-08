@@ -197,6 +197,29 @@ const CONSEQUENTIAL = {
         "button",
         "Send ‪(⌘Enter)‬",
       ),
+      // Escouade (#793) : les mêmes boutons sur une interface en français, dans leurs variantes.
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "button",
+        "Envoyer \u202a(⌘Entrée)\u202c",
+      ),
+      click(
+        "https://teams.microsoft.com/v2/",
+        "button",
+        "Envoyer (Ctrl+Entrée)",
+      ),
+      click("https://outlook.office.com/mail/", "button", "Répondre à tous"),
+      click("https://outlook.office.com/mail/", "button", "TRANSFÉRER"),
+      click(
+        "https://gitlab.example/groupe/projet/-/issues/7",
+        "button",
+        "Commenter",
+      ),
+      click(
+        "https://messagerie.example/envoi",
+        "button",
+        "Valider l\u2019envoi",
+      ),
       tool("composio-gmail", "GMAIL_SEND_EMAIL", {
         recipient_email: "sam@example.com",
         subject: "Friday",
@@ -239,6 +262,7 @@ const CONSEQUENTIAL = {
         email_address: "sam@example.com",
       }),
       click("https://drive.google.com/drive/my-drive", "button", "Share"),
+      click("https://drive.google.com/drive/my-drive", "button", "Partager"),
     ],
   },
   publishing: {
@@ -246,6 +270,7 @@ const CONSEQUENTIAL = {
     cases: [
       click("https://x.com/compose/post", "button", "Post"),
       click("https://medium.com/new-story", "button", "Publish"),
+      click("https://www.linkedin.com/feed/", "button", "Publier"),
       tool("composio-linkedin", "LINKEDIN_CREATE_LINKED_IN_POST", {
         commentary: "Hello",
       }),
@@ -306,6 +331,22 @@ const ORDINARY = {
     "https://www.amazon.com/dp/B0EXAMPLE",
     "button",
     "Add to Cart",
+  ),
+  // Escouade (#793) : des mots ordinaires qui contiennent « envoyer » ou « publier ».
+  "opening the French Sent folder": click(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "link",
+    "Messages envoyés",
+  ),
+  "asking for a sign-in code again": click(
+    "https://messagerie.example/connexion",
+    "button",
+    "Renvoyer le code",
+  ),
+  "opening a profile's Publications tab": click(
+    "https://www.linkedin.com/in/quelqu-un/",
+    "tab",
+    "Publications",
   ),
 } as const;
 

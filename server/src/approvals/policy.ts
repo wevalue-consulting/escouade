@@ -183,9 +183,16 @@ export function strictestRule(
   return best;
 }
 
-/** A confirmation in front of the verb on a button: "Yes, delete", "Confirm transfer". */
-const CONFIRMING =
-  "(?:(?:yes|ok|okay|confirm|continue and|i want to|permanently)[,\\s]+)?";
+/**
+ * A confirmation in front of the verb on a button: "Yes, delete", "Confirm transfer".
+ *
+ * Escouade (#793) : en français aussi, « Oui, envoyer », « D'accord, publier », « Confirmer et
+ * envoyer », lu sur le libellé tel que {@link asLabel} le rend (sans accents, apostrophe droite).
+ */
+const CONFIRMING = `(?:(?:${[
+  "yes|ok|okay|confirm|continue and|i want to|permanently",
+  "oui|d'accord|confirmer et|continuer et",
+].join("|")})[,\\s]+)?`;
 
 /**
  * What each kind of action is, in the words its card and its reasons use.
@@ -332,21 +339,44 @@ const CONSEQUENTIAL: readonly {
         /\b(send|sends|reply|replies|forward|respond|notify|broadcast|invite|invites|comment|comments|(create|post|add) (an? )?(chat |channel )?messages?(?! templates?\b)|schedules? (an? |the |single )?((?!with |for |to |of )\w+ )?(messages?|emails?|mails?|campaigns?|dms?|sms|texts?|newsletters?|sends?)|create scheduled (\w+ )?(messages?|emails?|mails?|dms?|sms|texts?))\b/,
       ),
     ),
-    // A Comment or a Reply button is how a comment or a reply is sent. Only the whole label.
-    click: new RegExp(`^${CONFIRMING}(send\\b|(comment|reply)$)`),
+    /*
+     * A Comment or a Reply button is how a comment or a reply is sent. Only the whole label.
+     *
+     * Escouade (#793) : en français aussi, sur le libellé tel que {@link asLabel} le rend. « Envoyer »
+     * en tête (« Envoyer le message », « Envoyer (⌘Entrée) » de Gmail), comme « Send », mais ni
+     * « Renvoyer », ni « Envoyés », ni « Annuler l'envoi » ; « Valider l'envoi » ou « Confirmer
+     * l'envoi » en tête ; et seulement en entier « Répondre », « Répondre à tous », « Commenter » et
+     * « Transférer ». « Reply all » et « Forward », leurs équivalents anglais, de même.
+     */
+    click: new RegExp(
+      `^${CONFIRMING}(${[
+        "send\\b",
+        "(comment|reply|reply (to )?all|forward)$",
+        "envoyer\\b",
+        "(valider|confirmer) l'envoi\\b",
+        "(repondre|repondre a tous|commenter|transferer)$",
+      ].join("|")})`,
+    ),
   },
   {
     id: "sharing",
     tool: /\b(share|shares|sharing|shared link|permission|permissions|collaborators?|acl|grant (access|role))\b/,
-    click: new RegExp(`^${CONFIRMING}(share|invite|add people)\\b`),
+    // Escouade (#793) : « Partager », « Inviter » et « Ajouter des personnes » en tête, comme en
+    // anglais ; pas « Partagé avec moi ».
+    click: new RegExp(
+      `^${CONFIRMING}(share|invite|add people|partager|inviter|ajouter des personnes)\\b`,
+    ),
   },
   {
     id: "publishing",
     tool: actsBy(
       /\b(publish|publishes|go live|(create|publish) (an? )?release|retweets?|reposts?|tweets?|post (an? |the |new )?(\w+ ){0,3}?(comments?|repl(y|ies)|messages?|mentions?|tweets?|threads?|status(es)?|stor(y|ies)|photos?|videos?|articles?|reels?)|(create|creation of|publish|submit|schedule|reschedule|share|write|send) (an? |the |new )?(\w+ ){0,3}?(?<!\bvia )posts?(?! (drafts?|templates?)\b))\b/,
     ),
+    // Escouade (#793) : en français, « Publier », « Republier », « Poster », « Reposter »,
+    // « Tweeter », « Retweeter », « Mettre en ligne » et « Passer en direct » en tête ; pas
+    // « Publié », « Publications », « Postuler » ni « Posté par ».
     click: new RegExp(
-      `^${CONFIRMING}(post|publish|tweet|repost|retweet|go live)\\b`,
+      `^${CONFIRMING}(post|publish|tweet|repost|retweet|go live|publier|republier|poster|reposter|tweeter|retweeter|mettre en ligne|passer en direct)\\b`,
     ),
   },
 ];
@@ -699,13 +729,39 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
     | undefined;
   const field =
     typeof target?.element?.name === "string"
-      ? target.element.name.toLowerCase()
+      ? asLabel(target.element.name)
       : "";
-  return (
+  const writes =
     /\b(message|reply|comment|chat|compose|tweet|post)\b|what'?s happening/.test(
       field,
-    ) && !/\bsearch\b/.test(field)
-  );
+    ) ||
+    // Escouade (#793) : en français, sur le nom tel que {@link asLabel} le rend : « Répondre »,
+    // « Votre réponse », « Ajouter un commentaire », « Rédiger », « Discussion », « Écrire à
+    // ~équipe », « Quoi de neuf ? ». « Message » est le même mot dans les deux langues.
+    /\b(repondre|reponses?|commentaires?|commenter|rediger|discussion|tchat|ecrire a|quoi de neuf)\b/.test(
+      field,
+    );
+  return writes && !/\b(search|recherch\w*|chercher)\b/.test(field);
+}
+
+/**
+ * Escouade (#793) : un libellé de bouton ou un nom de champ tel que la porte le lit. En minuscules
+ * et sans accents, pour qu'« ENVOYER », « Répondre », « Repondre » et « Répondre » à l'accent
+ * décomposé (NFD) se lisent pareil ; sans les caractères invisibles de mise en forme (les marques
+ * de direction autour du raccourci de Gmail, une espace de largeur nulle, un trait d'union
+ * conditionnel) ; avec l'apostrophe droite (« Valider l’envoi ») ; et en espaces simples, insécables
+ * comprises. Un bouton fait d'une icône seule se lit à son nom accessible, son `aria-label`, que
+ * l'ordinateur relève dans l'instantané de la page (`element.name`) ; sans nom, il n'a pas de libellé.
+ */
+function asLabel(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** OpenBot's own memory and Bot-settings tools, which change only the Bot itself. */
@@ -726,7 +782,7 @@ function actionName(
       | undefined;
     const name =
       typeof target?.element?.name === "string" ? target.element.name : "";
-    const label = name.toLowerCase().replace(/\s+/g, " ").trim();
+    const label = asLabel(name);
     return label ? { kind: "click", name: label } : undefined;
   }
   if (candidate.toolRef.startsWith("computer_")) return undefined;

@@ -22,7 +22,10 @@
  * 106 et suivants) ; enfin, par l'ordinateur, une frappe qui cache un secret refusée à la frappe,
  * avant la touche ou le clic qui l'enverrait sans la porter, et, sans conversation, la route directe
  * qui passe à la porte le texte et `submit`, et y rend un refus comme un refus (#721, mutants 110 et
- * suivants).
+ * suivants) ; enfin, un envoi par l'ordinateur reconnu à un libellé de bouton ou à un nom de champ
+ * français, dans ses variantes (casse, accents, espaces insécables, apostrophe typographique, marques
+ * invisibles), sans qu'un mot ordinaire qui contient « envoyer » devienne un envoi (#793, mutants 114
+ * et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -66,6 +69,9 @@ const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
 const POLICY_UNIT_SUITE = "server/tests/approvals-policy.test.ts";
 const KINDS_SUITE =
   "server/tests/approvals-open-by-default.integration.test.ts";
+const LABELS_SUITE = "server/tests/envoi-libelles-francais.test.ts";
+const CONSEQUENTIAL_SUITE =
+  "server/tests/approvals-consequential.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -79,6 +85,7 @@ const NEEDS_DATABASE = new Set([
   GROUP_SUITE,
   BROKERED_SUITE,
   NO_CONVERSATION_SUITE,
+  CONSEQUENTIAL_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -1028,6 +1035,159 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "  if (error instanceof ApprovalRefusedError) return 403;\n",
     to: "",
     suites: [COMPUTER_SEND_SUITE, NO_CONVERSATION_SUITE],
+  },
+  // Un envoi par l'ordinateur reconnu aux libellés et aux noms de champ français (#793).
+  {
+    name: "un clic sur « Envoyer » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: '        "envoyer\\\\b",\n',
+    to: "",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Envoyer » ne se lit plus qu'en entier : « Envoyer le message » et « Envoyer (Ctrl+Entrée) » redeviennent des clics ordinaires",
+    group: "défaut",
+    file: POLICY,
+    from: '        "envoyer\\\\b",\n',
+    to: '        "envoyer$",\n',
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "« Renvoyer » et « Envoyés » deviennent des envois",
+    group: "défaut",
+    file: POLICY,
+    from: '        "envoyer\\\\b",\n',
+    to: '        "r?envoye",\n',
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "« Valider l'envoi » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: `        "(valider|confirmer) l'envoi\\\\b",\n`,
+    to: "",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Répondre », « Répondre à tous », « Commenter » et « Transférer » redeviennent des clics ordinaires",
+    group: "défaut",
+    file: POLICY,
+    from: '        "(repondre|repondre a tous|commenter|transferer)$",\n',
+    to: "",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Répondre » se lit en tête : « Répondre plus tard » devient un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: '        "(repondre|repondre a tous|commenter|transferer)$",\n',
+    to: '        "(repondre|repondre a tous|commenter|transferer)\\\\b",\n',
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "« Reply all » et « Forward », les équivalents anglais, redeviennent des clics ordinaires",
+    group: "défaut",
+    file: POLICY,
+    from: '        "(comment|reply|reply (to )?all|forward)$",\n',
+    to: '        "(comment|reply)$",\n',
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "une confirmation en français n'est plus lue : « Oui, envoyer » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: `  "oui|d'accord|confirmer et|continuer et",\n`,
+    to: "",
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "« Partager », « Inviter » et « Ajouter des personnes » redeviennent des clics ordinaires",
+    group: "défaut",
+    file: POLICY,
+    from: "add people|partager|inviter|ajouter des personnes)",
+    to: "add people)",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Publier » et ses variantes redeviennent des clics ordinaires",
+    group: "défaut",
+    file: POLICY,
+    from: "go live|publier|republier|poster|reposter|tweeter|retweeter|mettre en ligne|passer en direct)",
+    to: "go live)",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "un libellé garde ses accents : « Répondre » ne se lit plus « repondre »",
+    group: "défaut",
+    file: POLICY,
+    from: '    .replace(/\\p{M}/gu, "")\n',
+    to: "",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "un accent précomposé n'est plus séparé de sa lettre : « Répondre » ne se lit plus « repondre »",
+    group: "défaut",
+    file: POLICY,
+    from: '    .normalize("NFD")\n',
+    to: "",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "un libellé garde ses marques invisibles : « Envoyer » précédé d'une marque de direction redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: '    .replace(/\\p{Cf}/gu, "")\n',
+    to: "",
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "l'apostrophe typographique n'est plus redressée : « Valider l’envoi » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: `    .replace(/[‘’ʼ]/g, "'")\n`,
+    to: "",
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "une espace insécable ne se lit plus comme une espace : « Répondre à tous » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: '    .replace(/\\s+/g, " ")\n    .trim();\n',
+    to: "    .trim();\n",
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "le libellé d'un clic n'est plus lu par asLabel : « TRANSFÉRER » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: "    const label = asLabel(name);\n",
+    to: '    const label = name.toLowerCase().replace(/\\s+/g, " ").trim();\n',
+    suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "le nom d'un champ n'est plus lu par asLabel : Entrée dans « Votre réponse » n'envoie plus",
+    group: "défaut",
+    file: POLICY,
+    from: "      ? asLabel(target.element.name)\n",
+    to: "      ? target.element.name.toLowerCase()\n",
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "Entrée dans une zone de réponse ou de commentaire nommée en français n'envoie plus",
+    group: "défaut",
+    file: POLICY,
+    from: "repondre|reponses?|commentaires?|commenter|rediger|discussion|tchat|ecrire a|quoi de neuf",
+    to: "zz793",
+    suites: [LABELS_SUITE],
+  },
+  {
+    name: "Entrée dans « Rechercher un message » redevient un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: "!/\\b(search|recherch\\w*|chercher)\\b/.test(field)",
+    to: "!/\\bsearch\\b/.test(field)",
+    suites: [LABELS_SUITE],
   },
 ];
 
