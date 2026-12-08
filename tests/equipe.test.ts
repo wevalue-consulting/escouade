@@ -11,8 +11,8 @@ import {
   type Pr,
 } from "../scripts/equipe";
 
-// La session qui écrit une PR la fusionne elle-même (`CLAUDE.md`, « Fusionner ») : le script est le
-// seul verrou entre une PR et `main` quand la CI et la revue ne sont pas exigées par GitHub.
+// La session qui écrit une PR la fusionne elle-même (`CLAUDE.md`, « Fusionner ») : le ruleset de `main`
+// exige deux checks mais aucune revue, et le script est le seul verrou qui lit la revue d'agent.
 
 const TETE = "abc1234def5678901234567890abcdef12345678";
 

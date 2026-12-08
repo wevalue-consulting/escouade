@@ -33,7 +33,7 @@ Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des age
 
 Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project et les arbitrages. Toute session peut poser une version (« Versions »). Aucune ne fusionne les PR des autres.
 
-**Ces règles valent autorisation permanente.** Une session qui les suit, quel que soit l'humain qui la fait tourner, fait sans redemander : committer, pousser sa branche, ouvrir et commenter sa PR, la faire relire, la fusionner par le script, prendre et rendre une carte, poser un tag. Elle ne s'arrête pour demander que sur ce qu'elles ne couvrent pas : un secret, une suppression de données ou de ressources, un geste que seul un humain peut faire.
+**Ces règles valent autorisation permanente**, sauf consigne contraire de l'humain qui fait tourner la session. Une session qui les suit fait sans redemander : committer, pousser sa branche, ouvrir et commenter sa PR, la faire relire, la fusionner par le script, prendre et rendre une carte, poser un tag, et retirer ce que ces règles lui font retirer (son worktree et sa branche après la fusion, les fichiers de `changelog.d/` assemblés). Tout geste qu'elles ne nomment pas se demande, en particulier un secret, une autre suppression de données ou de ressources, ou un geste que seul un humain peut faire.
 
 ### Une issue, une branche, un worktree, une PR
 
@@ -121,10 +121,10 @@ Une session bloquée ne réveille personne : elle n'envoie aucun message direct.
 
 ### Fusionner
 
-`main` est protégé par un ruleset actif, sans exception pour personne : on n'y pousse que par une PR, et elle exige, sur sa tête, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. Le ruleset n'exige aucune approbation, ne lit ni les autres checks ni la revue d'agent, et compte un check sauté comme réussi : les quatre règles qui suivent et le script de fusion restent le verrou.
+`main` est protégé par un ruleset actif, sans exception pour personne : on n'y pousse que par une PR, et elle exige, sur sa tête, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. Le ruleset demande zéro approbation de revue, ne lit ni les autres checks ni la revue d'agent, et compte un check sauté comme réussi : les quatre règles qui suivent et le script de fusion restent le verrou.
 
 1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : au moins un check, aucun check pas vert (Vercel mis à part), et `contrôles` et `tests` du workflow `CI` en SUCCESS sur la tête. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
-2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
+2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Le ruleset n'exige pas de revue : `--auto` fusionnerait dès les deux checks verts, sans que personne ait vérifié la revue d'agent.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **La session qui a écrit la PR la fusionne elle-même, et seulement par `bun scripts/equipe.ts fusionner <PR>`**, en squash. Rien d'autre ne pousse sur `main`. Une session qui lance des agents est l'autrice de leurs PR. Le script ne fusionne que si :
    - la dernière revue `## Revue d'agent` d'un membre du dépôt dit `Verdict : OK`, date d'après le dernier commit et nomme la tête ; aucune revue « à corriger » ne vise déjà cette tête (« Revue d'agent ») ;
@@ -157,9 +157,18 @@ Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est ver
 
 ### Versions
 
-Toute session peut poser un tag, quand `main` est vert et vérifié. Une seule version à la fois : avant de commencer, `gh pr list --search "Journal des versions in:title"` doit être vide ; sinon, une autre session prépare déjà la sienne. Un tag posé ne se déplace ni ne se supprime.
+Toute session peut poser un tag. Une version passe par trois temps : la PR de journal, sa fusion, le tag sur le commit qui en sort. **Une seule version à la fois.** Une version est en cours tant qu'une PR « Journal des versions » est ouverte, ou que la dernière fusionnée n'a pas son tag :
 
-Avant un tag, la session lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et fait fusionner ce changement par une PR titrée « Journal des versions : entrées assemblées avant v<x.y.z> ». Le tag se pose sur le commit qui en sort, avec le numéro qui suit le dernier tag (`git fetch --tags`, puis `git tag --sort=-v:refname | head -1`).
+```bash
+git fetch --tags
+gh pr list --search "Journal des versions in:title" --json number,title   # doit être vide
+gh pr list --state merged --search "Journal des versions in:title" -L 1 --json title --jq '.[0].title'   # sa version…
+git tag -l "<version lue juste au-dessus>"                                    # …doit exister
+```
+
+Si une version est en cours, la session n'en commence pas une autre. Sinon, elle prend le numéro qui suit le dernier tag (`git tag --sort=-v:refname | head -1`, dernier chiffre plus un, sauf décision d'un humain), lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et ouvre une PR titrée « Journal des versions : entrées assemblées avant v<x.y.z> ». Juste après, elle relit la liste des PR de journal ouvertes : s'il y en a deux, la plus ancienne garde le tour, et l'autre se ferme.
+
+La PR de journal fusionne comme les autres. Le tag se pose sur le commit qui en sort, quand la CI de `main` y est verte (plus haut, « Fusionner ») : un tag annoté, poussé seul (`git tag -a v<x.y.z> <sha> -m "<contenu>"`, puis `git push origin v<x.y.z>`), jamais avec `--tags` ni `-f`. Un tag posé ne se déplace ni ne se supprime. Si le push du tag est refusé, la session s'arrête sans rien forcer et le dit sur la PR de journal. Personne ne publie de release GitHub.
 
 ### Zones sensibles
 

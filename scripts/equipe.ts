@@ -139,6 +139,8 @@ export function decider(pr: Pr, checks: Check[]): Decision {
     .map((f) => f.path)
     .filter((f) => FICHIERS_SENSIBLES.some((z) => f.startsWith(z)));
   const label = pr.labels.some((l) => l.name === LABEL_SENSIBLE);
+  // Une zone sensible n'exige que son label : elle se relit comme le reste, par un relecteur neuf de
+  // n'importe quelle famille (plus de revue croisée depuis le 8 décembre 2026, #746).
   if (sensibles.length > 0 && !label)
     raisons.push(
       `la PR touche une zone sensible (${sensibles.join(", ")}) sans le label ${LABEL_SENSIBLE}`,
@@ -169,8 +171,6 @@ export function decider(pr: Pr, checks: Check[]): Decision {
       raisons.push(
         "une revue « à corriger » vise déjà cette tête : seule une nouvelle tête relue OK la débloque",
       );
-    // Plus de revue croisée (décision du 8 décembre 2026) : une zone sensible se relit comme le
-    // reste, par un relecteur neuf de n'importe quelle famille ; seul son label est exigé, plus haut.
   }
 
   return { fusion: raisons.length === 0, tete, raisons };
