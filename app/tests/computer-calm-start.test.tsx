@@ -11,6 +11,7 @@ import {
 import type { ReactElement } from "react";
 import { ToolLine } from "@/components/channels/tool-line";
 import { ComputerView } from "@/components/computer/computer-view";
+import { locale, setLocale } from "@/lib/i18n";
 
 test("a call turned away by a computer still starting reads as not done yet, not as a failure", () => {
   const view = render(
@@ -332,4 +333,31 @@ test("a computer that goes to sleep stops showing its last frame", async () => {
     ).toBeDefined();
     expect(view.queryByAltText("What the Bot is looking at")).toBeNull();
   });
+});
+
+test("#557 : le poste éteint porte le nom de sa collègue IA", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    serve({
+      "/status": () => Response.json({ botId: "anne", state: "absent" }),
+      "/screenshot": () => Response.json({ ready: false, state: "absent" }),
+    });
+    const view = renderWithQueries(
+      <ComputerView
+        active
+        computerId="anne"
+        name="Anne"
+        intervalMs={10}
+        startupGraceMs={30}
+      />,
+    );
+    expect(
+      await view.findByText(
+        "L'ordinateur d'Anne est éteint. Il démarre à la prochaine action du collègue IA.",
+      ),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
 });

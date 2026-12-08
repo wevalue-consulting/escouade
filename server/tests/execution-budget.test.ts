@@ -11,6 +11,8 @@
  *   fois (#651), la note de chaque appel, et ce que le modèle reçoit ; le même export en classeur
  *   Excel, coupé plus tôt ;
  * - les deux fichiers au chapitre passent entiers ;
+ * - (#654) l'export en Windows-1252 garde ses accents, avec une note qui dit la conversion ; un
+ *   `.csv` typé `application/vnd.ms-excel` est lu, un vrai `.xls` reste refusé, même nommé `.csv` ;
  * - le script du guide, lancé sur la copie de ce que le collègue IA a lu, écrit les valeurs du
  *   tableau « Relire la note », recalculées ici sans lui ;
  * - chaque refus que la page annonce arrête le calcul, sur une copie abîmée d'une seule façon ;
@@ -26,6 +28,7 @@ import { join } from "node:path";
 import { XLSX_MIME } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS, type McpCallResult } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
+import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
 import { vendorAnswer } from "../src/plugins/tools";
 import { MAX_INSTRUCTION_CODE_POINTS } from "../src/routines/store";
 import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
@@ -88,6 +91,15 @@ function enWindows1252(texte: string): Uint8Array {
   });
 }
 
+/**
+ * Escouade (#654) : un classeur Excel binaire (`.xls`), reconnu à la signature d'un fichier
+ * composite (D0 CF 11 E0 A1 B1 1A E1). Un texte plus loin, qu'aucun refus ne doit montrer.
+ */
+const DANS_LE_XLS = "Libelle;Montant;secret-du-classeur";
+const CLASSEUR_BINAIRE = new Uint8Array(1024);
+CLASSEUR_BINAIRE.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+CLASSEUR_BINAIRE.set(new TextEncoder().encode(DANS_LE_XLS), 512);
+
 const DRIVE = "b!driveFinances";
 const csv = (
   itemId: string,
@@ -121,8 +133,16 @@ const fake = startFakeMicrosoft({
           },
         ),
         csv("01ANSI", DETAIL, enWindows1252(detail)),
+        csv("01ANSICHAP", CHAPITRES, enWindows1252(chapitres)),
         // Un type que Windows peut donner à un .csv quand Excel est installé.
         csv("01TYPEXLS", CHAPITRES, chapitres, {
+          mimeType: "application/vnd.ms-excel",
+        }),
+        // Escouade (#654) : un vrai classeur binaire, sous son nom, puis renommé en .csv.
+        csv("01VRAIXLS", "execution-chapitres-2026-11.xls", CLASSEUR_BINAIRE, {
+          mimeType: "application/vnd.ms-excel",
+        }),
+        csv("01XLSRENOMME", CHAPITRES, CLASSEUR_BINAIRE, {
           mimeType: "application/vnd.ms-excel",
         }),
       ],
@@ -294,27 +314,74 @@ describe("la coupe, mesurée sur read_file de Microsoft 365", () => {
     }
   });
 
-  test("un export en Windows-1252 garde ses montants et perd ses accents", async () => {
-    const result = await lire("01ANSI");
-    expect(result.isError).toBe(false);
-    expect(result.text).toContain(
+  test("un export en Windows-1252 garde ses montants et ses accents, avec une note qui dit la conversion (#654)", async () => {
+    // Lu en entier en trois appels, comme en UTF-8 : les mêmes lignes, aux mêmes coupes.
+    let depart: number | undefined;
+    for (let appel = 0; appel < 3; appel++) {
+      const ansi = await lire("01ANSI", depart);
+      const utf8 = await lire("01DETAIL", depart);
+      expect(ansi.isError).toBe(false);
+      expect(ansi.text).toBe(utf8.text);
+      expect(ansi.truncated).toBe(utf8.truncated);
+      // La note de coupe d'abord, intacte (le guide reconnaît une coupe à `[truncated`), puis la
+      // conversion ; toutes deux hors de l'enveloppe.
+      expect(ansi.note).toBe(
+        `${utf8.note?.replace('"01DETAIL"', '"01ANSI"')}\n${WINDOWS_1252_NOTE}`,
+      );
+      expect(vendorAnswer(ansi)).toBe(
+        `${markUntrusted(ansi.text, "connector result")}\n\n${ansi.note}`,
+      );
+      depart = Number(utf8.note?.match(/"startLine":(\d+)/)?.[1]);
+    }
+    const premier = await lire("01ANSI");
+    expect(premier.text).toContain(
       "2026;Budget principal;Fonctionnement;011;60611;020;Eau et assainissement;17660,00;",
     );
-    // U+FFFD, le caractère de remplacement, à la place de chaque lettre accentuée.
-    expect(result.text).toContain(
-      "Libell\uFFFD;Cr\uFFFDdits ouverts;Engag\uFFFD;Mandat\uFFFD;Disponible",
+    expect(premier.text).toContain(
+      "Libellé;Crédits ouverts;Engagé;Mandaté;Disponible",
     );
-    expect(result.text).not.toContain("é");
-    expect(guide).toContain("chaque lettre accentuée devient `�`");
+    expect(premier.text).not.toContain("\uFFFD");
+    // Un export qui tient en un appel : la note ne dit que la conversion.
+    const chapitresAnsi = await lire("01ANSICHAP");
+    expect(chapitresAnsi.text).toBe(`${CHAPITRES}\n\n${chapitres.trim()}`);
+    expect(chapitresAnsi.truncated).toBe(false);
+    expect(chapitresAnsi.note).toBe(WINDOWS_1252_NOTE);
+    expect(guide).toContain("Un export en Windows-1252 garde ses accents");
   });
 
-  test("un .csv annoncé comme un classeur Excel ancien est refusé comme un .xls, sans être lu", async () => {
+  test("un .csv annoncé comme un classeur Excel ancien est lu comme un texte (#654)", async () => {
     const before = fake.downloads.length;
     const result = await lire("01TYPEXLS");
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("ancien format");
+    expect(result.isError).toBe(false);
+    expect(result.truncated).toBe(false);
+    expect(result.text).toBe(`${CHAPITRES}\n\n${chapitres.trim()}`);
+    expect(fake.downloads.length).toBe(before + 1);
+    expect(guide).toContain("`application/vnd.ms-excel` est lu comme un texte");
+  });
+
+  test("un vrai .xls reste refusé : sous son nom sans être téléchargé, renommé en .csv sans être lu (#654)", async () => {
+    const before = fake.downloads.length;
+    const sousSonNom = await lire("01VRAIXLS");
+    expect(sousSonNom.isError).toBe(true);
+    expect(sousSonNom.definitive).toBe(true);
+    expect(sousSonNom.text).toContain(
+      "il est dans un ancien format de Word ou d'Excel",
+    );
     expect(fake.downloads.length).toBe(before);
-    expect(guide).toContain("`application/vnd.ms-excel`");
+
+    for (const depart of [undefined, 2]) {
+      const renomme = await lire("01XLSRENOMME", depart);
+      expect(renomme.isError).toBe(true);
+      expect(renomme.definitive).toBe(true);
+      expect(renomme.text).toContain(
+        `« ${CHAPITRES} » : il est dans un ancien format de Word ou d'Excel`,
+      );
+      expect(renomme.text).not.toContain(DANS_LE_XLS);
+    }
+    expect(fake.downloads.length).toBe(before + 2);
+    expect(guide).toContain(
+      "un vrai classeur `.xls` reste refusé, même renommé en `.csv`",
+    );
   });
 });
 

@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { IconArrowRight } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
@@ -56,7 +57,7 @@ export function AgentCard({
           variant="ghost"
           size="xs"
           aria-label={t(
-            `Voir le détail de ${agent.name}`,
+            `Voir le détail ${de(agent.name)}`,
             `View details for ${agent.name}`,
           )}
           className="-ml-2 text-muted-foreground after:absolute after:inset-0"

@@ -35,6 +35,12 @@ export type ComposerDraft = {
   commandIds: string[];
   isEmpty: boolean;
   attachments: Attachment[];
+  /**
+   * Escouade (#427) : l'identifiant que le message prend dans l'historique, quand il vient de la
+   * file gardée sur le serveur : celui de la prise, pour que le serveur reconnaisse dans le fil
+   * enregistré un message parti avant que l'onglet ait pu le dire. Absent d'un message tapé.
+   */
+  messageId?: string;
 };
 
 export function toDraft(

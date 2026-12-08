@@ -7,7 +7,7 @@ import {
   type OutcomeLanguage,
   outcomeForPerson,
 } from "@openbot/shared/approval-outcomes";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { currentEdition } from "../edition";
 
@@ -49,10 +49,27 @@ export type DataFunction = {
     /**
      * Escouade (#24) : la langue de l'interface de la personne qui lira le résultat, pour ce qu'une
      * fonction lui dit en mots (la raison d'un refus). Anglais quand l'appel n'en dit rien.
+     *
+     * Escouade (#631) : `bots`, sur une instance à services, les collègues IA que cette personne
+     * peut joindre (`botsJoignables`). Seules leurs lignes comptent : une ligne qui n'en nomme
+     * aucun ne compte pas. Absent : toute l'instance, comme avant.
      */
-    reader?: { language: OutcomeLanguage },
+    reader?: { language: OutcomeLanguage; bots?: readonly string[] },
   ) => Promise<unknown>;
 };
+
+/**
+ * Escouade (#631) : la condition qui ne garde que les lignes des collègues IA nommés, ou `true` quand
+ * l'appel n'en nomme pas. Une liste vide ne garde rien.
+ */
+function seulementCesBots(bot: SQL, bots: readonly string[] | undefined): SQL {
+  if (bots === undefined) return sql`true`;
+  if (bots.length === 0) return sql`false`;
+  return sql`${bot} in (${sql.join(
+    bots.map((id) => sql`${id}`),
+    sql`, `,
+  )})`;
+}
 
 /** Escouade (#24) : la langue envoyée par l'interface, validée ; anglais pour toute autre valeur. */
 export function readerLanguage(value: unknown): OutcomeLanguage {
@@ -84,7 +101,11 @@ function bounded(
  * column reads them: the Bot it names, the Bot a row was about (an `agent` target), the Bot an older
  * folder row named as `botId`, and the Bot a routine runs as.
  */
-async function personalBotActivity(database: Database, days: number) {
+async function personalBotActivity(
+  database: Database,
+  days: number,
+  bots: readonly string[] | undefined,
+) {
   const window = sql`created_at > now() - make_interval(days => ${days})`;
   const list = (types: readonly string[]) =>
     sql.join(
@@ -124,6 +145,7 @@ async function personalBotActivity(database: Database, days: number) {
             )
         ) shown
         where bot is not null
+          and ${seulementCesBots(sql`bot`, bots)}
         group by 1
         order by actions desc
         limit 12`,
@@ -137,10 +159,13 @@ export const DATA_FUNCTIONS: DataFunction[] = [
     description:
       "How many actions each Bot has taken, counted from the audit trail.",
     reads: "the audit trail",
-    async run(database, args) {
+    async run(database, args, reader) {
       const days = bounded(args.days, { fallback: 7, min: 1, max: 90 });
       if (currentEdition() === "personal")
-        return { days, rows: await personalBotActivity(database, days) };
+        return {
+          days,
+          rows: await personalBotActivity(database, days, reader?.bots),
+        };
       // Counted in the database rather than fetched and counted here: the trail is the one table that
       // grows without limit, and a component asking for a chart must not pull a year of it across the
       // wire in order to add up seven days.
@@ -149,6 +174,7 @@ export const DATA_FUNCTIONS: DataFunction[] = [
             from audit_events
             where payload->>'bot' is not null
               and created_at > now() - make_interval(days => ${days})
+              and ${seulementCesBots(sql`payload->>'bot'`, reader?.bots)}
             group by 1
             order by actions desc
             limit 12`,
@@ -180,6 +206,7 @@ export const DATA_FUNCTIONS: DataFunction[] = [
               'component.function_refused',
               'bot.declined'
             )
+              and ${seulementCesBots(sql`payload->>'bot'`, reader?.bots)}
             order by created_at desc
             limit ${limit}`,
       );

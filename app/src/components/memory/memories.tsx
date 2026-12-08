@@ -253,6 +253,20 @@ function MemoryRow({
             )}
           </ItemDescription>
         )}
+        {/* Escouade (#629) : le fait reste visible et s'oublie ici ; le texte dit pourquoi il ne sert plus. */}
+        {memory.withheld && (
+          <ItemDescription className="line-clamp-none">
+            {memory.withheld === "left_service"
+              ? t(
+                  "D'un service que vous avez quitté : vos collègues IA ne s'en servent plus.",
+                  "From a service you have left: your Bots no longer use it.",
+                )
+              : t(
+                  "Formé avant la prise en compte de vos services : vos collègues IA ne s'en servent plus.",
+                  "Formed before your services were recorded: your Bots no longer use it.",
+                )}
+          </ItemDescription>
+        )}
         {/* A set, so it wraps onto its own line rather than crowding the fact. */}
         <ItemFooter>
           <div className="flex flex-wrap gap-2">

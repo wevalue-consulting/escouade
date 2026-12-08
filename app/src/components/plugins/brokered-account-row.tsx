@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { IconArrowUpRight, IconUser } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -895,7 +896,7 @@ function accountSentence(input: {
        */
       if (account.probe && !account.verified) {
         return t(
-          `Votre clé n'a pas passé la vérification auprès de ${title}. Cela peut venir de la clé ou de ${title} lui-même. Votre compte reste connecté. Appuyez sur Revérifier pour réessayer, ou déconnectez-vous et connectez-vous avec une nouvelle clé.`,
+          `Votre clé n'a pas passé la vérification auprès ${de(title)}. Cela peut venir de la clé ou ${de(title)} lui-même. Votre compte reste connecté. Appuyez sur Revérifier pour réessayer, ou déconnectez-vous et connectez-vous avec une nouvelle clé.`,
           `Your key didn't pass a check with ${title}. That may be the key, or ${title} itself. Your account is still connected. Press Re-check to try again, or disconnect and connect with a new key.`,
         );
       }
@@ -919,7 +920,7 @@ function accountSentence(input: {
        */
       if (account.probe === null) {
         return t(
-          `Connecté avec votre clé. Elle n'a pas été vérifiée auprès de ${title}. À ce moment-là, ${title} n'offrait aucun moyen sûr de vérifier une clé. Cela tient à l'application, pas à votre clé.`,
+          `Connecté avec votre clé. Elle n'a pas été vérifiée auprès ${de(title)}. À ce moment-là, ${title} n'offrait aucun moyen sûr de vérifier une clé. Cela tient à l'application, pas à votre clé.`,
           `Connected with your key. It hasn't been checked with ${title}. At the time, ${title} had no safe way to check a key. That's about the app, not your key.`,
         );
       }
@@ -932,7 +933,7 @@ function accountSentence(input: {
        * borrow either.
        */
       return t(
-        `Connecté avec votre clé. Elle n'a pas été vérifiée auprès de ${title}.`,
+        `Connecté avec votre clé. Elle n'a pas été vérifiée auprès ${de(title)}.`,
         `Connected with your key. It hasn't been checked with ${title}.`,
       );
     }
@@ -960,7 +961,7 @@ function accountSentence(input: {
      * it was right to drop.
      */
     const asked = t(
-      `Nécessite une clé de ${title}. Connecter indique où l'obtenir.`,
+      `Nécessite une clé ${de(title)}. Connecter indique où l'obtenir.`,
       `Needs a key from ${title}. Connect shows where to get one.`,
     );
     return disconnectedReassurance
@@ -1010,7 +1011,7 @@ function KeyGuideNote({
           rel="noopener noreferrer"
           target="_blank"
         >
-          {t(`Obtenir une clé de ${title}`, `Get a key from ${title}`)}
+          {t(`Obtenir une clé ${de(title)}`, `Get a key from ${title}`)}
           <IconArrowUpRight aria-hidden="true" className="size-3.5" />
         </a>
       ) : null}

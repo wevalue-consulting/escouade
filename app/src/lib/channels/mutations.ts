@@ -1,3 +1,7 @@
+import type {
+  ClaimWire,
+  QueuedMessageWire,
+} from "@openbot/shared/file-d-attente";
 import {
   type InfiniteData,
   mutationOptions,
@@ -13,13 +17,18 @@ import { type AgentChannel, type ChannelPage, channelKeys } from "./queries";
  * Start a new channel with one or more coworkers.
  *
  * Deliberately not idempotent: every call creates a channel with its own thread.
+ *
+ * Escouade (#505) : `writing` dit au serveur que la personne la crée pour y écrire, avec son premier
+ * message ; un sujet devient alors son sujet en cours dès sa création, même si ce message attend
+ * qu'elle l'ouvre. La conversation d'une tâche programmée (`createRoutineMutationOptions`) ne
+ * l'envoie pas.
  */
 export function createChannelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
       const response = await client("/api/channels", {
         method: "POST",
-        body: { agentIds },
+        body: { agentIds, writing: true },
         fallback: t(
           "Impossible de démarrer une conversation.",
           "Couldn't start a conversation.",
@@ -53,6 +62,12 @@ export function recordChannelActivityMutationOptions() {
       text: string;
       agentId: string | null;
       at: string;
+      /**
+       * Escouade (#505) : un message écrit pendant un tour, mis en attente sur le serveur, et que cet
+       * onglet envoie à la fin du tour. Il a fait de son sujet le sujet en cours quand la personne
+       * l'a écrit : le serveur ne le refait pas à l'envoi.
+       */
+      queued?: boolean;
     }) => {
       /* Still fire-and-forget: `tryClient` does not throw, and the result is not read. */
       await tryClient(`/api/channels/${variables.channelId}/activity`, {
@@ -61,6 +76,7 @@ export function recordChannelActivityMutationOptions() {
           agentId: variables.agentId,
           at: variables.at,
           text: variables.text,
+          ...(variables.queued ? { queued: true } : {}),
         },
       });
     },
@@ -81,10 +97,19 @@ export function recordChannelActivityMutationOptions() {
 export async function setChannelBusy(variables: {
   channelId: string;
   busy: boolean;
+  /**
+   * Escouade (#427) : l'identifiant du tour de cet onglet, que son battement redit
+   * (`tabTurnSignals`). Le serveur garde une échéance par tour, et la fin de celui-ci ne retire que
+   * la sienne.
+   */
+  turn?: string;
 }) {
   await tryClient(`/api/channels/${variables.channelId}/busy`, {
     method: "POST",
-    body: { busy: variables.busy },
+    body: {
+      busy: variables.busy,
+      ...(variables.turn ? { turn: variables.turn } : {}),
+    },
   });
 }
 
@@ -138,6 +163,10 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * itself, and a roster refetch here would race the socket's own patches for nothing. The Bots
  * badge counts unread on the server, so once the mark lands its count is asked for again rather
  * than left lit until its next poll.
+ *
+ * Escouade (#505) : les listes de sujets aussi. Un marquage n'envoie aucun évènement par la
+ * WebSocket, et la liste de **Sujets** reste montée d'un sujet à l'autre du même collègue IA : sans
+ * ce patch, son point et le « Non lu » de la ligne restaient allumés pour un sujet déjà lu.
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -154,31 +183,33 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
     onMutate: (channelId) => {
       const now = new Date().toISOString();
-      queryClient.setQueryData(
-        channelKeys.list(),
-        (data: InfiniteData<ChannelPage> | undefined) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              channels: page.channels.map((row) =>
-                row.id === channelId
-                  ? {
-                      ...row,
-                      /*
-                       * The later of now and the row's own lastMessageAt: lastMessageAt comes from
-                       * another clock, and a marker stamped "now" by a clock running behind it
-                       * would leave the row still reading as unseen — and the dot still lit.
-                       */
-                      lastReadAt:
-                        row.lastMessageAt && row.lastMessageAt > now
-                          ? row.lastMessageAt
-                          : now,
-                    }
-                  : row,
-              ),
-            })),
-          },
+      const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
+        data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            channels: page.channels.map((row) =>
+              row.id === channelId
+                ? {
+                    ...row,
+                    /*
+                     * The later of now and the row's own lastMessageAt: lastMessageAt comes from
+                     * another clock, and a marker stamped "now" by a clock running behind it
+                     * would leave the row still reading as unseen — and the dot still lit.
+                     */
+                    lastReadAt:
+                      row.lastMessageAt && row.lastMessageAt > now
+                        ? row.lastMessageAt
+                        : now,
+                  }
+                : row,
+            ),
+          })),
+        };
+      queryClient.setQueryData(channelKeys.list(), markRead);
+      queryClient.setQueriesData(
+        { queryKey: channelKeys.subjectLists() },
+        markRead,
       );
     },
   });
@@ -207,5 +238,112 @@ export function deleteChannelMutationOptions(
     // navigation happens with nothing to complain about.
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+  });
+}
+
+/*
+ * Escouade (#427) : la file des messages écrits pendant un tour, gardée sur le serveur
+ * (`server/src/channels/file-d-attente.ts`). Le serveur relit le fil, le propriétaire et les pièces
+ * jointes ; l'application ne fait que nommer son fil.
+ */
+const QUEUE_FALLBACK = t(
+  "Ce message n'a pas pu être mis en attente. Réessayez.",
+  "Couldn't queue this message. Try again.",
+);
+
+const queuePath = (channelId: string) =>
+  `/api/channels/${encodeURIComponent(channelId)}/queue`;
+
+/** Ce qu'une personne met en attente : ses mots, ses compétences `/`, ses pièces jointes déposées. */
+export type QueueMessageInput = {
+  channelId: string;
+  threadId: string;
+  text: string;
+  commandIds: string[];
+  attachmentIds: string[];
+};
+
+/** Met un message en attente de la fin du tour. Le refus du serveur (dix messages, trop long) lève. */
+export function queueMessageMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      channelId,
+      ...input
+    }: QueueMessageInput): Promise<QueuedMessageWire> =>
+      client(queuePath(channelId), "message", {
+        method: "POST",
+        body: input,
+        fallback: QUEUE_FALLBACK,
+      }),
+    onSuccess: (_message, { channelId }) =>
+      queryClient.invalidateQueries({ queryKey: channelKeys.queue(channelId) }),
+  });
+}
+
+/** **Retirer** : tant qu'il attend. Un message déjà parti au collègue IA ne se retire plus. */
+export function removeQueuedMessageMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      channelId: string;
+      id: string;
+    }): Promise<void> => {
+      await client(
+        `${queuePath(variables.channelId)}/${encodeURIComponent(variables.id)}`,
+        {
+          method: "DELETE",
+          fallback: t(
+            "Ce message n'a pas pu être retiré.",
+            "Couldn't remove this message.",
+          ),
+        },
+      );
+    },
+    onSettled: (_result, _error, { channelId }) =>
+      queryClient.invalidateQueries({ queryKey: channelKeys.queue(channelId) }),
+  });
+}
+
+/**
+ * L'onglet prend ce qui attend pour le tour qui suit le sien : « en attente » → « envoyé », une
+ * seule fois même avec deux onglets. Rien quand il n'y a rien, ou que le fil travaille encore. Une
+ * étape d'un envoi, pas une lecture : pas de clé de cache.
+ */
+export async function claimQueue(channelId: string): Promise<ClaimWire | null> {
+  return client<ClaimWire | null>(`${queuePath(channelId)}/claim`, "claimed", {
+    method: "POST",
+    body: {},
+    fallback: QUEUE_FALLBACK,
+  });
+}
+
+/**
+ * Le tour qui portait la prise a réussi (`settled`) : ses lignes s'effacent. Ou il a échoué : entré
+ * dans le fil, son message y est déjà et les lignes s'effacent aussi ; sinon elles reviennent en
+ * attente, à leur place, et attendent la personne (le serveur ne les renvoie pas de lui-même). Sans
+ * réponse, le ménage du serveur s'en charge.
+ */
+export async function finishQueueClaim(
+  channelId: string,
+  messageId: string,
+  settled: boolean,
+): Promise<void> {
+  await tryClient(`${queuePath(channelId)}/${settled ? "settle" : "release"}`, {
+    method: "POST",
+    body: { messageId },
+  });
+}
+
+/**
+ * Le battement du tour de cet onglet : tant qu'il le redit, le serveur tient le fil « au travail »
+ * (`TAB_TURN_WINDOW_MS`), et la file attend. Un onglet fermé ne le redit plus, et la file part sans
+ * lui. Sans réponse, le battement suivant le redit.
+ */
+export async function keepTurnAlive(
+  channelId: string,
+  turn: string,
+): Promise<void> {
+  await tryClient(`${queuePath(channelId)}/alive`, {
+    method: "POST",
+    body: { turn },
   });
 }

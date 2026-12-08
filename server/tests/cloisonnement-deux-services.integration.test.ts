@@ -32,11 +32,11 @@ import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
-import { consultationInitiator } from "../src/agents/consultation";
 import {
   canUseComputer,
   computerAccessCheck,
 } from "../src/agents/computer-access";
+import { consultationInitiator } from "../src/agents/consultation";
 import { deploymentComputerSeats } from "../src/agents/isolation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -66,10 +66,6 @@ import {
   type GroupBot,
   GroupNotFoundError,
 } from "../src/channels/group";
-import {
-  groupScopeForThread,
-  sourceThreadId,
-} from "../src/plugins/group-source";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
@@ -111,6 +107,10 @@ import { createMemoryIngestion } from "../src/memory/ingestion";
 import { createMemoryStore } from "../src/memory/store";
 import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
 import { createPeopleStore } from "../src/people/store";
+import {
+  groupScopeForThread,
+  sourceThreadId,
+} from "../src/plugins/group-source";
 import {
   createPluginStore,
   type PluginStoreOptions,
@@ -3072,5 +3072,1049 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     } finally {
       await affecter(financesA, [finances.service]);
     }
+  });
+});
+
+/*
+ * #629 : la mémoire et le changement de service (spec 17, « Ce qu'on ajoute », 7). Les modules
+ * propres à cet essai sont chargés ici, avec lui.
+ */
+const { PersonalMemoryMiddleware, memoryTools } = await import(
+  "../src/memory/tools"
+);
+const { createMemoryRuntime } = await import("../src/memory/runtime");
+const { createMemoryRoutes } = await import("../src/memory/routes");
+const { withSourceThread } = await import("../src/agents/source-thread");
+const { AbstractAgent, EventType } = await import("@ag-ui/client");
+const { lastValueFrom, of, toArray } = await import("rxjs");
+type EntreeDuModele = import("@ag-ui/client").RunAgentInput;
+
+describe("#629 : un fait observé n'est rendu que tant que la personne est de ses services", () => {
+  const origine = "https://grist.example.invalid";
+  const MONTANT = "48 250 euros";
+  /** Un fait que A dicte elle-même : il est à elle, quel que soit son service. */
+  const DICTE = `Je relis les notes de service le lundi ${suite}.`;
+  const finances = {
+    service: "Finances",
+    org: "org-memoire-finances",
+    numero: 41,
+    variable: "LASUITE_GRIST_CLE_MEMOIRE_FINANCES",
+    document: "CreditsFictifs",
+    ligne: `Crédits de paiement fictifs : ${MONTANT}`,
+  };
+  const rh = {
+    service: "Ressources humaines",
+    org: "org-memoire-rh",
+    numero: 42,
+    variable: "LASUITE_GRIST_CLE_MEMOIRE_RH",
+    document: "EffectifsFictifs",
+    ligne: "Effectif fictif du service",
+  };
+  const espaces = [finances, rh];
+  const cleDe = new Map(espaces.map((espace) => [espace.org, randomUUID()]));
+  const anciens = new Map<string, string | undefined>();
+  const lectures: { compte: string; chemin: string }[] = [];
+  const annuaire = createServiceDirectory(database, names, false);
+  /** Le magasin des applications, avec les services déclarés et relus à chaque appel. */
+  const magasin = createPluginStore({
+    database,
+    auditStore: createAuditStore(database),
+    credentials: createCredentialStore(database),
+    encryptionKey: KEY,
+    brokerProvider: "composio",
+    policy: () => ({ mode: "enforce" as const, deny: [], allow: ["true"] }),
+    declaredSourceServices: annuaire.declared,
+    sourceServicesOf: (personne: string) => annuaire.servicesOf(personne),
+    sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
+  });
+  // La mémoire branchée comme dans `index.ts` : le magasin de la mémoire lit les services du tour.
+  const memoires = createMemoryStore(database, {
+    servicesOfTurn: magasin.servicesOfTurn,
+  });
+  const ingestion = createMemoryIngestion({
+    store: memoires,
+    plugins: magasin,
+    canUseBot: async (id, botId) =>
+      (await profiles.get({ id, role: "user" }, botId)) !== null,
+  });
+  const charger = createMemoryRuntime({
+    edition: "team",
+    defaults: { botTurn: () => {} },
+    ingestion,
+  }).loadForActor;
+  /** L'écran de la mémoire, par la vraie route, pour la personne connectée. */
+  let connectee = financesA;
+  const ecran = createMemoryRoutes(
+    memoires,
+    ingestion,
+    async (context, next) => {
+      context.set("actor", {
+        id: connectee,
+        email: `${connectee}@example.test`,
+        role: "user",
+      });
+      await next();
+    },
+  );
+  type Souvenir = { id: string; content: string; withheld: string | null };
+  async function listeDe(personne: string): Promise<Souvenir[]> {
+    connectee = personne;
+    const reponse = await ecran.request("http://openbot.test/");
+    expect(reponse.status).toBe(200);
+    return ((await reponse.json()) as { memories: Souvenir[] }).memories;
+  }
+
+  // Le transport de Grist appelle cette fonction ; la trace désigne le compte sans garder de clé.
+  const gristFictif: typeof fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requete = new Request(input, init);
+      const url = new URL(requete.url);
+      if (url.origin !== origine || requete.method !== "GET")
+        throw new Error("Requête inattendue du faux Grist.");
+      const espace = espaces.find(
+        (candidat) =>
+          requete.headers.get("authorization") ===
+          `Bearer ${cleDe.get(candidat.org)}`,
+      );
+      lectures.push({ compte: espace?.org ?? "inconnu", chemin: url.pathname });
+      if (!espace) return new Response(null, { status: 403 });
+      if (url.pathname === `/api/orgs/${espace.org}/workspaces`)
+        return Response.json([
+          {
+            name: "Dossier de test",
+            orgDomain: espace.org,
+            docs: [{ id: espace.document, name: espace.document }],
+          },
+        ]);
+      if (url.pathname === `/api/orgs/${espace.org}`)
+        return Response.json({ id: espace.numero, domain: espace.org });
+      if (url.pathname === `/api/docs/${espace.document}`)
+        return Response.json({
+          id: espace.document,
+          workspace: { org: { id: espace.numero } },
+        });
+      if (
+        url.pathname === `/api/docs/${espace.document}/tables/Tableau/records`
+      )
+        return Response.json({
+          records: [{ id: 1, fields: { Libelle: espace.ligne } }],
+        });
+      return new Response(null, { status: 404 });
+    },
+    { preconnect: () => {} },
+  );
+  async function avecGristFictif<T>(operation: () => Promise<T>) {
+    const fetchReel = globalThis.fetch;
+    try {
+      globalThis.fetch = gristFictif;
+      lectures.length = 0;
+      return await operation();
+    } finally {
+      globalThis.fetch = fetchReel;
+    }
+  }
+  const affecter = (personne: string, services: string[]) =>
+    database
+      .update(users)
+      .set({ groups: ["Lecteurs", ...services] })
+      .where(eq(users.id, personne));
+
+  let collegue = "";
+  let conversation = "";
+  const routine = `memoire-routine-${suite}`;
+
+  /** Le modèle simulé : il note ce qu'il reçoit, et ne répond rien. */
+  class Modele extends AbstractAgent {
+    readonly recu: EntreeDuModele[] = [];
+    run(input: EntreeDuModele) {
+      this.recu.push(input);
+      return of(
+        {
+          type: EventType.RUN_STARTED,
+          runId: input.runId,
+          threadId: input.threadId,
+        },
+        {
+          type: EventType.RUN_FINISHED,
+          runId: input.runId,
+          threadId: input.threadId,
+        },
+      );
+    }
+  }
+
+  /**
+   * Ce que reçoit le modèle au début d'un tour de cette personne avec le collègue IA : la mémoire
+   * passe par le même intergiciel que dans le résolveur d'agents, chargée par `loadForActor`.
+   */
+  async function promptDe(personne: string, fil = `memoire-${randomUUID()}`) {
+    if (!charger) throw new Error("La mémoire n'est pas chargée dans un tour.");
+    const load = charger(personne);
+    return withSourceThread(fil, async () => {
+      const modele = new Modele({ agentId: collegue });
+      await lastValueFrom(
+        new PersonalMemoryMiddleware(collegue, load)
+          .run(
+            {
+              runId: randomUUID(),
+              threadId: fil,
+              messages: [
+                {
+                  id: "question",
+                  role: "user",
+                  content: "Où en est le budget ?",
+                },
+              ],
+              context: [],
+              tools: [],
+              state: {},
+              forwardedProps: {},
+            },
+            modele,
+          )
+          .pipe(toArray()),
+      );
+      const [entree] = modele.recu;
+      if (!entree) throw new Error("Le modèle simulé n'a rien reçu.");
+      return JSON.stringify({
+        messages: entree.messages,
+        context: entree.context,
+      });
+    });
+  }
+
+  /** Les outils de mémoire d'un tour de cette personne avec le collègue IA. */
+  function outilsDe(personne: string) {
+    const outils = memoryTools({
+      store: memoires,
+      ingestion,
+      ownerUserId: personne,
+      agentId: collegue,
+    });
+    const outil = (nom: string) => {
+      const trouve = outils.find((candidat) => candidat.name === nom);
+      if (!trouve) throw new Error(`${nom} n'est pas un outil de mémoire`);
+      return trouve;
+    };
+    return {
+      retenir: (content: string) =>
+        outil("save_observed_memory").execute({ content, sourceApp: "Grist" }),
+      dicter: (content: string) =>
+        outil("remember_personal_fact").execute({ content }),
+      rappeler: (search?: string) =>
+        outil("recall_personal_memory").execute(search ? { search } : {}),
+    };
+  }
+
+  /** La tâche programmée de A, tournée par le vrai exécutant : son tour reçoit le même prompt. */
+  const passages = createRoutineStore(database);
+  const promptsDesPassages: string[] = [];
+  const executant = createRoutineRunner({
+    routineStore: passages,
+    channelStore: createChannelStore(
+      database,
+      profiles,
+      createThreadIdentity(`memoire-${suite}`),
+    ),
+    auditStore: createAuditStore(database),
+    ecart: async () => null,
+    runTurn: async ({ ownerUserId, agentId, threadId }) => {
+      if (agentId !== collegue)
+        throw new Error("Un autre collègue IA a tourné.");
+      promptsDesPassages.push(await promptDe(ownerUserId, threadId));
+      return { replyText: "Le point du budget est fait." };
+    },
+  });
+  async function passageDeA() {
+    const { runId } = await passages.insertRun(routine);
+    promptsDesPassages.length = 0;
+    await executant.run(runId);
+    const [passage] = await database
+      .select({ status: routineRuns.status })
+      .from(routineRuns)
+      .where(eq(routineRuns.id, runId));
+    expect(passage?.status).toBe("succeeded");
+    expect(promptsDesPassages).toHaveLength(1);
+    return promptsDesPassages[0] ?? "";
+  }
+
+  beforeAll(async () => {
+    const config: Record<string, string | undefined> = {
+      OPENBOT_SERVICES: names.join(","),
+      LASUITE_GRIST_URL: origine,
+      LASUITE_GRIST_ORG: undefined,
+      LASUITE_GRIST_API_KEY: undefined,
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: espaces.map((espace) => ({
+          service: espace.service,
+          organisation: espace.org,
+          variableCle: espace.variable,
+        })),
+      }),
+    };
+    for (const espace of espaces)
+      config[espace.variable] = cleDe.get(espace.org);
+    for (const [nom, valeur] of Object.entries(config)) {
+      anciens.set(nom, process.env[nom]);
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    // Un collègue IA public, que A et B utilisent tous deux.
+    const profil = await profiles.create(
+      { id: financesA, role: "user" },
+      {
+        name: `Suivi budgétaire ${suite}`,
+        title: "Budget",
+        roleDescription: "Suit les crédits.",
+        visibility: "public",
+      },
+    );
+    collegue = profil.id;
+    await database.insert(mcpServers).values({
+      id: "grist",
+      title: "Grist",
+      vendor: "La Suite numérique",
+      url: `${origine}/api`,
+      provenance: "first-party",
+    });
+    await database.insert(mcpTools).values({
+      serverId: "grist",
+      name: "read_records",
+      vendorName: "read_records",
+      inputSchema: { type: "object" },
+      effect: "read",
+    });
+    await magasin.grant("mcp", "grist/read_records", collegue, financesA);
+    const canal = await createChannelStore(
+      database,
+      profiles,
+      createThreadIdentity(`memoire-${suite}`),
+    ).direct({ id: financesA, role: "user" }, collegue);
+    conversation = canal.id;
+    await database.insert(routines).values({
+      id: routine,
+      ownerUserId: financesA,
+      agentId: collegue,
+      channelId: conversation,
+      instruction: "Faire le point du budget.",
+      cron: "0 8 * * *",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+  });
+
+  afterAll(async () => {
+    for (const [nom, valeur] of anciens) {
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    await affecter(financesA, [finances.service]);
+    await affecter(rhB, [rh.service]);
+    // Le collègue IA emporte ses faits observés et la tâche programmée.
+    if (collegue) await database.delete(agents).where(eq(agents.id, collegue));
+    if (conversation)
+      await database.delete(channels).where(eq(channels.id, conversation));
+    await database.delete(mcpServers).where(eq(mcpServers.id, "grist"));
+  });
+
+  test("essai à deux comptes : le montant lu dans Grist des finances, retenu pour A, ne va jamais à B et quitte le prompt de A quand elle change de service", async () => {
+    // Un tour de A : le collègue IA lit le tableau des finances, puis retient le montant lu.
+    const retenu = await withSourceThread(
+      `memoire-${randomUUID()}`,
+      async () => {
+        const lecture = await avecGristFictif(() =>
+          magasin.callTool({
+            actorId: financesA,
+            botId: collegue,
+            ref: "grist/read_records",
+            args: { docId: finances.document, tableId: "Tableau" },
+          }),
+        );
+        expect(lecture.text).toContain(MONTANT);
+        expect(new Set(lectures.map((lecture) => lecture.compte))).toEqual(
+          new Set([finances.org]),
+        );
+        const outils = outilsDe(financesA);
+        await outils.dicter(DICTE);
+        return JSON.parse(
+          await outils.retenir(
+            `Crédits de paiement des finances : ${MONTANT}.`,
+          ),
+        ) as { id: string; duplicate: boolean };
+      },
+    );
+    expect(retenu.duplicate).toBe(false);
+
+    // A, des finances : le fait est dans son prompt, son rappel et le tour de sa tâche programmée.
+    expect(await promptDe(financesA)).toContain(MONTANT);
+    expect(await outilsDe(financesA).rappeler("48 250")).toContain(MONTANT);
+    expect(await passageDeA()).toContain(MONTANT);
+
+    // B, des ressources humaines, avec le même collègue IA : ni prompt, ni rappel, ni liste.
+    async function rienPourB() {
+      expect(await promptDe(rhB)).not.toContain(MONTANT);
+      expect(await outilsDe(rhB).rappeler()).not.toContain(MONTANT);
+      expect(await outilsDe(rhB).rappeler("48 250")).not.toContain(MONTANT);
+      expect(JSON.stringify(await listeDe(rhB))).not.toContain(MONTANT);
+    }
+    await rienPourB();
+    // B rejoint aussi les finances : la mémoire de A reste à A.
+    await affecter(rhB, [finances.service, rh.service]);
+    await rienPourB();
+    await affecter(rhB, [rh.service]);
+
+    // A passe aux ressources humaines : le fait quitte son prompt, son rappel et sa tâche.
+    await affecter(financesA, [rh.service]);
+    const apres = await promptDe(financesA);
+    expect(apres).not.toContain(MONTANT);
+    expect(apres).toContain(DICTE);
+    expect(await outilsDe(financesA).rappeler("48 250")).not.toContain(MONTANT);
+    expect(await passageDeA()).not.toContain(MONTANT);
+    await rienPourB();
+
+    // L'écran de A le montre encore, marqué ; le fait dicté n'a pas de marque.
+    const liste = await listeDe(financesA);
+    expect(liste.find((souvenir) => souvenir.id === retenu.id)).toMatchObject({
+      content: `Crédits de paiement des finances : ${MONTANT}.`,
+      withheld: "left_service",
+    });
+    expect(
+      liste.find((souvenir) => souvenir.content === DICTE)?.withheld,
+    ).toBeNull();
+
+    // Tant que : A revient aux finances, le fait revient.
+    await affecter(financesA, [finances.service]);
+    expect(await promptDe(financesA)).toContain(MONTANT);
+
+    // A repart, et l'oublie depuis son écran : il ne revient plus, même aux finances.
+    await affecter(financesA, [rh.service]);
+    connectee = financesA;
+    const oubli = await ecran.request(`http://openbot.test/${retenu.id}`, {
+      method: "DELETE",
+    });
+    expect(oubli.status).toBe(204);
+    expect(JSON.stringify(await listeDe(financesA))).not.toContain(MONTANT);
+    await affecter(financesA, [finances.service]);
+    expect(await promptDe(financesA)).not.toContain(MONTANT);
+    expect(await passageDeA()).toContain(DICTE);
+  });
+});
+
+/**
+ * Escouade (#631) : le registre et l'administrateur, sur une instance à services.
+ *
+ * L'administrateur garde la configuration et le registre, mais ne lit plus ce qu'une personne confie
+ * à ses propres collègues IA, ni les consignes de ses compétences, et une fonction de données d'un
+ * composant ne compte que les collègues IA que la personne qui l'appelle peut joindre (spec 17,
+ * question 12). Chemins réels : le bureau des relais, sa file, le registre et son lecteur, la route
+ * `GET /api/admin/audit-events` (JSON et CSV), la route des applications, la route des composants,
+ * branchées comme dans `app.ts` sur une configuration qui déclare les deux services.
+ *
+ * Les modules propres à ce bloc sont chargés dans son `beforeAll`, pour ne rien changer à l'en-tête
+ * du fichier, que d'autres blocs complètent. Le registre est en ajout seul : ses lignes restent, et
+ * chaque lecture est restreinte aux collègues IA de ce bloc.
+ */
+describe("#631 : le registre et l'administrateur, sur une instance à services", () => {
+  let relais: typeof import("../src/agents/handoff");
+  let registre: typeof import("../src/audit");
+  let tables: typeof import("../src/db/schema");
+  let composants: typeof import("../src/components/store");
+  let joignables: typeof import("../src/components/joignables");
+  let applications: typeof import("../src/plugins/routes");
+  type AuditEvent = import("../src/audit").AuditEvent;
+  type AuditEventInput = import("../src/audit").AuditEventInput;
+
+  const tag = `631-${suite}`;
+  /** Ce que A confie à ses collègues IA, et ce qu'une ligne écrite avant gardait. */
+  const MONTANT = `${tag}-montant 48 213,57 euros`;
+  const MONTANT_ANCIEN = `${tag}-ancien 12 904,10 euros`;
+  /** Ce que la compétence de B nomme : un dossier des ressources humaines. */
+  const DOSSIER = `${tag}-dossier disciplinaire de M. Exemple`;
+  const MOTIF_FINANCES = `${tag}-motif budget réservé`;
+  const MOTIF_ACCUEIL = `${tag}-motif accueil`;
+  const MOTIF_B = `${tag}-motif de B`;
+  const SKILL = `rh-${suite}`;
+  /** Une compétence de l'instance, qu'aucune personne n'a écrite. */
+  const COMMUNE = `commune-${suite}`;
+  const COMPOSANT = `cloison-631-${suite}`;
+  /** Un administrateur du service « Finances ». */
+  const adminFinances = `cloison-admin-finances-${suite}`;
+  const config = () =>
+    loadServerConfig(testEnvironment({ OPENBOT_SERVICES: names.join(",") }));
+  const A: AgentActor = { id: financesA, role: "user" };
+  const B: AgentActor = { id: rhB, role: "user" };
+
+  /** Deux collègues IA privés de A ; un troisième, privé et publié au seul service « Finances ». */
+  let assistant = "";
+  let analyste = "";
+  let publie = "";
+  /** Un collègue IA public de A, que B peut joindre. */
+  let accueil = "";
+  /** Le collègue IA privé de B. */
+  let deB = "";
+  const fils: string[] = [];
+
+  async function collegue(
+    owner: AgentActor,
+    name: string,
+    visibility: "private" | "public",
+  ) {
+    const profile = await profiles.create(owner, {
+      name: `${name} ${suite}`,
+      title: name,
+      roleDescription: `${name}, pour l'essai.`,
+      visibility,
+    });
+    return profile.id;
+  }
+
+  /** La session d'une personne, et son rôle, pour `createApp`. */
+  function auth(id: string, groups: string[]) {
+    return {
+      handler: () => new Response(null, { status: 204 }),
+      api: {
+        getSession: async () => ({
+          user: { id, name: id, email: `${id}@example.test`, groups },
+        }),
+      },
+    } as never;
+  }
+
+  /** Le registre lu par l'administrateur, par la vraie route, en JSON puis en CSV. */
+  async function lu(services: boolean) {
+    const app = createApp(
+      services ? config() : loadConfig(testEnvironment()),
+      auth(adminFinances, ["Lecteurs", "Finances"]),
+      { rolesForUser: async () => ["admin"] },
+      registre.createAuditReader(database, { servicesEnabled: services }),
+    );
+    const bots = [assistant, accueil].join(",");
+    const json = await app.request(
+      `http://openbot.test/api/admin/audit-events?bot=${bots}&limit=100`,
+    );
+    expect(json.status).toBe(200);
+    const csv = await app.request(
+      `http://openbot.test/api/admin/audit-events?format=csv&bot=${bots}`,
+    );
+    expect(csv.status).toBe(200);
+    return {
+      events: ((await json.json()) as { events: AuditEvent[] }).events,
+      csv: await csv.text(),
+    };
+  }
+
+  beforeAll(async () => {
+    relais = await import("../src/agents/handoff");
+    registre = await import("../src/audit");
+    tables = await import("../src/db/schema");
+    composants = await import("../src/components/store");
+    joignables = await import("../src/components/joignables");
+    applications = await import("../src/plugins/routes");
+
+    await database.insert(users).values({
+      id: adminFinances,
+      groups: ["Lecteurs", "Finances"],
+      email: `${adminFinances}@example.test`,
+      name: adminFinances,
+      emailVerified: true,
+    });
+    assistant = await collegue(A, "Assistant", "private");
+    analyste = await collegue(A, "Analyste", "private");
+    publie = await collegue(A, "Trésorerie", "private");
+    accueil = await collegue(A, "Accueil", "public");
+    deB = await collegue(B, "Recrutement", "private");
+    await teamBots.publish(A, publie, {
+      audience: "people",
+      emails: [],
+      groups: ["Finances"],
+    });
+  });
+
+  afterAll(async () => {
+    const mine = [assistant, analyste, publie, accueil, deB].filter(Boolean);
+    if (fils.length)
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, relais.HANDOFF_KIND),
+            inArray(sql<string>`${workItems.payload} ->> 'threadId'`, fils),
+          ),
+        );
+    if (tables) {
+      await database
+        .delete(tables.skills)
+        .where(inArray(tables.skills.slug, [SKILL, COMMUNE]));
+      await database
+        .delete(tables.components)
+        .where(eq(tables.components.name, COMPOSANT));
+    }
+    if (mine.length) {
+      await database
+        .delete(teamBotPublications)
+        .where(inArray(teamBotPublications.agentId, mine));
+      await database
+        .delete(pluginGrants)
+        .where(inArray(pluginGrants.agentId, mine));
+      await database
+        .delete(agentProfiles)
+        .where(inArray(agentProfiles.agentId, mine));
+      await database.delete(agents).where(inArray(agents.id, mine));
+    }
+    await database.delete(users).where(eq(users.id, adminFinances));
+  });
+
+  test("un relais entre collègues IA de A, privé ou depuis un collègue IA public, n'entre au registre que par sa longueur", async () => {
+    const desk = relais.createHandoffDesk({
+      queue: createWorkQueue(database),
+      profiles,
+      mayAddress: async () => true,
+      actorFor: async (id) => ({ id, role: "user" }),
+      auditStore: createAuditStore(database),
+      caps: { maxDepth: 2, maxPerRun: 3 },
+      servicesEnabled: true,
+    });
+    const envoyer = async (from: string, to: string) => {
+      const threadId = `cloison-631-${randomUUID()}`;
+      fils.push(threadId);
+      const run = {
+        botId: from,
+        actorId: financesA,
+        runId: randomUUID(),
+        threadId,
+        depth: 0,
+      };
+      // Escouade (#586) : la porte n'en garde pas non plus la raison du relecteur.
+      expect(await desk.memePersonne?.(run, to)).toBe(false);
+      return desk.send({
+        from: run,
+        target: to,
+        envelope: { task: `Vérifie la subvention de ${MONTANT}.` },
+      });
+    };
+
+    // Un collègue IA privé de A relaie à un autre collègue IA privé de A.
+    expect((await envoyer(assistant, analyste)).ok).toBe(true);
+    // A parle à un collègue IA public, qui relaie au collègue IA privé et publié de A.
+    expect((await envoyer(accueil, publie)).ok).toBe(true);
+
+    // En base : la longueur, jamais la tâche.
+    const ecrites = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "agent.handoff_offered"),
+          inArray(sql<string>`${auditEvents.payload} ->> 'bot'`, [
+            assistant,
+            accueil,
+          ]),
+        ),
+      );
+    expect(
+      ecrites.map((row) => (row.payload as { to?: string }).to).sort(),
+    ).toEqual([analyste, publie].sort());
+    for (const row of ecrites) {
+      expect(row.payload).toHaveProperty("characters");
+      expect(row.payload).not.toHaveProperty("task");
+    }
+    expect(JSON.stringify(ecrites)).not.toContain(MONTANT);
+
+    // Ni l'API du registre ni son export CSV ne rendent le montant.
+    const { events, csv } = await lu(true);
+    expect(
+      events.filter((event) => event.eventType === "agent.handoff_offered"),
+    ).toHaveLength(2);
+    expect(JSON.stringify(events)).not.toContain(MONTANT);
+    expect(csv).toContain(analyste);
+    expect(csv).not.toContain(MONTANT);
+  });
+
+  test("une ligne de ce cas écrite avant, avec son texte, n'est rendue ni par l'API ni par l'export CSV ; en base, elle reste", async () => {
+    const store = createAuditStore(database);
+    const raison = `La personne demande de vérifier ${MONTANT_ANCIEN}.`;
+    const anciennes = [
+      // Le bureau des relais, entre deux collègues IA privés de A : la règle de #560 gardait la tâche.
+      {
+        eventType: "agent.handoff_offered",
+        targetType: "agent",
+        targetId: analyste,
+        actorUserId: financesA,
+        payload: {
+          bot: assistant,
+          from: assistant,
+          to: analyste,
+          run: randomUUID(),
+          depth: 1,
+          task: `Vérifie ${MONTANT_ANCIEN}.`,
+        },
+      },
+      // Un groupe où A était seul avec ses collègues IA : la réponse relayée, avec sa marque (#587).
+      {
+        eventType: "agent.handoff_offered",
+        targetType: "agent",
+        targetId: publie,
+        actorUserId: financesA,
+        payload: {
+          bot: accueil,
+          from: accueil,
+          to: publie,
+          run: randomUUID(),
+          depth: 1,
+          task: `Le total est de ${MONTANT_ANCIEN}.`,
+          group: `groupe-${tag}`,
+          ownerOnly: true,
+        },
+      },
+      // La porte, sur ce relais : la raison du relecteur, avec sa marque (#586).
+      {
+        eventType: "approval.evaluated",
+        targetType: "approval",
+        targetId: "bot/message_bot",
+        actorUserId: financesA,
+        payload: {
+          decidedBy: "policy",
+          bot: assistant,
+          tool: "bot/message_bot",
+          effect: "delegate",
+          scope: "Analyste",
+          outcome: {
+            behaviour: "ask",
+            source: "auto_review",
+            reason: raison,
+            review: {
+              verdict: "needs_approval",
+              preApproved: false,
+              reason: raison,
+              safety: "none",
+            },
+          },
+          ownerOnly: true,
+        },
+      },
+    ] as const;
+    for (const ligne of anciennes)
+      await store.insert(ligne as unknown as AuditEventInput);
+
+    const { events, csv } = await lu(true);
+    const relues = events.filter((event) =>
+      Array.isArray(event.payload.withheld),
+    );
+    expect(relues.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(events)).not.toContain(MONTANT_ANCIEN);
+    expect(csv).not.toContain(MONTANT_ANCIEN);
+
+    // Le témoin : sans services, la règle de #560 et la marque de #587 les rendaient.
+    const avant = await lu(false);
+    expect(JSON.stringify(avant.events)).toContain(
+      `Vérifie ${MONTANT_ANCIEN}.`,
+    );
+    expect(JSON.stringify(avant.events)).toContain(
+      `Le total est de ${MONTANT_ANCIEN}.`,
+    );
+    expect(JSON.stringify(avant.events)).toContain(raison);
+
+    // Rien n'est réécrit : la base garde chaque ligne entière.
+    const enBase = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(sql`${auditEvents.payload}::text like ${`%${MONTANT_ANCIEN}%`}`);
+    expect(enBase).toHaveLength(3);
+  });
+
+  test("la compétence que B écrit à la main : un administrateur des finances en voit le titre, pas les consignes", async () => {
+    const avecServices = createPluginStore({
+      brokerProvider: "composio",
+      database,
+      auditStore: createAuditStore(database),
+      credentials: createCredentialStore(database),
+      encryptionKey: KEY,
+      policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+      declaredSourceServices: names,
+    });
+    const routes = (
+      magasin: ReturnType<typeof createPluginStore>,
+      actor: { id: string; role: "admin" | "user" },
+    ) =>
+      applications.createPluginRoutes(
+        magasin as never,
+        async (context, next) => {
+          context.set("actor", {
+            ...actor,
+            email: `${actor.id}@example.test`,
+          } as never);
+          await next();
+        },
+        async () => true,
+      );
+    const asB = routes(avecServices, { id: rhB, role: "user" });
+    const asAdmin = routes(avecServices, { id: adminFinances, role: "admin" });
+    const titre = `Entretiens ${suite}`;
+    const resume = "Préparer un entretien annuel.";
+
+    const ecrite = await asB.request("/skills", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        slug: SKILL,
+        title: titre,
+        summary: resume,
+        instructions: `Ouvre le ${DOSSIER} et résume-le.`,
+        tools: [REF],
+      }),
+    });
+    expect(ecrite.status).toBe(200);
+    const donnee = await asB.request("/grants", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "skill", ref: SKILL, agentId: deB }),
+    });
+    expect(donnee.status).toBe(200);
+
+    type Lue = {
+      slug: string;
+      title: string;
+      summary: string;
+      instructions: string;
+      instructionsWithheld?: true;
+      tools?: string[];
+    };
+    const deLaPage = async (app: ReturnType<typeof routes>, slug = SKILL) => {
+      const reponse = await app.request("/");
+      expect(reponse.status).toBe(200);
+      const texte = await reponse.text();
+      const { skills } = JSON.parse(texte) as { skills: Lue[] };
+      return { texte, lue: skills.find((skill) => skill.slug === slug) };
+    };
+    const poser = (
+      app: ReturnType<typeof routes>,
+      slug: string,
+      agentId: string,
+    ) =>
+      app.request("/grants", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "skill", ref: slug, agentId }),
+      });
+    const retirer = (
+      app: ReturnType<typeof routes>,
+      slug: string,
+      agentId: string,
+    ) =>
+      app.request(
+        `/grants?kind=skill&ref=${encodeURIComponent(slug)}&agentId=${encodeURIComponent(agentId)}`,
+        { method: "DELETE" },
+      );
+    const tenuePar = async (agentId: string) =>
+      (await avecServices.listForAgent(agentId, adminFinances)).skills.map(
+        (skill) => skill.slug,
+      );
+
+    // L'administrateur : le titre, le résumé et les outils déclarés, sans les consignes.
+    const admin = await deLaPage(asAdmin);
+    expect(admin.lue).toMatchObject({
+      title: titre,
+      summary: resume,
+      instructions: "",
+      instructionsWithheld: true,
+      tools: [REF],
+    });
+    expect(admin.texte).not.toContain(DOSSIER);
+
+    // Ni par ce que tient le collègue IA de B.
+    const tenue = await asAdmin.request(`/for/${deB}`);
+    expect(tenue.status).toBe(200);
+    const tenueTexte = await tenue.text();
+    expect(tenueTexte).toContain(titre);
+    expect(tenueTexte).not.toContain(DOSSIER);
+
+    // B lit les siennes.
+    const deB_ = await deLaPage(asB);
+    expect(deB_.lue?.instructions).toBe(`Ouvre le ${DOSSIER} et résume-le.`);
+    expect(await (await asB.request(`/for/${deB}`)).text()).toContain(DOSSIER);
+
+    // Le témoin : sans services, l'administrateur lisait les consignes.
+    const adminSansServices = routes(store, {
+      id: adminFinances,
+      role: "admin",
+    });
+    const sansServices = await deLaPage(adminSansServices);
+    expect(sansServices.lue?.instructions).toBe(
+      `Ouvre le ${DOSSIER} et résume-le.`,
+    );
+
+    /*
+     * Ni par un collègue IA qu'il lance : l'administrateur ne pose la compétence de B sur aucun, ni
+     * public, ni celui de B. Le tour de ce collègue IA lui rendrait les consignes qu'il ne lit pas.
+     */
+    for (const agentId of [accueil, deB]) {
+      const posee = await poser(asAdmin, SKILL, agentId);
+      expect(posee.status).toBe(403);
+      expect(await posee.json()).toMatchObject({
+        code: "skill.withheld_grant",
+      });
+    }
+    expect(await tenuePar(accueil)).not.toContain(SKILL);
+    // Le témoin : sans services, la même pose passait.
+    expect((await poser(adminSansServices, SKILL, accueil)).status).toBe(200);
+    expect(await tenuePar(accueil)).toContain(SKILL);
+    // Et l'administrateur la retire, avec ou sans services.
+    expect((await retirer(asAdmin, SKILL, accueil)).status).toBe(200);
+    expect(await tenuePar(accueil)).not.toContain(SKILL);
+
+    /*
+     * Une compétence de l'instance, qu'aucune personne n'a écrite : rien n'est retenu. Ses consignes
+     * sont rendues à l'administrateur comme à B, et l'administrateur la pose.
+     */
+    await avecServices.installSkill({
+      slug: COMMUNE,
+      title: `Accueil ${suite}`,
+      summary: "Répondre aux questions d'accueil.",
+      instructions: `Consigne commune ${tag}.`,
+      ownerUserId: null,
+      by: adminFinances,
+    });
+    for (const app of [asAdmin, asB]) {
+      const commune = await deLaPage(app, COMMUNE);
+      expect(commune.lue).toMatchObject({
+        instructions: `Consigne commune ${tag}.`,
+      });
+      expect(Object.keys(commune.lue ?? {})).not.toContain(
+        "instructionsWithheld",
+      );
+    }
+    expect((await poser(asAdmin, COMMUNE, accueil)).status).toBe(200);
+    expect(await tenuePar(accueil)).toContain(COMMUNE);
+  });
+
+  test("B appelle `botActivity` et `recentRefusals` : aucun collègue IA réservé aux finances", async () => {
+    // B a masqué son collègue IA de sa liste : elle le joint toujours, et ses lignes comptent.
+    await profiles.setHidden(B, deB, true);
+    expect((await profiles.list(B)).map((bot) => bot.id)).not.toContain(deB);
+    // Le collègue IA réservé aux finances, que B ne peut pas joindre ; ceux qu'elle peut joindre.
+    expect(await profiles.get(B, publie)).toBeNull();
+    expect(await profiles.get(B, accueil)).not.toBeNull();
+    const siens = new Set(await joignables.botsJoignables(profiles)(B));
+    expect(siens.has(publie)).toBe(false);
+    expect(siens.has(accueil)).toBe(true);
+    expect(siens.has(deB)).toBe(true);
+
+    /*
+     * Un mois chargé pour le collègue IA des finances : sans le filtre, il serait parmi les douze
+     * premiers que rend `botActivity`, et l'essai le verrait. Cinquante lignes y suffisent sur une
+     * base neuve : les autres essais n'y mettent des centaines de lignes que pour des collègues IA
+     * qui n'existent pas, et que B ne joint donc pas ; vingt pour celui d'accueil, que B joint.
+     * Vingt jours avant : hors de la semaine que comptent les autres essais du rapport d'activité
+     * (`activity-report-counts`, `personal-activity-report`), sur la même base.
+     */
+    await database.execute(
+      sql`insert into audit_events (event_type, target_type, target_id, payload, created_at)
+          select 'computer.action_allowed', 'computer', ${publie},
+                 jsonb_build_object('bot', ${publie}::text, 'action', 'computer_read'),
+                 now() - interval '20 days'
+          from generate_series(1, 50)`,
+    );
+    await database.execute(
+      sql`insert into audit_events (event_type, target_type, target_id, payload, created_at)
+          select 'computer.action_allowed', 'computer', ${accueil},
+                 jsonb_build_object('bot', ${accueil}::text, 'action', 'computer_read'),
+                 now() - interval '20 days'
+          from generate_series(1, 20)`,
+    );
+    const refus = (bot: string, motif: string, n: number) =>
+      database.execute(
+        sql`insert into audit_events (event_type, target_type, target_id, payload)
+            select 'bot.declined', 'agent', ${bot},
+                   jsonb_build_object('bot', ${bot}::text, 'reason', ${motif}::text)
+            from generate_series(1, ${n}::int)`,
+      );
+    await refus(accueil, MOTIF_ACCUEIL, 1);
+    await refus(deB, MOTIF_B, 1);
+    await refus(publie, MOTIF_FINANCES, 5);
+
+    await database.insert(tables.components).values({
+      name: COMPOSANT,
+      title: "Activité",
+      kind: "card",
+      draftDescription: "Ce que les collègues IA ont fait.",
+      publishedDescription: "Ce que les collègues IA ont fait.",
+      published: true,
+    });
+    await database.insert(tables.componentFunctions).values(
+      ["botActivity", "recentRefusals"].map((functionName) => ({
+        componentName: COMPOSANT,
+        functionName,
+        grantedBy: "admin@example.test",
+      })),
+    );
+
+    // Branchée comme dans `app.ts`, sur une configuration qui déclare les deux services.
+    const app = createApp(
+      config(),
+      auth(rhB, ["Lecteurs", "Ressources humaines"]),
+      { rolesForUser: async () => ["user"] },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      profiles,
+      undefined,
+      undefined,
+      createAuditStore(database),
+      composants.createComponentStore(database),
+    );
+    const appeler = async (fonction: string, args: Record<string, unknown>) => {
+      const reponse = await app.request(
+        `http://openbot.test/api/components/${COMPOSANT}/call`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            agentId: accueil,
+            function: fonction,
+            args,
+            language: "fr",
+          }),
+        },
+      );
+      expect(reponse.status).toBe(200);
+      const texte = await reponse.text();
+      const corps = JSON.parse(texte) as {
+        allowed: boolean;
+        data: { rows: { bot: string | null }[] };
+      };
+      expect(corps.allowed).toBe(true);
+      return { texte, bots: corps.data.rows.map((row) => row.bot) };
+    };
+
+    const activite = await appeler("botActivity", { days: 30 });
+    expect(activite.bots).toContain(accueil);
+    expect(activite.bots).not.toContain(publie);
+    for (const bot of activite.bots) expect(siens.has(bot ?? "")).toBe(true);
+
+    const refuses = await appeler("recentRefusals", { limit: 50 });
+    expect(refuses.bots).toContain(accueil);
+    expect(refuses.bots).toContain(deB);
+    expect(refuses.bots).not.toContain(publie);
+    expect(refuses.texte).not.toContain(MOTIF_FINANCES);
+    for (const bot of refuses.bots) expect(siens.has(bot ?? "")).toBe(true);
+
+    // Une personne qui ne joint aucun collègue IA ne lit aucune ligne, pas celles de toute l'instance.
+    const seul = composants.createComponentStore(database);
+    const activiteVide = (await seul.callFunction(
+      "botActivity",
+      { days: 30 },
+      "fr",
+      [],
+    )) as { rows: unknown[] };
+    expect(activiteVide.rows).toEqual([]);
+    const refusVides = (await seul.callFunction(
+      "recentRefusals",
+      { limit: 50 },
+      "fr",
+      [],
+    )) as { rows: unknown[] };
+    expect(refusVides.rows).toEqual([]);
   });
 });

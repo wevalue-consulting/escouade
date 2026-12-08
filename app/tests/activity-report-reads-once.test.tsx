@@ -35,6 +35,8 @@ if (!spec) throw new Error("the Activity report is not in the gallery");
 
 /** Every read the card asks of `POST /api/components/showActivityReport/call`. */
 let reads: unknown[] = [];
+/** Escouade (#573) : le type de la ligne refusée que rend le serveur ; un test y met un type ancien. */
+let refusedType = "computer.action_refused";
 const originalFetch = global.fetch;
 beforeAll(() => {
   // What the server answers an allowed read of `botActivity` (`server/src/components/routes.ts`).
@@ -53,7 +55,7 @@ beforeAll(() => {
                     {
                       at: "2026-11-07T19:00:00Z",
                       bot: "personal-assistant",
-                      what: "computer.action_refused",
+                      what: refusedType,
                       reason: "Local computer access is off for you.",
                     },
                   ],
@@ -71,6 +73,7 @@ afterAll(() => {
 });
 afterEach(() => {
   reads = [];
+  refusedType = "computer.action_refused";
 });
 
 /** One call as the conversation draws it: the newest row of a turn that is still running. */
@@ -196,6 +199,35 @@ test("the refusals report says what was refused in the interface's language", as
     );
     expect(view.container.textContent).not.toContain("Use the computer");
     expect(reads).toHaveLength(1);
+  } finally {
+    setLocale("en");
+  }
+});
+
+/*
+ * Escouade (#573) : la carte qu'une conversation montre à chacun, dans l'édition personnelle aussi,
+ * dit « Autre action » d'un type que le registre ne connaît plus, comme Activité. Le code exact reste
+ * à l'administration, à sa recherche et à l'export CSV.
+ */
+test("le rapport des refus dit « Autre action » d'un type ancien, sans son code interne", async () => {
+  setLocale("fr");
+  refusedType = "agent.Legacy_Refusal.v1";
+  try {
+    const { view, inTurn } = drawCall("refusals");
+    view.rerender(
+      inTurn(
+        {
+          args: { report: "refusals", days: 7 },
+          status: "complete",
+          result: spec.confirmation ?? "",
+        },
+        false,
+      ),
+    );
+    await waitFor(() => expect(view.getByText("Autre action")).toBeTruthy());
+    const text = view.container.textContent ?? "";
+    expect(text).not.toContain("agent.Legacy_Refusal.v1");
+    expect(text).not.toContain("type enregistré");
   } finally {
     setLocale("en");
   }

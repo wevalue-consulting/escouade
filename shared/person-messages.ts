@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { elide } from "./elision";
 
 /**
  * Escouade (#187, spec 11 §2) : le catalogue des codes d'erreur que lit une personne.
@@ -49,16 +50,6 @@ function mo(bytes: number): string {
 /** Un nombre écrit en français, les milliers séparés par une espace fine insécable : « 2 000 ». */
 function milliers(value: number): string {
   return value.toLocaleString("fr-FR");
-}
-
-/**
- * « que » devant le nom du produit, élidé devant une voyelle : « qu'Escouade », « que Brigade ».
- * La même règle que `queProduit` de `app/src/lib/product-name.ts`, que `shared` ne peut pas importer.
- */
-const ELIDING = /^(?:[aeiouàâäéèêëîïôöùûüæœ]|y[^aeiouyàâäéèêëîïôöùûüæœ])/iu;
-
-function queProduit(name: string): string {
-  return ELIDING.test(name) ? `qu'${name}` : `que ${name}`;
 }
 
 /** Le texte d'un refus de PDF : le même début, une raison et quoi faire. */
@@ -163,6 +154,47 @@ const CATALOGUE = {
       "Le collègue IA a déjà agi pendant ce tour, et le relancer referait ce qu'il a fait. Écrivez-lui pour continuer.",
     en: () =>
       "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
+  } satisfies Entry<Record<never, never>>,
+  /**
+   * Escouade (#427, spec 14 §1) : la file des messages écrits pendant un tour
+   * (`server/src/channels/file-d-attente.ts`).
+   */
+  "queue.full": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `${p.limit} messages attendent déjà. Attendez que le collègue IA les lise, ou retirez-en un.`,
+    en: (p: { limit: number }) =>
+      `${p.limit} messages are already waiting. Wait for the Bot to read them, or remove one.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Un message compte au plus ${milliers(p.limit)} caractères. Raccourcissez-le.`,
+    en: (p: { limit: number }) =>
+      `A message can be at most ${p.limit} characters. Shorten it.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.attachment_limit": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Les messages en attente portent au plus ${p.limit} fichiers ensemble. Retirez-en un, ou attendez que le collègue IA ait fini.`,
+    en: (p: { limit: number }) =>
+      `Waiting messages can carry ${p.limit} files between them. Remove one, or wait for the Bot to finish.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.not_found": {
+    params: {},
+    fr: () => "Ce message en attente est introuvable.",
+    en: () => "Couldn't find that waiting message.",
+  } satisfies Entry<Record<never, never>>,
+  "queue.already_sent": {
+    params: {},
+    fr: () =>
+      "Ce message est déjà parti au collègue IA. Il ne peut plus être retiré.",
+    en: () => "This message has already gone to the Bot and can't be removed.",
+  } satisfies Entry<Record<never, never>>,
+  "queue.failed": {
+    params: {},
+    fr: () => "Impossible de mettre ce message en attente. Réessayez.",
+    en: () => "Couldn't queue that message. Try again.",
   } satisfies Entry<Record<never, never>>,
   "agent.not_found": {
     params: {},
@@ -750,7 +782,7 @@ const CATALOGUE = {
   "attachment.type_refused": {
     params: { name: "string", type: "string", product: "string" },
     fr: (p: { name: string; type: string; product: string }) =>
-      `« ${p.name} » n'est pas un type de fichier ${queProduit(p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
+      `« ${p.name} » n'est pas un type de fichier ${elide("que", p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
     en: (p: { name: string; type: string; product: string }) =>
       `'${p.name}' isn't a file type ${p.product} can read${p.type ? ` (${p.type})` : ""}.`,
   } satisfies Entry<{ name: string; type: string; product: string }>,
@@ -961,6 +993,16 @@ const CATALOGUE = {
       `${file} couldn't be read. Try again; if it keeps happening, the document is probably damaged.`,
     NAME,
   ),
+
+  // Escouade (#631) : les compétences, sur une instance à services
+  // (`server/src/plugins/route-groups/grants.ts`).
+  "skill.withheld_grant": {
+    params: {},
+    fr: () =>
+      "Une autre personne a écrit cette compétence. Seule cette personne peut la proposer sur un collègue IA.",
+    en: () =>
+      "Another person wrote this skill. Only that person can offer it on a Bot.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

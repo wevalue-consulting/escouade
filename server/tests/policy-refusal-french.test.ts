@@ -75,6 +75,16 @@ const variants: [string, string, PolicyContext, string][] = [
     'l\'outil search_notes de notes est bloqué par la règle `mcp.server == "notes"`.',
   ],
   [
+    "un outil dont l'application porte un nom propre",
+    'mcp.server == "Anne"',
+    context({
+      tool: { name: "mcp__Anne__lire" },
+      page: { url: "", host: "" },
+      mcp: { server: "Anne", tool: "lire", effect: "read" },
+    }),
+    "l'outil lire d'Anne est bloqué par la règle",
+  ],
+  [
     "un fichier",
     'contains(file.path, "secrets")',
     context({

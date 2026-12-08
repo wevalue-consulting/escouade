@@ -29,6 +29,7 @@ import {
 } from "@/lib/plugins/queries";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as ConnectionsRoute } from "@/routes/_authed/_app/connections.index";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -357,3 +358,18 @@ test("the team edition's app under Connections is still only your account", asyn
   await view.findAllByText("Notion");
   expect(view.queryByText("Turned on")).toBeNull();
 });
+
+test("élision dans la liste des connexions qui demandent une clé", () =>
+  dansLaLangue("fr", async () => {
+    composio = true;
+    servers = [
+      {
+        ...server("composio-anne"),
+        title: "Anne",
+        provenance: "composio",
+        authScheme: "API_KEY",
+      },
+    ];
+    const { view } = draw("personal");
+    expect(await view.findByText("Demande une clé d'Anne")).toBeTruthy();
+  }));

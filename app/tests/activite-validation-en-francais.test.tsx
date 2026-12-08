@@ -145,3 +145,12 @@ test("d'un serveur plus ancien, sans ce qu'il joint, la ligne garde ce qu'elle d
     await view.findByText("Click the link “Python” on fr.wikipedia.org"),
   ).toBeTruthy();
 });
+
+test("le titre d'une exécution élide le nom de la routine", async () => {
+  const view = await drawn([
+    pending({ kind: "routine", title: "Run of Archives", approval: undefined }),
+  ]);
+  expect(view.getByText("Exécution d'Archives").title).toBe(
+    "Exécution d'Archives",
+  );
+});

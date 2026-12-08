@@ -2,6 +2,7 @@ import { productName } from "@openbot/shared/product-name";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { BotAccessCheck } from "../agents/profile-policy";
+import type { AgentActor } from "../agents/profile-types";
 import type { AuditInitiator, AuditStore } from "../audit";
 import { DEPLOYMENT_INITIATOR, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
@@ -67,6 +68,14 @@ export function createComponentRoutes(
    * caller that reaches `publish` directly from creating the same half-published state.
    */
   sandboxedStore?: SandboxedStore,
+  /**
+   * Escouade (#631) : sur une instance à services, les collègues IA que la personne qui appelle peut
+   * joindre (`botsJoignables`). Une fonction de données ne compte alors que leurs lignes. Absent :
+   * l'instance n'a pas de services, et une fonction lit toute l'instance, comme avant.
+   *
+   * Dernier et optionnel, comme `sandboxedStore` : ces paramètres sont positionnels.
+   */
+  joignables?: (actor: AgentActor) => Promise<readonly string[]>,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -431,6 +440,8 @@ export function createComponentRoutes(
         functionName,
         (body?.args ?? {}) as Record<string, unknown>,
         readerLanguage(body?.language),
+        // Escouade (#631) : sur une instance à services, les lignes de ses collègues IA seulement.
+        joignables ? await joignables(context.var.actor) : undefined,
       );
       await audit(context, "component.function_called", name, {
         bot: agentId,

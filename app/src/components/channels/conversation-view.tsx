@@ -30,6 +30,7 @@ import {
   outboxSession,
   waitingIn,
 } from "@/components/channels/composer/offline-outbox";
+import type { ServerQueue } from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
@@ -65,6 +66,7 @@ export function ConversationView({
   routine,
   initialValue,
   botOnScreen,
+  serverQueue,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -161,6 +163,12 @@ export function ConversationView({
    * rendu (`BotOnScreen`), et non après l'effet qui le déclare à toute l'app (`useActiveBot`).
    */
   botOnScreen?: string;
+  /**
+   * Escouade (#427) : la file gardée sur le serveur. Présente, un message écrit pendant un tour, en
+   * ligne, y part au lieu d'attendre dans cet onglet ; ce qui y attend est dessiné d'après le
+   * serveur, et cet onglet le prend à la fin de chaque tour. Voir `composer/server-queue.ts`.
+   */
+  serverQueue?: ServerQueue;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -604,6 +612,89 @@ export function ConversationView({
   ]);
 
   /*
+   * Escouade (#427) : LA FILE DU SERVEUR PART À LA FIN DU TOUR, PRISE PAR CET ONGLET.
+   *
+   * Le même moment que la file de l'onglet ci-dessus : aucun tour ici, et le serveur n'en sait
+   * aucun ailleurs (`working` : une tâche programmée, un relais, une reprise, l'onglet d'un autre
+   * appareil). L'onglet prend ce qui attend, en un seul passage conditionnel côté serveur, si bien
+   * que deux onglets ouverts ne l'envoient qu'une fois, et l'envoie comme un seul message, sous
+   * l'identifiant de la prise. Parti, la prise s'efface ; échoué, elle revient en file à sa place.
+   *
+   * La prise attend « a fini » côté serveur : un onglet qui demande avant que le serveur ait reçu la
+   * fin de son tour ne prend rien, et reprend quand l'évènement de fin lui fait relire la file.
+   *
+   * UN ENVOI RATÉ RETIENT LA FILE JUSQU'AU TOUR SUIVANT, comme `heldBack` plus haut : sans quoi
+   * l'échec la rendrait, la relecture la redonnerait à prendre, et l'onglet tournerait contre un
+   * serveur qui refuse. Le serveur ne la renvoie pas non plus de lui-même : rendue par l'onglet,
+   * elle attend la personne (`release`), et une prise dont le message est déjà entré dans le fil
+   * s'efface au lieu de revenir. C'est la personne qui relance, en écrivant : son message se met
+   * derrière ceux qui attendent (`queueBehindServer`), et tous partent ensemble, dans l'ordre.
+   *
+   * Ce qui a été écrit hors ligne, dans la file de l'onglet, part d'abord ; la file du serveur au
+   * tour suivant.
+   */
+  const serverQueueRef = useRef(serverQueue);
+  serverQueueRef.current = serverQueue;
+  const claiming = useRef(false);
+  const serverHeldBack = useRef(false);
+  const serverWaiting = serverQueue?.messages.length ?? 0;
+  const serverWorking = serverQueue?.working ?? false;
+  const serverBusy = online && serverWorking;
+  /** Le refus du serveur pour le dernier message mis en attente (dix déjà, trop long), dit sous la conversation. */
+  const [queueRefusal, setQueueRefusal] = useState<string>();
+  const queueOnServer = useCallback(async (draft: ComposerDraft) => {
+    const queue = serverQueueRef.current;
+    if (!queue) throw new Error("No server queue.");
+    try {
+      await queue.add(draft);
+      setQueueRefusal(undefined);
+      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.
+      serverHeldBack.current = false;
+    } catch (error) {
+      setQueueRefusal(error instanceof Error ? error.message : undefined);
+      throw error;
+    }
+  }, []);
+  // Un refus dit pendant un tour ne vaut plus une fois le tour fini.
+  useEffect(() => {
+    if (!inFlight && !serverBusy) setQueueRefusal(undefined);
+  }, [inFlight, serverBusy]);
+  useEffect(() => {
+    if (inFlight) {
+      serverHeldBack.current = false;
+      return;
+    }
+    const queue = serverQueueRef.current;
+    if (!queue || serverWorking || !online || disabled) return;
+    if (serverWaiting === 0 || claiming.current || serverHeldBack.current)
+      return;
+    if (queuedRef.current.length > 0) return;
+    claiming.current = true;
+    void (async () => {
+      try {
+        const claimed = await queue.claim();
+        if (!claimed) return;
+        let settled = false;
+        try {
+          await startRef.current(claimed.draft);
+          settled = true;
+        } finally {
+          if (!settled) serverHeldBack.current = true;
+          await queue.finish(claimed.messageId, settled);
+        }
+      } catch {
+        // Le tour raté est dit par l'écran ; les messages sont de nouveau en file.
+        serverHeldBack.current = true;
+      } finally {
+        claiming.current = false;
+      }
+    })();
+  }, [disabled, inFlight, online, serverWaiting, serverWorking]);
+
+  /** Ce que le transcript dessine en attente : la file du serveur, puis ce qui attend le réseau ici. */
+  const onScreen = serverQueue ? [...serverQueue.messages, ...queued] : queued;
+
+  /*
    * Escouade (#527) : « Réessayer », puis le curseur dans la zone de saisie. Le bouton disparaît au
    * clic (le tour a commencé), et le focus serait perdu sur la page ; la zone de saisie est l'endroit
    * d'où la personne continue, et elle n'est jamais désactivée pendant un tour.
@@ -613,7 +704,7 @@ export function ConversationView({
    * Pas hors ligne non plus : elle échouerait aussitôt, et le bandeau dit déjà quoi attendre.
    */
   const retry =
-    onRetry && online && queued.length === 0
+    onRetry && online && onScreen.length === 0
       ? () => {
           onRetry();
           // The composer's editor: the last text box of its column, under any drawer above it.
@@ -646,9 +737,20 @@ export function ConversationView({
             {...(orbs && intro ? { intro } : {})}
             messages={messages}
             onRemoveQueued={(id) => {
+              if (serverQueue?.messages.some((message) => message.id === id)) {
+                // Parti entre-temps (409) : le refus est dit, comme celui d'une mise en attente.
+                void serverQueue
+                  .remove(id)
+                  .catch((error) =>
+                    setQueueRefusal(
+                      error instanceof Error ? error.message : undefined,
+                    ),
+                  );
+                return;
+              }
               apply({ id, type: "remove" });
             }}
-            queued={queued}
+            queued={onScreen}
             restoring={restoring}
             {...(stopped ? { stopped } : {})}
             {...(retry ? { onRetry: retry } : {})}
@@ -675,6 +777,11 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {queueRefusal ? (
+          <p className="pb-2 text-sm text-destructive" role="alert">
+            {queueRefusal}
+          </p>
+        ) : null}
         {/* Escouade (#527) : hors ligne, dit juste au-dessus de la zone de saisie. */}
         <OfflineNotice />
         {/*
@@ -730,6 +837,12 @@ export function ConversationView({
                 }
               : undefined
           }
+          {...(queueWhileBusy && serverQueue && online
+            ? {
+                onQueueToServer: queueOnServer,
+                queueBehindServer: serverWaiting > 0,
+              }
+            : {})}
           onStop={onStop}
           // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.
           onSubmit={(draft) => submit(draft, parkOffline)}
@@ -740,7 +853,7 @@ export function ConversationView({
            * as long as the drained run took to start, and the next thing typed would open a third
            * turn instead of joining the queue.
            */
-          pending={inFlight}
+          pending={inFlight || serverBusy}
           /*
            * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
            *
@@ -761,7 +874,7 @@ export function ConversationView({
            * drawing from, and the ref exists for the callbacks that cannot wait a render. They
            * agree here anyway — `apply` writes both on the same line.
            */
-          queuedAttachmentCount={queued.reduce(
+          queuedAttachmentCount={onScreen.reduce(
             (total, message) => total + message.attachments.length,
             0,
           )}

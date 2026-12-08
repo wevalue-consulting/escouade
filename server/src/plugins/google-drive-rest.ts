@@ -32,6 +32,7 @@ import {
   readLines,
   START_LINE_SCHEMA,
   startLineOf,
+  textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
 
@@ -765,6 +766,12 @@ async function appeler(
     }
 
     const exportAs = file.mimeType ? EXPORTABLE.get(file.mimeType) : undefined;
+    // Escouade (#654) : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte.
+    // Un classeur binaire renommé est refusé à la lecture (`readLines`).
+    const textUnderExcelType = textFileUnderExcelType(
+      file.mimeType,
+      file.name ?? "",
+    );
 
     /*
      * A file whose bytes are not text is declined by name, not decoded and hoped for.
@@ -790,6 +797,7 @@ async function appeler(
     if (
       !exportAs &&
       !office &&
+      !textUnderExcelType &&
       claimsToBeLegacyOffice(file.mimeType, file.name ?? "")
     ) {
       return {
@@ -808,7 +816,12 @@ async function appeler(
       return { ...failure(officeWithoutReader(shownName)), definitive: true };
     }
 
-    if (!exportAs && !office && !isTextual(file.mimeType)) {
+    if (
+      !exportAs &&
+      !office &&
+      !textUnderExcelType &&
+      !isTextual(file.mimeType)
+    ) {
       return failure(
         `${markdownLine(sansAdresse(oneLine(file.name)) || fileId)} is a ${markdownText(sansAdresse(oneLine(file.mimeType)) || "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
       );
@@ -849,6 +862,12 @@ async function appeler(
         ...failure(
           `Le fichier compte ${read.lines} ligne${read.lines > 1 ? "s" : ""}. Il n'y a rien à lire à partir de la ligne ${startLine}.`,
         ),
+        definitive: true,
+      };
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    if (read.kind === "legacy-office")
+      return {
+        ...failure(officeFileRefusal("legacy", shownName)),
         definitive: true,
       };
 

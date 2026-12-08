@@ -24,6 +24,7 @@ import { connectionRows } from "@/lib/connections/rows";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
 import type { ComposioApp, PluginServer } from "@/lib/plugins/queries";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -379,3 +380,18 @@ describe("the Connections tile", () => {
     ).toHaveLength(1);
   });
 });
+
+test("élision dans le répertoire pour la clé et l'attente de connexion", () =>
+  dansLaLangue("fr", async () => {
+    provider = "composio";
+    apps = [
+      app("anne", "Anne", "consent", false),
+      app("anne-cle", "Anne", "fields", false),
+    ];
+    const { view, user } = draw("personal");
+    const keyRow = await view.findByTestId("directory-anne-cle");
+    expect(within(keyRow).getByText("Demande une clé d'Anne")).toBeTruthy();
+    const row = await view.findByTestId("directory-anne");
+    await user.click(within(row).getByRole("button", { name: "Ajouter" }));
+    expect(await within(row).findByText("En attente d'Anne…")).toBeTruthy();
+  }));
