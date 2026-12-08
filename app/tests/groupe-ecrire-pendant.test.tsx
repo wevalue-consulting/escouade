@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { GroupChat } from "@/components/channels/group-chat";
+import { GroupChat, QueuedAnnouncer } from "@/components/channels/group-chat";
 import { type GroupMessage, groupKeys } from "@/lib/groups";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
@@ -49,6 +49,7 @@ const ANSWER = "From home.";
 const QUEUED = "Queued";
 const WAITING = "Waiting for the network";
 const ANNOUNCED = "Your message is queued. It will be read in turn.";
+const REFUSED = "The server is not answering.";
 
 function line(
   id: string,
@@ -82,6 +83,8 @@ let answers: unknown[] = [];
 let questionOpen = false;
 /** Held, the server has not taken the message yet: it is still on its way. */
 let postHeld: Promise<void> = Promise.resolve();
+/** The server refuses every message. */
+let refusing = false;
 let originalFetch: typeof fetch;
 
 /** Le réseau tombe ou revient, comme le navigateur le dit. */
@@ -130,6 +133,7 @@ beforeAll(() => {
         };
         groupSends.push(body);
         await postHeld;
+        if (refusing) return Response.json({ error: REFUSED }, { status: 503 });
         messages = [...messages, line(body.id, null, body.text)];
         return Response.json({ id: body.id, queued: true }, { status: 202 });
       }
@@ -189,6 +193,7 @@ beforeEach(() => {
   answers = [];
   questionOpen = false;
   postHeld = Promise.resolve();
+  refusing = false;
 });
 afterEach(() => {
   act(() => network(true));
@@ -229,6 +234,11 @@ function announced(view: ReturnType<typeof render>): string {
     view.container.querySelector('[data-slot="queued-announcer"]')
       ?.textContent ?? ""
   );
+}
+
+/** The sentence's node in that region: a new node is a new announcement. */
+function said(view: ReturnType<typeof render>): Element | null {
+  return view.container.querySelector('[data-slot="queued-announcer"] p');
 }
 
 test("while a Bot works, a member's message goes to the server and shows as queued until the turn that reads it", async () => {
@@ -285,12 +295,17 @@ test("several messages written during one turn each go, in order, and each waits
   await user.keyboard("{Enter}");
   await waitFor(() => expect(groupSends).toHaveLength(1));
   await view.findByText(QUEUED);
+  await waitFor(() => expect(announced(view)).toBe(ANNOUNCED));
+  const first = said(view);
   await user.type(box, SECOND);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(groupSends).toHaveLength(2));
 
   expect(groupSends.map((sent) => sent.text)).toEqual([TEXT, SECOND]);
   await waitFor(() => expect(view.getAllByText(QUEUED)).toHaveLength(2));
+  // The second is said too: a new node, so a screen reader reads the same sentence again.
+  await waitFor(() => expect(said(view)).not.toBe(first));
+  expect(said(view)?.textContent).toBe(ANNOUNCED);
 });
 
 test("with no Bot at work, a message goes as before and is never marked as queued", async () => {
@@ -298,11 +313,24 @@ test("with no Bot at work, a message goes as before and is never marked as queue
     line("m-1", null, FIRST),
     line(`m-1:${ERRANDS}`, ERRANDS, "Done: three stops."),
   ];
+  let release = () => {};
+  postHeld = new Promise((resolve) => {
+    release = resolve;
+  });
   const { view, user } = group();
   const box = await view.findByRole("textbox", { name: "Message" });
   await user.type(box, TEXT);
   await user.click(view.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(groupSends).toHaveLength(1));
+
+  // While it goes: drawn as sent, neither faded, nor marked, nor announced.
+  await view.findByText(TEXT);
+  await settleReactWork();
+  expect(view.queryByText(QUEUED)).toBeNull();
+  expect(view.getByText(TEXT).closest(".opacity-60")).toBeNull();
+  expect(announced(view)).toBe("");
+
+  release();
   await waitFor(() => expect(view.getAllByText(TEXT)).toHaveLength(1));
   await settleReactWork();
   expect(view.queryByText(QUEUED)).toBeNull();
@@ -322,16 +350,54 @@ test("while it goes, a message sent during a turn already shows as queued, not a
   await user.click(view.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(groupSends).toHaveLength(1));
 
-  // The server has not taken it yet: the line is the one on its way, already faded and queued.
+  // The server has not taken it yet: the line is the one on its way, already faded and queued, but
+  // not announced, since the server may still refuse it.
   await view.findByText(QUEUED);
   expect(view.getByText(TEXT).closest(".opacity-60")).toBeTruthy();
-  await waitFor(() => expect(announced(view)).toBe(ANNOUNCED));
+  await settleReactWork();
+  expect(announced(view)).toBe("");
 
+  // Taken: its line is in the conversation, and now it is said.
   release();
   await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-  await settleReactWork();
+  await waitFor(() => expect(announced(view)).toBe(ANNOUNCED));
   expect(view.getAllByText(TEXT)).toHaveLength(1);
   expect(view.getByText(QUEUED)).toBeTruthy();
+});
+
+test("refused by the server, a message written during a turn is never announced as queued", async () => {
+  refusing = true;
+  let release = () => {};
+  postHeld = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { view, user } = group();
+  await view.findByText(WORKING);
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await user.type(box, TEXT);
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(groupSends).toHaveLength(1));
+  await view.findByText(QUEUED);
+  await settleReactWork();
+
+  // The refusal is said, the words come back, and nothing ever said it was queued.
+  release();
+  expect((await view.findByRole("alert")).textContent).toBe(REFUSED);
+  await waitFor(() => expect(box.textContent).toBe(TEXT));
+  await settleReactWork();
+  expect(groupSends).toHaveLength(1);
+  expect(view.queryByText(QUEUED)).toBeNull();
+  expect(announced(view)).toBe("");
+});
+
+test("the announcement empties itself after a while, and a later one is said again", async () => {
+  const view = render(<QueuedAnnouncer clearAfterMs={50} ids={[]} />);
+  view.rerender(<QueuedAnnouncer clearAfterMs={50} ids={["m-2"]} />);
+  await waitFor(() => expect(announced(view)).toBe(ANNOUNCED));
+  await waitFor(() => expect(announced(view)).toBe(""));
+  // Emptied, the region is there still, ready for the next one.
+  view.rerender(<QueuedAnnouncer clearAfterMs={50} ids={["m-2", "m-3"]} />);
+  await waitFor(() => expect(announced(view)).toBe(ANNOUNCED));
 });
 
 test("a teammate's message waiting on the turn shows as queued, and is not announced to this member", async () => {
@@ -366,7 +432,7 @@ test("a message is announced once, even when it waits again between two turns", 
   await user.type(box, TEXT);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(announced(view)).toBe(ANNOUNCED));
-  const said = view.container.querySelector('[data-slot="queued-announcer"] p');
+  const first = said(view);
 
   // Between two turns no Bot works for a moment, and nothing is marked as waiting.
   messages = messages.map((row) =>
@@ -382,9 +448,7 @@ test("a message is announced once, even when it waits again between two turns", 
   await readAgain();
   await view.findByText(QUEUED);
   await settleReactWork();
-  expect(view.container.querySelector('[data-slot="queued-announcer"] p')).toBe(
-    said,
-  );
+  expect(said(view)).toBe(first);
 });
 
 test("an answer to a Bot's question, given while another Bot works, waits for its turn too", async () => {

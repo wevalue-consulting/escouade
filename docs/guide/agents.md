@@ -1165,9 +1165,10 @@ il n'est plus « En attente » dès qu'un collègue IA commence à y répondre.
 - **Un collègue IA qui commence après votre envoi le voit déjà.** Si le message précédent s'adresse
   à plusieurs collègues IA, ceux qui commencent leur réponse après votre envoi lisent déjà votre
   message dans la conversation. Il reçoit ses propres réponses à son tour.
-- **Tout le groupe voit « En attente »** sous votre message. Un lecteur d'écran vous l'annonce, une
-  fois : « Votre message est en attente. Il sera lu à son tour. » Le message d'un autre membre qui
-  attend ne vous est pas annoncé.
+- **Tout le groupe voit « En attente »** sous votre message. Un lecteur d'écran vous l'annonce une
+  fois, quand le serveur a pris le message : « Votre message est en attente. Il sera lu à son
+  tour. » Un message refusé n'est pas annoncé : l'erreur s'affiche au-dessus de la zone de saisie,
+  et vos mots y reviennent. Le message d'un autre membre qui attend ne vous est pas annoncé.
 - **Il ne se retire pas** : il est déjà dans la conversation que lisent les autres membres.
 - **Une réponse à la question d'un collègue IA** attend son tour de la même façon.
 - **Hors ligne**, il attend d'abord le réseau, marqué « En attente du réseau », puis son tour, et ne

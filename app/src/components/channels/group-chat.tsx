@@ -249,18 +249,17 @@ export function GroupChat({ channelId }: { channelId: string }) {
           ) : null}
           {/* Escouade (#556) : le bandeau d'une conversation avec un collègue IA, au même endroit. */}
           <OfflineNotice />
+          {/*
+           * Les lignes de la conversation seulement, pas l'envoi en cours : une ligne y est quand le
+           * serveur a pris le message. Refusé, il n'est jamais annoncé en attente.
+           */}
           <QueuedAnnouncer
-            ids={[
-              ...outgoing
-                .filter((line) => working && !line.waitingForNetwork)
-                .map((line) => line.id),
-              ...messages
-                .filter(
-                  (message) =>
-                    queued.has(message.id) && message.ownerUserId === me?.id,
-                )
-                .map((message) => message.id),
-            ]}
+            ids={messages
+              .filter(
+                (message) =>
+                  queued.has(message.id) && message.ownerUserId === me?.id,
+              )
+              .map((message) => message.id)}
           />
           {/* The same drawer a conversation with one Bot draws its question in. */}
           {question ? (
@@ -534,12 +533,21 @@ const QUEUED_ANNOUNCEMENT_MS = 10_000;
  * Web Guidance, accessibilité, « Live Regions » : peu de régions, polies, sans bruit), et seulement
  * pour les messages de la personne : le message d'un autre membre qui attend ne l'interrompt pas.
  *
- * Annoncé une fois par message, quand il entre en attente : à l'envoi, ou au retour du réseau pour
- * un message écrit hors ligne. Ce qui attendait déjà à l'ouverture du groupe n'est pas annoncé : ce
- * n'est pas un changement. Le même identifiant passe de l'envoi en cours à la ligne de la
- * conversation : il n'est pas annoncé deux fois.
+ * Annoncé une fois par message, quand sa ligne entre en attente dans la conversation, donc une fois
+ * que le serveur l'a pris : un message refusé n'est jamais dit « en attente » avant l'erreur. Ce qui
+ * attendait déjà à l'ouverture du groupe n'est pas annoncé : ce n'est pas un changement. Un message
+ * qui sort de l'attente entre deux tours, puis y revient, n'est pas annoncé de nouveau. La phrase se
+ * vide au bout de dix secondes (`clearAfterMs`), comme celle de `ColleagueAnnouncer`.
+ *
+ * Exporté pour être vérifié seul, avec un délai court.
  */
-function QueuedAnnouncer({ ids }: { ids: readonly string[] }) {
+export function QueuedAnnouncer({
+  ids,
+  clearAfterMs = QUEUED_ANNOUNCEMENT_MS,
+}: {
+  ids: readonly string[];
+  clearAfterMs?: number;
+}) {
   const seen = useRef<Set<string> | null>(null);
   const [announcement, setAnnouncement] = useState<number | null>(null);
   // Une valeur, pour que l'effet ne coure qu'à un changement de la liste, pas à chaque rendu.
@@ -558,12 +566,9 @@ function QueuedAnnouncer({ ids }: { ids: readonly string[] }) {
   }, [key]);
   useEffect(() => {
     if (announcement === null) return;
-    const timer = setTimeout(
-      () => setAnnouncement(null),
-      QUEUED_ANNOUNCEMENT_MS,
-    );
+    const timer = setTimeout(() => setAnnouncement(null), clearAfterMs);
     return () => clearTimeout(timer);
-  }, [announcement]);
+  }, [announcement, clearAfterMs]);
   return (
     <div
       aria-atomic="true"
