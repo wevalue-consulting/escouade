@@ -31,13 +31,15 @@ Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5
 
 Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des agents dans ce dépôt en même temps, de plusieurs familles (Claude, ChatGPT). Personne ne relit le code : la CI et la revue d'agent sont les seuls garde-fous.
 
-Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project et les arbitrages, et la session principale de Félix les versions (« Versions »). Aucune ne fusionne plus les PR des autres.
+Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project et les arbitrages. Toute session peut poser une version (« Versions »). Aucune ne fusionne les PR des autres.
+
+**Ces règles valent autorisation permanente**, sauf consigne contraire de l'humain qui fait tourner la session. Une session qui les suit fait sans redemander : committer, pousser sa branche, ouvrir et commenter sa PR, la faire relire, la fusionner par le script, prendre et rendre une carte, poser un tag, et retirer ce que ces règles lui font retirer (son worktree et sa branche après la fusion, les fichiers de `changelog.d/` assemblés). Tout geste qu'elles ne nomment pas se demande, en particulier un secret, une autre suppression de données ou de ressources, ou un geste que seul un humain peut faire.
 
 ### Une issue, une branche, un worktree, une PR
 
 - Tout travail part d'une issue du dépôt. S'il n'y en a pas, la créer et la ranger dans le Project avec son lot (commandes plus bas).
 - Une issue assignée = une branche = un worktree = une PR. Aucun commit direct sur `main`.
-- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`. Le préfixe dit la famille de l'agent qui écrit : `claude/` ou `chatgpt/`. Le script de fusion le lit pour vérifier une revue croisée.
+- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`. Le préfixe dit la famille de l'agent qui écrit : `claude/` ou `chatgpt/`.
 - Branches courtes : quelques jours au plus, rebasées sur `origin/main` avant la PR. Fusion en squash.
 - L'entrée du `CHANGELOG` va dans `changelog.d/<issue>.md`, jamais dans `CHANGELOG.md` (format : `changelog.d/README.md`).
 
@@ -60,7 +62,6 @@ La dernière commande relit l'issue : le premier « Prise par » gagne. Si ce n'
 
 Pour ne pas se gêner :
 - **Deux cartes en cours au plus par session.** Une PR qui attend sa CI ou sa revue compte encore.
-- **Les revues croisées d'abord.** Avant une nouvelle carte, une session relit les PR `revue-croisee` d'une autre famille que la sienne (« Revue d'agent »).
 - **Pas de recoupement.** Avant de coder, relire les PR ouvertes (`gh pr list`, puis `gh pr diff <PR> --name-only`). Un même fichier ne bloque pas si les passages sont disjoints. Un même sujet bloque : la session le dit sur l'issue, rend la carte et prend la suivante.
 - **Jamais une issue qu'un autre humain a prise**, même rendue, sauf accord écrit de cet humain.
 
@@ -120,16 +121,16 @@ Une session bloquée ne réveille personne : elle n'envoie aucun message direct.
 
 ### Fusionner
 
-`main` est protégé par un ruleset qui exige, sur la tête de la PR, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. La session de pilotage le pose après la fusion de #218 ; d'ici là, rien n'empêche techniquement une fusion. Le ruleset ne lit ni les autres checks ni la revue d'agent, et il compte un check sauté comme réussi : les quatre règles qui suivent et le script de fusion restent le verrou.
+`main` est protégé par un ruleset actif, sans exception pour personne : on n'y pousse que par une PR, et elle exige, sur sa tête, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. Le ruleset demande zéro approbation de revue, ne lit ni les autres checks ni la revue d'agent, et compte un check sauté comme réussi : les quatre règles qui suivent et le script de fusion restent le verrou.
 
 1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : au moins un check, aucun check pas vert (Vercel mis à part), et `contrôles` et `tests` du workflow `CI` en SUCCESS sur la tête. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
-2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
+2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Le ruleset n'exige pas de revue : `--auto` fusionnerait dès les deux checks verts, sans que personne ait vérifié la revue d'agent.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **La session qui a écrit la PR la fusionne elle-même, et seulement par `bun scripts/equipe.ts fusionner <PR>`**, en squash. Rien d'autre ne pousse sur `main`. Une session qui lance des agents est l'autrice de leurs PR. Le script ne fusionne que si :
    - la dernière revue `## Revue d'agent` d'un membre du dépôt dit `Verdict : OK`, date d'après le dernier commit et nomme la tête ; aucune revue « à corriger » ne vise déjà cette tête (« Revue d'agent ») ;
    - la règle 1 tient sur la tête ;
    - la PR est ouverte, prête (pas en brouillon), vise `main` et n'est pas en conflit ;
-   - une PR qui touche une zone sensible porte le label `zone-sensible`, et son relecteur est d'une autre famille que l'auteur (préfixe de la branche). Le script reconnaît la zone aux fichiers, même sans le label.
+   - une PR qui touche une zone sensible porte le label `zone-sensible`. Le script reconnaît la zone aux fichiers, même sans le label.
 
    Il fusionne avec `--match-head-commit` sur la tête vérifiée. Sinon il dit pourquoi, et rien ne bouge. Il ne juge qu'avec la copie de `origin/main` : lancé depuis une branche qui le change ou qui est en retard, il refuse et donne la commande qui lance celle de `main`. Une PR qui change le script est donc jugée par l'ancien.
 
@@ -152,17 +153,31 @@ La branche distante est supprimée à la fusion (réglage du dépôt). La sessio
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
-Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi à chaque push sur `main`, donc après chaque fusion, et rien n'annule ce passage : avant de poser un tag, la session de pilotage vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi à chaque push sur `main`, donc après chaque fusion, et rien n'annule ce passage : avant de poser un tag, la session qui le pose vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
 
 ### Versions
 
-Les tags sont posés par la session principale de Félix, quand `main` est vert et vérifié. Aucune autre session ne pose de tag ni ne publie de release.
+Toute session peut poser un tag. Une version passe par trois temps : la PR de journal, sa fusion, le tag sur le commit qui en sort. **Une seule version à la fois.** Une version est en cours tant qu'une PR de journal est ouverte, ou que le dernier journal fusionné sur `main` n'a pas son tag. Les commandes ne passent pas par la recherche de GitHub, qui indexe avec retard :
 
-Avant un tag, elle lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et fait fusionner ce changement par une PR ; le tag se pose sur le commit qui en sort.
+```bash
+git fetch origin --tags
+gh pr list --state open -L 200 --json number,title --jq '.[] | select(.title | startswith("Journal des versions : entrées assemblées avant v")) | "\(.number) \(.title)"'   # doit être vide
+J=$(git log origin/main --format='%H %cI %s' | grep -m1 -E '^[0-9a-f]{40} [^ ]+ Journal des versions : entrées assemblées avant v')
+V=$(echo "$J" | grep -oE 'avant v[0-9]+\.[0-9]+\.[0-9]+' | cut -d' ' -f2)
+git tag -l "$V"   # doit afficher $V ; $J donne aussi le commit du journal et l'heure de sa fusion
+```
+
+Le filtre ne lit que le sujet des commits : une ligne du corps d'un autre commit ne passe pas pour un journal.
+
+Si une version est en cours, la session n'en commence pas une autre. Sinon, elle prend le numéro qui suit le dernier tag (`git tag --sort=-v:refname | head -1`, dernier chiffre plus un, sauf décision d'un humain), lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et ouvre une PR titrée exactement « Journal des versions : entrées assemblées avant v<x.y.z> ». Juste après, elle relance la deuxième commande : s'il y a deux PR de journal, la plus ancienne garde le tour, et la session de la plus récente ferme la sienne.
+
+Un journal fusionné depuis plus d'une heure sans son tag bloque toutes les versions suivantes : n'importe quelle session peut alors poser ce tag manquant, par la procédure ci-dessous, sur le commit du journal (le premier champ de `$J`, l'heure en deuxième).
+
+La PR de journal fusionne comme les autres. Le tag se pose sur le commit qui en sort, quand la CI de `main` y est verte (plus haut, « Fusionner ») : un tag annoté, poussé seul (`git tag -a v<x.y.z> <sha> -m "<contenu>"`, puis `git push origin v<x.y.z>`), jamais avec `--tags` ni `-f`. Un tag posé ne se déplace ni ne se supprime. Si le push du tag est refusé, la session s'arrête sans rien forcer et le dit sur la PR de journal. Personne ne publie de release GitHub.
 
 ### Zones sensibles
 
-Une PR qui touche l'une de ces zones porte le label `zone-sensible`. Sa revue est croisée (« Revue d'agent ») :
+Une PR qui touche l'une de ces zones porte le label `zone-sensible`, pour que son relecteur le sache. Elle se relit comme les autres, par un relecteur neuf de n'importe quelle famille (« Revue d'agent ») :
 
 - authentification : `server/src/auth/`, `server/src/identity/` ;
 - règles d'approbation : `server/src/approvals/` ;
@@ -175,12 +190,6 @@ Une PR qui touche l'une de ces zones porte le label `zone-sensible`. Sa revue es
 ### Revue d'agent
 
 Chaque PR est relue avant sa fusion, par un relecteur neuf qui n'a pas écrit le code : un sous-agent neuf, une session neuve ou une conversation neuve, par exemple `/code-review` ou `/security-review` sur la PR. L'autrice le lance avec un brief type : le numéro de la PR, « lis le `CLAUDE.md`, relis la PR, poste ta revue sur la PR ». Jamais ses propres conclusions : un relecteur à qui l'on donne son hypothèse la confirme.
-
-Une PR `zone-sensible` a une **revue croisée** : son relecteur est d'une autre famille que l'auteur (Claude pour une branche `chatgpt/`, ChatGPT pour une branche `claude/`). L'autrice pose le label `revue-croisee`. Une session de l'autre famille la prend avant une nouvelle carte : elle lance un relecteur neuf de sa famille et dit sur la PR « Revue prise par … ».
-
-```bash
-gh pr list --label revue-croisee --json number,headRefName,title --jq '.[] | select(.headRefName | startswith("chatgpt/")) | "\(.number) \(.title)"'   # pour une session Claude ; « claude/ » pour une session ChatGPT
-```
 
 La revue est un commentaire sur la PR qui commence par `## Revue d'agent` et porte trois lignes :
 

@@ -16,6 +16,6 @@ Le fichier contient l'entrée telle qu'elle ira dans la section « Escouade » d
 Vérifier ses entrées : `bun scripts/changelog.ts --verifier`, depuis la racine du dépôt. La suite de
 tests le lance aussi : un fichier mal nommé ou mal formé la fait échouer.
 
-Avant un tag, la session de pilotage lance `bun scripts/changelog.ts` : le script ajoute les entrées
+Avant un tag, la session qui le pose lance `bun scripts/changelog.ts` : le script ajoute les entrées
 à la fin de la section, par numéro d'issue, puis retire leurs fichiers. Il refuse tout, sans rien
 changer, si un fichier est mal formé.
