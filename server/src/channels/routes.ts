@@ -41,6 +41,7 @@ import {
   type ChannelActivityEvent,
   type ChannelEventHub,
 } from "./events";
+import { recordTurnState } from "./file-d-attente";
 import {
   GroupRefusedError,
   groupServiceScope,
@@ -1233,6 +1234,8 @@ export function createChannelStore(
         .where(eq(channelThreads.threadId, threadId))
         .limit(1);
       if (!mapped) return;
+      // Escouade (#427) : la file des messages en attente lit cet état pour attendre la fin du tour.
+      await recordTurnState(database, threadId, busy);
       await announceWork(
         mapped.channelId,
         { threadId, userId: mapped.userId },
@@ -1288,6 +1291,9 @@ export function createChannelStore(
         if (!membership) throw new ChannelNotFoundError(channelId);
 
         await requireWritableGroup(tx, declaredServices, channelId, actor.id);
+        // Escouade (#427) : le tour de l'onglet aussi, pour que la file attende sa fin.
+        if (membership.threadId)
+          await recordTurnState(tx, membership.threadId, busy);
         await announceWork(
           channelId,
           membership.threadId

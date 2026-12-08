@@ -715,6 +715,13 @@
       "when": 1796691392284,
       "tag": "0101_service_du_groupe",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796726830125,
+      "tag": "0102_file_des_messages",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import "./sovereign-defaults";
+import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import {
   DEFAULT_PRODUCT_NAME,
@@ -132,12 +133,14 @@ import {
   createChannelEventHub,
   startChannelActivityListener,
 } from "./channels/events";
+import { createFileDAttente } from "./channels/file-d-attente";
 import {
   createGroupConversations,
   createGroupStore,
   type GroupBot,
   purgeSettledGroupTurns,
 } from "./channels/group";
+import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
@@ -212,8 +215,6 @@ import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
 import { createMemoryDefaults } from "./memory/defaults";
-import { initializeGroupServices } from "./channels/group-service";
-import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { createMemoryIngestion } from "./memory/ingestion";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
@@ -248,6 +249,7 @@ import { useRoutineTools } from "./plugins/builtin-routines";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
+import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
@@ -1755,6 +1757,19 @@ const modelChoices = createModelChoices({
   database,
   model: runtimeModel,
   catalogue: modelCatalogue,
+});
+
+/**
+ * Escouade (#427) : la file des messages écrits pendant un tour, gardée en base, servie par
+ * `/api/channels/:id/queue`. Une exécution en cours dans ce processus se lit sur le verrou des
+ * tours du serveur et dans le store du runtime pour un run du navigateur ; la base garde l'état
+ * « travaille » de chaque fil pour les autres réplicas et entre deux exécutions.
+ */
+const fileDAttente = createFileDAttente({
+  database,
+  running: (threadId) =>
+    durableRunner.locks.blocks(threadId, "") ||
+    ɵGLOBAL_STORE.peek(threadId)?.isRunning === true,
 });
 
 /*
@@ -3427,6 +3442,7 @@ const app = createApp(
     },
     models: modelCatalogue,
     modelChoices,
+    fileDAttente,
     // The checklist onboarding ends on. Facts and verdicts about this configuration, never values.
     setup: createSetupSources({
       productName: tenantPackage.productName,

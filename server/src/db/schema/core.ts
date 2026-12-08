@@ -537,6 +537,17 @@ export const channelThreads = pgTable(
       model?: string | null;
       effort?: string | null;
     }>(),
+    /**
+     * Escouade (#427, spec 14 §1) : l'état « travaille » du fil, gardé en base. Posé quand un tour
+     * commence (l'onglet le dit par `POST /api/channels/:id/busy`, un tour du serveur par
+     * `signalBusy`), vidé quand il finit. Il vaut pour tout le tour, entre deux exécutions
+     * comprises, là où le verrou ne tient qu'une exécution et un seul processus. La file des
+     * messages le lit pour ne prendre ses messages qu'une fois le tour fini
+     * (`channels/file-d-attente.ts`).
+     */
+    turnStartedAt: timestamp("turn_started_at", { withTimezone: true }),
+    /** Escouade (#427) : quand le dernier tour de ce fil a fini. Vide tant qu'aucun n'a fini. */
+    turnEndedAt: timestamp("turn_ended_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
