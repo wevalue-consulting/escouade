@@ -17,8 +17,9 @@
  * mutants 85 et suivants) ; enfin, un envoi reconnu que sa carte ne montrerait pas en entier, plus
  * d'éléments par liste ou plus de niveaux d'imbrication qu'elle n'en montre, refusé avant elle, et
  * les limites de la carte dites à la même source par la carte et par le refus (#485, mutants 91 et
- * suivants), jugé sur le candidat de la porte et sur ce qui partirait, sans l'étiquette de version
- * que le serveur ajoute (revue de la PR 748, mutants 106 et suivants).
+ * suivants), jugé sur le candidat de la porte et sur ce qui partirait, étiquette de version comprise,
+ * car la carte la montre et la relit en base dans l'ordre de `jsonb` (revue de la PR 748, mutants
+ * 106 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -839,7 +840,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un envoi reconnu que sa carte ne montrerait pas en entier l'ouvre quand même",
     group: "refus",
     file: CALLS,
-    from: "        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)\n",
+    from: "        !shownWholeOnSendCard(vendorArgs)\n",
     to: "        false\n",
     suites: [TASK_APPS_SUITE],
   },
@@ -895,8 +896,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la carte d'un envoi reconnu est jugée comme une carte ordinaire : un texte long y est refusé",
     group: "refus",
     file: TYPES,
-    from: "  const shown = approvalPreview(args, 0, WHOLE_TEXT_LIMITS);\n",
-    to: "  const shown = approvalPreview(args, 0, CARD_LIMITS);\n",
+    from: "  return isDeepStrictEqual(approvalPreview(args, 0, WHOLE_TEXT_LIMITS), args);\n",
+    to: "  return isDeepStrictEqual(approvalPreview(args, 0, CARD_LIMITS), args);\n",
     suites: [SEND_WHOLE_SUITE],
   },
   {
@@ -960,41 +961,25 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le refus d'un envoi que la carte couperait classe l'appel sans l'adresse du serveur que la porte lit",
     group: "refus",
     file: CALLS,
-    from: "        recognizedSend(gateCandidate) &&\n        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)\n",
-    to: "        recognizedSend({ ...gateCandidate, target: undefined }) &&\n        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)\n",
+    from: "        recognizedSend(gateCandidate) &&\n        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        recognizedSend({ ...gateCandidate, target: undefined }) &&\n        !shownWholeOnSendCard(vendorArgs)\n",
     suites: [TASK_APPS_SUITE],
   },
   {
-    name: "le refus d'un envoi que la carte couperait juge l'appel du modèle, compte choisi compris, et non ce qui partirait",
+    name: "le refus d'un envoi que la carte couperait juge l'appel du modèle, compte choisi compris et version oubliée, et non ce qui partirait",
     group: "refus",
     file: CALLS,
-    from: "        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)\n",
-    to: "        !shownWholeOnSendCard(args, VERSION_ARG)\n",
-    suites: [BROKERED_SUITE],
+    from: "        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        !shownWholeOnSendCard(args)\n",
+    suites: [TASK_APPS_SUITE, BROKERED_SUITE],
   },
   {
-    name: "l'étiquette de version que le serveur ajoute compte comme un 21e champ : vingt champs sont refusés",
+    name: "l'étiquette de version que le serveur ajoute ne compte plus : vingt champs du modèle s'ouvrent sur une carte, relue en base, qui en cache un",
     group: "refus",
     file: CALLS,
-    from: "        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)\n",
-    to: "        !shownWholeOnSendCard(vendorArgs)\n",
-    suites: [BROKERED_SUITE],
-  },
-  {
-    name: "ce qui partirait garde l'étiquette de version : vingt champs du modèle sont refusés",
-    group: "refus",
-    file: TYPES,
-    from: "    withoutField(args, addedByServer),\n",
-    to: "    args,\n",
-    suites: [SEND_WHOLE_SUITE],
-  },
-  {
-    name: "ce que la carte montre garde l'étiquette de version : un envoi court est refusé",
-    group: "refus",
-    file: TYPES,
-    from: "    withoutField(shown, addedByServer),\n",
-    to: "    shown,\n",
-    suites: [SEND_WHOLE_SUITE],
+    from: "        !shownWholeOnSendCard(vendorArgs)\n",
+    to: "        !shownWholeOnSendCard(modelArgs)\n",
+    suites: [TASK_APPS_SUITE],
   },
   {
     name: "le refus d'un envoi par l'ordinateur que la carte couperait classe l'action sans le champ visé que la porte lit",

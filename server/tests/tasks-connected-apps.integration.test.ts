@@ -1652,6 +1652,111 @@ describe("a task works with the apps the person connected", () => {
   });
 
   /*
+   * Revue de la PR 748 sur 3ffac93 : l'étiquette de version que le serveur ajoute à une action
+   * versionnée (`__version`) compte parmi les champs, car la carte la montre. La carte relit
+   * l'action en base, où `jsonb` range les clés par longueur : l'étiquette (9 caractères) y passe
+   * devant un nom plus long, comme `mentioned_people`. Vingt champs du modèle, plus l'étiquette,
+   * pousseraient ce champ hors de la carte, et « Autoriser une fois » l'enverrait : ils sont refusés
+   * avant elle. Dix-neuf s'ouvrent sur la carte de la tâche, relue comme la personne la voit
+   * (`inbox`), qui les montre tous.
+   */
+  const VERSION = "20260903_00";
+  /** Les arguments d'un commentaire : `combien` champs du modèle, dont un nom long qui nomme quelqu'un. */
+  const commentaireLong = (combien: number) => ({
+    page_id: "r-1",
+    text: "Voici la réponse.",
+    mentioned_people: ["zz748cache"],
+    ...Object.fromEntries(
+      Array.from({ length: combien - 3 }, (_, i) => [`c${i + 1}`, "x"]),
+    ),
+  });
+  async function avecVersion<T>(run: () => Promise<T>): Promise<T> {
+    const where = and(
+      eq(mcpTools.serverId, NOTION),
+      eq(mcpTools.name, COMMENT),
+    );
+    const [before] = await database
+      .select({ version: mcpTools.version })
+      .from(mcpTools)
+      .where(where);
+    await database.update(mcpTools).set({ version: VERSION }).where(where);
+    try {
+      return await run();
+    } finally {
+      await database
+        .update(mcpTools)
+        .set({ version: before?.version ?? null })
+        .where(where);
+    }
+  }
+
+  test("Escouade : in a task, a versioned recognised send counts the version the server adds, so twenty fields of the model, one with a long name, are refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam and the team");
+    const args = commentaireLong(20);
+    expect(Object.keys(args)).toHaveLength(20);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify(args),
+              },
+            ],
+          }
+        : { content: "I could not post it." };
+    const task = await avecVersion(() => start(owner, item.id));
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual(["cut_on_card"]);
+    expect(JSON.stringify(rejected)).not.toContain("zz748cache");
+  });
+
+  test("Escouade : in a task, a versioned recognised send with nineteen fields of the model opens the task's card, which shows every one of them", async () => {
+    const { owner, item } = await seed("Reply to Sam and the team");
+    const args = commentaireLong(19);
+    expect(Object.keys(args)).toHaveLength(19);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify(args),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await avecVersion(() => start(owner, item.id));
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual({ ...args, __version: VERSION });
+    expect(card?.action.args).toMatchObject({
+      mentioned_people: ["zz748cache"],
+    });
+  });
+
+  /*
    * Escouade (#485) : aux limites de la carte, vingt éléments dans une liste et une valeur sous
    * quatre niveaux, l'envoi ouvre la carte de la tâche, qui le montre tel quel.
    */

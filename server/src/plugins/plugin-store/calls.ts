@@ -1022,13 +1022,14 @@ export function callMethods(context: StoreContext) {
        * « Autoriser une fois » l'enverrait quand même. Refusé ici, avant elle, quelle que soit la
        * règle, comme un secret ci-dessus ; la phrase au collègue IA dit les mêmes limites que la
        * carte, lues à la même source. L'étiquette de version que le serveur ajoute (`VERSION_ARG`)
-       * n'arrive à aucun destinataire : elle ne compte pas parmi les champs que la carte doit
-       * montrer.
+       * compte comme un champ : la carte la montre, et elle relit l'action en base, où `jsonb`
+       * range les clés par longueur. Mise à part, elle pourrait y passer devant un champ du modèle
+       * et le pousser hors de la carte (revue de la PR 748).
        */
       if (
         options.approvalGate &&
         recognizedSend(gateCandidate) &&
-        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)
+        !shownWholeOnSendCard(vendorArgs)
       ) {
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",

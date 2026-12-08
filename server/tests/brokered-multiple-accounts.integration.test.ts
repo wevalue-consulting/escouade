@@ -634,13 +634,14 @@ describe("asking the person first", () => {
   });
 
   /*
-   * Escouade (#485, revue de la PR 748, points 2 et 5) : un envoi que sa carte ne montrerait pas en
-   * entier est refusé avant elle, et c'est ce qui partirait qui est jugé. L'argument `account`, que
-   * le serveur retire, ne compte pas ; l'étiquette de version qu'il ajoute (`__version`) non plus :
-   * elle n'arrive à aucun destinataire. Vingt champs du modèle s'ouvrent donc sur la carte, qui les
-   * montre tous ; un vingt et unième est refusé, et rien n'est envoyé.
+   * Escouade (#485, revue de la PR 748) : un envoi que sa carte ne montrerait pas en entier est
+   * refusé avant elle, et c'est ce qui partirait qui est jugé. L'argument `account`, que le serveur
+   * retire, ne compte pas. L'étiquette de version qu'il ajoute (`__version`) compte : la carte la
+   * montre, et la range où `jsonb` la met (`tasks-connected-apps.integration.test.ts`). Une action
+   * versionnée s'ouvre donc sur la carte avec dix-neuf champs du modèle, et en refuse vingt ; sans
+   * version, vingt champs du modèle arrivent à la porte, quel que soit le compte nommé.
    */
-  test("a send with as many fields as its card shows reaches the approval step, whatever account it names and whatever version the server adds", async () => {
+  test("a send with as many fields as its card shows reaches the approval step, whatever account it names, the version the server adds counting as one", async () => {
     const toolkit = `gmail-${suite}-card`;
     await enableGmail(toolkit);
     await database.insert(mcpTools).values({
@@ -680,24 +681,39 @@ describe("asking the person first", () => {
         actorId: PERSON,
       });
 
-    const result = await send({ account: WORK, ...champs(20) });
+    const result = await send({ account: WORK, ...champs(19) });
 
     expect(result.isError).toBe(false);
     expect(asked).toHaveLength(1);
     expect(asked[0]?.account).toBe(WORK);
     expect(asked[0]?.args).toEqual({
-      ...champs(20),
+      ...champs(19),
       __version: "20260903_00",
     });
     expect(composio.asked.executed).toEqual([
       { userId: PERSON, connectedAccountId: "ca_dana_work" },
     ]);
 
-    const refused = send({ account: WORK, ...champs(21) });
+    const refused = send({ account: WORK, ...champs(20) });
     await expect(refused).rejects.toBeInstanceOf(PluginRefusedError);
     await expect(refused).rejects.toThrow(CUT_ON_CARD);
     expect(asked).toHaveLength(1);
     expect(composio.asked.executed).toHaveLength(1);
+
+    // Sans étiquette de version, seul `account` sépare l'appel du modèle de ce qui partirait.
+    await database
+      .update(mcpTools)
+      .set({ version: null })
+      .where(
+        and(
+          eq(mcpTools.serverId, toolkit),
+          eq(mcpTools.name, "GMAIL_SEND_EMAIL"),
+        ),
+      );
+    await send({ account: WORK, ...champs(20) });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.account).toBe(WORK);
+    expect(asked[1]?.args).toEqual(champs(20));
   });
 });
 
