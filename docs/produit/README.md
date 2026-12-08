@@ -27,12 +27,12 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
-| [18](18-documents-de-l-administration.md) | Produire les documents de l'administration | v1 (« Copier » et les CSV neutralisés, proposé), pilote administration (le reste, proposé), à confirmer par Félix | hors lot |
-| [19](19-reagir-a-ce-qui-arrive.md) | Réagir à ce qui arrive : courrier, dépôts, tableaux | v1 (décrire les déclencheurs livrés, proposé), pilote administration (le reste, proposé), à confirmer par Félix | briques publiques (Grist, Fichiers), hors lot (le reste) |
-| [20](20-un-travail-de-fond.md) | Un travail de fond qui dure | pilote administration (proposé), à confirmer par Félix | hors lot |
-| [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), à confirmer par Félix | hors lot (courriel), briques publiques (Tchap) |
-| [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), à confirmer par Félix | hors lot |
-| [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), à confirmer par Félix | hors lot |
+| [18](18-documents-de-l-administration.md) | Produire les documents de l'administration | v1 (« Copier » et les CSV neutralisés, proposé), pilote administration (le reste, proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [19](19-reagir-a-ce-qui-arrive.md) | Réagir à ce qui arrive : courrier, dépôts, tableaux | v1 (décrire les déclencheurs livrés, proposé), pilote administration (le reste, proposé), accord de Félix le 8 décembre 2026 | briques publiques (Grist, Fichiers), hors lot (le reste) |
+| [20](20-un-travail-de-fond.md) | Un travail de fond qui dure | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
+| [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 
 Prérequis communs :
 
@@ -228,6 +228,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   seconde fois (1 bloquant, deux personnes de même nom que rien ne distinguait, et 7 corrections),
   puis corrigée : un repère par personne, posé par le serveur, et l'issue 1 coupée en deux. À
   confirmer par Félix.
+- 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
+  sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
+  spec restent ouvertes.
 
 ## Gabarit
 

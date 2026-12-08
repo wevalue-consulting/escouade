@@ -3,7 +3,7 @@
 
 # Spec 22 · Un collègue IA de service, tenu par ses référents
 
-Statut : proposée, **à confirmer par Félix**. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#728](https://github.com/wevalue-consulting/escouade/issues/728)), après l'analyse de Grok Bot
 et de Dots, les deux produits que l'amont d'OpenBot imitait. Yacine, mainteneur, a retenu ce sujet
 le même jour. Le palier et l'étape ci-dessous sont des propositions, comme toute la spec. Les faits

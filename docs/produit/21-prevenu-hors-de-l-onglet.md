@@ -3,16 +3,16 @@
 
 # Spec 21 · Être prévenu hors de l'onglet : courriel, puis Tchap
 
-Statut : proposée. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#727](https://github.com/wevalue-consulting/escouade/issues/727)), après l'analyse des deux
 produits de référence d'OpenBot, Grok Bot et Dots. Relue le même jour par un agent qui ne l'avait
 pas écrite (« à corriger » : un bloquant sur la liaison Tchap, dix-neuf corrections), puis corrigée.
-Décision de Yacine, mainteneur, le 8 décembre 2026, **à confirmer par Félix** : écrire cette spec,
-palier C, le courriel en v1 et Tchap au pilote administration. Elle passe avant les specs 19
-(réagir à ce qui arrive, [#725](https://github.com/wevalue-consulting/escouade/issues/725)) et 20
-(un travail de fond, [#726](https://github.com/wevalue-consulting/escouade/issues/726)), qui lancent
-du travail sans la personne et en dépendent. Les références au code sont relues sur `main` au
-commit `12d535a`.
+Décision de Yacine, mainteneur, le 8 décembre 2026, **avec l'accord de Félix le 8 décembre 2026** :
+écrire cette spec, palier C, le courriel en v1 et Tchap au pilote administration. Elle passe avant
+les specs 19 (réagir à ce qui arrive,
+[#725](https://github.com/wevalue-consulting/escouade/issues/725)) et 20 (un travail de fond,
+[#726](https://github.com/wevalue-consulting/escouade/issues/726)), qui lancent du travail sans la
+personne et en dépendent. Les références au code sont relues sur `main` au commit `12d535a`.
 
 Étape (proposée) : v1 pour le courriel (issues 1 et 2), pilote administration pour Tchap (issues 3
 à 5). Lot : hors lot pour le courriel, briques publiques pour Tchap. Palier : C.
@@ -469,7 +469,7 @@ valider et ses champs, le site d'une connexion ou d'un accord, le nom d'un fichi
     cours ; une réponse Matrix au message d'une question y répond, tout autre message est un nouveau
     message ; commencer un nouveau sujet depuis Tchap vient plus tard.
 16. **Les étapes.** Proposition : le courriel en v1, Tchap au pilote administration. Décision de
-    Yacine du 8 décembre 2026, à confirmer par Félix.
+    Yacine du 8 décembre 2026, avec l'accord de Félix le 8 décembre 2026.
 
 ### Plus tard
 

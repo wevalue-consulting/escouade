@@ -3,7 +3,7 @@
 
 # Spec 19 · Réagir à ce qui arrive : courrier, dépôts, tableaux
 
-Statut : proposée, **à confirmer par Félix**. Écrite le 8 décembre 2026
+Statut : proposée, **accord de Félix le 8 décembre 2026**. Écrite le 8 décembre 2026
 ([#725](https://github.com/wevalue-consulting/escouade/issues/725)), puis relue le même jour par un
 agent qui ne l'avait pas écrite (« à corriger ») et corrigée. Yacine, mainteneur, l'a retenue le
 même jour parmi cinq specs tirées d'une analyse de deux produits de référence d'OpenBot, Grok Bot et
