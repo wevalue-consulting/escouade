@@ -1,3 +1,4 @@
+import { SECRET_HIDDEN_ON_CARD } from "@openbot/shared/approval-outcomes";
 import {
   type ConnectPrompt,
   readConnectPrompt,
@@ -728,6 +729,13 @@ function refusalLine(payload: Record<string, unknown>): string | undefined {
     );
   if (payload.refusal === "approval" && typeof payload.reason === "string")
     return outcomeForPerson(payload.reason);
+  /*
+   * Escouade (#482) : un envoi refusé avant sa carte, qui en aurait masqué un secret. La ligne d'une
+   * application connectée (#232) n'a pas de raison ; celle de l'ordinateur garde la phrase écrite pour
+   * le collègue IA. Les deux se lisent par la même phrase pour la personne.
+   */
+  if (payload.refusal === "secret_hidden_on_card")
+    return outcomeForPerson(SECRET_HIDDEN_ON_CARD);
   // Escouade (#409) : un envoi retenu par le partage privé (`lib/audit/partage-prive.ts`).
   return motifDuPartagePrive(payload.refusal);
 }

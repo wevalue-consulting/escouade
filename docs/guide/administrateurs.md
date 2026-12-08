@@ -1147,7 +1147,10 @@ pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon
 autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour ces mêmes catégories, un
 envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est
 refusé avant elle, quel que soit le réglage (`mcp.call_rejected`, `refusal: secret_hidden_on_card`) :
-**Autoriser une fois** l'enverrait en clair.
+**Autoriser une fois** l'enverrait en clair. Cela vaut aussi pour un envoi par l'ordinateur des
+collègues IA, un message tapé puis envoyé d'Entrée dans une zone de message ou un identifiant tapé
+(#482) : rien n'est tapé, et le registre garde une ligne `computer.action_refused` avec le même
+code, sans le texte.
 
 ### Vigilance renforcée par défaut
 
