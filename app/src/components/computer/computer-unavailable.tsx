@@ -12,8 +12,8 @@ export function ComputerUnavailable() {
     <div className="flex items-center gap-1">
       <Button
         aria-describedby={reasonId}
-        aria-expanded={false}
         aria-label={t("Ordinateur indisponible", "Computer unavailable")}
+        className="pointer-events-none opacity-50 focus-visible:opacity-100 focus-visible:[&_svg]:opacity-50"
         disabled
         focusableWhenDisabled
         size="icon"

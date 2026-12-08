@@ -7,6 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -20,9 +21,11 @@ import {
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { agentKeys } from "@/lib/agents/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { NAVIGATION, navigationFor } from "@/lib/navigation";
 import { queryClient } from "@/query-client";
+import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { opendots } from "@/skins/opendots";
 import { DEFAULT_SKIN, setSkin } from "@/skins/store";
 import type { AgentProfileStore } from "../../server/src/agents/profile-store";
@@ -66,6 +69,8 @@ class OfflineWebSocket extends EventTarget implements WebSocket {
   close() {}
   send() {}
 }
+
+const NativeResponse = globalThis.Response;
 
 type Actor = { id: string; email: string; role: "admin" | "user" };
 
@@ -160,6 +165,15 @@ async function serve(path: string, init?: RequestInit): Promise<Response> {
       ),
     );
   }
+  if (url.pathname === "/api/copilotkit/info")
+    return Response.json({
+      version: "fixture",
+      agents: { brook: { description: "Brook" } },
+    });
+  if (url.pathname === "/api/copilotkit/agent/brook/connect")
+    return new NativeResponse(new Uint8Array(), {
+      headers: { "content-type": "text/event-stream" },
+    });
   if (url.pathname === "/api/me") {
     return Response.json({
       user: { ...actor, name: "Dana Reyes", onboarding: null },
@@ -259,7 +273,7 @@ afterAll(async () => {
  * The frame around a stand-in page, at `path`, in a router whose every address is a page. The
  * frame is the registered skin's own, exactly what `_authed/_app` renders.
  */
-function draw(path: string) {
+function draw(path: string, vraieConversation = false) {
   const Frame = opendots.Frame;
   if (!Frame) throw new Error("OpenDots has no frame");
   const root = createRootRoute({
@@ -279,13 +293,44 @@ function draw(path: string) {
     path: "/",
     component: () => <p>OpenBot home</p>,
   });
+  const authed = createRoute({
+    id: "/_authed",
+    getParentRoute: () => root,
+    component: Outlet,
+  });
+  const app = createRoute({
+    id: "/_app",
+    getParentRoute: () => authed,
+    component: Outlet,
+  });
+  const conversation = () =>
+    ChannelRoute.update({
+      id: "/channel/$channelId",
+      path: "/channel/$channelId",
+      getParentRoute: () => app,
+    } as Parameters<typeof ChannelRoute.update>[0] & {
+      id: string;
+      path: string;
+      getParentRoute: () => typeof app;
+    });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
-    routeTree: root.addChildren([index, page]),
+    routeTree: vraieConversation
+      ? root.addChildren([
+          index,
+          authed.addChildren([app.addChildren([conversation()])]),
+        ])
+      : root.addChildren([index, page]),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      {vraieConversation ? (
+        <CopilotKitProvider runtimeUrl="http://openbot.test/api/copilotkit">
+          <RouterProvider router={router} />
+        </CopilotKitProvider>
+      ) : (
+        <RouterProvider router={router} />
+      )}
     </QueryClientProvider>,
   );
   const user = userEvent.setup({ document: view.baseElement.ownerDocument });
@@ -545,11 +590,12 @@ describe("OpenDots frame", () => {
         isolated: true,
       }),
     ];
-    const { view, router, user } = draw("/channel/trip");
+    const { view, router, user } = draw("/channel/trip?watch=true", true);
     await waitFor(() =>
       expect(view.getByTestId("opendots-crumb").textContent).toBe("Brook"),
     );
-    const toggle = view.getByRole("button", {
+    const entete = within(view.getByRole("banner"));
+    const toggle = entete.getByRole("button", {
       name: "Computer unavailable",
       description: "You don't have access to this Bot's computer.",
     });
@@ -561,8 +607,20 @@ describe("OpenDots frame", () => {
     expect(toggle.getAttribute("aria-disabled")).toBe("true");
     await user.keyboard("{Enter}[Space]");
     await user.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(router.state.location.search).not.toHaveProperty("watch");
+    expect(router.state.location.search).toMatchObject({ watch: true });
+    const main = within(view.getByRole("main"));
+    expect(
+      await main.findByRole("button", { name: "Computer unavailable" }),
+    ).toBeTruthy();
+    expect(view.queryByRole("region", { name: "Computer sidebar" })).toBeNull();
+    expect(view.queryByTestId("opendots-computer-pane")).toBeNull();
+
+    // Le même lien ouvre le vrai volet du fil dès que le profil accorde le poste.
+    bots = [profile("brook", "Brook")];
+    await queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    expect(
+      await view.findByRole("region", { name: "Computer sidebar" }),
+    ).toBeTruthy();
     expect(view.queryByTestId("opendots-computer-pane")).toBeNull();
   });
 

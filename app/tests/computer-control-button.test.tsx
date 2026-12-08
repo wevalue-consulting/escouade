@@ -299,10 +299,7 @@ test("le bouton distingue le profil en attente du refus explicite", () => {
   const langue = locale();
   setLocale("fr");
   try {
-    let ouvert = false;
-    const ouvrir = () => {
-      ouvert = true;
-    };
+    const ouvrir = () => {};
     const view = render(
       <ComputerChatControls open={false} onOpenChange={ouvrir} />,
     );
@@ -319,8 +316,7 @@ test("le bouton distingue le profil en attente du refus explicite", () => {
       name: "Ordinateur indisponible",
       description: "Vous n'avez pas accès au poste de ce collègue IA.",
     });
-    fireEvent.click(refus);
-    expect(ouvert).toBe(false);
+    expect(refus.getAttribute("aria-expanded")).toBeNull();
   } finally {
     setLocale(langue);
   }
