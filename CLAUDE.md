@@ -162,13 +162,16 @@ Toute session peut poser un tag. Une version passe par trois temps : la PR de jo
 ```bash
 git fetch origin --tags
 gh pr list --state open -L 200 --json number,title --jq '.[] | select(.title | startswith("Journal des versions : entrées assemblées avant v")) | "\(.number) \(.title)"'   # doit être vide
-V=$(git log origin/main -1 --format=%s --grep "^Journal des versions : entrées assemblées avant v" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-git tag -l "$V"   # doit afficher $V
+J=$(git log origin/main --format='%H %cI %s' | grep -m1 -E '^[0-9a-f]{40} [^ ]+ Journal des versions : entrées assemblées avant v')
+V=$(echo "$J" | grep -oE 'avant v[0-9]+\.[0-9]+\.[0-9]+' | cut -d' ' -f2)
+git tag -l "$V"   # doit afficher $V ; $J donne aussi le commit du journal et l'heure de sa fusion
 ```
+
+Le filtre ne lit que le sujet des commits : une ligne du corps d'un autre commit ne passe pas pour un journal.
 
 Si une version est en cours, la session n'en commence pas une autre. Sinon, elle prend le numéro qui suit le dernier tag (`git tag --sort=-v:refname | head -1`, dernier chiffre plus un, sauf décision d'un humain), lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et ouvre une PR titrée exactement « Journal des versions : entrées assemblées avant v<x.y.z> ». Juste après, elle relance la deuxième commande : s'il y a deux PR de journal, la plus ancienne garde le tour, et la session de la plus récente ferme la sienne.
 
-Un journal fusionné depuis plus d'une heure sans son tag bloque toutes les versions suivantes : n'importe quelle session peut alors poser ce tag manquant, par la procédure ci-dessous, sur le commit du journal.
+Un journal fusionné depuis plus d'une heure sans son tag bloque toutes les versions suivantes : n'importe quelle session peut alors poser ce tag manquant, par la procédure ci-dessous, sur le commit du journal (le premier champ de `$J`, l'heure en deuxième).
 
 La PR de journal fusionne comme les autres. Le tag se pose sur le commit qui en sort, quand la CI de `main` y est verte (plus haut, « Fusionner ») : un tag annoté, poussé seul (`git tag -a v<x.y.z> <sha> -m "<contenu>"`, puis `git push origin v<x.y.z>`), jamais avec `--tags` ni `-f`. Un tag posé ne se déplace ni ne se supprime. Si le push du tag est refusé, la session s'arrête sans rien forcer et le dit sur la PR de journal. Personne ne publie de release GitHub.
 
