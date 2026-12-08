@@ -157,6 +157,8 @@ function RouteComponent() {
                         ? {
                             agentId,
                             name: profile.data?.name ?? channel.data.name,
+                            pinned: profile.data?.pinned,
+                            assigned: profile.data?.assignedToMe,
                           }
                         : undefined
                     }

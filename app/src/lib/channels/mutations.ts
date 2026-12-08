@@ -219,9 +219,21 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
         ),
       });
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
-    onMutate: (channelId) => {
+    onSuccess: (_data, _channelId, lastUnread) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+        /*
+         * Escouade (#506) : le dernier non-lu d'un collègue IA lu, la barre se relit : masqué, il
+         * n'avait de ligne que par ce non-lu. Le navigateur ne sait pas qui est masqué.
+         */
+        lastUnread
+          ? queryClient.invalidateQueries({
+              queryKey: channelKeys.colleagues(),
+              exact: true,
+            })
+          : undefined,
+      ]),
+    onMutate: (channelId): boolean => {
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
         data && {
@@ -256,6 +268,14 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
        * point s'éteint quand plus aucun de ses sujets n'est non lu.
        */
       queryClient.setQueryData(channelKeys.groups(), markRead);
+      const lastUnread =
+        queryClient
+          .getQueryData<ColleagueRow[]>(channelKeys.colleagues())
+          ?.some(
+            (row) =>
+              row.unread.includes(channelId) &&
+              row.unread.every((id) => id === channelId),
+          ) ?? false;
       queryClient.setQueryData(
         channelKeys.colleagues(),
         (rows: ColleagueRow[] | undefined) =>
@@ -265,6 +285,7 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
               : row,
           ),
       );
+      return lastUnread;
     },
   });
 }

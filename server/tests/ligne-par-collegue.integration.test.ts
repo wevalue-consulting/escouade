@@ -356,6 +356,49 @@ describe("une ligne par collègue IA", () => {
   });
 });
 
+describe("un sujet supprimé ne compte nulle part", () => {
+  test("ni pour la ligne, ni pour ses non-lus, son épingle, son heure ou le masquage", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const bastien = await createAgent(owner, "Bastien");
+    const camille = await createAgent(owner, "Camille");
+    const early = new Date(Date.now() + 1_000);
+    const late = new Date(Date.now() + 2_000);
+
+    // Son seul sujet, non lu, supprimé : plus de ligne.
+    const only = await conversation(owner, [albertine]);
+    await said(owner, only.id, albertine, early);
+    // Un sujet gardé, lu ; un autre non lu, épinglé et plus récent, supprimé.
+    const kept = await conversation(owner, [bastien]);
+    await said(owner, kept.id, null, early);
+    const gone = await conversation(owner, [bastien]);
+    await said(owner, gone.id, bastien, late);
+    await store.setPinned(owner, gone.id, true);
+    // Masqué : son seul non-lu est dans un sujet supprimé.
+    const quiet = await conversation(owner, [camille]);
+    await said(owner, quiet.id, null, early);
+    const unread = await conversation(owner, [camille]);
+    await said(owner, unread.id, camille, late);
+    await profileStore.setHidden(owner, camille, true);
+
+    const before = await bar(owner);
+    expect(before.map((row) => row.agentId).sort()).toEqual(
+      [albertine, bastien, camille].sort(),
+    );
+
+    for (const channel of [only, gone, unread])
+      await store.softDelete(owner, channel.id);
+    const rows = await bar(owner);
+    expect(rows.map((row) => row.agentId)).toEqual([bastien]);
+    expect(rows[0]).toMatchObject({
+      unread: [],
+      pinned: false,
+      currentChannelId: kept.id,
+      lastMessageAt: early.toISOString(),
+    });
+  });
+});
+
 describe("ce que dit la ligne, tous sujets confondus", () => {
   test("il travaille si l'un de ses sujets a un tour en cours", async () => {
     const owner = await createUser();
@@ -407,14 +450,19 @@ describe("ce que dit la ligne, tous sujets confondus", () => {
     const second = await conversation(owner, [albertine]);
     await conversation(owner, [bastien]);
     const group = await conversation(owner, [albertine, bastien]);
-    const request = (id: string, botId: string, threadId: string) => ({
+    const request = (
+      id: string,
+      botId: string,
+      threadId: string,
+      ownerId = owner.id,
+    ) => ({
       id: `${prefix}-${id}-${randomUUID()}`,
-      ownerUserId: owner.id,
+      ownerUserId: ownerId,
       runId: `run-${id}`,
       toolCallId: `call-${id}`,
       actionDigest: `digest-${id}`,
       action: {
-        actorId: owner.id,
+        actorId: ownerId,
         botId,
         toolRef: "mail/send",
         effect: "send" as const,
@@ -426,6 +474,15 @@ describe("ce que dit la ligne, tous sujets confondus", () => {
         actionDigest: `digest-${id}`,
       },
     });
+    // La carte d'une autre personne, même si elle nomme ce collègue IA et ce fil, n'est pas la sienne.
+    const other = await createUser();
+    await database
+      .insert(approvalRequests)
+      .values([
+        request("autre", albertine, second.threadId, other.id),
+      ] as never);
+    expect((await rowOf(owner, albertine))?.waiting).toBe(false);
+
     await database
       .insert(approvalRequests)
       .values([
@@ -638,6 +695,25 @@ describe("la recherche, sur le serveur", () => {
     ]);
     signedIn = owner;
     expect((await app.request("/api/channels/search?q=%20")).status).toBe(400);
+    // Un caractère de contrôle se lit comme une espace : ni erreur 500, ni refus.
+    const controlled = await app.request("/api/channels/search?q=%00points");
+    expect(controlled.status).toBe(200);
+    expect(
+      ((await controlled.json()) as Found).channels.map((c) => c.id),
+    ).toEqual([plain.id]);
+    expect((await app.request("/api/channels/search?q=%00%09")).status).toBe(
+      400,
+    );
+  });
+
+  test("un sujet sans nom ni résumé se trouve par ses premiers mots", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    const unnamed = await conversation(owner, [albertine]);
+    await said(owner, unnamed.id, null);
+    expect(
+      (await search(owner, "ou en est le courrier")).channels.map((c) => c.id),
+    ).toEqual([unnamed.id]);
   });
 });
 

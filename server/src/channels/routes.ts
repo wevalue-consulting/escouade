@@ -2003,7 +2003,15 @@ export function createChannelRoutes(
    * Avant `/:channelId`, qui lirait « search » comme un identifiant.
    */
   routes.get("/search", requireUser, async (context) => {
-    const text = context.req.query("q")?.trim() ?? "";
+    /*
+     * Un caractère de contrôle collé dans la recherche se lit comme une espace : la base refuse
+     * le caractère NUL dans un texte, et aucun titre n'en contient.
+     */
+    const text =
+      context.req
+        .query("q")
+        ?.replace(/\p{Cc}/gu, " ")
+        .trim() ?? "";
     if (!text)
       return context.json(invalidRequest("Say what to search for in q."), 400);
     if ([...text].length > MAX_SEARCH_CODE_POINTS)

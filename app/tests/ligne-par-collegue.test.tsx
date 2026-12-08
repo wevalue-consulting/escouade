@@ -394,6 +394,28 @@ describe("ce que dit la ligne", () => {
     );
     expect((await row("veille")).getAttribute("aria-current")).toBeNull();
   });
+
+  test("un groupe à l'écran ne marque la ligne d'aucun de ses collègues IA", async () => {
+    const { client, view, row } = renderSidebar(
+      [colleague("courrier"), colleague("veille")],
+      [group("g1")],
+      "/group/g1",
+    );
+    act(() => {
+      client.setQueryData(channelKeys.detail("g1"), {
+        id: "g1",
+        name: "Courrier, Veille",
+        agentIds: ["courrier", "veille"],
+        threadId: "fil-g1",
+        active: true,
+        lastMessageAt: null,
+      });
+    });
+    await view.findByRole("link", { name: /Groupe g1/ });
+    await settleReactWork();
+    expect((await row("courrier")).getAttribute("aria-current")).toBeNull();
+    expect((await row("veille")).getAttribute("aria-current")).toBeNull();
+  });
 });
 
 describe("le clic droit et les épingles", () => {
@@ -527,6 +549,55 @@ test("dans le panneau d'un sujet, un collègue IA assigné ne se désépingle pa
   expect(view.queryByRole("button", { name: /Unpin/ })).toBeNull();
 });
 
+test("dans le panneau d'un sujet, un collègue IA masqué, sans ligne, se désépingle d'après son profil", async () => {
+  answer = (call) =>
+    call.method === "PUT" ? Response.json({ pinned: false }) : undefined;
+  const client = newClient();
+  client.setQueryData(channelKeys.colleagues(), []);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConversationActions
+        channelId="sujet-courrier"
+        colleague={{ agentId: "courrier", name: "Courrier", pinned: true }}
+        leave={async () => {}}
+        name="Le courrier du jour"
+        subject
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Unpin Courrier" }));
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: "PUT",
+      url: "/api/channels/colleagues/courrier/pin",
+      body: { pinned: false },
+    }),
+  );
+});
+
+test("dans le panneau d'un sujet, un collègue IA masqué et assigné ne se désépingle pas", async () => {
+  const client = newClient();
+  client.setQueryData(channelKeys.colleagues(), []);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConversationActions
+        channelId="sujet-courrier"
+        colleague={{
+          agentId: "courrier",
+          name: "Courrier",
+          pinned: true,
+          assigned: true,
+        }}
+        leave={async () => {}}
+        name="Le courrier du jour"
+        subject
+      />
+    </QueryClientProvider>,
+  );
+  expect(await view.findByRole("button", { name: /Delete/ })).toBeTruthy();
+  expect(view.queryByRole("button", { name: /Unpin/ })).toBeNull();
+});
+
 describe("la recherche, sur le serveur", () => {
   test("trouve au-delà des lignes chargées, et un résultat mène au sujet ou au groupe trouvé", async () => {
     answer = (call) =>
@@ -573,6 +644,14 @@ describe("la recherche, sur le serveur", () => {
     );
   });
 
+  test("le champ ne prend pas plus de 200 caractères, la borne du serveur", async () => {
+    const { view } = renderSidebar([colleague("courrier")]);
+    const field = await view.findByRole("searchbox", {
+      name: "Search conversations",
+    });
+    expect(field.getAttribute("maxlength")).toBe("200");
+  });
+
   test("rien ne correspond : la barre le dit et redit le texte cherché", async () => {
     answer = (call) =>
       call.url.startsWith("/api/channels/search")
@@ -615,9 +694,10 @@ describe("en direct", () => {
   });
 
   test("ouvrir un sujet non lu éteint le point de la ligne sans attendre le serveur", async () => {
+    // Le serveur ne répond jamais : seul le patch du cache peut éteindre le point.
     answer = (call) =>
       call.method === "PUT" && call.url.endsWith("/read")
-        ? new Response(null, { status: 204 })
+        ? (new Promise(() => {}) as unknown as Response)
         : undefined;
     const { client, view, row } = renderSidebar(
       [colleague("courrier", { unread: ["vieux-sujet"] })],
@@ -632,21 +712,21 @@ describe("en direct", () => {
     expect((await row("courrier")).textContent).toContain("Unread");
     const groupRow = await view.findByRole("link", { name: /Groupe g1/ });
     expect(groupRow.textContent).toContain("Unread");
-    await act(() =>
-      new MutationObserver(
+    act(() => {
+      void new MutationObserver(
         client,
         markChannelReadMutationOptions(client),
-      ).mutate("vieux-sujet"),
-    );
+      ).mutate("vieux-sujet");
+    });
     await waitFor(async () =>
       expect((await row("courrier")).textContent).not.toContain("Unread"),
     );
-    await act(() =>
-      new MutationObserver(
+    act(() => {
+      void new MutationObserver(
         client,
         markChannelReadMutationOptions(client),
-      ).mutate("g1"),
-    );
+      ).mutate("g1");
+    });
     await waitFor(() =>
       expect(
         view.getByRole("link", { name: /Groupe g1/ }).textContent,
@@ -654,6 +734,29 @@ describe("en direct", () => {
     );
     expect(calls.map((call) => call.url)).not.toContain(
       "/api/channels/colleagues",
+    );
+  });
+
+  test("lu, le dernier non-lu d'un collègue IA masqué fait relire la barre, qui perd sa ligne", async () => {
+    answer = (call) =>
+      call.method === "PUT" && call.url.endsWith("/read")
+        ? new Response(null, { status: 204 })
+        : call.url === "/api/channels/colleagues"
+          ? Response.json({ colleagues: [colleague("veille")] })
+          : undefined;
+    const { client, view, row } = renderSidebar([
+      colleague("courrier", { unread: ["vieux-sujet"] }),
+      colleague("veille"),
+    ]);
+    await row("courrier");
+    await act(() =>
+      new MutationObserver(
+        client,
+        markChannelReadMutationOptions(client),
+      ).mutate("vieux-sujet"),
+    );
+    await waitFor(() =>
+      expect(view.queryByText("Sujet de courrier")).toBeNull(),
     );
   });
 
@@ -782,6 +885,42 @@ describe("en direct", () => {
     expect(urls.lastIndexOf("/api/approvals")).toBeGreaterThan(
       urls.indexOf("/api/channels/colleagues"),
     );
+  });
+
+  test("une conversation que la liste ne tient pas ne fait pas relire la recherche ouverte", async () => {
+    answer = (call) =>
+      call.url.startsWith("/api/channels/search")
+        ? Response.json({
+            colleagues: [],
+            channels: [{ ...group("g2"), summary: "Budget commun" }],
+            more: false,
+          })
+        : call.url === "/api/channels/colleagues"
+          ? Response.json({ colleagues: [colleague("courrier")] })
+          : undefined;
+    const { client, view, user } = renderSidebar([colleague("courrier")]);
+    // La liste des conversations, que la page d'une conversation garde en cache.
+    client.setQueryData(channelKeys.list(), {
+      pages: [{ channels: [], nextCursor: null }],
+      pageParams: [""],
+    });
+    await user.type(
+      await view.findByRole("searchbox", { name: "Search conversations" }),
+      "budget",
+    );
+    await view.findByRole("link", { name: /Budget commun/ });
+    act(() =>
+      ServerSocket.opened[0]?.say({
+        channelId: "inconnue",
+        lastMessage: "Bonjour.",
+        lastMessageAt: "2026-12-08T10:00:00.000Z",
+        lastMessageAgentId: "courrier",
+      }),
+    );
+    await settleReactWork();
+    expect(
+      calls.filter((call) => call.url.startsWith("/api/channels/search")),
+    ).toHaveLength(1);
   });
 
   test("un évènement de la file seule ne fait pas relire la barre", async () => {

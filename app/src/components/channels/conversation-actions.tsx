@@ -49,8 +49,16 @@ export function ConversationActions({
    * alors « Ce sujet » et « Supprimer le sujet… ».
    */
   subject?: boolean;
-  /** Escouade (#506) : le collègue IA de cette conversation, quand il y est seul. */
-  colleague?: { agentId: string; name: string };
+  /**
+   * Escouade (#506) : le collègue IA de cette conversation, quand il y est seul. `pinned` et
+   * `assigned` viennent de son profil : un collègue IA masqué n'a pas de ligne dans la barre.
+   */
+  colleague?: {
+    agentId: string;
+    name: string;
+    pinned?: boolean;
+    assigned?: boolean;
+  };
 }) {
   const queryClient = useQueryClient();
   const channelPinned = useInfiniteQuery({
@@ -68,16 +76,20 @@ export function ConversationActions({
     enabled: colleague !== undefined,
     select: (rows) => rows.find((each) => each.agentId === colleague?.agentId),
   });
+  /*
+   * Sans ligne, le collègue IA est masqué : son profil dit s'il est épinglé, et le bouton attend
+   * qu'il soit lu. Il s'épingle ou se désépingle, et reste masqué.
+   */
   const pinned = colleague
     ? row.isSuccess
-      ? (row.data?.pinned ?? false)
+      ? (row.data?.pinned ?? colleague.pinned)
       : undefined
     : channelPinned;
-  // Sans ligne, le collègue IA est masqué : il s'épingle, et reste masqué. En lecture, le bouton attend.
   const pinOffered =
     colleague === undefined ||
-    row.data === undefined ||
-    (!row.data.assigned && (row.data.active || row.data.pinned));
+    (row.data === undefined
+      ? colleague.assigned !== true
+      : !row.data.assigned && (row.data.active || row.data.pinned));
   const setChannelPinned = useMutation(
     setChannelPinnedMutationOptions(queryClient),
   );

@@ -134,7 +134,7 @@ chaque action en a un par étape. Le raisonnement est gardé avec la conversatio
 renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
 `mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
 
-Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
+Sa tête vous dit où il en est, dans la conversation comme dans la barre de gauche. Un
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
@@ -1168,10 +1168,10 @@ que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'il est épingl
 épingler, renommer, supprimer.
 
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
-barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet par
-son titre ou son résumé, un groupe par son titre, et leur clic ouvre la conversation trouvée. Les
-majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi ». Le texte des
-messages n'est pas cherché. La recherche montre les 50 conversations les plus récentes qui
+barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
+groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi ». Le reste
+des messages n'est pas cherché. La recherche montre les 50 conversations les plus récentes qui
 correspondent, et vous invite à la préciser s'il y en a d'autres. Un collègue IA masqué se trouve
 aussi par son nom.
 

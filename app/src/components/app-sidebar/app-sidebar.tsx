@@ -377,8 +377,8 @@ function SearchResults({
           {found.data?.more ? (
             <p className="px-2.5 py-2 text-muted-foreground text-xs">
               {t(
-                "Les 50 plus récents. Précisez votre recherche pour trouver les autres.",
-                "The 50 most recent. Narrow your search to find the others.",
+                "Seuls les 50 plus récents sont affichés. Précisez votre recherche pour trouver les autres.",
+                "Only the 50 most recent are shown. Narrow your search to find the others.",
               )}
             </p>
           ) : null}
@@ -514,6 +514,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     "Rechercher dans les conversations",
                     "Search conversations",
                   )}
+                  // La borne du serveur (`MAX_SEARCH_CODE_POINTS`) : un texte collé plus long est coupé.
+                  maxLength={200}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder={t("Rechercher…", "Search…")}
                   type="search"

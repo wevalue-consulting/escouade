@@ -136,6 +136,14 @@ const MUTANTS: Mutant[] = [
     to: "        {},\n      );",
     suites: [BASE],
   },
+  {
+    name: "un sujet supprimé compte pour la ligne",
+    group: "qui a une ligne",
+    file: ROUTES,
+    from: "        .where(and(isNull(channels.deletedAt), ALONE));",
+    to: "        .where(and(ALONE));",
+    suites: [BASE],
+  },
 
   // L'épingle de la ligne.
   {
@@ -276,6 +284,14 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: '            eq(approvalRequests.status, "pending"),\n',
     to: "",
+    suites: [BASE],
+  },
+  {
+    name: "la validation d'une autre personne fait attendre la ligne",
+    group: "ce que dit la ligne",
+    file: ROUTES,
+    from: '            eq(approvalRequests.ownerUserId, actor.id),\n            eq(approvalRequests.status, "pending"),',
+    to: '            eq(approvalRequests.status, "pending"),',
     suites: [BASE],
   },
   {
@@ -429,6 +445,23 @@ const MUTANTS: Mutant[] = [
     suites: [BASE],
   },
   {
+    name: "la recherche ne lit pas les premiers mots",
+    group: "recherche",
+    file: ROUTES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: " or ${plain(channels.opening)}",
+    to: "",
+    suites: [BASE],
+  },
+  {
+    name: "un caractère de contrôle part à la base",
+    group: "recherche",
+    file: ROUTES,
+    from: '        ?.replace(/\\p{Cc}/gu, " ")\n',
+    to: "",
+    suites: [BASE],
+  },
+  {
     name: "la liste ne filtre pas par le texte cherché",
     group: "recherche",
     file: ROUTES,
@@ -511,6 +544,14 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
+    name: "un groupe à l'écran marque la ligne de son premier collègue IA",
+    group: "application, la ligne",
+    file: BARRE,
+    from: "  return open && open.id === channelId && open.agentIds.length === 1",
+    to: "  return open && open.id === channelId",
+    suites: [APP_BARRE],
+  },
+  {
     name: "aria-current n'est jamais posé",
     group: "application, la ligne",
     file: LIGNE,
@@ -580,8 +621,24 @@ const MUTANTS: Mutant[] = [
     name: "le panneau offre de désépingler un collègue IA assigné",
     group: "application, menu",
     file: PANNEAU,
-    from: "    (!row.data.assigned && (row.data.active || row.data.pinned));",
-    to: "    true;",
+    from: "      : !row.data.assigned && (row.data.active || row.data.pinned));",
+    to: "      : true);",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "le panneau d'un collègue IA masqué ignore son épingle",
+    group: "application, menu",
+    file: PANNEAU,
+    from: "      ? (row.data?.pinned ?? colleague.pinned)",
+    to: "      ? row.data?.pinned",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "le panneau d'un collègue IA masqué et assigné offre de le désépingler",
+    group: "application, menu",
+    file: PANNEAU,
+    from: "      ? colleague.assigned !== true",
+    to: "      ? true",
     suites: [APP_BARRE],
   },
 
@@ -675,6 +732,22 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
+    name: "le dernier non-lu d'un collègue IA lu ne relit pas la barre",
+    group: "application, en direct",
+    file: MUTATIONS,
+    from: "        lastUnread\n          ? queryClient.invalidateQueries({",
+    to: "        false\n          ? queryClient.invalidateQueries({",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "une conversation inconnue relit la recherche ouverte",
+    group: "application, en direct",
+    file: EVENEMENTS,
+    from: "              queryKey: channelKeys.list(),\n              exact: true,\n            });\n            return data;",
+    to: "              queryKey: channelKeys.list(),\n            });\n            return data;",
+    suites: [APP_BARRE],
+  },
+  {
     name: "la section Groupes demande toutes les conversations",
     group: "application, en direct",
     file: REQUETES,
@@ -700,6 +773,14 @@ const MUTANTS: Mutant[] = [
     file: BARRE,
     from: "  const searchText = useSettled(typed, SEARCH_SETTLE_MS);",
     to: "  const searchText = typed;",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "le champ de recherche prend plus que la borne du serveur",
+    group: "application, recherche",
+    file: BARRE,
+    from: "                  maxLength={200}\n",
+    to: "",
     suites: [APP_BARRE],
   },
   {

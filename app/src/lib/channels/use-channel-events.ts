@@ -512,9 +512,14 @@ export function useChannelEvents() {
             if (!data) return data;
             const patched = applyChannelEvent(data, activity);
             if (patched !== "unknown") return patched;
-            // An unknown channel id means the roster is stale; refetch rather than patch.
+            /*
+             * An unknown channel id means the roster is stale; refetch rather than patch. Escouade
+             * (#506) : la liste seule ; la barre et les listes de sujets suivent l'évènement d'elles-mêmes
+             * (`followBar`, `followSubjects`), et la recherche ouverte n'a pas à se relire.
+             */
             void queryClient.invalidateQueries({
               queryKey: channelKeys.list(),
+              exact: true,
             });
             return data;
           },
