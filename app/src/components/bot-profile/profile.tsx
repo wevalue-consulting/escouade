@@ -268,8 +268,14 @@ export function BotProfile({
               </>
             ) : null}
             <Separator />
+            {/* Escouade (#505) : son adresse, qui ouvre le sujet en cours, ou un nouveau sans sujet. */}
             <Item
-              render={<Link to="/channel/new" search={{ agent: agent.id }} />}
+              render={
+                <Link
+                  params={{ agentId: agent.id }}
+                  to="/bots/$agentId/conversation"
+                />
+              }
               size="sm"
             >
               <ItemMedia variant="icon">
@@ -280,7 +286,10 @@ export function BotProfile({
                   {t(`Écrire à ${agent.name}`, `Message ${agent.name}`)}
                 </ItemTitle>
                 <ItemDescription>
-                  {t("Démarrer une conversation.", "Start a conversation.")}
+                  {t(
+                    "Reprendre le sujet en cours, ou en commencer un.",
+                    "Pick up your current topic, or start one.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>

@@ -10,6 +10,7 @@ import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ConversationAvatar } from "@/components/channels/conversation-avatar";
+import { SubjectHeaderActions } from "@/components/channels/subjects-menu";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useAutoWatchScreen } from "@/components/computer/use-auto-watch-screen";
@@ -20,6 +21,11 @@ import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
+import {
+  isSubject,
+  offersNewSubject,
+  SujetContext,
+} from "@/lib/channels/sujet";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { computerDrivable } from "@/lib/copilot/computer-available";
 import { t } from "@/lib/i18n";
@@ -63,8 +69,22 @@ function RouteComponent() {
   const isWatching = computerId !== undefined && watch === true;
   /** Escouade (#86) : ce que la conversation dit de son tour, pour la tête de l'en-tête. */
   const [turn, setTurn] = useState<ConversationTurn | null>(null);
+  /*
+   * Escouade (#505, spec 15 §2) : une conversation avec ce collègue IA seul est un sujet, sauf celle
+   * d'une tâche confiée, qui garde les mots d'une conversation. Nouveau sujet n'est pas proposé pour
+   * un collègue IA supprimé ou que la personne ne peut plus utiliser : la conversation s'y lit.
+   */
+  const subject = channel.data ? isSubject(channel.data) : false;
+  const newSubject = offersNewSubject(
+    channel.data,
+    profile.data !== undefined && !profile.isError,
+  );
 
-  useMarkOpenChannelRead(channelId);
+  // Escouade (#505) : lue aussi dans la liste des sujets de ce collègue IA, celle de Sujets.
+  useMarkOpenChannelRead(
+    channelId,
+    channel.data?.agentIds.length === 1 ? agentId : undefined,
+  );
 
   // Browser activity may auto-open the screen once per run unless this run was dismissed.
   const autoWatch = useAutoWatchScreen({
@@ -100,121 +120,148 @@ function RouteComponent() {
   };
 
   return (
-    <DetailPanel
-      onClose={() => show(null)}
-      open={(isSettingsOpen || isWatching) && agentId !== undefined}
-      detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
-      title={isWatching ? t("Ordinateur", "Computer") : undefined}
-      waiting={
-        channel.data ? (
-          <ConversationApprovals threadId={channel.data.threadId} />
-        ) : null
-      }
-      detail={
-        agentId === undefined ? null : isWatching ? (
-          // Manual watch remains active even when there is no current browser action.
-          <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
-        ) : (
-          <AgentProfile
-            agentId={agentId}
-            footer={
-              channel.data ? (
-                <ConversationActions
-                  channelId={channelId}
-                  leave={() => navigate({ to: "/" })}
-                  name={channel.data.name}
-                />
-              ) : null
-            }
-          />
-        )
-      }
-    >
-      <div className="flex flex-col">
-        <div
-          className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2"
-          data-slot="conversation-header"
-        >
-          {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-          <div className="flex min-w-0 items-center gap-1.5">
-            <SidebarToggle />
-            <motion.div
-              animate={{ opacity: 1 }}
-              className="shrink-0"
-              initial={{ opacity: 0 }}
-              key={`avatar:${channel.data?.name ?? channelId}`}
-              transition={{
-                duration: HEADING_ENTRANCE_SECONDS,
-                ease: EASE_OUT,
-              }}
-            >
-              <ConversationAvatar
-                agentIds={channel.data?.agentIds ?? []}
-                channelId={channelId}
-                // Remontée à chaque conversation : pas de « a fini » hérité de la précédente.
-                key={channelId}
-                size={22}
-                threadId={channel.data?.threadId}
-                turn={turn}
-                work={channel.data?.work}
-              />
-            </motion.div>
-            <motion.span
-              animate={
-                prefersReducedMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, transform: "translateY(0px)" }
+    // Escouade (#505) : les cartes de validation, dans le fil comme au-dessus, disent « Pour ce sujet ».
+    <SujetContext.Provider value={subject}>
+      <DetailPanel
+        onClose={() => show(null)}
+        open={(isSettingsOpen || isWatching) && agentId !== undefined}
+        detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
+        title={isWatching ? t("Ordinateur", "Computer") : undefined}
+        waiting={
+          channel.data ? (
+            <ConversationApprovals threadId={channel.data.threadId} />
+          ) : null
+        }
+        detail={
+          agentId === undefined ? null : isWatching ? (
+            // Manual watch remains active even when there is no current browser action.
+            <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
+          ) : (
+            <AgentProfile
+              agentId={agentId}
+              footer={
+                channel.data ? (
+                  <ConversationActions
+                    channelId={channelId}
+                    leave={() => navigate({ to: "/" })}
+                    // Escouade (#505) : un sujet se nomme par son titre, pas par son collègue IA.
+                    name={
+                      subject && channel.data.title
+                        ? channel.data.title
+                        : channel.data.name
+                    }
+                    subject={subject}
+                  />
+                ) : null
               }
-              className="min-w-0 text-sm tracking-tight truncate"
-              initial={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-              }
-              key={`name:${channel.data?.name ?? channelId}`}
-              transition={{
-                duration: HEADING_ENTRANCE_SECONDS,
-                ease: EASE_OUT,
-              }}
-            >
-              {channel.data?.name ?? t("Conversation", "Channel")}
-            </motion.span>
-          </div>
-          <div className="flex flex-row gap-1.5">
-            <ComputerChatControls
-              accessDenied={profile.data?.canUseComputer === false}
-              computerId={computerId}
-              open={isWatching}
-              onOpenChange={(open) => show(open ? "watch" : null)}
             />
-            <Button
-              aria-label={t(
-                "Le collègue IA de cette conversation",
-                "This conversation's Bot",
-              )}
-              aria-pressed={isSettingsOpen}
-              className={isSettingsOpen ? "bg-foreground/5" : undefined}
-              disabled={agentId === undefined}
-              onClick={() => show(isSettingsOpen ? null : "settings")}
-              variant="ghost"
-              size="icon"
-            >
-              <IconSettings className="size-4.5" />
-            </Button>
+          )
+        }
+      >
+        <div className="flex flex-col">
+          <div
+            className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2"
+            data-slot="conversation-header"
+          >
+            {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <SidebarToggle />
+              <motion.div
+                animate={{ opacity: 1 }}
+                className="shrink-0"
+                initial={{ opacity: 0 }}
+                key={`avatar:${channel.data?.name ?? channelId}`}
+                transition={{
+                  duration: HEADING_ENTRANCE_SECONDS,
+                  ease: EASE_OUT,
+                }}
+              >
+                <ConversationAvatar
+                  agentIds={channel.data?.agentIds ?? []}
+                  channelId={channelId}
+                  // Remontée à chaque conversation : pas de « a fini » hérité de la précédente.
+                  key={channelId}
+                  size={22}
+                  threadId={channel.data?.threadId}
+                  turn={turn}
+                  work={channel.data?.work}
+                />
+              </motion.div>
+              <motion.span
+                animate={
+                  prefersReducedMotion
+                    ? { opacity: 1 }
+                    : { opacity: 1, transform: "translateY(0px)" }
+                }
+                className="min-w-0 text-sm tracking-tight truncate"
+                initial={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                }
+                key={`name:${channel.data?.name ?? channelId}`}
+                transition={{
+                  duration: HEADING_ENTRANCE_SECONDS,
+                  ease: EASE_OUT,
+                }}
+              >
+                {channel.data?.name ?? t("Conversation", "Channel")}
+                {/* Escouade (#505) : le nom du collègue IA, puis le titre du sujet. */}
+                {channel.data?.agentIds.length === 1 && channel.data.title ? (
+                  <span
+                    className="text-muted-foreground"
+                    data-slot="subject-title"
+                  >
+                    <span aria-hidden> · </span>
+                    {channel.data.title}
+                  </span>
+                ) : null}
+              </motion.span>
+            </div>
+            <div className="flex flex-row gap-1.5">
+              {/* Escouade (#505) : Nouveau sujet et Sujets, pour une conversation avec ce collègue IA seul. */}
+              {agentId && channel.data?.agentIds.length === 1 ? (
+                <SubjectHeaderActions
+                  agentId={agentId}
+                  channelId={channelId}
+                  newSubject={newSubject}
+                />
+              ) : null}
+              <ComputerChatControls
+                accessDenied={profile.data?.canUseComputer === false}
+                computerId={computerId}
+                open={isWatching}
+                onOpenChange={(open) => show(open ? "watch" : null)}
+              />
+              <Button
+                aria-label={t(
+                  "Le collègue IA de cette conversation",
+                  "This conversation's Bot",
+                )}
+                aria-pressed={isSettingsOpen}
+                className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                disabled={agentId === undefined}
+                onClick={() => show(isSettingsOpen ? null : "settings")}
+                variant="ghost"
+                size="icon"
+              >
+                <IconSettings className="size-4.5" />
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
-      {agentId && channel.data?.agentIds.length === 1 ? (
-        <BotPausedBanner agentId={agentId} />
-      ) : null}
-      <ChannelBody
-        computerId={computerId}
-        channel={channel.data}
-        isPending={channel.isPending}
-        hasError={Boolean(channel.error)}
-        onTurn={setTurn}
-      />
-    </DetailPanel>
+        {agentId && channel.data?.agentIds.length === 1 ? (
+          <BotPausedBanner agentId={agentId} />
+        ) : null}
+        <ChannelBody
+          computerId={computerId}
+          channel={channel.data}
+          isPending={channel.isPending}
+          hasError={Boolean(channel.error)}
+          onTurn={setTurn}
+        />
+      </DetailPanel>
+    </SujetContext.Provider>
   );
 }
 

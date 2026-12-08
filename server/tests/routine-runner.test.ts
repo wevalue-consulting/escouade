@@ -145,6 +145,9 @@ function harness(options: {
     rename: () => unreachable("channels.rename"),
     softDelete: () => unreachable("channels.softDelete"),
     direct: () => unreachable("channels.direct"),
+    // Escouade (#505) : une tâche programmée ne déplace jamais le sujet en cours.
+    currentSubject: () => unreachable("channels.currentSubject"),
+    markCurrentSubject: () => unreachable("channels.markCurrentSubject"),
     signalChannelBusy: () => unreachable("channels.signalChannelBusy"),
     signalWork: () => unreachable("channels.signalWork"),
     workIn: () => unreachable("channels.workIn"),

@@ -35,6 +35,16 @@ export type AgentChannel = {
    * Kept so an older event arriving late does not put back a list that has moved on.
    */
   workAt?: string;
+  /**
+   * Escouade (#505) : le titre du sujet, que l'en-tête écrit après le nom du collègue IA : son nom,
+   * sinon ses premiers mots. Null tant que rien n'y a été dit. Seulement sur la lecture par id.
+   */
+  title?: string | null;
+  /**
+   * Escouade (#505) : la conversation d'une tâche confiée, jamais le sujet en cours. Seulement sur la
+   * lecture par id ; la liste a le sien (`ChannelSummary.task`).
+   */
+  task?: boolean;
 };
 
 /**
@@ -119,7 +129,71 @@ export const channelKeys = {
   queue: (channelId: string) => ["channels", "queue", channelId] as const,
   /** Toutes les files, à relire ensemble au retour de la WebSocket. */
   queues: () => ["channels", "queue"] as const,
+  /**
+   * Escouade (#505) : les listes de sujets, une par collègue IA. Sous `list()`, pour que ce qui relit
+   * la barre (un renommage, une suppression, le retour de la WebSocket) les relise aussi.
+   */
+  subjectLists: () => ["channels", "list", "subjects"] as const,
+  subjects: (agentId: string) =>
+    ["channels", "list", "subjects", agentId] as const,
+  /** Escouade (#505) : le sujet en cours avec ce collègue IA, que lit son adresse. */
+  current: (agentId: string) => ["channels", "current", agentId] as const,
 };
+
+/**
+ * Escouade (#505, spec 15 §1) : le sujet en cours de la personne avec ce collègue IA, ou null quand
+ * elle n'en a aucun. Le serveur le calcule (`server/src/channels/sujet-en-cours.ts`) ; rien n'est
+ * créé. Toujours relu : l'adresse du collègue IA le lit juste avant d'y mener.
+ */
+export function currentSubjectQueryOptions(agentId: string) {
+  return queryOptions({
+    queryKey: channelKeys.current(agentId),
+    staleTime: 0,
+    queryFn: async (): Promise<string | null> => {
+      const response = await client(
+        `/api/channels/current?agentId=${encodeURIComponent(agentId)}`,
+        {
+          fallback: t(
+            "Impossible de retrouver votre sujet en cours.",
+            "Couldn't find your current topic.",
+          ),
+        },
+      );
+      return ((await response.json()) as { channelId: string | null })
+        .channelId;
+    },
+  });
+}
+
+/**
+ * Escouade (#505, spec 15 §2) : les sujets de la personne avec ce collègue IA seul, du plus récent au
+ * plus ancien, sans les épinglés en tête, par pages de 50. Les conversations des tâches confiées en
+ * sont, marquées (`task`) ; les groupes n'en sont pas.
+ */
+export function subjectListQueryOptions(agentId: string) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.subjects(agentId),
+    initialPageParam: "",
+    queryFn: async ({ pageParam }): Promise<ChannelPage> => {
+      const cursor = pageParam
+        ? `&cursor=${encodeURIComponent(pageParam as string)}`
+        : "";
+      const response = await client(
+        `/api/channels?agentId=${encodeURIComponent(agentId)}&alone=true${cursor}`,
+        {
+          fallback: t(
+            "Impossible de charger vos sujets.",
+            "Couldn't load your topics.",
+          ),
+        },
+      );
+      return (await response.json()) as ChannelPage;
+    },
+    getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
 
 /**
  * Escouade (#427) : tant que le serveur sait un tour en cours, la file est relue à ce rythme. Le

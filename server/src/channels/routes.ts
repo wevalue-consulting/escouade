@@ -1,3 +1,4 @@
+import { untitledLine } from "@openbot/shared/conversation-title";
 import { TAB_TURN_WINDOW_MS } from "@openbot/shared/file-d-attente";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { readFiring } from "@openbot/shared/routine-firing";
@@ -50,6 +51,7 @@ import {
   serviceForNewGroup,
 } from "./group-service";
 import { upgradeWebSocket } from "./socket";
+import { currentSubject, markCurrentSubject } from "./sujet-en-cours";
 import {
   firstPlainLine,
   MAX_TITLE_GRAPHEMES,
@@ -74,6 +76,14 @@ export type AgentChannel = {
    * things to put on the screen. See the note in `channel-chat.tsx`.
    */
   lastMessageAt: Date | null;
+  /**
+   * Escouade (#505) : ce que l'en-tête de la conversation écrit après le nom du collègue IA, le titre
+   * du sujet : son nom, sinon ses premiers mots, comme la barre de gauche (`untitledLine`). Null pour
+   * une conversation où rien n'a encore été dit. Lu par `get` seulement.
+   */
+  title?: string | null;
+  /** Escouade (#505) : la conversation d'une tâche confiée. Lu par `get` seulement. */
+  task?: boolean;
 };
 
 /** A channel plus the last thing said in it, which is what a roster renders. */
@@ -117,7 +127,16 @@ export type ChannelPage = {
   nextCursor: string | null;
 };
 
-export type ChannelQuery = { cursor?: string; limit?: number };
+export type ChannelQuery = {
+  cursor?: string;
+  limit?: number;
+  /**
+   * Escouade (#505, spec 15 §2) : la liste des sujets d'un collègue IA. Seulement les conversations
+   * de la personne avec ce collègue IA seul, tâches confiées comprises, de la plus récente à la plus
+   * ancienne, sans les épinglées en tête.
+   */
+  subjectsOf?: string;
+};
 
 /**
  * How many channels one page holds.
@@ -201,6 +220,22 @@ export const ROSTER_ORDER = [
   desc(channels.id),
 ];
 
+/**
+ * Escouade (#505, spec 15 §2) : l'ordre de la liste des sujets d'un collègue IA, la récence seule.
+ * Un sujet épinglé n'y passe pas devant : la liste dit ce qui s'est passé en dernier.
+ */
+const SUBJECT_ORDER = [sql`${RECENCY} desc`, desc(channels.id)];
+
+/**
+ * Escouade (#505) : une conversation de la personne avec ce collègue IA seul, celle d'une tâche
+ * confiée comprise (la liste la marque). Un groupe a ce collègue IA aussi, avec d'autres : le compte
+ * l'écarte.
+ */
+function subjectOf(agentId: string) {
+  return sql`exists (select 1 from ${channelAgents} where ${channelAgents.channelId} = ${channels.id} and ${channelAgents.agentId} = ${agentId})
+    and (select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) = 1`;
+}
+
 /** The transaction `create` and `direct` share, as the driver hands it to a callback. */
 type ChannelTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -227,8 +262,24 @@ export type ChannelStore = {
    * The one it finds is the one the person already talks to that Bot in, which is also where they
    * would look for the answer. Never a task's own conversation: that one holds one piece of work,
    * and is often the newest, so ordering alone would pick it.
+   *
+   * Escouade (#505, spec 15 §1) : celle-là est le sujet en cours, lu par la même fonction que
+   * l'adresse du collègue IA (`currentSubject`). Une relance sans conversation arrive donc là où la
+   * personne a écrit en dernier, jamais dans un sujet supprimé, et un sujet épinglé plus ancien ne
+   * passe plus avant.
    */
   direct(actor: AgentActor, agentId: string): Promise<AgentChannel>;
+  /**
+   * Escouade (#505, spec 15 §1) : le sujet en cours de cette personne avec ce collègue IA, ou null.
+   * La même fonction que `direct` lit (`currentSubject`, channels/sujet-en-cours.ts) ; ne crée rien.
+   */
+  currentSubject(actor: AgentActor, agentId: string): Promise<string | null>;
+  /**
+   * Escouade (#505) : la personne vient d'écrire dans cette conversation ou de la créer. Si c'est l'un
+   * de ses sujets, il devient son sujet en cours. Rien pour un groupe, une tâche confiée ou une
+   * conversation supprimée. Seules les routes d'un geste de la personne l'appellent.
+   */
+  markCurrentSubject(actor: AgentActor, channelId: string): Promise<boolean>;
   get(actor: AgentActor, channelId: string): Promise<AgentChannel | null>;
   list(actor: AgentActor, query?: ChannelQuery): Promise<ChannelPage>;
   /** Pin or unpin the caller's own membership. Throws ChannelNotFoundError for a non-member. */
@@ -571,43 +622,15 @@ export function createChannelStore(
           await transaction.execute(
             sql`select pg_advisory_xact_lock(hashtext(${`channel:direct:${actor.id}:${agentId}`}))`,
           );
-          const [existing] = await transaction
-            .select({ id: channels.id })
-            .from(channels)
-            .innerJoin(
-              channelMemberships,
-              and(
-                eq(channelMemberships.channelId, channels.id),
-                eq(channelMemberships.userId, actor.id),
-              ),
-            )
-            .innerJoin(
-              channelAgents,
-              and(
-                eq(channelAgents.channelId, channels.id),
-                eq(channelAgents.agentId, agentId),
-              ),
-            )
-            /*
-             * A channel of this person's whose whole roster is this one Bot. The count is what makes
-             * it "alone": a channel holding this Bot and another one would match an agent test on
-             * its own, and delivering into it would put the answer in front of a Bot nobody asked.
-             */
-            .where(
-              and(
-                isNull(channels.deletedAt),
-                sql`(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${channels.id}) = 1`,
-                // A task's conversation is made with its task row in one transaction, so a
-                // conversation without one is never a task's caught halfway.
-                sql`not exists (select 1 from ${botTasks} where ${botTasks.channelId} = ${channels.id})`,
-              ),
-            )
-            .orderBy(...ROSTER_ORDER)
-            .limit(1);
+          /*
+           * Escouade (#505) : le sujet en cours, par la seule fonction qui le calcule. Un canal de
+           * cette personne qui n'a que ce collègue IA (un groupe l'a aussi, avec d'autres, et y
+           * remettre la réponse la montrerait à un collègue IA que personne n'a sollicité), hors
+           * tâches confiées et conversations supprimées : celui du pointeur, sinon le plus récent.
+           */
+          const existing = await currentSubject(transaction, actor.id, agentId);
 
-          return existing
-            ? existing.id
-            : await makeChannel(transaction, actor, [agentId]);
+          return existing ?? (await makeChannel(transaction, actor, [agentId]));
         },
         { isolationLevel: "read committed" },
       );
@@ -628,6 +651,11 @@ export function createChannelStore(
           threadId: channelThreads.threadId,
           lastMessageAt: channels.lastMessageAt,
           deletedAt: agentProfiles.deletedAt,
+          // Escouade (#505) : le titre du sujet pour l'en-tête, et s'il est celui d'une tâche confiée.
+          called: conversationCalled,
+          opening: channels.opening,
+          lastMessage: channels.lastMessage,
+          task: sql<boolean>`exists (select 1 from ${botTasks} where ${botTasks.channelId} = ${channels.id})`,
         })
         .from(channels)
         .innerJoin(
@@ -662,8 +690,16 @@ export function createChannelStore(
         threadId: first.threadId,
         active: rows.every((row) => row.deletedAt === null),
         lastMessageAt: first.lastMessageAt,
+        title: first.called?.trim() || untitledLine(first) || null,
+        task: first.task,
       };
     },
+
+    currentSubject: (actor, agentId) =>
+      currentSubject(database, actor.id, agentId),
+
+    markCurrentSubject: (actor, channelId) =>
+      markCurrentSubject(database, actor.id, channelId),
 
     async list(actor, query = {}) {
       const limit = Math.min(
@@ -671,6 +707,19 @@ export function createChannelStore(
         MAX_CHANNEL_PAGE,
       );
       const cursor = decodeChannelCursor(query.cursor);
+      /*
+       * Escouade (#505, spec 15 §2) : la liste des sujets d'un collègue IA se lit par récence seule.
+       * Son curseur garde la forme de celui de la barre, l'épingle toujours fausse et ignorée.
+       */
+      const subjectsOf = query.subjectsOf;
+      const order = subjectsOf ? SUBJECT_ORDER : ROSTER_ORDER;
+      const after = cursor
+        ? subjectsOf
+          ? sql`(${RECENCY}, ${channels.id}) < (${cursor.recency}::timestamptz, ${cursor.id})`
+          : // One row comparison over the whole sort key, which only reads as "everything after the
+            // cursor" because every part of that key descends. See ROSTER_ORDER.
+            sql`(${PINNED_RANK}, ${RECENCY}, ${channels.id}) < (${cursor.pinned ? 1 : 0}::int, ${cursor.recency}::timestamptz, ${cursor.id})`
+        : undefined;
 
       /*
        * The page of channels is chosen first, and the agents are joined to that page.
@@ -702,14 +751,11 @@ export function createChannelStore(
         .where(
           and(
             isNull(channels.deletedAt),
-            // One row comparison over the whole sort key, which only reads as "everything after the
-            // cursor" because every part of that key descends. See ROSTER_ORDER.
-            cursor
-              ? sql`(${PINNED_RANK}, ${RECENCY}, ${channels.id}) < (${cursor.pinned ? 1 : 0}::int, ${cursor.recency}::timestamptz, ${cursor.id})`
-              : undefined,
+            after,
+            subjectsOf ? subjectOf(subjectsOf) : undefined,
           ),
         )
-        .orderBy(...ROSTER_ORDER)
+        .orderBy(...order)
         // One more than asked for, so "is there another page" needs no second count query.
         .limit(limit + 1);
 
@@ -718,7 +764,7 @@ export function createChannelStore(
       const nextCursor =
         page.length > limit && last
           ? encodeChannelCursor({
-              pinned: last.pinned,
+              pinned: subjectsOf ? false : last.pinned,
               recency: last.recency,
               id: last.id,
             })
@@ -780,7 +826,7 @@ export function createChannelStore(
           ),
         )
         // The same order the page was chosen in, since the rows below are read in order.
-        .orderBy(...ROSTER_ORDER, asc(channelAgents.agentId));
+        .orderBy(...order, asc(channelAgents.agentId));
 
       // One row per channel-agent pair; the ordering above keeps each channel's rows together and
       // its agents in the same lexicographic order `get` returns.
@@ -1494,6 +1540,28 @@ export function parseActivityInput(
   };
 }
 
+/**
+ * Escouade (#505) : le message rapporté a été mis en attente pendant un tour, puis envoyé par l'onglet
+ * à la fin du tour. Seul `true` le dit ; toute autre valeur est un message envoyé tout de suite.
+ */
+function sentFromQueue(body: unknown): boolean {
+  return (
+    isChannelInputObject(body) && (body as { queued?: unknown }).queued === true
+  );
+}
+
+/**
+ * Escouade (#505) : la personne crée cette conversation pour y écrire, avec son premier message
+ * (`useStartChannel`). Seul `true` le dit. Une conversation créée pour autre chose, comme celle d'une
+ * tâche programmée, n'envoie rien, et ne devient pas le sujet en cours.
+ */
+function openedToWrite(body: unknown): boolean {
+  return (
+    isChannelInputObject(body) &&
+    (body as { writing?: unknown }).writing === true
+  );
+}
+
 export function createChannelRoutes(
   store: ChannelStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
@@ -1562,6 +1630,49 @@ export function createChannelRoutes(
     }
   };
 
+  /**
+   * Escouade (#505) : poser le sujet en cours après un geste de la personne, sans jamais faire échouer
+   * ce geste. Le message, ou la conversation, est déjà enregistré ; un pointeur manqué laisse le repli
+   * répondre, et le journal le dit.
+   */
+  const markSubject = async (
+    context: Context<{ Variables: AppVariables }>,
+    channelId: string,
+    after: string,
+  ): Promise<void> => {
+    try {
+      await store.markCurrentSubject(context.var.actor, channelId);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "current-subject-write-failed",
+          after,
+          channelId,
+          error: String(error),
+        }),
+      );
+    }
+  };
+
+  /*
+   * Escouade (#505, spec 15 §1 et §2) : le sujet en cours de la personne avec ce collègue IA, que lit
+   * son adresse (`/bots/$agentId/conversation`). Null quand elle n'en a pas : l'adresse ouvre alors un
+   * nouveau sujet, sans rien créer ici. Avant `/:channelId`, qui lirait « current » comme un
+   * identifiant.
+   */
+  routes.get("/current", requireUser, async (context) => {
+    const agentId = context.req.query("agentId")?.trim();
+    if (!agentId)
+      return context.json(invalidRequest("An agentId is required."), 400);
+    try {
+      return context.json({
+        channelId: await store.currentSubject(context.var.actor, agentId),
+      });
+    } catch (error) {
+      return mapStoreError(context, error);
+    }
+  });
+
   // Before `/:channelId`, or "events" is read as a channel id.
   if (events) {
     routes.get(
@@ -1584,9 +1695,8 @@ export function createChannelRoutes(
   }
 
   routes.post("/", requireUser, async (context) => {
-    const parsed = parseChannelInput(
-      await context.req.json().catch(() => null),
-    );
+    const body: unknown = await context.req.json().catch(() => null);
+    const parsed = parseChannelInput(body);
     if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
 
     try {
@@ -1596,6 +1706,15 @@ export function createChannelRoutes(
         undefined,
         parsed.value.service,
       );
+      /*
+       * Escouade (#505) : la personne crée un sujet pour y écrire, et il devient son sujet en cours,
+       * dès la création : son premier message peut attendre qu'elle ouvre la conversation
+       * (`stashFirstMessage`). Une conversation créée sans ce geste, comme celle d'une tâche
+       * programmée, ne le déplace pas. La création a déjà réussi : un pointeur qui ne s'écrit pas
+       * ne la fait pas recommencer.
+       */
+      if (channel.agentIds.length === 1 && openedToWrite(body))
+        await markSubject(context, channel.id, "channel-create");
       if (preferences && channel.agentIds.length === 1) {
         try {
           const { id, role } = context.var.actor;
@@ -1636,11 +1755,24 @@ export function createChannelRoutes(
         MAX_CHANNEL_PAGE,
       );
       if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
+      /*
+       * Escouade (#505, spec 15 §2) : `?agentId=<id>&alone=true`, la liste des sujets de ce collègue
+       * IA, par récence. `alone` est exigé avec `agentId` : sans lui, la liste comprendrait les
+       * groupes, et rien d'autre ne la demande.
+       */
+      const agentId = url.searchParams.get("agentId")?.trim();
+      const alone = url.searchParams.get("alone");
+      if ((agentId || alone !== null) && !(agentId && alone === "true"))
+        return context.json(
+          invalidRequest("Ask for a Bot's topics with agentId and alone=true."),
+          400,
+        );
       const page = await store.list(context.var.actor, {
         ...(url.searchParams.get("cursor")
           ? { cursor: url.searchParams.get("cursor") as string }
           : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        ...(agentId ? { subjectsOf: agentId } : {}),
       });
 
       /*
@@ -1661,9 +1793,8 @@ export function createChannelRoutes(
   });
 
   routes.post("/:channelId/activity", requireUser, async (context) => {
-    const parsed = parseActivityInput(
-      await context.req.json().catch(() => null),
-    );
+    const body: unknown = await context.req.json().catch(() => null);
+    const parsed = parseActivityInput(body);
     if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
     // A whitespace channel id would reach the store and answer 500 on some backends instead of
     // a 400 for a malformed call.
@@ -1674,10 +1805,22 @@ export function createChannelRoutes(
 
     try {
       await store.recordActivity(context.var.actor, channelId, parsed.value);
-      return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);
     }
+    /*
+     * Escouade (#505) : un message de la personne, que son navigateur rapporte. Le sujet devient son
+     * sujet en cours, à l'heure du serveur : `at` vient du navigateur et n'y entre pas. Une réponse du
+     * collègue IA ne le déplace pas.
+     *
+     * Un message mis en attente pendant un tour (`queued`), que l'onglet envoie quand le tour finit,
+     * ne le déplace pas non plus : sa mise en attente l'a posé, quand la personne l'a écrit. Sans
+     * quoi, avec deux onglets, le sujet en cours reviendrait au premier après un message écrit dans
+     * le second. Une file vidée par le serveur, onglet fermé, ne passe pas par ici.
+     */
+    if (parsed.value.agentId === null && !sentFromQueue(body))
+      await markSubject(context, channelId, "channel-activity");
+    return context.body(null, 204);
   });
 
   routes.post("/:channelId/busy", requireUser, async (context) => {
@@ -1818,6 +1961,9 @@ function channelDto(channel: AgentChannel): ChannelWire {
     active: channel.active,
     // ISO-8601 so the browser gets a string it can compare, like the roster's copy.
     lastMessageAt: channel.lastMessageAt?.toISOString() ?? null,
+    // Escouade (#505) : seulement d'une lecture par `get`, pour l'en-tête de la conversation.
+    ...(channel.title !== undefined ? { title: channel.title } : {}),
+    ...(channel.task !== undefined ? { task: channel.task } : {}),
   };
 }
 
