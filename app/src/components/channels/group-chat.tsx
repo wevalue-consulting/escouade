@@ -118,6 +118,21 @@ export function GroupChat({ channelId }: { channelId: string }) {
       });
     wasWorking.current = working;
   }, [working, queryClient]);
+  /*
+   * Escouade (#540) : et dès qu'une ligne passe à `waiting`, même si un autre collègue IA travaille
+   * ensuite. Ce qu'elle attend (une question, une validation) est dans la boîte : sa tête le lit
+   * (`GroupSpeaker`), et la question arrive au-dessus de la saisie sans attendre la fin du groupe.
+   */
+  const enAttente = waitingLines(messages).join("\n");
+  const attentesVues = useRef(enAttente);
+  useEffect(() => {
+    const avant = attentesVues.current.split("\n");
+    attentesVues.current = enAttente;
+    if (enAttente.split("\n").some((id) => id !== "" && !avant.includes(id)))
+      void queryClient.invalidateQueries({
+        queryKey: approvalInboxOptions().queryKey,
+      });
+  }, [enAttente, queryClient]);
 
   /*
    * LAND AT THE BOTTOM BEFORE THE FIRST PAINT, THEN FOLLOW ONLY A READER WHO IS STILL THERE.
@@ -316,6 +331,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
   );
 }
 
+/** Escouade (#540) : les lignes de collègues IA qui attendent, dans l'ordre de la conversation. */
+export function waitingLines(messages: readonly GroupMessage[]): string[] {
+  return messages
+    .filter((message) => message.agentId && message.status === "waiting")
+    .map((message) => message.id);
+}
+
 /**
  * The newest open question a Bot asked in this group, from an inbox read. Each Bot here asks from a
  * thread of its own, so it is found by the conversation, not by a thread.
@@ -388,7 +410,6 @@ function GroupLine({
         <GroupSpeaker
           agentId={message.agentId}
           channelId={message.channelId}
-          consent={message.consent !== undefined}
           detail={
             answeredBy
               ? t(
@@ -485,28 +506,30 @@ function GroupLine({
  * attendue (`inbox: false`). La graine de sa tête vient de la liste de la personne, comme dans la
  * barre latérale ; son identifiant s'il n'y est pas.
  *
- * Une ligne `waiting` peut aussi attendre une réponse à sa question, ou l'accord d'un membre pour
- * son propre compte. Ni l'une ni l'autre n'est une validation (spec 07, comme `waitingKeys`) : sa
- * tête ne dit pas « attend votre validation » quand la boîte a une question de lui dans ce groupe
- * (celui qui la pose, comme pour la question au-dessus de la saisie : `askerId`), ou que sa ligne
- * demande un accord (`consent`).
+ * Une ligne `waiting` peut aussi attendre une réponse à sa question, qui n'est pas une validation
+ * (spec 07, comme `waitingKeys`) : sa tête ne dit pas « attend votre validation » quand la boîte a
+ * une question de lui dans ce groupe (celui qui la pose, comme pour la question au-dessus de la
+ * saisie : `askerId`). La question naît avec le passage à `waiting`, et le groupe relit alors la
+ * boîte : jusqu'à cette relecture, la tête ne sait pas encore ce qu'il attend, et ne dit pas
+ * « attend votre validation ». Une ligne déjà `waiting` à l'ouverture lit la boîte telle qu'elle est.
+ *
+ * Une demande d'accès au compte d'un membre est une ligne à part, ajoutée terminée (`consent`,
+ * `postConsents` côté serveur) : sa tête est au repos, sans règle de plus.
  *
  * « A fini » seulement pour une ligne terminée (`completed`) : une ligne en échec, ou qui attend une
- * réponse ou un accord après avoir travaillé, n'a rien fini. Sa tête revient au repos.
+ * réponse après avoir travaillé, n'a rien fini. Sa tête revient au repos.
  */
 function GroupSpeaker({
   agentId,
   channelId,
   name,
   status,
-  consent,
   detail,
 }: {
   agentId: string;
   channelId: string;
   name: string;
   status: GroupMessage["status"];
-  consent: boolean;
   detail?: string | undefined;
 }) {
   const { data: seed } = useQuery({
@@ -515,20 +538,28 @@ function GroupSpeaker({
       agents.find((agent) => agent.id === agentId)?.avatarSeed,
   });
   // Lue dans le cache, que le groupe relit lui-même.
-  const asks =
-    useQuery({
-      ...approvalInboxOptions(),
-      enabled: false,
-      select: (inbox) =>
-        inbox.questions.some(
-          (question) =>
-            question.channelId === channelId &&
-            (question.conversationBotId ?? question.botId) === agentId,
-        ),
-    }).data === true;
+  const boite = useQuery({
+    ...approvalInboxOptions(),
+    enabled: false,
+    select: (inbox) =>
+      inbox.questions.some(
+        (question) =>
+          question.channelId === channelId &&
+          (question.conversationBotId ?? question.botId) === agentId,
+      ),
+  });
+  const asks = boite.data === true;
+  // Quand sa ligne est passée à `waiting` sous les yeux de la personne ; null sinon.
+  const [statusSeen, setStatusSeen] = useState(status);
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  if (status !== statusSeen) {
+    setStatusSeen(status);
+    setWaitingSince(status === "waiting" ? Date.now() : null);
+  }
+  const inboxRead = waitingSince === null || boite.dataUpdatedAt > waitingSince;
   const state = useColleagueState(
     {
-      waiting: status === "waiting" && !consent && !asks,
+      waiting: status === "waiting" && inboxRead && !asks,
       working: status === "running" || status === "queued",
       thinking: true,
     },

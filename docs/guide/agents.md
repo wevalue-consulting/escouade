@@ -146,13 +146,13 @@ de la réponse en cours, elle suit le tour : elle réfléchit, travaille pendant
 votre validation, puis a fini ; celles des réponses d'avant sont au repos. Elle dit la même chose
 que sa tête dans l'en-tête de la conversation : elle travaille aussi pendant qu'un autre collègue IA
 lui répond, qu'une tâche programmée tourne, ou qu'il lit votre réponse à sa question, comme la ligne
-sous la conversation. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une
-erreur, n'a rien fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un
-relais ou une tâche programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule
-une réponse terminée a fini : une réponse en échec n'a rien fini, et une question qu'il vous pose,
-ou l'accès à votre compte qu'il vous demande, n'est pas une validation ; sa tête reste au repos
-pendant qu'il attend votre réponse (#540). Un marqueur, en bas à droite de sa tête, le dit par sa
-forme :
+sous la conversation. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une erreur,
+n'a rien fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un relais ou
+une tâche programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule une réponse
+terminée a fini : une réponse en échec n'a rien fini ; une question qu'il vous pose n'est pas une
+validation, et sa tête reste au repos pendant qu'il attend votre réponse ; l'accès à votre compte
+qu'il vous demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa
+tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
 - un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
@@ -728,14 +728,13 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre
 ordinateur personnel.
 
-**Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous
-sa fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de
-vous, son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé,
-pour que rien ne bouge sous vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en
-tête (#530). La ligne
-**Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant qu'il n'a rien
-fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton pour lui écrire
-et lui confier une première tâche (#530).
+**Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous sa
+fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de vous,
+son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que
+rien ne bouge sous vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en tête
+(#530). La ligne **Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant
+qu'il n'a rien fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton
+pour lui écrire et lui confier une première tâche (#530).
 
 ## Valider ou refuser une action
 

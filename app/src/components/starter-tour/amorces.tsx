@@ -42,7 +42,6 @@ export function amorcesDuCollegue(
 
 type Props = {
   agentId: string;
-  disabled?: boolean;
   /** Envoie le message de l'amorce, comme s'il avait été écrit. La page dit l'échec elle-même. */
   onSelect: (message: string) => unknown | Promise<unknown>;
 };
@@ -56,11 +55,7 @@ type Props = {
  * serveur le recalcule (collègues visibles, applications ouvertes), et les amorces suivent ce que la
  * personne peut faire aujourd'hui.
  */
-export function AmorcesDuCollegue({
-  agentId,
-  disabled = false,
-  onSelect,
-}: Props) {
+export function AmorcesDuCollegue({ agentId, onSelect }: Props) {
   const { data: user } = useQuery(currentUserQueryOptions());
   const preferences = useQuery(userPreferencesQueryOptions(user?.id));
   const accueil = useQuery({ ...accueilQueryOptions(), enabled: !!user });
@@ -74,7 +69,7 @@ export function AmorcesDuCollegue({
   if (amorces.length === 0) return null;
 
   const choose = async (message: string) => {
-    if (disabled || sendingRef.current) return;
+    if (sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
     try {
@@ -98,7 +93,7 @@ export function AmorcesDuCollegue({
             <button
               className="flex h-full w-full min-w-0 flex-col gap-0.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left outline-none transition-colors hover:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none dark:border-transparent"
               data-amorce=""
-              disabled={disabled || sending}
+              disabled={sending}
               onClick={() => {
                 void choose(amorce.message);
               }}

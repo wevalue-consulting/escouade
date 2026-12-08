@@ -313,8 +313,9 @@ export type ConversationTurn = {
   working: boolean;
   thinking: boolean;
   /**
-   * Escouade (#540) : le dernier tour s'est arrêté sans réponse (une panne, un refus) : il n'a rien
-   * fini, sa tête revient au repos au lieu de dire « a fini ».
+   * Escouade (#540) : le dernier tour s'est arrêté sans réponse, sur une erreur (une panne, un refus)
+   * ou par la personne (« Arrêter le collègue IA ») : il n'a rien fini, sa tête revient au repos au
+   * lieu de dire « a fini ». Pour la fin de ce tour seulement (`suiteDeLArret`).
    */
   stopped?: boolean;
 };

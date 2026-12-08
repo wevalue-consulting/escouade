@@ -68,6 +68,11 @@ let tomberEnPanne: () => void = () => {};
 let arreterLeTour: () => void = () => {};
 /** Les fils dont la conversation a demandé l'arrêt. */
 let arrets: string[] = [];
+/**
+ * Le serveur a ouvert le tour (`/run`). « Réfléchit » se dit dès l'envoi, avant : une panne ou un
+ * arrêt donnés plus tôt ne trouveraient pas de tour à finir, et le tour resterait ouvert.
+ */
+let ouvert = false;
 
 /**
  * Le tour que le serveur déroule : Rédaction ouvre les délibérations, puis le modèle tombe en panne,
@@ -125,6 +130,7 @@ function tourOuvert(input: RunAgentInput): Response {
     new ReadableStream({
       start(controller) {
         for (const event of avant) controller.enqueue(frame(event));
+        ouvert = true;
         tomberEnPanne = () => {
           controller.enqueue(
             frame({ type: "RUN_ERROR", message: PANNE, code: "agent_error" }),
@@ -247,6 +253,7 @@ afterEach(() => {
   tomberEnPanne = () => {};
   arreterLeTour = () => {};
   arrets = [];
+  ouvert = false;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -348,6 +355,7 @@ test("un tour arrêté sans réponse n'a rien fini : la tête de la réponse et 
   // Rédaction a ouvert les délibérations et réfléchit à la suite : les deux têtes le disent.
   await waitFor(() => expect(reponse()).toBe("thinking"));
   expect(enTete()).toBe("thinking");
+  await waitFor(() => expect(ouvert).toBe(true));
 
   // Le tour s'arrête sur la panne, après une étape : il n'a rien fini.
   act(() => tomberEnPanne());
@@ -371,6 +379,7 @@ test("un tour que la personne arrête n'a rien fini : la tête de la réponse et
   await user.click(view.getByRole("button", { name: "Envoyer le message" }));
   await waitFor(() => expect(reponse()).toBe("thinking"));
   expect(enTete()).toBe("thinking");
+  await waitFor(() => expect(ouvert).toBe(true));
 
   // La personne l'arrête après une étape : ce n'est pas une panne, mais il n'a rien fini.
   await user.click(

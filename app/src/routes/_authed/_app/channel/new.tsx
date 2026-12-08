@@ -538,12 +538,13 @@ function NewConversation({ composition }: { composition: string }) {
           ? {
               intro: (
                 <ConversationIntro agent={solo}>
+                  {/*
+                   * Rien à désactiver : les amorces ne sont là qu'avant l'envoi (`sent`, posé avant
+                   * que l'envoi ne parte), et seulement pour un collègue IA chargé (`solo`).
+                   */}
                   {sent ? null : (
                     <AmorcesDuCollegue
                       agentId={solo.id}
-                      disabled={
-                        pending || Boolean(loadError) || waitingForUrlAgent
-                      }
                       onSelect={(text) =>
                         submit({
                           text,
