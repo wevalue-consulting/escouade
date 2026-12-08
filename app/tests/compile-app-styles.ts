@@ -1,5 +1,8 @@
-// SPDX-License-Identifier: EUPL-1.2
+// SPDX-License-Identifier: EUPL-1.2 AND MIT
+// Copyright (c) 2026 CopilotKit
 // Copyright (c) 2026 WeValue Consulting
+// Compilation des styles extraite de composer-dictation-notice-layout.test.tsx
+// (OpenBot v1.0.3, voir LICENSES/MIT-OpenBot.txt) et adaptée pour Escouade.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { compile } from "tailwindcss";
