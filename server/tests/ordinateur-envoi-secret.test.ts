@@ -12,9 +12,16 @@
  * `tasks-connected-apps.integration.test.ts`). Le texte tapé n'arrive à la porte que par l'appel du
  * modèle (`continuation.args`) : chaque action est donc lancée ici sous sa continuation, comme le
  * font les outils sans navigateur et la route des validations.
+ *
+ * Escouade (#485) : de même, un envoi dont la carte ne montrerait pas tout l'appel (plus d'éléments
+ * par liste, ou plus de niveaux d'imbrication, qu'elle n'en montre) est refusé avant elle
+ * (`CUT_ON_CARD`, voir aussi `carte-envoi-entiere.test.ts`).
  */
 import { describe, expect, test } from "bun:test";
-import { SECRET_HIDDEN_ON_CARD } from "../src/approvals/always-ask";
+import {
+  CUT_ON_CARD,
+  SECRET_HIDDEN_ON_CARD,
+} from "../src/approvals/always-ask";
 import { recognizedSend } from "../src/approvals/policy";
 import {
   type ApprovalCandidate,
@@ -180,6 +187,79 @@ describe("un envoi par l'ordinateur des collègues IA qui cache un secret", () =
     } as unknown as AuditEvent);
     expect(recorded).toMatchObject({ outcome: "refused", layer: null });
     expect(recorded.summary).toContain("approval card would have hidden");
+  });
+});
+
+/**
+ * Escouade (#485, suite de #232) : la carte montre l'appel du modèle tel quel. Un appel qui porte
+ * plus d'éléments par liste, ou plus de niveaux d'imbrication, qu'elle n'en montre ne s'ouvre pas sur
+ * elle : « Autoriser une fois » taperait et enverrait ce qu'elle ne montrait pas.
+ */
+function typeUnderCall(
+  gateway: Awaited<ReturnType<typeof setup>>["gateway"],
+  input: { ref: string; text: string; submit?: true },
+  call: Record<string, unknown>,
+) {
+  const args = { ...input, snapshotId: SNAPSHOT.snapshotId };
+  return withApprovalContext(
+    continuation("computer_type", { ...args, ...call }),
+    () => gateway.type(SEAT, ACTOR, args),
+  );
+}
+
+const mentions = (combien: number) =>
+  Array.from({ length: combien }, (_, i) => `@zz485personne${i + 1}`);
+
+describe("un envoi par l'ordinateur que sa carte ne montrerait pas en entier (#485)", () => {
+  test("un appel qui porte plus d'éléments par liste, ou plus de niveaux, que la carte n'en montre est refusé avant elle, quelle que soit la règle", async () => {
+    for (const call of [
+      { mentions: mentions(21) },
+      { format: { n1: { n2: { n3: { n4: "zz485profond" } } } } },
+    ]) {
+      const { gateway, calls, rows, asked } = await setup();
+      const refused = await typeUnderCall(
+        gateway,
+        { ref: "e1", text: "Le compte rendu est en ligne.", submit: true },
+        call,
+      ).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(ApprovalRefusedError);
+      expect((refused as Error).message).toBe(CUT_ON_CARD);
+      // Rien n'est tapé, et la porte n'est pas consultée : aucune carte ne s'ouvre.
+      expect(calls).toEqual([]);
+      expect(asked).toEqual([]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.eventType).toBe("computer.action_refused");
+      expect(rows[0]?.payload).toMatchObject({
+        action: "computer_type",
+        key: "Enter",
+        element: { role: "textbox", name: "Message" },
+        refusal: "cut_on_card",
+        reason: CUT_ON_CARD,
+        decision: { allowed: true, carriedOut: false },
+      });
+      expect(JSON.stringify(rows)).not.toContain("zz485");
+    }
+  });
+
+  test("un appel aux limites de la carte va à la porte, et la carte le montre tel quel", async () => {
+    const { gateway, calls, asked } = await setup();
+    await typeUnderCall(
+      gateway,
+      { ref: "e1", text: "Le compte rendu est en ligne.", submit: true },
+      // Vingt éléments dans une liste, une valeur sous quatre niveaux : la carte montre tout.
+      { mentions: mentions(20), format: { n1: { n2: { n3: "fond" } } } },
+    );
+
+    expect(asked).toHaveLength(1);
+    const [candidate] = asked;
+    if (!candidate) throw new Error("La porte n'a pas été consultée.");
+    expect(recognizedSend(candidate)).toBe("sending");
+    expect(Object.keys(candidate.args as object)).toHaveLength(6);
+    expect(approvalPreview(candidate.args, 0, WHOLE_TEXT_LIMITS)).toEqual(
+      candidate.args,
+    );
+    expect(calls).toEqual(["type"]);
   });
 });
 

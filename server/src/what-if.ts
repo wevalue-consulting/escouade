@@ -646,6 +646,12 @@ const REFUSALS: Record<
     summary:
       "What it would have sent held a password, a key or a token that its approval card would have hidden.",
   },
+  // Escouade (#485) : un envoi reconnu dont la carte n'aurait pas tout montré, refusé avant elle.
+  cut_on_card: {
+    layer: null,
+    summary:
+      "What it would have sent had more entries or more nesting than its approval card shows.",
+  },
   shared_audience: {
     layer: null,
     summary: "More people can reach this Bot than the shared account allows.",

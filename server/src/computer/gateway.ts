@@ -22,6 +22,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  CUT_ON_CARD,
   DECLINED_BY_PERSON,
   SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
@@ -41,6 +42,7 @@ import {
   ApprovalRefusedError,
   currentApprovalContext,
   hidesSecret,
+  shownWholeOnSendCard,
 } from "../approvals/types";
 import {
   type AuditEventInput,
@@ -906,6 +908,29 @@ export function createComputerGateway(
         },
       });
       throw new ApprovalRefusedError(SECRET_HIDDEN_ON_CARD);
+    }
+    /*
+     * Escouade (#485, suite de #232) : de même, un envoi reconnu que sa carte ne montrerait pas en
+     * entier, parce que l'appel du modèle porte plus d'éléments par liste ou de champs, ou plus de
+     * niveaux d'imbrication, qu'elle n'en montre (`shared/approval-card-limits.ts`). « Autoriser une
+     * fois » taperait et enverrait aussi ce qu'elle ne montrait pas. Refusé avant la porte, quelle
+     * que soit la règle, comme par application connectée ; la ligne du registre est la même que
+     * ci-dessus, sous son propre code.
+     */
+    if (
+      !validation &&
+      options.approvalGate &&
+      recognizedSend(gateCandidate) &&
+      !shownWholeOnSendCard(gateCandidate.args)
+    ) {
+      await write(auditStore, {
+        ...subjectOf,
+        refusal: {
+          kind: "cut_on_card",
+          reason: CUT_ON_CARD,
+        },
+      });
+      throw new ApprovalRefusedError(CUT_ON_CARD);
     }
     let approval: Awaited<ReturnType<ApprovalGate>>;
     try {
@@ -1888,9 +1913,15 @@ type ActionRow = {
    *
    * Escouade (#482) : `secret_hidden_on_card`, un envoi reconnu refusé avant la porte, parce que sa
    * carte en masquerait un secret ; le code est celui d'un envoi par application connectée (#232).
+   * Escouade (#485) : `cut_on_card`, un envoi reconnu refusé avant la porte, parce que sa carte n'en
+   * montrerait pas tout (plus d'éléments ou de niveaux d'imbrication qu'elle n'en montre).
    */
   refusal?: {
-    kind: "person_declined" | "approval" | "secret_hidden_on_card";
+    kind:
+      | "person_declined"
+      | "approval"
+      | "secret_hidden_on_card"
+      | "cut_on_card";
     reason: string;
   };
   /** One id for the attempt row and the failure or stop row that follows it, so the two read as one action. */
