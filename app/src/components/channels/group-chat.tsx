@@ -10,21 +10,20 @@ import {
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
   MessageContent,
+  MessageFooter,
   MessageHeader,
   Message as MessageRow,
 } from "@/components/ui/message";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import {
-  type ApprovalInboxData,
-  answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
-} from "@/lib/approvals";
+import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
+  answerGroupQuestionMutationOptions,
   type GroupMessage,
-  groupKeys,
   groupQueryOptions,
+  type OutgoingGroupLine,
   sendGroupMessageMutationOptions,
+  useOutgoingGroupLines,
 } from "@/lib/groups";
 import { t } from "@/lib/i18n";
 import {
@@ -37,6 +36,7 @@ import {
 import { newId } from "@/lib/new-id";
 import { ChannelAvatar } from "./avatar";
 import { Composer, toAgentOptions } from "./composer";
+import { OfflineNotice, waitingForNetwork } from "./offline-notice";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
 /**
@@ -51,6 +51,12 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * The question waits above the composer, and what the person sends while it does is their answer,
  * unless they address another Bot. The server puts the answer in the transcript and runs the Bot
  * that asked on it (`approvals/questions.ts`).
+ *
+ * Escouade (#556) : HORS LIGNE, COMME DANS UNE CONVERSATION AVEC UN SEUL COLLÈGUE IA. Le bandeau
+ * hors ligne est au-dessus de la zone de saisie (`OfflineNotice`). Ce que la personne envoie, message
+ * ou réponse, est dessiné au bas de la conversation tant qu'il n'y est pas, pâli et marqué « En
+ * attente du réseau » tant qu'il attend le réseau. L'envoi lui-même attend le réseau dans TanStack
+ * Query et part une fois à son retour (`sendGroupMessageMutationOptions`).
  */
 export function GroupChat({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
@@ -66,6 +72,16 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const working = messages.some(
     (message) => message.status === "running" || message.status === "queued",
   );
+  /*
+   * Escouade (#556) : ce que la personne a envoyé et qui n'est pas encore dans la conversation, y
+   * compris depuis une vue de ce groupe fermée depuis. Une ligne arrivée n'est plus dessinée en
+   * attente : la conversation est relue avant que l'envoi ne se termine, et l'une peut se voir une
+   * fois avant que l'autre ne s'efface.
+   */
+  const sending = useOutgoingGroupLines(channelId);
+  const outgoing = sending.filter(
+    (line) => !messages.some((message) => message.id === line.id),
+  );
 
   const inbox = useQuery(approvalInboxOptions());
   const question = groupQuestion(inbox.data, channelId);
@@ -74,13 +90,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const asker = useQuery(agentListQueryOptions()).data?.find(
     (bot) => bot.id === askerId,
   );
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const answer = useMutation(
+    answerGroupQuestionMutationOptions(queryClient, channelId),
+  );
+  // Settled once the group has been read again: the answer is in the transcript, and the Bot's turn
+  // on it is queued.
   const answerTo = async (text: string, asked: WaitingQuestion) => {
     await answer.mutateAsync({ id: asked.id, response: text });
-    // The answer is in the transcript now, and the Bot's turn on it is queued.
-    await queryClient.invalidateQueries({
-      queryKey: groupKeys.detail(channelId),
-    });
   };
   /*
    * The inbox is read every 10 s, and a Bot that asks ends its turn on the question. Read again the
@@ -108,11 +124,14 @@ export function GroupChat({ channelId }: { channelId: string }) {
   // Once per mount, which is once per channel: the route keys `GroupChat` on its channel id.
   const landed = useRef(false);
   const newest = messages.at(-1);
-  const newestIsMine = newest !== undefined && newest.ownerUserId === me?.id;
-  const lastKey = `${messages.length}:${newest?.status ?? ""}`;
+  // Escouade (#556) : une ligne en attente est la dernière, et c'est celle de la personne.
+  const newestIsMine =
+    outgoing.length > 0 ||
+    (newest !== undefined && newest.ownerUserId === me?.id);
+  const lastKey = `${messages.length}:${newest?.status ?? ""}:${outgoing.length}`;
   useLayoutEffect(() => {
     const element = viewportRef.current;
-    if (element === null || lastKey === "0:") return;
+    if (element === null || lastKey === "0::0") return;
     if (
       shouldFollowGroup({
         landed: landed.current,
@@ -169,7 +188,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
               {t("Groupe en lecture seule.", "Read-only group.")}
             </p>
           ) : null}
-          {messages.length === 0 && !readOnly ? (
+          {messages.length === 0 && outgoing.length === 0 && !readOnly ? (
             <p className="text-sm text-muted-foreground">
               {t(
                 `Écrivez à ${bots.map((bot) => bot.name).join(" et ")}. Chaque collègue IA répond à son tour ; commencez par @Nom pour ne vous adresser qu'à un seul.`,
@@ -202,6 +221,9 @@ export function GroupChat({ channelId }: { channelId: string }) {
               readOnly={readOnly}
             />
           ))}
+          {outgoing.map((line) => (
+            <OutgoingLine key={line.id} line={line} />
+          ))}
         </div>
       </div>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
@@ -217,6 +239,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
               {answer.error.message}
             </p>
           ) : null}
+          {/* Escouade (#556) : le bandeau d'une conversation avec un collègue IA, au même endroit. */}
+          <OfflineNotice />
           {/* The same drawer a conversation with one Bot draws its question in. */}
           {question ? (
             <div
@@ -241,7 +265,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
             commands={[]}
             compact
             disabled={bots.length === 0}
-            pending={send.isPending || answer.isPending || working}
+            /*
+             * Escouade (#556) : `sending`, et non l'envoi de cette vue seule. Un message parti d'une
+             * vue de ce groupe fermée depuis, qui attend le réseau, retient aussi l'envoi suivant,
+             * comme un envoi en cours l'a toujours fait : une personne qui réécrit le même message
+             * en revenant ne l'envoie pas deux fois.
+             */
+            pending={sending.length > 0 || working}
             autoFocus
             onSubmit={async (draft) => {
               if (!draft.text) return;
@@ -386,6 +416,40 @@ function GroupLine({
             </BubbleContent>
           </Bubble>
         )}
+      </MessageContent>
+    </MessageRow>
+  );
+}
+
+/**
+ * Escouade (#556) : ce que la personne a envoyé et qui n'est pas encore dans la conversation.
+ *
+ * Sa bulle, à sa place, comme le message en attente d'une conversation avec un collègue IA
+ * (`Queued`, `chat-transcript.tsx`) : pâlie et marquée « En attente du réseau » tant que rien n'est
+ * parti. Au retour du réseau, l'envoi reprend : la bulle se montre comme un message envoyé, et la
+ * ligne de la conversation la remplace dès qu'elle arrive. En ligne, c'est ce qu'on voit le temps
+ * d'un envoi. Pas de « Retirer » : un envoi en pause ne se reprend pas (TanStack Query ne
+ * l'annule pas), comme le premier message d'une nouvelle conversation.
+ */
+function OutgoingLine({ line }: { line: OutgoingGroupLine }) {
+  return (
+    <MessageRow align="end">
+      <MessageContent>
+        <Bubble
+          align="end"
+          className={line.waitingForNetwork ? "opacity-60" : undefined}
+          variant="secondary"
+        >
+          <BubbleContent className="conversation-person-message">
+            <span className="whitespace-pre-wrap">{line.text}</span>
+          </BubbleContent>
+        </Bubble>
+        {line.waitingForNetwork ? (
+          <MessageFooter>
+            {/* `status`, as on a queued message: the banner above the composer has said why. */}
+            <span role="status">{waitingForNetwork()}</span>
+          </MessageFooter>
+        ) : null}
       </MessageContent>
     </MessageRow>
   );
