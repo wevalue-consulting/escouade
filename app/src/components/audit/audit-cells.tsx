@@ -1,4 +1,8 @@
 import {
+  CUT_ON_CARD,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
+import {
   type ConnectPrompt,
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
@@ -20,10 +24,10 @@ import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
 import {
   appToolsWords,
-  auditActionWords,
   auditChangeWords,
   auditEventWords,
   auditRoutingReasonWords,
+  auditRowActionWords,
   dataWords,
 } from "@/lib/i18n/audit-words";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
@@ -222,6 +226,10 @@ export function whatName(event: AuditEvent): string {
  *
  * `storedNames` is false on the personal edition's Activity, where an app given by its one press
  * was nobody's approval (see {@link givenWithoutAsking}).
+ *
+ * Escouade (#573) : en français, une ligne d'un type que le registre ne connaît plus, dont l'action
+ * n'a pas de mots non plus, se lit par son type : « Autre action », suivi de ce type exact dans
+ * Administration, seul dans Activité.
  */
 export function whatText(event: AuditEvent, storedNames = true): string {
   if (!storedNames && givenWithoutAsking(event))
@@ -230,12 +238,15 @@ export function whatText(event: AuditEvent, storedNames = true): string {
       "Let a Bot use an app",
     );
   const action = actionOf(event);
-  if (action) return auditActionWords(action);
+  const words = action
+    ? auditRowActionWords(action, event.eventType)
+    : undefined;
+  if (words !== undefined) return words;
   const change =
     event.eventType === "configuration.changed"
       ? auditChangeWords(event.payload ?? {})
       : undefined;
-  return change ?? auditEventWords(event.eventType);
+  return change ?? auditEventWords(event.eventType, storedNames);
 }
 
 type Element = { role?: string; name?: string } | string | undefined;
@@ -728,6 +739,15 @@ function refusalLine(payload: Record<string, unknown>): string | undefined {
     );
   if (payload.refusal === "approval" && typeof payload.reason === "string")
     return outcomeForPerson(payload.reason);
+  /*
+   * Escouade (#482) : un envoi refusé avant sa carte, qui en aurait masqué un secret. La ligne d'une
+   * application connectée (#232) n'a pas de raison ; celle de l'ordinateur garde la phrase écrite pour
+   * le collègue IA. Les deux se lisent par la même phrase pour la personne.
+   */
+  if (payload.refusal === "secret_hidden_on_card")
+    return outcomeForPerson(SECRET_HIDDEN_ON_CARD);
+  // Escouade (#485) : de même, un envoi refusé avant sa carte, qui n'en aurait pas tout montré.
+  if (payload.refusal === "cut_on_card") return outcomeForPerson(CUT_ON_CARD);
   // Escouade (#409) : un envoi retenu par le partage privé (`lib/audit/partage-prive.ts`).
   return motifDuPartagePrive(payload.refusal);
 }

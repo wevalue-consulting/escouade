@@ -123,6 +123,37 @@ const FRENCH: Readonly<Record<Variant, (w: FrenchWords) => string>> = {
     `${w.sujet} a refusé la demande. Réessayez, ou prévenez un administrateur si cela se reproduit.`,
 };
 
+/**
+ * Escouade (#505, spec 15 §2) : où la personne lit le refus. Dans un sujet, une conversation avec un
+ * collègue IA seul, les refus « trop long » et « trop volumineux » parlent de nouveau sujet. Partout
+ * ailleurs (un groupe, la conversation d'une tâche confiée, une consultation, une tâche programmée),
+ * la phrase reste celle d'une conversation.
+ */
+export type RefusalPlace = "conversation" | "subject";
+
+/**
+ * Les phrases d'un sujet, pour les deux refus qui disent quoi recommencer. Le serveur écrit toujours
+ * la phrase d'une conversation, la seule que {@link providerRefusalForPerson} reconnaît : l'interface
+ * la dit ensuite pour un sujet. Celles-ci ne sont donc jamais lues, seulement écrites.
+ */
+const SUBJECT_ENGLISH: Readonly<
+  Partial<Record<Variant, (w: EnglishWords) => string>>
+> = {
+  too_long: (w) =>
+    `${w.provider} turned down the request because this topic is too long for the model. Start a new topic, then try again.`,
+  too_large: (w) =>
+    `${w.provider} turned down the request because it was too large. Remove some attachments or start a new topic, then try again.`,
+};
+
+const SUBJECT_FRENCH: Readonly<
+  Partial<Record<Variant, (w: FrenchWords) => string>>
+> = {
+  too_long: (w) =>
+    `${w.sujet} a refusé la demande : ce sujet est trop long pour le modèle. Commencez un nouveau sujet, puis réessayez.`,
+  too_large: (w) =>
+    `${w.sujet} a refusé la demande : elle était trop volumineuse. Retirez des pièces jointes ou commencez un nouveau sujet, puis réessayez.`,
+};
+
 function variantOf(kind: RefusalKind, audience: RefusalAudience): Variant {
   if (kind === "key") return audience.signIn ? "key_sign_in" : "key";
   if (kind === "other") return audience.personal ? "other_personal" : "other";
@@ -199,10 +230,14 @@ function patternsOfEnglish() {
  * Une phrase du serveur sur le refus d'un fournisseur, dans la langue de l'interface. Undefined pour
  * tout autre texte : une phrase n'est reconnue que si elle est mot pour mot l'une de celles que le
  * serveur écrit, fournisseur compris.
+ *
+ * `place` dit où la personne la lit : dans un sujet, les refus « trop long » et « trop volumineux »
+ * parlent de nouveau sujet ({@link RefusalPlace}).
  */
 export function providerRefusalForPerson(
   text: string,
   language: OutcomeLanguage = "en",
+  place: RefusalPlace = "conversation",
 ): string | undefined {
   const sentence = text.trim();
   for (const { variant, pattern } of patternsOfEnglish()) {
@@ -212,6 +247,13 @@ export function providerRefusalForPerson(
     const said = found.said ?? "";
     // Le milieu de phrase suit le fournisseur de tête : « your model provider » pour celui sans nom.
     if (ENGLISH[variant](englishWords(provider, said)) !== sentence) continue;
+    if (place === "subject") {
+      const subject =
+        language === "fr"
+          ? SUBJECT_FRENCH[variant]?.(frenchWords(provider, said))
+          : SUBJECT_ENGLISH[variant]?.(englishWords(provider, said));
+      if (subject) return subject;
+    }
     return language === "fr"
       ? FRENCH[variant](frenchWords(provider, said))
       : sentence;

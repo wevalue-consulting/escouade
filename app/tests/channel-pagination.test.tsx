@@ -375,3 +375,28 @@ test.each([true, false])(
     ).toBe(!readOnly);
   },
 );
+
+/*
+ * Escouade (#505, spec 15 §2) : une conversation avec un collègue IA seul est un sujet, et sa ligne
+ * dit « Supprimer le sujet… ». Un groupe et la conversation d'une tâche confiée gardent « Supprimer
+ * la conversation… ».
+ */
+test.each([
+  ["un sujet", { agentIds: ["a"] }, "Delete topic…"],
+  [
+    "une tâche confiée",
+    { agentIds: ["a"], task: true },
+    "Delete conversation…",
+  ],
+  ["un groupe", { agentIds: ["a", "b"] }, "Delete conversation…"],
+] as const)("#505 : la ligne d'%s propose %p", async (_kind, shape, label) => {
+  const view = renderSidebar({
+    ...channel("Courrier"),
+    ...shape,
+    agentIds: [...shape.agentIds],
+  });
+  const link = (await view.findByText("Courrier")).closest("a")!;
+  fireEvent.contextMenu(link, { button: 2 });
+  await view.findByRole("menuitem", { name: "Pin conversation" });
+  expect(view.getByRole("menuitem", { name: label })).toBeTruthy();
+});

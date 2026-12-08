@@ -389,7 +389,7 @@ describe("announcing it", () => {
     const listener = await startChannelActivityListener(databaseUrl, hub);
     try {
       const key = await hop({ threadId: channel.threadId, toName: "Ana" });
-      await store.signalBusy(channel.threadId, true);
+      await store.signalBusy(channel.threadId, true, "relais-aller:t1");
       await database
         .update(workItems)
         .set({ finishedAt: new Date() })
@@ -427,7 +427,7 @@ describe("announcing it", () => {
     const socket = await listen([owner, member]);
     try {
       await hop({ threadId: channel.threadId, toName: "Ana" });
-      await store.signalBusy(channel.threadId, true);
+      await store.signalBusy(channel.threadId, true, "relais-aller:t1");
       await store.signalWork(channel.threadId);
       await socket.until(
         (heard) =>

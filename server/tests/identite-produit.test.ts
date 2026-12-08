@@ -9,9 +9,9 @@ import {
   computerGuidance,
   destructiveToolNote,
 } from "@openbot/shared/bot-prompt";
+import { elide } from "@openbot/shared/elision";
 import {
   DEFAULT_PRODUCT_NAME,
-  elide,
   productName,
   setProductName,
 } from "@openbot/shared/product-name";

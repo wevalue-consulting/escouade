@@ -1225,7 +1225,7 @@ const MUTANTS: Mutant[] = [
     name: "PR 541 : la confirmation n'élide plus « de » devant le nom de la personne",
     group: "revue de la PR 541",
     file: REVOKE_WORDS,
-    from: 'owner ? deProduit(owner) : "d\'une personne"',
+    from: 'owner ? de(owner) : "d\'une personne"',
     to: 'owner ? "de " + owner : "d\'une personne"',
     suites: [IDENTIFIANTS_APP_SUITE],
   },

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { pipeline, type Readable } from "node:stream";
+import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
 import { ImapFlow } from "imapflow";
@@ -130,8 +131,11 @@ const CONDENSE_DEFAUT = 5;
 const EXTRAIT = 600;
 /** Le plus gros message lu : au-delà, ses en-têtes seulement. */
 const MAX_OCTETS_MESSAGE = 10 * 1024 * 1024;
-/** Destinataires d'un envoi ou d'un brouillon, tous champs confondus : ce que la carte montre. */
-export const MAX_DESTINATAIRES = 20;
+/**
+ * Destinataires d'un envoi ou d'un brouillon, tous champs confondus : ce que la carte montre, à la
+ * même source qu'elle (#485).
+ */
+export const MAX_DESTINATAIRES = APPROVAL_CARD_ENTRIES;
 const MAX_SUJET = 300;
 /** Le corps d'un envoi : ce que la carte de validation montre en entier. */
 export const MAX_CORPS_ENVOI = APPROVAL_PREVIEW_CHARS;

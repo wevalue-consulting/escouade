@@ -722,7 +722,9 @@ test("+ with only one Bot still opens the menu with it, and the Bot picked there
     await userEvent.setup({ document }).keyboard("{Enter}");
 
     await waitFor(() =>
-      expect(created).toEqual([{ agentIds: [GENERAL_ASSISTANT.id] }]),
+      expect(created).toEqual([
+        { agentIds: [GENERAL_ASSISTANT.id], writing: true },
+      ]),
     );
     expect(view.queryByText("Choose a Bot first.")).toBeNull();
   } finally {

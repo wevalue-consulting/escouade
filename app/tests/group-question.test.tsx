@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { GroupChat } from "@/components/channels/group-chat";
 import type { GroupMessage } from "@/lib/groups";
+import { locale, setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -60,6 +61,7 @@ function line(
 
 let groupService: string | null = null;
 let readOnly = false;
+let budgetName: string;
 let open = true;
 let messages: GroupMessage[] = [];
 let answers: unknown[] = [];
@@ -90,7 +92,7 @@ beforeAll(() => {
       return Response.json({
         agents: [
           { id: ERRANDS, name: "Errand Helper", avatarSeed: "personal" },
-          { id: BUDGET, name: "Budget Buddy", avatarSeed: BUDGET },
+          { id: BUDGET, name: budgetName, avatarSeed: BUDGET },
         ],
       });
     if (url.pathname === `/api/groups/${CHANNEL}`) {
@@ -103,7 +105,7 @@ beforeAll(() => {
         readOnly,
         bots: [
           { id: ERRANDS, name: "Errand Helper" },
-          { id: BUDGET, name: "Budget Buddy" },
+          { id: BUDGET, name: budgetName },
         ],
         people: [
           { userId: "me", email: "me@example.test", name: null, creator: true },
@@ -167,6 +169,7 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 beforeEach(() => {
+  budgetName = "Budget Buddy";
   queryClient.clear();
   open = true;
   groupService = null;
@@ -281,3 +284,18 @@ test.each([
     expect(groupSends).toEqual([]);
   },
 );
+
+test("#557 : le groupe attribue la réponse à Anne", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    budgetName = "Anne";
+    messages = [{ ...line("réponse", ERRANDS, REPLY), answeredBy: BUDGET }];
+    const view = conversation();
+    expect(
+      await view.findByText("Errand Helper · réponse d'Anne"),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
+});

@@ -188,6 +188,15 @@ describe("what already exists here", () => {
     expect(answer).toContain("Quote the sentence you rely on.");
     expect(answer).toContain("Declared tools: (none)");
   });
+
+  // Escouade (#631) : des consignes retenues ne se lisent pas comme une compétence sans consignes.
+  test("reading one whose instructions are withheld says so, and not to rewrite it", () => {
+    const answer = describeSkill(
+      skill({ instructions: "", instructionsWithheld: true }),
+    );
+    expect(answer).toContain("Instructions:\n(withheld:");
+    expect(answer).toContain("do not rewrite it");
+  });
 });
 
 describe("the tool refs a skill may declare", () => {

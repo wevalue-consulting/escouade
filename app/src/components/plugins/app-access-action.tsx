@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef } from "react";
@@ -321,7 +322,7 @@ function AdminAction({
           id={readsOnly}
         >
           {t(
-            `${bot} ne recevra que les actions en lecture seule de ${name}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
+            `${bot} ne recevra que les actions en lecture seule ${de(name)}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
             `Only ${name}'s read-only actions will be given to ${bot}. Choose any others on the Bot's page under ${name}.`,
           )}
         </p>
@@ -505,7 +506,7 @@ function OwnerGiveAction({
         {give.isPending
           ? t("Autorisation…", "Allowing…")
           : waiting
-            ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
+            ? t(`En attente ${de(name)}…`, `Waiting for ${name}…`)
             : tab.pending
               ? t("Ouverture de la connexion…", "Opening sign-in…")
               : access.needsConnect
@@ -637,7 +638,7 @@ function PersonalConnectAction({
         size="sm"
       >
         {waiting
-          ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
+          ? t(`En attente ${de(name)}…`, `Waiting for ${name}…`)
           : approve.isPending
             ? t("Activation…", "Turning on…")
             : tab.pending
@@ -758,7 +759,7 @@ function ConnectAction({
       >
         {waiting
           ? t(
-              `En attente de ${access.displayName}…`,
+              `En attente ${de(access.displayName)}…`,
               `Waiting for ${access.displayName}…`,
             )
           : tab.pending

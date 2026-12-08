@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { noticeChannelEvent } from "@/lib/notifications/reply-notice";
@@ -120,6 +120,8 @@ export type ChannelActivityEvent = {
    * held is ignored. See `newerWork`.
    */
   workAt?: string;
+  /** Escouade (#427) : la file des messages en attente de cette personne a changé. */
+  queue?: true;
 };
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -306,6 +308,59 @@ export function applyChannelWork(
   };
 }
 
+/**
+ * Escouade (#505) : ce qu'un évènement fait à la liste des sujets d'un collègue IA.
+ *
+ * Le même patch que la barre (`applyChannelEvent`). Un sujet que la liste ne tient pas est nouveau,
+ * ou d'un autre collègue IA, ou d'un groupe : la liste n'est relue que si la barre le dit de ce
+ * collègue IA seul, ou ne le connaît pas non plus. Sans quoi chaque message d'un autre collègue IA la
+ * ferait relire.
+ */
+export function subjectListAfter(
+  data: ChannelCache | undefined,
+  activity: ChannelActivityEvent,
+  roster: ChannelCache | undefined,
+  agentId: unknown,
+): ChannelCache | undefined | "refetch" {
+  if (!data) return data;
+  const patched = applyChannelEvent(data, activity);
+  if (patched !== "unknown") return patched;
+  const row = roster?.pages
+    .flatMap((page) => page.channels)
+    .find((channel) => channel.id === activity.channelId);
+  if (!row) return "refetch";
+  return row.agentIds.length === 1 && row.agentIds[0] === agentId
+    ? "refetch"
+    : data;
+}
+
+/**
+ * Escouade (#505) : ce qu'un évènement fait aux écrans d'un sujet, une fois la barre patchée.
+ *
+ * Les listes de sujets ouvertes suivent les mêmes évènements ({@link subjectListAfter}). Un nom, ou
+ * des premiers mots, change le titre que l'en-tête de la conversation écrit après le nom du collègue
+ * IA : sa lecture par id est relue, et seulement elle.
+ */
+export function followSubjects(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  const roster = queryClient.getQueryData<ChannelCache>(channelKeys.list());
+  for (const [key, data] of queryClient.getQueriesData<ChannelCache>({
+    queryKey: channelKeys.subjectLists(),
+  })) {
+    const fate = subjectListAfter(data, activity, roster, key[3]);
+    if (fate === "refetch")
+      void queryClient.invalidateQueries({ queryKey: key, exact: true });
+    else if (fate !== data) queryClient.setQueryData(key, fate);
+  }
+  if (activity.summary !== undefined || activity.opening !== undefined)
+    void queryClient.invalidateQueries({
+      queryKey: channelKeys.detail(activity.channelId),
+      exact: true,
+    });
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -332,6 +387,8 @@ export function useChannelEvents() {
         // Recover events missed while the socket was disconnected.
         void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
         void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+        // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
+        void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
       };
 
       socket.onmessage = (message) => {
@@ -345,10 +402,23 @@ export function useChannelEvents() {
           void queryClient.invalidateQueries({
             queryKey: channelKeys.details(),
           });
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.queues(),
+          });
           return;
         }
 
         const activity = parsed;
+        /*
+         * Escouade (#427) : la file de la personne a changé, sur cet onglet, un autre ou un autre
+         * appareil. Un signal sans contenu : la file est relue, et rien d'autre ne bouge. Un tour qui
+         * commence ou finit change aussi ce que la file dit du travail en cours.
+         */
+        if (activity.queue || activity.busy !== undefined)
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.queue(activity.channelId),
+          });
+        if (activity.queue) return;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
           queryKey: ["groups", activity.channelId],
@@ -375,6 +445,8 @@ export function useChannelEvents() {
             return data;
           },
         );
+
+        followSubjects(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {

@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -201,7 +202,7 @@ export function botAppQueryOptions(agentId: string, app: string) {
         "app",
         {
           fallback: t(
-            `L'usage de ${app} pour ce collègue IA n'a pas pu être chargé.`,
+            `L'usage ${de(app)} pour ce collègue IA n'a pas pu être chargé.`,
             `What ${app} is for this Bot could not be loaded.`,
           ),
         },

@@ -30,6 +30,7 @@ import userEvent from "@testing-library/user-event";
 import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
+import { Route as ConversationRoute } from "@/routes/_authed/_app/bots.$agentId.conversation";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { settleReactWork } from "./settle-react-work";
 
@@ -201,6 +202,9 @@ beforeEach(() => {
         return Response.json({ localEvaluation: true });
       if (path.startsWith("/api/agents"))
         return Response.json({ agents: [BOT] });
+      // Escouade (#505) : une personne qui arrive n'a aucun sujet en cours.
+      if (path.startsWith("/api/channels/current"))
+        return Response.json({ channelId: null });
       if (path === "/api/setup") return Response.json({ checklist });
       if (path === "/api/accueil") return Response.json({ accueil: ACCUEIL });
       if (path === "/api/approvals")
@@ -246,6 +250,20 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
     }),
     component: () => <p>New conversation</p>,
   });
+  /*
+   * Escouade (#505) : le bouton mène à l'adresse du collègue IA, la vraie route, qui lit le sujet en
+   * cours et ouvre `/channel/new?agent=` quand il n'y en a pas, ce qui est le cas d'une personne qui
+   * arrive.
+   */
+  const conversation = (
+    ConversationRoute as unknown as {
+      update: (options: unknown) => typeof ConversationRoute;
+    }
+  ).update({
+    id: "/bots/$agentId/conversation",
+    path: "/bots/$agentId/conversation",
+    getParentRoute: () => authedRoute,
+  });
   const wired = (
     OnboardingRoute as unknown as {
       update: (options: unknown) => typeof OnboardingRoute;
@@ -258,7 +276,12 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
   const history = given ?? createMemoryHistory({ initialEntries: [path] });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([homeRoute, newConversationRoute, wired]),
+      authedRoute.addChildren([
+        homeRoute,
+        newConversationRoute,
+        conversation,
+        wired,
+      ]),
     ]),
     history,
     context: { queryClient },
@@ -784,6 +807,8 @@ test("a new person reaches the starter conversation in three clicks, with the te
   expect(completed).toBe(true);
   expect(view.router.state.location.pathname).toBe("/channel/new");
   expect(view.router.state.location.search).toEqual({ agent: "chef-equipe" });
+  // Escouade (#505) : par l'adresse du chef d'équipe, qui a cherché son sujet en cours et l'a remplacée.
+  expect(requested).toContain("/api/channels/current?agentId=chef-equipe");
 });
 
 test("Your Bots shows the colleagues in the server's order, each with a face, a name and a role", async () => {

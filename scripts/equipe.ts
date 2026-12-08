@@ -68,14 +68,9 @@ export type Decision = { fusion: boolean; tete: string; raisons: string[] };
 
 const DEBUT_REVUE = /^\s*## Revue d['’]agent/;
 
-/** La famille d'agents qui a écrit la PR, lue dans le préfixe de sa branche. */
-export function familleDeBranche(branche: string): Famille | null {
-  const prefixe = branche.split("/")[0]?.toLowerCase();
-  return prefixe === "claude" || prefixe === "chatgpt" ? prefixe : null;
-}
-
 /**
  * Les trois lignes d'une revue : `Tête : <sha>`, `Relecteur : <famille>`, `Verdict : <verdict>`.
+ * Le relecteur est lu pour l'information : la fusion ne dépend plus de sa famille.
  * Le verdict est seul sur sa ligne : « Verdict : OK | à corriger » (le gabarit recopié) ou « OK une
  * fois corrigé » ne valent rien, et deux verdicts contraires n'en font aucun.
  */
@@ -144,6 +139,8 @@ export function decider(pr: Pr, checks: Check[]): Decision {
     .map((f) => f.path)
     .filter((f) => FICHIERS_SENSIBLES.some((z) => f.startsWith(z)));
   const label = pr.labels.some((l) => l.name === LABEL_SENSIBLE);
+  // Une zone sensible n'exige que son label : elle se relit comme le reste, par un relecteur neuf de
+  // n'importe quelle famille (plus de revue croisée depuis le 8 décembre 2026, #746).
   if (sensibles.length > 0 && !label)
     raisons.push(
       `la PR touche une zone sensible (${sensibles.join(", ")}) sans le label ${LABEL_SENSIBLE}`,
@@ -174,19 +171,6 @@ export function decider(pr: Pr, checks: Check[]): Decision {
       raisons.push(
         "une revue « à corriger » vise déjà cette tête : seule une nouvelle tête relue OK la débloque",
       );
-    if (label || sensibles.length > 0) {
-      const auteur = familleDeBranche(pr.headRefName);
-      if (!auteur)
-        raisons.push(
-          `zone sensible : la branche ${pr.headRefName} ne commence ni par claude/ ni par chatgpt/, la revue croisée ne se vérifie pas`,
-        );
-      else if (!revue.relecteur)
-        raisons.push("zone sensible : la revue ne dit pas « Relecteur : »");
-      else if (revue.relecteur === auteur)
-        raisons.push(
-          `zone sensible : relue par la même famille (${auteur}), il faut une revue croisée`,
-        );
-    }
   }
 
   return { fusion: raisons.length === 0, tete, raisons };
