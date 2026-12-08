@@ -6,7 +6,6 @@ import {
   type Check,
   ciLibre,
   decider,
-  familleDeBranche,
   lireRevue,
   memeQueMain,
   type Pr,
@@ -152,14 +151,14 @@ describe("decider", () => {
     expect(d.raisons).toEqual([
       "la PR touche une zone sensible (server/src/auth/session.ts) sans le label zone-sensible",
     ]);
-    const memeFamille = decider(
+    const avecLabel = decider(
       pr({
         labels: [{ name: "zone-sensible" }],
         files: [{ path: "scripts/equipe.ts" }],
       }),
       vert,
     );
-    expect(memeFamille.raisons.join()).toContain("revue croisée");
+    expect(avecLabel.fusion).toBe(true);
   });
 
   test("sans revue, pas de fusion", () => {
@@ -201,11 +200,9 @@ describe("decider", () => {
     expect(decider(pr({ mergeable: "UNKNOWN" }), vert).fusion).toBe(false);
   });
 
-  test("zone sensible relue par la même famille : pas de fusion", () => {
+  test("zone sensible relue par la même famille : fusion, plus de revue croisée", () => {
     const d = decider(pr({ labels: [{ name: "zone-sensible" }] }), vert);
-    expect(d.raisons).toEqual([
-      "zone sensible : relue par la même famille (claude), il faut une revue croisée",
-    ]);
+    expect(d.fusion).toBe(true);
   });
 
   test("zone sensible relue par l'autre famille : fusion", () => {
@@ -219,7 +216,7 @@ describe("decider", () => {
     expect(d.fusion).toBe(true);
   });
 
-  test("zone sensible sans relecteur ou d'une branche sans famille : pas de fusion", () => {
+  test("zone sensible sans ligne « Relecteur : » ou d'une branche sans préfixe : la revue OK suffit", () => {
     const sansRelecteur = decider(
       pr({
         labels: [{ name: "zone-sensible" }],
@@ -227,14 +224,25 @@ describe("decider", () => {
       }),
       vert,
     );
-    expect(sansRelecteur.raisons).toEqual([
-      "zone sensible : la revue ne dit pas « Relecteur : »",
-    ]);
-    const sansFamille = decider(
+    expect(sansRelecteur.fusion).toBe(true);
+    const sansPrefixe = decider(
       pr({ headRefName: "fix/1-sujet", labels: [{ name: "zone-sensible" }] }),
       vert,
     );
-    expect(sansFamille.fusion).toBe(false);
+    expect(sansPrefixe.fusion).toBe(true);
+  });
+
+  test("zone sensible relue « à corriger » : pas de fusion", () => {
+    const d = decider(
+      pr({
+        labels: [{ name: "zone-sensible" }],
+        comments: [
+          revue("Tête : abc1234\nRelecteur : Claude\nVerdict : à corriger"),
+        ],
+      }),
+      vert,
+    );
+    expect(d.fusion).toBe(false);
   });
 });
 
@@ -273,12 +281,6 @@ test("memeQueMain : seule la copie de main juge", () => {
   expect(memeQueMain("a", "a")).toBe(true);
   expect(memeQueMain("a", "b")).toBe(false);
   expect(memeQueMain("a", null)).toBe(false);
-});
-
-test("familleDeBranche", () => {
-  expect(familleDeBranche("claude/12-x")).toBe("claude");
-  expect(familleDeBranche("chatgpt/12-x")).toBe("chatgpt");
-  expect(familleDeBranche("yacine/12-x")).toBeNull();
 });
 
 test("ciLibre : on pousse sous le plafond de 8 passages actifs", () => {
