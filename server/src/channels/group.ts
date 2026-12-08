@@ -31,7 +31,8 @@ import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { botOfTheSamePerson, type HandoffCaps } from "../agents/handoff";
+import type { HandoffCaps } from "../agents/handoff";
+import { texteDuRelaisAuRegistre } from "../agents/meme-personne";
 import { runInSourceThread } from "../agents/source-thread";
 import { GROUP_TRANSCRIPT } from "../approvals/outside-content";
 import type { ApprovalContinuation } from "../approvals/types";
@@ -771,6 +772,12 @@ export function createGroupConversations(deps: {
   caps: HandoffCaps;
   mayAddress(fromBotId: string, toBotId: string): Promise<boolean>;
   auditStore: AuditStore;
+  /**
+   * Escouade (#631) : une instance à services. La ligne d'un relais par `@Nom` n'y garde jamais la
+   * réponse relayée, même seul dans le groupe avec ses collègues IA (`texteDuRelaisAuRegistre`).
+   * Absent : l'instance n'a pas de services.
+   */
+  servicesEnabled?: boolean;
   activity?: (
     turn: GroupTurn,
     agentId: string | null,
@@ -997,9 +1004,15 @@ export function createGroupConversations(deps: {
            * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
            * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
            * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
+           *
+           * Escouade (#631) : sur une instance à services, la longueur seule, même seul dans le
+           * groupe avec son propre collègue IA (`texteDuRelaisAuRegistre`).
            */
-          ...(botOfTheSamePerson(peer, turn.ownerUserId) &&
-          (await aloneInGroup())
+          ...(texteDuRelaisAuRegistre(
+            peer,
+            turn.ownerUserId,
+            deps.servicesEnabled === true,
+          ) && (await aloneInGroup())
             ? { task: reply.slice(0, 500), ownerOnly: true }
             : { characters: reply.length }),
           group: turn.channelId,

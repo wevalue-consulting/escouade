@@ -3452,6 +3452,82 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - Sur une instance à services, la case « Isolé » d'un collègue IA privé et publié explique
   avant son changement qui pourra utiliser les outils de son ordinateur (#690).
 - Quand vous n'avez pas accès au poste d'un collègue IA, la conversation l'indique à côté du bouton de l'ordinateur. Le bouton reste lisible au clavier et au lecteur d'écran (#691).
+- **Validations : un envoi que sa carte ne montrerait pas en entier est refusé avant elle** (#485,
+  suite de #232) : la carte d'un envoi, d'un partage, d'une publication ou d'un changement
+  d'identifiant montre ses textes en entier, mais au plus 20 éléments par liste ou champs, et 4
+  niveaux d'imbrication. Un envoi qui les dépasse, un courriel à 21 destinataires par exemple, est
+  refusé avant la carte, quelles que soient les règles, par application connectée comme par
+  l'ordinateur des collègues IA : rien n'est envoyé, le collègue IA dit pourquoi et propose de
+  l'envoyer en plusieurs fois, et le registre garde `refusal: cut_on_card`, jamais le contenu. Ces
+  deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : la carte, ce refus
+  et les autres refus qui les citent les lisent à la même source.
+- Dans l'interface en français, « de » s'élide devant un nom qui commence par une voyelle :
+  « Voir le détail d'Anne », « En attente d'Outlook », « C'est le jeton d'Anne Dupont ». Les noms
+  des collègues IA, des personnes, des applications et des groupes suivent une seule règle, qui
+  garde « de » devant un h (« de Hugo ») (#557).
+- Dans le registre en français, les filtres par action et par effet sont traduits, ainsi que les
+  anciennes actions sur un dossier du filtre par type. Une ligne d'un ancien type inconnu se lit
+  « Autre action » : l'administration y ajoute le type enregistré, qui la retrouve par la recherche
+  et dans l'export CSV, et la page Activité n'affiche aucun code interne (#573).
+- Sur une instance à services, un fait qu'un collègue IA retient de lui-même porte les services de
+  la conversation, et ne lui est rendu que tant que la personne est de chacun d'eux, tâches
+  programmées comprises. Après un changement de service, **Vos souvenirs** le montre avec la mention
+  « D'un service que vous avez quitté », et la personne peut l'oublier. Ce qu'elle mémorise
+  elle-même reste. Un fait retenu avant cette version ne sert plus sur une instance à services.
+  Migration `0103_services_du_tour` (une colonne vide). L'essai à deux comptes de deux services le
+  vérifie, et le guide des agents le dit (#629).
+- **Cloisonnement : le registre et l'administrateur** (#631, spec 17) : sur une instance à
+  services, la ligne d'un relais ne garde que sa longueur, même entre deux collègues IA privés de la
+  même personne, dans un groupe comme hors d'un groupe, et la porte n'en garde pas la raison du
+  relecteur. Le registre ne rend plus le texte d'aucun relais, quelle que soit la date de la ligne,
+  ni par l'API ni par l'export CSV ; en base, rien n'est réécrit. D'une compétence écrite par une
+  autre personne, l'administrateur voit le titre, le résumé et les outils, pas les consignes, et il
+  ne la pose sur aucun collègue IA (il peut la retirer). `botActivity` et `recentRefusals` ne comptent que les collègues IA que la personne qui les appelle
+  peut joindre. Sans services, rien ne change.
+- Travail en équipe : plus de revue croisée, une PR `zone-sensible` se relit par un relecteur neuf de
+  n'importe quelle famille et `bun scripts/equipe.ts fusionner` ne regarde plus la famille ; toute
+  session peut poser un tag, une version à la fois ; le `CLAUDE.md` écrit l'autorisation permanente
+  de pousser, fusionner et taguer (#746).
+- **Conversations de groupe : écrire pendant qu'un collègue IA travaille** (#425, spec 14 §5) : la
+  zone de saisie d'un groupe n'est plus bloquée pendant le tour d'un collègue IA. Le message part
+  au serveur, qui met son tour en file, et il s'affiche dans la conversation, pâli, marqué « En
+  attente », jusqu'à ce qu'un collègue IA commence à y répondre. Les autres membres le voient
+  aussi, et un lecteur d'écran l'annonce à la personne qui l'a écrit. Une réponse à la question
+  d'un collègue IA attend de la même façon. Écrit hors ligne, le message attend d'abord le réseau
+  (« En attente du réseau »), puis son tour, et ne part qu'une fois.
+- Le sujet en cours avec un collègue IA : celui où la personne lui a écrit en dernier, ou parlé
+  pendant un appel vocal, à l'heure du serveur. Ni une tâche programmée, même créée dans une
+  nouvelle conversation, ni un relais, une relance ou une reprise ne le déplacent, ni un message
+  dans un groupe ou dans la conversation d'une tâche confiée. **Écrire à <Nom>**, la fin de
+  la première connexion et les cartes de l'accueil passent par l'adresse `/bots/<id>/conversation`,
+  qui ouvre ce sujet, ou une page blanche sans sujet, sans rien créer ; une relance sans conversation
+  y arrive aussi. L'en-tête d'un sujet gagne **Nouveau sujet** et **Sujets**, la liste des sujets
+  avec ce collègue IA, par récence, avec le sujet en cours, les tâches confiées et le point des
+  non-lus, qui s'éteint dès qu'un sujet ouvert est lu, d'où qu'il ait été ouvert. Un message mis en
+  attente pendant une réponse pose le sujet en cours quand il est écrit, pas quand il part. Un sujet
+  dit « Ce sujet », « Supprimer le sujet… », « Pour ce sujet » et, refusé comme trop long,
+  « Commencez un nouveau sujet » ; un groupe et une tâche confiée gardent leurs mots. Migration
+  `0104_sujet_en_cours` (deux colonnes vides) (#505).
+- Une ligne par collègue IA dans la barre de gauche : deux sections, **Conversations**, une ligne
+  par collègue IA avec un sujet, épinglé ou assigné, et **Groupes**. La ligne réunit tous ses
+  sujets : il travaille si l'un travaille, il attend si une validation attend dans l'un d'eux, le
+  point des non-lus, l'heure du dernier message et, en seconde ligne, le titre du sujet en cours, où mène le
+  clic. Un collègue IA masqué n'a de ligne qu'avec un non-lu ; un collègue IA dont le dernier sujet
+  est loin dans l'historique a la sienne. Les sujets ne s'épinglent plus : Épingler épingle le
+  collègue IA, Désépingler retire aussi les épingles de ses sujets, un collègue IA assigné reste en
+  tête ; épingler et désépingler s'inscrivent au registre d'audit, comme dans Collègues IA. Clic droit : Épingler, Nouveau sujet, Voir le profil. La recherche passe par le serveur, sur
+  toutes les conversations : nom du collègue IA, titre, résumé ou premiers mots des sujets et des
+  groupes, sans casse ni accents. Le bouton + devient « Nouveau message » ; l'état vide mène aux collègues IA.
+  Routes `GET /api/channels/colleagues`, `PUT /api/channels/colleagues/<id>/pin`,
+  `GET /api/channels/search` et `GET /api/channels?kind=group` (#506).
+- **Conversations de groupe : hors ligne, le bandeau et le message en attente se voient** (#556,
+  suite de #527) : le bandeau « Vous êtes hors ligne » des conversations avec un collègue IA paraît
+  aussi au-dessus de la zone de saisie d'un groupe. Un message, ou une réponse à la question d'un
+  collègue IA, écrit hors ligne ne disparaît plus : il attend en bas de la conversation, pâli,
+  marqué « En attente du réseau », puis part une seule fois au retour du réseau, même si la
+  personne a quitté le groupe entre-temps. Tant qu'il attend, la zone de saisie garde ce qui est
+  écrit ensuite sans l'envoyer. En ligne, le message s'affiche dès l'envoi, sans attendre que le
+  groupe soit relu.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

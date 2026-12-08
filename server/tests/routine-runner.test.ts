@@ -140,11 +140,16 @@ function harness(options: {
   const channelStore: ChannelStore = {
     create: () => unreachable("channels.create"),
     list: () => unreachable("channels.list"),
+    colleagues: () => unreachable("channels.colleagues"),
+    setColleaguePinned: () => unreachable("channels.setColleaguePinned"),
     setPinned: () => unreachable("channels.setPinned"),
     markRead: () => unreachable("channels.markRead"),
     rename: () => unreachable("channels.rename"),
     softDelete: () => unreachable("channels.softDelete"),
     direct: () => unreachable("channels.direct"),
+    // Escouade (#505) : une tâche programmée ne déplace jamais le sujet en cours.
+    currentSubject: () => unreachable("channels.currentSubject"),
+    markCurrentSubject: () => unreachable("channels.markCurrentSubject"),
     signalChannelBusy: () => unreachable("channels.signalChannelBusy"),
     signalWork: () => unreachable("channels.signalWork"),
     workIn: () => unreachable("channels.workIn"),

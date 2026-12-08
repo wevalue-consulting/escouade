@@ -1,9 +1,6 @@
 import {
-  AUDIT_EFFECT_WORDS,
   AUDIT_EFFECTS,
-  AUDIT_INTENT_WORDS,
   AUDIT_INTENTS,
-  type AuditEffect,
   type AuditFilters,
   auditFilterParams,
   hasAuditFilters,
@@ -40,7 +37,11 @@ import {
 } from "@/lib/audit/outcome";
 import type { AuditVocabulary } from "@/lib/audit/queries";
 import { intlLocale, t } from "@/lib/i18n";
-import { auditTypeWords } from "@/lib/i18n/audit-words";
+import {
+  auditEffectWords,
+  auditIntentWords,
+  auditTypeWords,
+} from "@/lib/i18n/audit-words";
 import { PRODUCT } from "@/lib/product-name";
 
 /**
@@ -261,9 +262,9 @@ export function chipText(
     case "tool":
       return `${t("Outil : ", "Tool: ")}${some((filters.tool ?? []).map(humanise))}`;
     case "effect":
-      return `${t("Effet : ", "Effect: ")}${AUDIT_EFFECT_WORDS[filters.effect as AuditEffect] ?? filters.effect}`;
+      return `${t("Effet : ", "Effect: ")}${filters.effect ? auditEffectWords(filters.effect) : ""}`;
     case "intent":
-      return `${t("Action : ", "Action: ")}${some((filters.intent ?? []).map((intent) => AUDIT_INTENT_WORDS[intent] ?? intent))}`;
+      return `${t("Action : ", "Action: ")}${some((filters.intent ?? []).map(auditIntentWords))}`;
     case "rule":
       return `${t("Règle : ", "Rule: ")}${ruleName(filters.rule as string, names)}`;
     case "from":
@@ -414,14 +415,14 @@ function FilterOptions({
         "effect",
         AUDIT_EFFECTS.map((effect) => ({
           value: effect,
-          label: AUDIT_EFFECT_WORDS[effect],
+          label: auditEffectWords(effect),
         })),
       );
     case "intent":
       return (
         <>
           {AUDIT_INTENTS.map((intent) =>
-            tick("intent", intent, AUDIT_INTENT_WORDS[intent]),
+            tick("intent", intent, auditIntentWords(intent)),
           )}
         </>
       );

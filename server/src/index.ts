@@ -1548,6 +1548,8 @@ const handoffDesk = createHandoffDesk({
     actorFor(userId).catch(() => null),
   auditStore: bootAuditStore,
   caps: config.handoff,
+  // Escouade (#631) : sur une instance à services, la ligne d'un relais ne garde que sa longueur.
+  servicesEnabled,
   // The asking conversation, told it is now waiting on the Bot it asked. See `onOffered`.
   onOffered: (threadId) => channelStore.signalWork(threadId),
 });
@@ -2641,6 +2643,8 @@ const groupConversations = createGroupConversations({
       await pluginStore.botsReachableFrom(fromBotId).catch(() => [] as string[])
     ).includes(toBotId),
   auditStore: bootAuditStore,
+  // Escouade (#631) : sur une instance à services, la ligne d'un relais ne garde que sa longueur.
+  servicesEnabled,
   activity: async (turn, agentId, text, sourceId) =>
     channelStore.recordActivity(
       await actorFor(turn.ownerUserId),
@@ -3248,7 +3252,8 @@ const app = createApp(
   config,
   auth,
   roleRepository,
-  createAuditReader(database),
+  // Escouade (#631) : sur une instance à services, le registre ne rend le texte d'aucun relais.
+  createAuditReader(database, { servicesEnabled }),
   createCredentialAdminService(
     config.keyEncryptionKey,
     credentialStore,

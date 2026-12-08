@@ -115,7 +115,11 @@ Non-objectifs :
    - Une consultation lancée dans un tour sans navigateur (relais, routine) ne se voit que par le
      chef, au travail.
    - Conversation de groupe : un seul marqueur, pour le groupe, sur l'avatar entier, et pas de
-     béret. La page d'une conversation de groupe ne montre pas d'état.
+     béret. Sur la page d'une conversation de groupe, la tête au-dessus de chaque réponse suit sa
+     ligne (#540) : elle réfléchit tant que la ligne est en file ou en cours, attend une validation
+     pour une ligne `waiting` qui n'est pas une question de ce collègue dans le groupe, et a fini
+     seulement pour une ligne terminée. Une ligne en échec, ou qui attend la réponse de la personne
+     à une question, revient au repos.
    - Précisé par le pilotage le 5 décembre 2026 (PR 160) ; Félix et Yacine peuvent y revenir.
 3. **Le texte alternatif dit le rôle et l'état** : « Subventions, au travail » ; « Chef d'équipe,
    attend votre validation ». Un changement de texte alternatif n'est pas annoncé par un lecteur

@@ -27,6 +27,12 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [18](18-documents-de-l-administration.md) | Produire les documents de l'administration | v1 (« Copier » et les CSV neutralisés, proposé), pilote administration (le reste, proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [19](19-reagir-a-ce-qui-arrive.md) | Réagir à ce qui arrive : courrier, dépôts, tableaux | v1 (décrire les déclencheurs livrés, proposé), pilote administration (le reste, proposé), accord de Félix le 8 décembre 2026 | briques publiques (Grist, Fichiers), hors lot (le reste) |
+| [20](20-un-travail-de-fond.md) | Un travail de fond qui dure | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
+| [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [26](26-la-conformite-outillee.md) | La conformité outillée : les droits des personnes et le règlement sur l'IA | pilote administration (proposé), à confirmer par Félix | homologation (proposé) |
 
 Prérequis communs :
@@ -182,6 +188,50 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, fait analyser Grok Bot et Dots, les deux produits dont
+  OpenBot reprenait les fonctions, et retient cinq specs pour les égaler : 18 à 22. Spec 22 écrite le
+  même jour ([#728](https://github.com/wevalue-consulting/escouade/issues/728)) : des référents
+  tiennent un collègue IA publié à leur service, les suggestions des membres passent par eux, et le
+  collègue IA survit au départ de son propriétaire. Relue par un agent qui ne l'avait pas écrite
+  (3 bloquants, dont deux textes qui passaient d'un service à l'autre, et 15 corrections), puis
+  corrigée. À confirmer par Félix.
+- 8 décembre 2026 : spec 20 écrite
+  ([#726](https://github.com/wevalue-consulting/escouade/issues/726)) : un collègue IA mène un
+  travail confié au-delà d'une exécution, tour après tour, avec un point de reprise, des plafonds et
+  un arrêt. Relue par un agent qui ne l'avait pas écrite (3 bloquants, dont le contenu extérieur
+  porté d'un tour à l'autre et la reprise après un redémarrage, et 24 corrections), puis corrigée. À
+  confirmer par Félix.
+- 8 décembre 2026 : spec 21 écrite
+  ([#727](https://github.com/wevalue-consulting/escouade/issues/727)) : un avis par courriel, qui ne
+  porte qu'un lien, part par le relais SMTP de l'instance quand un collègue IA attend la personne ;
+  puis Tchap, où l'on reçoit ces avis, écrit à un collègue IA et décide une carte. Elle passe avant
+  les specs 19 et 20. Relue par un agent qui ne l'avait pas écrite (1 bloquant, la liaison d'un
+  compte Tchap, et 19 corrections), puis corrigée. À confirmer par Félix.
+- 8 décembre 2026 : spec 19 écrite
+  ([#725](https://github.com/wevalue-consulting/escouade/issues/725)) : un courriel reçu, un fichier
+  déposé dans Fichiers ou une ligne Grist lance l'objectif d'un collègue IA, par une relève faite
+  par Escouade ; le contenu arrivé n'accorde rien. Relue par un agent qui ne l'avait pas écrite (2
+  bloquants : Fichiers hors session avec ProConnect, et la boîte ouverte sans la personne ; 14
+  corrections), puis corrigée. Sa question 3 se tranche entre Félix et Yacine.
+- 8 décembre 2026 : spec 18 écrite
+  ([#724](https://github.com/wevalue-consulting/escouade/issues/724)) : un collègue IA rend un texte
+  en `.odt` ou `.docx`, un tableau en `.ods`, `.xlsx` ou `.csv`, et un PDF, au modèle de document de
+  l'instance, sans service en ligne. Relue par un agent qui ne l'avait pas écrite (4 bloquants, dont
+  un fichier rendu dans un groupe hors du contrôle du partage privé et l'absence de Chromium dans le
+  serveur de la composition ; 15 corrections), puis corrigée. À confirmer par Félix.
+- 8 décembre 2026 : Yacine, mainteneur, décide que dans un groupe seuls les collègues IA légitimes
+  répondent à un message, qu'il y ait une personne ou plusieurs, ou bien ceux qu'on nomme. Spec 23
+  écrite le même jour ([#734](https://github.com/wevalue-consulting/escouade/issues/734)) : le
+  routeur de l'accueil choisit aussi qui répond dans un groupe, un message entre personnes ne fait
+  répondre aucun collègue IA, et l'on nomme un, plusieurs ou tous les collègues IA. Relue par un
+  agent qui ne l'avait pas écrite (4 bloquants, dont une personne qui pouvait passer pour un
+  collègue IA et un texte du modèle montré à l'écran, et 19 corrections), puis corrigée. Relue une
+  seconde fois (1 bloquant, deux personnes de même nom que rien ne distinguait, et 7 corrections),
+  puis corrigée : un repère par personne, posé par le serveur, et l'issue 1 coupée en deux. À
+  confirmer par Félix.
+- 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
+  sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
+  spec restent ouvertes.
 - 8 décembre 2026 : Yacine, mainteneur, propose d'outiller la conformité d'une administration qui
   ouvre Escouade. Spec 26 écrite le même jour
   ([#765](https://github.com/wevalue-consulting/escouade/issues/765)) : un inventaire, tenu par un

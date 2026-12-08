@@ -1,4 +1,14 @@
-import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
 import {
   agentProfiles,
@@ -42,10 +52,29 @@ function modifiablePar(editeur: SkillActor) {
     : eq(skills.ownerUserId, editeur.id);
 }
 
+/**
+ * Escouade (#631) : LES CONSIGNES D'UNE COMPÉTENCE D'UNE AUTRE PERSONNE NE SONT PAS RENDUES, sur une
+ * instance à services (`declaredSourceServices`). Une compétence qu'une personne écrit est à elle,
+ * et ses consignes peuvent porter une donnée de son service : un dossier, un montant. Qui la lit sans
+ * en être la propriétaire, l'administrateur compris, en voit le titre, le résumé et les outils
+ * déclarés, c'est-à-dire la configuration (spec 17, question 12). Une compétence de l'instance (sans
+ * propriétaire) garde ses consignes : elle est à tout le monde. Ailleurs, rien ne change.
+ */
+function consignesRetenues(
+  ownerUserId: string | null,
+  readerId: string,
+  servicesEnabled: boolean,
+): boolean {
+  return servicesEnabled && ownerUserId !== null && ownerUserId !== readerId;
+}
+
 /** Skills, and what the store answers about Bots and servers for the routes and the desk. */
 export function skillMethods(context: StoreContext) {
   const { database, auditStore, grantsFor, toolsDeclaredBy, knownToolRefs } =
     context;
+  const servicesEnabled = Boolean(
+    context.options.declaredSourceServices?.length,
+  );
   return {
     /**
      * The skills this person may see: the deployment's, plus their own.
@@ -88,18 +117,52 @@ export function skillMethods(context: StoreContext) {
               Array.from(declared.values()).flat(),
             )
           : new Set<string>();
-      return rows.map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        ownerUserId: row.ownerUserId,
-        title: row.title,
-        summary: row.summary,
-        instructions: row.instructions,
-        origin: row.origin,
-        installedBy: row.installedBy,
-        grantedTo: grants.get(row.slug) ?? [],
-        tools: (declared.get(row.id) ?? []).filter((ref) => !hidden.has(ref)),
-      }));
+      return rows.map((row) => {
+        // Escouade (#631) : le titre, le résumé et les outils, sans les consignes d'autrui.
+        const retenues =
+          actor !== undefined &&
+          consignesRetenues(row.ownerUserId, actor.id, servicesEnabled);
+        return {
+          id: row.id,
+          slug: row.slug,
+          ownerUserId: row.ownerUserId,
+          title: row.title,
+          summary: row.summary,
+          instructions: retenues ? "" : row.instructions,
+          ...(retenues ? { instructionsWithheld: true as const } : {}),
+          origin: row.origin,
+          installedBy: row.installedBy,
+          grantedTo: grants.get(row.slug) ?? [],
+          tools: (declared.get(row.id) ?? []).filter((ref) => !hidden.has(ref)),
+        };
+      });
+    },
+
+    /**
+     * Escouade (#631) : celles de ces compétences dont les consignes ne sont pas rendues à cette
+     * personne (`consignesRetenues`), par leur commande. Pour une route qui rend les compétences
+     * qu'un collègue IA tient (`GET /api/plugins/for/:agentId`) : le collègue IA d'une personne peut
+     * tenir sa compétence, et l'administrateur, ou qui peut lui parler, ouvrir ses réglages. Vide
+     * hors d'une instance à services, sans lecture de la base.
+     */
+    async skillsWithheldFrom(
+      readerId: string,
+      slugs: readonly string[],
+    ): Promise<ReadonlySet<string>> {
+      if (!servicesEnabled || slugs.length === 0) return new Set();
+      const rows = await database
+        .select({ slug: skills.slug, ownerUserId: skills.ownerUserId })
+        .from(skills)
+        .where(
+          and(inArray(skills.slug, [...slugs]), isNotNull(skills.ownerUserId)),
+        );
+      return new Set(
+        rows
+          .filter((row) =>
+            consignesRetenues(row.ownerUserId, readerId, servicesEnabled),
+          )
+          .map((row) => row.slug),
+      );
     },
 
     /**

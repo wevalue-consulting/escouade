@@ -103,7 +103,8 @@ test("its button opens a conversation with this Bot", async () => {
   const view = await page(EMPTY, "Subventions");
 
   const link = view.getByRole("link", { name: "Message Subventions" });
-  expect(link.getAttribute("href")).toBe(`/channel/new?agent=${BOT}`);
+  // Escouade (#505) : son adresse, qui ouvre le sujet en cours, ou un nouveau sans sujet.
+  expect(link.getAttribute("href")).toBe(`/bots/${BOT}/conversation`);
 });
 
 test("without its name, the button still says what it does", async () => {

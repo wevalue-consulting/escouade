@@ -27,6 +27,7 @@ export function PageShell({
   children,
   className,
   description,
+  media,
   title,
   width = "prose",
   backButton,
@@ -36,6 +37,8 @@ export function PageShell({
   children: React.ReactNode;
   className?: string;
   description?: React.ReactNode;
+  /** Escouade (#540) : au-dessus du titre, ce que la page présente (la tête d'un collègue IA). */
+  media?: React.ReactNode;
   title: string;
   width?: ShellWidth;
   backButton?: {
@@ -62,7 +65,12 @@ export function PageShell({
   const bar = showToggle || !!backButton;
 
   const header = (
-    <PageHeader title={title} action={action} description={description} />
+    <PageHeader
+      title={title}
+      action={action}
+      description={description}
+      media={media}
+    />
   );
 
   const barRow = bar ? (

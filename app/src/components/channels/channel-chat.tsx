@@ -6,6 +6,7 @@ import {
   useAgent,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import type { RefusalPlace } from "@openbot/shared/provider-refusal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -28,6 +29,7 @@ import {
   useServerQueue,
 } from "@/components/channels/composer/server-queue";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
+import { useConversationColleague } from "@/components/channels/conversation-avatar";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ProgressRow } from "@/components/channels/progress-row";
@@ -576,6 +578,13 @@ export function ChannelChat({
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
+  /*
+   * Escouade (#505) : une conversation avec ce collègue IA seul est un sujet, sauf celle d'une tâche
+   * confiée. Un refus « trop long » ou « trop volumineux » y parle de nouveau sujet. Une référence,
+   * lue par les abonnements du tour sans les refaire.
+   */
+  const refusalPlace = useRef<RefusalPlace>("subject");
+  refusalPlace.current = channel.task ? "conversation" : "subject";
   const localAgentId = channelAgentId(channel.id);
   const { agent, isReady } = useAgent({
     agentId: localAgentId,
@@ -695,6 +704,12 @@ export function ChannelChat({
    * the next turn.
    */
   const [runError, setRunError] = useState<TurnFailure | null>(null);
+  /*
+   * Escouade (#540) : la personne a arrêté le tour (« Arrêter le collègue IA »). Ce n'est pas un
+   * échec (rien sous le fil), mais le collègue IA n'a rien fini : sa tête revient au repos. Remis à
+   * faux par le tour suivant, comme `runError`.
+   */
+  const [stoppedByPerson, setStoppedByPerson] = useState(false);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   useEffect(() => {
@@ -707,7 +722,7 @@ export function ChannelChat({
     let current = true;
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
-    const lastRun = followLastRun(agent);
+    const lastRun = followLastRun(agent, refusalPlace.current);
 
     void (async () => {
       let joined: "connected" | "deadline" = "deadline";
@@ -1129,15 +1144,6 @@ export function ChannelChat({
     joinCarries,
     messages: agent.messages,
   });
-  useEffect(() => {
-    onTurn?.({
-      channelId: channel.id,
-      working: turn.working,
-      thinking: turn.thinking,
-    });
-    return () =>
-      onTurn?.({ channelId: channel.id, working: false, thinking: false });
-  }, [onTurn, channel.id, turn.working, turn.thinking]);
   /*
    * Le tour vient de s'arrêter : une validation l'a peut-être arrêté. La boîte est relue tout de
    * suite, et la tête attend cette relecture pour dire « a fini » ou « attend votre validation »
@@ -1156,7 +1162,7 @@ export function ChannelChat({
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
   const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
 
-  const report = (text: string, agentId: string | null) => {
+  const report = (text: string, agentId: string | null, queued = false) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toISOString();
@@ -1168,6 +1174,7 @@ export function ChannelChat({
       at,
       channelId: channel.id,
       text: trimmed,
+      ...(queued ? { queued } : {}),
     });
   };
   const reportRef = useRef(report);
@@ -1227,6 +1234,11 @@ export function ChannelChat({
      * Tout le reste du chemin est le même que pour un message envoyé.
      */
     again = false,
+    /**
+     * Escouade (#505) : pris dans la file du serveur. Sa mise en attente a fait de ce sujet le sujet
+     * en cours, quand la personne l'a écrit ; son envoi, plus tard, ne le refait pas (`report`).
+     */
+    queued = false,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1337,6 +1349,7 @@ export function ChannelChat({
     );
 
     setRunError(null);
+    setStoppedByPerson(false);
     turnFailure.current = null;
     reportedReply.current = null;
     assistantMessagesBeforeRun.current = new Set(
@@ -1375,7 +1388,7 @@ export function ChannelChat({
           role: "user",
         },
       );
-      report(trimmed || describeAttachments(attachments), null);
+      report(trimmed || describeAttachments(attachments), null, queued);
     }
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
@@ -1533,13 +1546,15 @@ export function ChannelChat({
     attachments: Attachment[] = [],
     /** The message to send for `text`, when it is more than the words: an answer to a question. */
     sent?: Message,
+    /** Escouade (#505) : pris dans la file du serveur (`deliver`). */
+    queued = false,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
-    return takeTurn(() => deliver(trimmed, attachments, sent));
+    return takeTurn(() => deliver(trimmed, attachments, sent, false, queued));
   };
 
   /**
@@ -1615,7 +1630,7 @@ export function ChannelChat({
         // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
         const redo = refusedAsRedo(event);
         if (redo) redoRefused.current = true;
-        fail(runErrorReason(event), true, !redo);
+        fail(runErrorReason(event, refusalPlace.current), true, !redo);
       },
       onRunFailed: ({ error }) => {
         /*
@@ -1631,7 +1646,7 @@ export function ChannelChat({
           streamBroke.current = true;
           return;
         }
-        fail(stoppedReason(error));
+        fail(stoppedReason(error, refusalPlace.current));
       },
       onRunFinishedEvent: ({ event }) => {
         /*
@@ -1717,7 +1732,12 @@ export function ChannelChat({
     id: string;
     heard: number;
   } | null>(null);
-  const answerTo = async (text: string, asked = question) => {
+  const answerTo = async (
+    text: string,
+    asked = question,
+    /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
+    queued = false,
+  ) => {
     if (!asked) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
@@ -1729,7 +1749,7 @@ export function ChannelChat({
       inConversation: idle,
     });
     if (continueHere) {
-      await say(text, [], sent);
+      await say(text, [], sent, queued);
       return;
     }
     setAnswered({ id: sent.id, heard });
@@ -1741,8 +1761,54 @@ export function ChannelChat({
     answerId: answered?.id ?? null,
     botSpokeSince: answered !== null && botLinesHeard > answered.heard,
   });
+  /*
+   * Escouade (#540) : ce que la conversation dit de son tour, à l'en-tête (`onTurn`) et à la tête de
+   * la réponse en cours, par le même calcul (`useConversationColleague`). Il lit la réponse de la
+   * personne à sa question : il est au travail, comme le dit la ligne sous le fil. Un tour arrêté
+   * sans réponse, sur une erreur (`runError`) ou par la personne (`stoppedByPerson`), n'a rien fini.
+   */
+  const colleagueWorking = turn.working || readingAnswer;
+  const colleagueThinking = turn.thinking && !readingAnswer;
+  const colleagueStopped = runError !== null || stoppedByPerson;
+  useEffect(() => {
+    onTurn?.({
+      channelId: channel.id,
+      working: colleagueWorking,
+      thinking: colleagueThinking,
+      // Dit seulement quand il s'est arrêté : un tour ordinaire garde la forme qu'il a toujours eue.
+      ...(colleagueStopped ? { stopped: true } : {}),
+    });
+    return () =>
+      onTurn?.({ channelId: channel.id, working: false, thinking: false });
+  }, [
+    onTurn,
+    channel.id,
+    colleagueWorking,
+    colleagueThinking,
+    colleagueStopped,
+  ]);
+  const colleagueState = useConversationColleague({
+    channelId: channel.id,
+    agentIds: channel.agentIds,
+    threadId: channel.threadId,
+    work: channel.work,
+    turn: {
+      channelId: channel.id,
+      working: colleagueWorking,
+      thinking: colleagueThinking,
+      stopped: colleagueStopped,
+    },
+  });
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  // Escouade (#540) : le même nom et la même tête que « lit votre réponse », dès le premier rendu,
+  // et le même état que la tête de l'en-tête.
+  const speaker = {
+    id: runtimeAgentId,
+    name: botName,
+    avatarSeed: botSeed,
+    state: colleagueState,
+  };
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -1771,6 +1837,7 @@ export function ChannelChat({
     },
   });
   const stopTask = () => {
+    setStoppedByPerson(true);
     awaitingReply.current = false;
     stopEpoch.current++;
     copilotkit.stopAgent({ agent });
@@ -1882,6 +1949,8 @@ export function ChannelChat({
               threadId={channel.threadId}
               // Escouade (#150) : ses cartes le lisent dès leur premier rendu.
               botOnScreen={runtimeAgentId}
+              // Escouade (#540) : sa tête et son nom devant chacune de ses réponses.
+              speaker={speaker}
               // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
               routine={
                 channel.active
@@ -2046,8 +2115,14 @@ export function ChannelChat({
                   draft.commandIds.length === 0
                     ? await waitingQuestion()
                     : undefined;
+                /*
+                 * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
+                 * mise en attente a posé le sujet en cours quand la personne l'a écrit : son envoi ne
+                 * le reprend pas, même si elle a écrit ailleurs depuis, dans un autre onglet.
+                 */
+                const queued = draft.messageId !== undefined;
                 if (asked) {
-                  await answerTo(draft.text, asked);
+                  await answerTo(draft.text, asked, queued);
                   return;
                 }
                 /*
@@ -2068,6 +2143,7 @@ export function ChannelChat({
                         ),
                       }
                     : undefined,
+                  queued,
                 );
               }}
               /**

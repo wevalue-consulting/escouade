@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { describe, expect, test } from "bun:test";
+import {
+  type AloneConversation,
+  type ColleagueFacts,
+  type ColleagueProfile,
+  colleagueRows,
+  colleaguesNamed,
+  folded,
+  searchPattern,
+} from "../src/channels/collegues";
+
+/**
+ * Escouade (#506, spec 15 §3) : les règles d'une ligne par collègue IA, sans base. La lecture sur une
+ * vraie base, la route et sa mesure sont dans `ligne-par-collegue.integration.test.ts`.
+ */
+
+const NOW = Date.parse("2026-12-08T10:00:00.000Z");
+const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000);
+
+function conversation(
+  overrides: Partial<AloneConversation> & { id: string; agentId: string },
+): AloneConversation {
+  return {
+    threadId: `thread-${overrides.id}`,
+    recency: at(60),
+    lastMessageAt: null,
+    unseen: false,
+    pinned: false,
+    turnRunning: false,
+    ...overrides,
+  };
+}
+
+function profile(overrides: Partial<ColleagueProfile> = {}): ColleagueProfile {
+  return {
+    name: "Albertine",
+    active: true,
+    pinned: false,
+    hidden: false,
+    assigned: false,
+    ...overrides,
+  };
+}
+
+function facts(overrides: Partial<ColleagueFacts>): ColleagueFacts {
+  return {
+    conversations: [],
+    profiles: new Map(),
+    current: new Map(),
+    withWork: new Set(),
+    pending: [],
+    ...overrides,
+  };
+}
+
+describe("qui a une ligne", () => {
+  test("un collègue IA avec un sujet a une ligne, un seul pour tous ses sujets", () => {
+    const rows = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "a1", agentId: "albertine" }),
+          conversation({ id: "a2", agentId: "albertine" }),
+        ],
+        profiles: new Map([
+          ["albertine", profile()],
+          ["bastien", profile({ name: "Bastien" })],
+        ]),
+      }),
+    );
+    expect(rows.map((row) => row.agentId)).toEqual(["albertine"]);
+  });
+
+  test("un collègue IA épinglé ou assigné a sa ligne sans sujet, s'il est encore là", () => {
+    const rows = colleagueRows(
+      facts({
+        profiles: new Map([
+          ["epingle", profile({ pinned: true })],
+          ["assigne", profile({ assigned: true })],
+          ["parti", profile({ pinned: true, active: false })],
+          ["autre", profile()],
+        ]),
+      }),
+    );
+    expect(rows.map((row) => row.agentId).sort()).toEqual([
+      "assigne",
+      "epingle",
+    ]);
+    expect(rows.every((row) => row.currentChannelId === null)).toBe(true);
+  });
+
+  test("un collègue IA masqué n'a de ligne qu'avec un non-lu", () => {
+    const profiles = new Map([
+      ["masque", profile({ hidden: true })],
+      ["masque-non-lu", profile({ hidden: true })],
+    ]);
+    const conversations = [
+      conversation({ id: "m1", agentId: "masque" }),
+      conversation({ id: "n1", agentId: "masque-non-lu" }),
+      conversation({ id: "n2", agentId: "masque-non-lu", unseen: true }),
+    ];
+    expect(
+      colleagueRows(facts({ conversations, profiles })).map(
+        (row) => row.agentId,
+      ),
+    ).toEqual(["masque-non-lu"]);
+    // La recherche les trouve tous par leur nom.
+    expect(
+      colleagueRows(facts({ conversations, profiles }), {
+        includeHidden: true,
+      }).map((row) => row.agentId),
+    ).toEqual(["masque-non-lu", "masque"]);
+  });
+
+  test("un collègue IA masqué et épinglé reste masqué sans non-lu", () => {
+    expect(
+      colleagueRows(
+        facts({
+          conversations: [conversation({ id: "m1", agentId: "masque" })],
+          profiles: new Map([
+            ["masque", profile({ hidden: true, pinned: true })],
+          ]),
+        }),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("ce que dit la ligne, tous sujets confondus", () => {
+  test("il travaille si l'un de ses sujets travaille : un tour, ou un relais", () => {
+    const profiles = new Map([
+      ["tour", profile()],
+      ["relais", profile()],
+      ["repos", profile()],
+    ]);
+    const rows = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "t1", agentId: "tour" }),
+          conversation({ id: "t2", agentId: "tour", turnRunning: true }),
+          conversation({ id: "r1", agentId: "relais" }),
+          conversation({ id: "p1", agentId: "repos" }),
+        ],
+        profiles,
+        withWork: new Set(["r1"]),
+      }),
+    );
+    const working = Object.fromEntries(
+      rows.map((row) => [row.agentId, row.working]),
+    );
+    expect(working).toEqual({ tour: true, relais: true, repos: false });
+  });
+
+  test("il attend si une validation attend dans l'un de ses sujets, pas dans celui d'un autre", () => {
+    const rows = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "a1", agentId: "albertine" }),
+          conversation({ id: "a2", agentId: "albertine" }),
+          conversation({ id: "b1", agentId: "bastien" }),
+        ],
+        profiles: new Map([
+          ["albertine", profile()],
+          ["bastien", profile({ name: "Bastien" })],
+        ]),
+        pending: [
+          // Dans un sujet d'Albertine, pas le premier.
+          { botId: "albertine", threadId: "thread-a2" },
+          // Bastien, mais dans le fil d'un groupe : pas dans l'un de ses sujets.
+          { botId: "bastien", threadId: "thread-groupe" },
+        ],
+      }),
+    );
+    const waiting = Object.fromEntries(
+      rows.map((row) => [row.agentId, row.waiting]),
+    );
+    expect(waiting).toEqual({ albertine: true, bastien: false });
+  });
+
+  test("une validation d'un autre collègue IA dans le fil de son sujet ne le fait pas attendre", () => {
+    const [row] = colleagueRows(
+      facts({
+        conversations: [conversation({ id: "a1", agentId: "albertine" })],
+        profiles: new Map([["albertine", profile()]]),
+        pending: [{ botId: "bastien", threadId: "thread-a1" }],
+      }),
+    );
+    expect(row?.waiting).toBe(false);
+  });
+
+  test("les non-lus de tous ses sujets, le dernier message de tous ses sujets, le titre du sujet en cours", () => {
+    const [row] = colleagueRows(
+      facts({
+        conversations: [
+          conversation({
+            id: "a1",
+            agentId: "albertine",
+            unseen: true,
+            lastMessageAt: at(30),
+            recency: at(30),
+          }),
+          conversation({
+            id: "a2",
+            agentId: "albertine",
+            lastMessageAt: at(5),
+            recency: at(5),
+          }),
+          conversation({
+            id: "a3",
+            agentId: "albertine",
+            unseen: true,
+            recency: at(1),
+          }),
+        ],
+        profiles: new Map([["albertine", profile()]]),
+        current: new Map([
+          ["albertine", { channelId: "a2", title: "Le courrier du jour" }],
+        ]),
+      }),
+    );
+    expect(row).toMatchObject({
+      unread: ["a1", "a3"],
+      currentChannelId: "a2",
+      title: "Le courrier du jour",
+    });
+    // `toMatchObject` de bun ne compare pas deux dates : l'heure se compare à part.
+    expect(row?.lastMessageAt?.toISOString()).toBe(at(5).toISOString());
+  });
+});
+
+describe("ordre et épingles", () => {
+  test("une ligne est épinglée si le collègue IA l'est, lui est assigné, ou si l'un de ses sujets l'est", () => {
+    const rows = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "s1", agentId: "sujet" }),
+          conversation({ id: "s2", agentId: "sujet", pinned: true }),
+          conversation({ id: "l1", agentId: "libre" }),
+          conversation({ id: "c1", agentId: "collegue" }),
+          conversation({ id: "a1", agentId: "assigne" }),
+        ],
+        profiles: new Map([
+          ["sujet", profile()],
+          ["libre", profile()],
+          ["collegue", profile({ pinned: true })],
+          ["assigne", profile({ assigned: true })],
+        ]),
+      }),
+    );
+    const pinned = Object.fromEntries(
+      rows.map((row) => [row.agentId, row.pinned]),
+    );
+    expect(pinned).toEqual({
+      sujet: true,
+      libre: false,
+      collegue: true,
+      assigne: true,
+    });
+  });
+
+  test("épinglées d'abord, puis par dernier message, la ligne sans sujet après les autres", () => {
+    const rows = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "v1", agentId: "vieux", recency: at(600) }),
+          conversation({ id: "r1", agentId: "recent", recency: at(1) }),
+          conversation({ id: "m1", agentId: "milieu", recency: at(60) }),
+          conversation({ id: "e1", agentId: "epingle", recency: at(900) }),
+          // Le plus récent de ses sujets compte, pas le premier lu.
+          conversation({ id: "m2", agentId: "milieu", recency: at(30) }),
+        ],
+        profiles: new Map([
+          ["vieux", profile()],
+          ["recent", profile()],
+          ["milieu", profile()],
+          ["epingle", profile({ pinned: true })],
+          ["sans-sujet", profile({ pinned: true })],
+        ]),
+      }),
+    );
+    expect(rows.map((row) => row.agentId)).toEqual([
+      "epingle",
+      "sans-sujet",
+      "recent",
+      "milieu",
+      "vieux",
+    ]);
+  });
+});
+
+describe("la recherche", () => {
+  const rows = colleagueRows(
+    facts({
+      conversations: [
+        conversation({ id: "r1", agentId: "redaction" }),
+        conversation({ id: "c1", agentId: "courrier" }),
+      ],
+      profiles: new Map([
+        ["redaction", profile({ name: "Rédaction" })],
+        ["courrier", profile({ name: "Courrier" })],
+      ]),
+    }),
+  );
+
+  test("trouve un collègue IA par son nom, sans casse ni accents", () => {
+    expect(colleaguesNamed(rows, "REDAC").map((row) => row.agentId)).toEqual([
+      "redaction",
+    ]);
+    expect(colleaguesNamed(rows, "rédac").map((row) => row.agentId)).toEqual([
+      "redaction",
+    ]);
+    expect(colleaguesNamed(rows, "  ")).toEqual([]);
+  });
+
+  test("le motif de la base : sans accents, ses signes lus tels quels", () => {
+    expect(folded("  Élan Été ")).toBe("elan ete");
+    // Les signes du clavier ne sont pas des accents : la base les garde, la recherche aussi.
+    expect(folded("x^2 `code`")).toBe("x^2 `code`");
+    expect(folded("́")).toBe("");
+    expect(searchPattern("Été")).toBe("%ete%");
+    expect(searchPattern("100%_\\")).toBe("%100\\%\\_\\\\%");
+  });
+});
