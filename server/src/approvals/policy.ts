@@ -759,7 +759,7 @@ function asLabel(text: string): string {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/\p{Cf}/gu, "")
-    .replace(/[‘’ʼ]/g, "'")
+    .replace(/[\u2018\u2019\u02bc]/g, "'")
     .replace(/\s+/g, " ")
     .trim();
 }

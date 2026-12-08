@@ -14,7 +14,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import { recognizedSend, safetyRequirement } from "../src/approvals/policy";
-import type { ApprovalCandidate, ApprovalGate } from "../src/approvals/types";
+import type {
+  ActionKind,
+  ApprovalCandidate,
+  ApprovalGate,
+} from "../src/approvals/types";
 import { botSeat } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
 import type { ComputerProvider } from "../src/computer/provider";
@@ -62,7 +66,7 @@ const categorie = (candidate: ApprovalCandidate) =>
   safetyRequirement(candidate)?.id;
 
 /** Le libellé français, son équivalent anglais, et la catégorie qu'ils ouvrent tous deux. */
-const LIBELLES: readonly [string, string, string][] = [
+const LIBELLES: [string, string, ActionKind][] = [
   ["Envoyer", "Send", "sending"],
   ["Envoyer le message", "Send message", "sending"],
   ["Répondre", "Reply", "sending"],
@@ -103,33 +107,33 @@ describe("un clic sur un bouton d'envoi en français (#793)", () => {
   );
 
   /** Les variantes d'un même libellé, telles qu'une page ou son instantané les donnent. */
-  const VARIANTES: readonly [string, string, string][] = [
+  const VARIANTES: [string, string, ActionKind][] = [
     ["en capitales", "ENVOYER", "sending"],
     ["en capitales accentuées", "RÉPONDRE", "sending"],
     ["sans accent", "Repondre", "sending"],
     ["sans accent, en entier", "Repondre a tous", "sending"],
-    ["à l'accent décomposé (NFD)", "Répondre", "sending"],
+    ["à l'accent décomposé (NFD)", "Re\u0301pondre", "sending"],
     ["sans accent ni majuscule", "transferer", "sending"],
-    ["à l'accent décomposé, en capitales", "TRANSFÉRER", "sending"],
-    ["avec des espaces insécables", "Répondre à tous", "sending"],
-    ["avec une espace fine insécable", "Répondre à tous", "sending"],
+    ["à l'accent décomposé, en capitales", "TRANSFE\u0301RER", "sending"],
+    ["avec des espaces insécables", "Répondre\u00a0à\u00a0tous", "sending"],
+    ["avec une espace fine insécable", "Répondre\u202fà tous", "sending"],
     ["avec des espaces en trop", "  Répondre   à tous ", "sending"],
-    ["avec l'apostrophe typographique", "Valider l’envoi", "sending"],
-    ["avec l'apostrophe typographique", "D’accord, envoyer", "sending"],
+    ["avec l'apostrophe typographique", "Valider l\u2019envoi", "sending"],
+    ["avec l'apostrophe typographique", "D\u2019accord, envoyer", "sending"],
     [
       "avec le raccourci de Gmail entre marques de direction",
-      "Envoyer ‪(⌘Entrée)‬",
+      "Envoyer \u202a(⌘Entrée)\u202c",
       "sending",
     ],
-    ["précédé d'une marque de gauche à droite", "‎Envoyer", "sending"],
-    ["coupé d'un trait d'union conditionnel", "En­voyer", "sending"],
-    ["coupé d'une espace de largeur nulle", "Pu​blier", "publishing"],
+    ["précédé d'une marque de gauche à droite", "\u200eEnvoyer", "sending"],
+    ["coupé d'un trait d'union conditionnel", "En\u00advoyer", "sending"],
+    ["coupé d'une espace de largeur nulle", "Pu\u200bblier", "publishing"],
     [
       "nom accessible d'une icône seule (aria-label)",
       "Envoyer (Ctrl+Entrée)",
       "sending",
     ],
-    ["après une confirmation insécable", "Oui, envoyer", "sending"],
+    ["après une confirmation insécable", "Oui,\u00a0envoyer", "sending"],
     ["en capitales accentuées", "PUBLIER", "publishing"],
     ["sans accent", "Transferer", "sending"],
   ];
@@ -140,11 +144,11 @@ describe("un clic sur un bouton d'envoi en français (#793)", () => {
 
   test("une icône seule sans nom accessible n'a pas de libellé, en français comme en anglais", () => {
     expect(categorie(clic(""))).toBeUndefined();
-    expect(categorie(clic(" ​"))).toBeUndefined();
+    expect(categorie(clic("\u00a0\u200b"))).toBeUndefined();
   });
 
   /** Un mot ordinaire qui contient « envoyer », « répondre », « publier » ou « partager ». */
-  const ORDINAIRES: readonly [string, string][] = [
+  const ORDINAIRES: [string, string][] = [
     ["Renvoyer", "button"],
     ["Renvoyer le code", "button"],
     ["Envoyés", "link"],
@@ -190,7 +194,7 @@ describe("un clic sur un bouton d'envoi en français (#793)", () => {
 
 describe("Entrée dans un champ nommé en français (#793)", () => {
   /** Les noms d'une zone où l'on écrit un message, une réponse ou un commentaire. */
-  const ZONES: readonly string[] = [
+  const ZONES: string[] = [
     "Répondre",
     "Votre réponse",
     "Écrire une réponse",
@@ -209,9 +213,9 @@ describe("Entrée dans un champ nommé en français (#793)", () => {
     // Les variantes du nom.
     "RÉPONSE",
     "Reponse",
-    "Réponse",
-    "Quoi de neuf ?",
-    "Écrire à ~équipe",
+    "Re\u0301ponse",
+    "Quoi\u00a0de\u00a0neuf\u202f?",
+    "E\u0301crire\u00a0a\u0300 ~équipe",
   ];
 
   test.each(ZONES)("Entrée dans « %s » envoie", (field) => {
@@ -221,7 +225,7 @@ describe("Entrée dans un champ nommé en français (#793)", () => {
   });
 
   /** Des champs où Entrée n'envoie pas de message, ou qui ne disent pas qu'ils en écrivent un. */
-  const AUTRES: readonly string[] = [
+  const AUTRES: string[] = [
     "Rechercher dans les messages",
     "Rechercher un message",
     "Recherche",
@@ -246,7 +250,7 @@ describe("Entrée dans un champ nommé en français (#793)", () => {
   });
 
   test("Entrée dans « What’s happening? », à l'apostrophe typographique, envoie aussi", () => {
-    expect(categorie(touche("What’s happening?"))).toBe("sending");
+    expect(categorie(touche("What\u2019s happening?"))).toBe("sending");
   });
 });
 

@@ -1145,7 +1145,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "l'apostrophe typographique n'est plus redressée : « Valider l’envoi » redevient un clic ordinaire",
     group: "défaut",
     file: POLICY,
-    from: `    .replace(/[‘’ʼ]/g, "'")\n`,
+    from: `    .replace(/[\\u2018\\u2019\\u02bc]/g, "'")\n`,
     to: "",
     suites: [LABELS_SUITE, CONSEQUENTIAL_SUITE],
   },
