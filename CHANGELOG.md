@@ -3488,6 +3488,46 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   n'importe quelle famille et `bun scripts/equipe.ts fusionner` ne regarde plus la famille ; toute
   session peut poser un tag, une version à la fois ; le `CLAUDE.md` écrit l'autorisation permanente
   de pousser, fusionner et taguer (#746).
+- **Conversations de groupe : écrire pendant qu'un collègue IA travaille** (#425, spec 14 §5) : la
+  zone de saisie d'un groupe n'est plus bloquée pendant le tour d'un collègue IA. Le message part
+  au serveur, qui met son tour en file, et il s'affiche dans la conversation, pâli, marqué « En
+  attente », jusqu'à ce qu'un collègue IA commence à y répondre. Les autres membres le voient
+  aussi, et un lecteur d'écran l'annonce à la personne qui l'a écrit. Une réponse à la question
+  d'un collègue IA attend de la même façon. Écrit hors ligne, le message attend d'abord le réseau
+  (« En attente du réseau »), puis son tour, et ne part qu'une fois.
+- Le sujet en cours avec un collègue IA : celui où la personne lui a écrit en dernier, ou parlé
+  pendant un appel vocal, à l'heure du serveur. Ni une tâche programmée, même créée dans une
+  nouvelle conversation, ni un relais, une relance ou une reprise ne le déplacent, ni un message
+  dans un groupe ou dans la conversation d'une tâche confiée. **Écrire à <Nom>**, la fin de
+  la première connexion et les cartes de l'accueil passent par l'adresse `/bots/<id>/conversation`,
+  qui ouvre ce sujet, ou une page blanche sans sujet, sans rien créer ; une relance sans conversation
+  y arrive aussi. L'en-tête d'un sujet gagne **Nouveau sujet** et **Sujets**, la liste des sujets
+  avec ce collègue IA, par récence, avec le sujet en cours, les tâches confiées et le point des
+  non-lus, qui s'éteint dès qu'un sujet ouvert est lu, d'où qu'il ait été ouvert. Un message mis en
+  attente pendant une réponse pose le sujet en cours quand il est écrit, pas quand il part. Un sujet
+  dit « Ce sujet », « Supprimer le sujet… », « Pour ce sujet » et, refusé comme trop long,
+  « Commencez un nouveau sujet » ; un groupe et une tâche confiée gardent leurs mots. Migration
+  `0104_sujet_en_cours` (deux colonnes vides) (#505).
+- Une ligne par collègue IA dans la barre de gauche : deux sections, **Conversations**, une ligne
+  par collègue IA avec un sujet, épinglé ou assigné, et **Groupes**. La ligne réunit tous ses
+  sujets : il travaille si l'un travaille, il attend si une validation attend dans l'un d'eux, le
+  point des non-lus, l'heure du dernier message et, en seconde ligne, le titre du sujet en cours, où mène le
+  clic. Un collègue IA masqué n'a de ligne qu'avec un non-lu ; un collègue IA dont le dernier sujet
+  est loin dans l'historique a la sienne. Les sujets ne s'épinglent plus : Épingler épingle le
+  collègue IA, Désépingler retire aussi les épingles de ses sujets, un collègue IA assigné reste en
+  tête ; épingler et désépingler s'inscrivent au registre d'audit, comme dans Collègues IA. Clic droit : Épingler, Nouveau sujet, Voir le profil. La recherche passe par le serveur, sur
+  toutes les conversations : nom du collègue IA, titre, résumé ou premiers mots des sujets et des
+  groupes, sans casse ni accents. Le bouton + devient « Nouveau message » ; l'état vide mène aux collègues IA.
+  Routes `GET /api/channels/colleagues`, `PUT /api/channels/colleagues/<id>/pin`,
+  `GET /api/channels/search` et `GET /api/channels?kind=group` (#506).
+- **Conversations de groupe : hors ligne, le bandeau et le message en attente se voient** (#556,
+  suite de #527) : le bandeau « Vous êtes hors ligne » des conversations avec un collègue IA paraît
+  aussi au-dessus de la zone de saisie d'un groupe. Un message, ou une réponse à la question d'un
+  collègue IA, écrit hors ligne ne disparaît plus : il attend en bas de la conversation, pâli,
+  marqué « En attente du réseau », puis part une seule fois au retour du réseau, même si la
+  personne a quitté le groupe entre-temps. Tant qu'il attend, la zone de saisie garde ce qui est
+  écrit ensuite sans l'envoyer. En ligne, le message s'affiche dès l'envoi, sans attendre que le
+  groupe soit relu.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
