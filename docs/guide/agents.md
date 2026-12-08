@@ -847,6 +847,20 @@ Par une application comme par l'ordinateur, un texte ordinaire qui a la forme d'
 refusé aussi, par exemple « Le secret : on part vendredi » ou « Mon token : demain » : demandez au
 collègue IA de le reformuler.
 
+De même pour une adresse que le collègue IA ouvre et pour une commande qu'il lance sur son
+ordinateur. Une adresse qui porte un tel secret (`https://…?token=…`, `api_key=…`) le donnerait au
+site dès l'ouverture de la page, et une commande comme `curl -H "Authorization: Bearer …"`
+l'enverrait là où elle va. L'une et l'autre sont refusées d'avance, sans carte et quelles que soient
+vos règles, même quand le collègue IA ouvre l'adresse en cliquant sur un lien. Rien n'est ouvert ni
+lancé. Dans la conversation, vous voyez la ligne **Bloqué : Ouvrir**, suivie du site seul, ou le
+bloc de la commande marqué **Bloqué**, qui dit « Refusé sans carte de validation : elle aurait masqué
+ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé. » Le collègue IA vous dit
+pourquoi dans sa réponse : il peut ouvrir l'adresse sans ce paramètre, ou vous laisser ouvrir le
+lien ou lancer la commande vous-même. Le registre garde le refus, avec l'adresse ou la commande où
+le secret est remplacé par `[private value]`, jamais le secret. Une adresse dont un paramètre a
+seulement la forme d'un secret, comme le `token=…` d'un lien de désinscription, est refusée aussi.
+Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle demande.
+
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
 sans demander, si aucune règle plus stricte ne vise ce partage et s'il ne contient aucun secret

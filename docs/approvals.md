@@ -153,6 +153,50 @@ fois par défaut (#177). Trois règles valent pour elle :
     reconnu : la porte demande, et répond qu'il lui faut la conversation (`needsConversation`, 409),
     que le navigateur rejoint s'il en a une. Rien ne part sans elle. Un refus de la porte y répond
     403, comme le refus d'une règle, et non plus 500, qui le faisait passer pour une panne.
+  - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
+    commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
+    porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
+    envoie ce qu'on lui donne (`curl -H "Authorization: Bearer …"`). Quand une règle demandait, leur
+    carte masquait le secret, et « Autoriser une fois » le faisait partir en clair. Elles sont donc
+    refusées avant la porte comme une frappe, quelle que soit la règle, sous le même code, et rien
+    n'atteint l'ordinateur. Une navigation est jugée sur son adresse où qu'elle soit : l'appel du
+    modèle la porte, mais un lien suivi (`computer_click` sur un lien vers une autre page, ouvert
+    comme une navigation) la tient de la page, et sa carte la montrait masquée dans sa cible. Le
+    collègue IA lit la même raison qu'à la frappe (`SECRET_HIDDEN_ON_CARD`), qui lui dit de retirer
+    la valeur ou de laisser la personne faire elle-même. La personne voit dans la conversation la
+    ligne « Bloqué : Ouvrir », suivie du site seul (`NavigationStep`), ou le bloc de la commande
+    marqué « Bloqué » (`TerminalBlock`), qui dit la phrase de `outcomeForPerson` (« Refusé sans carte
+    de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été
+    envoyé. »), puis la réponse du collègue IA. La ligne `computer.action_refused` garde
+    l'adresse (`page`) et la commande telles que la carte les aurait montrées, le secret remplacé
+    par `[private value]` (`maskSecretsInText`, `subjectOf` dans `govern`). Cela vaut pour toute
+    ligne d'une action de l'ordinateur, celle d'une règle de l'ordinateur qui refuse d'abord
+    comprise : sans secret, le texte est le même, et la ligne d'une commande lancée la garde en
+    entier. Sans conversation, par les routes directes (`/navigate`, `/exec`), le refus répond 403.
+    Contrepartie : une adresse dont un paramètre a la forme d'un secret sans en être un
+    (`pageToken=…` d'une pagination, `token=…` d'un lien de désinscription) est refusée aussi, de
+    même qu'une commande qui écrit une clé dans un fichier (`echo "API_KEY=…" > .env`) ; le
+    collègue IA peut ouvrir l'adresse sans ce paramètre, ou la personne le faire elle-même.
+
+    Les autres outils de l'ordinateur, regardés pour #794 :
+    - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
+      l'ordinateur du déploiement, et la ligne du registre n'en garde que le chemin. Ce qui le ferait
+      sortir est une autre action, jugée sur sa propre carte : une commande (refusée si elle porte
+      elle-même un secret) ou un téléchargement, qui ne va qu'à la personne.
+    - `computer_key` et `computer_click` : ils ne portent pas de texte (une touche est un nom de
+      touche, que le poste refuse s'il n'en est pas un). Le refus d'un envoi reconnu dont l'appel
+      cache un secret reste celui de #482.
+    - `computer_read_file`, `computer_list_files`, `computer_download_file`, `computer_scroll`,
+      `computer_read`, `computer_snapshot`, `computer_screenshot` : rien ne sort vers un tiers. Le
+      téléchargement va au navigateur de la personne.
+    - Les demandes d'aide, de secret et de connexion (`computer_request_help`,
+      `computer_request_secret`, `computer_request_sign_in`) ne passent pas par cette porte : le
+      secret y vient de la personne, jamais du collègue IA, qui ne le voit pas.
+
+    Reste ouvert, pour ces outils : une commande qui envoie un fichier de l'espace de travail
+    (`curl -T rapport.txt …`) envoie son contenu sans que sa carte le montre, secret ou non, comme
+    un fichier que le collègue IA a téléchargé. Sa carte montre le nom du fichier et la
+    destination.
   - **Reste ouvert.**
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,

@@ -42,6 +42,7 @@ import {
   ApprovalRefusedError,
   currentApprovalContext,
   hidesSecret,
+  maskSecretsInText,
   shownWholeOnSendCard,
 } from "../approvals/types";
 import {
@@ -807,7 +808,17 @@ export function createComputerGateway(
     };
 
     const decision = evaluateActionPolicy(options.policy(), context);
-    /** What every row about this action carries: its subject, and the policy's decision on it. */
+    /**
+     * What every row about this action carries: its subject, and the policy's decision on it.
+     *
+     * Escouade (#794) : la commande et la page telles qu'une carte de validation les montrerait,
+     * secret masqué (`maskSecretsInText`, `[private value]`). Une adresse ou une commande dont la
+     * carte masquerait un secret est refusée plus bas, avant la porte, mais après la politique : ni
+     * la ligne de ce refus, ni celle d'une règle qui refuse d'abord, ne garde le secret. Sans secret,
+     * le texte est le même, et la ligne de ce qui a été lancé garde la commande en entier. La page
+     * d'une autre action (un clic, une frappe) est celle déjà ouverte : un jeton dans son adresse
+     * n'y est pas gardé non plus.
+     */
     const subjectOf = {
       toolName,
       seat,
@@ -815,9 +826,11 @@ export function createComputerGateway(
       element,
       ref,
       ...(subject.key ? { key: subject.key } : {}),
-      ...(subject.command ? { command: subject.command } : {}),
+      ...(subject.command
+        ? { command: maskSecretsInText(subject.command) }
+        : {}),
       filePath,
-      pageUrl,
+      pageUrl: maskSecretsInText(pageUrl),
       decision,
     };
     if (!decision.forward) {
@@ -910,13 +923,24 @@ export function createComputerGateway(
      * donc pas savoir si le texte partira, et beaucoup de pages l'envoient d'elles-mêmes (brouillon
      * enregistré, édition partagée). Une frappe dont la carte masquerait un secret ne le met jamais
      * dans la page.
+     *
+     * Escouade (#794, suite de #721) : une adresse ouverte et une commande lancée aussi. Ni l'une ni
+     * l'autre n'est un envoi reconnu, et chacune fait sortir ce qu'elle porte : l'adresse part au site
+     * dès que la page s'ouvre (`https://…?token=…`), et une commande envoie ce qu'on lui donne
+     * (`curl -H "Authorization: Bearer …"`). Une navigation est jugée sur son adresse où qu'elle soit
+     * : l'appel du modèle la porte, mais un lien suivi (`click`, plus haut) la tient de la page, et
+     * l'appel du clic ne la porte pas. Sa carte la montre dans sa cible (`target.pageUrl`), masquée de
+     * même. La ligne du registre garde l'adresse et la commande masquées (`subjectOf`).
      */
     if (
       !validation &&
       options.approvalGate &&
       (toolName === "computer_type" ||
+        toolName === "computer_navigate" ||
+        toolName === "computer_run_command" ||
         recognizedSend(gateCandidate) !== undefined) &&
-      hidesSecret(gateCandidate.args)
+      (hidesSecret(gateCandidate.args) ||
+        (toolName === "computer_navigate" && hidesSecret(pageUrl)))
     ) {
       await write(auditStore, {
         ...subjectOf,
@@ -1934,6 +1958,7 @@ type ActionRow = {
    *
    * Escouade (#482) : `secret_hidden_on_card`, un envoi reconnu refusé avant la porte, parce que sa
    * carte en masquerait un secret ; le code est celui d'un envoi par application connectée (#232).
+   * Puis toute frappe (#721), toute navigation et toute commande (#794).
    * Escouade (#485) : `cut_on_card`, un envoi reconnu refusé avant la porte, parce que sa carte n'en
    * montrerait pas tout (plus d'éléments ou de niveaux d'imbrication qu'elle n'en montre).
    */
@@ -2000,6 +2025,9 @@ function auditRow(entry: ActionRow): AuditEventInput {
        * The opposite call from the file body above, deliberately. A command IS the action, so a
        * trail recording that a Bot "ran something" answers nothing anyone would ask it. Its output
        * is the file body of this pair, and stays out.
+       *
+       * Escouade (#794) : sauf ce que sa carte masquerait, masqué ici de même (`subjectOf`). Une
+       * commande qui en porte est refusée avant de partir : celle qui a été lancée est en entier.
        */
       ...(entry.command ? { command: entry.command } : {}),
       /*

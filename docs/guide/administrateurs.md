@@ -1153,10 +1153,17 @@ pour toute frappe, envoyée d'Entrée ou non (#482, #721) : une touche Entrée o
 registre garde une ligne `computer.action_refused` avec le même code, sans le texte. Sans
 conversation, par la route directe de l'ordinateur, la porte reçoit le texte et la touche Entrée :
 un secret y est refusé (403), et un envoi y est reconnu, donc attend une conversation où demander
-(409). De même, quel que soit le réglage, un envoi que cette carte ne montrerait pas
-en entier, parce qu'il dépasse 20 éléments par liste (un courriel à 21 destinataires) ou 20 champs,
-ou 4 niveaux d'imbrication, est refusé avant elle (#485, `refusal: cut_on_card`, sans le contenu) :
-l'agent l'aurait autorisé sans en voir la fin.
+(409). Une adresse ouverte, lien suivi compris, et une commande lancée sont refusées de même quand
+leur carte masquerait un secret (#794) : `https://…?token=…` le donnerait au site,
+`curl -H "Authorization: Bearer …"` l'enverrait. Rien n'est ouvert ni lancé, et la ligne
+`computer.action_refused` garde l'adresse ou la commande avec le secret remplacé par
+`[private value]`, comme toute ligne de l'ordinateur, celle d'une règle de l'ordinateur qui refuse
+d'abord comprise. Une écriture de fichier n'est pas refusée : le fichier reste dans l'espace de
+travail, et la commande qui l'enverrait est jugée sur sa propre carte, qui montre le fichier et la
+destination, pas son contenu. De même, quel que soit le réglage, un envoi que cette carte ne
+montrerait pas en entier, parce qu'il dépasse 20 éléments par liste (un courriel à 21
+destinataires) ou 20 champs, ou 4 niveaux d'imbrication, est refusé avant elle (#485,
+`refusal: cut_on_card`, sans le contenu) : l'agent l'aurait autorisé sans en voir la fin.
 
 ### Vigilance renforcée par défaut
 

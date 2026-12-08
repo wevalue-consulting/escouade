@@ -22,7 +22,9 @@
  * 106 et suivants) ; enfin, par l'ordinateur, une frappe qui cache un secret refusée à la frappe,
  * avant la touche ou le clic qui l'enverrait sans la porter, et, sans conversation, la route directe
  * qui passe à la porte le texte et `submit`, et y rend un refus comme un refus (#721, mutants 110 et
- * suivants).
+ * suivants) ; enfin, une adresse ouverte, lien suivi compris, ou une commande lancée dont la carte
+ * masquerait un secret, refusée avant la porte, et la ligne du registre qui garde l'adresse et la
+ * commande masquées (#794, mutants 114 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -58,6 +60,10 @@ const SEND_CARD_SUITE = "server/tests/carte-envoi-secret.test.ts";
 const COMPUTER_SEND_SUITE = "server/tests/ordinateur-envoi-secret.test.ts";
 const NO_CONVERSATION_SUITE =
   "server/tests/ordinateur-envoi-sans-conversation.integration.test.ts";
+const ADDRESS_COMMAND_SUITE =
+  "server/tests/ordinateur-secret-adresse-commande.test.ts";
+const ADDRESS_COMMAND_DB_SUITE =
+  "server/tests/ordinateur-secret-adresse-commande.integration.test.ts";
 const SEND_WHOLE_SUITE = "server/tests/carte-envoi-entiere.test.ts";
 const BROKERED_SUITE =
   "server/tests/brokered-multiple-accounts.integration.test.ts";
@@ -79,6 +85,7 @@ const NEEDS_DATABASE = new Set([
   GROUP_SUITE,
   BROKERED_SUITE,
   NO_CONVERSATION_SUITE,
+  ADDRESS_COMMAND_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -798,24 +805,24 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un envoi par l'ordinateur dont la carte masquerait un secret est tapé quand même",
     group: "refus",
     file: GATEWAY,
-    from: "      hidesSecret(gateCandidate.args)\n",
-    to: "      false\n",
-    suites: [COMPUTER_SEND_SUITE],
+    from: "      (hidesSecret(gateCandidate.args) ||\n",
+    to: "      (false ||\n",
+    suites: [COMPUTER_SEND_SUITE, ADDRESS_COMMAND_SUITE],
   },
   {
     name: "le refus d'un envoi par l'ordinateur ne lit plus le texte tapé, que la carte montre",
     group: "refus",
     file: GATEWAY,
-    from: "      hidesSecret(gateCandidate.args)\n",
-    to: "      hidesSecret({ ...subject, text: undefined, signal: undefined })\n",
+    from: "      (hidesSecret(gateCandidate.args) ||\n",
+    to: "      (hidesSecret({ ...subject, text: undefined, signal: undefined }) ||\n",
     suites: [COMPUTER_SEND_SUITE],
   },
   {
     name: "le refus d'un envoi par l'ordinateur classe l'action sans le champ visé que la porte lit",
     group: "refus",
     file: GATEWAY,
-    from: "        recognizedSend(gateCandidate) !== undefined) &&\n      hidesSecret(gateCandidate.args)\n",
-    to: "        recognizedSend({ ...gateCandidate, target: undefined }) !== undefined) &&\n      hidesSecret(gateCandidate.args)\n",
+    from: "        recognizedSend(gateCandidate) !== undefined) &&\n      (hidesSecret(gateCandidate.args) ||\n",
+    to: "        recognizedSend({ ...gateCandidate, target: undefined }) !== undefined) &&\n      (hidesSecret(gateCandidate.args) ||\n",
     suites: [COMPUTER_SEND_SUITE],
   },
   {
@@ -1028,6 +1035,47 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "  if (error instanceof ApprovalRefusedError) return 403;\n",
     to: "",
     suites: [COMPUTER_SEND_SUITE, NO_CONVERSATION_SUITE],
+  },
+  // Une adresse ou une commande de l'ordinateur qui cache un secret (#794, suite de #721).
+  {
+    name: "une adresse dont la carte masquerait un secret est ouverte quand même : il part au site",
+    group: "refus",
+    file: GATEWAY,
+    from: '        toolName === "computer_navigate" ||\n',
+    to: "",
+    suites: [ADDRESS_COMMAND_SUITE, ADDRESS_COMMAND_DB_SUITE],
+  },
+  {
+    name: "une commande dont la carte masquerait un secret est lancée quand même : elle l'envoie",
+    group: "refus",
+    file: GATEWAY,
+    from: '        toolName === "computer_run_command" ||\n',
+    to: "",
+    suites: [ADDRESS_COMMAND_SUITE, ADDRESS_COMMAND_DB_SUITE],
+  },
+  {
+    name: "un lien suivi dont l'adresse porte un secret est ouvert quand même : l'appel du clic ne la porte pas",
+    group: "refus",
+    file: GATEWAY,
+    from: '        (toolName === "computer_navigate" && hidesSecret(pageUrl)))\n',
+    to: "        false)\n",
+    suites: [ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "la ligne du registre garde la commande refusée, secret compris",
+    group: "refus",
+    file: GATEWAY,
+    from: "        ? { command: maskSecretsInText(subject.command) }\n",
+    to: "        ? { command: subject.command }\n",
+    suites: [ADDRESS_COMMAND_SUITE, ADDRESS_COMMAND_DB_SUITE],
+  },
+  {
+    name: "la ligne du registre garde l'adresse refusée, secret compris",
+    group: "refus",
+    file: GATEWAY,
+    from: "      pageUrl: maskSecretsInText(pageUrl),\n",
+    to: "      pageUrl,\n",
+    suites: [ADDRESS_COMMAND_SUITE, ADDRESS_COMMAND_DB_SUITE],
   },
 ];
 
