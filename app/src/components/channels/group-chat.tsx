@@ -487,8 +487,12 @@ function GroupLine({
  *
  * Une ligne `waiting` peut aussi attendre une réponse à sa question, ou l'accord d'un membre pour
  * son propre compte. Ni l'une ni l'autre n'est une validation (spec 07, comme `waitingKeys`) : sa
- * tête ne dit pas « attend votre validation » quand la boîte a une question de lui dans ce groupe,
- * ou que sa ligne demande un accord (`consent`).
+ * tête ne dit pas « attend votre validation » quand la boîte a une question de lui dans ce groupe
+ * (celui qui la pose, comme pour la question au-dessus de la saisie : `askerId`), ou que sa ligne
+ * demande un accord (`consent`).
+ *
+ * « A fini » seulement pour une ligne terminée (`completed`) : une ligne en échec, ou qui attend une
+ * réponse ou un accord après avoir travaillé, n'a rien fini. Sa tête revient au repos.
  */
 function GroupSpeaker({
   agentId,
@@ -519,8 +523,7 @@ function GroupSpeaker({
         inbox.questions.some(
           (question) =>
             question.channelId === channelId &&
-            (question.botId === agentId ||
-              question.conversationBotId === agentId),
+            (question.conversationBotId ?? question.botId) === agentId,
         ),
     }).data === true;
   const state = useColleagueState(
@@ -536,7 +539,7 @@ function GroupSpeaker({
       detail={detail}
       name={name}
       seed={seed || agentId}
-      state={status === "failed" && state === "done" ? "idle" : state}
+      state={status !== "completed" && state === "done" ? "idle" : state}
     />
   );
 }

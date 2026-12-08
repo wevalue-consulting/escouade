@@ -146,11 +146,13 @@ de la réponse en cours, elle suit le tour : elle réfléchit, travaille pendant
 votre validation, puis a fini ; celles des réponses d'avant sont au repos. Elle dit la même chose
 que sa tête dans l'en-tête de la conversation : elle travaille aussi pendant qu'un autre collègue IA
 lui répond, qu'une tâche programmée tourne, ou qu'il lit votre réponse à sa question, comme la ligne
-sous la conversation. Un tour arrêté avant sa fin, ou une réponse de groupe en échec, n'a rien
-fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Dans un groupe, une
-question qu'il vous pose, ou l'accès à votre compte qu'il vous demande, n'est pas une validation : sa
-tête reste au repos pendant qu'il attend votre réponse (#540). Un
-marqueur, en bas à droite de sa tête, le dit par sa forme :
+sous la conversation. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une
+erreur, n'a rien fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un
+relais ou une tâche programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule
+une réponse terminée a fini : une réponse en échec n'a rien fini, et une question qu'il vous pose,
+ou l'accès à votre compte qu'il vous demande, n'est pas une validation ; sa tête reste au repos
+pendant qu'il attend votre réponse (#540). Un marqueur, en bas à droite de sa tête, le dit par sa
+forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
 - un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
@@ -727,9 +729,10 @@ Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'applic
 ordinateur personnel.
 
 **Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous
-ce qu'il fait, sa fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce
-qu'il attend de vous, son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que rien ne bouge sous
-vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en tête (#530). La ligne
+sa fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de
+vous, son état, ce qu'il fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé,
+pour que rien ne bouge sous vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en
+tête (#530). La ligne
 **Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant qu'il n'a rien
 fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton pour lui écrire
 et lui confier une première tâche (#530).
@@ -1114,18 +1117,19 @@ autre sujet qui reste le sujet en cours.
 **Écrire à <Nom>** sur la page du collègue IA, le bouton du dernier écran de la première connexion et
 les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent l'accueil d'un
 nouveau sujet avec ce collègue IA, et c'est votre premier message qui crée le sujet : ouvrir un
-collègue IA ne crée rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un nouveau sujet, avec le
-texte qu'il confie ; un message tapé sur la page d'accueil aussi.
+collègue IA ne crée rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un
+nouveau sujet, avec le texte qu'il confie ; un message tapé sur la page d'accueil aussi.
 
 **L'accueil d'un nouveau sujet** présente le collègue IA : sa tête, son nom, ce qu'il fait, et sous
-**Pour commencer**, quatre amorces au plus, propres à lui. Ce sont les tâches de première conversation
-que votre administrateur lui a données et que vous pouvez lancer, sans celles que la visite de départ
-montre déjà au-dessus de la zone de saisie. Un clic envoie l'amorce comme si vous l'aviez écrite. Un
-collègue IA qui n'en a pas n'en montre pas : l'accueil s'arrête à sa présentation. Les amorces
-disparaissent dès votre premier message ; la présentation reste en haut du sujet. Les lecteurs
-d'écran lisent son nom une fois, dans le titre : sa tête leur est cachée. Un nouveau groupe, avec
-plusieurs collègues IA, n'a pas d'accueil. Seule l'apparence par défaut présente le collègue IA
-ainsi ; les autres commencent la conversation à son premier message (#540).
+**Pour commencer**, quatre amorces au plus, propres à lui. Ce sont les tâches de première
+conversation que votre administrateur lui a données et que vous pouvez lancer, sans celles que la
+visite de départ montre déjà au-dessus de la zone de saisie ; une fois la visite faite, elles y
+reviennent. Un clic envoie l'amorce comme si vous l'aviez écrite. Un collègue IA qui n'en a pas n'en
+montre pas : l'accueil s'arrête à sa présentation. Les amorces disparaissent dès votre premier
+message ; la présentation reste en haut du sujet. Les lecteurs d'écran lisent son nom une fois, dans
+le titre : sa tête leur est cachée. Un nouveau groupe, avec plusieurs collègues IA, n'a pas
+d'accueil. Seule l'apparence par défaut présente le collègue IA ainsi ; les autres commencent la
+conversation à son premier message (#540).
 
 **L'en-tête d'un sujet** montre le nom du collègue IA, puis le titre du sujet, et deux boutons :
 

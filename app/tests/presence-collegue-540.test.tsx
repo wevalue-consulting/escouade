@@ -32,12 +32,15 @@ import {
   PROFILE_FACE,
 } from "@/components/bot-profile/profile-page";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ConversationAvatar } from "@/components/channels/conversation-avatar";
 import { GroupChat } from "@/components/channels/group-chat";
 import { SPEAKER_FACE } from "@/components/channels/speaker";
 import { CONSULTED_FACE } from "@/components/channels/subtask-step";
+import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { approvalInboxOptions } from "@/lib/approvals";
 import { authKeys } from "@/lib/auth/queries";
+import type { ChannelWork } from "@/lib/channels/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   ActiveBotProvider,
@@ -77,6 +80,11 @@ const SUBVENTIONS: Profil = {
   id: "subventions",
   name: "Subventions",
   avatarSeed: "tete-04",
+};
+const COURRIER: Profil = {
+  id: "courrier",
+  name: "Courrier",
+  avatarSeed: "tete-07",
 };
 const CHEF = "chef-equipe";
 
@@ -513,56 +521,99 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     expect(tete(enTete(VEILLE.id)).etat).toBe("done");
   });
 
-  test("une ligne en échec n'a rien fini, et une question n'est pas une validation", async () => {
+  test("une question après avoir travaillé : ni « a fini », ni « attend votre validation »", async () => {
     groupe = [
       ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:redaction", REDACTION.id, "", "running"),
       ligne("m-1:veille", VEILLE.id, "", "running"),
-      ligne("m-1:subventions", SUBVENTIONS.id, "", "waiting"),
+      ligne("m-1:subventions", SUBVENTIONS.id, "", "running"),
     ];
-    // Subventions attend la réponse à sa question, posée dans ce groupe : pas une validation.
+    const question = (
+      id: string,
+      champs: { botId: string; conversationBotId?: string; channelId: string },
+    ) => ({
+      id,
+      threadId: `fil-${id}`,
+      question: "Quel montant pour l'école ?",
+      createdAt: "2026-12-08T09:00:00.000Z",
+      ...champs,
+    });
     boite = {
       ...boiteVide(),
       questions: [
-        {
-          id: "q-1",
-          botId: SUBVENTIONS.id,
-          conversationBotId: SUBVENTIONS.id,
-          threadId: "subventions-group-thread",
+        // Subventions pose sa question dans ce groupe.
+        question("q-1", { botId: SUBVENTIONS.id, channelId: GROUPE }),
+        // Veille a passé la main à Budget, qui pose la question : c'est la ligne de Veille qui attend.
+        question("q-2", {
+          botId: "budget",
+          conversationBotId: VEILLE.id,
           channelId: GROUPE,
-          question: "Quel montant pour l'école ?",
-          createdAt: "2026-12-08T09:00:00.000Z",
-        },
+        }),
+        // Rédaction a une question ouverte, mais dans un autre groupe : ici, elle attend une validation.
+        question("q-3", { botId: REDACTION.id, channelId: "autre-groupe" }),
       ],
     };
     const queryClient = client();
     const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
-    await waitFor(() =>
-      expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("thinking"),
-    );
+    for (const { id } of [REDACTION, VEILLE, SUBVENTIONS])
+      await waitFor(() =>
+        expect(tete(enTeteDeGroupe(view, id)).etat).toBe("thinking"),
+      );
     await waitFor(() =>
       expect(
         queryClient.getQueryData(approvalInboxOptions().queryKey),
       ).toBeDefined(),
     );
-    await waitFor(() =>
-      expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle"),
-    );
 
-    // La ligne de Veille échoue sous les yeux de la personne : elle n'a rien fini.
+    // Les trois lignes passent à `waiting` sous les yeux de la personne.
     groupe = groupe.map((one) =>
-      one.agentId === VEILLE.id ? { ...one, status: "failed" } : one,
+      one.agentId ? { ...one, status: "waiting" } : one,
     );
     await act(() =>
       queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
     );
     await waitFor(() =>
-      expect(
-        enTeteDeGroupe(view, VEILLE.id)
-          .closest("[data-speaker]")
-          ?.querySelector(".tool-line-running"),
-      ).toBeNull(),
+      expect(view.container.querySelector(".tool-line-running")).toBeNull(),
+    );
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
+    expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle");
+    expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("waiting");
+  });
+
+  test("une ligne en échec, ou qui demande un accès, n'a rien fini", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:veille", VEILLE.id, "", "running"),
+      ligne("m-1:subventions", SUBVENTIONS.id, "", "running"),
+    ];
+    const queryClient = client();
+    const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
+    for (const { id } of [VEILLE, SUBVENTIONS])
+      await waitFor(() =>
+        expect(tete(enTeteDeGroupe(view, id)).etat).toBe("thinking"),
+      );
+
+    // Veille échoue ; Subventions demande l'accès au compte Grist d'un membre : pas une validation.
+    groupe = groupe.map((one) =>
+      one.agentId === VEILLE.id
+        ? { ...one, status: "failed" }
+        : one.agentId === SUBVENTIONS.id
+          ? {
+              ...one,
+              status: "waiting",
+              text: "Subventions demande l'accès à votre compte Grist.",
+              consent: { botId: SUBVENTIONS.id, serverId: "grist" },
+            }
+          : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await waitFor(() =>
+      expect(view.container.querySelector(".tool-line-running")).toBeNull(),
     );
     expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle");
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
   });
 });
 
@@ -623,8 +674,11 @@ function tetesDeLaLigne(view: ReturnType<typeof render>) {
 }
 
 /** Un tour du chef d'équipe qui consulte Subventions et Veille ; leurs réponses, si elles sont là. */
-function consultation(reponses?: [string, string]): Message[] {
-  const appels = [SUBVENTIONS, VEILLE].map((collegue) => ({
+function consultation(
+  reponses?: [string, string],
+  collegues: Profil[] = [SUBVENTIONS, VEILLE],
+): Message[] {
+  const appels = collegues.map((collegue) => ({
     id: `appel-${collegue.id}`,
     collegue,
   }));
@@ -720,6 +774,61 @@ describe("la tête montre la réflexion et la consultation", () => {
     await boiteRelue(queryClient);
     await waitFor(() => expect(etat()).not.toBe("working"));
     expect(etat()).toBe("idle");
+  });
+
+  test("l'arrêt ne vaut que pour son tour : un relais qui finit ensuite a fini", async () => {
+    type EnTete = { turn: ConversationTurn; work: ChannelWork[] };
+    let changerEnTete: (etat: EnTete) => void = () => {};
+    function TeteDeLEnTete() {
+      const [etat, setEtat] = useState<EnTete>({
+        turn: { channelId: "conversation-540", working: true, thinking: true },
+        work: [],
+      });
+      changerEnTete = setEtat;
+      return (
+        <ConversationAvatar
+          agentIds={[REDACTION.id]}
+          channelId="conversation-540"
+          size={22}
+          threadId="fil-540"
+          turn={etat.turn}
+          work={etat.work}
+        />
+      );
+    }
+    const queryClient = client();
+    const view = dessiner(queryClient, () => <TeteDeLEnTete />);
+    const etat = () =>
+      view.container
+        .querySelector("[data-colleague-state]")
+        ?.getAttribute("data-colleague-state");
+    await waitFor(() => expect(etat()).toBe("thinking"));
+
+    // Le tour s'arrête sans réponse : au repos.
+    const arrete: ConversationTurn = {
+      channelId: "conversation-540",
+      working: false,
+      thinking: false,
+      stopped: true,
+    };
+    act(() => changerEnTete({ turn: arrete, work: [] }));
+    await boiteRelue(queryClient);
+    await waitFor(() => expect(etat()).not.toBe("working"));
+    expect(etat()).toBe("idle");
+
+    // Puis Veille, à qui il a posé une question avant, répond : un relais court, puis finit.
+    const relais: ChannelWork = {
+      kind: "handoff",
+      key: "relais-1",
+      botId: VEILLE.id,
+      botName: VEILLE.name,
+      since: "2026-12-08T09:00:00.000Z",
+    };
+    act(() => changerEnTete({ turn: arrete, work: [relais] }));
+    await waitFor(() => expect(etat()).toBe("working"));
+    act(() => changerEnTete({ turn: arrete, work: [] }));
+    await boiteRelue(queryClient);
+    await waitFor(() => expect(etat()).toBe("done"));
   });
 
   test("une validation attendue dans cette conversation : la tête attend", async () => {
@@ -956,6 +1065,23 @@ describe("la tête montre la réflexion et la consultation", () => {
     await waitFor(() =>
       expect(tetes().map((one) => one.etat)).toEqual(["done", "done"]),
     );
+  });
+
+  test("quatre spécialistes consultés : trois têtes sur la ligne", async () => {
+    const queryClient = client();
+    const quatre = [SUBVENTIONS, VEILLE, REDACTION, COURRIER];
+    queryClient.setQueryData(agentKeys.list(false), quatre as AgentProfile[]);
+    const view = dessiner(queryClient, () => (
+      <FilDuChef
+        depart={{ busy: true, messages: consultation(undefined, quatre) }}
+      />
+    ));
+    await waitFor(() => expect(tetesDeLaLigne(view)).toHaveLength(3));
+    expect(tetesDeLaLigne(view).map((one) => one.nom)).toEqual([
+      SUBVENTIONS.name,
+      VEILLE.name,
+      REDACTION.name,
+    ]);
   });
 
   test("une consultation rouverte plus tard montre ses spécialistes au repos", async () => {

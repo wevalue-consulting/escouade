@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -84,6 +85,8 @@ export type ConversationColleague = {
  * « au travail », comme la ligne sous le fil (`ChannelWorkRows`, « lit votre réponse… »).
  *
  * Un tour arrêté sans réponse (`turn.stopped`) n'a rien fini : au repos plutôt que « a fini ».
+ * L'arrêt ne vaut que pour la fin de ce tour : un relais ou une tâche programmée qui commence
+ * ensuite, puis finit, dit « a fini » (`suiteDeLArret`).
  */
 export function useConversationColleague({
   channelId,
@@ -114,12 +117,43 @@ export function useConversationColleague({
     turn !== null && (channelId === undefined || turn.channelId === channelId)
       ? turn
       : null;
+  const working =
+    (ours?.working ?? false) || row.working || (work?.length ?? 0) > 0;
   const state = useColleagueState({
     waiting:
       threadId !== undefined && waitingIn(waiting ?? [], threadId, agentIds),
-    working: (ours?.working ?? false) || row.working || (work?.length ?? 0) > 0,
+    working,
     thinking: ours?.thinking ?? false,
     busy: row.busy,
   });
-  return ours?.stopped && state === "done" ? "idle" : state;
+  // Lu pendant le rendu, comme la mémoire de la tête : pas une image de trop avec l'ancien arrêt.
+  const [arret, setArret] = useState<Arret>("aucun");
+  const suivant = suiteDeLArret(arret, ours?.stopped ?? false, working);
+  if (suivant !== arret) setArret(suivant);
+  const arrete = suivant === "tour" || suivant === "fini";
+  return arrete && state === "done" ? "idle" : state;
+}
+
+/**
+ * Où en est l'arrêt d'un tour, d'un rendu à l'autre :
+ *
+ * - `aucun` : le dernier tour ne s'est pas arrêté ;
+ * - `tour` : il s'est arrêté, et le travail de ce tour n'a pas encore cessé ;
+ * - `fini` : ce travail a cessé, rien n'a repris depuis : la tête est au repos, pas « a fini » ;
+ * - `use` : un travail a repris depuis (un relais, une tâche programmée) : sa fin dit « a fini ».
+ *
+ * Le tour suivant de la conversation remet l'arrêt à `aucun`.
+ */
+export type Arret = "aucun" | "tour" | "fini" | "use";
+
+export function suiteDeLArret(
+  arret: Arret,
+  stopped: boolean,
+  working: boolean,
+): Arret {
+  if (!stopped) return "aucun";
+  if (arret === "aucun") return working ? "tour" : "fini";
+  if (arret === "tour" && !working) return "fini";
+  if (arret === "fini" && working) return "use";
+  return arret;
 }

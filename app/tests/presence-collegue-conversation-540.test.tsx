@@ -27,7 +27,8 @@ import { settleReactWork } from "./settle-react-work";
  *
  * - pendant un relais ou une routine (le `work` de la conversation), elles disent « au travail »,
  *   comme la ligne sous le fil, alors qu'aucun tour ne tourne dans ce navigateur ;
- * - un tour arrêté sans réponse n'a rien fini : elles reviennent au repos, sans « a fini ».
+ * - un tour arrêté sans réponse, sur une panne ou par la personne (« Arrêter le collègue IA »), n'a
+ *   rien fini : elles reviennent au repos, sans « a fini ».
  *
  * La vraie conversation (`ChannelChat`) et la tête de l'en-tête nourrie par `onTurn`, comme la route
  * les monte ; seul `fetch` est simulé, comme le serveur y répond.
@@ -63,9 +64,16 @@ let originalFetch: typeof fetch;
 
 /** Le serveur tient le tour ouvert après l'étape, jusqu'à ce que le test le laisse tomber en panne. */
 let tomberEnPanne: () => void = () => {};
+/** Le serveur arrête le tour, comme à un appel de `/stop`. */
+let arreterLeTour: () => void = () => {};
+/** Les fils dont la conversation a demandé l'arrêt. */
+let arrets: string[] = [];
 
-/** Le tour que le serveur déroule : Rédaction ouvre les délibérations, puis le modèle tombe en panne. */
-function tourEnPanne(input: RunAgentInput): Response {
+/**
+ * Le tour que le serveur déroule : Rédaction ouvre les délibérations, puis le modèle tombe en panne,
+ * ou la personne l'arrête.
+ */
+function tourOuvert(input: RunAgentInput): Response {
   const toolCallId = `appel-${input.runId}`;
   const etape = {
     id: `etape-${input.runId}`,
@@ -120,6 +128,17 @@ function tourEnPanne(input: RunAgentInput): Response {
         tomberEnPanne = () => {
           controller.enqueue(
             frame({ type: "RUN_ERROR", message: PANNE, code: "agent_error" }),
+          );
+          controller.close();
+        };
+        arreterLeTour = () => {
+          controller.enqueue(
+            frame({
+              type: "RUN_FINISHED",
+              threadId: input.threadId,
+              runId: input.runId,
+              outcome: { type: "cancelled" },
+            }),
           );
           controller.close();
         };
@@ -196,9 +215,15 @@ beforeAll(() => {
             })
           : new NativeResponse(null, { status: 204 });
       if (url.pathname.endsWith("/run"))
-        return tourEnPanne(
+        return tourOuvert(
           RunAgentInputSchema.parse(await request().json()) as RunAgentInput,
         );
+      const arret = url.pathname.match(/\/agent\/[^/]+\/stop\/([^/]+)$/);
+      if (arret) {
+        arrets.push(decodeURIComponent(arret[1] ?? ""));
+        arreterLeTour();
+        return NativeResponse.json({ stopped: true });
+      }
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
       if (url.pathname === "/api/voice/sessions")
@@ -220,6 +245,8 @@ afterEach(() => {
   mode = "intelligence";
   stored = [];
   tomberEnPanne = () => {};
+  arreterLeTour = () => {};
+  arrets = [];
 });
 afterAll(async () => {
   await settleReactWork();
@@ -327,6 +354,35 @@ test("un tour arrêté sans réponse n'a rien fini : la tête de la réponse et 
   expect((await view.findByTestId("transcript-stopped")).textContent).toBe(
     PANNE,
   );
+  await waitFor(() => expect(reponse()).not.toBe("working"));
+  await waitFor(() => expect(enTete()).not.toBe("working"));
+  expect(reponse()).toBe("idle");
+  expect(enTete()).toBe("idle");
+});
+
+test("un tour que la personne arrête n'a rien fini : la tête de la réponse et celle de l'en-tête reviennent au repos", async () => {
+  mode = "sse";
+  const { view, enTete, reponse } = ouvrir();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "Ouvre les délibérations.",
+  );
+  await user.click(view.getByRole("button", { name: "Envoyer le message" }));
+  await waitFor(() => expect(reponse()).toBe("thinking"));
+  expect(enTete()).toBe("thinking");
+
+  // La personne l'arrête après une étape : ce n'est pas une panne, mais il n'a rien fini.
+  await user.click(
+    await view.findByRole("button", { name: "Arrêter le collègue IA" }),
+  );
+  await waitFor(() => expect(arrets).toEqual([channel.threadId]));
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: "Arrêter le collègue IA" }),
+    ).toBeNull(),
+  );
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
   await waitFor(() => expect(reponse()).not.toBe("working"));
   await waitFor(() => expect(enTete()).not.toBe("working"));
   expect(reponse()).toBe("idle");

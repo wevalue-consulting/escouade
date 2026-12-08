@@ -20,6 +20,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -332,6 +333,44 @@ describe("l'accueil d'une conversation neuve", () => {
       view.getByRole("heading", { name: "Greffe", level: 1 }),
     ).toBeTruthy();
     expect(view.getAllByText(PROPRES[1]?.message ?? "")).toHaveLength(1);
+  });
+
+  test("la visite de départ faite ailleurs : ses amorces reviennent dans l'accueil", async () => {
+    preferences = { starterTourChannelId: "conversation-de-depart" };
+    const view = dessiner();
+    const section = await view.findByRole("region", {
+      name: "Pour commencer",
+    });
+    expect(
+      within(section)
+        .getAllByRole("button")
+        .map((bouton) => bouton.textContent),
+    ).toEqual(
+      [VISITE[0], VISITE[2], PROPRES[0], PROPRES[1]].map(
+        (one) => `${one?.title}${one?.message}`,
+      ),
+    );
+    expect(
+      view.queryByRole("region", { name: "Tâches de démarrage" }),
+    ).toBeNull();
+  });
+
+  test("deux clics de suite n'envoient qu'une amorce", async () => {
+    const view = dessiner();
+    const section = await view.findByRole("region", {
+      name: "Pour commencer",
+    });
+    const [premiere, seconde] = within(section).getAllByRole("button");
+    act(() => {
+      premiere?.click();
+      seconde?.click();
+    });
+    await waitFor(() => expect(creations).toHaveLength(1));
+    await settleReactWork();
+    expect(routes).toEqual([
+      expect.objectContaining({ text: PROPRES[0]?.message }),
+    ]);
+    expect(creations).toHaveLength(1);
   });
 
   test("sans amorce retenue pour lui, l'accueil s'arrête à sa présentation", async () => {

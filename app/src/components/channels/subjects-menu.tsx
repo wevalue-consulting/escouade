@@ -43,9 +43,10 @@ import { relativeTimeShort } from "@/lib/relative-time";
 /**
  * Escouade (#505, spec 15 §2) : les deux boutons de l'en-tête d'une conversation avec un collègue IA.
  *
- * **Nouveau sujet** mène à `/channel/new?agent=<id>`, l'accueil d'un nouveau sujet (sa présentation et
- * ses amorces, #540) : le premier envoi crée le sujet, qui devient le sujet en cours. Il n'est pas proposé pour un collègue IA supprimé, ou que la
- * personne ne peut plus utiliser (`offersNewSubject`). **Sujets** ouvre la liste de ses sujets.
+ * **Nouveau sujet** mène à `/channel/new?agent=<id>`, l'accueil d'un nouveau sujet (sa
+ * présentation et ses amorces, #540) : le premier envoi crée le sujet, qui devient le sujet en
+ * cours. Il n'est pas proposé pour un collègue IA supprimé, ou que la personne ne peut plus utiliser
+ * (`offersNewSubject`). **Sujets** ouvre la liste de ses sujets.
  */
 export function SubjectHeaderActions({
   agentId,

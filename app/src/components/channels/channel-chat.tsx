@@ -704,6 +704,12 @@ export function ChannelChat({
    * the next turn.
    */
   const [runError, setRunError] = useState<TurnFailure | null>(null);
+  /*
+   * Escouade (#540) : la personne a arrêté le tour (« Arrêter le collègue IA »). Ce n'est pas un
+   * échec (rien sous le fil), mais le collègue IA n'a rien fini : sa tête revient au repos. Remis à
+   * faux par le tour suivant, comme `runError`.
+   */
+  const [stoppedByPerson, setStoppedByPerson] = useState(false);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   useEffect(() => {
@@ -1343,6 +1349,7 @@ export function ChannelChat({
     );
 
     setRunError(null);
+    setStoppedByPerson(false);
     turnFailure.current = null;
     reportedReply.current = null;
     assistantMessagesBeforeRun.current = new Set(
@@ -1758,11 +1765,11 @@ export function ChannelChat({
    * Escouade (#540) : ce que la conversation dit de son tour, à l'en-tête (`onTurn`) et à la tête de
    * la réponse en cours, par le même calcul (`useConversationColleague`). Il lit la réponse de la
    * personne à sa question : il est au travail, comme le dit la ligne sous le fil. Un tour arrêté
-   * sans réponse (`runError`) n'a rien fini.
+   * sans réponse, sur une erreur (`runError`) ou par la personne (`stoppedByPerson`), n'a rien fini.
    */
   const colleagueWorking = turn.working || readingAnswer;
   const colleagueThinking = turn.thinking && !readingAnswer;
-  const colleagueStopped = runError !== null;
+  const colleagueStopped = runError !== null || stoppedByPerson;
   useEffect(() => {
     onTurn?.({
       channelId: channel.id,
@@ -1830,6 +1837,7 @@ export function ChannelChat({
     },
   });
   const stopTask = () => {
+    setStoppedByPerson(true);
     awaitingReply.current = false;
     stopEpoch.current++;
     copilotkit.stopAgent({ agent });
