@@ -10,7 +10,8 @@
  * - un fichier qui commence par la signature d'un fichier composite (un `.xls` renommé) n'est pas
  *   lu, même sa signature coupée entre deux morceaux ;
  * - Google Drive et Fichiers lisent un `.csv` typé `application/vnd.ms-excel`, et refusent un `.xls`
- *   renommé en `.csv`, comme Microsoft 365.
+ *   renommé en `.csv`, comme Microsoft 365 ; un `.csv` d'un autre type qui n'est pas du texte reste
+ *   refusé, sans téléchargement.
  *
  * Contre le faux Graph, sur les fichiers d'exemple du guide : `execution-budget.test.ts`.
  */
@@ -130,9 +131,24 @@ describe("readLines : le codage d'un fichier texte (#654)", () => {
     });
   });
 
+  test("un « € » (0x80), seul hors ASCII de son morceau, est hors ASCII : il décide du codage", async () => {
+    expect(
+      await lire([
+        [...ascii("Total;"), 0x80, ...ascii(";12\n")],
+        enWindows1252("é\n"),
+      ]),
+    ).toMatchObject({ text: "Total;€;12\né", encoding: "windows-1252" });
+  });
+
+  test("un fichier en UTF-8 qui finit sur un caractère tronqué garde son U+FFFD final, comme avant", async () => {
+    const lu = await lire(["été\n", [0x41, 0xc3]]);
+    expect(lu).toMatchObject({ kind: "lines", text: "été\nA\uFFFD" });
+    expect(lu).not.toHaveProperty("encoding");
+  });
+
   test("un fichier en UTF-8 reste en UTF-8 : un octet mal formé plus loin est remplacé, comme avant", async () => {
     const lu = await lire(["été\n", [0x41, 0xe9, 0x0a]]);
-    expect(lu).toMatchObject({ kind: "lines", text: "été\nA�" });
+    expect(lu).toMatchObject({ kind: "lines", text: "été\nA\uFFFD" });
     expect(lu).not.toHaveProperty("encoding");
   });
 
@@ -254,13 +270,38 @@ describe("Google Drive : un .csv typé classeur Excel ancien (#654)", () => {
     expect(result.text).not.toContain(DANS_LE_XLS);
     expect(calls).toHaveLength(2);
   });
+
+  test("un .csv d'un autre type, qui n'est pas du texte, reste refusé sans être téléchargé", async () => {
+    const calls = stubDrive(
+      { id: "c3", name: "export.csv", mimeType: "application/octet-stream" },
+      enWindows1252(EXPORT),
+    );
+    const result = await callGoogleDrive(connection, "read_file_content", {
+      fileId: "c3",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "is a application/octet-stream file, which this connector cannot read as text",
+    );
+    expect(calls).toHaveLength(1);
+  });
 });
 
 describe("Fichiers : un .csv typé classeur Excel ancien (#654)", () => {
   const CSV = "aaaaaaaa-6540-4654-8654-aaaaaaaaaaaa";
   const XLS = "aaaaaaaa-6541-4654-8654-aaaaaaaaaaaa";
+  const IMAGE = "aaaaaaaa-6542-4654-8654-aaaaaaaaaaaa";
   const fake = startFakeLaSuiteDrive({
     items: [
+      {
+        id: IMAGE,
+        title: "photo.csv",
+        type: "file",
+        content: enWindows1252(EXPORT),
+        mimetype: "image/png",
+        readers: ["alice"],
+        editors: ["alice"],
+      },
       {
         id: CSV,
         title: "export.csv",
@@ -314,5 +355,24 @@ describe("Fichiers : un .csv typé classeur Excel ancien (#654)", () => {
       "« export-renomme.csv » : il est dans un ancien format de Word ou d'Excel",
     );
     expect(result.text).not.toContain(DANS_LE_XLS);
+  });
+
+  test("un .csv d'un autre type, qui n'est pas du texte, reste refusé sans être téléchargé", async () => {
+    const before = fake.requests.length;
+    const result = await callFichiers(
+      alice(),
+      "read_file",
+      { fileId: IMAGE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "This is a image/png file, which this connector cannot read as text.",
+    );
+    expect(
+      fake.requests
+        .slice(before)
+        .filter((sent) => sent.path.startsWith("/media/")),
+    ).toEqual([]);
   });
 });

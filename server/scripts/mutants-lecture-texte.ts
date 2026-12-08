@@ -6,12 +6,15 @@
  * d'eux. Un mutant par garde, comme le demande l'issue :
  *  - le type : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte, dans les
  *    trois connecteurs, ni refusé comme un `.xls` ni comme un type qui n'est pas du texte ; un
- *    `.xls`, lui, reste refusé sur son nom, avant tout téléchargement ;
+ *    `.xls`, lui, reste refusé sur son nom, avant tout téléchargement, et un `.csv` d'un autre type
+ *    qui n'est pas du texte sur son type ;
  *  - le contenu : un classeur binaire (signature d'un fichier composite), même renommé en `.csv` et
- *    même sa signature coupée entre deux morceaux, n'est pas lu ;
+ *    même sa signature coupée entre deux morceaux, n'est pas lu, ni par le décodeur ni par
+ *    `readLines` ;
  *  - le codage : un fichier dont le premier caractère hors ASCII n'est pas de l'UTF-8 est lu en
- *    Windows-1252, même loin dans le fichier ; un caractère UTF-8 coupé entre deux morceaux ne le
- *    fait pas lire en Windows-1252 ; la note dit la conversion, après la note de coupe.
+ *    Windows-1252, même loin dans le fichier, même ce caractère en 0x80 (« € ») ; un caractère
+ *    UTF-8 coupé entre deux morceaux ne le fait pas lire en Windows-1252 ; un UTF-8 tronqué en fin
+ *    de fichier garde son U+FFFD ; la note dit la conversion, après la note de coupe.
  *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
@@ -145,6 +148,40 @@ const MUTANTS: Mutant[] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: '  return lines === "" ? WINDOWS_1252_NOTE : `${WINDOWS_1252_NOTE}\\n${lines}`;',
     suites: [BUDGET_SUITE, CODAGE_SUITE],
+  },
+  // Revue de la PR 741 : les deux gardes qui n'avaient pas leur mutant, et deux mutants faits à la
+  // main qui survivaient aux suites.
+  {
+    name: "un .csv de n'importe quel type passe pour un texte : il est téléchargé au lieu d'être refusé sur son type",
+    group: "type",
+    file: TEXT_LINES,
+    from: '    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? "")) &&',
+    to: "    true &&",
+    suites: [CODAGE_SUITE],
+  },
+  {
+    name: "readLines ne s'arrête pas sur la signature : la suite d'un .xls renommé est lue comme un texte",
+    group: "contenu",
+    file: TEXT_LINES,
+    from: '      if (decoder.legacyOffice) return { kind: "legacy-office" };\n',
+    to: "",
+    suites: [BUDGET_SUITE, CODAGE_SUITE],
+  },
+  {
+    name: "un « € » (0x80), seul hors ASCII de son morceau, passe pour de l'ASCII : il devient U+FFFD",
+    group: "codage",
+    file: TEXT_LINES,
+    from: "    if ((bytes[at] ?? 0) >= 0x80) return at;",
+    to: "    if ((bytes[at] ?? 0) > 0x80) return at;",
+    suites: [CODAGE_SUITE],
+  },
+  {
+    name: "la fin du corps ne vide pas le décodeur : le U+FFFD final d'un UTF-8 tronqué se perd",
+    group: "codage",
+    file: TEXT_LINES,
+    from: "    return decoder.decode(bytes, { stream: !done });",
+    to: "    return decoder.decode(bytes, { stream: true });",
+    suites: [CODAGE_SUITE],
   },
 ];
 
