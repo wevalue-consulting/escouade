@@ -23,8 +23,8 @@ import { t } from "@/lib/i18n";
 export function BotProfilePage({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
   const agent = useQuery(agentQueryOptions(agentId));
-  // Escouade (#530) : the Bot is drawn once its page's shape is known, so nothing moves under it.
-  const settled = useBotPageSettled(agentId, agent.data?.canManage === true);
+  const canManage = agent.data ? agent.data.canManage === true : undefined;
+  const settled = useBotPageSettled(agentId, canManage);
   const toRoster = () => void navigate({ to: "/bots" });
   return (
     <PageShell

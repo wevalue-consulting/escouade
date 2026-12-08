@@ -75,19 +75,21 @@ const NOTIFY_LABEL: Record<BotNotify, string> = {
  */
 export function useBotPageSettled(
   agentId: string,
-  canManage: boolean,
+  canManage: boolean | undefined,
 ): boolean {
   const lifecycle = useQuery(botLifecycleQueryOptions(agentId));
   const activity = useQuery(botActivityQueryOptions(agentId));
   const shared = useQuery({
     ...botSharedAppsQueryOptions(agentId),
-    enabled: canManage,
+    enabled: canManage === true,
   });
   const board = useNeedsYouBoardSettled(agentId);
   const settings = useBotSettingsRowsSettled();
   // Once drawn, the page stays: a failed read goes back to pending each time it is tried again.
+  // Le profil doit avoir répondu avant de mémoriser la forme de la page.
   return useSettledOnce(
-    !lifecycle.isPending &&
+    canManage !== undefined &&
+      !lifecycle.isPending &&
       !activity.isPending &&
       (!canManage || !shared.isPending) &&
       board &&

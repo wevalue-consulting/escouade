@@ -395,3 +395,64 @@ test("the Bot's page draws nothing under its title until its shape is known, the
   });
   expect(await view.findByText("Goals")).toBeTruthy();
 });
+
+for (const canManage of [true, false]) {
+  const gestion = canManage ? "avec gestion" : "en lecture seule";
+  test(`un profil retardé affiche les rubriques ensemble, ${gestion}`, async () => {
+    const id = "subventions";
+    const profil = deferred();
+    const applications = deferred();
+    let lecturesApplications = 0;
+    seedAll(id);
+    queryClient.removeQueries({ queryKey: sharedUseKeys.bot(id), exact: true });
+    global.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === `/api/agents/${id}`) return profil.promise;
+      if (url === `/api/approvals/shared-use/bot/${id}`) {
+        lecturesApplications++;
+        return applications.promise;
+      }
+      if (url.startsWith("/api/channels"))
+        return Response.json({ channels: [], nextCursor: null });
+      return Response.json({}, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const view = drawn(() => <BotProfilePage agentId={id} />);
+    expect(
+      await view.findByRole("heading", { name: "Bot", level: 1 }),
+    ).toBeTruthy();
+    await act(settleReactWork);
+    expect(view.queryByText("Goals")).toBeNull();
+    expect(lecturesApplications).toBe(0);
+
+    await act(async () => {
+      profil.answer(
+        Response.json({ agent: bot({ id, name: "Subventions", canManage }) }),
+      );
+    });
+    expect(
+      await view.findByRole("heading", { name: "Subventions", level: 1 }),
+    ).toBeTruthy();
+
+    if (canManage) {
+      await waitFor(() => expect(lecturesApplications).toBe(1));
+      expect(view.queryByRole("heading", { name: "For you" })).toBeNull();
+      expect(view.queryByText("Goals")).toBeNull();
+      await act(async () => {
+        applications.answer(
+          Response.json({
+            apps: [{ serverId: "archives", title: "Archives", covered: false }],
+            pending: [],
+          }),
+        );
+      });
+    }
+    expect(await view.findByText("Goals")).toBeTruthy();
+    expect(
+      Boolean(
+        view.queryByRole("button", { name: "Request approval for Archives" }),
+      ),
+    ).toBe(canManage);
+    if (!canManage) expect(lecturesApplications).toBe(0);
+  });
+}
