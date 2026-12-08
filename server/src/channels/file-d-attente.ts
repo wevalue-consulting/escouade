@@ -363,6 +363,53 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     };
   };
 
+  /**
+   * Rend à la file les messages d'une prise dont le tour n'a pas eu lieu, à leur place : leur heure
+   * d'arrivée ne change pas. `counted` : un essai du serveur de plus, pour qu'un tour qui échoue
+   * toujours ne soit pas relancé sans fin (`file-d-attente-serveur.ts`).
+   */
+  const giveBack = async (
+    thread: QueueThread,
+    messageId: string,
+    counted = false,
+  ): Promise<void> => {
+    const back = await database
+      .update(queuedMessages)
+      .set({
+        state: "pending",
+        messageId: null,
+        claimedAt: null,
+        ...(counted
+          ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
+          : {}),
+      })
+      .where(
+        and(
+          eq(queuedMessages.threadId, thread.threadId),
+          eq(queuedMessages.messageId, messageId),
+          eq(queuedMessages.state, "sent"),
+        ),
+      )
+      .returning({ id: queuedMessages.id });
+    if (back.length > 0) await announce(thread);
+  };
+
+  /** Efface les lignes d'une prise dont le message est parti. */
+  const drop = async (
+    thread: QueueThread,
+    messageId: string,
+  ): Promise<void> => {
+    await database
+      .delete(queuedMessages)
+      .where(
+        and(
+          eq(queuedMessages.threadId, thread.threadId),
+          eq(queuedMessages.messageId, messageId),
+          eq(queuedMessages.state, "sent"),
+        ),
+      );
+  };
+
   return {
     threadOf,
     working,
@@ -563,18 +610,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     ): Promise<void> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
-      const back = await database
-        .update(queuedMessages)
-        .set({ state: "pending", messageId: null, claimedAt: null })
-        .where(
-          and(
-            eq(queuedMessages.threadId, thread.threadId),
-            eq(queuedMessages.messageId, messageId),
-            eq(queuedMessages.state, "sent"),
-          ),
-        )
-        .returning({ id: queuedMessages.id });
-      if (back.length > 0) await announce(thread);
+      await giveBack(thread, messageId);
     },
 
     /**
@@ -588,16 +624,11 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     ): Promise<void> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
-      await database
-        .delete(queuedMessages)
-        .where(
-          and(
-            eq(queuedMessages.threadId, thread.threadId),
-            eq(queuedMessages.messageId, messageId),
-            eq(queuedMessages.state, "sent"),
-          ),
-        );
+      await drop(thread, messageId);
     },
+
+    giveBack,
+    drop,
   };
 }
 

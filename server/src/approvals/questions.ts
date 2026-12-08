@@ -74,7 +74,7 @@ export const questionContinuesInConversation = (question: PersonQuestion) =>
   (!question.sourceThreadId || question.sourceThreadId === question.threadId) &&
   (question.initiator === undefined || question.initiator.kind === "person");
 export const questionResponseMessage = (
-  question: PersonQuestion,
+  question: Pick<PersonQuestion, "question">,
   response: string,
   id: string,
 ) => ({

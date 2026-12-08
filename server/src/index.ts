@@ -84,6 +84,7 @@ import {
 } from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
 import { createQuestionAuthority } from "./approvals/question-authority";
+import { createApprovalQuestions } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
@@ -134,6 +135,13 @@ import {
   startChannelActivityListener,
 } from "./channels/events";
 import { createFileDAttente } from "./channels/file-d-attente";
+import {
+  answersFromQueue,
+  channelBotOf,
+  createFileServeur,
+  queueTurn,
+  SERVER_DRAIN_EVERY_MS,
+} from "./channels/file-d-attente-serveur";
 import {
   createGroupConversations,
   createGroupStore,
@@ -1765,11 +1773,12 @@ const modelChoices = createModelChoices({
  * tours du serveur et dans le store du runtime pour un run du navigateur ; la base garde l'état
  * « travaille » de chaque fil pour les autres réplicas et entre deux exécutions.
  */
+const runsInThisProcess = (threadId: string) =>
+  durableRunner.locks.blocks(threadId, "") ||
+  ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
 const fileDAttente = createFileDAttente({
   database,
-  running: (threadId) =>
-    durableRunner.locks.blocks(threadId, "") ||
-    ɵGLOBAL_STORE.peek(threadId)?.isRunning === true,
+  running: runsInThisProcess,
 });
 
 /*
@@ -2768,6 +2777,39 @@ const deliveryRouter = createDeliveryRouter({
 deliveryNotifications = (scope, input) => deliveryRouter.notify(scope, input);
 
 /*
+ * Escouade (#427) : les messages écrits pendant un tour que personne n'a pris partent 30 secondes
+ * après la fin du tour, en un seul tour de la personne, par la porte d'admission des tours sans
+ * navigateur, comme un message arrivé par la messagerie ci-dessus. Voir file-d-attente-serveur.ts.
+ */
+const queueQuestions = createApprovalQuestions(
+  database,
+  authoriseQuestion,
+  config.services,
+);
+const fileServeur = createFileServeur({
+  database,
+  file: fileDAttente,
+  running: runsInThisProcess,
+  agentOf: channelBotOf(database),
+  ...answersFromQueue(queueQuestions),
+  runTurn: queueTurn({
+    channels: channelStore,
+    actorFor,
+    runner: approvalContinuationRunner,
+  }),
+});
+const queueSweep = repeatAfterEach(async () => {
+  await fileServeur.pass().catch((error) =>
+    console.error(
+      JSON.stringify({
+        type: "queue-sweep-failed",
+        error: error instanceof Error ? error.name : "UnknownError",
+      }),
+    ),
+  );
+}, SERVER_DRAIN_EVERY_MS);
+
+/*
  * Started work: an item a check-in raised, started by the person, runs as a task in a conversation
  * of its own with the item's Bot, as the person's own turn through the approval continuation runner,
  * so every send or change meets the approval gate. See tasks/runner.ts.
@@ -3508,6 +3550,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     approvalResumeReaper.stop();
     personResponseSweep.stop();
     groupSweep.stop();
+    queueSweep.stop();
     groupTurnReaper.stop();
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();
