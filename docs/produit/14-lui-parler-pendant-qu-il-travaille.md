@@ -158,6 +158,12 @@ Non-objectifs :
   (`person-response-sweep.ts:62`) et compte la tentative dès qu'il la prend
   (`server/src/work/queue.ts:307`, `:331`). Le tour en cours tient le verrou : la tentative échoue,
   et la réponse ne serait jamais remise.
+- Vérifié (#426) : la réponse n'est pas perdue. Depuis #410, un refus du verrou la rend sans
+  compter de tentative, avec une attente qui double (`BUSY_RETRY`, environ neuf minutes en tout),
+  et elle est reprise une fois la conversation libre. Le test
+  `server/tests/reponse-pendant-un-tour.test.ts` le montre pendant le tour d'un onglet et pendant
+  une tâche du serveur. Une conversation encore occupée au bout des attentes : la personne lit
+  qu'il faut renvoyer sa réponse, rien n'est perdu en silence.
 
 ### Les validations
 
@@ -373,6 +379,8 @@ Non-objectifs :
 - D'abord un test : une réponse donnée pendant un autre tour est-elle perdue ?
 - Si oui, elle attend la fin du tour en cours sans compter de tentative, comme un relais. Une fois la
   file de l'issue 3 en place, elle peut y passer.
+- Fait (#426) : le test dit qu'elle n'est pas perdue (« Les questions du collègue IA », plus haut).
+  Rien n'est à corriger.
 
 ### 8. Le guide
 
