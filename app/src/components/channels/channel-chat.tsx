@@ -1164,7 +1164,7 @@ export function ChannelChat({
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
   const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
 
-  const report = (text: string, agentId: string | null) => {
+  const report = (text: string, agentId: string | null, queued = false) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toISOString();
@@ -1176,6 +1176,7 @@ export function ChannelChat({
       at,
       channelId: channel.id,
       text: trimmed,
+      ...(queued ? { queued } : {}),
     });
   };
   const reportRef = useRef(report);
@@ -1235,6 +1236,11 @@ export function ChannelChat({
      * Tout le reste du chemin est le même que pour un message envoyé.
      */
     again = false,
+    /**
+     * Escouade (#505) : pris dans la file du serveur. Sa mise en attente a fait de ce sujet le sujet
+     * en cours, quand la personne l'a écrit ; son envoi, plus tard, ne le refait pas (`report`).
+     */
+    queued = false,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1383,7 +1389,7 @@ export function ChannelChat({
           role: "user",
         },
       );
-      report(trimmed || describeAttachments(attachments), null);
+      report(trimmed || describeAttachments(attachments), null, queued);
     }
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
@@ -1541,13 +1547,15 @@ export function ChannelChat({
     attachments: Attachment[] = [],
     /** The message to send for `text`, when it is more than the words: an answer to a question. */
     sent?: Message,
+    /** Escouade (#505) : pris dans la file du serveur (`deliver`). */
+    queued = false,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
-    return takeTurn(() => deliver(trimmed, attachments, sent));
+    return takeTurn(() => deliver(trimmed, attachments, sent, false, queued));
   };
 
   /**
@@ -1725,7 +1733,12 @@ export function ChannelChat({
     id: string;
     heard: number;
   } | null>(null);
-  const answerTo = async (text: string, asked = question) => {
+  const answerTo = async (
+    text: string,
+    asked = question,
+    /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
+    queued = false,
+  ) => {
     if (!asked) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
@@ -1737,7 +1750,7 @@ export function ChannelChat({
       inConversation: idle,
     });
     if (continueHere) {
-      await say(text, [], sent);
+      await say(text, [], sent, queued);
       return;
     }
     setAnswered({ id: sent.id, heard });
@@ -2054,8 +2067,14 @@ export function ChannelChat({
                   draft.commandIds.length === 0
                     ? await waitingQuestion()
                     : undefined;
+                /*
+                 * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
+                 * mise en attente a posé le sujet en cours quand la personne l'a écrit : son envoi ne
+                 * le reprend pas, même si elle a écrit ailleurs depuis, dans un autre onglet.
+                 */
+                const queued = draft.messageId !== undefined;
                 if (asked) {
-                  await answerTo(draft.text, asked);
+                  await answerTo(draft.text, asked, queued);
                   return;
                 }
                 /*
@@ -2076,6 +2095,7 @@ export function ChannelChat({
                         ),
                       }
                     : undefined,
+                  queued,
                 );
               }}
               /**

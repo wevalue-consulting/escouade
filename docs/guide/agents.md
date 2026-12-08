@@ -1066,7 +1066,13 @@ collègue IA écrit de lui-même (une tâche programmée, un relais, une relance
 vous écrivez dans la conversation d'une tâche confiée ou dans un groupe. Tant que vous n'avez écrit
 dans aucun sujet, ou si le vôtre a été supprimé, le sujet en cours est le plus récent avec ce
 collègue IA, hors tâches confiées ; un sujet épinglé n'y passe pas avant. Une relance du collègue IA
-qui ne vise aucune conversation arrive dans le sujet en cours.
+qui ne vise aucune conversation arrive dans le sujet en cours. Le sujet en cours est le vôtre : avec
+un collègue IA partagé, celui d'une autre personne n'est jamais le vôtre, et sa relance n'y arrive
+pas.
+
+Un message écrit pendant que le collègue IA répond attend la fin de sa réponse. Il fait de son sujet
+le sujet en cours quand vous l'écrivez, pas quand il part. Si, entre-temps, vous écrivez dans un
+autre sujet, depuis un autre onglet, c'est cet autre sujet qui reste le sujet en cours.
 
 **Écrire à <Nom>** sur la page du collègue IA, le bouton du dernier écran de la première connexion et
 les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent une page blanche
@@ -1080,10 +1086,13 @@ texte qu'il confie ; un message tapé sur la page d'accueil aussi.
   qui devient le sujet en cours. Le bouton du panneau du collègue IA s'appelle aussi **Nouveau
   sujet**.
 - **Sujets** ouvre la liste de vos sujets avec ce collègue IA, du plus récent au plus ancien, les
-  épinglés à leur place : titre, date et point des non-lus. Le sujet en cours porte « Sujet en
-  cours », la conversation d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu
-  **…** de sa ligne le renomme ou le supprime. Le bouton porte un point quand un autre sujet que
-  celui à l'écran a un message non lu, parmi les 50 plus récents.
+  épinglés à leur place : titre, date et point des non-lus. Un sujet qui n'a encore aucun message
+  s'appelle « Sujet sans message ». Le sujet en cours porte « Sujet en cours », la conversation
+  d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu **…** de sa ligne le
+  renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
+  message non lu, parmi les 50 plus récents. Un sujet que vous ouvrez est lu, que vous l'ayez ouvert
+  depuis **Sujets** ou depuis la barre de gauche, et une réponse que vous lisez à l'écran aussi :
+  son point s'éteint tout de suite, sans recharger la page.
 
 Pour un collègue IA supprimé, ou que vous ne pouvez plus utiliser, **Écrire à <Nom>** ouvre votre
 dernier sujet avec lui, à lire seulement, et **Nouveau sujet** n'est pas proposé. Si le serveur ne
@@ -1119,7 +1128,9 @@ base répond de nouveau.
 ### Supprimer une conversation
 
 **Disponible.** Une conversation supprimée disparaît de votre liste et de celle des autres membres.
-Pour un sujet, le bouton s'appelle **Supprimer le sujet…** ; ce qui suit vaut pareil.
+Pour un sujet, le bouton s'appelle **Supprimer le sujet…**, et la boîte qui demande confirmation dit
+que le sujet disparaît de vos sujets, avec ses messages : personne d'autre que vous n'y participe. Ce
+qui suit vaut pareil.
 Les fils de ses sous-agents et de ses consultations sont supprimés avec elle : ceux des
 sous-agents, à qui le collègue IA a confié une partie de la tâche, et ceux des collègues qu'il a
 consultés. Ils ne sont plus lisibles par personne, même par leur adresse. Dans une conversation à

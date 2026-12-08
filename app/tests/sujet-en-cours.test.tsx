@@ -42,6 +42,7 @@ import {
 } from "@/lib/channels/sujet";
 import {
   type ChannelActivityEvent,
+  followSubjects,
   subjectListAfter,
 } from "@/lib/channels/use-channel-events";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
@@ -536,8 +537,9 @@ describe("l'en-tête d'un sujet", () => {
       ),
     ).toEqual(["s1", "s2", "s3"]);
     expect(rowOf(body, "s2").textContent).not.toContain("Current topic");
-    expect(rowOf(body, "s3").textContent).toContain("Assigned task");
-    expect(rowOf(body, "s1").textContent).not.toContain("Assigned task");
+    // « Tâche confiée » se dit « Delegated task » partout (`bot-profile/activity.tsx`).
+    expect(rowOf(body, "s3").textContent).toContain("Delegated task");
+    expect(rowOf(body, "s1").textContent).not.toContain("Delegated task");
     // Le sujet à l'écran est dit comme tel.
     expect(
       within(rowOf(body, "s2")).getByRole("link").getAttribute("aria-current"),
@@ -596,9 +598,15 @@ describe("l'en-tête d'un sujet", () => {
     await view.user.click(
       await view.findByRole("menuitem", { name: "Delete topic…" }),
     );
+    const dialog = await view.findByRole("dialog");
     expect(
-      await view.findByRole("heading", { name: "Delete Budget 2027?" }),
+      within(dialog).getByRole("heading", { name: "Delete Budget 2027?" }),
     ).toBeTruthy();
+    // Un sujet n'a qu'une personne : la boîte ne parle pas des participants.
+    expect(dialog.textContent).toContain(
+      "It disappears from your topics, with its messages.",
+    );
+    expect(dialog.textContent).not.toContain("everyone");
     expect(requests).not.toContain("DELETE /api/channels/s1");
     await view.user.click(view.getByRole("button", { name: "Delete" }));
 
@@ -642,6 +650,32 @@ describe("l'en-tête d'un sujet", () => {
       view.getByRole("menuitem", { name: "Rename conversation…" }),
     ).toBeTruthy();
     expect(view.queryByRole("menuitem", { name: "Delete topic…" })).toBeNull();
+  });
+
+  test("a topic with no message yet is said so in the list, not with the button's New topic", async () => {
+    servingSubjects(
+      [
+        subject("s4", {
+          lastMessage: null,
+          lastMessageAgentId: null,
+          lastMessageAt: null,
+        }),
+      ],
+      "s4",
+    );
+    const view = openHeader("s2");
+    await view.user.click(await topicsButton(view));
+    const body = view.container.ownerDocument.body;
+
+    await waitFor(() =>
+      expect(rowOf(body, "s4").textContent).toContain("Topic with no messages"),
+    );
+    expect(rowOf(body, "s4").textContent).not.toContain("New topic");
+    expect(
+      within(rowOf(body, "s4")).getByRole("button", {
+        name: "Actions for Topic with no messages",
+      }),
+    ).toBeTruthy();
   });
 
   test("with no topic yet, the list says so", async () => {
@@ -735,23 +769,35 @@ describe("les mots d'un sujet", () => {
     );
   }
 
-  test("the Bot panel says This topic and Delete topic… for a topic", async () => {
+  test("the Bot panel says This topic and Delete topic… for a topic, and its dialog speaks of no one else", async () => {
     const view = drawActions(true);
     expect(
       await view.findByRole("heading", { name: "This topic" }),
     ).toBeTruthy();
-    expect(view.getByRole("button", { name: "Delete topic…" })).toBeTruthy();
     expect(view.queryByText("This conversation")).toBeNull();
+
+    await userEvent
+      .setup({ document })
+      .click(view.getByRole("button", { name: "Delete topic…" }));
+    const dialog = await view.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "It disappears from your topics, with its messages.",
+    );
+    expect(dialog.textContent).not.toContain("everyone");
   });
 
-  test("the Bot panel keeps This conversation for a group or an assigned task", async () => {
+  test("the Bot panel keeps This conversation for a group or an assigned task, and its dialog its participants", async () => {
     const view = drawActions();
     expect(
       await view.findByRole("heading", { name: "This conversation" }),
     ).toBeTruthy();
-    expect(
-      view.getByRole("button", { name: "Delete conversation…" }),
-    ).toBeTruthy();
+
+    await userEvent
+      .setup({ document })
+      .click(view.getByRole("button", { name: "Delete conversation…" }));
+    expect((await view.findByRole("dialog")).textContent).toContain(
+      "It disappears for everyone in the conversation.",
+    );
   });
 
   /** Une demande en attente, comme `GET /api/approvals` la rend. */
@@ -967,4 +1013,36 @@ describe("la liste des sujets suit les évènements", () => {
       subjectListAfter(undefined, event("s1"), undefined, "expenses"),
     ).toBeUndefined();
   });
+
+  test.each([
+    ["a new name", { summary: "Budget 2028" }, true],
+    ["a person's first words", { opening: "Where is the budget?" }, true],
+    ["an ordinary message", {}, false],
+  ] as const)(
+    "%s makes the header of that conversation read its title again: %p",
+    (_label, over, reread) => {
+      const client = freshClient();
+      for (const id of ["s1", "s2"])
+        client.setQueryData(channelKeys.detail(id), {
+          id,
+          name: "Expenses",
+          agentIds: ["expenses"],
+          threadId: `thread-${id}`,
+          active: true,
+          lastMessageAt: null,
+          title: "Budget 2027",
+        });
+      client.setQueryData(channelKeys.subjects("expenses"), cache(SUBJECTS));
+
+      followSubjects(client, event("s1", over));
+
+      expect(
+        client.getQueryState(channelKeys.detail("s1"))?.isInvalidated,
+      ).toBe(reread);
+      // Seulement la conversation renommée.
+      expect(
+        client.getQueryState(channelKeys.detail("s2"))?.isInvalidated,
+      ).toBe(false);
+    },
+  );
 });

@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { noticeChannelEvent } from "@/lib/notifications/reply-notice";
@@ -334,6 +334,33 @@ export function subjectListAfter(
     : data;
 }
 
+/**
+ * Escouade (#505) : ce qu'un évènement fait aux écrans d'un sujet, une fois la barre patchée.
+ *
+ * Les listes de sujets ouvertes suivent les mêmes évènements ({@link subjectListAfter}). Un nom, ou
+ * des premiers mots, change le titre que l'en-tête de la conversation écrit après le nom du collègue
+ * IA : sa lecture par id est relue, et seulement elle.
+ */
+export function followSubjects(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  const roster = queryClient.getQueryData<ChannelCache>(channelKeys.list());
+  for (const [key, data] of queryClient.getQueriesData<ChannelCache>({
+    queryKey: channelKeys.subjectLists(),
+  })) {
+    const fate = subjectListAfter(data, activity, roster, key[3]);
+    if (fate === "refetch")
+      void queryClient.invalidateQueries({ queryKey: key, exact: true });
+    else if (fate !== data) queryClient.setQueryData(key, fate);
+  }
+  if (activity.summary !== undefined || activity.opening !== undefined)
+    void queryClient.invalidateQueries({
+      queryKey: channelKeys.detail(activity.channelId),
+      exact: true,
+    });
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -419,27 +446,7 @@ export function useChannelEvents() {
           },
         );
 
-        // Escouade (#505) : les listes de sujets ouvertes suivent les mêmes évènements.
-        const roster = queryClient.getQueryData<ChannelCache>(
-          channelKeys.list(),
-        );
-        for (const [key, data] of queryClient.getQueriesData<ChannelCache>({
-          queryKey: channelKeys.subjectLists(),
-        })) {
-          const fate = subjectListAfter(data, activity, roster, key[3]);
-          if (fate === "refetch")
-            void queryClient.invalidateQueries({ queryKey: key, exact: true });
-          else if (fate !== data) queryClient.setQueryData(key, fate);
-        }
-        /*
-         * Escouade (#505) : un nom, ou des premiers mots, change le titre que l'en-tête de la
-         * conversation écrit après le nom du collègue IA. Sa lecture par id est relue.
-         */
-        if (activity.summary !== undefined || activity.opening !== undefined)
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.detail(activity.channelId),
-            exact: true,
-          });
+        followSubjects(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {

@@ -73,12 +73,15 @@ export function SubjectHeaderActions({
   );
 }
 
-/** Ce que la liste écrit d'un sujet : son nom, ses premiers mots, ou qu'il est neuf. */
+/**
+ * Ce que la liste écrit d'un sujet : son nom, ses premiers mots, ou qu'il n'a encore aucun message.
+ * Pas « Nouveau sujet », le mot du bouton qui en ouvre un.
+ */
 function subjectTitle(subject: ChannelSummary): string {
   return (
     subject.summary?.trim() ||
     untitledLine(subject) ||
-    t("Nouveau sujet", "New topic")
+    t("Sujet sans message", "Topic with no messages")
   );
 }
 
@@ -222,6 +225,7 @@ export function SubjectsMenu({
           if (!next) setDeleting(null);
         }}
         open={deleting !== null}
+        subject={deleting ? isSubject(deleting) : false}
       />
     </>
   );
@@ -282,7 +286,7 @@ function SubjectRow({
               <span>{t("Sujet en cours", "Current topic")}</span>
             ) : null}
             {subject.task ? (
-              <span>{t("Tâche confiée", "Assigned task")}</span>
+              <span>{t("Tâche confiée", "Delegated task")}</span>
             ) : null}
           </span>
         ) : null}

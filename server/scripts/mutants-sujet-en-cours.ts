@@ -3,16 +3,20 @@
 /**
  * Mutants du sujet en cours avec un collègue IA (#505, spec 15 §1 et §2) : le pointeur ne se pose
  * que par un message de la personne dans un sujet, ou par un sujet qu'elle crée, à l'heure du
- * serveur, et seul un message plus récent le déplace ; jamais sur une tâche confiée ni sur un groupe ;
- * un sujet supprimé est ignoré ; sans pointeur, le sujet le plus récent, sans que l'épingle passe
- * devant ; l'adresse et `direct()` lisent la même fonction ; la liste des sujets se lit par récence,
- * sans les groupes.
+ * serveur, et seul un message plus récent le déplace ; un message mis en attente le pose quand il est
+ * écrit, pas quand l'onglet l'envoie ; jamais sur une tâche confiée, un groupe, ni la conversation
+ * d'une autre personne ; un sujet supprimé est ignoré ; sans pointeur, le sujet le plus récent, sans
+ * que l'épingle passe devant ; l'adresse et `direct()` lisent la même fonction ; la liste des sujets
+ * se lit par récence, sans les groupes.
  *
  * Côté application : l'adresse se remplace par le sujet en cours, relu sur le serveur, ou par une
  * page blanche pour ce collègue IA ; « Écrire à », la fin de la première connexion et les cartes de
  * l'accueil y mènent ; Nouveau sujet n'est proposé que pour un collègue IA actif et lisible ; le point
- * de Sujets ne compte pas le sujet à l'écran ; « Pour ce sujet », « Ce sujet » et le refus d'un sujet
- * ne valent que dans un sujet, pas dans un groupe ni dans la conversation d'une tâche confiée.
+ * de Sujets ne compte pas le sujet à l'écran, et s'éteint quand un sujet ouvert est lu, où qu'il ait
+ * été ouvert ; un nom donné fait relire l'en-tête ; « Pour ce sujet », « Ce sujet » et le refus d'un
+ * sujet ne valent que dans un sujet, pas dans un groupe ni dans la conversation d'une tâche confiée,
+ * jusque dans l'écran de la conversation (`$channelId.tsx`) ; supprimer un sujet ne parle pas de
+ * participants.
  *
  *   bun server/scripts/mutants-sujet-en-cours.ts         # depuis la racine
  *   bun server/scripts/mutants-sujet-en-cours.ts 1 4     # seulement ces numéros
@@ -33,6 +37,7 @@ const APP_ACCUEIL = "app/tests/onboarding-route.test.tsx";
 const APP_ACTIVITE = "app/tests/bot-activity-empty.test.tsx";
 const APP_REFUS = "app/tests/channel-failed-run-restore.test.tsx";
 const APP_BARRE = "app/tests/channel-pagination.test.tsx";
+const APP_ECRAN = "app/tests/sujet-en-cours-ecran.test.tsx";
 const NEEDS_DATABASE = new Set([BASE]);
 
 // Les fichiers mutés.
@@ -53,6 +58,9 @@ const PANNEAU = "app/src/components/channels/conversation-actions.tsx";
 const CHAT = "app/src/components/channels/channel-chat.tsx";
 const BARRE = "app/src/components/app-sidebar/app-sidebar.tsx";
 const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
+const MUTATIONS = "app/src/lib/channels/mutations.ts";
+const LU = "app/src/lib/channels/mark-read.ts";
+const ECRAN = "app/src/routes/_authed/_app/channel/$channelId.tsx";
 
 const MUTANTS: Mutant[] = [
   // Le pointeur ne se pose que par un geste de la personne.
@@ -60,17 +68,41 @@ const MUTANTS: Mutant[] = [
     name: "une réponse du collègue IA rapportée par le navigateur déplace le sujet en cours",
     group: "geste de la personne",
     file: ROUTES,
-    from: '    if (parsed.value.agentId === null)\n      await markSubject(context, channelId, "channel-activity");',
-    to: '    await markSubject(context, channelId, "channel-activity");',
+    from: '    if (parsed.value.agentId === null && !sentFromQueue(body))\n      await markSubject(context, channelId, "channel-activity");',
+    to: '    if (!sentFromQueue(body))\n      await markSubject(context, channelId, "channel-activity");',
     suites: [ROUTES_SANS_BASE, BASE],
   },
   {
     name: "un message de la personne ne pose pas le sujet en cours",
     group: "geste de la personne",
     file: ROUTES,
-    from: '    if (parsed.value.agentId === null)\n      await markSubject(context, channelId, "channel-activity");',
+    from: '    if (parsed.value.agentId === null && !sentFromQueue(body))\n      await markSubject(context, channelId, "channel-activity");',
     to: "",
     suites: [ROUTES_SANS_BASE, BASE],
+  },
+  {
+    name: "un message pris dans la file reprend le sujet en cours quand l'onglet l'envoie",
+    group: "geste de la personne",
+    file: ROUTES,
+    from: "    if (parsed.value.agentId === null && !sentFromQueue(body))",
+    to: "    if (parsed.value.agentId === null)",
+    suites: [ROUTES_SANS_BASE, BASE],
+  },
+  {
+    name: "l'onglet rapporte un message pris dans la file comme écrit à l'instant",
+    group: "geste de la personne",
+    file: CHAT,
+    from: "                const queued = draft.messageId !== undefined;",
+    to: "                const queued = false;",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "le rapport d'un message pris dans la file ne le dit pas au serveur",
+    group: "geste de la personne",
+    file: MUTATIONS,
+    from: "          ...(variables.queued ? { queued: true } : {}),\n",
+    to: "",
+    suites: [APP_ECRAN],
   },
   {
     name: "créer un sujet ne le pose pas",
@@ -156,6 +188,14 @@ const MUTANTS: Mutant[] = [
     file: SUJET,
     from: "    .select({ agentId: channelAgents.agentId })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n        eq(channelMemberships.userId, userId),\n      ),",
     to: "    .select({ agentId: channelAgents.agentId })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n      ),",
+    suites: [BASE],
+  },
+  {
+    name: "l'adresse, direct() et une relance rendent la conversation d'une autre personne",
+    group: "un sujet",
+    file: SUJET,
+    from: "    .select({ id: channels.id })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n        eq(channelMemberships.userId, userId),\n      ),",
+    to: "    .select({ id: channels.id })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n      ),",
     suites: [BASE],
   },
   // Un sujet supprimé est ignoré.
@@ -248,6 +288,14 @@ const MUTANTS: Mutant[] = [
     from: "        task: first.task,",
     to: "        task: false,",
     suites: [BASE],
+  },
+  {
+    name: "la lecture d'une conversation ne rend pas le titre du sujet",
+    group: "liste",
+    file: ROUTES,
+    from: "    ...(channel.title !== undefined ? { title: channel.title } : {}),\n",
+    to: "",
+    suites: [ROUTES_SANS_BASE],
   },
 
   /*
@@ -389,6 +437,56 @@ const MUTANTS: Mutant[] = [
     to: '  return "refetch";',
     suites: [APP_SUJET],
   },
+  {
+    name: "un nom donné ne fait pas relire l'en-tête de la conversation",
+    group: "en-tête",
+    file: EVENEMENTS,
+    from: "  if (activity.summary !== undefined || activity.opening !== undefined)\n    void queryClient.invalidateQueries({",
+    to: "  if (false)\n    void queryClient.invalidateQueries({",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "un sujet encore vide s'écrit « Nouveau sujet » dans la liste, comme le bouton",
+    group: "en-tête",
+    file: MENU,
+    from: '    t("Sujet sans message", "Topic with no messages")',
+    to: '    t("Nouveau sujet", "New topic")',
+    suites: [APP_SUJET],
+  },
+  {
+    name: "supprimer un sujet depuis la liste parle de tous les participants",
+    group: "en-tête",
+    file: MENU,
+    from: "        subject={deleting ? isSubject(deleting) : false}",
+    to: "        subject={false}",
+    suites: [APP_SUJET],
+  },
+
+  // Un sujet ouvert est marqué lu, où qu'il ait été ouvert, et le point de Sujets s'éteint.
+  {
+    name: "la lecture d'un sujet laisse son point allumé dans la liste des sujets",
+    group: "lu",
+    file: MUTATIONS,
+    from: "      queryClient.setQueriesData(\n        { queryKey: channelKeys.subjectLists() },\n        markRead,\n      );",
+    to: "",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "un sujet ouvert depuis Sujets, hors des pages de la barre, n'est jamais marqué lu",
+    group: "lu",
+    file: LU,
+    from: "    unseenIn(roster.data, channelId) || unseenIn(subjects.data, channelId);",
+    to: "    unseenIn(roster.data, channelId);",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "l'écran d'un sujet ne lit pas la liste des sujets pour le marquer lu",
+    group: "lu",
+    file: ECRAN,
+    from: "    channel.data?.agentIds.length === 1 ? agentId : undefined,\n  );",
+    to: "    undefined,\n  );",
+    suites: [APP_ECRAN],
+  },
 
   // Les mots d'un sujet, et seulement d'un sujet.
   {
@@ -429,6 +527,30 @@ const MUTANTS: Mutant[] = [
     file: SUJET_APP,
     from: "export const SujetContext = createContext(false);",
     to: "export const SujetContext = createContext(true);",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "l'écran de la conversation d'une tâche confiée dit « Pour ce sujet »",
+    group: "mots",
+    file: ECRAN,
+    from: "    <SujetContext.Provider value={subject}>",
+    to: "    <SujetContext.Provider value={true}>",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "le panneau d'un sujet ouvert dit « Cette conversation »",
+    group: "mots",
+    file: ECRAN,
+    from: "                    subject={subject}\n",
+    to: "                    subject={false}\n",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "supprimer un sujet depuis le panneau parle de tous les participants",
+    group: "mots",
+    file: PANNEAU,
+    from: "        open={confirming}\n        subject={subject}",
+    to: "        open={confirming}\n        subject={false}",
     suites: [APP_SUJET],
   },
   {

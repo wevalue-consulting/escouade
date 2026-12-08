@@ -1540,6 +1540,16 @@ export function parseActivityInput(
   };
 }
 
+/**
+ * Escouade (#505) : le message rapporté a été mis en attente pendant un tour, puis envoyé par l'onglet
+ * à la fin du tour. Seul `true` le dit ; toute autre valeur est un message envoyé tout de suite.
+ */
+function sentFromQueue(body: unknown): boolean {
+  return (
+    isChannelInputObject(body) && (body as { queued?: unknown }).queued === true
+  );
+}
+
 export function createChannelRoutes(
   store: ChannelStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
@@ -1770,9 +1780,8 @@ export function createChannelRoutes(
   });
 
   routes.post("/:channelId/activity", requireUser, async (context) => {
-    const parsed = parseActivityInput(
-      await context.req.json().catch(() => null),
-    );
+    const body: unknown = await context.req.json().catch(() => null);
+    const parsed = parseActivityInput(body);
     if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
     // A whitespace channel id would reach the store and answer 500 on some backends instead of
     // a 400 for a malformed call.
@@ -1790,8 +1799,13 @@ export function createChannelRoutes(
      * Escouade (#505) : un message de la personne, que son navigateur rapporte. Le sujet devient son
      * sujet en cours, à l'heure du serveur : `at` vient du navigateur et n'y entre pas. Une réponse du
      * collègue IA ne le déplace pas.
+     *
+     * Un message mis en attente pendant un tour (`queued`), que l'onglet envoie quand le tour finit,
+     * ne le déplace pas non plus : sa mise en attente l'a posé, quand la personne l'a écrit. Sans
+     * quoi, avec deux onglets, le sujet en cours reviendrait au premier après un message écrit dans
+     * le second. Une file vidée par le serveur, onglet fermé, ne passe pas par ici.
      */
-    if (parsed.value.agentId === null)
+    if (parsed.value.agentId === null && !sentFromQueue(body))
       await markSubject(context, channelId, "channel-activity");
     return context.body(null, 204);
   });

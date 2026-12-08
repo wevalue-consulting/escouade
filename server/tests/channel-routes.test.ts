@@ -405,6 +405,48 @@ describe("le sujet en cours", () => {
     expect(marked).toEqual([["user-1", "channel-7"]]);
   });
 
+  test("un message mis en attente, que l'onglet envoie à la fin du tour, ne le reprend pas", async () => {
+    const { app, marked } = subjectApp();
+    const at = new Date().toISOString();
+    // Sa mise en attente l'a posé, quand la personne l'a écrit (`file-d-attente.test.ts`).
+    expect(
+      (
+        await app.request(
+          "/channel-7/activity",
+          post({ text: "Et la facture ?", agentId: null, at, queued: true }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(marked).toEqual([]);
+    // Seul `true` le dit : une autre valeur est un message envoyé tout de suite.
+    expect(
+      (
+        await app.request(
+          "/channel-8/activity",
+          post({ text: "Bonjour", agentId: null, at, queued: "true" }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(marked).toEqual([["user-1", "channel-8"]]);
+  });
+
+  test("la lecture d'une conversation dit le titre du sujet, pour son en-tête", async () => {
+    const { app } = subjectApp({
+      async get(_receivedActor, id) {
+        return {
+          ...channel({ id, agentIds: ["agent-1"] }),
+          title: "Courrier de décembre",
+          task: false,
+        };
+      },
+    });
+    const body = (await json(await app.request("/channel-3"))) as {
+      channel: { title?: string | null; task?: boolean };
+    };
+    expect(body.channel.title).toBe("Courrier de décembre");
+    expect(body.channel.task).toBe(false);
+  });
+
   test("un message refusé ne le pose pas", async () => {
     const { app, marked } = subjectApp({
       async recordActivity() {

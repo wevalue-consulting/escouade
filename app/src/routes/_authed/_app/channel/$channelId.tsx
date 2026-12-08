@@ -80,7 +80,11 @@ function RouteComponent() {
     profile.data !== undefined && !profile.isError,
   );
 
-  useMarkOpenChannelRead(channelId);
+  // Escouade (#505) : lue aussi dans la liste des sujets de ce collègue IA, celle de Sujets.
+  useMarkOpenChannelRead(
+    channelId,
+    channel.data?.agentIds.length === 1 ? agentId : undefined,
+  );
 
   // Browser activity may auto-open the screen once per run unless this run was dismissed.
   const autoWatch = useAutoWatchScreen({

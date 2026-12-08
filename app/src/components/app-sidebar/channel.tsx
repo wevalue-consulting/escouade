@@ -195,6 +195,7 @@ export const Channel = memo(function Channel({
         name={name}
         onOpenChange={setConfirming}
         open={!readOnly && confirming}
+        subject={subject}
       />
     </>
   );

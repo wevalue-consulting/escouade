@@ -102,12 +102,16 @@ async function createUser(): Promise<AgentActor> {
   return { id, role: "user" };
 }
 
-async function createAgent(owner: AgentActor, name = "Albertine") {
+async function createAgent(
+  owner: AgentActor,
+  name = "Albertine",
+  visibility: "private" | "public" = "private",
+) {
   const profile = await profileStore.create(owner, {
     name,
     title: "Courrier",
     roleDescription: "Répond au courrier.",
-    visibility: "private",
+    visibility,
   });
   createdAgentIds.push(profile.id);
   return profile.id;
@@ -164,6 +168,25 @@ async function personWrites(
       text: "Où en est le courrier ?",
       agentId: null,
       at: at.toISOString(),
+    }),
+  });
+  expect(response.status).toBe(204);
+}
+
+/**
+ * Un message mis en attente pendant un tour, que l'onglet envoie quand le tour finit : son navigateur
+ * le rapporte avec `queued`.
+ */
+async function tabSendsQueued(owner: AgentActor, channelId: string) {
+  signedIn = owner;
+  const response = await app.request(`/api/channels/${channelId}/activity`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      text: "Et la facture ?",
+      agentId: null,
+      at: new Date().toISOString(),
+      queued: true,
     }),
   });
   expect(response.status).toBe(204);
@@ -285,6 +308,31 @@ describe("le pointeur se pose par un geste de la personne dans un sujet", () => 
     expect(await address(owner, agentId)).toBe(current.id);
   });
 
+  test("un message mis en attente dans un onglet ne reprend pas le pointeur quand il part : il l'a posé quand la personne l'a écrit", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const first = await personCreates(owner, [agentId]);
+    const second = await personCreates(owner, [agentId]);
+
+    // Onglet 1, pendant un tour : le message part en file, et sa mise en attente pose le pointeur
+    // (la route de la file appelle `markCurrentSubject`, `file-d-attente.test.ts`).
+    expect(await markCurrentSubject(database, owner.id, first.id)).toBe(true);
+    // Onglet 2 : la personne écrit dans un autre sujet.
+    await personWrites(owner, second.id);
+    expect((await pointerOf(owner, agentId))?.channelId).toBe(second.id);
+
+    // Le tour de l'onglet 1 finit : il prend la file et envoie le message.
+    await tabSendsQueued(owner, first.id);
+
+    const [row] = await database
+      .select({ lastMessage: channels.lastMessage })
+      .from(channels)
+      .where(eq(channels.id, first.id));
+    expect(row?.lastMessage).toBe("Et la facture ?");
+    expect((await pointerOf(owner, agentId))?.channelId).toBe(second.id);
+    expect(await sameAnswer(owner, agentId)).toBe(second.id);
+  });
+
   test("seul un message plus récent le déplace", async () => {
     const owner = await createUser();
     const agentId = await createAgent(owner);
@@ -347,6 +395,53 @@ describe("seulement sur un sujet", () => {
       false,
     );
     expect(await pointerOf(stranger, agentId)).toBeUndefined();
+  });
+});
+
+describe("jamais la conversation d'une autre personne", () => {
+  test("avec un collègue IA public : l'adresse, direct() et une relance de l'une ne rendent jamais le sujet de l'autre", async () => {
+    const maya = await createUser();
+    const sam = await createUser();
+    const agentId = await createAgent(maya, "Albertine", "public");
+    const mayas = await personCreates(maya, [agentId]);
+    await personWrites(maya, mayas.id);
+
+    // Sam n'a aucun sujet avec ce collègue IA : rien, pas celui de Maya.
+    expect(await address(sam, agentId)).toBeNull();
+    expect(await currentSubject(database, sam.id, agentId)).toBeNull();
+
+    // Sa relance arrive dans un sujet neuf, à lui.
+    const thread = await followUp(sam, agentId);
+    expect(thread).not.toBe(mayas.threadId);
+    const [mapped] = await database
+      .select({
+        channelId: channelThreads.channelId,
+        userId: channelThreads.userId,
+      })
+      .from(channelThreads)
+      .where(eq(channelThreads.threadId, thread));
+    expect(mapped?.userId).toBe(sam.id);
+    expect(mapped?.channelId).not.toBe(mayas.id);
+    const sams = mapped?.channelId as string;
+    expect(await sameAnswer(sam, agentId)).toBe(sams);
+
+    // Le sujet de Maya, plus récent, ne passe pas devant celui de Sam, et l'inverse non plus.
+    await personWrites(maya, mayas.id);
+    expect(await sameAnswer(sam, agentId)).toBe(sams);
+    expect(await sameAnswer(maya, agentId)).toBe(mayas.id);
+  });
+
+  test("un sujet plus ancien de la personne passe avant un plus récent d'une autre, sans pointeur", async () => {
+    const maya = await createUser();
+    const sam = await createUser();
+    const agentId = await createAgent(maya, "Albertine", "public");
+    const sams = await serverMade(sam, [agentId]);
+    const mayas = await serverMade(maya, [agentId]);
+    await serverWrites(maya, mayas.id, agentId);
+
+    expect(await pointerOf(sam, agentId)).toBeUndefined();
+    expect(await sameAnswer(sam, agentId)).toBe(sams.id);
+    expect(await followUp(sam, agentId)).toBe(sams.threadId);
   });
 });
 

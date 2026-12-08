@@ -100,6 +100,7 @@ export function ConversationActions({
         name={name}
         onOpenChange={setConfirming}
         open={confirming}
+        subject={subject}
       />
     </section>
   );

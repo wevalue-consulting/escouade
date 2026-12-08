@@ -57,6 +57,12 @@ export function recordChannelActivityMutationOptions() {
       text: string;
       agentId: string | null;
       at: string;
+      /**
+       * Escouade (#505) : un message écrit pendant un tour, mis en attente sur le serveur, et que cet
+       * onglet envoie à la fin du tour. Il a fait de son sujet le sujet en cours quand la personne
+       * l'a écrit : le serveur ne le refait pas à l'envoi.
+       */
+      queued?: boolean;
     }) => {
       /* Still fire-and-forget: `tryClient` does not throw, and the result is not read. */
       await tryClient(`/api/channels/${variables.channelId}/activity`, {
@@ -65,6 +71,7 @@ export function recordChannelActivityMutationOptions() {
           agentId: variables.agentId,
           at: variables.at,
           text: variables.text,
+          ...(variables.queued ? { queued: true } : {}),
         },
       });
     },
@@ -151,6 +158,10 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * itself, and a roster refetch here would race the socket's own patches for nothing. The Bots
  * badge counts unread on the server, so once the mark lands its count is asked for again rather
  * than left lit until its next poll.
+ *
+ * Escouade (#505) : les listes de sujets aussi. Un marquage n'envoie aucun évènement par la
+ * WebSocket, et la liste de **Sujets** reste montée d'un sujet à l'autre du même collègue IA : sans
+ * ce patch, son point et le « Non lu » de la ligne restaient allumés pour un sujet déjà lu.
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -167,31 +178,33 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
     onMutate: (channelId) => {
       const now = new Date().toISOString();
-      queryClient.setQueryData(
-        channelKeys.list(),
-        (data: InfiniteData<ChannelPage> | undefined) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              channels: page.channels.map((row) =>
-                row.id === channelId
-                  ? {
-                      ...row,
-                      /*
-                       * The later of now and the row's own lastMessageAt: lastMessageAt comes from
-                       * another clock, and a marker stamped "now" by a clock running behind it
-                       * would leave the row still reading as unseen — and the dot still lit.
-                       */
-                      lastReadAt:
-                        row.lastMessageAt && row.lastMessageAt > now
-                          ? row.lastMessageAt
-                          : now,
-                    }
-                  : row,
-              ),
-            })),
-          },
+      const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
+        data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            channels: page.channels.map((row) =>
+              row.id === channelId
+                ? {
+                    ...row,
+                    /*
+                     * The later of now and the row's own lastMessageAt: lastMessageAt comes from
+                     * another clock, and a marker stamped "now" by a clock running behind it
+                     * would leave the row still reading as unseen — and the dot still lit.
+                     */
+                    lastReadAt:
+                      row.lastMessageAt && row.lastMessageAt > now
+                        ? row.lastMessageAt
+                        : now,
+                  }
+                : row,
+            ),
+          })),
+        };
+      queryClient.setQueryData(channelKeys.list(), markRead);
+      queryClient.setQueriesData(
+        { queryKey: channelKeys.subjectLists() },
+        markRead,
       );
     },
   });

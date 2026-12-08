@@ -49,6 +49,8 @@ en dur.
 | conversation | conversation : tout échange avec un ou plusieurs collègues IA. La conversation de la personne avec un collègue IA seul est un **sujet** (ligne suivante) ; un groupe, la conversation d'une tâche confiée et une consultation restent des conversations | chat, fil |
 | topic (a person's conversation with one Bot, not an assigned task's) | sujet : « Ce sujet », « Supprimer le sujet… », « Pour ce sujet », « ce sujet est trop long pour le modèle. Commencez un nouveau sujet » (spec 15, #505) | conversation pour un sujet ; fil, discussion, thème |
 | New topic / Topics / Current topic | Nouveau sujet / Sujets / Sujet en cours : le bouton qui ouvre une page blanche avec ce collègue IA, la liste de ses sujets, et celui où la personne a écrit en dernier | Nouvelle conversation pour un sujet |
+| Topic with no messages | Sujet sans message : dans **Sujets**, un sujet qui n'a ni nom ni message. Jamais « Nouveau sujet », le mot du bouton | Nouveau sujet pour un sujet existant |
+| Delegated task | Tâche confiée : une tâche confiée à un collègue IA, et la conversation où il la fait. Le même mot dans l'activité du collègue IA et dans **Sujets** ; en anglais, toujours « Delegated task » | tâche assignée ; Assigned task en anglais |
 | channel | canal, canaux | |
 | Settings | Paramètres | Réglages |
 | Sign in / Sign out / Sign up | Se connecter / Se déconnecter / Créer un compte ; bouton « S'identifier avec ProConnect » | |
