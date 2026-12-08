@@ -13,6 +13,7 @@ import {
   auditChangeWords as auditChangeWordsIn,
   auditEventWords as auditEventWordsIn,
   auditRoutingReasonWords as auditRoutingReasonWordsIn,
+  auditRowActionWords as auditRowActionWordsIn,
   auditTypeWords as auditTypeWordsIn,
   dataWords as dataWordsIn,
 } from "@openbot/shared/audit-words";
@@ -47,6 +48,17 @@ export function auditActionWords(action: string): string {
   return auditActionWordsIn(action, locale());
 }
 
+/**
+ * Ce qu'une ligne a fait, par son action, ou undefined quand elle se lit par son type (#573). Voir
+ * `auditRowActionWords`.
+ */
+export function auditRowActionWords(
+  action: string,
+  eventType: string,
+): string | undefined {
+  return auditRowActionWordsIn(action, eventType, locale());
+}
+
 /** Ce qu'une ligne de configuration a modifié, ou undefined. Voir `auditChangeWords`. */
 export function auditChangeWords(
   payload: Record<string, unknown>,
@@ -54,9 +66,12 @@ export function auditChangeWords(
   return auditChangeWordsIn(payload, locale());
 }
 
-/** Un événement du registre en mots : la colonne Action. Voir `auditEventWords`. */
-export function auditEventWords(eventType: string): string {
-  return auditEventWordsIn(eventType, locale());
+/**
+ * Un événement du registre en mots : la colonne Action. `storedName` faux, dans Activité, un type
+ * ancien se dit « Autre action » sans son code exact. Voir `auditEventWords`.
+ */
+export function auditEventWords(eventType: string, storedName = true): string {
+  return auditEventWordsIn(eventType, locale(), storedName);
 }
 
 /** Un type d'événement comme le nomme un filtre. Voir `auditTypeWords`. */

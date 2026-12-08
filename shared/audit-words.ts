@@ -276,6 +276,20 @@ export function auditActionWords(
   action: string,
   language: AuditLanguage = "en",
 ): string {
+  return (
+    namedActionWords(action, language) ??
+    humanise(action.replace(/^(computer|host)_/, ""))
+  );
+}
+
+/**
+ * Escouade (#573) : les mots d'une action, sans le repli de `auditActionWords` : undefined pour un
+ * nom qui n'est ni dans `AUDIT_ACTION_WORDS`, ni l'outil ou le compte d'une application.
+ */
+function namedActionWords(
+  action: string,
+  language: AuditLanguage,
+): string | undefined {
   const known = [
     action,
     action.replace(/^host\//, "host_"),
@@ -288,13 +302,31 @@ export function auditActionWords(
   const slash = action.indexOf("/");
   const app = action.slice(0, slash);
   const tool = action.slice(slash + 1);
-  if (slash <= 0 || !tool)
-    return humanise(action.replace(/^(computer|host)_/, ""));
+  if (slash <= 0 || !tool) return undefined;
   // An app's own action keeps the name the app gives it, in both languages (spec 11, non-objectifs).
   if (tool !== "*") return appToolName(app, tool, language).label;
   return language === "fr"
     ? `Utiliser ${connectorName(app)}`
     : `Use ${connectorName(app)}`;
+}
+
+/**
+ * Escouade (#573) : ce qu'une ligne a fait, par l'action qu'elle enregistre, ou undefined quand elle
+ * se lit par son type. C'est le cas en français d'une ligne d'un type que le registre ne connaît
+ * plus, dont l'action n'a pas de mots non plus (`legacy_save_file`) : la ligne dit « Autre action »
+ * (`auditEventWords`), pas le nom de son action découpé en mots anglais. L'outil d'une application
+ * garde le nom qu'elle lui donne, une action connue ses mots, et l'anglais ne change pas.
+ */
+export function auditRowActionWords(
+  action: string,
+  eventType: string,
+  language: AuditLanguage = "en",
+): string | undefined {
+  const words = namedActionWords(action, language);
+  if (words !== undefined) return words;
+  if (language === "fr" && !Object.hasOwn(AUDIT_EVENT_WORDS, eventType))
+    return undefined;
+  return auditActionWords(action, language);
 }
 
 /**
@@ -421,17 +453,25 @@ function recordedWords(table: Readonly<Record<string, string>>, type: string) {
   return Object.hasOwn(table, type) ? table[type] : undefined;
 }
 
-/** Le français précise le code exact des types anciens. L'anglais garde leurs mots historiques. */
+/**
+ * Un événement en mots. Un type que le registre ne connaît plus se dit en français « Autre action » ;
+ * l'administration (`storedName`) y ajoute son code exact, qui le rapproche de l'export CSV, et
+ * Activité, page de chacun, le laisse (#573). L'anglais garde ses mots historiques dans les deux.
+ */
 export function auditEventWords(
   eventType: string,
   language: AuditLanguage = "en",
+  storedName = true,
 ): string {
   const words = recordedWords(
     language === "fr" ? AUDIT_EVENT_WORDS_FR : AUDIT_EVENT_WORDS,
     eventType,
   );
   if (words !== undefined) return words;
-  if (language === "fr") return `Autre action (type enregistré : ${eventType})`;
+  if (language === "fr")
+    return storedName
+      ? `Autre action (type enregistré : ${eventType})`
+      : "Autre action";
   return humanise(
     eventType
       .replace(/^mcp\./, "app.")

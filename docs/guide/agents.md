@@ -1484,9 +1484,12 @@ Sous une décision, le registre explique le choix du collègue IA (« Nommé par
 demande »). Le rapport d'activité qu'un collègue IA affiche dans une conversation dit ce qui a été
 refusé avec les mêmes mots. L'export CSV garde les noms enregistrés (`computer.action_allowed`,
 `computer_write_file`), la recherche trouve encore une ligne par eux, et ils s'affichent au survol
-de l'action, sauf dans l'édition personnelle. Pour un ancien type inconnu, la colonne **Action**
-affiche une mention en français suivie du nom enregistré. Ce nom permet de retrouver la ligne
-dans l'export.
+de l'action, sauf dans l'édition personnelle. Une ligne d'un ancien type que le registre ne
+connaît plus, et dont l'action n'a pas de libellé non plus, se lit « Autre action ». Dans
+**Administration**, section **Registre**, la mention est suivie du type enregistré : « Autre action
+(type enregistré : …) ». Ce type permet de retrouver la ligne par la recherche et dans l'export ;
+dans **Paramètres**, section **Activité**, elle est seule, sans code interne. L'outil d'une
+application garde le nom que l'application lui donne.
 
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé

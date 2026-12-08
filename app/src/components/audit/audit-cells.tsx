@@ -20,10 +20,10 @@ import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
 import {
   appToolsWords,
-  auditActionWords,
   auditChangeWords,
   auditEventWords,
   auditRoutingReasonWords,
+  auditRowActionWords,
   dataWords,
 } from "@/lib/i18n/audit-words";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
@@ -222,6 +222,10 @@ export function whatName(event: AuditEvent): string {
  *
  * `storedNames` is false on the personal edition's Activity, where an app given by its one press
  * was nobody's approval (see {@link givenWithoutAsking}).
+ *
+ * Escouade (#573) : en français, une ligne d'un type que le registre ne connaît plus, dont l'action
+ * n'a pas de mots non plus, se lit par son type : « Autre action », suivi de ce type exact dans
+ * Administration, seul dans Activité.
  */
 export function whatText(event: AuditEvent, storedNames = true): string {
   if (!storedNames && givenWithoutAsking(event))
@@ -230,12 +234,15 @@ export function whatText(event: AuditEvent, storedNames = true): string {
       "Let a Bot use an app",
     );
   const action = actionOf(event);
-  if (action) return auditActionWords(action);
+  const words = action
+    ? auditRowActionWords(action, event.eventType)
+    : undefined;
+  if (words !== undefined) return words;
   const change =
     event.eventType === "configuration.changed"
       ? auditChangeWords(event.payload ?? {})
       : undefined;
-  return change ?? auditEventWords(event.eventType);
+  return change ?? auditEventWords(event.eventType, storedNames);
 }
 
 type Element = { role?: string; name?: string } | string | undefined;

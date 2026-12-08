@@ -28,10 +28,14 @@ import {
   type ChipFilters,
   chipText,
 } from "@/components/audit/audit-filters";
-import { AuditPage } from "@/components/manage/audit-page";
+import {
+  AuditPage,
+  withoutOpenBotWorking,
+} from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { locale, setLocale } from "@/lib/i18n";
+import { pluginKeys } from "@/lib/plugins/queries";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -101,8 +105,20 @@ const SEARCH = row(
   "parallel/web_search",
 );
 
+/*
+ * Escouade (#573) : trois lignes d'un type que le registre ne connaît plus. La première n'enregistre
+ * aucune action, la deuxième une action interne qui n'a pas de mots non plus, la troisième l'outil
+ * d'une application, qui garde le nom que l'application lui donne.
+ */
 const ANCIEN = row("e10", 50, "agent.Legacy_Action.v1", "agent", {});
-const ROWS = [OPEN, SAVE, TEAM_LEAD, ROUTED, SEARCH, ANCIEN];
+const ANCIEN_ACTION = row("e11", 49, "agent.Legacy_Action.v1", "agent", {
+  action: "legacy_save_file",
+});
+const ANCIEN_OUTIL = row("e12", 48, "agent.Legacy_Action.v1", "agent", {
+  action: "gmail/send_email",
+});
+const ANCIENS = [ANCIEN, ANCIEN_ACTION, ANCIEN_OUTIL];
+const ROWS = [OPEN, SAVE, TEAM_LEAD, ROUTED, SEARCH, ...ANCIENS];
 
 const WORDS = [
   "Ouvrir une page",
@@ -110,8 +126,18 @@ const WORDS = [
   "Faire d'un collègue IA un chef d'équipe",
   "Choisir un collègue IA pour un message",
   "Rechercher sur le web",
-  "Autre action (type enregistré : agent.Legacy_Action.v1)",
 ];
+
+/** L'administration donne le type exact d'une ligne ancienne, pour la retrouver dans l'export. */
+const WORDS_ADMIN = [
+  ...WORDS,
+  "Autre action (type enregistré : agent.Legacy_Action.v1)",
+  "Autre action (type enregistré : agent.Legacy_Action.v1)",
+  "Send email",
+];
+
+/** Activité, page de chacun, ne montre aucun code interne. */
+const WORDS_ACTIVITE = [...WORDS, "Autre action", "Autre action", "Send email"];
 
 const STORED = [
   "computer_navigate",
@@ -120,11 +146,30 @@ const STORED = [
   "channel.routed",
   "parallel/web_search",
   "agent.Legacy_Action.v1",
+  "legacy_save_file",
+  "gmail/send_email",
 ];
 
-test("chaque ligne dit en français ce qu'elle a fait, sur les deux pages", () => {
-  expect(ROWS.map((event) => whatText(event))).toEqual(WORDS);
-  expect(ROWS.map((event) => whatText(event, false))).toEqual(WORDS);
+test("chaque ligne dit en français ce qu'elle a fait, l'administration avec le type exact d'une ligne ancienne", () => {
+  expect(ROWS.map((event) => whatText(event))).toEqual(WORDS_ADMIN);
+});
+
+test("Activité dit « Autre action » pour une ligne ancienne, sans son code interne", () => {
+  expect(ROWS.map((event) => whatText(event, false))).toEqual(WORDS_ACTIVITE);
+});
+
+test("en anglais, une ligne ancienne garde ses mots historiques dans les deux éditions", () => {
+  setLocale("en");
+  try {
+    for (const storedNames of [true, false])
+      expect(ANCIENS.map((event) => whatText(event, storedNames))).toEqual([
+        "Bot legacy action v1",
+        "Legacy save file",
+        "Send email",
+      ]);
+  } finally {
+    setLocale("fr");
+  }
 });
 
 test("la raison d'un choix de collègue IA est en français, apostrophe droite comprise", () => {
@@ -182,6 +227,10 @@ test("la recherche trouve une ligne par ses mots comme par son nom enregistré",
   expect(text).toContain("enregistrer un fichier");
   expect(text).toContain("computer_write_file");
   expect(searchTextOf(ROUTED, () => "")).toContain("channel.routed");
+  // Une ligne ancienne se retrouve par son type exact comme par son action enregistrée.
+  const ancienne = searchTextOf(ANCIEN_ACTION, () => "");
+  expect(ancienne).toContain("agent.legacy_action.v1");
+  expect(ancienne).toContain("legacy_save_file");
 });
 
 test("un filtre par type nomme ses lignes en français", () => {
@@ -209,7 +258,11 @@ test("un filtre par type nomme ses lignes en français", () => {
   );
 });
 
-test("Administration lit la colonne Action en français, et garde le nom enregistré au survol", async () => {
+/**
+ * La page du registre, dans l'édition d'équipe (Administration) ou personnelle (Activité), avec
+ * `rows` comme réponse du serveur. Activité demande ses lignes sans le travail d'OpenBot lui-même.
+ */
+async function drawn(edition: "team" | "personal", rows: AuditEvent[]) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -217,10 +270,19 @@ test("Administration lit la colonne Action en français, et garde le nom enregis
   });
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    localEvaluation: false,
-    edition: "team",
+    localEvaluation: edition === "personal",
+    edition,
   });
-  seedAuditPage(queryClient, "", { events: ROWS });
+  seedAuditPage(
+    queryClient,
+    edition === "personal" ? withoutOpenBotWorking("") : "",
+    { events: rows },
+  );
+  queryClient.setQueryData(pluginKeys.page(), {
+    catalogue: [],
+    servers: [],
+    skills: [],
+  });
   queryClient.setQueryData(agentKeys.list(false), [
     { id: "personal-assistant", name: "Assistant général" },
   ]);
@@ -238,10 +300,17 @@ test("Administration lit la colonne Action en français, et garde le nom enregis
     [...view.container.querySelectorAll("tbody tr")].map(
       (tr) => tr.querySelector("[data-column=what] > div") as HTMLElement,
     );
-  await waitFor(() => expect(whats()).toHaveLength(ROWS.length));
-  expect(whats().map((line) => line.textContent)).toEqual(WORDS);
-  expect(whats().map((line) => line.getAttribute("title"))).toEqual(STORED);
-  const table = view.container.querySelector("tbody")?.textContent ?? "";
+  await waitFor(() => expect(whats()).toHaveLength(rows.length));
+  return {
+    whats: whats(),
+    table: view.container.querySelector("tbody")?.textContent ?? "",
+  };
+}
+
+test("Administration lit la colonne Action en français, et garde le nom enregistré au survol", async () => {
+  const { whats, table } = await drawn("team", ROWS);
+  expect(whats.map((line) => line.textContent)).toEqual(WORDS_ADMIN);
+  expect(whats.map((line) => line.getAttribute("title"))).toEqual(STORED);
   expect(table).toContain("Nommé par la personne qui demande");
   for (const english of [
     "Open a page",
@@ -250,8 +319,32 @@ test("Administration lit la colonne Action en français, et garde le nom enregis
     "Choose a Bot for a message",
     "named by the person asking",
     "Search the web",
+    "Legacy save file",
+    "Bot legacy action v1",
   ])
     expect(table).not.toContain(english);
+});
+
+test("Activité lit « Autre action » pour une ligne ancienne, sans code interne ni survol", async () => {
+  const { whats, table } = await drawn("personal", ANCIENS);
+  expect(whats.map((line) => line.textContent)).toEqual([
+    "Autre action",
+    "Autre action",
+    "Send email",
+  ]);
+  expect(whats.map((line) => line.getAttribute("title"))).toEqual([
+    null,
+    null,
+    null,
+  ]);
+  for (const code of [
+    "agent.Legacy_Action.v1",
+    "type enregistré",
+    "legacy_save_file",
+    "Legacy save file",
+    "Bot legacy action v1",
+  ])
+    expect(table).not.toContain(code);
 });
 
 test("une ancienne adresse du registre conserve les codes inconnus dans les deux filtres", () => {

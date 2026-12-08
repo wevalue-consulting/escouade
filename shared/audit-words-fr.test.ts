@@ -12,6 +12,7 @@ import {
   auditChangeWords,
   auditEventWords,
   auditRoutingReasonWords,
+  auditRowActionWords,
   auditTypeWords,
   DATA_FUNCTION_WORDS,
   dataWords,
@@ -85,6 +86,36 @@ describe("les mots du registre en français", () => {
       expect(nommer(code, "en")).toBe("Bot legacy action v1");
       expect(nommer(code)).toBe("Bot legacy action v1");
     }
+  });
+
+  test("Activité dit « Autre action » d'un type ancien, sans son code interne", () => {
+    const code = "agent.Legacy_Action.v1";
+    expect(auditEventWords(code, "fr", false)).toBe("Autre action");
+    expect(auditEventWords(code, "en", false)).toBe("Bot legacy action v1");
+    // Un type connu se dit de même dans les deux éditions.
+    expect(auditEventWords("channel.routed", "fr", false)).toBe(
+      "Choisir un collègue IA pour un message",
+    );
+  });
+
+  test("une action sans mots sur une ligne d'un type ancien se lit en français par ce type", () => {
+    const code = "agent.Legacy_Action.v1";
+    expect(auditRowActionWords("legacy_save_file", code, "fr")).toBe(undefined);
+    // L'outil d'une application garde son nom, une action connue ses mots.
+    expect(auditRowActionWords("gmail/send_email", code, "fr")).toBe(
+      "Send email",
+    );
+    expect(auditRowActionWords("gmail/*", code, "fr")).toBe("Utiliser Gmail");
+    expect(auditRowActionWords("computer_write_file", code, "fr")).toBe(
+      "Enregistrer un fichier",
+    );
+    // L'anglais garde ses mots historiques.
+    expect(auditRowActionWords("legacy_save_file", code, "en")).toBe(
+      "Legacy save file",
+    );
+    expect(auditRowActionWords("legacy_save_file", code)).toBe(
+      "Legacy save file",
+    );
   });
 
   test("le français suit le glossaire", () => {
