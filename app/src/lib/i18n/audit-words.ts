@@ -2,14 +2,25 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import {
+  AUDIT_EFFECT_WORDS,
+  AUDIT_INTENT_WORDS,
+  type AuditEffect,
+  type AuditIntent,
+} from "@openbot/shared/audit-filters";
+import {
   appToolsWords as appToolsWordsIn,
   auditActionWords as auditActionWordsIn,
   auditChangeWords as auditChangeWordsIn,
   auditEventWords as auditEventWordsIn,
   auditRoutingReasonWords as auditRoutingReasonWordsIn,
+  auditRowActionWords as auditRowActionWordsIn,
   auditTypeWords as auditTypeWordsIn,
   dataWords as dataWordsIn,
 } from "@openbot/shared/audit-words";
+import {
+  AUDIT_EFFECT_WORDS_FR,
+  AUDIT_INTENT_WORDS_FR,
+} from "@openbot/shared/audit-words-fr";
 import { locale } from "./index";
 
 /**
@@ -22,9 +33,30 @@ import { locale } from "./index";
  * français après l'avoir importée lit le français.
  */
 
+export function auditIntentWords(intent: AuditIntent): string {
+  const words = locale() === "fr" ? AUDIT_INTENT_WORDS_FR : AUDIT_INTENT_WORDS;
+  return Object.hasOwn(words, intent) ? words[intent] : intent;
+}
+
+export function auditEffectWords(effect: AuditEffect): string {
+  const words = locale() === "fr" ? AUDIT_EFFECT_WORDS_FR : AUDIT_EFFECT_WORDS;
+  return Object.hasOwn(words, effect) ? words[effect] : effect;
+}
+
 /** Ce qu'une ligne a fait, par l'action qu'elle enregistre. Voir `auditActionWords`. */
 export function auditActionWords(action: string): string {
   return auditActionWordsIn(action, locale());
+}
+
+/**
+ * Ce qu'une ligne a fait, par son action, ou undefined quand elle se lit par son type (#573). Voir
+ * `auditRowActionWords`.
+ */
+export function auditRowActionWords(
+  action: string,
+  eventType: string,
+): string | undefined {
+  return auditRowActionWordsIn(action, eventType, locale());
 }
 
 /** Ce qu'une ligne de configuration a modifié, ou undefined. Voir `auditChangeWords`. */
@@ -34,9 +66,12 @@ export function auditChangeWords(
   return auditChangeWordsIn(payload, locale());
 }
 
-/** Un événement du registre en mots : la colonne Action. Voir `auditEventWords`. */
-export function auditEventWords(eventType: string): string {
-  return auditEventWordsIn(eventType, locale());
+/**
+ * Un événement du registre en mots : la colonne Action. `storedName` faux, dans Activité, un type
+ * ancien se dit « Autre action » sans son code exact. Voir `auditEventWords`.
+ */
+export function auditEventWords(eventType: string, storedName = true): string {
+  return auditEventWordsIn(eventType, locale(), storedName);
 }
 
 /** Un type d'événement comme le nomme un filtre. Voir `auditTypeWords`. */

@@ -96,10 +96,10 @@ est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appe
 
 ## La carte d'un envoi reconnu
 
-Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée que la
-porte des validations reconnaît (`recognizedSend`, `policy.ts` : envoyer, partager, publier, ou un
-identifiant) suit sa carte, qui demande à chaque fois par défaut (#177). Deux règles valent pour
-elle :
+Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée, ou par
+l'ordinateur des collègues IA (#482), que la porte des validations reconnaît (`recognizedSend`,
+`policy.ts` : envoyer, partager, publier, ou un identifiant) suit sa carte, qui demande à chaque
+fois par défaut (#177). Trois règles valent pour elle :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
@@ -111,17 +111,73 @@ elle :
   porte et sa carte (`gateCandidate` : outil, portée, application d'un courtier, adresse du serveur,
   marque « destructive », compte) : une écriture que la porte jugerait comme un identifiant, par
   exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : une clé comme
-  `passengers` ou `max_tokens` fait aussi refuser l'envoi. Le registre garde une ligne `mcp.call_rejected`
-  avec `refusal: "secret_hidden_on_card"`, jamais la valeur.
+  `passengers` ou `max_tokens` fait aussi refuser l'envoi, et un texte ordinaire qui a la forme d'un
+  secret aussi : « Le secret : on part vendredi » et « Mon token : demain » (l'espace avant les
+  deux-points, en français, n'y change rien), ou « the bearer of good news ». Le collègue IA peut
+  reformuler. Le registre garde une ligne `mcp.call_rejected` avec
+  `refusal: "secret_hidden_on_card"`, jamais la valeur.
+  - **Par l'ordinateur des collègues IA, de même** (#482). La porte reconnaît un envoi à une touche
+    qui envoie (`pressesSend`, `policy.ts` : Ctrl+Entrée ou Cmd+Entrée, Entrée dans une zone de
+    message, de réponse ou de commentaire, `computer_type` avec `submit` compris) et un identifiant
+    tapé. La carte montre l'appel du modèle (`continuation.args`), texte tapé compris : s'il en
+    masquait une partie, l'action est refusée avant la porte (`govern`, `computer/gateway.ts`),
+    quelle que soit la règle, sur le même candidat que la porte (`gateCandidate` : outil, page,
+    champ visé, appel), et rien n'est tapé. Un identifiant tapé qui cache un secret est refusé de la
+    même façon, comme le veut la décision pour cette catégorie, alors que sa carte n'aurait rien tapé
+    en clair : un identifiant tapé sur un site est toujours confié à la personne (`TYPED_CREDENTIAL`,
+    `hand_off`), et sa carte n'offre que « Fait » et « Refuser ». Le refus remplace cette carte par
+    une réponse au collègue IA, qui dit à la personne de le faire elle-même. Le registre garde une
+    ligne `computer.action_refused` avec `refusal: "secret_hidden_on_card"` et la raison donnée au
+    collègue IA : la touche, le champ et la page, comme pour toute action de l'ordinateur, jamais le
+    texte tapé. « Ce qui se passerait » lit ce code comme pour une application connectée, et la
+    colonne « Décision » du registre dit ce refus dans les mots de la personne, pour l'ordinateur comme
+    pour une application connectée (`outcomeForPerson`, `shared/approval-outcomes.ts`).
+  - **Reste ouvert.** Ce refus ne voit que le texte que porte l'appel qui envoie :
+    - après une frappe à part (`computer_type` sans `submit`), une touche seule (`computer_key`,
+      Entrée ou Ctrl+Entrée) ou un clic sur un bouton « Envoyer » (`computer_click`) ne porte pas le
+      texte déjà dans le champ. La carte de ce geste ne le montre pas, et ce refus ne le voit pas ;
+    - sans conversation, quand le navigateur envoie l'action par la route directe de l'ordinateur
+      (`/api/computers/:botId/type`) faute de conversation à joindre, la porte ne reçoit pas l'appel
+      du modèle mais l'action seule, sans le texte ni `submit`. `pressesSend` ne reconnaît alors pas
+      la frappe comme un envoi, et ce refus non plus.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
-  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`) ; il garde vingt champs et
-  quatre niveaux au plus. Slack et Teams gardent leur limite (`shownWholeInChat`) : une carte
-  fermée qu'ils ne montrent pas en entier ne s'y autorise pas, et un message renvoie à Escouade.
+  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
+  limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
+  pas, et un message renvoie à Escouade.
+- **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
+  L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
+  objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y
+  figurerait pas, et « Autoriser une fois » l'enverrait quand même. Un envoi reconnu que la carte ne
+  montrerait pas tel quel (`shownWholeOnSendCard`, `types.ts` : l'aperçu `WHOLE_TEXT_LIMITS` diffère
+  de l'appel) est donc refusé avant elle, quelle que soit la règle, juste après le refus d'un secret
+  et sur le même candidat (`gateCandidate`), par application connectée (`calls.ts`) comme par
+  l'ordinateur des collègues IA (`govern`, `gateway.ts`). Ce qui est jugé est ce qui partirait
+  (`vendorArgs`) : sans l'argument du compte, que le serveur retire, mais avec l'étiquette de
+  version qu'il ajoute à une action Composio (`VERSION_ARG`). La carte la montre, et relit l'action
+  en base, où `jsonb` range les clés par longueur : l'étiquette y passe devant un nom de champ plus
+  long. Si elle ne comptait pas, elle pourrait pousser un champ du modèle hors de la carte (revue
+  de la PR 748). Une action versionnée garde donc dix-neuf champs du modèle. Le collègue IA reçoit
+  `CUT_ON_CARD` (`shared/approval-outcomes.ts`), qui dit les limites de la carte et propose de
+  faire l'envoi en parties plus petites, chacune sur sa carte, ou de laisser la personne le faire
+  elle-même. Le registre garde `refusal: "cut_on_card"` (`mcp.call_rejected` ou
+  `computer.action_refused`, cette dernière avec la phrase pour raison), jamais le contenu ; « Ce
+  qui se passerait » lit ce code, et la colonne « Décision » du registre dit le refus dans les mots
+  de la personne : trop d'éléments, ou une mise en forme trop riche, au plus vingt éléments par
+  liste, et ce qu'elle peut faire (l'envoyer elle-même, ou demander au collègue IA de l'envoyer en
+  plusieurs fois). Les deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) :
+  l'aperçu coupe là, et chaque refus qui les cite (celui-ci, `notShownWholeRefusal`, le partage
+  privé, et la borne des destinataires de la messagerie IMAP) les lit à la même source. Pourquoi ce
+  refus plutôt qu'une carte sans limite : il couvre toutes les surfaces d'un coup (Escouade, Slack,
+  Teams), garde une carte lisible, et suit le contrat de #217 et de #482 ; une carte sans limite
+  aurait gardé une borne de toute façon (64 niveaux, `DEEPEST`). Contrepartie : un courriel à plus
+  de vingt destinataires, ou une mise en forme riche imbriquée sur plus de quatre niveaux (les
+  `blocks` de Slack, le `rich_text` de Notion), ne part plus par cette voie ; le collègue IA peut
+  l'aplatir en texte, le découper, ou la personne l'envoie elle-même.
 
 Avec le défaut de #177 : sous « Demander à chaque fois », la carte n'offre qu'« Autoriser une fois »
-et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret ne l'atteint
-jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut partir sans carte : un secret
-est refusé tout de même, puisque le refus vient avant la porte.
+et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret, ou que la
+carte couperait, ne l'atteint jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut
+partir sans carte : ces deux refus valent tout de même, puisqu'ils viennent avant la porte.
 
 ## Répondre à une carte
 

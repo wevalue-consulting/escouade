@@ -83,6 +83,13 @@ export const personalMemories = pgTable(
     sourceApp: text("source_app"),
     sourceRef: text("source_ref"),
     sourceLink: text("source_link"),
+    /**
+     * Escouade (#629) : les services du tour où un collègue IA a observé ce fait. Le fait n'est
+     * rendu que tant que la personne est de chacun d'eux. Une liste vide : un tour sans service.
+     * NULL : un fait formé sans services déclarés, ou avant cette colonne ; une instance à services
+     * ne le rend pas.
+     */
+    turnServices: text("turn_services").array(),
     observedAt: timestamp("observed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

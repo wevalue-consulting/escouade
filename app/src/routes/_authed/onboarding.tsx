@@ -193,7 +193,10 @@ function RouteComponent() {
    */
   const reduced = useReducedMotion() === true;
   const [finished, setFinished] = React.useState(false);
-  /** Où l'on va en sortant : une conversation avec ce collègue, ou la page d'accueil (`""`). */
+  /**
+   * Où l'on va en sortant : l'adresse de ce collègue (#505), qui ouvre son sujet en cours, ou un
+   * nouveau sujet quand il n'y en a pas encore ; ou la page d'accueil (`""`).
+   */
   const [leaving, setLeaving] = React.useState<string | null>(null);
   const finish = async (agentId?: string) => {
     await complete.mutateAsync(undefined);
@@ -207,7 +210,10 @@ function RouteComponent() {
     const timer = setTimeout(
       () =>
         leaving
-          ? navigate({ to: "/channel/new", search: { agent: leaving } })
+          ? navigate({
+              to: "/bots/$agentId/conversation",
+              params: { agentId: leaving },
+            })
           : navigate({ to: "/" }),
       reduced ? 0 : 300,
     );

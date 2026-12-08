@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import {
   afterAll,
   afterEach,
@@ -19,6 +20,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { AgentCard } from "@/components/agents/agent-card";
 import { useBotPageSettled } from "@/components/bot-profile/profile";
 import { BotProfilePage } from "@/components/bot-profile/profile-page";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
@@ -28,6 +30,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { deliveryKey } from "@/lib/delivery";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { locale, setLocale } from "@/lib/i18n";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import { teamBotKeys } from "@/lib/team-bots";
 import { settleReactWork } from "./settle-react-work";
@@ -456,3 +459,20 @@ for (const canManage of [true, false]) {
     if (!canManage) expect(lecturesApplications).toBe(0);
   });
 }
+
+test("#557 : le lien de la carte nomme Anne", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const view = drawn(() => (
+      <AgentCard agent={bot({ id: "anne", name: "Anne" })} />
+    ));
+    expect(
+      (await view.findByLabelText("Voir le détail d'Anne")).getAttribute(
+        "href",
+      ),
+    ).toBe("/bots/anne");
+  } finally {
+    setLocale(avant);
+  }
+});

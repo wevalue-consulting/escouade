@@ -1,4 +1,5 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { de } from "@openbot/shared/elision";
 import { humanise } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -417,7 +418,7 @@ function CorpsDeConsultation({
         <div className="space-y-0.5">
           {etat === "rendue" ? (
             <p className="text-xs font-medium text-muted-foreground">
-              {t(`Réponse de ${nom}`, `${nom}'s answer`)}
+              {t(`Réponse ${de(nom)}`, `${nom}'s answer`)}
             </p>
           ) : null}
           <StepOutput output={step.output} />

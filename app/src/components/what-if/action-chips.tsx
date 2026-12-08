@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { humanise } from "@openbot/shared/tool-name";
 import {
   WHAT_IF_INITIATOR_WORDS,
@@ -106,7 +107,7 @@ export function ActionChips({
         title={t("Agit en tant que", "Runs as")}
         value={
           action.group
-            ? t(`Tout membre de ${action.group}`, `Anyone in ${action.group}`)
+            ? t(`Tout membre ${de(action.group)}`, `Anyone in ${action.group}`)
             : (person?.name ?? person?.email ?? t("Choisir", "Choose"))
         }
       >

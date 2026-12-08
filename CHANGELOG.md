@@ -3348,6 +3348,146 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   run n'est plus effacé à son début (`suivreLesArrets`), seulement à sa fin.
 - La carte d'un déplacement ou d'une copie de page Notion indique aussi la destination avant votre
   accord, dans Escouade, Slack et Teams. Une destination changée avant l'action la fait refuser (#650).
+- Un test vérifie qu'une réponse à la question d'un collègue IA, donnée pendant qu'un autre tour
+  tient la conversation, n'est pas perdue : elle attend sans compter d'essai, environ neuf minutes
+  au plus, et elle est reprise une fois la conversation libre ; encore occupée au-delà, la personne
+  est prévenue de la renvoyer. Le guide des administrateurs le dit (#426).
+- Un message écrit à un collègue IA pendant qu'il travaille est gardé par le serveur jusqu'à la
+  fin du tour, quel que soit ce tour : il survit au rechargement et au changement de conversation,
+  se voit d'un autre appareil, se retire tant qu'il attend, et part une seule fois. Sans page
+  ouverte, le serveur l'envoie 30 secondes après la fin du tour, en votre nom et avec les contrôles
+  d'un tour sans navigateur ; une page fermée en plein tour ne retient la file que 2 minutes. Un
+  tour qui a eu lieu, même fini sur une validation ou une question, ne repart pas. Deux tours qui se
+  croisent (la page et une tâche programmée, par exemple) retiennent la file jusqu'à la fin des
+  deux. Migration `0102_file_des_messages` : table `queued_messages`, colonnes `working_turns`,
+  `working_until` et `turn_ended_at` de `channel_threads` (#427).
+- **Validations : un envoi par l'ordinateur des collègues IA qui cache un secret est refusé** (#482,
+  suite de #232) : un message tapé puis envoyé d'Entrée dans une zone de message, ou un identifiant
+  tapé, dont la carte masquerait ce qui ressemble à un mot de passe, une clé ou un jeton est refusé
+  avant elle, quelles que soient les règles, comme un envoi par application connectée. Rien n'est
+  tapé ; le registre garde la touche, le champ et la page (`computer.action_refused`, `refusal:
+  secret_hidden_on_card`), jamais le texte. La colonne « Décision » du registre dit ce refus dans
+  la langue de l'interface, pour l'ordinateur comme pour une application connectée, au lieu de la
+  phrase anglaise écrite pour le collègue IA ou d'un « Refusé » seul.
+- Les réponses se lisent dans une colonne plus étroite et vos messages ont la même bulle grise
+  en tête-à-tête et en groupe. La marque rejoint la barre latérale (#537).
+- **Un document Word se cite par sa partie, sans détour par le PDF** (#576). Le guide de l'agent ne
+  conseille plus d'enregistrer un Word en PDF pour citer la page : depuis #571, Word et OpenDocument
+  sont lus tels quels. Il dit ce que le collègue IA en reçoit (les titres, le texte, aucun numéro de
+  page, ni celui qu'un titre ou une liste reçoit de Word), quoi demander à la place de la page (le
+  titre de la partie, ou une phrase entre guillemets), comment relire, et quoi faire d'un long Word
+  rangé dans OneDrive, SharePoint, Fichiers ou Google Drive. Même correction dans le guide du projet
+  de délibération.
+- La consigne de préparation budgétaire rappelle de nouveau qu'une action passée ne suffit pas à
+  expliquer une variation du nouvel exercice, et fait demander la pièce qui manque. Le lien du
+  guide des collègues IA la dit à l'essai (#579).
+- La fiche d'un collègue IA attend de savoir si vous le gérez avant d'afficher ses rubriques.
+  Les avis sur les applications partagées arrivent avec les réglages (#583).
+- **Dépôt public : les specs et les notes décrivent les instances en termes génériques** (#598).
+  Elles ne nomment plus l'instance d'un exploitant et ne disent plus ses réglages ; les décisions
+  ne changent pas. Deux enregistrements de test hérités d'OpenBot ne portent plus le chemin du poste
+  d'un développeur de l'amont, et les documents, le profil souverain et le paquet par défaut écrits
+  pour le fork ont leur en-tête de licence.
+- **Dépôt public, suite : les dernières mentions d'une instance précise deviennent génériques**
+  (#607). Le vocabulaire des specs parle de « la première instance », `docs/v1.md` dit que le dépôt
+  est public, et deux passages de la spec 08 sont reformulés sans changer leur décision. Les
+  adresses d'exemple et de test sous un vrai domaine de l'État passent sur `exemple.fr`, dont le
+  texte d'exemple du champ d'adresse de la page de connexion. Sept fichiers écrits pour le fork
+  reçoivent leur en-tête de licence. Un test empêche ces adresses, le nom de l'instance (même coupé
+  en fin de ligne) et celui de son dépôt privé de revenir.
+- Si un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL` est configuré, déclarez les services
+  dans `OPENBOT_SERVICES` avant la mise à jour, même si personne ne s'est encore connecté (#624).
+  Écrivez `OPENBOT_SERVICES=instance` si toute l'instance forme un seul service. Sans déclaration, le démarrage est refusé.
+  Les groupes déclarés viennent de SCIM ou, sans SCIM, de l'écran Personnes. Le registre conserve leurs changements.
+- Sur une instance à plusieurs services, un administrateur peut affecter une source partagée à un
+  service ou la déclarer commune. Chaque lecture vérifie les services actuels de la personne (#625).
+- Sur une instance à services, Grist liste les organisations de la personne et utilise le compte
+  dédié à chacune. L'exploitant peut aussi déclarer une organisation commune (#626).
+- Sur une instance à services, le serveur refuse l'ordinateur partagé. Le superviseur donne un poste
+  à chaque personne. Un collègue IA « Isolé » public ou publié utilise le poste de la personne du tour.
+  Seul le propriétaire peut ouvrir l'écran d'un collègue IA « Isolé » privé et non publié (#627).
+- Sur une instance à services, chaque nouveau groupe a son service. Seules les personnes de ce
+  service peuvent le rejoindre. Les collègues IA y consultent les sources de ce service, les
+  sources communes et les comptes de la personne qui écrit (#628).
+- **Consignes de la relecture automatique : le banc ne rejoue plus que vos propres demandes** (#646,
+  suite de #621). **Sur les décisions récentes** rejouait le relecteur sur les demandes de toutes les
+  personnes, et rendait sa décision et des totaux. Une consigne faite exprès (« demande avant tout
+  relais dont la tâche parle de X ») faisait deviner le contenu de la demande d'une autre personne.
+  Le banc ne rejoue plus que les demandes de l'administrateur qui le lance, celui de la session.
+  Celles des autres ne sont ni rejouées, ni comptées, ni citées, et l'écran le dit en une ligne. Sans
+  demande à rejouer, il le dit aussi, sans résultat vide.
+- Microsoft 365 : un long fichier texte de OneDrive ou SharePoint se lit en entier, en plusieurs
+  appels de `read_file` (#651). Chaque appel lit environ 20 000 caractères en lignes entières : la
+  coupe ne tombe plus au milieu d'une ligne, ni d'un montant. Le paramètre `startLine` dit où
+  reprendre. Une note, posée après l'enveloppe des contenus extérieurs et non plus dedans, dit la
+  dernière ligne lue et l'appel qui lit la suite (`McpCallResult.note`). L'export détaillé d'exemple
+  du guide se lit en trois appels. Google Drive et Fichiers lisent encore l'ancienne façon (#673).
+- Un collègue IA peut déposer un fichier de OneDrive, de Fichiers ou de Google Drive sur
+  l'ordinateur de la personne. Le calcul utilise les octets du fichier d'origine (#652).
+- Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive qui n'est pas de l'UTF-8,
+  comme un export en Windows-1252 (« ANSI »), est lu en Windows-1252 avec ses accents, et une note
+  le dit au collègue IA. Un `.csv` ou un `.txt` typé classeur Excel ancien
+  (`application/vnd.ms-excel`) est lu comme un texte ; un vrai classeur `.xls` reste refusé, même
+  renommé en `.csv` (#654).
+- La conversation signale un délai dépassé après la réponse à une question ou une validation,
+  y compris quand une tâche programmée attendait cette décision. Le tour reste arrêté (#656).
+- **Demandes d'accès : libellé, « Donner à » et dons d'office (#657).** Suites de #597. Dans la
+  boîte des demandes, une ligne se lit pour le collègue IA qu'elle vise : une demande « Activer »
+  dont l'application a été activée depuis pour un autre collègue IA se lit « Donner », puisque la
+  valider ne fait plus que donner (champ `asks` de `GET /api/plugins/access-requests`, la sorte
+  enregistrée ne change pas). Le bouton « Donner à … » ou « Activer et donner à … » d'une carte de
+  conversation, pour un administrateur, dit sous lui qu'il ne donne que les actions en lecture
+  seule. Les dons d'office (Routines à chaque collègue IA, et dans l'édition personnelle chaque
+  application connectée) clôturent les demandes qu'ils rendent sans objet, comme les autres dons
+  depuis #597, attribuées au système (`after.via` `defaults`). L'import du paquet de déploiement ne
+  donne aucune application, et n'a donc rien à clore.
+- Dans Google Drive et Fichiers, le collègue IA peut reprendre la lecture d'un fichier texte à la
+  ligne suivante. Une note lui indique les lignes lues et signale toute ligne trop longue (#673).
+- Travail en équipe : chaque session fusionne elle-même sa PR par `bun scripts/equipe.ts fusionner`,
+  qui refuse sans revue d'agent OK postée après le dernier commit et nommant la tête, sans CI verte
+  sur la tête, en conflit, ou en zone sensible sans revue croisée ; `ci-libre` dit quand pousser
+  (#678).
+- Sur une instance à services, les outils proposés à une personne ne révèlent plus le nom ni la
+  description des collections Albert réservées à un autre service (#686).
+- Sur une instance à services, la case « Isolé » d'un collègue IA privé et publié explique
+  avant son changement qui pourra utiliser les outils de son ordinateur (#690).
+- Quand vous n'avez pas accès au poste d'un collègue IA, la conversation l'indique à côté du bouton de l'ordinateur. Le bouton reste lisible au clavier et au lecteur d'écran (#691).
+- **Validations : un envoi que sa carte ne montrerait pas en entier est refusé avant elle** (#485,
+  suite de #232) : la carte d'un envoi, d'un partage, d'une publication ou d'un changement
+  d'identifiant montre ses textes en entier, mais au plus 20 éléments par liste ou champs, et 4
+  niveaux d'imbrication. Un envoi qui les dépasse, un courriel à 21 destinataires par exemple, est
+  refusé avant la carte, quelles que soient les règles, par application connectée comme par
+  l'ordinateur des collègues IA : rien n'est envoyé, le collègue IA dit pourquoi et propose de
+  l'envoyer en plusieurs fois, et le registre garde `refusal: cut_on_card`, jamais le contenu. Ces
+  deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : la carte, ce refus
+  et les autres refus qui les citent les lisent à la même source.
+- Dans l'interface en français, « de » s'élide devant un nom qui commence par une voyelle :
+  « Voir le détail d'Anne », « En attente d'Outlook », « C'est le jeton d'Anne Dupont ». Les noms
+  des collègues IA, des personnes, des applications et des groupes suivent une seule règle, qui
+  garde « de » devant un h (« de Hugo ») (#557).
+- Dans le registre en français, les filtres par action et par effet sont traduits, ainsi que les
+  anciennes actions sur un dossier du filtre par type. Une ligne d'un ancien type inconnu se lit
+  « Autre action » : l'administration y ajoute le type enregistré, qui la retrouve par la recherche
+  et dans l'export CSV, et la page Activité n'affiche aucun code interne (#573).
+- Sur une instance à services, un fait qu'un collègue IA retient de lui-même porte les services de
+  la conversation, et ne lui est rendu que tant que la personne est de chacun d'eux, tâches
+  programmées comprises. Après un changement de service, **Vos souvenirs** le montre avec la mention
+  « D'un service que vous avez quitté », et la personne peut l'oublier. Ce qu'elle mémorise
+  elle-même reste. Un fait retenu avant cette version ne sert plus sur une instance à services.
+  Migration `0103_services_du_tour` (une colonne vide). L'essai à deux comptes de deux services le
+  vérifie, et le guide des agents le dit (#629).
+- **Cloisonnement : le registre et l'administrateur** (#631, spec 17) : sur une instance à
+  services, la ligne d'un relais ne garde que sa longueur, même entre deux collègues IA privés de la
+  même personne, dans un groupe comme hors d'un groupe, et la porte n'en garde pas la raison du
+  relecteur. Le registre ne rend plus le texte d'aucun relais, quelle que soit la date de la ligne,
+  ni par l'API ni par l'export CSV ; en base, rien n'est réécrit. D'une compétence écrite par une
+  autre personne, l'administrateur voit le titre, le résumé et les outils, pas les consignes, et il
+  ne la pose sur aucun collègue IA (il peut la retirer). `botActivity` et `recentRefusals` ne comptent que les collègues IA que la personne qui les appelle
+  peut joindre. Sans services, rien ne change.
+- Travail en équipe : plus de revue croisée, une PR `zone-sensible` se relit par un relecteur neuf de
+  n'importe quelle famille et `bun scripts/equipe.ts fusionner` ne regarde plus la famille ; toute
+  session peut poser un tag, une version à la fois ; le `CLAUDE.md` écrit l'autorisation permanente
+  de pousser, fusionner et taguer (#746).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

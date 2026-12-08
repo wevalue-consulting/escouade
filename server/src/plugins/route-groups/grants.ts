@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import { z } from "zod";
 import type { AppVariables } from "../../auth/guards";
 import { currentEdition } from "../../edition";
@@ -17,6 +18,13 @@ import {
 } from "../shared-use";
 import type { PluginKind } from "../store";
 import type { PluginRouteContext } from "./context";
+
+/**
+ * Escouade (#631) : le refus de poser la compétence d'une autre personne, sur une instance à
+ * services. `enablementRefusal` rend une phrase ; celle-ci part avec son code, que le navigateur
+ * traduit (`shared/person-messages.ts`).
+ */
+const CONSIGNES_RETENUES = personError("skill.withheld_grant");
 
 /**
  * What a grant of one MCP tool must record beside it: the approval for who may use a Shared app's
@@ -326,6 +334,16 @@ export function mountGrantRoutes({
       if ((await store.skillOwner(ref)) === undefined) {
         return `There is no skill called ${ref}.`;
       }
+      /*
+       * Escouade (#631) : sur une instance à services, l'administrateur ne lit pas les consignes
+       * d'une compétence qu'une autre personne a écrite (`consignesRetenues`). Il ne la pose donc
+       * sur aucun collègue IA, comme la compétence apprise plus haut : posée sur un collègue IA
+       * qu'il lance, elle lui rendrait ces consignes par le tour. Sa propriétaire la pose sur les
+       * siens ; l'administrateur peut toujours la retirer (`intent === "revoke"`, plus haut).
+       */
+      if ((await store.skillsWithheldFrom(actor.id, [ref])).has(ref)) {
+        return CONSIGNES_RETENUES.error;
+      }
       // And the Bot, for the reason the `mcp` branch gives: an administrator's grant naming one
       // nobody has failed on the foreign key. Everybody else is asked below, through `agentOwner`.
       if (!(await store.agentIsRegistered(agentId)))
@@ -392,7 +410,13 @@ export function mountGrantRoutes({
       grantAgentId,
       "grant",
     );
-    if (refusal) return context.json({ error: refusal }, 403);
+    if (refusal)
+      return context.json(
+        refusal === CONSIGNES_RETENUES.error
+          ? CONSIGNES_RETENUES
+          : { error: refusal },
+        403,
+      );
 
     /*
      * A SHARED APP'S ACTION IS GRANTED WITH WHO MAY USE IT, in the one request. See
@@ -672,7 +696,31 @@ export function mountGrantRoutes({
     if (!(await canUseBot(context.var.actor, agentId))) {
       return context.json({ error: "There is no such Bot." }, 404);
     }
-    const held = await store.listForAgent(agentId, context.var.actor.id);
+    const listed = await store.listForAgent(agentId, context.var.actor.id);
+    /*
+     * Escouade (#631) : sur une instance à services, sans les consignes d'une compétence d'une autre
+     * personne, que ce collègue IA tient. Le navigateur ne s'en sert pas : le serveur donne au tour
+     * celles de la compétence choisie (`picked-skill.ts`).
+     */
+    const withheld = await store.skillsWithheldFrom(
+      context.var.actor.id,
+      listed.skills.map((skill) => skill.slug),
+    );
+    const held =
+      withheld.size === 0
+        ? listed
+        : {
+            ...listed,
+            skills: listed.skills.map((skill) =>
+              withheld.has(skill.slug)
+                ? {
+                    ...skill,
+                    instructions: "",
+                    instructionsWithheld: true as const,
+                  }
+                : skill,
+            ),
+          };
     /*
      * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` (#61). À part de
      * `skills`, qui dit ce que le collègue IA tient et que lisent aussi sa page, ses réglages et un

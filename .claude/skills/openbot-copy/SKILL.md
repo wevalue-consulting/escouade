@@ -39,6 +39,7 @@ glossaire. Qui change le glossaire relit cet extrait.
 | **Administration** | La section réservée aux administrateurs. | Admin |
 | **application** | Un service qu'un collègue IA utilise (Gmail, Google Drive, Notion), administration comprise. | plugin, connecteur |
 | **validation**, valider, refuser | Ce qu'une personne décide avant qu'un collègue IA agisse. | approbation |
+| **sujet**, Nouveau sujet, Sujets, Pour ce sujet | La conversation de la personne avec un collègue IA seul, hors tâche confiée. Un groupe, la conversation d'une tâche confiée et une consultation restent des conversations. | conversation pour un sujet ; fil, discussion |
 | **Paramètres** | Les choix de la personne, et la section qui les regroupe. | Réglages |
 | **registre** (titre complet : Registre d'audit) | La trace des actions. | journal |
 | **courriel**, courriels | Le courrier électronique. | e-mail |

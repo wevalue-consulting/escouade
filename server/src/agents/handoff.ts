@@ -26,7 +26,7 @@ import type { WorkQueue } from "../work/queue";
 import type { RunAssertion } from "./callback-token";
 import { chaineCourante } from "./chaine";
 import { isBotPaused } from "./lifecycle";
-import { botOfTheSamePerson } from "./meme-personne";
+import { botOfTheSamePerson, texteDuRelaisAuRegistre } from "./meme-personne";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor, AgentProfile } from "./profile-types";
 
@@ -171,6 +171,9 @@ export type HandoffDesk = {
    * validations, pour que la ligne `approval.evaluated` d'un relais vers une autre personne ne garde
    * aucune phrase libre (`contenuPourAutrui`). Faux dans le doute : un nom qui ne désigne personne ou
    * plusieurs collègues IA, une lecture qui échoue. Absent, l'outil de relais compte le doute.
+   *
+   * Escouade (#631) : faux aussi sur une instance à services, où le registre ne garde le texte
+   * d'aucun relais (`texteDuRelaisAuRegistre`) : la raison du relecteur, qui peut le citer, non plus.
    */
   memePersonne?: (from: RunAssertion, target: string) => Promise<boolean>;
 };
@@ -257,6 +260,12 @@ export function createHandoffDesk(options: {
   auditStore: AuditStore;
   caps: HandoffCaps;
   /**
+   * Escouade (#631) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). La ligne
+   * `agent.handoff_offered` n'y garde alors jamais la tâche, même vers un collègue IA privé de la
+   * personne du tour (`texteDuRelaisAuRegistre`). Absent : l'instance n'a pas de services.
+   */
+  servicesEnabled?: boolean;
+  /**
    * A hop was queued from this thread. Lets the conversation that asked say what it is waiting on
    * before the hop is picked up, which on a busy replica can be minutes. Not awaited: the Bot that
    * asked is mid-turn, and a conversation told late is worth less than a tool call kept waiting.
@@ -273,6 +282,7 @@ export function createHandoffDesk(options: {
     caps,
     onOffered,
   } = options;
+  const servicesEnabled = options.servicesEnabled === true;
 
   /*
    * The Bots this one may ask, by the names the person knows them by. The same list whatever was
@@ -343,9 +353,10 @@ export function createHandoffDesk(options: {
           await profiles.list(actor),
           target,
         );
+        // Escouade (#631) : jamais sur une instance à services, comme la tâche (`send`).
         return (
           resolved.kind === "found" &&
-          botOfTheSamePerson(resolved.bot, from.actorId)
+          texteDuRelaisAuRegistre(resolved.bot, from.actorId, servicesEnabled)
         );
       } catch {
         return false;
@@ -628,8 +639,11 @@ export function createHandoffDesk(options: {
            * négociation. Le registre, lu par les administrateurs, n'en garde alors que la longueur
            * en caractères du texte parti (tâche, limites et attendu, assemblés comme sur la carte du
            * partage privé), et l'accord pris, comme les lignes d'échec du même relais.
+           *
+           * Escouade (#631) : sur une instance à services, la longueur seule, même entre deux
+           * collègues IA de la même personne (`texteDuRelaisAuRegistre`).
            */
-          ...(botOfTheSamePerson(found, from.actorId)
+          ...(texteDuRelaisAuRegistre(found, from.actorId, servicesEnabled)
             ? { task: task.slice(0, 500) }
             : {
                 characters: [task, envelope.constraints, envelope.expecting]

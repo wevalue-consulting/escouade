@@ -1,4 +1,4 @@
-import { sourceGroup, sourceMemberships } from "../group-source";
+import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
@@ -10,6 +10,7 @@ import {
   refusHorsConsultation,
 } from "../../agents/consultation";
 import {
+  CUT_ON_CARD,
   notShownWholeRefusal,
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
@@ -20,6 +21,7 @@ import {
   ApprovalRefusedError,
   currentApprovalContext,
   hidesSecret,
+  shownWholeOnSendCard,
 } from "../../approvals/types";
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
@@ -149,6 +151,8 @@ export function callMethods(context: StoreContext) {
   }
   return {
     sourceGroupOf: (actorId: string) => sourceGroup(options, actorId),
+    /** Escouade (#629) : les services que porte un fait observé, et ceux qui le rendent. */
+    servicesOfTurn: (actorId: string) => turnServices(options, actorId),
     gristOrganizationsOf,
     async decideSourceService(input: {
       serverId: string;
@@ -1012,6 +1016,35 @@ export function callMethods(context: StoreContext) {
           },
         });
         throw new PluginRefusedError(SECRET_HIDDEN_ON_CARD, null);
+      }
+      /*
+       * Escouade (#485, suite de #232) : la carte d'un envoi reconnu montre ses textes en entier,
+       * mais pas plus d'éléments par liste ou de champs, ni plus de niveaux d'imbrication, que ses
+       * limites (`shared/approval-card-limits.ts`) : un 21e destinataire n'y figurerait pas.
+       * « Autoriser une fois » l'enverrait quand même. Refusé ici, avant elle, quelle que soit la
+       * règle, comme un secret ci-dessus ; la phrase au collègue IA dit les mêmes limites que la
+       * carte, lues à la même source. L'étiquette de version que le serveur ajoute (`VERSION_ARG`)
+       * compte comme un champ : la carte la montre, et elle relit l'action en base, où `jsonb`
+       * range les clés par longueur. Mise à part, elle pourrait y passer devant un champ du modèle
+       * et le pousser hors de la carte (revue de la PR 748).
+       */
+      if (
+        options.approvalGate &&
+        recognizedSend(gateCandidate) &&
+        !shownWholeOnSendCard(vendorArgs)
+      ) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            decision: { ...decided.decision, carriedOut: false },
+            refusal: "cut_on_card",
+          },
+        });
+        throw new PluginRefusedError(CUT_ON_CARD, null);
       }
 
       /*

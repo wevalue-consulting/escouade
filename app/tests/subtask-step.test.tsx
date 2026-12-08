@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { locale, setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { answered, handedBack, type RecordedSubtask } from "./subagent.fixture";
@@ -360,4 +361,22 @@ test("un collègue consulté arrêté avant une lecture à valider : le texte de
   expect(notice.getByText("name")).toBeTruthy();
   expect(notice.getByText("Acme Robotics")).toBeTruthy();
   expect(row.queryByText(/untrusted/)).toBeNull();
+});
+
+test("#557 : la consultation affiche la réponse d'Anne", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const view = await draw(
+      consultation({
+        colleague: { id: "subventions", name: "Anne" },
+        answer: enveloppe("Anne", "Le dossier est prêt."),
+      }),
+      { settled: true, busy: false },
+    );
+    const row = await subtaskRow(view, "Anne");
+    expect(await row.findByText("Réponse d'Anne")).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
 });

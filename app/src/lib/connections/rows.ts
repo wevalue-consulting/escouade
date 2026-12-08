@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { t } from "@/lib/i18n";
 import type { IdentityProviders, LinkedAccount } from "@/lib/identity/queries";
 import { schemeNeedsKey } from "@/lib/plugins/enablement-notes";
@@ -170,7 +171,7 @@ export function connectionRows(input: {
           summary:
             !input.connected.has(server.id) && schemeNeedsKey(server.authScheme)
               ? t(
-                  `Demande une clé de ${server.title}`,
+                  `Demande une clé ${de(server.title)}`,
                   `Needs a key from ${server.title}`,
                 )
               : server.summary,
