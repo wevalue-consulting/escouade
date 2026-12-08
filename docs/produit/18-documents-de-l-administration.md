@@ -79,7 +79,7 @@ Objectifs :
 Non-objectifs :
 
 - **Modifier un document existant** : reprendre un Word joint avec ses modifications suivies, ou
-  remplir le modèle Word qu'une personne joint (question 13).
+  remplir le gabarit Word qu'une personne joint (question 13).
 - **Les présentations** (`.pptx`, `.odp`) et les images (question 15). Les diagrammes d'une réponse
   se téléchargent déjà en PNG, SVG ou MMD (`app/src/lib/markdown.tsx:486-498`).
 - **Le PDF/A, la signature électronique, le parapheur, le publipostage** (question 14 pour le
@@ -214,7 +214,8 @@ Un outil du collègue IA, `render_document` (nom proposé), prend un titre, un t
 - listes à puces et numérotées, imbriquées ;
 - tableaux avec une ligne d'en-tête, notes de bas de page ;
 - liens, écrits `libellé (adresse)` dans le document ;
-- un saut de page : une ligne qui ne porte que `---`.
+- un saut de page : une ligne qui ne porte que `\newpage`, entre deux lignes vides. `---` ne sert
+  pas : sous une ligne de texte, il en fait un titre, et le modèle s'en sert comme séparateur.
 
 Tout autre marquage est rendu en texte, tel qu'il est écrit.
 
@@ -274,11 +275,12 @@ Le serveur vérifie au démarrage leur format (par leur signature, pas par leur 
 taille. Un fichier invalide l'empêche de démarrer, en nommant la clé. Les fichiers sont dans le
 paquet, donc dans le déploiement : aucune police n'est chargée d'ailleurs.
 
-**Sans modèle de document**, le rendu prend un style sobre, sans logo, en Liberation Sans (licence
-SIL OFL, paquet Ubuntu `fonts-liberation`), qu'il intègre au PDF. Le `.odt` et le `.docx` la
-déclarent avec sa famille générique, sans empattement : un poste qui ne l'a pas en prend une
-voisine. L'issue 4 l'installe explicitement dans l'image du service de rendu, et le service vérifie
-sa présence à son démarrage.
+**Sans modèle de document**, le rendu prend un style sobre, sans logo, en Liberation Sans 2.x,
+sous licence SIL OFL, qu'il intègre au PDF. La version 1.x est sous GPL avec une exception pour les
+polices : l'issue 4 vérifie quel paquet d'Ubuntu 24.04 porte la 2.x (`fonts-liberation2` ou
+`fonts-liberation`), l'installe explicitement dans l'image du service de rendu, et le service
+vérifie sa présence à son démarrage. Le `.odt` et le `.docx` la déclarent avec sa famille
+générique, sans empattement : un poste qui ne l'a pas en prend une voisine.
 
 La police Marianne est réservée aux services de l'État : l'exploitant ne la fournit que s'il y a
 droit. Un modèle de document par service vient plus tard (question 16).
@@ -287,24 +289,28 @@ droit. Un modèle de document par service vient plus tard (question 16).
 
 **Un outil intégré.** `render_document` et `render_spreadsheet` sont des outils d'Escouade, pas une
 application. Ils sont offerts à tout collègue IA intégré, ouverts par défaut. L'administrateur les
-coupe pour toute l'instance, pour un rôle ou pour un groupe, par une capacité, « Rendre des
-documents » (`renderDocuments`, nom proposé), à côté des autres (`server/src/admin/capabilities.ts`).
-Ils ne passent pas par la porte des validations : ils n'entrent donc pas dans le vocabulaire des
-règles d'action (`server/src/approvals/rule-vocabulary.ts:1-21`), et ne touchent pas
+coupe pour toute l'instance ou pour un rôle par une capacité, « Rendre des documents »
+(`renderDocuments`, nom proposé), à côté des autres (`server/src/admin/capabilities.ts`). Pas pour
+un groupe : la ligne d'un groupe ne peut qu'élargir, et une valeur fausse n'y change rien
+(`capabilities.ts:12-13`). Un groupe peut donc rendre l'outil à ses membres quand l'instance l'a
+coupé. Les outils ne passent pas par la porte des validations : ils n'entrent pas dans le vocabulaire
+des règles d'action (`server/src/approvals/rule-vocabulary.ts:1-21`), et ne touchent pas
 `server/src/approvals/`.
 
-**Aucune carte**, même avec « Vigilance renforcée » : rendre un fichier ne change rien hors de la
-conversation de la personne, comme une réponse (question 7). Le registre inscrit chaque rendu :
-collègue IA, personne, format, nom, taille et empreinte SHA-256, jamais le contenu.
+**Aucune carte**, même avec « Vigilance renforcée », et aucune règle d'action ne les vise : rendre
+un fichier ne change rien hors de la conversation de la personne, comme une réponse (question 7).
+Les guides qui décrivent la Vigilance renforcée et les règles d'action le disent. Le registre
+inscrit chaque rendu : collègue IA, personne, format, nom, taille et empreinte SHA-256, jamais le
+contenu.
 
 **Où.**
 - **Une conversation avec une seule personne** : le fichier y va, pour elle. C'est le cas d'une
   conversation privée avec un collègue IA publié par un autre.
 - **Une conversation de groupe** : l'outil refuse (question 6). Le collègue IA reçoit la raison, et
   dit dans le groupe qu'il ne peut pas y rendre de fichier.
-- **Une consultation** : le spécialiste consulté ne rend pas de fichier. Il n'a que les lectures
-  revues (`reviewedRead`, `server/src/plugins/catalogue.ts:1726-1734`). Le collègue IA de la
-  conversation rend, à partir de sa réponse.
+- **Une consultation** : le spécialiste consulté ne reçoit pas ces outils, règle que pose l'issue 2.
+  Il rend une réponse au collègue IA qui l'a consulté, pas un livrable à la personne. Le collègue IA
+  de la conversation rend, à partir de cette réponse.
 - **Un tour sans navigateur** (tâche programmée, déclencheur de la spec 19, travail de fond de la
   spec 20) : le fichier va dans la conversation où le tour publie sa réponse, pour la personne au nom
   de qui le tour tourne. Si cette conversation est un groupe, la règle du groupe vaut. La spec 21
@@ -326,12 +332,20 @@ jamais comme une formule. La neutralisation du CSV ne vise que le texte (« Ce q
 - le taux d'évolution entre deux cellules.
 
 Le rendu écrit la formule lui-même, sur des cellules de la même feuille. **Il calcule aussi la
-valeur et l'enregistre avec la formule**, en décimal exact pour les montants. Certains tableurs et
-aperçus ne recalculent pas à l'ouverture, et le lecteur d'Escouade lit la valeur enregistrée : sans
-elle, ils montreraient « valeur non enregistrée ». Le tableur qui recalcule retrouve la même valeur
-; la personne lit la formule dans la cellule. Un taux dont le dénominateur est nul n'est pas
-calculé : la cellule dit « non calculable », comme le guide budgétaire
-(`docs/guide/preparation-budgetaire.md:19`).
+valeur et l'enregistre avec la formule.** Certains tableurs et aperçus ne recalculent pas à
+l'ouverture, et le lecteur d'Escouade lit la valeur enregistrée : sans elle, ils montreraient
+« valeur non enregistrée ». Le tableur qui recalcule retrouve la même valeur ; la personne lit la
+formule dans la cellule.
+
+**L'arrondi enregistré.** La somme, l'écart, le minimum, le maximum et le nombre sont exacts : les
+montants sont comptés en centimes. La moyenne et le taux n'ont pas de valeur décimale exacte : la
+valeur enregistrée est arrondie à 15 chiffres significatifs, la précision d'un tableur, et l'écran
+en montre deux décimales pour un montant, une pour un pourcentage. Le test compare à ce calcul.
+
+**Un taux sur un dénominateur nul.** La cellule porte une formule qui le dit, comme le guide
+budgétaire (`docs/guide/preparation-budgetaire.md:19`) : si le dénominateur est nul, « non
+calculable », sinon le taux (fonction `SI` du tableur). La valeur enregistrée est ce texte ; le
+tableur la recalcule si le dénominateur change.
 
 **Le `.csv`** n'a pas de types. Son dialecte est celui d'un tableur français :
 - UTF-8 avec marque d'ordre des octets, fins de ligne CRLF ;
@@ -346,9 +360,9 @@ limites, 100 000 cellules au plus par classeur.
 
 ### 6. Aucun CSV qui sort d'Escouade ne porte de formule (issues 1 et 3)
 
-La neutralisation de `toCsvCell` passe dans `shared/`, pour le serveur et le navigateur. Elle vise
-une cellule de texte qui commence par `=`, `+`, `-`, `@`, une tabulation ou un retour chariot :
-l'apostrophe la précède.
+L'issue 1 déplace la neutralisation de `toCsvCell` dans `shared/`, pour le serveur et le
+navigateur. Elle vise une cellule de texte qui commence par `=`, `+`, `-`, `@`, une tabulation ou un
+retour chariot : l'apostrophe la précède.
 
 **Un compromis pour les CSV non typés.** Seul le CSV que rend `render_spreadsheet` connaît le type
 de ses colonnes. Pour les autres, une cellule qui se lit en entier comme un nombre (`-12,5`,
@@ -360,20 +374,33 @@ Elle s'applique :
 - à la copie d'un tableau de la réponse en CSV ou en TSV, et à son téléchargement (issue 1) ;
 - au téléchargement d'un bloc de code `csv` ou `tsv` (issue 1) ;
 - au `.csv` déposé dans Fichiers (issue 3). Elle change alors le texte écrit par le modèle : la
-  carte montre le texte neutralisé, celui qui part ;
-- à l'export du registre, qui garde la sienne, sauf l'exception des nombres.
+  carte montre le texte neutralisé, celui qui part. Elle se fait donc avant la carte, dans
+  `readBeforeApproval` (`server/src/plugins/lasuite-drive.ts:704`), qui prépare déjà le nom montré
+  sur la carte, hors de `server/src/approvals/`. Le dépôt la refait, comme il refait le nom : elle
+  est idempotente, et le texte déposé est celui de la carte ;
+- à l'export du registre, qui l'appelle sans l'exception des nombres : son export ne change pas.
 
 ### 7. Le PDF (issue 4)
 
 Le PDF d'un texte est imprimé par un **service de rendu**, lancé depuis l'image de l'ordinateur du
 collègue IA, qui porte déjà Chromium et Playwright (question 3). La composition le lance comme elle
-lance `sortie` : une commande de plus, pas d'image de plus. Dans l'image tout-en-un, il tourne comme
-un processus de plus.
+lance `sortie` : une commande de plus, pas d'image de plus. L'image reçoit le code du service et la
+police par défaut : l'issue 4 touche `agent-computer/Dockerfile`, que la tâche de la CI qui construit
+cette image vérifie.
 
-- **Aucun réseau.** Le service est sur son propre réseau interne (`internal: true`), qu'il ne
-  partage qu'avec le serveur. Il ne joint ni l'extérieur, ni les ordinateurs, ni la base.
-- **Aucun secret.** Chromium est lancé avec un environnement vide. Le service ne reçoit que le
-  texte, le modèle de document et ses fichiers.
+- **Aucun réseau.** Le service est sur son propre réseau, qu'il ne partage qu'avec le serveur. Ce
+  réseau reprend les réglages du réseau `ordinateurs` (`docker-compose.yml:674-692`) : `internal`,
+  IPv6 coupée, passerelles IPv4 et IPv6 isolées. `internal` seul laisserait l'hôte joignable par la
+  passerelle (mesuré, et écrit au même endroit). Le service ne joint ni l'extérieur, ni l'hôte, ni
+  les ordinateurs, ni la base.
+- **Aucun secret.** Le service ne reçoit que le texte, le modèle de document et ses fichiers.
+  Chromium est lancé avec un environnement vide.
+- **Un conteneur durci**, comme `sortie` (`docker-compose.yml:374-381`) : utilisateur non root,
+  système de fichiers en lecture seule avec un `/tmp` en mémoire, aucune capacité du noyau,
+  `no-new-privileges`. L'issue dit si Chromium y garde son bac à sable, que le poste règle déjà
+  (`agent-computer/src/profiles.ts:181`).
+- **Une adresse qui ne vient que de la configuration** (`RENDU_URL`, nom proposé). Le document
+  entier y part : le guide de l'administrateur dit qu'elle doit rester sur ce réseau interne.
 - **Une page fermée.** La page est le HTML qu'Escouade construit à partir du texte et du modèle de
   document. JavaScript est coupé, et toute requête de la page est refusée : la police et le logo
   sont servis depuis la mémoire.
@@ -382,8 +409,19 @@ un processus de plus.
 - **La charge.** Un rendu à la fois par service, avec une file d'attente et un délai. Une file pleine
   ou un délai dépassé : l'outil refuse, et le collègue IA le dit.
 
-Sans service de rendu configuré, `render_document` n'offre pas le PDF, et le guide de
-l'administrateur dit comment l'ajouter.
+**Pas de PDF dans l'image tout-en-un.** Le service de rendu n'y est pas lancé, et `render_document`
+n'y offre pas le PDF. Ses garanties n'y tiendraient pas : le serveur, l'ordinateur et son terminal y
+partagent un même espace réseau (`docs/deployment.md:38-39`), et le poste y est lancé avec
+l'environnement du conteneur (`docker/s6/s6-rc.d/computer/run:1`, `:13-14`). C'est la raison pour
+laquelle on écarte l'impression sur l'ordinateur du collègue IA. L'isoler là demanderait un
+utilisateur à part, un lancement sans cet environnement et un second test d'isolement, pour une
+image qui sert à l'essai et ne ferme déjà pas le réseau du terminal. Une instance de client tourne
+dans la composition, qui ferme la sortie des ordinateurs (#550) et porte le superviseur qu'exige une
+instance à services (spec 17). Le `.odt` et le `.docx` restent offerts partout.
+
+Sans service de rendu configuré, dans l'image tout-en-un comme dans une composition qui ne le lance
+pas, `render_document` n'offre pas le PDF, et le guide de l'administrateur dit comment l'ajouter à
+la composition.
 
 ### 8. Déposer un fichier rendu dans Fichiers (issue 5)
 
@@ -415,7 +453,9 @@ sert des routes existantes, décidées et inscrites au registre (`computer_list_
 - l'ordinateur d'une personne, par le superviseur : la liste et le téléchargement lui sont offerts ;
 - l'ordinateur d'un collègue IA « Isolé » : seulement à qui voit déjà son écran (`canUseComputer`,
   `server/src/agents/computer-access.ts:19`). Sur une instance à services, seulement à son
-  propriétaire, puisque d'autres personnes y travaillent (#605) ;
+  propriétaire. Les membres d'une publication y travaillent chacun sur son propre ordinateur, que
+  le résolveur leur donne (`computer-access.ts:13-16`, `:25-34`, #605) : le panneau d'un membre
+  liste les fichiers de cet ordinateur-là, jamais ceux de l'ordinateur isolé ;
 - l'ordinateur partagé : seulement sur une instance sans services, à qui voit déjà son écran.
 
 **Un fichier non vérifié.** Un fichier de l'espace de travail peut venir du web, ou avoir été écrit
@@ -428,7 +468,10 @@ ligne du fichier le dit : « Fichier de l'ordinateur du collègue IA, non vérif
   Fichiers, les fichiers de l'ordinateur. Les guides des cas d'usage (`projet-deliberation.md`,
   `preparation-budgetaire.md`) perdent leurs détours.
 - `docs/guide/administrateurs.md` : le modèle de document dans `brand.yaml`, les polices et leur
-  licence, la capacité « Rendre des documents », les limites, le service de rendu.
+  licence, la capacité « Rendre des documents » (coupée pour l'instance ou un rôle, rendue par un
+  groupe), les limites, le service de rendu et son adresse, l'absence du PDF dans l'image
+  tout-en-un. Les sections sur la Vigilance renforcée et les règles d'action disent que les outils
+  de rendu n'ont pas de carte et qu'aucune règle ne les vise.
 - `docs/guide/rssi.md` : un rendu sans réseau ni secret, ce que le rendu n'écrit jamais, la
   neutralisation des CSV.
 
@@ -442,16 +485,19 @@ ligne du fichier le dit : « Fichier de l'ordinateur du collègue IA, non vérif
 - **Chromium dans l'image du serveur.** Plusieurs centaines de mégaoctets de plus dans l'image qui
   tourne en plusieurs exemplaires, et un navigateur dans le processus qui tient les secrets.
 - **Imprimer sur l'ordinateur du collègue IA.** Il n'existe que si l'instance a des ordinateurs, et
-  son réseau est celui où le collègue IA exécute ce qu'on lui demande.
+  son réseau et son environnement sont ceux où le collègue IA exécute ce qu'on lui demande.
+- **Le service de rendu dans l'image tout-en-un** (« Ce qu'on ajoute », 7). Pour la même raison :
+  le serveur, l'ordinateur et son terminal y partagent un espace réseau, et le poste y reçoit
+  l'environnement du conteneur.
 - **Laisser le collègue IA installer un outil sur son ordinateur** (`apt-restreint`). Le réseau de
   l'ordinateur est fermé par défaut. Il faudrait refaire l'installation sur chaque ordinateur
   neuf, et rien n'y garderait le modèle de document ni l'interdit des formules.
 - **Un service de conversion en ligne** : le document entier sortirait du déploiement.
 - **Passer par Docs** : créer dans Docs, puis exporter depuis Docs. Docs n'est branché que sur
   certaines instances, il n'a pas de tableur, et il ne porte pas le modèle de document.
-- **Passer par Grist pour les tableaux** (spec 05). Grist calcule et se partage, mais son espace est
-  commun à l'instance tant que la spec 17 ne le cloisonne pas, chaque écriture y demande une carte,
-  et l'agent veut un fichier à joindre à un dossier.
+- **Passer par Grist pour les tableaux** (spec 05). Grist calcule et se partage, et il est déjà
+  cloisonné par service (#626, `server/src/plugins/grist.ts:35-37`). Mais chaque écriture y demande
+  une carte, et l'agent veut un fichier à joindre à un dossier.
 - **Imprimer la réponse depuis le navigateur de la personne.** Le résultat dépend du navigateur, et
   il n'a pas le modèle de document. Le fichier n'existe pas dans Escouade, et ne peut donc pas être
   déposé.
@@ -467,7 +513,7 @@ ligne du fichier le dit : « Fichier de l'ordinateur du collègue IA, non vérif
 | **Un document qui fait sortir des données à son ouverture** : champ, connexion DDE, modèle attaché, liaison externe, image distante, lien trompeur. | La liste de ce que le rendu n'écrit jamais (« Ce qu'on ajoute », 2), vérifiée par un test sur chaque format rendu. Un lien montre son adresse et ne vise que `https`, `http` ou `mailto`. |
 | **Un fichier qui part sans que la personne l'ait lu.** | Le dépôt désigne un fichier rendu par son identifiant. La carte montre la source comme un texte, en entier dans un dossier (« Ce qu'on ajoute », 8). |
 | **Un chiffre faux** repris tel quel. | Le rendu ne calcule que les formules de la liste, et un test compare chaque valeur enregistrée au calcul attendu. La formule reste visible, et le tableur la recalcule. Les guides des cas d'usage gardent la relecture. |
-| **Le service de rendu** comme porte vers l'extérieur. | Un réseau interne à lui et au serveur, un environnement vide, toute requête de la page refusée. L'issue 4 est une zone sensible. |
+| **Le service de rendu** comme porte vers l'extérieur. | Un réseau à lui et au serveur, aux réglages du réseau `ordinateurs`, un conteneur durci, un environnement vide, toute requête de la page refusée, une adresse qui ne vient que de la configuration. Pas de PDF dans l'image tout-en-un, où ces garanties ne tiennent pas. L'issue 4 est une zone sensible. |
 | **La charge du PDF.** | Un rendu à la fois par service, une file, un délai, les limites de la question 9. |
 | **Un fichier de l'ordinateur piégé**, téléchargé de confiance. | La ligne du fichier dit qu'il n'est pas vérifié (« Ce qu'on ajoute », 9). |
 | **Un texte rédigé par un collègue IA, pris pour celui d'un agent.** | Une propriété du document le dit toujours ; une mention visible, au choix de l'exploitant (question 8). |
@@ -492,10 +538,11 @@ décision de la spec, chacune est à confirmer par Félix.
 2. **Écrire les formats soi-même ou par une bibliothèque.** Proposition : soi-même, comme la
    lecture (#571) : son ZIP, son XML, aucune bibliothèque de format bureautique. L'issue peut
    retenir une bibliothèque épinglée, si elle tient les mêmes interdits et le dit dans la PR.
-3. **Le PDF.** Proposition : un service de rendu lancé depuis l'image de l'ordinateur, sur un réseau
-   interne à lui et au serveur (« Ce qu'on ajoute », 7). Écartés : Chromium dans l'image du serveur
-   (taille, secrets), LibreOffice (une image de plus), une bibliothèque qui ne balise pas le PDF
-   (accessibilité).
+3. **Le PDF.** Proposition : un service de rendu lancé depuis l'image de l'ordinateur, dans la
+   composition seulement, sur un réseau à lui et au serveur (« Ce qu'on ajoute », 7). Pas de PDF
+   dans l'image tout-en-un. Écartés : Chromium dans l'image du serveur (taille, secrets),
+   LibreOffice (une image de plus), une bibliothèque qui ne balise pas le PDF (accessibilité), le
+   service de rendu dans l'image tout-en-un (ses garanties n'y tiennent pas).
 4. **Le modèle de document.** Proposition : un par instance, décrit dans `brand.yaml` (« Ce qu'on
    ajoute », 3), avec deux sortes de fichiers binaires, le logo et la police.
 5. **Les formules d'un tableau.** Proposition : la liste du « Ce qu'on ajoute », 5 (somme, moyenne,
@@ -514,8 +561,8 @@ décision de la spec, chacune est à confirmer par Félix.
 10. **Un fichier rendu déposé dans un dossier.** Proposition : la règle d'aujourd'hui, appliquée à la
     source montrée comme un texte. Elle tient en entier sur la carte, ou le dépôt n'est pas proposé
     dans un dossier ; il l'est au premier niveau.
-11. **La police par défaut.** Proposition : Liberation Sans, intégrée au PDF, installée
-    explicitement dans l'image du service de rendu.
+11. **La police par défaut.** Proposition : Liberation Sans 2.x (SIL OFL), intégrée au PDF,
+    installée explicitement dans l'image du service de rendu.
 
 ### Plus tard
 
@@ -523,7 +570,8 @@ décision de la spec, chacune est à confirmer par Félix.
     (`Files.ReadWrite`), donc le consentement de l'administrateur et une reconnexion de chaque
     personne. À reprendre si le premier client travaille dans OneDrive.
 13. **Les modèles bureautiques complets.** Remplir un `.odt` ou un `.docx` fourni par l'exploitant,
-    ou le modèle qu'une personne joint. Il faut un moteur de conversion, à l'écart du réseau.
+    ou le gabarit Word qu'une personne joint. Il faut un moteur de conversion, à l'écart du
+    réseau.
 14. **Le PDF/A**, pour l'archivage. Même moteur.
 15. **Les présentations et les images.** Proposition : hors de cette spec.
 16. **Un modèle de document par service** (spec 17). Proposition : hors de cette spec.
@@ -560,7 +608,8 @@ décision de la spec, chacune est à confirmer par Félix.
   - le fichier rendu est une pièce jointe que seuls les membres de la conversation lisent ;
   - dans un groupe et dans une consultation, l'outil refuse ; dans une tâche programmée, le fichier
     va dans la conversation où elle publie ;
-  - la capacité coupée retire l'outil ;
+  - la capacité coupée pour l'instance ou pour un rôle retire l'outil, et une ligne de groupe le
+    rend ;
   - le registre inscrit le rendu, sans le contenu ;
   - les limites de la question 9.
 
@@ -573,7 +622,8 @@ décision de la spec, chacune est à confirmer par Félix.
   - le CSV suit son dialecte (marque d'ordre des octets, `;`, virgule décimale, dates) ;
   - chaque formule de la liste est écrite avec sa valeur, égale au calcul attendu, et le lecteur
     d'Escouade relit la valeur et la formule ; dans le CSV, la valeur seule ;
-  - un taux sur un dénominateur nul dit « non calculable » ;
+  - un taux sur un dénominateur nul porte sa formule `SI` et la valeur « non calculable » ; une
+    moyenne et un taux enregistrent leur valeur arrondie à 15 chiffres significatifs ;
   - une formule hors de la liste est refusée ;
   - aucune liaison externe (`externalLinks/`, `connections.xml`, `table:table-source`,
     `table:dde-link`) n'est écrite ;
@@ -587,8 +637,10 @@ décision de la spec, chacune est à confirmer par Félix.
   - un texte rendu en PDF porte le modèle de document, des signets et des balises (le test relit le
     PDF) ;
   - pendant le rendu, aucune requête de la page n'aboutit ;
-  - le service n'a que son réseau interne avec le serveur (test de la composition) ;
+  - le service n'a que son réseau avec le serveur, `internal`, IPv6 coupée et passerelles isolées,
+    et le conteneur est durci comme `sortie` (test de la composition) ;
   - Chromium est lancé sans aucune variable d'environnement du serveur ;
+  - dans l'image tout-en-un, le PDF n'est pas offert ;
   - la police par défaut est présente au démarrage du service ;
   - une file pleine et un délai dépassé donnent chacun un refus ;
   - sans service de rendu, le PDF n'est pas offert.
@@ -609,8 +661,10 @@ décision de la spec, chacune est à confirmer par Félix.
   - la liste, **Télécharger** et la mention « non vérifié » s'affichent dans le panneau de
     l'ordinateur (test de composant) ;
   - le téléchargement passe par la passerelle et s'inscrit au registre (test existant ou ajouté) ;
-  - les règles des trois sortes d'ordinateur : l'ordinateur d'une autre personne est refusé, et sur
-    une instance à services, celui d'un « Isolé » publié n'est offert qu'à son propriétaire.
+  - les règles des trois sortes d'ordinateur : l'ordinateur d'une autre personne est refusé. Sur
+    une instance à services, le propriétaire d'un « Isolé » publié voit les fichiers de l'ordinateur
+    isolé, et un membre de la publication ceux de son propre ordinateur, jamais ceux de l'ordinateur
+    isolé.
 
   Le guide de l'agent est à jour.
 
@@ -630,12 +684,16 @@ et leurs textes suivent la compétence `openbot-copy`.
    Interface web (la ligne du fichier). Guides `agents.md` et `administrateurs.md`, glossaire
    (« modèle de document »).
 3. **Rendre un tableau en `.ods`, `.xlsx` et `.csv`, sans formule venue du contenu** (« Ce qu'on
-   ajoute », 5 et 6). Palier B, pilote administration. Zone sensible : non. Prérequis : l'issue 2.
+   ajoute », 5 et 6). Palier B, pilote administration. Zone sensible : non ; la neutralisation du
+   `.csv` de Fichiers se fait dans `lasuite-drive.ts`, hors de `server/src/approvals/`. Si l'issue
+   doit toucher `server/src/approvals/`, elle le devient. Prérequis : les issues 1 et 2.
    Un nouveau banc de mutants. Guides `agents.md`, `preparation-budgetaire.md` et `rssi.md`.
 4. **Le PDF d'un texte, par un service de rendu sans réseau** (« Ce qu'on ajoute », 7). Palier B,
    pilote administration. Zone sensible : **oui**, sortie réseau : un Chromium lancé pour le serveur
    est un nouvel appel possible vers l'extérieur, et un test qui intercepte les requêtes ne prouve
-   pas, sans #609, que le processus n'a pas de réseau. Prérequis : l'issue 2. Guides `agents.md`,
+   pas, sans #609, que le processus n'a pas de réseau. Elle touche `docker-compose.yml` et
+   `agent-computer/Dockerfile` (le code du service, la police), que la tâche de la CI qui construit
+   l'image de l'ordinateur vérifie. Prérequis : l'issue 2. Guides `agents.md`,
    `administrateurs.md` et `rssi.md`.
 5. **Déposer un fichier rendu dans Fichiers** (« Ce qu'on ajoute », 8). Palier B, pilote
    administration. Zone sensible : **oui**, la carte de validation (`server/src/approvals/`).
