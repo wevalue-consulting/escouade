@@ -714,6 +714,15 @@ export function createComputerGateway(
       key?: string;
       /** The command a shell call is about to run, so a rule can be written against it. */
       command?: string;
+      /**
+       * Escouade (#721) : le texte d'une frappe, et `submit` quand Entrée la suit, tels que l'appel
+       * les porte. La porte des validations les lit dans l'appel du modèle (`continuation.args`).
+       * Sans conversation (la route directe de l'ordinateur), elle reçoit l'action elle-même : elle
+       * doit donc les porter aussi, sans quoi la frappe suivie d'Entrée n'y est pas un envoi et le
+       * refus d'un secret ne voit rien. Jamais au registre : `subjectOf` ne les reprend pas.
+       */
+      text?: string;
+      submit?: true;
       /** The person's Stop, on its way to the browser. See the acting methods below. */
       signal?: AbortSignal;
     },
@@ -861,7 +870,8 @@ export function createComputerGateway(
      * carte la reclasse (`recognizedSend` dans `publicApproval`), bâtie une seule fois. Le refus
      * ci-dessous et la porte reçoivent le même objet : un envoi par l'ordinateur se reconnaît aussi au
      * champ visé (`target.element`, `pressesSend` dans approvals/policy.ts), et la carte montre l'appel
-     * du modèle (`continuation.args`), texte tapé compris.
+     * du modèle (`continuation.args`), texte tapé compris. Sans conversation, l'action elle-même, texte
+     * et `submit` compris (#721).
      */
     const continuation = currentApprovalContext();
     const gateCandidate = {
@@ -893,11 +903,19 @@ export function createComputerGateway(
      * à la personne de le faire elle-même. Un texte long n'est pas refusé : la carte d'un envoi
      * reconnu le montre en entier dans Escouade. La ligne du registre est celle de toute action de
      * l'ordinateur (la touche, le champ, la page), jamais le texte tapé.
+     *
+     * Escouade (#721) : toute frappe aussi, envoi reconnu ou non. Une touche seule (Entrée,
+     * Ctrl+Entrée) ou un clic sur « Envoyer », après une frappe à part, envoie le texte déjà dans le
+     * champ sans le porter : ni leur carte ni ce refus ne le verraient. À la frappe, la porte ne peut
+     * donc pas savoir si le texte partira, et beaucoup de pages l'envoient d'elles-mêmes (brouillon
+     * enregistré, édition partagée). Une frappe dont la carte masquerait un secret ne le met jamais
+     * dans la page.
      */
     if (
       !validation &&
       options.approvalGate &&
-      recognizedSend(gateCandidate) &&
+      (toolName === "computer_type" ||
+        recognizedSend(gateCandidate) !== undefined) &&
       hidesSecret(gateCandidate.args)
     ) {
       await write(auditStore, {
@@ -1556,6 +1574,9 @@ export function createComputerGateway(
            * not that the form was sent.
            */
           ...(input.submit ? { key: "Enter" } : {}),
+          // Escouade (#721) : pour la porte, quand aucune conversation ne porte l'appel du modèle.
+          text: input.text,
+          ...(input.submit ? { submit: true as const } : {}),
           ...(signal ? { signal } : {}),
         },
         (address) =>
