@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [18](18-documents-de-l-administration.md) | Produire les documents de l'administration | v1 (« Copier » et les CSV neutralisés, proposé), pilote administration (le reste, proposé), à confirmer par Félix | hors lot |
 | [19](19-reagir-a-ce-qui-arrive.md) | Réagir à ce qui arrive : courrier, dépôts, tableaux | v1 (décrire les déclencheurs livrés, proposé), pilote administration (le reste, proposé), à confirmer par Félix | briques publiques (Grist, Fichiers), hors lot (le reste) |
 | [20](20-un-travail-de-fond.md) | Un travail de fond qui dure | pilote administration (proposé), à confirmer par Félix | hors lot |
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), à confirmer par Félix | hors lot (courriel), briques publiques (Tchap) |
@@ -210,6 +211,12 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   par Escouade ; le contenu arrivé n'accorde rien. Relue par un agent qui ne l'avait pas écrite (2
   bloquants : Fichiers hors session avec ProConnect, et la boîte ouverte sans la personne ; 14
   corrections), puis corrigée. Sa question 3 se tranche entre Félix et Yacine.
+- 8 décembre 2026 : spec 18 écrite
+  ([#724](https://github.com/wevalue-consulting/escouade/issues/724)) : un collègue IA rend un texte
+  en `.odt` ou `.docx`, un tableau en `.ods`, `.xlsx` ou `.csv`, et un PDF, au modèle de document de
+  l'instance, sans service en ligne. Relue par un agent qui ne l'avait pas écrite (4 bloquants, dont
+  un fichier rendu dans un groupe hors du contrôle du partage privé et l'absence de Chromium dans le
+  serveur de la composition ; 15 corrections), puis corrigée. À confirmer par Félix.
 
 ## Gabarit
 
