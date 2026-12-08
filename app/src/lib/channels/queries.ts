@@ -1,5 +1,9 @@
 import type { QueueWire } from "@openbot/shared/file-d-attente";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  type QueryClient,
+  queryOptions,
+} from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
@@ -138,7 +142,142 @@ export const channelKeys = {
     ["channels", "list", "subjects", agentId] as const,
   /** Escouade (#505) : le sujet en cours avec ce collègue IA, que lit son adresse. */
   current: (agentId: string) => ["channels", "current", agentId] as const,
+  /**
+   * Escouade (#506) : la barre de gauche, une ligne par collègue IA, puis ses groupes, puis ce que
+   * trouve sa recherche. Sous `list()`, pour que ce qui relit la barre les relise aussi.
+   */
+  colleagues: () => ["channels", "list", "colleagues"] as const,
+  groups: () => ["channels", "list", "groups"] as const,
+  search: (text: string) => ["channels", "list", "search", text] as const,
 };
+
+/**
+ * Escouade (#506, spec 15 §3) : une ligne de la barre de gauche, pour un collègue IA, tous ses sujets
+ * réunis. Le serveur la calcule (`server/src/channels/collegues.ts`).
+ */
+export type ColleagueRow = {
+  agentId: string;
+  name: string;
+  /** Encore là, et la personne peut l'utiliser : Épingler et Nouveau sujet ne valent que pour lui. */
+  active: boolean;
+  /** Le collègue IA est épinglé, lui est assigné, ou l'un de ses sujets l'est. */
+  pinned: boolean;
+  /** Assigné par un administrateur : la ligne reste en tête, Désépingler n'y change rien. */
+  assigned: boolean;
+  /** Le sujet en cours, ou null sans sujet. Le clic passe par l'adresse du collègue IA. */
+  currentChannelId: string | null;
+  /** Le titre du sujet en cours, ou null s'il n'a ni nom ni message. */
+  title: string | null;
+  /** ISO-8601, le dernier message de tous ses sujets, ou null. */
+  lastMessageAt: string | null;
+  /** Les sujets qui ont un message non lu. */
+  unread: string[];
+  /** L'un de ses sujets travaille : un tour, un relais, une tâche programmée. */
+  working: boolean;
+  /** Une validation attend la personne dans l'un de ses sujets. */
+  waiting: boolean;
+};
+
+/** Escouade (#506) : tant qu'un collègue IA travaille, la barre se relit à ce rythme. */
+export const COLLEAGUES_WORKING_REFETCH_MS = 15_000;
+
+/**
+ * Escouade (#506, spec 15 §3) : les lignes de la barre de gauche, toutes, dans l'ordre de la barre
+ * (épinglées d'abord, puis par dernier message). Relues à chaque évènement de la WebSocket
+ * (`use-channel-events.ts`), et toutes les 15 secondes tant que l'une travaille : un tour dont
+ * l'onglet s'est fermé cesse de travailler sans évènement.
+ */
+export function colleaguesQueryOptions() {
+  return queryOptions({
+    queryKey: channelKeys.colleagues(),
+    queryFn: async (): Promise<ColleagueRow[]> => {
+      const response = await client("/api/channels/colleagues", {
+        fallback: t(
+          "Impossible de charger vos conversations. Rechargez la page.",
+          "Couldn't load your conversations. Reload the page.",
+        ),
+      });
+      return ((await response.json()) as { colleagues: ColleagueRow[] })
+        .colleagues;
+    },
+    refetchInterval: (query) =>
+      query.state.data?.some((row) => row.working)
+        ? COLLEAGUES_WORKING_REFETCH_MS
+        : false,
+  });
+}
+
+/**
+ * Escouade (#506) : relire la barre de gauche après un changement que le serveur ne lui annonce pas
+ * (un évènement, un marquage lu, une carte de validation). La lecture en vol est d'abord annulée :
+ * partie avant le changement, elle reviendrait sans lui. `invalidateQueries` seul relance bien une
+ * lecture quand la barre a déjà ses lignes, mais il laisse finir sa première lecture, qui reviendrait
+ * par exemple avec un sujet déjà lu encore non lu.
+ */
+export function rereadColleagues(queryClient: QueryClient): Promise<void> {
+  const filters = { queryKey: channelKeys.colleagues(), exact: true };
+  return queryClient
+    .cancelQueries(filters)
+    .then(() => queryClient.invalidateQueries(filters));
+}
+
+/**
+ * Escouade (#506, spec 15 §3) : la section **Groupes** de la barre, les conversations de groupe
+ * seules, épinglées d'abord, par pages de 50.
+ */
+export function groupListQueryOptions() {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.groups(),
+    initialPageParam: "",
+    queryFn: async ({ pageParam }): Promise<ChannelPage> => {
+      const cursor = pageParam
+        ? `&cursor=${encodeURIComponent(pageParam as string)}`
+        : "";
+      const response = await client(`/api/channels?kind=group${cursor}`, {
+        fallback: t(
+          "Impossible de charger vos groupes. Rechargez la page.",
+          "Couldn't load your groups. Reload the page.",
+        ),
+      });
+      return (await response.json()) as ChannelPage;
+    },
+    getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
+/** Escouade (#506) : ce que trouve la recherche de la barre. */
+export type ChannelSearchResult = {
+  /** Les collègues IA dont le nom contient le texte. Le clic mène à leur sujet en cours. */
+  colleagues: ColleagueRow[];
+  /** Les sujets et les groupes dont le titre ou les premiers mots le contiennent, les plus récents d'abord. */
+  channels: ChannelSummary[];
+  /** D'autres conversations le contiennent, au-delà des 50 rendues. */
+  more: boolean;
+};
+
+/**
+ * Escouade (#506, spec 15 §3) : la recherche de la barre, sur le serveur, sur toutes les
+ * conversations de la personne et pas seulement les lignes chargées. Pas le texte des messages.
+ */
+export function channelSearchQueryOptions(text: string) {
+  return queryOptions({
+    queryKey: channelKeys.search(text),
+    queryFn: async (): Promise<ChannelSearchResult> => {
+      const response = await client(
+        `/api/channels/search?q=${encodeURIComponent(text)}`,
+        {
+          fallback: t(
+            "La recherche n'a pas abouti. Réessayez.",
+            "The search didn't go through. Try again.",
+          ),
+        },
+      );
+      return (await response.json()) as ChannelSearchResult;
+    },
+  });
+}
 
 /**
  * Escouade (#505, spec 15 §1) : le sujet en cours de la personne avec ce collègue IA, ou null quand

@@ -17,8 +17,9 @@
  * en attente, un sujet créé pour y écrire. La conversation qu'un formulaire de tâche programmée crée
  * n'en est pas un.
  *
- * UNE SEULE FONCTION LE LIT, {@link currentSubject}. La route de l'adresse et `direct()` passent par
- * elle : elles ne peuvent pas désigner deux sujets différents.
+ * UNE SEULE RÈGLE LE LIT, {@link currentSubjects}. La route de l'adresse et `direct()` passent par
+ * {@link currentSubject}, qui la lit pour un collègue IA, et la barre de gauche par elle, pour tous
+ * (#506) : elles ne peuvent pas désigner deux sujets différents.
  */
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -31,7 +32,7 @@ import {
 } from "../db/schema";
 
 /** Une connexion ou une transaction : `direct()` lit le sujet en cours sous son verrou. */
-type Connection = Pick<Database, "select" | "insert">;
+type Connection = Pick<Database, "select" | "selectDistinctOn" | "insert">;
 
 /**
  * Un sujet : une conversation qui n'a que ce collègue IA, et qui n'est pas celle d'une tâche confiée.
@@ -62,9 +63,28 @@ export async function currentSubject(
   userId: string,
   agentId: string,
 ): Promise<string | null> {
-  const pointer = sql`(select ${agentPreferences.currentChannelId} from ${agentPreferences} where ${agentPreferences.userId} = ${userId} and ${agentPreferences.agentId} = ${agentId})`;
-  const [found] = await connection
-    .select({ id: channels.id })
+  return (
+    (await currentSubjects(connection, userId, agentId)).get(agentId) ?? null
+  );
+}
+
+/**
+ * Escouade (#506, spec 15 §3) : le sujet en cours de cette personne avec chacun de ses collègues IA,
+ * en une lecture, pour la barre de gauche ; avec `agentId`, avec celui-là seulement. La même règle
+ * que {@link currentSubject}, qui la lit d'ici : la barre, l'adresse et `direct()` ne peuvent pas
+ * désigner deux sujets différents. Un collègue IA sans sujet n'est pas dans la table.
+ */
+export async function currentSubjects(
+  connection: Connection,
+  userId: string,
+  agentId?: string,
+): Promise<Map<string, string>> {
+  const pointer = sql`(select ${agentPreferences.currentChannelId} from ${agentPreferences} where ${agentPreferences.userId} = ${userId} and ${agentPreferences.agentId} = ${channelAgents.agentId})`;
+  const found = await connection
+    .selectDistinctOn([channelAgents.agentId], {
+      agentId: channelAgents.agentId,
+      id: channels.id,
+    })
     .from(channels)
     .innerJoin(
       channelMemberships,
@@ -77,18 +97,18 @@ export async function currentSubject(
       channelAgents,
       and(
         eq(channelAgents.channelId, channels.id),
-        eq(channelAgents.agentId, agentId),
+        agentId === undefined ? undefined : eq(channelAgents.agentId, agentId),
       ),
     )
     .where(and(isNull(channels.deletedAt), IS_SUBJECT))
-    // Le pointeur d'abord, s'il désigne l'une de ces lignes ; sinon la plus récente.
+    // Par collègue IA, le pointeur d'abord, s'il désigne l'une de ces lignes ; sinon la plus récente.
     .orderBy(
+      channelAgents.agentId,
       sql`(${channels.id} = ${pointer}) is true desc`,
       sql`${RECENCY} desc`,
       desc(channels.id),
-    )
-    .limit(1);
-  return found?.id ?? null;
+    );
+  return new Map(found.map((row) => [row.agentId, row.id]));
 }
 
 /**

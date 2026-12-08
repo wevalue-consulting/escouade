@@ -37,7 +37,6 @@ const APP_SUJET = "app/tests/sujet-en-cours.test.tsx";
 const APP_ACCUEIL = "app/tests/onboarding-route.test.tsx";
 const APP_ACTIVITE = "app/tests/bot-activity-empty.test.tsx";
 const APP_REFUS = "app/tests/channel-failed-run-restore.test.tsx";
-const APP_BARRE = "app/tests/channel-pagination.test.tsx";
 const APP_ECRAN = "app/tests/sujet-en-cours-ecran.test.tsx";
 const NEEDS_DATABASE = new Set([BASE]);
 
@@ -57,7 +56,6 @@ const MENU = "app/src/components/channels/subjects-menu.tsx";
 const CARTE = "app/src/components/approvals/inline-approval.tsx";
 const PANNEAU = "app/src/components/channels/conversation-actions.tsx";
 const CHAT = "app/src/components/channels/channel-chat.tsx";
-const BARRE = "app/src/components/app-sidebar/app-sidebar.tsx";
 const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
 const MUTATIONS = "app/src/lib/channels/mutations.ts";
 const ROUTINES = "app/src/lib/routines/mutations.ts";
@@ -252,8 +250,9 @@ const MUTANTS: Mutant[] = [
     name: "l'adresse, direct() et une relance rendent la conversation d'une autre personne",
     group: "un sujet",
     file: SUJET,
-    from: "    .select({ id: channels.id })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n        eq(channelMemberships.userId, userId),\n      ),",
-    to: "    .select({ id: channels.id })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n      ),",
+    // Escouade (#506) : la règle unique lit tous les collègues IA d'un coup (`currentSubjects`).
+    from: "      id: channels.id,\n    })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n        eq(channelMemberships.userId, userId),\n      ),",
+    to: "      id: channels.id,\n    })\n    .from(channels)\n    .innerJoin(\n      channelMemberships,\n      and(\n        eq(channelMemberships.channelId, channels.id),\n      ),",
     suites: [BASE],
   },
   // Un sujet supprimé est ignoré.
@@ -318,7 +317,8 @@ const MUTANTS: Mutant[] = [
     name: "la liste des sujets met les épinglées en tête",
     group: "liste",
     file: ROUTES,
-    from: "      const order = subjectsOf ? SUBJECT_ORDER : ROSTER_ORDER;",
+    // Escouade (#506) : la recherche de la barre se lit par récence aussi.
+    from: "      const order = byRecency ? SUBJECT_ORDER : ROSTER_ORDER;",
     to: "      const order = ROSTER_ORDER;",
     suites: [BASE],
   },
@@ -554,14 +554,6 @@ const MUTANTS: Mutant[] = [
     from: "  return channel.agentIds.length === 1 && channel.task !== true;",
     to: "  return channel.agentIds.length === 1;",
     suites: [APP_SUJET],
-  },
-  {
-    name: "la barre ne dit pas « Supprimer le sujet… » d'un sujet",
-    group: "mots",
-    file: BARRE,
-    from: "        subject={isSubject(channel)}",
-    to: "        subject={false}",
-    suites: [APP_BARRE],
   },
   {
     name: "le panneau d'un sujet dit encore « Cette conversation »",

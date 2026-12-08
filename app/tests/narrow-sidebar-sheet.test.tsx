@@ -23,7 +23,11 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
-import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
+import {
+  type ChannelSummary,
+  type ColleagueRow,
+  channelKeys,
+} from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -81,11 +85,28 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/** Escouade (#506) : une ligne par collègue IA, son sujet en cours en seconde ligne. */
+function colleague(agentId: string, title: string): ColleagueRow {
+  return {
+    agentId,
+    name: "Personal Assistant",
+    active: true,
+    pinned: false,
+    assigned: false,
+    currentChannelId: `sujet-${agentId}`,
+    title,
+    lastMessageAt: "2026-11-08T14:00:00Z",
+    unread: [],
+    working: false,
+    waiting: false,
+  };
+}
+
 function conversation(id: string, summary: string): ChannelSummary {
   return {
     id,
-    name: "Personal Assistant",
-    agentIds: ["assistant"],
+    name: "Personal Assistant, Research",
+    agentIds: ["assistant", "research"],
     threadId: id,
     active: true,
     lastMessageAt: "2026-11-08T14:00:00Z",
@@ -98,7 +119,7 @@ function conversation(id: string, summary: string): ChannelSummary {
   };
 }
 
-function renderNarrowApp(start = "/channel/models") {
+function renderNarrowApp(start = "/group/models") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -140,13 +161,14 @@ function renderNarrowApp(start = "/channel/models") {
     open: false,
     tabs: [],
   });
-  queryClient.setQueryData(channelKeys.list(), {
+  // Escouade (#506) : la ligne d'un collègue IA, et un groupe, ouvert.
+  queryClient.setQueryData(channelKeys.colleagues(), [
+    colleague("assistant", "Hacker News Top Stories"),
+  ]);
+  queryClient.setQueryData(channelKeys.groups(), {
     pages: [
       {
-        channels: [
-          conversation("models", "AI Model and Agent Framework"),
-          conversation("hn", "Hacker News Top Stories"),
-        ],
+        channels: [conversation("models", "AI Model and Agent Framework")],
         nextCursor: null,
       },
     ],
@@ -194,17 +216,22 @@ function renderNarrowApp(start = "/channel/models") {
 }
 
 test.each([
-  ["a conversation", "link", /Hacker News Top Stories/, "/channel/hn"],
+  [
+    "a Bot's row",
+    "link",
+    /Hacker News Top Stories/,
+    "/bots/assistant/conversation",
+  ],
   [
     "the conversation already open",
     "link",
     /AI Model and Agent Framework/,
-    "/channel/models",
+    "/group/models",
   ],
   ["Bots", "link", /^Bots/, "/bots"],
   ["Connections", "link", /^Connections/, "/connections"],
   // A link drawn as a button: it still goes somewhere.
-  ["New conversation", "button", /^New conversation$/, "/channel/new"],
+  ["New message", "button", /^New message$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
   async (_label, role, name, path) => {
@@ -264,12 +291,12 @@ test("searching the sheet keeps it open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
   await app.user.type(
-    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
     "hacker",
   );
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
   expect(
-    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
   ).toHaveProperty("value", "hacker");
-  expect(app.router.state.location.pathname).toBe("/channel/models");
+  expect(app.router.state.location.pathname).toBe("/group/models");
 });

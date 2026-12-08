@@ -134,7 +134,7 @@ chaque action en a un par étape. Le raisonnement est gardé avec la conversatio
 renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
 `mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
 
-Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
+Sa tête vous dit où il en est, dans la conversation comme dans la barre de gauche. Un
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
@@ -1118,10 +1118,69 @@ dit pas quel est le sujet en cours, l'écran le dit, avec **Réessayer** et **No
 que d'ouvrir une page blanche à la place du sujet que vous cherchiez.
 
 **Les mots d'un sujet.** Le panneau du collègue IA dit **Ce sujet** et **Supprimer le sujet…**, comme
-le menu de sa ligne dans la barre de gauche. Sur une carte de validation, **Pour cette
+le menu de sa ligne dans **Sujets**. Sur une carte de validation, **Pour cette
 conversation** devient **Pour ce sujet** : l'autorisation vaut pour ce sujet seulement, et la ligne
 qui la rappelle, au-dessus de la zone de saisie, dit « Autorisé dans ce sujet ». La page
 **Validations** garde « Pour cette conversation ».
+
+## La barre de gauche
+
+**Disponible.** La barre de gauche a deux sections (#506). **Conversations** a une ligne par
+collègue IA, quel que soit le nombre de vos sujets avec lui. **Groupes** a vos conversations de
+groupe. **Collègues IA**, en bas de la barre, mène toujours à la liste de tous les collègues IA.
+
+**Qui a une ligne.** Un collègue IA avec qui vous avez au moins un sujet, même ancien (la
+conversation d'une tâche confiée compte aussi) ; un collègue IA que vous avez épinglé, ou qu'un
+administrateur vous a assigné, même sans sujet. Un collègue IA que vous avez masqué dans
+**Collègues IA** n'en a pas, sauf si l'un de ses sujets a un message que vous n'avez pas lu. Un
+collègue IA supprimé, ou que vous ne pouvez plus utiliser, garde sa ligne tant que vous avez des
+sujets avec lui : ils restent à lire.
+
+**Ce que dit la ligne**, tous ses sujets confondus :
+
+- son visage et son nom ;
+- « En cours », et son visage au travail, si l'un de ses sujets travaille : une réponse, un relais,
+  une tâche programmée ; son visage qui attend si une validation vous attend dans l'un d'eux ;
+- un point si l'un de ses sujets a un message que vous n'avez pas lu, sauf celui qui est à l'écran ;
+- l'heure du dernier message ;
+- en seconde ligne, le titre du sujet en cours, « Sujet sans message » s'il n'a encore ni nom ni
+  message, « Aucun sujet pour l'instant » sans sujet.
+
+La ligne se met à jour d'elle-même quand quelque chose se passe dans l'un de ses sujets, sans
+recharger la page.
+
+**Un clic** ouvre le sujet en cours avec ce collègue IA, ou une page blanche sans sujet (voir
+[Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Un sujet non lu qui n'est pas le sujet
+en cours se retrouve par le point de **Sujets**, dans l'en-tête.
+
+**L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. Une ligne
+est épinglée si vous avez épinglé le collègue IA, s'il vous est assigné, ou si vous aviez épinglé
+l'un de ses sujets. Les sujets ne s'épinglent plus : **Épingler** sur la ligne, ou
+**Épingler <Nom>** dans le panneau d'un sujet, épingle le collègue IA, comme dans **Collègues IA**.
+**Désépingler** retire l'épingle du collègue IA et celles de ses sujets. Un collègue IA assigné
+reste en tête : ni la ligne ni le panneau ne proposent de le désépingler. Épingler et désépingler
+s'inscrivent au registre d'audit, comme dans **Collègues IA**.
+
+**Le clic droit sur une ligne** propose **Épingler** (ou **Désépingler**), **Nouveau sujet**, qui
+ouvre une page blanche avec ce collègue IA, et **Voir le profil**. Pour un collègue IA supprimé ou
+que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'il est épinglé.
+
+**Groupes** montre vos conversations de groupe, les épinglées d'abord, avec leur clic droit :
+épingler, renommer, supprimer.
+
+**Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
+barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
+groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi ». Le reste
+des messages n'est pas cherché. La recherche montre les 50 conversations les plus récentes qui
+correspondent, et vous invite à la préciser s'il y en a d'autres. Un collègue IA masqué se trouve
+aussi par son nom.
+
+**Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
+pour commencer un nouveau sujet, plusieurs pour un groupe.
+
+Tant que vous n'avez parlé à aucun collègue IA, la barre le dit et propose **Voir les collègues
+IA**.
 
 ## Retrouver ses conversations
 
@@ -1169,7 +1228,7 @@ Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
 **Disponible.** Une conversation de groupe réunit plusieurs collègues IA et, si vous le voulez,
 d'autres personnes de votre administration.
 
-- **La créer.** **Nouvelle conversation** (le **+** en haut de la liste des conversations), puis
+- **La créer.** **Nouveau message** (le **+** en haut de la barre de gauche), puis
   choisissez au moins deux collègues IA dans le champ **À :**, vingt au plus, et envoyez votre
   message. Sur une instance à plusieurs services, choisissez aussi le service du groupe parmi les
   vôtres. Il faut appartenir à un service pour y créer un groupe.

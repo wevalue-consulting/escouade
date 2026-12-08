@@ -66,7 +66,10 @@ export function ChannelItemContent({
             </span>
           )}
           {unread ? (
-            <span className="size-2 shrink-0 rounded-full bg-primary" />
+            <span className="size-2 shrink-0 rounded-full bg-primary">
+              {/* Escouade (#506) : dit, pas seulement montré par la couleur du point. */}
+              <span className="sr-only">{t("Non lu", "Unread")}</span>
+            </span>
           ) : null}
           {pinned ? (
             <IconPinFilled className="size-3 shrink-0 text-muted-foreground/70" />
