@@ -27,6 +27,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [26](26-la-conformite-outillee.md) | La conformité outillée : les droits des personnes et le règlement sur l'IA | pilote administration (proposé), à confirmer par Félix | homologation (proposé) |
 
 Prérequis communs :
 
@@ -181,6 +182,15 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, propose d'outiller la conformité d'une administration qui
+  ouvre Escouade. Spec 26 écrite le même jour
+  ([#765](https://github.com/wevalue-consulting/escouade/issues/765)) : un inventaire, tenu par un
+  test, de ce que l'instance garde sur une personne ; l'export de ses données par la personne ; ce
+  qu'on supprime enfin effacé, après un délai, et l'effacement d'une personne par un administrateur ;
+  une mention, posée par le serveur, sur ce qu'un collègue IA écrit hors d'Escouade ; une fiche du
+  registre des traitements et une analyse d'impact types. Elle relève qu'une conversation supprimée
+  reste en base. Le RGPD et le règlement sur l'IA ont été relus le même jour ; la spec n'est pas un
+  avis juridique. À confirmer par Félix.
 
 ## Gabarit
 
