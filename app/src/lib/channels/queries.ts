@@ -251,8 +251,8 @@ export function channelSearchQueryOptions(text: string) {
         `/api/channels/search?q=${encodeURIComponent(text)}`,
         {
           fallback: t(
-            "La recherche n'a pas abouti.",
-            "The search didn't go through.",
+            "La recherche n'a pas abouti. Réessayez.",
+            "The search didn't go through. Try again.",
           ),
         },
       );

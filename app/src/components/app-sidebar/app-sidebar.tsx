@@ -320,8 +320,8 @@ function SearchResults({
               </EmptyTitle>
               <EmptyDescription className="text-pretty">
                 {t(
-                  `Aucun collègue IA, aucun sujet ni aucun groupe ne contient « ${typed} » dans son nom ou son titre.`,
-                  `No Bot, topic or group has “${typed}” in its name or title.`,
+                  `Aucun collègue IA, aucun sujet ni aucun groupe ne contient « ${typed} » dans son nom, son titre ou ses premiers mots.`,
+                  `No Bot, topic or group has “${typed}” in its name, title or first words.`,
                 )}
               </EmptyDescription>
             </EmptyHeader>

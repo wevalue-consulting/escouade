@@ -22,6 +22,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import {
   act,
@@ -32,6 +33,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -41,6 +43,7 @@ import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
+import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { markChannelReadMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
@@ -221,6 +224,7 @@ function renderSidebar(
   rows: ColleagueRow[],
   groups: ChannelSummary[] = [],
   start = "/",
+  channelPage: () => ReactNode = () => null,
 ) {
   const client = newClient();
   client.setQueryData(channelKeys.colleagues(), rows);
@@ -237,12 +241,12 @@ function renderSidebar(
     ),
   });
   // Les adresses où mène la barre, pour que `channelId` se lise comme dans l'application.
-  const page = (path: string) =>
-    createRoute({ getParentRoute: () => root, path, component: () => null });
+  const page = (path: string, component: () => ReactNode = () => null) =>
+    createRoute({ getParentRoute: () => root, path, component });
   const router = createRouter({
     routeTree: root.addChildren([
       page("/"),
-      page("/channel/$channelId"),
+      page("/channel/$channelId", channelPage),
       page("/group/$channelId"),
       page("/bots/$agentId/conversation"),
       page("/bots/$agentId"),
@@ -665,7 +669,26 @@ describe("la recherche, sur le serveur", () => {
     expect(
       await view.findByText("No conversations match your search"),
     ).toBeTruthy();
-    expect(view.getByText(/“zzz”/)).toBeTruthy();
+    expect(
+      view.getByText(
+        "No Bot, topic or group has “zzz” in its name, title or first words.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("une recherche qui échoue le dit, et dit quoi faire", async () => {
+    answer = (call) =>
+      call.url.startsWith("/api/channels/search")
+        ? new Response(null, { status: 502 })
+        : undefined;
+    const { view, user } = renderSidebar([colleague("courrier")]);
+    await user.type(
+      await view.findByRole("searchbox", { name: "Search conversations" }),
+      "budget",
+    );
+    expect((await view.findByRole("alert")).textContent).toBe(
+      "The search didn't go through. Try again.",
+    );
   });
 });
 
@@ -758,6 +781,92 @@ describe("en direct", () => {
     await waitFor(() =>
       expect(view.queryByText("Sujet de courrier")).toBeNull(),
     );
+  });
+
+  test("une relecture de la barre partie avant le marquage lu ne rallume pas le point", async () => {
+    /*
+     * Le faux serveur : le sujet est lu dès que son marquage arrive, et la barre dit ses non-lus au
+     * moment où la requête arrive, mais répond 50 ms plus tard.
+     */
+    const lastMessageAt = "2026-12-08T10:00:00.000Z";
+    let lastReadAt = "2026-12-08T09:00:00.000Z";
+    answer = (call) => {
+      if (
+        call.method === "PUT" &&
+        call.url === "/api/channels/sujet-courrier/read"
+      ) {
+        lastReadAt = lastMessageAt;
+        return new Response(null, { status: 204 });
+      }
+      if (call.url !== "/api/channels/colleagues") return undefined;
+      const unread = lastReadAt < lastMessageAt ? ["sujet-courrier"] : [];
+      return new Promise((resolve) =>
+        setTimeout(
+          () =>
+            resolve(
+              Response.json({
+                colleagues: [colleague("courrier", { unread })],
+              }),
+            ),
+          50,
+        ),
+      ) as unknown as Response;
+    };
+    /** La page d'un sujet ouvert, qui le marque lu comme celle de l'application. */
+    const OpenSubject = () => {
+      const { channelId } = useParams({ strict: false }) as {
+        channelId: string;
+      };
+      useMarkOpenChannelRead(channelId);
+      return null;
+    };
+    const { client, router, row } = renderSidebar(
+      [colleague("courrier")],
+      [],
+      "/channel/sujet-courrier",
+      OpenSubject,
+    );
+    client.setQueryData(channelKeys.list(), {
+      pages: [
+        {
+          channels: [
+            {
+              ...group("sujet-courrier"),
+              name: "Courrier",
+              agentIds: ["courrier"],
+              summary: "Sujet de courrier",
+              lastMessageAt: "2026-12-08T09:00:00.000Z",
+              lastMessageAgentId: "courrier",
+              lastReadAt: "2026-12-08T09:00:00.000Z",
+            },
+          ],
+          nextCursor: null,
+        },
+      ],
+      pageParams: [""],
+    });
+    await row("courrier");
+    // Le collègue IA écrit dans le sujet ouvert : la barre se relit, puis le sujet se marque lu.
+    act(() =>
+      ServerSocket.opened[0]?.say({
+        channelId: "sujet-courrier",
+        lastMessage: "Voici le point.",
+        lastMessageAt,
+        lastMessageAgentId: "courrier",
+      }),
+    );
+    await waitFor(() => expect(lastReadAt).toBe(lastMessageAt));
+    await waitFor(() => {
+      expect(client.isMutating()).toBe(0);
+      expect(client.isFetching()).toBe(0);
+    });
+    const urls = calls.map((call) => call.url);
+    // La course : la première relecture de la barre est partie avant le marquage.
+    expect(urls.indexOf("/api/channels/colleagues")).toBeLessThan(
+      urls.indexOf("/api/channels/sujet-courrier/read"),
+    );
+    await act(() => router.navigate({ to: "/" }));
+    expect((await row("courrier")).textContent).not.toContain("Unread");
   });
 
   test("masquer un collègue IA dans Collègues IA relit la barre", async () => {

@@ -10,16 +10,17 @@
  * l'heure du dernier message ; la seconde ligne est le titre du sujet en cours, son nom ou ses
  * premiers mots ; épinglées d'abord, puis par dernier message ; les groupes à part (`?kind=group`).
  * Désépingler retire l'épingle du collègue IA et celles de ses sujets, pas celles d'un groupe, d'un
- * autre collègue IA ni d'une autre personne. La recherche, sur le serveur : les noms sans casse ni
- * accents, les titres et résumés sans accents, ses signes lus tels quels, de la plus récente à la plus
- * ancienne, cinquante au plus et le dire.
+ * autre collègue IA ni d'une autre personne, et annonce chaque sujet désépinglé à la personne seule.
+ * La recherche, sur le serveur : les noms sans casse ni accents, les titres, résumés et premiers mots
+ * sans accents, ses signes lus tels quels, une recherche vide une fois les accents retirés refusée,
+ * de la plus récente à la plus ancienne, cinquante au plus et le dire.
  *
  * Côté application : le clic mène à l'adresse du collègue IA ; la ligne du collègue IA à l'écran est
  * la page courante ; le point ne compte pas le sujet à l'écran et se dit au lecteur d'écran ; le menu
  * n'offre ni l'épingle d'un assigné, ni Nouveau sujet ni le profil d'un collègue IA supprimé ; le
  * panneau d'un sujet épingle le collègue IA ; la barre se relit à chaque évènement, à chaque carte qui
- * arrive, quand on masque un collègue IA et toutes les 15 secondes tant que l'un travaille ; marquer
- * lu éteint le point tout de suite ; la recherche attend la fin de la frappe ; « Nouveau message » et
+ * arrive, quand on masque un collègue IA, après chaque marquage lu qui aboutit, et toutes les 15
+ * secondes tant que l'un travaille ; marquer lu éteint le point tout de suite ; la recherche attend la fin de la frappe ; « Nouveau message » et
  * l'état vide.
  *
  *   bun server/scripts/mutants-ligne-par-collegue.ts         # depuis la racine
@@ -144,6 +145,22 @@ const MUTANTS: Mutant[] = [
     to: "        .where(and(ALONE));",
     suites: [BASE],
   },
+  {
+    name: "un collègue IA supprimé que la personne avait masqué garde sa ligne sans non-lu",
+    group: "qui a une ligne",
+    file: ROUTES,
+    from: "          hidden: row.hiddenAt !== null,",
+    to: "          hidden: false,",
+    suites: [BASE],
+  },
+  {
+    name: "un collègue IA masqué mais utilisable se lit comme supprimé",
+    group: "qui a une ligne",
+    file: ROUTES,
+    from: "        profileStore.list(actor, true),",
+    to: "        Promise.resolve([]),",
+    suites: [BASE],
+  },
 
   // L'épingle de la ligne.
   {
@@ -218,6 +235,14 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: "                eq(channelMemberships.userId, actor.id),\n                isNotNull(channelMemberships.pinnedAt),",
     to: "                isNotNull(channelMemberships.pinnedAt),",
+    suites: [BASE],
+  },
+  {
+    name: "désépingler n'annonce pas les sujets désépinglés",
+    group: "épingle",
+    file: ROUTES,
+    from: "          for (const { channelId } of unpinned) {",
+    to: "          for (const { channelId } of unpinned.slice(0, 0)) {",
     suites: [BASE],
   },
   {
@@ -481,9 +506,17 @@ const MUTANTS: Mutant[] = [
     name: "une recherche vide est acceptée",
     group: "recherche",
     file: ROUTES,
-    from: '    if (!text)\n      return context.json(invalidRequest("Say what to search for in q."), 400);\n',
+    from: '    if (!folded(text))\n      return context.json(invalidRequest("Say what to search for in q."), 400);\n',
     to: "",
     suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "une marque diacritique seule cherche tout",
+    group: "recherche",
+    file: ROUTES,
+    from: "    if (!folded(text))\n",
+    to: "    if (!text)\n",
+    suites: [BASE],
   },
   {
     name: "une recherche trop longue est acceptée",
@@ -732,11 +765,11 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
-    name: "le dernier non-lu d'un collègue IA lu ne relit pas la barre",
+    name: "un marquage lu qui aboutit ne relit pas la barre",
     group: "application, en direct",
     file: MUTATIONS,
-    from: "        lastUnread\n          ? queryClient.invalidateQueries({",
-    to: "        false\n          ? queryClient.invalidateQueries({",
+    from: "        queryClient.invalidateQueries({\n          queryKey: channelKeys.colleagues(),\n          exact: true,\n        }),\n      ]),",
+    to: "        undefined,\n      ]),",
     suites: [APP_BARRE],
   },
   {

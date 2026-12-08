@@ -147,7 +147,11 @@ test("marking read PUTs the read route and patches lastReadAt in place", async (
   expect(patched?.pages[0]?.channels[0]?.lastReadAt).not.toBeNull();
 });
 
-test("a landed mark-read refreshes the Bots badge, and never the roster the socket patches", async () => {
+/*
+ * Escouade (#506) : et la barre de gauche, seule : une relecture partie avant le marquage la
+ * laisserait dire le sujet non lu (voir `markChannelReadMutationOptions`).
+ */
+test("a landed mark-read refreshes the Bots badge and the left bar, and never the roster the socket patches", async () => {
   capturingFetch(204, undefined);
   const { queryClient, invalidated } = invalidationRecorder();
   const options = markChannelReadMutationOptions(queryClient);
@@ -157,7 +161,10 @@ test("a landed mark-read refreshes the Bots badge, and never the roster the sock
     undefined,
     mutationContext(queryClient),
   );
-  expect(invalidated).toEqual([{ queryKey: ["bot-lifecycle", "attention"] }]);
+  expect(invalidated).toEqual([
+    { queryKey: ["bot-lifecycle", "attention"] },
+    { queryKey: channelKeys.colleagues(), exact: true },
+  ]);
 });
 
 test("a message stamped by a clock ahead of ours still reads as seen after marking", async () => {

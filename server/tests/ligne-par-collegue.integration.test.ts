@@ -5,10 +5,15 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import postgres from "postgres";
 import { HANDOFF_KIND } from "../src/agents/handoff";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import type { AppVariables } from "../src/auth/guards";
+import {
+  CHANNEL_ACTIVITY_TOPIC,
+  type ChannelActivityEvent,
+} from "../src/channels/events";
 import {
   createChannelRoutes,
   createChannelStore,
@@ -315,11 +320,33 @@ describe("une ligne par collègue IA", () => {
     expect(await rowOf(owner, albertine)).toBeUndefined();
 
     await said(owner, subject.id, albertine, new Date(Date.now() + 1_000));
-    expect((await rowOf(owner, albertine))?.unread).toEqual([subject.id]);
+    // Masqué, il reste utilisable : sa ligne ne le lit pas comme supprimé.
+    expect(await rowOf(owner, albertine)).toMatchObject({
+      name: "Albertine",
+      active: true,
+      unread: [subject.id],
+    });
 
     signedIn = owner;
     await app.request(`/api/channels/${subject.id}/read`, { method: "PUT" });
     expect(await rowOf(owner, albertine)).toBeUndefined();
+  });
+
+  test("un collègue IA supprimé que la personne avait masqué n'a de ligne qu'avec un non-lu", async () => {
+    const owner = await createUser();
+    const parti = await createAgent(owner, "Parti");
+    const subject = await conversation(owner, [parti]);
+    await said(owner, subject.id, null);
+    await profileStore.setHidden(owner, parti, true);
+    await profileStore.softDelete(owner, parti);
+    expect(await rowOf(owner, parti)).toBeUndefined();
+
+    await said(owner, subject.id, parti, new Date(Date.now() + 1_000));
+    expect(await rowOf(owner, parti)).toMatchObject({
+      name: "Parti",
+      active: false,
+      unread: [subject.id],
+    });
   });
 
   test("un collègue IA épinglé ou assigné a sa ligne sans sujet ; supprimé, ses sujets la gardent", async () => {
@@ -581,6 +608,46 @@ describe("les épingles (question 6)", () => {
     expect(preference?.pinnedAt ?? null).toBeNull();
   });
 
+  test("Désépingler annonce chaque sujet désépinglé à la personne seule, pour ses autres onglets", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const first = await conversation(owner, [albertine]);
+    const second = await conversation(owner, [albertine]);
+    const unpinned = await conversation(owner, [albertine]);
+    for (const channel of [first, second])
+      await store.setPinned(owner, channel.id, true);
+    const ours = new Set([first.id, second.id, unpinned.id]);
+
+    const listener = postgres(testDatabaseUrl(), { max: 1 });
+    const barrier = `${prefix}-barriere-${randomUUID()}`;
+    const drained = Promise.withResolvers<void>();
+    const announced: ChannelActivityEvent[] = [];
+    try {
+      await listener.listen(CHANNEL_ACTIVITY_TOPIC, (payload) => {
+        if (payload === barrier) return drained.resolve();
+        const event = JSON.parse(payload) as ChannelActivityEvent;
+        if (ours.has(event.channelId)) announced.push(event);
+      });
+      expect((await pin(owner, albertine, false)).status).toBe(200);
+      // NOTIFY suit l'ordre des commits : la barrière arrivée, les annonces d'avant le sont aussi.
+      await database.execute(
+        sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${barrier})`,
+      );
+      await drained.promise;
+    } finally {
+      await listener.end({ timeout: 1 });
+    }
+    expect(announced.map((event) => event.channelId).sort()).toEqual(
+      [first.id, second.id].sort(),
+    );
+    for (const event of announced)
+      expect(event).toMatchObject({
+        memberIds: [owner.id],
+        pinned: false,
+        lastMessageAt: null,
+      });
+  });
+
   test("un collègue IA assigné reste en tête après Désépingler", async () => {
     const owner = await createUser();
     const member = await createUser("user", ["support"]);
@@ -677,9 +744,9 @@ describe("la recherche, sur le serveur", () => {
     await said(owner, subject.id, null);
     await profileStore.setHidden(owner, archives, true);
     expect(await rowOf(owner, archives)).toBeUndefined();
-    expect(
-      (await search(owner, "archi")).colleagues.map((row) => row.agentId),
-    ).toEqual([archives]);
+    expect((await search(owner, "archi")).colleagues).toMatchObject([
+      { agentId: archives, name: "Archives", active: true },
+    ]);
   });
 
   test("un signe de la recherche se lit tel quel, et une recherche vide est refusée", async () => {
@@ -704,6 +771,14 @@ describe("la recherche, sur le serveur", () => {
     expect((await app.request("/api/channels/search?q=%00%09")).status).toBe(
       400,
     );
+    // Une marque diacritique seule, que les accents retirés laissent vide : pas le motif `%%`.
+    expect(
+      (
+        await app.request(
+          `/api/channels/search?q=${encodeURIComponent("\u0301")}`,
+        )
+      ).status,
+    ).toBe(400);
   });
 
   test("un sujet sans nom ni résumé se trouve par ses premiers mots", async () => {

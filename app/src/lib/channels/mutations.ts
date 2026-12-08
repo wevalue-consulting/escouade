@@ -198,15 +198,22 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * Stamp a channel read for this member, patching the cache before the wire answers.
  *
  * Patched in onMutate rather than refetched on success: the dot must clear the instant the channel
- * opens, not a round-trip later. No rollback on failure and no roster invalidation — a mark-read
- * that did not land is a dot that returns on the next refetch, which is the truth reasserting
- * itself, and a roster refetch here would race the socket's own patches for nothing. The Bots
- * badge counts unread on the server, so once the mark lands its count is asked for again rather
- * than left lit until its next poll.
+ * opens, not a round-trip later. No rollback on failure and no invalidation of the conversation
+ * list — a mark-read that did not land is a dot that returns on the next refetch, which is the
+ * truth reasserting itself, and a list refetch here would race the socket's own patches for
+ * nothing. The Bots badge counts unread on the server, so once the mark lands its count is asked
+ * for again rather than left lit until its next poll.
  *
  * Escouade (#505) : les listes de sujets aussi. Un marquage n'envoie aucun évènement par la
  * WebSocket, et la liste de **Sujets** reste montée d'un sujet à l'autre du même collègue IA : sans
  * ce patch, son point et le « Non lu » de la ligne restaient allumés pour un sujet déjà lu.
+ *
+ * Escouade (#506) : la barre de gauche, elle, se relit après chaque marquage qui aboutit. Elle ne se
+ * patche pas depuis la WebSocket : chaque évènement la fait relire au serveur (`followBar`). Une
+ * relecture partie avant le marquage, celle du message qui le déclenche, reviendrait avec le sujet
+ * non lu, et rallumerait le point. La relecture d'après le marquage l'annule, puis lit la vérité.
+ * Elle fait aussi perdre sa ligne à un collègue IA masqué dont le dernier non-lu vient d'être lu :
+ * le navigateur ne sait pas qui est masqué.
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -219,21 +226,16 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
         ),
       });
     },
-    onSuccess: (_data, _channelId, lastUnread) =>
+    onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
-        /*
-         * Escouade (#506) : le dernier non-lu d'un collègue IA lu, la barre se relit : masqué, il
-         * n'avait de ligne que par ce non-lu. Le navigateur ne sait pas qui est masqué.
-         */
-        lastUnread
-          ? queryClient.invalidateQueries({
-              queryKey: channelKeys.colleagues(),
-              exact: true,
-            })
-          : undefined,
+        // Escouade (#506) : la barre, relue après le marquage (plus haut).
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.colleagues(),
+          exact: true,
+        }),
       ]),
-    onMutate: (channelId): boolean => {
+    onMutate: (channelId) => {
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
         data && {
@@ -268,14 +270,6 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
        * point s'éteint quand plus aucun de ses sujets n'est non lu.
        */
       queryClient.setQueryData(channelKeys.groups(), markRead);
-      const lastUnread =
-        queryClient
-          .getQueryData<ColleagueRow[]>(channelKeys.colleagues())
-          ?.some(
-            (row) =>
-              row.unread.includes(channelId) &&
-              row.unread.every((id) => id === channelId),
-          ) ?? false;
       queryClient.setQueryData(
         channelKeys.colleagues(),
         (rows: ColleagueRow[] | undefined) =>
@@ -285,7 +279,6 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
               : row,
           ),
       );
-      return lastUnread;
     },
   });
 }

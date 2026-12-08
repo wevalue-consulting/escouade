@@ -61,6 +61,7 @@ import {
   type ColleagueRow,
   colleagueRows,
   colleaguesNamed,
+  folded,
   PLAIN,
   searchPattern,
 } from "./collegues";
@@ -2005,14 +2006,16 @@ export function createChannelRoutes(
   routes.get("/search", requireUser, async (context) => {
     /*
      * Un caractère de contrôle collé dans la recherche se lit comme une espace : la base refuse
-     * le caractère NUL dans un texte, et aucun titre n'en contient.
+     * le caractère NUL dans un texte, et aucun titre n'en contient. Une recherche que les accents
+     * retirés laissent vide, une marque diacritique seule, est vide aussi : son motif serait `%%`,
+     * qui trouve tout.
      */
     const text =
       context.req
         .query("q")
         ?.replace(/\p{Cc}/gu, " ")
         .trim() ?? "";
-    if (!text)
+    if (!folded(text))
       return context.json(invalidRequest("Say what to search for in q."), 400);
     if ([...text].length > MAX_SEARCH_CODE_POINTS)
       return context.json(
