@@ -1,4 +1,5 @@
 import type { ConnectPrompt } from "@openbot/shared/connect-prompt";
+import { de } from "@openbot/shared/elision";
 import { useQuery } from "@tanstack/react-query";
 import {
   AppAccessAction,
@@ -131,7 +132,7 @@ function LiveAppAccessCard({
           ) : (
             <p className="text-muted-foreground text-sm" role="alert">
               {t(
-                `L'état de ${name} n'a pas pu être chargé. Réessayez dans un instant.`,
+                `L'état ${de(name)} n'a pas pu être chargé. Réessayez dans un instant.`,
                 `${name}'s status couldn't be loaded. Try again in a moment.`,
               )}
             </p>

@@ -1,4 +1,3 @@
-import { withSourceThread } from "./agents/source-thread";
 import { MAX_IMAGE_BYTES } from "@openbot/shared/attachments";
 import {
   CSP_RAPPORT_SEUL,
@@ -36,6 +35,7 @@ import {
 import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
+import { withSourceThread } from "./agents/source-thread";
 import type { ApprentissageConfig } from "./apprentissage/config";
 import {
   type CompetenceDuMenu,
@@ -85,6 +85,10 @@ import {
   createChannelAttachmentRoutes,
 } from "./channels/attachments";
 import type { ChannelEventHub } from "./channels/events";
+import {
+  createFileDAttenteRoutes,
+  type FileDAttente,
+} from "./channels/file-d-attente";
 import { createGroupRoutes, type GroupConversations } from "./channels/group";
 import {
   createModelChoiceRoutes,
@@ -94,6 +98,7 @@ import { type ChannelStore, createChannelRoutes } from "./channels/routes";
 import type { ThreadIdentity } from "./channels/thread-identity";
 import { createThreadRoutes } from "./channels/thread-routes";
 import { createThreadReader } from "./channels/thread-status";
+import { botsJoignables } from "./components/joignables";
 import { createComponentRoutes } from "./components/routes";
 import type { SandboxedStore } from "./components/sandboxed";
 import { createSandboxedRoutes } from "./components/sandboxed-routes";
@@ -612,6 +617,11 @@ export function createApp(
     models?: ModelCatalogueReader;
     /** Each person's pick per conversation. Absent, `/api/channels/:id/model` is not mounted. */
     modelChoices?: ModelChoices;
+    /**
+     * Escouade (#427) : la file des messages écrits pendant un tour, gardée sur le serveur. Absente,
+     * `/api/channels/:id/queue` n'est pas montée. Voir channels/file-d-attente.ts.
+     */
+    fileDAttente?: FileDAttente;
     /**
      * The deployment's own model, for writing a boundary from an admin's description
      * (computer/policy-translate.ts), team approval rules from one (approvals/rule-translate.ts), a
@@ -2137,6 +2147,19 @@ export function createApp(
       "/api/channels",
       createModelChoiceRoutes(coworker.modelChoices, requireUser),
     );
+  if (coworker?.fileDAttente)
+    app.route(
+      "/api/channels",
+      createFileDAttenteRoutes(
+        coworker.fileDAttente,
+        requireUser,
+        // Escouade (#505) : un message mis en attente fait de son sujet le sujet en cours.
+        channelStore
+          ? (actor, channelId) =>
+              channelStore.markCurrentSubject(actor, channelId)
+          : undefined,
+      ),
+    );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));
   if (coworker?.teamBots)
@@ -2275,6 +2298,11 @@ export function createApp(
         auditStore,
         canUseBot,
         sandboxedStore,
+        // Escouade (#631) : sur une instance à services, les fonctions de données ne comptent que
+        // les lignes des collègues IA que la personne peut joindre.
+        config.services?.length && agentProfileStore
+          ? botsJoignables(agentProfileStore)
+          : undefined,
       ),
     );
   }

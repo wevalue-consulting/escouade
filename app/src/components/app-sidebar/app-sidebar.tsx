@@ -41,6 +41,7 @@ import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { isSubject } from "@/lib/channels/sujet";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
@@ -220,6 +221,7 @@ function ChannelRow({
         busyFlag={channel.busy}
         waiting={waitingIn(waiting, channel.threadId, channel.agentIds)}
         working={workingInRow(channel)}
+        subject={isSubject(channel)}
       />
     </motion.div>
   );

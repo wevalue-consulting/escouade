@@ -344,7 +344,7 @@ test("a new conversation with its one Bot picked offers that Bot to @, and sends
     expect(sent).toContainEqual({
       method: "POST",
       path: "/api/channels",
-      body: { agentIds: [CLAUDE.id] },
+      body: { agentIds: [CLAUDE.id], writing: true },
     }),
   );
   expect(sent.some((write) => write.path.startsWith("/api/groups"))).toBe(

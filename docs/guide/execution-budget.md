@@ -48,7 +48,9 @@ montants ont une virgule décimale, deux décimales, aucun séparateur de millie
 enregistrez-le à nouveau dans ce format. Les données sont fictives.
 
 **Enregistrez en UTF-8.** Certains logiciels exportent en Windows-1252 (« ANSI »). Le script lit le CSV en UTF-8.
-Convertissez l'export en UTF-8 dans votre logiciel avant de le déposer.
+Convertissez l'export en UTF-8 dans votre logiciel avant de le déposer. Le collègue IA sait lire
+un export en Windows-1252 dans la conversation (#654), mais le dépôt sur son ordinateur garde les
+octets d'origine, et le script les lit en UTF-8.
 
 **Choisissez l'export au chapitre.** Le script compare un budget et une exécution qui ont une
 ligne par chapitre. Un export détaillé par article et par fonction a une autre structure.
@@ -239,10 +241,12 @@ mandatement le plus bas et le plus haut de chaque section.
   ([exécution détaillée](exemples/execution-budget/execution-detaillee-2026-11.csv),
   407 lignes), se lit entier en trois appels. Le collègue lit les lignes 1 à 181, puis 182 à 348, puis 349 à 408.
   La ligne 1 contient les en-têtes (#651). Le même export converti en classeur est coupé plus tôt, après 61 lignes (#658).
-  L'essai budgétaire sur un fichier Excel reste à faire (#653). Sur l'export
-  d'essai en Windows-1252, chaque lettre accentuée devient `�`. Un CSV annoncé comme
-  `application/vnd.ms-excel` peut aussi être refusé par cette lecture (#654). Le dépôt sur
-  l'ordinateur conserve les octets du CSV.
+  L'essai budgétaire sur un fichier Excel reste à faire (#653).
+  Un export en Windows-1252 garde ses accents : la lecture le convertit, et le collègue IA en est
+  averti (#654). Un CSV annoncé comme `application/vnd.ms-excel` est lu comme un texte ;
+  un vrai classeur `.xls` reste refusé, même renommé en `.csv`. Le type que OneDrive et SharePoint
+  donnent vraiment à un CSV n'a pas été relevé sur un vrai compte. Le dépôt sur l'ordinateur
+  conserve les octets du CSV.
 - **Le poste de destination.** Sur une instance à plusieurs personnes, le dépôt demande
   l'ordinateur de la personne. Un ordinateur partagé ou un siège réservé au collègue IA est refusé.
 - **Le cloisonnement entre services** (#575) : les données budgétaires d'un service ne doivent pas

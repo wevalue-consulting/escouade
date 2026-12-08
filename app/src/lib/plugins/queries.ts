@@ -152,6 +152,11 @@ export type PluginSkill = {
   title: string;
   summary: string;
   instructions: string;
+  /**
+   * Escouade (#631) : sur une instance à services, la compétence est à une autre personne et ses
+   * consignes ne sont pas rendues (`instructions` est vide). Le titre, le résumé et les outils restent.
+   */
+  instructionsWithheld?: true;
   origin: string;
   installedBy: string | null;
   grantedTo: string[];
@@ -350,6 +355,8 @@ export type GrantedPlugins = {
     title: string;
     summary: string;
     instructions: string;
+    /** Escouade (#631) : comme `PluginSkill.instructionsWithheld`. */
+    instructionsWithheld?: true;
   }[];
   /**
    * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` avec ce collègue IA

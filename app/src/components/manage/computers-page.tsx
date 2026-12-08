@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import {
   IconAlertTriangle,
@@ -157,7 +158,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
       const owner = computer.person?.name ?? computer.person?.email;
       return owner
         ? t(
-            `Le navigateur ${PRODUCT} de ${owner}`,
+            `Le navigateur ${PRODUCT} ${de(owner)}`,
             `${owner}'s ${PRODUCT} browser`,
           )
         : t(
@@ -170,12 +171,17 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
       return computer.botId
         ? nameFor(computer.botId)
         : t("Ordinateur", "Computer");
-    const person =
-      computer.person?.name ?? computer.person?.email ?? computer.personId;
     if (computer.kind === "person") {
-      return computer.botId
-        ? `${person} · ${nameFor(computer.botId)}`
-        : t(`L'ordinateur de ${person}`, `${person}'s computer`);
+      const person =
+        computer.person?.name?.trim() ||
+        computer.person?.email?.trim() ||
+        computer.personId?.trim();
+      if (computer.botId) {
+        return `${person || t("Une personne", "A person")} · ${nameFor(computer.botId)}`;
+      }
+      return person
+        ? t(`L'ordinateur ${de(person)}`, `${person}'s computer`)
+        : t("L'ordinateur d'une personne", "A person's computer");
     }
     return computer.botId ? nameFor(computer.botId) : computer.computer;
   };
@@ -452,7 +458,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
               {personal
                 ? confirming?.botId
                   ? t(
-                      `Réinitialiser le navigateur de ${nameFor(confirming.botId)} ?`,
+                      `Réinitialiser le navigateur ${de(nameFor(confirming.botId))} ?`,
                       `Reset ${nameFor(confirming.botId)}'s browser?`,
                     )
                   : t("Réinitialiser l'ordinateur ?", "Reset the computer?")

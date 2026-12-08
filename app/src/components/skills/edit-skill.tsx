@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { SkillAgents } from "@/components/skills/skill-agents";
@@ -67,6 +68,24 @@ export function EditSkill({ slug }: { slug: string }) {
     );
   }
 
+  if (skill.instructionsWithheld) {
+    return (
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
+        {/*
+         * Escouade (#631) : la même garde que la page de la compétence (`manage/skill-page.tsx`).
+         * Sur une instance à services, les consignes d'une compétence qu'une autre personne a écrite
+         * arrivent vides. Un formulaire les montrerait vides, et l'enregistrer les effacerait.
+         */}
+        <p className="text-muted-foreground text-sm">
+          {t(
+            "Une autre personne a écrit cette compétence, et vous ne voyez pas ses consignes : elle ne se modifie pas ici.",
+            "Another person wrote this skill, and you can't see its instructions, so it can't be edited here.",
+          )}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
       <header>
@@ -75,7 +94,7 @@ export function EditSkill({ slug }: { slug: string }) {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {t(
-            `Les modifications s'appliquent à la prochaine utilisation de ${skill.title}. Les collègues IA qui l'ont la gardent.`,
+            `Les modifications s'appliquent à la prochaine utilisation ${de(skill.title)}. Les collègues IA qui l'ont la gardent.`,
             `Changes apply the next time someone uses ${skill.title}. Bots that have it keep it.`,
           )}
         </p>

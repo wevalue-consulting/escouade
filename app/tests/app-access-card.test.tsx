@@ -31,12 +31,12 @@ import {
 import type { ReactNode } from "react";
 import { AppAccessCard } from "@/components/channels/app-access-card";
 import { ServerToolLine } from "@/components/channels/chat-transcript";
-import type { AppAccess } from "@/lib/app-access/queries";
+import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
 import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
-import { appAccess } from "./app-access-fixture";
+import { appAccess, dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -543,3 +543,32 @@ describe("carrying the task on once the app is ready", () => {
     expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   });
 });
+
+test("élision du nom de l'application dans l'alerte de la conversation", () =>
+  dansLaLangue("fr", async () => {
+    serving(null);
+    const view = mount(
+      <AppAccessCard prompt={prompt({ title: "Anne", reason: "access" })} />,
+    );
+    expect((await view.findByRole("alert")).textContent).toBe(
+      "L'état d'Anne n'a pas pu être chargé. Réessayez dans un instant.",
+    );
+  }));
+
+test("élision du nom dans le message de repli du chargement des droits", () =>
+  dansLaLangue("fr", async () => {
+    global.fetch = Object.assign(
+      async () => Response.json({}, { status: 500 }),
+      {
+        preconnect: global.fetch.preconnect,
+      },
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    await expect(
+      client.fetchQuery(botAppQueryOptions("agent", "Anne")),
+    ).rejects.toThrow(
+      "L'usage d'Anne pour ce collègue IA n'a pas pu être chargé.",
+    );
+  }));

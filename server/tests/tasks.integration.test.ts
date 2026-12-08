@@ -45,6 +45,7 @@ import { createApprovalStore } from "../src/approvals/store";
 import { currentApprovalContext } from "../src/approvals/types";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
+import { forgetTurn, recordTurnState } from "../src/channels/file-d-attente";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -60,6 +61,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
+  channelThreads,
   proactiveSettings,
   proactiveSuggestions,
   users,
@@ -3090,10 +3092,15 @@ describe("#512 : une tâche qui attend sa conversation occupée ne la dérange p
               source,
             );
           },
-          signalBusy: (threadId, busy) => {
+          signalBusy: (threadId, busy, turn) => {
             calls.push(`au travail : ${busy}`);
-            return channelStore.signalBusy(threadId, busy);
+            return channelStore.signalBusy(threadId, busy, turn);
           },
+        },
+        // Escouade (#427) : refusé, le tour retire sa seule échéance de la file des messages.
+        forgetTurn: (threadId, turn) => {
+          calls.push(`oublié : ${turn.split(":")[0]}`);
+          return forgetTurn(database, threadId, turn);
         },
         actorFor,
         runTurn,
@@ -3119,7 +3126,22 @@ describe("#512 : une tâche qui attend sa conversation occupée ne la dérange p
       expect(calls).toEqual([
         expect.stringMatching(/^demande : /),
         "au travail : true",
+        "oublié : tache",
       ]);
+      // Escouade (#427) : l'autre tour est celui d'un onglet, que la file des messages attend.
+      const [thread] = await database
+        .select({ threadId: channelThreads.threadId })
+        .from(channelThreads)
+        .where(eq(channelThreads.channelId, task.channelId));
+      const threadId = thread?.threadId as string;
+      await recordTurnState(database, threadId, true, "onglet:t1");
+      const working = async () =>
+        (
+          await database
+            .select({ turns: channelThreads.workingTurns })
+            .from(channelThreads)
+            .where(eq(channelThreads.threadId, threadId))
+        )[0]?.turns;
       // L'autre tour répond pendant l'attente.
       await channelStore.recordActivity(
         await actorFor(owner.id),
@@ -3136,6 +3158,9 @@ describe("#512 : une tâche qui attend sa conversation occupée ne la dérange p
       // Ni la demande réécrite, ni le point éteint : seul l'échec, au bout des essais, est dit.
       expect(calls.filter((call) => call.startsWith("demande"))).toEqual([]);
       expect(calls).not.toContain("au travail : false");
+      // Ni la file des messages libérée : le tour de l'onglet y est seul, toujours au travail.
+      expect(calls).toContain("oublié : tache");
+      expect(Object.keys((await working()) ?? {})).toEqual(["onglet:t1"]);
       expect(calls).toContain(
         "ligne : I couldn't finish this: the conversation was busy with another reply.",
       );

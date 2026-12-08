@@ -325,7 +325,11 @@ function RouteComponent() {
               <ul className="mt-4 grid min-h-[140px] grid-cols-1 content-start gap-3 sm:grid-cols-2">
                 {explore.slice(0, EXPLORE_SHOWN).map((agent) => (
                   <li className="min-w-0" key={agent.id}>
-                    <Link search={{ agent: agent.id }} to="/channel/new">
+                    {/* Escouade (#505) : son adresse, qui ouvre le sujet en cours. */}
+                    <Link
+                      params={{ agentId: agent.id }}
+                      to="/bots/$agentId/conversation"
+                    >
                       <AgentCard agent={agent} appearance="row" />
                     </Link>
                   </li>

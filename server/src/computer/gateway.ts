@@ -21,7 +21,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  CUT_ON_CARD,
+  DECLINED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import type {
   ControlRequestInput,
   RequestHelpInput,
@@ -30,12 +34,15 @@ import type {
 import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { recognizedSend } from "../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
   type ApprovalGate,
   ApprovalNeedsConversationError,
   ApprovalRefusedError,
   currentApprovalContext,
+  hidesSecret,
+  shownWholeOnSendCard,
 } from "../approvals/types";
 import {
   type AuditEventInput,
@@ -849,6 +856,82 @@ export function createComputerGateway(
       element && output && typeof output === "object"
         ? { ...output, element: { role: element.role, name: element.name } }
         : output;
+    /*
+     * Escouade (#482, suite de #232) : l'action telle que la porte des validations la juge et que sa
+     * carte la reclasse (`recognizedSend` dans `publicApproval`), bâtie une seule fois. Le refus
+     * ci-dessous et la porte reçoivent le même objet : un envoi par l'ordinateur se reconnaît aussi au
+     * champ visé (`target.element`, `pressesSend` dans approvals/policy.ts), et la carte montre l'appel
+     * du modèle (`continuation.args`), texte tapé compris.
+     */
+    const continuation = currentApprovalContext();
+    const gateCandidate = {
+      actorId: actor.id,
+      botId: seat.botId,
+      toolRef: toolName,
+      effect: approvalEffectOf(intent),
+      scope: approvalScopeOf({
+        filePath,
+        command: subject.command,
+        pageUrl,
+      }),
+      args: continuation?.args ?? { ...subject, signal: undefined },
+      target: {
+        pageUrl,
+        ...(element ? { element, snapshotId } : {}),
+        ...(filePath ? { filePath } : {}),
+      },
+    };
+    /*
+     * Escouade (#482, suite de #232, point 2, tranché le 7 décembre 2026) : un envoi que la porte
+     * reconnaît (une frappe suivie d'Entrée dans une zone de message) ne s'ouvre jamais sur une carte
+     * qui masquerait un secret : « Autoriser une fois » le taperait et l'enverrait en clair. Refusé
+     * ici, avant la porte, quelle que soit la règle qui s'appliquerait, comme un envoi par application
+     * connectée (plugins/plugin-store/calls.ts). La décision vaut aussi pour la catégorie des
+     * identifiants. Un identifiant tapé sur un site, pourtant, est toujours confié à la personne
+     * (`TYPED_CREDENTIAL`, `hand_off`) : sa carte n'offre que « Fait » et « Refuser », et rien n'y est
+     * tapé à sa place. Pour lui, le refus remplace cette carte par une réponse au collègue IA, qui dit
+     * à la personne de le faire elle-même. Un texte long n'est pas refusé : la carte d'un envoi
+     * reconnu le montre en entier dans Escouade. La ligne du registre est celle de toute action de
+     * l'ordinateur (la touche, le champ, la page), jamais le texte tapé.
+     */
+    if (
+      !validation &&
+      options.approvalGate &&
+      recognizedSend(gateCandidate) &&
+      hidesSecret(gateCandidate.args)
+    ) {
+      await write(auditStore, {
+        ...subjectOf,
+        refusal: {
+          kind: "secret_hidden_on_card",
+          reason: SECRET_HIDDEN_ON_CARD,
+        },
+      });
+      throw new ApprovalRefusedError(SECRET_HIDDEN_ON_CARD);
+    }
+    /*
+     * Escouade (#485, suite de #232) : de même, un envoi reconnu que sa carte ne montrerait pas en
+     * entier, parce que l'appel du modèle porte plus d'éléments par liste ou de champs, ou plus de
+     * niveaux d'imbrication, qu'elle n'en montre (`shared/approval-card-limits.ts`). « Autoriser une
+     * fois » taperait et enverrait aussi ce qu'elle ne montrait pas. Refusé avant la porte, quelle
+     * que soit la règle, comme par application connectée ; la ligne du registre est la même que
+     * ci-dessus, sous son propre code.
+     */
+    if (
+      !validation &&
+      options.approvalGate &&
+      recognizedSend(gateCandidate) &&
+      !shownWholeOnSendCard(gateCandidate.args)
+    ) {
+      await write(auditStore, {
+        ...subjectOf,
+        refusal: {
+          kind: "cut_on_card",
+          reason: CUT_ON_CARD,
+        },
+      });
+      throw new ApprovalRefusedError(CUT_ON_CARD);
+    }
     let approval: Awaited<ReturnType<ApprovalGate>>;
     try {
       if (located?.starting) throw located.starting;
@@ -857,24 +940,9 @@ export function createComputerGateway(
           `${ref} is not on the page this computer is showing, so nothing can be checked against it before acting. Take a fresh snapshot and use the refs it returns.`,
         );
       }
-      const continuation = currentApprovalContext();
       if (!validation)
         approval = await options.approvalGate?.({
-          actorId: actor.id,
-          botId: seat.botId,
-          toolRef: toolName,
-          effect: approvalEffectOf(intent),
-          scope: approvalScopeOf({
-            filePath,
-            command: subject.command,
-            pageUrl,
-          }),
-          args: continuation?.args ?? { ...subject, signal: undefined },
-          target: {
-            pageUrl,
-            ...(element ? { element, snapshotId } : {}),
-            ...(filePath ? { filePath } : {}),
-          },
+          ...gateCandidate,
           continuation,
           declined: auditRow({
             ...subjectOf,
@@ -1842,8 +1910,20 @@ type ActionRow = {
    * Set when the policy allowed the action and it was refused anyway: by the person, who denied it
    * when asked, or by the approval gate (an equivalent action denied earlier, or one already
    * waiting). `reason` is the sentence the Bot was told.
+   *
+   * Escouade (#482) : `secret_hidden_on_card`, un envoi reconnu refusé avant la porte, parce que sa
+   * carte en masquerait un secret ; le code est celui d'un envoi par application connectée (#232).
+   * Escouade (#485) : `cut_on_card`, un envoi reconnu refusé avant la porte, parce que sa carte n'en
+   * montrerait pas tout (plus d'éléments ou de niveaux d'imbrication qu'elle n'en montre).
    */
-  refusal?: { kind: "person_declined" | "approval"; reason: string };
+  refusal?: {
+    kind:
+      | "person_declined"
+      | "approval"
+      | "secret_hidden_on_card"
+      | "cut_on_card";
+    reason: string;
+  };
   /** One id for the attempt row and the failure or stop row that follows it, so the two read as one action. */
   attempt?: string;
 };

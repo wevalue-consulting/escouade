@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { IconKey, IconPlug, IconSearch } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, type LinkOptions, useNavigate } from "@tanstack/react-router";
@@ -562,7 +563,7 @@ function DirectoryRowState({
           variant="outline"
         >
           {waiting
-            ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
+            ? t(`En attente ${de(name)}…`, `Waiting for ${name}…`)
             : opening
               ? t("Ouverture de la connexion…", "Opening sign-in…")
               : t("Connecter", "Connect")}

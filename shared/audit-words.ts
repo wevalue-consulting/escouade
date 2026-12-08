@@ -276,6 +276,20 @@ export function auditActionWords(
   action: string,
   language: AuditLanguage = "en",
 ): string {
+  return (
+    namedActionWords(action, language) ??
+    humanise(action.replace(/^(computer|host)_/, ""))
+  );
+}
+
+/**
+ * Escouade (#573) : les mots d'une action, sans le repli de `auditActionWords` : undefined pour un
+ * nom qui n'est ni dans `AUDIT_ACTION_WORDS`, ni l'outil ou le compte d'une application.
+ */
+function namedActionWords(
+  action: string,
+  language: AuditLanguage,
+): string | undefined {
   const known = [
     action,
     action.replace(/^host\//, "host_"),
@@ -288,13 +302,31 @@ export function auditActionWords(
   const slash = action.indexOf("/");
   const app = action.slice(0, slash);
   const tool = action.slice(slash + 1);
-  if (slash <= 0 || !tool)
-    return humanise(action.replace(/^(computer|host)_/, ""));
+  if (slash <= 0 || !tool) return undefined;
   // An app's own action keeps the name the app gives it, in both languages (spec 11, non-objectifs).
   if (tool !== "*") return appToolName(app, tool, language).label;
   return language === "fr"
     ? `Utiliser ${connectorName(app)}`
     : `Use ${connectorName(app)}`;
+}
+
+/**
+ * Escouade (#573) : ce qu'une ligne a fait, par l'action qu'elle enregistre, ou undefined quand elle
+ * se lit par son type. C'est le cas en français d'une ligne d'un type que le registre ne connaît
+ * plus, dont l'action n'a pas de mots non plus (`legacy_save_file`) : la ligne dit « Autre action »
+ * (`auditEventWords`), pas le nom de son action découpé en mots anglais. L'outil d'une application
+ * garde le nom qu'elle lui donne, une action connue ses mots, et l'anglais ne change pas.
+ */
+export function auditRowActionWords(
+  action: string,
+  eventType: string,
+  language: AuditLanguage = "en",
+): string | undefined {
+  const words = namedActionWords(action, language);
+  if (words !== undefined) return words;
+  if (language === "fr" && !Object.hasOwn(AUDIT_EVENT_WORDS, eventType))
+    return undefined;
+  return auditActionWords(action, language);
 }
 
 /**
@@ -416,22 +448,35 @@ export function appToolsWords(
   return `${list} ${ON[language]} ${connectorName(app)}`;
 }
 
+/** Un ancien type peut manquer dans le vocabulaire de la langue demandée. */
+function recordedWords(table: Readonly<Record<string, string>>, type: string) {
+  return Object.hasOwn(table, type) ? table[type] : undefined;
+}
+
 /**
- * An event in words: its own entry above, or, for a type older rows carry that no longer has one,
- * its stored name split into words. Never the stored name as it is.
+ * Un événement en mots. Un type que le registre ne connaît plus se dit en français « Autre action » ;
+ * l'administration (`storedName`) y ajoute son code exact, qui le rapproche de l'export CSV, et
+ * Activité, page de chacun, le laisse (#573). L'anglais garde ses mots historiques dans les deux.
  */
 export function auditEventWords(
   eventType: string,
   language: AuditLanguage = "en",
+  storedName = true,
 ): string {
-  return (
-    wordsIn(AUDIT_EVENT_WORDS, AUDIT_EVENT_WORDS_FR, eventType, language) ??
-    humanise(
-      eventType
-        .replace(/^mcp\./, "app.")
-        .replace(/^agent\./, "bot.")
-        .replace(/\./g, " "),
-    )
+  const words = recordedWords(
+    language === "fr" ? AUDIT_EVENT_WORDS_FR : AUDIT_EVENT_WORDS,
+    eventType,
+  );
+  if (words !== undefined) return words;
+  if (language === "fr")
+    return storedName
+      ? `Autre action (type enregistré : ${eventType})`
+      : "Autre action";
+  return humanise(
+    eventType
+      .replace(/^mcp\./, "app.")
+      .replace(/^agent\./, "bot.")
+      .replace(/\./g, " "),
   );
 }
 
@@ -454,6 +499,11 @@ export const AUDIT_TYPE_WORDS: Readonly<Record<string, string>> = {
   // Escouade (#464) : le jeton d'une personne révoqué par un administrateur, pas chez le fournisseur.
   "credential.revoked:revocation_failed":
     "Remove a credential, not revoked at the vendor",
+  // Escouade (#364, #573) : les anciennes actions sur un dossier, toutes, refusées, puis sans suite.
+  "configuration.changed:host_access": "Older folder actions",
+  "configuration.changed:host_access_refused": "Older folder actions, blocked",
+  "configuration.changed:host_access_did_not_happen":
+    "Older folder actions, failed or stopped",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */
@@ -462,8 +512,10 @@ export function auditTypeWords(
   language: AuditLanguage = "en",
 ): string {
   return (
-    wordsIn(AUDIT_TYPE_WORDS, AUDIT_TYPE_WORDS_FR, type, language) ??
-    auditEventWords(type, language)
+    recordedWords(
+      language === "fr" ? AUDIT_TYPE_WORDS_FR : AUDIT_TYPE_WORDS,
+      type,
+    ) ?? auditEventWords(type, language)
   );
 }
 

@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import {
   IconBellRinging,
   IconBrandGithub,
@@ -204,11 +205,11 @@ function describeFilter(config: TriggerConfig) {
       ),
     );
   if (config.kind === "github" && config.repository)
-    parts.push(t(`de ${config.repository}`, `from ${config.repository}`));
+    parts.push(t(de(config.repository), `from ${config.repository}`));
   if (config.kind === "email" && config.allowedSenders.length)
     parts.push(
       t(
-        `de ${config.allowedSenders.join(", ")} (authentifiés)`,
+        `${de(config.allowedSenders.join(", "))} (authentifiés)`,
         `from ${config.allowedSenders.join(", ")} (authenticated)`,
       ),
     );

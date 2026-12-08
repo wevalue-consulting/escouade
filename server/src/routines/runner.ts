@@ -197,11 +197,15 @@ export function createRoutineRunner(options: {
      * (see channels/working.ts), so the signal that ends it comes after `finishRun`, not after the
      * turn. Best-effort both ways: a firing is not worth failing over a dot.
      */
-    await channelStore.signalBusy(channel.threadId, true).catch(() => {});
+    // Escouade (#427) : sous le nom de ce passage, pour que la file des messages sache lequel finit.
+    const turn = `routine:${routineRunId}`;
+    await channelStore.signalBusy(channel.threadId, true, turn).catch(() => {});
     try {
       await fire(channel.threadId);
     } finally {
-      await channelStore.signalBusy(channel.threadId, false).catch(() => {});
+      await channelStore
+        .signalBusy(channel.threadId, false, turn)
+        .catch(() => {});
     }
 
     async function fire(threadId: string): Promise<void> {

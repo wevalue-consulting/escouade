@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import {
   IconLock,
   IconSearch,
@@ -252,7 +253,7 @@ function PeoplePage() {
                               <form
                                 key={JSON.stringify(person.services)}
                                 aria-label={t(
-                                  `Services de ${person.email}`,
+                                  `Services ${de(person.email)}`,
                                   `Services for ${person.email}`,
                                 )}
                                 onSubmit={(event) => {
