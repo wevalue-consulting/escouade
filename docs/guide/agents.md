@@ -445,8 +445,8 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un fichier texte joint | 120 000 caractères |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
-| Un fichier texte lu dans OneDrive ou SharePoint | environ 20 000 caractères par lecture, en lignes entières ; la suite se lit en d'autres lectures |
-| Un fichier texte lu dans Fichiers, un document Docs | environ 20 000 caractères |
+| Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
+| Un document lu dans Docs de La Suite | environ 20 000 caractères |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -469,11 +469,11 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   joignez-le.
 - **Un PDF protégé** par un mot de passe, dont la copie est interdite, ou endommagé, est refusé (voir
   « Joindre un PDF »).
-- **Un long fichier texte rangé dans OneDrive ou SharePoint** se lit en plusieurs fois. Chaque
-  lecture s'arrête à la fin d'une ligne et dit au collègue IA la dernière ligne lue et comment lire
-  la suite : demandez-lui de lire le fichier jusqu'au bout. Dans Fichiers et Google Drive, la
-  lecture s'arrête encore vers 20 000 caractères, au milieu d'une ligne, et la suite ne se lit pas
-  (#673).
+- **Un long fichier texte rangé dans OneDrive, SharePoint, Fichiers ou Google Drive** se lit en
+  plusieurs fois. Demandez au collègue IA de lire le fichier jusqu'au bout. Chaque lecture indique
+  la dernière ligne lue et comment reprendre à la suivante. Si une seule ligne dépasse la limite,
+  il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
+  de reprendre un montant dans votre synthèse.
 
 ### Relire
 
@@ -1098,9 +1098,9 @@ déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite
 dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
-  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) jusqu'à environ 20 000
-  caractères (120 000 quand il est joint), un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
-  caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
+  d'un dossier et lit un fichier texte (texte, Markdown, CSV, JSON) en plusieurs fois. Il reprend
+  à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et
+  environ 19 000 caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
   il s'est arrêté. Une présentation ou une image est décrite, pas lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
@@ -1124,6 +1124,13 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
 
 Exemple : « Cherche le planning du projet Pivot dans Fichiers, et dépose le compte rendu d'hier dans
 le même dossier. »
+
+## Lire un fichier texte dans Google Drive
+
+Demandez par exemple « Lis ce CSV jusqu'à la dernière ligne, puis donne-moi le total ». Le collègue
+IA lit les lignes par tranches d'environ 20 000 caractères. Si le fichier continue, une note
+distincte du contenu lui indique quelle ligne lire ensuite. Cette lecture vaut aussi pour un
+document Google exporté en texte ou une feuille Google exportée en CSV.
 
 ## Microsoft 365 : courriels, agenda, fichiers
 

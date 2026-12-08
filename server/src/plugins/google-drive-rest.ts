@@ -27,6 +27,13 @@ import {
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import {
+  MAX_START_LINE,
+  readLines,
+  START_LINE_SCHEMA,
+  startLineOf,
+  textLinesNote,
+} from "./text-lines";
 
 /**
  * Google Drive, reached over its ordinary REST API instead of its MCP server.
@@ -148,11 +155,12 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown, and Excel and OpenDocument spreadsheets value by value, each with its sheet and cell.",
+      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille.",
     inputSchema: {
       type: "object",
       properties: {
-        fileId: { type: "string", description: "The file's Drive id." },
+        fileId: { type: "string", description: "Identifiant du fichier." },
+        startLine: START_LINE_SCHEMA,
       },
       required: ["fileId"],
     },
@@ -674,6 +682,10 @@ async function appeler(
           : "A file id is needed to read a file.",
       );
 
+    const startLine = copier ? 1 : startLineOf(args.startLine);
+    if (startLine === null)
+      return failure(`startLine doit être un entier de 1 à ${MAX_START_LINE}.`);
+
     /*
      * The type is looked up first, because how a file is read depends on what it is. A Doc has no
      * bytes and must be exported; anything else is downloaded. Asking Drive rather than guessing from
@@ -785,6 +797,13 @@ async function appeler(
         definitive: true,
       };
     }
+    if (office && startLine > 1)
+      return {
+        ...failure(
+          "La ligne de départ concerne les fichiers texte. Pour ce document, appelez read_file_content sans startLine.",
+        ),
+        definitive: true,
+      };
     if (office && !connection.actorId) {
       return { ...failure(officeWithoutReader(shownName)), definitive: true };
     }
@@ -814,13 +833,34 @@ async function appeler(
       });
     }
 
-    const { text, cut } = await readOpening(content.response);
-    // Named, because a model handed only the body cannot cite what it read. The body stays the
-    // file's own text; the name, which opens the result, is escaped (Escouade, #346).
-    return asResult(
-      `${markdownLine(oneLine(file.name) || fileId)}\n\n${text}`,
-      cut,
+    const requestedId = /^[A-Za-z0-9_-]{1,1024}$/.test(fileId) ? fileId : null;
+    // Un nom démesuré ne doit pas prendre la place des lignes à chaque lecture.
+    const name = markdownLine(oneLine(file.name) || fileId);
+    const head =
+      name.length <= 1024
+        ? name
+        : markdownLine(requestedId ?? "Fichier Google Drive");
+    const read = await readLines(content.response, {
+      startLine,
+      maxCharacters: MAX_RESULT_CHARS - head.length - 2,
+    });
+    if (read.kind === "beyond")
+      return {
+        ...failure(
+          `Le fichier compte ${read.lines} ligne${read.lines > 1 ? "s" : ""}. Il n'y a rien à lire à partir de la ligne ${startLine}.`,
+        ),
+        definitive: true,
+      };
+
+    const shown = `${head}\n\n${read.text}`;
+    // Le nom, le texte du fichier et la cible d'un raccourci restent hors de la note de confiance.
+    const note = textLinesNote(read, (next) =>
+      requestedId
+        ? `read_file_content ${JSON.stringify({ fileId: requestedId, startLine: next })}`
+        : `read_file_content avec le même fileId et startLine ${next}`,
     );
+    if (!note) return asResult(shown);
+    return { text: shown, isError: false, truncated: read.more, note };
   }
 
   return failure(

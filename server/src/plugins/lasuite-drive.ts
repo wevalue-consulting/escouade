@@ -32,7 +32,7 @@ import {
   type SaveFileToComputer,
   saveDownloadedFile,
 } from "./fichier-ordinateur";
-import { asResult, isTextual, readOpening } from "./google-drive-rest";
+import { asResult, isTextual } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import {
   documentIdSegment,
@@ -48,6 +48,14 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import {
+  MAX_START_LINE,
+  readLines,
+  START_LINE_SCHEMA,
+  startLineOf,
+  type TextLines,
+  textLinesNote,
+} from "./text-lines";
 
 /**
  * Escouade (#76) : Fichiers (Drive, La Suite numérique) par son API externe, le serveur d'outils du
@@ -166,14 +174,16 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read one Drive file by its fileId: its name, type, size and dates, and its text when it is a text file (plain text, Markdown, CSV, JSON…), a PDF, a Word or OpenDocument text document, or an Excel or OpenDocument spreadsheet (each value with its sheet and cell). Other files (presentations, images) are described, not read. Reads only.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument et les classeurs Excel ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule. Décrit les autres formats, dont les présentations et les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite.",
     inputSchema: {
       type: "object",
       properties: {
         fileId: {
           type: "string",
-          description: "The file's id, from a search or a list.",
+          description:
+            "Identifiant du fichier renvoyé par une recherche ou une liste.",
         },
+        startLine: START_LINE_SCHEMA,
       },
       required: ["fileId"],
     },
@@ -909,6 +919,13 @@ async function appeler(
           : "read_file needs the fileId that a search or a list returned.",
       );
     const identifiers = { fileId: id };
+    const startLine = copier ? 1 : startLineOf(args.startLine);
+    if (startLine === null) {
+      return {
+        ...failure(`startLine doit être un entier de 1 à ${MAX_START_LINE}.`),
+        identifiers,
+      };
+    }
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
     if (!read.ok) return { ...failure(read.message), identifiers };
     const item = (read.body ?? {}) as {
@@ -981,6 +998,14 @@ async function appeler(
         };
       }
     } else {
+      if ((pdf || office) && startLine > 1) {
+        return {
+          ...refusal(
+            "La lecture par ligne est réservée au texte. Appelez read_file sans startLine pour lire ce document depuis le début.",
+          ),
+          identifiers,
+        };
+      }
       if (!pdf && !office && claimsToBeLegacyOffice(mimeType, name)) {
         return {
           ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
@@ -1124,27 +1149,47 @@ async function appeler(
         identifiers,
       };
     }
-    let opening: { text: string; cut: boolean };
+    const emptyFile = "(This file is empty.)";
+    // Garder de la place pour les lignes du fichier, même si les métadonnées de Fichiers sont longues.
+    const textHeader = header.length <= 1_024 ? header : `fileId: ${id}`;
+    let lines: TextLines;
     try {
-      opening = await readOpening(response);
+      lines = await readLines(response, {
+        startLine,
+        maxCharacters: MAX_RESULT_CHARS - textHeader.length - 2,
+      });
     } catch {
       return {
         ...failure("The connection to Drive was lost while reading the file."),
         identifiers,
       };
     }
+    if (lines.kind === "beyond") {
+      return {
+        ...refusal(
+          `Le fichier compte ${lines.lines} ligne${lines.lines > 1 ? "s" : ""}. Aucune ligne à lire depuis la ligne ${startLine}.`,
+        ),
+        identifiers,
+      };
+    }
+    const note = textLinesNote(
+      lines,
+      (next) =>
+        `read_file with ${JSON.stringify({ fileId: id, startLine: next })}`,
+    );
     /*
      * Le texte va au modèle et en base comme celui d'un PDF ou d'une pièce jointe de la messagerie :
      * sans caractère nul ni de contrôle (Postgres refuse un NUL dans un fil), sans étiquette, forçage
      * ni isolat de direction qui feraient lire autre chose que ce qu'une personne voit. Un `.txt` en
      * UTF-16 lu comme de l'UTF-8 porte un NUL après chaque lettre.
      */
-    const text = cleanText(opening.text);
+    const text = cleanText(lines.text);
+    const shown = `${textHeader}\n\n${!note && text.trim() === "" ? emptyFile : text}`;
     return {
-      ...asResult(
-        `${header}\n\n${text.trim() === "" ? "(This file is empty.)" : text}`,
-        opening.cut,
-      ),
+      text: shown,
+      isError: false,
+      truncated: lines.more,
+      ...(note ? { note } : {}),
       identifiers,
     };
   }

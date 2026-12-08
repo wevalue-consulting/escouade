@@ -9,6 +9,8 @@ import {
   callTool as mcpCallTool,
 } from "../src/plugins/mcp";
 import { transportFor } from "../src/plugins/transport";
+import { vendorAnswer } from "../src/plugins/tools";
+import { markUntrusted } from "../src/untrusted-content";
 import {
   compteDe,
   lectureDe,
@@ -621,7 +623,8 @@ describe("reading a file asks Drive what it is first", () => {
     });
 
     expect(result.truncated).toBe(true);
-    expect(result.text.split("\n\n[truncated")[0]).toBe(`${heading}${filler}`);
+    expect(result.text).toBe(`${heading}${filler}`);
+    expect(result.note).toContain("line 1 is longer than one call can read");
   });
 
   /*
@@ -671,11 +674,173 @@ describe("reading a file asks Drive what it is first", () => {
     expect(result.text.startsWith(`big.log\n\n${"x".repeat(1023)}\n`)).toBe(
       true,
     );
-    // The file's length is not known, so none is claimed.
-    expect(
-      result.text.endsWith("\n\n[truncated: the file is longer than this]"),
-    ).toBe(true);
+    expect(result.text.split("\n").slice(2)).toEqual(
+      Array(19).fill("x".repeat(1023)),
+    );
+    expect(result.note).toContain("lines 1 to 19 were read, each one whole");
   });
+
+  test.each([
+    ["text/plain", "media"],
+    ["application/vnd.google-apps.spreadsheet", "export"],
+  ])(
+    "#673 : le faux Drive livre toutes les lignes du fichier %s, une seule fois",
+    async (mimeType, mode) => {
+      const name =
+        mode === "media" ? "Données à relire" : "D".repeat(MAX_RESULT_CHARS);
+      const expectedTitle = mode === "media" ? name : "budget";
+      const lines = Array.from(
+        { length: 900 },
+        (_, i) =>
+          `poste ${String(i + 1).padStart(3, "0")},${" ".repeat(36)}${i + 1}00,50`,
+      );
+      const csv = lines.join("\n");
+      expect(csv.length).toBeGreaterThan(40_000);
+      const drive = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          const url = new URL(request.url);
+          if (
+            url.pathname === "/files/budget" &&
+            url.searchParams.has("fields")
+          )
+            return Response.json({
+              mimeType: "application/vnd.google-apps.shortcut",
+              shortcutDetails: { targetId: "cible" },
+            });
+          if (url.pathname === "/files/cible" && url.searchParams.has("fields"))
+            return Response.json({ name, mimeType });
+          if (
+            mode === "media" &&
+            url.pathname === "/files/cible" &&
+            url.searchParams.get("alt") === "media"
+          )
+            return new Response(csv);
+          if (
+            mode === "export" &&
+            url.pathname === "/files/cible/export" &&
+            url.searchParams.get("mimeType") === "text/csv"
+          )
+            return new Response(csv);
+          return new Response(null, { status: 404 });
+        },
+      });
+      try {
+        globalThis.fetch = ((input, options) => {
+          if (new URL(String(input)).origin !== drive.url.origin)
+            throw new Error("Appel hors du faux Drive.");
+          return realFetch(input, options);
+        }) as typeof fetch;
+        const local = { ...connection, url: drive.url.origin };
+        const received: string[] = [];
+        let startLine = 1;
+        for (let page = 0; page < 3; page += 1) {
+          const result = await callTool(local, "read_file_content", {
+            fileId: "budget",
+            startLine,
+          });
+          expect(result.isError).toBe(false);
+          expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+          const [title, empty, ...rows] = result.text.split("\n");
+          expect([title, empty]).toEqual([expectedTitle, ""]);
+          const lastLine = startLine + rows.length - 1;
+          // Une ligne coupée peut ressembler à un montant entier.
+          expect(rows).toEqual(lines.slice(startLine - 1, lastLine));
+          received.push(...rows);
+          const note = result.note ?? "";
+          expect(vendorAnswer(result)).toBe(
+            `${markUntrusted(result.text, "connector result")}\n\n${note}`,
+          );
+          expect(note).not.toContain(name);
+          const from = note.match(/read_file_content (\{[^}]+\})\.\]$/);
+          if (lastLine === lines.length) {
+            expect(result.truncated).toBe(false);
+            expect(note).toBe(
+              `[Lines ${startLine} to ${lastLine} were read, each one whole: the file ends there.]`,
+            );
+            break;
+          }
+          expect(result.truncated).toBe(true);
+          expect(note).toContain(
+            `lines ${startLine} to ${lastLine} were read, each one whole`,
+          );
+          const next = JSON.parse(from?.[1] ?? "null");
+          expect(next).toEqual({ fileId: "budget", startLine: lastLine + 1 });
+          startLine = next.startLine;
+        }
+        expect(received).toEqual(lines);
+      } finally {
+        drive.stop(true);
+      }
+    },
+  );
+
+  test("#673 : le départ est vérifié avant de joindre Drive ou de télécharger un document Office", async () => {
+    const calls = stubFetch({
+      name: "note.docx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    for (const startLine of [0, "1.5", 10_000_001]) {
+      const result = await callTool(connection, "read_file_content", {
+        fileId: "note",
+        startLine,
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(calls).toHaveLength(0);
+    const office = await callTool(
+      { ...connection, actorId: "alice" },
+      "read_file_content",
+      { fileId: "note", startLine: 2 },
+    );
+    expect(office).toMatchObject({ isError: true, definitive: true });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("#673 : un identifiant opaque reste hors de la note et le départ après la fin est refusé", async () => {
+    const fileId = "identifiant hors format";
+    globalThis.fetch = (async (input: string | URL) =>
+      new URL(input).searchParams.has("fields")
+        ? Response.json({ name: "Note", mimeType: "text/plain" })
+        : new Response(`${"a".repeat(MAX_RESULT_CHARS)}\nfin`)) as typeof fetch;
+    const result = await callTool(connection, "read_file_content", { fileId });
+    expect(result.note).toContain(
+      "read_file_content avec le même fileId et startLine 2",
+    );
+    expect(result.note).not.toContain(fileId);
+    const last = await callTool(connection, "read_file_content", {
+      fileId,
+      startLine: "2",
+    });
+    expect(last.text).toBe("Note\n\nfin");
+    const beyond = await callTool(connection, "read_file_content", {
+      fileId,
+      startLine: 3,
+    });
+    expect(beyond).toMatchObject({ isError: true, definitive: true });
+    expect(beyond.text).toContain("2 lignes");
+  });
+
+  test.each([
+    ["", 0],
+    ["ligne unique", 1],
+  ] as const)(
+    "#673 : après la fin, %j compte %i ligne",
+    async (content, count) => {
+      globalThis.fetch = (async (input: string | URL) =>
+        new URL(input).searchParams.has("fields")
+          ? Response.json({ name: "Note", mimeType: "text/plain" })
+          : new Response(content)) as typeof fetch;
+      const result = await callTool(connection, "read_file_content", {
+        fileId: "note",
+        startLine: 3,
+      });
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`Le fichier compte ${count} ligne.`);
+    },
+  );
 
   test("a download with no body at all reads as an empty file", async () => {
     let served = 0;
