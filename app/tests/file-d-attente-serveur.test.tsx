@@ -34,10 +34,38 @@ import { settleReactWork } from "./settle-react-work";
  * l'identifiant de la prise.
  */
 
-beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+const NativeResponse = globalThis.Response;
+let originalFetch: typeof fetch;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  originalFetch = globalThis.fetch;
+  // La vue ne demande au serveur que ce que le déploiement sait faire ; la file est jouée plus bas.
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+        "http://localhost/",
+      );
+      if (url.pathname === "/api/capabilities")
+        return NativeResponse.json({
+          generativeUi: false,
+          localEvaluation: false,
+          edition: "team",
+        });
+      return NativeResponse.json({}, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  ) as typeof fetch;
+});
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
+  globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
 
