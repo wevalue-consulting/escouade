@@ -499,6 +499,11 @@ export const AUDIT_TYPE_WORDS: Readonly<Record<string, string>> = {
   // Escouade (#464) : le jeton d'une personne révoqué par un administrateur, pas chez le fournisseur.
   "credential.revoked:revocation_failed":
     "Remove a credential, not revoked at the vendor",
+  // Escouade (#364, #573) : les anciennes actions sur un dossier, toutes, refusées, puis sans suite.
+  "configuration.changed:host_access": "Older folder actions",
+  "configuration.changed:host_access_refused": "Older folder actions, blocked",
+  "configuration.changed:host_access_did_not_happen":
+    "Older folder actions, failed or stopped",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */

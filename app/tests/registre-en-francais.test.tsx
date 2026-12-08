@@ -3,10 +3,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  AUDIT_EVENT_VARIANTS,
   type AuditEffect,
   type AuditIntent,
   auditFiltersFromParams,
 } from "@openbot/shared/audit-filters";
+import { auditTypeWords as sharedTypeWords } from "@openbot/shared/audit-words";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -33,6 +35,11 @@ import {
   withoutOpenBotWorking,
 } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
+import {
+  COMPUTER_ACTION_EVENT_TYPES,
+  DID_NOT_HAPPEN_EVENT_TYPES,
+  REFUSED_EVENT_TYPES,
+} from "@/lib/audit/outcome";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { locale, setLocale } from "@/lib/i18n";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -256,6 +263,29 @@ test("un filtre par type nomme ses lignes en français", () => {
   expect(chip(["mcp.call_failed"])).toBe(
     "Type : Appels d'application, en échec",
   );
+  expect(chip(["configuration.changed:host_access_refused"])).toBe(
+    "Type : Anciennes actions sur un dossier, bloquées",
+  );
+});
+
+/*
+ * Escouade (#573) : « Autre action » est réservé à un ancien type que le registre ne connaît plus.
+ * Chaque nom que demandent les groupes du filtre Type (« Refusé », « Non abouti », « Actions sur
+ * ordinateur ») et chaque variante du registre a son libellé français : relevé à la revue de
+ * 1eab300, les trois variantes des anciennes actions sur un dossier se lisaient « Autre action (type
+ * enregistré : configuration.changed:host_access_refused) » dans le menu du filtre.
+ */
+test("chaque type des groupes du filtre Type et chaque variante ont un libellé français", () => {
+  const types = new Set<string>([
+    ...AUDIT_EVENT_VARIANTS.keys(),
+    ...REFUSED_EVENT_TYPES,
+    ...DID_NOT_HAPPEN_EVENT_TYPES,
+    ...COMPUTER_ACTION_EVENT_TYPES,
+  ]);
+  const sansLibelle = [...types].filter((type) =>
+    sharedTypeWords(type, "fr").startsWith("Autre action"),
+  );
+  expect(sansLibelle).toEqual([]);
 });
 
 /**

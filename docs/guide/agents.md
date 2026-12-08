@@ -1474,7 +1474,8 @@ demandé : « Ouvrir une page », « Enregistrer un fichier », « Faire d'un co
 d'équipe », « Choisir un collègue IA pour un message ». Ce qu'elle dit dessous de l'application ou
 des données en cause l'est aussi (« Send email sur Gmail », « l'activité de vos collègues IA »),
 comme les filtres par type (« Actions de l'ordinateur, autorisées », « Appels d'application,
-réussis »).
+réussis », « Anciennes actions sur un dossier, bloquées »). La carte « Refus récents » d'une
+conversation dit ce qui a été refusé comme **Activité**.
 
 Dans le filtre **Action**, **Lire un fichier** permet de retrouver les lectures de fichiers.
 Dans le filtre **Effet**, **Lecture** retrouve les appels d'application qui lisent des données.

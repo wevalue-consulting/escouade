@@ -318,6 +318,11 @@ export const AUDIT_TYPE_WORDS_FR: Readonly<Record<string, string>> = {
     "Déconnecter un compte, non révoqué chez le fournisseur",
   "credential.revoked:revocation_failed":
     "Retirer un identifiant, non révoqué chez le fournisseur",
+  "configuration.changed:host_access": "Anciennes actions sur un dossier",
+  "configuration.changed:host_access_refused":
+    "Anciennes actions sur un dossier, bloquées",
+  "configuration.changed:host_access_did_not_happen":
+    "Anciennes actions sur un dossier, en échec ou arrêtées",
 };
 
 /**
