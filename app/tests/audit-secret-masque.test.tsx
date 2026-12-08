@@ -133,13 +133,13 @@ test("un envoi que la carte n'aurait pas montré en entier : la personne lit pou
   for (const ligne of COUPES) {
     const lu = decisionDetails(ligne);
     expect(lu).toContain(
-      "Refusé sans carte de validation : elle n'aurait pas tout montré. Elle montre au plus 20 éléments par liste (20 destinataires, par exemple), 20 champs et 4 niveaux d'imbrication. Rien n'a été envoyé.",
+      "Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle en montre au plus 20 à la suite, 20 destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.",
     );
     expect(lu.join("\n")).not.toContain("Refused before asking the person");
   }
   setLocale("en");
   for (const ligne of COUPES)
     expect(decisionDetails(ligne)).toContain(
-      "Refused without an approval card: it wouldn't have shown all of it. It shows at most 20 entries in a list (20 recipients, for example), 20 fields and 4 levels of nesting. Nothing was sent.",
+      "Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most 20 in a row, 20 recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.",
     );
 });

@@ -6,11 +6,13 @@
  * (#232, point 2), mais au plus vingt éléments par liste ou champs, et quatre niveaux
  * d'imbrication. Un envoi qu'elle ne montrerait pas tel quel est refusé avant elle (`CUT_ON_CARD`),
  * par application connectée (`tasks-connected-apps.integration.test.ts`) comme par l'ordinateur des
- * collègues IA (`ordinateur-envoi-secret.test.ts`).
+ * collègues IA (`ordinateur-envoi-secret.test.ts`). Ce qui est jugé, c'est ce qui partirait, sans
+ * l'argument du compte, que le serveur retire, ni l'étiquette de version, qu'il ajoute
+ * (`brokered-multiple-accounts.integration.test.ts`).
  *
  * Les limites sont écrites une fois (`shared/approval-card-limits.ts`) : la carte coupe là, et le
- * refus dit ces nombres-là. Les tests les écrivent en toutes lettres (20, 21, 4, 5), pour qu'une
- * limite changée d'un côté seulement, ou changée sans le dire, les fasse échouer.
+ * refus dit ces nombres-là. Les tests les écrivent en toutes lettres (20, 21, 4, 5) : une limite
+ * changée d'un côté seulement, ou changée à la source sans que ces tests suivent, les fait échouer.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -60,6 +62,36 @@ describe("la carte d'un envoi reconnu montre-t-elle tout ?", () => {
       );
     expect(shownWholeOnSendCard(champs(20))).toBe(true);
     expect(shownWholeOnSendCard(champs(21))).toBe(false);
+  });
+
+  /*
+   * Revue de la PR 748, point 5 : le serveur ajoute l'étiquette de version d'une action Composio
+   * (`__version`) après les arguments du modèle. Elle n'arrive à aucun destinataire, et ne compte pas
+   * parmi les vingt champs. Là où elle passerait avant un champ du modèle, ce champ manquerait à la
+   * carte : l'envoi reste refusé.
+   */
+  test("l'étiquette de version que le serveur ajoute ne compte pas parmi les champs, sans en cacher aucun", () => {
+    const champs = (combien: number) =>
+      Object.fromEntries(
+        Array.from({ length: combien }, (_, i) => [`champ${i + 1}`, "x"]),
+      );
+    const version = { __version: "20260903_00" };
+    expect(shownWholeOnSendCard({ ...champs(20), ...version })).toBe(false);
+    expect(
+      shownWholeOnSendCard({ ...champs(20), ...version }, "__version"),
+    ).toBe(true);
+    expect(
+      shownWholeOnSendCard({ ...champs(3), ...version }, "__version"),
+    ).toBe(true);
+    expect(
+      shownWholeOnSendCard({ ...champs(21), ...version }, "__version"),
+    ).toBe(false);
+    // Placée avant les champs du modèle, elle pousserait le vingtième hors de la carte.
+    expect(
+      shownWholeOnSendCard({ ...version, ...champs(20) }, "__version"),
+    ).toBe(false);
+    // Ce nom ne dispense que ce champ-là : un 21e destinataire reste refusé.
+    expect(shownWholeOnSendCard({ to: adresses(21) }, "__version")).toBe(false);
   });
 
   test("quatre niveaux d'imbrication s'y montrent ; un cinquième y deviendrait « … »", () => {
@@ -115,10 +147,10 @@ describe("le refus d'un envoi que la carte ne montrerait pas en entier", () => {
 
   test("la personne lit le même refus dans ses mots, avec les mêmes limites", () => {
     expect(outcomeForPerson(CUT_ON_CARD, "fr")).toBe(
-      "Refusé sans carte de validation : elle n'aurait pas tout montré. Elle montre au plus 20 éléments par liste (20 destinataires, par exemple), 20 champs et 4 niveaux d'imbrication. Rien n'a été envoyé.",
+      "Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle en montre au plus 20 à la suite, 20 destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.",
     );
     expect(outcomeForPerson(CUT_ON_CARD)).toBe(
-      "Refused without an approval card: it wouldn't have shown all of it. It shows at most 20 entries in a list (20 recipients, for example), 20 fields and 4 levels of nesting. Nothing was sent.",
+      "Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most 20 in a row, 20 recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.",
     );
   });
 

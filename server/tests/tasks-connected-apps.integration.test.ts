@@ -1594,6 +1594,64 @@ describe("a task works with the apps the person connected", () => {
   });
 
   /*
+   * Revue de la PR 748, point 1 : comme pour un secret (#232, revue de la PR 451), ce refus classe
+   * l'appel sur le candidat de la porte, adresse du serveur comprise. Une écriture que seule cette
+   * adresse (`…/credentials/mcp`) fait lire comme un changement d'identifiant ouvrirait une carte
+   * coupée à son 21e élément : elle est refusée avant elle.
+   */
+  test("Escouade : in a task, a write the gate reads as a sign-in change because of the server's address is refused when its card would not show it whole", async () => {
+    const { owner, botId, item } = await seed(
+      "Post the update in the page chat",
+    );
+    await database
+      .update(mcpServers)
+      .set({ url: "https://mcp.notion.com/credentials/mcp" })
+      .where(eq(mcpServers.id, NOTION));
+    try {
+      script = (request) =>
+        answeredSinceAsk(request) === 0
+          ? {
+              toolCalls: [
+                {
+                  name: modelName(NOTION, CHAT_POST),
+                  arguments: JSON.stringify({
+                    page_id: "r-1",
+                    text: "Voici la mise à jour.",
+                    mentions: Array.from(
+                      { length: 21 },
+                      (_, i) => `zz748personne${i + 1}`,
+                    ),
+                  }),
+                },
+              ],
+            }
+          : { content: "I could not post it." };
+      await start(owner, item.id);
+    } finally {
+      await database
+        .update(mcpServers)
+        .set({ url: "https://mcp.notion.com/mcp" })
+        .where(eq(mcpServers.id, NOTION));
+    }
+
+    expect(callsOf(CHAT_POST)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, CHAT_POST)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual(["cut_on_card"]);
+    expect(JSON.stringify(rejected)).not.toContain("zz748");
+  });
+
+  /*
    * Escouade (#485) : aux limites de la carte, vingt éléments dans une liste et une valeur sous
    * quatre niveaux, l'envoi ouvre la carte de la tâche, qui le montre tel quel.
    */

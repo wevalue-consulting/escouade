@@ -1021,12 +1021,14 @@ export function callMethods(context: StoreContext) {
        * limites (`shared/approval-card-limits.ts`) : un 21e destinataire n'y figurerait pas.
        * « Autoriser une fois » l'enverrait quand même. Refusé ici, avant elle, quelle que soit la
        * règle, comme un secret ci-dessus ; la phrase au collègue IA dit les mêmes limites que la
-       * carte, lues à la même source.
+       * carte, lues à la même source. L'étiquette de version que le serveur ajoute (`VERSION_ARG`)
+       * n'arrive à aucun destinataire : elle ne compte pas parmi les champs que la carte doit
+       * montrer.
        */
       if (
         options.approvalGate &&
         recognizedSend(gateCandidate) &&
-        !shownWholeOnSendCard(vendorArgs)
+        !shownWholeOnSendCard(vendorArgs, VERSION_ARG)
       ) {
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",

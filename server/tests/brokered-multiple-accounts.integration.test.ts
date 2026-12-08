@@ -4,6 +4,7 @@ import { ComposioMultipleConnectedAccountsError } from "@composio/core";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
+import { CUT_ON_CARD } from "../src/approvals/always-ask";
 import { equivalenceOf } from "../src/approvals/service";
 import type { ApprovalCandidate, ApprovalGate } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
@@ -630,6 +631,73 @@ describe("asking the person first", () => {
     const [work, home] = asked;
     if (!work || !home) throw new Error("the approval step was not asked");
     expect(equivalenceOf(work)).not.toBe(equivalenceOf(home));
+  });
+
+  /*
+   * Escouade (#485, revue de la PR 748, points 2 et 5) : un envoi que sa carte ne montrerait pas en
+   * entier est refusé avant elle, et c'est ce qui partirait qui est jugé. L'argument `account`, que
+   * le serveur retire, ne compte pas ; l'étiquette de version qu'il ajoute (`__version`) non plus :
+   * elle n'arrive à aucun destinataire. Vingt champs du modèle s'ouvrent donc sur la carte, qui les
+   * montre tous ; un vingt et unième est refusé, et rien n'est envoyé.
+   */
+  test("a send with as many fields as its card shows reaches the approval step, whatever account it names and whatever version the server adds", async () => {
+    const toolkit = `gmail-${suite}-card`;
+    await enableGmail(toolkit);
+    await database.insert(mcpTools).values({
+      serverId: toolkit,
+      name: "GMAIL_SEND_EMAIL",
+      vendorName: "GMAIL_SEND_EMAIL",
+      description: "Send an email.",
+      effect: "write",
+      version: "20260903_00",
+      inputSchema: { type: "object", properties: {} },
+    });
+    const composio = composioHolding(toolkit, twoMailboxes(toolkit));
+    const asked: ApprovalCandidate[] = [];
+    const store = storeFor(composio.broker, async (candidate) => {
+      asked.push(candidate);
+      return undefined;
+    });
+    await store.grant(
+      "mcp",
+      `${toolkit}/GMAIL_SEND_EMAIL`,
+      BOT,
+      "admin@example.com",
+    );
+    await listAccounts(routesAs(store, composio.broker, PERSON), toolkit);
+    const champs = (combien: number) =>
+      Object.fromEntries(
+        Array.from({ length: combien }, (_, i) => [
+          `ligne${i + 1}`,
+          `Ligne ${i + 1} du message.`,
+        ]),
+      );
+    const send = (args: Record<string, unknown>) =>
+      store.callTool({
+        ref: `${toolkit}/GMAIL_SEND_EMAIL`,
+        args,
+        botId: BOT,
+        actorId: PERSON,
+      });
+
+    const result = await send({ account: WORK, ...champs(20) });
+
+    expect(result.isError).toBe(false);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.account).toBe(WORK);
+    expect(asked[0]?.args).toEqual({
+      ...champs(20),
+      __version: "20260903_00",
+    });
+    expect(composio.asked.executed).toEqual([
+      { userId: PERSON, connectedAccountId: "ca_dana_work" },
+    ]);
+
+    const refused = send({ account: WORK, ...champs(21) });
+    await expect(refused).rejects.toBeInstanceOf(PluginRefusedError);
+    await expect(refused).rejects.toThrow(CUT_ON_CARD);
+    expect(asked).toHaveLength(1);
+    expect(composio.asked.executed).toHaveLength(1);
   });
 });
 

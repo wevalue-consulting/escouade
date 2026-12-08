@@ -919,7 +919,34 @@ export function hidesSecret(args: unknown): boolean {
  *
  * Un secret masqué rend aussi faux, mais il est refusé avant, sous son propre code
  * ({@link hidesSecret}, `SECRET_HIDDEN_ON_CARD`).
+ *
+ * `addedByServer` nomme un champ que le serveur ajoute aux arguments du modèle, et qui n'arrive à
+ * aucun destinataire : l'étiquette de version d'une action Composio (`VERSION_ARG`,
+ * `plugins/composio.ts`), qui dit à l'application quelle version de l'action exécuter. Il ne compte
+ * pas : vingt champs du modèle plus cette étiquette s'ouvrent sur la carte, qui montre les vingt. Il
+ * est retiré des deux côtés, de ce qui partirait et de ce que la carte montre : là où il prendrait
+ * la place d'un champ du modèle sur la carte, ce champ y manque, et l'envoi reste refusé.
  */
-export function shownWholeOnSendCard(args: unknown): boolean {
-  return isDeepStrictEqual(approvalPreview(args, 0, WHOLE_TEXT_LIMITS), args);
+export function shownWholeOnSendCard(
+  args: unknown,
+  addedByServer?: string,
+): boolean {
+  const shown = approvalPreview(args, 0, WHOLE_TEXT_LIMITS);
+  return isDeepStrictEqual(
+    withoutField(shown, addedByServer),
+    withoutField(args, addedByServer),
+  );
+}
+
+/** Ces arguments sans le champ `field`, quand ils forment un objet et qu'il est nommé. */
+function withoutField(args: unknown, field: string | undefined): unknown {
+  if (
+    field === undefined ||
+    args === null ||
+    typeof args !== "object" ||
+    Array.isArray(args)
+  )
+    return args;
+  const { [field]: _apart, ...rest } = args as Record<string, unknown>;
+  return rest;
 }

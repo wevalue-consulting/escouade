@@ -416,8 +416,8 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
   [
     CUT_ON_CARD,
     {
-      en: `Refused without an approval card: it wouldn't have shown all of it. It shows at most ${APPROVAL_CARD_ENTRIES} entries in a list (${APPROVAL_CARD_ENTRIES} recipients, for example), ${APPROVAL_CARD_ENTRIES} fields and ${APPROVAL_CARD_DEPTH} levels of nesting. Nothing was sent.`,
-      fr: `Refusé sans carte de validation : elle n'aurait pas tout montré. Elle montre au plus ${APPROVAL_CARD_ENTRIES} éléments par liste (${APPROVAL_CARD_ENTRIES} destinataires, par exemple), ${APPROVAL_CARD_ENTRIES} champs et ${APPROVAL_CARD_DEPTH} niveaux d'imbrication. Rien n'a été envoyé.`,
+      en: `Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most ${APPROVAL_CARD_ENTRIES} in a row, ${APPROVAL_CARD_ENTRIES} recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.`,
+      fr: `Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle en montre au plus ${APPROVAL_CARD_ENTRIES} à la suite, ${APPROVAL_CARD_ENTRIES} destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.`,
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],

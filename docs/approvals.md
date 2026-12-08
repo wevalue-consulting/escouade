@@ -151,13 +151,17 @@ fois par défaut (#177). Trois règles valent pour elle :
   montrerait pas tel quel (`shownWholeOnSendCard`, `types.ts` : l'aperçu `WHOLE_TEXT_LIMITS` diffère
   de l'appel) est donc refusé avant elle, quelle que soit la règle, juste après le refus d'un secret
   et sur le même candidat (`gateCandidate`), par application connectée (`calls.ts`) comme par
-  l'ordinateur des collègues IA (`govern`, `gateway.ts`). Le collègue IA reçoit `CUT_ON_CARD`
+  l'ordinateur des collègues IA (`govern`, `gateway.ts`). Ce qui est jugé est ce qui partirait
+  (`vendorArgs`), sans l'argument du compte, que le serveur retire ; l'étiquette de version qu'il
+  ajoute à une action Composio (`VERSION_ARG`) n'arrive à aucun destinataire et ne compte pas parmi
+  les vingt champs. Le collègue IA reçoit `CUT_ON_CARD`
   (`shared/approval-outcomes.ts`), qui dit les limites de la carte et propose de faire l'envoi en
   parties plus petites, chacune sur sa carte, ou de laisser la personne le faire elle-même. Le
   registre garde `refusal: "cut_on_card"` (`mcp.call_rejected` ou `computer.action_refused`, cette
   dernière avec la phrase pour raison), jamais le contenu ; « Ce qui se passerait » lit ce code, et
-  la colonne « Décision » du registre dit le refus dans les mots de la personne, avec les mêmes
-  nombres. Les deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : l'aperçu
+  la colonne « Décision » du registre dit le refus dans les mots de la personne : trop d'éléments,
+  ou une mise en forme trop riche, au plus vingt à la suite, et ce qu'elle peut faire (l'envoyer
+  elle-même, ou demander au collègue IA de l'envoyer en plusieurs fois). Les deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : l'aperçu
   coupe là, et chaque refus qui les cite (celui-ci, `notShownWholeRefusal`, le partage privé, et la
   borne des destinataires de la messagerie IMAP) les lit à la même source. Pourquoi ce refus plutôt
   qu'une carte sans limite : il couvre toutes les surfaces d'un coup (Escouade, Slack, Teams), garde
