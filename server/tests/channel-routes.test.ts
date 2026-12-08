@@ -372,9 +372,9 @@ describe("le sujet en cours", () => {
 
   test("créer un sujet le pose ; créer un groupe ne pose rien", async () => {
     const { app, marked } = subjectApp();
-    expect((await app.request("/", post({ agentIds: ["agent-1"] }))).status).toBe(
-      201,
-    );
+    expect(
+      (await app.request("/", post({ agentIds: ["agent-1"] }))).status,
+    ).toBe(201);
     expect(marked).toEqual([["user-1", "channel-1"]]);
     expect(
       (await app.request("/", post({ agentIds: ["agent-1", "agent-2"] })))
@@ -425,14 +425,18 @@ describe("le sujet en cours", () => {
         throw new Error("connection reset");
       },
     });
-    expect((await app.request("/", post({ agentIds: ["agent-1"] }))).status).toBe(
-      201,
-    );
+    expect(
+      (await app.request("/", post({ agentIds: ["agent-1"] }))).status,
+    ).toBe(201);
     expect(
       (
         await app.request(
           "/channel-7/activity",
-          post({ text: "Bonjour", agentId: null, at: new Date().toISOString() }),
+          post({
+            text: "Bonjour",
+            agentId: null,
+            at: new Date().toISOString(),
+          }),
         )
       ).status,
     ).toBe(204);

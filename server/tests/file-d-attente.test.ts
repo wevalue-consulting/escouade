@@ -354,7 +354,10 @@ describe("les routes de la file", () => {
     const refused = fakeFile(
       {
         add: async () => {
-          throw new QueueRefusedError(personError("queue.full", { limit: 10 }), 409);
+          throw new QueueRefusedError(
+            personError("queue.full", { limit: 10 }),
+            409,
+          );
         },
       },
       async (_who, channelId) => {

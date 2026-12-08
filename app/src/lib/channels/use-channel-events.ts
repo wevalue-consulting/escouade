@@ -308,6 +308,32 @@ export function applyChannelWork(
   };
 }
 
+/**
+ * Escouade (#505) : ce qu'un évènement fait à la liste des sujets d'un collègue IA.
+ *
+ * Le même patch que la barre (`applyChannelEvent`). Un sujet que la liste ne tient pas est nouveau,
+ * ou d'un autre collègue IA, ou d'un groupe : la liste n'est relue que si la barre le dit de ce
+ * collègue IA seul, ou ne le connaît pas non plus. Sans quoi chaque message d'un autre collègue IA la
+ * ferait relire.
+ */
+export function subjectListAfter(
+  data: ChannelCache | undefined,
+  activity: ChannelActivityEvent,
+  roster: ChannelCache | undefined,
+  agentId: unknown,
+): ChannelCache | undefined | "refetch" {
+  if (!data) return data;
+  const patched = applyChannelEvent(data, activity);
+  if (patched !== "unknown") return patched;
+  const row = roster?.pages
+    .flatMap((page) => page.channels)
+    .find((channel) => channel.id === activity.channelId);
+  if (!row) return "refetch";
+  return row.agentIds.length === 1 && row.agentIds[0] === agentId
+    ? "refetch"
+    : data;
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -392,6 +418,28 @@ export function useChannelEvents() {
             return data;
           },
         );
+
+        // Escouade (#505) : les listes de sujets ouvertes suivent les mêmes évènements.
+        const roster = queryClient.getQueryData<ChannelCache>(
+          channelKeys.list(),
+        );
+        for (const [key, data] of queryClient.getQueriesData<ChannelCache>({
+          queryKey: channelKeys.subjectLists(),
+        })) {
+          const fate = subjectListAfter(data, activity, roster, key[3]);
+          if (fate === "refetch")
+            void queryClient.invalidateQueries({ queryKey: key, exact: true });
+          else if (fate !== data) queryClient.setQueryData(key, fate);
+        }
+        /*
+         * Escouade (#505) : un nom, ou des premiers mots, change le titre que l'en-tête de la
+         * conversation écrit après le nom du collègue IA. Sa lecture par id est relue.
+         */
+        if (activity.summary !== undefined || activity.opening !== undefined)
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.detail(activity.channelId),
+            exact: true,
+          });
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {

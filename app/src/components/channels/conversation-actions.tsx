@@ -26,10 +26,16 @@ export function ConversationActions({
   channelId,
   leave,
   name,
+  subject = false,
 }: {
   channelId: string;
   leave: () => Promise<unknown>;
   name: string;
+  /**
+   * Escouade (#505) : une conversation avec ce collègue IA seul, hors tâche confiée. Le panneau dit
+   * alors « Ce sujet » et « Supprimer le sujet… ».
+   */
+  subject?: boolean;
 }) {
   const queryClient = useQueryClient();
   const pinned = useInfiniteQuery({
@@ -48,7 +54,9 @@ export function ConversationActions({
     <section className="grid gap-2">
       {/* Headed like the profile's own sections, so it reads as about the conversation, not the Bot. */}
       <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {t("Cette conversation", "This conversation")}
+        {subject
+          ? t("Ce sujet", "This topic")
+          : t("Cette conversation", "This conversation")}
       </h2>
       <div className="flex flex-col gap-2">
         {/* The heading names the conversation, so the labels drop it; screen readers still hear it. */}
@@ -67,7 +75,11 @@ export function ConversationActions({
           {pinned ? t("Désépingler", "Unpin") : t("Épingler", "Pin")}
         </Button>
         <Button
-          aria-label={t("Supprimer la conversation…", "Delete conversation…")}
+          aria-label={
+            subject
+              ? t("Supprimer le sujet…", "Delete topic…")
+              : t("Supprimer la conversation…", "Delete conversation…")
+          }
           className="w-full text-sm!"
           onClick={() => setConfirming(true)}
           variant="destructive"

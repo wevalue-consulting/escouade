@@ -6,6 +6,7 @@ import {
   useAgent,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import type { RefusalPlace } from "@openbot/shared/provider-refusal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -576,6 +577,13 @@ export function ChannelChat({
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
+  /*
+   * Escouade (#505) : une conversation avec ce collègue IA seul est un sujet, sauf celle d'une tâche
+   * confiée. Un refus « trop long » ou « trop volumineux » y parle de nouveau sujet. Une référence,
+   * lue par les abonnements du tour sans les refaire.
+   */
+  const refusalPlace = useRef<RefusalPlace>("subject");
+  refusalPlace.current = channel.task ? "conversation" : "subject";
   const localAgentId = channelAgentId(channel.id);
   const { agent, isReady } = useAgent({
     agentId: localAgentId,
@@ -707,7 +715,7 @@ export function ChannelChat({
     let current = true;
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
-    const lastRun = followLastRun(agent);
+    const lastRun = followLastRun(agent, refusalPlace.current);
 
     void (async () => {
       let joined: "connected" | "deadline" = "deadline";
@@ -1615,7 +1623,7 @@ export function ChannelChat({
         // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
         const redo = refusedAsRedo(event);
         if (redo) redoRefused.current = true;
-        fail(runErrorReason(event), true, !redo);
+        fail(runErrorReason(event, refusalPlace.current), true, !redo);
       },
       onRunFailed: ({ error }) => {
         /*
@@ -1631,7 +1639,7 @@ export function ChannelChat({
           streamBroke.current = true;
           return;
         }
-        fail(stoppedReason(error));
+        fail(stoppedReason(error, refusalPlace.current));
       },
       onRunFinishedEvent: ({ event }) => {
         /*

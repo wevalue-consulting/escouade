@@ -8,6 +8,12 @@
  * devant ; l'adresse et `direct()` lisent la même fonction ; la liste des sujets se lit par récence,
  * sans les groupes.
  *
+ * Côté application : l'adresse se remplace par le sujet en cours, relu sur le serveur, ou par une
+ * page blanche pour ce collègue IA ; « Écrire à », la fin de la première connexion et les cartes de
+ * l'accueil y mènent ; Nouveau sujet n'est proposé que pour un collègue IA actif et lisible ; le point
+ * de Sujets ne compte pas le sujet à l'écran ; « Pour ce sujet », « Ce sujet » et le refus d'un sujet
+ * ne valent que dans un sujet, pas dans un groupe ni dans la conversation d'une tâche confiée.
+ *
  *   bun server/scripts/mutants-sujet-en-cours.ts         # depuis la racine
  *   bun server/scripts/mutants-sujet-en-cours.ts 1 4     # seulement ces numéros
  *
@@ -22,6 +28,11 @@ const BASE = "server/tests/sujet-en-cours.integration.test.ts";
 const ROUTES_SANS_BASE = "server/tests/channel-routes.test.ts";
 const GARDE = "server/tests/sujet-en-cours.test.ts";
 const FILE_ROUTES = "server/tests/file-d-attente.test.ts";
+const APP_SUJET = "app/tests/sujet-en-cours.test.tsx";
+const APP_ACCUEIL = "app/tests/onboarding-route.test.tsx";
+const APP_ACTIVITE = "app/tests/bot-activity-empty.test.tsx";
+const APP_REFUS = "app/tests/channel-failed-run-restore.test.tsx";
+const APP_BARRE = "app/tests/channel-pagination.test.tsx";
 const NEEDS_DATABASE = new Set([BASE]);
 
 // Les fichiers mutés.
@@ -29,6 +40,19 @@ const SUJET = "server/src/channels/sujet-en-cours.ts";
 const ROUTES = "server/src/channels/routes.ts";
 const FILE = "server/src/channels/file-d-attente.ts";
 const APP = "server/src/app.ts";
+const ADRESSE = "app/src/routes/_authed/_app/bots.$agentId.conversation.tsx";
+const REQUETES = "app/src/lib/channels/queries.ts";
+const PROFIL = "app/src/components/bot-profile/profile.tsx";
+const ACCUEIL = "app/src/routes/_authed/_app/index.tsx";
+const PREMIERE_CONNEXION = "app/src/routes/_authed/onboarding.tsx";
+const ACTIVITE = "app/src/components/bot-profile/activity.tsx";
+const SUJET_APP = "app/src/lib/channels/sujet.ts";
+const MENU = "app/src/components/channels/subjects-menu.tsx";
+const CARTE = "app/src/components/approvals/inline-approval.tsx";
+const PANNEAU = "app/src/components/channels/conversation-actions.tsx";
+const CHAT = "app/src/components/channels/channel-chat.tsx";
+const BARRE = "app/src/components/app-sidebar/app-sidebar.tsx";
+const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
 
 const MUTANTS: Mutant[] = [
   // Le pointeur ne se pose que par un geste de la personne.
@@ -187,6 +211,7 @@ const MUTANTS: Mutant[] = [
     group: "une seule fonction",
     file: ROUTES,
     from: "        channelId: await store.currentSubject(context.var.actor, agentId),",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage muté, tel qu'il sera écrit.
     to: "        channelId: await store.currentSubject(context.var.actor, `${agentId} `),",
     suites: [ROUTES_SANS_BASE, BASE],
   },
@@ -212,7 +237,7 @@ const MUTANTS: Mutant[] = [
     name: "la liste des sujets accepte un filtre à moitié",
     group: "liste",
     file: ROUTES,
-    from: "      if ((agentId || alone !== null) && !(agentId && alone === \"true\"))",
+    from: '      if ((agentId || alone !== null) && !(agentId && alone === "true"))',
     to: "      if (false)",
     suites: [ROUTES_SANS_BASE, BASE],
   },
@@ -223,6 +248,208 @@ const MUTANTS: Mutant[] = [
     from: "        task: first.task,",
     to: "        task: false,",
     suites: [BASE],
+  },
+
+  // L'application : l'adresse d'un collègue IA.
+  {
+    name: "l'adresse reste dans l'historique, et Retour y ramène",
+    group: "adresse",
+    file: ADRESSE,
+    from: "          params: { channelId },\n          replace: true,",
+    to: "          params: { channelId },\n          replace: false,",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "l'adresse croit une réponse gardée au lieu de relire le serveur",
+    group: "adresse",
+    file: ADRESSE,
+    from: "      ...currentSubjectQueryOptions(params.agentId),\n      staleTime: 0,",
+    to: "      ...currentSubjectQueryOptions(params.agentId),\n      staleTime: Number.POSITIVE_INFINITY,",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "sans sujet, la page blanche ne sait pas pour quel collègue IA",
+    group: "adresse",
+    file: ADRESSE,
+    from: "          search: { agent: params.agentId },\n          replace: true,",
+    to: "          search: {},\n          replace: true,",
+    suites: [APP_SUJET, APP_ACCUEIL],
+  },
+  {
+    name: "un serveur muet ne se dit pas à l'adresse",
+    group: "adresse",
+    file: ADRESSE,
+    from: "  errorComponent: CurrentSubjectUnreachable,",
+    to: "",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "l'adresse ne protège pas l'identifiant du collègue IA",
+    group: "adresse",
+    file: REQUETES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "        `/api/channels/current?agentId=${encodeURIComponent(agentId)}`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    to: "        `/api/channels/current?agentId=${agentId}`,",
+    suites: [APP_SUJET],
+  },
+
+  // Ce qui mène à l'adresse.
+  {
+    name: "« Écrire à » du profil ouvre encore une page blanche",
+    group: "chemins",
+    file: PROFIL,
+    from: '                <Link\n                  params={{ agentId: agent.id }}\n                  to="/bots/$agentId/conversation"\n                />',
+    to: '                <Link search={{ agent: agent.id }} to="/channel/new" />',
+    suites: [APP_SUJET],
+  },
+  {
+    name: "les cartes de l'accueil ouvrent encore une page blanche",
+    group: "chemins",
+    file: ACCUEIL,
+    from: '                    <Link\n                      params={{ agentId: agent.id }}\n                      to="/bots/$agentId/conversation"\n                    >',
+    to: '                    <Link search={{ agent: agent.id }} to="/channel/new">',
+    suites: [APP_SUJET],
+  },
+  {
+    name: "la fin de la première connexion ouvre encore une page blanche",
+    group: "chemins",
+    file: PREMIERE_CONNEXION,
+    from: '              to: "/bots/$agentId/conversation",\n              params: { agentId: leaving },',
+    to: '              to: "/channel/new",\n              search: { agent: leaving },',
+    suites: [APP_ACCUEIL],
+  },
+  {
+    name: "« Écrire à » de l'activité vide ouvre encore une page blanche",
+    group: "chemins",
+    file: ACTIVITE,
+    from: '          params={{ agentId }}\n          to="/bots/$agentId/conversation"\n        >',
+    to: '          search={{ agent: agentId }}\n          to="/channel/new"\n        >',
+    suites: [APP_ACTIVITE],
+  },
+
+  // L'en-tête d'un sujet.
+  {
+    name: "Nouveau sujet est proposé pour un collègue IA supprimé",
+    group: "en-tête",
+    file: SUJET_APP,
+    from: "    channel.active &&\n",
+    to: "",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "Nouveau sujet est proposé pour un collègue IA illisible",
+    group: "en-tête",
+    file: SUJET_APP,
+    from: "    channel.active &&\n    profileReadable",
+    to: "    channel.active",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "l'en-tête ne propose jamais Nouveau sujet",
+    group: "en-tête",
+    file: MENU,
+    from: "      {newSubject ? (",
+    to: "      {false ? (",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "le point de Sujets compte le sujet à l'écran",
+    group: "en-tête",
+    file: MENU,
+    from: "    (subject) => subject.id !== channelId && hasUnseenActivity(subject),",
+    to: "    (subject) => hasUnseenActivity(subject),",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "la liste ne marque pas le sujet en cours",
+    group: "en-tête",
+    file: MENU,
+    from: "                  current={current.data === subject.id}",
+    to: "                  current={false}",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "supprimer le sujet à l'écran depuis la liste ne le quitte pas d'abord",
+    group: "en-tête",
+    file: MENU,
+    from: '          deleting?.id === channelId ? () => navigate({ to: "/" }) : undefined',
+    to: "          undefined",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "la liste des sujets n'est pas sous la clé de la barre",
+    group: "en-tête",
+    file: REQUETES,
+    from: '    ["channels", "list", "subjects", agentId] as const,',
+    to: '    ["channels", "subjects", agentId] as const,',
+    suites: [APP_SUJET],
+  },
+  {
+    name: "un message d'un autre collègue IA fait relire la liste des sujets",
+    group: "en-tête",
+    file: EVENEMENTS,
+    from: '  return row.agentIds.length === 1 && row.agentIds[0] === agentId\n    ? "refetch"\n    : data;',
+    to: '  return "refetch";',
+    suites: [APP_SUJET],
+  },
+
+  // Les mots d'un sujet, et seulement d'un sujet.
+  {
+    name: "la conversation d'une tâche confiée prend les mots d'un sujet",
+    group: "mots",
+    file: SUJET_APP,
+    from: "  return channel.agentIds.length === 1 && channel.task !== true;",
+    to: "  return channel.agentIds.length === 1;",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "la barre ne dit pas « Supprimer le sujet… » d'un sujet",
+    group: "mots",
+    file: BARRE,
+    from: "        subject={isSubject(channel)}",
+    to: "        subject={false}",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "le panneau d'un sujet dit encore « Cette conversation »",
+    group: "mots",
+    file: PANNEAU,
+    from: '        {subject\n          ? t("Ce sujet", "This topic")',
+    to: '        {false\n          ? t("Ce sujet", "This topic")',
+    suites: [APP_SUJET],
+  },
+  {
+    name: "la carte d'un sujet dit encore « Pour cette conversation »",
+    group: "mots",
+    file: CARTE,
+    from: "  const words = useInSubject() ? SUBJECT_CHOICE_WORDS : CHOICE_WORDS;",
+    to: "  const words = CHOICE_WORDS;",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "« Pour ce sujet » vaut hors d'un sujet",
+    group: "mots",
+    file: SUJET_APP,
+    from: "export const SujetContext = createContext(false);",
+    to: "export const SujetContext = createContext(true);",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "le refus « trop long » d'un sujet parle de conversation",
+    group: "mots",
+    file: CHAT,
+    from: '  refusalPlace.current = channel.task ? "conversation" : "subject";',
+    to: '  refusalPlace.current = "conversation";',
+    suites: [APP_REFUS],
+  },
+  {
+    name: "le refus « trop long » d'une tâche confiée parle de sujet",
+    group: "mots",
+    file: CHAT,
+    from: '  refusalPlace.current = channel.task ? "conversation" : "subject";',
+    to: '  refusalPlace.current = "subject";',
+    suites: [APP_REFUS],
   },
 ];
 

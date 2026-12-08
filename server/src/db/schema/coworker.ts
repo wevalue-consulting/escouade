@@ -94,10 +94,9 @@ export const agentPreferences = pgTable(
      * fonction, qui l'ignore s'il ne désigne plus un sujet de la personne (supprimé, par exemple).
      * Une conversation supprimée en base le remet à vide.
      */
-    currentChannelId: text("current_channel_id").references(
-      () => channels.id,
-      { onDelete: "set null" },
-    ),
+    currentChannelId: text("current_channel_id").references(() => channels.id, {
+      onDelete: "set null",
+    }),
     /** L'heure de ce dernier message, à l'horloge du serveur ; jamais celle du navigateur. */
     currentChannelAt: timestamp("current_channel_at", { withTimezone: true }),
   },

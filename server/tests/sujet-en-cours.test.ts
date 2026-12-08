@@ -42,7 +42,9 @@ test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", 
     ),
   ).toEqual(["channel-create", "channel-activity"]);
 
-  const queue = await Bun.file(join(source, "channels/file-d-attente.ts")).text();
+  const queue = await Bun.file(
+    join(source, "channels/file-d-attente.ts"),
+  ).text();
   // La file appelle `personWrote` une fois, à l'ajout d'un message par la personne.
   expect(queue.match(/personWrote\?\.\(/g)).toHaveLength(1);
 });

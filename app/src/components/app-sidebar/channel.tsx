@@ -46,6 +46,7 @@ export const Channel = memo(function Channel({
   working = busy,
   busyFlag,
   emphasis,
+  subject = false,
 }: {
   channelId: string;
   participantIds: string[];
@@ -71,6 +72,11 @@ export const Channel = memo(function Channel({
    */
   busyFlag?: boolean;
   emphasis: MessageListEmphasis;
+  /**
+   * Escouade (#505) : une conversation avec ce collègue IA seul, hors tâche confiée. Son menu dit
+   * « Supprimer le sujet… » ; un groupe et une tâche confiée gardent « Supprimer la conversation… ».
+   */
+  subject?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -164,7 +170,9 @@ export const Channel = memo(function Channel({
               onClick={() => setConfirming(true)}
             >
               <IconTrash />
-              {t("Supprimer la conversation…", "Delete conversation…")}
+              {subject
+                ? t("Supprimer le sujet…", "Delete topic…")
+                : t("Supprimer la conversation…", "Delete conversation…")}
             </ContextMenuItem>
           )}
         </ContextMenuContent>

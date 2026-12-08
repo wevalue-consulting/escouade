@@ -39,8 +39,10 @@ renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
 **Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
 collègues IA**, présente les collègues de votre administration, avec leur rôle, dans l'ordre que
-fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
-clics suffisent, deux quand votre nom est connu.
+fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre votre
+sujet en cours avec lui, ou une page blanche si vous n'en avez pas encore (voir
+[Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Trois clics suffisent, deux quand votre
+nom est connu.
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
 Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
@@ -205,7 +207,9 @@ bouton **Réessayer**.
 
 Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
 conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
-modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
+modèle, puis réessayer. Dans un sujet, un refus « trop long » ou « trop volumineux » dit de
+commencer un nouveau sujet ; dans un groupe ou la conversation d'une tâche confiée, une nouvelle
+conversation (#505). Si vous changez de modèle avant de réessayer, la nouvelle tentative part
 avec le modèle choisi.
 
 Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
@@ -710,7 +714,7 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | Bouton à l'écran | Ce qu'il fait |
 |---|---|
 | **Autoriser une fois** | Il le fait cette fois. La prochaine fois, il redemande. |
-| **Pour cette conversation** | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
+| **Pour cette conversation**, **Pour ce sujet** dans un sujet | Il refait la même action, au même endroit, sans redemander, dans cette conversation, ou ce sujet, seulement. |
 | **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
@@ -1049,6 +1053,49 @@ encore à saisir un identifiant une fois, à prendre la main ou à refuser.
   personnes utilisent leur propre poste. En mode historique, les utilisateurs d'un collègue IA
   « Isolé » public partagent aussi les connexions ouvertes sur son poste.
 
+## Un collègue IA, des sujets
+
+**Disponible.** Votre conversation avec un collègue IA seul s'appelle un **sujet**. Vous pouvez en
+avoir plusieurs avec le même collègue IA, un par affaire : le budget, un courrier, une note à
+préparer. Un groupe, la conversation d'une tâche confiée et une consultation restent des
+conversations (#505).
+
+**Le sujet en cours** est celui où vous avez écrit en dernier à ce collègue IA. Il change quand vous
+lui écrivez dans un sujet ou en commencez un, à l'heure du serveur. Il ne change pas quand le
+collègue IA écrit de lui-même (une tâche programmée, un relais, une relance, une reprise), ni quand
+vous écrivez dans la conversation d'une tâche confiée ou dans un groupe. Tant que vous n'avez écrit
+dans aucun sujet, ou si le vôtre a été supprimé, le sujet en cours est le plus récent avec ce
+collègue IA, hors tâches confiées ; un sujet épinglé n'y passe pas avant. Une relance du collègue IA
+qui ne vise aucune conversation arrive dans le sujet en cours.
+
+**Écrire à <Nom>** sur la page du collègue IA, le bouton du dernier écran de la première connexion et
+les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent une page blanche
+avec ce collègue IA, et c'est votre premier message qui crée le sujet : ouvrir un collègue IA ne crée
+rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un nouveau sujet, avec le
+texte qu'il confie ; un message tapé sur la page d'accueil aussi.
+
+**L'en-tête d'un sujet** montre le nom du collègue IA, puis le titre du sujet, et deux boutons :
+
+- **Nouveau sujet** ouvre une page blanche avec ce collègue IA. Votre premier message crée le sujet,
+  qui devient le sujet en cours. Le bouton du panneau du collègue IA s'appelle aussi **Nouveau
+  sujet**.
+- **Sujets** ouvre la liste de vos sujets avec ce collègue IA, du plus récent au plus ancien, les
+  épinglés à leur place : titre, date et point des non-lus. Le sujet en cours porte « Sujet en
+  cours », la conversation d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu
+  **…** de sa ligne le renomme ou le supprime. Le bouton porte un point quand un autre sujet que
+  celui à l'écran a un message non lu, parmi les 50 plus récents.
+
+Pour un collègue IA supprimé, ou que vous ne pouvez plus utiliser, **Écrire à <Nom>** ouvre votre
+dernier sujet avec lui, à lire seulement, et **Nouveau sujet** n'est pas proposé. Si le serveur ne
+dit pas quel est le sujet en cours, l'écran le dit, avec **Réessayer** et **Nouveau sujet**, plutôt
+que d'ouvrir une page blanche à la place du sujet que vous cherchiez.
+
+**Les mots d'un sujet.** Le panneau du collègue IA dit **Ce sujet** et **Supprimer le sujet…**, comme
+le menu de sa ligne dans la barre de gauche. Sur une carte de validation, **Pour cette
+conversation** devient **Pour ce sujet** : l'autorisation vaut pour ce sujet seulement, et la ligne
+qui la rappelle, au-dessus de la zone de saisie, dit « Autorisé dans ce sujet ». La page
+**Validations** garde « Pour cette conversation ».
+
 ## Retrouver ses conversations
 
 **Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
@@ -1072,6 +1119,7 @@ base répond de nouveau.
 ### Supprimer une conversation
 
 **Disponible.** Une conversation supprimée disparaît de votre liste et de celle des autres membres.
+Pour un sujet, le bouton s'appelle **Supprimer le sujet…** ; ce qui suit vaut pareil.
 Les fils de ses sous-agents et de ses consultations sont supprimés avec elle : ceux des
 sous-agents, à qui le collègue IA a confié une partie de la tâche, et ceux des collègues qu'il a
 consultés. Ils ne sont plus lisibles par personne, même par leur adresse. Dans une conversation à

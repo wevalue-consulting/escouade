@@ -538,3 +538,63 @@ test("Escouade (#427) : a turn in flight beats every 30 seconds, so the server k
     globalThis.clearInterval = realClearInterval;
   }
 });
+
+/*
+ * Escouade (#505, spec 15 §2) : le refus « trop long » du fournisseur, dans un sujet, dit de commencer
+ * un nouveau sujet ; dans la conversation d'une tâche confiée, il garde ses mots. Le serveur écrit
+ * toujours la phrase d'une conversation, l'écran la redit pour un sujet, en direct comme au retour.
+ */
+const TOO_LONG =
+  "Albert turned down the request because this conversation is too long for the model. Start a new conversation, then try again.";
+test.each([
+  [
+    "a topic",
+    channel,
+    "Albert turned down the request because this topic is too long for the model. Start a new topic, then try again.",
+  ],
+  ["an assigned task's conversation", { ...channel, task: true }, TOO_LONG],
+] as const)(
+  "Escouade (#505) : in %s, a turn refused as too long says what to start, live and after a reload",
+  async (_label, selected, said) => {
+    plans = [{ kind: "fails", message: TOO_LONG }];
+    const live = open(selected);
+    await send(live, "Summarise the whole year");
+    expect((await live.findByTestId("transcript-stopped")).textContent).toBe(
+      said,
+    );
+
+    live.unmount();
+    const back = open(selected);
+    await settled(back, "Summarise the whole year");
+    expect((await back.findByTestId("transcript-stopped")).textContent).toBe(
+      said,
+    );
+  },
+);
+
+/*
+ * Escouade (#505, spec 15 §2) : l'adresse d'un collègue IA supprimé ouvre son dernier sujet, en
+ * lecture, comme une conversation d'aujourd'hui dans ce cas : ce qui s'y est dit se lit, et rien ne
+ * s'y envoie.
+ */
+test("Escouade (#505) : the last topic with a deleted Bot opens to be read, and nothing can be sent", async () => {
+  stored.set(channel.threadId, [
+    { id: "asked", role: "user", content: "Where are the receipts?" },
+    { id: "answered", role: "assistant", content: "In the shared folder." },
+  ]);
+  const view = open({ ...channel, active: false });
+
+  expect(await view.findByText("In the shared folder.")).toBeTruthy();
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await waitFor(() =>
+    expect(
+      box.getAttribute("contenteditable") === "false" ||
+        box.hasAttribute("disabled") ||
+        box.getAttribute("aria-disabled") === "true",
+    ).toBe(true),
+  );
+  expect(
+    (view.getByRole("button", { name: "Send message" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+});
