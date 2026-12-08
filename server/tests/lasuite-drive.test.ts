@@ -538,26 +538,44 @@ describe("lire, avec le jeton de la personne", () => {
     }
   });
 
-  test("des métadonnées plus longues que le plafond laissent encore lire le fichier", async () => {
-    fake.items.set(ALICE_ODD_TEXT, {
+  test("un en-tête de plus de 1 024 caractères laisse la place aux lignes entières", async () => {
+    const contenu =
+      "Recettes 2026 ; chapitre 70 ; montant voté 123 456,78 euros.";
+    const fichier = {
       id: ALICE_ODD_TEXT,
       title: "extrait.txt",
-      type: "file",
-      content: "Recettes 2026",
-      updatedAt: "x".repeat(MAX_RESULT_CHARS),
+      type: "file" as const,
+      content: contenu,
+      updatedAt: "x",
       readers: ["alice"],
       editors: [],
-    });
+    };
+    fake.items.set(ALICE_ODD_TEXT, fichier);
+    const lire = () =>
+      callTool(alice(), "read_file", { fileId: ALICE_ODD_TEXT }, ENVIRONMENT);
     try {
-      const lu = await callTool(
-        alice(),
-        "read_file",
-        { fileId: ALICE_ODD_TEXT },
-        ENVIRONMENT,
-      );
-      expect(lu.isError).toBe(false);
-      expect(lu.text).toBe(`fileId: ${ALICE_ODD_TEXT}\n\nRecettes 2026`);
-      expect(lu.truncated).toBe(false);
+      // La longueur du lien dépend du port du faux serveur. Mesurer l'en-tête avec un seul « x ».
+      const temoin = await lire();
+      const enTete = temoin.text.slice(0, temoin.text.indexOf("\n\n"));
+      expect(enTete).toEndWith("updated: x");
+      for (const taille of [
+        1_024,
+        MAX_RESULT_CHARS - 26,
+        1_025,
+        MAX_RESULT_CHARS + 1,
+      ]) {
+        const date = "x".repeat(taille - enTete.length + 1);
+        fake.items.set(ALICE_ODD_TEXT, { ...fichier, updatedAt: date });
+        const lu = await lire();
+        const attendu =
+          taille <= 1_024
+            ? enTete.slice(0, -1) + date
+            : `fileId: ${ALICE_ODD_TEXT}`;
+        expect(lu.isError).toBe(false);
+        expect(lu.text).toBe(`${attendu}\n\n${contenu}`);
+        expect(lu.truncated).toBe(false);
+        expect(lu.note).toBeUndefined();
+      }
     } finally {
       fake.items.delete(ALICE_ODD_TEXT);
     }

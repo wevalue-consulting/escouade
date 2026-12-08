@@ -1150,11 +1150,8 @@ async function appeler(
       };
     }
     const emptyFile = "(This file is empty.)";
-    // Même si les métadonnées occupent toute la place, conserver le fichier demandé et lire son texte.
-    const textHeader =
-      header.length + 2 + emptyFile.length <= MAX_RESULT_CHARS
-        ? header
-        : `fileId: ${id}`;
+    // Garder de la place pour les lignes du fichier, même si les métadonnées de Fichiers sont longues.
+    const textHeader = header.length <= 1_024 ? header : `fileId: ${id}`;
     let lines: TextLines;
     try {
       lines = await readLines(response, {

@@ -847,7 +847,7 @@ async function appeler(
     if (read.kind === "beyond")
       return {
         ...failure(
-          `Le fichier compte ${read.lines} lignes. Il n'y a rien à lire à partir de la ligne ${startLine}.`,
+          `Le fichier compte ${read.lines} ligne${read.lines > 1 ? "s" : ""}. Il n'y a rien à lire à partir de la ligne ${startLine}.`,
         ),
         definitive: true,
       };

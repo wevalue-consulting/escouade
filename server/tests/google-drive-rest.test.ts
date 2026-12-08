@@ -823,6 +823,25 @@ describe("reading a file asks Drive what it is first", () => {
     expect(beyond.text).toContain("2 lignes");
   });
 
+  test.each([
+    ["", 0],
+    ["ligne unique", 1],
+  ] as const)(
+    "#673 : après la fin, %j compte %i ligne",
+    async (content, count) => {
+      globalThis.fetch = (async (input: string | URL) =>
+        new URL(input).searchParams.has("fields")
+          ? Response.json({ name: "Note", mimeType: "text/plain" })
+          : new Response(content)) as typeof fetch;
+      const result = await callTool(connection, "read_file_content", {
+        fileId: "note",
+        startLine: 3,
+      });
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`Le fichier compte ${count} ligne.`);
+    },
+  );
+
   test("a download with no body at all reads as an empty file", async () => {
     let served = 0;
     globalThis.fetch = (async () => {
