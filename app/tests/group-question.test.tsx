@@ -58,6 +58,8 @@ function line(
   };
 }
 
+let groupService: string | null = null;
+let readOnly = false;
 let open = true;
 let messages: GroupMessage[] = [];
 let answers: unknown[] = [];
@@ -97,6 +99,8 @@ beforeAll(() => {
         return Response.json({ queued: true }, { status: 202 });
       }
       return Response.json({
+        service: groupService,
+        readOnly,
         bots: [
           { id: ERRANDS, name: "Errand Helper" },
           { id: BUDGET, name: "Budget Buddy" },
@@ -165,6 +169,8 @@ beforeAll(() => {
 beforeEach(() => {
   queryClient.clear();
   open = true;
+  groupService = null;
+  readOnly = false;
   answers = [];
   groupSends = [];
   messages = [
@@ -200,6 +206,7 @@ function conversation() {
 }
 
 test("a Bot's question waits in the group, and answering it there clears the badge", async () => {
+  groupService = "Finances";
   const view = conversation();
   const user = userEvent.setup({ document: view.container.ownerDocument });
 
@@ -234,3 +241,39 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   await view.findByText(ANSWER);
   await view.findByText(REPLY);
 });
+
+test.each([
+  [null, "This group has no service shared by all its members."],
+  ["Finances", "You no longer belong to this group's service."],
+] as const)(
+  "#628 : le groupe en lecture seule %s conserve son historique sans commandes",
+  async (service, message) => {
+    groupService = service;
+    readOnly = true;
+    const consent = { botId: ERRANDS, serverId: "courriel" };
+    messages.push(
+      { ...line("accord", ERRANDS, "Demande sur mon compte"), consent },
+      {
+        ...line("accord-autre", ERRANDS, "Texte personnel du tiers"),
+        ownerUserId: "autre",
+        consent,
+      },
+    );
+    const view = conversation();
+    await view.findByText(/Read-only group/);
+    expect(view.getByText(/Read-only group/).textContent).toContain(message);
+    if (service) await view.findByText("Group service: Finances");
+    await view.findByText(messages[0]!.text);
+    expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
+    expect(
+      view.queryByRole("region", {
+        name: "Errand Helper is waiting on your answer",
+      }),
+    ).toBeNull();
+    await view.findByText("Demande sur mon compte");
+    expect(view.queryByText("Texte personnel du tiers")).toBeNull();
+    expect(view.queryByRole("button", { name: "Allow once" })).toBeNull();
+    expect(answers).toEqual([]);
+    expect(groupSends).toEqual([]);
+  },
+);

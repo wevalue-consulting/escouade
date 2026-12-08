@@ -1,3 +1,4 @@
+import { withSourceThread } from "../agents/source-thread";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -865,10 +866,15 @@ export function createApprovalService(
         throw new ApprovalRefusedError(
           personError("approval.conversation_unavailable"),
         );
+      const inSource = <T>(run: () => T) =>
+        withSourceThread(
+          request.action.sourceThreadId ?? request.action.threadId,
+          run,
+        );
       let result = request.result;
       const refused =
         !result && dependencies.refusal
-          ? await dependencies.refusal(request.action)
+          ? await inSource(() => dependencies.refusal?.(request.action))
           : null;
       if (refused) {
         // Only the process that saves the refusal ends the request.
@@ -913,7 +919,9 @@ export function createApprovalService(
           let refusal: string | undefined;
           let retenue: { approvalId: string; digest: string } | undefined;
           try {
-            current = await dependencies.validate(request.action);
+            current = await inSource(() =>
+              dependencies.validate(request.action),
+            );
             if (
               current.actorId !== ownerUserId ||
               current.actionDigest !== request.action.actionDigest
@@ -966,7 +974,7 @@ export function createApprovalService(
                   // Escouade (#83) : l'action validée s'inscrit dans la chaîne de sa demande.
                   () =>
                     avecChaine(request.action.chaine, () =>
-                      dependencies.execute(approved),
+                      inSource(() => dependencies.execute(approved)),
                     ),
                 ),
               );
@@ -985,12 +993,15 @@ export function createApprovalService(
         // Saved by one process only: whichever saves the answer is the one that continues.
         if (!(await store.saveResult(ownerUserId, id, result))) return;
       }
-      await dependencies.continue({
-        approvalId: id,
-        messageId: `approval:${id}`,
-        continuation,
-        result,
-      });
+      const finalResult = result;
+      await inSource(() =>
+        dependencies.continue({
+          approvalId: id,
+          messageId: `approval:${id}`,
+          continuation,
+          result: finalResult,
+        }),
+      );
       await store.finish(ownerUserId, id);
     },
     /**
@@ -1008,6 +1019,11 @@ export function createApprovalService(
       if (request.status === "completed" || request.status === "pending")
         return;
       const continuation = request.action.continuation;
+      const inSource = <T>(run: () => T) =>
+        withSourceThread(
+          request.action.sourceThreadId ?? request.action.threadId,
+          run,
+        );
       let result = request.result;
       if (!result) {
         const text = notCarriedOut(reason);
@@ -1020,13 +1036,16 @@ export function createApprovalService(
           return;
         result = { content: text, error: text };
       }
+      const finalResult = result;
       if (continuation)
-        await dependencies.continue({
-          approvalId: id,
-          messageId: `approval:${id}`,
-          continuation,
-          result,
-        });
+        await inSource(() =>
+          dependencies.continue({
+            approvalId: id,
+            messageId: `approval:${id}`,
+            continuation,
+            result: finalResult,
+          }),
+        );
       await store.finish(ownerUserId, id);
     },
   };

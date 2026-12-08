@@ -10,7 +10,7 @@ import {
   type PluginKind,
   toolNameFor,
 } from "./model";
-import { hiddenAlbertRefs } from "./source-scopes";
+import { hiddenGrantedRefs } from "./source-scopes";
 
 /** Une source déjà choisie repasse ensuite la porte de service avec son motif de refus. */
 export type GrantReader = string | { checkToolGrant: string };
@@ -329,7 +329,7 @@ export function grantMethods(context: StoreContext) {
 
       const hidden = checking
         ? new Set<string>()
-        : await hiddenAlbertRefs(
+        : await hiddenGrantedRefs(
             context,
             typeof reader === "string" ? reader : "",
             [...toolRefs, ...Array.from(declared.values()).flat()],

@@ -260,11 +260,15 @@ export function wireCoordination(deps: {
           ]),
         )
         .digest("hex");
+      const { sourceThreadId, ...saved } = question;
       const queued = await personQuestions.offer({
         kind: "person.question",
         key,
         payload: {
-          ...question,
+          ...saved,
+          ...(config.services?.length && sourceThreadId
+            ? { sourceThreadId }
+            : {}),
           sourceBotId: source.botId,
           channelId: source.channelId,
           mode: "completed_question",
@@ -357,6 +361,9 @@ export function wireCoordination(deps: {
             actorId,
             runId: input.runId,
             threadId: input.threadId,
+            ...(assertion?.sourceThreadId
+              ? { sourceThreadId: assertion.sourceThreadId }
+              : {}),
             depth: assertion?.depth ?? baseDepth,
             initiator: assertion?.initiator ?? initiator,
           };

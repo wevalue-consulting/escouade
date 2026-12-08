@@ -1,3 +1,4 @@
+import { sourceThreadId } from "../agents/source-thread";
 import { createHash } from "node:crypto";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { accessFor } from "../plugins/access";
@@ -323,7 +324,11 @@ export function createMemoryIngestion(options: {
     }
   }
 
-  async function eligibleSources(ownerUserId: string, botId: string) {
+  async function eligibleSources(
+    ownerUserId: string,
+    botId: string,
+    inGroup: boolean,
+  ) {
     const sources = (await store.sources(ownerUserId)).filter(
       (source) =>
         source.enabled &&
@@ -349,7 +354,8 @@ export function createMemoryIngestion(options: {
           !(error instanceof PluginRefusedError)
         )
           throw error;
-        await store.failSync(ownerUserId, source.id, error.message);
+        if (!inGroup)
+          await store.failSync(ownerUserId, source.id, error.message);
       }
     }
     const organizations = gristSourceIds.length
@@ -372,17 +378,21 @@ export function createMemoryIngestion(options: {
       ),
     };
   }
+  const groupOf = (ownerUserId: string) =>
+    sourceThreadId() ? plugins.sourceGroupOf(ownerUserId) : null;
   async function recall(ownerUserId: string, botId: string, search = "") {
-    const sources = await eligibleSources(ownerUserId, botId);
+    const group = await groupOf(ownerUserId);
+    const sources = await eligibleSources(ownerUserId, botId, Boolean(group));
     return store.retrieve(
       ownerUserId,
       sources.ids,
       search.slice(0, 200),
-      await formedFor(botId, ownerUserId),
+      group ? undefined : await formedFor(botId, ownerUserId),
       sources.grist,
     );
   }
   return {
+    groupOf,
     authorize,
     async createSource(ownerUserId: string, input: unknown) {
       const parsed = parseMemorySourceInput(input);

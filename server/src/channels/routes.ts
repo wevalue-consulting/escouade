@@ -41,6 +41,12 @@ import {
   type ChannelActivityEvent,
   type ChannelEventHub,
 } from "./events";
+import {
+  GroupRefusedError,
+  groupServiceScope,
+  requireWritableGroup,
+  serviceForNewGroup,
+} from "./group-service";
 import { upgradeWebSocket } from "./socket";
 import {
   firstPlainLine,
@@ -86,6 +92,7 @@ export type ChannelSummary = AgentChannel & {
   lastReadAt: Date | null;
   /** Whether the caller started this conversation, which is who may rename it. See `rename`. */
   canRename: boolean;
+  readOnly?: boolean;
   /**
    * Whether this is a task's own conversation (tasks/*), which holds one piece of work. Choosers of
    * "a conversation with this Bot", such as where its check-ins reach the person, leave these out.
@@ -205,6 +212,7 @@ export type ChannelStore = {
     actor: AgentActor,
     agentIds: string[],
     transaction?: ChannelTransaction,
+    service?: string,
   ): Promise<AgentChannel>;
   /**
    * The one conversation this person has with this Bot alone, made if they have not had one yet.
@@ -379,6 +387,7 @@ export function createChannelStore(
   database: Database,
   profileStore: AgentProfileStore,
   threadIdentity: ThreadIdentity,
+  declaredServices: readonly string[] = [],
 ): ChannelStore {
   /**
    * Making a channel, on a transaction the caller already holds.
@@ -393,6 +402,7 @@ export function createChannelStore(
     transaction: ChannelTransaction,
     actor: AgentActor,
     agentIds: string[],
+    selectedService?: string,
   ): Promise<AgentChannel> => {
     // Validated on this transaction, not through `profileStore.get`: the read has to share
     // the connection this transaction already holds, and has to hold the profile so an agent
@@ -420,8 +430,18 @@ export function createChannelStore(
       }),
     );
 
+    const service =
+      agentIds.length > 1
+        ? await serviceForNewGroup(
+            transaction,
+            declaredServices,
+            actor.id,
+            selectedService,
+          )
+        : null;
     await transaction.insert(channels).values({
       id,
+      service,
       name,
       description: PRIVATE_AGENT_CHANNEL_DESCRIPTION,
     });
@@ -461,15 +481,16 @@ export function createChannelStore(
     channelId: string,
     thread: { threadId: string; userId: string } | null,
     busy?: boolean,
+    connection: Pick<Database, "select" | "execute"> = database,
   ): Promise<void> => {
-    const members = await database
+    const members = await connection
       .select({ userId: channelMemberships.userId })
       .from(channelMemberships)
       .where(eq(channelMemberships.channelId, channelId));
     if (members.length === 0) return;
 
     const notify = (event: ChannelActivityEvent) =>
-      database.execute(
+      connection.execute(
         sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
       );
     const base = {
@@ -490,12 +511,12 @@ export function createChannelStore(
 
     if (owner) {
       // Fixed-width UTC to the microsecond, so two stamps compare as strings.
-      const [stamp] = await database.execute<{ at: string }>(
+      const [stamp] = await connection.execute<{ at: string }>(
         sql`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at`,
       );
       const work =
         (
-          await workIn(database, [
+          await workIn(connection, [
             { id: channelId, threadId: owner.threadId, userId: owner.userId },
           ])
         ).get(channelId) ?? [];
@@ -512,10 +533,12 @@ export function createChannelStore(
   };
 
   const store: ChannelStore = {
-    create(actor, agentIds, transaction) {
-      if (transaction) return makeChannel(transaction, actor, agentIds);
+    create(actor, agentIds, transaction, service) {
+      if (transaction)
+        return makeChannel(transaction, actor, agentIds, service);
       return database.transaction(
-        async (transaction) => makeChannel(transaction, actor, agentIds),
+        async (transaction) =>
+          makeChannel(transaction, actor, agentIds, service),
         { isolationLevel: "read committed" },
       );
     },
@@ -703,6 +726,8 @@ export function createChannelStore(
           threadId: channelThreads.threadId,
           deletedAt: agentProfiles.deletedAt,
           channelSummary: conversationCalled,
+          service: channels.service,
+          groups: users.groups,
           opening: channels.opening,
           lastMessage: channels.lastMessage,
           lastMessageAt: channels.lastMessageAt,
@@ -728,6 +753,7 @@ export function createChannelStore(
             eq(channelThreads.userId, actor.id),
           ),
         )
+        .innerJoin(users, eq(users.id, channelMemberships.userId))
         .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
         .innerJoin(
           agentProfiles,
@@ -751,6 +777,7 @@ export function createChannelStore(
       // One row per channel-agent pair; the ordering above keeps each channel's rows together and
       // its agents in the same lexicographic order `get` returns.
       const summaries = new Map<string, ChannelSummary>();
+      const unclassified = new Set<string>();
       for (const row of rows) {
         const summary = summaries.get(row.id);
         if (summary) {
@@ -758,6 +785,15 @@ export function createChannelStore(
           summary.active &&= row.deletedAt === null;
           continue;
         }
+        const readOnly =
+          declaredServices.length > 0 &&
+          row.service !== null &&
+          !(
+            declaredServices.includes(row.service) &&
+            row.groups.includes(row.service)
+          );
+        if (declaredServices.length && row.service === null)
+          unclassified.add(row.id);
         summaries.set(row.id, {
           id: row.id,
           name: row.name,
@@ -772,9 +808,20 @@ export function createChannelStore(
           createdAt: row.createdAt,
           pinned: row.pinnedAt !== null,
           lastReadAt: row.lastReadAt,
-          canRename: row.canRename,
+          canRename: row.canRename && !readOnly,
+          ...(readOnly ? { readOnly } : {}),
           task: row.task,
         });
+      }
+      // Une ancienne réplique peut créer un groupe après le classement initial.
+      for (const id of unclassified) {
+        const summary = summaries.get(id);
+        if (!summary || summary.agentIds.length < 2) continue;
+        const scope = await database.transaction((tx) =>
+          groupServiceScope(tx, declaredServices, id, actor.id),
+        );
+        summary.readOnly = scope.readOnly;
+        summary.canRename &&= !scope.readOnly;
       }
       return { channels: [...summaries.values()], nextCursor };
     },
@@ -885,6 +932,12 @@ export function createChannelStore(
           if (row.starter !== actor.id)
             throw new ChannelNotOwnerError(channelId);
 
+          await requireWritableGroup(
+            transaction,
+            declaredServices,
+            channelId,
+            actor.id,
+          );
           const [renamed] = await transaction
             .update(channels)
             .set({ title, updatedAt: new Date() })
@@ -921,7 +974,10 @@ export function createChannelStore(
       return await database.transaction(
         async (transaction) => {
           const [row] = await transaction
-            .select({ packageId: channels.packageId })
+            .select({
+              packageId: channels.packageId,
+              deletedAt: channels.deletedAt,
+            })
             .from(channels)
             .innerJoin(
               channelMemberships,
@@ -937,6 +993,13 @@ export function createChannelStore(
           if (row.packageId !== null) {
             throw new ChannelPackageOwnedError(channelId);
           }
+          if (row.deletedAt !== null) return false;
+          await requireWritableGroup(
+            transaction,
+            declaredServices,
+            channelId,
+            actor.id,
+          );
           // The guard on deletedAt is what makes a repeat call a no-op rather than a new stamp.
           const stamped = await transaction
             .update(channels)
@@ -1029,6 +1092,12 @@ export function createChannelStore(
           // Not a member, no such channel, or a deleted one: the same answer every way, so belonging
           // to a channel is not something an outsider can probe for.
           if (!membership) throw new ChannelNotFoundError(channelId);
+          await requireWritableGroup(
+            transaction,
+            declaredServices,
+            channelId,
+            actor.id,
+          );
 
           if (activity.agentId !== null) {
             const [linked] = await transaction
@@ -1185,45 +1254,49 @@ export function createChannelStore(
     },
 
     async signalChannelBusy(actor, channelId, busy) {
-      const [membership] = await database
-        .select({
-          userId: channelMemberships.userId,
-          threadId: channelThreads.threadId,
-        })
-        .from(channelMemberships)
-        .innerJoin(
-          channels,
-          and(
-            eq(channels.id, channelMemberships.channelId),
-            isNull(channels.deletedAt),
-          ),
-        )
-        // The caller's own thread for the channel, which is the one their hops are offered from.
-        .leftJoin(
-          channelThreads,
-          and(
-            eq(channelThreads.channelId, channelMemberships.channelId),
-            eq(channelThreads.userId, channelMemberships.userId),
-          ),
-        )
-        .where(
-          and(
-            eq(channelMemberships.channelId, channelId),
-            eq(channelMemberships.userId, actor.id),
-          ),
-        )
-        .limit(1);
-      // Not a member, no such channel, or a deleted one: the same refusal every way, so belonging
-      // to a channel is not something an outsider can probe for.
-      if (!membership) throw new ChannelNotFoundError(channelId);
+      await database.transaction(async (tx) => {
+        const [membership] = await tx
+          .select({
+            userId: channelMemberships.userId,
+            threadId: channelThreads.threadId,
+          })
+          .from(channelMemberships)
+          .innerJoin(
+            channels,
+            and(
+              eq(channels.id, channelMemberships.channelId),
+              isNull(channels.deletedAt),
+            ),
+          )
+          // The caller's own thread for the channel, which is the one their hops are offered from.
+          .leftJoin(
+            channelThreads,
+            and(
+              eq(channelThreads.channelId, channelMemberships.channelId),
+              eq(channelThreads.userId, channelMemberships.userId),
+            ),
+          )
+          .where(
+            and(
+              eq(channelMemberships.channelId, channelId),
+              eq(channelMemberships.userId, actor.id),
+            ),
+          )
+          .limit(1);
+        // Not a member, no such channel, or a deleted one: the same refusal every way, so belonging
+        // to a channel is not something an outsider can probe for.
+        if (!membership) throw new ChannelNotFoundError(channelId);
 
-      await announceWork(
-        channelId,
-        membership.threadId
-          ? { threadId: membership.threadId, userId: membership.userId }
-          : null,
-        busy,
-      );
+        await requireWritableGroup(tx, declaredServices, channelId, actor.id);
+        await announceWork(
+          channelId,
+          membership.threadId
+            ? { threadId: membership.threadId, userId: membership.userId }
+            : null,
+          busy,
+          tx,
+        );
+      });
     },
 
     workIn: (actor, list) =>
@@ -1258,10 +1331,10 @@ export class ChannelPackageOwnedError extends Error {
 }
 
 type ChannelInputParseResult =
-  | { ok: true; value: { agentIds: string[] } }
+  | { ok: true; value: { agentIds: string[]; service?: string } }
   | { ok: false; error: string };
 
-type ChannelInputObject = { agentIds?: unknown };
+type ChannelInputObject = { agentIds?: unknown; service?: unknown };
 
 /** How long a name a person gives a conversation may be: the same cap the naming sweep keeps to. */
 export const MAX_CHOSEN_TITLE_GRAPHEMES = MAX_TITLE_GRAPHEMES;
@@ -1320,7 +1393,15 @@ export function parseChannelInput(input: unknown): ChannelInputParseResult {
     return { ok: false, error: "Agent IDs must be unique." };
   }
 
-  return { ok: true, value: { agentIds: agentIds.sort() } };
+  if (input.service !== undefined && typeof input.service !== "string")
+    return { ok: false, error: "Indiquez le nom du service." };
+  return {
+    ok: true,
+    value: {
+      agentIds: agentIds.sort(),
+      ...(input.service !== undefined ? { service: input.service } : {}),
+    },
+  };
 }
 
 function isChannelInputObject(input: unknown): input is ChannelInputObject {
@@ -1486,6 +1567,8 @@ export function createChannelRoutes(
       const channel = await store.create(
         context.var.actor,
         parsed.value.agentIds,
+        undefined,
+        parsed.value.service,
       );
       if (preferences && channel.agentIds.length === 1) {
         try {
@@ -1724,6 +1807,7 @@ function channelSummaryDto(
     // Serialised as ISO-8601 like lastMessageAt, so the browser can compare the two as strings.
     lastReadAt: channel.lastReadAt?.toISOString() ?? null,
     canRename: channel.canRename,
+    ...(channel.readOnly ? { readOnly: true } : {}),
     task: channel.task,
     work: work.map(channelWorkDto),
     /*
@@ -1737,6 +1821,7 @@ function channelSummaryDto(
 function mapStoreError(context: Context, error: unknown): Response {
   // Escouade (#196) : chaque refus porte un code du catalogue (`shared/person-messages.ts`) ;
   // `error` garde la phrase anglaise d'avant.
+  if (error instanceof GroupRefusedError) return context.json(error.body, 400);
   if (error instanceof AgentNotFoundError) {
     return context.json(personError("agent.not_found"), 404);
   }

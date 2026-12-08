@@ -58,6 +58,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
+  const readOnly = group.data?.readOnly === true;
   const bots = group.data?.bots ?? [];
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const messages = group.data?.messages ?? [];
@@ -145,7 +146,29 @@ export function GroupChat({ channelId }: { channelId: string }) {
           className="mx-auto flex w-full max-w-3xl flex-col gap-5 py-6"
           data-transcript-column
         >
-          {messages.length === 0 ? (
+          {group.data.service ? (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                `Service du groupe : ${group.data.service}`,
+                `Group service: ${group.data.service}`,
+              )}
+            </p>
+          ) : null}
+          {readOnly ? (
+            <p className="text-sm" role="status">
+              {group.data.service
+                ? t(
+                    "Vous ne faites plus partie du service de ce groupe. Vous pouvez relire la conversation.",
+                    "You no longer belong to this group's service. You can still read the conversation.",
+                  )
+                : t(
+                    "Ce groupe n'a pas de service commun à tous ses membres. Vous pouvez relire la conversation.",
+                    "This group has no service shared by all its members. You can still read the conversation.",
+                  )}{" "}
+              {t("Groupe en lecture seule.", "Read-only group.")}
+            </p>
+          ) : null}
+          {messages.length === 0 && !readOnly ? (
             <p className="text-sm text-muted-foreground">
               {t(
                 `Écrivez à ${bots.map((bot) => bot.name).join(" et ")}. Chaque collègue IA répond à son tour ; commencez par @Nom pour ne vous adresser qu'à un seul.`,
@@ -175,62 +198,65 @@ export function GroupChat({ channelId }: { channelId: string }) {
                   : undefined
               }
               mine={message.ownerUserId === me?.id}
+              readOnly={readOnly}
             />
           ))}
         </div>
       </div>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
-      <div className="mx-auto w-full max-w-2xl shrink-0 pb-4">
-        {send.error ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {send.error.message}
-          </p>
-        ) : null}
-        {answer.error ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {answer.error.message}
-          </p>
-        ) : null}
-        {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
-            <QuestionNotice
-              avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
-              botName={
-                (askerId && names.get(askerId)) ||
-                asker?.name ||
-                t("Un collègue IA", "A Bot")
+      {readOnly ? null : (
+        <div className="mx-auto w-full max-w-2xl shrink-0 pb-4">
+          {send.error ? (
+            <p className="pb-2 text-sm text-destructive" role="alert">
+              {send.error.message}
+            </p>
+          ) : null}
+          {answer.error ? (
+            <p className="pb-2 text-sm text-destructive" role="alert">
+              {answer.error.message}
+            </p>
+          ) : null}
+          {/* The same drawer a conversation with one Bot draws its question in. */}
+          {question ? (
+            <div
+              className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
+              data-slot="composer-drawer"
+            >
+              <QuestionNotice
+                avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
+                botName={
+                  (askerId && names.get(askerId)) ||
+                  asker?.name ||
+                  t("Un collègue IA", "A Bot")
+                }
+                onAnswered={(text) => answerTo(text, question)}
+                question={question}
+              />
+            </div>
+          ) : null}
+          <Composer
+            agents={toAgentOptions(bots)}
+            className="relative mt-auto w-full"
+            commands={[]}
+            compact
+            disabled={bots.length === 0}
+            pending={send.isPending || answer.isPending || working}
+            autoFocus
+            onSubmit={async (draft) => {
+              if (!draft.text) return;
+              if (question && (!draft.agentId || draft.agentId === askerId)) {
+                await answerTo(draft.text, question);
+                return;
               }
-              onAnswered={(text) => answerTo(text, question)}
-              question={question}
-            />
-          </div>
-        ) : null}
-        <Composer
-          agents={toAgentOptions(bots)}
-          className="relative mt-auto w-full"
-          commands={[]}
-          compact
-          disabled={bots.length === 0}
-          pending={send.isPending || answer.isPending || working}
-          autoFocus
-          onSubmit={async (draft) => {
-            if (!draft.text) return;
-            if (question && (!draft.agentId || draft.agentId === askerId)) {
-              await answerTo(draft.text, question);
-              return;
-            }
-            await send.mutateAsync({
-              id: newId(),
-              text: draft.text,
-              agentId: draft.agentId,
-            });
-          }}
-        />
-      </div>
+              await send.mutateAsync({
+                id: newId(),
+                text: draft.text,
+                agentId: draft.agentId,
+              });
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -252,11 +278,13 @@ function GroupLine({
   name,
   answeredBy,
   mine,
+  readOnly,
 }: {
   message: GroupMessage;
   name: string;
   answeredBy?: string;
   mine: boolean;
+  readOnly: boolean;
 }) {
   if (message.agentId === null)
     return (
@@ -312,7 +340,9 @@ function GroupLine({
           </p>
         ) : message.consent ? (
           // Only the person whose account it asked for can answer; everyone else sees the ask.
-          mine ? (
+          readOnly && mine ? (
+            <p className="text-sm text-muted-foreground">{message.text}</p>
+          ) : mine ? (
             <TeamBotConsentCard
               botId={message.consent.botId}
               message={message.text}

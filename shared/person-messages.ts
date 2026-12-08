@@ -182,6 +182,23 @@ const CATALOGUE = {
       "Personne ne s'est encore connecté avec ce courriel. Vérifiez l'adresse, ou attendez que la personne se connecte une première fois.",
     en: () => "Nobody with that email has signed in to this deployment yet.",
   } satisfies Entry<Record<never, never>>,
+  "group.choose_service": {
+    params: {},
+    fr: () => "Choisissez un de vos services pour créer le groupe.",
+    en: () => "Choose one of your services to create the group.",
+  } satisfies Entry<Record<never, never>>,
+  "group.read_only": {
+    params: {},
+    fr: () => "Ce groupe est en lecture seule.",
+    en: () => "This group is read-only.",
+  } satisfies Entry<Record<never, never>>,
+  "group.outside_service": {
+    params: { email: "string", service: "string" },
+    fr: ({ email, service }) =>
+      `${email} ne fait pas partie du service ${service} : elle ne peut pas rejoindre ce groupe.`,
+    en: ({ email, service }) =>
+      `${email} does not belong to the ${service} service and cannot join this group.`,
+  } satisfies Entry<{ email: string; service: string }>,
   "group.unavailable": {
     params: {},
     fr: () => "Les conversations de groupe ne sont pas disponibles ici.",

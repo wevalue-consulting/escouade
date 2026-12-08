@@ -71,7 +71,7 @@ export async function savedToolCall(
  */
 export function createServerApprovalService(deps: {
   storedApprovals: ApprovalStore;
-  config: Pick<DeploymentConfig, "keyEncryptionKey">;
+  config: Pick<DeploymentConfig, "keyEncryptionKey" | "services">;
   sourceForCoordinationRun: (
     run: RunAssertion,
   ) => Promise<{ channelId: string; botId: string } | null>;
@@ -154,7 +154,7 @@ export function createServerApprovalService(deps: {
         return request;
       },
     },
-    createApprovalQuestions(database, authoriseQuestion),
+    createApprovalQuestions(database, authoriseQuestion, config.services),
     async (ownerUserId, botId, snapshot) => {
       const source = await sourceForCoordinationRun({
         actorId: ownerUserId,

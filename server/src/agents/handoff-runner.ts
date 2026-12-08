@@ -1,3 +1,4 @@
+import { withSourceThread } from "./source-thread";
 /**
  * Delivering a hop: running the Bot that was addressed, and putting its answer in the conversation.
  *
@@ -29,6 +30,7 @@ export type HandoffWork = {
   toBotId: string;
   actorId: string;
   threadId: string;
+  sourceThreadId?: string;
   runId: string;
   depth: number;
   /** What started the original run, preserved across queued delivery and relay hops. */
@@ -268,6 +270,7 @@ export function createHandoffRunner(options: {
         toBotId: work.fromBotId,
         actorId: work.actorId,
         threadId: work.threadId,
+        ...(work.sourceThreadId ? { sourceThreadId: work.sourceThreadId } : {}),
         runId: work.runId,
         depth: work.depth,
         ...(work.initiator ? { initiator: work.initiator } : {}),
@@ -303,6 +306,7 @@ export function createHandoffRunner(options: {
         toBotId: work.fromBotId,
         actorId: work.actorId,
         threadId: work.threadId,
+        ...(work.sourceThreadId ? { sourceThreadId: work.sourceThreadId } : {}),
         runId: work.runId,
         depth: work.depth,
         ...(work.initiator ? { initiator: work.initiator } : {}),
@@ -473,12 +477,16 @@ export function createHandoffRunner(options: {
 
           try {
             const shown = summarise(work);
-            const { answer } = await delivery.deliver({
-              work,
-              message: attribute(work),
-              ...(shown ? { shown } : {}),
-              assertion: sign(work, { key: item.key, owner }),
-            });
+            const { answer } = await withSourceThread(
+              work.sourceThreadId ?? work.threadId,
+              () =>
+                delivery.deliver({
+                  work,
+                  message: attribute(work),
+                  ...(shown ? { shown } : {}),
+                  assertion: sign(work, { key: item.key, owner }),
+                }),
+            );
             const kept = await queue.finish({
               kind: HANDOFF_KIND,
               key: item.key,

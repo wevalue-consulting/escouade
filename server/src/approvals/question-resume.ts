@@ -1,4 +1,5 @@
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
 import type {
   Responsibility,
@@ -51,6 +52,8 @@ export async function resumePersonQuestion(input: {
     input.messageId,
   );
   const initiator = question.initiator ?? PERSON_INITIATOR;
+  const inSource = <T>(run: () => T) =>
+    withSourceThread(question.sourceThreadId ?? question.threadId, run);
   if (
     initiator.kind === "responsibility" &&
     input.responsibilities &&
@@ -90,24 +93,28 @@ export async function resumePersonQuestion(input: {
       responsibility,
       responsibilityRunId: latest?.id,
     });
-    const outcome = await run({
+    const outcome = await inSource(() =>
+      run({
+        ownerUserId,
+        routineId: responsibility.id,
+        agentId,
+        threadId: question.threadId,
+        initiator,
+        instruction: "",
+        userMessage,
+      }),
+    );
+    return { ...outcome, responsibilityId: responsibility.id };
+  }
+  return inSource(() =>
+    input.runTurn({
       ownerUserId,
-      routineId: responsibility.id,
+      routineId: "person-response",
       agentId,
       threadId: question.threadId,
       initiator,
       instruction: "",
       userMessage,
-    });
-    return { ...outcome, responsibilityId: responsibility.id };
-  }
-  return input.runTurn({
-    ownerUserId,
-    routineId: "person-response",
-    agentId,
-    threadId: question.threadId,
-    initiator,
-    instruction: "",
-    userMessage,
-  });
+    }),
+  );
 }

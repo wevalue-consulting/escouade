@@ -1,3 +1,4 @@
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import {
   addressedTo,
@@ -551,6 +552,7 @@ export async function grantedTools(
     credentialActorFor,
     spendOneTimeConsent,
   } = options;
+  const origin = sourceThreadId();
   const granted = await store.listForAgent(botId, actorId);
 
   /*
@@ -619,21 +621,23 @@ export async function grantedTools(
       const key = tool.read ? `${tool.ref} ${sameArguments(callArgs)}` : null;
       return calls.call(key, async () => {
         try {
-          const result = await store.callTool({
-            ref: tool.ref,
-            args: callArgs,
-            botId,
-            actorId,
-            ...(initiator ? { initiator } : {}),
-            ...(credentialActorFor
-              ? { credentialActorId: await credentialActorFor(tool.ref) }
-              : {}),
-            ...(spendOneTimeConsent
-              ? { beforeVendorCall: () => spendOneTimeConsent(tool.ref) }
-              : {}),
-            // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
-            ...(execution?.signal ? { signal: execution.signal } : {}),
-          });
+          const result = await withSourceThread(origin, async () =>
+            store.callTool({
+              ref: tool.ref,
+              args: callArgs,
+              botId,
+              actorId,
+              ...(initiator ? { initiator } : {}),
+              ...(credentialActorFor
+                ? { credentialActorId: await credentialActorFor(tool.ref) }
+                : {}),
+              ...(spendOneTimeConsent
+                ? { beforeVendorCall: () => spendOneTimeConsent(tool.ref) }
+                : {}),
+              // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
+              ...(execution?.signal ? { signal: execution.signal } : {}),
+            }),
+          );
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {
             text: vendorAnswer(result),

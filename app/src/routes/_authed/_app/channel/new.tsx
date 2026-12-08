@@ -37,6 +37,7 @@ import {
   agentListQueryOptions,
   agentQueryOptions,
 } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useStartChannel } from "@/lib/channels/start";
 import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
@@ -211,6 +212,15 @@ function NewConversation({ composition }: { composition: string }) {
     name: profile.name,
   }));
   const group = startsGroup(recipients);
+  const me = useQuery({ ...currentUserQueryOptions(), enabled: group });
+  const services = me.data?.services;
+  const [pickedService, setPickedService] = useState("");
+  const service =
+    services?.length === 1
+      ? services[0]
+      : services?.find((name) => name === pickedService);
+  const groupUnavailable =
+    group && (!me.data || me.isError || (services !== undefined && !service));
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -235,6 +245,7 @@ function NewConversation({ composition }: { composition: string }) {
     const recipient = recipients[0];
     if (!recipient || !canSend(recipients, draft.text)) return;
     if (group) {
+      if (groupUnavailable) return;
       setError(null);
       try {
         // An `@` addresses one Bot, as it does in every later message of the group.
@@ -242,6 +253,7 @@ function NewConversation({ composition }: { composition: string }) {
           recipients.map((entry) => entry.id),
           draft.text,
           draft.agentId,
+          service,
         );
       } catch (caught) {
         setError(
@@ -398,6 +410,52 @@ function NewConversation({ composition }: { composition: string }) {
           </ComboboxContent>
         </Combobox>
       </div>
+      {group && (me.isError || !me.data || services !== undefined) ? (
+        <div className="border-b border-border px-4 py-2 text-sm">
+          {me.isError || (!me.data && !me.isPending) ? (
+            <p role="alert">
+              {t(
+                "Impossible de charger vos services. Rechargez la page.",
+                "Your services could not be loaded. Reload the page.",
+              )}
+            </p>
+          ) : !me.data ? (
+            <p role="status">
+              {t("Chargement de vos services…", "Loading your services…")}
+            </p>
+          ) : services?.length === 0 ? (
+            <p>
+              {t(
+                "Vous devez appartenir à un service pour créer un groupe.",
+                "You must belong to a service to create a group.",
+              )}
+            </p>
+          ) : services?.length === 1 ? (
+            <p>
+              {t(`Service du groupe : ${service}`, `Group service: ${service}`)}
+            </p>
+          ) : (
+            <label className="flex flex-wrap items-center gap-2">
+              {t("Service du groupe (obligatoire)", "Group service (required)")}
+              <select
+                className="rounded-md border border-input bg-background px-2 py-1"
+                required
+                value={service ?? ""}
+                onChange={(event) => setPickedService(event.target.value)}
+              >
+                <option value="" disabled>
+                  {t("Choisir un service", "Choose a service")}
+                </option>
+                {services?.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      ) : null}
       <NewBotSheet
         open={creatingBot}
         onClose={() => setCreatingBot(false)}
@@ -449,7 +507,7 @@ function NewConversation({ composition }: { composition: string }) {
             value={draftModel.value}
           />
         }
-        disabled={Boolean(loadError) || waitingForUrlAgent}
+        disabled={Boolean(loadError) || waitingForUrlAgent || groupUnavailable}
         {...(confie ? { initialValue: confie } : {})}
         /*
          * WRITING FIRST IS FINE; SENDING WAITS FOR A BOT. The composer used to be disabled until To:

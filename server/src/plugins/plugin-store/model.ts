@@ -1,3 +1,4 @@
+import type { SourceGroupReader } from "../group-source";
 import type { SourceServiceScope } from "./source-scopes";
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import { and, eq, sql } from "drizzle-orm";
@@ -1542,6 +1543,7 @@ export type AccessToken = {
 
 export type PluginStoreOptions = {
   sourceServicesOf?: (actorId: string) => Promise<string[]>;
+  sourceGroupOfThread?: SourceGroupReader;
   declaredSourceServices?: readonly string[];
   prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;

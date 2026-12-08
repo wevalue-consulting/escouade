@@ -7,6 +7,7 @@ import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
 import { createSubagents } from "../src/agents/subagent";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import * as serviceModule from "../src/approvals/service";
@@ -414,6 +415,41 @@ test("personal approval forwards the exact side effect once and continues its or
     continuation: { runId: "run", threadId: "thread", toolCallId: "call" },
     result: { content: "clicked" },
   });
+});
+
+test("une validation du sous-agent retrouve le fil source à chaque étape de la reprise", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(
+    withSourceThread("groupe", () => service.gate(candidate)),
+  ).rejects.toMatchObject({ name: "HeadlessToolSuspension" });
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("Validation absente");
+  expect(row.action.sourceThreadId).toBe("groupe");
+  await service.decide("owner", row.id, "allow_once");
+  const steps: string[] = [];
+  const step = (name: string) => {
+    steps.push(name);
+    expect(sourceThreadId()).toBe("groupe");
+  };
+  await serviceModule.createApprovalService(store).resume("owner", row.id, {
+    refusal: async () => {
+      step("porte");
+      return null;
+    },
+    validate: async () => {
+      step("validation");
+      return approvalAction(candidate);
+    },
+    execute: async () => {
+      step("exécution");
+      return "terminé";
+    },
+    continue: async () => {
+      step("reprise");
+    },
+  });
+  expect(steps).toEqual(["porte", "validation", "exécution", "reprise"]);
 });
 
 test("current authority and a changed resolved target defeat an earlier approval", async () => {

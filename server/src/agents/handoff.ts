@@ -1,3 +1,4 @@
+import { sourceThreadId } from "./source-thread";
 /**
  * One Bot handing work to another.
  *
@@ -519,6 +520,7 @@ export function createHandoffDesk(options: {
         .digest("hex")
         .slice(0, 32)}`;
 
+      const origin = sourceThreadId() ?? from.sourceThreadId;
       const chaine = from.chaine ?? chaineCourante();
       const offered = await queue.offer({
         kind: HANDOFF_KIND,
@@ -534,6 +536,7 @@ export function createHandoffDesk(options: {
           toBotId: found.id,
           actorId: from.actorId,
           threadId: from.threadId,
+          ...(origin ? { sourceThreadId: origin } : {}),
           runId: from.runId,
           /*
            * One deeper than the run that asked. The receiving Bot's own assertion is minted from
