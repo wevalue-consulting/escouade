@@ -3,11 +3,23 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomInt, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
+import { Hono } from "hono";
 import { createAuditStore } from "../src/audit";
 import { createRequireUser } from "../src/auth/guards";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
-import { mcpServers, mcpTools, sourceServiceScopes } from "../src/db/schema";
+import {
+  agents,
+  mcpServers,
+  mcpTools,
+  pluginGrants,
+  skills,
+  skillTools,
+  sourceServiceScopes,
+} from "../src/db/schema";
+import { createMemoryIngestion } from "../src/memory/ingestion";
+import { createMemoryRoutes } from "../src/memory/routes";
+import { createMemoryStore } from "../src/memory/store";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -20,16 +32,63 @@ const collections = [
   `search_collection_${debut}`,
   `search_collection_${debut + 1}`,
 ];
+const collegue = `catalogue-albert-${randomUUID()}`;
+const fiches = [
+  {
+    titre: "Archives bleues",
+    description: "Budget des ponts fictifs",
+    scope: { kind: "service" as const, name: "Finances" },
+  },
+  {
+    titre: "Archives vertes",
+    description: "Accueil des stagiaires fictifs",
+    scope: { kind: "service" as const, name: "Ressources humaines" },
+  },
+  {
+    titre: "Archives jaunes",
+    description: "Plan du jardin fictif",
+    scope: { kind: "common" as const },
+  },
+  {
+    titre: "Archives rouges",
+    description: "Dossier fictif en attente",
+    scope: null,
+  },
+].map((fiche, i) => ({
+  ...fiche,
+  outil: `search_collection_${debut + i + 2}`,
+}));
+// Noms disjoints : chaque liste doit être filtrée, même pour une référence absente des autres.
+const paire = (rang: number) => ({
+  rh: `search_collection_${debut + rang}`,
+  finances: `search_collection_${debut + rang + 1}`,
+});
+const retires = paire(10);
+const declares = paire(12);
+const ecartes = paire(14);
+const annexes = [retires, declares, ecartes];
+const competence = `competence-catalogue-${randomUUID()}`;
+const outilsDuTest = [
+  ...collections,
+  ...fiches.map((fiche) => fiche.outil),
+  ...annexes.flatMap(({ rh, finances }) => [rh, finances]),
+];
 const store = createPluginStore({
   database,
   declaredSourceServices: services,
+  sourceServicesOf: async (id) =>
+    id === "admin"
+      ? ["Finances"]
+      : id === "user"
+        ? ["Ressources humaines"]
+        : [],
   auditStore: createAuditStore(database),
   credentials: createCredentialStore(database),
   brokerProvider: "composio",
   encryptionKey: "x".repeat(44),
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
 });
-function requete(id: string, role: "admin" | "user", body?: unknown) {
+function application(role: "admin" | "user") {
   const requireUser = createRequireUser(
     {
       handler: () => new Response(),
@@ -41,16 +100,32 @@ function requete(id: string, role: "admin" | "user", body?: unknown) {
     },
     { rolesForUser: async () => [role] },
   );
-  const app = createPluginRoutes(store, requireUser, async () => false);
-  return app.request(`/servers/${id}/source-services`, {
-    method: body === undefined ? "GET" : "PUT",
-    ...(body === undefined
-      ? {}
-      : {
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        }),
+  const memoire = createMemoryStore(database);
+  const ingestion = createMemoryIngestion({
+    store: memoire,
+    plugins: store,
+    canUseBot: async (_, id) => id === collegue,
   });
+  return new Hono()
+    .route(
+      "/api/plugins",
+      createPluginRoutes(store, requireUser, async (_, id) => id === collegue),
+    )
+    .route("/api/memory", createMemoryRoutes(memoire, ingestion, requireUser));
+}
+function requete(id: string, role: "admin" | "user", body?: unknown) {
+  return application(role).request(
+    `/api/plugins/servers/${id}/source-services`,
+    {
+      method: body === undefined ? "GET" : "PUT",
+      ...(body === undefined
+        ? {}
+        : {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+    },
+  );
 }
 let albertCree = false;
 beforeAll(async () => {
@@ -75,15 +150,84 @@ beforeAll(async () => {
   await database
     .insert(mcpTools)
     .values(collections.map((name) => ({ serverId: "albert", name })));
+  await database.insert(agents).values({
+    id: collegue,
+    name: "Collègue de test",
+    type: "built_in",
+    configuration: {},
+  });
+  await database.insert(mcpTools).values(
+    fiches.map(({ outil, titre, description }) => ({
+      serverId: "albert",
+      name: outil,
+      vendorName: outil,
+      description: `${titre}. ${description}.`,
+      effect: "read" as const,
+    })),
+  );
+  await database.insert(pluginGrants).values(
+    fiches.map(({ outil }) => ({
+      kind: "mcp",
+      ref: `albert/${outil}`,
+      agentId: collegue,
+    })),
+  );
+  for (const { outil, scope } of fiches)
+    if (scope) await store.setSourceServiceScope("albert", outil, scope);
+  // Les accords et le classement survivent à la disparition d'un outil du catalogue Albert.
+  for (const { rh, finances } of annexes) {
+    await database
+      .insert(mcpTools)
+      .values([rh, finances].map((name) => ({ serverId: "albert", name })));
+    await store.setSourceServiceScope("albert", rh, {
+      kind: "service",
+      name: "Ressources humaines",
+    });
+    await store.setSourceServiceScope("albert", finances, {
+      kind: "service",
+      name: "Finances",
+    });
+    await database
+      .delete(mcpTools)
+      .where(
+        and(
+          eq(mcpTools.serverId, "albert"),
+          inArray(mcpTools.name, [rh, finances]),
+        ),
+      );
+  }
+  await database.insert(skills).values({
+    id: competence,
+    slug: competence,
+    title: "Compétence fictive",
+    summary: "Classer les archives.",
+    instructions: "Consulter les archives.",
+  });
+  await database.insert(skillTools).values(
+    [declares.rh, declares.finances].map((name) => ({
+      skillId: competence,
+      ref: `albert/${name}`,
+    })),
+  );
+  await database.insert(pluginGrants).values([
+    ...[retires.rh, retires.finances].map((name) => ({
+      kind: "mcp",
+      ref: `albert/${name}`,
+      agentId: collegue,
+    })),
+    { kind: "skill", ref: competence, agentId: collegue },
+  ]);
 });
 afterAll(async () => {
   try {
+    await database.delete(agents).where(eq(agents.id, collegue));
+    await database.delete(skills).where(eq(skills.id, competence));
     await database
       .delete(sourceServiceScopes)
       .where(
         and(
           eq(sourceServiceScopes.serverId, "albert"),
-          inArray(sourceServiceScopes.toolName, collections),
+          inArray(sourceServiceScopes.toolName, outilsDuTest),
         ),
       );
     await database
@@ -91,7 +235,7 @@ afterAll(async () => {
       .where(
         and(
           eq(mcpTools.serverId, "albert"),
-          inArray(mcpTools.name, collections),
+          inArray(mcpTools.name, outilsDuTest),
         ),
       );
     await database
@@ -174,4 +318,112 @@ test("une collection garde son périmètre après redécouverte, indépendamment
   expect(await store.getSourceServiceScope("albert", une)).toEqual(scope);
   expect(apres.sources).toContainEqual({ toolName: une, scope });
   expect(apres.sources).toContainEqual({ toolName: deux, scope: null });
+});
+
+/** Le titre et la description figurent dans la présentation de l'outil au modèle. */
+async function verifierCatalogue(
+  role: "admin" | "user",
+  path: string,
+  attendues: string[],
+) {
+  const reponse = await application(role).request(path);
+  expect(reponse.status).toBe(200);
+  type Outil = { ref: string; description: string };
+  const corps: { servers?: { id: string; tools: Outil[] }[]; tools?: Outil[] } =
+    await reponse.json();
+  const outils =
+    path === "/api/plugins"
+      ? corps.servers?.find((serveur) => serveur.id === "albert")?.tools
+      : corps.tools;
+  if (!outils) throw new Error("Liste d'outils absente de la réponse.");
+  const reponseComplete = JSON.stringify(corps);
+  for (const fiche of fiches) {
+    const outil = outils.find((outil) => outil.ref === `albert/${fiche.outil}`);
+    if (attendues.includes(fiche.titre)) {
+      expect(outil?.description).toContain(fiche.titre);
+      expect(outil?.description).toContain(fiche.description);
+    } else {
+      for (const mention of [fiche.outil, fiche.titre, fiche.description])
+        expect(reponseComplete.includes(mention)).toBe(false);
+    }
+  }
+}
+
+test("le catalogue des applications montre au membre ses collections et les communes", async () => {
+  await verifierCatalogue("user", "/api/plugins", [
+    "Archives vertes",
+    "Archives jaunes",
+  ]);
+});
+
+test("l'administrateur classe toutes les collections et son collègue IA reçoit seulement celles de son service ou communes", async () => {
+  await verifierCatalogue(
+    "admin",
+    "/api/plugins",
+    fiches.map((fiche) => fiche.titre),
+  );
+  await verifierCatalogue("admin", `/api/plugins/for/${collegue}`, [
+    "Archives bleues",
+    "Archives jaunes",
+  ]);
+});
+
+test("les choix de sources de mémoire comprennent la collection du membre et la collection commune", async () => {
+  await verifierCatalogue("user", `/api/memory/sources/available/${collegue}`, [
+    "Archives vertes",
+    "Archives jaunes",
+  ]);
+});
+
+test("le membre voit ses références Albert dans les retraits, les outils écartés et les déclarations de compétence", async () => {
+  const [ancien] = await database
+    .select({ skipped: mcpServers.skippedTools })
+    .from(mcpServers)
+    .where(eq(mcpServers.id, "albert"));
+  if (!ancien) throw new Error("Catalogue Albert absent.");
+  await database
+    .update(mcpServers)
+    .set({
+      skippedTools: [...(ancien.skipped ?? []), ecartes.rh, ecartes.finances],
+    })
+    .where(eq(mcpServers.id, "albert"));
+  try {
+    const app = application("user");
+    const global = await app.request("/api/plugins");
+    expect(global.status).toBe(200);
+    type Competence = { slug: string; tools: string[] };
+    const catalogue: {
+      servers: {
+        id: string;
+        withdrawn: { ref: string }[];
+        skippedTools: string[];
+      }[];
+      skills: Competence[];
+    } = await global.json();
+    const albert = catalogue.servers.find((s) => s.id === "albert");
+    expect(albert?.withdrawn.map((outil) => outil.ref)).toContain(
+      `albert/${retires.rh}`,
+    );
+    expect(albert?.skippedTools).toContain(ecartes.rh);
+    expect(catalogue.skills.find((c) => c.slug === competence)?.tools).toEqual([
+      `albert/${declares.rh}`,
+    ]);
+    for (const { finances } of annexes)
+      expect(JSON.stringify(catalogue).includes(finances)).toBe(false);
+
+    const offre = await app.request(`/api/plugins/for/${collegue}`);
+    expect(offre.status).toBe(200);
+    const pourCollegue: { skills: Competence[] } = await offre.json();
+    expect(
+      pourCollegue.skills.find((c) => c.slug === competence)?.tools,
+    ).toEqual([`albert/${declares.rh}`]);
+    expect(JSON.stringify(pourCollegue).includes(declares.finances)).toBe(
+      false,
+    );
+  } finally {
+    await database
+      .update(mcpServers)
+      .set({ skippedTools: ancien.skipped })
+      .where(eq(mcpServers.id, "albert"));
+  }
 });

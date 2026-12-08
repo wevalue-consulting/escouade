@@ -551,7 +551,7 @@ export async function grantedTools(
     credentialActorFor,
     spendOneTimeConsent,
   } = options;
-  const granted = await store.listForAgent(botId);
+  const granted = await store.listForAgent(botId, actorId);
 
   /*
    * WHICH ACCOUNTS THE PERSON HOLDS AT EACH APP, so a Bot holding Gmail tools knows there are two
@@ -709,10 +709,14 @@ function failedCall(error: unknown, botId: string): string {
  * read fresh for the same reason: a grant added a minute ago has to count on the next run.
  */
 export async function grantedSkills(options: {
-  store: PluginStore;
+  store: Pick<PluginStore, "listForAgent">;
   botId: string;
+  actorId: string;
 }): Promise<SelectableSkill[]> {
-  const granted = await options.store.listForAgent(options.botId);
+  const granted = await options.store.listForAgent(
+    options.botId,
+    options.actorId,
+  );
   return granted.skills.map((skill) => ({
     slug: skill.slug,
     title: skill.title,

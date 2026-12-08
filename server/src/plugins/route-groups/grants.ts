@@ -672,7 +672,7 @@ export function mountGrantRoutes({
     if (!(await canUseBot(context.var.actor, agentId))) {
       return context.json({ error: "There is no such Bot." }, 404);
     }
-    const held = await store.listForAgent(agentId);
+    const held = await store.listForAgent(agentId, context.var.actor.id);
     /*
      * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` (#61). À part de
      * `skills`, qui dit ce que le collègue IA tient et que lisent aussi sa page, ses réglages et un

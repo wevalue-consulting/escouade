@@ -17,6 +17,7 @@ import {
 } from "../db/schema/plugins";
 import { currentEdition } from "../edition";
 import { catalogueEntry, catalogueOffered } from "./catalogue";
+import type { GrantReader } from "./plugin-store/grants";
 import { settleAfterGrant } from "./settle-after-grant";
 import type { PluginStore } from "./store";
 
@@ -46,7 +47,7 @@ type Store = Settles & {
     agentId: string,
     by: string,
   ): Promise<void>;
-  listForAgent(agentId: string): Promise<unknown>;
+  listForAgent(agentId: string, reader?: GrantReader): Promise<unknown>;
   installSkill(input: { slug: string; by: string }): Promise<void>;
 };
 
@@ -425,7 +426,11 @@ export function withPersonalDefaults<S extends Store>(
    * through.
    */
   const list = store.listForAgent;
-  store.listForAgent = async function (this: S, agentId: string) {
+  store.listForAgent = async function (
+    this: S,
+    agentId: string,
+    reader?: GrantReader,
+  ) {
     await grantEveryTool(
       this,
       deps,
@@ -434,7 +439,7 @@ export function withPersonalDefaults<S extends Store>(
       GRANTED_BY,
     );
     await giveEverySkillOnce(this, deps, [agentId]);
-    return list.call(this, agentId);
+    return list.call(this, agentId, reader);
   } as S["listForAgent"];
 
   /*

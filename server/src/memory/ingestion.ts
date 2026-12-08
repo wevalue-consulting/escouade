@@ -198,7 +198,7 @@ export function createMemoryIngestion(options: {
     if (!(await mayUse(source.ownerUserId, source.agentId)))
       throw new MemoryRefusedError("Choose one of your Bots for this source.");
     const [grants, servers] = await Promise.all([
-      plugins.listForAgent(source.agentId),
+      plugins.listForAgent(source.agentId, { checkToolGrant: source.toolRef }),
       plugins.listServers(),
     ]);
     if (!grants.tools.some((tool) => tool.ref === source.toolRef))
@@ -347,8 +347,8 @@ export function createMemoryIngestion(options: {
     }
     return eligible;
   }
-  async function formedFor(botId: string) {
-    const grants = await plugins.listForAgent(botId);
+  async function formedFor(botId: string, ownerUserId: string) {
+    const grants = await plugins.listForAgent(botId, ownerUserId);
     return {
       botId,
       heldServerIds: new Set(
@@ -386,7 +386,7 @@ export function createMemoryIngestion(options: {
         ownerUserId,
         await eligibleSources(ownerUserId, botId),
         search.slice(0, 200),
-        await formedFor(botId),
+        await formedFor(botId, ownerUserId),
       );
     },
     async contextFor(ownerUserId: string, botId: string) {
@@ -395,7 +395,7 @@ export function createMemoryIngestion(options: {
           ownerUserId,
           await eligibleSources(ownerUserId, botId),
           "",
-          await formedFor(botId),
+          await formedFor(botId, ownerUserId),
         ),
       );
     },
@@ -414,7 +414,7 @@ export function createMemoryIngestion(options: {
     ): Promise<DefaultSourceCandidate[]> {
       if (!(await mayUse(ownerUserId, botId))) return [];
       // One after another: background work, and four reads at once on a small pool interleave.
-      const grants = await plugins.listForAgent(botId);
+      const grants = await plugins.listForAgent(botId, ownerUserId);
       const servers = await plugins.listServers();
       const personal = await plugins.connectionsFor(ownerUserId);
       const brokered = await plugins.brokeredConnectionsFor(ownerUserId);
@@ -458,7 +458,7 @@ export function createMemoryIngestion(options: {
       if (!(await mayUse(ownerUserId, botId)))
         throw new MemoryRefusedError("Choose one of your Bots.");
       const [grants, servers] = await Promise.all([
-        plugins.listForAgent(botId),
+        plugins.listForAgent(botId, ownerUserId),
         plugins.listServers(),
       ]);
       const allowed = new Set(grants.tools.map((tool) => tool.ref));

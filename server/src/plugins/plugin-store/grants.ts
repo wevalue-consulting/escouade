@@ -10,6 +10,10 @@ import {
   type PluginKind,
   toolNameFor,
 } from "./model";
+import { hiddenAlbertRefs } from "./source-scopes";
+
+/** Une source déjà choisie repasse ensuite la porte de service avec son motif de refus. */
+export type GrantReader = string | { checkToolGrant: string };
 
 /** Granting and revoking a server, skill or Bot on a Bot, and what a Bot holds. */
 export function grantMethods(context: StoreContext) {
@@ -222,18 +226,26 @@ export function grantMethods(context: StoreContext) {
     },
 
     /** Everything one Bot may use. The runtime asks this and offers exactly what comes back. */
-    async listForAgent(agentId: string): Promise<GrantedPlugins> {
+    async listForAgent(
+      agentId: string,
+      reader?: GrantReader,
+    ): Promise<GrantedPlugins> {
       const held = await database
         .select()
         .from(pluginGrants)
         .where(eq(pluginGrants.agentId, agentId));
       if (held.length === 0) return { tools: [], skills: [] };
 
+      const checking = typeof reader === "object" ? reader : undefined;
       const toolRefs = held
-        .filter((row) => row.kind === "mcp")
+        .filter(
+          (row) =>
+            row.kind === "mcp" &&
+            (!checking || row.ref === checking.checkToolGrant),
+        )
         .map((row) => row.ref);
       const skillSlugs = held
-        .filter((row) => row.kind === "skill")
+        .filter((row) => row.kind === "skill" && !checking)
         .map((row) => row.ref);
 
       /*
@@ -315,14 +327,21 @@ export function grantMethods(context: StoreContext) {
        */
       const declared = await toolsDeclaredBy(skillRows.map((row) => row.id));
 
+      const hidden = checking
+        ? new Set<string>()
+        : await hiddenAlbertRefs(
+            context,
+            typeof reader === "string" ? reader : "",
+            [...toolRefs, ...Array.from(declared.values()).flat()],
+          );
       return {
-        tools: grantedTools,
+        tools: grantedTools.filter((tool) => !hidden.has(tool.ref)),
         skills: skillRows.map((row) => ({
           slug: row.slug,
           title: row.title,
           summary: row.summary,
           instructions: row.instructions,
-          tools: declared.get(row.id) ?? [],
+          tools: (declared.get(row.id) ?? []).filter((ref) => !hidden.has(ref)),
         })),
       };
     },

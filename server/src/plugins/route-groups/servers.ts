@@ -166,7 +166,9 @@ export function mountServerRoutes({
        * the name this page shows and the parser those routes use cannot come apart.
        */
       provider: activeProvider,
-      servers: await store.listServers(),
+      servers: await store.listServers(
+        skillActor(context).isAdmin ? undefined : context.var.actor.id,
+      ),
       // Scoped: the deployment's skills plus this person's own. An administrator sees them all.
       skills: await store.listSkills(skillActor(context)),
       /*
