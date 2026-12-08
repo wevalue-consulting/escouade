@@ -37,6 +37,7 @@ function ReplyMarkdown({
   return (
     <div className="a2ui-markdown openbot-markdown">
       <Streamdown
+        className="conversation-reply"
         components={markdownComponents}
         // As the transcript does for a message still arriving: half a list or an unclosed bold
         // marker is closed for the duration, rather than drawn as literal markers.
