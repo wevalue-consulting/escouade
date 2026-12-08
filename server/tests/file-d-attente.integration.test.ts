@@ -145,6 +145,8 @@ describe("la file des messages, en base", () => {
     running = false;
     expect((await file.list(owner, channelId)).working).toBe(true);
     await file.add(owner, channelId, input(threadId, "Entre deux"));
+    // Ni l'onglet ni un autre réplica ne les prend avant la fin du tour.
+    expect(await file.claim(owner, channelId)).toBeNull();
 
     await recordTurnState(database, threadId, false);
     const listed = await file.list(owner, channelId);

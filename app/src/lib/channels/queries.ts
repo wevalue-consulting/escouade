@@ -1,3 +1,4 @@
+import type { QueueWire } from "@openbot/shared/file-d-attente";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -114,7 +115,32 @@ export const channelKeys = {
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
+  /** Escouade (#427) : les messages qui attendent la fin du tour, gardés sur le serveur. */
+  queue: (channelId: string) => ["channels", "queue", channelId] as const,
 };
+
+/**
+ * Escouade (#427) : la file de la personne dans cette conversation, et si le serveur la sait au
+ * travail. Relue quand la WebSocket des conversations dit que la file a changé, ou qu'un tour a
+ * commencé ou fini (`use-channel-events.ts`).
+ */
+export function channelQueueQueryOptions(channelId: string) {
+  return queryOptions({
+    queryKey: channelKeys.queue(channelId),
+    queryFn: async (): Promise<QueueWire> => {
+      const response = await client(
+        `/api/channels/${encodeURIComponent(channelId)}/queue`,
+        {
+          fallback: t(
+            "Les messages en attente n'ont pas pu être chargés.",
+            "Couldn't load the messages waiting to be sent.",
+          ),
+        },
+      );
+      return (await response.json()) as QueueWire;
+    },
+  });
+}
 
 /** One page of channels, and where the next one starts. */
 export type ChannelPage = {

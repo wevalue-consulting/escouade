@@ -196,6 +196,14 @@ export type ComposerProps = {
    * else's turn and block the next correction.
    */
   onQueue?: (draft: ComposerDraft) => void;
+  /**
+   * Escouade (#427) : garer sur le serveur plutôt que dans l'onglet. Pris à la place de `onQueue`
+   * quand il est là. La promesse ne tient pas le verrou d'envoi, pour la même raison : elle dit
+   * seulement si le serveur a gardé le message. Gardé, ses pièces jointes quittent la bande ;
+   * refusé (dix messages déjà, trop long), les mots reviennent dans la zone de saisie, et les
+   * pièces jointes y sont restées.
+   */
+  onQueueToServer?: (draft: ComposerDraft) => Promise<void>;
   /** Stop the Bot mid-answer; while pending, the send button becomes a stop button. */
   onStop?: () => void;
   /**
@@ -398,6 +406,7 @@ export function Composer({
   commands = NO_COMMANDS,
   onSubmit,
   onQueue,
+  onQueueToServer,
   onStop,
   disabled = false,
   onSendHeld,
@@ -1280,6 +1289,43 @@ export function Composer({
        * typed while it worked — the exact thing this exists to allow.
        */
       if (isBusy) {
+        if (onQueueToServer) {
+          setValue([]);
+          dismissRejections();
+          // Hors de la bande pendant la requête, pour qu'un second envoi ne les emporte pas aussi.
+          const riding = submitted.attachments.map(
+            (attachment) => attachment.id,
+          );
+          const landed = () =>
+            setSending((current) =>
+              current.filter((id) => !riding.includes(id)),
+            );
+          setSending((current) => [...current, ...riding]);
+          void onQueueToServer(submitted).then(
+            () => {
+              releaseStagedRows(submitted.attachments);
+              for (const id of riding) {
+                removeAttachment(id);
+              }
+              landed();
+            },
+            () => {
+              landed();
+              setValue((current) =>
+                isSegmentsEmpty(segments)
+                  ? current
+                  : isSegmentsEmpty(current)
+                    ? segments
+                    : mergeAdjacentTextSegments([
+                        ...segments,
+                        text(" "),
+                        ...current,
+                      ]),
+              );
+            },
+          );
+          return;
+        }
         if (!onQueue) {
           return;
         }
@@ -1396,6 +1442,7 @@ export function Composer({
       dismissRejections,
       isBusy,
       onQueue,
+      onQueueToServer,
       onSendHeld,
       onSubmit,
       releaseStagedRows,
@@ -1451,7 +1498,7 @@ export function Composer({
    * Not the same question as "is anything typed" — an empty composer mid-turn can queue nothing,
    * and the button it wants is Stop.
    */
-  const canQueue = Boolean(onQueue) && isBusy && !disabled;
+  const canQueue = Boolean(onQueue || onQueueToServer) && isBusy && !disabled;
   /**
    * There is a message here to send or to park.
    *
@@ -1485,7 +1532,7 @@ export function Composer({
       (attachment) => attachment.status === "uploading",
     ) &&
     (!isBusy || canQueue) &&
-    Boolean(onSubmit || onQueue);
+    Boolean(onSubmit || onQueue || onQueueToServer);
   /**
    * Stop is available only once there is a run for it to reach, and it gives way to Send the moment
    * there is something typed to park.

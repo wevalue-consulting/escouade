@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import type { Attachment } from "@copilotkit/react-core/v2";
+import {
+  type ClaimWire,
+  messagesReunis,
+  type QueuedAttachmentWire,
+  type QueuedMessageWire,
+} from "@openbot/shared/file-d-attente";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { attachmentUrl, classifyAttachment } from "@/lib/channels/attachments";
+import {
+  claimQueue,
+  finishQueueClaim,
+  queueMessageMutationOptions,
+  removeQueuedMessageMutationOptions,
+} from "@/lib/channels/mutations";
+import { channelQueueQueryOptions } from "@/lib/channels/queries";
+import { queryClient } from "@/query-client";
+import type { ComposerDraft } from "./draft";
+import type { QueuedMessage } from "./queue";
+
+/**
+ * Escouade (#427, spec 14 §1) : la file des messages écrits pendant un tour, gardée sur le serveur.
+ *
+ * Elle remplace, en ligne, la file de l'onglet (`queue.ts`) : un message écrit pendant un tour part
+ * tout de suite au serveur, qui le garde jusqu'à la fin du tour. Il survit donc au rechargement et
+ * au changement de conversation, et se voit d'un autre onglet ou d'un autre appareil : l'affichage
+ * est celui du serveur, relu quand la WebSocket des conversations dit que la file a changé.
+ *
+ * Hors ligne, la file de l'onglet garde son rôle (#555) : le serveur ne peut rien recevoir, et
+ * `offline-outbox.ts` envoie ce qui a été écrit au retour du réseau.
+ */
+export type ServerQueue = {
+  /** Ce qui attend, dans l'ordre d'arrivée, tel que le transcript le dessine. */
+  messages: readonly QueuedMessage[];
+  /** Le serveur sait qu'un tour tourne : celui de cet onglet, d'un autre, ou du serveur. */
+  working: boolean;
+  /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
+  add: (draft: ComposerDraft) => Promise<void>;
+  /** **Retirer**, tant qu'il attend. */
+  remove: (id: string) => void;
+  /** Prend ce qui attend pour un seul tour, ou rien. */
+  claim: () => Promise<ServerClaim | null>;
+  /** Le tour de la prise est parti (`true`) ou a échoué : la prise s'efface ou revient en file. */
+  finish: (messageId: string, settled: boolean) => Promise<void>;
+};
+
+export type ServerClaim = { messageId: string; draft: ComposerDraft };
+
+/** Une pièce jointe gardée, sous la forme que la zone de saisie lui donne après l'envoi. */
+export function queuedAttachment(file: QueuedAttachmentWire): Attachment {
+  return {
+    id: file.id,
+    type: classifyAttachment(file.mimeType) === "image" ? "image" : "document",
+    source: {
+      type: "url",
+      value: attachmentUrl(file.id),
+      mimeType: file.mimeType,
+    },
+    filename: file.name,
+    size: file.sizeBytes,
+    status: "ready",
+    metadata: { attachmentId: file.id, filename: file.name },
+  };
+}
+
+export function queuedMessage(message: QueuedMessageWire): QueuedMessage {
+  return {
+    id: message.id,
+    text: message.text,
+    commandIds: message.commandIds,
+    attachments: message.attachments.map(queuedAttachment),
+  };
+}
+
+/**
+ * Les messages d'une prise en un seul message, comme la file de l'onglet le faisait
+ * (`joinQueued`) : leurs mots dans l'ordre, leurs pièces jointes, chaque compétence une fois, sous
+ * l'identifiant de la prise.
+ */
+export function claimedDraft(claimed: ClaimWire): ComposerDraft {
+  const joined = messagesReunis(claimed.messages);
+  return {
+    text: joined.text,
+    agentId: null,
+    commandIds: joined.commandIds,
+    isEmpty: joined.text.length === 0,
+    attachments: joined.attachments.map(queuedAttachment),
+    messageId: claimed.messageId,
+  };
+}
+
+function attachmentIdOf(attachment: Attachment): string | null {
+  const id = (attachment.metadata as { attachmentId?: unknown } | undefined)
+    ?.attachmentId;
+  return typeof id === "string" ? id : null;
+}
+
+/** La file de cette personne dans cette conversation, ou rien quand elle n'en a pas sur le serveur. */
+export function useServerQueue(
+  channelId: string,
+  threadId: string,
+  enabled: boolean,
+): ServerQueue | undefined {
+  const queue = useQuery({
+    ...channelQueueQueryOptions(channelId),
+    enabled,
+  });
+  const add = useMutation(queueMessageMutationOptions(queryClient));
+  const remove = useMutation(removeQueuedMessageMutationOptions(queryClient));
+  /*
+   * Tant que la file n'a pas été lue, ou si elle ne peut pas l'être (un serveur sans cette route,
+   * pendant une mise à jour), la file de l'onglet garde son rôle d'avant : un message écrit pendant
+   * un tour attend dans cet onglet plutôt que d'être refusé.
+   */
+  if (!enabled || !queue.isSuccess || !Array.isArray(queue.data?.messages))
+    return undefined;
+  return {
+    messages: queue.data.messages.map(queuedMessage),
+    working: queue.data.working,
+    add: async (draft) => {
+      await add.mutateAsync({
+        channelId,
+        threadId,
+        text: draft.text,
+        commandIds: draft.commandIds,
+        attachmentIds: draft.attachments.flatMap((attachment) => {
+          const id = attachmentIdOf(attachment);
+          return id ? [id] : [];
+        }),
+      });
+    },
+    remove: (id) => remove.mutate({ channelId, id }),
+    claim: async () => {
+      const claimed = await claimQueue(channelId);
+      return claimed
+        ? { messageId: claimed.messageId, draft: claimedDraft(claimed) }
+        : null;
+    },
+    finish: (messageId, settled) =>
+      finishQueueClaim(channelId, messageId, settled),
+  };
+}

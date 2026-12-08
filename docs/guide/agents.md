@@ -211,6 +211,37 @@ avec le modèle choisi.
 Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
 pouvez les modifier et les renvoyer comme un nouveau message.
 
+### Lui écrire pendant qu'il travaille
+
+**Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est
+gardé par le serveur et attend la fin de son tour, marqué « En attente » sous la conversation
+(#427). Cela vaut pour tout tour : celui que vous avez lancé, une tâche programmée, un relais, la
+reprise après une validation ou une réponse à une question, y compris entre deux étapes de ce tour.
+
+- **Il ne se perd pas.** Recharger la page, ouvrir une autre conversation ou fermer l'onglet ne le
+  perd pas. Vous le retrouvez en revenant, et il se voit aussi depuis un autre onglet ou un autre
+  appareil.
+- **Retirer** le retire tant qu'il attend. Une fois parti au collègue IA, il ne se retire plus.
+- **Il part à la fin du tour, en un seul message.** Plusieurs messages en attente partent ensemble,
+  dans l'ordre où vous les avez écrits, avec leurs pièces jointes et leurs compétences `/`. Ils ne
+  partent qu'une fois, même si la conversation est ouverte dans deux onglets.
+- **Sans page ouverte**, le serveur les envoie lui-même 30 secondes après la fin du tour, avec les
+  mêmes contrôles que pour une tâche programmée : un collègue IA en pause, ou un budget atteint, ne
+  les reçoit pas. Si l'envoi échoue, ils reviennent en attente, à leur place ; après trois échecs,
+  le serveur ne réessaie plus, et ils partent quand vous rouvrez la conversation.
+- **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
+  une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
+  conversation.
+- Un collègue IA externe les reçoit de la même façon, après son tour.
+- **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
+  8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
+  message est refusé et vos mots restent dans la zone de saisie.
+
+Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
+retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
+conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend comme avant, dans
+la conversation de groupe.
+
 ### Hors ligne
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de

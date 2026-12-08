@@ -590,13 +590,14 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
 
     /**
      * L'onglet prend les messages en attente de son fil pour le tour qui suit la fin du sien. Rien
-     * quand il n'y a rien à prendre, ou qu'une exécution tourne encore dans ce fil : le tour qui
-     * tourne les fera partir à sa fin.
+     * quand il n'y a rien à prendre, ou que le fil travaille encore : une exécution tourne, ici ou
+     * sur un autre réplica, ou un tour n'a pas fini entre deux exécutions. L'onglet reprend quand
+     * l'évènement « a fini » lui fait relire la file.
      */
     async claim(actorId: string, channelId: string): Promise<ClaimWire | null> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
-      if (running(thread.threadId)) return null;
+      if (await working(thread.threadId)) return null;
       const claimed = await take(thread);
       if (claimed) await announce(thread);
       return claimed;
