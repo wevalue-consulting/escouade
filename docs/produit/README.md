@@ -186,14 +186,18 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   les autres destinations d'une conversation. Spec 24 écrite le même jour
   ([#763](https://github.com/wevalue-consulting/escouade/issues/763)) : un modèle par collègue IA,
   plusieurs points d'accès aux modèles avec chacun son plafond, des niveaux que l'exploitant
-  déclare, un niveau par conversation qui ne redescend pas, et rien qui part au-dessus du plafond
-  d'une destination ; un tour ne voit jamais une donnée au-dessus du sien. Relue deux fois, chaque
-  fois par un agent qui ne l'avait pas écrite. La première revue (4 bloquants, dont un spécialiste consulté qui
+  déclare, un niveau par conversation qui ne redescend pas. Relue trois fois, chaque fois par un
+  agent qui ne l'avait pas écrite. La première revue (4 bloquants, dont un spécialiste consulté qui
   pouvait faire entrer une donnée au-dessus du plafond du tour, et 7 corrections) a été corrigée
   chemin par chemin. La seconde (4 bloquants : un message remis entre deux pas, les tâches
   programmées, le terminal de l'ordinateur, l'OCR au dépôt ; et 6 corrections) a fait réécrire la
-  spec autour d'une seule règle, jugée à chaque entrée d'un tour et à chaque sortie, avec ce qu'elle
-  garantit et ce qu'elle ne garantit pas. À confirmer par Félix.
+  spec autour d'une seule règle. La troisième (3 bloquants : la voix en direct, le poste choisi au
+  début du tour, les outils qui listent les tâches ; et 5 corrections) a montré qu'une liste des
+  sorties ne tient pas. La spec suit depuis le principe des défauts fermés de la spec 08 : toute
+  sortie a un comportement de niveau déclaré, ce qui n'en a pas ne sert qu'au premier niveau, et un
+  test d'inventaire le tient. La v1 rend conscients du niveau le modèle, les applications, les
+  pièces jointes, les tâches programmées et les objectifs ; le reste est fermé au-dessus du premier
+  niveau, et chaque ouverture devient une issue « plus tard ». À confirmer par Félix.
 
 ## Gabarit
 
