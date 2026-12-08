@@ -195,7 +195,11 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   seconde revue la dit encore « à corriger » (deux bloquants : les textes entiers et les articles du
   seul Journal officiel, sans version au sens de la spec ; la mention qui jugeait l'adresse du lien
   sans montrer la référence lue ; ce qui passe par PISTE, que gère l'AIFE, les champs des outils et
-  les états juridiques) ; elle est corrigée le même jour. À confirmer par Félix.
+  les états juridiques) ; elle est corrigée le même jour. Une troisième revue la dit « à corriger »
+  (un bloquant : des règles tirées de la forme des identifiants, fausses pour les articles de loi ;
+  elles se fondent désormais sur ce que l'API dit avoir rendu, et la mention sur le lien permanent
+  rendu) ; elle est corrigée le même jour, avec les données non opposables, les consultations, les
+  prestataires des sources suivantes et les mesures nominatives du JORF. À confirmer par Félix.
 
 ## Gabarit
 
