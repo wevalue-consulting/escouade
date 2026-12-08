@@ -14,13 +14,14 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import { agentKeys } from "@/lib/agents/queries";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   type AgentChannel,
   type ChannelPage,
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import { forgetHandoff } from "@/lib/computers/handoff";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
@@ -84,11 +85,16 @@ let history: () => Response;
 let historyReads = 0;
 const initialProfile = {
   id: "join-bot",
-  visibility: "public",
+  visibility: "public" as const,
   canManage: true,
   canUseComputer: true,
 };
-let profile = initialProfile;
+let profile: Pick<
+  AgentProfile,
+  "id" | "visibility" | "canManage" | "canUseComputer"
+> = initialProfile;
+const appelsPoste: string[] = [];
+let attenteProfil: Promise<void> | null = null;
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 
 function CoreProbe() {
@@ -161,14 +167,26 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (url.pathname.startsWith("/api/computers/join-bot/")) {
+        appelsPoste.push(url.pathname);
+        return NativeResponse.json({
+          holder: "bot",
+          requested: false,
+          request: {
+            id: "relais-fictif",
+            toolCallId: "aide-fictive",
+            status: "completed",
+          },
+        });
+      }
       if (url.pathname === "/api/agents")
         return NativeResponse.json({ agents: [] });
       if (url.pathname === "/api/plugins/for/join-bot")
         return NativeResponse.json({ skills: [], tools: [] });
-      if (url.pathname === "/api/agents/join-bot")
-        return NativeResponse.json({
-          agent: profile,
-        });
+      if (url.pathname === "/api/agents/join-bot") {
+        await attenteProfil;
+        return NativeResponse.json({ agent: profile });
+      }
       if (url.pathname === "/api/components/for-agent/join-bot")
         return NativeResponse.json({ components: [] });
       if (url.pathname === "/api/admin/enterprise/me")
@@ -223,6 +241,9 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   historyReads = 0;
+  appelsPoste.length = 0;
+  attenteProfil = null;
+  forgetHandoff("join-bot", "relais-fictif");
   profile = initialProfile;
   joins = 0;
   joinHeld = null;
@@ -449,7 +470,7 @@ test("la conversation garde le volet fermé quand le profil refuse le poste, mê
   history = () => NativeResponse.json({ messages: [] });
   queryClient.setQueryData(channelKeys.detail(channel.id), channel);
   const rights = {
-    visibility: "private",
+    visibility: "private" as const,
     canManage: true,
     canUseComputer: false,
   };
@@ -490,6 +511,74 @@ test("la conversation garde le volet fermé quand le profil refuse le poste, mê
   expect(
     await view.findByRole("region", { name: "Computer sidebar" }),
   ).toBeTruthy();
+});
+
+test("la reprise du relais suit le droit du poste dans le fil, même pour un ancien profil", async () => {
+  script = async (send) => {
+    send("replay_complete", { latestEventId: null });
+    send("stream_idle", { latestEventId: null });
+  };
+  history = () =>
+    NativeResponse.json({
+      messages: [
+        {
+          id: "demande",
+          role: "user",
+          content: "Préparer le compte rendu fictif.",
+        },
+        {
+          id: "relais",
+          role: "assistant",
+          toolCalls: [
+            {
+              id: "aide-fictive",
+              type: "function",
+              function: {
+                name: "computer_request_help",
+                arguments: '{"reason":"Vérifier le compte rendu."}',
+              },
+            },
+          ],
+        },
+      ],
+    });
+  queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+  profile = { ...initialProfile, canUseComputer: false };
+  const changerDroit = () =>
+    act(() => {
+      queryClient.setQueryData(agentKeys.detail(profile.id), profile);
+    });
+  let rendreProfil!: () => void;
+  attenteProfil = new Promise<void>((resolve) => {
+    rendreProfil = resolve;
+  });
+  const { view } = drawConversation();
+  await view.findByText("Préparer le compte rendu fictif.");
+  expect(
+    view.queryByRole("button", { name: "Computer unavailable" }),
+  ).toBeNull();
+  expect(appelsPoste).toEqual([]);
+
+  rendreProfil();
+  await view.findByRole("button", { name: "Computer unavailable" });
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect(appelsPoste).toEqual([]);
+  expect(view.queryByRole("button", { name: "Resume task" })).toBeNull();
+
+  // Le serveur historique ne donnait pas de droit explicite pour ce collègue public.
+  profile = { id: profile.id, visibility: "public", canManage: false };
+  await changerDroit();
+  expect(await view.findByRole("button", { name: "Resume task" })).toBeTruthy();
+  expect(appelsPoste).toContain("/api/computers/join-bot/control");
+
+  profile = { ...profile, canUseComputer: false };
+  await changerDroit();
+  await view.findByRole("button", { name: "Computer unavailable" });
+  expect(view.queryByRole("button", { name: "Resume task" })).toBeNull();
+  const avant = appelsPoste.length;
+  // Au-delà du délai de relecture du relais, le poste reste au repos.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect(appelsPoste).toHaveLength(avant);
 });
 
 test("a reply is shown once and whole after leaving its conversation and coming back while the Bot answers", async () => {
