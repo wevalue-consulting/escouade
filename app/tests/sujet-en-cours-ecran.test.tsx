@@ -58,6 +58,9 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   queryClient.clear();
   waiting = [];
+  asking = null;
+  responses = [];
+  voiceOn = false;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -72,6 +75,13 @@ let requests: string[] = [];
 let reported: { channelId: string; body: Record<string, unknown> }[] = [];
 /** Ce qui attend sur le serveur, écrit pendant un tour : l'onglet le prend d'un coup. */
 let waiting: QueuedMessageWire[] = [];
+/** La question du collègue IA qui attend la personne dans cette conversation, ou rien. */
+let asking: { channelId: string; threadId: string } | null = null;
+/** Les réponses envoyées à cette question, dans l'ordre. */
+let responses: Record<string, unknown>[] = [];
+/** Le service vocal est branché sur ce déploiement. */
+let voiceOn = false;
+const QUESTION = "Which year should the budget cover?";
 
 function sse(events: unknown[]) {
   return new NativeResponse(
@@ -141,7 +151,18 @@ function inbox(threadId: string | null) {
     enabled: false,
     rules: [],
     teamRules: [],
-    questions: [],
+    questions: asking
+      ? [
+          {
+            id: "q-1",
+            botId: "expenses",
+            conversationBotId: "expenses",
+            ...asking,
+            question: QUESTION,
+            createdAt: "2026-12-08T09:00:00Z",
+          },
+        ]
+      : [],
     conversationGrants: [],
     requests: threadId
       ? [
@@ -256,6 +277,26 @@ function serving(subjects: ChannelSummary[], waitingIn: string | null = null) {
         });
       if (pathname === "/api/approvals")
         return NativeResponse.json(inbox(waitingIn));
+      // Comme le serveur : une réponse donnée dans la conversation, à l'arrêt, y continue.
+      if (pathname === "/api/approvals/questions/q-1/respond") {
+        const answer = await body();
+        responses.push(answer);
+        asking = null;
+        return NativeResponse.json(
+          answer.inConversation === true
+            ? { id: "q-1", continueHere: true }
+            : { id: "q-1", queued: true },
+        );
+      }
+      // Le service vocal, quand il est branché : un appel WebRTC, sans conversation vocale passée.
+      if (voiceOn && pathname === "/api/capabilities")
+        return NativeResponse.json({ voice: true });
+      if (voiceOn && pathname === "/api/voice/sessions" && method === "GET")
+        return NativeResponse.json({ sessions: [], nextCursor: null });
+      if (voiceOn && pathname === "/api/voice/config")
+        return NativeResponse.json({ transport: "webrtc" });
+      if (voiceOn && pathname === "/api/voice/calls")
+        return NativeResponse.json({ transport: "webrtc", sdp: "v=0" });
       if (pathname.startsWith("/api/channels/current"))
         return NativeResponse.json({ channelId: subjects[0]?.id ?? null });
       if (method === "GET" && pathname === "/api/channels")
@@ -472,6 +513,26 @@ describe("les mots de l'écran : un sujet, ou la conversation d'une tâche confi
     ).toContain("Budget 2027");
   });
 
+  test("in a topic, the panel's Delete topic… names it by its title, not by its Bot", async () => {
+    serving([subject("s1", { summary: "Budget 2027" })]);
+    const view = openScreen("/channel/s1?settings=true");
+    const page = within(view.container.ownerDocument.body);
+
+    await view.user.click(
+      await page.findByRole("button", { name: "Delete topic…" }),
+    );
+
+    expect(
+      await page.findByRole("heading", { name: "Delete Budget 2027?" }),
+    ).toBeTruthy();
+    expect(
+      page.queryByRole("heading", { name: "Delete Expenses?" }),
+    ).toBeNull();
+    expect(
+      page.getByText("It disappears from your topics, with its messages."),
+    ).toBeTruthy();
+  });
+
   test("in an assigned task's conversation, never Allow for this topic, and the panel keeps This conversation", async () => {
     serving(
       [subject("s3", { summary: "Weekly check-in", task: true })],
@@ -550,6 +611,178 @@ describe("un message pris dans la file", () => {
     );
     expect(typed?.body.agentId).toBeNull();
     expect(typed?.body).not.toHaveProperty("queued");
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    await settleReactWork();
+  });
+
+  test("an answer to the Bot's question, taken from the queue, is reported as queued too", async () => {
+    asking = { channelId: "s1", threadId: "thread-s1" };
+    serving([subject("s1", { summary: "Budget 2027" })]);
+    const view = openScreen("/channel/s1");
+    // La question est à l'écran : ce qui part maintenant y répond.
+    await view.findByText(QUESTION);
+
+    // Écrite pendant un tour, la réponse attendait sur le serveur ; l'onglet la prend.
+    waiting = [
+      {
+        id: "q1",
+        text: "2027, please.",
+        commandIds: [],
+        attachments: [],
+        state: "pending",
+        createdAt: "2026-12-08T10:00:00.000Z",
+      },
+    ];
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: channelKeys.queue("s1") }),
+    );
+
+    await waitFor(() =>
+      expect(responses).toEqual([
+        { response: "2027, please.", inConversation: true },
+      ]),
+    );
+    await waitFor(() =>
+      expect(reported.map((report) => report.body.text)).toContain(
+        "2027, please.",
+      ),
+    );
+    expect(
+      reported.find((report) => report.body.text === "2027, please."),
+    ).toMatchObject({
+      channelId: "s1",
+      body: { agentId: null, queued: true },
+    });
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    await settleReactWork();
+  });
+});
+
+/*
+ * LA VOIX. Une demande dite pendant un appel passe par l'outil `ask_agent` du service vocal, que
+ * l'écran envoie comme un message de la personne (`say`) : il la rapporte comme dite à l'instant,
+ * sans `queued`, et le serveur fait de ce sujet le sujet en cours
+ * (`server/tests/sujet-en-cours.integration.test.ts`). C'est voulu : la personne parle dans ce sujet.
+ *
+ * Le navigateur n'a ni micro ni WebRTC ici : un faux pair tient le canal des évènements de l'appel,
+ * par lequel le service vocal demande `ask_agent`.
+ */
+describe("une demande dite pendant un appel vocal", () => {
+  type Events = {
+    readyState: string;
+    onopen: (() => void) | null;
+    onmessage: ((event: { data: string }) => void) | null;
+    onerror: (() => void) | null;
+    onclose: (() => void) | null;
+    send(data: string): void;
+    close(): void;
+  };
+  const saidToCall: Record<string, unknown>[] = [];
+  let events: Events | undefined;
+  class FakePeer {
+    connectionState = "new";
+    ontrack = null;
+    onconnectionstatechange = null;
+    addTrack() {}
+    createDataChannel() {
+      events = {
+        readyState: "connecting",
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        send: (data) => saidToCall.push(JSON.parse(data)),
+        close: () => {
+          if (events) events.readyState = "closed";
+        },
+      };
+      return events;
+    }
+    async createOffer() {
+      return { type: "offer", sdp: "v=0" };
+    }
+    async setLocalDescription() {}
+    async setRemoteDescription() {
+      if (!events) return;
+      events.readyState = "open";
+      events.onopen?.();
+    }
+    close() {}
+  }
+  const microphone = { getTracks: () => [], getAudioTracks: () => [] };
+  const had = {
+    peer: Object.getOwnPropertyDescriptor(globalThis, "RTCPeerConnection"),
+    devices: Object.getOwnPropertyDescriptor(navigator, "mediaDevices"),
+  };
+
+  beforeAll(() => {
+    Object.defineProperty(globalThis, "RTCPeerConnection", {
+      configurable: true,
+      writable: true,
+      value: FakePeer,
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => microphone },
+    });
+  });
+  afterAll(() => {
+    if (had.peer)
+      Object.defineProperty(globalThis, "RTCPeerConnection", had.peer);
+    else Reflect.deleteProperty(globalThis, "RTCPeerConnection");
+    if (had.devices)
+      Object.defineProperty(navigator, "mediaDevices", had.devices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  test("is reported as the person's own message, not queued: it moves the current topic here", async () => {
+    voiceOn = true;
+    serving([subject("s1", { summary: "Budget 2027" })]);
+    const view = openScreen("/channel/s1");
+
+    await view.user.click(
+      await view.findByRole("button", { name: "Start voice call" }),
+    );
+    await waitFor(() => expect(events?.readyState).toBe("open"));
+    await waitFor(() => expect(events?.onmessage).toBeFunction());
+
+    // Le service vocal demande au collègue IA ce que la personne vient de dire.
+    act(() =>
+      events?.onmessage?.({
+        data: JSON.stringify({
+          type: "response.function_call_arguments.done",
+          call_id: "call-1",
+          name: "ask_agent",
+          arguments: JSON.stringify({ request: "What's left in the budget?" }),
+        }),
+      }),
+    );
+
+    await waitFor(() =>
+      expect(reported.map((report) => report.body.text)).toContain(
+        "What's left in the budget?",
+      ),
+    );
+    const said = reported.find(
+      (report) => report.body.text === "What's left in the budget?",
+    );
+    expect(said).toMatchObject({ channelId: "s1", body: { agentId: null } });
+    expect(said?.body).not.toHaveProperty("queued");
+    // La réponse du collègue IA revient à l'appel.
+    await waitFor(() =>
+      expect(saidToCall).toContainEqual({
+        type: "conversation.item.create",
+        item: {
+          type: "function_call_output",
+          call_id: "call-1",
+          output: JSON.stringify({ answer: "Noted." }),
+        },
+      }),
+    );
     await waitFor(() =>
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     );

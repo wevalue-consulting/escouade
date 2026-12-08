@@ -93,8 +93,9 @@ function subjectTitle(subject: ChannelSummary): string {
  * conversation d'une tâche confiée porte « Tâche confiée ». On y ouvre, renomme et supprime un sujet.
  *
  * Le bouton porte le point quand un autre sujet que celui à l'écran a un message non lu. Il le lit
- * sur la première page de la liste (50 sujets), que la WebSocket tient à jour : un non-lu plus loin
- * ne l'allume pas.
+ * sur les pages de la liste déjà chargées, que la WebSocket tient à jour : la première (50 sujets),
+ * et celles qu'« Afficher plus » a ajoutées. Un non-lu sur une page pas encore chargée ne l'allume
+ * pas.
  *
  * Un popover de liens et non un menu (Modern Web Guidance, `menu`) : on passe d'un sujet à l'autre
  * avec Tab, chaque sujet est un lien qui s'ouvre aussi dans un onglet, et chacun a son propre menu

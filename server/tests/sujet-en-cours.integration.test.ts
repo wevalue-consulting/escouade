@@ -28,6 +28,8 @@ import {
   channelThreads,
   users,
 } from "../src/db/schema";
+import { createRoutineRoutes } from "../src/routines/routes";
+import { createRoutineStore } from "../src/routines/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -35,7 +37,8 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * collègue IA, sur une vraie base.
  *
  * Le pointeur ne se pose que par un geste de la personne dans un sujet : un message, ou un sujet
- * créé. Jamais par un tour du serveur, jamais sur une tâche confiée ni sur un groupe. Un pointeur vers
+ * créé pour y écrire. Jamais par un tour du serveur ni par la conversation qu'un formulaire de tâche
+ * programmée crée, jamais sur une tâche confiée ni sur un groupe. Un pointeur vers
  * un sujet supprimé est ignoré ; sans pointeur, le plus récent sujet répond, sans qu'un sujet épinglé
  * passe devant. L'adresse (`GET /current`) et `direct()` lisent la même fonction.
  */
@@ -68,6 +71,10 @@ const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
 };
 const app = new Hono<{ Variables: AppVariables }>();
 app.route("/api/channels", createChannelRoutes(store, requireUser));
+app.route(
+  "/api/routines",
+  createRoutineRoutes(createRoutineStore(database), requireUser),
+);
 
 afterEach(async () => {
   signedIn = undefined;
@@ -138,13 +145,16 @@ async function taskConversation(owner: AgentActor, agentId: string) {
   return channel;
 }
 
-/** La personne crée un sujet, comme le fait le premier envoi de `/channel/new`. */
+/**
+ * La personne crée un sujet pour y écrire, comme le fait le premier envoi de `/channel/new`
+ * (`useStartChannel`, avec `writing`).
+ */
 async function personCreates(owner: AgentActor, agentIds: string[]) {
   signedIn = owner;
   const response = await app.request("/api/channels", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ agentIds }),
+    body: JSON.stringify({ agentIds, writing: true }),
   });
   expect(response.status).toBe(201);
   const { channel } = (await response.json()) as {
@@ -190,6 +200,52 @@ async function tabSendsQueued(owner: AgentActor, channelId: string) {
     }),
   });
   expect(response.status).toBe(204);
+}
+
+/**
+ * La personne programme une tâche dans « Une nouvelle conversation », comme son formulaire
+ * (`createRoutineMutationOptions`) : la conversation est créée sans `writing` et nommée d'après la
+ * tâche, puis la tâche est demandée. Refusée, le formulaire supprime la conversation qu'il a créée.
+ */
+async function personSchedules(
+  owner: AgentActor,
+  agentId: string,
+  cron: string,
+) {
+  signedIn = owner;
+  const json = { "content-type": "application/json" };
+  const created = await app.request("/api/channels", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ agentIds: [agentId] }),
+  });
+  expect(created.status).toBe(201);
+  const { channel } = (await created.json()) as { channel: { id: string } };
+  createdChannelIds.push(channel.id);
+  const named = await app.request(`/api/channels/${channel.id}/title`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ title: "Point du courrier du lundi" }),
+  });
+  expect(named.ok).toBe(true);
+  const routine = await app.request("/api/routines", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({
+      agentId,
+      instruction: "Fais le point du courrier.",
+      cron,
+      timezone: "Europe/Paris",
+      channelId: channel.id,
+    }),
+  });
+  if (routine.status !== 201) {
+    const removed = await app.request(`/api/channels/${channel.id}`, {
+      method: "DELETE",
+    });
+    expect(removed.ok).toBe(true);
+  }
+  return { channelId: channel.id, accepted: routine.status === 201 };
 }
 
 /** Ce que lit l'adresse du collègue IA. */
@@ -352,6 +408,32 @@ describe("le pointeur se pose par un geste de la personne dans un sujet", () => 
 
     expect(await markCurrentSubject(database, owner.id, other.id)).toBe(true);
     expect((await pointerOf(owner, agentId))?.channelId).toBe(current.id);
+  });
+});
+
+/*
+ * Une tâche programmée n'est pas un geste d'écriture : la personne ne parle pas dans sa conversation.
+ * Spec 15 §1 : rien d'autre que son message ne déplace le sujet en cours, « ni une tâche programmée ».
+ */
+describe("une tâche programmée dans une nouvelle conversation ne le déplace pas", () => {
+  test.each([
+    ["acceptée", "0 9 * * 1", true],
+    ["refusée, sa conversation supprimée", "pas un horaire", false],
+  ] as const)("%s", async (_label, cron, accepted) => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const current = await personCreates(owner, [agentId]);
+    const other = await personCreates(owner, [agentId]);
+    await personWrites(owner, current.id);
+    // Une réponse rend l'autre sujet plus récent : sans le pointeur, le repli le prendrait.
+    await serverWrites(owner, other.id, agentId);
+
+    const routine = await personSchedules(owner, agentId, cron);
+
+    expect(routine.accepted).toBe(accepted);
+    expect((await pointerOf(owner, agentId))?.channelId).toBe(current.id);
+    expect(await address(owner, agentId)).toBe(current.id);
+    expect(await sameAnswer(owner, agentId)).toBe(current.id);
   });
 });
 

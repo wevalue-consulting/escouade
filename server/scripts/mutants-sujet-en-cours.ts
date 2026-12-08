@@ -2,12 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants du sujet en cours avec un collègue IA (#505, spec 15 §1 et §2) : le pointeur ne se pose
- * que par un message de la personne dans un sujet, ou par un sujet qu'elle crée, à l'heure du
- * serveur, et seul un message plus récent le déplace ; un message mis en attente le pose quand il est
- * écrit, pas quand l'onglet l'envoie ; jamais sur une tâche confiée, un groupe, ni la conversation
- * d'une autre personne ; un sujet supprimé est ignoré ; sans pointeur, le sujet le plus récent, sans
- * que l'épingle passe devant ; l'adresse et `direct()` lisent la même fonction ; la liste des sujets
- * se lit par récence, sans les groupes.
+ * que par un message de la personne dans un sujet, dit pendant un appel vocal compris, ou par un
+ * sujet qu'elle crée pour y écrire, jamais par la conversation d'une tâche programmée, à l'heure du
+ * serveur, et seul un message plus récent le déplace ; un message mis en attente, réponse à une
+ * question comprise, le pose quand il est écrit, pas quand l'onglet l'envoie ; jamais sur une tâche
+ * confiée, un groupe, ni la conversation d'une autre personne ; un sujet supprimé est ignoré ; sans
+ * pointeur, le sujet le plus récent, sans que l'épingle passe devant ; l'adresse et `direct()` lisent
+ * la même fonction ; la liste des sujets se lit par récence, sans les groupes.
  *
  * Côté application : l'adresse se remplace par le sujet en cours, relu sur le serveur, ou par une
  * page blanche pour ce collègue IA ; « Écrire à », la fin de la première connexion et les cartes de
@@ -15,8 +16,8 @@
  * de Sujets ne compte pas le sujet à l'écran, et s'éteint quand un sujet ouvert est lu, où qu'il ait
  * été ouvert ; un nom donné fait relire l'en-tête ; « Pour ce sujet », « Ce sujet » et le refus d'un
  * sujet ne valent que dans un sujet, pas dans un groupe ni dans la conversation d'une tâche confiée,
- * jusque dans l'écran de la conversation (`$channelId.tsx`) ; supprimer un sujet ne parle pas de
- * participants.
+ * jusque dans l'écran de la conversation (`$channelId.tsx`) ; supprimer un sujet le nomme par son
+ * titre et ne parle pas de participants.
  *
  *   bun server/scripts/mutants-sujet-en-cours.ts         # depuis la racine
  *   bun server/scripts/mutants-sujet-en-cours.ts 1 4     # seulement ces numéros
@@ -59,6 +60,7 @@ const CHAT = "app/src/components/channels/channel-chat.tsx";
 const BARRE = "app/src/components/app-sidebar/app-sidebar.tsx";
 const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
 const MUTATIONS = "app/src/lib/channels/mutations.ts";
+const ROUTINES = "app/src/lib/routines/mutations.ts";
 const LU = "app/src/lib/channels/mark-read.ts";
 const ECRAN = "app/src/routes/_authed/_app/channel/$channelId.tsx";
 
@@ -108,7 +110,7 @@ const MUTANTS: Mutant[] = [
     name: "créer un sujet ne le pose pas",
     group: "geste de la personne",
     file: ROUTES,
-    from: '      if (channel.agentIds.length === 1)\n        await markSubject(context, channel.id, "channel-create");',
+    from: '      if (channel.agentIds.length === 1 && openedToWrite(body))\n        await markSubject(context, channel.id, "channel-create");',
     to: "",
     suites: [ROUTES_SANS_BASE, BASE],
   },
@@ -116,9 +118,65 @@ const MUTANTS: Mutant[] = [
     name: "créer un groupe pose un pointeur",
     group: "geste de la personne",
     file: ROUTES,
-    from: "      if (channel.agentIds.length === 1)\n        await markSubject(",
-    to: "      if (channel.agentIds.length >= 1)\n        await markSubject(",
+    from: "      if (channel.agentIds.length === 1 && openedToWrite(body))\n        await markSubject(",
+    to: "      if (channel.agentIds.length >= 1 && openedToWrite(body))\n        await markSubject(",
     suites: [ROUTES_SANS_BASE],
+  },
+  {
+    name: "la conversation d'une tâche programmée, créée sans y écrire, devient le sujet en cours",
+    group: "geste de la personne",
+    file: ROUTES,
+    from: "      if (channel.agentIds.length === 1 && openedToWrite(body))",
+    to: "      if (channel.agentIds.length === 1)",
+    suites: [ROUTES_SANS_BASE, BASE],
+  },
+  {
+    name: "toute valeur de `writing` dit que la personne écrit",
+    group: "geste de la personne",
+    file: ROUTES,
+    from: "    (body as { writing?: unknown }).writing === true",
+    to: "    Boolean((body as { writing?: unknown }).writing)",
+    suites: [ROUTES_SANS_BASE],
+  },
+  {
+    name: "le premier envoi ne dit pas au serveur que la personne écrit dans le sujet qu'il crée",
+    group: "geste de la personne",
+    file: MUTATIONS,
+    from: "        body: { agentIds, writing: true },",
+    to: "        body: { agentIds },",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "le formulaire d'une tâche programmée dit que la personne écrit dans sa conversation",
+    group: "geste de la personne",
+    file: ROUTINES,
+    from: "          body: { agentIds: [input.agentId] },",
+    to: "          body: { agentIds: [input.agentId], writing: true },",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "une réponse à une question, prise dans la file, se rapporte comme écrite à l'instant",
+    group: "geste de la personne",
+    file: CHAT,
+    from: "                  await answerTo(draft.text, asked, queued);",
+    to: "                  await answerTo(draft.text, asked);",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "une réponse à une question perd `queued` avant son envoi",
+    group: "geste de la personne",
+    file: CHAT,
+    from: "      await say(text, [], sent, queued);",
+    to: "      await say(text, [], sent);",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "une demande dite pendant un appel vocal se rapporte comme prise dans la file",
+    group: "geste de la personne",
+    file: CHAT,
+    from: "        send: (text) => sayRef.current(text),",
+    to: "        send: (text) => sayRef.current(text, [], undefined, true),",
+    suites: [APP_ECRAN],
   },
   {
     name: "un message mis en attente ne pose pas le sujet en cours",
@@ -543,6 +601,14 @@ const MUTANTS: Mutant[] = [
     file: ECRAN,
     from: "                    subject={subject}\n",
     to: "                    subject={false}\n",
+    suites: [APP_ECRAN],
+  },
+  {
+    name: "le panneau d'un sujet nomme sa suppression par son collègue IA, pas par son titre",
+    group: "mots",
+    file: ECRAN,
+    from: "                      subject && channel.data.title\n                        ? channel.data.title\n                        : channel.data.name\n",
+    to: "                      channel.data.name\n",
     suites: [APP_ECRAN],
   },
   {

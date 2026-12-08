@@ -1550,6 +1550,18 @@ function sentFromQueue(body: unknown): boolean {
   );
 }
 
+/**
+ * Escouade (#505) : la personne crée cette conversation pour y écrire, avec son premier message
+ * (`useStartChannel`). Seul `true` le dit. Une conversation créée pour autre chose, comme celle d'une
+ * tâche programmée, n'envoie rien, et ne devient pas le sujet en cours.
+ */
+function openedToWrite(body: unknown): boolean {
+  return (
+    isChannelInputObject(body) &&
+    (body as { writing?: unknown }).writing === true
+  );
+}
+
 export function createChannelRoutes(
   store: ChannelStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
@@ -1683,9 +1695,8 @@ export function createChannelRoutes(
   }
 
   routes.post("/", requireUser, async (context) => {
-    const parsed = parseChannelInput(
-      await context.req.json().catch(() => null),
-    );
+    const body: unknown = await context.req.json().catch(() => null);
+    const parsed = parseChannelInput(body);
     if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
 
     try {
@@ -1696,11 +1707,13 @@ export function createChannelRoutes(
         parsed.value.service,
       );
       /*
-       * Escouade (#505) : la personne crée un sujet, qui devient son sujet en cours. La création a
-       * déjà réussi : un pointeur qui ne s'écrit pas ne la fait pas recommencer, et le repli (la
-       * conversation la plus récente) désigne de toute façon celle-ci.
+       * Escouade (#505) : la personne crée un sujet pour y écrire, et il devient son sujet en cours,
+       * dès la création : son premier message peut attendre qu'elle ouvre la conversation
+       * (`stashFirstMessage`). Une conversation créée sans ce geste, comme celle d'une tâche
+       * programmée, ne le déplace pas. La création a déjà réussi : un pointeur qui ne s'écrit pas
+       * ne la fait pas recommencer.
        */
-      if (channel.agentIds.length === 1)
+      if (channel.agentIds.length === 1 && openedToWrite(body))
         await markSubject(context, channel.id, "channel-create");
       if (preferences && channel.agentIds.length === 1) {
         try {

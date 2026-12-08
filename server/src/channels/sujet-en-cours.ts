@@ -13,7 +13,9 @@
  * (tâche programmée, relance, relais, reprise après une validation) avance cette heure, et elle vient
  * du navigateur. Le pointeur (`agent_preferences.current_channel_id`, avec `current_channel_at` à
  * l'horloge du serveur) ne bouge que par {@link markCurrentSubject}, que seules les routes d'un geste
- * de la personne appellent : un message envoyé, un message mis en attente, un sujet créé.
+ * de la personne appellent : un message envoyé (écrit, ou dit pendant un appel vocal), un message mis
+ * en attente, un sujet créé pour y écrire. La conversation qu'un formulaire de tâche programmée crée
+ * n'en est pas un.
  *
  * UNE SEULE FONCTION LE LIT, {@link currentSubject}. La route de l'adresse et `direct()` passent par
  * elle : elles ne peuvent pas désigner deux sujets différents.

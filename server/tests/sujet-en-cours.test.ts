@@ -7,10 +7,13 @@ import { join } from "node:path";
  * Escouade (#505, spec 15 §1) : le sujet en cours ne bouge que par un geste de la personne.
  *
  * Le pointeur s'écrit par `markCurrentSubject`. Ses seuls appels sont les routes où la personne crée un
- * sujet ou y écrit (`POST /api/channels`, `POST /:id/activity`, `POST /:id/queue`). Un tour du
- * serveur (tâche programmée, relais, relance, reprise, remise d'une messagerie, voix) passe par
- * `recordActivity`, qui ne le touche pas : la suite d'intégration le prouve sur une vraie base. Cette
- * garde dit où l'appel a le droit d'être, pour qu'un nouvel appel ailleurs se voie à la relecture.
+ * sujet pour y écrire ou y écrit (`POST /api/channels` avec `writing`, `POST /:id/activity`,
+ * `POST /:id/queue`). Une demande dite pendant un appel vocal en est une : l'onglet l'envoie et la
+ * rapporte comme un message de la personne (`POST /:id/activity`), et c'est voulu, puisqu'elle parle
+ * dans ce sujet. Un tour du serveur (tâche programmée, relais, relance, reprise, remise d'une
+ * messagerie) passe par `recordActivity`, qui ne le touche pas, et la conversation qu'un formulaire de
+ * tâche programmée crée n'envoie pas `writing` : la suite d'intégration le prouve sur une vraie base.
+ * Cette garde dit où l'appel a le droit d'être, pour qu'un nouvel appel ailleurs se voie à la relecture.
  */
 test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", async () => {
   // Depuis le dossier de ce fichier : relatif au dossier de travail, le motif ne lirait rien.

@@ -30,6 +30,7 @@ import { BotProfile } from "@/components/bot-profile/profile";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { SubjectHeaderActions } from "@/components/channels/subjects-menu";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { createChannelMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelPage,
   type ChannelSummary,
@@ -47,6 +48,8 @@ import {
 } from "@/lib/channels/use-channel-events";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { setLocale } from "@/lib/i18n";
+import { NEW_CONVERSATION } from "@/lib/routines/form";
+import { createRoutineMutationOptions } from "@/lib/routines/mutations";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as ConversationRoute } from "@/routes/_authed/_app/bots.$agentId.conversation";
@@ -1045,4 +1048,68 @@ describe("la liste des sujets suit les évènements", () => {
       ).toBe(false);
     },
   );
+});
+
+/*
+ * CE QUI CRÉE UN SUJET EN COURS. Seule une conversation que la personne commence pour y écrire le
+ * dit au serveur (`writing`) ; celle d'une tâche programmée, créée par son formulaire, ne le dit pas.
+ * Le serveur, lui, ne pose le pointeur que sur ce mot (`sujet-en-cours.integration.test.ts`).
+ */
+describe("ce qui crée le sujet en cours", () => {
+  const created = () => bodies["POST /api/channels"];
+
+  test("starting a conversation with a first message tells the server the person writes in it", async () => {
+    serving((path, method) =>
+      path === "/api/channels" && method === "POST"
+        ? Response.json(
+            {
+              channel: {
+                id: "s9",
+                name: "Expenses",
+                agentIds: ["expenses"],
+                threadId: "thread-s9",
+                active: true,
+                lastMessageAt: null,
+              },
+            },
+            { status: 201 },
+          )
+        : undefined,
+    );
+    const client = freshClient();
+
+    await createChannelMutationOptions(client).mutationFn?.(["expenses"], {
+      client,
+      meta: undefined,
+    });
+
+    expect(created()).toEqual({ agentIds: ["expenses"], writing: true });
+  });
+
+  test("a routine's new conversation doesn't: the topic the person was writing in stays current", async () => {
+    serving((path, method) => {
+      if (path === "/api/channels" && method === "POST")
+        return Response.json({ channel: { id: "s9" } }, { status: 201 });
+      if (path === "/api/channels/s9/title")
+        return new Response(null, { status: 204 });
+      if (path === "/api/routines")
+        return Response.json({ id: "routine-1" }, { status: 201 });
+      return undefined;
+    });
+    const client = freshClient();
+
+    await createRoutineMutationOptions(client).mutationFn?.(
+      {
+        agentId: "expenses",
+        instruction: "Send me the budget every Monday.",
+        cron: "0 9 * * 1",
+        timezone: "Europe/Paris",
+        channelId: NEW_CONVERSATION,
+      },
+      { client, meta: undefined },
+    );
+
+    expect(created()).toEqual({ agentIds: ["expenses"] });
+    expect(requests).toContain("POST /api/routines");
+  });
 });

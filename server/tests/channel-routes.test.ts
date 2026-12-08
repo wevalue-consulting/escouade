@@ -370,17 +370,35 @@ describe("le sujet en cours", () => {
     body: JSON.stringify(body),
   });
 
-  test("créer un sujet le pose ; créer un groupe ne pose rien", async () => {
+  test("créer un sujet pour y écrire le pose ; créer un groupe ne pose rien", async () => {
     const { app, marked } = subjectApp();
     expect(
-      (await app.request("/", post({ agentIds: ["agent-1"] }))).status,
-    ).toBe(201);
-    expect(marked).toEqual([["user-1", "channel-1"]]);
-    expect(
-      (await app.request("/", post({ agentIds: ["agent-1", "agent-2"] })))
+      (await app.request("/", post({ agentIds: ["agent-1"], writing: true })))
         .status,
     ).toBe(201);
     expect(marked).toEqual([["user-1", "channel-1"]]);
+    expect(
+      (
+        await app.request(
+          "/",
+          post({ agentIds: ["agent-1", "agent-2"], writing: true }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(marked).toEqual([["user-1", "channel-1"]]);
+  });
+
+  /*
+   * La conversation d'une tâche programmée est créée par son formulaire, sans `writing` : la personne
+   * n'y écrit pas, et son sujet en cours ne bouge pas. Seul `true` le dit.
+   */
+  test.each([
+    ["sans le mot", { agentIds: ["agent-1"] }],
+    ["avec une autre valeur", { agentIds: ["agent-1"], writing: "true" }],
+  ])("créer une conversation %s ne pose rien", async (_label, body) => {
+    const { app, marked } = subjectApp();
+    expect((await app.request("/", post(body))).status).toBe(201);
+    expect(marked).toEqual([]);
   });
 
   test("un message de la personne le pose ; une réponse du collègue IA, non", async () => {

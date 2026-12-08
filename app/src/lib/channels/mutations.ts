@@ -17,13 +17,18 @@ import { type AgentChannel, type ChannelPage, channelKeys } from "./queries";
  * Start a new channel with one or more coworkers.
  *
  * Deliberately not idempotent: every call creates a channel with its own thread.
+ *
+ * Escouade (#505) : `writing` dit au serveur que la personne la crée pour y écrire, avec son premier
+ * message ; un sujet devient alors son sujet en cours dès sa création, même si ce message attend
+ * qu'elle l'ouvre. La conversation d'une tâche programmée (`createRoutineMutationOptions`) ne
+ * l'envoie pas.
  */
 export function createChannelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
       const response = await client("/api/channels", {
         method: "POST",
-        body: { agentIds },
+        body: { agentIds, writing: true },
         fallback: t(
           "Impossible de démarrer une conversation.",
           "Couldn't start a conversation.",

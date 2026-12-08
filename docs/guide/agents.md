@@ -1061,9 +1061,11 @@ préparer. Un groupe, la conversation d'une tâche confiée et une consultation 
 conversations (#505).
 
 **Le sujet en cours** est celui où vous avez écrit en dernier à ce collègue IA. Il change quand vous
-lui écrivez dans un sujet ou en commencez un, à l'heure du serveur. Il ne change pas quand le
-collègue IA écrit de lui-même (une tâche programmée, un relais, une relance, une reprise), ni quand
-vous écrivez dans la conversation d'une tâche confiée ou dans un groupe. Tant que vous n'avez écrit
+lui écrivez dans un sujet ou en commencez un, à l'heure du serveur, et quand vous lui parlez dans un
+sujet pendant un appel vocal : ce que vous lui demandez de vive voix part comme un message. Il ne
+change pas quand le collègue IA écrit de lui-même (une tâche programmée, un relais, une relance, une
+reprise), ni quand vous programmez une tâche, même dans une nouvelle conversation, ni quand vous
+écrivez dans la conversation d'une tâche confiée ou dans un groupe. Tant que vous n'avez écrit
 dans aucun sujet, ou si le vôtre a été supprimé, le sujet en cours est le plus récent avec ce
 collègue IA, hors tâches confiées ; un sujet épinglé n'y passe pas avant. Une relance du collègue IA
 qui ne vise aucune conversation arrive dans le sujet en cours. Le sujet en cours est le vôtre : avec
@@ -1071,8 +1073,9 @@ un collègue IA partagé, celui d'une autre personne n'est jamais le vôtre, et 
 pas.
 
 Un message écrit pendant que le collègue IA répond attend la fin de sa réponse. Il fait de son sujet
-le sujet en cours quand vous l'écrivez, pas quand il part. Si, entre-temps, vous écrivez dans un
-autre sujet, depuis un autre onglet, c'est cet autre sujet qui reste le sujet en cours.
+le sujet en cours quand vous l'écrivez, pas quand il part, même s'il répond à une question du
+collègue IA. Si, entre-temps, vous écrivez dans un autre sujet, depuis un autre onglet, c'est cet
+autre sujet qui reste le sujet en cours.
 
 **Écrire à <Nom>** sur la page du collègue IA, le bouton du dernier écran de la première connexion et
 les cartes de la page d'accueil ouvrent le sujet en cours. Sans sujet, ils ouvrent une page blanche
@@ -1090,7 +1093,8 @@ texte qu'il confie ; un message tapé sur la page d'accueil aussi.
   s'appelle « Sujet sans message ». Le sujet en cours porte « Sujet en cours », la conversation
   d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu **…** de sa ligne le
   renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
-  message non lu, parmi les 50 plus récents. Un sujet que vous ouvrez est lu, que vous l'ayez ouvert
+  message non lu, parmi ceux que la liste a déjà chargés : les 50 plus récents, et ceux
+  qu'**Afficher plus** a ajoutés. Un sujet que vous ouvrez est lu, que vous l'ayez ouvert
   depuis **Sujets** ou depuis la barre de gauche, et une réponse que vous lisez à l'écran aussi :
   son point s'éteint tout de suite, sans recharger la page.
 
