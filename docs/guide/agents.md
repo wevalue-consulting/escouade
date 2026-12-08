@@ -785,6 +785,14 @@ sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait env
 vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
 envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.
 
+Cette carte montre au plus 20 éléments par liste (20 destinataires, par exemple) et 20 champs, et
+4 niveaux d'imbrication (une mise en forme riche, par exemple). Un envoi qu'elle ne pourrait pas
+montrer en entier, comme un courriel à 21 destinataires, est lui aussi refusé d'avance, sans carte
+et quelles que soient vos règles : **Autoriser une fois** aurait envoyé ce que vous n'aviez pas vu.
+Rien n'est envoyé. Le collègue IA vous dit pourquoi : vous pouvez lui demander de faire l'envoi en
+plusieurs fois, chacun sur sa propre carte, ou le faire vous-même. Le registre garde le refus, avec
+sa raison, mais jamais le contenu.
+
 La même règle vaut pour ce que le collègue IA envoie depuis son ordinateur, sur un site : un message
 qu'il tape dans une zone de message puis envoie avec Entrée, ou ce qu'il tape dans un champ de mot de
 passe, est refusé d'avance, sans carte et quelles que soient vos règles, s'il contient un tel

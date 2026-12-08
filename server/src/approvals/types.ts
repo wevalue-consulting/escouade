@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "@openbot/shared/approval-card-limits";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
@@ -818,15 +822,20 @@ export function shownWhole(args: unknown): boolean {
 
 /**
  * Escouade (#232) : ce que l'aperçu des validations coupe. Sur une carte ordinaire, tout
- * ({@link CARD_LIMITS}) : un texte au-delà de {@link APPROVAL_PREVIEW_CHARS}, plus de vingt champs ou
- * éléments, plus de quatre niveaux d'imbrication. La carte d'un envoi reconnu montre ses textes en
- * entier dans Escouade ({@link WHOLE_TEXT_LIMITS}, `publicApproval` dans service.ts). Le masquage des
- * secrets, lui, vaut toujours.
+ * ({@link CARD_LIMITS}) : un texte au-delà de {@link APPROVAL_PREVIEW_CHARS}, plus de
+ * `APPROVAL_CARD_ENTRIES` champs ou éléments, plus de `APPROVAL_CARD_DEPTH` niveaux d'imbrication
+ * (`shared/approval-card-limits.ts`). La carte d'un envoi reconnu montre ses textes en entier dans
+ * Escouade ({@link WHOLE_TEXT_LIMITS}, `publicApproval` dans service.ts), et ne s'ouvre pas quand
+ * elle couperait autre chose ({@link shownWholeOnSendCard}, #485). Le masquage des secrets, lui, vaut
+ * toujours.
  */
 export type ApprovalPreviewLimits = {
   /** Coupe un texte plus long que {@link APPROVAL_PREVIEW_CHARS}. */
   cutText: boolean;
-  /** Vingt champs ou éléments au plus, quatre niveaux d'imbrication au plus. */
+  /**
+   * `APPROVAL_CARD_ENTRIES` champs ou éléments au plus, `APPROVAL_CARD_DEPTH` niveaux d'imbrication
+   * au plus.
+   */
   bounded: boolean;
 };
 export const CARD_LIMITS: ApprovalPreviewLimits = {
@@ -846,15 +855,18 @@ export function approvalPreview(
   depth = 0,
   limits: ApprovalPreviewLimits = CARD_LIMITS,
 ): unknown {
-  if ((limits.bounded && depth > 4) || depth > DEEPEST) return "…";
+  if ((limits.bounded && depth > APPROVAL_CARD_DEPTH) || depth > DEEPEST)
+    return "…";
+  // Escouade (#485) : les éléments d'une liste, ou les champs, que la carte montre au plus.
+  const most = limits.bounded ? APPROVAL_CARD_ENTRIES : undefined;
   if (Array.isArray(args))
-    return (limits.bounded ? args.slice(0, 20) : args).map((value) =>
-      approvalPreview(value, depth + 1, limits),
-    );
+    return args
+      .slice(0, most)
+      .map((value) => approvalPreview(value, depth + 1, limits));
   if (args && typeof args === "object") {
     const entries = Object.entries(args);
     return Object.fromEntries(
-      (limits.bounded ? entries.slice(0, 20) : entries).map(([key, value]) => [
+      entries.slice(0, most).map(([key, value]) => [
         key,
         // Secrets by name. Not `text` or `content`: what is typed, written or sent is exactly
         // what the person is approving, and hiding it let a Bot get "Allow once" on a payload
@@ -893,4 +905,21 @@ export function maskSecretsInText(text: string): string {
  */
 export function hidesSecret(args: unknown): boolean {
   return !isDeepStrictEqual(approvalPreview(args, 0, MASK_ONLY), args);
+}
+
+/**
+ * Escouade (#485, suite de #232) : vrai quand la carte d'un envoi reconnu montre ces arguments tels
+ * quels. C'est l'aperçu que `publicApproval` (service.ts) lui donne, {@link WHOLE_TEXT_LIMITS} : ses
+ * textes y sont entiers, mais une liste ou un objet n'y montre que ses `APPROVAL_CARD_ENTRIES`
+ * premiers éléments, et ce qui est imbriqué au-delà de `APPROVAL_CARD_DEPTH` niveaux y devient
+ * « … » (`shared/approval-card-limits.ts`). Faux, la carte ne montrerait pas tout ce qui partirait
+ * (un 21e destinataire, une mise en forme riche) : l'envoi est refusé avant elle (`CUT_ON_CARD`,
+ * dans `plugins/plugin-store/calls.ts` et `computer/gateway.ts`), car « Autoriser une fois »
+ * enverrait aussi ce qu'elle ne montrait pas.
+ *
+ * Un secret masqué rend aussi faux, mais il est refusé avant, sous son propre code
+ * ({@link hidesSecret}, `SECRET_HIDDEN_ON_CARD`).
+ */
+export function shownWholeOnSendCard(args: unknown): boolean {
+  return isDeepStrictEqual(approvalPreview(args, 0, WHOLE_TEXT_LIMITS), args);
 }

@@ -99,7 +99,7 @@ est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appe
 Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée, ou par
 l'ordinateur des collègues IA (#482), que la porte des validations reconnaît (`recognizedSend`,
 `policy.ts` : envoyer, partager, publier, ou un identifiant) suit sa carte, qui demande à chaque
-fois par défaut (#177). Deux règles valent pour elle :
+fois par défaut (#177). Trois règles valent pour elle :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
@@ -141,14 +141,36 @@ fois par défaut (#177). Deux règles valent pour elle :
       du modèle mais l'action seule, sans le texte ni `submit`. `pressesSend` ne reconnaît alors pas
       la frappe comme un envoi, et ce refus non plus.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
-  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`) ; il garde vingt champs et
-  quatre niveaux au plus. Slack et Teams gardent leur limite (`shownWholeInChat`) : une carte
-  fermée qu'ils ne montrent pas en entier ne s'y autorise pas, et un message renvoie à Escouade.
+  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
+  limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
+  pas, et un message renvoie à Escouade.
+- **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
+  L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
+  objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y
+  figurerait pas, et « Autoriser une fois » l'enverrait quand même. Un envoi reconnu que la carte ne
+  montrerait pas tel quel (`shownWholeOnSendCard`, `types.ts` : l'aperçu `WHOLE_TEXT_LIMITS` diffère
+  de l'appel) est donc refusé avant elle, quelle que soit la règle, juste après le refus d'un secret
+  et sur le même candidat (`gateCandidate`), par application connectée (`calls.ts`) comme par
+  l'ordinateur des collègues IA (`govern`, `gateway.ts`). Le collègue IA reçoit `CUT_ON_CARD`
+  (`shared/approval-outcomes.ts`), qui dit les limites de la carte et propose de faire l'envoi en
+  parties plus petites, chacune sur sa carte, ou de laisser la personne le faire elle-même. Le
+  registre garde `refusal: "cut_on_card"` (`mcp.call_rejected` ou `computer.action_refused`, cette
+  dernière avec la phrase pour raison), jamais le contenu ; « Ce qui se passerait » lit ce code, et
+  la colonne « Décision » du registre dit le refus dans les mots de la personne, avec les mêmes
+  nombres. Les deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : l'aperçu
+  coupe là, et chaque refus qui les cite (celui-ci, `notShownWholeRefusal`, le partage privé, et la
+  borne des destinataires de la messagerie IMAP) les lit à la même source. Pourquoi ce refus plutôt
+  qu'une carte sans limite : il couvre toutes les surfaces d'un coup (Escouade, Slack, Teams), garde
+  une carte lisible, et suit le contrat de #217 et de #482 ; une carte sans limite aurait gardé une
+  borne de toute façon (64 niveaux, `DEEPEST`). Contrepartie : un courriel à plus de vingt
+  destinataires, ou une mise en forme riche imbriquée sur plus de quatre niveaux (les `blocks` de
+  Slack, le `rich_text` de Notion), ne part plus par cette voie ; le collègue IA peut l'aplatir en
+  texte, le découper, ou la personne l'envoie elle-même.
 
 Avec le défaut de #177 : sous « Demander à chaque fois », la carte n'offre qu'« Autoriser une fois »
-et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret ne l'atteint
-jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut partir sans carte : un secret
-est refusé tout de même, puisque le refus vient avant la porte.
+et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret, ou que la
+carte couperait, ne l'atteint jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut
+partir sans carte : ces deux refus valent tout de même, puisqu'ils viennent avant la porte.
 
 ## Répondre à une carte
 

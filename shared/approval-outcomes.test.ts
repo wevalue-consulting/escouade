@@ -282,3 +282,13 @@ test("Escouade (#482) : un envoi refusé avant sa carte, qui aurait masqué un s
     "Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé.",
   );
 });
+
+test("Escouade (#485) : un envoi refusé avant sa carte, qui n'en aurait pas tout montré, se lit pour la personne, avec les limites de la carte", () => {
+  expect(outcomes.CUT_ON_CARD).toStartWith("Refused before asking the person");
+  expect(outcomeForPerson(outcomes.CUT_ON_CARD)).toBe(
+    "Refused without an approval card: it wouldn't have shown all of it. It shows at most 20 entries in a list (20 recipients, for example), 20 fields and 4 levels of nesting. Nothing was sent.",
+  );
+  expect(outcomeForPerson(outcomes.CUT_ON_CARD, "fr")).toBe(
+    "Refusé sans carte de validation : elle n'aurait pas tout montré. Elle montre au plus 20 éléments par liste (20 destinataires, par exemple), 20 champs et 4 niveaux d'imbrication. Rien n'a été envoyé.",
+  );
+});

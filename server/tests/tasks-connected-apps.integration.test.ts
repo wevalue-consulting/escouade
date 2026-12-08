@@ -1528,4 +1528,102 @@ describe("a task works with the apps the person connected", () => {
     ]);
     expect(JSON.stringify(rejected)).not.toContain("zz451indice");
   });
+
+  /*
+   * Escouade (#485, suite de #232) : la carte d'un envoi reconnu montre ses textes en entier, mais au
+   * plus vingt éléments par liste et quatre niveaux d'imbrication. Un 21e destinataire, ou une mise
+   * en forme imbriquée plus profond, n'y figurerait pas, et « Autoriser une fois » l'enverrait quand
+   * même. L'envoi est refusé avant elle : rien n'est envoyé, aucune carte ne s'ouvre, et le registre
+   * garde la raison, jamais le contenu.
+   */
+  test("Escouade : in a task, a recognised send its card would not show whole is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam and the team");
+    const mentions = Array.from(
+      { length: 21 },
+      (_, i) => `zz485personne${i + 1}`,
+    );
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post it." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, COMMENT),
+            arguments: JSON.stringify(
+              answered === 0
+                ? { page_id: "r-1", text: "Voici la réponse.", mentions }
+                : {
+                    page_id: "r-1",
+                    text: "Voici la réponse.",
+                    blocks: [
+                      {
+                        paragraph: {
+                          rich_text: [{ text: { content: "zz485profond" } }],
+                        },
+                      },
+                    ],
+                  },
+            ),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "cut_on_card",
+      "cut_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz485");
+  });
+
+  /*
+   * Escouade (#485) : aux limites de la carte, vingt éléments dans une liste et une valeur sous
+   * quatre niveaux, l'envoi ouvre la carte de la tâche, qui le montre tel quel.
+   */
+  test("Escouade : in a task, a recognised send at the card's limits opens the task's card, which shows all of it", async () => {
+    const { owner, item } = await seed("Reply to Sam and the team");
+    const args = {
+      page_id: "r-1",
+      text: "Voici la réponse.",
+      mentions: Array.from({ length: 20 }, (_, i) => `personne${i + 1}`),
+      blocks: [{ paragraph: { rich_text: "Voici la réponse." } }],
+    };
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify(args),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual(args);
+  });
 });
