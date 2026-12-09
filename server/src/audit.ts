@@ -29,6 +29,7 @@ import {
   toolCondition,
 } from "./audit-filters";
 import { withoutPrivateShareText } from "./audit-partage-prive";
+import { sansSecretEnClair } from "./audit-secrets-masques";
 import type { Database } from "./db/client";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
@@ -1541,13 +1542,17 @@ export function createAuditReader(
       return {
         // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
         // Escouade (#631) : sur une instance à services, celui de tout relais.
+        // Escouade (#818) : ce que la carte d'une action masque, masqué aussi dans les lignes écrites
+        // avant #794 et #803, et dans la portée et les messages d'erreur (audit-secrets-masques.ts).
         events: await withoutPrivateShareText(
           database,
-          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
-            ...event,
-            createdAt: event.createdAt.toISOString(),
-            payload: event.payload as Record<string, unknown>,
-          })),
+          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) =>
+            sansSecretEnClair({
+              ...event,
+              createdAt: event.createdAt.toISOString(),
+              payload: event.payload as Record<string, unknown>,
+            }),
+          ),
           { servicesEnabled: options.servicesEnabled === true },
         ),
         nextCursor:
