@@ -9,14 +9,15 @@
  * - un gabarit par forme courante, essayé avec plusieurs secrets (`§` marque la place du secret).
  *
  * Une forme que le masque d'avant ne prenait pas (`AWS_SECRET_ACCESS_KEY=…`, `curl -u user:…`,
- * `Authorization: Basic …`) n'y est pas : c'est un défaut antérieur, suivi par l'issue 844.
+ * `Authorization: Basic …`) n'y est pas : c'est un défaut antérieur, fermé par #844, dont le
+ * corpus est à part (`corpus-secrets-844.ts`).
  */
 
 /**
  * Des secrets de forme réaliste : une clé d'API, un jeton GitHub, un mot de passe faible, une
  * phrase de passe en minuscules.
  */
-const SECRETS = [
+export const SECRETS = [
   "sk-live-9fA2xQ7LmZ3pR8tW",
   "ghp_R4nd0mT0k3nAbC123",
   "hunter2",
@@ -137,6 +138,8 @@ export const CORPUS_SECRETS_483 = sansDoublon({
     // Masqué une fois, un premier nom emporte son guillemet fermant (#818).
     'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
     "x='token=abc' y_token='$API_TOKEN'",
+    // Depuis #844, un jeton d'une forme connue (`sk-…`, `ghp_…`) est masqué partout : les textes
+    // qui suivent portent une phrase de passe, que seule la lecture de la ligne suivante masque.
     // Une espace d'Unicode en tête de la ligne suivante.
     ...[
       "\u00a0",
@@ -151,22 +154,22 @@ export const CORPUS_SECRETS_483 = sansDoublon({
       "\ufeff",
     ].map(
       (espace) =>
-        `const token = process.env.TOKEN\n${espace} || "sk-live-9fA2xQ7LmZ3pR8tW";`,
+        `const token = process.env.TOKEN\n${espace} || "correcthorsebatterystaple";`,
     ),
     // Une ligne de commentaire qui porte une autre fin de ligne : la suite se lit comme du code.
     ...["\r", "\u0085", "\u2028", "\u2029"].map(
       (fin) =>
-        `const token = process.env.TOKEN\n// repli${fin}|| "sk-live-9fA2xQ7LmZ3pR8tW";`,
+        `const token = process.env.TOKEN\n// repli${fin}|| "correcthorsebatterystaple";`,
     ),
-    'api_key = os.environ.get("API_KEY")\n# repli\r or "sk-live-9fA2xQ7LmZ3pR8tW"',
+    'api_key = os.environ.get("API_KEY")\n# repli\r or "correcthorsebatterystaple"',
     // `else` collé à sa valeur.
-    'api_key = os.environ.get("API_KEY")\nelse("sk-live-9fA2xQ7LmZ3pR8tW")',
-    "api_key = os.environ.get('API_KEY')\nelse'sk-live-9fA2xQ7LmZ3pR8tW'",
-    'api_key = os.environ.get("API_KEY")\n    else"sk-live-9fA2xQ7LmZ3pR8tW"',
+    'api_key = os.environ.get("API_KEY")\nelse("correcthorsebatterystaple")',
+    "api_key = os.environ.get('API_KEY')\nelse'correcthorsebatterystaple'",
+    'api_key = os.environ.get("API_KEY")\n    else"correcthorsebatterystaple"',
     // Cinquième revue : une ligne `//` est le « défini ou » de Perl, et continue la valeur.
-    "my $token = get_token()\n    // 'ghp_R4nd0mT0k3nAbC123';",
-    "my $token = prompt()\n    // 'ghp_R4nd0mT0k3nAbC123';",
-    "my $token = $TOKEN\n    // 'ghp_R4nd0mT0k3nAbC123';",
+    "my $token = get_token()\n    // 'correcthorsebatterystaple';",
+    "my $token = prompt()\n    // 'correcthorsebatterystaple';",
+    "my $token = $TOKEN\n    // 'correcthorsebatterystaple';",
     // Cinquième revue : un caractère invisible (catégorie Cf) en tête de la ligne suivante.
     ...[
       "\u2060",
@@ -179,12 +182,12 @@ export const CORPUS_SECRETS_483 = sansDoublon({
       "\u2066",
     ].map(
       (invisible) =>
-        `const token = process.env.TOKEN\n${invisible}|| "ghp_R4nd0mT0k3nAbC123";`,
+        `const token = process.env.TOKEN\n${invisible}|| "correcthorsebatterystaple";`,
     ),
     // Une ligne de commentaire `#` qui porte une autre fin de ligne.
     ...["\u0085", "\u2028", "\u2029"].map(
       (fin) =>
-        `api_key = os.environ.get("API_KEY")\n# repli${fin}or "sk-live-9fA2xQ7LmZ3pR8tW"`,
+        `api_key = os.environ.get("API_KEY")\n# repli${fin}or "correcthorsebatterystaple"`,
     ),
   ],
   shell: avec(SECRETS, [

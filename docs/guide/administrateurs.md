@@ -1869,8 +1869,22 @@ d'erreur sont masqués aussi (#818) :
   et la colonne « Décision » la traduit : ainsi le refus d'une action qui cache un secret, qui cite
   en exemple `password=…` et `token: …`.
 
-Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`, `Bearer`) :
-un jeton nu dans une adresse (`/partage/3f9c…`) reste lisible, au registre comme sur la carte.
+Le masque ne prend que ce qui a la forme d'un secret : un jeton nu dans une adresse
+(`/partage/3f9c…`) reste lisible, au registre comme sur la carte. Depuis #844, cette forme est plus
+large, et le masque prend ce qu'il laissait lisible avant : un nom lu mot par mot
+(`AWS_SECRET_ACCESS_KEY=…`, `pwd=…`, `private_key=…`, `mdp=…`), un nom entre guillemets
+(`"password": "…"`), `:=`, `=>`, `define('DB_PASSWORD', '…')`, toute la valeur (une phrase de passe
+entre guillemets, un bloc YAML, une valeur de repli après `||` ou `or`, même à la ligne suivante,
+un commentaire en fin de ligne), les en-têtes `Authorization` et `Cookie`, la valeur d'une option
+(`docker login --password …`, `sshpass -p …`, `mysql -p…`, `curl -u compte:…`), le mot de passe
+d'une adresse (`https://compte:…@hôte`), un secret dans une phrase (« mon mot de passe est … ») et
+un jeton d'une forme connue (`ghp_…`, `AKIA…`, un JWT, une clé privée). Ce qu'il masque, il le
+refuse avant la carte. Règle du pilote : dans le doute, on masque et on refuse. Des textes sans
+secret sont donc refusés aussi (« Le mot de passe : 12 caractères au moins »,
+`postgres://user:password@localhost`), et la carte masque une expression enchaînée jusqu'au bout.
+Une valeur qui ne porte que des variables passe (`curl -u $USER:$PASS`,
+`Authorization: token $GITHUB_TOKEN`). Le détail est dans `docs/approvals.md`, « Les trous du
+masque ».
 
 Depuis #483, il ne prend plus ce qui n'a que cette forme, et ce qui n'est pas masqué n'est plus
 refusé avant la carte : un nom connu qui ne nomme pas de secret (un champ `max_tokens`,

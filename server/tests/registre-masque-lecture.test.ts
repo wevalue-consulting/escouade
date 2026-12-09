@@ -96,6 +96,20 @@ describe("le masque est idempotent (#818)", () => {
     expect(maskSecretsInText("Bearer [private_value]zz818p")).toBe(
       "Bearer [private value]",
     );
+    // #844 : l'option qui suit `Bearer` emporte son mot, s'il n'est pas déjà masqué.
+    expect(maskSecretsInText("http -A Bearer -a [privatezz844")).toBe(
+      "http -A Bearer [private value]",
+    );
+  });
+
+  // #844 : un masque déjà posé ne cache plus ce qui le suit dans du code.
+  test("après un masque déjà posé, la valeur de repli et le commentaire sont masqués", () => {
+    expect(maskSecretsInText('token = [private value] || "zz844abc"')).toBe(
+      "token = [private value]",
+    );
+    expect(maskSecretsInText("export TOKEN=[private value] # ou zz844")).toBe(
+      "export TOKEN=[private value]",
+    );
   });
 
   test("sans secret, le texte ne change pas", () => {

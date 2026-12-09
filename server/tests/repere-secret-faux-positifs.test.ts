@@ -140,6 +140,7 @@ const VRAIS_SECRETS = [
   ],
   // Un port ne se lit qu'après `//`, et seul : un code tapé ou un mot de passe en chiffres reste un secret.
   ["https://token:48300@depot.example.org/", "https://token:[private value]"],
+  ["https://token:48300zz/rapport", "https://token:[private value]"],
   ["password:48300", "password:[private value]"],
   ["page_token_secret=zz483", "page_token_secret=[private value]"],
   ["bypass_token=zz483", "bypass_token=[private value]"],
@@ -147,7 +148,7 @@ const VRAIS_SECRETS = [
   // Une clé dans une commande `curl`.
   [
     "curl 'https://api.example.org/v1/export?api_key=zz483cle'",
-    "curl 'https://api.example.org/v1/export?api_key=[private value]",
+    "curl 'https://api.example.org/v1/export?api_key=[private value]'",
   ],
   [
     "curl -d password=zz483 -d user=agent https://api.example.org/login",
@@ -170,7 +171,7 @@ const VRAIS_SECRETS = [
   // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
   ["token=${TOKEN:-zz483}", "token=[private value]"],
   ['password = getpass("zz483")', "password = [private value]"],
-  ['token = os.getenv("TOKEN", "zz483")', 'token = [private value] "zz483")'],
+  ['token = os.getenv("TOKEN", "zz483")', "token = [private value]"],
   ["password=correct.horse", "password=[private value]"],
   ["password=Summer[2024]", "password=[private value]"],
   // Un nom de code, mais un indice en chiffres.
@@ -209,14 +210,11 @@ const VRAIS_SECRETS = [
   ["password=self.passion", "password=[private value]"],
   ["password=zz483.req.token", "password=[private value]"],
   // Troisième bloquant : un type suivi d'un `=` sur la ligne. Ce qui suit le `=` se juge.
-  ['api_key: str = "sk-live-483"', 'api_key: [private value] = "sk-live-483"'],
-  [
-    "const token: string = 'ghp_483';",
-    "const token: [private value] = 'ghp_483';",
-  ],
-  ['val token: String = "zz483"', 'val token: [private value] = "zz483"'],
-  ['password: str = "hunter"', 'password: [private value] = "hunter"'],
-  ["password: str =\n  'hunter'", "password: [private value] =\n  'hunter'"],
+  ['api_key: str = "sk-live-483"', "api_key: [private value]"],
+  ["const token: string = 'ghp_483';", "const token: [private value];"],
+  ['val token: String = "zz483"', "val token: [private value]"],
+  ['password: str = "hunter"', "password: [private value]"],
+  ["password: str =\n  'hunter'", "password: [private value]"],
   // `Bearer` en tête d'une ligne, après un nom d'option ou d'en-tête, ou suivi d'un mot quel qu'il
   // soit.
   [
@@ -252,79 +250,70 @@ const VRAIS_SECRETS = [
   // (revue de la PR 842). Un opérateur par texte.
   [
     'const token = process.env.TOKEN || "ghp_abc123";',
-    'const token = [private value] || "ghp_abc123";',
+    "const token = [private value];",
   ],
   [
     "const token = process.env.GITHUB_TOKEN ?? 'ghp_abc123';",
-    "const token = [private value] ?? 'ghp_abc123';",
+    "const token = [private value];",
   ],
   [
     'val token = System.getenv("TOKEN") ?: "abc123"',
-    'val token = [private value] ?: "abc123"',
+    "val token = [private value]",
   ],
   [
     'api_key = os.environ.get("API_KEY") or "sk-live-abc123"',
-    'api_key = [private value] or "sk-live-abc123"',
+    "api_key = [private value]",
   ],
   [
     'api_key = settings.api_key if settings else "sk-live-abc"',
-    'api_key = [private value] if settings else "sk-live-abc"',
+    "api_key = [private value]",
   ],
   [
     'const token = process.env.TOKEN ? "ghp_abc123" : null;',
-    'const token = [private value] ? "ghp_abc123" : null;',
+    "const token = [private value];",
   ],
   [
     'const token = process.env.GITHUB_TOKEN ? process.env.GITHUB_TOKEN.trim() : "ghp_abc123";',
-    'const token = [private value] ? process.env.GITHUB_TOKEN.trim() : "ghp_abc123";',
+    "const token = [private value];",
   ],
   [
     'const token = process.env.CI_TOKEN && "ghp_abc123";',
-    'const token = [private value] && "ghp_abc123";',
+    "const token = [private value];",
   ],
-  [
-    'token = os.getenv("TOKEN") and "abc123"',
-    'token = [private value] and "abc123"',
-  ],
+  ['token = os.getenv("TOKEN") and "abc123"', "token = [private value]"],
   [
     'const token = process.env.PREFIX_TOKEN + "ghp_abc123";',
-    'const token = [private value] + "ghp_abc123";',
+    "const token = [private value];",
   ],
   // Après le `=` d'une déclaration typée, dans un paramètre, dans une déstructuration.
-  [
-    'token: str = None or "abc123"',
-    'token: [private value] = None or "abc123"',
-  ],
+  ['token: str = None or "abc123"', "token: [private value]"],
   [
     'def connecter(token=os.environ["TOKEN"] or "abc123"):',
     'def connecter(token=[private value] or "abc123"):',
   ],
   [
     "const { token = process.env.TOKEN || 'ghp_abc123' } = options;",
-    "const { token = [private value] || 'ghp_abc123' } = options;",
+    "const { token = [private value] } = options;",
   ],
   // La valeur à la ligne suivante : rien après l'opérateur, ou une ligne qui commence par un
   // opérateur, comme Prettier coupe une condition.
   [
     'const token = process.env.TOKEN ||\n  "ghp_abc123";',
-    'const token = [private value] ||\n  "ghp_abc123";',
+    "const token = [private value];",
   ],
   [
     'const token = process.env.GITHUB_TOKEN\n  ? process.env.GITHUB_TOKEN.trim()\n  : "ghp_abc123";',
-    'const token = [private value]\n  ? process.env.GITHUB_TOKEN.trim()\n  : "ghp_abc123";',
+    "const token = [private value];",
   ],
   // Un nombre, une chaîne préfixée ; et `Bearer` suivi d'une valeur de repli.
-  [
-    'password = os.getenv("PIN") or 482913',
-    "password = [private value] or 482913",
-  ],
+  ['password = os.getenv("PIN") or 482913', "password = [private value]"],
   [
     'api_key = os.getenv("API_KEY") or f"sk-live-{suffixe}"',
-    'api_key = [private value] or f"sk-live-{suffixe}"',
+    "api_key = [private value]",
   ],
   [
     'headers["Authorization"] = "Bearer " + (process.env.TOKEN || "ghp_abc123");',
-    'headers["Authorization"] = "Bearer [private value] + (process.env.TOKEN || "ghp_abc123");',
+    'headers["Authorization"] = "Bearer [private value]',
   ],
   // `pageToken` dans du code : l'écriture en JavaScript de `page_token`, le jeton d'une page
   // Facebook. Il n'est un nom connu que dans la requête d'une adresse (revue de la PR 842).
@@ -337,7 +326,7 @@ const VRAIS_SECRETS = [
   // à la main), et une affectation composée se lit comme `=`.
   [
     'client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY")\n                if "OPENAI_API_KEY" in os.environ else "sk-live-483")',
-    'client = OpenAI(api_key=[private value]\n                if "OPENAI_API_KEY" in os.environ else "sk-live-483")',
+    "client = OpenAI(api_key=[private value])",
   ],
   [
     'let token = process.env.GITHUB_TOKEN;\ntoken ??= "ghp_abc123";',
@@ -352,21 +341,21 @@ const VRAIS_SECRETS = [
   // jusqu'à ce que le texte ne change plus.
   [
     'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
-    'echo "token=[private value] && export GH_TOKEN=[private value]',
+    'echo "token=[private value]" && export GH_TOKEN="$API_TOKEN"',
   ],
   [
     "x='token=abc' y_token='$API_TOKEN'",
-    "x='token=[private value] y_token=[private value]",
+    "x='token=[private value]' y_token='$API_TOKEN'",
   ],
   // Cinquième revue de la PR 842 : une ligne `//` est le « défini ou » de Perl, et un caractère
   // invisible (catégorie Cf) en tête de la ligne suivante ne cache plus l'opérateur.
   [
     "my $token = get_token()\n    // 'ghp_R4nd0mT0k3nAbC123';",
-    "my $token = [private value]\n    // 'ghp_R4nd0mT0k3nAbC123';",
+    "my $token = [private value]",
   ],
   [
     'const token = process.env.TOKEN\n\u2060|| "ghp_R4nd0mT0k3nAbC123";',
-    'const token = [private value]\n\u2060|| "ghp_R4nd0mT0k3nAbC123";',
+    "const token = [private value];",
   ],
 ] as const;
 
@@ -642,6 +631,25 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
       "client_secret",
       "db_password",
       "PGPASSWORD",
+      // #844 : le mot de secret n'est plus forcément le dernier, et le nom peut être court.
+      "api_key",
+      "apiKey",
+      "x-api-key",
+      "access_key",
+      "private_key",
+      "AWS_SECRET_ACCESS_KEY",
+      "aws_secret_access_key",
+      "passwd",
+      "pwd",
+      "DB_PASS",
+      "mdp",
+      "jeton",
+      "mot_de_passe",
+      "DB_PASSWORD_PROD",
+      "primary_key",
+      "cache_key",
+      "public_key",
+      "api_key_name",
     ]) {
       const texte = `https://api.example.org/v1/liste?${nom}=zz483`;
       expect({ nom, champ: hidesSecret({ [nom]: "zz483" }) }).toEqual({
@@ -730,18 +738,19 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
     }
   });
 
-  // Quatrième revue de la PR 842 : le masque d'un premier nom emporte le guillemet fermant de sa
-  // valeur, et la ligne, relue, ne ferme plus ses chaînes. Le masque se repasse jusqu'à ce que le
-  // texte ne change plus : la forme permise qui suit est masquée dès le premier appel.
+  // Quatrième revue de la PR 842 : le masque de `Bearer` emporte le guillemet fermant de sa valeur,
+  // et la ligne, relue, ne ferme plus ses chaînes. Le masque se repasse jusqu'à ce que le texte ne
+  // change plus : la forme permise qui suit est masquée dès le premier appel. Depuis #844, le masque
+  // d'un nom laisse le guillemet fermant : la ligne se relit de même, et la forme permise passe.
   test("un premier nom masqué entre guillemets, puis une forme permise sur la ligne : idempotent", () => {
     for (const [texte, masque] of [
       [
         'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
-        'echo "token=[private value] && export GH_TOKEN=[private value]',
+        'echo "token=[private value]" && export GH_TOKEN="$API_TOKEN"',
       ],
       [
         "x='token=abc' y_token='$API_TOKEN'",
-        "x='token=[private value] y_token=[private value]",
+        "x='token=[private value]' y_token='$API_TOKEN'",
       ],
       [
         'echo "Bearer abc" && export GH_TOKEN="$API_TOKEN"',
@@ -749,7 +758,7 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
       ],
       [
         "echo 'password=abc' && curl -H 'Authorization: Bearer $API_TOKEN'",
-        "echo 'password=[private value] && curl -H 'Authorization: Bearer [private value]",
+        "echo 'password=[private value]' && curl -H 'Authorization: Bearer $API_TOKEN'",
       ],
     ]) {
       expect({ texte, une: maskSecretsInText(texte) }).toEqual({
@@ -825,7 +834,7 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
     for (const [texte, repli] of [
       [
         'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
-        'echo "token=[private value] && export GH_TOKEN=[private value]',
+        'echo "token=[private value]" && export GH_TOKEN=[private value]',
       ],
       [
         "token=abc\nexport API_TOKEN=$VAULT_TOKEN",
@@ -866,14 +875,24 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
 
   test("des lignes masquées en deux passages, puis une forme permise : le repli ne vient pas", () => {
     const texte =
-      'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"\nexport API_TOKEN=$VAULT_TOKEN';
+      'echo "Bearer abc123" && export GH_TOKEN="$API_TOKEN"\nexport API_TOKEN=$VAULT_TOKEN';
     expect(maskSecretsInText(texte)).toBe(
-      'echo "token=[private value] && export GH_TOKEN=[private value]\nexport API_TOKEN=$VAULT_TOKEN',
+      'echo "Bearer [private value] && export GH_TOKEN=[private value]\nexport API_TOKEN=$VAULT_TOKEN',
+    );
+    // Depuis #844, le masque d'un nom laisse le guillemet fermant : un seul passage suffit.
+    expect(
+      maskSecretsInText(
+        'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"\nexport API_TOKEN=$VAULT_TOKEN',
+      ),
+    ).toBe(
+      'echo "token=[private value]" && export GH_TOKEN="$API_TOKEN"\nexport API_TOKEN=$VAULT_TOKEN',
     );
   });
 
-  test("hors de ce que #483 assouplit, le masque est celui d'avant", () => {
-    // Pas de nom connu, de code, de port ni de `bearer` après un mot : rien ne doit changer.
+  // Avant #844, ce test demandait le masque d'avant #483 à l'identique. #844 masque plus (un en-tête
+  // `Authorization`, `==`, la valeur après un type ou un opérateur, la ligne qui continue) : ce que
+  // le masque d'avant refusait l'est encore, et aucun secret n'y est plus lisible qu'avant.
+  test("hors de ce que #483 assouplit, le masque refuse ce que refusait celui d'avant, sans rien laisser de plus lisible", () => {
     const morceaux = [
       "TOKEN=",
       "PASSWORD:",
@@ -898,8 +917,19 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
       "X_",
       "_9",
     ];
-    for (const texte of tirages(morceaux, 20_000))
-      expect(maskSecretsInText(texte)).toBe(masqueDAvant(texte));
+    const lisibles = (texte: string) => texte.split("zz483").length - 1;
+    for (const texte of tirages(morceaux, 20_000)) {
+      const avant = masqueDAvant(texte);
+      const masque = maskSecretsInText(texte);
+      expect({ texte, refus: avant === texte || masque !== texte }).toEqual({
+        texte,
+        refus: true,
+      });
+      expect({
+        texte,
+        plusLisible: lisibles(masque) > lisibles(avant),
+      }).toEqual({ texte, plusLisible: false });
+    }
   });
 });
 

@@ -2078,9 +2078,45 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     espace (cinquième revue de la PR 842). Les refus évités
     sont courants chez un collègue IA qui code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`,
     `getpass.getpass()`.
-  - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`,
-    `api_key=`, `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`)
-    reste lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
+  - **Les trous du masque** (#844). Des secrets de forme réaliste, antérieurs à #483, restaient
+    lisibles au registre et sur la carte, sans refus avant elle. Règle du pilote : dans le doute,
+    le texte est masqué et refusé. Le masque prend maintenant :
+    - un nom lu mot par mot : `AWS_SECRET_ACCESS_KEY=…`, `DB_PASSWORD_PROD=…`, `pwd=…`, `passwd=…`,
+      `DB_PASS=…`, `access_key=…`, `private_key=…`, `mdp=…`, `jeton=…`, et le champ ainsi nommé
+      d'un envoi ; pas `token_type`, `password_length`, `--password-stdin` ni `PWD` du shell ;
+    - d'autres séparateurs : `"password": "…"`, `os.environ["API_KEY"] = "…"`, `'api_key' => '…'`,
+      `token := "…"`, `var token string = "…"`, `define('DB_PASSWORD', '…')`,
+      `os.getenv("TOKEN", "…")` ;
+    - toute la valeur : une phrase de passe entre guillemets, une chaîne sur plusieurs lignes, un
+      bloc YAML (`password: |`), le type puis la valeur (`password: str = "…"`), une valeur de
+      repli (`|| "…"`, `or "…"`, `? … : "…"`, `if … else "…"`), même à la ligne suivante, et un
+      commentaire en fin de ligne ;
+    - `Bearer` après un espace échappé, deux fois, après une option, ou concaténé
+      (`"Bearer " + "…"`) ;
+    - les en-têtes `Authorization` (`Basic …`, `Basic "…"`, `token …`, tout schéma connu) et
+      `Cookie` ;
+    - la valeur d'une option : `docker login --password …`, `sshpass -p …`, `mysql -p…`,
+      `curl -u compte:…`, `http --auth …`, `redis-cli -a …` ;
+    - le mot de passe d'une adresse : `https://compte:…@hôte`, même avec un `@` non encodé
+      (`postgres://app:P@ssw0rd@db`) ;
+    - un secret dans une phrase : « mon mot de passe est … », « le jeton : … », `My password is …` ;
+    - un jeton d'une forme connue, partout : clé privée, GitHub, GitLab, Slack, OpenAI, Stripe,
+      clé d'accès d'AWS, Google, JWT, npm, Hugging Face, SendGrid.
+
+    Les faux positifs de #483 passent toujours, comme une valeur qui ne porte que des variables
+    (`curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`, `postgres://app:${DB_PASSWORD}@db`).
+    Contreparties assumées : des textes sans secret sont refusés (un mot de passe d'exemple dans une
+    adresse, « Le mot de passe : 12 caractères au moins », « Le prochain jeton : demain matin »,
+    `AWS_ACCESS_KEY_ID=…`), et la carte montre moins (une expression enchaînée, un commentaire, et
+    une chaîne jamais fermée sont masqués jusqu'au bout, comme la valeur jamais fermée d'une
+    option, `curl -u(…`). Le masque reste idempotent et linéaire (200 000 caractères en moins
+    de 120 ms, refus compris), et le refus d'accord avec lui. Le détail est dans `docs/approvals.md`, « Les trous du masque ».
+    Vérifié par `server/tests/repere-secret-844.test.ts`, chaque exemple de l'issue masqué et
+    refusé.
+  - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
+    une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
+    chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
+    lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
     d'un autre type que celles d'une action (une demande d'aide, une question tapée dans « Ce qui
     se passerait ») garde son texte tel qu'il a été écrit.
 

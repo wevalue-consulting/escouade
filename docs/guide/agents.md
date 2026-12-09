@@ -948,8 +948,9 @@ Dans Escouade, cette carte montre le texte de l'envoi en entier, même au-delà 
 Depuis Slack ou Teams, elle garde sa limite : un envoi qu'elle n'y montrerait pas en entier se
 décide dans Escouade. Un envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une
 clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ dont le nom contient `pass`,
-`secret` ou `token`, sauf un nom connu qui n'en nomme pas, comme `passengers`, `bypass`,
-`max_tokens` ou `next_page_token`) est refusé d'avance,
+`secret`, `token`, `mdp` ou `jeton`, ou nomme une clé, comme `api_key`, `private_key` ou `pwd`,
+sauf un nom connu qui n'en nomme pas, comme `passengers`, `bypass`, `max_tokens`,
+`next_page_token` ou `token_type`) est refusé d'avance,
 sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait envoyé en clair sans que
 vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
 envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.
@@ -1026,6 +1027,21 @@ près :
 `curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…` ou
 `export FB_PAGE_TOKEN=…`, une clé dans l'adresse d'une commande `curl`, un mot de passe comme
 `Top.Secret`, ou du code qui écrit la valeur (`password = "…"`, `api_key: str = "…"`).
+
+Depuis #844, le masque prend aussi des secrets qu'il laissait lisibles : sur la carte comme au
+registre, ils sont remplacés par `[private value]`, et l'action qui les porte est refusée d'avance.
+Ainsi `AWS_SECRET_ACCESS_KEY=…`, `pwd=…`, `private_key=…`, `mdp=…`, `"password": "…"`,
+`token := "…"`, `define('DB_PASSWORD', '…')`, une phrase de passe entre guillemets
+(`password = "correct horse battery staple"`), un bloc YAML (`password: |`), une valeur de repli
+(`process.env.TOKEN || "…"`, `or "…"`, même à la ligne suivante), un commentaire après la valeur,
+`Authorization: Basic …` ou `token …`, un cookie, `docker login --password …`, `sshpass -p …`,
+`mysql -p…`, `curl -u compte:…`, le mot de passe d'une adresse (`https://compte:…@hôte`), « mon mot
+de passe est … », et un jeton reconnaissable à sa forme (`ghp_…`, `AKIA…`, un JWT, une clé privée),
+même sans nom devant. Une commande qui ne porte que des variables passe toujours
+(`curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`, `docker login --password-stdin`).
+Dans le doute, l'action est refusée : un texte comme « Le mot de passe : 12 caractères au moins »
+ou une adresse d'exemple `postgres://user:password@localhost` l'est aussi. Demandez au collègue IA
+de reformuler, d'écrire le fichier par son outil d'écriture de fichier, ou faites-le vous-même.
 
 Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
 de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
