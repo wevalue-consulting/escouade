@@ -55,7 +55,7 @@ collègues IA.
 | 1 | Télémétrie supprimée, connexion ProConnect, profil Albert | Fait ; ProConnect en test, bouton officiel et essai en intégration à venir (#4) |
 | 2 | Conversations conservées dans PostgreSQL, sans service CopilotKit | Fait |
 | 3 | Mode CopilotKit Intelligence et Learning retirés du code, tables comprises | Fait (#30 à #32) |
-| Mémoire locale | Mémoire des collègues IA dans PostgreSQL seulement | Fait ; rappel vectoriel avec les embeddings d'Albert à venir (#8) |
+| Mémoire locale | Mémoire des collègues IA dans PostgreSQL seulement | Fait ; rappel par sens avec les embeddings d'Albert (#8) |
 | Briques publiques | Grist, Docs, Fichiers, messagerie, Tchap | En test : Grist (application d'Escouade), Docs et Fichiers (compte de chaque personne), messagerie IMAP et SMTP ; Tchap prévu |
 | Homologation | Interface en français, défauts fermés, dossier d'homologation type | En cours : interface en français, thème des maquettes et défauts fermés de la [spec 08](docs/produit/08-defauts-fermes.md) faits ; dossier d'homologation, thème DSFR (#3) et bouton ProConnect officiel à venir |
 

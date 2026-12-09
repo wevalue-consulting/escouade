@@ -288,7 +288,8 @@ describe("les migrations de #32", () => {
     await expectSchemaAtHead(client);
 
     // Les données conservées restent identiques. Une ancienne mémoire ne reçoit aucune preuve Grist,
-    // ni les services d'un tour (#629) : elle n'en a jamais eu.
+    // ni les services d'un tour (#629) : elle n'en a jamais eu. Ni vecteur (#8) : la migration n'en
+    // calcule aucun, le rattrapage du serveur les calcule ensuite.
     const memoriesAfter = await client`
       select * from personal_memories order by id
     `;
@@ -298,6 +299,8 @@ describe("les migrations de #32", () => {
           ...kept,
           grist_organizations: null,
           turn_services: null,
+          embedding: null,
+          embedding_model: null,
         }),
       ),
     );

@@ -225,6 +225,12 @@ import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
 import { createMemoryDefaults } from "./memory/defaults";
 import { createMemoryIngestion } from "./memory/ingestion";
+import {
+  createRappelParSens,
+  RATTRAPAGE_PREMIER_MS,
+  RATTRAPAGE_TOUTES_LES_MS,
+  vectoriseurDuFournisseur,
+} from "./memory/rappel-par-sens";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
 import { offeredMemoryTools } from "./memory/tools";
@@ -1812,8 +1818,17 @@ const fileDAttente = createFileDAttente({
 // Memory lives in OpenBot's own tables (`personal_memories`), and only there. See memory/store.ts.
 // Escouade (#629) : un fait observé porte les services du tour, et n'est rendu que tant que la
 // personne en est. Les services se relisent à chaque appel, comme à la porte des applications.
+// Escouade (#8) : le rappel par sens, par les vecteurs du fournisseur des modèles (`OPENAI_BASE_URL`,
+// `OPENAI_API_KEY`) et de lui seul. Sans lui, coupé ou en panne, le rappel par mots seul.
+const rappelParSens = createRappelParSens({
+  database,
+  vectoriseur: vectoriseurDuFournisseur({
+    reglages: config.memoireRappelParSens,
+  }),
+});
 const personalMemoryStore = createMemoryStore(database, {
   servicesOfTurn: pluginStore.servicesOfTurn,
+  rappelParSens,
 });
 const recorderExtension = createRecorderExtension({
   config,
@@ -1956,6 +1971,23 @@ const memoryRuntime = createMemoryRuntime({
   ingestion: memoryIngestion,
 });
 const memorySweep = repeatAfterEach(memoryRuntime.sweep, 60_000);
+/*
+ * Escouade (#8) : les mémoires sans vecteur, celles d'avant la migration comme celles écrites
+ * pendant une panne, reçoivent le leur en tâche de fond : un premier passage peu après le
+ * démarrage, qu'il ne retarde pas, puis un toutes les cinq minutes. Rien dans une édition sans
+ * mémoire. L'état (ouvert, ou fermé et pourquoi) est écrit au journal au démarrage.
+ */
+const rattrapageDesVecteurs = editionHasMemory(config.edition)
+  ? repeatAfterEach(
+      async () => {
+        await rappelParSens.rattraper();
+      },
+      RATTRAPAGE_TOUTES_LES_MS,
+      setTimeout,
+      RATTRAPAGE_PREMIER_MS,
+    )
+  : null;
+if (editionHasMemory(config.edition)) console.info(rappelParSens.etat());
 // Follow-ups a Bot schedules for itself, on the shared work queue. See agents/wake-up.ts.
 const wakeUpStore = createWakeUpStore(database, { auditStore: bootAuditStore });
 
@@ -3592,6 +3624,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     wakeUpSweep.stop();
     wakeUpReaper.stop();
     memorySweep.stop();
+    rattrapageDesVecteurs?.stop();
     proactiveSweep.stop();
     taskSweep.stop();
     approvalSweep.stop();

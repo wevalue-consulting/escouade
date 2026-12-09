@@ -68,8 +68,32 @@ la plupart des plateformes, le volume arrive avec un dossier `lost+found` et `in
 non vide. Sans volume, un redéploiement emporte le registre d'audit.
 
 Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` désactivé. L'extension
-`vector` doit être disponible, et le rôle de `DATABASE_URL` doit être celui qui la crée : ne pas l'activer
-à l'avance en administrateur, sinon les migrations échouent (`must be owner of extension vector`).
+`vector` doit être disponible. Sur une installation neuve, le rôle de `DATABASE_URL` doit être celui
+qui la crée : ne pas l'activer à l'avance en administrateur, sinon les migrations échouent (`must be
+owner of extension vector`, quand `0010` la retire).
+
+**pgvector 0.8 ou plus est requis** (#8). La migration `0105_rappel_par_sens` recrée l'extension
+`vector`, retirée par `0010`, pour le rappel par sens des mémoires : une colonne de vecteurs sur
+`personal_memories` et un index HNSW, dont la recherche filtrée par personne
+(`hnsw.iterative_scan`) demande la version 0.8. L'image `pgvector/pgvector:pg17` de la composition
+et de la CI n'a pas d'empreinte : elle suit la dernière version de pgvector. Les mémoires existantes
+reçoivent leur vecteur après le démarrage, en tâche de fond ([guide de l'administrateur](guide/administrateurs.md#le-rappel-par-sens-des-mémoires)).
+
+**`CREATE EXTENSION` demande un superutilisateur.** Comme `0000_schema.sql`, `0105` crée l'extension
+si elle manque, et `vector` n'est pas « trusted » : il faut un superutilisateur, ou le rôle
+équivalent d'une base gérée. Sur une instance déjà passée par `0010`, si le rôle de `DATABASE_URL`
+ne l'est pas, la migration échoue (`permission denied to create extension "vector"`) et rien n'est
+appliqué. Un administrateur crée alors l'extension dans la base avant la mise à jour
+(`CREATE EXTENSION vector;`), et la migration passe : l'extension existe déjà. L'image
+`pgvector/pgvector` donne à `POSTGRES_USER` le rôle de superutilisateur : rien à faire.
+
+**Un pgvector plus ancien que 0.8 tourne dégradé, avec un simple avertissement.** Sur une connexion
+qui n'a pas encore chargé `vector`, Postgres retire le réglage inconnu `hnsw.iterative_scan` avec un
+avertissement (`WARNING` … `removing it`), et la recherche part sans lui. Quand le planificateur
+prend l'index HNSW, une personne peut alors retrouver moins de mémoires par le sens, jamais celles
+d'une autre : le filtre de la personne reste dans la requête. Sur une connexion qui a déjà chargé
+`vector`, la requête échoue (SQLSTATE 42602) : le rappel se fait par mots, et le journal le dit.
+Rien ne vérifie la version au démarrage : montez pgvector avant cette version.
 
 **Pas dedans :**
 

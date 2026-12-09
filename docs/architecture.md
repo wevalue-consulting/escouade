@@ -248,9 +248,10 @@ règle et l'audit décident de ce qui peut se produire.
 
 La mémoire d'une personne est conservée dans les tables du serveur, et seulement là
 (`personal_memories`, `memory_sources` ; `server/src/memory/store.ts`) : la recopie vers CopilotKit
-Intelligence est partie avec ce mode. Le rappel cherche dans les lignes de la personne ; le rappel
-vectoriel, sur les embeddings d'Albert, est à venir
-([#8](https://github.com/wevalue-consulting/escouade/issues/8)). Seule la personne accède à ses
+Intelligence est partie avec ce mode. Le rappel cherche dans les lignes de la personne, par mots,
+puis par sens sur les embeddings d'Albert, par pgvector
+([#8](https://github.com/wevalue-consulting/escouade/issues/8), `server/src/memory/rappel-par-sens.ts`).
+Seule la personne accède à ses
 propres souvenirs ; un souvenir formé par un collègue IA n'est visible que de ce collègue IA. Les
 sources automatiques (chaque application connectée lue en tâche de fond) sont fermées par défaut
 (`OPENBOT_MEMORY_SOURCE_DEFAULTS=false`, #178).

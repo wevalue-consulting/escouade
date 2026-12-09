@@ -108,7 +108,7 @@ ouvert tant que l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées 
 place](rssi.md#les-valeurs-chiffrées-et-leur-place).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
-pgvector.
+pgvector 0.8 ou plus (le rappel par sens des mémoires, #8).
 
 **Navigateurs pris en charge** sur les postes des agents : Chrome et Edge 139, Firefox 121,
 Safari 17.4 au minimum (décision du 2026-12-04). L'interface s'appuie sur des fonctions que les
@@ -727,6 +727,101 @@ la clé du déploiement.
   dans une collection, comme pour toute action que le catalogue ne nomme pas d'avance comme lecture.
 - La clé changée, les recherches échouent jusqu'à ce que la nouvelle soit écrite dans `.env` et
   Escouade redémarré, comme pour les modèles.
+
+## Le rappel par sens des mémoires
+
+**Disponible, pas encore essayé sur un vrai compte Albert** (#8). Quand un collègue IA cherche dans la
+mémoire d'une personne (`recall_personal_memory` avec une recherche), il reçoit d'abord les mémoires
+qui contiennent les mots cherchés, comme avant, puis jusqu'à dix mémoires proches par le sens : «
+dépenses » retrouve « Le budget de la direction est voté en mars ». Il n'y a pas de seuil de
+ressemblance : les dix plus proches sont ajoutées même quand aucune n'a de rapport avec la
+recherche, et le collègue IA ne distingue pas celles trouvées par les mots de celles trouvées par le
+sens. Les mémoires que le collègue IA reçoit au début de chaque tour ne changent pas : les plus
+récentes, sans recherche.
+
+**Ce qu'il faut.** Rien de plus que le branchement des modèles ([Brancher Albert](#brancher-albert)) :
+les vecteurs (embeddings) sont calculés par le fournisseur à l'adresse `OPENAI_BASE_URL`, avec la clé
+`OPENAI_API_KEY`, aux mêmes règles que les collections Albert (https, ou http pour un hôte nommé
+dans `MCP_ALLOWED_HOSTS`). Une clé rangée seulement dans Administration → Identifiants ne l'ouvre
+pas. Côté base, pgvector 0.8 ou plus : la migration `0105_rappel_par_sens` recrée l'extension
+`vector`, ajoute deux colonnes vides à `personal_memories` et un index HNSW. Elle est sûre sur une
+instance qui a déjà des mémoires : aucune ligne n'est réécrite. Elle crée l'extension : si le rôle de
+`DATABASE_URL` n'est pas superutilisateur, un administrateur la crée avant la mise à jour
+([déploiement](../deployment.md)). Avec un pgvector plus ancien que 0.8, le rappel par sens tourne
+dégradé, avec un simple avertissement de Postgres : une personne peut retrouver moins de mémoires
+par le sens, jamais celles d'un autre.
+
+**Les réglages**, dans `.env` :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `MEMOIRE_RAPPEL_PAR_SENS` | `actif` | `coupe` arrête tout appel : la mémoire se rappelle par mots. Toute autre valeur refuse le démarrage. |
+| `MEMOIRE_MODELE_EMBEDDINGS` | `openweight-embeddings` | Le modèle d'embeddings. Celui d'Albert est bge-m3, 1 024 dimensions, le seul qu'il serve ([guide d'Albert](https://guides.ia.numerique.gouv.fr/albert-api/guides/embeddings)). Un modèle d'une autre dimension est refusé : le journal le dit, et la mémoire se rappelle par mots. Derrière un autre fournisseur qu'Albert, nommez ici son modèle d'embeddings de 1 024 dimensions, ou coupez le rappel par sens : sinon le fournisseur refuse chaque appel, en 404 (modèle inconnu), en 400 ou en 422 selon lui (Albert répond 422 à un modèle qui n'est pas un modèle d'embeddings), et le journal le dit avec le statut. |
+
+**Ce qui part chez Albert** : le texte de chaque mémoire allumée, à son écriture et à chaque
+changement de son texte, et le texte de chaque recherche dans la mémoire. Le rattrapage envoie celui
+de toute mémoire allumée et non oubliée, y compris celles qu'aucun collègue IA ne peut plus rappeler
+(un service quitté, une preuve Grist perdue, une application que le collègue ne détient plus). Rien
+d'autre. Le détail,
+pour le RSSI : [Ce qui sort du déploiement](rssi.md#ce-qui-sort-du-déploiement).
+
+**Le rattrapage.** Les mémoires sans vecteur, celles d'avant cette version comme celles écrites
+pendant une panne, reçoivent le leur en tâche de fond : un premier passage 30 secondes après le
+démarrage, qu'il ne retarde pas, puis un toutes les cinq minutes. Un passage envoie les textes par
+lots de 32, 50 lots au plus (1 600 mémoires) ; le suivant reprend après le dernier, et au bout de la
+table, il repart du début. Rien à lancer à la main. En cas d'erreur :
+
+- **Albert ne répond pas** (réseau, délai, clé refusée en 401 ou 403, modèle ou adresse inconnus en
+  404, quota en 429, erreur 5xx) : le passage s'arrête, et plus aucun vecteur n'est demandé, ni par
+  le rattrapage ni à l'écriture, pendant une minute, puis deux, quatre, huit… à chaque panne qui
+  suit sans lot réussi, une heure au plus. Le passage suivant reprend au même endroit avec un lot
+  deux fois plus petit, et un texte seul qui échoue encore est sauté jusqu'au tour suivant de la
+  table : un lot qui fait toujours échouer Albert ne bloque pas les autres. Les vecteurs déjà
+  calculés restent, et **les recherches ne sont pas suspendues** : elles retrouvent par le sens les
+  mémoires qui ont déjà leur vecteur.
+- **Albert refuse la requête** (400, 413, 422) : un texte du lot peut en être la cause. Chaque texte
+  est alors essayé seul, huit au plus par passage ; celui qu'il refuse est sauté jusqu'au tour
+  suivant de la table, les autres reçoivent leur vecteur. Quand trois textes différents sont
+  refusés seuls de suite, c'est le modèle ou la requête qui est en cause, pas un texte (Albert
+  répond 422 à un modèle qui n'est pas un modèle d'embeddings) : c'est traité comme une panne, pause
+  comprise.
+- **Une recherche échoue** : elle se fait par mots. Les recherches ont leur propre pause, d'une
+  minute, qui ne s'allonge pas. Elle ne s'ouvre que sur une erreur qui vaut pour tout appel : réseau,
+  délai, clé refusée (401, 403), quota (429). Une autre erreur (5xx, 404, refus) ne vaut que pour
+  cette recherche, et la suivante essaie de nouveau. Une panne du rattrapage ou de l'écriture ne
+  coupe jamais les recherches, et une recherche qui échoue ne suspend pas le calcul des vecteurs.
+- **Changement de modèle** : chaque vecteur porte le nom du modèle qui l'a calculé. Le rappel par
+  sens ne compare que des vecteurs du modèle configuré, et le rattrapage recalcule les autres.
+
+**Le journal.** Chaque ligne est de type `memoire-rappel-par-sens` :
+
+- au démarrage, `"etat":"ouvert"` avec le modèle, ou `"etat":"ferme"` avec la cause
+  (`OPENAI_API_KEY n'est pas posée.`, `MEMOIRE_RAPPEL_PAR_SENS=coupe.`…) ;
+- `"etat":"indisponible"` à chaque panne, avec l'opération (`ecriture`, `rappel`, `rattrapage`),
+  le statut HTTP (`statut`, null sans réponse), la cause et la durée de la pause (`pauseSecondes`) ;
+  une seule ligne par pause. Pour une recherche (`rappel`), `pauseSecondes` vaut 60 quand l'erreur
+  ouvre la pause des recherches, et 0 quand elle ne vaut que pour cette recherche ; dans ce cas, une
+  ligne par minute au plus ;
+- `"etat":"rattrapage"` après un passage qui a calculé ou sauté des vecteurs, avec leur nombre, la
+  cause du dernier refus et son statut (`dernierRefus`), et ce qui a arrêté le passage (`arret`).
+
+Pour compter les mémoires qui attendent leur vecteur :
+
+```sql
+SELECT count(*) FROM personal_memories
+WHERE deleted_at IS NULL AND enabled AND content <> ''
+  AND (embedding IS NULL OR embedding_model IS DISTINCT FROM 'openweight-embeddings');
+```
+
+**Le couper.** `MEMOIRE_RAPPEL_PAR_SENS=coupe`, puis redémarrer : plus rien ne part, et la mémoire se
+rappelle par mots. Les vecteurs déjà calculés restent en base ; pour les effacer :
+`UPDATE personal_memories SET embedding = NULL, embedding_model = NULL;`.
+
+**Revenir à une version d'avant 0105.** Il n'y a pas de migration descendante : les deux colonnes
+restent, et une version d'avant 0105 ne remet pas le vecteur à NULL quand une mémoire est oubliée ou
+que son texte change. Après un retour arrière, en remontant de version, passez le même `UPDATE`
+avant de redémarrer : le rattrapage recalcule alors tous les vecteurs, et une mémoire oubliée pendant
+le retour arrière ne garde pas celui de son ancien texte.
 
 ## Brancher Mistral en direct
 
