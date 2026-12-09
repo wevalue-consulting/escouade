@@ -30,6 +30,10 @@ import { sourceThreadId, withSourceThread } from "./source-thread";
  * (`agents/equipe.ts`). Elle a son
  * propre délai, et sa réponse revient dans l'enveloppe de contenu non fiable. Nommer le chef
  * lui-même, ou personne, lance un sous-agent comme avant.
+ *
+ * Escouade (#152) : le collègue consulté reçoit ses propres consignes, en français, à la place du
+ * cadrage d'un sous-agent (`messageDeConsultation`), et chaque consultation lancée écrit sa ligne au
+ * registre quand elle finit (`agent.consulted` ou `agent.consultation_failed`).
  */
 
 import type { AbstractAgent, Message } from "@ag-ui/client";
@@ -50,7 +54,7 @@ import {
 } from "../approvals/outside-content";
 import { currentApprovalContext } from "../approvals/types";
 import { chaineCourante, chaineDesProps } from "./chaine";
-import type { AuditInitiator } from "../audit";
+import type { AuditInitiator, AuditSink } from "../audit";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { ProductSurface } from "../telemetry/product";
 import { propsAvecSousFil } from "../channels/subthreads";
@@ -65,6 +69,7 @@ import {
   echecs,
   estUnRefusPourQuota,
   type LimitesDeConsultation,
+  messageDeConsultation,
   refus,
   type SubagentTool,
   verdictDeConsultation,
@@ -123,6 +128,17 @@ export type SubagentParent = {
 
 /** Escouade (#82) : le délai d'une consultation, et s'il a été raccourci par l'échéance du chef. */
 type Delai = { ms: number; raccourci: boolean };
+
+/**
+ * Escouade (#152) : pourquoi une consultation lancée n'a pas rendu de réponse, tel que sa ligne
+ * `agent.consultation_failed` le dit (`payload.reason`, spec 01, §5).
+ */
+export type RaisonDeLEchec =
+  | "timeout"
+  | "quota"
+  | "error"
+  | "approval_needed"
+  | "stopped";
 
 /**
  * Escouade (#150) : la raison avec laquelle le minuteur d'une consultation arrête le tour du
@@ -232,6 +248,11 @@ export function createSubagents(options: {
     maintenant?: () => number;
     /** Les deux durées de `TURN_LIMITS`, injectables pour les tests. */
     limites?: LimitesDeConsultation;
+    /**
+     * Escouade (#152) : le registre, où chaque consultation lancée écrit sa ligne quand elle finit.
+     * Absent, rien n'est écrit.
+     */
+    registre?: AuditSink;
   };
 }) {
   const perAnswer = options.perAnswer ?? SUBAGENTS_PER_ANSWER;
@@ -248,7 +269,9 @@ export function createSubagents(options: {
        */
       const decider = async (
         nomme: string,
-      ): Promise<string | { collegue?: Coequipier; delai?: Delai }> => {
+      ): Promise<
+        string | { collegue?: Coequipier; delai?: Delai; chef?: string }
+      > => {
         // Nommer le chef lui-même revient à ne nommer personne : un sous-agent, comme avant.
         const consulte =
           nomme && nomme.toLowerCase() !== parent.botId.toLowerCase()
@@ -268,10 +291,11 @@ export function createSubagents(options: {
         if (consulte === undefined) return {};
         if (!consultation)
           return refuse(refus.horsEquipe(consulte, [], parent.botId));
-        const verdict = verdictDeConsultation(
-          await consultation.equipes.equipe(parent.actorId, parent.botId),
-          consulte,
+        const equipe = await consultation.equipes.equipe(
+          parent.actorId,
+          parent.botId,
         );
+        const verdict = verdictDeConsultation(equipe, consulte);
         if (!verdict.ok) return refuse(verdict.refus);
         const delai = delaiDeConsultation(
           parent.echeance,
@@ -280,7 +304,8 @@ export function createSubagents(options: {
         );
         if (!delai)
           return refuse(refus.tempsInsuffisant(verdict.collegue.name));
-        return { collegue: verdict.collegue, delai };
+        // Escouade (#152) : le nom du collègue qui consulte, que le collègue consulté lira.
+        return { collegue: verdict.collegue, delai, chef: equipe.chef.name };
       };
       return {
         /*
@@ -337,8 +362,11 @@ export function createSubagents(options: {
             if (typeof decide !== "object") started -= 1;
           }
           if (typeof decide === "string") return decide;
-          const { collegue, delai } = decide;
+          const { collegue, delai, chef } = decide;
           const gone = options.deletedConversations;
+          // Escouade (#152) : la durée d'une consultation, au registre, compte depuis son lancement.
+          const maintenant = consultation?.maintenant ?? Date.now;
+          const lancement = maintenant();
 
           const toolCallId =
             execution?.toolCallId ??
@@ -406,6 +434,58 @@ export function createSubagents(options: {
           const enveloppe = (text: string) =>
             collegue ? markUntrusted(text, `${collegue.name}'s answer`) : text;
           /*
+           * Escouade (#152) : la ligne du registre d'une consultation lancée, écrite quand elle finit
+           * (spec 01, §5) : rendue (`agent.consulted`), ou non (`agent.consultation_failed`, avec sa
+           * raison). La tâche n'y est que par sa longueur ; ni la réponse ni un message d'erreur, qui
+           * peuvent porter ce que le spécialiste a lu. Ne lève jamais : une ligne qui ne s'écrit pas
+           * ne change pas ce que reçoit le collègue qui consulte. Rien pour un sous-agent.
+           */
+          const inscrire = async (echec?: {
+            reason: RaisonDeLEchec;
+            tool?: string;
+          }) => {
+            const registre = consultation?.registre;
+            if (!collegue || !registre) return;
+            try {
+              await registre.record({
+                eventType: echec
+                  ? "agent.consultation_failed"
+                  : "agent.consulted",
+                targetType: "agent",
+                targetId: collegue.id,
+                actorUserId: parent.actorId,
+                initiator: parent.initiator,
+                payload: {
+                  // La clé que lit la colonne du collègue IA du registre : celui qui consulte.
+                  bot: parent.botId,
+                  from: parent.botId,
+                  to: collegue.id,
+                  // L'identifiant que portent aussi les actions du spécialiste (son initiateur).
+                  run: parent.runId ?? parent.threadId,
+                  characters: [parsed.data.task, parsed.data.answer].join(
+                    "\n\n",
+                  ).length,
+                  durationMs: Math.max(0, maintenant() - lancement),
+                  steps: stepsIn(messages()),
+                  ...(echec ? { reason: echec.reason } : {}),
+                  ...(echec?.tool ? { tool: echec.tool.slice(0, 120) } : {}),
+                  ...(chaine ? { chaine } : {}),
+                },
+              });
+            } catch (failure) {
+              console.error(
+                JSON.stringify({
+                  type: "consultation-audit-error",
+                  to: collegue.id,
+                  error:
+                    failure instanceof Error
+                      ? failure.message
+                      : String(failure),
+                }),
+              );
+            }
+          };
+          /*
            * Escouade (#82) : le délai d'une consultation compte depuis son lancement (spec 01, §2).
            * Le minuteur du tour, lui, ne part qu'une fois le collègue admis et construit : celui-ci
            * arrête le tour à l'heure dite, et `turnTimeoutMs` reste son filet. Un arrêt par la
@@ -447,11 +527,15 @@ export function createSubagents(options: {
                   userMessage: {
                     id: crypto.randomUUID(),
                     role: "user",
-                    content: framed(
-                      parsed.data.task,
-                      parsed.data.answer,
-                      inherited,
-                    ),
+                    // Escouade (#152) : un collègue consulté lit ses consignes, pas celles d'un sous-agent.
+                    content: collegue
+                      ? messageDeConsultation({
+                          chef: chef ?? parent.botId,
+                          tache: parsed.data.task,
+                          reponse: parsed.data.answer,
+                          herite: inherited,
+                        })
+                      : framed(parsed.data.task, parsed.data.answer, inherited),
                   },
                   initiator: collegue
                     ? consultationInitiator(
@@ -465,6 +549,7 @@ export function createSubagents(options: {
                   ...(signal ? { signal } : {}),
                 }),
             );
+            await inscrire();
             return answer({
               answer: enveloppe(replyText),
               threadId,
@@ -472,18 +557,29 @@ export function createSubagents(options: {
               ...consulte,
             });
           } catch (error) {
-            if (execution?.signal?.aborted) throw error;
+            if (execution?.signal?.aborted) {
+              // Escouade (#152) : arrêtée avec le tour qui consulte.
+              await inscrire({ reason: "stopped" });
+              throw error;
+            }
             // Escouade (#82) : une consultation qui n'aboutit pas, avec les textes de la spec.
             if (collegue && !(error instanceof HeadlessToolSuspension)) {
-              const textes =
+              const raison: RaisonDeLEchec =
                 error instanceof TurnTimedOutError || minuterie?.signal.aborted
-                  ? echecs.delai(collegue.name, delai?.raccourci === true)
+                  ? "timeout"
                   : estUnRefusPourQuota(error)
+                    ? "quota"
+                    : "error";
+              const textes =
+                raison === "timeout"
+                  ? echecs.delai(collegue.name, delai?.raccourci === true)
+                  : raison === "quota"
                     ? echecs.quota(collegue.name)
                     : echecs.autre(
                         collegue.name,
                         error instanceof Error ? error.message : String(error),
                       );
+              await inscrire({ reason: raison });
               return answer({
                 error: textes.modele,
                 threadId,
@@ -527,6 +623,7 @@ export function createSubagents(options: {
                   ? waited.toolName
                   : "unknown";
               const textes = echecs.arretAvantValidation(collegue.name, tool);
+              await inscrire({ reason: "approval_needed", tool });
               return answer({
                 handedBack: {
                   tool,

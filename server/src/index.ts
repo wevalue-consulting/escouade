@@ -2359,6 +2359,8 @@ const subagents = createSubagents({
         ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
         : {}),
     }),
+    // Escouade (#152) : chaque consultation lancée écrit sa ligne au registre quand elle finit.
+    registre: auditSink(bootAuditStore),
   },
 });
 /*

@@ -12,6 +12,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { Message } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import { CHAINE_PROP } from "@openbot/shared/chaine";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
@@ -33,8 +34,10 @@ import {
 import {
   consignesDuChef,
   createEquipes,
+  DESCRIPTION_POUR_CONSULTER,
   echecs,
   lignesDAgents,
+  messageDeConsultation,
   refus,
 } from "../src/agents/equipe";
 import {
@@ -48,7 +51,7 @@ import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { hasReadOutsideContent } from "../src/approvals/outside-content";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import { auditSink, createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { type RegisteredAgent, registeredAgentFromRow } from "../src/copilot";
 import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
@@ -206,11 +209,45 @@ const sectionsOf = (prompt: string) =>
 const sectionOf = (prompt: string, tag: string) =>
   prompt.match(new RegExp(`^<${tag}>\\n([\\s\\S]*?)\\n</${tag}>$`, "m"))?.[1];
 
+/** Escouade (#152) : le message de la personne qu'un tour lit, le dernier. */
+const ditAuModele = (request: ChatCompletionRequest | undefined) =>
+  (request?.messages ?? [])
+    .filter((message) => message.role === "user")
+    .map(text)
+    .at(-1);
+/** Escouade (#152) : la description d'un outil, telle que le modèle la reçoit. */
+const descriptionDe = (
+  request: ChatCompletionRequest | undefined,
+  name: string,
+) =>
+  request?.tools?.find((tool) => tool.function.name === name)?.function
+    .description;
+/** Escouade (#152) : les lignes de consultation qu'un tour du chef a écrites au registre. */
+async function consultationsDu(runId: string) {
+  const lignes = await database
+    .select()
+    .from(auditEvents)
+    .where(
+      and(
+        inArray(auditEvents.eventType, [
+          "agent.consulted",
+          "agent.consultation_failed",
+        ]),
+        eq(auditEvents.actorUserId, personne),
+      ),
+    );
+  return lignes.filter(
+    (ligne) => (ligne.payload as { run?: unknown }).run === runId,
+  );
+}
+
+const REPONSE_ATTENDUE = "Une réponse courte, avec ses sources.";
+
 const consulter = (colleague: string, task: string) => ({
   name: SUBAGENT_TOOL,
   arguments: JSON.stringify({
     task,
-    answer: "Une réponse courte, avec ses sources.",
+    answer: REPONSE_ATTENDUE,
     colleague,
   }),
 });
@@ -356,6 +393,8 @@ const subagents = createSubagents({
       lignes: lignesDAgents(database),
     }),
     limites,
+    // Comme `index.ts` : chaque consultation lancée écrit sa ligne au registre (#152).
+    registre: auditSink(auditStore),
   },
 });
 const consultationScope = createConsultationScope({ catalogue: plugins });
@@ -393,8 +432,11 @@ const resolver = createActorAgentResolver({
     ]),
 });
 
-/** La demande de la personne, dans sa conversation avec le collègue IA. */
-async function ask(said: string, bot = CHEF) {
+/**
+ * La demande de la personne, dans sa conversation avec le collègue IA. Escouade (#152) : `chaine`,
+ * la chaîne que le navigateur ou le relais passe au run.
+ */
+async function ask(said: string, bot = CHEF, chaine?: string) {
   const agent = await resolver.resolveAgentForActor(
     { id: personne, role: "user" },
     bot,
@@ -407,7 +449,10 @@ async function ask(said: string, bot = CHEF) {
   histories.set(thread, messages);
   agent.setMessages(messages);
   const runId = randomUUID();
-  await agent.runAgent({ runId });
+  await agent.runAgent({
+    runId,
+    ...(chaine ? { forwardedProps: { [CHAINE_PROP]: chaine } } : {}),
+  });
   return { agent, runId, thread };
 }
 
@@ -762,8 +807,11 @@ describe("un chef d'équipe consulte son équipe", () => {
       return { content: "Personne." };
     };
 
+    const chaine = randomUUID();
     const { agent, runId } = await ask(
       "Préparez-moi un point sur la rénovation de l'école.",
+      CHEF,
+      chaine,
     );
 
     // Les trois en même temps.
@@ -837,6 +885,58 @@ describe("un chef d'équipe consulte son équipe", () => {
     expect(toutCeQuiEstEnvoye(premier)).toEqual(
       expect.arrayContaining([...RUNTIME_STATE_TOOLS]),
     );
+
+    /*
+     * Escouade (#152) : le chef lit la description de `run_subagent` d'un collègue qui consulte ; le
+     * spécialiste, ses consignes en français, avec le nom du chef, à la place du cadrage d'un
+     * sous-agent.
+     */
+    expect(descriptionDe(premier, SUBAGENT_TOOL)).toBe(
+      DESCRIPTION_POUR_CONSULTER,
+    );
+    expect(ditAuModele(subventions)).toBe(
+      messageDeConsultation({
+        chef: NOMS[CHEF] ?? "",
+        tache: "Quels dispositifs pour rénover l'école ?",
+        reponse: REPONSE_ATTENDUE,
+        herite: false,
+      }),
+    );
+
+    /*
+     * Escouade (#152) : chaque consultation lancée a sa ligne au registre, sur la personne, avec le
+     * collègue qui consulte et le spécialiste, dans la chaîne de la demande, sans la tâche.
+     */
+    const consultations = await consultationsDu(runId);
+    expect(
+      consultations.map((ligne) => [ligne.eventType, ligne.targetId]).sort(),
+    ).toEqual(
+      [COURRIER, SUBVENTIONS, VEILLE]
+        .map((id) => ["agent.consulted", id])
+        .sort(),
+    );
+    for (const ligne of consultations) {
+      expect(ligne).toMatchObject({
+        targetType: "agent",
+        initiatorKind: "person",
+        payload: {
+          bot: CHEF,
+          from: CHEF,
+          to: ligne.targetId,
+          run: runId,
+          characters: expect.any(Number),
+          durationMs: expect.any(Number),
+          steps: expect.any(Number),
+        },
+      });
+      expect(JSON.stringify(ligne.payload)).not.toContain("préfecture");
+    }
+    const chaines = new Set(
+      consultations.map(
+        (ligne) => (ligne.payload as { chaine?: unknown }).chaine,
+      ),
+    );
+    expect([...chaines]).toEqual([chaine]);
 
     // Sa lecture est partie, et le registre dit qu'elle vient d'une consultation de ce tour du chef.
     expect(vendorCalls.map((call) => call.tool)).toEqual([SEARCH]);
@@ -930,6 +1030,92 @@ describe("un chef d'équipe consulte son équipe", () => {
     } finally {
       lacher();
     }
+  }, 30_000);
+
+  /*
+   * Escouade (#152) : la consigne 4 (reconsulter une fois). Le modèle est scripté : ce test tient le
+   * chemin (une deuxième consultation du même collègue, dans le même tour, qui ne voit que sa tâche),
+   * pas le jugement du modèle, mesuré dans #138.
+   */
+  test("deux réponses qui se contredisent : le chef reconsulte l'un des deux une fois, la contradiction dans la tâche", async () => {
+    const PREMIERE =
+      "La DETR finance 30 % des travaux (source : Notion, DETR 2027).";
+    const CONTRAIRE =
+      "Un décret du 2 décembre porte la DETR à 40 % des travaux.";
+    const RECONSULTE = `Tu as répondu : « ${PREMIERE} ». Veille dit : « ${CONTRAIRE} ». Lequel vaut pour 2027 ? Cite le texte.`;
+    script = (request) => {
+      const qui = quiDemande(request);
+      const resultats = toolResults(request);
+      if (qui === CHEF) {
+        if (resultats.length === 0)
+          return {
+            toolCalls: [
+              consulter(SUBVENTIONS, "Quel taux de DETR pour l'école ?"),
+              consulter(
+                VEILLE,
+                "Un texte récent change-t-il le taux de la DETR ?",
+              ),
+            ],
+          };
+        if (resultats.length === 2)
+          return { toolCalls: [consulter(SUBVENTIONS, RECONSULTE)] };
+        return {
+          content:
+            "Le taux reste à trancher : Subventions dit 30 %, Veille 40 % selon un décret du 2 décembre.",
+        };
+      }
+      if (qui === SUBVENTIONS)
+        return {
+          content: ditAuModele(request)?.includes("Tu as répondu")
+            ? "Je n'ai pas le décret dans Notion : je ne peux pas trancher."
+            : PREMIERE,
+        };
+      if (qui === VEILLE) return { content: CONTRAIRE };
+      return { content: "Personne." };
+    };
+
+    const { runId } = await ask("Quel taux de DETR pour l'école ?");
+
+    // La consigne est dans la section que le chef lit.
+    const [premier, second, troisieme] = requestsOf(CHEF);
+    expect(
+      sectionOf(systemOf(premier as ChatCompletionRequest), "consultation"),
+    ).toContain("reconsulte ce collègue une\n   fois.");
+    // Les deux réponses qui se contredisent, puis la réponse à la reconsultation, dans le même tour.
+    expect(
+      resultsIn(second)
+        .map((result) => result.colleague?.id)
+        .sort(),
+    ).toEqual([SUBVENTIONS, VEILLE].sort());
+    expect(resultsIn(troisieme)).toHaveLength(3);
+    const reprise = resultsIn(troisieme).at(-1);
+    expect(reprise).toMatchObject({
+      colleague: { id: SUBVENTIONS },
+      answer: expect.stringContaining("je ne peux pas trancher"),
+    });
+
+    // Subventions consulté deux fois ; la seconde, il ne voit que sa tâche, où est la contradiction.
+    const parSubventions = requestsOf(SUBVENTIONS);
+    expect(parSubventions).toHaveLength(2);
+    const reconsultation = parSubventions[1];
+    expect(ditAuModele(reconsultation)).toBe(
+      messageDeConsultation({
+        chef: NOMS[CHEF] ?? "",
+        tache: RECONSULTE,
+        reponse: REPONSE_ATTENDUE,
+        herite: true,
+      }),
+    );
+    expect(
+      reconsultation?.messages.filter(
+        (message) => message.role === "user" || message.role === "assistant",
+      ),
+    ).toHaveLength(1);
+
+    // Trois consultations au registre : deux sur Subventions, une sur Veille, sous le plafond de cinq.
+    expect(
+      (await consultationsDu(runId)).map((ligne) => ligne.targetId).sort(),
+    ).toEqual([SUBVENTIONS, SUBVENTIONS, VEILLE].sort());
   }, 30_000);
 });
 
