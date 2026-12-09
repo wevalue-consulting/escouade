@@ -111,8 +111,13 @@ export function createSeatTurns(
 ): SeatTurns {
   const pollMs = options.pollMs ?? POLL_MS;
   const maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
-  // Combien de tours ce processus tient dans Postgres, pour le dire au journal si la connexion tombe.
-  let turnsHeld = 0;
+  /*
+   * Les sièges dont ce processus tient le tour dans Postgres, pour dire au journal combien si la
+   * connexion tombe. Avec, pour chacun, combien de fois la session a pris son verrou : un appel qui
+   * tient déjà le siège le reprend (la session le compte, et le rend autant de fois), mais c'est
+   * toujours un seul tour (revue de la PR 840).
+   */
+  const seatsHeld = new Map<string, number>();
   let closing = false;
   const connection = postgres(databaseUrl, {
     max: 1,
@@ -137,7 +142,7 @@ export function createSeatTurns(
         JSON.stringify({
           type: "computer-seat-turn-connection-closed",
           note: "The connection that holds the computer seat turns closed; Postgres released its locks, and the next turn opens a new one.",
-          turnsHeld,
+          turnsHeld: seatsHeld.size,
         }),
       );
     },
@@ -152,7 +157,7 @@ export function createSeatTurns(
         select pg_try_advisory_lock(hashtextextended(${key(seat)}, 0)) as held
       `;
       if (row?.held) {
-        turnsHeld += 1;
+        seatsHeld.set(seat, (seatsHeld.get(seat) ?? 0) + 1);
         return;
       }
       if (Date.now() >= deadline) throw new ComputerUnavailableError(SEAT_BUSY);
@@ -165,7 +170,9 @@ export function createSeatTurns(
    * rendu le verrou avec elle, et il n'y a plus rien à rendre.
    */
   async function release(seat: string): Promise<void> {
-    turnsHeld -= 1;
+    const left = (seatsHeld.get(seat) ?? 1) - 1;
+    if (left > 0) seatsHeld.set(seat, left);
+    else seatsHeld.delete(seat);
     try {
       await connection`select pg_advisory_unlock(hashtextextended(${key(seat)}, 0))`;
     } catch (error) {

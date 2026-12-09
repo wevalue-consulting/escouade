@@ -642,7 +642,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Vérifié par `server/tests/repere-secret-faux-positifs.test.ts`,
     `server/tests/ordinateur-secret-adresse-commande.test.ts` et
     `server/tests/ordinateur-personne-commande-secret.test.ts` ; banc
-    `server/scripts/mutants-vigilance.ts`, mutants 416 à 465.
+    `server/scripts/mutants-vigilance.ts`, mutants 427 à 476.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
       `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un
@@ -955,13 +955,38 @@ la file du processus suffit, et le verrou par siège prépare plusieurs réplica
 transaction ni connexion du pool n'est tenue pendant l'action, qui attend l'ordinateur et écrit
 ses lignes du registre. Une action qui attend une carte rend son tour dès que la carte est
 ouverte ; un autre siège, un clic, un défilement, une commande ou un fichier n'attendent pas, et
-Arrêter interrompt l'attente. Dans un processus, l'attente n'a pas d'autre borne que celles de
-l'action qui la précède (45 s pour l'action, deux minutes pour démarrer l'ordinateur). Un réplica
+Arrêter interrompt l'attente. Dans un processus, l'attente n'a pas d'autre borne que celles des
+actions qui la précèdent dans la file, qui s'additionnent : 45 s pour chaque action, et deux
+minutes pour démarrer l'ordinateur. Un réplica
 qui meurt rend ses tours avec sa connexion ; un tour gardé plus de trois minutes par un autre
 réplica fait refuser l'action, sans la faire (`SEAT_BUSY`). Une action refusée ainsi, ou arrêtée
 en attendant son tour, n'a été ni jugée ni tentée : elle n'écrit aucune ligne au registre, et le
-collègue IA lit le refus. Une frappe en échec rend son tour sans noter le focus : une touche lancée
-ensemble se juge alors sur la marque d'avant (#841).
+collègue IA lit le refus.
+
+Une frappe ou une touche par ref en échec perd le focus du siège (#841, revue de la PR 840). En
+échec, elle ne note rien, et pourtant elle a pu atteindre l'ordinateur : après le délai de 45 s,
+une connexion coupée ou Arrêter, le `fill` a pu être fait et le focus mis dans le champ (Playwright
+met aussi l'élément d'une touche par ref au focus avant d'appuyer). La note elle-même échoue quand
+la base ne répond pas, alors que le texte est tapé. Entrée lancée dans le même tour se jugeait sur
+la marque d'avant, sans carte si elle ne demandait rien, et l'ordinateur la pressait dans la
+zone « Message » remplie. Noter le champ malgré l'échec ne suffirait pas : dans « Objet », qui ne se
+juge pas au focus, la touche partirait sans vérification, alors que l'ordinateur n'a peut-être
+rien rempli et que la marque d'avant (« Message ») l'aurait fait vérifier. Le focus du siège est
+donc perdu, quelle que soit l'erreur, avant que l'action rende son tour (`focusLost`,
+`computer/gateway.ts`). Tant qu'il l'est, une touche sans ref qui presserait l'élément au focus
+(Entrée, Espace, `\n`, `\r`, avec ou sans touche tenue) est refusée sans être faite, ni jugée sur la
+marque d'avant : 409 `stale` sur la route directe, et le collègue IA lit qu'il doit reprendre un
+instantané, ou passer la ref de l'élément (`FOCUS_UNKNOWN`). Sa ligne au registre dit l'échec, sans
+élément. Le focus redevient connu avec un instantané demandé après la perte, que l'ordinateur prend
+après l'action en échec puisqu'il les fait dans l'ordre d'arrivée, ou avec une frappe ou une touche
+par ref notée après elle ; un instantané demandé avant, même rendu après, a pu être pris avant le
+`fill`, et ne compte pas. Les autres touches sans ref (une lettre, Tab), les touches par ref et les
+autres sièges ne changent pas, et un clic en échec ne perd pas le focus, comme un clic fait ne le
+note pas. Une frappe dont la note échoue rend tout de même son résultat, puisqu'elle a eu lieu :
+une erreur ferait recommencer au collègue IA une frappe faite, deux fois un envoi avec Entrée. Le
+serveur écrit alors `computer-focus-note-failed` dans son journal. Cette perte est gardée dans le
+processus, comme la file des tours : les appels d'un même tour arrivent au processus qui le fait
+tourner, et elle doit tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
 
 Juste après une frappe par ref, l'élément qui a le focus est connu quel que soit l'ordinateur
 (#834) : la passerelle le note elle-même. Un ordinateur d'avant #815, pourtant, ne vérifie pas le
@@ -1267,10 +1292,13 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   est le focus. De même juste après une touche par ref, si la page déplace le focus un peu après
   que l'ordinateur l'a vérifié. Après une touche par ref qui a déplacé le focus (Tab, une flèche
   dans un groupe de boutons radio), la marque reste où elle était : Entrée sans ref se juge sur
-  elle, et part sans vérification si elle ne demande rien. Une frappe en échec (délai dépassé,
-  connexion coupée, base qui ne répond pas) ne note pas le champ tapé, même si l'ordinateur l'a
-  rempli : une touche sans ref lancée avec elle se juge sur la marque d'avant (#841, revue de la
-  PR 840). Une règle d'action sur
+  elle, et part sans vérification si elle ne demande rien. Une frappe ou une touche par ref en
+  échec (délai dépassé, connexion coupée, Arrêter, base qui ne répond pas) perd le focus du siège
+  (#841, revue de la PR 840) : Entrée ou Espace sans ref est refusée jusqu'au prochain instantané
+  ou à une frappe notée, plutôt que jugée sur la marque d'avant. Cette perte est gardée dans le
+  processus du serveur, comme la file des tours : un redémarrage du serveur l'oublie, et un autre
+  réplica ne la verrait pas (#13) ; la touche se jugerait alors sur la marque d'avant. Une règle
+  d'action sur
   l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
   n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
