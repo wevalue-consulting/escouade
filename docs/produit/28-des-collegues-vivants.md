@@ -10,10 +10,15 @@ mainteneur : animer les têtes des collègues IA de la barre de gauche, « un pe
 code sont relevés sur `main` au commit `0247fab4`. Les numéros de ligne renvoient à ce commit.
 
 Révision du 9 décembre 2026 ([#865](https://github.com/wevalue-consulting/escouade/issues/865)),
-décision de Yacine le même jour : les têtes bougent d'elles-mêmes quand leur collègue IA travaille,
-réfléchit ou attend une validation, **pas au repos**. La vie au repos de la première version est
-écartée. La décision de la spec 07, « au repos, rien ne bouge », tient : la partie 2 n'attend plus
-l'accord de Félix.
+décision de Yacine le même jour : les têtes bougent d'elles-mêmes quand leur collègue IA travaille
+ou attend une validation, **pas au repos**. La vie au repos de la première version est écartée. La
+décision de Félix dans la spec 07, « au repos, rien ne bouge », tient. La partie 2 nuance en revanche
+l'arbitrage du pilotage après la revue de la PR 545 (`07-visuels.md:273-274`), qui ne laissait
+bouger pendant le travail que la tête de l'en-tête : des rappels espacés, une tête à la fois, pas une
+boucle. La session de pilotage peut le revoir.
+
+Dans la barre de gauche, une tête n'est jamais « réfléchit » : la ligne ne passe pas ce signal à
+`useColleagueState` (`colleague-row.tsx:79-82`), et une tête qui travaille y est « au travail ».
 
 Palier : C, ce que les agents et les Valuers voient chaque jour (proposé). Étape : v1 (proposée),
 pour les deux parties. Lot : hors lot.
@@ -26,11 +31,11 @@ Mots de cette spec :
 - **Pose** : où regardent les yeux selon l'état (repos, réfléchit, au travail, attend, a fini).
   Une position, pas un mouvement : elle reste sous « mouvement réduit ».
 - **Geste** : un mouvement court qui ne change ni la pose ni le marqueur, et revient à la pose :
-  un clin, un coup d'œil, un tour de tête, un hochement. Moins de 1,5 s.
+  un clin, un tour de tête, un hochement, un rappel (§8). Moins de 1,5 s.
 - **Réaction** : un geste, ou deux à la suite, déclenché par quelque chose qui arrive (la personne
   survole une ligne, un message arrive, l'état change). Moins de 2,5 s.
 - **Rappel** : un geste qui vient de lui-même, sans rien qui arrive, joué par une tête dont le
-  collègue IA travaille, réfléchit ou attend une validation. Jamais au repos.
+  collègue IA travaille ou attend une validation. Jamais au repos.
 - **Métronome** : l'unique minuteur de la barre de gauche qui décide quelle tête fait un rappel, et
   quand.
 
@@ -65,7 +70,7 @@ Objectifs :
 
 - Les têtes de la barre de gauche réagissent à ce qui arrive : la personne qui survole ou atteint
   une ligne au clavier, un message qui arrive, un état qui change, le retour sur l'onglet (partie 1).
-- Un collègue IA qui travaille longtemps, réfléchit ou attend une validation le rappelle par un
+- Un collègue IA qui travaille longtemps ou attend une validation le rappelle par un
   geste de temps en temps, au lieu de rester figé après 5 s, sans que deux têtes bougent ensemble
   (partie 2).
 - Le tour de tête « en 3D » du site, en mieux : parallaxe des yeux, corps qui se resserre, reflet
@@ -77,7 +82,7 @@ Non-objectifs :
 
 - Faire bouger d'elle-même une tête au repos : elle ne réagit qu'à ce qui arrive (partie 1).
 - Animer les têtes ailleurs que dans la barre de gauche : la conversation, les listes, le profil
-  gardent leur comportement (§8).
+  gardent leur comportement (§13).
 - De nouvelles poses ou de nouveaux états. Un geste ne dit rien : l'état reste dit par la pose, le
   marqueur et le texte alternatif.
 - Un vrai rendu 3D (WebGL, `perspective` CSS) : voir « Autres voies écartées ».
@@ -126,8 +131,8 @@ Non-objectifs :
 ## Ce qu'on ajoute
 
 Deux parties, livrables séparément. Dans la partie 1, chaque réaction dure moins de 5 s et suit
-quelque chose qui arrive. Dans la partie 2, les têtes au travail, qui réfléchissent ou qui attendent
-font des rappels d'elles-mêmes ; les têtes au repos ne bougent pas.
+quelque chose qui arrive. Dans la partie 2, les têtes au travail ou qui attendent font des rappels
+d'elles-mêmes ; les têtes au repos ne bougent pas.
 
 ### Partie 1 · Des têtes qui réagissent
 
@@ -264,17 +269,15 @@ Un seul minuteur pour toute la barre de gauche, pas un par tête : deux têtes n
 ensemble, et le coût ne croît pas avec le nombre de lignes.
 
 - Il ne tourne que si au moins une tête à l'écran (un `IntersectionObserver` sur les lignes) est au
-  travail, réfléchit ou attend une validation. Quand aucun collègue IA ne travaille, rien ne bouge et
-  aucun minuteur ne tourne.
+  travail ou attend une validation (§9).
 - Toutes les 4 à 9 secondes (tirage uniforme), il choisit une tête parmi celles qui sont à l'écran,
-  dans l'un de ces trois états, et dont le dernier rappel est assez ancien ; jamais la même deux fois
+  dans l'un de ces deux états, et dont le dernier rappel est assez ancien ; jamais la même deux fois
   de suite quand il y en a plusieurs. Si aucune n'est due, il attend le tour suivant.
 - Il lui fait faire le rappel de son état :
 
   | État | Rappel | Au plus |
   |---|---|---|
   | au travail | un balayage : les yeux vont d'un côté puis de l'autre et reviennent, le corps bat deux fois la mesure (1,2 s) | une fois toutes les 20 s par tête |
-  | réfléchit | une respiration courte : le corps gonfle à 1,05 et revient, les yeux glissent et reviennent (1,2 s) | une fois toutes les 20 s par tête |
   | attend une validation | un sautillement (le sursaut de `colleague-hop`, une fois, 0,9 s), sans toucher au marqueur : le « ! » ne bat qu'au changement d'état | une fois toutes les 30 s par tête |
 
   Une tête au repos ou qui a fini n'a pas de rappel. « A fini » dure 30 s et s'est déjà dit par son
@@ -290,7 +293,8 @@ ensemble, et le coût ne croît pas avec le nombre de lignes.
 
 #### 9. Quand le métronome s'arrête
 
-- Quand aucune tête à l'écran n'est au travail, ne réfléchit ni n'attend.
+- Quand aucune tête à l'écran n'est au travail ni n'attend : rien ne bouge, aucun minuteur ne
+  tourne.
 - Sous `prefers-reduced-motion: reduce` : il ne démarre pas.
 - Quand la personne a figé les têtes (§10).
 - Quand l'onglet est caché (`document.hidden`) ou que la barre de gauche est repliée ou fermée (sur
@@ -325,9 +329,9 @@ avant la PR.
 
 #### 11. Les groupes
 
-Les têtes d'une ligne de groupe n'ont pas de rappel. Leur état se dit par un marqueur commun, pas par
-chaque tête (`avatar.tsx`), et à 19 pixels (`ORB_PAIR`, `avatar.tsx:104`) un balayage ne se lit pas.
-Elles gardent la partie 1.
+Les lignes de groupe ne changent pas : ni réaction de la partie 1, ni rappel. Leur état se dit par un
+marqueur commun, pas par chaque tête (`avatar.tsx`), et à 19 pixels (`ORB_PAIR`, `avatar.tsx:104`)
+un geste ne se lit pas. Le survol d'une ligne de groupe ne fait regarder personne (§2).
 
 #### 12. Le défaut
 
@@ -388,7 +392,7 @@ est à portée de main.
 | Un auditeur RGAA juge le bouton insuffisant. | Le bouton est visible, nommé, au clavier, à côté du contenu qui bouge (critère 13.8). Les réactions de la partie 1 restent sous 5 s et suivent ce qui arrive. |
 | Le coût : batterie, image saccadée sur un poste lent. | Un minuteur, des animations au compositeur (`transform`, `opacity`), les lignes hors de l'écran ignorées, l'arrêt onglet caché. Mesure : profil Chrome d'une barre de 40 lignes pendant 2 minutes, aucune tâche longue (plus de 50 ms) due aux têtes. |
 | Deux onglets côte à côte bougent en même temps. | Accepté : le tirage est propre à chaque onglet, rien ne les accorde, et deux gestes ensemble ne disent rien de faux. |
-| Un clin lu comme un clignotement dangereux (WCAG 2.3.1). | Un clin couvre une très petite surface, une fois : loin des trois éclairs par seconde. Le double clin dure 600 ms. |
+| Un clin lu comme un clignotement dangereux (WCAG 2.3.1). | Un clin couvre une très petite surface, une fois : loin des trois éclairs par seconde. |
 | `:has()` et les lignes qui ne sont pas sœurs (§2). | Vérifié dans la PR de la partie 1 ; sinon, la classe se pose sur l'enveloppe qui l'est. |
 
 ## Questions ouvertes
@@ -418,10 +422,11 @@ Partie 1 :
 Partie 2 :
 
 - Une tête au repos ou qui a fini ne fait aucun rappel, et le métronome ne tourne pas quand aucune
-  tête à l'écran n'est au travail, ne réfléchit ni n'attend.
-- Le métronome choisit une tête toutes les 4 à 9 s, jamais deux têtes ensemble, jamais la même deux
-  fois de suite quand il y en a plusieurs : testé sur sa fonction pure.
-- Une tête au travail ou qui réfléchit rappelle son état au plus une fois toutes les 20 s, une tête
+  tête à l'écran n'est au travail ni n'attend.
+- Le métronome passe toutes les 4 à 9 s ; à chaque passage, il fait jouer au plus une tête parmi
+  celles qui sont dues, jamais deux têtes ensemble, jamais la même deux fois de suite quand il y en a
+  plusieurs : testé sur sa fonction pure.
+- Une tête au travail rappelle son état au plus une fois toutes les 20 s, une tête
   qui attend au plus une fois toutes les 30 s, et aucun rappel ne touche au marqueur.
 - Le métronome s'arrête onglet caché, barre fermée, têtes figées, après dix minutes sans geste de la
   personne, et ne démarre pas sous « mouvement réduit » : un test par cas.
@@ -436,5 +441,5 @@ Partie 2 :
    la ligne survolée, message qui arrive, « a fini », vague d'arrivée et de retour, tour de tête et
    reflet, bibliothèque de gestes). Palier C, v1. Ne dépend de rien.
 2. **Têtes vivantes, partie 2 : elles bougent quand elles travaillent** (métronome, rappels du
-   travail, de la réflexion et de l'attente, arrêts, bouton et préférence `faceMotion`). Palier C, v1.
+   travail et de l'attente, arrêts, bouton et préférence `faceMotion`). Palier C, v1.
    Ne dépend que de la bibliothèque de gestes de l'issue 1.
