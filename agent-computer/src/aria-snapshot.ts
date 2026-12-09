@@ -93,6 +93,15 @@ export type SnapshotElement = {
    * (`choosesSendTime`, server/src/approvals/policy.ts) ; le serveur ne le montre pas au collègue IA.
    */
   within?: string;
+  /**
+   * Escouade (#815) : présent, et vrai, sur l'élément qui a le focus, que Playwright marque `[active]`
+   * (l'élément actif de son document, quand ce document a le focus). Pour la porte des validations du
+   * serveur : une touche Entrée ou Espace sans ref presse cet élément, et se juge comme un clic sur
+   * lui quand c'est un bouton, un lien ou une entrée de menu. Le serveur ne le montre pas au collègue
+   * IA, et l'ordinateur vérifie qu'il a toujours le focus avant de presser la touche
+   * (`focused-key.ts`).
+   */
+  focused?: true;
 };
 
 /**
@@ -270,6 +279,9 @@ function toElement(
   }
 
   if (within) element.within = cutAtCodeUnits(within, 200);
+
+  // Escouade (#815) : l'élément qui a le focus, pour une touche sans ref.
+  if (descriptor.flags.has("active")) element.focused = true;
 
   // A native `<select>`: its value in the YAML is the list of its options, not text. The option marked
   // `[selected]` is what the field shows, which is the value a person reads off it.

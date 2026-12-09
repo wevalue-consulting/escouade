@@ -550,3 +550,62 @@ describe("the dialog or menu an element is in (#801)", () => {
     expect(elements[0]?.within).toBe("x".repeat(200));
   });
 });
+
+/**
+ * Escouade (#815) : l'élément qui a le focus (`focused`), que Playwright marque `[active]`, pour que la
+ * porte des validations du serveur juge une touche Entrée ou Espace sans ref comme un clic sur lui.
+ * Écrit comme `ariaSnapshot({ mode: "ai" })` écrit l'élément actif : `[active]` avant la ref.
+ */
+describe("the element that has focus (#815)", () => {
+  const FOCUSED = `- generic [ref=e1]:
+  - dialog "Nouveau message" [ref=e2]:
+    - textbox "Corps du message" [ref=e3]
+    - button "Envoyer" [active] [ref=e4] [cursor=pointer]
+    - button "Supprimer le brouillon" [ref=e5] [cursor=pointer]`;
+
+  test("the active element carries it, and no other", () => {
+    const { elements } = parseAriaSnapshot(FOCUSED);
+    expect(elements.find((element) => element.ref === "e4")).toEqual({
+      ref: "e4",
+      role: "button",
+      name: "Envoyer",
+      within: "Nouveau message",
+      focused: true,
+    });
+    expect(
+      elements
+        .filter((element) => element.focused)
+        .map((element) => element.ref),
+    ).toEqual(["e4"]);
+    for (const ref of ["e3", "e5"])
+      expect(
+        elements.find((element) => element.ref === ref),
+      ).not.toHaveProperty("focused");
+  });
+
+  test("in the captured output too: the ticked radio and a filled field", () => {
+    expect(
+      parseAriaSnapshot(CAPTURED).elements.find(
+        (element) => element.name === "Medium",
+      )?.focused,
+    ).toBe(true);
+    expect(
+      parseAriaSnapshot(
+        '- textbox "Notes" [active] [ref=e7]:\n  - /placeholder: Why it fits\n  - text: Strong fit',
+      ).elements[0],
+    ).toMatchObject({ name: "Notes", value: "Strong fit", focused: true });
+  });
+
+  test("focus on the page itself, or on nothing listed, marks no element", () => {
+    // The body has focus when nothing else does: Playwright marks its `generic`, which is not listed.
+    for (const yaml of [
+      DROPDOWNS,
+      `- generic [ref=e1]:\n  - button "OK" [ref=e2]`,
+    ])
+      expect(
+        parseAriaSnapshot(yaml).elements.some(
+          (element) => "focused" in element,
+        ),
+      ).toBe(false);
+  });
+});

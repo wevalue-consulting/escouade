@@ -153,6 +153,14 @@ export type SnapshotElement = {
    * collègue IA (`snapshot` dans ./gateway.ts). Absent d'un ordinateur d'avant #801.
    */
   within?: string;
+  /**
+   * Escouade (#815) : présent, et vrai, sur l'élément qui a le focus quand l'instantané est pris (la
+   * marque `[active]` de Playwright). Pour la porte des validations : une touche Entrée ou Espace
+   * sans ref presse cet élément, et se juge comme un clic sur lui quand c'est un bouton, un lien ou
+   * une entrée de menu (`govern` dans ./gateway.ts). Gardé avec l'instantané, il n'est pas montré au
+   * collègue IA. Absent d'un ordinateur d'avant #815.
+   */
+  focused?: true;
 };
 
 export type SnapshotResult = {

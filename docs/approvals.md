@@ -265,6 +265,15 @@ Trois règles valent pour la carte d'un envoi reconnu :
       porte retire, se lisaient comme le bouton anglais « Invite » et demandaient comme un partage :
       ce participe se lit maintenant sur le libellé tel que la page le donne, et reste un clic
       ordinaire, comme « Invited ».
+  - **Entrée ou Espace sur un bouton d'envoi, de même** (#815, relevé par la revue de la PR 814). La
+    porte ne lisait le libellé d'un bouton que pour un clic. Quand le collègue IA appuyait sur Entrée
+    ou sur Espace alors que « Envoyer », « Programmer l'envoi » ou l'heure de son menu avait le
+    focus, la page activait ce bouton, et l'envoi partait sans sa carte : aucune avec le réglage par
+    défaut, la carte générique de la vigilance renforcée avec le profil souverain, et sans le refus
+    d'un secret masqué. Une telle touche se juge maintenant comme un clic sur ce bouton (voir « Une
+    touche sur un bouton, comme un clic » dans « Ce qui demande ») : un envoi reconnu, refusé avant
+    la carte si l'appel du modèle cache un secret ou si la carte ne le montrait pas en entier, et
+    montré en entier sinon.
   - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
     commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
     porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
@@ -635,6 +644,44 @@ la casse, les accents, les espaces insécables, l'apostrophe typographique et le
 invisibles n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible
 (`aria-label`).
 
+**Une touche sur un bouton, comme un clic** (#815, relevé par la revue de la PR 814). Entrée ou
+Espace sur un bouton, un lien ou une entrée de menu l'active comme un clic, avec ou sans Maj, Ctrl
+ou Cmd tenue, `NumpadEnter` compris. La porte juge donc une telle touche (`computer_key`) comme un
+clic sur cet élément, pour toutes les catégories du tableau : même catégorie, même carte, à son
+libellé (`pressedLikeAClick`, `policy.ts`). Un envoi, un envoi programmé et le choix de son heure,
+une suppression, un paiement, un identifiant (confié à la personne) ou un réglage de sécurité
+demandent comme par un clic, et ce qui reste un clic ordinaire (« Messages envoyés », « Invité »)
+reste une touche ordinaire. Une touche qui n'active rien (Tab, Échap, une flèche, une lettre), ou
+Entrée sur un champ, un onglet, une case ou une option, ne se juge pas comme un clic. L'élément est :
+
+- celui de la ref que la touche cite : l'ordinateur le met au focus avant d'appuyer ;
+- sans ref, celui qui a le focus. L'ordinateur relève, dans l'instantané de la page, l'élément qui
+  a le focus quand l'instantané est pris (`focused`, la marque `[active]` de Playwright,
+  `agent-computer/src/aria-snapshot.ts`) ; le serveur le garde avec l'instantané et ne le montre pas
+  au collègue IA, qui lit la page comme avant. Une touche sans ref se juge sur cet élément quand
+  c'est un bouton, un lien ou une entrée de menu qui change ce que la porte décide, une catégorie
+  que la touche seule n'a pas (`govern`, `computer/gateway.ts`) : la carte le nomme dans sa cible,
+  et l'ordinateur reçoit avec la touche l'élément jugé et son instantané. Il ne la presse que si
+  cet élément a toujours le focus (`agent-computer/src/focused-key.ts`) ; si le focus a bougé
+  depuis l'instantané (Tab, une frappe dans un autre champ, la page elle-même), il la refuse comme
+  une ref périmée, et le collègue IA reprend un instantané. La touche ne presse jamais un autre
+  élément que celui de la carte.
+
+Quand l'élément qui a le focus n'est pas connu, la règle des frappes reste celle d'avant : la touche
+se juge sans élément (Ctrl+Entrée ou Cmd+Entrée envoie, Entrée seule ne demande pas). C'est le cas
+avec un ordinateur d'avant #815, qui ne relève pas le focus ; d'un instantané où il est hors des
+éléments listés (la page elle-même, un texte), ou qui en marque deux ; et d'un instantané pris par
+une exécution précédente de l'ordinateur. De même quand l'élément qui avait le focus ne donne pas
+de catégorie (« Gras », un champ), ou la même que la touche seule (Ctrl+Entrée, déjà un envoi, sur
+« Envoyer ») : la touche part comme avant, sans vérification du focus, qui refuserait sinon une
+touche après une frappe dans un autre champ. Voir « Ce qui n'est pas reconnu ».
+
+Contreparties, une carte de plus : Espace sur un lien, qui ne le suit pas dans un navigateur, se
+juge comme un clic ; Entrée sur un lien qui a une adresse se juge sur son libellé, alors qu'un clic
+l'ouvre comme une adresse tapée, une lecture ; Entrée sur un bouton nommé comme une zone de message
+(« Message », « Chat ») demande comme un envoi, comme avant (`pressesSend`), alors qu'un clic sur lui
+ne demande pas.
+
 **Au-delà du bouton, en français aussi** (#798). Pour un paiement, un identifiant ou un réglage de
 sécurité, la porte lit les mots de l'action sous la même forme (`asLabel`, `policy.ts`) : le libellé
 du bouton, le nom du champ où le collègue IA tape (« Numéro de carte », « Cryptogramme visuel »,
@@ -903,6 +950,13 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
 - **Un bouton sans libellé**, comme une icône sans nom accessible.
 - **D'autres raccourcis d'envoi**, comme Entrée dans une zone dont le libellé ne dit pas qu'elle sert à
   écrire un message, ou un raccourci propre à une messagerie.
+- **Une touche sans ref quand l'élément qui a le focus n'est pas connu** (#815) : avec un ordinateur
+  d'avant #815, un instantané qui ne marque aucun élément au focus, ou quand le focus a bougé
+  depuis l'instantané alors que l'élément qu'il marquait ne donnait pas de catégorie (le collègue IA
+  passe de « Gras » à « Envoyer » avec Tab, sans reprendre d'instantané, puis appuie sur Entrée).
+  La porte n'y voit que la touche, comme avant. Une touche sans ref sur un champ qui a le focus se
+  juge aussi sans élément : Entrée dans la zone « Message » n'est un envoi que si la touche cite sa
+  ref, ou par Ctrl+Entrée. Seul un bouton, un lien ou une entrée de menu se lit au focus.
 - **Un bouton au libellé différent**, comme Confirmer ou Terminé seul, ou un symbole devant le verbe
   (« ➤ Envoyer », « 🗑 Supprimer »). Le nom du dialogue où il se trouve ne se lit que pour le choix
   de l'heure d'un envoi programmé (#801) : « Confirmer » dans un dialogue « Supprimer le compte »
