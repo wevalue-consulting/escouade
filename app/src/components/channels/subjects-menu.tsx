@@ -76,9 +76,10 @@ export function SubjectHeaderActions({
 
 /**
  * Ce que la liste écrit d'un sujet : son nom, ses premiers mots, ou qu'il n'a encore aucun message.
- * Pas « Nouveau sujet », le mot du bouton qui en ouvre un.
+ * Pas « Nouveau sujet », le mot du bouton qui en ouvre un. Escouade (#509) : la séparation d'un
+ * sujet dans la conversation d'un seul tenant l'écrit de même.
  */
-function subjectTitle(subject: ChannelSummary): string {
+export function subjectTitle(subject: ChannelSummary): string {
   return (
     subject.summary?.trim() ||
     untitledLine(subject) ||

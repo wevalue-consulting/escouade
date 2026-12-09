@@ -911,8 +911,10 @@ export function StepIcon({
  *
  * The first is drawn on top. Drawn the other way, each circle's ring cuts into the icon before it,
  * and a magnifying glass with its handle cut off reads as the letter C.
+ *
+ * Escouade (#509) : exporté pour la ligne des étapes d'un sujet précédent (`sujet-separation.tsx`).
  */
-function IconStack({ kinds }: { kinds: StepKind[] }) {
+export function IconStack({ kinds }: { kinds: StepKind[] }) {
   return (
     <span aria-hidden className="flex items-center">
       {kinds.map((kind, index) => (

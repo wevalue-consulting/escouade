@@ -1323,6 +1323,27 @@ nouveau sujet avec ce collègue IA, et c'est votre premier message qui crée le 
 collègue IA ne crée rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un
 nouveau sujet, avec le texte qu'il confie ; un message tapé sur la page d'accueil aussi.
 
+**Une seule conversation, de sujet en sujet.** Dans le sujet en cours, vos sujets précédents avec ce
+collègue IA se suivent au-dessus de lui : le sujet en cours en bas, le précédent juste au-dessus,
+les plus anciens plus haut, dans l'ordre de **Sujets**. Une ligne « titre · date » sépare deux
+sujets ; la date est celle de la dernière activité du sujet, comme dans **Sujets**. L'écran ne lit
+que le sujet en cours à l'ouverture. Quand vous remontez jusqu'en haut, ou d'emblée si le sujet en
+cours est court, il lit le sujet précédent et en ajoute les messages au-dessus, 20 à la fois, sans
+déplacer ce que vous lisez, puis le suivant quand vous remontez encore. La présentation du collègue
+IA apparaît en haut quand il ne reste plus de sujet à montrer. Les conversations des tâches confiées
+n'y sont pas : elles restent dans **Sujets** (#509).
+
+Seul le sujet en cours reçoit vos messages. Un sujet précédent se lit seulement : ses messages et ses
+étapes s'affichent, sans **Copier**, sans **Réessayer**, sans carte de validation, et une interface
+que le collègue IA y avait affichée est remplacée par une ligne qui le dit. Pour y écrire, cliquez
+son titre dans sa ligne de séparation, ou ouvrez-le depuis **Sujets** : il s'ouvre seul, comme
+avant, sans les autres sujets au-dessus. Un sujet précédent est lu une fois : ce qu'il reçoit
+ensuite, une tâche programmée par exemple, paraît quand vous rouvrez la conversation ; son titre,
+lui, suit un changement de nom, et un sujet supprimé disparaît. Si un sujet précédent ne se charge
+pas, le haut de la conversation le dit, avec **Réessayer**. Pour les lecteurs d'écran, chaque ligne
+de séparation est un titre, et une phrase annonce chaque sujet ajouté au-dessus ; ses messages, eux,
+ne sont pas lus d'un trait.
+
 **L'accueil d'un nouveau sujet** présente le collègue IA : sa tête, son nom, ce qu'il fait, et sous
 **Pour commencer**, quatre amorces au plus, propres à lui. Ce sont les tâches de première
 conversation que votre administrateur lui a données et que vous pouvez lancer, sans celles que la
