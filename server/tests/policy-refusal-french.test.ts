@@ -5,7 +5,9 @@ import {
   POLICY_CONTROLS_UNCHECKED,
   POLICY_NO_RULE_PERMITS,
   POLICY_PERMITTED,
+  POLICY_REFUSAL_ON_FOCUS,
   policyRefusalForPerson,
+  policyRefusalOnFocus,
   readPolicyRefusal,
 } from "@openbot/shared/policy-refusal";
 import {
@@ -157,6 +159,46 @@ describe("un refus de la politique, relu en français", () => {
     expect(policyRefusalForPerson("Sign-in pages are off limits.")).toBe(
       undefined,
     );
+    // Escouade (#828) : la précision du focus seule n'en fait pas un.
+    expect(
+      policyRefusalForPerson(
+        `Sign-in pages are off limits.${POLICY_REFUSAL_ON_FOCUS}`,
+      ),
+    ).toBe(undefined);
+  });
+
+  /*
+   * Escouade (#828, revue de la PR 831) : le refus d'une touche sans ref jugée sur l'élément qui
+   * avait le focus au dernier instantané porte une précision pour le collègue IA. La personne la lit
+   * en français, après le refus, et la règle se relit toujours.
+   */
+  test("un refus jugé sur l'élément qui avait le focus, avec sa précision", () => {
+    for (const [, rule, at, french] of [
+      ...variants,
+      [
+        "aucune règle",
+        "",
+        context({}),
+        "Aucune règle de la politique de ce déploiement n'autorise cette action",
+      ] as const,
+    ]) {
+      const reason = rule
+        ? refused(rule, at)
+        : evaluateActionPolicy(
+            { mode: "enforce", deny: [], allow: ['tool.name == "other"'] },
+            at,
+          ).reason;
+      const onFocus = policyRefusalOnFocus(reason);
+      expect(onFocus).toBe(`${reason}${POLICY_REFUSAL_ON_FOCUS}`);
+      if (rule) expect(readPolicyRefusal(onFocus)?.rule).toBe(rule);
+      const forPerson = policyRefusalForPerson(onFocus);
+      expect(forPerson).toContain(french);
+      expect(forPerson).toEndWith(
+        " La touche ne nommait pas d'élément : elle a été jugée sur celui qui avait le focus quand le collègue IA a lu la page pour la dernière fois.",
+      );
+      for (const fragment of [...ENGLISH, "snapshot", "focus has moved"])
+        expect(forPerson).not.toContain(fragment);
+    }
   });
 });
 

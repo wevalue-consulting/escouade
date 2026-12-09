@@ -64,7 +64,11 @@
  * IA, passé à l'ordinateur qui vérifie qu'il l'a toujours (#815, mutants 314 et suivants) ; enfin,
  * Espace ou Entrée sur une case, un interrupteur ou un bouton radio, jugée comme un clic sur lui, et
  * la politique de l'ordinateur qui voit l'élément jugé au focus quand il change sa décision, avec la
- * ligne du registre qui le nomme (#826, mutants 352 et suivants).
+ * ligne du registre qui le nomme (#826, mutants 352 et suivants) ; enfin, `\n` et `\r` lus comme
+ * Entrée, seuls ou tenus avec une touche, une touche d'envoi sans ref jugée sur la zone de message
+ * qui a le focus, Ctrl, Cmd ou Alt+Entrée sur un lien jugées avec lui, la politique comptée par ce
+ * qu'elle décide et le refus d'une touche jugée au focus qui dit de reprendre un instantané (#828,
+ * mutants 364 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -137,6 +141,8 @@ const CLOSED_CARD_APP_SUITE = "app/tests/approval-closed-card-details.test.tsx";
 const FOCUS_SUITE = "server/tests/touche-bouton-focus.test.ts";
 const FOCUSED_KEY_SUITE = "agent-computer/tests/focused-key.test.ts";
 const FOCUS_POLICY_SUITE = "server/tests/touche-focus-politique.test.ts";
+const FOCUS_SEND_SUITE = "server/tests/touche-envoi-focus.test.ts";
+const POLICY_REFUSAL_SUITE = "server/tests/policy-refusal-french.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -185,6 +191,7 @@ const RULE_BACKTEST = "server/src/approvals/rule-backtest.ts";
 const GUIDANCE = "server/src/approvals/reviewer-guidance.ts";
 const DATA_FUNCTIONS = "server/src/components/functions.ts";
 const FOCUSED_KEY = "agent-computer/src/focused-key.ts";
+const POLICY_REFUSAL = "shared/policy-refusal.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -1965,8 +1972,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "deux catégories : un envoi ordinaire compte pour deux, et sa carte rouverte se ferme",
     group: "défaut",
     file: POLICY,
-    from: "  return also === first ? undefined : also;",
-    to: "  return also;",
+    // Texte remis sur le code de #828, qui lit aussi la catégorie d'un lien activé.
+    from: "  ].find((also) => also !== undefined && also !== first);",
+    to: "  ].find((also) => also !== undefined);",
     suites: [PAYMENT_SEND_SUITE],
   },
   {
@@ -2800,7 +2808,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "toute touche sur un bouton se juge comme un clic : Tab sur « Envoyer » demande comme un envoi",
     group: "défaut",
     file: POLICY,
-    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);\n",
+    // Texte remis sur le code de #828, qui active aussi un lien par Alt+Entrée.
+    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && heldForAClick);\n",
     to: "  return true;\n",
     suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
   },
@@ -2808,7 +2817,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "Ctrl+Entrée et Cmd+Entrée sur un bouton se jugent comme un clic : la carte de « Supprimer » remplace celle de l'envoi, que la touche fait partir sans ses protections",
     group: "défaut",
     file: POLICY,
-    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);\n",
+    // Texte remis sur le code de #828.
+    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && heldForAClick);\n",
     to: "  return SPACE_KEYS.has(main) || ENTER_KEYS.has(main);\n",
     suites: [FOCUS_SUITE],
   },
@@ -2816,8 +2826,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "Espace tenue avec Ctrl, Cmd ou Alt ne se juge plus comme un clic : Ctrl+Espace sur « Supprimer », qui le clique, passe sans carte",
     group: "défaut",
     file: POLICY,
-    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);\n",
-    to: "  return (SPACE_KEYS.has(main) || ENTER_KEYS.has(main)) && onlyShift;\n",
+    // Texte remis sur le code de #828.
+    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && heldForAClick);\n",
+    to: "  return (SPACE_KEYS.has(main) || ENTER_KEYS.has(main)) && heldForAClick;\n",
     suites: [FOCUS_SUITE],
   },
   {
@@ -2976,13 +2987,14 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FOCUS_SUITE],
   },
   {
-    name: "un champ qui a le focus se juge aussi : Entrée sans ref, sur un instantané où « Message » avait le focus, est vérifiée et refusée après une frappe ailleurs",
+    name: "tout élément qui a le focus se juge, quelle que soit la touche : Alt+Entrée sans ref sur le bouton « Supprimer », qu'elle ne clique pas, est refusée par la règle qui le nomme, ou ouvre la carte de « Payer »",
     group: "défaut",
     file: GATEWAY,
-    // Texte remis sur le code de #826.
-    from: "      onFocus && pressedLikeAClick(onFocus.candidate) ? onFocus : undefined;\n",
+    // Réécrit sur le code de #828 : la zone de message qui a le focus se juge aussi, sous une touche
+    // d'envoi (`pressesElement`).
+    from: "      onFocus && pressesElement(onFocus.candidate) ? onFocus : undefined;\n",
     to: "      onFocus;\n",
-    suites: [FOCUS_SUITE],
+    suites: [FOCUS_SEND_SUITE],
   },
   {
     name: "la touche se juge sur l'élément même quand il ne change pas la décision : « Payer » sur une page déjà de paiement est vérifiée, et refusée après une frappe ailleurs",
@@ -3098,17 +3110,19 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la décision de la politique ne compte plus pour juger la touche sur l'élément : la règle qui refuse « Gras » ne l'arrête pas",
     group: "défaut",
     file: GATEWAY,
-    from: "      (onFocusDecision !== undefined &&\n        onFocusDecision.matched !== asCalledDecision.matched)\n",
+    // Texte remis sur le code de #828, qui compare ce que la politique décide.
+    from: "      (onFocusDecision !== undefined &&\n        (onFocusDecision.allowed !== asCalledDecision.allowed ||\n          onFocusDecision.forward !== asCalledDecision.forward))\n",
     to: "      false\n",
     suites: [FOCUS_POLICY_SUITE],
   },
   {
-    name: "la touche se juge sur l'élément même quand la politique décide pareil : elle est vérifiée, et refusée après une frappe ailleurs",
+    name: "la touche se juge sur l'élément quand la règle qui décide change, même si la décision est la même : une règle qui autorise les boutons avant « true » fait vérifier Entrée sur « Gras », refusée après une frappe ailleurs",
     group: "défaut",
     file: GATEWAY,
-    from: "        onFocusDecision.matched !== asCalledDecision.matched)\n",
-    to: "        onFocusDecision.matched === asCalledDecision.matched)\n",
-    suites: [FOCUS_POLICY_SUITE],
+    // Réécrit sur le code de #828 (revue de la PR 831) : la politique compte par ce qu'elle décide.
+    from: "        (onFocusDecision.allowed !== asCalledDecision.allowed ||\n          onFocusDecision.forward !== asCalledDecision.forward))\n",
+    to: "        onFocusDecision.matched !== asCalledDecision.matched)\n",
+    suites: [FOCUS_SEND_SUITE],
   },
   {
     name: "la touche jugée sur l'élément garde la décision de la politique sans lui : la règle qui refuse « Gras » la laisse partir",
@@ -3157,6 +3171,151 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "      ...(entry.focused ? { focused: true } : {}),\n",
     to: "",
     suites: [FOCUS_POLICY_SUITE],
+  },
+  // `\n` et `\r`, la zone de message et le lien qui ont le focus, le refus jugé au focus (#828).
+  {
+    name: "« \\n » n'est plus Entrée pour l'envoi : « \\n » dans la zone « Message » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: "  const parts = keyParts(key).map((part) => part.trim().toLowerCase() || part);\n",
+    to: "  const parts = keyParts(key).map((part) => part.trim().toLowerCase());\n",
+    suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Control+\\n » ne se coupe plus : le raccourci d'envoi passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: "  const parts = keyParts(key).map((part) =>",
+    to: "  const parts = key.split(/\\+(?=.)/).map((part) =>",
+    suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "seules « Enter », « NumpadEnter » et « Return » envoient : « \\n » et « \\r » dans la zone « Message » passent sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (!ENTER_KEYS.has(main) && main !== "return") return undefined;\n',
+    to: '  if (main !== "enter" && main !== "numpadenter" && main !== "return")\n    return undefined;\n',
+    suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Maj+Entrée envoie : un retour à la ligne dans la zone « Message » demande comme un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: '  return parts.length > 1 ? undefined : "alone";\n',
+    to: '  return "alone";\n',
+    suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Shift+\\n » ne se coupe plus sur un bouton : Maj+« \\n » sur « Supprimer » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  const parts = keyParts(key);\n  const main = (parts.at(-1) ?? "").toLowerCase();\n',
+    to: '  const parts = key.split(/\\+(?=.)/);\n  const main = (parts.at(-1) ?? "").toLowerCase();\n',
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "Alt+Entrée n'active plus un lien : Alt+Entrée sur le lien « Supprimer » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '        (role === "link" && held.toLowerCase() === "alt"),\n',
+    to: "        false,\n",
+    suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Alt+Entrée active tout élément : Alt+Entrée sur le bouton « Supprimer », qui ne le clique pas, demande comme une suppression",
+    group: "défaut",
+    file: POLICY,
+    from: '        (role === "link" && held.toLowerCase() === "alt"),\n',
+    to: '        held.toLowerCase() === "alt",\n',
+    suites: [FOCUS_SEND_SUITE, FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Ctrl+Entrée sur un bouton se juge comme sur un lien : « Supprimer » qu'elle ne clique pas devient sa seconde catégorie",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (candidate.toolRef !== "computer_key" || role !== "link") return false;\n',
+    to: '  if (candidate.toolRef !== "computer_key") return false;\n',
+    suites: [FOCUS_SEND_SUITE, FOCUS_SUITE],
+  },
+  {
+    name: "le lien qu'active Ctrl+Entrée ne donne plus sa catégorie : le lien « Supprimer » supprime sous la carte d'un envoi seul",
+    group: "défaut",
+    file: POLICY,
+    from: '  return safetyRequirement({ ...candidate, toolRef: "computer_click" })?.id;\n',
+    to: "  return undefined;\n",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "la catégorie du lien ne compte plus en seconde catégorie : Ctrl+Entrée sur le lien « Supprimer » passe sous un réglage des suppressions",
+    group: "défaut",
+    file: POLICY,
+    from: "    followedLinkKind(candidate),\n",
+    to: "",
+    suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "le lien qui a le focus ne se juge plus sous Ctrl+Entrée : sans ref, la carte ne nomme pas le lien « Supprimer », et la règle qui le refuse ne l'arrête pas",
+    group: "défaut",
+    file: POLICY,
+    from: "    followsLink(candidate) ||\n",
+    to: "",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "la zone de message qui a le focus ne se juge plus : « \\n » sans ref dans « Message » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '    (candidate.toolRef === "computer_key" &&\n      pressesSend(candidate) &&\n      writesAMessage(candidate))\n',
+    to: "    false\n",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "tout élément au focus se juge sous une touche d'envoi : Ctrl+Entrée sur le bouton « Paramètres de sécurité », qu'elle ne clique pas, ouvre la carte d'un réglage de sécurité",
+    group: "défaut",
+    file: POLICY,
+    from: "      pressesSend(candidate) &&\n      writesAMessage(candidate))\n",
+    to: "      pressesSend(candidate))\n",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "la politique ne compte plus que la suite donnée : en mode d'essai, la règle qui vise l'élément au focus n'est plus inscrite sur lui",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        (onFocusDecision.allowed !== asCalledDecision.allowed ||\n          onFocusDecision.forward",
+    to: "        (onFocusDecision.forward",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "le refus jugé au focus ne dit plus de reprendre un instantané",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        judgedOnFocus ? policyRefusalOnFocus(decision.reason) : decision.reason,\n",
+    to: "        decision.reason,\n",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "tout refus de la politique dit que la touche a été jugée au focus, même avec sa ref",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        judgedOnFocus ? policyRefusalOnFocus(decision.reason) : decision.reason,\n",
+    to: "        policyRefusalOnFocus(decision.reason),\n",
+    suites: [FOCUS_SEND_SUITE],
+  },
+  {
+    name: "la personne ne lit plus la précision du focus en français",
+    group: "défaut",
+    file: POLICY_REFUSAL,
+    from: `  return forPerson && onFocus ? \`\${forPerson}\${ON_FOCUS_FR}\` : forPerson;\n`,
+    to: "  return forPerson;\n",
+    suites: [POLICY_REFUSAL_SUITE, FOCUS_SEND_SUITE],
+  },
+  {
+    name: "un refus jugé au focus ne se relit plus : la personne le lit en anglais",
+    group: "défaut",
+    file: POLICY_REFUSAL,
+    from: "  const trimmed = withoutFocusNote(text).text;\n",
+    to: "  const trimmed = text.trim();\n",
+    suites: [POLICY_REFUSAL_SUITE, FOCUS_SEND_SUITE],
   },
 ];
 

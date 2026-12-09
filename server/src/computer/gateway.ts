@@ -33,10 +33,11 @@ import type {
 } from "@openbot/shared/computer-control";
 import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { policyRefusalOnFocus } from "@openbot/shared/policy-refusal";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   judgedKinds,
-  pressedLikeAClick,
+  pressesElement,
   recognizedSend,
 } from "../approvals/policy";
 import {
@@ -905,6 +906,16 @@ export function createComputerGateway(
      * nomme (sa ref, avec `focused`), la porte et sa carte aussi, et l'ordinateur vérifie qu'il a
      * toujours le focus. Le collègue IA ne lit toujours pas quel élément l'avait (`withElement` ne lit
      * que la ref citée).
+     *
+     * Escouade (#828) : de même pour une touche d'envoi dans la zone de message qui a le focus (Entrée
+     * seule, `\n` et `\r` compris, un envoi par le nom de la zone, ou Ctrl+Entrée), et pour
+     * Ctrl+Entrée, Cmd+Entrée ou Alt+Entrée sur le lien qui l'a, qu'elles activent (`pressesElement`,
+     * approvals/policy.ts). Et la politique compte par ce qu'elle décide, autorisation (`allowed`)
+     * et suite donnée (`forward`), plus par la règle qui décide (revue de la PR 831) : une règle
+     * `allow` qui lit l'élément (`element.role == "button"` avant `true`) autorise comme la règle
+     * `true`, et ne fait plus vérifier le focus d'une touche qu'aucune décision ne refuse. La ligne
+     * cite alors la règle évaluée sans l'élément. Sous une même politique, `forward` suit `allowed`
+     * (son mode est le même des deux côtés) ; les deux sont comparés pour dire ce qui compte.
      */
     const onFocus =
       focused && stored
@@ -922,7 +933,7 @@ export function createComputerGateway(
           }
         : undefined;
     const pressedOnFocus =
-      onFocus && pressedLikeAClick(onFocus.candidate) ? onFocus : undefined;
+      onFocus && pressesElement(onFocus.candidate) ? onFocus : undefined;
     const onFocusKinds =
       pressedOnFocus && judgedKinds(pressedOnFocus.candidate);
     const asCalledKinds = onFocusKinds && judgedKinds(asCalled);
@@ -937,7 +948,8 @@ export function createComputerGateway(
           onFocusKinds.also !== asCalledKinds?.also ||
           onFocusKinds.send !== asCalledKinds?.send)) ||
       (onFocusDecision !== undefined &&
-        onFocusDecision.matched !== asCalledDecision.matched)
+        (onFocusDecision.allowed !== asCalledDecision.allowed ||
+          onFocusDecision.forward !== asCalledDecision.forward))
         ? pressedOnFocus
         : undefined;
     const gateCandidate = judgedOnFocus?.candidate ?? asCalled;
@@ -986,9 +998,18 @@ export function createComputerGateway(
       pageUrl: maskSecretsInText(pageUrl),
       decision,
     };
+    /*
+     * Escouade (#828, revue de la PR 831) : refusée sur l'élément qui avait le focus au dernier
+     * instantané, la touche le nomme, et dit au collègue IA de reprendre un instantané si le focus a
+     * bougé depuis : elle n'aurait peut-être pas pressé cet élément (`POLICY_REFUSAL_ON_FOCUS`). La
+     * ligne du registre garde la décision telle quelle, avec `focused`.
+     */
     if (!decision.forward) {
       await write(auditStore, subjectOf);
-      throw new ActionRefusedError(decision.reason, decision.matched);
+      throw new ActionRefusedError(
+        judgedOnFocus ? policyRefusalOnFocus(decision.reason) : decision.reason,
+        decision.matched,
+      );
     }
 
     /*

@@ -541,9 +541,10 @@ describe("par l'ordinateur du collègue IA : une touche sur l'élément qui a le
   });
 
   test("un élément qui a le focus sans donner de catégorie, ou un champ, laisse la touche comme avant", async () => {
-    // « Gras » n'a pas de catégorie ; « Message » est un champ, où Entrée se juge par son nom, pas
-    // par le focus d'un instantané qui a pu vieillir.
-    for (const ref of ["e6", "e1", "e7"]) {
+    // « Gras » n'a pas de catégorie ; « Objet » est un champ, où Entrée se juge par son nom, pas par
+    // le focus d'un instantané qui a pu vieillir. La zone « Message », où Entrée envoie, se juge au
+    // focus depuis #828 (`touche-envoi-focus.test.ts`).
+    for (const ref of ["e6", "e7"]) {
       const { gateway, calls, asked } = await setup(instantane(ELEMENTS, ref));
       await presser(gateway, { key: "Enter" });
 

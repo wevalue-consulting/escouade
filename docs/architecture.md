@@ -77,7 +77,8 @@ Les règles peuvent porter sur :
 - `element.ref`, `element.role`, `element.name`, `element.type` : l'élément de la ref citée, ou,
   pour Entrée ou Espace sans ref, celui que le dernier instantané dit avoir le focus, quand il
   change la décision (#826, voir [approvals.md](approvals.md), « Une touche sur un bouton, comme un
-  clic »)
+  clic ») ; de même pour une touche d'envoi dans la zone de message qui a le focus, et pour
+  Ctrl, Cmd ou Alt+Entrée sur le lien qui l'a (#828)
 - `key`
 - `command`
 - `file.path`, `file.name`, `file.extension`
