@@ -2014,13 +2014,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     refusé : la carte montre le nom, pas le secret qu'il désigne. Un vrai secret masqué et refusé
     avant #483 le reste, même tout près (`Authorization: Bearer …`, `token=…`, `api_key=…` dans
     une commande `curl`, `export X_TOKEN=…`, `export FB_PAGE_TOKEN=…`, `password=Top.Secret`,
-    `api_key: str = "sk-…"`, `${TOKEN:-…}`, `password=$Summer2024`). Hors de ces cas, le masque est
-    celui d'avant.
+    `api_key: str = "sk-…"`, `${TOKEN:-…}`, `password=$Summer2024`, une valeur de repli écrite en
+    clair après du code comme `process.env.TOKEN || "ghp_…"` ou `os.getenv("API_KEY") or "sk-…"`,
+    `const pageToken = '…';` dans du code). Hors de ces cas, le masque est celui d'avant.
 
     Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) reste masqué, et
     l'adresse qui le porte reste refusée, comme avant #483. C'est un vrai jeton : avec la signature
-    de l'adresse, le lien ouvre le fichier jusqu'à son expiration, et le registre, gardé un an,
-    l'aurait gardé aussi longtemps. Masqué, il rend la copie du registre inutilisable. Le registre
+    de l'adresse, le lien ouvre le fichier jusqu'à son expiration, quelques heures, et le registre,
+    gardé un an, aurait gardé le jeton tout ce temps. Masqué, il rend la copie du registre inutilisable. Le registre
     garde en clair un lien pré-signé sans jeton de session, comme il l'a toujours fait.
 
     Limites assumées, par décision du pilote sur la PR 842. Passent ces formes : un `$` suivi de

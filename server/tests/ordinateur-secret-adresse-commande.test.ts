@@ -431,6 +431,8 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
     "cat > compose.yaml <<'FIN'\n  DB_PASSWORD: ${DB_PASSWORD}\nFIN",
     'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
     'grep -rn "password=" config/',
+    'grep -rn "password=" config/ || echo "absent"',
+    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN ?? null;\nFIN",
   ];
   /** Des adresses dont l'application a mis elle-même le repère dans le lien. */
   const ADRESSES = [
@@ -514,6 +516,15 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
       [
         "cat > reglages.py <<'FIN'\napi_key: str = \"sk-live-483\"\nFIN",
         "cat > reglages.py <<'FIN'\napi_key: [private value] = \"sk-live-483\"\nFIN",
+      ],
+      // Une valeur de repli après du code, et `pageToken` dans du code.
+      [
+        "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || 'ghp_483';\nFIN",
+        "cat > client.js <<'FIN'\nconst token = [private value] || 'ghp_483';\nFIN",
+      ],
+      [
+        "cat > client.js <<'FIN'\nconst pageToken = 'EAAG483';\nFIN",
+        "cat > client.js <<'FIN'\nconst pageToken = [private value];\nFIN",
       ],
     ] as const) {
       const { gateway, reached, rows, asked } = await setup();

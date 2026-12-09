@@ -45,6 +45,12 @@ const FAUX_POSITIFS = {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
     "cat > client.js <<'FIN'\nconst headers = { Authorization: `Bearer ${this.token}` };\nFIN",
     'export API_TOKEN="$VAULT_TOKEN"',
+    // Une valeur de repli qui n'est qu'un nom ou du code, et une commande du shell après `||`
+    // (revue de la PR 842).
+    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || '';\nconst apiKey = config.apiKey ?? null;\nFIN",
+    "cat > client.py <<'FIN'\napi_key = os.getenv('API_KEY') or getpass.getpass()\nFIN",
+    'grep -rn "password=" config/ || echo "absent"',
+    'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport || echo "échec"',
   ],
   adresses: [
     "https://graph.microsoft.com/v1.0/users?$top=100&$skiptoken=X%274453707402000100000017%27",
@@ -222,6 +228,91 @@ const VRAIS_SECRETS = [
   ["token=$ABC123XYZ", "token=[private value]"],
   ["//password:1234", "//password:[private value]"],
   ["http://password=48300", "http://password=[private value]"],
+  // Une valeur de repli après du code : c'est ce qui suit l'opérateur sur la ligne qui se juge
+  // (revue de la PR 842). Un opérateur par texte.
+  [
+    'const token = process.env.TOKEN || "ghp_abc123";',
+    'const token = [private value] || "ghp_abc123";',
+  ],
+  [
+    "const token = process.env.GITHUB_TOKEN ?? 'ghp_abc123';",
+    "const token = [private value] ?? 'ghp_abc123';",
+  ],
+  [
+    'val token = System.getenv("TOKEN") ?: "abc123"',
+    'val token = [private value] ?: "abc123"',
+  ],
+  [
+    'api_key = os.environ.get("API_KEY") or "sk-live-abc123"',
+    'api_key = [private value] or "sk-live-abc123"',
+  ],
+  [
+    'api_key = settings.api_key if settings else "sk-live-abc"',
+    'api_key = [private value] if settings else "sk-live-abc"',
+  ],
+  [
+    'const token = process.env.TOKEN ? "ghp_abc123" : null;',
+    'const token = [private value] ? "ghp_abc123" : null;',
+  ],
+  [
+    'const token = process.env.GITHUB_TOKEN ? process.env.GITHUB_TOKEN.trim() : "ghp_abc123";',
+    'const token = [private value] ? process.env.GITHUB_TOKEN.trim() : "ghp_abc123";',
+  ],
+  [
+    'const token = process.env.CI_TOKEN && "ghp_abc123";',
+    'const token = [private value] && "ghp_abc123";',
+  ],
+  [
+    'token = os.getenv("TOKEN") and "abc123"',
+    'token = [private value] and "abc123"',
+  ],
+  [
+    'const token = process.env.PREFIX_TOKEN + "ghp_abc123";',
+    'const token = [private value] + "ghp_abc123";',
+  ],
+  // Après le `=` d'une déclaration typée, dans un paramètre, dans une déstructuration.
+  [
+    'token: str = None or "abc123"',
+    'token: [private value] = None or "abc123"',
+  ],
+  [
+    'def connecter(token=os.environ["TOKEN"] or "abc123"):',
+    'def connecter(token=[private value] or "abc123"):',
+  ],
+  [
+    "const { token = process.env.TOKEN || 'ghp_abc123' } = options;",
+    "const { token = [private value] || 'ghp_abc123' } = options;",
+  ],
+  // La valeur à la ligne suivante : rien après l'opérateur, ou une ligne qui commence par un
+  // opérateur, comme Prettier coupe une condition.
+  [
+    'const token = process.env.TOKEN ||\n  "ghp_abc123";',
+    'const token = [private value] ||\n  "ghp_abc123";',
+  ],
+  [
+    'const token = process.env.GITHUB_TOKEN\n  ? process.env.GITHUB_TOKEN.trim()\n  : "ghp_abc123";',
+    'const token = [private value]\n  ? process.env.GITHUB_TOKEN.trim()\n  : "ghp_abc123";',
+  ],
+  // Un nombre, une chaîne préfixée ; et `Bearer` suivi d'une valeur de repli.
+  [
+    'password = os.getenv("PIN") or 482913',
+    "password = [private value] or 482913",
+  ],
+  [
+    'api_key = os.getenv("API_KEY") or f"sk-live-{suffixe}"',
+    'api_key = [private value] or f"sk-live-{suffixe}"',
+  ],
+  [
+    'headers["Authorization"] = "Bearer " + (process.env.TOKEN || "ghp_abc123");',
+    'headers["Authorization"] = "Bearer [private value] + (process.env.TOKEN || "ghp_abc123");',
+  ],
+  // `pageToken` dans du code : l'écriture en JavaScript de `page_token`, le jeton d'une page
+  // Facebook. Il n'est un nom connu que dans la requête d'une adresse (revue de la PR 842).
+  [
+    "const pageToken = 'EAAGm0PX4ZCpsBAabc123';",
+    "const pageToken = [private value];",
+  ],
+  ["pageToken: EAAGm0PX4ZCpsBAabc123", "pageToken: [private value]"],
 ] as const;
 
 /**
@@ -234,6 +325,7 @@ const RESTENT_REFUSES = {
     "Le secret : on part vendredi",
     "https://lettre.example.org/desinscription?token=zz483",
     "cat > reglages.py <<'FIN'\npassword: Optional[str] = None\nFIN",
+    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || 'dev';\nFIN",
   ],
   noms: [
     "page_token",
@@ -458,7 +550,7 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
   // La règle des noms de champ (`approvalPreview`) et celle des textes (`masquerApresUnNom`) sont
   // deux chemins : un nom connu doit passer par l'un comme par l'autre, et un secret être pris par
   // les deux.
-  test("un nom se juge de même en nom de champ et devant = dans un texte", () => {
+  test("un nom se juge de même en nom de champ et devant = dans la requête d'une adresse", () => {
     for (const nom of [
       "next_page_token",
       "nextPageToken",
@@ -478,7 +570,7 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
       "db_password",
       "PGPASSWORD",
     ]) {
-      const texte = `${nom}=zz483`;
+      const texte = `https://api.example.org/v1/liste?${nom}=zz483`;
       expect({ nom, champ: hidesSecret({ [nom]: "zz483" }) }).toEqual({
         nom,
         champ: maskSecretsInText(texte) !== texte,
@@ -545,6 +637,19 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
       "PAGE_",
       "next_",
       "\t",
+      " || ",
+      " ?? ",
+      " or ",
+      " else ",
+      " ? ",
+      " : ",
+      " + ",
+      "''",
+      "1",
+      "f",
+      "pageToken",
+      "?",
+      "process.env.TOKEN",
     ];
     for (const texte of tirages(morceaux, 20_000)) {
       const une = maskSecretsInText(texte);
@@ -591,7 +696,9 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
   test.each([
     ["des pages de résultats", "$skiptoken=a&"],
     ["des ports d'adresse", "http://token:8200/"],
-    ["des repères de page", "pageToken=abc&"],
+    ["des repères de page", "&pageToken=abc"],
+    ["des valeurs de repli", "token=$A || b "],
+    ["des lignes qui continuent", "token=$A\n || b"],
     ["des repères de page suivante", "next_page_token=a&"],
   ])("%s mis bout à bout", (_genre, morceau) => {
     const texte = morceau.repeat(Math.ceil(200_000 / morceau.length));

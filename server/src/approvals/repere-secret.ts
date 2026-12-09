@@ -12,9 +12,9 @@
  * (revue de la PR 842) :
  *
  * - **un nom connu qui contient un mot de secret sans en nommer un** ({@link NOMS_SANS_SECRET}) :
- *   `passengers`, le champ `bypass`, `max_tokens`, `next_page_token`, `pageToken`, `$skiptoken`.
- *   Il vaut pour le nom entier, lu mot par mot quelle que soit son écriture (`nextPageToken`,
- *   `--next-page-token`). Un mot de plus en fait un autre nom, qui reste un secret
+ *   `passengers`, le champ `bypass`, `max_tokens`, `next_page_token`, `$skiptoken`, et `pageToken`
+ *   dans la requête d'une adresse. Il vaut pour le nom entier, lu mot par mot quelle que soit son
+ *   écriture (`nextPageToken`, `--next-page-token`). Un mot de plus en fait un autre nom, qui reste un secret
  *   (`fb_page_token`, `x-vercel-protection-bypass`, `bypass_code`, `passage_key`), de même qu'un nom
  *   tout en capitales, celui d'une variable d'environnement (`PAGE_TOKEN`, `SYNC_TOKEN`) ;
  * - **une valeur qui ne porte qu'un nom, du code ou rien** ({@link valeurSansSecret}) : un motif
@@ -22,7 +22,8 @@
  *   (`password: string`), un appel ou un indice écrit comme du code (`getpass.getpass()`,
  *   `os.environ['TOKEN']`), un membre d'une racine de code qui nomme un secret (`req.query.token`).
  *   La carte montre alors tout ce qui partira : le nom, jamais le secret qu'il désigne. Quand un `=`
- *   suit sur la ligne (`api_key: str = "sk-…"`), c'est ce qui suit ce `=` qui se juge ;
+ *   suit sur la ligne (`api_key: str = "sk-…"`), c'est ce qui suit ce `=` qui se juge, et de même
+ *   après une valeur de repli (`process.env.TOKEN || "ghp_…"`, {@link replisSecrets}) ;
  * - **`bearer` dans une phrase** ({@link bearerDansUnePhrase}) : juste après un mot sur la même ligne
  *   (`fix bearer handling`, `the bearer of good news`), et suivi d'un mot ordinaire. En tête d'une
  *   ligne, après `Authorization`, après un nom d'option ou d'en-tête (`--header`, `-H`, `X-Token`),
@@ -33,7 +34,7 @@
  * une commande `curl`, `export X_TOKEN=abc`, `password=$Summer2024` (une variable n'est écrite qu'en
  * capitales, sans chiffre), `${TOKEN:-abc}` (une valeur par défaut), `os.getenv("TOKEN", "abc")`,
  * `getpass("abc1")`, `Hello()`, `password=Top.Secret` (un membre hors d'une racine de code),
- * `const token: string = 'abc';`.
+ * `const token: string = 'abc';`, `process.env.TOKEN || "abc"`, `const pageToken = 'abc';`.
  *
  * Le masque reste idempotent (#818) et linéaire : un texte qu'il a masqué se masque de même. Le
  * masque du registre et le refus avant la carte lisent ce même repérage.
@@ -69,8 +70,10 @@ const NOMS_SANS_SECRET = [
 ];
 const SANS_SECRET = new RegExp(`^(?:${NOMS_SANS_SECRET.join("|")})$`);
 /**
- * Les noms connus sous cette seule écriture : `pageToken`, la page suivante des API de Google.
- * `page_token` peut nommer le jeton d'une page Facebook, et reste un secret.
+ * Les noms connus sous cette seule écriture : `pageToken`, la page suivante des API de Google, en
+ * nom de champ ou dans la requête d'une adresse. `page_token` peut nommer le jeton d'une page
+ * Facebook, et reste un secret ; dans du code, `pageToken` en est l'écriture en JavaScript
+ * (`const pageToken = '…';`), et en reste un aussi (revue de la PR 842).
  */
 const ECRITURES_SANS_SECRET = new Set(["pageToken"]);
 
@@ -95,11 +98,19 @@ export function motsDuNom(nom: string): string {
  * Vrai quand ce nom nomme un secret : il contient un mot de `secret`, et il n'est pas tout entier un
  * nom connu qui n'en nomme pas ({@link NOMS_SANS_SECRET}). Un nom tout en capitales est celui d'une
  * variable d'environnement, qui porte un secret : `PAGE_TOKEN` et `MAX_TOKENS` en restent un.
+ * `ecritures` dit si les écritures connues ({@link ECRITURES_SANS_SECRET}) valent ici.
  */
-export function nommeUnSecret(nom: string, secret: RegExp): boolean {
+export function nommeUnSecret(
+  nom: string,
+  secret: RegExp,
+  ecritures = true,
+): boolean {
   if (!secret.test(nom)) return false;
   if (!/[a-z]/.test(nom)) return true;
-  return !(ECRITURES_SANS_SECRET.has(nom) || SANS_SECRET.test(motsDuNom(nom)));
+  return !(
+    (ecritures && ECRITURES_SANS_SECRET.has(nom)) ||
+    SANS_SECRET.test(motsDuNom(nom))
+  );
 }
 
 /** Ce qui peut suivre une valeur sans en faire partie : guillemet, parenthèse, crochet, accolade fermants, virgule. */
@@ -221,6 +232,88 @@ function valeurDonneeEnSuite(
   return suite === "" || !valeurSansSecret(suite);
 }
 
+/**
+ * Ce qui donne, sur la ligne, une autre valeur après la première (revue de la PR 842) : une valeur
+ * de repli, une condition, une concaténation. Précédé d'un espace ou en tête de ligne, et suivi d'un
+ * espace, d'un guillemet ou de la fin de la ligne.
+ */
+const OPERATEURS_EN_SUITE = [
+  "||", // `process.env.TOKEN || "…"`
+  "??", // `process.env.TOKEN ?? "…"`
+  "?:", // `System.getenv("TOKEN") ?: "…"` (Kotlin, PHP)
+  "or", // `os.getenv("TOKEN") or "…"` (Python)
+  "else", // `settings.api_key if settings else "…"` (Python)
+  "?", // `process.env.TOKEN ? "…" : null`
+  ":", // `process.env.TOKEN ? process.env.TOKEN : "…"`
+  "&&", // `process.env.TOKEN && "…"`
+  "and", // `os.getenv("TOKEN") and "…"` (Python)
+  "+", // `process.env.PREFIX_TOKEN + "…"`
+]
+  .map((operateur) => operateur.replace(/[|?+]/g, "\\$&"))
+  .join("|");
+const OPERATEUR_EN_SUITE = new RegExp(
+  `(?<=^|[ \\t])(?:${OPERATEURS_EN_SUITE})(?=[ \\t"'\`]|$)[ \\t]*`,
+  "gm",
+);
+/** Une ligne qui commence par un opérateur continue la précédente (`  || "…"`, `  : "…"`). */
+const LIGNE_QUI_CONTINUE = new RegExp(
+  `[ \\t]*(?:${OPERATEURS_EN_SUITE})(?=[ \\t"'\`]|$)`,
+  "my",
+);
+const JUSQU_A_UNE_FIN = /[^\s;]*/y;
+/** Un littéral : une chaîne, préfixe compris (`f"…"`, `b'…'`, `@"…"`, `$"…"`), ou un nombre. */
+const LITTERAL = /^(?:[bfruBFRU]{1,2}|[$@]{1,2})?["'`]|^[-+]?\.?\d/;
+
+/**
+ * Vrai quand ce que donne un opérateur porte un secret : un littéral ({@link LITTERAL}) qui ne porte
+ * pas qu'un nom ou du code (`''`, `"${DEFAULT_TOKEN}"` n'en portent pas), ou rien sur la ligne, la
+ * valeur venant à la suivante. Un nom n'en porte pas : après ces opérateurs, c'est une variable
+ * (`fallback`, `null`) ou, dans le shell, une commande (`|| echo absent`).
+ */
+function suiteSecrete(suite: string): boolean {
+  return suite === "" || (LITTERAL.test(suite) && !valeurSansSecret(suite));
+}
+
+/**
+ * Pour un texte : vrai quand, après `fin` sur la même ligne, un opérateur ({@link OPERATEURS_EN_SUITE})
+ * donne une valeur qui porte un secret : `const token = process.env.TOKEN || "ghp_…";`,
+ * `api_key = settings.api_key if settings else "sk-…"`. La ligne continue sur la suivante quand
+ * celle-ci commence par un opérateur, comme Prettier coupe une condition. Chaque opérateur se juge
+ * une fois par texte, et les curseurs avancent : le masque reste linéaire.
+ */
+function replisSecrets(texte: string): (fin: number) => boolean {
+  let positions: number[] | undefined;
+  let suivant = 0;
+  let finDeLigne = -1;
+  return (fin) => {
+    if (positions === undefined) {
+      positions = [];
+      for (const operateur of texte.matchAll(OPERATEUR_EN_SUITE)) {
+        const debut = operateur.index + operateur[0].length;
+        JUSQU_A_UNE_FIN.lastIndex = debut;
+        JUSQU_A_UNE_FIN.test(texte);
+        if (suiteSecrete(texte.slice(debut, JUSQU_A_UNE_FIN.lastIndex)))
+          positions.push(operateur.index);
+      }
+    }
+    if (finDeLigne < fin) {
+      finDeLigne = fin;
+      for (;;) {
+        finDeLigne = texte.indexOf("\n", finDeLigne);
+        if (finDeLigne === -1) {
+          finDeLigne = texte.length;
+          break;
+        }
+        LIGNE_QUI_CONTINUE.lastIndex = finDeLigne + 1;
+        if (!LIGNE_QUI_CONTINUE.test(texte)) break;
+        finDeLigne++;
+      }
+    }
+    while (suivant < positions.length && positions[suivant] < fin) suivant++;
+    return suivant < positions.length && positions[suivant] < finDeLigne;
+  };
+}
+
 /** Ce qui suit le nom d'un secret et son `=` ou son `:`. */
 const NOM_PUIS_SEPARATEUR = /(password|token|secret|api[_-]?key)\s*[=:]\s*/gi;
 /** Ce qui fait partie du nom entier devant le mot de secret : `X-Amz-Security-`, `$skip`, `page`. */
@@ -229,8 +322,8 @@ const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
 /**
  * `password=…`, `token: …`, `secret=…`, `api_key=…` : la valeur, jusqu'à un espace ou un `;`, devient
  * `[private value]`. Pas quand le nom entier est un nom connu sans secret, ni quand la valeur ne porte
- * pas de secret ({@link valeurSansSecret}) et qu'aucune valeur ne la suit ({@link valeurDonneeEnSuite}),
- * ni pour le port d'une adresse (`http://vault-token:8200/`). Le reste du texte se lit ensuite, valeur
+ * pas de secret ({@link valeurSansSecret}) et qu'aucune valeur ne la suit ({@link valeurDonneeEnSuite},
+ * {@link replisSecrets}), ni pour le port d'une adresse (`http://vault-token:8200/`). Le reste du texte se lit ensuite, valeur
  * comprise : `$skiptoken=X&token=abc` masque `token=abc`.
  */
 export function masquerApresUnNom(texte: string): string {
@@ -238,6 +331,7 @@ export function masquerApresUnNom(texte: string): string {
   let copie = 0;
   const finDeValeur = finsDeValeur(texte);
   const finApresUnEgal = finsDeValeur(texte);
+  const repliSecret = replisSecrets(texte);
   for (const trouve of texte.matchAll(NOM_PUIS_SEPARATEUR)) {
     const debutDuMot = trouve.index;
     if (debutDuMot < copie) continue;
@@ -250,10 +344,13 @@ export function masquerApresUnNom(texte: string): string {
       debutDuNom--;
     const nom = texte.slice(debutDuNom, debutDuMot) + trouve[1];
     const valeur = texte.slice(debutDeLaValeur, finDeLaValeur);
-    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) continue;
+    // `pageToken` n'est un nom connu que dans la requête d'une adresse, après `?` ou `&`.
+    const dansUneRequete = /[?&]/.test(texte.charAt(debutDuNom - 1));
+    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete)) continue;
     if (
       valeurSansSecret(valeur) &&
-      !valeurDonneeEnSuite(texte, finDeLaValeur, finApresUnEgal)
+      !valeurDonneeEnSuite(texte, finDeLaValeur, finApresUnEgal) &&
+      !repliSecret(finDeLaValeur)
     )
       continue;
     if (
@@ -290,12 +387,14 @@ const MOT_ORDINAIRE = /^[A-Za-z][a-z]{0,24}["'`.,;:!?)\]}]*$/;
 
 /**
  * `Bearer …` : tout ce qui suit, jusqu'à un espace, devient `Bearer [private value]`. Pas quand ce
- * qui suit ne porte pas de secret ({@link valeurSansSecret} : `Bearer $API_TOKEN`), ni quand
+ * qui suit ne porte pas de secret ({@link valeurSansSecret} : `Bearer $API_TOKEN`) et qu'aucune
+ * valeur de repli ne le suit (`"Bearer " + (process.env.TOKEN || "ghp_…")`), ni quand
  * `bearer` est écrit dans une phrase et suivi d'un mot ordinaire ({@link bearerDansUnePhrase}).
  */
 export function masquerApresBearer(texte: string): string {
   let rendu = "";
   let copie = 0;
+  const repliSecret = replisSecrets(texte);
   for (const trouve of texte.matchAll(/Bearer\s+/gi)) {
     const debut = trouve.index;
     if (debut < copie) continue;
@@ -309,7 +408,7 @@ export function masquerApresBearer(texte: string): string {
     if (finDeLaValeur === debutDeLaValeur) continue;
     if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_BEARER)) continue;
     const valeur = texte.slice(debutDeLaValeur, finDeLaValeur);
-    if (valeurSansSecret(valeur)) continue;
+    if (valeurSansSecret(valeur) && !repliSecret(finDeLaValeur)) continue;
     if (bearerDansUnePhrase(texte, debut) && MOT_ORDINAIRE.test(valeur))
       continue;
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;

@@ -1738,8 +1738,9 @@ la carte les montre. Un vrai secret masqué et refusé avant #483 le reste, mêm
 `Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`, un
 nom connu avec un mot de plus ou en capitales (`export FB_PAGE_TOKEN=…`, `PAGE_TOKEN=…`), un mot
 de passe pointé (`password=Top.Secret`), une déclaration typée qui donne la valeur
-(`api_key: str = "sk-…"`), le jeton de session d'un lien S3 pré-signé
-(`X-Amz-Security-Token=…`). Le détail est dans `docs/approvals.md`, « Ce qui n'a que la forme
+(`api_key: str = "sk-…"`), une valeur de repli écrite en clair après du code
+(`process.env.TOKEN || "ghp_…"`), `pageToken` dans du code (`const pageToken = '…';`), le jeton
+de session d'un lien S3 pré-signé (`X-Amz-Security-Token=…`). Le détail est dans `docs/approvals.md`, « Ce qui n'a que la forme
 d'un secret ».
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous

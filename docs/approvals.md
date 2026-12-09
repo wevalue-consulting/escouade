@@ -564,9 +564,12 @@ Trois règles valent pour la carte d'un envoi reconnu :
       `bypass` seul, `compass`, `passage`, `secretary` ; un compte de jetons d'un modèle de langue
       (`max_tokens`, `max_completion_tokens`, `prompt_tokens`, `budget_tokens`, `token_count`) ; la
       page suivante ou précédente d'une liste (`next_page_token`, `prev_page_token`, et `pageToken`
-      des API de Google, sous cette seule écriture) ; `$skiptoken` de Microsoft Graph et de
-      SharePoint (`%24skiptoken` encodé). Le nom se lit mot par mot, quelle que soit son écriture (`nextPageToken`,
-      `--next-page-token`), et le nom connu vaut pour le nom entier : un mot de plus en fait un autre
+      des API de Google, sous cette seule écriture, en nom de champ ou dans la requête d'une
+      adresse, juste après `?` ou `&`) ; `$skiptoken` de Microsoft Graph et de SharePoint
+      (`%24skiptoken` encodé). Dans du code, `pageToken` est l'écriture en JavaScript de
+      `page_token`, qui peut nommer le jeton d'une page Facebook : `const pageToken = '…';` et
+      `pageToken: …` restent des secrets (revue de la PR 842). Le nom se lit mot par mot, quelle
+      que soit son écriture (`nextPageToken`, `--next-page-token`), et le nom connu vaut pour le nom entier : un mot de plus en fait un autre
       nom, qui reste un secret (`fb_page_token`, `fb_next_page_token`, `page_token`, `sync_token`,
       `x-vercel-protection-bypass`, `bypass_code`, `bypassKey`, `passage_key`, `bypass_token`,
       `page_token_secret`). Un nom tout en capitales est celui d'une variable d'environnement, et
@@ -585,7 +588,20 @@ Trois règles valent pour la carte d'un envoi reconnu :
       `api_key = settings.api_key`, `process.env.GITHUB_TOKEN`). Quand un `=` (pas `==`) suit cette
       valeur sur sa ligne, c'est ce qui suit le `=` qui se juge : `api_key: str = "sk-…"` et
       `const token: string = 'ghp_…';` restent des secrets, `const token: string = req.query.token;`
-      et `password: str = None` n'en sont pas. La carte montre ce nom, jamais le secret qu'il
+      et `password: str = None` n'en sont pas. De même quand un opérateur donne une autre valeur
+      plus loin sur la ligne (revue de la PR 842) : une valeur de repli (`||`, `??`, `?:`, `or`,
+      `else`), une condition (`?`, `:`, `&&`, `and`) ou une concaténation (`+`), précédé d'un
+      espace. La valeur qu'il donne porte un secret quand c'est un littéral, une chaîne (préfixe
+      compris, `f"…"`) ou un nombre, qui ne porte pas qu'un nom ou du code, ou quand elle est à la
+      ligne suivante : rien après l'opérateur, ou une ligne qui commence par un opérateur, comme
+      Prettier coupe une condition. `const token = process.env.TOKEN || "ghp_…";`,
+      `api_key = os.environ.get("API_KEY") or "sk-live-…"`,
+      `api_key = settings.api_key if settings else "sk-live-…"`, `token: str = None or "…"`,
+      `def f(token=os.environ["TOKEN"] or "…")`, `const { token = process.env.TOKEN || '…' }`
+      et `"Bearer " + (process.env.TOKEN || "ghp_…")` restent des secrets ;
+      `process.env.TOKEN || ''`, `?? null`, `or getpass.getpass()` n'en sont pas, ni un nom après
+      l'opérateur : une variable, ou une commande du shell (`grep "password=" config/ || echo …`).
+      La carte montre ce nom, jamais le secret qu'il
       désigne : rien n'y est caché. Restent des secrets : `password=$Summer2024` et `$ABC123XYZ`,
       `${TOKEN:-abc}` (une valeur par défaut), `{ABCDEF123}`, `getpass("abc1")`,
       `os.getenv("TOKEN", "abc")`, `Hello()`, `Summer[Fall]`, `Summer[2024]`, `password=Top.Secret`,
@@ -615,8 +631,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) n'est pas un nom connu
     (décision du pilote sur la PR 842). C'est un vrai jeton : avec la signature de l'adresse, le
-    lien ouvre le fichier jusqu'à son expiration, et le registre, gardé un an, le garderait aussi
-    longtemps. Il reste masqué, et l'adresse qui le porte reste refusée, comme avant #483.
+    lien ouvre le fichier jusqu'à son expiration, quelques heures, et le registre, gardé un an,
+    garderait le jeton tout ce temps. Il reste masqué, et l'adresse qui le porte reste refusée, comme avant #483.
 
     **Limites assumées** (décision du pilote sur la PR 842). Ces formes passent, alors qu'un mot
     de passe pourrait, en principe, s'écrire ainsi, et que le masque d'avant les prenait :
@@ -636,9 +652,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Restent refusés : une adresse dont le paramètre se nomme seulement `token` (le `token=…` d'un
     lien de désinscription) ; un lien S3 pré-signé qui porte un jeton de session
     (`X-Amz-Security-Token=…`), que la personne peut ouvrir elle-même ; une phrase qui a la forme
-    d'un secret (« Le secret : on part vendredi », « Mon token : demain »), qui commence par `Bearer` (« Bearer tokens… ») ou où
-    `Bearer` suit un nom d'option (`git commit -m "Bearer handling: …"`) ; `grep password= app.log`,
-    dont le masque prend ce qui suit l'espace ; `token = sys.argv[1]` ;
+    d'un secret (« Le secret : on part vendredi », « Mon token : demain »), qui commence par
+    `Bearer` (« Bearer tokens… ») ou où `Bearer` suit un nom d'option
+    (`git commit -m "Bearer handling: …"`) ; `grep password= app.log`, dont le masque prend ce
+    qui suit l'espace ; `token = sys.argv[1]` ; une valeur de repli entre guillemets, même sans
+    secret (`process.env.TOKEN || 'dev'`) ; `pageToken` hors de la requête d'une adresse ;
     `password: Optional[str] = None` et `ENV['TOKEN']` (un appel sans point qui commence par une
     capitale) ; `${AWS_S3_TOKEN}` (un chiffre) ; les champs `page_token`, `syncToken`,
     `continuationToken`, `bypass_cache`, `passport`, et tout nom connu écrit en capitales
@@ -649,7 +667,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Vérifié par `server/tests/repere-secret-faux-positifs.test.ts`,
     `server/tests/ordinateur-secret-adresse-commande.test.ts` et
     `server/tests/ordinateur-personne-commande-secret.test.ts` ; banc
-    `server/scripts/mutants-vigilance.ts`, mutants 433 à 482.
+    `server/scripts/mutants-vigilance.ts`, mutants 433 à 504.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
       `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un
