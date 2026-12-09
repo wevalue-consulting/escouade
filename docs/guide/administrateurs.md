@@ -1145,7 +1145,9 @@ touche est jugée sur cet élément, l'ordinateur la refuse s'il n'a plus le foc
 Dans la zone de message qui a le focus, ou juste après une frappe dans cette zone, **Entrée**
 demande donc comme un envoi, et la carte nomme la zone (#828, #834), même quand le collègue IA
 envoie la frappe et la touche ensemble : Escouade juge les frappes et les touches d'un collègue IA
-sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Si une frappe échoue (délai
+sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Une lecture de la page lancée
+avec elles prend aussi son tour : elle ne remplace plus, pendant la frappe, l'instantané où Escouade
+note le champ tapé (#845). Si une frappe échoue (délai
 dépassé, connexion coupée, **Arrêter**), elle a pu remplir le champ quand même : Escouade ne sait
 plus quel élément a le focus, et refuse **Entrée** ou **Espace** sans élément nommé, jusqu'à ce
 que le collègue IA relise la page ou tape de nouveau (#841). Escouade ne voit pas le

@@ -83,7 +83,8 @@ Les règles peuvent porter sur :
   dit qu'il l'a gardé (#837) ; après une frappe ou une touche par ref en échec, aucun : la touche
   sans ref est refusée jusqu'au prochain instantané (#841). Les frappes et les touches d'un même
   siège se jugent une à une, même
-  lancées ensemble (`computer/seat-turns.ts`, avec un verrou par siège dans PostgreSQL pour #13)
+  lancées ensemble (`computer/seat-turns.ts`, avec un verrou par siège dans PostgreSQL pour #13),
+  et un instantané prend son tour avec elles, dans le processus seulement (#845)
 - `key`
 - `command`
 - `file.path`, `file.name`, `file.extension`

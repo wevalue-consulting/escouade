@@ -424,7 +424,10 @@ export function createComputerRoutes(
 
   routes.post("/:botId/snapshot", async (context) => {
     try {
-      return context.json(await gateway.snapshot(await seatOf(context)));
+      // Escouade (#845) : le client qui coupe interrompt l'attente de son tour, comme pour une action.
+      return context.json(
+        await gateway.snapshot(await seatOf(context), context.req.raw.signal),
+      );
     } catch (error) {
       return context.json(errorBody(error), statusFor(error));
     }

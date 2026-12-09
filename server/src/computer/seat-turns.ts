@@ -38,13 +38,26 @@
  * Sans interblocage :
  * - un appel ne tient jamais qu'un siège, et ne demande rien d'autre pendant qu'il attend ;
  * - un appel qui le tient déjà, dans le même enchaînement asynchrone, passe sans attendre (une
- *   validation rejouée depuis une action, par exemple) : il n'attend jamais sur lui-même ;
+ *   validation rejouée depuis une action, ou un instantané demandé pendant elle, par exemple) : il
+ *   n'attend jamais sur lui-même ;
+ * - la file de l'ordinateur (agent-computer/src/browser-turns.ts) n'attend jamais un tour de siège :
+ *   un appel qui tient le tour peut l'attendre, sans que l'attente revienne sur lui ;
  * - une action qui attend une carte ne garde pas son tour : la porte rend la main aussitôt
  *   (`HeadlessToolSuspension`), le tour se rend, et la personne répond quand elle veut ;
  * - un réplica qui meurt ferme sa connexion, et Postgres rend aussitôt ses verrous ; un réplica figé
  *   qui la garde ouverte ne fait attendre les autres que {@link MAX_WAIT_MS} ms, après quoi l'action
  *   est refusée sans être faite ;
  * - le bouton Arrêter de la personne arrête aussi l'attente.
+ *
+ * Escouade (#845, relevé par l'autrice de la PR 843) : un instantané prend aussi son tour, mais
+ * seulement dans la file du processus (`takeInProcess`). Il remplace l'instantané gardé, et avec lui
+ * la marque du focus qu'une frappe note une fois faite. Lancé avec une frappe dans « Message » et
+ * Entrée sans ref, et pris par l'ordinateur avant le `fill`, il était gardé entre la lecture de la
+ * frappe et sa note : la note ne s'appliquait plus, la génération ayant changé, et Entrée se jugeait
+ * sur le focus d'avant la frappe. Dans la file, il passe avant ou après la frappe, comme chez
+ * l'ordinateur. Sans le verrou de Postgres : un instantané seul ne fait qu'enchaîner une promesse
+ * déjà résolue, sans requête de plus ; entre réplicas (#13), la perte du focus, gardée dans le
+ * processus (gateway.ts), ne serait pas vue non plus.
  *
  * Les autres actions (un clic, un défilement, une commande, un fichier) ne lisent ni ne notent le
  * focus : elles ne prennent pas de tour, et une commande longue ne retient aucune touche.
@@ -59,6 +72,17 @@ export type SeatTurns = {
    * attente sur lui, et rend son résultat. `signal` : le bouton Arrêter, qui interrompt l'attente.
    */
   take: <T>(
+    seat: string,
+    work: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T>;
+  /**
+   * Escouade (#845) : comme `take`, dans la même file, mais sans le verrou du siège dans Postgres.
+   * Pour un instantané, qui ne lit ni ne note le focus mais remplace l'instantané gardé : il passe
+   * avant ou après une frappe ou une touche de ce processus, jamais pendant, et seul, il n'attend
+   * rien.
+   */
+  takeInProcess: <T>(
     seat: string,
     work: () => Promise<T>,
     signal?: AbortSignal,
@@ -95,7 +119,8 @@ const STOPPED = "The action was stopped.";
  * et la première couche de {@link createSeatTurns}.
  */
 export function createInMemorySeatTurns(): SeatTurns {
-  return { take: inOrder(), close: async () => {} };
+  const local = inOrder();
+  return { take: local, takeInProcess: local, close: async () => {} };
 }
 
 /**
@@ -187,20 +212,23 @@ export function createSeatTurns(
   }
 
   const local = inOrder();
+  const take: SeatTurns["take"] = (seat, work, signal) =>
+    local(
+      seat,
+      async () => {
+        await acquire(seat, signal);
+        try {
+          return await work();
+        } finally {
+          await release(seat);
+        }
+      },
+      signal,
+    );
   return {
-    take: (seat, work, signal) =>
-      local(
-        seat,
-        async () => {
-          await acquire(seat, signal);
-          try {
-            return await work();
-          } finally {
-            await release(seat);
-          }
-        },
-        signal,
-      ),
+    take,
+    // Escouade (#845) : un instantané, dans la file seulement, sans requête au verrou.
+    takeInProcess: local,
     close: async () => {
       closing = true;
       await connection.end({ timeout: 5 });

@@ -489,20 +489,24 @@ describe("ce qui rend le focus connu (#841)", () => {
     });
   });
 
+  /*
+   * Escouade (#845) : l'instantané attend maintenant son tour derrière la frappe, et part chez
+   * l'ordinateur après son échec. Mais le serveur renonce au délai de 45 s alors que l'ordinateur peut
+   * la faire encore, et, passé son plafond (`BROWSER_TURN_LIMIT_MS`), il prendrait l'instantané avant
+   * le `fill` (ici, il marque toujours « Rechercher ») : demandé avant l'échec, il ne compte pas.
+   */
   test("un instantané demandé avant l'échec, rendu après, a pu être pris avant le `fill` : la touche reste refusée", async () => {
     const monte = await setup([instantane("e7"), instantane("e7", 8)]);
-    const vue = retenue();
     const frappe = retenue();
-    monte.retenir.snapshot = vue.promesse;
     monte.retenir.type = frappe.promesse;
     monte.echouer.type = "délai";
-    const instantaneEnCours = monte.gateway.snapshot(SEAT);
     const tapee = erreur(taper(monte.gateway, "e1", "Bonjour"));
+    await unInstant();
+    const instantaneEnCours = monte.gateway.snapshot(SEAT);
     await unInstant();
     frappe.rendre();
     expect(await tapee).toBeInstanceOf(ComputerUnavailableError);
-    vue.rendre();
-    await instantaneEnCours;
+    expect(await instantaneEnCours).toMatchObject({ snapshotId: 8 });
     refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
   });
 

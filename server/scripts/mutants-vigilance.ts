@@ -80,7 +80,10 @@
  * touche par ref en échec, ou la note du focus en échec, qui perd le focus du siège : la touche sans
  * ref qui presserait l'élément au focus est refusée, sans être jugée sur la marque d'avant, jusqu'à
  * un instantané demandé après l'échec ou une frappe notée après lui, et une prise réentrante du
- * tour comptée une fois au journal (#841, mutants 416 et suivants).
+ * tour comptée une fois au journal (#841, mutants 416 et suivants) ; enfin, un instantané qui prend
+ * son tour sur le siège, avant ou après une frappe ou une touche et jamais pendant, dans la file du
+ * processus seulement, sans requête au verrou de Postgres, qu'Arrêter interrompt en attendant, et
+ * l'heure de sa demande lue avant son tour (#845, mutants 427 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -165,6 +168,7 @@ const ONE_AT_A_TIME_SUITE = "server/tests/actions-une-a-une.test.ts";
 const ONE_AT_A_TIME_DB_SUITE =
   "server/tests/actions-une-a-une.integration.test.ts";
 const FAILED_ACTION_SUITE = "server/tests/frappe-en-echec.test.ts";
+const SNAPSHOT_TURN_SUITE = "server/tests/instantane-dans-le-tour.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -3707,6 +3711,55 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "          turnsHeld: seatsHeld.size,\n",
     to: "          turnsHeld: [...seatsHeld.values()].reduce((sum, each) => sum + each, 0),\n",
     suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  // Un instantané lancé avec une frappe et Entrée sans ref (#845).
+  {
+    name: "un instantané ne prend plus son tour : pris avant le `fill` et gardé pendant la frappe, il efface sa note, et Entrée sans ref part sans carte dans « Message » remplie",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    return turns.takeInProcess(\n      seatText(seat),\n      () => snapshotInTurn(seat, asked),\n      signal,\n    );\n",
+    to: "    return snapshotInTurn(seat, asked);\n",
+    suites: [SNAPSHOT_TURN_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "un instantané lit l'heure de sa demande une fois son tour venu : lancé avec une frappe qui échoue, il rend le focus connu, alors que l'ordinateur a pu le prendre avant le `fill`",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      () => snapshotInTurn(seat, asked),\n",
+    to: "      () => snapshotInTurn(seat, ++focusClock),\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "Arrêter n'interrompt plus l'attente d'un instantané derrière une frappe",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      () => snapshotInTurn(seat, asked),\n      signal,\n",
+    to: "      () => snapshotInTurn(seat, asked),\n",
+    suites: [SNAPSHOT_TURN_SUITE],
+  },
+  {
+    name: "dans un processus sans base, un instantané ne suit plus la file du siège : il est pris pendant la frappe",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "  return { take: local, takeInProcess: local, close: async () => {} };\n",
+    to: "  return {\n    take: local,\n    takeInProcess: (_seat, work) => work(),\n    close: async () => {},\n  };\n",
+    suites: [SNAPSHOT_TURN_SUITE],
+  },
+  {
+    name: "dans un déploiement, un instantané ne suit plus la file du réplica : il est pris pendant la frappe",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "    takeInProcess: local,\n",
+    to: "    takeInProcess: (_seat, work) => work(),\n",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "dans un déploiement, un instantané prend le verrou du siège : deux requêtes de plus, et il attend la frappe d'un autre réplica",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "    takeInProcess: local,\n",
+    to: "    takeInProcess: take,\n",
+    suites: [SNAPSHOT_TURN_SUITE, ONE_AT_A_TIME_DB_SUITE],
   },
 ];
 

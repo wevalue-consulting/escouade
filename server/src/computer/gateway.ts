@@ -256,7 +256,11 @@ export interface ComputerGateway {
   locate(seat: ComputerSeat): Promise<string>;
   status(seat: ComputerSeat): Promise<ComputerStatus>;
   screenshot(seat: ComputerSeat): Promise<ScreenshotResult>;
-  snapshot(seat: ComputerSeat): Promise<SnapshotResult>;
+  /**
+   * `signal` : Arrêter, qui interrompt l'attente de son tour (#845, `snapshot` plus bas). L'instantané
+   * lui-même n'est pas arrêté.
+   */
+  snapshot(seat: ComputerSeat, signal?: AbortSignal): Promise<SnapshotResult>;
   read(seat: ComputerSeat): Promise<ReadResult>;
   navigate(
     seat: ComputerSeat,
@@ -620,8 +624,41 @@ export function createComputerGateway(
    * uses these refs will almost certainly arrive on a different process. The write is awaited before
    * the refs are returned, so the snapshot cannot be resolved against on one server before it exists
    * on the store.
+   *
+   * Escouade (#845, relevé par l'autrice de la PR 843) : il prend son tour sur le siège, après les
+   * frappes et les touches déjà lancées, et avant celles qui le suivent (`takeInProcess`,
+   * seat-turns.ts). Il remplace l'instantané gardé, et la marque qu'une frappe y note une fois faite
+   * (`moveFocus`) ne vaut que pour l'instantané d'où vient sa ref. Lancé avec une frappe dans
+   * « Message » et Entrée sans ref, et pris avant le `fill`, il était gardé entre la lecture de la
+   * frappe et sa note : la note ne s'appliquait plus, et Entrée se jugeait sur le focus d'avant la
+   * frappe, sans carte quand il ne marquait rien. Dans le tour, il est pris après la frappe faite et
+   * notée, et marque la zone ; ou avant elle, et la ref de la frappe, d'un instantané remplacé, est
+   * refusée sans atteindre l'ordinateur.
    */
-  async function snapshot(seat: ComputerSeat): Promise<SnapshotResult> {
+  async function snapshot(
+    seat: ComputerSeat,
+    signal?: AbortSignal,
+  ): Promise<SnapshotResult> {
+    /*
+     * Escouade (#841, #845) : quand il est demandé, pour savoir s'il voit l'action qui a perdu le
+     * focus. Avant d'attendre son tour : une frappe qui le précède dans la file peut échouer au délai
+     * de 45 s du serveur (client.ts) alors que l'ordinateur la fait encore, et, passé son propre
+     * plafond (`BROWSER_TURN_LIMIT_MS`, agent-computer/src/browser-turns.ts), il prendrait
+     * l'instantané avant son `fill`. Demandé avant la perte, il ne la lève donc pas, comme avant
+     * #845, quand il partait aussitôt.
+     */
+    const asked = ++focusClock;
+    return turns.takeInProcess(
+      seatText(seat),
+      () => snapshotInTurn(seat, asked),
+      signal,
+    );
+  }
+
+  async function snapshotInTurn(
+    seat: ComputerSeat,
+    asked: number,
+  ): Promise<SnapshotResult> {
     const base = await locate(seat);
     /*
      * Which run this is, asked before the page is drawn rather than after it.
@@ -637,8 +674,6 @@ export function createComputerGateway(
      * allowed to fail in.
      */
     const run = await sessionOf(seat);
-    // Escouade (#841) : quand il est demandé, pour savoir s'il voit l'action qui a perdu le focus.
-    const asked = ++focusClock;
     const result = await transport.call<SnapshotResult>(
       at(seat, base),
       addressOf(seat),
@@ -779,7 +814,9 @@ export function createComputerGateway(
    *
    * Seulement les frappes et les touches, qui sont les seules à lire ou à noter le focus : un clic,
    * un défilement, une commande ou un fichier passent sans attendre. Une action qui attend la
-   * personne rend son tour dès que la carte est ouverte (`HeadlessToolSuspension`).
+   * personne rend son tour dès que la carte est ouverte (`HeadlessToolSuspension`). Un instantané,
+   * qui remplace la marque du focus, prend aussi son tour, dans ce processus seulement (#845,
+   * `snapshot` plus haut).
    */
   function govern<T>(...call: Parameters<typeof decideAndAct<T>>): Promise<T> {
     const [toolName, seat, , subject] = call;
