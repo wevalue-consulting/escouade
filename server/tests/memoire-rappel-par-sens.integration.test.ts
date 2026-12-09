@@ -24,6 +24,7 @@ import {
   ESSAIS_SEULS_PAR_PASSAGE,
   PAUSE_APRES_PANNE_MS,
   PAUSE_MAX_MS,
+  PAUSE_RECHERCHE_MS,
   REFUS_AVANT_PANNE,
   TAILLE_LOT,
   type Vectoriseur,
@@ -494,29 +495,42 @@ describe("#8 : sans le fournisseur, le rappel par mots", () => {
       pauseSecondes: PAUSE_APRES_PANNE_MS / 1000,
     });
 
-    // Le rappel par mots répond comme sans rappel par sens, sans appeler pendant la pause.
+    // La pause du calcul ne touche pas les recherches : une recherche essaie, échoue sur le réseau,
+    // se fait par mots comme sans rappel par sens, et ouvre la pause des recherches.
     const appelsAvant = appels.length;
     expect(await store.retrieve(owner, [], marque)).toEqual(
       await parMots.retrieve(owner, [], marque),
     );
+    expect(appels).toHaveLength(appelsAvant + 1);
+    expect(journal).toHaveLength(2);
+    expect(JSON.parse(journal[1] ?? "{}")).toMatchObject({
+      operation: "rappel",
+      statut: null,
+      cause: "Le fournisseur est injoignable.",
+      pauseSecondes: PAUSE_RECHERCHE_MS / 1000,
+    });
+
+    // Pendant les deux pauses, rien ne part : le rappel par mots seul.
     expect(await store.retrieve(owner, [], "dépenses")).toEqual(
       await parMots.retrieve(owner, [], "dépenses"),
     );
-    expect(appels).toHaveLength(appelsAvant);
-    expect(journal).toHaveLength(1);
     expect((await rappel.rattraper()).arret).toBe("fermé ou en pause");
+    expect(appels).toHaveLength(appelsAvant + 1);
+    expect(journal).toHaveLength(2);
 
-    // Après la pause, toujours en panne : un appel, une ligne de plus, le rappel par mots.
+    // Une minute après, toujours en panne. La pause des recherches reste d'une minute ; celle du
+    // calcul double, puisqu'aucun lot n'a réussi entre les deux pannes.
     horloge += PAUSE_APRES_PANNE_MS + 1;
     expect(await store.retrieve(owner, [], marque)).toEqual(
       await parMots.retrieve(owner, [], marque),
     );
-    expect(journal).toHaveLength(2);
-    // Une deuxième panne sans appel réussi entre les deux : la pause double.
-    expect(JSON.parse(journal[1] ?? "{}")).toMatchObject({
-      operation: "rappel",
-      pauseSecondes: (2 * PAUSE_APRES_PANNE_MS) / 1000,
-    });
+    expect((await rappel.rattraper()).arret).toBe(
+      "Le fournisseur est injoignable.",
+    );
+    expect(journal.slice(2).map((ligne) => JSON.parse(ligne))).toMatchObject([
+      { operation: "rappel", pauseSecondes: PAUSE_RECHERCHE_MS / 1000 },
+      { operation: "rattrapage", pauseSecondes: dureeDePause(2) / 1000 },
+    ]);
     horloge += PAUSE_APRES_PANNE_MS + 1;
     expect((await rappel.rattraper()).arret).toBe("fermé ou en pause");
 
@@ -926,5 +940,103 @@ describe("#8 : un refus qui ne vient pas d'un texte (revue de la PR 860)", () =>
     expect(
       faux.envois.filter((textes) => textes.includes(poison)).length,
     ).toBeGreaterThan(1);
+  });
+});
+
+describe("#8 : une panne du calcul ne coupe pas les recherches (revue de fa7dc18)", () => {
+  test("un lot en 503, puis trois textes refusés seuls : pendant la pause du rattrapage, « dépenses » retrouve encore « budget » par le sens", async () => {
+    await viderLeRetard();
+    const marque = randomUUID().slice(0, 8);
+    const personne = `${prefix}-pause-du-calcul`;
+    await database
+      .insert(users)
+      .values({ id: personne, email: `${personne}@example.test` });
+    // Le statut d'erreur que rend le fournisseur pour ces textes, ou null pour leurs vecteurs.
+    let regle: (textes: string[]) => number | null = () => null;
+    const appels: string[][] = [];
+    let horloge = 20_000_000;
+    const journal: string[] = [];
+    const rappel = createRappelParSens({
+      database,
+      vectoriseur: vectoriseurDuFournisseur({
+        reglages: { actif: true, modele: "faux-modele" },
+        environment: {
+          OPENAI_BASE_URL: "https://albert.api.etalab.gouv.fr/v1",
+          OPENAI_API_KEY: "cle-de-test",
+        },
+        fetch: (async (
+          _adresse: string | URL | Request,
+          init?: RequestInit,
+        ) => {
+          const { input } = JSON.parse(String(init?.body)) as {
+            input: string[];
+          };
+          appels.push(input);
+          const statut = regle(input);
+          if (statut !== null) return new Response("{}", { status: statut });
+          return Response.json({
+            object: "list",
+            data: input.map((texte, index) => ({
+              object: "embedding",
+              index,
+              embedding: vecteurDe(texte),
+            })),
+            model: "faux-modele",
+          });
+        }) as typeof fetch,
+      }),
+      journal: (ligne) => journal.push(ligne),
+      maintenant: () => horloge,
+    });
+    const store = createMemoryStore(database, { rappelParSens: rappel });
+    const budget = await store.create(personne, {
+      content: `Le budget de la direction est voté en mars ${marque}`,
+    });
+    await rappel.calculsTermines();
+    expect((await vecteurEnBase(budget.id))?.modele).toBe("faux-modele");
+    /** « dépenses » : aucun mot commun avec la mémoire, seul le sens la retrouve. */
+    const parSens = async () => {
+      const avant = appels.length;
+      const ids = (await store.retrieve(personne, [], "dépenses")).map(
+        (row) => row.id,
+      );
+      return { ids, appels: appels.length - avant };
+    };
+    expect((await parSens()).ids).toEqual([budget.id]);
+
+    // Un lot en 503, les textes seuls acceptés : le rattrapage ouvre sa pause.
+    regle = (textes) => (textes.length > 1 ? 503 : null);
+    await sansVecteurs("pause-lot", [
+      `Souvenir un ${marque}`,
+      `Souvenir deux ${marque}`,
+    ]);
+    expect((await rappel.rattraper()).arret).toBe(
+      "Le fournisseur a répondu 503.",
+    );
+    expect((await rappel.rattraper()).arret).toBe("fermé ou en pause");
+    expect(await parSens()).toEqual({ ids: [budget.id], appels: 1 });
+
+    // Trois textes refusés seuls de suite, tout le reste accepté : de même.
+    horloge += PAUSE_MAX_MS + 1;
+    regle = (textes) =>
+      textes.some((texte) => texte.startsWith("Refusé")) ? 400 : null;
+    await sansVecteurs(
+      "pause-refus",
+      [1, 2, 3].map((rang) => `Refusé ${rang} ${marque}`),
+    );
+    expect((await rappel.rattraper()).arret).toContain(
+      "Le fournisseur refuse aussi",
+    );
+    expect((await rappel.rattraper()).arret).toBe("fermé ou en pause");
+    expect(await parSens()).toEqual({ ids: [budget.id], appels: 1 });
+
+    // Les recherches n'ont rien écrit au journal : seules les pannes du rattrapage y sont.
+    const pannes = journal
+      .map((ligne) => JSON.parse(ligne) as Record<string, unknown>)
+      .filter((ligne) => ligne.etat === "indisponible");
+    expect(pannes.map((ligne) => [ligne.operation, ligne.statut])).toEqual([
+      ["rattrapage", 503],
+      ["rattrapage", 400],
+    ]);
   });
 });

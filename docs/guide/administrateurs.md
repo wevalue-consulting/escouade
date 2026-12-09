@@ -772,17 +772,24 @@ lots de 32, 50 lots au plus (1 600 mémoires) ; le suivant reprend après le der
 table, il repart du début. Rien à lancer à la main. En cas d'erreur :
 
 - **Albert ne répond pas** (réseau, délai, clé refusée en 401 ou 403, modèle ou adresse inconnus en
-  404, quota en 429, erreur 5xx) : le passage s'arrête, et plus aucun appel ne part pendant une
-  minute, puis deux, quatre, huit… à chaque panne qui suit sans appel réussi, une heure au plus. Le
-  passage suivant reprend au même endroit avec un lot deux fois plus petit, et un texte seul qui
-  échoue encore est sauté jusqu'au tour suivant de la table : un lot qui fait toujours échouer
-  Albert ne bloque pas les autres. Les vecteurs déjà calculés restent.
+  404, quota en 429, erreur 5xx) : le passage s'arrête, et plus aucun vecteur n'est demandé, ni par
+  le rattrapage ni à l'écriture, pendant une minute, puis deux, quatre, huit… à chaque panne qui
+  suit sans lot réussi, une heure au plus. Le passage suivant reprend au même endroit avec un lot
+  deux fois plus petit, et un texte seul qui échoue encore est sauté jusqu'au tour suivant de la
+  table : un lot qui fait toujours échouer Albert ne bloque pas les autres. Les vecteurs déjà
+  calculés restent, et **les recherches ne sont pas suspendues** : elles retrouvent par le sens les
+  mémoires qui ont déjà leur vecteur.
 - **Albert refuse la requête** (400, 413, 422) : un texte du lot peut en être la cause. Chaque texte
   est alors essayé seul, huit au plus par passage ; celui qu'il refuse est sauté jusqu'au tour
   suivant de la table, les autres reçoivent leur vecteur. Quand trois textes différents sont
   refusés seuls de suite, c'est le modèle ou la requête qui est en cause, pas un texte (Albert
   répond 422 à un modèle qui n'est pas un modèle d'embeddings) : c'est traité comme une panne, pause
   comprise.
+- **Une recherche échoue** : elle se fait par mots. Les recherches ont leur propre pause, d'une
+  minute, qui ne s'allonge pas. Elle ne s'ouvre que sur une erreur qui vaut pour tout appel : réseau,
+  délai, clé refusée (401, 403), quota (429). Une autre erreur (5xx, 404, refus) ne vaut que pour
+  cette recherche, et la suivante essaie de nouveau. Une panne du rattrapage ou de l'écriture ne
+  coupe jamais les recherches, et une recherche qui échoue ne suspend pas le calcul des vecteurs.
 - **Changement de modèle** : chaque vecteur porte le nom du modèle qui l'a calculé. Le rappel par
   sens ne compare que des vecteurs du modèle configuré, et le rattrapage recalcule les autres.
 
@@ -792,7 +799,9 @@ table, il repart du début. Rien à lancer à la main. En cas d'erreur :
   (`OPENAI_API_KEY n'est pas posée.`, `MEMOIRE_RAPPEL_PAR_SENS=coupe.`…) ;
 - `"etat":"indisponible"` à chaque panne, avec l'opération (`ecriture`, `rappel`, `rattrapage`),
   le statut HTTP (`statut`, null sans réponse), la cause et la durée de la pause (`pauseSecondes`) ;
-  une seule ligne par pause ;
+  une seule ligne par pause. Pour une recherche (`rappel`), `pauseSecondes` vaut 60 quand l'erreur
+  ouvre la pause des recherches, et 0 quand elle ne vaut que pour cette recherche ; dans ce cas, une
+  ligne par minute au plus ;
 - `"etat":"rattrapage"` après un passage qui a calculé ou sauté des vecteurs, avec leur nombre, la
   cause du dernier refus et son statut (`dernierRefus`), et ce qui a arrêté le passage (`arret`).
 

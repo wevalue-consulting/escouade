@@ -17,6 +17,7 @@ import {
   lireReglagesRappelParSens,
   lireVecteurs,
   MODELE_PAR_DEFAUT,
+  PAUSE_RECHERCHE_MS,
   vectoriseurDuFournisseur,
 } from "../src/memory/rappel-par-sens";
 import type { Database } from "../src/db/client";
@@ -241,21 +242,46 @@ describe("#8 : ce qui part chez le fournisseur, et où", () => {
     ]);
   });
 
-  test("une redirection n'est pas suivie : la clé ne part pas ailleurs", async () => {
-    const { requetes, appeler } = reseau(
-      () =>
+  test("une redirection n'est pas suivie, avec le vrai fetch : le second serveur ne reçoit rien, ni la clé ni les textes", async () => {
+    let recues = 0;
+    const ailleurs = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        recues += 1;
+        return Response.json({ object: "list", data: [] });
+      },
+    });
+    const albert = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
         new Response(null, {
-          status: 302,
-          headers: { location: "https://ailleurs.example/embeddings" },
+          status: 307,
+          headers: {
+            location: `http://127.0.0.1:${ailleurs.port}/v1/embeddings`,
+          },
         }),
-    );
-    const resultat = await vectoriseurDuFournisseur({
-      reglages: { actif: true, modele: MODELE_PAR_DEFAUT },
-      environment: ALBERT,
-      fetch: appeler,
-    }).vectoriser(["Un souvenir"], 1_000);
-    expect(resultat).toMatchObject({ ok: false, refusDuContenu: false });
-    expect(requetes).toHaveLength(1);
+    });
+    try {
+      const resultat = await vectoriseurDuFournisseur({
+        reglages: { actif: true, modele: MODELE_PAR_DEFAUT },
+        environment: {
+          OPENAI_BASE_URL: `http://127.0.0.1:${albert.port}/v1`,
+          OPENAI_API_KEY: "cle-albert-de-test",
+          MCP_ALLOWED_HOSTS: "127.0.0.1",
+        },
+      }).vectoriser(["Un souvenir"], 5_000);
+      expect(resultat).toMatchObject({
+        ok: false,
+        refusDuContenu: false,
+        cause: expect.stringContaining("redirection"),
+      });
+      expect(recues).toBe(0);
+    } finally {
+      albert.stop(true);
+      ailleurs.stop(true);
+    }
   });
 });
 
@@ -384,5 +410,83 @@ describe("#8 : le branchement dans index.ts", () => {
     );
     expect(texte).toContain("rattrapageDesVecteurs?.stop();");
     expect(texte).toContain("console.info(rappelParSens.etat());");
+  });
+});
+
+describe("#8 : la pause des recherches (revue de fa7dc18)", () => {
+  test("courte et fixe, ouverte seulement par une panne générale : réseau, délai, 401, 403, 429", async () => {
+    let horloge = 1_000;
+    let repondre: (requete: Requete) => Response = () =>
+      new Response("{}", { status: 503 });
+    const { requetes, appeler } = reseau((requete) => repondre(requete));
+    const journal: string[] = [];
+    // Une recherche ne lit pas la base.
+    const rappel = createRappelParSens({
+      database: {} as Database,
+      vectoriseur: vectoriseurDuFournisseur({
+        reglages: { actif: true, modele: MODELE_PAR_DEFAUT },
+        environment: ALBERT,
+        fetch: appeler,
+      }),
+      journal: (ligne) => journal.push(ligne),
+      maintenant: () => horloge,
+    });
+
+    // 503, 404, 400, 422 : cette recherche se fait par mots, la suivante essaie de nouveau.
+    for (const statut of [503, 404, 400, 422]) {
+      repondre = () => new Response("{}", { status: statut });
+      const avant = requetes.length;
+      expect(await rappel.vecteurDeRecherche("budget")).toBeNull();
+      expect(await rappel.vecteurDeRecherche("budget")).toBeNull();
+      expect(requetes.length - avant).toBe(2);
+    }
+    // Le journal ne le dit qu'une fois par minute.
+    expect(journal).toHaveLength(1);
+    expect(JSON.parse(journal[0] ?? "{}")).toMatchObject({
+      etat: "indisponible",
+      operation: "rappel",
+      statut: 503,
+      pauseSecondes: 0,
+    });
+
+    // Une panne générale : une pause d'une minute, où rien ne part, et qui ne s'allonge pas.
+    for (const [statut, panne] of [
+      [401, () => new Response("{}", { status: 401 })],
+      [403, () => new Response("{}", { status: 403 })],
+      [429, () => new Response("{}", { status: 429 })],
+      [
+        null,
+        () => {
+          throw new TypeError("fetch failed");
+        },
+      ],
+      [
+        null,
+        () => {
+          throw Object.assign(new Error("délai"), { name: "TimeoutError" });
+        },
+      ],
+    ] as const) {
+      horloge += PAUSE_RECHERCHE_MS + 1;
+      repondre = panne;
+      const avant = requetes.length;
+      expect(await rappel.vecteurDeRecherche("budget")).toBeNull();
+      horloge += PAUSE_RECHERCHE_MS - 1;
+      expect(await rappel.vecteurDeRecherche("budget")).toBeNull();
+      expect(requetes.length - avant).toBe(1);
+      expect(JSON.parse(journal.at(-1) ?? "{}")).toMatchObject({
+        operation: "rappel",
+        statut,
+        pauseSecondes: PAUSE_RECHERCHE_MS / 1000,
+      });
+    }
+
+    // La minute passée, la recherche repart, et retrouve son vecteur.
+    horloge += PAUSE_RECHERCHE_MS + 1;
+    repondre = vecteursPourChaqueTexte;
+    expect(await rappel.vecteurDeRecherche("budget")).toEqual({
+      vecteur: vecteur(),
+      modele: MODELE_PAR_DEFAUT,
+    });
   });
 });

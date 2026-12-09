@@ -9,7 +9,9 @@
  * Et le rappel par sens (#8, revue de la PR 860) : des textes différents refusés seuls de suite
  * font une panne ; un passage n'essaie qu'un nombre borné de textes un à un ; la pause s'allonge ;
  * un lot qui fait toujours tomber le fournisseur ne bloque pas le rattrapage ; une mémoire oubliée
- * perd son vecteur.
+ * perd son vecteur. Puis (revue de fa7dc18) : une panne du calcul ne coupe pas les recherches, qui
+ * ont leur propre pause, courte, ouverte par une panne générale seulement ; une redirection n'est
+ * pas suivie, essayé avec le vrai `fetch` et deux serveurs locaux.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-memoire-service.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-memoire-service.ts 1 4   # seulement ces numéros
@@ -34,6 +36,7 @@ const GROUPE = "server/tests/group-source.test.ts";
 const BRANCHEMENT = "server/tests/memoire-service-branchement.test.ts";
 const ECRAN = "app/tests/memory-settings.test.tsx";
 const SENS = "server/tests/memoire-rappel-par-sens.integration.test.ts";
+const SENS_UNITAIRE = "server/tests/memoire-rappel-par-sens.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([ESSAI, MAGASIN, SENS]);
@@ -197,6 +200,39 @@ const MUTANTS: Mutant[] = [
     from: "          // Oubliée, une mémoire ne garde pas non plus le vecteur de son texte.\n          ...withoutVector,\n",
     to: "",
     suites: [SENS],
+  },
+  // Les recherches ont leur propre pause : une panne du calcul ne les coupe pas.
+  {
+    name: "la pause du rattrapage coupe aussi les recherches",
+    group: "sens",
+    file: RAPPEL_PAR_SENS,
+    from: "      if (maintenant() < pauseRecherchesJusqua) return null;",
+    to: "      if (maintenant() < Math.max(pauseRecherchesJusqua, pauseLotsJusqua))\n        return null;",
+    suites: [SENS],
+  },
+  {
+    name: "une recherche qui tombe sur une panne générale n'ouvre pas de pause",
+    group: "sens",
+    file: RAPPEL_PAR_SENS,
+    from: "    if (pause) pauseRecherchesJusqua = instant + PAUSE_RECHERCHE_MS;",
+    to: "",
+    suites: [SENS_UNITAIRE, SENS],
+  },
+  {
+    name: "toute erreur d'une recherche ouvre la pause des recherches",
+    group: "sens",
+    file: RAPPEL_PAR_SENS,
+    from: "    const pause = resultat.generale === true;",
+    to: "    const pause = true;",
+    suites: [SENS_UNITAIRE],
+  },
+  {
+    name: "une redirection du fournisseur est suivie",
+    group: "sens",
+    file: RAPPEL_PAR_SENS,
+    from: '          redirect: "manual",',
+    to: '          redirect: "follow",',
+    suites: [SENS_UNITAIRE],
   },
 ];
 

@@ -26,9 +26,15 @@ import { jsonWithin } from "../plugins/lasuite-docs";
  * LE RAPPEL PAR MOTS RESTE. Sans configuration, coupé par `MEMOIRE_RAPPEL_PAR_SENS=coupe`, ou quand
  * le fournisseur ne répond pas, la mémoire se rappelle par mots, comme avant (`store.ts`) : le rappel
  * par sens s'y ajoute, il ne le remplace pas. Une panne est écrite au journal, avec le statut et la
- * cause, et suspend les appels : une minute, puis deux fois plus à chaque panne qui suit sans appel
- * réussi entre elles, une heure au plus. Un fournisseur tombé ne coûte pas un délai à chaque rappel,
- * ni un appel par mémoire à chaque passage.
+ * cause, et suspend les appels, par deux pauses séparées :
+ * - le calcul des vecteurs (écriture, rattrapage) : une minute, puis deux fois plus à chaque panne
+ *   qui suit sans lot réussi entre elles, une heure au plus. Un fournisseur tombé ne coûte pas un
+ *   appel par mémoire à chaque passage ;
+ * - les recherches : une minute, fixe, ouverte seulement quand une recherche échoue sur une panne
+ *   générale (réseau, délai, clé refusée en 401 ou 403, quota en 429). Une autre erreur d'une
+ *   recherche ne vaut que pour elle. Un fournisseur tombé ne coûte pas un délai à chaque rappel.
+ * Une panne du calcul ne coupe jamais les recherches : un lot en 503, ou des textes refusés en
+ * série, laissent le rappel par sens des mémoires qui ont déjà leur vecteur.
  *
  * UN REFUS N'EST PAS TOUJOURS CELUI D'UN TEXTE. Un lot refusé (400, 413, 422) est essayé texte par
  * texte, {@link ESSAIS_SEULS_PAR_PASSAGE} textes au plus par passage. Quand des textes différents,
@@ -63,6 +69,8 @@ export const PROCHES = 10;
 export const PAUSE_APRES_PANNE_MS = 60_000;
 /** La plus longue pause. */
 export const PAUSE_MAX_MS = 60 * 60_000;
+/** La pause des recherches, après une panne générale d'une recherche : courte, et fixe. */
+export const PAUSE_RECHERCHE_MS = 60_000;
 /** Combien de textes un passage du rattrapage (ou une écriture) essaie un à un au plus. */
 export const ESSAIS_SEULS_PAR_PASSAGE = 8;
 /** Combien de textes différents, refusés seuls de suite, font une panne. */
@@ -118,6 +126,11 @@ export type Vectorisation =
       cause: string;
       /** Le statut HTTP de la réponse, s'il y en a eu une. */
       statut?: number;
+      /**
+       * La panne vaut pour tout appel, quel que soit son contenu : réseau, délai, clé refusée (401,
+       * 403), quota (429). Seule une panne générale d'une recherche suspend les recherches.
+       */
+      generale?: boolean;
       /**
        * Le fournisseur a refusé ce qu'on lui a envoyé (400, 413, 422) : un texte du lot peut en
        * être la cause, et chacun est alors essayé seul. Sinon (réseau, délai, clé, quota, 5xx), le
@@ -232,11 +245,14 @@ export function vectoriseurDuFournisseur(options: {
           signal: AbortSignal.timeout(delaiMs),
         });
       } catch (error) {
-        return injoignable(
-          error instanceof Error && error.name === "TimeoutError"
-            ? "Le fournisseur n'a pas répondu à temps."
-            : "Le fournisseur est injoignable.",
-        );
+        return {
+          ...injoignable(
+            error instanceof Error && error.name === "TimeoutError"
+              ? "Le fournisseur n'a pas répondu à temps."
+              : "Le fournisseur est injoignable.",
+          ),
+          generale: true,
+        };
       }
       if (
         reponse.type === "opaqueredirect" ||
@@ -271,6 +287,7 @@ export function vectoriseurDuFournisseur(options: {
                   : `Le fournisseur a répondu ${statut}.`,
           ),
           statut,
+          generale: statut === 401 || statut === 403 || statut === 429,
         };
       }
       const lu = await jsonWithin(reponse, REPONSE_MAX);
@@ -337,9 +354,13 @@ export function createRappelParSens(options: {
   const { database, vectoriseur } = options;
   const journal = options.journal ?? ((texte: string) => console.error(texte));
   const maintenant = options.maintenant ?? Date.now;
-  let pauseJusqua = 0;
-  /** Les pannes sans appel réussi entre elles : la pause double à chacune. */
+  /** La pause du calcul des vecteurs (écriture, rattrapage), qui s'allonge. */
+  let pauseLotsJusqua = 0;
+  /** Les pannes du calcul sans lot réussi entre elles : la pause double à chacune. */
   let pannesDeSuite = 0;
+  /** La pause des recherches, courte et fixe, et la prochaine ligne de journal permise. */
+  let pauseRecherchesJusqua = 0;
+  let journalRecherchesJusqua = 0;
   /** Les textes différents refusés seuls de suite, et le dernier. */
   let refusDeSuite = 0;
   let dernierRefuse: string | null = null;
@@ -349,39 +370,65 @@ export function createRappelParSens(options: {
   let taille = TAILLE_LOT;
   const enCours = new Set<Promise<unknown>>();
 
-  /** Une panne : une ligne au journal, avec le statut et la cause, et une pause qui s'allonge. */
+  /**
+   * Une panne du calcul : une ligne au journal, avec le statut et la cause, et une pause qui
+   * s'allonge. Elle ne touche pas les recherches.
+   */
   function panne(
-    operation: "rappel" | "ecriture" | "rattrapage",
+    operation: "ecriture" | "rattrapage",
     cause: string,
     statut: number | undefined,
   ) {
     pannesDeSuite += 1;
     const pause = dureeDePause(pannesDeSuite);
-    pauseJusqua = maintenant() + pause;
+    pauseLotsJusqua = maintenant() + pause;
     journal(
       ligne("indisponible", {
         operation,
         statut: statut ?? null,
         cause,
         pauseSecondes: pause / 1000,
-        suite: `Les mémoires se rappellent par mots ; le calcul reprend dans ${pause / 60_000} min.`,
+        suite: `Le calcul des vecteurs reprend dans ${pause / 60_000} min ; les recherches ne sont pas suspendues.`,
       }),
     );
   }
 
   /**
-   * Un appel, ou rien pendant une pause. Une panne est écrite une fois et ouvre la pause : les appels
-   * suivants n'attendent pas un fournisseur tombé. Des textes différents refusés seuls de suite
+   * Une recherche qui échoue se fait par mots. Elle n'ouvre la pause des recherches, courte et fixe,
+   * que sur une panne générale (réseau, délai, 401, 403, 429) : une autre erreur ne vaut que pour
+   * elle. Le journal le dit à l'ouverture d'une pause, et sinon au plus une fois par minute.
+   */
+  function echecDeRecherche(resultat: Extract<Vectorisation, { ok: false }>) {
+    const instant = maintenant();
+    const pause = resultat.generale === true;
+    if (pause) pauseRecherchesJusqua = instant + PAUSE_RECHERCHE_MS;
+    if (!pause && instant < journalRecherchesJusqua) return;
+    journalRecherchesJusqua = instant + PAUSE_RECHERCHE_MS;
+    journal(
+      ligne("indisponible", {
+        operation: "rappel",
+        statut: resultat.statut ?? null,
+        cause: resultat.cause,
+        pauseSecondes: pause ? PAUSE_RECHERCHE_MS / 1000 : 0,
+        suite: pause
+          ? "Les recherches se font par mots pendant une minute."
+          : "Cette recherche se fait par mots.",
+      }),
+    );
+  }
+
+  /**
+   * Un lot du calcul, ou rien pendant sa pause. Une panne est écrite une fois et ouvre la pause : les
+   * lots suivants n'attendent pas un fournisseur tombé. Des textes différents refusés seuls de suite
    * sont une panne aussi : le modèle ou la requête est en cause, pas un texte.
    */
-  async function vectoriser(
+  async function vectoriserLot(
     textes: string[],
-    delaiMs: number,
-    operation: "rappel" | "ecriture" | "rattrapage",
+    operation: "ecriture" | "rattrapage",
   ): Promise<Vectorisation | null> {
     if (vectoriseur.fermeture() !== null) return null;
-    if (maintenant() < pauseJusqua) return null;
-    const resultat = await vectoriseur.vectoriser(textes, delaiMs);
+    if (maintenant() < pauseLotsJusqua) return null;
+    const resultat = await vectoriseur.vectoriser(textes, DELAI_LOT_MS);
     if (resultat.ok) {
       pannesDeSuite = 0;
       refusDeSuite = 0;
@@ -478,9 +525,8 @@ export function createRappelParSens(options: {
       arret: null,
       lotEnPanne: false,
     };
-    const resultat = await vectoriser(
+    const resultat = await vectoriserLot(
       lignes.map((memoire) => memoire.content),
-      DELAI_LOT_MS,
       operation,
     );
     if (resultat === null) return { ...issue, arret: "fermé ou en pause" };
@@ -529,14 +575,23 @@ export function createRappelParSens(options: {
     },
 
     /**
-     * Le vecteur d'une recherche, ou null : fermé, en pause, ou le fournisseur n'a pas répondu (la
-     * panne est écrite au journal). Le rappel par mots ne l'attend pas pour se faire.
+     * Le vecteur d'une recherche, ou null : fermé, pendant la pause des recherches, ou le
+     * fournisseur n'a pas répondu (écrit au journal). La pause du calcul ne compte pas ici.
      */
     async vecteurDeRecherche(
       texte: string,
     ): Promise<{ vecteur: number[]; modele: string } | null> {
-      const resultat = await vectoriser([texte], DELAI_RECHERCHE_MS, "rappel");
-      const vecteur = resultat?.ok ? resultat.vecteurs[0] : undefined;
+      if (vectoriseur.fermeture() !== null) return null;
+      if (maintenant() < pauseRecherchesJusqua) return null;
+      const resultat = await vectoriseur.vectoriser(
+        [texte],
+        DELAI_RECHERCHE_MS,
+      );
+      if (!resultat.ok) {
+        echecDeRecherche(resultat);
+        return null;
+      }
+      const vecteur = resultat.vecteurs[0];
       return vecteur ? { vecteur, modele: vectoriseur.modele } : null;
     },
 
