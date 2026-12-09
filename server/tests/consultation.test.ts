@@ -866,6 +866,7 @@ describe("ce que lit le collègue consulté", () => {
         messages: [],
         state: {},
         context: [],
+        forwardedProps: {},
       },
       () => execute(subagents.toolForRun(PARENT), appel("subventions")),
     );
