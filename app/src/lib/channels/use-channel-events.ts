@@ -124,6 +124,8 @@ export type ChannelActivityEvent = {
   workAt?: string;
   /** Escouade (#427) : la file des messages en attente de cette personne a changé. */
   queue?: true;
+  /** Escouade (#429) : un collègue IA a posé une réaction sur un message de cette personne. */
+  reactions?: true;
 };
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -462,6 +464,10 @@ export function useChannelEvents() {
         void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
         // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
         void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
+        // Escouade (#429) : et les réactions posées pendant la coupure.
+        void queryClient.invalidateQueries({
+          queryKey: channelKeys.allReactions(),
+        });
       };
 
       socket.onmessage = (message) => {
@@ -478,10 +484,23 @@ export function useChannelEvents() {
           void queryClient.invalidateQueries({
             queryKey: channelKeys.queues(),
           });
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.allReactions(),
+          });
           return;
         }
 
         const activity = parsed;
+        /*
+         * Escouade (#429) : un collègue IA a réagi à un message de la personne. Un signal sans
+         * contenu, comme celui de la file : les réactions sont relues, et rien d'autre ne bouge.
+         */
+        if (activity.reactions) {
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.reactions(activity.channelId),
+          });
+          return;
+        }
         /*
          * Escouade (#427) : la file de la personne a changé, sur cet onglet, un autre ou un autre
          * appareil. Un signal sans contenu : la file est relue, et rien d'autre ne bouge. Un tour qui

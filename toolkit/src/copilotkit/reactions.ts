@@ -7,6 +7,7 @@ import {
   type ReactionDuCollegue,
 } from "@openbot/shared/reactions";
 import { z } from "zod";
+import { executeNativeApprovalTool } from "../native-approval";
 import { dernierMessageRemis, type RemiseEnCours } from "./remise";
 
 /**
@@ -30,7 +31,10 @@ import { dernierMessageRemis, type RemiseEnCours } from "./remise";
  *
  * PAS DE CARTE. Une réaction ne sort pas d'Escouade : elle se pose sur un message de la conversation
  * même, que seule la personne à qui elle appartient voit. Ce n'est pas une écriture au sens des
- * validations, et l'outil ne passe pas par la passerelle.
+ * validations, et l'outil ne passe pas par la passerelle. Il suit pourtant la règle de tout outil
+ * d'un collègue IA intégré (`executeNativeApprovalTool`, `server/src/copilot.ts`) : une exécution
+ * déjà arrêtée sur une carte ne pose plus de réaction. Une réaction ne décide jamais une carte : à
+ * côté d'une action qui en demande une, l'action attend la personne.
  *
  * SON COÛT. Un appel d'outil termine le pas : appelé seul, il en coûte un. La ligne qui précède un
  * message remis (`QUEUED_MESSAGE_NOTICE_WITH_REACTION`) et la description de l'outil demandent donc
@@ -113,6 +117,24 @@ export function outilDeReaction(
   etat: ReactionsEnCours,
   remise: RemiseEnCours,
 ) {
+  const reagir = async (args: unknown): Promise<string> => {
+    const parsed = parameters.safeParse(args);
+    if (!parsed.success)
+      return `${REFUSE} No reaction was added: use one of ok, done, thanks or on_it.`;
+    const messageId = messageVise(source, etat, remise);
+    const { threadId } = etat;
+    if (threadId === undefined || messageId === undefined)
+      return `${REFUSE} No reaction was added: the person has sent you no message in this turn to react to.`;
+    // Une réaction ne fait jamais échouer le pas : une panne du serveur se lit comme un refus.
+    const posee = await source
+      .poser({ threadId, messageId, reaction: parsed.data.reaction })
+      .catch(() => "echec" as const);
+    if (posee === "echec")
+      return `${REFUSE} No reaction was added: it could not be saved. Go on with your work.`;
+    return posee === "posee"
+      ? "Reaction added to the person's message. Go on with your work."
+      : `${REFUSE} No reaction was added: reactions are only for a conversation between the person and you alone.`;
+  };
   return {
     name: REACT_TO_MESSAGE_TOOL,
     description:
@@ -123,23 +145,17 @@ export function outilDeReaction(
       "replaces yours. On its own it costs one of your steps, so call it in the same step as your " +
       "next action, and only when it tells the person something.",
     parameters,
-    execute: async (args: unknown): Promise<string> => {
-      const parsed = parameters.safeParse(args);
-      if (!parsed.success)
-        return `${REFUSE} No reaction was added: use one of ok, done, thanks or on_it.`;
-      const messageId = messageVise(source, etat, remise);
-      const { threadId } = etat;
-      if (threadId === undefined || messageId === undefined)
-        return `${REFUSE} No reaction was added: the person has sent you no message in this turn to react to.`;
-      const posee = await source.poser({
-        threadId,
-        messageId,
-        reaction: parsed.data.reaction,
-      });
-      return posee === "posee"
-        ? "Reaction added to the person's message. Go on with your work."
-        : `${REFUSE} No reaction was added: reactions are only for a conversation between the person and you alone.`;
-    },
+    execute: (
+      args: unknown,
+      execution?: { toolCallId?: string },
+    ): Promise<string> =>
+      executeNativeApprovalTool(
+        REACT_TO_MESSAGE_TOOL,
+        args,
+        execution?.toolCallId,
+        undefined,
+        () => reagir(args),
+      ),
   };
 }
 

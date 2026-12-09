@@ -256,8 +256,26 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   jusque-là, avant ce qu'il fait ensuite. Il quitte « En attente » et porte 👀, que votre lecteur
   d'écran lit « Lu par » suivi du nom du collègue IA. 👀 reste affiché jusqu'à la fin du tour. Une
   fois lu, il ne se retire plus.
-- **Le collègue IA continue.** Il peut vous répondre en une phrase, puis reprend, en changeant de
-  voie si votre message change la tâche. Votre message ne lui ajoute aucune étape.
+- **Le collègue IA continue.** Il peut vous répondre en une phrase, ou réagir à votre message, puis
+  reprend, en changeant de voie si votre message change la tâche. Votre message ne lui ajoute aucune
+  étape.
+- **Sa réaction** (#429). Sous votre message, le collègue IA peut poser 👍 « D'accord », ✅ « Fait »,
+  🙏 « Merci » ou ⏳ « Je m'en occupe », à côté de 👀. Votre lecteur d'écran la lit par son libellé
+  suivi du nom du collègue IA, par exemple « D'accord, réaction de Démarches ». Elle paraît sans
+  recharger la page, ici et sur vos autres onglets ou appareils. Il en pose une au plus par message :
+  une nouvelle remplace la précédente. Elle reste avec la conversation, et part avec elle quand elle
+  est supprimée.
+  - Il réagit au dernier message que vous lui avez envoyé pendant son tour. Sans message de votre
+    part pendant ce tour, il réagit à celui qui l'a lancé, si c'est vous qui l'avez lancé ; dans une
+    tâche programmée, un relais ou un point de suivi, il ne réagit pas.
+  - Une réaction ne demande aucune validation : elle ne sort pas de la conversation. Elle ne valide
+    rien non plus : une action qui attend votre validation l'attend toujours.
+  - Elle ne lui coûte pas d'étape s'il la pose en même temps que son action suivante, ce qui lui est
+    demandé. Il ne réagit pas à sa dernière étape, où il n'a plus d'outils.
+  - Seulement avec un collègue IA intégré seul : ni en conversation de groupe, ni pour un collègue
+    IA externe, ni de la part d'un sous-agent ou d'un collègue consulté.
+  - Au-dessus du sujet en cours, les sujets précédents s'affichent sans leurs réactions : rouvrez le
+    sujet pour les voir.
 - **Pas dans ses deux dernières étapes** : il n'aurait plus le temps d'en tenir compte. Votre
   message attend alors la fin du tour, comme avant.
 - **Si le modèle n'accepte pas votre message en cours de route**, le collègue IA refait son étape
@@ -1350,8 +1368,9 @@ IA apparaît en haut quand il ne reste plus de sujet à montrer. Les conversatio
 n'y sont pas : elles restent dans **Sujets** (#509).
 
 Seul le sujet en cours reçoit vos messages. Un sujet précédent se lit seulement : ses messages et ses
-étapes s'affichent, sans **Copier**, sans **Réessayer**, sans carte de validation, et une interface
-que le collègue IA y avait affichée est remplacée par une ligne qui le dit. Pour y écrire, cliquez
+étapes s'affichent, sans **Copier**, sans **Réessayer**, sans carte de validation, sans les
+réactions du collègue IA (#429), et une interface que le collègue IA y avait affichée est remplacée
+par une ligne qui le dit. Pour y écrire, cliquez
 son titre dans sa ligne de séparation, ou ouvrez-le depuis **Sujets** : il s'ouvre seul, comme
 avant, sans les autres sujets au-dessus. Un sujet précédent est lu une fois : ce qu'il reçoit
 ensuite, une tâche programmée par exemple, paraît quand vous rouvrez la conversation ; son titre,

@@ -22,6 +22,8 @@ import {
   type RemiseEntreDeuxPas,
 } from "../src/copilotkit/remise";
 import { parametersFor } from "../src/granted-tool";
+import { HeadlessToolSuspension } from "../src/headless-tools";
+import { executeNativeApprovalTool } from "../src/native-approval";
 
 /**
  * Escouade (#429, spec 14 §4) : la réaction d'un collègue IA intégré sur un message de la personne,
@@ -113,7 +115,16 @@ function modele(pas: Part[][], appels: Appel[]) {
   };
 }
 
-function configuration(pas: Part[][], appels: Appel[], tools = true) {
+/**
+ * `search` lit ; `send` passe par la porte des validations, comme tout outil qu'une validation peut
+ * retenir (`executeNativeApprovalTool`) : `envoi` y joue la passerelle.
+ */
+function configuration(
+  pas: Part[][],
+  appels: Appel[],
+  tools = true,
+  envoi: () => Promise<string> = async () => "Envoyé.",
+) {
   return {
     model: modele(pas, appels) as never,
     prompt: "Travaille.",
@@ -128,6 +139,22 @@ function configuration(pas: Part[][], appels: Appel[], tools = true) {
               properties: {},
             } as never),
             execute: async () => "Un résultat.",
+          },
+          {
+            name: "send",
+            description: "Envoyer.",
+            parameters: parametersFor({
+              type: "object",
+              properties: {},
+            } as never),
+            execute: async (args: unknown, options: { toolCallId?: string }) =>
+              executeNativeApprovalTool(
+                "send",
+                args,
+                options?.toolCallId,
+                undefined,
+                envoi,
+              ),
           },
         ]
       : [],
@@ -405,6 +432,59 @@ describe("aucune carte", () => {
       content: "Fini.",
     });
   });
+});
+
+describe("à côté d'une action qui demande une validation", () => {
+  for (const ordre of ["avant", "après"] as const)
+    test(`appelée ${ordre} l'action dans le même pas, la réaction ne décide pas la carte : l'action attend la personne, et l'exécution s'arrête sur la carte`, async () => {
+      const appels: Appel[] = [];
+      const { reactions } = serveur();
+      let porte = 0;
+      const reaction = {
+        nom: REACT_TO_MESSAGE_TOOL,
+        input: { reaction: "ok" },
+      };
+      const envoi = { nom: "send" };
+      const agent = new BuiltInAgentWithSaneHistory(
+        configuration(
+          [
+            chercher(1),
+            appelsOutils(
+              2,
+              ordre === "avant" ? [reaction, envoi] : [envoi, reaction],
+            ),
+            repondre("Envoyé."),
+          ],
+          appels,
+          true,
+          async () => {
+            porte += 1;
+            throw new HeadlessToolSuspension("En attente de la personne.", {
+              kind: "approval",
+              requestId: "carte",
+            } as never);
+          },
+        ),
+        {
+          observe: (run) => run,
+          remise: file({ 2: [{ id: "m-ok", text: "Oui, envoie-le." }] }),
+          reactions,
+        },
+      );
+      const { messages, events, erreur } = await lancer(agent);
+      expect(erreur).toBeUndefined();
+      // L'envoi est passé par la porte, qui a ouvert la carte au lieu d'envoyer.
+      expect(porte).toBe(1);
+      expect(appels).toHaveLength(2);
+      const envoiId = `appel-2-${ordre === "avant" ? 1 : 0}`;
+      expect(
+        messages.some(
+          (message) =>
+            message.role === "tool" && message.toolCallId === envoiId,
+        ),
+      ).toBe(false);
+      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+    });
 });
 
 describe("quand l'outil est offert", () => {
