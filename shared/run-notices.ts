@@ -44,3 +44,18 @@ export function checklistNotice(parts: readonly string[]): string {
     ...parts.map((part, index) => `${index + 1}. ${part}`),
   ].join("\n");
 }
+
+/**
+ * Escouade (#428, spec 14 §2 et §3) : la ligne qui précède, dans le prompt d'un pas, les messages que
+ * la personne a écrits pendant que le collègue IA travaillait (`toolkit/src/copilotkit/remise.ts`).
+ *
+ * Au contraire des avis ci-dessus, elle n'est pas d'une fois : elle reste devant ces messages, à leur
+ * place, dans le prompt de chaque pas qui suit dans l'exécution. Elle n'entre pas dans la
+ * conversation : l'historique garde les mots de la personne, sans elle.
+ *
+ * Le texte proposé par la spec, en français comme les messages qu'il présente, sans « ou poser une
+ * réaction » : l'outil des réactions vient avec #429, et une invitation à un outil absent pousserait
+ * le modèle à l'inventer.
+ */
+export const QUEUED_MESSAGE_NOTICE =
+  "Message de la personne, reçu pendant que vous travailliez. Tenez-en compte pour la suite, sans refaire ce qui est fait. S'il change la tâche, changez de voie. Vous pouvez répondre en une phrase, puis continuer. Ce message ne remplace jamais une carte de validation.";

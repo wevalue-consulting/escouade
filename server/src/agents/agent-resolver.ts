@@ -1,5 +1,6 @@
 import type { AbstractAgent, MiddlewareFunction } from "@ag-ui/client";
 import type { ComputerGuidance } from "@openbot/shared/bot-prompt";
+import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import { estUnRunDeLaPersonne } from "../apprentissage/livraison";
 import type { AuditInitiator } from "../audit";
 import type { AgentFetch, StallGuard } from "../channels/stall-guard";
@@ -7,9 +8,9 @@ import {
   type HandoffForRun,
   type HoldsTools,
   type LoadAgentsForActor,
+  type LoadAppsForBot,
   type LoadAttachment,
   type LoadInstructions,
-  type LoadAppsForBot,
   type LoadPersonalSkills,
   type LoadToolsForBot,
   type MarkAttachmentsSent,
@@ -25,6 +26,7 @@ import type { LoadPersonalMemory } from "../memory/tools";
 import { NameContextMiddleware } from "../people/name-context";
 import { isProactiveInitiator } from "../proactive/initiator";
 import type { ProductTelemetry } from "../telemetry/product";
+import { isConsultationInitiator } from "./consultation";
 import type { AgentActor } from "./profile-types";
 
 export type AgentResolutionContext = {
@@ -121,7 +123,28 @@ export type ActorAgentResolverDependencies = {
    * sous-agent ni un run du serveur.
    */
   loadPersonalSkillsForActor?: (actorId: string) => LoadPersonalSkills;
+  /**
+   * Escouade (#428) : les messages que la personne écrit pendant le tour, remis entre deux pas
+   * (`channels/file-d-attente.ts`). Demandé pour tout run sauf un sous-agent et une consultation
+   * ({@link recoitLesMessagesDuTour}) : la file ne rend que les messages de cette personne, dans le
+   * fil de l'exécution.
+   */
+  remiseForActor?: (actorId: string) => RemiseEntreDeuxPas;
 };
+
+/**
+ * Escouade (#428, spec 14 §2) : un run qui reçoit, entre deux pas, ce que la personne écrit pendant
+ * le tour. Tout run du collègue IA de la conversation : un tour de l'onglet, une tâche programmée, la
+ * reprise après une validation, un relais qui revient, une réponse à une question. Jamais un
+ * sous-agent ni un spécialiste consulté : le message va au collègue IA de la conversation, qui a
+ * lancé l'un ou l'autre et le lira à son pas suivant.
+ */
+export function recoitLesMessagesDuTour(
+  context?: AgentResolutionContext,
+): boolean {
+  if (context?.subagent) return false;
+  return !isConsultationInitiator(context?.initiator);
+}
 
 /**
  * Resolves the coworkers available to one OpenBot actor.
@@ -188,6 +211,9 @@ export function createActorAgentResolver(
       deps.loadAppsForActor?.(actor.id),
       estUnRunDeLaPersonne(context)
         ? deps.loadPersonalSkillsForActor?.(actor.id)
+        : undefined,
+      recoitLesMessagesDuTour(context)
+        ? deps.remiseForActor?.(actor.id)
         : undefined,
     ).then((agents) => {
       const loadName = deps.loadNameForActor;

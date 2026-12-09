@@ -763,6 +763,7 @@ export function ConversationView({
             {...(retry ? { onRetry: retry } : {})}
             working={working}
             {...(speaker ? { speaker } : {})}
+            {...(serverQueue?.read?.length ? { read: serverQueue.read } : {})}
           />
         </BotOnScreen>
       </div>

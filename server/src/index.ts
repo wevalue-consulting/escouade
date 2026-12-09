@@ -2447,6 +2447,8 @@ const actorAgentResolver = createActorAgentResolver({
   // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61), par la
   // livraison du câblage, interrupteurs relus (#143 ; `apprentissage-cablage.test.ts` le tient).
   loadPersonalSkillsForActor: apprentissage.pourLesRuns,
+  // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas, par sa file.
+  remiseForActor: (actorId) => fileDAttente.remiseEntreDeuxPas(actorId),
 });
 
 const copilotRuntime = mountCopilotRuntime(
