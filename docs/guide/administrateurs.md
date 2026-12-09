@@ -1711,6 +1711,18 @@ d'erreur sont masqués aussi (#818) :
 Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`, `Bearer`) :
 un jeton nu dans une adresse (`/partage/3f9c…`) reste lisible, au registre comme sur la carte.
 
+Depuis #483, il ne prend plus ce qui n'a que cette forme, et ce qui n'est pas masqué n'est plus
+refusé avant la carte : un nom connu qui ne nomme pas de secret (un champ `max_tokens`,
+`next_page_token`, `passengers` ou `bypass` ; `$skiptoken=…` d'une page de résultats de Microsoft
+Graph, `pageToken=…`, `X-Amz-Security-Token=…` d'un lien S3 pré-signé), une valeur qui ne porte
+qu'un nom ou du code (`Bearer $API_TOKEN`, `DB_PASSWORD: ${DB_PASSWORD}`,
+`password = getpass.getpass()`, `const token = req.query.token;`, `grep "password=" …`), `bearer`
+dans une phrase (`git commit -m "fix bearer handling"`) et le port d'une adresse
+(`http://vault-token:8200/`). Le registre garde ces adresses et ces commandes telles quelles, comme
+la carte les montre. Un secret écrit en clair reste masqué et refusé, même tout près :
+`Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`. Le
+détail est dans `docs/approvals.md`, « Ce qui n'a que la forme d'un secret ».
+
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
 validation, ou du propriétaire au partage de sa conversation privée (#399). Une question posée par un

@@ -15,6 +15,10 @@
  * Les autres outils de l'ordinateur, tels qu'on les a laissés : une écriture de fichier qui cache un
  * secret va à la porte comme avant (le fichier reste dans l'espace de travail, et la ligne du
  * registre n'en garde jamais le contenu).
+ *
+ * Escouade (#483) : une commande ou une adresse qui a seulement la forme d'un secret passe de nouveau
+ * (`git commit -m "fix bearer handling"`, un heredoc qui écrit `password = getpass.getpass()`, un
+ * `$skiptoken=…` de Microsoft Graph), et un vrai secret proche reste refusé.
  */
 import { describe, expect, test } from "bun:test";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -59,6 +63,12 @@ const SNAPSHOT: SnapshotResult = {
       url: "https://api.example.org/rapport?annee=2026",
     },
     { ref: "e3", role: "textbox", name: "Commentaire" },
+    {
+      ref: "e4",
+      role: "link",
+      name: "Page suivante",
+      url: "https://graph.microsoft.com/v1.0/users?$skiptoken=X%27483suite%27",
+    },
   ],
 };
 
@@ -408,6 +418,117 @@ describe("la page déjà ouverte (#794)", () => {
       page: "https://intranet.example.org/rapports?token=[private value]",
     });
     expect(JSON.stringify(rows)).not.toContain("zz794");
+  });
+});
+
+describe("ce qui a seulement la forme d'un secret (#483)", () => {
+  /** Des commandes qu'un collègue IA qui code lance, refusées depuis #794 : elles ne cachent rien. */
+  const COMMANDES = [
+    'git commit -m "fix bearer handling"',
+    "cat > app.py <<'FIN'\nimport getpass\npassword = getpass.getpass()\nFIN",
+    "cat > server.js <<'FIN'\nconst token = req.query.token;\nFIN",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
+    "cat > compose.yaml <<'FIN'\n  DB_PASSWORD: ${DB_PASSWORD}\nFIN",
+    'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
+    'grep -rn "password=" config/',
+  ];
+  /** Des adresses dont l'application a mis elle-même le repère dans le lien. */
+  const ADRESSES = [
+    "https://graph.microsoft.com/v1.0/users?$top=100&$skiptoken=X%27483%27",
+    "https://depot.s3.amazonaws.com/rapport.pdf?X-Amz-Security-Token=IQoJ483&X-Amz-Signature=5f2c483",
+    "https://www.googleapis.com/drive/v3/files?pageToken=CAoQ483",
+  ];
+
+  test("une commande qui nomme un secret sans le porter va à la porte et se lance, et le registre la garde en entier", async () => {
+    for (const command of COMMANDES) {
+      const { gateway, reached, sent, rows, asked } = await setup();
+      await run(gateway, command);
+
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.args).toEqual({ command });
+      expect(reached).toEqual(["/exec"]);
+      expect(sent[0]).toContain(JSON.stringify(command).slice(1, -1));
+      expect(rows[0]).toMatchObject({
+        eventType: "computer.action_allowed",
+        payload: { action: "computer_run_command", command },
+      });
+    }
+  });
+
+  test("une adresse dont un paramètre a seulement la forme d'un secret s'ouvre, lien suivi compris", async () => {
+    for (const url of ADRESSES) {
+      const { gateway, reached, rows } = await setup();
+      await open(gateway, url);
+      expect(reached).toEqual(["/navigate"]);
+      expect(rows[0]?.payload).toMatchObject({
+        action: "computer_navigate",
+        page: url,
+      });
+    }
+    const lien = await setup();
+    await clickOn(lien.gateway, "e4");
+    expect(lien.reached).toEqual(["/navigate"]);
+    expect(lien.rows[0]?.payload).toMatchObject({
+      action: "computer_navigate",
+      page: "https://graph.microsoft.com/v1.0/users?$skiptoken=X%27483suite%27",
+    });
+  });
+
+  test("une frappe qui parle du bearer d'un en-tête est tapée", async () => {
+    const frappe = {
+      ref: "e3",
+      text: "Corrigé : la lecture du bearer dans l'en-tête.",
+      snapshotId: 9,
+    };
+    const { gateway, reached } = await setup();
+    await withApprovalContext(continuation("computer_type", frappe), () =>
+      gateway.type(SEAT, ACTOR, frappe),
+    );
+    expect(reached).toEqual(["/type"]);
+  });
+
+  test("un vrai secret proche reste refusé avant la carte, et masqué au registre", async () => {
+    for (const [command, masquee] of [
+      [
+        "export X_TOKEN=zz483 && ./deploy.sh",
+        "export X_TOKEN=[private value] && ./deploy.sh",
+      ],
+      [
+        'curl -H "Authorization: Bearer changeme" https://api.example.org/',
+        'curl -H "Authorization: Bearer [private value] https://api.example.org/',
+      ],
+      [
+        "curl 'https://api.example.org/v1?api_key=zz483cle'",
+        "curl 'https://api.example.org/v1?api_key=[private value]",
+      ],
+      [
+        "cat > app.py <<'FIN'\npassword = 'zz483'\nFIN",
+        "cat > app.py <<'FIN'\npassword = [private value]\nFIN",
+      ],
+    ] as const) {
+      const { gateway, reached, rows, asked } = await setup();
+      const refused = await run(gateway, command).catch(
+        (error: unknown) => error,
+      );
+      expect((refused as Error).message).toBe(SECRET_HIDDEN_ON_CARD);
+      expect(reached).toEqual([]);
+      expect(asked).toEqual([]);
+      expect(rows[0]?.payload).toMatchObject({
+        command: masquee,
+        refusal: "secret_hidden_on_card",
+      });
+    }
+    const adresse = await setup();
+    const refused = await open(
+      adresse.gateway,
+      "https://graph.microsoft.com/v1.0/users?$skiptoken=X%27483%27&access_token=zz483",
+    ).catch((error: unknown) => error);
+    expect((refused as Error).message).toBe(SECRET_HIDDEN_ON_CARD);
+    expect(adresse.reached).toEqual([]);
+    expect(adresse.rows[0]?.payload).toMatchObject({
+      page: "https://graph.microsoft.com/v1.0/users?$skiptoken=X%27483%27&access_token=[private value]",
+    });
+    expect(JSON.stringify(adresse.rows)).not.toContain("zz483");
   });
 });
 

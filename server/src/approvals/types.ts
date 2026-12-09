@@ -25,6 +25,12 @@ import { sourceThreadId } from "../agents/source-thread";
 import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
+import {
+  masquerApresBearer,
+  masquerApresUnNom,
+  nommeUnSecret,
+  SECRET_DANS_UN_NOM,
+} from "./repere-secret";
 
 /**
  * `handled` answers a hand-off: the person did it themselves, so it is never executed for them.
@@ -934,7 +940,8 @@ export function approvalPreview(
         // Secrets by name. Not `text` or `content`: what is typed, written or sent is exactly
         // what the person is approving, and hiding it let a Bot get "Allow once" on a payload
         // nobody could see. Secret-looking values inside it are still masked below.
-        /pass|secret|token|authorization|cookie|credential/i.test(key)
+        // Escouade (#483) : sauf un nom connu qui n'en nomme pas (`max_tokens`, `passengers`).
+        nommeUnSecret(key, SECRET_DANS_UN_NOM)
           ? "[private value]"
           : approvalPreview(value, depth + 1, limits),
       ]),
@@ -960,17 +967,15 @@ export function approvalPreview(
  * juste après le nom du secret (ou après `Bearer`), suivi d'un espace, d'un `;` ou de la fin du
  * texte, comme le laisse un premier passage. Tout autre texte à cette place, même s'il commence par
  * `[private value]`, est masqué comme avant.
+ *
+ * Escouade (#483) : rien de ce qui ne peut pas porter de secret. Ni un nom connu qui n'en nomme pas
+ * (`pageToken=…`, `$skiptoken=…`, `X-Amz-Security-Token=…`), ni une valeur qui ne porte qu'un nom, du
+ * code ou rien (`Bearer $API_TOKEN`, `password = getpass.getpass()`, `grep "password="`), ni
+ * `bearer` dans une phrase (`fix bearer handling`), ni le port d'une adresse
+ * (`http://vault-token:8200/`). Voir `repere-secret.ts`.
  */
 export function maskSecretsInText(text: string): string {
-  return text
-    .replace(
-      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)(?!\[private value\](?:[\s;]|$))[^\s;]+/gi,
-      "$1[private value]",
-    )
-    .replace(
-      /Bearer\s+(?!\[private value\](?:\s|$))\S+/gi,
-      "Bearer [private value]",
-    );
+  return masquerApresBearer(masquerApresUnNom(text));
 }
 
 /**
@@ -992,6 +997,10 @@ export function messageAuRegistre(text: string): string {
  * comme tel. Ni la longueur, ni le nombre de champs, ni l'imbrication ne comptent ici : seul le
  * masquage. Une carte qui masquerait ne s'ouvre pas, car « Autoriser une fois » enverrait en clair
  * ce qu'elle cachait.
+ *
+ * Escouade (#483) : il lit le même repérage que le masque (`repere-secret.ts`). Un nom connu qui ne
+ * nomme pas de secret (`max_tokens`, `next_page_token`, `passengers`, `bypass`) et une valeur qui
+ * n'en porte pas (`Bearer $API_TOKEN`, `password = getpass.getpass()`) ne le rendent plus vrai.
  */
 export function hidesSecret(args: unknown): boolean {
   return !isDeepStrictEqual(approvalPreview(args, 0, MASK_ONLY), args);

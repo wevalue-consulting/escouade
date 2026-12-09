@@ -72,7 +72,11 @@
  * l'instantané gardé, en mémoire et dans la table, seulement sur l'instantané d'où vient la ref, et
  * jamais pour une liste déroulante native sans Entrée, un clic ou une touche par ref : la touche sans
  * ref qui suit se juge sur lui (#834, mutants 382 et suivants), et l'ordinateur le vérifie dans
- * sa racine, celle d'un composant web comprise (revue de la PR 836, mutant 397).
+ * sa racine, celle d'un composant web comprise (revue de la PR 836, mutant 397) ; enfin, le repérage
+ * d'un secret resserré sur ce qui ne peut pas en porter (un nom connu comme `max_tokens` ou
+ * `$skiptoken`, une variable, du code, `bearer` dans une phrase, le port d'une adresse), sans
+ * qu'un vrai secret proche passe (#483, mutants 398 et suivants ; les mutants 285 à 287 suivent le
+ * masque dans `repere-secret.ts`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -153,6 +157,7 @@ const TYPED_FOCUS_DB_SUITE =
 const SNAPSHOT_STORE_SUITE = "server/tests/computer-snapshot-store.test.ts";
 const SNAPSHOT_STORE_DB_SUITE =
   "server/tests/computer-snapshot-store.integration.test.ts";
+const FAUX_POSITIFS_SUITE = "server/tests/repere-secret-faux-positifs.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -205,6 +210,7 @@ const DATA_FUNCTIONS = "server/src/components/functions.ts";
 const FOCUSED_KEY = "agent-computer/src/focused-key.ts";
 const POLICY_REFUSAL = "shared/policy-refusal.ts";
 const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
+const REPERE_SECRET = "server/src/approvals/repere-secret.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -2536,28 +2542,29 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [WHOLE_CARD_APP_SUITE],
   },
   // Le registre masqué à la lecture, la portée et les messages d'erreur (#818, suite de #803).
+  // Le masque vit dans `repere-secret.ts` depuis #483 : les trois mutants qui suivent y sont remis.
   {
     name: "le masque n'est plus idempotent : token=[private value] devient token=[private value] value]",
     group: "refus",
-    file: TYPES,
-    from: "(?!\\[private value\\](?:[\\s;]|$))[^\\s;]+/gi,",
-    to: "[^\\s;]+/gi,",
+    file: REPERE_SECRET,
+    from: "    if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_UN_NOM)) continue;\n",
+    to: "",
     suites: [MASQUE_SUITE],
   },
   {
     name: "le masque prend pour déjà masquée toute valeur qui commence par [private",
     group: "refus",
-    file: TYPES,
-    from: "(?!\\[private value\\](?:[\\s;]|$))[^\\s;]+/gi,",
-    to: "(?!\\[private)[^\\s;]+/gi,",
+    file: REPERE_SECRET,
+    from: "    if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_UN_NOM)) continue;\n",
+    to: '    if (texte.startsWith("[private", debutDeLaValeur)) continue;\n',
     suites: [MASQUE_SUITE],
   },
   {
     name: "le masque n'est plus idempotent après Bearer",
     group: "refus",
-    file: TYPES,
-    from: "/Bearer\\s+(?!\\[private value\\](?:\\s|$))\\S+/gi,",
-    to: "/Bearer\\s+\\S+/gi,",
+    file: REPERE_SECRET,
+    from: "    if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_BEARER)) continue;\n",
+    to: "",
     suites: [MASQUE_SUITE],
   },
   {
@@ -3459,6 +3466,280 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "    (node.getRootNode() as Document | ShadowRoot).activeElement === node &&\n",
     to: "    node.ownerDocument.activeElement === node &&\n",
     suites: [FOCUSED_KEY_SUITE],
+  },
+  // Le repérage d'un secret, resserré sur ce qui ne peut pas en porter (#483, suite de #232).
+  {
+    name: "max_tokens, next_page_token, passengers et bypass font de nouveau refuser l'envoi : le nom d'un champ se lit tel quel",
+    group: "refus",
+    file: TYPES,
+    from: "        nommeUnSecret(key, SECRET_DANS_UN_NOM)\n",
+    to: "        SECRET_DANS_UN_NOM.test(key)\n",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "$skiptoken, pageToken et X-Amz-Security-Token font de nouveau refuser une adresse : le nom devant = se lit tel quel",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) continue;\n",
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "une commande qui écrit du code nommant un secret (getpass, req.query.token, la variable DB_PASSWORD entre accolades) est de nouveau refusée",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (valeurSansSecret(valeur)) continue;\n    if (\n",
+    to: "    if (\n",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE, HOST_COMMAND_SUITE],
+  },
+  {
+    name: "Bearer $API_TOKEN est de nouveau refusé : une variable passe pour un jeton",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (valeurSansSecret(valeur)) continue;\n    if (bearerDansUnePhrase",
+    to: "    if (bearerDansUnePhrase",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE, HOST_COMMAND_SUITE],
+  },
+  {
+    name: 'git commit -m "fix bearer handling" est de nouveau refusé : bearer dans une phrase passe pour un jeton',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (bearerDansUnePhrase(texte, debut) && MOT_ORDINAIRE.test(valeur))\n      continue;\n",
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE, HOST_COMMAND_SUITE],
+  },
+  {
+    name: "http://vault-token:8200/ est de nouveau refusé : le port d'une adresse passe pour un jeton",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      /^\\d{1,5}(?:[/?#]|$)/.test(valeur)\n",
+    to: "      false\n",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "un mot de passe en chiffres (password:48300) passe pour un port, hors d'une adresse",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      texte.slice(Math.max(0, debutDuNom - 2), debutDuNom) === "//" &&\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "un jeton en chiffres devant @ (https://token:48300@…) passe pour un port",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "/^\\d{1,5}(?:[/?#]|$)/",
+    to: "/^\\d{1,5}/",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "passengers fait de nouveau refuser l'envoi",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "passengers?",\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "bypass fait de nouveau refuser l'envoi",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "bypass(?:es|ed)?",\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "max_tokens fait de nouveau refuser l'envoi",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "(?:max(?:_new|_completion|_output)?|min|total|num|prompt|completion|input|output|cached|reasoning|budget)_?tokens",\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "next_page_token et pageToken font de nouveau refuser l'envoi et l'adresse",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "(?:(?:next|prev|previous)_?)?page_?token",\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "$skiptoken fait de nouveau refuser une page de résultats de Microsoft Graph, lien suivi compris",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "skip_?token",\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "X-Amz-Security-Token fait de nouveau refuser un lien S3 pré-signé",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "amz_security_token",\n',
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "un nom qui garde un mot de secret hors d'un nom connu passe : bypass_token, page_token_secret",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  return reste === mots || secret.test(reste.replaceAll("_", ""));\n',
+    to: "  return reste === mots;\n",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "un nom connu vaut au milieu d'un mot : subpage_token passe",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "(?<=^|_)(?:${NOMS_SANS_SECRET",
+    to: "(?:${NOMS_SANS_SECRET",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "un nom connu vaut au début d'un mot : bypassword et x_amz_security_tokens passent",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '.join("|")})(?=_|$)`',
+    to: '.join("|")})`',
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "un nom en camelCase ne se coupe plus en mots : bypassCache fait de nouveau refuser l'envoi",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "/(?<=[a-z0-9])(?=[A-Z])|",
+    to: "/",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "un nom ne se coupe plus entre chiffres et lettres : %24skiptoken fait de nouveau refuser l'adresse",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])/g,",
+    to: "/g,",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: 'grep "password=" est de nouveau refusé : une valeur vide passe pour un secret',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    "",\n',
+    to: '    "(?!)",\n',
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "password=$Summer2024 passe pour une variable : une variable n'est plus écrite qu'en capitales",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    "\\\\$[A-Z_][A-Z0-9_]*",\n',
+    to: '    "\\\\$[A-Za-z_]\\\\w*",\n',
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "une variable entre accolades avec une valeur par défaut (TOKEN:-zz483) passe pour une variable : sa valeur part sans être vue",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    "\\\\$?\\\\{[A-Za-z_][A-Za-z0-9_.]*\\\\}",\n',
+    to: '    "\\\\$?\\\\{[^}]*\\\\}",\n',
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "password: string est de nouveau refusé : un type passe pour un secret",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    "(?:string|str|String|number|int|bool|boolean|bytes|any|unknown|None|null|nil|undefined|true|false|SecretStr)",\n',
+    to: '    "(?!)",\n',
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "password = getpass.getpass() est de nouveau refusé : un appel passe pour un secret",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "\\\\(${NOM_EN_CHAINE}?\\\\)",
+    to: "\\\\((?!)\\\\)",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE, HOST_COMMAND_SUITE],
+  },
+  {
+    name: 'getpass("zz483") passe pour du code : une chaîne qu\'un appel reçoit peut porter des chiffres',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "(?:\"[A-Za-z_]+\"|'[A-Za-z_]+')",
+    to: "(?:\"\\\\w+\"|'\\\\w+')",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "Summer[2024] passe pour un indice : un indice peut porter des chiffres",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "|[A-Za-z_]+)\\\\])+",
+    to: "|[A-Za-z_]+|\\\\d+)\\\\])+",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "password=correct.horse passe pour un membre : son dernier nom n'a plus à nommer un secret",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    dernier !== undefined &&\n    (SECRET_DANS_UN_NOM.test(dernier) || SECRET_DEVANT_UNE_VALEUR.test(dernier))\n",
+    to: "    dernier !== undefined\n",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "api_key = settings.api_key est de nouveau refusé : un membre ne se lit qu'aux noms d'un champ",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: " || SECRET_DEVANT_UNE_VALEUR.test(dernier))",
+    to: ")",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "toute valeur passe pour du code : la valeur ne se lit plus depuis son début",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  `^[\"'\\`]?(?:${[\n",
+    to: "  `[\"'\\`]?(?:${[\n",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "bearer zz483jeton dans une phrase passe pour un mot ordinaire",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "/^[A-Za-z][a-z]{0,24}",
+    to: "/^[A-Za-z][a-z0-9]{0,24}",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "Authorization Bearer changeme passe pour une phrase",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    !/authorization$/i.test(texte.slice(Math.max(0, avant - 13), avant))\n",
+    to: "    true\n",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "Bearer après un : ou un - passe pour une phrase : Authorization: Bearer changeme et --oauth2-bearer changeme passent",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    /[\\p{L}\\p{N}]/u.test(texte.charAt(avant - 1)) &&\n",
+    to: "",
+    suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE, HOST_COMMAND_SUITE],
+  },
+  {
+    name: 'git commit -m "Bearer handling: …" est de nouveau refusé : un guillemet devant bearer annonce un jeton',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "/[\\s\"'`]/.test(",
+    to: "/\\s/.test(",
+    suites: [FAUX_POSITIFS_SUITE],
+  },
+  {
+    name: "le masque relit la suite du texte à chaque nom sauté : un long texte de $skiptoken bloque le serveur",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (finConnue < debutDeLaValeur) {\n",
+    to: "    if (finConnue < debutDeLaValeur || true) {\n",
+    suites: [FAUX_POSITIFS_SUITE],
   },
 ];
 

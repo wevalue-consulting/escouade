@@ -2004,6 +2004,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     reste telle quelle pour que l'écran la traduise. C'est le refus d'une action qui cache un
     secret, qui nomme en exemple `password=…` et `token: …`. Un message qui la prolonge d'autre
     chose est masqué.
+  - **Ce qui n'a que la forme d'un secret** (#483). Le masque et le refus avant la carte lisent
+    le même repérage, resserré sur ce qui ne peut pas porter de secret : un nom connu qui
+    contient un mot de secret sans en nommer un (`max_tokens`, `next_page_token`, `passengers`,
+    `$skiptoken`, `X-Amz-Security-Token`), une valeur qui ne porte qu'un nom ou du code (une
+    variable d'environnement en capitales comme `$API_TOKEN`, `${DB_PASSWORD}`,
+    `getpass.getpass()`, `req.query.token`), `bearer` dans une phrase suivi d'un mot ordinaire, et
+    le port d'une adresse. Ce n'est ni masqué au registre ni refusé : la carte montre le nom, pas
+    le secret qu'il désigne. Le jeton de session d'un lien S3 pré-signé passe ainsi en clair : il
+    ne sert à rien sans la clé qui a signé, et la signature de l'adresse, qui vaut l'accès, n'a
+    jamais été masquée. Un secret écrit en clair reste masqué et refusé, même tout près
+    (`Authorization: Bearer …`, `token=…`, `api_key=…` dans une commande `curl`,
+    `export X_TOKEN=…`, `${TOKEN:-…}`, `password=$Summer2024`). Hors de ces cas, le masque est
+    celui d'avant.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`,
     `api_key=`, `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`)
     reste lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
