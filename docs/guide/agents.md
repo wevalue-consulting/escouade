@@ -816,7 +816,8 @@ vient d'appuyer s'il a gardé le focus (#837), sinon l'élément qui avait le fo
 qu'il a lu la page. **Entrée** dans la zone de message qui a le focus vous demande comme un envoi,
 et de même juste après une frappe dans cette zone, quel que soit l'élément qui avait le focus à la
 lecture de la page (#828, #834), même quand le collègue IA tape et appuie sur **Entrée** en même
-temps : Escouade fait passer ses frappes et ses touches une à une, dans l'ordre (#837). Si une
+temps : Escouade fait passer ses frappes et ses touches une à une, dans l'ordre (#837), et de même
+quand il relit la page dans le même temps (#845). Si une
 frappe échoue, par exemple quand l'ordinateur tarde trop ou que vous appuyez sur **Arrêter**, le
 texte a pu être tapé quand même : Escouade ne sait plus quel élément a le focus, et la touche
 **Entrée** qui suit n'est pas faite tant que le collègue IA n'a pas relu la page ou tapé de
