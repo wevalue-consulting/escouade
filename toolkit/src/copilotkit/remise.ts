@@ -6,7 +6,10 @@ import {
   type BuiltInAgentConfiguration,
   resolveModel,
 } from "@copilotkit/runtime/v2";
-import { QUEUED_MESSAGE_NOTICE } from "@openbot/shared/run-notices";
+import {
+  QUEUED_MESSAGE_NOTICE,
+  QUEUED_MESSAGE_NOTICE_WITH_REACTION,
+} from "@openbot/shared/run-notices";
 import {
   catchError,
   concatMap,
@@ -118,6 +121,11 @@ type Lot = {
   /** L'identifiant de la marque qui les porte dans le flux. */
   marque: string;
   messages: readonly MessageARemettre[];
+  /**
+   * La ligne qui les précède dans le prompt : {@link QUEUED_MESSAGE_NOTICE}, ou, quand l'exécution
+   * a l'outil des réactions (#429), {@link QUEUED_MESSAGE_NOTICE_WITH_REACTION}.
+   */
+  avis: string;
 };
 
 /** L'état de la remise pour une exécution. Un par agent, donc un par exécution (`commencerLaRemise`). */
@@ -146,6 +154,12 @@ export type RemiseEnCours = {
   renduEnCours: Promise<void>;
   /** L'exécution a été arrêtée (Stop, échéance, verrou perdu). */
   arretee: boolean;
+  /**
+   * Escouade (#429) : l'exécution a l'outil des réactions (`reactions.ts`). La ligne qui précède les
+   * messages remis l'invite alors à réagir en même temps que son action suivante. Posé une fois, à
+   * la construction de l'agent : il ne change pas d'une exécution à l'autre.
+   */
+  reagit: boolean;
 };
 
 /**
@@ -170,6 +184,7 @@ export function nouvelleRemise(source?: RemiseEntreDeuxPas): RemiseEnCours {
     rendus: new Set(),
     renduEnCours: Promise.resolve(),
     arretee: false,
+    reagit: false,
   };
 }
 
@@ -210,10 +225,9 @@ function messageDuLot(lot: Lot): Prompt[number] {
     content: [
       {
         type: "text",
-        text: [
-          QUEUED_MESSAGE_NOTICE,
-          ...lot.messages.map((message) => message.text),
-        ].join("\n\n"),
+        text: [lot.avis, ...lot.messages.map((message) => message.text)].join(
+          "\n\n",
+        ),
       },
     ],
   };
@@ -241,6 +255,14 @@ export function enPlace(prompt: Prompt, lots: readonly Lot[]): Prompt {
   });
   poser(Number.POSITIVE_INFINITY);
   return out;
+}
+
+/**
+ * Escouade (#429) : le dernier message de la personne remis dans cette exécution, et accepté par le
+ * fournisseur, ou rien. C'est celui que vise une réaction du collègue IA (`reactions.ts`).
+ */
+export function dernierMessageRemis(remise: RemiseEnCours): string | undefined {
+  return remise.lots.at(-1)?.messages.at(-1)?.id;
 }
 
 /** Les identifiants des messages remis dans cette exécution qui n'ont pas encore été rendus. */
@@ -400,6 +422,9 @@ export function remetEntreDeuxPas(
       position: options.prompt.length,
       marque: `${PREFIXE_DE_MARQUE}${crypto.randomUUID()}`,
       messages: nouveaux,
+      avis: remise.reagit
+        ? QUEUED_MESSAGE_NOTICE_WITH_REACTION
+        : QUEUED_MESSAGE_NOTICE,
     };
     let result: StreamResult;
     try {

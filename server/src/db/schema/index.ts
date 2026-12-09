@@ -19,6 +19,7 @@ export * from "./memory";
 export * from "./passwords";
 export * from "./plugins";
 export * from "./proactive";
+export * from "./reactions";
 export * from "./recorder";
 export * from "./responsibilities";
 export * from "./scim";

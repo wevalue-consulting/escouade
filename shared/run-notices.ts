@@ -59,3 +59,12 @@ export function checklistNotice(parts: readonly string[]): string {
  */
 export const QUEUED_MESSAGE_NOTICE =
   "Message de la personne, reçu pendant que vous travailliez. Tenez-en compte pour la suite, sans refaire ce qui est fait. S'il change la tâche, changez de voie. Vous pouvez répondre en une phrase, puis continuer. Ce message ne remplace jamais une carte de validation.";
+
+/**
+ * Escouade (#429, spec 14 §4) : la même ligne, pour une exécution qui a l'outil des réactions
+ * (`react_to_message`, `toolkit/src/copilotkit/reactions.ts`). Elle l'invite à réagir en même temps
+ * que son action suivante : appelé seul, l'outil coûte un pas. Une exécution sans l'outil garde
+ * {@link QUEUED_MESSAGE_NOTICE}, qui ne parle pas d'un outil absent.
+ */
+export const QUEUED_MESSAGE_NOTICE_WITH_REACTION =
+  "Message de la personne, reçu pendant que vous travailliez. Tenez-en compte pour la suite, sans refaire ce qui est fait. S'il change la tâche, changez de voie. Vous pouvez répondre en une phrase, ou réagir avec react_to_message en même temps que votre action suivante, puis continuer. Ce message ne remplace jamais une carte de validation.";
