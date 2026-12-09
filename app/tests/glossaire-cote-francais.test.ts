@@ -3,27 +3,45 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import {
+  PERSON_MESSAGE_CODES,
+  personMessageSamples,
+} from "@openbot/shared/person-messages";
 import ts from "typescript";
 import { setLocale } from "@/lib/i18n";
 import { managePaths } from "@/lib/manage-paths";
 
 /**
- * Escouade (#197, spec 11 §3 et §6) : le côté français de `t()` suit les mots que le glossaire a
- * tranchés (`docs/souverainete/glossaire-interface.md`, questions 3 et 4 de la spec 11).
+ * Escouade (#197, spec 11 §3 et §6) : le côté français de `t()`, et des tables de mots (#602), suit
+ * les mots que le glossaire a tranchés (`docs/souverainete/glossaire-interface.md`, questions 3 et 4
+ * de la spec 11).
  *
- * Le test lit chaque fichier de `app/src` par l'arbre syntaxique et relève le texte français :
+ * Le test lit chaque fichier de `app/src` et de `shared/` par l'arbre syntaxique et relève le texte
+ * français :
  * - le premier argument de `t(fr, en)` ;
  * - les deux formes françaises de `plural(n, un, plusieurs, enUn, enPlusieurs)` ;
- * - la branche française d'un `locale() === "en" ? … : …`, et de ses variantes.
+ * - la branche française d'un `locale() === "en" ? … : …`, et de ses variantes ;
+ * - #602 : les tables de mots en français, celles de `shared/` (`audit-words-fr.ts`,
+ *   `tool-name-fr.ts`) comme celles de `app/src/lib/i18n/`. Une table française porte un nom en
+ *   `_FR` ou `FRENCH` (`OWN_TOOL_WORDS_FR`, `SUBJECT_FRENCH`) : chacune de ses valeurs est un texte,
+ *   jamais ses clés, qui sont des noms enregistrés (`plugin.grants_changed`) ou la phrase anglaise
+ *   (`Asking another Bot`) ;
+ * - #602 : la valeur d'une propriété `fr` (`{ en: "…", fr: "…" }`).
  * Dans ces textes, un appel imbriqué à `t()` ou `plural()` ne compte que par son côté français.
+ *
+ * #602 : le catalogue des messages (`shared/person-messages.ts`) est lu en plus par ses textes
+ * français, un par code, tels que `personMessageSamples()` les écrit. Sa syntaxe ne compte pas : les
+ * refus d'un PDF ou d'un document Office passent par une aide, `pdf(fr, en, params)`, que l'arbre
+ * syntaxique ne lit pas.
  *
  * Chaque règle dit le mot écarté et celui qui le remplace. Une règle ajoutée ici vaut pour toute
  * l'application : un texte nouveau qui l'enfreint fait échouer le test, avec son fichier et sa
- * ligne.
+ * ligne, ou son code pour le catalogue.
  */
 
 const REPO = join(import.meta.dir, "..", "..");
 const APP = join(REPO, "app", "src");
+const SHARED = join(REPO, "shared");
 
 type Regle = { motif: RegExp; ecarte: string; remplace: string };
 
@@ -76,7 +94,52 @@ function estAppel(node: ts.Node, nom: string): node is ts.CallExpression {
   );
 }
 
-/** Les arguments français d'un appel à `t()` ou `plural()`, ou la branche française d'un choix de langue. */
+/** Le nom d'une table de mots en français : `OWN_TOOL_WORDS_FR`, `FRENCH`, `SUBJECT_FRENCH`. */
+const TABLE_FRANCAISE = /(^|_)(FR|FRENCH)$/;
+
+/** L'expression sous ses `as`, `satisfies` et parenthèses. */
+function nue(expression: ts.Expression): ts.Expression {
+  if (
+    ts.isAsExpression(expression) ||
+    ts.isSatisfiesExpression(expression) ||
+    ts.isParenthesizedExpression(expression) ||
+    ts.isTypeAssertionExpression(expression)
+  )
+    return nue(expression.expression);
+  return expression;
+}
+
+/**
+ * Les valeurs d'une table française, une par entrée, sans ses clés : celles d'un objet, ou la
+ * seconde moitié de chaque paire d'un `new Map([[clé, valeur], …])`. Sinon, la table entière.
+ */
+function valeurs(table: ts.Expression): ts.Node[] {
+  const expression = nue(table);
+  if (ts.isObjectLiteralExpression(expression))
+    return expression.properties.map((propriete) =>
+      ts.isPropertyAssignment(propriete) ? propriete.initializer : propriete,
+    );
+  if (
+    ts.isNewExpression(expression) &&
+    ts.isIdentifier(expression.expression) &&
+    expression.expression.text === "Map"
+  ) {
+    const paires = expression.arguments?.[0];
+    if (paires && ts.isArrayLiteralExpression(paires))
+      return paires.elements.map((paire) =>
+        ts.isArrayLiteralExpression(paire) && paire.elements[1]
+          ? paire.elements[1]
+          : paire,
+      );
+  }
+  return [expression];
+}
+
+/**
+ * Les parties françaises d'un nœud : les arguments français d'un appel à `t()` ou `plural()`, la
+ * branche française d'un choix de langue, les valeurs d'une table française, la valeur d'une
+ * propriété `fr`.
+ */
 function partiesFrancaises(node: ts.Node): ts.Node[] | undefined {
   if (estAppel(node, "t")) return node.arguments.slice(0, 1);
   if (estAppel(node, "plural")) return node.arguments.slice(1, 3);
@@ -85,6 +148,19 @@ function partiesFrancaises(node: ts.Node): ts.Node[] | undefined {
     if (anglais !== undefined)
       return [anglais ? node.whenFalse : node.whenTrue];
   }
+  if (
+    ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) &&
+    TABLE_FRANCAISE.test(node.name.text) &&
+    node.initializer
+  )
+    return valeurs(node.initializer);
+  if (
+    ts.isPropertyAssignment(node) &&
+    (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+    node.name.text === "fr"
+  )
+    return [node.initializer];
   return undefined;
 }
 
@@ -93,6 +169,11 @@ function morceaux(node: ts.Node, out: string[]): void {
   const francais = partiesFrancaises(node);
   if (francais) {
     for (const partie of francais) morceaux(partie, out);
+    return;
+  }
+  // Une clé n'est pas un texte : `{ "plugin.grants_changed": "…" }`.
+  if (ts.isPropertyAssignment(node)) {
+    morceaux(node.initializer, out);
     return;
   }
   if (
@@ -141,17 +222,30 @@ function textesFrancais(source: string, file: string): Texte[] {
 
 function* fichiers(dossier: string): Generator<string> {
   for (const name of readdirSync(dossier)) {
+    if (name === "node_modules") continue;
     const path = join(dossier, name);
     if (statSync(path).isDirectory()) yield* fichiers(path);
     else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) yield path;
   }
 }
 
-const TEXTES = [...fichiers(APP)].flatMap((path) =>
+const TEXTES = [...fichiers(APP), ...fichiers(SHARED)].flatMap((path) =>
   textesFrancais(readFileSync(path, "utf8"), relative(REPO, path)),
 );
 
-describe("le côté français de t() suit le glossaire (#197)", () => {
+/** Le français du catalogue des messages, un texte par code, quelle que soit l'écriture de l'entrée. */
+const CATALOGUE = personMessageSamples().map(({ code, fr }) => ({
+  lieu: `shared/person-messages.ts, ${code}`,
+  text: fr,
+}));
+
+/** Tout le texte relevé, chacun avec l'endroit où le corriger. */
+const RELEVE = [
+  ...TEXTES.map(({ file, line, text }) => ({ lieu: `${file}:${line}`, text })),
+  ...CATALOGUE,
+];
+
+describe("le côté français de t() et des tables de mots suit le glossaire (#197, #602)", () => {
   test("le relevé lit bien les textes de l'application", () => {
     // Un relevé qui ne trouverait plus rien laisserait passer n'importe quel mot.
     expect(TEXTES.length).toBeGreaterThan(3000);
@@ -177,10 +271,53 @@ describe("le côté français de t() suit le glossaire (#197)", () => {
     ]);
   });
 
+  test("le relevé lit aussi les tables françaises, leurs valeurs et jamais leurs clés (#602)", () => {
+    expect(
+      textesFrancais(
+        [
+          'const MOTS_FR = { "plugin.added": "Ajouter un plugin" };',
+          'const PHRASES_FR = new Map([["Asking a plugin", "Demande à un connecteur"]]);',
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: du code source à relire, pas un gabarit.
+          "const FRENCH = { key: (w) => `${w.sujet} a refusé l'e-mail` } as const;",
+          'const NOM_FR = "Plugins";',
+          'const ANGLAIS = { "plugin.added": "Add a plugin" };',
+          'const AND = { en: "plugin", fr: "connecteur" };',
+        ].join("\n"),
+        "exemple.ts",
+      ),
+    ).toEqual([
+      { file: "exemple.ts", line: 1, text: "Ajouter un plugin" },
+      { file: "exemple.ts", line: 2, text: "Demande à un connecteur" },
+      { file: "exemple.ts", line: 3, text: "… a refusé l'e-mail" },
+      { file: "exemple.ts", line: 4, text: "Plugins" },
+      { file: "exemple.ts", line: 6, text: "connecteur" },
+    ]);
+    // Les tables de `shared/` que lit l'interface en français.
+    const lus = (fichier: string) =>
+      TEXTES.filter(({ file }) => file === fichier).map(({ text }) => text);
+    expect(lus("shared/tool-name-fr.ts")).toContain("A ouvert la page");
+    expect(lus("shared/tool-name-fr.ts")).toContain("Tâches programmées");
+    expect(lus("shared/audit-words-fr.ts")).toContain(
+      "Modifier les actions d'un collègue IA dans une application",
+    );
+  });
+
+  test("le relevé lit le français de chaque code du catalogue, refus d'un PDF compris (#602)", () => {
+    expect(CATALOGUE.map(({ lieu }) => lieu)).toEqual(
+      PERSON_MESSAGE_CODES.map((code) => `shared/person-messages.ts, ${code}`),
+    );
+    // Écrit par l'aide `pdf(fr, en, params)`, que l'arbre syntaxique ne lit pas.
+    const pdf = RELEVE.find(
+      ({ lieu }) =>
+        lieu === "shared/person-messages.ts, attachment.pdf_too_large",
+    );
+    expect(pdf?.text).toContain("pour un PDF");
+  });
+
   for (const regle of REGLES) {
     test(`ni « ${regle.ecarte} » : ${regle.remplace}`, () => {
-      const fautes = TEXTES.filter(({ text }) => regle.motif.test(text)).map(
-        ({ file, line, text }) => `${file}:${line} « ${text} »`,
+      const fautes = RELEVE.filter(({ text }) => regle.motif.test(text)).map(
+        ({ lieu, text }) => `${lieu} « ${text} »`,
       );
       expect(fautes).toEqual([]);
     });
