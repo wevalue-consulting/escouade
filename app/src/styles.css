@@ -226,8 +226,9 @@
  */
 /*
  * Le décalage d'une ligne de liste ne passe pas à ses enfants : un `.signature-enter` posé dans une
- * ligne décalée garde le sien. Sans `@property` (Firefox avant 128), la variable s'hérite, sans effet
- * tant qu'aucune entrée n'est posée dans une autre.
+ * ligne décalée garde le sien. Sans `@property` (Firefox avant 128), le repli que Tailwind ajoute
+ * (`@layer properties`) remet la variable à `0ms` sur chaque élément : elle ne s'hérite pas non
+ * plus, et la valeur posée en ligne sur la ligne l'emporte.
  */
 @property --enter-delay {
   syntax: "<time>";

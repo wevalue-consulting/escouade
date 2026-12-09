@@ -2055,8 +2055,9 @@ l'ouverture d'une conversation, et les lignes d'une liste de réglages paraissen
 fenêtre.
 
 Le fondu d'un écran à l'autre demande un navigateur récent (Chrome ou Edge 142, Safari 26.2,
-Firefox 147) ; avant, l'écran change d'un coup. Les entrées demandent Firefox 129 ou Safari 17.5 ;
-avant, ce qui arrive paraît tout de suite.
+Firefox 147) ; avant, l'écran change d'un coup. Dans une conversation et dans les listes de
+réglages, les entrées et les rebonds demandent Firefox 129 ou Safari 17.5 ; avant, ce qui y arrive
+paraît tout de suite.
 
 ## Ce que le collègue IA ne fait pas
 
