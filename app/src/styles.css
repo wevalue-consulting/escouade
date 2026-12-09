@@ -224,6 +224,17 @@
  * `@starting-style` : l'élément paraît tout de suite. Rien ne masque le contenu : il est là, lisible,
  * dès la fin du fondu, et rien n'attend ce fondu pour répondre.
  */
+/*
+ * Le décalage d'une ligne de liste ne passe pas à ses enfants : un `.signature-enter` posé dans une
+ * ligne décalée garde le sien. Sans `@property` (Firefox avant 128), la variable s'hérite, sans effet
+ * tant qu'aucune entrée n'est posée dans une autre.
+ */
+@property --enter-delay {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0ms;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .signature-enter {
     transition:

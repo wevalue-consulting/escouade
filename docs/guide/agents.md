@@ -2017,42 +2017,43 @@ forcées de Windows), il devient un contour aux couleurs de votre système.
 
 ## Mouvement
 
-**Disponible.** Escouade bouge peu, et toujours de la même façon (#536).
+**Disponible.** Les mouvements d'Escouade sont courts et calmes (#536).
 
-- **D'un écran à l'autre**, depuis la barre de gauche ou un lien, l'écran passe en fondu, en moins
-  d'un cinquième de seconde. Ce qui ne change pas reste net et en place : la barre de gauche, un
-  avis, un menu ouvert. Changer un filtre ou une recherche dans la page n'en fait pas.
-- **Ce qui arrive** (les lignes d'une liste, une réponse du collègue IA, l'étape suivante de
-  l'accueil) apparaît en montant de quelques pixels, dans le même temps. Seule l'étape d'avant de
-  l'accueil s'efface en partant, plus vite encore ; une ligne retirée d'une liste disparaît d'un
-  coup.
-- **Trois moments ont un léger rebond** : la carte d'une validation qui arrive dans la conversation,
-  votre message quand vous l'envoyez, et les boutons d'une réponse quand le collègue IA vient de la
-  terminer.
+- **Quand vous changez d'écran**, l'écran passe en fondu, en moins d'un cinquième de seconde. Ce qui
+  reste identique d'un écran à l'autre, par exemple un avis ou un menu ouvert, reste net et en
+  place. Changer un filtre ou une recherche sans changer d'écran n'en fait pas.
+- **Ce qui arrive** (les lignes des listes de réglages et d'administration, une réponse du
+  collègue IA, l'étape suivante de l'accueil) apparaît en montant de quelques pixels, dans le même
+  temps. L'étape d'avant de l'accueil s'efface en partant, plus vite encore, et la carte d'une
+  validation répondue se replie ; une ligne retirée d'une liste de réglages disparaît d'un coup.
+- **Trois moments ont un léger rebond** : la carte d'une validation qui arrive pendant que vous
+  regardez la conversation, votre message quand vous l'envoyez, et les boutons d'une réponse quand
+  le collègue IA vient de la terminer.
 
-Le mouvement ne vous fait pas attendre :
+Pendant un mouvement :
 
-- Pendant le passage d'un écran à l'autre, la page suivante est déjà là. Bouger la souris arrête
-  le fondu, et votre clic atteint alors son bouton. Un second clic posé aussitôt, sans bouger la
-  souris, n'est pas pris. Au clavier, vous agissez pendant le fondu. Sur un écran tactile, il n'y a
-  pas de fondu : la page change d'un coup.
-- Dans une longue liste, les lignes paraissent l'une après l'autre : la dernière peut rester
-  transparente près d'une demi-seconde avant d'apparaître. Elle est pourtant déjà là : vous pouvez
-  la cliquer, et un lecteur d'écran la lit.
-- Quand vous ouvrez une conversation, ses derniers messages paraissent en un bref fondu, l'un
-  après l'autre ; une carte de validation déjà en attente est là, sans rebond. Ensuite, seul ce qui
-  arrive pendant que vous la regardez entre en mouvement. Une ligne qui change de place ne rejoue
-  pas son entrée.
+- Pendant le fondu d'un écran à l'autre, bouger la souris l'arrête, et votre clic atteint alors son
+  bouton. Un second clic posé aussitôt, sans bouger la souris, n'est pas pris. Au clavier, vous
+  agissez pendant le fondu. Sur un appareil à écran tactile, il n'y a pas de fondu : l'écran change
+  d'un coup.
+- Dans une longue liste de réglages, les lignes paraissent l'une après l'autre : la dernière peut
+  rester transparente près d'une demi-seconde. Elle est pourtant déjà là : vous pouvez la cliquer,
+  et un lecteur d'écran la lit.
+- Quand vous ouvrez une conversation, ses derniers messages paraissent en un bref fondu, l'un après
+  l'autre. Ensuite, un message, une réponse ou une carte de validation entrent en mouvement quand
+  ils arrivent pendant que vous la regardez. Une ligne déjà entrée qui change de place ne rejoue pas
+  son entrée.
 
 Si votre système demande de réduire les animations (Windows : **Paramètres**, **Accessibilité**,
-**Effets visuels** ; macOS : **Réglages Système**, **Accessibilité**, **Affichage**), aucun de ces
-mouvements ne joue : ni passage, ni montée, ni rebond, ni fondu à l'ouverture d'une conversation,
-et les lignes d'une liste paraissent toutes ensemble. D'autres éléments, que cette section ne
-décrit pas, gardent leur animation courte : une conversation qui paraît ou disparaît dans la barre
-de gauche, le contenu du panneau de côté, une pièce jointe ajoutée à un message, l'ouverture d'un
-menu ou d'une fenêtre. Le passage en fondu d'un écran à l'autre demande un navigateur
-récent (Chrome ou Edge 142, Safari 26.2, Firefox 147) ; avant, la page change d'un coup. De même,
-les entrées demandent Firefox 129 ou Safari 17.5 ; avant, ce qui arrive paraît tout de suite.
+**Effets visuels** ; macOS : **Réglages Système**, **Accessibilité**, **Affichage**), aucun des
+mouvements décrits ici ne joue : ni fondu d'un écran à l'autre, ni montée, ni rebond, ni fondu à
+l'ouverture d'une conversation, et les lignes d'une liste de réglages paraissent ensemble. D'autres
+éléments de l'application gardent une animation courte, par exemple l'ouverture d'un menu ou d'une
+fenêtre.
+
+Le fondu d'un écran à l'autre demande un navigateur récent (Chrome ou Edge 142, Safari 26.2,
+Firefox 147) ; avant, l'écran change d'un coup. Les entrées demandent Firefox 129 ou Safari 17.5 ;
+avant, ce qui arrive paraît tout de suite.
 
 ## Ce que le collègue IA ne fait pas
 

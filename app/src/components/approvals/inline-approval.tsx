@@ -141,13 +141,6 @@ export function InlineApproval({
   const bubbleId = useId();
   const section = useRef<HTMLElement>(null);
   /*
-   * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
-   * (`useArrivedLive`, décidé au premier rendu de la ligne : une carte déjà en attente à l'ouverture
-   * de la conversation est là, sans mouvement), et une seule fois, même si sa ligne est déplacée.
-   */
-  const live = useArrivedLive();
-  const { entered, onTransitionEnd } = useEntrance();
-  /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
    * what came of it.
@@ -169,6 +162,17 @@ export function InlineApproval({
         (candidate) => candidate.action.toolCallId === toolCallId,
       )
     : undefined;
+  /*
+   * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
+   * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
+   * est déplacée. Seule sur sa ligne, la carte se monte avec elle : à l'ouverture de la conversation,
+   * elle est de l'historique. Sous une ligne repliée, `PendingApprovals` ne la monte qu'une fois la
+   * boîte des validations lue, parfois après l'ouverture (un rechargement) : c'est alors l'heure de
+   * la demande qui dit si elle est de l'historique. Cela suppose que l'horloge du serveur et celle
+   * du navigateur s'accordent, comme pour une dictée tardive.
+   */
+  const live = useArrivedLive(request?.createdAt);
+  const { entered, onTransitionEnd } = useEntrance();
   const pending = request?.status === "pending";
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request

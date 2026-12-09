@@ -12,12 +12,11 @@ import {
 } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
-import { ArrivalsLiveContext } from "@/components/channels/arrivals-live";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { StaggerItem } from "@/components/layout/stagger";
 import {
@@ -586,10 +585,100 @@ describe("qui prend quelle entrée", () => {
     expect(arriving.className).not.toMatch(/signature-/);
   });
 
-  /** La carte de validation d'une demande en attente, dans `wrap` (le fil, par exemple). */
-  async function approvalCard(
-    wrap: (card: ReactNode) => ReactNode = (card) => card,
-  ): Promise<HTMLElement> {
+  /** Une demande en attente pour l'appel `toolCallId`, créée à `createdAt`. */
+  const pendingRequest = (toolCallId: string, createdAt: string) => ({
+    id: `r-${toolCallId}`,
+    status: "pending",
+    createdAt,
+    action: {
+      actorId: "me",
+      botId: "assistant",
+      toolRef: "arcade-GoogleCalendar/CreateEvent",
+      effect: "write",
+      scope: "arcade-GoogleCalendar",
+      threadId: "thread-1",
+      runId: "run-1",
+      toolCallId,
+      actionDigest: `digest-${toolCallId}`,
+      args: { summary: "Spec review" },
+      target: {},
+      policy: {
+        behaviour: "ask",
+        source: "safety",
+        reason: "Sending something to other people asks you first.",
+        kind: "sending",
+      },
+    },
+  });
+
+  /**
+   * Les cartes d'un tour qui a appelé deux fois l'outil d'une application, tous deux en attente : le
+   * fil replie les deux appels en une ligne, et `PendingApprovals` monte leurs cartes à côté, une
+   * fois la boîte des validations lue. Elle répond 80 ms après l'ouverture du fil, comme au
+   * rechargement, quand la barre de gauche n'a pas encore la boîte : l'heure de ses demandes est
+   * lue au moment de la réponse (`createdAt`).
+   */
+  async function cardsReadLate(
+    createdAt: () => string,
+  ): Promise<HTMLElement[]> {
+    const calls = ["call-a", "call-b"];
+    const originalFetch = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input) !== "/api/approvals") return Response.json({});
+      await new Promise((done) => setTimeout(done, 80));
+      const at = createdAt();
+      return Response.json({
+        enabled: false,
+        rules: [],
+        teamRules: [],
+        questions: [],
+        requests: calls.map((id) => pendingRequest(id, at)),
+      });
+    }) as typeof fetch;
+    try {
+      const view = render(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <CopilotKitProvider>
+            <ChatTranscript
+              messages={[
+                user("u1", "Invite Sam and Kim to the spec review."),
+                {
+                  id: "a1",
+                  role: "assistant",
+                  content: "",
+                  toolCalls: calls.map((id) => ({
+                    id,
+                    type: "function",
+                    function: {
+                      name: "mcp__arcade-GoogleCalendar__CreateEvent",
+                      arguments: JSON.stringify({ summary: "Spec review" }),
+                    },
+                  })),
+                },
+              ]}
+              restoring={false}
+            />
+          </CopilotKitProvider>
+        </QueryClientProvider>,
+      );
+      const cards = await view.findAllByRole(
+        "region",
+        { name: "Waiting for your approval" },
+        { timeout: 2000 },
+      );
+      expect(cards.length).toBe(2);
+      return cards;
+    } finally {
+      global.fetch = originalFetch;
+    }
+  }
+
+  /** La carte de validation d'une demande en attente, montée seule. */
+  async function approvalCard(): Promise<HTMLElement> {
     const originalFetch = global.fetch;
     global.fetch = (async (input: RequestInfo | URL) =>
       String(input) === "/api/approvals"
@@ -632,7 +721,7 @@ describe("qui prend quelle entrée", () => {
             new QueryClient({ defaultOptions: { queries: { retry: false } } })
           }
         >
-          {wrap(<InlineApproval fallback={null} toolCallId="call-1" />)}
+          <InlineApproval fallback={null} toolCallId="call-1" />
         </QueryClientProvider>,
       );
       return await view.findByRole("region", {
@@ -648,20 +737,17 @@ describe("qui prend quelle entrée", () => {
     expect(card.classList.contains("signature-spring")).toBe(true);
   });
 
-  test("la carte arrivée pendant que la conversation est ouverte fait son ressort ; déjà là à l'ouverture, elle ne bouge pas", async () => {
-    // Le fil dit depuis quand une ligne arrive en direct : rien pendant le rendu qui monte l'historique.
-    const live = await approvalCard((card) => (
-      <ArrivalsLiveContext.Provider value={{ current: Date.now() }}>
-        {card}
-      </ArrivalsLiveContext.Provider>
-    ));
-    expect(live.classList.contains("signature-spring")).toBe(true);
-    cleanup();
-    const opening = await approvalCard((card) => (
-      <ArrivalsLiveContext.Provider value={{ current: null }}>
-        {card}
-      </ArrivalsLiveContext.Provider>
-    ));
-    expect(opening.className).not.toContain("signature-");
+  test("une demande d'avant l'ouverture, lue après coup sous une ligne repliée : sa carte ne rebondit pas", async () => {
+    const cards = await cardsReadLate(() =>
+      new Date(Date.now() - 60 * 60_000).toISOString(),
+    );
+    for (const card of cards)
+      expect(card.className).not.toContain("signature-");
+  });
+
+  test("une demande créée pendant que la conversation est ouverte, lue de même : sa carte fait son ressort", async () => {
+    const cards = await cardsReadLate(() => new Date().toISOString());
+    for (const card of cards)
+      expect(card.classList.contains("signature-spring")).toBe(true);
   });
 });

@@ -1,9 +1,8 @@
-// SPDX-License-Identifier: EUPL-1.2
+// SPDX-License-Identifier: EUPL-1.2 AND MIT
 // Copyright (c) 2026 WeValue Consulting
-//
-// Escouade (#536) : déplacé tel quel de chat-transcript.tsx (code d'OpenBot, MIT, CopilotKit ; voir
-// LICENSES/MIT-OpenBot.txt), pour que la carte de validation, que le fil importe, lise la même
-// garde sans importer le fil.
+// Le code vient de `chat-transcript.tsx` d'OpenBot v1.0.3 (MIT, CopilotKit, voir
+// LICENSES/MIT-OpenBot.txt), déplacé tel quel pour Escouade (#536) : la carte de validation, que le
+// fil importe, lit la même garde sans importer le fil.
 
 import { createContext, type RefObject, useContext, useState } from "react";
 
