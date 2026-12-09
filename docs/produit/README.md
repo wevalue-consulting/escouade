@@ -33,6 +33,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [24](24-la-sensibilite-choisit-le-modele.md) | Un niveau de sensibilité qui choisit le modèle | pilote administration (proposé), à confirmer par Félix | homologation (proposé) |
 
 Prérequis communs :
 
@@ -231,6 +232,28 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
   sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
   spec restent ouvertes.
+- 8 décembre 2026 : Yacine, mainteneur, propose qu'un niveau de sensibilité choisisse le modèle et
+  les autres destinations d'une conversation. Spec 24 écrite le même jour
+  ([#763](https://github.com/wevalue-consulting/escouade/issues/763)) : un modèle par collègue IA,
+  plusieurs points d'accès aux modèles avec chacun son plafond, des niveaux que l'exploitant
+  déclare, un niveau par conversation qui ne redescend pas. Relue six fois, chaque fois par un
+  agent qui ne l'avait pas écrite. La première revue (4 bloquants, dont un spécialiste consulté qui
+  pouvait faire entrer une donnée au-dessus du plafond du tour, et 7 corrections) a été corrigée
+  chemin par chemin. La seconde (4 bloquants : un message remis entre deux pas, les tâches
+  programmées, le terminal de l'ordinateur, l'OCR au dépôt ; et 6 corrections) a fait réécrire la
+  spec autour d'une seule règle. La troisième (3 bloquants : la voix en direct, le poste choisi au
+  début du tour, les outils qui listent les tâches ; et 5 corrections) a montré qu'une liste des
+  sorties ne tient pas. La spec suit depuis le principe des défauts fermés de la spec 08 : toute
+  sortie a un comportement de niveau déclaré, ce qui n'en a pas ne sert qu'au premier niveau, et un
+  test d'inventaire le tient. La v1 rend conscients du niveau le modèle, les applications, les
+  pièces jointes, les tâches programmées et les objectifs ; le reste est fermé au-dessus du premier
+  niveau, et chaque ouverture devient une issue « plus tard ». La quatrième revue (2 bloquants :
+  tout appel d'application, quel qu'en soit l'effet, et le plafond d'un tour consulté ou d'un
+  sous-agent ; et 6 corrections) a été corrigée point par point. La cinquième (1 bloquant : les
+  faits qu'une source de mémoire a importés d'une application classée plus haut ensuite ; et 8
+  corrections) aussi. La sixième (1 bloquant : un fait formé en conversation ne garde pas son
+  application ; et 3 corrections) a fait relire contre le code chaque phrase qui promet. À
+  confirmer par Félix.
 
 ## Gabarit
 
