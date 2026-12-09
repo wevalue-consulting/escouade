@@ -97,7 +97,8 @@ export type SnapshotElement = {
    * Escouade (#815) : présent, et vrai, sur l'élément qui a le focus, que Playwright marque `[active]`
    * (l'élément actif de son document, quand ce document a le focus). Pour la porte des validations du
    * serveur : une touche Entrée ou Espace sans ref presse cet élément, et se juge comme un clic sur
-   * lui quand c'est un bouton, un lien ou une entrée de menu. Le serveur ne le montre pas au collègue
+   * lui quand c'est un bouton, un lien ou une entrée de menu, ou une case, un interrupteur ou un
+   * bouton radio (#826). Le serveur ne le montre pas au collègue
    * IA, et l'ordinateur vérifie qu'il a toujours le focus avant de presser la touche
    * (`focused-key.ts`).
    */

@@ -56,6 +56,11 @@ export type RuleLabel = { name: string; description: string };
  * the caller claimed it was clicking. A policy that decides on an attacker-supplied label is
  * decoration: the whole point is that "do not click Submit" cannot be evaded by calling it something
  * else in the request.
+ *
+ * Escouade (#826) : pour Entrée ou Espace sans ref, l'élément que le dernier instantané dit avoir le
+ * focus, quand la touche l'active comme un clic et qu'il change la décision (`govern`,
+ * computer/gateway.ts) : « ne pas presser Envoyer » ne s'évite pas non plus en appuyant sur Entrée
+ * sans citer le bouton. L'ordinateur ne presse alors la touche que si cet élément a toujours le focus.
  */
 export type PolicyContext = {
   tool: { name: string };
