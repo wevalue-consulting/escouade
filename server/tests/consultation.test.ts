@@ -33,6 +33,7 @@ import {
   type Coequipier,
   echecs,
   type Equipes,
+  messageDeConsultation,
   refus,
 } from "../src/agents/equipe";
 import { refusalSentence } from "../src/agents/provider-refusal";
@@ -42,7 +43,7 @@ import {
   type SubagentParent,
 } from "../src/agents/subagent";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
-import type { AuditInitiator } from "../src/audit";
+import type { AuditEventInput, AuditInitiator } from "../src/audit";
 import { type CatalogueEntry, catalogueEntry } from "../src/plugins/catalogue";
 import { steeringOf } from "../src/plugins/shared-use";
 import { REFUSAL_MARKER } from "../src/plugins/tools";
@@ -174,10 +175,14 @@ const intelligence = {
   ɵcleanupThreadLock: async () => undefined,
 };
 
-/** Le coureur : chaque tour lancé fait ce que sa conduite dit, et on garde ce qu'il a reçu. */
+/**
+ * Le coureur : chaque tour lancé fait ce que sa conduite dit, et on garde ce qu'il a reçu. Escouade
+ * (#152) : `messages`, le texte du message de la personne que chaque tour lancé lit.
+ */
 function runnerQui(
   conduite: (agentId: string) => Conduite,
   entrees: { forwardedProps?: unknown }[] = [],
+  messages: string[] = [],
 ) {
   return {
     run: (request: {
@@ -187,6 +192,10 @@ function runnerQui(
       subscribe(observer: Observer) {
         entrees.push(request.input);
         const agent = request.agent as FakeAgent;
+        const lu = agent.messages.findLast(
+          (message) => message.role === "user",
+        );
+        messages.push(typeof lu?.content === "string" ? lu.content : "");
         conduite(agent.agentId ?? "")(agent, observer);
         return { unsubscribe: () => undefined };
       },
@@ -204,9 +213,14 @@ function banc(
     deleted?: boolean;
     maintenant?: () => number;
     limites?: { consultationTimeoutMs: number; consultationMarginMs: number };
+    /** Escouade (#152) : un registre qui refuse d'écrire. */
+    registreEnPanne?: boolean;
   } = {},
 ) {
   const construits: Construit[] = [];
+  // Escouade (#152) : les lignes que les consultations écrivent au registre, et ce que lit chaque tour.
+  const lignes: AuditEventInput[] = [];
+  const messages: string[] = [];
   // Escouade (#562) : ce que chaque tour lancé dit à la porte d'admission.
   const admissions: Parameters<typeof serverTurnAdmission>[0][] = [];
   /** Ce que chaque tour lancé a reçu, ses `forwardedProps` compris. */
@@ -218,6 +232,7 @@ function banc(
   const runner = runnerQui(
     (agentId) => options.conduite?.(agentId) ?? repond,
     entrees,
+    messages,
   );
   const equipe =
     options.equipe === undefined ? equipeFactice() : options.equipe;
@@ -261,6 +276,13 @@ function banc(
             equipes: equipe.equipes,
             ...(options.maintenant ? { maintenant: options.maintenant } : {}),
             ...(options.limites ? { limites: options.limites } : {}),
+            registre: {
+              record: async (ligne: AuditEventInput) => {
+                if (options.registreEnPanne)
+                  throw new Error("registre indisponible");
+                lignes.push(ligne);
+              },
+            },
           },
         }
       : {}),
@@ -274,6 +296,8 @@ function banc(
     retires,
     raisons,
     equipe,
+    lignes,
+    messages,
   };
 }
 
@@ -803,6 +827,250 @@ describe("une consultation qui n'aboutit pas", () => {
     expect(raisons).toEqual([echecs.demandeRetiree("Subventions")]);
     expect(raisons[0]).toContain("« Demander à Subventions »");
     expect(raisons).not.toContain(SUBAGENT_HANDED_BACK);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Escouade (#152) : ce que lit le collègue consulté, et la ligne que chaque consultation lancée
+ * écrit au registre quand elle finit (spec 01, §2 et §5).
+ * ---------------------------------------------------------------------------------------------- */
+
+describe("ce que lit le collègue consulté", () => {
+  test("ses consignes en français, avec le nom du collègue qui consulte, à la place du cadrage d'un sous-agent", async () => {
+    const { subagents, messages } = banc();
+    await execute(subagents.toolForRun(PARENT), appel("subventions"));
+    // Lancé hors d'une conversation, il hérite du contenu tiers, comme un sous-agent.
+    expect(messages).toEqual([
+      messageDeConsultation({
+        chef: "Chef d'équipe",
+        tache: "Quels dispositifs ?",
+        reponse: "Une liste avec les sources.",
+        herite: true,
+      }),
+    ]);
+    expect(messages[0]).toStartWith(
+      "Chef d'équipe, un collègue IA, te consulte.",
+    );
+    expect(messages[0]).not.toContain("You are a subagent");
+  });
+
+  test("sans la phrase de l'héritage quand la conversation qui consulte n'a rien lu de tiers", async () => {
+    const { subagents, messages } = banc();
+    await withApprovalContext(
+      {
+        runId: "run-du-chef",
+        threadId: PARENT_THREAD,
+        toolCallId: "appel-1",
+        toolName: SUBAGENT_TOOL,
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: {},
+      },
+      () => execute(subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    expect(messages).toEqual([
+      messageDeConsultation({
+        chef: "Chef d'équipe",
+        tache: "Quels dispositifs ?",
+        reponse: "Une liste avec les sources.",
+        herite: false,
+      }),
+    ]);
+  });
+
+  test("un sous-agent garde son cadrage", async () => {
+    const { subagents, messages } = banc();
+    await execute(subagents.toolForRun(PARENT), appel());
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toStartWith("You are a subagent");
+    expect(messages[0]).not.toContain("te consulte");
+  });
+});
+
+describe("la consultation au registre", () => {
+  const TACHE =
+    "Quels dispositifs ? Le dossier de Mme Durand, 12 rue des Lilas.";
+
+  test("rendue : agent.consulted, sur le spécialiste, avec le collègue qui consulte et la longueur de la tâche seule", async () => {
+    let horloge = 1_000;
+    const { subagents, lignes } = banc({
+      maintenant: () => horloge,
+      conduite: () => (agent, observer) => {
+        horloge += 2_500;
+        repond(agent, observer);
+      },
+    });
+    await execute(subagents.toolForRun(PARENT), appel("subventions", TACHE));
+    expect(lignes).toEqual([
+      {
+        eventType: "agent.consulted",
+        targetType: "agent",
+        targetId: "subventions",
+        actorUserId: PERSONNE,
+        initiator: PARENT.initiator,
+        payload: {
+          bot: CHEF,
+          from: CHEF,
+          to: "subventions",
+          run: "run-du-chef",
+          characters: `${TACHE}\n\nUne liste avec les sources.`.length,
+          durationMs: 2_500,
+          steps: 0,
+        },
+      },
+    ]);
+    // Ni la tâche, ni la réponse (#560, #631).
+    expect(JSON.stringify(lignes)).not.toContain("Durand");
+    expect(JSON.stringify(lignes)).not.toContain("Réponse de");
+  });
+
+  test("porte la chaîne de la demande qui la lance", async () => {
+    const { subagents, lignes } = banc();
+    const chaine = crypto.randomUUID();
+    await withApprovalContext(
+      {
+        runId: "run-du-chef",
+        threadId: PARENT_THREAD,
+        toolCallId: "appel-1",
+        toolName: SUBAGENT_TOOL,
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: { [CHAINE_PROP]: chaine },
+      },
+      () => execute(subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]?.payload.chaine).toBe(chaine);
+  });
+
+  test("délai dépassé : agent.consultation_failed, raison timeout", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => sArreteQuandOnLArrete,
+      limites: { consultationTimeoutMs: 80, consultationMarginMs: 1_000 },
+    });
+    await execute(subagents.toolForRun(PARENT), appel("subventions"));
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]).toMatchObject({
+      eventType: "agent.consultation_failed",
+      targetId: "subventions",
+      payload: { from: CHEF, to: "subventions", reason: "timeout" },
+    });
+  });
+
+  test("refus du fournisseur pour quota : raison quota", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => (_agent, observer) =>
+        observer.error(
+          Object.assign(new Error("Rate limit reached for gpt-5.5"), {
+            name: "AI_APICallError",
+            statusCode: 429,
+          }),
+        ),
+    });
+    await execute(subagents.toolForRun(PARENT), appel("veille"));
+    expect(
+      lignes.map((ligne) => [ligne.eventType, ligne.payload.reason]),
+    ).toEqual([["agent.consultation_failed", "quota"]]);
+  });
+
+  test("toute autre erreur : raison error, sans son message", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => (_agent, observer) =>
+        observer.error(new Error("socket hang up chez Mme Durand")),
+    });
+    await execute(subagents.toolForRun(PARENT), appel("veille"));
+    expect(
+      lignes.map((ligne) => [ligne.eventType, ligne.payload.reason]),
+    ).toEqual([["agent.consultation_failed", "error"]]);
+    expect(JSON.stringify(lignes)).not.toContain("socket");
+  });
+
+  test("arrêtée avant une lecture à valider : raison approval_needed, avec l'outil", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => (agent, observer) => {
+        agent.pendingInterrupts = [
+          {
+            id: "interrupt-1",
+            metadata: {
+              [OPENBOT_WAITING_METADATA]: {
+                kind: "approval",
+                requestId: "demande-1",
+                message: "This action is waiting for your approval.",
+                continuation: {
+                  toolName: "mcp__notion__notion-fetch",
+                  args: { id: "page-de-mme-durand" },
+                },
+              },
+            },
+            // biome-ignore lint/suspicious/noExplicitAny: seule la métadonnée compte ici.
+          } as any,
+        ];
+        observer.complete();
+      },
+    });
+    await execute(subagents.toolForRun(PARENT), appel("subventions"));
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]).toMatchObject({
+      eventType: "agent.consultation_failed",
+      payload: {
+        to: "subventions",
+        reason: "approval_needed",
+        tool: "mcp__notion__notion-fetch",
+      },
+    });
+    // Les arguments de la lecture restent hors du registre.
+    expect(JSON.stringify(lignes)).not.toContain("durand");
+  });
+
+  test("arrêtée avec le tour qui consulte : raison stopped", async () => {
+    const { subagents, lignes, entrees } = banc({
+      conduite: () => sArreteQuandOnLArrete,
+    });
+    const arret = new AbortController();
+    const appelEnCours = Promise.resolve(
+      subagents.toolForRun(PARENT).execute(appel("subventions"), {
+        toolCallId: "appel-arrete",
+        signal: arret.signal,
+      }),
+    ).then(
+      () => "rendu",
+      () => "arrêté",
+    );
+    while (entrees.length === 0) await Bun.sleep(5);
+    arret.abort();
+    expect(await appelEnCours).toBe("arrêté");
+    expect(
+      lignes.map((ligne) => [ligne.eventType, ligne.payload.reason]),
+    ).toEqual([["agent.consultation_failed", "stopped"]]);
+  });
+
+  test("une consultation refusée avant de partir, ou un sous-agent, n'écrit rien", async () => {
+    const equipe = equipeFactice({
+      membres: [SUBVENTIONS, { ...VEILLE, distant: true }],
+    });
+    const { subagents, lignes } = banc({ equipe });
+    const outil = subagents.toolForRun(PARENT);
+    // Distant, hors de l'équipe, puis un sous-agent.
+    await execute(outil, appel("veille"));
+    await execute(outil, appel("inconnu"));
+    await execute(outil, appel());
+    expect(lignes).toEqual([]);
+  });
+
+  test("un registre qui n'écrit pas ne change pas ce que reçoit le collègue qui consulte", async () => {
+    const attendu = lu(
+      await execute(banc().subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    const { subagents, lignes } = banc({ registreEnPanne: true });
+    const recu = lu(
+      await execute(subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    expect(lignes).toEqual([]);
+    expect({ ...recu, threadId: "" }).toEqual({ ...attendu, threadId: "" });
   });
 });
 

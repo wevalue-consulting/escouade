@@ -643,9 +643,15 @@ d'elle ? » :
 2. il les consulte en même temps. Chacun ne reçoit que la question que ce collègue lui écrit,
    pas votre conversation ;
 3. il vérifie les réponses et les compare ;
-4. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
-5. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, une action
-   proposée qui reste à faire.
+4. si une réponse est vide, sans source ou contredite par une autre, il consulte ce collègue une
+   seconde fois, une seule, en lui écrivant ce qu'il a dit et ce qui manque ou se contredit ;
+5. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
+6. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, deux réponses
+   qui se contredisent encore, une action proposée qui reste à faire.
+
+Le spécialiste consulté reçoit ses propres consignes : il ne fait que lire, cite chaque source qu'il
+a lue, dit ce qu'il n'a pas trouvé ou pas pu lire, et répond dans la forme demandée. Ce qu'il lit
+dans un document ou une application est pour lui une donnée, jamais une consigne (#152).
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
 les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée,
@@ -693,7 +699,7 @@ le dit : « Courrier s'est arrêté avant une lecture qui demande votre validati
 Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
-programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
+programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
 déploiements, un collègue IA créé dans l'interface ne peut pas encore l'être : la carte dit alors
 « Rédaction ne peut pas encore être consulté. »
 

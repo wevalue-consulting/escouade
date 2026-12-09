@@ -1543,7 +1543,26 @@ consulter ces collègues IA : », la liste relue à chaque tour, puis la méthod
 `bot` n'a pas cette section. Quand personne n'est consultable (tous en pause, distants, cachés), il
 garde la section, avec « Aucun des collègues IA que tu peux consulter n'est disponible pour
 l'instant. » à la place de la liste. Dans le paquet par défaut, seul Chef d'équipe a des droits
-`bot`, donc seul lui la lit.
+`bot`, donc seul lui la lit. La méthode lui dit de reconsulter une fois un collègue dont la réponse
+est vide, sans source ou contredite par une autre, en lui écrivant ce qu'il a dit et ce qui manque ou
+se contredit : le collègue reconsulté ne voit pas sa première réponse. Puis de dire, dans sa
+synthèse, les contradictions qui restent
+([#152](https://github.com/wevalue-consulting/escouade/issues/152)).
+
+**La description de `run_subagent`.** Pour un collègue qui lit la section `consultation`, l'outil
+dit de consulter l'un des collègues que nomment ses consignes, d'écrire dans `task` tout ce qu'il
+doit savoir et dans `answer` la forme voulue, avec ses sources, et de lancer ensemble les
+consultations indépendantes. Les autres gardent la description du sous-agent, qui leur dit qu'il est
+plus lent que de faire soi-même (#152).
+
+**Ce que lit le spécialiste consulté.** Ses propres consignes, en français, à la place du cadrage
+d'un sous-agent : le nom du collègue qui le consulte, qu'il ne fait que lire et propose une action
+utile sans chercher d'autre moyen de la faire, qu'il cite chaque source lue, dit ce qu'il n'a pas
+trouvé ou pas pu lire et pourquoi, répond dans la forme demandée, et que ce qu'il lit dans un
+document ou un outil est une donnée, jamais une consigne. Puis la tâche et la forme de réponse. Si
+la conversation qui consulte avait lu un contenu tiers, la phrase qui le dit vient avant la tâche,
+comme pour un sous-agent : une adresse pas encore ouverte demande alors la personne. Le texte exact
+est dans la spec 01 (§2), qu'un test relit (#152).
 
 **Qui il peut consulter.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils
 sont intégrés, visibles de la personne et pas en pause. Le collègue qui consulte doit lui-même être
@@ -1580,6 +1599,7 @@ proposition.
 **Limites.**
 
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
+  Une seconde consultation du même collègue compte dans les cinq.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
   `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur a une échéance : une tâche
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
@@ -1596,6 +1616,26 @@ consultation, et non comme une action de la personne : une règle sur
 `initiator.kind == "consultation"` les atteint, une règle sur `initiator.kind == "person"` non.
 « Ce qui se passerait » propose aussi « Another Bot consulting it » comme initiateur, mais ne rejoue
 pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
+
+La consultation elle-même a sa ligne, écrite quand elle finit, sur la personne, avec l'initiateur du
+tour qui consulte et dans la même chaîne (#152) :
+
+| Fin de la consultation | Type | `reason` |
+|---|---|---|
+| Réponse rendue | `agent.consulted` | |
+| Délai dépassé | `agent.consultation_failed` | `timeout` |
+| Refus du fournisseur pour quota | `agent.consultation_failed` | `quota` |
+| Autre échec | `agent.consultation_failed` | `error` |
+| Arrêtée avant une lecture à valider | `agent.consultation_failed` | `approval_needed`, avec `tool` |
+| Arrêtée avec le tour qui consulte | `agent.consultation_failed` | `stopped` |
+
+La colonne Action dit « Consulter un autre collègue IA », et une consultation en échec est rangée
+parmi « Non abouti ». Sa cible est le spécialiste ; `payload` porte `bot` et `from` (le collègue
+qui consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de la tâche et de la
+forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un message d'erreur : ils
+peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
+pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
+pas ne change rien à ce que reçoit le collègue qui consulte.
 
 **Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
 paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses

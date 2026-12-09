@@ -98,6 +98,8 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "agent.handoff_delivered": "Passer le relais à un autre collègue IA",
   "agent.handoff_failed": "Passer le relais à un autre collègue IA",
   "agent.handoff_retried": "Passer le relais à un autre collègue IA",
+  "agent.consulted": "Consulter un autre collègue IA",
+  "agent.consultation_failed": "Consulter un autre collègue IA",
   "agent.escalated": "Confier le travail à un agent",
   "agent.escalation_failed": "Confier le travail à un agent",
   "agent.escalation_refused": "Confier le travail à un agent",
