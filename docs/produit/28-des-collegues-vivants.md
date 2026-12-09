@@ -140,8 +140,9 @@ ne lève pas les yeux de son travail.
 Une tête qui a fini n'a pas d'yeux à faire cligner : ses yeux sont à l'opacité 0 et son sourire, qui
 n'est pas dans le groupe des yeux, les remplace (`theme.css:463-468`). Partout dans cette spec, là où
 une tête cligne ou tourne les yeux, une tête qui a fini fait un **hochement** à la place : le corps
-penche de 3 degrés vers l'avant et revient, en 600 ms, autour du bas du corps. Elle ne regarde pas la
-ligne survolée (§2).
+descend d'une unité et se tasse un peu (`translate: 0 1px`, `scale: 1 0.95`, autour du bas du
+corps), puis revient, en 400 ms. Une tête plate ne penche pas « vers l'avant » : un `rotate` la
+pencherait sur le côté. Elle ne regarde pas la ligne survolée (§2).
 
 #### 2. Les autres têtes regardent la ligne survolée
 
@@ -162,7 +163,8 @@ plancher, Firefox pile à son minimum) :
 }
 ```
 
-Les lunettes de Dr Éclosion suivent ses yeux, comme dans toutes ses poses. Le nom de classe `colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne,
+Les lunettes de Dr Éclosion suivent ses yeux, comme dans toutes ses poses. Le nom de classe
+`colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne,
 frères dans la section. À vérifier : `ContextMenuTrigger` enveloppe le lien
 (`colleague-row.tsx:119-120`), et une ligne peut être suivie de son message d'erreur d'épingle.
 
@@ -174,7 +176,7 @@ pour que l'état reste lisible.
 Un nouveau geste, `colleague-turn`, qui reprend la parallaxe du site et l'appuie. En 1,1 s : la tête
 tourne d'un côté, tient 300 ms, revient.
 
-- Les yeux et les lunettes glissent de 3,4 unités vers le côté (comme `cf-scan`).
+- Les yeux et les lunettes glissent de 3,2 unités vers le côté (comme `colleague-scan`).
 - Le corps se resserre un peu (`scale: 0.96 1`), avec l'origine du côté où la tête tourne : le bord
   qui s'éloigne paraît fuir.
 - Un reflet, nouvelle forme `.cf-shine` (une ellipse blanche, en haut à gauche du corps), apparaît
@@ -200,7 +202,7 @@ La partie 1 l'utilise pour un message qui arrive (§4). La partie 2 l'utilise au
 Quand un message d'un collègue IA arrive dans un de ses sujets qui n'est pas à l'écran (ce qui pose
 le point des non-lus), sa tête fait un petit sursaut (`colleague-hop`, une fois au lieu de deux),
 puis un tour de tête vers son nom : il vient de vous écrire. Environ 2 s (0,9 s, puis 1,1 s), en
-même temps que le point apparaît.
+même temps que le point apparaît. Une tête qui a fini sursaute puis hoche la tête : 1,3 s.
 
 Pas de geste pour un message dans le sujet à l'écran : on le lit déjà.
 
@@ -213,8 +215,9 @@ de plus, ses yeux étant cachés.
 #### 6. L'arrivée et le retour
 
 - **L'arrivée.** Au premier dessin de la barre, après la connexion ou un rechargement, les têtes
-  visibles clignent l'une après l'autre (une tête qui a fini hoche la tête), de haut en bas, à 80 ms d'écart, douze au plus : moins de
-  1,2 s en tout. C'est la vague du site (`.acts li`, `escouade-site`, `public/escouade.css:136-140`),
+  visibles clignent l'une après l'autre (une tête qui a fini hoche la tête), de haut en bas, à
+  80 ms d'écart, douze au plus : la douzième part à 880 ms, et la vague finit avant 1,3 s (un
+  hochement de 400 ms). C'est la vague du site (`.acts li`, `escouade-site`, `public/escouade.css:136-140`),
   sans le mouvement de la ligne.
 - **Le retour.** Quand l'onglet redevient visible après au moins deux minutes caché
   (`visibilitychange`), la même vague.
@@ -307,7 +310,8 @@ avait retiré le clin sans fin. Félix tranche (question 1).
 
 ### 14. Les documents
 
-- Le guide : la section « La barre de gauche » de `docs/guide/agents.md` (ligne 1363) dit les gestes en une phrase,
+- Le guide : la section « La barre de gauche » de `docs/guide/agents.md` (ligne 1363) dit les
+  gestes en une phrase,
   et le réglage « Têtes des collègues IA » (partie 2), dans le même commit que la fonction.
 - La spec 07 : une ligne dans sa révision du 7 décembre renvoie à cette spec, pour la barre de
   gauche (partie 2 seulement, si Félix l'accepte).
@@ -369,11 +373,13 @@ avait retiré le clin sans fin. Félix tranche (question 1).
 Partie 1 :
 
 - Survoler une ligne de collègue IA, ou l'atteindre au clavier, fait cligner sa tête, qui vous
-  regarde, ou hocher la tête d'un collègue IA qui a fini ; les têtes au repos des autres lignes regardent vers elle (si la question 3 le garde).
+  regarde, ou hocher la tête d'un collègue IA qui a fini ; les têtes au repos des autres lignes
+  regardent vers elle (si la question 3 le garde).
 - Un message qui arrive dans un sujet qui n'est pas à l'écran fait sursauter la tête de son collègue
-  IA et la tourne vers son nom ; « a fini » fait de même après son rebond.
-- Au premier dessin de la barre et au retour sur l'onglet après deux minutes, une vague de clins
-  parcourt les têtes visibles, en moins de 1,2 s.
+  IA et la tourne vers son nom (une tête qui a fini sursaute puis hoche la tête) ; « a fini » se joue
+  comme aujourd'hui, un clin puis son rebond (§5).
+- Au premier dessin de la barre et au retour sur l'onglet après deux minutes, une vague de clins ou
+  de hochements parcourt les têtes visibles, en moins de 1,3 s.
 - Sous `prefers-reduced-motion: reduce`, aucun de ces gestes ne se joue : `getAnimations()` sur les
   têtes de la barre rend une liste vide, et un test du navigateur réel le vérifie.
 - Chaque geste dure moins de 1,5 s et revient à la pose, chaque réaction moins de 2,5 s : un test lit
