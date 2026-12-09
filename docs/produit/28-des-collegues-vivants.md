@@ -164,8 +164,8 @@ plancher, Firefox pile à son minimum) :
 ```
 
 Les lunettes de Dr Éclosion suivent ses yeux, comme dans toutes ses poses. Le nom de classe
-`colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne,
-frères dans la section. À vérifier : `ContextMenuTrigger` enveloppe le lien
+`colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne, frères dans la
+section. À vérifier : `ContextMenuTrigger` enveloppe le lien
 (`colleague-row.tsx:119-120`), et une ligne peut être suivie de son message d'erreur d'épingle.
 
 Seules les têtes au repos regardent : une tête au travail, qui attend ou qui a fini garde sa pose,
@@ -186,7 +186,9 @@ tourne d'un côté, tient 300 ms, revient.
   `.cf-figure`, `transform-origin: 50% 92%`).
 - Le marqueur ne bouge pas.
 
-Seuls `translate`, `scale`, `rotate` et `opacity` bougent : le travail reste au compositeur (Modern
+Les gestes écrivent les propriétés `translate`, `scale` et `rotate`, jamais `transform`, que les
+`@keyframes` existants écrivent : un geste se compose ainsi avec la pose et ne l'écrase pas. Seuls
+`translate`, `scale`, `rotate` et `opacity` bougent : le travail reste au compositeur (Modern
 Web Guidance, guide `motion`). Au repos, le reflet est à l'opacité 0 : le dessin des têtes ne change
 pas. Sous le thème à contraste élevé (`forced-colors: active`), il ne s'affiche jamais.
 
@@ -217,8 +219,8 @@ de plus, ses yeux étant cachés.
 - **L'arrivée.** Au premier dessin de la barre, après la connexion ou un rechargement, les têtes
   visibles clignent l'une après l'autre (une tête qui a fini hoche la tête), de haut en bas, à
   80 ms d'écart, douze au plus : la douzième part à 880 ms, et la vague finit avant 1,3 s (un
-  hochement de 400 ms). C'est la vague du site (`.acts li`, `escouade-site`, `public/escouade.css:136-140`),
-  sans le mouvement de la ligne.
+  hochement de 400 ms). C'est la vague du site (`.acts li`, `escouade-site`,
+  `public/escouade.css:136-140`), sans le mouvement de la ligne.
 - **Le retour.** Quand l'onglet redevient visible après au moins deux minutes caché
   (`visibilitychange`), la même vague.
 
@@ -231,7 +233,10 @@ de plus, ses yeux étant cachés.
 - Les poses déclenchées par le survol (§1, §2) sont en CSS seul, dans `theme.css`, sous
   `@media (prefers-reduced-motion: no-preference)` pour leurs transitions ; la pose elle-même suit la
   règle des poses existantes.
-- Un geste ne s'enchaîne pas sur un geste en cours de la même tête : le second est ignoré.
+- Un geste ne se joue pas sur une tête qui bouge déjà, geste ou animation d'état (`colleague-boing`,
+  `colleague-hop`…) : quand `getAnimations()` sur sa figure ou ses yeux n'est pas vide, il est
+  ignoré. Deux mouvements ne s'additionnent jamais. L'enchaînement d'une réaction (§4) attend la fin
+  du premier geste.
 
 ### Partie 2 · Une vie au repos
 
@@ -250,9 +255,14 @@ ensemble, et le coût ne croît pas avec le nombre de lignes.
   | repos | un coup d'œil (les yeux vont d'un côté 600 ms, puis reviennent) | 25 % |
   | repos | un tour de tête (§3) | 15 % |
   | repos | un double clin | 5 % |
-  | au travail, réfléchit | 2 s de son animation d'état (`colleague-bob` et `colleague-scan`, ou `colleague-breathe` et `colleague-ponder`), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
-  | attend une validation | un sautillement (`colleague-hop`, une fois) et un battement du « ! », au plus une fois toutes les 30 s par tête | tirée quand le métronome la choisit |
+  | au travail | un balayage : les yeux vont d'un côté puis de l'autre et reviennent, le corps bat deux fois la mesure (1,2 s), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
+  | réfléchit | une respiration courte : le corps gonfle à 1,05 et revient, les yeux glissent et reviennent (1,2 s), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
+  | attend une validation | un sautillement (`colleague-hop`, une fois, 0,9 s) et un seul battement du « ! » (`colleague-pulse`, une fois, 1,2 s, au lieu des trois d'un changement d'état), ensemble : 1,2 s, au plus une fois toutes les 30 s par tête | tirée quand le métronome la choisit |
   | a fini | un hochement (§1) : ses yeux sont cachés | 100 % |
+
+  Les rappels du travail, de la réflexion et de l'attente sont des gestes comme les autres : moins
+  de 1,5 s, et ils finissent sur la pose. Ce ne sont pas des extraits des animations d'état, qu'on
+  couperait en milieu de cycle et qui feraient sauter la tête.
 
 - Le tirage est fait par une fonction pure qui reçoit son générateur de hasard : testable sans
   écran. Rien n'accorde deux onglets ouverts côte à côte : ils peuvent bouger en même temps, sans
