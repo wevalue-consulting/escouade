@@ -42,7 +42,10 @@
  * l'ordinateur de la personne (`host/run_command`) dont la carte masquerait un secret, refusée avant
  * la porte quel que soit le réglage des commandes, une écriture de fichier qui ne l'est pas, et la
  * ligne du registre qui garde la commande masquée et dit le code du refus (#800, mutants 226 et
- * suivants).
+ * suivants) ; enfin, un envoi programmé par un clic, et l'heure choisie dans le dialogue ou le menu
+ * qui ne fait que le programmer, nommé par l'ordinateur et jamais montré au collègue IA, Entrée dans
+ * une zone de message dont le nom contient « search », « Valider et envoyer » et « Invité » (#801,
+ * mutants 232 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -95,6 +98,8 @@ const CONSEQUENTIAL_SUITE =
   "server/tests/approvals-consequential.integration.test.ts";
 const FRENCH_KINDS_SUITE = "server/tests/validations-libelles-francais.test.ts";
 const PAYMENT_SEND_SUITE = "server/tests/envoi-qui-parle-paiement.test.ts";
+const SCHEDULED_SUITE = "server/tests/envoi-programme.test.ts";
+const SNAPSHOT_SUITE = "agent-computer/tests/aria-snapshot.test.ts";
 const HOST_COMMAND_SUITE =
   "server/tests/ordinateur-personne-commande-secret.test.ts";
 const HOST_COMMAND_DB_SUITE =
@@ -133,6 +138,7 @@ const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
 const HOST_BROKER = "server/src/host-access/broker.ts";
 const HOST_TOOLS = "server/src/host-access/tools.ts";
+const SNAPSHOT_PARSER = "agent-computer/src/aria-snapshot.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -1216,18 +1222,20 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "Entrée dans « Rechercher un message » redevient un envoi",
     group: "défaut",
     file: POLICY,
-    from: "    !/^(recherch\\w*|chercher)\\b/.test(field)\n",
-    to: "    true\n",
-    suites: [LABELS_SUITE],
+    // Texte remis sur le code de #801, qui lit aussi l'anglais en tête.
+    from: "  return writes && !/^(search|recherch\\w*|chercher)\\b/.test(field);\n",
+    to: "  return writes && !/^(search)\\b/.test(field);\n",
+    suites: [LABELS_SUITE, SCHEDULED_SUITE],
   },
   // Revue de la PR 796 : « recherche » ailleurs dans le nom, et le pluriel.
   {
     name: "« recherche » partout dans le nom exclut la zone : Entrée dans « Envoyer un message à #recherche » n'envoie plus",
     group: "défaut",
     file: POLICY,
-    from: "    !/^(recherch\\w*|chercher)\\b/.test(field)\n",
-    to: "    !/\\b(recherch\\w*|chercher)\\b/.test(field)\n",
-    suites: [LABELS_SUITE],
+    // Texte remis sur le code de #801 : l'ancre retirée vaut pour les deux langues.
+    from: "  return writes && !/^(search|recherch\\w*|chercher)\\b/.test(field);\n",
+    to: "  return writes && !/\\b(search|recherch\\w*|chercher)\\b/.test(field);\n",
+    suites: [LABELS_SUITE, SCHEDULED_SUITE],
   },
   {
     name: "le pluriel revient : Entrée dans « Commentaires (facultatif) » demande, quand « Comments » ne demande pas",
@@ -1292,8 +1300,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "les mots de l'action ne sont plus lus par asLabel : « Paramètres de sécurité » accentué redevient un clic ordinaire",
     group: "défaut",
     file: POLICY,
-    from: '    asLabel(\n      [candidate.toolRef, candidate.scope, flatten(args), flatten(target)].join(\n        " ",\n      ),\n    );\n',
-    to: '    [candidate.toolRef, candidate.scope, flatten(args), flatten(target)].join(" ");\n',
+    // Texte remis sur le code de #801, qui retire de la cible le nom du dialogue (`withoutContainer`).
+    from: '    asLabel(\n      [\n        candidate.toolRef,\n        candidate.scope,\n        flatten(args),\n        flatten(withoutContainer(target)),\n      ].join(" "),\n    );\n',
+    to: '    [\n      candidate.toolRef,\n      candidate.scope,\n      flatten(args),\n      flatten(withoutContainer(target)),\n    ].join(" ");\n',
     suites: [FRENCH_KINDS_SUITE],
   },
   {
@@ -2027,6 +2036,305 @@ const MUTANTS: MutantDeVigilance[] = [
     from: '      ...(input.outcome === "refused" && input.reason === SECRET_HIDDEN_ON_CARD\n',
     to: "      ...(false\n",
     suites: [HOST_COMMAND_SUITE, HOST_COMMAND_DB_SUITE],
+  },
+  // Un envoi programmé par un clic, l'heure choisie dans son menu, et « search » dans le nom d'une
+  // zone de message (#801, suite de #793).
+  {
+    name: "un clic sur « Programmer l'envoi » ou « Schedule send » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: "        SCHEDULES_SEND,\n",
+    to: "",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Schedule send » et « Schedule message » ne sont plus lus en anglais",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule (an? |the |this )?(send|message|email|e-mail|mail|reply|text|sms|dm)\\\\b",\n',
+    to: "",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Programmer l'envoi » et « Planifier l'envoi » ne sont plus lus en français",
+    group: "défaut",
+    file: POLICY,
+    from: `  "(programmer|planifier) (l'envoi|un envoi|le message|un message|l'e-mail|l'email|le courriel|un courriel|le mail|la reponse|le sms|pour plus tard)\\\\b",\n`,
+    to: "",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Programmer » seul devient un envoi : « Programmer une réunion » demande",
+    group: "défaut",
+    file: POLICY,
+    from: `  "(programmer|planifier) (l'envoi|un envoi|le message|un message|l'e-mail|l'email|le courriel|un courriel|le mail|la reponse|le sms|pour plus tard)\\\\b",\n`,
+    to: '  "(programmer|planifier)\\\\b",\n',
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Schedule » seul devient un envoi : « Schedule a meeting » demande",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule (an? |the |this )?(send|message|email|e-mail|mail|reply|text|sms|dm)\\\\b",\n',
+    to: '  "schedule\\\\b",\n',
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Scheduled send », le dossier ou l'état d'un message, devient un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule (an? |the |this )?(send|',
+    to: '  "scheduled? (an? |the |this )?(send|',
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Schedule for later » de Slack n'est plus lu",
+    group: "défaut",
+    file: POLICY,
+    from: '  "schedule for later\\\\b",\n',
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Send later » ne nomme plus le menu d'un envoi programmé : « Tonight » y redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: '  "send later\\\\b",\n',
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Envoyer plus tard » ne nomme plus le menu d'un envoi programmé : « Ce soir » y redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: '  "envoyer plus tard\\\\b",\n',
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "le choix de l'heure dans le menu d'un envoi programmé redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: "    (pressesSend(candidate) || choosesSendTime(candidate)\n",
+    to: "    (pressesSend(candidate)\n",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "le nom du menu n'est plus lu : l'heure choisie dans « Snooze until… » devient un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: "    SCHEDULING_MENU.test(asLabel(element.within)) &&\n",
+    to: "    true &&\n",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "le nom du menu n'est plus lu par asLabel : « PROGRAMMER L’ENVOI » ne nomme plus le menu",
+    group: "défaut",
+    file: POLICY,
+    from: ".test(asLabel(element.within)) &&\n",
+    to: ".test(element.within.toLowerCase()) &&\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "le libellé du choix n'est plus lu par asLabel : « Tonight » n'est plus un moment, « Modifier l'heure (demain 08:00) » devient un choix",
+    group: "défaut",
+    file: POLICY,
+    from: "  const label = asLabel(element.name);\n",
+    to: "  const label = element.name;\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "une heure ne suffit plus : « Demain à 9 h » et « 9am » ne sont plus des choix",
+    group: "défaut",
+    file: POLICY,
+    from: "  /\\b\\d{1,2}(:\\d{2}|\\s?h(\\s?\\d{2})?\\b|\\s?(am|pm)\\b)|\\b(morning|",
+    to: "  /\\b(morning|",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« 9 h » n'est plus une heure : « Demain à 9 h » n'est plus un choix",
+    group: "défaut",
+    file: POLICY,
+    from: "(:\\d{2}|\\s?h(\\s?\\d{2})?\\b|\\s?(am|pm)\\b)",
+    to: "(:\\d{2}|\\s?(am|pm)\\b)",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "un moment de la journée ne suffit plus : « Tonight » et « Ce soir » ne sont plus des choix",
+    group: "défaut",
+    file: POLICY,
+    from: "|\\b(morning|afternoon|evening|tonight|matin|apres-midi|soir)\\b/;\n",
+    to: "/;\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "une date seule devient une heure : « Jeudi 10 décembre » dans « Programmer le message » devient un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: "  /\\b\\d{1,2}(:\\d{2}|",
+    to: "  /\\b\\d{1,2}(|:\\d{2}|",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Modifier l'heure (demain 08:00) » et « Annuler l'envoi programmé (demain 08:00) » deviennent des choix",
+    group: "défaut",
+    file: POLICY,
+    from: "    !CHANGES_THE_TIME.test(label)\n",
+    to: "    true\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "le rôle n'est plus lu : une heure d'une liste déroulante devient un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (!TIME_CHOICE_ROLES.has(String(element.role))) return false;\n",
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "une option d'une liste devient un choix d'heure",
+    group: "défaut",
+    file: POLICY,
+    from: 'const TIME_CHOICE_ROLES = new Set(["button", "menuitem", "menuitemradio"]);\n',
+    to: 'const TIME_CHOICE_ROLES = new Set(["button", "menuitem", "menuitemradio", "option"]);\n',
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "une entrée de menu n'est plus un choix d'heure : l'heure du menu de Gmail redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: 'const TIME_CHOICE_ROLES = new Set(["button", "menuitem", "menuitemradio"]);\n',
+    to: 'const TIME_CHOICE_ROLES = new Set(["button", "menuitemradio"]);\n',
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "le nom du dialogue se lit pour les paiements et les identifiants : « Fermer » dans « Moyens de paiement » devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "        flatten(withoutContainer(target)),\n",
+    to: "        flatten(target),\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "l'exclusion anglaise des champs de recherche disparaît : Entrée dans « Search or start new chat » envoie",
+    group: "défaut",
+    file: POLICY,
+    from: "!/^(search|recherch",
+    to: "!/^(recherch",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Valider et envoyer » et « Enregistrer et envoyer » redeviennent des clics ordinaires",
+    group: "défaut",
+    file: POLICY,
+    from: '  "valider et|enregistrer et",\n',
+    to: "",
+    suites: [SCHEDULED_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Enregistrer et envoyer » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: '  "valider et|enregistrer et",\n',
+    to: '  "valider et",\n',
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Confirm and send » et « Save and send » redeviennent des clics ordinaires : le français reconnaît plus que l'anglais",
+    group: "défaut",
+    file: POLICY,
+    from: '  "confirm and|save and",\n',
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Invité » redevient un partage",
+    group: "défaut",
+    file: POLICY,
+    from: '      if (entry.id === "sharing" && saysInvited(candidate)) return false;\n',
+    to: "",
+    suites: [SCHEDULED_SUITE, LABELS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Invité » se lit sans son accent : « Invite » n'est plus un partage",
+    group: "défaut",
+    file: POLICY,
+    from: "    /^\\s*invité/.test(\n",
+    to: "    /^\\s*invite/.test(\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Invité » à l'accent décomposé (NFD) redevient un partage",
+    group: "défaut",
+    file: POLICY,
+    from: '        .normalize("NFC")\n',
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« Invité » précédé d'une marque invisible redevient un partage",
+    group: "défaut",
+    file: POLICY,
+    from: '        .replaceAll(/\\p{Cf}/gu, "")\n',
+    to: "",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "« INVITÉ » en capitales redevient un partage",
+    group: "défaut",
+    file: POLICY,
+    from: "        .toLowerCase(),\n    )\n",
+    to: "    )\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  // Le nom du dialogue ou du menu, relevé par l'ordinateur et gardé par le serveur (#801).
+  {
+    name: "le collègue IA lit le nom du dialogue ou du menu de chaque élément",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        elements: result.elements.map(\n          ({ within: _within, ...element }) => element,\n        ),\n",
+    to: "        elements: result.elements,\n",
+    suites: [SCHEDULED_SUITE],
+  },
+  {
+    name: "l'ordinateur ne donne plus le nom du dialogue ou du menu d'un élément",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: "  if (within) element.within = cutAtCodeUnits(within, 200);\n",
+    to: "",
+    suites: [SNAPSHOT_SUITE],
+  },
+  {
+    name: "le nom du dialogue n'est plus coupé comme celui d'un élément",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: "  if (within) element.within = cutAtCodeUnits(within, 200);\n",
+    to: "  if (within) element.within = within;\n",
+    suites: [SNAPSHOT_SUITE],
+  },
+  {
+    name: "un menu sans nom efface le nom du dialogue : l'heure du menu de Gmail perd « Programmer l'envoi »",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: "              CONTAINER_ROLES.has(descriptor.role) &&\n              descriptor.name\n",
+    to: "              CONTAINER_ROLES.has(descriptor.role)\n",
+    suites: [SNAPSHOT_SUITE],
+  },
+  {
+    name: "le nom d'un menu n'est plus lu : l'heure de « Mettre en attente jusqu'à… » prend le nom du dialogue",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: 'const CONTAINER_ROLES = new Set(["dialog", "alertdialog", "menu"]);\n',
+    to: 'const CONTAINER_ROLES = new Set(["dialog", "alertdialog"]);\n',
+    suites: [SNAPSHOT_SUITE],
+  },
+  {
+    name: "une boîte d'alerte n'est plus lue : le dialogue « Programmer l'envoi » de Gmail ne nomme plus ses éléments",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: 'const CONTAINER_ROLES = new Set(["dialog", "alertdialog", "menu"]);\n',
+    to: 'const CONTAINER_ROLES = new Set(["dialog", "menu"]);\n',
+    suites: [SNAPSHOT_SUITE],
   },
 ];
 

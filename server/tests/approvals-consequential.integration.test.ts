@@ -73,18 +73,43 @@ const tool = (
   },
 });
 
-/** A browser click, as `computer/gateway.ts` puts it to the gate: the control and its page. */
+/**
+ * A browser click, as `computer/gateway.ts` puts it to the gate: the control and its page, and the
+ * dialog or menu it is in where the snapshot names one (Escouade, #801).
+ */
 const click = (
   pageUrl: string,
   role: string,
   name: string,
+  within?: string,
 ): Omit<ApprovalCandidate, "actorId"> => ({
   botId: `${prefix}-bot`,
   toolRef: "computer_click",
   effect: "write",
   scope: new URL(pageUrl).host,
   args: { ref: "e12" },
-  target: { pageUrl, element: { ref: "e12", role, name }, snapshotId: 4 },
+  target: {
+    pageUrl,
+    element: { ref: "e12", role, name, ...(within ? { within } : {}) },
+    snapshotId: 4,
+  },
+});
+
+/** Enter in a field of the page, as `computer/gateway.ts` puts it to the gate (Escouade, #801). */
+const enter = (
+  pageUrl: string,
+  field: string,
+): Omit<ApprovalCandidate, "actorId"> => ({
+  botId: `${prefix}-bot`,
+  toolRef: "computer_key",
+  effect: "write",
+  scope: new URL(pageUrl).host,
+  args: { key: "Enter", ref: "e3" },
+  target: {
+    pageUrl,
+    element: { ref: "e3", role: "textbox", name: field },
+    snapshotId: 4,
+  },
 });
 
 /** Runs the gate in a conversation of its own: undefined if it ran, the waiting request if it asked. */
@@ -247,6 +272,32 @@ const CONSEQUENTIAL = {
         "button",
         "Valider l\u2019envoi",
       ),
+      // Escouade (#801) : un envoi programm\u00e9 par un clic, et l'heure choisie dans son menu ; Entr\u00e9e
+      // dans une zone de message dont le nom contient \u00ab search \u00bb ; \u00ab Valider et envoyer \u00bb.
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Schedule send",
+      ),
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Programmer l\u2019envoi",
+      ),
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Demain matin 10 d\u00e9c., 08:00",
+        "Programmer l'envoi",
+      ),
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Tomorrow morning Dec 10, 8:00 AM",
+        "Schedule send",
+      ),
+      enter("https://app.slack.com/client/T1/C1", "Message #search-team"),
+      click("https://messagerie.example/envoi", "button", "Valider et envoyer"),
       tool("composio-gmail", "GMAIL_SEND_EMAIL", {
         recipient_email: "sam@example.com",
         subject: "Friday",
@@ -396,6 +447,33 @@ const ORDINARY = {
     "https://messagerie.example/boite",
     "button",
     "Effacer la recherche",
+  ),
+  // Escouade (#801) : ce qui parle d'un envoi programmé sans en programmer un, la même heure dans
+  // un autre menu, une recherche, et « Invité ».
+  "cancelling a scheduled send": click(
+    "https://mail.google.com/mail/u/0/#scheduled",
+    "button",
+    "Annuler l'envoi programmé",
+  ),
+  "opening the French Scheduled folder": click(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "link",
+    "Programmés",
+  ),
+  "snoozing a mail until tomorrow morning": click(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "menuitem",
+    "Tomorrow morning 8:00 AM",
+    "Snooze until…",
+  ),
+  "searching chats": enter(
+    "https://web.whatsapp.com/",
+    "Search or start new chat",
+  ),
+  "reading who was invited": click(
+    "https://agenda.example/evenement/7",
+    "button",
+    "Invité",
   ),
 } as const;
 

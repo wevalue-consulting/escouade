@@ -609,7 +609,17 @@ export function createComputerGateway(
       ...run,
     });
     // Element names and values are whatever the page says they are, so they are marked too.
-    return withPageNotice(result, SNAPSHOT_FIELDS);
+    // Escouade (#801) : le dialogue ou le menu d'un élément (`within`) reste avec l'instantané gardé,
+    // pour la porte des validations ; ce que le collègue IA lit de la page ne change pas.
+    return withPageNotice(
+      {
+        ...result,
+        elements: result.elements.map(
+          ({ within: _within, ...element }) => element,
+        ),
+      },
+      SNAPSHOT_FIELDS,
+    );
   }
 
   /**
