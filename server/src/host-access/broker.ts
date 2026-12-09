@@ -322,6 +322,10 @@ export function createHostAccessBroker(
        * que la personne a partagé, sur son ordinateur, comme une écriture dans l'espace de travail
        * (#794), et la ligne du registre n'en garde que le chemin. La commande qui l'enverrait est
        * jugée sur sa propre carte.
+       *
+       * Escouade (#804) : une commande ou un fichier de plus de 2 000 caractères n'est pas refusé.
+       * Sa carte le montre en entier dans Escouade, commande, contenu et dossier de travail compris,
+       * comme toute action d'un ordinateur (`cardLimitsOf`, approvals/types.ts).
        */
       if (input.kind === "run_command" && hidesSecret(input))
         throw new HostAccessRefusedError(SECRET_HIDDEN_ON_CARD);

@@ -31,6 +31,7 @@ import {
 import {
   type ApprovalPolicyOutcome,
   approvalPreview,
+  cardLimitsOf,
 } from "../approvals/types";
 import { plainLine } from "../channels/text";
 import type { Database } from "../db/client";
@@ -513,12 +514,13 @@ export function createActivityStore(database: Database) {
           stoppable: false,
           cancellable: false,
           // Escouade (#470) : ce que la carte reçoit pour s'écrire en français, cible comprise
-          // passée par le même aperçu (`publicApproval`, `approvals/service.ts`).
+          // passée par le même aperçu (`publicApproval`, `approvals/service.ts`), aux mêmes limites
+          // (#804 : entière pour une action d'un ordinateur, `cardLimitsOf`).
           approval: {
             action: {
               toolRef: action.toolRef,
               scope: action.scope,
-              target: approvalPreview(action.target),
+              target: approvalPreview(action.target, 0, cardLimitsOf(action)),
               ...(action.account ? { account: action.account } : {}),
             },
             ...(action.policy

@@ -57,7 +57,7 @@ import {
   type ApprovalTeamSettings,
   approvalAction,
   approvalPreview,
-  CARD_LIMITS,
+  cardLimitsOf,
   currentApprovalContext,
   type HostCommandPolicy,
   parseApprovalContinuation,
@@ -1110,13 +1110,18 @@ function publicApproval(request: ApprovalRecord) {
        * Un secret qu'elle masquerait n'y arrive jamais : l'appel est refusé avant elle
        * (`recognizedSend` dans plugins/plugin-store/calls.ts). Slack et Teams gardent leur limite
        * (`shownWholeInChat`, delivery/opentag.ts).
+       *
+       * Escouade (#804) : de même, arguments et cible, la carte d'une action de l'ordinateur d'un
+       * collègue IA ou d'un dossier de l'ordinateur de l'agent (`cardLimitsOf`, types.ts) : une
+       * commande, une adresse, un texte tapé ou un fichier de plus de 2 000 caractères y était
+       * coupé, et « Autoriser une fois » lançait l'action entière.
        */
       args: approvalPreview(
         action.args,
         0,
-        recognizedSend(action) ? WHOLE_TEXT_LIMITS : CARD_LIMITS,
+        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
       ),
-      target: approvalPreview(action.target),
+      target: approvalPreview(action.target, 0, cardLimitsOf(action)),
       ...(action.notionDestination
         ? { notionDestination: approvalPreview(action.notionDestination) }
         : {}),

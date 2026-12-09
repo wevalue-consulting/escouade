@@ -49,7 +49,11 @@
  * commande et le dossier d'une action tels que sa carte les montre, secret masqué, comme le nom de
  * l'élément et le chemin des lignes `computer.*`, le dossier et le fichier des lignes de l'ordinateur
  * de la personne, et les empreintes d'une demande qui restent sur l'action entière (#803, mutants
- * 269 et suivants).
+ * 269 et suivants) ; enfin, la carte d'une action de l'ordinateur d'un collègue IA ou d'un dossier de
+ * l'ordinateur de l'agent, qui montre en entier, arguments et cible, une commande, une adresse, un
+ * texte tapé ou un fichier de plus de 2 000 caractères, secret toujours masqué, et sa carte dans la
+ * conversation qui le dessine, même quand elle offre une réponse permanente, dans un cadre qui défile
+ * au clavier (#804, mutants 276 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -111,6 +115,11 @@ const HOST_COMMAND_DB_SUITE =
 const REGISTRE_SUITE = "server/tests/registre-validations-secret.test.ts";
 const REGISTRE_DB_SUITE =
   "server/tests/registre-validations-secret.integration.test.ts";
+const WHOLE_CARD_SUITE = "server/tests/ordinateur-carte-entiere.test.ts";
+const WHOLE_CARD_DB_SUITE =
+  "server/tests/ordinateur-carte-entiere.integration.test.ts";
+const WHOLE_CARD_APP_SUITE = "app/tests/ordinateur-carte-conversation.test.tsx";
+const CLOSED_CARD_APP_SUITE = "app/tests/approval-closed-card-details.test.tsx";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -128,6 +137,7 @@ const NEEDS_DATABASE = new Set([
   ADDRESS_COMMAND_DB_SUITE,
   HOST_COMMAND_DB_SUITE,
   REGISTRE_DB_SUITE,
+  WHOLE_CARD_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -146,6 +156,10 @@ const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
 const HOST_BROKER = "server/src/host-access/broker.ts";
 const HOST_TOOLS = "server/src/host-access/tools.ts";
+const ACTIVITY = "server/src/activity/activity.ts";
+const TOOL_NAME = "shared/tool-name.ts";
+const INLINE_CARD = "app/src/components/approvals/inline-approval.tsx";
+const WAITING = "app/src/components/approvals/waiting.tsx";
 const SNAPSHOT_PARSER = "agent-computer/src/aria-snapshot.ts";
 
 type MutantDeVigilance = Mutant & {
@@ -752,8 +766,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la carte d'un envoi reconnu coupe de nouveau un texte long",
     group: "refus",
     file: SERVICE,
-    from: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : CARD_LIMITS,\n",
-    to: "        CARD_LIMITS,\n",
+    from: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),\n",
+    to: "        cardLimitsOf(action),\n",
     suites: [TASK_APPS_SUITE],
   },
   {
@@ -2400,6 +2414,79 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "        target: candidate.target,\n",
     to: "        target: targetSubject(candidate.target),\n",
     suites: [REGISTRE_SUITE],
+  },
+  // La carte d'une action d'un ordinateur, ses textes en entier (#804, suite de #232 et de #485).
+  {
+    name: "la carte d'une action d'un ordinateur coupe de nouveau un texte de plus de 2 000 caractères",
+    group: "carte",
+    file: TYPES,
+    from: "  return ownApprovalTool(action.toolRef) ? WHOLE_TEXT_LIMITS : CARD_LIMITS;\n",
+    to: "  return ownApprovalTool(action.toolRef) ? CARD_LIMITS : CARD_LIMITS;\n",
+    suites: [WHOLE_CARD_SUITE, WHOLE_CARD_DB_SUITE],
+  },
+  {
+    name: "seul l'ordinateur du collègue IA : la carte d'un dossier de l'ordinateur de l'agent coupe de nouveau, et n'est plus dessinée dans la conversation",
+    group: "carte",
+    file: TOOL_NAME,
+    from: '  return toolRef.startsWith("computer_") || toolRef.startsWith("host/");\n',
+    to: '  return toolRef.startsWith("computer_") || false;\n',
+    suites: [WHOLE_CARD_SUITE, WHOLE_CARD_DB_SUITE],
+  },
+  {
+    name: "seul l'ordinateur de l'agent : la carte d'une action de l'ordinateur du collègue IA coupe de nouveau, et n'est plus dessinée dans la conversation",
+    group: "carte",
+    file: TOOL_NAME,
+    from: '  return toolRef.startsWith("computer_") || toolRef.startsWith("host/");\n',
+    to: '  return false || toolRef.startsWith("host/");\n',
+    suites: [WHOLE_CARD_SUITE, WHOLE_CARD_DB_SUITE],
+  },
+  {
+    name: "seuls les arguments d'un envoi reconnu restent entiers : ceux d'une action d'un ordinateur sont de nouveau coupés",
+    group: "carte",
+    file: SERVICE,
+    from: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),\n",
+    to: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : undefined,\n",
+    suites: [WHOLE_CARD_SUITE, WHOLE_CARD_DB_SUITE],
+  },
+  {
+    name: "la cible que reçoit la carte d'une action d'un ordinateur est de nouveau coupée : l'adresse d'un lien suivi, la commande sur l'ordinateur de l'agent",
+    group: "carte",
+    file: SERVICE,
+    from: "      target: approvalPreview(action.target, 0, cardLimitsOf(action)),\n",
+    to: "      target: approvalPreview(action.target),\n",
+    suites: [WHOLE_CARD_SUITE, WHOLE_CARD_DB_SUITE],
+  },
+  {
+    name: "la ligne de l'écran Activité reçoit de nouveau coupée la cible d'une action d'un ordinateur, que la carte reçoit entière",
+    group: "carte",
+    file: ACTIVITY,
+    from: "              target: approvalPreview(action.target, 0, cardLimitsOf(action)),\n",
+    to: "              target: approvalPreview(action.target),\n",
+    suites: [WHOLE_CARD_DB_SUITE],
+  },
+  {
+    name: "une carte aux textes entiers ne masque plus un secret",
+    group: "carte",
+    file: TYPES,
+    from: "    return maskSecretsInText(\n      limits.cutText && args.length > APPROVAL_PREVIEW_CHARS\n",
+    to: "    return (limits.cutText ? maskSecretsInText : (text: string) => text)(\n      limits.cutText && args.length > APPROVAL_PREVIEW_CHARS\n",
+    suites: [WHOLE_CARD_SUITE, SEND_CARD_SUITE],
+  },
+  {
+    name: "la carte de la conversation d'une action d'un ordinateur qui offre une réponse permanente ne montre plus ce qui partira",
+    group: "carte",
+    file: INLINE_CARD,
+    from: "              placesNotionPage(request.action.toolRef) ||\n              ownApprovalTool(request.action.toolRef)\n",
+    to: "              placesNotionPage(request.action.toolRef)\n",
+    suites: [WHOLE_CARD_APP_SUITE, CLOSED_CARD_APP_SUITE],
+  },
+  {
+    name: "le cadre de ce qui partira ne se fait plus défiler au clavier dans Safari",
+    group: "carte",
+    file: WAITING,
+    from: "      tabIndex={0}\n    >\n      <dl",
+    to: "    >\n      <dl",
+    suites: [WHOLE_CARD_APP_SUITE],
   },
 ];
 

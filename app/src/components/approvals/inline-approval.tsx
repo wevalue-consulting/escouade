@@ -1,5 +1,6 @@
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { ownApprovalTool } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -261,8 +262,13 @@ export function InlineApproval({
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
+              // Escouade (#804) : de même toute carte d'une action d'un ordinateur, même quand elle
+              // offre une réponse permanente (« Vigilance renforcée », une règle « Demander ») : la
+              // commande, l'adresse, le texte tapé ou le fichier, en entier, comme le serveur les
+              // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
               {...(!offersStandingRule(request.action) ||
-              placesNotionPage(request.action.toolRef)
+              placesNotionPage(request.action.toolRef) ||
+              ownApprovalTool(request.action.toolRef)
                 ? {
                     children: (
                       <ApprovalDetails

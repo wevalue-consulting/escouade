@@ -428,8 +428,13 @@ const DETAIL_LABELS_FR: Record<string, string> = {
  * Escouade (#470) : un outil du produit qui demande une validation, tel que la porte le nomme :
  * l'ordinateur d'un collègue IA (`computer_type`, `server/src/computer/gateway.ts`) ou un dossier
  * partagé (`host/write_file`, `server/src/host-access/broker.ts`).
+ *
+ * Escouade (#804) : le même prédicat dit quelle carte montre ses textes en entier
+ * (`cardLimitsOf`, `server/src/approvals/types.ts`) et quelle carte de la conversation montre ce
+ * qui partira même quand elle offre une réponse permanente (`InlineApproval`,
+ * `app/src/components/approvals/inline-approval.tsx`) : les deux ne divergent pas.
  */
-function ownApprovalTool(toolRef: string): boolean {
+export function ownApprovalTool(toolRef: string): boolean {
   return toolRef.startsWith("computer_") || toolRef.startsWith("host/");
 }
 

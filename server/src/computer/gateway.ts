@@ -977,6 +977,11 @@ export function createComputerGateway(
      * fois » taperait et enverrait aussi ce qu'elle ne montrait pas. Refusé avant la porte, quelle
      * que soit la règle, comme par application connectée ; la ligne du registre est la même que
      * ci-dessus, sous son propre code.
+     *
+     * Escouade (#804) : la longueur d'un texte n'est pas refusée ici. Une commande, une adresse, un
+     * texte tapé ou un fichier de plus de 2 000 caractères s'ouvre sur une carte qui le montre en
+     * entier dans Escouade, arguments et cible, que l'action soit un envoi ou non (`cardLimitsOf`,
+     * approvals/types.ts, lu par `publicApproval`).
      */
     if (
       !validation &&
