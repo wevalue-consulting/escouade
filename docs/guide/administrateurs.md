@@ -194,10 +194,21 @@ projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont de
 non retenus par Escouade : laissez leurs clés vides.
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
-s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Courrier,
-Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français. Chaque
-collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez
-ce dossier.
+s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Dr Éclosion,
+Courrier, Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français.
+Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet,
+copiez ce dossier.
+
+**Dr Éclosion crée les collègues IA (#851).** C'est lui, et lui seul, qui porte les compétences
+`bot-creator` et `skill-creator` : elles font offrir à son tour les outils qui créent un collègue IA
+(`save_bot`) ou une compétence (`save_skill`) depuis une conversation. L'Assistant général ne les a
+plus et renvoie vers lui : au redéploiement, le paquet lui reprend les deux compétences qu'il lui
+avait données, et Dr Éclosion apparaît dans la liste. Votre paquet peut les donner à un autre
+collègue. Sans elles, personne ne crée de collègue IA depuis une conversation, et rien ne le dit à
+l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
+`avatar_seed: savant-fou`, est la seule qui porte des accessoires, une mèche et des lunettes : un
+paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
+création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
@@ -227,9 +238,9 @@ Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solli
 
 Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), en premier, qui peut
 solliciter Courrier, Subventions, Veille et Documentation. « Chef d'équipe » n'est plus qu'un nom :
-c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni les
-collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni
-compétence. Ce qu'il fait des collègues qu'il peut solliciter :
+c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni
+Dr Éclosion, ni les collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a
+ni application ni compétence. Ce qu'il fait des collègues qu'il peut solliciter :
 [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
