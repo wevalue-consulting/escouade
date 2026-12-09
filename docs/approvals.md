@@ -153,6 +153,39 @@ fois par défaut (#177). Trois règles valent pour elle :
     reconnu : la porte demande, et répond qu'il lui faut la conversation (`needsConversation`, 409),
     que le navigateur rejoint s'il en a une. Rien ne part sans elle. Un refus de la porte y répond
     403, comme le refus d'une règle, et non plus 500, qui le faisait passer pour une panne.
+  - **Sur une interface en français, de même** (#793). La porte ne lisait que des libellés de bouton
+    anglais (`CONSEQUENTIAL`, `policy.ts` : « Send », « Reply », « Comment ») et des noms de champ
+    anglais (`pressesSend`) : un clic sur « Envoyer », « Répondre » ou « Publier » passait comme un
+    clic ordinaire, sans la carte d'un envoi, qui demande par défaut. Elle lit maintenant les
+    libellés français d'un envoi, d'un partage et d'une publication, et les noms de champ français
+    d'une zone de message (le tableau de « Ce qui demande »), comme leurs équivalents anglais : même
+    catégorie, même carte. Un libellé ou un nom de champ se lit tel que `asLabel` le rend : en
+    minuscules, sans accents (« Repondre », ou l'accent décomposé), sans caractères invisibles de
+    mise en forme (les marques de direction autour du raccourci de Gmail, une espace de largeur
+    nulle, un trait d'union conditionnel), avec l'apostrophe droite (« Valider l’envoi ») et en
+    espaces simples, insécables comprises. Un bouton fait d'une icône seule se lit à son nom
+    accessible, son `aria-label` (« Envoyer (Ctrl+Entrée) »), que l'ordinateur relève dans
+    l'instantané de la page. « Envoyer » se lit en tête du libellé, comme « Send » ; « Répondre »,
+    « Répondre à tous », « Commenter » et « Transférer » seulement en entier, comme « Reply all » et
+    « Forward », ajoutés en anglais pour qu'aucune langue ne reconnaisse plus que l'autre. Un mot
+    ordinaire qui contient « envoyer » ne devient pas un envoi : ni « Renvoyer » (« Renvoyer le
+    code »), ni « Envoyés » ou « Messages envoyés », ni « Envoyez-nous », ni « Boîte d'envoi »,
+    « Annuler l'envoi » ou « Programmer l'envoi », ni « Réponses », « Répondre plus tard »,
+    « Commentaires », « Transfert », « Publié », « Publications », « Postuler », « Posté par … » ou
+    « Partagé avec moi ». Lire sans accents corrige aussi un faux envoi anglais : « Posté par … »
+    passait pour « Post », l'accent coupant le mot. Pour une touche, Entrée envoie dans un champ
+    nommé « Répondre », « Votre réponse », « Ajouter un commentaire », « Rédiger », « Discussion »,
+    « Tchat », « Écrire à … » ou « Quoi de neuf ? » (« Message » est le même mot dans les deux
+    langues). Au singulier seul, comme l'anglais : « Commentaires (facultatif) » d'un formulaire
+    n'est pas une zone de message, pas plus que « Comments » (revue de la PR 796). Et pas dans un
+    champ de recherche, dont le nom s'ouvre sur « Rechercher », « Recherche » ou « Chercher » :
+    « Rechercher un message », qui passait pour une zone de message, n'en est plus une. Ailleurs
+    dans le nom, « recherche » nomme souvent un canal, une équipe ou une direction : Entrée dans
+    « Envoyer un message à #recherche » ou « Message to #recherche » reste un envoi, comme avant. En
+    anglais, l'exclusion de `search` vaut où qu'il soit dans le nom, comme avant cette PR : Entrée
+    dans « Message #search-team » n'est pas un envoi. Contreparties, une carte de plus : « Votre
+    réponse » d'un formulaire, où Entrée n'envoie pas toujours, et « Transférer » ou « Répondre »
+    d'une messagerie qui ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais.
   - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
     commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
     porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
@@ -195,18 +228,34 @@ fois par défaut (#177). Trois règles valent pour elle :
 
     Contreparties, qui sont celles du repérage d'un secret (#483) :
     - une adresse dont un paramètre a la forme d'un secret sans en être un est refusée aussi :
-      `pageToken=…` d'une pagination, `token=…` d'un lien de désinscription, ou un nom d'hôte qui
-      finit par `token` suivi d'un port (`http://vault-token:8200/`, lu comme `token:8200`) ;
+      `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et de
+      SharePoint, `token=…` d'un lien de désinscription, `X-Amz-Security-Token=…` d'un lien S3
+      pré-signé, ou un nom d'hôte qui finit par `token` suivi d'un port (`http://vault-token:8200/`,
+      lu comme `token:8200`). Un lien suivi l'est de même, alors que c'est la page qui a mis le
+      jeton dans le lien ;
     - une commande qui nomme un secret sans le porter aussi : une variable après `Bearer`
       (`curl -H "Authorization: Bearer $API_TOKEN" …`), la recherche d'un motif
       (`grep -rn "password=" config/`, `grep -r "token:" .`), ou l'écriture d'une clé dans un
       fichier (`echo "API_KEY=…" > .env`). Le collègue IA peut ouvrir l'adresse sans ce paramètre,
       chercher un motif sans `=` ni `:`, ou laisser la personne le faire ;
-    - le masque prend tout ce qui suit le secret jusqu'à un espace ou un `;` : dans une adresse, les
-      paramètres d'après (`?token=abc&page=2` devient `?token=[private value]`), et pour
-      `vault-token:8200/…`, le port et le chemin. La ligne du registre les perd, et un rejeu des
-      règles sur l'historique (« Ce qui se passerait », l'essai d'une règle) lit cette adresse ou
-      cette commande masquée : une règle sur ces paramètres-là ne s'y rejoue pas pareil.
+    - une commande qui écrit du code nommant une variable de secret, le cas qui coûte le plus à un
+      collègue IA qui code : un fichier écrit par un heredoc (`cat > app.py <<'EOF'` …
+      `password = getpass.getpass()`), `const token = req.query.token;`, un type
+      `password: string`, `DB_PASSWORD: ${DB_PASSWORD}` dans un fichier compose, ou
+      `python3 -c "…; token = os.environ['TOKEN']"`. Avant #794, ces commandes tournaient, ou
+      ouvraient leur carte. Le collègue IA peut écrire ce fichier par `computer_write_file`, qui
+      n'est pas refusé (plus bas), puis lancer la commande qui le lit (`python3 app.py`). La
+      réponse qu'il reçoit ne le lui dit pas : c'est celle de #721 (`SECRET_HIDDEN_ON_CARD`), qui
+      lui dit de retirer la valeur ou de laisser la personne faire ;
+    - le masque prend ce qui suit le secret. Après `password=`, `token:` et les autres noms, il
+      prend tout jusqu'à un espace ou un `;` : dans une adresse, les paramètres d'après
+      (`?token=abc&page=2` devient `?token=[private value]`), et pour `vault-token:8200/…`, le port
+      et le chemin. Après `Bearer`, il prend tout jusqu'au prochain espace seulement, `;` et
+      guillemet fermant compris : `-H "Authorization: Bearer abc" https://…` devient
+      `-H "Authorization: Bearer [private value] https://…`. La ligne du registre perd ce que le
+      masque a pris, et un rejeu des règles sur l'historique (« Ce qui se passerait », l'essai
+      d'une règle) lit cette adresse ou cette commande masquée : une règle sur ces paramètres-là ne
+      s'y rejoue pas pareil.
 
     Les autres outils de l'ordinateur, regardés pour #794 :
     - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
@@ -233,10 +282,9 @@ fois par défaut (#177). Trois règles valent pour elle :
       et comme une carte ordinaire : coupé au-delà de 2 000 caractères.
     - Ce refus lit le texte que porte une frappe. Une frappe touche par touche (`computer_key`), un
       collage ou un secret coupé en deux frappes lui échappent.
-    - Un clic sur un bouton au libellé français (« Envoyer », « Répondre », « Publier ») n'est pas
-      reconnu comme un envoi (`CONSEQUENTIAL`, `policy.ts`, ne lit que « Send », « Reply » et
-      « Comment ») : sa carte n'est pas celle d'un envoi, qui demande par défaut. Le secret, lui, est
-      refusé à la frappe, avant ce clic.
+    - Les libellés français des autres catégories ne sont pas lus (voir « Ce qui n'est pas
+      reconnu ») : un clic sur « Supprimer », « Payer » ou « Changer le mot de passe » passe comme
+      un clic ordinaire.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
   textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
   limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
@@ -327,9 +375,17 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 | Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action et sa page. Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil. Bouton intitulé Virer, Retirer, Payer, Acheter, Commander, Finaliser l'achat, Changer d'offre, ou Envoyer accompagné d'un montant. |
 | Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action et sa page. La page est lue par son adresse jusqu'au chemin : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ mot de passe, un bouton Changer le mot de passe ou une page `/security/2fa` suffisent. |
 | Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton intitulé Supprimer, Mettre à la corbeille, Vider la corbeille, Effacer, Détruire, ou exactement Retirer. |
-| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton Envoyer, ou exactement Commenter ou Répondre. Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message. |
-| Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton Partager, Inviter ou Ajouter des personnes. |
-| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton Publier, Poster ou Mettre en ligne. |
+| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais. |
+| Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton « Partager », « Inviter » ou « Ajouter des personnes » (« Share », « Invite », « Add people »). |
+| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »). |
+
+Les boutons des trois dernières lignes se lisent en français comme en anglais (#793), et une
+confirmation devant le verbe compte (« Oui, envoyer », « Confirmer et envoyer », « Yes, send ») ; la
+casse, les accents, les espaces insécables, l'apostrophe typographique et les caractères invisibles
+n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible (`aria-label`).
+Les boutons des trois premières lignes sont cités en français, mais la porte ne lit encore que
+leurs libellés anglais (« Pay », « Delete », « Change password », par exemple) : voir « Ce qui n'est
+pas reconnu ».
 
 **Exception : changer un mot de passe sur un site.** Le collègue IA devrait le saisir dans un
 formulaire, et seul l'agent le connaît : la carte indique que l'action lui revient et propose **Je l'ai
@@ -552,7 +608,13 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
 - **Un bouton sans libellé**, comme une icône sans nom accessible.
 - **D'autres raccourcis d'envoi**, comme Entrée dans une zone dont le libellé ne dit pas qu'elle sert à
   écrire un message, ou un raccourci propre à une messagerie.
-- **Un bouton au libellé différent**, comme Confirmer ou Terminé seul.
+- **Un bouton au libellé différent**, comme Confirmer ou Terminé seul, ou un symbole devant le verbe
+  (« ➤ Envoyer »).
+- **Un bouton de paiement, d'identifiant ou de suppression en français**, comme « Payer »,
+  « Virer », « Commander », « Changer le mot de passe », « Supprimer » ou « Mettre à la corbeille » :
+  la porte ne lit que leurs libellés anglais. Seuls l'envoi, le partage et la publication se lisent
+  en français (#793). De même, « Envoyer 20 € » est un envoi, pas un paiement : « Send $20 » en est
+  un.
 - **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque
   pas comme destructif**, comme un outil qui met des messages à la corbeille en changeant leurs
   étiquettes. Activer la relecture automatique ou la vigilance renforcée, ou ajouter une règle, pour le

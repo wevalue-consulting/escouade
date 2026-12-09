@@ -13,8 +13,8 @@ import { join } from "node:path";
  * - Une adresse de courriel sous `gouv.fr`. Une adresse d'exemple ou de test prend un domaine
  *   d'exemple (`*.exemple.fr`), jamais un vrai domaine de l'État.
  * - « instance WeValue ». Une instance se dit en termes génériques : « la première instance »,
- *   « une instance ». Seul reste le nom de l'option d'Étape du Project, qui se renomme dans le
- *   Project et dans le texte en même temps (#607).
+ *   « une instance ». L'option d'Étape du Project s'appelle « v1 : première instance » depuis le
+ *   9 décembre 2026 (#607) : plus aucune exception.
  * - Le dépôt privé de l'instance, `escouade-wevalue`. Seule la règle « Clients » de `CLAUDE.md` le
  *   nomme : c'est le dépôt de l'éditeur, sans rien de sa configuration (exception de la PR 606).
  *
@@ -26,7 +26,8 @@ import { join } from "node:path";
  * trouver : une exception qui ne couvre plus rien fait échouer le test, pour être retirée.
  *
  * Ne sont pas cherchés : « WeValue » seul, qui nomme l'éditeur et reste dans chaque en-tête de
- * licence ; « Valuer », qui attend une décision (#607) ; l'en-tête de licence d'un fichier écrit pour
+ * licence ; « Valuer », gardé par décision de Félix le 8 décembre 2026 : il nomme les consultants
+ * de l'éditeur, pas un client (#607) ; l'en-tête de licence d'un fichier écrit pour
  * le fork, que seul l'historique distingue d'un fichier repris de l'amont, et la CI lit le dépôt sans
  * son historique.
  */
@@ -52,18 +53,6 @@ type Motif = (typeof MOTIFS)[number]["name"];
 
 /** Ce qui garde un motif, et pourquoi. Une exception couvre ce que contient `text` dans `file`. */
 const KEPT: { motif: Motif; file: string; text: string; why: string }[] = [
-  {
-    motif: "« instance WeValue »",
-    file: "CLAUDE.md",
-    text: "v1 : instance WeValue `b86e378f`",
-    why: "Le nom littéral de l'option d'Étape dans le Project. Il se renomme dans le Project et ici en même temps (#607).",
-  },
-  {
-    motif: "« instance WeValue »",
-    file: "docs/produit/README.md",
-    text: "v1 (instance WeValue, `docs/v1.md`)",
-    why: "L'entrée « Étape » du vocabulaire cite la même option du Project (#607).",
-  },
   {
     motif: "dépôt privé escouade-wevalue",
     file: "CLAUDE.md",
@@ -221,11 +210,12 @@ test("le motif de l'instance la lit aussi coupée en fin de ligne", () => {
 });
 
 test("une exception ne couvre que son texte", () => {
-  const [, instance] = MOTIFS;
-  const text = "v1 : instance WeValue `b86e378f`, et instance WeValue ailleurs";
+  const [, , depot] = MOTIFS;
+  const text =
+    "WeValue : `wevalue-consulting/escouade-wevalue` (à créer). Et escouade-wevalue ailleurs.";
   const known = new Map([["CLAUDE.md", text]]);
   expect(
-    matches(instance, "CLAUDE.md", text).map((hit) =>
+    matches(depot, "CLAUDE.md", text).map((hit) =>
       KEPT.some((kept) => covers(kept, hit, known)),
     ),
   ).toEqual([true, false]);
