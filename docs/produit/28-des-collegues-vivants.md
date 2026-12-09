@@ -140,7 +140,7 @@ ne lève pas les yeux de son travail.
 Une tête qui a fini n'a pas d'yeux à faire cligner : ses yeux sont à l'opacité 0 et son sourire, qui
 n'est pas dans le groupe des yeux, les remplace (`theme.css:463-468`). Partout dans cette spec, là où
 une tête cligne ou tourne les yeux, une tête qui a fini fait un **hochement** à la place : le corps
-descend d'une unité et se tasse un peu (`translate: 0 1px`, `scale: 1 0.95`, autour du bas du
+descend d'une unité et se tasse un peu (`translateY(1px) scaleY(0.95)`, autour du bas du
 corps), puis revient, en 400 ms. Une tête plate ne penche pas « vers l'avant » : un `rotate` la
 pencherait sur le côté. Elle ne regarde pas la ligne survolée (§2).
 
@@ -177,7 +177,7 @@ Un nouveau geste, `colleague-turn`, qui reprend la parallaxe du site et l'appuie
 tourne d'un côté, tient 300 ms, revient.
 
 - Les yeux et les lunettes glissent de 3,2 unités vers le côté (comme `colleague-scan`).
-- Le corps se resserre un peu (`scale: 0.96 1`), avec l'origine du côté où la tête tourne : le bord
+- Le corps se resserre un peu (`scaleX(0.96)`), avec l'origine du côté où la tête tourne : le bord
   qui s'éloigne paraît fuir.
 - Un reflet, nouvelle forme `.cf-shine` (une ellipse blanche, en haut à gauche du corps), apparaît
   pendant le geste seulement : il monte de 0 à 18 % d'opacité, glisse de 2 unités dans l'autre sens
@@ -186,9 +186,12 @@ tourne d'un côté, tient 300 ms, revient.
   `.cf-figure`, `transform-origin: 50% 92%`).
 - Le marqueur ne bouge pas.
 
-Les gestes écrivent les propriétés `translate`, `scale` et `rotate`, jamais `transform`, que les
-`@keyframes` existants écrivent : un geste se compose ainsi avec la pose et ne l'écrase pas. Seuls
-`translate`, `scale`, `rotate` et `opacity` bougent : le travail reste au compositeur (Modern
+Les poses sont posées par les propriétés `translate` et `scale` (« au travail » : `translate: 0
+3.4px` sur les yeux ; le regard du §2). Les gestes, eux, animent `transform`, comme les `@keyframes`
+existants (`colleague-scan`, `colleague-ponder`, `colleague-hop`) : le navigateur applique `translate`
+et `scale`, puis `transform`, et le geste s'ajoute ainsi à la pose sans la remplacer. Un geste qui
+animerait `translate` ferait sauter les yeux au centre le temps du geste. Seuls `transform` et
+`opacity` bougent : le travail reste au compositeur (Modern
 Web Guidance, guide `motion`). Au repos, le reflet est à l'opacité 0 : le dessin des têtes ne change
 pas. Sous le thème à contraste élevé (`forced-colors: active`), il ne s'affiche jamais.
 
@@ -229,13 +232,16 @@ de plus, ses yeux étant cachés.
 - Les gestes d'un seul coup (clin, sursaut, tour de tête) passent par l'API Web Animations, comme
   `blink` : pas de re-rendu React, pas d'état, pas de classe retirée puis remise. Une petite
   bibliothèque de gestes à côté de `blink`, dans `colleague-face.tsx` ou un module voisin, chacun
-  vérifiant `prefers-reduced-motion`.
+  vérifiant `prefers-reduced-motion`. Une animation `@keyframes` de `theme.css` ne se rejoue pas par
+  son nom depuis l'API : les images clés dont un geste a besoin (le sursaut de `colleague-hop`, par
+  exemple) sont recopiées dans la bibliothèque, avec un test qui vérifie qu'elles restent égales.
 - Les poses déclenchées par le survol (§1, §2) sont en CSS seul, dans `theme.css`, sous
   `@media (prefers-reduced-motion: no-preference)` pour leurs transitions ; la pose elle-même suit la
   règle des poses existantes.
 - Un geste ne se joue pas sur une tête qui bouge déjà, geste ou animation d'état (`colleague-boing`,
-  `colleague-hop`…) : quand `getAnimations()` sur sa figure ou ses yeux n'est pas vide, il est
-  ignoré. Deux mouvements ne s'additionnent jamais. L'enchaînement d'une réaction (§4) attend la fin
+  `colleague-hop`…) : quand `getAnimations()` sur sa figure (`.cf-figure`), son groupe d'yeux
+  (`.cf-eyes`) ou un œil (`.cf-eye`) rend une animation en cours qui n'est pas une transition CSS
+  (`CSSTransition`), il est ignoré. Les transitions de pose de 360 ms ne l'empêchent pas. Deux mouvements ne s'additionnent jamais. L'enchaînement d'une réaction (§4) attend la fin
   du premier geste.
 
 ### Partie 2 · Une vie au repos
@@ -257,7 +263,7 @@ ensemble, et le coût ne croît pas avec le nombre de lignes.
   | repos | un double clin | 5 % |
   | au travail | un balayage : les yeux vont d'un côté puis de l'autre et reviennent, le corps bat deux fois la mesure (1,2 s), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
   | réfléchit | une respiration courte : le corps gonfle à 1,05 et revient, les yeux glissent et reviennent (1,2 s), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
-  | attend une validation | un sautillement (`colleague-hop`, une fois, 0,9 s) et un seul battement du « ! » (`colleague-pulse`, une fois, 1,2 s, au lieu des trois d'un changement d'état), ensemble : 1,2 s, au plus une fois toutes les 30 s par tête | tirée quand le métronome la choisit |
+  | attend une validation | un sautillement (le sursaut de `colleague-hop`, une fois, 0,9 s), sans toucher au marqueur : le « ! » ne bat qu'au changement d'état, au plus une fois toutes les 30 s par tête | tirée quand le métronome la choisit |
   | a fini | un hochement (§1) : ses yeux sont cachés | 100 % |
 
   Les rappels du travail, de la réflexion et de l'attente sont des gestes comme les autres : moins
@@ -359,7 +365,7 @@ avait retiré le clin sans fin. Félix tranche (question 1).
 | La barre distrait pendant que la personne lit ou écrit. | Une seule tête à la fois, au plus toutes les 4 s, des gestes de moins de 1,5 s ; le bouton « Figer les têtes » ; l'arrêt après dix minutes sans geste. La maquette (§14) le fait juger par Félix avant la partie 2. |
 | Un geste se lit comme un état (un collègue IA qui « réfléchit »). | Aucun geste ne lève les yeux ; aucun ne touche au marqueur ; un geste revient toujours à la pose. |
 | Un auditeur RGAA juge le bouton insuffisant. | Le bouton est visible, nommé, au clavier, à côté du contenu qui bouge (critère 13.8). Les réactions de la partie 1 restent sous 5 s et suivent ce qui arrive. |
-| Le coût : batterie, image saccadée sur un poste lent. | Un minuteur, des animations au compositeur (`translate`, `scale`, `rotate`, `opacity`), les lignes hors de l'écran ignorées, l'arrêt onglet caché. Mesure : profil Chrome d'une barre de 40 lignes pendant 2 minutes, aucune tâche longue (plus de 50 ms) due aux têtes. |
+| Le coût : batterie, image saccadée sur un poste lent. | Un minuteur, des animations au compositeur (`transform`, `opacity`), les lignes hors de l'écran ignorées, l'arrêt onglet caché. Mesure : profil Chrome d'une barre de 40 lignes pendant 2 minutes, aucune tâche longue (plus de 50 ms) due aux têtes. |
 | Deux onglets côte à côte bougent en même temps. | Accepté : le tirage est propre à chaque onglet, rien ne les accorde, et deux gestes ensemble ne disent rien de faux. |
 | Un clin lu comme un clignotement dangereux (WCAG 2.3.1). | Un clin couvre une très petite surface, une fois : loin des trois éclairs par seconde. Le double clin dure 600 ms. |
 | `:has()` et les lignes qui ne sont pas sœurs (§2). | Vérifié dans la PR de la partie 1 ; sinon, la classe se pose sur l'enveloppe qui l'est. |
@@ -399,8 +405,8 @@ Partie 2 :
 
 - Au repos, une tête visible fait un geste toutes les 4 à 9 s, jamais deux têtes ensemble, jamais la
   même deux fois de suite : testé sur la fonction pure du métronome.
-- Une tête au travail rappelle son état au plus une fois toutes les 20 s, une tête qui attend au plus
-  une fois toutes les 30 s.
+- Une tête au travail ou qui réfléchit rappelle son état au plus une fois toutes les 20 s, une tête
+  qui attend au plus une fois toutes les 30 s, et aucun rappel ne touche au marqueur.
 - Le métronome s'arrête onglet caché, barre fermée, têtes figées, après dix minutes sans geste de la
   personne, et ne démarre pas sous « mouvement réduit » : un test par cas.
 - Le bouton « Figer les têtes » est visible, s'atteint au clavier, dit ce qu'il fait, et son choix
