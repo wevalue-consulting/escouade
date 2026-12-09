@@ -132,6 +132,7 @@ import type {
   WriteFileInput,
   WriteFileResult,
 } from "./schema";
+import { createInMemorySeatTurns, type SeatTurns } from "./seat-turns";
 import {
   createInMemorySnapshotStore,
   type SnapshotStore,
@@ -190,6 +191,12 @@ export type ComputerGatewayOptions = {
    * is correct in one process and is what a unit test wants. See snapshot-store.ts.
    */
   snapshots?: SnapshotStore;
+  /**
+   * Escouade (#837) : les tours des frappes et des touches, un siège à la fois, de leur jugement
+   * jusqu'à la note du focus (voir `govern` et seat-turns.ts). Un déploiement passe ceux de Postgres,
+   * que ses réplicas partagent ; absents, la passerelle les tient dans ce processus.
+   */
+  turns?: SeatTurns;
   /**
    * Where the frame a page was opened on is kept, so a reset can take them with the profile.
    *
@@ -424,6 +431,7 @@ export function createComputerGateway(
    * ref from a superseded page from resolving to whatever now holds it. See snapshot-store.ts.
    */
   const snapshots = options.snapshots ?? createInMemorySnapshotStore();
+  const turns = options.turns ?? createInMemorySeatTurns();
   const pageFrames = options.pageFrames;
   const seats: ComputerSeatResolver = options.seats ?? {
     seatFor: async (botId, personId) => personSeat(personId, botId),
@@ -720,6 +728,30 @@ export function createComputerGateway(
   }
 
   /**
+   * Escouade (#837, relevé par la revue de la PR 836) : une frappe ou une touche à la fois par siège,
+   * de la lecture de l'instantané gardé jusqu'à la note du focus qui la suit (`moveFocus`, plus bas).
+   *
+   * Une touche sans ref se juge sur l'élément que l'instantané gardé dit avoir le focus, et une
+   * frappe par ref, une fois faite, y note le champ tapé. Le modèle peut envoyer les deux dans le
+   * même tour, en appels parallèles : jugées en même temps, la touche lisait l'instantané avant que
+   * la frappe y soit notée, et se jugeait sans carte sur la marque d'avant, alors que l'ordinateur,
+   * qui fait une action à la fois dans l'ordre d'arrivée, la pressait dans la zone déjà remplie. Sur
+   * un même siège, la seconde attend donc que la première ait été jugée, faite et notée : elle se
+   * juge sur ce que la première a laissé, comme l'ordinateur la fera. Entre réplicas aussi, par un
+   * verrou du siège dans Postgres (seat-turns.ts).
+   *
+   * Seulement les frappes et les touches, qui sont les seules à lire ou à noter le focus : un clic,
+   * un défilement, une commande ou un fichier passent sans attendre. Une action qui attend la
+   * personne rend son tour dès que la carte est ouverte (`HeadlessToolSuspension`).
+   */
+  function govern<T>(...call: Parameters<typeof decideAndAct<T>>): Promise<T> {
+    const [toolName, seat, , subject] = call;
+    return toolName === "computer_type" || toolName === "computer_key"
+      ? turns.take(seatText(seat), () => decideAndAct(...call), subject.signal)
+      : decideAndAct(...call);
+  }
+
+  /**
    * Decide, ask, record, then act.
    *
    * The audit row is written before the action runs, not after it succeeds. An allowed action that
@@ -727,7 +759,7 @@ export function createComputerGateway(
    * show that sequence. It is written after the person is asked, where they are: until they answer,
    * the action has not been attempted.
    */
-  async function govern<T>(
+  async function decideAndAct<T>(
     toolName: string,
     seat: ComputerSeat,
     actor: ActionActor,
@@ -1188,8 +1220,16 @@ export function createComputerGateway(
     const attempt = crypto.randomUUID();
     await write(auditStore, { ...subjectOf, attempt });
     let result: T;
+    /*
+     * Escouade (#837) : ce que l'ordinateur dit du focus après une touche par ref (`focusKept`, plus
+     * bas), retiré de sa réponse avant tout le reste : ni le collègue IA ni le résultat gardé avec la
+     * validation ne le lisent.
+     */
+    let focusKept = false;
     try {
-      result = await run(address, judgedOnFocus?.citation);
+      ({ result, focusKept } = withoutFocusKept(
+        await run(address, judgedOnFocus?.citation),
+      ));
       await approval?.complete(result);
     } catch (error) {
       if (error instanceof HeadlessToolSuspension) throw error;
@@ -1231,14 +1271,25 @@ export function createComputerGateway(
      * vérifié dans Chrome) : le focus reste où il était, et l'instantané aussi, sauf avec `submit`,
      * dont la touche la met au focus. Seulement une frappe qui a eu lieu : refusée, en attente de la
      * personne ou en échec, elle n'a rien déplacé de sûr. Un clic n'est pas noté : un bouton de mise
-     * en forme (« Gras ») garde souvent le focus dans la zone de texte ; ni une touche par ref, que Tab
-     * déplace aussitôt.
+     * en forme (« Gras ») garde souvent le focus dans la zone de texte.
+     *
+     * Escouade (#837, revue de la PR 836) : une touche par ref aussi, quand l'ordinateur dit que
+     * l'élément a gardé le focus après l'appui (`focusKept`). Playwright met l'élément au focus avant
+     * d'appuyer : `End` ou une lettre dans « Message » l'y laissent, et Entrée sans ref qui suit se
+     * juge sur la zone. Mais Tab et Maj+Tab le font passer à un autre élément, une flèche dans un
+     * groupe de boutons radio ou dans un menu aussi, Échap ou Entrée sur un bouton qui ouvre un
+     * dialogue de même, et la page peut le déplacer sur n'importe quelle touche : aucune liste de
+     * touches ne le dit. L'ordinateur le vérifie donc après chaque appui, sur l'élément même
+     * (`holdsFocus`, agent-computer/src/focused-key.ts). Sinon la marque reste où elle était : sur un
+     * élément qui fait vérifier le focus, la touche suivante est refusée plutôt que pressée ailleurs.
+     * Un ordinateur d'avant #837 ne le dit pas, et la marque reste aussi.
      */
     if (
-      toolName === "computer_type" &&
       element &&
       stored &&
-      (!element.options || subject.submit)
+      (toolName === "computer_type"
+        ? !element.options || subject.submit
+        : toolName === "computer_key" && focusKept)
     )
       await snapshots.moveFocus(seatText(seat), {
         snapshotId: stored.snapshotId,
@@ -2064,6 +2115,17 @@ function mainKey(key: string): string {
  * vient. L'ordinateur reçoit les deux avec la touche (`focused`, `snapshotId`).
  */
 type FocusCitation = { ref: string; snapshotId: number };
+
+/**
+ * Escouade (#837) : la réponse de l'ordinateur sans `focusKept`, et ce qu'il disait. Seule une touche
+ * par ref le porte : `true` quand l'élément avait encore le focus après l'appui.
+ */
+function withoutFocusKept<T>(output: T): { result: T; focusKept: boolean } {
+  if (!output || typeof output !== "object" || !("focusKept" in output))
+    return { result: output, focusKept: false };
+  const { focusKept, ...result } = output as T & { focusKept?: unknown };
+  return { result: result as T, focusKept: focusKept === true };
+}
 
 /**
  * Escouade (#815) : la ref du seul élément que l'instantané gardé dit avoir le focus (`focused`,

@@ -187,6 +187,7 @@ import {
   createComputerProvider,
   describeComputerIsolation,
 } from "./computer/provider";
+import { createSeatTurns } from "./computer/seat-turns";
 import { createSnapshotStore } from "./computer/snapshot-store";
 import { intelligenceLeftovers, loadServerConfig } from "./config";
 import { installerConsommation } from "./consommation/budget";
@@ -1014,6 +1015,14 @@ const computerSeats = computerProvider
   ? deploymentComputerSeats(database, computerProvider, servicesEnabled)
   : undefined;
 
+/*
+ * Escouade (#837) : une frappe ou une touche à la fois par siège, de son jugement à la note du focus,
+ * sur tous les réplicas (computer/seat-turns.ts). Sa connexion à part est rendue à l'arrêt.
+ */
+const computerSeatTurns = computerProvider
+  ? createSeatTurns(config.databaseUrl)
+  : undefined;
+
 const computerGateway = computerProvider
   ? createComputerGateway({
       provider: computerProvider,
@@ -1056,6 +1065,7 @@ const computerGateway = computerProvider
       // when the snapshot was taken by another server. A Map here would be blank on every replica
       // but the one that snapshotted, and the boundary would decide with no element to look at.
       snapshots: createSnapshotStore(database),
+      ...(computerSeatTurns ? { turns: computerSeatTurns } : {}),
       // So wiping a profile takes the pictures of its signed-in pages with it, which is what the
       // sentence on that button already promised.
       pageFrames: pageFrameStore,
@@ -3600,6 +3610,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       // Started only where handing work between Bots is switched on, so it is often not there.
       workOfferedListener?.stop() ?? Promise.resolve(),
       Promise.resolve(retentionSweeps.stop()),
+      computerSeatTurns?.close() ?? Promise.resolve(),
     ]).finally(() => process.exit(0));
   });
 }
