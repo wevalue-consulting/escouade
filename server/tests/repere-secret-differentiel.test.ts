@@ -13,6 +13,7 @@ import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
 import {
   AFFECTATIONS_COMPOSEES,
   CORPUS_SECRETS_483,
+  SECRETS,
 } from "./fixtures/corpus-secrets-483";
 import { secretAvant483 } from "./fixtures/masque-avant-483";
 
@@ -48,6 +49,35 @@ describe("ce qui était un secret avant #483 l'est encore (revues de la PR 842)"
       }).toEqual({ texte, masque: true, refus: true, deux: une });
       expect(une).toContain("[private value]");
     }
+  });
+
+  // #844 : le masque refusait ces textes, mais en laissait souvent le secret lisible, au registre
+  // comme sur la carte (343 textes du corpus sur 929 avant #844). Il le cache désormais, sauf là où
+  // le secret n'est pas une valeur : un argument d'une autre commande, d'une ligne continuée, ou
+  // d'une adresse qui suit une variable.
+  test("le secret d'un texte du corpus n'en reste pas lisible (#844)", () => {
+    const pasUneValeur = new Set(
+      SECRETS.flatMap((secret) => [
+        `PASSWORD=$DB_PASSWORD; echo ${secret}`,
+        `API_KEY=$OPENAI_API_KEY \\\n  ${secret}`,
+        `curl -H "Authorization: Bearer \${API_TOKEN}" "https://api.example.org/?k=${secret}"`,
+      ]),
+    );
+    const textes = [
+      ...Object.values(CORPUS_SECRETS_483).flat(),
+      ...AFFECTATIONS_COMPOSEES,
+    ];
+    for (const texte of textes) {
+      if (pasUneValeur.has(texte)) continue;
+      const masque = maskSecretsInText(texte);
+      expect({
+        texte,
+        lisibles: SECRETS.filter(
+          (secret) => texte.includes(secret) && masque.includes(secret),
+        ),
+      }).toEqual({ texte, lisibles: [] });
+    }
+    for (const texte of pasUneValeur) expect(textes).toContain(texte);
   });
 
   test("le corpus couvre chaque famille demandée, et plus de quatre cents textes", () => {

@@ -132,9 +132,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
-  toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie` ou
-  `credential` hors d'un nom connu qui n'en nomme pas, depuis #483, à toute longueur et à toute
-  profondeur), l'appel est refusé avant la carte
+  toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie`,
+  `credential`, `mdp` ou `jeton`, ou porte un mot de secret lu mot par mot (`api_key`,
+  `private_key`, `pwd`, `AWS_SECRET_ACCESS_KEY`, depuis #844), hors d'un nom connu qui n'en nomme
+  pas, depuis #483, à toute longueur et à toute profondeur), l'appel est refusé avant la carte
   (`plugins/plugin-store/calls.ts`), quelle que soit la règle qui s'appliquerait, sur le contrat de
   `notShownWholeRefusal` : « Autoriser une fois » enverrait en clair ce que la carte cachait. Cela
   vaut aussi pour la catégorie des identifiants. Le refus classe l'appel sur le même candidat que la
@@ -504,7 +505,9 @@ Trois règles valent pour la carte d'un envoi reconnu :
       secret ou après `Bearer`, suivi d'un espace, d'un `;` ou de la fin du texte, reste tel quel.
       Toute autre valeur à cette place, même si elle commence comme lui, est masquée comme avant.
       Seul change le texte qui porte déjà `[private value]` à cette place : il n'en reçoit pas un
-      second. Depuis #483, le masque se repasse jusqu'à ce que le texte ne change plus : il est
+      second. Depuis #844, `[private value]` se lit comme une valeur entre crochets, jusqu'à son
+      `]`, et ce qui le suit dans du code se lit comme après une autre valeur :
+      `token = [private value] || "…"` devient `token = [private value]`. Depuis #483, le masque se repasse jusqu'à ce que le texte ne change plus : il est
       idempotent par construction (voir « Ce qui n'a que la forme d'un secret », plus bas). Tout autre texte est masqué comme avant, sur la carte comme au registre. Un envoi
       dont le texte porte déjà `token=[private value]` n'est donc plus refusé comme cachant un
       secret (`hidesSecret`) : sa carte le montre tel qu'il partira ;
@@ -641,16 +644,20 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     Après un nom connu, la suite du texte se lit, valeur comprise :
     `?$skiptoken=…&access_token=…` masque `access_token`. Le refus lit le même repérage. Hors de
-    ces trois cas et des affectations composées, le masque est celui d'avant, ce que le test
-    vérifie sur des textes tirés au hasard. Les lignes du registre écrites avant gardent leur
-    masque : un texte déjà masqué se relit tel quel.
+    ces trois cas et des affectations composées, le masque refuse tout ce que refusait celui
+    d'avant, sans rien laisser de plus lisible, ce que le test vérifie sur des textes tirés au
+    hasard ; depuis #844, il prend plus loin (« Les trous du masque », plus bas). Un texte déjà
+    masqué se relit tel quel.
 
     Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
     change plus (`masquerLesSecrets`). Un passage peut en appeler un autre : le masque d'une valeur
     emporte jusqu'à l'espace, guillemet fermant compris, et la ligne relue ne ferme plus ses
-    chaînes ; la forme permise qui la suit est alors masquée au passage d'après
+    chaînes ; la forme permise qui la suit est alors masquée au passage d'après (quatrième revue de
+    la PR 842). Depuis #844, la valeur après un nom s'arrête avant le guillemet fermant
     (`echo "token=abc" && export GH_TOKEN="$API_TOKEN"` devient
-    `echo "token=[private value] && export GH_TOKEN=[private value]`, quatrième revue de la PR 842).
+    `echo "token=[private value]" && export GH_TOKEN="$API_TOKEN"`) ; le jeton après `Bearer` le
+    prend encore (`echo "Bearer abc123" && export GH_TOKEN="$API_TOKEN"` devient
+    `echo "Bearer [private value] && export GH_TOKEN=[private value]`).
     Le masque ne fait qu'ajouter des `[private value]` : un texte que le premier passage laisse tel
     quel passe tel quel, et le refus reste d'accord avec le masque. Aucun texte essayé (le corpus et
     300 000 textes tirés au hasard) n'a changé plus de deux fois. Au-delà de quatre passages, un
@@ -723,10 +730,115 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `server/tests/ordinateur-personne-commande-secret.test.ts`, et le test différentiel
     `server/tests/repere-secret-differentiel.test.ts` (corpus `fixtures/corpus-secrets-483.ts`) ;
     banc `server/scripts/mutants-vigilance.ts`, mutants 433 à 548.
+  - **Les trous du masque, antérieurs à #483** (#844). Des secrets de forme réaliste restaient
+    lisibles au registre et sur la carte, sans refus avant elle : le masque ne prenait que ce qui
+    suivait `password=`, `token:`, `secret=`, `api_key=` ou `Bearer`, jusqu'au premier espace, et
+    sous un nom dont le dernier mot était `password`, `token`, `secret` ou `api_key`. Règle du
+    pilote : dans le doute, le texte est masqué et refusé ; un faux positif de plus vaut mieux
+    qu'un secret qui passe. Un passage du masque (`unPassage`, `approvals/repere-secret.ts`) lit
+    maintenant, dans cet ordre, les noms, `Bearer`, les en-têtes, les options, les adresses, les
+    phrases et les jetons d'une forme connue, et se repasse jusqu'à ce que le texte ne change plus,
+    comme depuis #483 :
+    - **le nom** se lit mot par mot (`nomDeSecret`) : un mot de secret qui n'est pas le dernier
+      (`AWS_SECRET_ACCESS_KEY`, `DB_PASSWORD_PROD`), un mot court, français ou collé (`pwd`, `pw`,
+      `pass`, `DB_PASS`, `passwd`, `passphrase`, `mot_de_passe`, `mdp`, `jeton`), `key` après un
+      mot qui en fait une clé secrète (`access_key`, `private_key`, `secret_key`, `x-api-key`,
+      `signing_key`) ; pas quand le dernier mot dit ce qu'est le secret sans le porter
+      (`token_type`, `password_length`, `api_key_name`, `secretName`, `--password-stdin`,
+      `--token-file`), ni `PWD` et `OLDPWD` du shell. Un champ ainsi nommé fait refuser l'envoi,
+      comme un champ `password` ;
+    - **le séparateur** : un nom fermé par un guillemet ou un crochet (`"password": "…"`,
+      `os.environ["API_KEY"] = "…"`, `'api_key' => '…'`), `:=` de Go, `=>`, `==` et `===` suivis
+      d'une valeur, le type d'une déclaration en Go (`var token string = "…"`), et `,` après un nom
+      entre guillemets, premier argument d'un appel qui lit ou pose la valeur
+      (`define('DB_PASSWORD', '…')`, `os.getenv("TOKEN", "…")`) ;
+    - **la valeur** : une chaîne, une parenthèse, un crochet ou une accolade ouverts dans la
+      valeur vont jusqu'à leur fin (`"correct horse battery staple"`, `os.getenv("TOKEN", "…")`) ;
+      une chaîne ouverte en tête de la valeur, triple (`"""`) ou entre `` ` `` passe à la ligne ;
+      dans une chaîne ouverte avant la valeur, seule sa fin ou celle de la ligne finit la valeur
+      (`curl -d "password=correct horse"`). La valeur s'arrête avant les fermants qui finissent son
+      mot (`echo "token=[private value]" && …`, `{"password": [private value]}`). Suivent un bloc
+      YAML (`password: |`), le jeton après un `Bearer` (`token: Bearer …`), un `=` qui suit
+      (`password: str = "…"`, `token = api_key = "…"`) et, dans du code (un `=` ou un `:` entouré
+      d'espaces, ou une valeur continuée à la ligne), chaque morceau qu'un opérateur enchaîne, sur
+      la ligne ou en tête de la suivante : `|| "…"`, `?? "…"`, `or "…"`, `. "…"`, `? … : "…"`,
+      `if … in … else "…"`, le bloc `{ "…" }` de Ruby. Une ligne qui commence par `:`, `==`, `!=`,
+      `in`, `not` ou `is` continue aussi la valeur ; une instruction `if` qui finit par `:`, `{` ou
+      `then` ne la continue pas. Une ligne de commentaire qui continue la valeur (`//`, le « défini
+      ou » de Perl, ou un `#` qu'une autre fin de ligne coupe) est masquée jusqu'à son `\n` ; un
+      retour chariot seul, U+0085, U+2028 et U+2029 finissent aussi une ligne
+      (`process.env.TOKEN`, un retour chariot seul, puis `|| "…"`). Enfin, un commentaire sur la
+      même ligne (`export TOKEN=$VAULT_TOKEN # ou …`). Un nom de secret pris dans le masque sans sa valeur la
+      fait masquer aussi (`token = a || password = "…"`) ;
+    - **`Bearer`** : après un espace échappé (`Authorization:\ Bearer\ …`), `Bearer Bearer …`, une
+      option et le mot qui la suit (`http --auth-type Bearer --auth …`), un `\` puis le jeton à la
+      ligne, une concaténation (`"Bearer " + "…"`, `.`, `..`) ;
+    - **les en-têtes** (`masquerUnEnTete`) `Authorization`, `Proxy-Authorization`, `Cookie` et
+      `Set-Cookie`, après `:` ou `=` : le secret qui suit un schéma connu (`Basic`, `token`,
+      `Digest`, `ApiKey`, `AWS4-HMAC-SHA256`…), entre guillemets ou non, sauf quand le guillemet
+      ferme la chaîne de l'en-tête (`{"Authorization": "Basic " + identifiants}` passe), sinon le
+      premier mot ; pour un cookie, toute la valeur jusqu'à la fin de sa chaîne ou de sa ligne, si
+      elle porte un `=` ;
+    - **les options** (`masquerLesOptions`) : le mot qui suit une option nommée comme un secret ou
+      qui finit par `auth` (`--password …`, `--api-key …`, `--client-secret …`), et, dans une
+      commande qui les lit ainsi, `curl -u compte:…` (`--user`, `--proxy-user`), `curl -b` et
+      `--cookie` avec un `=`, `http -a` et `--auth`, `redis-cli -a`, `sshpass -p`, `-p` des
+      commandes de MongoDB et d'une commande `… login`, `mysql -p…` collé. Une ligne, `;`, `|` ou
+      `&&` commencent une autre commande ;
+    - **les adresses** (`masquerLesAdresses`) : le mot de passe entre `://compte:` et `@` ;
+    - **les phrases** (`masquerLesPhrases`) : « mon mot de passe est … », « le jeton : … », « la
+      clé d'API : … », `My password is …`, `The API key: …`. Le mot qui suit est masqué, ou toute la
+      valeur entre guillemets ; après « est » ou « is », un mot courant (« expiré », « incorrect »)
+      passe ;
+    - **les jetons d'une forme connue** (`masquerLesJetons`), partout, même sans nom devant : un
+      bloc de clé privée, les jetons de GitHub (`ghp_…`, `github_pat_…`), `glpat-…`, `xox…-` de
+      Slack, `sk-…` avec chiffres et capitales, `sk_live_…`, `whsec_…`, `AKIA…` et `ASIA…`,
+      `AIza…`, `ya29.…`, un JWT, `npm_…`, `hf_…`, `SG.…`.
+
+    Comme après un nom, une forme permise sur le reste de la ligne passe partout, et une valeur qui
+    ne porte que des variables passe dans une option, un en-tête, un cookie ou une adresse
+    (`curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`, `Cookie: session=$SESSION`,
+    `postgres://app:${DB_PASSWORD}@db`). Passent aussi un drapeau (`--ask-pass`, `--no-password`,
+    `--password-stdin`, `--passphrase-fd 0`), une option suivie d'une autre
+    (`psql --password --host …`), `-p` d'un port (`ssh -p 2222`), `-u` d'un compte
+    (`docker run -u app:app`), `docker build --secret id=…,src=…`, un nom dans une liste
+    (`fields = ["password", "username"]`), `if token is None:`, et les faux positifs de #483
+    (`max_tokens`, `next_page_token`, `passengers`, `bypass`). Hors de ce que #483 permet, le
+    masque refuse tout ce que refusait celui d'avant, sauf une comparaison à une chaîne vide
+    (`token == ""`, `token := ''`), qui ne porte rien.
+
+    **Contreparties, assumées** (règle du pilote). Reviennent ou s'ajoutent des refus :
+    `DATABASE_URL=postgres://user:password@localhost/app` (un mot de passe d'exemple reste un mot de
+    passe), « Le mot de passe : 12 caractères au moins » (un nom de plusieurs mots suivi de `:`),
+    « Le prochain jeton : demain matin » (`jeton` se lit comme `token`),
+    `{"password": "", "user": "x"}` sur une ligne (le reste de la ligne n'est pas une forme permise,
+    et le nom entre guillemets se lit maintenant), les noms `access_key_id` et `AWS_ACCESS_KEY_ID`,
+    qui ne sont pas secrets mais qu'on ne distingue pas d'`access_key`. Et la carte montre moins :
+    une valeur prend toute l'expression qu'elle enchaîne et le commentaire qui la suit, et une
+    chaîne ou une parenthèse ouverte et jamais fermée dans la valeur la mène jusqu'à la fin de sa
+    ligne ou du texte. Le collègue IA peut reformuler, écrire un fichier par
+    `computer_write_file`, ou laisser la personne faire.
+
+    Le masque reste idempotent, le refus d'accord avec lui (`hidesSecret` lit le même masque), et
+    le repérage linéaire : 200 000 caractères écrits pour le pousser à bout se lisent en moins de
+    100 ms. Vérifié par `server/tests/repere-secret-844.test.ts` (corpus
+    `fixtures/corpus-secrets-844.ts` : chaque exemple de l'issue et ses variantes, famille par
+    famille, masqué, illisible, refusé et masqué de même une seconde fois ; les textes sans secret
+    qui passent), `server/tests/repere-secret-differentiel.test.ts` (aucun secret du corpus de #483
+    ne reste lisible), `server/tests/repere-secret-faux-positifs.test.ts`,
+    `server/tests/registre-masque-lecture.test.ts` et
+    `server/tests/ordinateur-secret-adresse-commande.test.ts` ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 549 à 604 (et 285 à 287, qui suivent le masque
+    déjà posé, et 439, le port, remis sur le code). Les textes de la revue de la PR 842 qui
+    essayaient la lecture de la ligne suivante (mutants 511 et 517 à 524, 547, 548) portaient un
+    jeton d'une forme connue, que `masquerLesJetons` masque désormais de toute façon : ils portent
+    maintenant une phrase de passe, que seule cette lecture masque.
   - **Reste ouvert.**
-    - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
-      `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un
-      message d'erreur reste lisible, au registre comme sur la carte.
+    - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
+      en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
+      suite de lettres et de chiffres sans rien de tout cela, un jeton nu dans une adresse
+      (`/partage/3f9c…`) ou dans un message d'erreur, reste lisible, au registre comme sur la
+      carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

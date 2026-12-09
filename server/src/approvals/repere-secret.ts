@@ -43,17 +43,122 @@
  * `api_key: str | None = "abc"`, `process.env.TOKEN || "abc"`, `ENV.fetch("TOKEN") { "abc" }`,
  * `const pageToken = 'abc';`, `token ??= "abc"` (une affectation composée se lit comme `=`).
  *
+ * Escouade (#844) : les trous du masque, antérieurs à #483. Règle du pilote : dans le doute, on
+ * masque et on refuse. Un passage ({@link unPassage}) lit le nom mot par mot ({@link nomDeSecret}),
+ * d'autres séparateurs ({@link NOM_PUIS_SEPARATEUR}), la valeur entière ({@link finDuMasque} : une
+ * chaîne, un appel, un bloc YAML, un repli, un commentaire), `Bearer` sous d'autres écritures, puis
+ * les en-têtes, les options, les adresses, les phrases et les jetons d'une forme connue. Ce qui
+ * n'a que la forme d'un secret passe toujours, comme depuis #483.
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
  */
 
-/** Ce que contient le nom d'un champ qui porte un secret (`approvalPreview`, `types.ts`). */
-export const SECRET_DANS_UN_NOM =
-  /pass|secret|token|authorization|cookie|credential/i;
+/** Un repérage qui se lit comme une expression : `SECRET_DANS_UN_NOM.test(nom)`. */
+type Repere = { test(nom: string): boolean };
 
-/** Ce qui finit le nom d'un secret devant `=` ou `:`, dans un texte ({@link masquerApresUnNom}). */
-const SECRET_DEVANT_UNE_VALEUR = /password|token|secret|api[_-]?key/i;
+/**
+ * Ce que contient le nom d'un champ qui porte un secret (`approvalPreview`, `types.ts`). Depuis
+ * #844, aussi `mdp`, `jeton`, et un nom de secret lu mot par mot ({@link nomDeSecret}) :
+ * `api_key`, `apiKey`, `private_key`, `AWS_SECRET_ACCESS_KEY`, `pwd`.
+ */
+export const SECRET_DANS_UN_NOM: Repere = {
+  test: (nom) =>
+    /pass|secret|token|authorization|cookie|credential|mdp|jeton/i.test(nom) ||
+    nomDeSecret(nom),
+};
+
+/**
+ * Ce qui fait du nom devant `=` ou `:`, dans un texte, celui d'un secret ({@link masquerApresUnNom}) :
+ * il finit par un mot de secret, comme avant #483, ou il en porte un mot par mot ({@link nomDeSecret},
+ * #844).
+ */
+const SECRET_DEVANT_UNE_VALEUR: Repere = {
+  test: (nom) =>
+    /(?:password|token|secret|api[_-]?key)$/i.test(nom) || nomDeSecret(nom),
+};
+
+/** Les mots qui finissent un mot de secret : `password`, `PGPASSWORD`, `githubtoken`, `apikey`. */
+const FIN_D_UN_MOT_DE_SECRET = /(?:password|passwd|token|secret|apikey)$/;
+/** Les mots de secret courts, français ou collés : `pwd`, `DB_PASS`, `mot_de_passe`, `mdp`. */
+const MOTS_DE_SECRET = new Set([
+  "pwd",
+  "pw",
+  "pass",
+  "passe",
+  "passphrase",
+  "passcode",
+  "mdp",
+  "jeton",
+  "accesskey",
+  "secretkey",
+  "privatekey",
+]);
+/**
+ * Les mots qui font de `key` une clé secrète : `api_key`, `AWS_SECRET_ACCESS_KEY`, `private_key`,
+ * `APP_KEY`. Seul, `key` nomme le plus souvent une clé de données (`primary_key`, `cache_key`,
+ * `queryKey`, `rowKey`), et ne compte pas.
+ */
+const AVANT_KEY = new Set([
+  "api",
+  "access",
+  "secret",
+  "private",
+  "signing",
+  "encryption",
+  "decryption",
+  "master",
+  "license",
+  "licence",
+  "account",
+  "subscription",
+  "consumer",
+  "app",
+  "auth",
+  "hmac",
+  "jwt",
+  "webhook",
+  "write",
+  "admin",
+  "service",
+]);
+/**
+ * Les derniers mots d'un nom qui disent ce qu'est un secret sans le porter : `token_type`,
+ * `secretName`, `secretKeyRef`, `token_url`, `POSTGRES_PASSWORD_FILE`, `--password-stdin`,
+ * `AUTH_PASSWORD_VALIDATORS`, `token_expires_in`.
+ */
+const MOTS_SUR_UN_SECRET = new Set(
+  `name names ref refs type types kind url urls uri uris endpoint endpoints path paths file files
+  dir length len count size limit min max ttl timeout expiry expires expiration lifetime at in policy
+  policies validators hashers header headers field fields label placeholder prompt stdin env arn
+  version store manager provider scope scopes audience issuer algorithm format mode enabled required
+  command cmd regex pattern prefix location fd`.split(/\s+/),
+);
+
+/**
+ * Escouade (#844) : vrai quand ce nom, lu mot par mot ({@link motsDuNom}), porte un mot de secret,
+ * même quand ce n'est pas son dernier mot, ou que le nom est court : `AWS_SECRET_ACCESS_KEY`,
+ * `aws_secret_access_key`, `access_key`, `private_key`, `passwd`, `pwd`, `DB_PASS`,
+ * `password_confirmation`, `DB_PASSWORD_PROD`. Un mot de secret : un mot qui finit par `password`,
+ * `passwd`, `token`, `secret` ou `apikey`, un mot court, français ou collé ({@link MOTS_DE_SECRET}),
+ * ou `key` après un mot qui en fait une clé secrète ({@link AVANT_KEY}). Sauf quand le dernier mot
+ * dit ce qu'est le secret sans le porter ({@link MOTS_SUR_UN_SECRET}) : `token_type`, `secretName`.
+ * `max_tokens` n'en porte pas : `tokens` n'est pas `token`.
+ */
+export function nomDeSecret(nom: string): boolean {
+  // `PWD` et `OLDPWD` du shell sont des dossiers, pas des mots de passe.
+  if (nom === "PWD" || nom === "OLDPWD") return false;
+  const mots = motsDuNom(nom).split("_");
+  if (mots.length > 1 && MOTS_SUR_UN_SECRET.has(mots.at(-1) ?? ""))
+    return false;
+  return mots.some(
+    (mot, i) =>
+      FIN_D_UN_MOT_DE_SECRET.test(mot) ||
+      MOTS_DE_SECRET.has(mot) ||
+      (mot === "key" && AVANT_KEY.has(mots[i - 1] ?? "")),
+  );
+}
 
 /**
  * Les noms connus qui contiennent un mot de secret sans en nommer un. Chaque motif se lit sur le nom
@@ -110,7 +215,7 @@ export function motsDuNom(nom: string): string {
  */
 export function nommeUnSecret(
   nom: string,
-  secret: RegExp,
+  secret: Repere,
   ecritures = true,
 ): boolean {
   if (!secret.test(nom)) return false;
@@ -312,6 +417,356 @@ function restesSansSecret(
   };
 }
 
+/** Une lettre, de n'importe quelle écriture. */
+const LETTRE = /\p{L}/u;
+
+/**
+ * Vrai quand le signe à `i` ouvre ou ferme une chaîne : `"`, `` ` ``, ou `'` sauf une apostrophe
+ * entre deux lettres (`it's`, `l'API`), qui ne ferme ni n'ouvre rien.
+ */
+function ouvreUneChaine(texte: string, i: number): boolean {
+  const car = texte.charAt(i);
+  if (car === '"' || car === "`") return true;
+  return (
+    car === "'" &&
+    !(LETTRE.test(texte.charAt(i - 1)) && LETTRE.test(texte.charAt(i + 1)))
+  );
+}
+
+/**
+ * Pour un texte : le guillemet de la chaîne ouverte à `position` sur sa ligne, ou `""`. Les
+ * positions demandées croissent ({@link masquerApresUnNom} lit les noms dans l'ordre) : le texte se
+ * lit une fois, et le masque reste linéaire.
+ */
+function guillemetsOuverts(texte: string): (position: number) => string {
+  let lu = 0;
+  let guillemet = "";
+  return (position) => {
+    if (position < lu) {
+      lu = texte.lastIndexOf("\n", position - 1) + 1;
+      guillemet = "";
+    }
+    for (; lu < position; lu++) {
+      const car = texte.charAt(lu);
+      if (car === "\n") guillemet = "";
+      else if (guillemet === "") {
+        if (ouvreUneChaine(texte, lu)) guillemet = car;
+      } else if (car === guillemet && ouvreUneChaine(texte, lu)) guillemet = "";
+    }
+    return guillemet;
+  };
+}
+
+/**
+ * Escouade (#844) : la fin d'une valeur masquée, depuis `debut`. Comme avant, le prochain espace ou
+ * `;` ; mais une chaîne ou une parenthèse ouverte dans la valeur va jusqu'à sa fin, sur plusieurs
+ * lignes au besoin : `os.getenv("TOKEN", "abc")`, `"correct horse battery staple"`, `"""` puis le
+ * secret à la ligne suivante. Le masque s'arrêtait à l'espace, et laissait lisible ce qui le suivait.
+ * Dans une chaîne ouverte avant la valeur (`fermant`, son guillemet de fin), un espace ne finit pas la
+ * valeur, seuls la fin de cette chaîne ou de la ligne : `-d "password=correct horse"`.
+ */
+function finDuJeton(texte: string, debut: number, fermant: string): number {
+  let chaine = "";
+  let profondeur = 0;
+  let exterieure = fermant;
+  let finDesFermants = -1;
+  let fermantsSeuls = false;
+  // Vrai quand, depuis `i`, le mot n'a plus que des fermants ({@link FERMANTS}) : la suite de
+  // fermants est lue une fois, et le masque reste linéaire.
+  const finitLeMot = (i: number) => {
+    if (i >= finDesFermants) {
+      finDesFermants = i;
+      while (
+        finDesFermants < texte.length &&
+        FERMANTS.includes(texte.charAt(finDesFermants))
+      )
+        finDesFermants++;
+      fermantsSeuls =
+        finDesFermants === texte.length ||
+        /\s/.test(texte.charAt(finDesFermants));
+    }
+    return fermantsSeuls;
+  };
+  // Une chaîne ne passe à la ligne qu'ouverte en tête de la valeur, triple (`"""`, `'''`) ou entre
+  // `` ` `` : ailleurs, c'est un guillemet que le texte ne ferme pas, et la valeur finit à la ligne.
+  let multiligne = false;
+  let i = debut;
+  for (; i < texte.length; i++) {
+    const car = texte.charAt(i);
+    if (chaine !== "") {
+      if (car === "\\") i++;
+      else if (car === "\n" && !multiligne) break;
+      else if (
+        chaine.length === 3
+          ? texte.startsWith(chaine, i)
+          : car === chaine && ouvreUneChaine(texte, i)
+      ) {
+        i += chaine.length - 1;
+        chaine = "";
+      }
+    } else if (
+      car === exterieure &&
+      profondeur === 0 &&
+      (car !== "'" || ouvreUneChaine(texte, i))
+    ) {
+      if (i > debut && finitLeMot(i)) break;
+      exterieure = "";
+    } else if (ouvreUneChaine(texte, i)) {
+      chaine =
+        car !== "`" && texte.startsWith(car.repeat(3), i) ? car.repeat(3) : car;
+      multiligne =
+        chaine.length === 3 ||
+        chaine === "`" ||
+        (i - debut <= 2 && /^[A-Za-z]*$/.test(texte.slice(debut, i)));
+      i += chaine.length - 1;
+    } else if ("([{".includes(car)) profondeur++;
+    else if (")]}".includes(car)) {
+      if (profondeur > 0) profondeur--;
+      else if (i > debut && finitLeMot(i)) break;
+    } else if (
+      profondeur === 0 &&
+      (/\s/.test(car) || car === ";") &&
+      (exterieure === "" || car === "\n")
+    )
+      break;
+  }
+  return i;
+}
+
+/**
+ * Les signes qui ferment ce qui était ouvert avant la valeur : la chaîne ouverte avant elle, une
+ * parenthèse, un crochet, une accolade, puis `;` ou `,`. Quand le mot n'a plus qu'eux jusqu'à
+ * l'espace ou la fin du texte, la valeur s'arrête avant eux : `echo "token=[private value]" && …`,
+ * `{"password": [private value]}`. Le masque les emportait, et la ligne relue ne fermait plus ses
+ * chaînes. Suivis d'autre chose, ils font partie de la valeur (`"token=abc"def` en shell,
+ * `${X})&…`).
+ */
+const FERMANTS = ")]}\"'`;,";
+
+/** Des espaces, un `\` en fin de ligne, ou un commentaire `/* … *\/` court, entre deux morceaux. */
+const ENTRE_DEUX = /(?:\s|\\(?=\r?\n)|\/\*[^*\n]{0,200}\*\/)*/y;
+/**
+ * Ce qui continue une valeur masquée dans du code, sur sa ligne ou en tête de la suivante : un repli
+ * (`||`, `??`, `or`, `?:`, `//` de Perl), une condition (`? … :`, `if … else`, `!=`), une
+ * concaténation (`+`, `.`, `..`), un bloc Ruby (`{ … }`, `do`). Le masque prenait la valeur et
+ * laissait le repli lisible : `process.env.TOKEN || "ghp_…"`.
+ */
+const OPERATEUR_QUI_CONTINUE =
+  /(?:[ \t]|\/\*[^*\n]{0,200}\*\/)*(?:\|\||\?\?|\/\/|&&|\?:|!==?|===?|[|+?:]|\.\.?(?!\.?\/)|(?:and|or|if|else|do|in|not|is)(?![\w])|(?=\{))/y;
+/**
+ * Ce qui, en tête d'une ligne, la fait continuer la précédente, en plus de
+ * {@link DEBUT_QUI_CONTINUE} : la branche d'une condition (`: "…"` après `? …`), une comparaison,
+ * `in`, `not`, `is`.
+ */
+const LIGNE_QUI_CONTINUE = /(?:!==?|===?|:(?!:)|(?:in|not|is)(?![\w]))/y;
+/**
+ * Un `=` qui suit une valeur masquée : la valeur était un nom, auquel le `=` donne la sienne
+ * (`token = api_key = "…"`, `token || api_key = "…"`). Le nom masqué ne se relisait plus, et sa
+ * valeur passait en clair.
+ */
+const AFFECTATION_QUI_SUIT =
+  /[ \t]*(?::=|=>|===?|(?:[-+*/%&|^?.]|&&|\?\?|\*\*|<<|>>>?|\/\/|\|\|)?=)/y;
+/**
+ * Une valeur qui finit par `Bearer` : le jeton la suit. Comme pour {@link masquerApresBearer}, le
+ * mot peut être collé à ce qui le précède (`-pBearer …`).
+ */
+const FINIT_PAR_BEARER = /bearer$/i;
+/** Ce qui sépare `Bearer` de son jeton : des espaces, à la ligne au besoin, échappés ou non. */
+const APRES_BEARER = /(?:\s|\\(?=\s))+(?=\S)/y;
+/** Un commentaire après une valeur masquée, jusqu'à la fin de sa ligne : `# ou …`, `// …`, `/*`. */
+const COMMENTAIRE_EN_FIN = /[ \t]+(?:#|\/\/|\/\*)[^\n]*/y;
+
+/** Des espaces en tête d'une ligne ({@link ESPACES}), lus depuis une position. */
+const ESPACES_EN_TETE = new RegExp(ESPACES, "uy");
+
+/**
+ * Vrai quand le signe à `position` finit une ligne sans être `\n` : un retour chariot seul, U+0085,
+ * U+2028 ou U+2029. Un éditeur ou un terminal peut y passer à la ligne.
+ */
+function autreFinDeLigne(texte: string, position: number): boolean {
+  const car = texte.charAt(position);
+  return (
+    /[\u0085\u2028\u2029]/.test(car) ||
+    (car === "\r" && texte.charAt(position + 1) !== "\n")
+  );
+}
+
+/**
+ * Pour un texte : le début de la ligne qui continue celle qui finit à `fin`, lignes passées
+ * comprises (`LIGNES_SAUTEES`, `DEBUT_QUI_CONTINUE`), ou -1. Comme {@link lignesQuiContinuent},
+ * les lignes passées sont gardées : une fin dans ces lignes donne la même suivante, sans les relire.
+ * Une ligne finie par un retour chariot seul, U+0085, U+2028 ou U+2029 a aussi sa suivante
+ * (`process.env.TOKEN`, un retour chariot seul, puis `|| "…"`), sans ligne passée.
+ */
+function lignesQuiSuivent(texte: string): (fin: number) => number {
+  let debutDuCache = 0;
+  let finDuCache = -1;
+  let suite = -1;
+  return (fin) => {
+    let position = fin;
+    while (/[ \t]/.test(texte.charAt(position))) position++;
+    if (autreFinDeLigne(texte, position)) {
+      ESPACES_EN_TETE.lastIndex = position + 1;
+      ESPACES_EN_TETE.test(texte);
+      const debut = ESPACES_EN_TETE.lastIndex;
+      return continueLaValeur(texte, debut) ? debut : -1;
+    }
+    while (/[ \t\r]/.test(texte.charAt(position))) position++;
+    if (texte.charAt(position) !== "\n") return -1;
+    if (position < debutDuCache || position > finDuCache) {
+      debutDuCache = position;
+      LIGNES_SAUTEES.lastIndex = position;
+      LIGNES_SAUTEES.test(texte);
+      finDuCache = LIGNES_SAUTEES.lastIndex;
+      suite = continueLaValeur(texte, finDuCache) ? finDuCache : -1;
+    }
+    return suite;
+  };
+}
+
+/**
+ * Vrai quand la ligne qui commence à `debut` continue la valeur de la précédente : elle commence
+ * par {@link DEBUT_QUI_CONTINUE}, sauf une instruction `if` ({@link instructionSi}), ou par
+ * {@link LIGNE_QUI_CONTINUE}.
+ */
+function continueLaValeur(texte: string, debut: number): boolean {
+  DEBUT_QUI_CONTINUE.lastIndex = debut;
+  LIGNE_QUI_CONTINUE.lastIndex = debut;
+  return (
+    (DEBUT_QUI_CONTINUE.test(texte) && !instructionSi(texte, debut)) ||
+    LIGNE_QUI_CONTINUE.test(texte)
+  );
+}
+
+/**
+ * Vrai quand la ligne qui commence à `debut` est une instruction `if`, et non la suite d'une
+ * expression (`… \n    if prod else "…"`) : elle finit par `:`, `{` ou `then`. Le masque ne la
+ * prend pas avec la valeur qui la précède.
+ */
+function instructionSi(texte: string, debut: number): boolean {
+  if (!/^if(?![\w])/.test(texte.slice(debut, debut + 3))) return false;
+  // La ligne finit à toute fin de ligne ({@link autreFinDeLigne} comprise) : une ligne n'est lue
+  // qu'une fois, et le masque reste linéaire.
+  JUSQU_A_LA_FIN_DE_LIGNE.lastIndex = debut;
+  JUSQU_A_LA_FIN_DE_LIGNE.test(texte);
+  const ligne = texte.slice(debut, JUSQU_A_LA_FIN_DE_LIGNE.lastIndex).trimEnd();
+  return /(?::|\{|\bthen)$/.test(ligne);
+}
+const JUSQU_A_LA_FIN_DE_LIGNE = /[^\n\r\u0085\u2028\u2029]*/y;
+
+/** L'indicateur d'un bloc en YAML : `|`, `>`, `|-`, `>+`, `|2`. */
+const BLOC_YAML = /^[|>][-+1-9]{0,2}$/;
+
+/**
+ * Escouade (#844) : la fin d'un bloc YAML (`password: |`, puis le secret sur les lignes suivantes),
+ * depuis son indicateur : les lignes vides ou plus en retrait que la ligne du nom. Le masque prenait
+ * l'indicateur seul, et le bloc restait lisible.
+ */
+function finDuBlocYaml(texte: string, debut: number, fin: number): number {
+  const debutDeLigne = texte.lastIndexOf("\n", debut - 1) + 1;
+  let retrait = 0;
+  while (/[ \t]/.test(texte.charAt(debutDeLigne + retrait))) retrait++;
+  let finDuBloc = fin;
+  let ligne = texte.indexOf("\n", fin);
+  if (!/^[ \t\r]*$/.test(texte.slice(fin, ligne === -1 ? texte.length : ligne)))
+    return fin;
+  while (ligne !== -1) {
+    const debutDeLaLigne = ligne + 1;
+    let finDeLaLigne = texte.indexOf("\n", debutDeLaLigne);
+    if (finDeLaLigne === -1) finDeLaLigne = texte.length;
+    let espaces = 0;
+    while (/[ \t]/.test(texte.charAt(debutDeLaLigne + espaces))) espaces++;
+    const vide =
+      debutDeLaLigne + espaces >= finDeLaLigne ||
+      texte.charAt(debutDeLaLigne + espaces) === "\r";
+    if (!vide && espaces <= retrait) break;
+    if (!vide) finDuBloc = finDeLaLigne;
+    ligne = finDeLaLigne === texte.length ? -1 : finDeLaLigne;
+  }
+  return finDuBloc;
+}
+
+/** Comment lire la valeur qui suit un nom de secret, pour la masquer ({@link finDuMasque}). */
+type Lecture = {
+  /** Le guillemet de fin de la chaîne ouverte avant la valeur, ou `""`. */
+  fermant: string;
+  /** Un `=` ou un `:` entouré d'espaces, comme dans du code : un opérateur continue la valeur. */
+  enchaine: boolean;
+};
+
+/**
+ * Escouade (#844) : la fin de ce que masque un nom de secret, depuis le début de sa valeur. La
+ * valeur ({@link finDuJeton}), un bloc YAML (`password: |`), le jeton qui suit un `Bearer`, puis
+ * chaque morceau qu'un `=` lui enchaîne (`password: str = "hunter2"` : le masque prenait `str` et
+ * laissait `"hunter2"`), et, dans du code, chaque morceau qu'un opérateur lui enchaîne, sur sa ligne
+ * ou en tête de la suivante (`process.env.TOKEN || "…"`, `?? "…"`, `or "…"`, `. "…"`, `? … : "…"`,
+ * `if … in … else "…"`). Un morceau qui suit la valeur à la ligne suivante l'est aussi, même sans
+ * espace autour du `=` (`token=os.environ.get("TOKEN")` puis `or "…"`, comme Black coupe les
+ * arguments d'un appel), et la ligne est alors lue comme du code. Enfin un commentaire sur la même
+ * ligne, qui pouvait porter le secret (`export TOKEN=$VAULT_TOKEN # ou …`). Ce qui est masqué finit
+ * avant un espace, un `;`, un fermant ou la fin du texte : le masque se relit tel quel (#818).
+ */
+function finDuMasque(
+  texte: string,
+  debut: number,
+  lecture: Lecture,
+  ligneSuivante: (fin: number) => number,
+): number {
+  let fin = finDuJeton(texte, debut, lecture.fermant);
+  // `password: |` en YAML : la valeur est le bloc des lignes plus en retrait qui suivent.
+  if (BLOC_YAML.test(texte.slice(debut, fin)))
+    fin = finDuBlocYaml(texte, debut, fin);
+  // Une valeur continuée à la ligne est du code : ses opérateurs la continuent aussi sur la ligne.
+  let enchaine = lecture.enchaine;
+  for (;;) {
+    // `token: Bearer abc` : le jeton suit `Bearer`, que le masque d'un nom prenait seul, même à la
+    // ligne, comme pour {@link masquerApresBearer}.
+    for (
+      APRES_BEARER.lastIndex = fin;
+      finitParBearer(texte, debut, fin) && APRES_BEARER.test(texte);
+      APRES_BEARER.lastIndex = fin
+    ) {
+      const jeton = APRES_BEARER.lastIndex;
+      fin = Math.max(
+        finDuMot(texte, jeton),
+        finDuJeton(texte, jeton, lecture.fermant),
+      );
+    }
+    AFFECTATION_QUI_SUIT.lastIndex = fin;
+    let suite = AFFECTATION_QUI_SUIT.test(texte)
+      ? AFFECTATION_QUI_SUIT.lastIndex
+      : -1;
+    OPERATEUR_QUI_CONTINUE.lastIndex = fin;
+    if (suite === -1 && enchaine && OPERATEUR_QUI_CONTINUE.test(texte))
+      suite = OPERATEUR_QUI_CONTINUE.lastIndex;
+    if (suite === -1) {
+      const ligne = ligneSuivante(fin);
+      if (ligne !== -1) {
+        enchaine = true;
+        // Une ligne de commentaire qui continue la valeur (`//` de Perl, ou un `#` qu'une autre fin
+        // de ligne coupe, puis du code) : toute la ligne, jusqu'à son `\n`.
+        if (/^(?:#|\/\/)/.test(texte.slice(ligne, ligne + 2))) {
+          const finDeLigne = texte.indexOf("\n", ligne);
+          fin = finDeLigne === -1 ? texte.length : finDeLigne;
+          continue;
+        }
+        OPERATEUR_QUI_CONTINUE.lastIndex = ligne;
+        suite = OPERATEUR_QUI_CONTINUE.test(texte)
+          ? OPERATEUR_QUI_CONTINUE.lastIndex
+          : ligne;
+      }
+    }
+    if (suite === -1) break;
+    ENTRE_DEUX.lastIndex = suite;
+    ENTRE_DEUX.test(texte);
+    const suivant = finDuJeton(texte, ENTRE_DEUX.lastIndex, "");
+    if (suivant <= fin) break;
+    fin = suivant;
+  }
+  COMMENTAIRE_EN_FIN.lastIndex = fin;
+  return COMMENTAIRE_EN_FIN.test(texte) ? COMMENTAIRE_EN_FIN.lastIndex : fin;
+}
+
 /** Le masque d'un secret, et sa marque quand il est déjà posé (#818). */
 const MASQUE = "[private value]";
 function dejaMasque(texte: string, debut: number, fin: RegExp): boolean {
@@ -345,11 +800,29 @@ function finsDeValeur(texte: string): (debut: number) => number {
  * Ce qui suit le nom d'un secret et son `=` ou son `:`. Une affectation composée se lit comme `=`
  * (`token ??= "…"`, `||=`, `&&=`, `+=`, `-=`, `.=` de PHP, `//=` de Perl, `?=` d'un Makefile…) :
  * elle donne une valeur au nom, comme `=` (quatrième revue de la PR 842).
+ *
+ * Depuis #844, le nom entier (le groupe 1 en porte la fin, depuis un mot de secret) : le mot de
+ * secret n'en est plus forcément le dernier (`AWS_SECRET_ACCESS_KEY=…`), et le nom peut être court
+ * (`pwd=…`) ; {@link SECRET_DEVANT_UNE_VALEUR} juge le nom. Le nom peut être fermé par un guillemet
+ * ou un crochet (groupe 2 : `"password": "…"`, `os.environ["API_KEY"] = "…"`, `'api_key' => '…'`).
+ * Et d'autres séparateurs (groupe 3) : `:=` de Go, `=>` de PHP, Ruby et Perl, `==` et `===` d'une
+ * comparaison (suivis d'une valeur ; sinon, comme avant, le second signe est la valeur : `token== `),
+ * le type d'une déclaration en Go (`var token string = "…"`), et `,` entre un nom entre
+ * guillemets et sa valeur, comme premier argument d'un appel qui lit ou pose la valeur
+ * (`define('DB_PASSWORD', '…')`, `os.getenv("TOKEN", "…")`, {@link APPEL_AVANT_UN_NOM}).
  */
 const NOM_PUIS_SEPARATEUR =
-  /(password|token|secret|api[_-]?key)\s*(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=)\s*/gi;
+  /((?:pass|pw|token|secret|key|mdp|jeton)[\w-]{0,100}?)(["'\]]{0,2})\s*((?::=|=>|===?)(?=\s*[^\s;])|,|[ \t]+(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/gi;
 /** Ce qui fait partie du nom entier devant le mot de secret : `X-Amz-Security-`, `$skip`, `page`. */
 const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
+/**
+ * Un appel qui lit ou pose une valeur sous le nom qu'il reçoit entre guillemets, en premier
+ * argument : `getenv(`, `setenv(`, `putenv(`, `setdefault(`, `define(`, `fetch(`, `get(`,
+ * `env(` de Laravel, `getProperty(`. Ailleurs, `"password",` est un nom dans une liste
+ * (`fields = ["username", "password"]`), sans valeur.
+ */
+const APPEL_AVANT_UN_NOM =
+  /(?:env|default|define|fetch|get|property)\s*\(\s*["']$/i;
 
 /**
  * `password=…`, `token: …`, `secret=…`, `api_key=…` : la valeur, jusqu'à un espace ou un `;`, devient
@@ -368,13 +841,42 @@ export function masquerApresUnNom(
   let permis = 0;
   const finDeValeur = finsDeValeur(texte);
   const finDuReste = restesSansSecret(texte);
+  const guillemetOuvert = guillemetsOuverts(texte);
+  const ligneSuivante = lignesQuiSuivent(texte);
+  let debutDuMasque = -1;
   for (const trouve of texte.matchAll(NOM_PUIS_SEPARATEUR)) {
     const debutDuMot = trouve.index;
+    // Escouade (#844) : un nom que le masque a pris, sans sa valeur, qui suit le masque
+    // (`token = a || password = "…"`, `--password :…`, `TOKEN=` puis `password: …` à la ligne). Le
+    // masque, qui ne relisait pas ce nom, laissait sa valeur lisible : il la prend aussi.
+    const debutDeSaValeur = debutDuMot + trouve[0].length;
+    if (
+      debutDuMot >= debutDuMasque &&
+      debutDuMot < copie &&
+      debutDeSaValeur >= copie &&
+      finDeValeur(debutDeSaValeur) > debutDeSaValeur &&
+      !dejaMasque(texte, debutDeSaValeur, FIN_APRES_UN_NOM)
+    ) {
+      copie = finDuMasque(
+        texte,
+        debutDeSaValeur,
+        {
+          fermant: guillemetOuvert(debutDeSaValeur),
+          enchaine: /\s/.test(
+            trouve[0].slice(trouve[1].length + trouve[2].length),
+          ),
+        },
+        ligneSuivante,
+      );
+      continue;
+    }
     if (debutDuMot < copie || debutDuMot < permis) continue;
     const debutDeLaValeur = debutDuMot + trouve[0].length;
     const finDeLaValeur = finDeValeur(debutDeLaValeur);
     if (finDeLaValeur === debutDeLaValeur) continue;
-    if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_UN_NOM)) continue;
+    // Une valeur déjà masquée se relit telle quelle : `[private value]` se lit comme un crochet,
+    // jusqu'à son `]` ({@link finDuJeton}). Depuis #844, ce qui la suit se lit comme après une autre
+    // valeur : `token = [private value] || "…"` ne laisse plus lisible la valeur de repli.
     let debutDuNom = debutDuMot;
     while (debutDuNom > 0 && DANS_UN_NOM.test(texte.charAt(debutDuNom - 1)))
       debutDuNom--;
@@ -383,6 +885,14 @@ export function masquerApresUnNom(
     // `pageToken` n'est un nom connu que dans la requête d'une adresse, après `?` ou `&`.
     const dansUneRequete = /[?&]/.test(texte.charAt(debutDuNom - 1));
     if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete)) continue;
+    // `,` ne sépare un nom de sa valeur qu'en premier argument d'un appel qui la lit ou la pose.
+    const separateur = trouve[3] ?? "";
+    const avantLeNom = texte.slice(Math.max(0, debutDuNom - 40), debutDuNom);
+    if (
+      separateur === "," &&
+      !(APPEL_AVANT_UN_NOM.test(avantLeNom) && /^["'`]/.test(valeur))
+    )
+      continue;
     if (formesPermises) {
       const finPermise = finDuReste(debutDeLaValeur, trouve[0].includes(":"));
       if (finPermise !== -1) {
@@ -397,7 +907,19 @@ export function masquerApresUnNom(
     )
       continue;
     rendu += `${texte.slice(copie, debutDeLaValeur)}${MASQUE}`;
-    copie = finDeLaValeur;
+    debutDuMasque = debutDeLaValeur;
+    const lecture: Lecture = {
+      fermant: guillemetOuvert(debutDeLaValeur),
+      enchaine: /\s/.test(trouve[0].slice(trouve[1].length + trouve[2].length)),
+    };
+    // Une valeur qui n'est qu'un fermant (`password=)`) se masque jusqu'à l'espace, comme avant.
+    const finDuMasqueLu = finDuMasque(
+      texte,
+      debutDeLaValeur,
+      lecture,
+      ligneSuivante,
+    );
+    copie = finDuMasqueLu > debutDeLaValeur ? finDuMasqueLu : finDeLaValeur;
   }
   return rendu + texte.slice(copie);
 }
@@ -416,7 +938,10 @@ export function masquerApresBearer(
   let rendu = "";
   let copie = 0;
   const finDuReste = restesSansSecret(texte);
-  for (const trouve of texte.matchAll(/Bearer\s+/gi)) {
+  const restePermis = (position: number) =>
+    formesPermises && finDuReste(position, false) !== -1;
+  // Depuis #844, un espace échappé compte (`Authorization:\ Bearer\ abc`).
+  for (const trouve of texte.matchAll(/Bearer(?:\s|\\(?=[ \t]))+/gi)) {
     const debut = trouve.index;
     if (debut < copie) continue;
     const debutDeLaValeur = debut + trouve[0].length;
@@ -427,17 +952,560 @@ export function masquerApresBearer(
     )
       finDeLaValeur++;
     if (finDeLaValeur === debutDeLaValeur) continue;
-    if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_BEARER)) continue;
+    // Un jeton déjà masqué se relit tel quel : {@link finDuMot} saute `[private value]`.
     if (
       formesPermises &&
       !trouve[0].includes("\n") &&
       finDuReste(debutDeLaValeur, false) !== -1
     )
       continue;
+    // Escouade (#844) : ce qui suit `Bearer` n'est pas toujours le jeton.
+    const valeur = texte.slice(debutDeLaValeur, finDeLaValeur);
+    let mot = debutDeLaValeur;
+    let fin = finDeLaValeur;
+    // `--auth-type bearer --auth abc` (httpie) : le jeton suit l'option, qui restait seule masquée.
+    // L'option et le mot qui la suit sont masqués ensemble.
+    MOT_SUIVANT.lastIndex = finDeLaValeur;
+    const motSuivant = MOT_SUIVANT.test(texte) ? MOT_SUIVANT.lastIndex : -1;
+    if (
+      motSuivant !== -1 &&
+      /^-/.test(valeur) &&
+      !dejaMasque(texte, motSuivant, FIN_APRES_BEARER) &&
+      !restePermis(motSuivant)
+    ) {
+      mot = motSuivant;
+      fin = finDuMot(texte, motSuivant);
+    }
+    // `Bearer Bearer abc`, `Bearer \` puis le jeton à la ligne : le jeton suit, et restait lisible.
+    fin = Math.max(fin, finDuMot(texte, mot));
+    for (
+      APRES_BEARER.lastIndex = fin;
+      (finitParBearer(texte, mot, fin) || texte.slice(mot, fin) === "\\") &&
+      APRES_BEARER.test(texte);
+      APRES_BEARER.lastIndex = fin
+    ) {
+      mot = APRES_BEARER.lastIndex;
+      fin = finDuMot(texte, mot);
+    }
+    if (fin !== finDeLaValeur) {
+      rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
+      copie = fin;
+      continue;
+    }
+    // `"Bearer " + "…"`, `'Bearer ' . env('API_TOKEN', '…')`, `"Bearer " .. "…"` : le jeton suit
+    // la concaténation, qui le laissait lisible.
+    CONCATENATION.lastIndex = finDeLaValeur;
+    if (/^["'`]$/.test(valeur) && CONCATENATION.test(texte)) {
+      rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
+      copie = finDuJeton(texte, CONCATENATION.lastIndex, "");
+      continue;
+    }
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
     copie = finDeLaValeur;
   }
   return rendu + texte.slice(copie);
+}
+/** Le mot qui suit, sur la même ligne, après des espaces. */
+const MOT_SUIVANT = /[ \t]+(?=\S)/y;
+/** Une concaténation, puis l'opérande qui la suit : `+`, `.` de PHP, `..` de Lua. */
+const CONCATENATION = /[ \t]*(?:\+|\.\.?)\s*(?=\S)/y;
+
+/**
+ * La fin d'un mot : le prochain espace depuis `debut`, hors d'un `[private value]` qu'un autre
+ * masque y a posé (`Bearer PASS=[private value];…`).
+ */
+function finDuMot(texte: string, debut: number): number {
+  let fin = debut;
+  while (fin < texte.length && !/\s/.test(texte.charAt(fin)))
+    fin += texte.startsWith(MASQUE, fin) ? MASQUE.length : 1;
+  return fin;
+}
+
+/** Vrai quand le morceau entre `debut` et `fin` finit par `Bearer`, espaces de fin compris. */
+function finitParBearer(texte: string, debut: number, fin: number): boolean {
+  let dernier = fin;
+  while (dernier > debut && /\s/.test(texte.charAt(dernier - 1))) dernier--;
+  return FINIT_PAR_BEARER.test(
+    texte.slice(Math.max(debut, dernier - 6), dernier),
+  );
+}
+
+/**
+ * Un en-tête `Authorization` ou `Cookie`, son `:` ou son `=`, et le guillemet qui ouvre sa valeur
+ * (`f"` de Python compris). Un espace échappé compte (`Authorization:\ Basic\ …`).
+ */
+const EN_TETE =
+  /\b(?:proxy-)?(authorization|(?:set-)?cookie)["']?(?:[ \t]|\\(?=[ \t]))*[:=](?:[ \t]|\\(?=[ \t]))*([fFbBrRuU]{0,2}["'`])?/gi;
+/** Les schémas d'un en-tête `Authorization`, que suit le secret (`Bearer` a son propre masque). */
+const SCHEMAS =
+  /^(?:basic|token|digest|negotiate|ntlm|apikey|api-key|key|oauth|hmac|aws4-hmac-sha256|sharedkey|sharedkeylite|ssws|splunk|geniekey|hawk|jwt|bot|dpop|signature|mac|kerberos)$/i;
+/** Des espaces, échappés ou non, entre le schéma et le secret. */
+const APRES_LE_SCHEMA = /(?:[ \t]|\\(?=[ \t]))+(?=\S)/y;
+
+/**
+ * Escouade (#844) : la valeur d'un en-tête `Authorization` ou `Cookie`, que le masque laissait
+ * lisible. Après un schéma connu, le secret qui le suit : `Authorization: Basic [private value]`,
+ * `Authorization: token [private value]` ; `Bearer` garde son masque ({@link masquerApresBearer}).
+ * Un secret entre guillemets aussi (`Authorization: Basic "[private value]`), sauf quand ce guillemet
+ * ferme la chaîne de l'en-tête (`{"Authorization": "Basic " + identifiants}`).
+ * Sans schéma connu, le premier mot, qui est alors le secret (`Authorization: sk_…`). Pour `Cookie`
+ * et `Set-Cookie`, toute la valeur jusqu'à la fin de sa chaîne ou de sa ligne, quand elle porte un
+ * `=` (`Cookie: session=…; theme=…`) : une valeur sans `=` n'est pas un cookie
+ * (`cookie: { secure: true }`). Comme après un nom, une forme permise sur le reste de la ligne passe
+ * (`Authorization: $AUTH_HEADER`). Sans `formesPermises`, aucune ne passe.
+ */
+export function masquerUnEnTete(texte: string, formesPermises = true): string {
+  let rendu = "";
+  let copie = 0;
+  const permise = valeursPermises(texte, formesPermises);
+  for (const trouve of texte.matchAll(EN_TETE)) {
+    const apres = trouve.index + trouve[0].length;
+    if (trouve.index < copie) continue;
+    let debut = apres;
+    let fin: number;
+    if (/cookie$/i.test(trouve[1] ?? "")) {
+      const guillemet = (trouve[2] ?? "").slice(-1);
+      fin = debut;
+      while (
+        fin < texte.length &&
+        texte.charAt(fin) !== "\n" &&
+        (guillemet === ""
+          ? !/["'`]/.test(texte.charAt(fin))
+          : texte.charAt(fin) !== guillemet)
+      )
+        fin++;
+      while (fin > debut && /[ \t\r]/.test(texte.charAt(fin - 1))) fin--;
+      if (!texte.slice(debut, fin).includes("=")) continue;
+    } else {
+      fin = debut;
+      while (fin < texte.length && !/[\s"'`\\]/.test(texte.charAt(fin))) fin++;
+      if (SCHEMAS.test(texte.slice(debut, fin))) {
+        APRES_LE_SCHEMA.lastIndex = fin;
+        if (!APRES_LE_SCHEMA.test(texte)) continue;
+        debut = APRES_LE_SCHEMA.lastIndex;
+        if (texte.charAt(debut) === (trouve[2] ?? "").slice(-1)) continue;
+        fin = finDuMot(texte, debut);
+      } else if (/^bearer$/i.test(texte.slice(debut, fin))) continue;
+      else fin = finDuMot(texte, debut);
+    }
+    if (fin === debut || texte.startsWith(MASQUE, debut)) continue;
+    if (permise(debut, fin)) continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = fin;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
+ * Pour un texte : vrai quand la valeur entre `debut` et `fin` est permise, sur le reste de sa
+ * ligne ({@link restesSansSecret}) ou parce qu'elle ne porte que des variables
+ * ({@link seulementDesVariables}). Sans `formesPermises`, rien n'est permis.
+ */
+function valeursPermises(
+  texte: string,
+  formesPermises: boolean,
+): (debut: number, fin: number) => boolean {
+  const finDuReste = restesSansSecret(texte);
+  return (debut, fin) =>
+    formesPermises &&
+    (finDuReste(debut, false) !== -1 ||
+      seulementDesVariables(texte.slice(debut, fin)));
+}
+
+/**
+ * Une variable seule dans un mot, entre guillemets ou suivie de fermants : `$GITHUB_TOKEN`,
+ * `"${PASS}"`. La même forme que {@link VARIABLE_SEULE}, en capitales sans chiffre.
+ */
+const VARIABLE_DANS_UN_MOT =
+  /^["'`]?\$(?:[A-Z_]+|\{[A-Za-z_.]+\})["'`;,)\]}]*$/;
+
+/**
+ * Escouade (#844) : vrai quand la valeur d'une option, d'un en-tête ou d'un cookie ne porte que
+ * des variables : `curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`,
+ * `Cookie: session=$SESSION`. Une variable seule n'est pas un secret, même suivie d'autre chose sur
+ * la ligne (une adresse) : la valeur est un mot du shell, lu seul.
+ */
+function seulementDesVariables(valeur: string): boolean {
+  if (VARIABLE_DANS_UN_MOT.test(valeur)) return true;
+  if (!valeur.includes("=")) return false;
+  return valeur.split(";").every((cookie) => {
+    const egal = cookie.indexOf("=");
+    if (egal === -1) return cookie.trim() === "";
+    return VARIABLE_DANS_UN_MOT.test(cookie.slice(egal + 1).trim());
+  });
+}
+
+/** Les commandes dont une option porte un secret sans le nommer. */
+const COMMANDES =
+  /^(?:curl|https?|sshpass|redis-cli|(?:mysql|mariadb)[\w-]*|mongo(?:sh|dump|restore|export|import)?)$/;
+/** Les premiers mots d'une option qui ne prend pas de secret : `--ask-pass`, `--no-password`, `--with-token`. */
+const DRAPEAUX = new Set([
+  "ask",
+  "no",
+  "with",
+  "prompt",
+  "use",
+  "require",
+  "skip",
+  "show",
+  "hide",
+  "generate",
+  "save",
+  "store",
+  "forget",
+]);
+/** Ce qui suit une option sans être sa valeur : une autre option, une redirection, un enchaînement. */
+const PAS_UNE_VALEUR = /^(?:-|\d?[<>]|[|&;]|\\$)/;
+/**
+ * La valeur que `--secret` reçoit sans être un secret : le nom et la source d'un secret de BuildKit
+ * (`docker build --secret id=npmrc,src=.npmrc`), la façon sûre de lui en passer un.
+ */
+const REFERENCE_DE_SECRET = /^["']?(?:id|src|source|env|type|target|required)=/;
+
+/** Ce que prend une option qui attend sa valeur. */
+type Attente =
+  | "entier" // tout le mot : `--password …`, `sshpass -p …`
+  | "compte" // après le premier `:` : `curl -u compte:…`
+  | "auth" // après le premier `:`, ou tout le mot : `http --auth compte:…`, `--auth <jeton>`
+  | "cookie"; // tout le mot, s'il porte un `=` : `curl -b session=…`
+
+/**
+ * Pour le nom d'une option longue sans `=` : ce qu'elle attend. Une option dont le nom est celui d'un
+ * secret ({@link nomDeSecret} et les noms connus : `--password`, `--api-key`, `--client-secret`,
+ * `--registry-password`), ou qui finit par `auth`, prend le mot suivant ; pas un drapeau
+ * ({@link DRAPEAUX}), ni une option qui dit ce qu'est le secret (`--password-stdin`, `--token-file`).
+ */
+function attenteDeLOption(
+  nom: string,
+  commandes: ReadonlySet<string>,
+): Attente | undefined {
+  if (commandes.has("curl")) {
+    if (nom === "user" || nom === "proxy-user") return "compte";
+    if (nom === "cookie") return "cookie";
+  }
+  if ((commandes.has("http") || commandes.has("https")) && nom === "auth")
+    return "auth";
+  const mots = motsDuNom(nom).split("_");
+  if (DRAPEAUX.has(mots[0] ?? "")) return undefined;
+  if (mots.at(-1) === "auth") return "entier";
+  return nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR) ? "entier" : undefined;
+}
+
+/**
+ * Pour une option courte (`-u`, `-pX`) : ce qu'elle attend, et où commence sa valeur si elle y est
+ * collée. `-u`, `-U` (avec `-su`) et `-b` de `curl`, `-a` de httpie et de `redis-cli`, `-p` de
+ * `sshpass`, des commandes de MongoDB et d'une commande `… login` (`docker login -p …`), et `-p`
+ * collé à sa valeur pour MySQL et MariaDB (`mysql -p…` ; seul, `-p` y demande le mot de passe).
+ */
+function attenteDeLOptionCourte(
+  mot: string,
+  commandes: ReadonlySet<string>,
+  login: boolean,
+): [Attente, number] | undefined {
+  if (commandes.has("curl")) {
+    if (/^-[A-Za-z]*[uU]$/.test(mot)) return ["compte", -1];
+    if (/^-[uU]./.test(mot)) return ["compte", 2];
+    if (mot === "-b") return ["cookie", -1];
+    if (/^-b./.test(mot)) return ["cookie", 2];
+  }
+  const courte = /^-([A-Za-z])(.*)$/.exec(mot);
+  if (!courte) return undefined;
+  const [, option, collee = ""] = courte;
+  const position = collee === "" ? -1 : 2;
+  const httpie = commandes.has("http") || commandes.has("https");
+  if (option === "a" && httpie) return ["auth", position];
+  if (option === "a" && commandes.has("redis-cli")) return ["entier", position];
+  if (option !== "p") return undefined;
+  if (commandes.has("sshpass") || login) return ["entier", position];
+  for (const commande of commandes) {
+    if (commande.startsWith("mongo")) return ["entier", position];
+    if (/^(?:mysql|mariadb)/.test(commande) && collee !== "")
+      return ["entier", position];
+  }
+  return undefined;
+}
+
+/**
+ * Escouade (#844) : la valeur d'une option séparée de son nom par une espace, que le masque laissait
+ * lisible (`docker login --password …`, `sshpass -p …`, `mysql -p…`, `curl -u compte:…`,
+ * `http --auth …`). Le texte se lit mot par mot, commande par commande (une ligne, ou ce qui suit
+ * `;`, `|`, `&&`) ; une option ne compte que dans une commande qui la lit ainsi (`-p` est un port
+ * pour `ssh`, `-u` un compte sans secret pour `docker run`). Comme après un nom, une forme permise
+ * sur le reste de la ligne passe. Sans `formesPermises`, aucune ne passe.
+ */
+export function masquerLesOptions(
+  texte: string,
+  formesPermises = true,
+): string {
+  let rendu = "";
+  let copie = 0;
+  const permise = valeursPermises(texte, formesPermises);
+  const mots = /\S+/g;
+  let commandes = new Set<string>();
+  let login = false;
+  let attente: Attente | undefined;
+  let nomDeLOption = "";
+  let finPrecedente = 0;
+  let motPrecedent = "";
+  const masquer = (debutDuMot: number, genre: Attente) => {
+    const fin = finDuJeton(texte, debutDuMot, "");
+    const valeur = texte.slice(debutDuMot, fin);
+    let debut = debutDuMot;
+    if (genre === "compte" || genre === "auth") {
+      const deuxPoints = valeur.indexOf(":");
+      if (deuxPoints !== -1) debut += deuxPoints + 1;
+      else if (genre === "compte") return fin;
+    }
+    if (genre === "cookie" && !valeur.includes("=")) return fin;
+    if (nomDeLOption === "secret" && REFERENCE_DE_SECRET.test(valeur))
+      return fin;
+    if (debut >= fin || debut < copie || texte.startsWith(MASQUE, debut))
+      return fin;
+    if (permise(debut, fin)) return fin;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = fin;
+    return fin;
+  };
+  for (let trouve = mots.exec(texte); trouve; trouve = mots.exec(texte)) {
+    const mot = trouve[0];
+    const debut = trouve.index;
+    // Une ligne commence une autre commande, sauf après un `\` en fin de ligne.
+    if (
+      texte.slice(finPrecedente, debut).includes("\n") &&
+      motPrecedent !== "\\"
+    ) {
+      commandes = new Set();
+      login = false;
+      attente = undefined;
+    }
+    finPrecedente = debut + mot.length;
+    motPrecedent = mot;
+    if (attente !== undefined && mot !== "\\") {
+      const genre = attente;
+      attente = undefined;
+      if (!PAS_UNE_VALEUR.test(mot)) {
+        mots.lastIndex = masquer(debut, genre);
+        finPrecedente = mots.lastIndex;
+        continue;
+      }
+    }
+    const commande = mot.replace(/^[("'`$]+/, "").replace(/^.*\//, "");
+    if (COMMANDES.test(commande)) commandes.add(commande);
+    if (commande === "login") login = true;
+    const longue = /^--([A-Za-z][\w-]*)(=?)/.exec(mot);
+    if (longue) {
+      nomDeLOption = longue[1] ?? "";
+      const genre = attenteDeLOption(nomDeLOption, commandes);
+      // `--password=…` : le masque d'un nom l'a déjà lu ; `--user=…`, `--auth=…`, `--cookie=…` non.
+      const dejaLu =
+        genre === "entier" &&
+        nommeUnSecret(nomDeLOption, SECRET_DEVANT_UNE_VALEUR);
+      if (longue[2] === "") attente = genre;
+      else if (genre !== undefined && !dejaLu)
+        masquer(debut + longue[0].length, genre);
+    } else if (mot.startsWith("-")) {
+      nomDeLOption = "";
+      const courte = attenteDeLOptionCourte(mot, commandes, login);
+      if (courte) {
+        const [genre, collee] = courte;
+        if (collee === -1) attente = genre;
+        else masquer(debut + collee, genre);
+      }
+    }
+    if (/(?:^|[^\\])[;|&]$/.test(mot)) {
+      commandes = new Set();
+      login = false;
+    }
+  }
+  return rendu + texte.slice(copie);
+}
+
+/** Une variable seule, en mot de passe d'une adresse : `$DB_PASSWORD`, `${DB_PASSWORD}`. */
+const VARIABLE_SEULE = /^\$(?:[A-Z_]+|\{[A-Za-z_.]+\})$/;
+
+/**
+ * Escouade (#844) : le mot de passe d'une adresse, que le masque laissait lisible :
+ * `https://admin:[private value]@hôte`, `postgres://app:[private value]@db/app`. Il suit le premier
+ * `:` du compte, entre `://` et `@`. Une variable seule passe (`postgres://app:${DB_PASSWORD}@db`).
+ * Sans `formesPermises`, elle ne passe pas.
+ */
+export function masquerLesAdresses(
+  texte: string,
+  formesPermises = true,
+): string {
+  let rendu = "";
+  let copie = 0;
+  for (
+    let schema = texte.indexOf("://");
+    schema !== -1;
+    schema = texte.indexOf("://", schema + 3)
+  ) {
+    if (!/[A-Za-z0-9]/.test(texte.charAt(schema - 1))) continue;
+    let fin = schema + 3;
+    let deuxPoints = -1;
+    while (fin < texte.length && !/[\s@/?#"'<>`\\]/.test(texte.charAt(fin))) {
+      if (deuxPoints === -1 && texte.charAt(fin) === ":") deuxPoints = fin;
+      fin++;
+    }
+    if (texte.charAt(fin) !== "@" || deuxPoints === -1) continue;
+    const debut = deuxPoints + 1;
+    if (debut === fin || debut < copie) continue;
+    if (formesPermises && VARIABLE_SEULE.test(texte.slice(debut, fin)))
+      continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = fin;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/** Des espaces dans une phrase, insécables comprises. */
+const BLANCS = "[ \\t\\u00a0\\u202f]";
+/** Les noms d'un secret dans une phrase, au singulier. */
+const NOMS_DANS_UNE_PHRASE = [
+  "mot de passe",
+  "mdp",
+  "phrase de passe",
+  "code secret",
+  "jeton(?: d['’]acc[eè]s| d['’]api)?",
+  "cl[ée]f?(?: d['’]api| api| secr[eè]te| priv[ée]e| d['’]acc[eè]s)",
+  "password",
+  "passphrase",
+  "passcode",
+  "api[ -]key",
+  "access[ -]key",
+  "secret[ -]key",
+  "private[ -]key",
+  "access[ -]token",
+  "token",
+  "secret",
+].join("|");
+/** Les verbes qui donnent sa valeur à un secret dans une phrase : « est », « is »… */
+const VERBES = "est|[ée]tait|sera|reste|c['’]est|is|was|will be|remains";
+/**
+ * Un nom de secret dans une phrase, puis un verbe (« mon mot de passe est … », `My password is …`,
+ * « … est le suivant : … ») ou un `:` ou un `=` (« la clé d'API : … »), puis le guillemet qui ouvre
+ * la valeur.
+ */
+const PHRASE = new RegExp(
+  `(?<![\\p{L}\\p{N}_-])(${NOMS_DANS_UNE_PHRASE})(?![\\p{L}\\p{N}_])(?:${BLANCS}+(${VERBES})(?:${BLANCS}+(?:le suivant|la suivante|the following|as follows))?${BLANCS}*(:?)|${BLANCS}*([:=]))${BLANCS}*([«“"'‘]${BLANCS}*)?`,
+  "giu",
+);
+/** Le guillemet qui ferme chaque guillemet ouvrant. */
+const GUILLEMETS_FERMANTS: Record<string, string> = {
+  "«": "»",
+  "“": "”",
+  "‘": "’",
+  '"': '"',
+  "'": "'",
+};
+/**
+ * Les mots courants qui suivent « est » ou « is » sans être un secret : « Votre mot de passe est
+ * expiré », « The password is incorrect », `if password is None`. Un autre mot y est un secret.
+ */
+const MOTS_COURANTS = new Set(
+  `à a au aux en dans sur sous chez par pour sans avec de du des d le la les l un une ce cet cette
+  ces celui celle mon ma mes ton ta tes son sa ses notre nos votre vos leur leurs pas plus ne n non
+  toujours jamais déjà encore bien mal très trop assez aussi alors ensuite maintenant désormais ici
+  là identique différent différente faux fausse vrai vraie correct correcte incorrect incorrecte
+  erroné erronée invalide valide valable expiré expirée périmé périmée requis requise obligatoire
+  facultatif facultative optionnel optionnelle vide manquant manquante absent absente oublié oubliée
+  perdu perdue bloqué bloquée verrouillé verrouillée révoqué révoquée désactivé désactivée activé
+  activée changé changée modifié modifiée réinitialisé réinitialisée renouvelé renouvelée envoyé
+  envoyée stocké stockée enregistré enregistrée chiffré chiffrée haché hachée masqué masquée caché
+  cachée généré générée défini définie configuré configurée sécurisé sécurisée sensible personnel
+  personnelle confidentiel confidentielle secret secrète fort forte faible court courte long longue
+  robuste simple complexe inconnu inconnue introuvable disponible indisponible nécessaire utilisé
+  utilisée demandé demandée partagé partagée temporaire provisoire unique juste bon bonne mauvais
+  mauvaise nouveau nouvelle ancien ancienne même autre the an to in on at by for of from with
+  without not no now still already also then too very so just only always never being been set
+  stored saved encrypted hashed hidden masked missing empty required optional invalid valid
+  incorrect correct wrong right expired revoked disabled enabled changed reset sent generated
+  configured defined secure insecure weak strong short long unknown same different used needed
+  shared temporary unique case-sensitive your my our their his her its this that these those null
+  none nil undefined blank good bad new old here there available unavailable ready sensitive
+  private confidential personal mandatory necessary out up off about what how why safe`.split(
+    /\s+/,
+  ),
+);
+
+/**
+ * Escouade (#844) : un secret écrit dans une phrase, que le masque laissait lisible : « mon mot de
+ * passe est … », « le jeton : … » (un nom d'un mot avec `:` ou `=` relève de
+ * {@link masquerApresUnNom}), « la clé d'API : … », `My password is …`, `The API key: …`. Le mot qui
+ * suit le verbe ou le `:` est masqué, ou toute la valeur entre guillemets (« « … » »). Après un
+ * verbe, un mot courant ({@link MOTS_COURANTS} : « est expiré », « is incorrect ») passe, et une
+ * forme permise sur le reste de la ligne passe partout. Sans `formesPermises`, rien ne passe.
+ */
+export function masquerLesPhrases(
+  texte: string,
+  formesPermises = true,
+): string {
+  let rendu = "";
+  let copie = 0;
+  const finDuReste = restesSansSecret(texte);
+  for (const trouve of texte.matchAll(PHRASE)) {
+    const [, nom = "", verbe, deuxPoints, separateur, guillemet] = trouve;
+    if (trouve.index < copie) continue;
+    if (separateur !== undefined && !/\s/u.test(nom)) continue;
+    const debut = trouve.index + trouve[0].length;
+    const fermant = guillemet
+      ? (GUILLEMETS_FERMANTS[guillemet.trim()] ?? "")
+      : "";
+    const fin = finDuJeton(texte, debut, fermant);
+    if (fin === debut || texte.startsWith(MASQUE, debut)) continue;
+    const mot = texte
+      .slice(debut, fin)
+      .toLowerCase()
+      .replace(/[.,;:!?»”’"')\]]+$/u, "");
+    // « Le jeton est Bearer … » : le masque de `Bearer` prend le jeton qui le suit.
+    if (mot === "bearer") continue;
+    const courant =
+      verbe !== undefined &&
+      !deuxPoints &&
+      !guillemet &&
+      MOTS_COURANTS.has(mot);
+    if (formesPermises && (courant || finDuReste(debut, false) !== -1))
+      continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = fin;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
+ * Les formes connues d'un jeton ou d'une clé, quel que soit le nom qui les précède : un bloc de clé
+ * privée, les jetons de GitHub, GitLab, Slack, OpenAI et Anthropic (`sk-…`, des chiffres et des
+ * capitales), Stripe, les clés d'accès d'AWS, les clés et jetons de Google, un JWT, les jetons de
+ * npm, Hugging Face et SendGrid.
+ */
+const JETONS_RECONNUS = new RegExp(
+  [
+    "-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)",
+    "\\bgh[pousr]_[A-Za-z0-9]{16,}",
+    "\\bgithub_pat_\\w{20,}",
+    "\\bglpat-[\\w-]{20,}",
+    "\\bxox[abposre]-[A-Za-z0-9-]{10,}",
+    "(?<![\\w-])sk-(?=[\\w-]*[0-9])(?=[\\w-]*[A-Z])[\\w-]{20,}",
+    "\\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}",
+    "\\bwhsec_[A-Za-z0-9]{20,}",
+    "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b",
+    "\\bAIza[\\w-]{35}",
+    "\\bya29\\.[\\w-]{20,}",
+    "\\beyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]*",
+    "\\bnpm_[A-Za-z0-9]{36}\\b",
+    "\\bhf_[A-Za-z0-9]{30,}",
+    "\\bSG\\.[\\w-]{16,}\\.[\\w-]{16,}",
+  ].join("|"),
+  "g",
+);
+
+/**
+ * Escouade (#844) : un jeton d'une forme connue ({@link JETONS_RECONNUS}) est masqué partout, même
+ * sans nom de secret devant lui : `Authorization: token ghp_…` à la ligne, un JWT ou une clé d'AWS
+ * dans une phrase ou une commande. Aucune forme permise ne ressemble à un jeton.
+ */
+export function masquerLesJetons(texte: string): string {
+  return texte.replace(JETONS_RECONNUS, MASQUE);
 }
 
 /**
@@ -448,14 +1516,25 @@ export function masquerApresBearer(
 const PASSAGES = 4;
 
 /**
- * Un passage du masque : {@link masquerApresUnNom} puis {@link masquerApresBearer}. Sans
+ * Un passage du masque : {@link masquerApresUnNom} puis {@link masquerApresBearer}, puis, depuis
+ * #844, {@link masquerUnEnTete}, {@link masquerLesOptions}, {@link masquerLesAdresses},
+ * {@link masquerLesPhrases}, et enfin {@link masquerLesJetons}. `Bearer` passe avant les masques
+ * de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le jeton qui le suit. Sans
  * `formesPermises`, aucun reste n'est permis.
  */
 function unPassage(texte: string, formesPermises: boolean): string {
-  return masquerApresBearer(
+  let rendu = masquerApresBearer(
     masquerApresUnNom(texte, formesPermises),
     formesPermises,
   );
+  for (const masquer of [
+    masquerUnEnTete,
+    masquerLesOptions,
+    masquerLesAdresses,
+    masquerLesPhrases,
+  ])
+    rendu = masquer(rendu, formesPermises);
+  return masquerLesJetons(rendu);
 }
 
 /**
@@ -477,8 +1556,8 @@ function stable(
 }
 
 /**
- * Le masque d'un texte (`maskSecretsInText`, `types.ts`) : {@link masquerApresUnNom} puis
- * {@link masquerApresBearer}, repassés jusqu'à ce que le texte ne change plus. Il ne rend qu'un
+ * Le masque d'un texte (`maskSecretsInText`, `types.ts`) : {@link unPassage}, repassé jusqu'à ce
+ * que le texte ne change plus. Il ne rend qu'un
  * texte qu'un passage laisse tel quel : il est donc idempotent par construction (#818), et le
  * registre remasque à la lecture une ligne déjà masquée à l'écriture, que l'essai d'une règle
  * compare (`rule-backtest.ts`). Un passage peut en appeler un autre : le masque d'une valeur peut
@@ -490,7 +1569,7 @@ function stable(
  *
  * Si le texte change encore après `passages`, le repli le masque depuis le début sans aucune forme
  * permise, `passagesDuRepli` fois au plus : c'est le masque d'avant #483, aux noms connus et au
- * port près, qui se stabilise dès le passage d'après. S'il change encore, ce que seul un défaut du
+ * port près, avec ceux de #844, qui se stabilise dès le passage d'après. S'il change encore, ce que seul un défaut du
  * repérage peut faire, le texte entier est remplacé par `[private value]`, qui se relit tel quel.
  * Le masque s'arrête donc toujours, reste linéaire, et masque plus, jamais moins.
  */

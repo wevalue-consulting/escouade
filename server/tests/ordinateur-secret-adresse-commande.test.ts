@@ -502,7 +502,7 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
       ],
       [
         "curl 'https://api.example.org/v1?api_key=zz483cle'",
-        "curl 'https://api.example.org/v1?api_key=[private value]",
+        "curl 'https://api.example.org/v1?api_key=[private value]'",
       ],
       [
         "cat > app.py <<'FIN'\npassword = 'zz483'\nFIN",
@@ -517,29 +517,31 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
       ["./login --password=Top.Secret", "./login --password=[private value]"],
       [
         "cat > reglages.py <<'FIN'\napi_key: str = \"sk-live-483\"\nFIN",
-        "cat > reglages.py <<'FIN'\napi_key: [private value] = \"sk-live-483\"\nFIN",
+        "cat > reglages.py <<'FIN'\napi_key: [private value]\nFIN",
       ],
       // Une valeur de repli après du code, et `pageToken` dans du code.
+      // Depuis #844, la valeur de repli est masquée avec la valeur.
       [
         "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || 'ghp_483';\nFIN",
-        "cat > client.js <<'FIN'\nconst token = [private value] || 'ghp_483';\nFIN",
+        "cat > client.js <<'FIN'\nconst token = [private value];\nFIN",
       ],
       [
         "cat > client.js <<'FIN'\nconst pageToken = 'EAAG483';\nFIN",
         "cat > client.js <<'FIN'\nconst pageToken = [private value];\nFIN",
       ],
       // Revue de 5227194 : une union de types, un bloc Ruby, une phrase suivie d'un jeton.
+      // Depuis #844, le masque prend aussi la valeur qui les suit.
       [
         "cat > reglages.py <<'FIN'\napi_key: str | None = \"sk-live-483\"\nFIN",
-        "cat > reglages.py <<'FIN'\napi_key: [private value] | None = \"sk-live-483\"\nFIN",
+        "cat > reglages.py <<'FIN'\napi_key: [private value]\nFIN",
       ],
       [
         'cat > reglages.rb <<\'FIN\'\napi_key = ENV.fetch("API_KEY") { "sk-live-483" }\nFIN',
-        "cat > reglages.rb <<'FIN'\napi_key = [private value] { \"sk-live-483\" }\nFIN",
+        "cat > reglages.rb <<'FIN'\napi_key = [private value]\nFIN",
       ],
       [
         'git commit -m "rotate bearer token sk-live-9fA2xQ7LmZ3pR8tW"',
-        'git commit -m "rotate Bearer [private value] sk-live-9fA2xQ7LmZ3pR8tW"',
+        'git commit -m "rotate Bearer [private value] [private value]"',
       ],
       // Une adresse après l'en-tête : le reste de la ligne n'entre pas dans les formes permises.
       [
