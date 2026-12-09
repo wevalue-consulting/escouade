@@ -778,7 +778,9 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   forme (« Gras ») garde souvent le focus dans la zone de texte, ni une touche par ref, parce que
   Tab le déplace aussitôt : dans les deux cas, la marque nommerait un élément qui n'a peut-être pas
   le focus, et une touche jugée sur lui sans demander partirait sans vérification, là où la marque
-  d'avant l'aurait fait vérifier. Une touche sans ref se juge sur cet élément quand
+  d'avant l'aurait fait vérifier. Les autres touches par ref (`End`, une lettre) laissent pourtant
+  le focus sur l'élément, que Playwright y met avant d'appuyer : #837 les suit (revue de la PR 836).
+  Une touche sans ref se juge sur cet élément quand
   elle l'active comme un clic (un bouton, un lien, une entrée de menu, une case, un interrupteur ou
   un bouton radio), quand c'est Ctrl, Cmd ou Alt+Entrée sur un lien, ou une touche d'envoi dans une
   zone de message (Entrée seule, `\n`, `\r`, Ctrl+Entrée : #828 ; `pressesElement`, `policy.ts`),
@@ -796,14 +798,16 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   `computer.*` du registre le nomme, avec sa ref et `focused: true` pour dire que la touche ne la
   citait pas ; « Ce qui se passerait » rejoue la règle sur le même élément. La carte le nomme dans
   sa cible, et l'ordinateur reçoit avec la touche l'élément jugé et son instantané. Il ne la presse
-  que si cet élément a toujours le focus (`agent-computer/src/focused-key.ts`), et la presse alors
+  que si cet élément a toujours le focus (l'élément actif de sa racine, document ou composant web,
+  quand le document a le focus : `agent-computer/src/focused-key.ts`), et la presse alors
   sur lui : Playwright le remet au focus juste avant, si bien qu'un focus déplacé entre la
   vérification et l'appui ne l'envoie pas ailleurs. Si le focus a bougé depuis l'instantané ou la
   frappe (Tab, un clic, la page elle-même), il la refuse comme une ref périmée, et le collègue IA
   reprend un instantané. La touche ne presse jamais un autre élément que celui de la carte. Ainsi,
-  le collègue IA qui tape dans « Message » par sa ref puis appuie sur Entrée sans ref voit la carte
-  d'un envoi qui nomme la zone, quel que soit l'élément que l'instantané marquait (#834) ; tapé
-  dans « Objet », Entrée reste une touche ordinaire, sans carte ni vérification. Refusée par une
+  quand le collègue IA tape dans « Message » par sa ref puis appuie sur Entrée sans ref, la personne
+  voit la carte d'un envoi qui nomme la zone, quel que soit l'élément que l'instantané marquait
+  (#834), même dans un composant web ; tapé dans « Objet », Entrée reste une touche ordinaire, sans
+  carte ni vérification. Refusée par une
   règle d'action sur cet élément, la touche porte une phrase de plus pour le
   collègue IA (`POLICY_REFUSAL_ON_FOCUS`, `shared/policy-refusal.ts`, #828) : elle ne nommait pas
   d'élément, elle a été jugée sur celui qui avait le focus au dernier instantané, et si le focus a
@@ -1130,7 +1134,8 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   tapé se juge au focus, l'ordinateur refuse la touche ; sinon, elle part sans vérification, là où
   est le focus. Une frappe et une touche que le collègue IA envoie ensemble, en appels parallèles
   d'un même tour, se jugent en même temps : la touche ne voit pas encore la frappe, et se juge sur la
-  marque d'avant elle. Une règle d'action sur
+  marque d'avant elle ; l'ordinateur fait la frappe d'abord, et Entrée sans ref dans « Message »
+  part alors sans carte (#837, revue de la PR 836). Une règle d'action sur
   l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
   n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
@@ -1139,10 +1144,15 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   lien, une entrée de menu, une case, un interrupteur ou un bouton radio (#826), et une zone de
   message sous une touche d'envoi (#828), se lisent au focus. Une flèche dans un groupe
   de boutons radio coche le suivant et y déplace le focus (vérifié dans Chrome) : elle ne se juge
-  pas comme un clic, ni sur le bouton qu'elle coche, que la porte ne connaît pas. Un bouton dans un
-  composant web (une racine fantôme, *shadow DOM*) n'est jamais marqué au focus : dans son
-  document, l'élément actif est l'hôte du composant, pas le bouton (revue de la PR 824). Le focus y
-  est donc inconnu, et la touche jugée comme avant.
+  pas comme un clic, ni sur le bouton qu'elle coche, que la porte ne connaît pas. L'instantané ne
+  marque jamais au focus un élément d'un composant web (une racine fantôme, *shadow DOM*) : dans
+  son document, l'élément actif est l'hôte du composant, pas l'élément (revue de la PR 824). Un
+  bouton d'un composant web qui a le focus n'est donc pas connu, et la touche sans ref se juge comme
+  avant. Un champ d'une racine fantôme ouverte que le collègue IA vient de taper par sa ref, en
+  revanche, est noté au focus comme les autres (#834) : la touche sans ref qui suit se juge sur lui,
+  et l'ordinateur vérifie le focus dans la racine du champ, celle du composant, et non dans le
+  document (`holdsFocus`, revue de la PR 836 ; vérifié dans Chrome). Une racine fermée reste hors
+  de portée : l'instantané n'y entre pas, et le collègue IA n'en cite aucun élément.
 - **L'élément qui avait le focus, au rejeu** (#828, relevé par la revue de la PR 831). L'essai d'une
   règle sur l'historique et « Ce qui se passerait » ne voient l'élément qui avait le focus que sur
   une ligne `computer.*` où la touche a été jugée sur lui (`focused: true`). Une touche passée sans

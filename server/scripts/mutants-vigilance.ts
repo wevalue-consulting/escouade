@@ -71,7 +71,8 @@
  * mutants 364 et suivants) ; enfin, après une frappe par ref, le champ tapé noté au focus dans
  * l'instantané gardé, en mémoire et dans la table, seulement sur l'instantané d'où vient la ref, et
  * jamais pour une liste déroulante native sans Entrée, un clic ou une touche par ref : la touche sans
- * ref qui suit se juge sur lui (#834, mutants 382 et suivants).
+ * ref qui suit se juge sur lui (#834, mutants 382 et suivants), et l'ordinateur le vérifie dans
+ * sa racine, celle d'un composant web comprise (revue de la PR 836, mutant 397).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -3072,15 +3073,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "l'élément actif d'un document qui n'a pas le focus passe pour l'avoir : la touche irait ailleurs",
     group: "défaut",
     file: FOCUSED_KEY,
-    from: "    node.ownerDocument.activeElement === node && node.ownerDocument.hasFocus()\n",
-    to: "    node.ownerDocument.activeElement === node\n",
+    from: "    (node.getRootNode() as Document | ShadowRoot).activeElement === node &&\n    node.ownerDocument.hasFocus()\n",
+    to: "    (node.getRootNode() as Document | ShadowRoot).activeElement === node\n",
     suites: [FOCUSED_KEY_SUITE],
   },
   {
     name: "tout élément d'un document qui a le focus passe pour l'avoir : la touche presserait un autre élément que celui de la carte",
     group: "défaut",
     file: FOCUSED_KEY,
-    from: "    node.ownerDocument.activeElement === node && node.ownerDocument.hasFocus()\n",
+    from: "    (node.getRootNode() as Document | ShadowRoot).activeElement === node &&\n    node.ownerDocument.hasFocus()\n",
     to: "    node.ownerDocument.hasFocus()\n",
     suites: [FOCUSED_KEY_SUITE],
   },
@@ -3449,6 +3450,15 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "else entry.value - 'focused' end",
     to: "else entry.value end",
     suites: [SNAPSHOT_STORE_DB_SUITE, TYPED_FOCUS_DB_SUITE],
+  },
+  // L'ordinateur, qui lit le focus dans la racine de l'élément (revue de la PR 836).
+  {
+    name: "l'élément actif du document, pas de sa racine : une zone « Message » dans un composant web, tapée par sa ref, passe pour avoir perdu le focus, et la touche autorisée sur sa carte est refusée",
+    group: "défaut",
+    file: FOCUSED_KEY,
+    from: "    (node.getRootNode() as Document | ShadowRoot).activeElement === node &&\n",
+    to: "    node.ownerDocument.activeElement === node &&\n",
+    suites: [FOCUSED_KEY_SUITE],
   },
 ];
 

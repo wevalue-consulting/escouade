@@ -8,13 +8,27 @@
 import { describe, expect, test } from "bun:test";
 import { FOCUS_MOVED, focusedRefOf, holdsFocus } from "../src/focused-key";
 
-/** Un élément et son document, tels que `holdsFocus` les lit dans la page. */
-function element(options: { active: boolean; documentHasFocus: boolean }) {
-  const node = {} as { ownerDocument: unknown };
-  node.ownerDocument = {
-    activeElement: options.active ? node : {},
+/**
+ * Un élément et son document, tels que `holdsFocus` les lit dans la page. `shadow` : l'élément est
+ * dans la racine fantôme d'un composant web ; l'élément actif du document est alors l'hôte du
+ * composant, et celui de la racine, l'élément de la racine qui a le focus.
+ */
+function element(options: {
+  active: boolean;
+  documentHasFocus: boolean;
+  shadow?: boolean;
+}) {
+  const node = {} as { ownerDocument: unknown; getRootNode: () => unknown };
+  const host = {};
+  const ownerDocument = {
+    activeElement: options.shadow ? host : options.active ? node : {},
     hasFocus: () => options.documentHasFocus,
   };
+  const root = options.shadow
+    ? { activeElement: options.active ? node : {}, host }
+    : ownerDocument;
+  node.ownerDocument = ownerDocument;
+  node.getRootNode = () => root;
   return node as unknown as Element;
 }
 
@@ -40,6 +54,26 @@ describe("the element a refless key was judged on (#815)", () => {
     expect(holdsFocus(element({ active: true, documentHasFocus: false }))).toBe(
       false,
     );
+  });
+
+  test("in a web component, it is its shadow root's active element, not its document's, that says so (#834)", () => {
+    // The document's active element is the component's host: a field inside it that holds the
+    // focus would pass for having lost it, and the key its card allowed would be refused.
+    expect(
+      holdsFocus(
+        element({ active: true, documentHasFocus: true, shadow: true }),
+      ),
+    ).toBe(true);
+    expect(
+      holdsFocus(
+        element({ active: false, documentHasFocus: true, shadow: true }),
+      ),
+    ).toBe(false);
+    expect(
+      holdsFocus(
+        element({ active: true, documentHasFocus: false, shadow: true }),
+      ),
+    ).toBe(false);
   });
 
   test("the refusal tells the Bot what to do next", () => {
