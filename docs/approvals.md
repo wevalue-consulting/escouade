@@ -390,7 +390,67 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Le courtier de ces dossiers n'est pas construit dans Escouade (#181) : aucun outil `host_*`
     n'est offert à un collègue IA, et ce refus ne se voit pas aujourd'hui. Il tient le code tant que
     celui-ci reste, et le jour où le courtier reviendrait.
+  - **Les lignes `approval.*` de la même action, de même** (#803, suite de #794). La carte masque
+    toute la cible de l'action (`approvalPreview(action.target)`, `publicApproval` dans
+    `approvals/service.ts`). Les lignes `approval.evaluated` et `approval.person_decided` nomment
+    l'action par cette cible (`targetSubject`, `approvals/types.ts`) : la page (`page`), le fichier
+    (`file`), la commande (`command`) et le dossier (`folder`). Elles gardaient ces champs en clair.
+    Un clic ou une frappe sur une page dont l'adresse porte un jeton (`?token=…`, `access_token=…`)
+    n'est pas refusé par #794, qui ne juge que l'adresse d'une navigation : sa carte s'ouvre, et le
+    jeton de la page restait lisible dans ces deux lignes, au registre et dans ses exports, quand la
+    ligne `computer.*` de la même action le masquait. Chaque champ est maintenant écrit tel que la
+    carte le montre, le secret remplacé par `[private value]` (`maskSecretsInText`), quel que soit
+    l'outil : l'ordinateur du collègue IA, un dossier de l'ordinateur de l'agent, ou un champ que
+    `targetSubject` lirait plus tard. Sans secret, le texte est le même.
+
+    Les autres lignes de la même action, que la carte masquait aussi :
+    - la ligne `computer.*` garde le nom de l'élément (`element.name`) et le chemin du fichier
+      (`file`) masqués (`subjectOf` dans `govern`, `computer/gateway.ts`), comme la page et la
+      commande depuis #794 ;
+    - la ligne `computer.*` d'un dossier de l'ordinateur de l'agent (`targetType: "host_access"`)
+      garde le dossier (`folder`) et le fichier (`file`) masqués (`audit` dans
+      `host-access/tools.ts`), comme la commande depuis #800.
+
+    Seules les lignes changent. La politique de l'ordinateur, la porte, la carte et l'ordinateur
+    reçoivent la page, l'élément, le fichier et la commande tels qu'ils sont.
+
+    Ce que relisent les outils de rejeu, regardés pour #803 :
+    - **le rejeu des règles d'équipe** (`rule-backtest.ts`, l'essai d'une règle avant de
+      l'enregistrer) nomme chaque action par le sujet de sa ligne `approval.evaluated` et de sa
+      demande, masqué l'un et l'autre. Il ne le lit pas pour décider : une règle d'équipe se rejoue
+      sur le collègue IA, l'outil, l'effet, la portée et le compte, et les lignes se rapprochent des
+      demandes par l'appel, ou par la personne, le collègue IA, l'outil, la portée, la décision et
+      l'heure. Ses comptes ne changent pas ;
+    - **le rejeu des consignes du relecteur** (`reviewer-guidance.ts`) nomme de même chaque demande
+      par son sujet masqué. Le relecteur rejoué lit l'action entière gardée avec la demande, comme la
+      porte la lui a donnée (`reviewAction`) : sa réponse ne change pas. Ce banc ne rejoue que les
+      demandes de l'administrateur qui le lance (#646) ;
+    - **« Ce qui se passerait »** (`what-if.ts`, `computer/policy-dry-run.ts`) rejoue les règles de
+      l'ordinateur sur les lignes `computer.*`, qu'il lit masquées depuis #794 : de même le nom d'un
+      élément ou le chemin d'un fichier qui portait un secret. Une règle sur ce qui suit le secret ne
+      s'y rejoue pas pareil (les contreparties de #794, plus haut).
+
+    Les empreintes d'une demande restent calculées sur l'action entière : `actionDigest`
+    (`approvalAction`, `approvals/types.ts`), qui vérifie que l'action lancée est celle que la
+    personne a autorisée (`consume`), et l'empreinte des actions équivalentes (`equivalenceOf`,
+    `approvals/service.ts`), qui retrouve une demande déjà en attente ou déjà refusée dans la
+    conversation. Calculée sur la page masquée, la première aurait laissé un accord donné pour un
+    jeton servir à l'action portant un autre jeton, et la seconde aurait pris pour la même action
+    deux actions dont seul le secret diffère. Ce sont des empreintes SHA-256 de toute l'action
+    (personne, collègue IA, outil, portée, cible, arguments), gardées dans la demande
+    (`approval_requests`), jamais au registre. La demande elle-même garde l'action entière, qu'il
+    faut pour la lancer une fois autorisée ; la carte et l'écran Activité la montrent masquée.
+
+    Les lignes écrites avant #803 ne sont pas réécrites : le registre est en ajout seul. Elles
+    gardent en base la page, le fichier ou la commande en clair, et le lecteur du registre les rend
+    telles quelles, à l'écran, à l'API et à l'export CSV ; de même les lignes `computer.*` écrites
+    avant #794. Voir « Reste ouvert ».
   - **Reste ouvert.**
+    - Les lignes `approval.*` et `computer.*` écrites avant #803 (avant #794 pour la page et la
+      commande des lignes `computer.*`) gardent un secret de la page, de la commande, du fichier, du
+      dossier ou du nom de l'élément, et le lecteur du registre les rend telles quelles. Les masquer
+      à la lecture, comme le lecteur retire depuis #587 et #620 la raison du relecteur des lignes
+      d'avant, le fermerait sans réécrire le registre ; c'est une décision à part.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       et comme une carte ordinaire : coupé au-delà de 2 000 caractères.

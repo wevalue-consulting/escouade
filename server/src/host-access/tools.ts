@@ -85,7 +85,12 @@ type HostAudit = {
   botId: string;
   operation: string;
   grantId?: string;
-  /** The folder by the name Settings > Computer shows, never only the grant's id. */
+  /**
+   * The folder by the name Settings > Computer shows, never only the grant's id.
+   *
+   * Escouade (#803) : sauf ce que sa carte masquerait, masqué de même, comme le fichier et la
+   * commande.
+   */
   folder?: string;
   /** The file, relative to the folder granted. Never its contents. */
   file?: string;
@@ -228,12 +233,19 @@ export function hostAccessTools(options: {
     botId,
     operation,
     ...(grantId ? { grantId } : {}),
+    /*
+     * Escouade (#803) : le dossier et le fichier, comme la commande depuis #800, tels que la carte
+     * les montre (`displayName`, `relativePath` dans sa cible), secret masqué. Les lignes
+     * `approval.*` de la même action les masquent de même (`targetSubject`).
+     */
     ...(() => {
       const folder = grants.find((grant) => grant.id === grantId)?.displayName;
-      return folder ? { folder } : {};
+      return folder ? { folder: maskSecretsInText(folder) } : {};
     })(),
     // The folder itself is no file to name.
-    ...(target.file && target.file !== "." ? { file: target.file } : {}),
+    ...(target.file && target.file !== "."
+      ? { file: maskSecretsInText(target.file) }
+      : {}),
     ...(target.command ? { command: maskSecretsInText(target.command) } : {}),
   });
 

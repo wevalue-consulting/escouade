@@ -1613,6 +1613,25 @@ résumé et les outils, pas les consignes. L'administrateur ne la pose sur aucun
 peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les siens. Voir le
 [guide du RSSI](rssi.md#cloisonnement-entre-services).
 
+**Disponible.** Ce que la carte de validation masque, le registre ne le garde pas non plus (#794,
+#800, #803). Une valeur qui ressemble à un mot de passe, une clé ou un jeton (`?token=…`,
+`api_key=…`, `Bearer …`) y est remplacée par `[private value]`, dans toutes les lignes d'une même
+action :
+
+- les lignes de la porte des validations (`approval.evaluated`, `approval.person_decided`), pour la
+  page, le fichier, la commande et le dossier qu'elles nomment ;
+- les lignes de l'ordinateur du collègue IA (`computer.*`), pour la page, la commande, le nom de
+  l'élément et le chemin du fichier ;
+- les lignes d'un dossier de l'ordinateur de l'agent, pour le dossier, le fichier et la commande.
+
+Un clic sur une page dont l'adresse porte un jeton se lit donc
+`https://intranet.exemple.fr/rapports?token=[private value]` dans chacune de ses lignes, à l'écran,
+à l'API et à l'export CSV. Le masque prend tout ce qui suit le nom du secret jusqu'à un espace ou un
+`;` : la ligne perd aussi les paramètres d'après (`&page=2`). L'essai d'une règle d'équipe et le
+banc des consignes de la relecture automatique nomment l'action de même, et décident comme avant.
+Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en clair,
+et le registre les rend telles quelles.
+
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
 validation, ou du propriétaire au partage de sa conversation privée (#399). Une question posée par un

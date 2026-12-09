@@ -1964,6 +1964,28 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   personne garde la raison du relecteur (puce suivante). Les lignes écrites avant #620 la gardent
   en base. Le lecteur du registre la retire pour l'API, l'export CSV et l'écran, par la même
   règle, et la ligne dit ce qu'elle a perdu (`withheld`).
+- **Les secrets que la carte masque** (#794, #800, #803). La carte de validation remplace par
+  `[private value]` une valeur qui ressemble à un mot de passe, une clé ou un jeton
+  (`password=…`, `token: …`, `api_key=…`, `Bearer …`). Aucune ligne d'une action ne la garde en
+  clair : ni les lignes de la porte (`approval.evaluated`, `approval.person_decided` : page,
+  fichier, commande, dossier), ni celles de l'ordinateur du collègue IA (`computer.*` : page,
+  commande, nom de l'élément, chemin du fichier), ni celles d'un dossier de l'ordinateur de l'agent
+  (dossier, fichier, commande). Cela vaut pour l'écran, l'API, l'export CSV et les rejeux des
+  règles et des consignes, qui nomment l'action par ces mêmes champs. Seule la ligne change : la
+  politique, la porte et l'ordinateur reçoivent la valeur entière.
+  - La demande de validation (`approval_requests`) garde l'action entière, qu'il faut pour la
+    lancer une fois autorisée, avec deux empreintes SHA-256 calculées sur elle : celle qui vérifie
+    que l'action lancée est celle que la personne a autorisée, et celle qui retrouve une action
+    équivalente dans la conversation. Calculées sur le texte masqué, un accord donné pour un jeton
+    servirait à l'action portant un autre jeton. Elles ne vont jamais au registre.
+  - Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en
+    base, et le lecteur du registre les rend telles quelles. Les masquer à la lecture, comme la
+    raison du relecteur depuis #587, reste à décider.
+
+  Vérifié par `server/tests/registre-validations-secret.test.ts` et
+  `server/tests/registre-validations-secret.integration.test.ts` (un clic autorisé puis refusé sur
+  une page dont l'adresse porte un jeton, devant la vraie porte et le vrai registre : aucune ligne,
+  ni l'export CSV, ni l'essai d'une règle ne garde le jeton).
 - **Le banc des consignes de la relecture automatique** (#621, #646). Il n'écrit rien au registre,
   et ne rejoue donc jamais les demandes des autres. **Sur les décisions récentes**
   (**Administration → Validations → Consignes de la relecture automatique**) rejoue le relecteur,

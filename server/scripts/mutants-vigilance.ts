@@ -45,7 +45,11 @@
  * suivants) ; enfin, un envoi programmé par un clic, et l'heure choisie dans le dialogue ou le menu
  * qui ne fait que le programmer, nommé par l'ordinateur et jamais montré au collègue IA, Entrée dans
  * une zone de message dont le nom contient « search », « Valider et envoyer » et « Invité » (#801,
- * mutants 232 et suivants).
+ * mutants 232 et suivants) ; enfin, les lignes `approval.*` qui nomment la page, le fichier, la
+ * commande et le dossier d'une action tels que sa carte les montre, secret masqué, comme le nom de
+ * l'élément et le chemin des lignes `computer.*`, le dossier et le fichier des lignes de l'ordinateur
+ * de la personne, et les empreintes d'une demande qui restent sur l'action entière (#803, mutants
+ * 269 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -104,6 +108,9 @@ const HOST_COMMAND_SUITE =
   "server/tests/ordinateur-personne-commande-secret.test.ts";
 const HOST_COMMAND_DB_SUITE =
   "server/tests/ordinateur-personne-commande-secret.integration.test.ts";
+const REGISTRE_SUITE = "server/tests/registre-validations-secret.test.ts";
+const REGISTRE_DB_SUITE =
+  "server/tests/registre-validations-secret.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -120,6 +127,7 @@ const NEEDS_DATABASE = new Set([
   CONSEQUENTIAL_SUITE,
   ADDRESS_COMMAND_DB_SUITE,
   HOST_COMMAND_DB_SUITE,
+  REGISTRE_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -2335,6 +2343,63 @@ const MUTANTS: MutantDeVigilance[] = [
     from: 'const CONTAINER_ROLES = new Set(["dialog", "alertdialog", "menu"]);\n',
     to: 'const CONTAINER_ROLES = new Set(["dialog", "menu"]);\n',
     suites: [SNAPSHOT_SUITE],
+  },
+  // Le sujet d'une action au registre, tel que sa carte le montre (#803, suite de #794).
+  {
+    name: "les lignes approval.* gardent la page, le fichier, la commande et le dossier en clair, secret compris",
+    group: "refus",
+    file: TYPES,
+    from: "      maskSecretsInText(text),\n",
+    to: "      text,\n",
+    suites: [REGISTRE_SUITE, REGISTRE_DB_SUITE],
+  },
+  {
+    name: "seule la page est masquée dans les lignes approval.* : le fichier, la commande et le dossier gardent le secret",
+    group: "refus",
+    file: TYPES,
+    from: "      maskSecretsInText(text),\n",
+    to: '      field === "page" ? maskSecretsInText(text) : text,\n',
+    suites: [REGISTRE_SUITE],
+  },
+  {
+    name: "la ligne computer.* garde le nom de l'élément en clair, secret compris",
+    group: "refus",
+    file: GATEWAY,
+    from: "        name: maskSecretsInText(element.name),\n",
+    to: "        name: element.name,\n",
+    suites: [REGISTRE_SUITE],
+  },
+  {
+    name: "la ligne computer.* garde le chemin du fichier en clair, secret compris",
+    group: "refus",
+    file: GATEWAY,
+    from: "      filePath: filePath && maskSecretsInText(filePath),\n",
+    to: "      filePath,\n",
+    suites: [REGISTRE_SUITE],
+  },
+  {
+    name: "la ligne de l'ordinateur de la personne garde le nom du dossier en clair, secret compris",
+    group: "refus",
+    file: HOST_TOOLS,
+    from: "      return folder ? { folder: maskSecretsInText(folder) } : {};\n",
+    to: "      return folder ? { folder } : {};\n",
+    suites: [REGISTRE_SUITE],
+  },
+  {
+    name: "la ligne de l'ordinateur de la personne garde le chemin du fichier en clair, secret compris",
+    group: "refus",
+    file: HOST_TOOLS,
+    from: "      ? { file: maskSecretsInText(target.file) }\n",
+    to: "      ? { file: target.file }\n",
+    suites: [REGISTRE_SUITE],
+  },
+  {
+    name: "l'empreinte d'une demande se calcule sur le sujet masqué : un accord donné pour un jeton sert à un autre",
+    group: "refus",
+    file: TYPES,
+    from: "        target: candidate.target,\n",
+    to: "        target: targetSubject(candidate.target),\n",
+    suites: [REGISTRE_SUITE],
   },
 ];
 

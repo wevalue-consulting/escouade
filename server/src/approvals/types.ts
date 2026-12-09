@@ -642,16 +642,29 @@ export function relayedRefusal(
 ): PersonError {
   return known.find((body) => body.error === message) ?? failedRequest(message);
 }
-/**
- * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
- * names a tool and a folder, and nobody can tell which of the actions beside it it was about.
- */
-export function targetSubject(target: unknown): {
+/** What an action's approval rows name it by: the file, the page, the command, the folder. */
+export type TargetSubject = {
   file?: string;
   page?: string;
   command?: string;
   folder?: string;
-} {
+};
+/**
+ * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
+ * names a tool and a folder, and nobody can tell which of the actions beside it it was about.
+ *
+ * Escouade (#803, suite de #794) : chaque champ tel qu'une carte de validation le montrerait, secret
+ * masqué (`maskSecretsInText`, `[private value]`), comme la carte masque toute la cible
+ * (`approvalPreview(action.target)`, `publicApproval` dans service.ts). Sans cela, la ligne
+ * `approval.evaluated` ou `approval.person_decided` d'un clic sur une page dont l'adresse porte un
+ * jeton (`?token=…`) le gardait en clair, lisible par tout administrateur au registre et dans ses
+ * exports, quand la ligne `computer.*` de la même action le masquait depuis #794. Sans secret, le
+ * texte est le même. Les écrans qui rejouent les règles ou les consignes du relecteur nomment
+ * l'action par ce même sujet, masqué de même ; ce qu'ils décident ne le lit pas (voir
+ * `rule-backtest.ts` et `reviewer-guidance.ts`). Les empreintes d'une demande (`actionDigest`,
+ * `equivalenceOf`) restent calculées sur l'action entière : voir `approvalAction`.
+ */
+export function targetSubject(target: unknown): TargetSubject {
   if (!target || typeof target !== "object") return {};
   const { filePath, pageUrl, grantId, displayName, relativePath, command } =
     target as {
@@ -668,7 +681,7 @@ export function targetSubject(target: unknown): {
    * read "Save a file  host-grant-15407-1794112361547002000".
    */
   const folder = typeof grantId === "string";
-  return {
+  const subject: Record<string, string> = {
     ...(typeof filePath === "string" && filePath ? { file: filePath } : {}),
     ...(folder &&
     typeof relativePath === "string" &&
@@ -682,6 +695,13 @@ export function targetSubject(target: unknown): {
       ? { folder: displayName }
       : {}),
   };
+  // Escouade (#803) : tout champ, et tout champ ajouté plus tard, masqué comme sur la carte.
+  return Object.fromEntries(
+    Object.entries(subject).map(([field, text]) => [
+      field,
+      maskSecretsInText(text),
+    ]),
+  ) as TargetSubject;
 }
 export function parseApprovalResult(value: unknown): {
   content: string;
@@ -769,6 +789,13 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
     ].every((value) => typeof value === "string" && value.trim())
   )
     throw new ApprovalRefusedError("The action identity is incomplete.");
+  /*
+   * Escouade (#803) : sur l'action entière, jamais sur le texte masqué que gardent le registre et la
+   * carte. Cette empreinte vérifie que l'action lancée est celle que la personne a autorisée
+   * (`consume`) : calculée sur `?token=[private value]`, un accord donné pour un jeton aurait servi à
+   * l'action portant un autre jeton. Elle reste dans la demande (`approval_requests`), jamais au
+   * registre. De même pour l'empreinte des actions équivalentes (`equivalenceOf`, service.ts).
+   */
   const actionDigest = createHash("sha256")
     .update(
       canonical({
