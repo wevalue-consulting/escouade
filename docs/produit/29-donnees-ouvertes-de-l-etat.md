@@ -171,7 +171,8 @@ Non-objectifs :
   (`/api/1/datasets/licenses/`). La Licence Ouverte demande de mentionner au moins le producteur et la
   date de la dernière mise à jour, un lien suffisant, sans laisser croire à un aval officiel.
 - **Le serveur MCP officiel** : `github.com/datagouv/datagouv-mcp`, sous licence MIT, en Python,
-  publié en versions depuis la v1.0.0 du 4 septembre 2026 (v1.0.3 le 16 novembre 2026) ; une instance
+  publié en versions (des v0.2 au printemps 2026, la v1.0.0 le 4 septembre, la v1.0.3 le 16 novembre
+  2026) ; une instance
   hébergée par l'équipe de data.gouv.fr à `https://mcp.data.gouv.fr/mcp`, sans authentification, en
   Streamable HTTP seulement. Son annonce du 25 février 2026, antérieure à la v1.0, le disait
   « expérimental ». Dix outils en lecture : `search_datasets`,
@@ -193,8 +194,9 @@ Une application intégrée en lecture seule, sur le modèle de SearXNG et de la 
 `auth: none`, `writeTools` vide, tous ses outils dans `readTools`.
 
 - **Ouverture.** Elle n'est offerte que si `donnees-ouvertes` figure dans `OPENBOT_PUBLIC_SOURCES`,
-  la variable de la spec 25 (spec 25, l. 272-282). La première des deux specs livrée crée la
-  variable ; l'autre l'étend. `catalogueOffered` la nomme explicitement, pour ne pas tomber dans le
+  la variable que la spec 25 propose aussi (spec 25, l. 272-282). L'issue 0 de cette spec la crée
+  (§7) ; la spec 25 l'étend avec `legifrance`. Le même nom, `donnees-ouvertes`, ouvre l'entrée du §7
+  et l'application : un seul interrupteur pour les données ouvertes, quelle que soit la voie. `catalogueOffered` la nomme explicitement, pour ne pas tomber dans le
   défaut ouvert de `catalogue.ts:1421`, et un test tient qu'elle est fermée sans la variable.
 - **Hôtes.** Les adresses sont écrites dans le code : `www.data.gouv.fr` et
   `tabular-api.data.gouv.fr` pour la partie 1 ; les hôtes des API ouvertes pour la partie 2 (§5). Pas
@@ -216,10 +218,11 @@ Une application intégrée en lecture seule, sur le modèle de SearXNG et de la 
 Quatre outils :
 
 - `search_datasets` : `query` (obligatoire), `organization`, `tag`, `format`, `geozone`,
-  `public_producers_only` (vrai par défaut : les producteurs badgés « service public »
-  (`public-service`) ou « collectivité territoriale » (`local-authority`) d'abord ; le collègue IA le
-  met à faux pour chercher dans tout le catalogue, qui reste lisible en entier),
-  `sort` (pertinence, `last_update`, `reuses`), `page`. Rend au plus 10 jeux par page, chacun avec son
+  `producers` (un filtre, pas un classement : `public-service`, les producteurs badgés « service
+  public », par défaut ; `local-authority`, les collectivités territoriales ; `all`, tout le
+  catalogue, qui reste lisible en entier). Une seule valeur par recherche : l'API de data.gouv.fr ne
+  prend qu'un badge à la fois (`organization_badge`), et une recherche ne fusionne jamais deux
+  réponses, ce qui fausserait les pages et le total. `sort` (pertinence, `last_update`, `reuses`), `page`. Rend au plus 10 jeux par page, chacun avec son
   identifiant, son titre, son producteur, sa licence, sa dernière mise à jour, le nombre et les
   formats de ses ressources, et son lien. Le total trouvé est dit.
 - `get_dataset` : `dataset` (identifiant ou slug). Rend la fiche : description coupée à 2 000
@@ -244,10 +247,11 @@ Quatre outils :
   de l'API tabulaire (`/profile/`). Le collègue IA s'en sert avant de filtrer.
 - `count_table` : compter ou sommer par groupe (`group_by`, `count`, `sum`, `avg`, `min`, `max`).
   Quand data.gouv.fr a activé les agrégations sur la ressource, l'outil les lui demande. Sinon, le
-  serveur d'Escouade lit les pages lui-même et calcule, jusqu'à 10 000 lignes (200 pages) ; au-delà,
-  il le dit et propose un filtre. Ce calcul a son propre débit, 2 appels par seconde, pris sur les 10
-  de l'instance : il dure jusqu'à 100 s, le dit au collègue IA dès le départ, et ne prive pas les
-  autres appels. Question 5.
+  serveur d'Escouade lit les pages lui-même et calcule, jusqu'à 5 000 lignes (100 pages) ; au-delà,
+  il le dit et propose un filtre. Ces calculs ont leur propre débit, 2 appels par seconde pour tous
+  les calculs de l'instance à la fois, pris sur les 10 de l'instance, pour ne pas priver les autres
+  appels ; un calcul s'arrête à 50 s, sous la borne de 60 s d'un appel d'outil, et dit où il s'est
+  arrêté. Question 5.
 - Une ressource que l'API tabulaire ne couvre pas (trop grande, PDF, JSON, ZIP) : l'outil le dit et
   donne le lien. La lecture de ces fichiers est l'issue 4 (« Découpage en issues »).
 
@@ -296,8 +300,9 @@ réponse :
 
 ### 6. Ouvrir, accorder, voir
 
-- **L'exploitant** ouvre la source : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`. Fermée dans le code
-  (règle du fork, spec 08) ; ouverte dans `.env.souverain.example`, avec une ligne qui dit ce qui sort
+- **L'exploitant** ouvre la source : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`, qui ouvre l'entrée du
+  §7 puis l'application. Fermée dans le code (règle du fork, spec 08) ; ouverte dans
+  `.env.souverain.example`, avec une ligne qui dit ce qui sort
   et vers qui ; ouverte sur la première instance (dépôt privé de l'instance). Un seul interrupteur
   ouvre tout le catalogue : décision de Yacine.
 - **L'administrateur** ajoute l'application dans Administration > Applications. La spec propose
@@ -329,8 +334,9 @@ modèle des recherches web à hôte fixe (Parallel, Exa : `catalogue.ts:669-700`
 
 - `key: "datagouv-mcp"`, `host: "https://mcp.data.gouv.fr"`, `path: "/mcp"`, `auth: none`,
   `writeTools` vide, et ses dix outils nommés dans `readTools` après relecture de leur code à la
-  v1.0.3 ;
-- offerte seulement si `datagouv-mcp` figure dans `OPENBOT_PUBLIC_SOURCES`, nommée dans
+  v1.0.3. L'instance hébergée suit les versions de son équipe, pas cette relecture : un outil qu'elle
+  ajouterait compterait comme une écriture, jusqu'à une nouvelle relecture ;
+- offerte seulement si `donnees-ouvertes` figure dans `OPENBOT_PUBLIC_SOURCES`, qu'elle crée, nommée dans
   `catalogueOffered`, fermée sans la variable, un test pour chaque ;
 - sa ligne au guide du RSSI : les mots de recherche et les identifiants partent vers le serveur de
   l'équipe de data.gouv.fr, qui appelle lui-même l'API. La spec 25 écarte un serveur MCP public
@@ -354,8 +360,8 @@ s'ajoute à elle pour ce qui lui manque (question 8).
   centaines de gigaoctets, des mises à jour quotidiennes : hors de portée d'une instance. Une copie
   de quelques jeux de référence (communes, établissements) reste possible plus tard, sur le modèle de
   la copie locale de Légifrance (spec 25, §7), si un client ferme toute sortie.
-- **Le serveur MCP officiel comme seule voie du produit.** Il est publié en versions depuis
-  septembre 2026 et tenu par l'équipe de data.gouv.fr ; c'est la voie la plus rapide, et le §7 la
+- **Le serveur MCP officiel comme seule voie du produit.** Il est publié en versions, en v1 depuis
+  septembre 2026, et tenu par l'équipe de data.gouv.fr ; c'est la voie la plus rapide, et le §7 la
   prend. Il ne suffit pas seul : il ne rend pas la partie structurée qui pose la mention du §4,
   n'appelle pas les API, n'a pas nos bornes ; hébergé, il ajoute un intermédiaire, et auto-hébergé,
   un service Python de plus à faire tourner et suivre dans chaque déploiement. Ses outils ont guidé
@@ -373,7 +379,7 @@ s'ajoute à elle pour ce qui lui manque (question 8).
 
 | Risque | Mesure |
 |---|---|
-| Une fiche ou une cellule contient des consignes pour le modèle (injection). | Tout résultat est marqué comme contenu extérieur (`markUntrusted`) ; l'application ne fait que lire ; toute écriture ailleurs passe par une carte de validation ; `public_producers_only` vrai par défaut dans la recherche. |
+| Une fiche ou une cellule contient des consignes pour le modèle (injection). | Tout résultat est marqué comme contenu extérieur (`markUntrusted`) ; l'application ne fait que lire ; toute écriture ailleurs passe par une carte de validation ; la recherche filtre par défaut sur les producteurs « service public ». |
 | Les mots de recherche révèlent un dossier (un nom, une adresse). | La ligne du guide du RSSI le dit ; la compétence demande de chercher des catégories, pas des personnes ; l'exploitant peut ne pas ouvrir la source ; le registre ne garde pas les mots. |
 | Une API du catalogue pointe vers un hôte hostile. | Seules les API `open` de producteurs « service public » ou « collectivité territoriale », nom résolu et adresse publique vérifiée, https, GET, `path` borné, aucune redirection vers un autre hôte. |
 | data.gouv.fr limite ou refuse nos appels. | 10 appels par seconde au plus pour l'instance, délai de 15 s, 429 dit au modèle sans réessai. |
@@ -397,9 +403,10 @@ s'ajoute à elle pour ce qui lui manque (question 8).
    « collectivité territoriale ». Ou toutes les
    `open` ? Ou une liste tenue dans le code (une douzaine d'API utiles) ?
 5. **Les comptes et sommes** quand data.gouv.fr n'a pas activé les agrégations : calculés par
-   Escouade jusqu'à 10 000 lignes (proposé), ou refusés ?
+   Escouade jusqu'à 5 000 lignes (proposé), ou refusés ?
 6. **L'ordre avec la spec 25.** La variable `OPENBOT_PUBLIC_SOURCES` et la mention « Lu à la
-   source » sont communes. Proposé : la première livrée les pose.
+   source » sont communes. L'issue 0 crée la variable ; la mention est posée par la première des deux
+   specs qui la livre.
 7. **Les clés gratuites** (Sirene, Météo-France) : une variable par API, ou une liste
    `DONNEES_OUVERTES_CLES` ? À trancher dans l'issue 5.
 8. **L'application, ou l'entrée du §7 complétée ?** Une fois l'entrée du §7 en service, l'issue 1
@@ -417,8 +424,8 @@ s'ajoute à elle pour ce qui lui manque (question 8).
 - Chaque résultat porte sa référence (titre, producteur, licence, date, lien), tirée de la fiche ;
   un test compare la référence à la fiche enregistrée.
 - Aucun appel ne part vers un autre hôte que ceux écrits dans le code (partie 1) ou qu'une API
-  `open` de producteur public (partie 2) : un test par refus (hôte privé, redirection,
-  `path` qui sort, API restreinte).
+  `open` de producteur public (partie 2) : un test par refus (hôte privé, nom public qui se résout en
+  adresse privée, redirection, `path` qui sort, API restreinte).
 - Les bornes tiennent : 10 jeux ou 50 lignes par page, 2 Mo lus, 15 s, 10 appels par seconde.
 - Le registre inscrit chaque appel sans les mots de recherche.
 - Le guide des agents dit ce que le collègue IA sait faire ; le guide des administrateurs dit comment
