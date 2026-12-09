@@ -186,6 +186,96 @@ fois par défaut (#177). Trois règles valent pour elle :
     dans « Message #search-team » n'est pas un envoi. Contreparties, une carte de plus : « Votre
     réponse » d'un formulaire, où Entrée n'envoie pas toujours, et « Transférer » ou « Répondre »
     d'une messagerie qui ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais.
+  - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
+    commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
+    porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
+    envoie ce qu'on lui donne (`curl -H "Authorization: Bearer …"`). Quand une règle demandait, leur
+    carte masquait le secret, et « Autoriser une fois » le faisait partir en clair. Elles sont donc
+    refusées avant la porte comme une frappe, quelle que soit la règle, sous le même code, et rien
+    n'atteint l'ordinateur. Une navigation est jugée sur son adresse où qu'elle soit : l'appel du
+    modèle la porte, mais un lien suivi (`computer_click` sur un lien vers une autre page, ouvert
+    comme une navigation) la tient de la page, et sa carte la montrait masquée dans sa cible. Le
+    collègue IA lit la même raison qu'à la frappe (`SECRET_HIDDEN_ON_CARD`), qui lui dit de retirer
+    la valeur ou de laisser la personne faire elle-même. La ligne `computer.action_refused` garde
+    l'adresse (`page`) et la commande telles que la carte les aurait montrées, le secret remplacé
+    par `[private value]` (`maskSecretsInText`, `subjectOf` dans `govern`). Cela vaut pour toute
+    ligne d'une action de l'ordinateur, celle d'une règle de l'ordinateur qui refuse d'abord
+    comprise : sans secret, le texte est le même, et la ligne d'une commande lancée la garde en
+    entier.
+
+    Ce que la personne voit dans la conversation dépend du chemin de l'action. Le refus répond 403
+    par les routes directes de l'ordinateur (`/navigate`, `/exec`, `/click`), mais 400 par la route
+    des validations (`/api/approvals/computer/:botId`), et le navigateur ne lit un refus qu'à 403
+    (`failedComputerCall`, `app/src/lib/computers/call.ts`) : à 400, il lit un échec. La réponse du
+    collègue IA suit dans tous les cas.
+    - **Une navigation, d'ordinaire** : le navigateur l'envoie par la route directe, conversation
+      jointe. La ligne dit « Bloqué : Ouvrir », suivie du site seul (`NavigationStep`).
+    - **Une navigation qui repasse par la route des validations** : après un contenu tiers lu
+      (`directNavigationNeedsConversation`), ou dans une conversation qui demande avant chaque
+      étape. La ligne dit « A ouvert, sans succès », suivie du site seul.
+    - **Une commande, dans une conversation** : elle passe toujours par la route des validations
+      (`writes`, `app/src/lib/copilot/approval-tools.tsx`). Le bloc de la commande est marqué
+      « Non exécuté » (`TerminalBlock`, `commandStatus`), et dit la phrase de `outcomeForPerson` :
+      « Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à
+      une clé. Rien n'a été envoyé. »
+    - **Un lien suivi, dans une conversation** : c'est un `computer_click`, qui passe lui aussi par
+      la route des validations. La ligne dit « A cliqué, sans succès », suivie de la référence de
+      l'élément, sans la raison.
+    - **Sans conversation**, par les routes directes : le bloc de la commande est marqué
+      « Bloqué », avec la même phrase ; un lien suivi donne « Bloqué : Cliquer » et la phrase.
+    - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
+      comme une erreur. La ligne dit « sans succès », le bloc « Non exécuté », sans la phrase.
+
+    Contreparties, qui sont celles du repérage d'un secret (#483) :
+    - une adresse dont un paramètre a la forme d'un secret sans en être un est refusée aussi :
+      `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et de
+      SharePoint, `token=…` d'un lien de désinscription, `X-Amz-Security-Token=…` d'un lien S3
+      pré-signé, ou un nom d'hôte qui finit par `token` suivi d'un port (`http://vault-token:8200/`,
+      lu comme `token:8200`). Un lien suivi l'est de même, alors que c'est la page qui a mis le
+      jeton dans le lien ;
+    - une commande qui nomme un secret sans le porter aussi : une variable après `Bearer`
+      (`curl -H "Authorization: Bearer $API_TOKEN" …`), la recherche d'un motif
+      (`grep -rn "password=" config/`, `grep -r "token:" .`), ou l'écriture d'une clé dans un
+      fichier (`echo "API_KEY=…" > .env`). Le collègue IA peut ouvrir l'adresse sans ce paramètre,
+      chercher un motif sans `=` ni `:`, ou laisser la personne le faire ;
+    - une commande qui écrit du code nommant une variable de secret, le cas qui coûte le plus à un
+      collègue IA qui code : un fichier écrit par un heredoc (`cat > app.py <<'EOF'` …
+      `password = getpass.getpass()`), `const token = req.query.token;`, un type
+      `password: string`, `DB_PASSWORD: ${DB_PASSWORD}` dans un fichier compose, ou
+      `python3 -c "…; token = os.environ['TOKEN']"`. Avant #794, ces commandes tournaient, ou
+      ouvraient leur carte. Le collègue IA peut écrire ce fichier par `computer_write_file`, qui
+      n'est pas refusé (plus bas), puis lancer la commande qui le lit (`python3 app.py`). La
+      réponse qu'il reçoit ne le lui dit pas : c'est celle de #721 (`SECRET_HIDDEN_ON_CARD`), qui
+      lui dit de retirer la valeur ou de laisser la personne faire ;
+    - le masque prend ce qui suit le secret. Après `password=`, `token:` et les autres noms, il
+      prend tout jusqu'à un espace ou un `;` : dans une adresse, les paramètres d'après
+      (`?token=abc&page=2` devient `?token=[private value]`), et pour `vault-token:8200/…`, le port
+      et le chemin. Après `Bearer`, il prend tout jusqu'au prochain espace seulement, `;` et
+      guillemet fermant compris : `-H "Authorization: Bearer abc" https://…` devient
+      `-H "Authorization: Bearer [private value] https://…`. La ligne du registre perd ce que le
+      masque a pris, et un rejeu des règles sur l'historique (« Ce qui se passerait », l'essai
+      d'une règle) lit cette adresse ou cette commande masquée : une règle sur ces paramètres-là ne
+      s'y rejoue pas pareil.
+
+    Les autres outils de l'ordinateur, regardés pour #794 :
+    - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
+      l'ordinateur du déploiement, et la ligne du registre n'en garde que le chemin. Ce qui le ferait
+      sortir est une autre action, jugée sur sa propre carte : une commande (refusée si elle porte
+      elle-même un secret) ou un téléchargement, qui ne va qu'à la personne.
+    - `computer_key` et `computer_click` : ils ne portent pas de texte (une touche est un nom de
+      touche, que le poste refuse s'il n'en est pas un). Le refus d'un envoi reconnu dont l'appel
+      cache un secret reste celui de #482.
+    - `computer_read_file`, `computer_list_files`, `computer_download_file`, `computer_scroll`,
+      `computer_read`, `computer_snapshot`, `computer_screenshot` : rien ne sort vers un tiers. Le
+      téléchargement va au navigateur de la personne.
+    - Les demandes d'aide, de secret et de connexion (`computer_request_help`,
+      `computer_request_secret`, `computer_request_sign_in`) ne passent pas par cette porte : le
+      secret y vient de la personne, jamais du collègue IA, qui ne le voit pas.
+
+    Reste ouvert, pour ces outils : une commande qui envoie un fichier de l'espace de travail
+    (`curl -T rapport.txt …`) envoie son contenu sans que sa carte le montre, secret ou non, comme
+    un fichier que le collègue IA a téléchargé. Sa carte montre le nom du fichier et la
+    destination.
   - **Reste ouvert.**
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,

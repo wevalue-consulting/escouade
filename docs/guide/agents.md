@@ -857,6 +857,40 @@ Par une application comme par l'ordinateur, un texte ordinaire qui a la forme d'
 refusé aussi, par exemple « Le secret : on part vendredi » ou « Mon token : demain » : demandez au
 collègue IA de le reformuler.
 
+De même pour une adresse que le collègue IA ouvre et pour une commande qu'il lance sur son
+ordinateur. Une adresse qui porte un tel secret (`https://…?token=…`, `api_key=…`) le donnerait au
+site dès l'ouverture de la page, et une commande comme `curl -H "Authorization: Bearer …"`
+l'enverrait là où elle va. L'une et l'autre sont refusées d'avance, sans carte et quelles que soient
+vos règles, même quand le collègue IA ouvre l'adresse en cliquant sur un lien. Rien n'est ouvert ni
+lancé. Le collègue IA vous dit pourquoi dans sa réponse : il peut ouvrir l'adresse sans ce
+paramètre, ou vous laisser ouvrir le lien ou lancer la commande vous-même. Dans la conversation,
+juste avant sa réponse, la ligne de l'action dépend du chemin qu'elle a pris :
+
+- une adresse ouverte : d'ordinaire **Bloqué : Ouvrir**, suivie du site seul ; après une page d'un
+  tiers, ou dans une conversation qui vous demande avant chaque étape, **A ouvert, sans succès**,
+  suivie du site seul ;
+- une commande : son bloc, marqué **Non exécuté**, qui dit « Refusé sans carte de validation : elle
+  aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé. » ;
+- un lien sur lequel il clique : **A cliqué, sans succès**, sans la raison ;
+- hors d'une conversation, quand le navigateur n'en a aucune à joindre : **Bloqué : Cliquer**, ou le
+  bloc de la commande marqué **Bloqué**, avec la même phrase ;
+- dans une tâche qui tourne sans Escouade ouvert : **sans succès** ou **Non exécuté**, sans la
+  phrase.
+
+Ces mots, « sans succès » et « Non exécuté », sont ceux d'un échec : pour une commande ou un lien,
+c'est pourtant ce refus, et la réponse du collègue IA le dit. Le registre garde le refus, avec
+l'adresse ou la commande où le secret est remplacé par `[private value]`, jamais le secret. Une
+adresse ou une commande qui a seulement la forme d'un secret est refusée aussi : le `token=…` d'un
+lien de désinscription, le `$skiptoken=…` d'une page de résultats de Microsoft Graph ou de
+SharePoint, le `X-Amz-Security-Token=…` d'un lien de téléchargement S3, même quand c'est la page
+qui a mis ce jeton dans le lien, `Bearer $API_TOKEN` (une variable, pas un secret), ou une recherche
+comme `grep "password=" …`. De même pour une commande qui écrit du code où une variable porte le nom
+d'un secret : un fichier écrit d'un seul bloc qui contient `password = getpass.getpass()`,
+`const token = req.query.token;` ou `DB_PASSWORD: ${DB_PASSWORD}`. Le collègue IA peut alors écrire
+ce fichier par son outil d'écriture de fichier, qui n'est pas refusé, puis lancer la commande qui le
+lit ; demandez-le-lui s'il ne le fait pas de lui-même. Une adresse ou une commande sans secret passe
+comme avant, sur sa carte si une règle demande.
+
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
 sans demander, si aucune règle plus stricte ne vise ce partage et s'il ne contient aucun secret
