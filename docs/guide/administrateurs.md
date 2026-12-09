@@ -1132,9 +1132,12 @@ Sur un lien, elles l'activent aussi : la carte porte alors la catégorie du lien
 catégorie (un envoi et une suppression pour le lien **Supprimer**), et suit le plus strict de vos
 deux réglages. **Alt+Entrée** sur un lien compte comme un clic (#828). Une touche qui ne dit pas
 sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
-instantané de la page, et l'ordinateur refuse la touche si le focus a bougé depuis. Dans la zone
-de message qui a le focus, **Entrée** demande donc comme un envoi, et la carte nomme la zone (#828).
-Quand Escouade ne sait pas quel élément a
+instantané de la page, ou, juste après une frappe qui nomme son champ, le tient pour ce champ
+(#834). Quand la touche est jugée sur cet élément, l'ordinateur la refuse s'il n'a plus le focus.
+Dans la zone de message qui a le focus, ou juste après une frappe dans cette zone, **Entrée**
+demande donc comme un envoi, et la carte nomme la zone (#828, #834). Escouade ne voit pas le focus
+bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne demande
+rien, la touche part comme avant, sans vérification. Quand Escouade ne sait pas quel élément a
 le focus (un ordinateur d'une version antérieure, par exemple), la touche est jugée comme avant :
 **Ctrl+Entrée** demande comme un envoi, **Entrée** seule non. Les retours à la ligne que le collègue
 IA envoie comme touche (`\n`, `\r`) comptent comme **Entrée**. Le détail est dans
@@ -1349,8 +1352,10 @@ décision (#826). Ainsi `intent == "activate" && element.name == "Supprimer"` ar
 **Supprimer**, une touche qui le cite, et **Entrée** pressée quand il a le focus ; le registre
 nomme alors ce bouton. De même **Ctrl+Entrée**, **Cmd+Entrée** et **Alt+Entrée** sur le lien
 **Supprimer**, qu'elles activent, et une touche d'envoi dans la zone de message qui a le focus
-(#828). La règle ne voit que le focus du dernier instantané de la page : si le collègue IA a
-déplacé le focus depuis, avec Tab par exemple, elle ne voit pas le nouvel élément. Refusée sur
+(#828). La règle ne voit que le focus du dernier instantané de la page, ou le champ d'une frappe
+qui vient de le nommer : `deny: tool.name == "computer_key" && element.name == "Message"` arrête
+aussi **Entrée** sans élément nommé juste après une frappe dans la zone **Message** (#834). Si le collègue IA a déplacé le focus
+autrement, avec Tab par exemple, elle ne voit pas le nouvel élément. Refusée sur
 l'élément qui avait le focus, la touche n'est pas faite, et le collègue IA relit la page avant de
 recommencer. Une règle qui autorise un élément avant `true` n'y change rien : la touche part comme
 avant, sans vérifier le focus. Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une

@@ -23,6 +23,10 @@ import { FOCUS_MOVED } from "../src/focused-key";
  * Entrée ; `Control+\n` et `Meta+\n` font partir le raccourci d'envoi de la page ; Ctrl, Cmd ou
  * Alt+Entrée sur le lien qui a le focus l'activent.
  *
+ * Escouade (#834) : une frappe par ref met le champ tapé au focus, quel que soit l'élément qui l'avait
+ * à l'instantané ; une liste déroulante native se choisit sans le recevoir, sauf avec Entrée. Le
+ * serveur juge donc la touche sans ref qui suit sur le champ tapé, et l'ordinateur la vérifie sur lui.
+ *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/touche-focus-computer.test.ts
  */
 const asked = process.env.OPENBOT_COMPUTER_BROWSER === "1";
@@ -77,6 +81,7 @@ const discussion = (
   <label>Objet <input id="objet" aria-label="Objet"></label>
   <textarea id="message" aria-label="Message"></textarea>
   <a id="lien" href="#supprime">Supprimer</a>
+  <select id="priorite" aria-label="Priorité"><option>Basse</option><option>Haute</option></select>
   <p id="etat">Rien envoyé</p>
   <script>
     const etat = (texte) => { document.getElementById('etat').textContent = texte; };
@@ -453,5 +458,95 @@ describe.skipIf(!asked)(
         expect(await etat()).toContain(`Supprimé par le lien ${tenue}`);
       },
     );
+  },
+);
+
+/** Les éléments que le dernier instantané marque au focus, par leur nom. */
+async function auFocus(): Promise<string[]> {
+  const { json: snap } = await call<Snapshot>("/snapshot", {});
+  return snap.elements.filter((each) => each.focused).map((each) => each.name);
+}
+
+/** L'élément de ce nom dans l'instantané, ou une erreur. */
+function nomme(snap: Snapshot, name: string): Snapshot["elements"][number] {
+  const found = snap.elements.find((each) => each.name === name);
+  if (!found) throw new Error(`${name} is not listed.`);
+  return found;
+}
+
+describe.skipIf(!asked)(
+  "une frappe par ref, puis une touche sans ref (#834)",
+  () => {
+    test.each(["lien", "message"] as const)(
+      "l'instantané marquait « %s » : une frappe dans « Message » ou « Objet » y met le focus, et l'instantané suivant le dit",
+      async (focus) => {
+        for (const name of ["Message", "Objet"]) {
+          const { snap } = await discussionOuverte(focus);
+          const typed = await call("/type", {
+            ref: nomme(snap, name).ref,
+            snapshotId: snap.snapshotId,
+            text: "Bonjour",
+          });
+          expect(typed.status).toBe(200);
+          expect(await auFocus()).toEqual([name]);
+        }
+      },
+    );
+
+    test.each(["Enter", "\n"])(
+      "l'instantané marquait le lien : après une frappe dans « Message », « %j » vérifiée sur la zone tapée envoie",
+      async (key) => {
+        const { snap } = await discussionOuverte("lien");
+        const message = nomme(snap, "Message");
+        expect(
+          (
+            await call("/type", {
+              ref: message.ref,
+              snapshotId: snap.snapshotId,
+              text: "Bonjour",
+            })
+          ).status,
+        ).toBe(200);
+        const pressed = await call("/key", {
+          key,
+          focused: message.ref,
+          snapshotId: snap.snapshotId,
+        });
+        expect(pressed.status).toBe(200);
+        expect(await etat()).toContain("Envoyé par Entrée");
+      },
+    );
+
+    test("une liste déroulante native se choisit sans prendre le focus : la zone « Message » le garde", async () => {
+      const { snap } = await discussionOuverte("message");
+      const typed = await call("/type", {
+        ref: nomme(snap, "Priorité").ref,
+        snapshotId: snap.snapshotId,
+        text: "Haute",
+      });
+      expect(typed.status).toBe(200);
+      const { json: after } = await call<
+        Snapshot & { elements: Array<{ name: string; value?: string }> }
+      >("/snapshot", {});
+      expect(
+        after.elements.filter((each) => each.focused).map((each) => each.name),
+      ).toEqual(["Message"]);
+      expect(
+        after.elements.find((each) => each.name === "Priorité")?.value,
+      ).toBe("Haute");
+    });
+
+    test("avec Entrée, la liste déroulante reçoit le focus", async () => {
+      const { snap } = await discussionOuverte("message");
+      const typed = await call("/type", {
+        ref: nomme(snap, "Priorité").ref,
+        snapshotId: snap.snapshotId,
+        text: "Haute",
+        submit: true,
+      });
+      expect(typed.status).toBe(200);
+      expect(await auFocus()).toEqual(["Priorité"]);
+      expect(await etat()).toContain("Rien envoyé");
+    });
   },
 );

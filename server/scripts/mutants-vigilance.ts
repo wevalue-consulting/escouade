@@ -68,7 +68,10 @@
  * Entrée, seuls ou tenus avec une touche, une touche d'envoi sans ref jugée sur la zone de message
  * qui a le focus, Ctrl, Cmd ou Alt+Entrée sur un lien jugées avec lui, la politique comptée par ce
  * qu'elle décide et le refus d'une touche jugée au focus qui dit de reprendre un instantané (#828,
- * mutants 364 et suivants).
+ * mutants 364 et suivants) ; enfin, après une frappe par ref, le champ tapé noté au focus dans
+ * l'instantané gardé, en mémoire et dans la table, seulement sur l'instantané d'où vient la ref, et
+ * jamais pour une liste déroulante native sans Entrée, un clic ou une touche par ref : la touche sans
+ * ref qui suit se juge sur lui (#834, mutants 382 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -143,6 +146,12 @@ const FOCUSED_KEY_SUITE = "agent-computer/tests/focused-key.test.ts";
 const FOCUS_POLICY_SUITE = "server/tests/touche-focus-politique.test.ts";
 const FOCUS_SEND_SUITE = "server/tests/touche-envoi-focus.test.ts";
 const POLICY_REFUSAL_SUITE = "server/tests/policy-refusal-french.test.ts";
+const TYPED_FOCUS_SUITE = "server/tests/frappe-puis-touche.test.ts";
+const TYPED_FOCUS_DB_SUITE =
+  "server/tests/frappe-puis-touche.integration.test.ts";
+const SNAPSHOT_STORE_SUITE = "server/tests/computer-snapshot-store.test.ts";
+const SNAPSHOT_STORE_DB_SUITE =
+  "server/tests/computer-snapshot-store.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -162,6 +171,8 @@ const NEEDS_DATABASE = new Set([
   REGISTRE_DB_SUITE,
   WHOLE_CARD_DB_SUITE,
   MASQUE_DB_SUITE,
+  TYPED_FOCUS_DB_SUITE,
+  SNAPSHOT_STORE_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -192,6 +203,7 @@ const GUIDANCE = "server/src/approvals/reviewer-guidance.ts";
 const DATA_FUNCTIONS = "server/src/components/functions.ts";
 const FOCUSED_KEY = "agent-computer/src/focused-key.ts";
 const POLICY_REFUSAL = "shared/policy-refusal.ts";
+const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -3316,6 +3328,127 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "  const trimmed = withoutFocusNote(text).text;\n",
     to: "  const trimmed = text.trim();\n",
     suites: [POLICY_REFUSAL_SUITE, FOCUS_SEND_SUITE],
+  },
+  // Après une frappe par ref, le champ tapé noté au focus dans l'instantané gardé (#834).
+  {
+    name: "une frappe par ref ne note plus le focus : Entrée sans ref après une frappe dans « Message » se juge sur « Rechercher », et le message part sans carte",
+    group: "défaut",
+    file: GATEWAY,
+    from: '      toolName === "computer_type" &&\n      element &&\n      stored &&\n',
+    to: "      false &&\n      element &&\n      stored &&\n",
+    suites: [TYPED_FOCUS_SUITE, TYPED_FOCUS_DB_SUITE],
+  },
+  {
+    name: "toute action par ref note le focus : après un clic sur « Gras », Entrée sans ref ne se juge plus sur la zone « Message », où le focus est resté",
+    group: "défaut",
+    file: GATEWAY,
+    from: '      toolName === "computer_type" &&\n      element &&\n      stored &&\n',
+    to: "      element &&\n      stored &&\n",
+    suites: [TYPED_FOCUS_SUITE],
+  },
+  {
+    name: "une liste déroulante native choisie note le focus, qu'elle ne reçoit pas : Entrée sans ref ne se juge plus sur la zone « Message »",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      (!element.options || subject.submit)\n",
+    to: "      true\n",
+    suites: [TYPED_FOCUS_SUITE],
+  },
+  {
+    name: "une liste déroulante choisie avec Entrée ne note plus le focus qu'elle reçoit",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      (!element.options || subject.submit)\n",
+    to: "      !element.options\n",
+    suites: [TYPED_FOCUS_SUITE],
+  },
+  {
+    name: "le focus se note sans l'exécution de l'ordinateur : avec un fournisseur qui la dit, la frappe ne le note jamais",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        ...(stored.session ? { session: stored.session } : {}),\n        ref: element.ref,\n",
+    to: "        ref: element.ref,\n",
+    suites: [TYPED_FOCUS_SUITE],
+  },
+  {
+    name: "en mémoire, le focus se note sur un instantané plus récent que la ref",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "      if (!held || held.snapshotId !== snapshotId) return;\n",
+    to: "      if (!held) return;\n",
+    suites: [SNAPSHOT_STORE_SUITE],
+  },
+  {
+    name: "en mémoire, le focus se note sur l'instantané d'une autre exécution de l'ordinateur",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "      if (held.session !== session || !held.elements.has(ref)) return;\n",
+    to: "      if (!held.elements.has(ref)) return;\n",
+    suites: [SNAPSHOT_STORE_SUITE],
+  },
+  {
+    name: "en mémoire, une ref que l'instantané ne liste pas efface la marque relevée par l'ordinateur",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "      if (held.session !== session || !held.elements.has(ref)) return;\n",
+    to: "      if (held.session !== session) return;\n",
+    suites: [SNAPSHOT_STORE_SUITE],
+  },
+  {
+    name: "en mémoire, l'ancienne marque reste : deux éléments marqués, et Entrée sans ref après la frappe se juge sans élément",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "      for (const [each, { focused: _focused, ...element }] of held.elements)\n",
+    to: "      for (const [each, element] of held.elements)\n",
+    suites: [SNAPSHOT_STORE_SUITE, TYPED_FOCUS_SUITE],
+  },
+  {
+    name: "en mémoire, l'instantané déjà chargé par un autre appel change sous lui",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "      snapshots.set(computerId, { ...held, elements });\n",
+    to: "      held.elements = elements;\n",
+    suites: [SNAPSHOT_STORE_SUITE],
+  },
+  {
+    name: "dans la table, le focus se note sur un instantané plus récent que la ref, gardé par un autre réplica",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "            eq(computerSnapshot.snapshotId, snapshotId),\n",
+    to: "",
+    suites: [SNAPSHOT_STORE_DB_SUITE],
+  },
+  {
+    name: "dans la table, le focus se note sur l'instantané d'une autre exécution de l'ordinateur",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "            session === undefined\n              ? isNull(computerSnapshot.session)\n              : eq(computerSnapshot.session, session),\n",
+    to: "",
+    suites: [SNAPSHOT_STORE_DB_SUITE],
+  },
+  {
+    name: "dans la table, une ligne sans exécution connue ne se note jamais : la frappe ne déplace pas le focus vu d'un autre réplica",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "              ? isNull(computerSnapshot.session)\n",
+    to: '              ? eq(computerSnapshot.session, "")\n',
+    suites: [SNAPSHOT_STORE_DB_SUITE, TYPED_FOCUS_DB_SUITE],
+  },
+  {
+    name: "dans la table, une ref que l'instantané ne liste pas efface la marque relevée par l'ordinateur",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: `            sql\`(\${computerSnapshot.elements} -> \${ref}) is not null\`,\n`,
+    to: "",
+    suites: [SNAPSHOT_STORE_DB_SUITE],
+  },
+  {
+    name: "dans la table, l'ancienne marque reste : deux éléments marqués, et Entrée sans ref sur l'autre réplica se juge sans élément",
+    group: "défaut",
+    file: SNAPSHOT_STORE,
+    from: "else entry.value - 'focused' end",
+    to: "else entry.value end",
+    suites: [SNAPSHOT_STORE_DB_SUITE, TYPED_FOCUS_DB_SUITE],
   },
 ];
 

@@ -805,13 +805,20 @@ case à cocher, un interrupteur ou un bouton radio : **Espace** sur l'interrupte
 vous demande, comme un clic sur lui, et **Double authentification** vous revient (#826).
 **Ctrl+Entrée** et **Cmd+Entrée**, elles, envoient le message en cours, comme avant. Sur un lien,
 elles l'activent aussi : la carte vous le dit, par exemple un envoi et une suppression pour le lien
-**Supprimer**. **Alt+Entrée** sur un lien revient à cliquer dessus (#828). Quand le
-collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel avait le focus
-la dernière fois qu'il a lu la page, et la carte le nomme : **Entrée** dans la zone de message qui a
-le focus vous demande comme un envoi (#828). Si le focus a bougé depuis, la touche
-n'est pas faite, et le collègue IA relit la page avant de recommencer. Quand Escouade ne sait pas
-quel élément a le focus, avec un ordinateur d'une version antérieure par exemple, la touche est
-jugée comme avant.
+**Supprimer**. **Alt+Entrée** sur un lien revient à cliquer dessus (#828).
+
+Quand le collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel a le
+focus, et la carte le nomme : le champ où le collègue IA vient de taper, sinon l'élément qui avait
+le focus la dernière fois qu'il a lu la page. **Entrée** dans la zone de message qui a le focus vous
+demande comme un envoi, et de même juste après une frappe dans cette zone, quel que soit l'élément
+qui avait le focus à la lecture de la page (#828, #834). Une frappe dans un champ qui n'envoie pas,
+comme **Objet**, suivie d'**Entrée**, ne vous demande rien de plus. Quand la touche est jugée sur un
+élément, l'ordinateur ne la fait que s'il a toujours le focus ; sinon, le collègue IA relit la page
+avant de recommencer. Escouade ne voit pas le focus bouger autrement, par la touche Tab, un clic ou
+la page elle-même : si l'élément qu'il croit au focus ne demande rien, la touche part comme avant,
+sans vérification, là où est le focus. Avec un ordinateur d'une version antérieure, qui ne dit pas
+quel élément a le focus, la touche est jugée comme avant, sauf juste après une frappe : elle se juge
+alors sur le champ tapé, mais l'ordinateur ne vérifie pas qu'il a toujours le focus.
 
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
