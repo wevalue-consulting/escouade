@@ -81,6 +81,12 @@ test("Dr Éclosion crée les collègues IA et les compétences, et l'Assistant g
   ]) {
     expect(consignes).toContain(pas);
   }
+  // Chaque création regarde d'abord ce qui existe, avec l'outil qui le liste : les collègues IA
+  // (`list_bots`, `bot-creator`), les compétences (`list_skills`, `skill-creator`).
+  expect(consignes).toMatch(/collègue IA, regarde d'abord [^.]*\(list_bots\)/);
+  expect(consignes).toMatch(
+    /compétence, regarde d'abord [^.]*\(list_skills\)[^.]*save_skill/,
+  );
   // Ce qu'il ne peut pas accorder, et qui l'accorde ensuite.
   expect(consignes).toContain("ni application, ni outil, ni adresse");
   expect(consignes).toContain("administrateur");

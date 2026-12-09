@@ -652,8 +652,8 @@ deux premières tâches : **Créer un collègue IA** ou **Écrire une compétenc
 - **Il ne donne ni application, ni outil, ni adresse.** Il vous le dit, et vous dit où cela se fait
   ensuite : sur la page du nouveau collègue IA, où vous lui donnez vos propres applications, et où
   un administrateur accorde le reste. La carte le rappelle.
-- **Une compétence** suit la même méthode, puis une carte : **La créer** ou **Ne pas
-  enregistrer**.
+- **Une compétence** suit la même méthode : il regarde d'abord vos compétences, vous pose ses
+  questions, puis une carte : **La créer** ou **Ne pas enregistrer**.
 - **Il ne fait rien d'autre.** Une demande hors de ce travail, un courrier à rédiger par exemple, il
   la refuse en une phrase et vous dit à qui la confier : le collègue IA qui convient, ou
   l'Assistant général. L'Assistant général, lui, ne crée plus de collègue IA et vous renvoie vers
