@@ -248,6 +248,35 @@ body {
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * Escouade (#536) : le mouvement « Signature ». Un mouvement calme partout, et trois moments en
+ * relief.
+ *
+ * - Ce qui entre paraît en fondu (--duration-enter) et monte de quelques pixels (--rise-enter), sur
+ *   la courbe calme (--ease-calm). Ce qui sort s'efface plus vite (--duration-leave).
+ * - Un écran passe à l'autre en fondu croisé court, sur la même durée et la même courbe : l'ancien
+ *   texte s'efface pendant que le nouveau paraît, et les deux ne se lisent jamais ensemble.
+ * - Le ressort court (--ease-spring, --duration-spring) marque trois moments : la carte de validation
+ *   qui arrive, le message envoyé qui monte, la réponse qui se termine. L'élément monte de
+ *   --rise-spring, dépasse un peu, puis se pose. C'est le ressort des têtes des collègues IA.
+ *
+ * Des jetons de Tailwind (`@theme`), et non de `:root`, qui ne porte que ceux de shadcn
+ * (design-tokens.test.ts) : `ease-calm` et `ease-spring` existent aussi en classes. `static` : la
+ * feuille les déclare tous, même ceux qu'aucune règle n'emploie encore, pour le lot des personnages.
+ * Les règles qui les emploient sont dans styles.css, toutes sous
+ * `prefers-reduced-motion: no-preference`. Les mêmes valeurs, pour les composants animés par
+ * `motion` : src/lib/motion.ts (comparées par app/tests/mouvement-signature.test.ts).
+ */
+@theme static {
+  --ease-calm: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-spring: linear(0, 0.55 20%, 1.06 42%, 0.98 62%, 1.005 80%, 1);
+  --duration-enter: 170ms;
+  --duration-leave: 100ms;
+  --duration-spring: 460ms;
+  --rise-enter: 6px;
+  --rise-spring: 12px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
@@ -361,8 +390,8 @@ body {
   --colleague-7-accent: #ffca00;
   --colleague-8: #4d5d77;
   --colleague-8-accent: #b3a9ff;
-  /* Le ressort court du mouvement « Signature » : il dépasse un peu, puis se pose. */
-  --colleague-spring: linear(0, 0.55 20%, 1.06 42%, 0.98 62%, 1.005 80%, 1);
+  /* Le ressort court du mouvement « Signature » (#536) : il dépasse un peu, puis se pose. */
+  --colleague-spring: var(--ease-spring);
 }
 /*
  * Combien de fois se joue chaque animation qui dure le temps d'un tour. Partout, dans les listes, la

@@ -29,6 +29,7 @@ import {
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { computerDrivable } from "@/lib/copilot/computer-available";
 import { t } from "@/lib/i18n";
+import { EASE_OUT, ENTRANCE_RISE_PX, ENTRANCE_SECONDS } from "@/lib/motion";
 
 const chatSearchSchema = z.object({
   settings: z.boolean().optional(),
@@ -36,10 +37,8 @@ const chatSearchSchema = z.object({
   watch: z.boolean().optional(),
 });
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-
-const HEADING_ENTRANCE_SECONDS = 0.18;
-const HEADING_ENTRANCE_OFFSET = "translateY(4px)";
+/** Escouade (#536) : l'entrée calme du mouvement « Signature ». */
+const HEADING_ENTRANCE_OFFSET = `translateY(${ENTRANCE_RISE_PX}px)`;
 
 /**
  * Shared detail pane width for the live screen view. A glimpse, not a place to read the page: it shows that the Bot is
@@ -177,13 +176,14 @@ function RouteComponent() {
             {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
             <div className="flex min-w-0 items-center gap-1.5">
               <SidebarToggle />
+              {/* Escouade (#536) : sous mouvement réduit, rien ne bouge, pas même un fondu. */}
               <motion.div
                 animate={{ opacity: 1 }}
                 className="shrink-0"
-                initial={{ opacity: 0 }}
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
                 key={`avatar:${channel.data?.name ?? channelId}`}
                 transition={{
-                  duration: HEADING_ENTRANCE_SECONDS,
+                  duration: ENTRANCE_SECONDS,
                   ease: EASE_OUT,
                 }}
               >
@@ -199,20 +199,16 @@ function RouteComponent() {
                 />
               </motion.div>
               <motion.span
-                animate={
-                  prefersReducedMotion
-                    ? { opacity: 1 }
-                    : { opacity: 1, transform: "translateY(0px)" }
-                }
+                animate={{ opacity: 1, transform: "translateY(0px)" }}
                 className="min-w-0 text-sm tracking-tight truncate"
                 initial={
                   prefersReducedMotion
-                    ? { opacity: 0 }
+                    ? false
                     : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
                 }
                 key={`name:${channel.data?.name ?? channelId}`}
                 transition={{
-                  duration: HEADING_ENTRANCE_SECONDS,
+                  duration: ENTRANCE_SECONDS,
                   ease: EASE_OUT,
                 }}
               >

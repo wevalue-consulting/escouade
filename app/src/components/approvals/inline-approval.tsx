@@ -9,6 +9,7 @@ import {
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
 import { ApprovalDetails } from "@/components/approvals/waiting";
+import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
@@ -20,6 +21,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
+import { useEntrance } from "@/lib/entrance";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalPhrase } from "@/lib/i18n/tool-words";
@@ -160,6 +162,17 @@ export function InlineApproval({
         (candidate) => candidate.action.toolCallId === toolCallId,
       )
     : undefined;
+  /*
+   * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
+   * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
+   * est déplacée. Seule sur sa ligne, la carte se monte avec elle : à l'ouverture de la conversation,
+   * elle est de l'historique. Sous une ligne repliée, `PendingApprovals` ne la monte qu'une fois la
+   * boîte des validations lue, parfois après l'ouverture (un rechargement) : c'est alors l'heure de
+   * la demande qui dit si elle est de l'historique. Cela suppose que l'horloge du serveur et celle
+   * du navigateur s'accordent, comme pour une dictée tardive.
+   */
+  const live = useArrivedLive(request?.createdAt);
+  const { entered, onTransitionEnd } = useEntrance();
   const pending = request?.status === "pending";
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
@@ -219,8 +232,16 @@ export function InlineApproval({
               "En attente de votre validation",
               "Waiting for your approval",
             )}
+            /*
+             * Escouade (#536) : la carte qui arrive en direct vient au ressort (`.signature-spring`, par
+             * `@starting-style`), l'un des trois moments en relief du mouvement « Signature ». Sur la
+             * section elle-même, pour que son `overflow: hidden` ne la coupe pas pendant qu'elle
+             * monte. Ses boutons répondent dès qu'elle paraît. Rien sous mouvement réduit.
+             */
+            className={live && !entered ? "signature-spring" : undefined}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
+            onTransitionEnd={onTransitionEnd}
             ref={section}
             style={{ overflow: "hidden" }}
             transition={{
