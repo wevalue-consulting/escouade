@@ -20,9 +20,9 @@ Mots de cette spec :
 - **Pose** : où regardent les yeux selon l'état (repos, réfléchit, au travail, attend, a fini).
   Une position, pas un mouvement : elle reste sous « mouvement réduit ».
 - **Geste** : un mouvement court qui ne change ni la pose ni le marqueur, et revient à la pose :
-  un clin, un coup d'œil, un tour de tête. Moins de 1,5 s.
-- **Réaction** : un geste déclenché par quelque chose qui arrive (la personne survole une ligne,
-  un message arrive, l'état change).
+  un clin, un coup d'œil, un tour de tête, un hochement. Moins de 1,5 s.
+- **Réaction** : un geste, ou deux à la suite, déclenché par quelque chose qui arrive (la personne
+  survole une ligne, un message arrive, l'état change). Moins de 2,5 s.
 - **Vie au repos** : des gestes qui viennent d'eux-mêmes, sans rien qui arrive.
 - **Métronome** : l'unique minuteur de la barre de gauche qui décide quelle tête fait un geste, et
   quand.
@@ -125,14 +125,23 @@ elle attend Félix (question 1).
 
 #### 1. Le survol et le clavier, sur toute la ligne
 
-Quand le pointeur entre sur une ligne de collègue IA, ou que le focus clavier l'atteint
-(`:focus-visible`), sa tête cligne et vous regarde : les yeux reviennent au centre et grandissent un
-peu (`scale: 1.08`), en 360 ms avec le ressort de la tête (`--colleague-spring`). La pose revient
+Quand le pointeur entre sur une ligne de collègue IA, ou que le focus clavier l'atteint, sa tête
+cligne et vous regarde : les yeux reviennent au centre et grandissent un peu, à 1,08 fois leur taille,
+ou gardent la leur si elle est déjà plus grande (1,16 pour une tête qui attend), en 360 ms avec le
+ressort de la tête (`--colleague-spring`). Le focus tombe sur le lien, à l'intérieur du déclencheur du
+menu contextuel (`colleague-row.tsx:119-120`) : la règle lit donc `:focus-within`, ou
+`:has(:focus-visible)` sur la ligne, pas `:focus-visible` sur la ligne elle-même. La pose revient
 quand le pointeur ou le focus repart. Le clin actuel, limité à la tête, s'étend à la ligne entière,
 comme sur le site.
 
 Une tête au travail ou qui réfléchit garde sa pose : elle cligne seulement. Elle est occupée, elle
 ne lève pas les yeux de son travail.
+
+Une tête qui a fini n'a pas d'yeux à faire cligner : ses yeux sont à l'opacité 0 et son sourire, qui
+n'est pas dans le groupe des yeux, les remplace (`theme.css:463-468`). Partout dans cette spec, là où
+une tête cligne ou tourne les yeux, une tête qui a fini fait un **hochement** à la place : le corps
+penche de 3 degrés vers l'avant et revient, en 600 ms, autour du bas du corps. Elle ne regarde pas la
+ligne survolée (§2).
 
 #### 2. Les autres têtes regardent la ligne survolée
 
@@ -144,12 +153,16 @@ plancher, Firefox pile à son minimum) :
 
 ```css
 /* Au-dessus de la ligne survolée : on regarde vers le bas. */
-.colleague-line:has(~ .colleague-line:hover) .colleague-face.idle .cf-eyes { translate: 0 2px; }
+.colleague-line:has(~ .colleague-line:hover) .colleague-face.idle :is(.cf-eyes, .cf-glasses) {
+  translate: 0 2px;
+}
 /* En dessous : vers le haut. */
-.colleague-line:hover ~ .colleague-line .colleague-face.idle .cf-eyes { translate: 0 -2px; }
+.colleague-line:hover ~ .colleague-line .colleague-face.idle :is(.cf-eyes, .cf-glasses) {
+  translate: 0 -2px;
+}
 ```
 
-Le nom de classe `colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne,
+Les lunettes de Dr Éclosion suivent ses yeux, comme dans toutes ses poses. Le nom de classe `colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne,
 frères dans la section. À vérifier : `ContextMenuTrigger` enveloppe le lien
 (`colleague-row.tsx:119-120`), et une ligne peut être suivie de son message d'erreur d'épingle.
 
@@ -164,15 +177,18 @@ tourne d'un côté, tient 300 ms, revient.
 - Les yeux et les lunettes glissent de 3,4 unités vers le côté (comme `cf-scan`).
 - Le corps se resserre un peu (`scale: 0.96 1`), avec l'origine du côté où la tête tourne : le bord
   qui s'éloigne paraît fuir.
-- Un reflet, nouvelle forme `.cf-shine` (une ellipse blanche à 18 % d'opacité, en haut à gauche du
-  corps), glisse de 2 unités dans l'autre sens : la lumière reste, la tête tourne dessous.
+- Un reflet, nouvelle forme `.cf-shine` (une ellipse blanche, en haut à gauche du corps), apparaît
+  pendant le geste seulement : il monte de 0 à 18 % d'opacité, glisse de 2 unités dans l'autre sens
+  que les yeux, et s'efface au retour. La lumière reste, la tête tourne dessous.
 - La tête penche de 3 degrés vers le côté où elle regarde, autour du bas du corps (l'origine de
   `.cf-figure`, `transform-origin: 50% 92%`).
 - Le marqueur ne bouge pas.
 
 Seuls `translate`, `scale`, `rotate` et `opacity` bougent : le travail reste au compositeur (Modern
-Web Guidance, guide `motion`). Le reflet est présent au repos, immobile ; il est dans le dessin de
-toutes les têtes, sauf sous le thème à contraste élevé (`forced-colors: active`), où il est masqué.
+Web Guidance, guide `motion`). Au repos, le reflet est à l'opacité 0 : le dessin des têtes ne change
+pas. Sous le thème à contraste élevé (`forced-colors: active`), il ne s'affiche jamais.
+
+Une tête qui a fini ne fait pas de tour de tête, ses yeux étant cachés : elle hoche la tête (§1).
 
 Le tour de tête se fait à hauteur des yeux, jamais vers le haut : « lever les yeux » est la pose de
 « réfléchit », un geste ne doit pas s'y confondre.
@@ -183,21 +199,21 @@ La partie 1 l'utilise pour un message qui arrive (§4). La partie 2 l'utilise au
 
 Quand un message d'un collègue IA arrive dans un de ses sujets qui n'est pas à l'écran (ce qui pose
 le point des non-lus), sa tête fait un petit sursaut (`colleague-hop`, une fois au lieu de deux),
-puis un tour de tête vers son nom : il vient de vous écrire. Environ 1,5 s, en même temps que le
-point apparaît.
+puis un tour de tête vers son nom : il vient de vous écrire. Environ 2 s (0,9 s, puis 1,1 s), en
+même temps que le point apparaît.
 
 Pas de geste pour un message dans le sujet à l'écran : on le lit déjà.
 
 #### 5. Un état qui change
 
-Inchangé dans son principe : un clin, puis l'animation de l'état, sous 5 s. Une seule précision :
-quand un collègue IA passe à « a fini », son rebond (`colleague-boing`) est suivi d'un tour de tête
-vers son nom, comme au §4.
+Inchangé : un clin, puis l'animation de l'état, sous 5 s. Quand un collègue IA passe à « a fini »,
+le clin se joue avant que ses yeux ne s'effacent, puis son rebond (`colleague-boing`, 0,68 s) : rien
+de plus, ses yeux étant cachés.
 
 #### 6. L'arrivée et le retour
 
 - **L'arrivée.** Au premier dessin de la barre, après la connexion ou un rechargement, les têtes
-  visibles clignent l'une après l'autre, de haut en bas, à 80 ms d'écart, douze au plus : moins de
+  visibles clignent l'une après l'autre (une tête qui a fini hoche la tête), de haut en bas, à 80 ms d'écart, douze au plus : moins de
   1,2 s en tout. C'est la vague du site (`.acts li`, `escouade-site`, `public/escouade.css:136-140`),
   sans le mouvement de la ligne.
 - **Le retour.** Quand l'onglet redevient visible après au moins deux minutes caché
@@ -233,10 +249,11 @@ ensemble, et le coût ne croît pas avec le nombre de lignes.
   | repos | un double clin | 5 % |
   | au travail, réfléchit | 2 s de son animation d'état (`colleague-bob` et `colleague-scan`, ou `colleague-breathe` et `colleague-ponder`), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
   | attend une validation | un sautillement (`colleague-hop`, une fois) et un battement du « ! », au plus une fois toutes les 30 s par tête | tirée quand le métronome la choisit |
-  | a fini | un clin | 100 % |
+  | a fini | un hochement (§1) : ses yeux sont cachés | 100 % |
 
 - Le tirage est fait par une fonction pure qui reçoit son générateur de hasard : testable sans
-  écran, et deux onglets ne bougent pas en même temps.
+  écran. Rien n'accorde deux onglets ouverts côte à côte : ils peuvent bouger en même temps, sans
+  effet sur le sens.
 
 #### 9. Quand le métronome s'arrête
 
@@ -329,7 +346,7 @@ avait retiré le clin sans fin. Félix tranche (question 1).
 | Un geste se lit comme un état (un collègue IA qui « réfléchit »). | Aucun geste ne lève les yeux ; aucun ne touche au marqueur ; un geste revient toujours à la pose. |
 | Un auditeur RGAA juge le bouton insuffisant. | Le bouton est visible, nommé, au clavier, à côté du contenu qui bouge (critère 13.8). Les réactions de la partie 1 restent sous 5 s et suivent ce qui arrive. |
 | Le coût : batterie, image saccadée sur un poste lent. | Un minuteur, des animations au compositeur (`translate`, `scale`, `rotate`, `opacity`), les lignes hors de l'écran ignorées, l'arrêt onglet caché. Mesure : profil Chrome d'une barre de 40 lignes pendant 2 minutes, aucune tâche longue (plus de 50 ms) due aux têtes. |
-| Les têtes se synchronisent malgré tout (deux onglets, deux écrans). | Le tirage du métronome est propre à l'onglet ; un écart visible n'a pas d'effet sur le sens. |
+| Deux onglets côte à côte bougent en même temps. | Accepté : le tirage est propre à chaque onglet, rien ne les accorde, et deux gestes ensemble ne disent rien de faux. |
 | Un clin lu comme un clignotement dangereux (WCAG 2.3.1). | Un clin couvre une très petite surface, une fois : loin des trois éclairs par seconde. Le double clin dure 600 ms. |
 | `:has()` et les lignes qui ne sont pas sœurs (§2). | Vérifié dans la PR de la partie 1 ; sinon, la classe se pose sur l'enveloppe qui l'est. |
 
@@ -352,15 +369,15 @@ avait retiré le clin sans fin. Félix tranche (question 1).
 Partie 1 :
 
 - Survoler une ligne de collègue IA, ou l'atteindre au clavier, fait cligner sa tête, qui vous
-  regarde ; les têtes au repos des autres lignes regardent vers elle (si la question 3 le garde).
+  regarde, ou hocher la tête d'un collègue IA qui a fini ; les têtes au repos des autres lignes regardent vers elle (si la question 3 le garde).
 - Un message qui arrive dans un sujet qui n'est pas à l'écran fait sursauter la tête de son collègue
   IA et la tourne vers son nom ; « a fini » fait de même après son rebond.
 - Au premier dessin de la barre et au retour sur l'onglet après deux minutes, une vague de clins
   parcourt les têtes visibles, en moins de 1,2 s.
 - Sous `prefers-reduced-motion: reduce`, aucun de ces gestes ne se joue : `getAnimations()` sur les
   têtes de la barre rend une liste vide, et un test du navigateur réel le vérifie.
-- Chaque geste dure moins de 1,5 s et revient à la pose : un test lit la durée de chaque geste de la
-  bibliothèque.
+- Chaque geste dure moins de 1,5 s et revient à la pose, chaque réaction moins de 2,5 s : un test lit
+  la durée de chaque geste de la bibliothèque et de chaque enchaînement.
 
 Partie 2 :
 
