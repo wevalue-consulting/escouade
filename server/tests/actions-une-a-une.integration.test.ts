@@ -11,7 +11,7 @@ import {
   ComputerStoppedError,
   ComputerUnavailableError,
 } from "../src/computer/client";
-import { createComputerGateway } from "../src/computer/gateway";
+import { createComputerGateway, FOCUS_UNKNOWN } from "../src/computer/gateway";
 import type { PolicyStore } from "../src/computer/policy-store";
 import { createComputerRoutes } from "../src/computer/routes";
 import type { SnapshotResult } from "../src/computer/schema";
@@ -53,6 +53,8 @@ const ouvertes: SeatTurns[] = [];
 
 /** Ce que l'ordinateur retient, par chemin, jusqu'à ce que le test le rende. */
 const retenues = new Map<string, Promise<void>>();
+/** Ce que l'ordinateur fait échouer, par chemin, une fois (#841). */
+const echecs = new Set<string>();
 /** Ce qu'un test en échec n'a pas rendu, rendu avant le suivant. */
 const aRendre = new Set<() => void>();
 function retenir(path: string) {
@@ -121,6 +123,8 @@ function replica() {
         `${bot === autreBot ? "autre " : ""}${path} ${typeof init?.body === "string" ? init.body : ""}`.trim();
       reached.push(line);
       await retenues.get(`${bot === autreBot ? "autre " : ""}${path}`);
+      if (echecs.delete(path))
+        return Response.json({ error: "The action failed." }, { status: 502 });
       return Response.json({
         action: path.slice(1),
         url: SNAPSHOT.url,
@@ -178,6 +182,7 @@ const marques = async () => {
 
 beforeEach(async () => {
   for (const rendre of [...aRendre]) rendre();
+  echecs.clear();
   if (
     (await database.select().from(users).where(eq(users.id, owner))).length ===
     0
@@ -262,6 +267,49 @@ describe("une frappe sur un réplica, Entrée sans ref sur l'autre, au même mom
     expect(reached.at(-1)).toBe('autre /key {"key":"Enter"}');
     rendre();
     expect((await typed).status).toBe(200);
+  });
+});
+
+describe("une frappe en échec et Entrée sans ref sur un réplica, avec la base et les tours d'un déploiement (#841)", () => {
+  test("la frappe atteint l'ordinateur puis échoue : Entrée sans ref, lancée avec elle, est refusée sans être faite, et la marque d'avant reste", async () => {
+    const rendre = retenir("/type");
+    echecs.add("/type");
+    const typed = a("/type", {
+      ref: "e1",
+      snapshotId: SNAPSHOT.snapshotId,
+      text: "Le compte rendu 841 est en ligne.",
+    });
+    await Bun.sleep(30);
+    const pressed = a("/key", { key: "Enter" });
+    await Bun.sleep(150);
+    expect(reached).toHaveLength(1);
+    expect(reached[0]).toStartWith("/type ");
+    rendre();
+
+    expect((await typed).status).not.toBe(200);
+    const answer = await pressed;
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({
+      stale: true,
+      error: FOCUS_UNKNOWN,
+    });
+    expect(reached).toHaveLength(1);
+    expect(await marques()).toEqual(["e7"]);
+    expect(await approvals.list(owner)).toEqual([]);
+  });
+
+  test("un nouvel instantané rend le focus connu : la touche se juge sur l'élément qu'il marque", async () => {
+    echecs.add("/type");
+    const typed = await a("/type", {
+      ref: "e1",
+      snapshotId: SNAPSHOT.snapshotId,
+      text: "Bonjour",
+    });
+    expect(typed.status).not.toBe(200);
+    expect((await a("/key", { key: "Enter" })).status).toBe(409);
+    expect((await a("/snapshot")).status).toBe(200);
+    expect((await a("/key", { key: "Enter" })).status).toBe(200);
+    expect(reached.at(-1)).toBe('/key {"key":"Enter"}');
   });
 });
 
@@ -394,6 +442,33 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
         journal.find((line) => line.includes("connection-closed")),
       ).toContain('"turnsHeld":1');
       expect(await turns.take(siege, async () => "passé")).toBe("passé");
+    } finally {
+      console.error = avant;
+    }
+  });
+
+  test("une prise réentrante compte un seul tour au journal (revue de la PR 840)", async () => {
+    const turns = tours();
+    const siege = `${prefix}/siege-reentrant`;
+    const cle = `escouade-tour-du-siege\u001f${siege}`;
+    const journal: string[] = [];
+    const avant = console.error;
+    console.error = (line: unknown) => void journal.push(String(line));
+    try {
+      await turns.take(siege, () =>
+        turns.take(siege, async () => {
+          await database.$client`
+            select pg_terminate_backend(pid) from pg_locks
+            where locktype = 'advisory' and objsubid = 1
+              and classid::bigint = (hashtextextended(${cle}, 0) >> 32) & 4294967295
+              and objid::bigint = hashtextextended(${cle}, 0) & 4294967295
+          `;
+          await Bun.sleep(100);
+        }),
+      );
+      expect(
+        journal.find((line) => line.includes("connection-closed")),
+      ).toContain('"turnsHeld":1');
     } finally {
       console.error = avant;
     }

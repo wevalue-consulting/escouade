@@ -432,6 +432,35 @@ export function createComputerGateway(
    */
   const snapshots = options.snapshots ?? createInMemorySnapshotStore();
   const turns = options.turns ?? createInMemorySeatTurns();
+  /**
+   * Escouade (#841, revue de la PR 840) : les sièges dont le focus n'est plus connu, chacun avec le
+   * moment où il a été perdu, compté dans ce processus par `focusClock`.
+   *
+   * Une frappe par ref note son champ au focus une fois faite, et une touche par ref son élément
+   * quand l'ordinateur dit qu'il l'a gardé (`noteFocus`). En échec, elle ne note rien, et pourtant
+   * elle a pu atteindre l'ordinateur : après le délai de 45 s de client.ts, une connexion coupée ou
+   * Arrêter, le `fill` a pu être fait, et le focus mis dans le champ. La note elle-même échoue
+   * quand la base ne répond pas. La marque d'avant ne dit alors plus rien de sûr. Une touche sans
+   * ref qui la lit (Entrée, Espace : `focusedIn`) se jugerait sur elle, sans carte si elle ne
+   * demande rien, et l'ordinateur la presserait dans le champ rempli : Entrée lancée avec une
+   * frappe dans « Message » enverrait le message sans carte. Noter le champ malgré l'échec ne
+   * suffirait pas : dans un champ qui ne se juge pas au focus (« Objet »), la touche partirait sans
+   * vérification, alors que l'ordinateur n'a peut-être rien rempli et que la marque d'avant
+   * (« Message ») l'aurait fait vérifier.
+   *
+   * Une telle touche est donc refusée sans être faite (`FOCUS_UNKNOWN`), comme une ref périmée,
+   * jusqu'à ce que le focus soit de nouveau connu : par un instantané demandé après la perte, que
+   * l'ordinateur prend après l'action en échec puisqu'il les fait dans l'ordre d'arrivée, ou par
+   * une frappe ou une touche par ref notée après elle. Un instantané demandé avant, même rendu
+   * après, a pu être pris avant le `fill` : il ne compte pas.
+   *
+   * Dans ce processus, comme la file des tours (seat-turns.ts) : les appels d'un même tour arrivent
+   * au processus qui le fait tourner, la perte s'écrit avant que l'action rende son tour, et elle
+   * tient quand la base ne répond pas, où elle ne pourrait pas s'écrire. Un redémarrage du serveur
+   * l'oublie, et un autre réplica ne la verrait pas (#13).
+   */
+  const focusLost = new Map<string, number>();
+  let focusClock = 0;
   const pageFrames = options.pageFrames;
   const seats: ComputerSeatResolver = options.seats ?? {
     seatFor: async (botId, personId) => personSeat(personId, botId),
@@ -608,6 +637,8 @@ export function createComputerGateway(
      * allowed to fail in.
      */
     const run = await sessionOf(seat);
+    // Escouade (#841) : quand il est demandé, pour savoir s'il voit l'action qui a perdu le focus.
+    const asked = ++focusClock;
     const result = await transport.call<SnapshotResult>(
       at(seat, base),
       addressOf(seat),
@@ -622,6 +653,12 @@ export function createComputerGateway(
       ),
       ...run,
     });
+    /*
+     * Escouade (#841) : demandé après la perte du focus, il est pris après l'action qui l'a perdu,
+     * et il dit où est le focus. Demandé avant, il a pu être pris avant elle : la perte reste.
+     */
+    if ((focusLost.get(seatText(seat)) ?? asked) < asked)
+      focusLost.delete(seatText(seat));
     // Element names and values are whatever the page says they are, so they are marked too.
     // Escouade (#801) : le dialogue ou le menu d'un élément (`within`) reste avec l'instantané gardé,
     // pour la porte des validations ; ce que le collègue IA lit de la page ne change pas.
@@ -805,11 +842,16 @@ export function createComputerGateway(
      *
      * Escouade (#834) : après une frappe par ref, le champ tapé, que la passerelle note elle-même
      * (plus bas, après `run`), quel que soit l'ordinateur.
+     *
+     * Escouade (#841) : aucun quand le focus du siège est perdu (`focusLost`), après une frappe ou
+     * une touche par ref en échec : la touche ne se juge pas sur la marque d'avant, elle est
+     * refusée plus bas, avant la porte.
      */
+    const readsFocus =
+      !ref && toolName === "computer_key" && intent === "activate";
+    const focusUnknown = readsFocus && focusLost.has(seatText(seat));
     const focusedRef =
-      !ref && toolName === "computer_key" && intent === "activate"
-        ? focusedIn(stored)
-        : undefined;
+      readsFocus && !focusUnknown ? focusedIn(stored) : undefined;
     const cites = ref ?? focusedRef;
     /*
      * LOCATE FIRST, THEN ASK WHICH RUN THAT WAS. The order is the check.
@@ -1170,6 +1212,13 @@ export function createComputerGateway(
           `${ref} is not on the page this computer is showing, so nothing can be checked against it before acting. Take a fresh snapshot and use the refs it returns.`,
         );
       }
+      /*
+       * Escouade (#841) : une touche sans ref qui presserait l'élément au focus, quand une frappe
+       * ou une touche par ref en échec a pu le déplacer (`focusLost`). Refusée comme une ref
+       * périmée, avec une ligne au registre : le collègue IA reprend un instantané, ou passe la ref
+       * de l'élément.
+       */
+      if (focusUnknown) throw new StaleSnapshotError(FOCUS_UNKNOWN);
       if (!validation)
         approval = await options.approvalGate?.({
           ...gateCandidate,
@@ -1226,12 +1275,36 @@ export function createComputerGateway(
      * validation ne le lisent.
      */
     let focusKept = false;
+    /*
+     * Escouade (#841) : où une frappe ou une touche par ref met le focus si elle atteint
+     * l'ordinateur, sur l'instantané d'où vient sa ref (voir la note du focus, plus bas). Une liste
+     * déroulante native sans Entrée ne le reçoit pas.
+     */
+    const focusOn =
+      element &&
+      stored &&
+      (toolName === "computer_type"
+        ? !element.options || subject.submit
+        : toolName === "computer_key")
+        ? {
+            snapshotId: stored.snapshotId,
+            ...(stored.session ? { session: stored.session } : {}),
+            ref: element.ref,
+          }
+        : undefined;
     try {
       ({ result, focusKept } = withoutFocusKept(
         await run(address, judgedOnFocus?.citation),
       ));
       await approval?.complete(result);
     } catch (error) {
+      /*
+       * Escouade (#841, revue de la PR 840) : en échec, elle a pu atteindre l'ordinateur et y
+       * déplacer le focus, quelle que soit l'erreur. Le focus du siège est perdu (`focusLost`)
+       * avant qu'elle rende son tour : la touche sans ref lancée avec elle ne se juge pas sur la
+       * marque d'avant.
+       */
+      if (focusOn) focusLost.set(seatText(seat), ++focusClock);
       if (error instanceof HeadlessToolSuspension) throw error;
       /**
        * A permitted action that did not happen gets its own row.
@@ -1269,9 +1342,10 @@ export function createComputerGateway(
      *
      * Une liste déroulante native (`options`) se choisit sans recevoir le focus (`selectOption`,
      * vérifié dans Chrome) : le focus reste où il était, et l'instantané aussi, sauf avec `submit`,
-     * dont la touche la met au focus. Seulement une frappe qui a eu lieu : refusée, en attente de la
-     * personne ou en échec, elle n'a rien déplacé de sûr. Un clic n'est pas noté : un bouton de mise
-     * en forme (« Gras ») garde souvent le focus dans la zone de texte.
+     * dont la touche la met au focus. Seulement une frappe qui a eu lieu : refusée ou en attente de
+     * la personne, elle n'a rien déplacé ; en échec, elle a pu le déplacer, et le focus du siège
+     * est perdu (#841, `focusLost`, plus haut). Un clic n'est pas noté : un bouton de mise en forme
+     * (« Gras ») garde souvent le focus dans la zone de texte.
      *
      * Escouade (#837, revue de la PR 836) : une touche par ref aussi, quand l'ordinateur dit que
      * l'élément a gardé le focus après l'appui (`focusKept`). Playwright met l'élément au focus avant
@@ -1284,19 +1358,39 @@ export function createComputerGateway(
      * élément qui fait vérifier le focus, la touche suivante est refusée plutôt que pressée ailleurs.
      * Un ordinateur d'avant #837 ne le dit pas, et la marque reste aussi.
      */
-    if (
-      element &&
-      stored &&
-      (toolName === "computer_type"
-        ? !element.options || subject.submit
-        : toolName === "computer_key" && focusKept)
-    )
-      await snapshots.moveFocus(seatText(seat), {
-        snapshotId: stored.snapshotId,
-        ...(stored.session ? { session: stored.session } : {}),
-        ref: element.ref,
-      });
+    if (focusOn && (toolName === "computer_type" || focusKept))
+      await noteFocus(seatText(seat), focusOn);
     return withElement(result);
+  }
+
+  /**
+   * Escouade (#834, #841) : note le focus sur l'élément d'une frappe ou d'une touche par ref faite
+   * (`moveFocus`), et le focus du siège est de nouveau connu, même s'il avait été perdu avant elle
+   * (`focusLost`) : l'ordinateur fait les actions dans l'ordre d'arrivée, et celle-ci est la
+   * dernière.
+   *
+   * Si la base ne répond pas, la marque d'avant reste, et le focus est perdu : la touche sans ref
+   * qui suit est refusée jusqu'au prochain instantané. L'action, faite, rend tout de même son
+   * résultat. Une erreur ici ferait lire au collègue IA qu'une frappe faite a échoué, et une frappe
+   * avec Entrée qu'il recommencerait enverrait deux fois.
+   */
+  async function noteFocus(
+    seatKey: string,
+    focus: { snapshotId: number; session?: string; ref: string },
+  ): Promise<void> {
+    try {
+      await snapshots.moveFocus(seatKey, focus);
+      focusLost.delete(seatKey);
+    } catch (error) {
+      focusLost.set(seatKey, ++focusClock);
+      console.error(
+        JSON.stringify({
+          type: "computer-focus-note-failed",
+          note: "A typing or key press was done, but where it left the focus could not be saved. Until the next snapshot, Enter or Space without a ref on this computer is refused.",
+          error: String(error),
+        }),
+      );
+    }
   }
 
   /** A stop of one seat. See `seatIsComputer`. */
@@ -2115,6 +2209,13 @@ function mainKey(key: string): string {
  * vient. L'ordinateur reçoit les deux avec la touche (`focused`, `snapshotId`).
  */
 type FocusCitation = { ref: string; snapshotId: number };
+
+/**
+ * Escouade (#841) : ce que lit le collègue IA quand une touche sans ref qui presserait l'élément au
+ * focus est refusée, parce qu'une frappe ou une touche par ref en échec a pu le déplacer.
+ */
+export const FOCUS_UNKNOWN =
+  "An earlier typing or key press on this computer failed after it may have reached the page, so which element has the focus is not known, and this key was not pressed. Take a fresh snapshot, or press the key with the ref of the element it is meant for.";
 
 /**
  * Escouade (#837) : la réponse de l'ordinateur sans `focusKept`, et ce qu'il disait. Seule une touche

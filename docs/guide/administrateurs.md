@@ -47,8 +47,10 @@ journal, termine en 5 s au plus l'écriture des conversations en attente, et sor
 relancé dans la seconde (par s6 dans l'image tout-en-un, par Docker sous Compose) et reprend son
 verrou dès que PostgreSQL est revenu ; si un autre serveur l'a pris entre-temps, il est refusé. Le serveur a besoin d'une connexion directe à PostgreSQL, ou d'un
 répartiteur en mode session : derrière PgBouncer en mode transaction, le verrou ne tient pas. Il
-garde aussi ouverte une connexion `escouade-tour-du-siege`, où il fait passer une à une les
-frappes et les touches de l'ordinateur d'un même collègue IA (#837).
+garde aussi ouverte une connexion `escouade-tour-du-siege`, où il prend un verrou par ordinateur
+de collègue IA, pour le jour où plusieurs serveurs partageront la base (#13) ; aujourd'hui, c'est
+une file dans le serveur qui fait passer une à une les frappes et les touches de l'ordinateur d'un
+même collègue IA (#837).
 Plusieurs serveurs sur une base, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13).
 Voir [Réplicas](../deployment.md#réplicas).
 
@@ -1143,7 +1145,10 @@ touche est jugée sur cet élément, l'ordinateur la refuse s'il n'a plus le foc
 Dans la zone de message qui a le focus, ou juste après une frappe dans cette zone, **Entrée**
 demande donc comme un envoi, et la carte nomme la zone (#828, #834), même quand le collègue IA
 envoie la frappe et la touche ensemble : Escouade juge les frappes et les touches d'un collègue IA
-sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Escouade ne voit pas le
+sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Si une frappe échoue (délai
+dépassé, connexion coupée, **Arrêter**), elle a pu remplir le champ quand même : Escouade ne sait
+plus quel élément a le focus, et refuse **Entrée** ou **Espace** sans élément nommé, jusqu'à ce
+que le collègue IA relise la page ou tape de nouveau (#841). Escouade ne voit pas le
 focus bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne
 demande rien, la touche part comme avant, sans vérification.
 Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une version antérieure, par
