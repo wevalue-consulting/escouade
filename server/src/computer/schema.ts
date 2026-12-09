@@ -145,6 +145,14 @@ export type SnapshotElement = {
    * link on the top page that has an address; a click on such a link opens it (see `ActionResult`).
    */
   url?: string;
+  /**
+   * Escouade (#801) : le nom du dialogue ou du menu nommé le plus proche qui contient l'élément
+   * (« Schedule send », « Programmer l'envoi »), tel que la page le donne. Pour la porte des
+   * validations : le choix d'une heure dans un menu qui ne fait que programmer un envoi est un envoi
+   * (`choosesSendTime`, approvals/policy.ts). Gardé avec l'instantané, il n'est pas montré au
+   * collègue IA (`snapshot` dans ./gateway.ts). Absent d'un ordinateur d'avant #801.
+   */
+  within?: string;
 };
 
 export type SnapshotResult = {

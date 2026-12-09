@@ -161,7 +161,7 @@ describe("un clic sur un bouton d'envoi en français (#793)", () => {
     ["Ne pas envoyer", "button"],
     ["Boîte d'envoi", "link"],
     ["Annuler l'envoi", "button"],
-    ["Programmer l'envoi", "button"],
+    // « Programmer l'envoi » programme un envoi : un envoi depuis #801 (envoi-programme.test.ts).
     ["Envoi programmé", "link"],
     ["Réponses", "tab"],
     ["Réponse rapide", "button"],
@@ -179,6 +179,8 @@ describe("un clic sur un bouton d'envoi en français (#793)", () => {
     ["Partagé avec moi", "link"],
     ["Partages", "tab"],
     ["Invités", "tab"],
+    // « Invité », sans son accent, se lisait « invite » (#801, envoi-programme.test.ts).
+    ["Invité", "button"],
     // Et en anglais, à côté de « Reply all » et « Forward ».
     ["Forwarded", "link"],
     ["Go forward", "button"],

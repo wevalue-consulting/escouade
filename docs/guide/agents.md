@@ -773,9 +773,19 @@ en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous*
 **Commenter** ou **Valider l'envoi** pour un envoi, **Publier** ou **Poster** pour une publication,
 **Partager** ou **Inviter** pour un partage. Majuscules, accents et espaces n'y changent rien, et une
 icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
-(Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi. Un mot
+(Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
+dans un champ de recherche dont le nom commence par **Rechercher** ou **Search**. Un mot
 qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
 clic ordinaire.
+
+Un envoi programmé est un envoi (#801) : **Programmer l'envoi**, **Planifier l'envoi** ou
+**Schedule send** demande comme **Envoyer**, et, dans le menu qui ne fait que programmer l'envoi,
+le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail), car le message part à
+cette heure sans autre clic. Dans Gmail ou Outlook, vous voyez donc deux cartes : l'une pour
+ouvrir ce menu, l'autre pour l'heure choisie. **Annuler l'envoi programmé**, **Modifier l'heure**
+ou la même heure dans le menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une
+confirmation devant le verbe compte aussi : **Valider et envoyer** ou **Enregistrer et publier**
+demandent comme **Envoyer** ou **Publier**.
 
 De même, en français comme en anglais : **Supprimer**, **Mettre à la corbeille**, **Vider la
 corbeille** ou **Effacer définitivement** pour une suppression ; **Payer**, **Régler la facture**,

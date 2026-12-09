@@ -488,3 +488,65 @@ describe("where a link goes", () => {
     ]);
   });
 });
+
+/**
+ * Escouade (#801) : le nom du dialogue ou du menu qui contient un élément (`within`), pour que la
+ * porte des validations du serveur reconnaisse le choix de l'heure d'un envoi programmé. Écrit comme
+ * `ariaSnapshot({ mode: "ai" })` écrit un dialogue et un menu nommés.
+ */
+describe("the dialog or menu an element is in (#801)", () => {
+  const DIALOGS = `- generic [ref=e1]:
+  - dialog "Nouveau message" [ref=e2]:
+    - textbox "Corps du message" [ref=e3]
+    - button "Envoyer" [ref=e4]
+    - button "Plus d'options d'envoi" [ref=e5]
+  - menu [ref=e6]:
+    - menuitem "Programmer l'envoi" [ref=e7]
+  - alertdialog "Programmer l'envoi" [ref=e8]:
+    - heading "Programmer l'envoi" [level=2] [ref=e9]
+    - menu [ref=e10]:
+      - menuitem "Demain matin 10 déc., 08:00" [ref=e11]
+      - menuitem "Choisir la date et l'heure" [ref=e12]
+    - menu "Mettre en attente jusqu'à…" [ref=e13]:
+      - menuitem "Demain matin 08:00" [ref=e14]
+    - button "Fermer" [ref=e15]
+  - dialog [ref=e16]:
+    - button "OK" [ref=e17]
+  - button "Rechercher" [ref=e18]`;
+  const withinOf = (ref: string) =>
+    parseAriaSnapshot(DIALOGS).elements.find((element) => element.ref === ref)
+      ?.within;
+
+  test("an element inside a named dialog carries its name", () => {
+    expect(withinOf("e3")).toBe("Nouveau message");
+    expect(withinOf("e4")).toBe("Nouveau message");
+    expect(withinOf("e15")).toBe("Programmer l'envoi");
+  });
+
+  test("an unnamed menu leaves its items to the named dialog around it", () => {
+    expect(withinOf("e11")).toBe("Programmer l'envoi");
+    expect(withinOf("e12")).toBe("Programmer l'envoi");
+  });
+
+  test("the nearest named dialog or menu wins", () => {
+    expect(withinOf("e14")).toBe("Mettre en attente jusqu'à…");
+  });
+
+  test("outside any named dialog or menu, an element carries none", () => {
+    expect(withinOf("e7")).toBeUndefined();
+    expect(withinOf("e17")).toBeUndefined();
+    expect(withinOf("e18")).toBeUndefined();
+    expect(
+      parseAriaSnapshot(CAPTURED).elements.some(
+        (element) => "within" in element,
+      ),
+    ).toBe(false);
+  });
+
+  test("a very long name is cut like an element's own", () => {
+    const { elements } = parseAriaSnapshot(
+      `- dialog "${"x".repeat(300)}" [ref=e1]:\n  - button "OK" [ref=e2]`,
+    );
+    expect(elements[0]?.within).toBe("x".repeat(200));
+  });
+});

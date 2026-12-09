@@ -86,7 +86,20 @@ export type SnapshotElement = {
    * address, and is judged as one: a read, not a change. See `followableLink` in the server.
    */
   url?: string;
+  /**
+   * Escouade (#801) : le nom du dialogue ou du menu nommé le plus proche qui contient l'élément
+   * (« Schedule send », « Programmer l'envoi »), tel que la page le donne. Pour la porte des
+   * validations du serveur, qui reconnaît le choix de l'heure d'un envoi programmé
+   * (`choosesSendTime`, server/src/approvals/policy.ts) ; le serveur ne le montre pas au collègue IA.
+   */
+  within?: string;
 };
+
+/**
+ * Escouade (#801) : les rôles dont le nom dit à quoi servent les éléments qu'ils contiennent. Un menu
+ * sans nom, dans un dialogue nommé, laisse les siens au nom du dialogue.
+ */
+const CONTAINER_ROLES = new Set(["dialog", "alertdialog", "menu"]);
 
 /** The longest link address reported. Past this it is left off, and the link is clicked as before. */
 const URL_LIMIT = 2048;
@@ -227,6 +240,7 @@ function toElement(
   descriptor: Descriptor,
   value: unknown,
   baseUrl?: string,
+  within?: string,
 ): SnapshotElement | null {
   if (!INTERACTIVE_ROLES.has(descriptor.role)) return null;
 
@@ -254,6 +268,8 @@ function toElement(
     const url = linkUrlOf(value, baseUrl);
     if (url) element.url = url;
   }
+
+  if (within) element.within = cutAtCodeUnits(within, 200);
 
   // A native `<select>`: its value in the YAML is the list of its options, not text. The option marked
   // `[selected]` is what the field shows, which is the value a person reads off it.
@@ -377,12 +393,20 @@ export function parseAriaSnapshot(
    * `base` is what links here resolve against: the page's, until the walk enters an `iframe` entry,
    * and none below one. Told by the tree, not by the ref: Playwright prefixes refs with a frame
    * counter (`f9e182`) that is not zero for every top page, so a prefix does not mean a frame.
+   *
+   * Escouade (#801) : `within` est le nom du dialogue ou du menu nommé le plus proche
+   * ({@link CONTAINER_ROLES}) : `dialog "Schedule send"`, puis tout ce qu'il contient, menus sans nom
+   * compris, jusqu'à un autre dialogue ou menu nommé.
    */
-  const walk = (node: unknown, base: string | undefined): void => {
+  const walk = (
+    node: unknown,
+    base: string | undefined,
+    within: string | undefined,
+  ): void => {
     if (truncated) return;
 
     if (Array.isArray(node)) {
-      for (const child of node) walk(child, base);
+      for (const child of node) walk(child, base, within);
       return;
     }
 
@@ -390,7 +414,7 @@ export function parseAriaSnapshot(
       // An entry with no value: `- button "Submit order" [ref=e44]`.
       const descriptor = parseDescriptor(node);
       const element = descriptor
-        ? toElement(descriptor, undefined, base)
+        ? toElement(descriptor, undefined, base, within)
         : null;
       if (element) push(element);
       return;
@@ -399,16 +423,26 @@ export function parseAriaSnapshot(
     if (node && typeof node === "object") {
       for (const [key, value] of Object.entries(node)) {
         const descriptor = parseDescriptor(key);
-        const element = descriptor ? toElement(descriptor, value, base) : null;
+        const element = descriptor
+          ? toElement(descriptor, value, base, within)
+          : null;
         if (element) push(element);
         // Descend regardless of whether this entry was actionable: a `group "Pizza Size"` is not, and
         // its radios are.
         if (value && typeof value === "object")
-          walk(value, descriptor?.role === "iframe" ? undefined : base);
+          walk(
+            value,
+            descriptor?.role === "iframe" ? undefined : base,
+            descriptor &&
+              CONTAINER_ROLES.has(descriptor.role) &&
+              descriptor.name
+              ? descriptor.name
+              : within,
+          );
       }
     }
   };
 
-  walk(tree, baseUrl);
+  walk(tree, baseUrl, undefined);
   return { elements, truncated };
 }

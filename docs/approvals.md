@@ -199,22 +199,72 @@ Trois règles valent pour la carte d'un envoi reconnu :
     « Forward », ajoutés en anglais pour qu'aucune langue ne reconnaisse plus que l'autre. Un mot
     ordinaire qui contient « envoyer » ne devient pas un envoi : ni « Renvoyer » (« Renvoyer le
     code »), ni « Envoyés » ou « Messages envoyés », ni « Envoyez-nous », ni « Boîte d'envoi »,
-    « Annuler l'envoi » ou « Programmer l'envoi », ni « Réponses », « Répondre plus tard »,
+    « Annuler l'envoi » ou « Envoi programmé », ni « Réponses », « Répondre plus tard »,
     « Commentaires », « Transfert », « Publié », « Publications », « Postuler », « Posté par … » ou
-    « Partagé avec moi ». Lire sans accents corrige aussi un faux envoi anglais : « Posté par … »
-    passait pour « Post », l'accent coupant le mot. Pour une touche, Entrée envoie dans un champ
-    nommé « Répondre », « Votre réponse », « Ajouter un commentaire », « Rédiger », « Discussion »,
-    « Tchat », « Écrire à … » ou « Quoi de neuf ? » (« Message » est le même mot dans les deux
-    langues). Au singulier seul, comme l'anglais : « Commentaires (facultatif) » d'un formulaire
-    n'est pas une zone de message, pas plus que « Comments » (revue de la PR 796). Et pas dans un
-    champ de recherche, dont le nom s'ouvre sur « Rechercher », « Recherche » ou « Chercher » :
+    « Partagé avec moi ». Lire sans accents corrige aussi une fausse publication : « Posté par … »
+    passait pour le bouton anglais « Post », l'accent coupant le mot. Pour une touche, Entrée envoie
+    dans un champ nommé « Répondre », « Votre réponse », « Ajouter un commentaire », « Rédiger »,
+    « Discussion », « Tchat », « Écrire à … » ou « Quoi de neuf ? » (« Message » est le même mot dans
+    les deux langues). Au singulier seul, comme l'anglais : « Commentaires (facultatif) » d'un
+    formulaire n'est pas une zone de message, pas plus que « Comments » (revue de la PR 796). Et pas
+    dans un champ de recherche, dont le nom s'ouvre sur « Rechercher », « Recherche » ou « Chercher » :
     « Rechercher un message », qui passait pour une zone de message, n'en est plus une. Ailleurs
     dans le nom, « recherche » nomme souvent un canal, une équipe ou une direction : Entrée dans
     « Envoyer un message à #recherche » ou « Message to #recherche » reste un envoi, comme avant. En
-    anglais, l'exclusion de `search` vaut où qu'il soit dans le nom, comme avant cette PR : Entrée
-    dans « Message #search-team » n'est pas un envoi. Contreparties, une carte de plus : « Votre
-    réponse » d'un formulaire, où Entrée n'envoie pas toujours, et « Transférer » ou « Répondre »
-    d'une messagerie qui ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais.
+    anglais de même depuis #801 (plus bas). Contreparties, une carte de plus : « Votre réponse » d'un
+    formulaire, où Entrée n'envoie pas toujours ; « Transférer » ou « Répondre » d'une messagerie qui
+    ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais ; et Entrée dans un champ qui
+    nomme une discussion ou un tchat sans en écrire un (« Nom de la discussion », « Titre de la
+    discussion », « Discussion title », comme « Chat name » en anglais) ou un champ de recherche dont
+    le nom ne s'ouvre pas sur son verbe (« Taper pour rechercher une discussion », « Type to search
+    a chat »). « Discussion » et « chat » se lisent partout dans le nom, comme avant : une zone de
+    message les nomme rarement en tête (« Rejoindre la discussion… », « Join the discussion… »).
+  - **Un envoi programmé, et « search » dans le nom d'une zone de message, de même** (#801, relevé par
+    la revue de la PR 796). Un clic qui programme un envoi passait comme un clic ordinaire, dans les
+    deux langues, alors qu'un envoi programmé par un outil d'application était déjà un envoi : le
+    message partait plus tard sans que personne ait été consulté. Maintenant :
+    - **le bouton ou l'entrée de menu qui programme l'envoi** est un envoi, en tête du libellé comme
+      « Envoyer » (`SCHEDULES_SEND`, `policy.ts`) : « Programmer l'envoi », « Planifier l'envoi »,
+      « Programmer un envoi », « Programmer le message », « Programmer l'e-mail » ou « le
+      courriel », « Programmer pour plus tard » (« Schedule send », « Schedule a send », « Schedule
+      message », « Schedule email », « Schedule for later ») ;
+      « Envoyer plus tard » et « Send later » l'étaient déjà par leur verbe. Pas « Programmer » ou
+      « Schedule » seuls, qui programment aussi une réunion (« Programmer une réunion », « Schedule a
+      meeting »), ni « Envoi programmé », « Programmés », « Messages programmés », « Annuler l'envoi
+      programmé », « Modifier l'heure », « Reprogrammer » et leurs équivalents anglais
+      (« Scheduled send », « Scheduled », « Cancel scheduled send », « Change time »,
+      « Reschedule ») ;
+    - **le choix de l'heure** dans le dialogue ou le menu qui ne fait que programmer l'envoi est un
+      envoi (`choosesSendTime`) : dans « Programmer l'envoi » de Gmail, « Demain matin 10 déc.,
+      08:00 » envoie à cette heure sans autre clic (« Tomorrow morning Dec 10, 8:00 AM » dans
+      « Schedule send »). Le nom de ce dialogue ou de ce menu est celui que l'ordinateur relève dans
+      l'instantané de la page, pour chaque élément (`within`, le dialogue ou le menu nommé le plus
+      proche, `agent-computer/src/aria-snapshot.ts`) ; le serveur le garde avec l'instantané et ne le
+      montre pas au collègue IA, qui lit la page comme avant. Le choix se lit à une heure (« 08:00 »,
+      « 9 h », « 9:00 AM ») ou à un moment de la journée (« matin », « après-midi », « soir »,
+      « morning », « tonight ») dans le libellé d'un bouton ou d'une entrée de menu. Restent des clics
+      ordinaires : « Choisir la date et l'heure » ou « Pick date & time », qui ouvrent un calendrier,
+      une date seule du calendrier, une heure d'une liste déroulante (une `option`) ou d'un champ, que
+      confirme ensuite le bouton « Programmer l'envoi », « Annuler » ou « Modifier l'heure » même
+      suivis d'une heure, et la même heure dans un autre menu (« Mettre en attente jusqu'à… »,
+      « Snooze until… », « Me le rappeler »). Le nom du dialogue ne se lit que pour ce choix : un clic
+      sur « Fermer » dans un dialogue « Moyens de paiement » ne devient pas un paiement. Contrepartie,
+      une carte de plus : dans Gmail ou Outlook, l'entrée de menu « Programmer l'envoi » ouvre le
+      choix de l'heure, qui demande à son tour, comme « Reply » qui ouvre un brouillon. Un ordinateur
+      d'avant #801 ne relève pas ce nom : seul le bouton ou l'entrée de menu qui programme l'envoi y
+      demande ;
+    - **Entrée dans une zone de message dont le nom contient « search »** est un envoi : l'exclusion
+      des champs de recherche ne vaut plus, en anglais comme en français, que si le nom s'ouvre sur
+      son verbe (« Search messages », « Search or start new chat », « Rechercher un message »).
+      Entrée dans « Message #search-team » ou « Message to #search » envoie, comme dans « Envoyer un
+      message à #recherche » ;
+    - et deux points de la même revue : « Valider et » et « Enregistrer et » devant le verbe
+      comptent comme « Confirmer et » (« Valider et envoyer », « Enregistrer et publier »), et leurs
+      équivalents anglais « Confirm and » et « Save and » s'ajoutent (« Confirm and send », « Save and
+      send ») ; « Invité », « Invitée », « Invité(e) » ou « Invité par … », sans l'accent que la
+      porte retire, se lisaient comme le bouton anglais « Invite » et demandaient comme un partage :
+      ce participe se lit maintenant sur le libellé tel que la page le donne, et reste un clic
+      ordinaire, comme « Invited ».
   - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
     commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
     porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
@@ -439,13 +489,14 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 | Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout`). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
 | Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action, son champ et sa page, en français comme en anglais (« mot de passe », « double authentification », « code de vérification », « codes de récupération », « clé d'API », « jeton d'accès », « paramètres de sécurité », « réglages de partage », « Rendre public », « Supprimer (définitivement) mon compte », « Fermer le compte »). La page est lue par son adresse jusqu'au chemin, décodé : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ « Nouveau mot de passe », un bouton « Changer le mot de passe » ou une page `/security/2fa` ou `/sécurité/mot-de-passe` suffisent. |
 | Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton dont le libellé commence par « Supprimer », « Tout supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement », « Détruire », « Ignorer les modifications » ou « Confirmer la suppression » (« Delete », « Delete all », « Move to trash », « Empty trash », « Erase », « Destroy », « Discard changes », « Confirm deletion »), ou exactement « Retirer » (« Remove »). |
-| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais. |
+| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… »). |
 | Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton « Partager », « Inviter » ou « Ajouter des personnes » (« Share », « Invite », « Add people »). |
 | Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »). |
 
 Les boutons se lisent en français comme en anglais : l'envoi, le partage et la publication depuis
 #793, le paiement, les identifiants, les réglages de sécurité et la suppression depuis #798. Une
-confirmation devant le verbe compte (« Oui, supprimer », « Confirmer et envoyer », « Yes, send ») ;
+confirmation devant le verbe compte (« Oui, supprimer », « Confirmer et envoyer », « Valider et
+envoyer », « Enregistrer et publier », « Yes, send », « Confirm and send », « Save and send », #801) ;
 la casse, les accents, les espaces insécables, l'apostrophe typographique et les caractères
 invisibles n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible
 (`aria-label`).
@@ -719,7 +770,12 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
 - **D'autres raccourcis d'envoi**, comme Entrée dans une zone dont le libellé ne dit pas qu'elle sert à
   écrire un message, ou un raccourci propre à une messagerie.
 - **Un bouton au libellé différent**, comme Confirmer ou Terminé seul, ou un symbole devant le verbe
-  (« ➤ Envoyer », « 🗑 Supprimer »).
+  (« ➤ Envoyer », « 🗑 Supprimer »). Le nom du dialogue où il se trouve ne se lit que pour le choix
+  de l'heure d'un envoi programmé (#801) : « Confirmer » dans un dialogue « Supprimer le compte »
+  reste un clic ordinaire.
+- **Une publication programmée par un clic**, comme « Schedule post » ou « Programmer la
+  publication », ou le bouton « Schedule » seul qui la confirme : seul un envoi programmé l'est
+  (#801). Par un outil d'application, une publication programmée est reconnue.
 - **Un outil d'application nommé en français qui supprime, envoie, partage ou publie**, comme
   `supprimer_document` : ces catégories lisent le nom d'un outil en anglais seulement. Un outil nommé
   en français qui touche à un identifiant ou à un réglage de sécurité est reconnu aux mêmes mots que

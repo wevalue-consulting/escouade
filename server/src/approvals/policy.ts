@@ -188,11 +188,37 @@ export function strictestRule(
  *
  * Escouade (#793) : en français aussi, « Oui, envoyer », « D'accord, publier », « Confirmer et
  * envoyer », lu sur le libellé tel que {@link asLabel} le rend (sans accents, apostrophe droite).
+ *
+ * Escouade (#801, revue de la PR 796) : « Valider et envoyer » et « Enregistrer et envoyer », comme
+ * « Confirm and send » et « Save and send », ajoutés en anglais.
  */
 const CONFIRMING = `(?:(?:${[
   "yes|ok|okay|confirm|continue and|i want to|permanently",
+  "confirm and|save and",
   "oui|d'accord|confirmer et|continuer et",
+  "valider et|enregistrer et",
 ].join("|")})[,\\s]+)?`;
+
+/**
+ * Escouade (#801) : un envoi programmé, sur le libellé tel que {@link asLabel} le rend. Le bouton
+ * ou l'entrée de menu qui programme un envoi (« Schedule send » et « Programmer l'envoi » de Gmail,
+ * « Planifier l'envoi » d'Outlook et de Teams, « Schedule message » et « Schedule for later » de
+ * Slack), en tête, comme « Send » ({@link CONSEQUENTIAL}) ; et le nom du dialogue ou du menu où
+ * l'on choisit l'heure de cet envoi ({@link choosesSendTime}). Pas « Programmer » ou « Schedule »
+ * seuls, qui programment aussi une réunion ; ni « Envoi programmé », « Scheduled », « Annuler
+ * l'envoi programmé » ou « Reschedule ». « Send later » et « Envoyer plus tard », déjà des envois
+ * par leur verbe, nomment aussi un tel menu.
+ */
+const SCHEDULES_SEND = [
+  "schedule (an? |the |this )?(send|message|email|e-mail|mail|reply|text|sms|dm)\\b",
+  "schedule for later\\b",
+  "send later\\b",
+  "(programmer|planifier) (l'envoi|un envoi|le message|un message|l'e-mail|l'email|le courriel|un courriel|le mail|la reponse|le sms|pour plus tard)\\b",
+  "envoyer plus tard\\b",
+].join("|");
+
+/** Escouade (#801) : le nom d'un dialogue ou d'un menu qui ne fait que programmer un envoi. */
+const SCHEDULING_MENU = new RegExp(`^(${SCHEDULES_SEND})`);
 
 /**
  * Escouade (#798) : un montant sur un bouton, le symbole devant (« Send $20 ») ou derrière
@@ -476,6 +502,11 @@ const CONSEQUENTIAL: readonly {
      * « Renvoyer », ni « Envoyés », ni « Annuler l'envoi » ; « Valider l'envoi » ou « Confirmer
      * l'envoi » en tête ; et seulement en entier « Répondre », « Répondre à tous », « Commenter » et
      * « Transférer ». « Reply all » et « Forward », leurs équivalents anglais, de même.
+     *
+     * Escouade (#801) : un envoi programmé est un envoi, comme par un outil (`schedule … email`
+     * ci-dessus) : « Programmer l'envoi », « Schedule send » ({@link SCHEDULES_SEND}). Dans Gmail ou
+     * Outlook, l'entrée de menu de ce nom ouvre le choix de l'heure, qui demande aussi
+     * ({@link choosesSendTime}) : une carte de plus, comme « Reply » qui ouvre un brouillon.
      */
     click: new RegExp(
       `^${CONFIRMING}(${[
@@ -484,6 +515,7 @@ const CONSEQUENTIAL: readonly {
         "envoyer\\b",
         "(valider|confirmer) l'envoi\\b",
         "(repondre|repondre a tous|commenter|transferer)$",
+        SCHEDULES_SEND,
       ].join("|")})`,
     ),
   },
@@ -491,7 +523,7 @@ const CONSEQUENTIAL: readonly {
     id: "sharing",
     tool: /\b(share|shares|sharing|shared link|permission|permissions|collaborators?|acl|grant (access|role))\b/,
     // Escouade (#793) : « Partager », « Inviter » et « Ajouter des personnes » en tête, comme en
-    // anglais ; pas « Partagé avec moi ».
+    // anglais ; pas « Partagé avec moi », ni « Invité » (#801, voir `saysInvited`).
     click: new RegExp(
       `^${CONFIRMING}(share|invite|add people|partager|inviter|ajouter des personnes)\\b`,
     ),
@@ -636,6 +668,27 @@ function pageAsRead(target: unknown, upTo: "path" | "whole"): unknown {
   }
 }
 
+/**
+ * Escouade (#801) : la cible sans le nom du dialogue ou du menu où est l'élément (`element.within`).
+ * Il ne se lit que pour le choix de l'heure d'un envoi programmé ({@link choosesSendTime}) : un clic
+ * sur « Fermer » dans un dialogue « Moyens de paiement », ou sur « OK » dans « Changer le mot de
+ * passe », reste ce qu'il était avant que l'ordinateur ne donne ce nom.
+ */
+function withoutContainer(target: unknown): unknown {
+  if (target === null || typeof target !== "object" || Array.isArray(target))
+    return target;
+  const element = (target as { element?: unknown }).element;
+  if (
+    element === null ||
+    typeof element !== "object" ||
+    Array.isArray(element) ||
+    !("within" in element)
+  )
+    return target;
+  const { within: _within, ...rest } = element as Record<string, unknown>;
+  return { ...target, element: rest };
+}
+
 /** Escouade (#798) : un chemin d'adresse décodé, ou tel quel si son encodage est invalide. */
 function decodedPath(path: string): string {
   try {
@@ -745,9 +798,12 @@ export function safetyRequirement(candidate: ApprovalCandidate):
   // se lisent pareil.
   const wordsWith = (target: unknown) =>
     asLabel(
-      [candidate.toolRef, candidate.scope, flatten(args), flatten(target)].join(
-        " ",
-      ),
+      [
+        candidate.toolRef,
+        candidate.scope,
+        flatten(args),
+        flatten(withoutContainer(target)),
+      ].join(" "),
     );
   const words = wordsWith(pageAsRead(candidate.target, "whole"));
   const pathWords = wordsWith(pageAsRead(candidate.target, "path"));
@@ -808,6 +864,7 @@ function consequentialRequirement(
   const asks =
     CONSEQUENTIAL.find((entry) => {
       if (!namedBy(named, entry)) return false;
+      if (entry.id === "sharing" && saysInvited(candidate)) return false;
       // A draft is staged for the person, and sends nothing until somebody sends it.
       return !(
         entry.id === "sending" &&
@@ -821,7 +878,7 @@ function consequentialRequirement(
     addressesPeople(candidate.args)
       ? CONSEQUENTIAL.find((entry) => entry.id === "sending")
       : undefined) ??
-    (pressesSend(candidate)
+    (pressesSend(candidate) || choosesSendTime(candidate)
       ? CONSEQUENTIAL.find((entry) => entry.id === "sending")
       : undefined) ??
     // Last, so taking somebody's access away ("remove collaborator") is asked about as sharing.
@@ -961,10 +1018,79 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
   // (« Rechercher un message », « Recherche dans la conversation », « Chercher une discussion »).
   // Ailleurs dans le nom, « recherche » nomme souvent un canal, une équipe ou une direction
   // (« Envoyer un message à #recherche », « Direction de la recherche »), où Entrée envoie.
+  // Escouade (#801) : en anglais de même, « Search messages » ou « Search in conversation » ; pas
+  // « Message #search-team », où Entrée envoie.
+  return writes && !/^(search|recherch\w*|chercher)\b/.test(field);
+}
+
+/**
+ * Escouade (#801) : un clic qui choisit l'heure d'un envoi programmé, dans un dialogue ou un menu qui
+ * ne fait que programmer l'envoi (« Schedule send » de Gmail, « Programmer l'envoi »,
+ * {@link SCHEDULES_SEND}) : « Tomorrow morning Dec 10, 8:00 AM », « Demain matin 10 déc., 08:00 »,
+ * « Lundi à 9 h 00 ». Le message part à cette heure sans autre clic.
+ *
+ * Le nom de ce dialogue ou de ce menu est celui que l'instantané de la page donne à l'élément
+ * (`element.within`, `agent-computer/src/aria-snapshot.ts`) ; un ordinateur d'avant #801 ne le
+ * donne pas, et seul le bouton qui programme l'envoi y demande. Le choix se lit à une heure ou à un
+ * moment de la journée dans son libellé, sur un bouton ou une entrée de menu : pas « Choisir la date
+ * et l'heure » ou « Pick date & time », qui ouvrent un calendrier, ni une date du calendrier, ni une
+ * heure d'une liste déroulante (une `option`), que confirme ensuite un bouton « Programmer
+ * l'envoi » ; ni « Annuler » ou « Modifier l'heure », même suivis d'une heure. Le même choix dans un
+ * autre menu (« Snooze until… », « Me le rappeler ») reste un clic ordinaire.
+ */
+function choosesSendTime(candidate: ApprovalCandidate): boolean {
+  if (candidate.toolRef !== "computer_click") return false;
+  const element = (
+    candidate.target as
+      | { element?: { role?: unknown; name?: unknown; within?: unknown } }
+      | undefined
+  )?.element;
+  if (typeof element?.within !== "string" || typeof element.name !== "string")
+    return false;
+  if (!TIME_CHOICE_ROLES.has(String(element.role))) return false;
+  const label = asLabel(element.name);
   return (
-    writes &&
-    !/\bsearch\b/.test(field) &&
-    !/^(recherch\w*|chercher)\b/.test(field)
+    SCHEDULING_MENU.test(asLabel(element.within)) &&
+    SAYS_WHEN.test(label) &&
+    !CHANGES_THE_TIME.test(label)
+  );
+}
+
+/** Escouade (#801) : ce qu'on clique pour choisir une heure d'envoi, pas une valeur d'un champ. */
+const TIME_CHOICE_ROLES = new Set(["button", "menuitem", "menuitemradio"]);
+
+/**
+ * Escouade (#801) : une heure (« 8:00 AM », « 08:00 », « 8 h », « 9 h 30 », « 9am ») ou un moment
+ * de la journée (« Tomorrow morning », « Demain après-midi », « ce soir »), sur un libellé tel que
+ * {@link asLabel} le rend. Une date seule (« Thursday, December 10 ») ne l'est pas.
+ */
+const SAYS_WHEN =
+  /\b\d{1,2}(:\d{2}|\s?h(\s?\d{2})?\b|\s?(am|pm)\b)|\b(morning|afternoon|evening|tonight|matin|apres-midi|soir)\b/;
+
+/** Escouade (#801) : un libellé qui change, annule ou ouvre le choix de l'heure, au lieu de la choisir. */
+const CHANGES_THE_TIME =
+  /^(cancel|edit|change|reschedule|pick|choose|select|annuler|modifier|changer|reprogrammer|replanifier|choisir|selectionner)\b/;
+
+/**
+ * Escouade (#801, revue de la PR 796) : « Invité », « Invitée », « Invités », « Invité(e) » ou
+ * « Invité par Camille », le participe, pas le verbe. Sans l'accent que {@link asLabel} retire,
+ * « Invité » se lirait « invite », le bouton anglais d'un partage (« Invite ») : il se lit donc sur le
+ * libellé tel que la page le donne, en minuscules, l'accent recomposé (NFC) et sans caractères
+ * invisibles. « Invited », son équivalent anglais, n'est pas un partage non plus.
+ */
+function saysInvited(candidate: ApprovalCandidate): boolean {
+  if (candidate.toolRef !== "computer_click") return false;
+  const name = (
+    candidate.target as { element?: { name?: unknown } } | undefined
+  )?.element?.name;
+  return (
+    typeof name === "string" &&
+    /^\s*invité/.test(
+      name
+        .normalize("NFC")
+        .replaceAll(/\p{Cf}/gu, "")
+        .toLowerCase(),
+    )
   );
 }
 
