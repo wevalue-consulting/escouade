@@ -42,6 +42,12 @@ import { FOCUS_MOVED } from "../src/focused-key";
  * Revue de la PR 836 : de même pour une zone dans la racine fantôme d'un composant web, où l'élément
  * actif du document est l'hôte du composant ; la passerelle du serveur y est jouée contre ce processus.
  *
+ * Escouade (#837) : une touche par ref dit si l'élément a encore le focus après l'appui (`focusKept`),
+ * touche par touche dans Chrome : `End`, une flèche ou une lettre dans une zone l'y laissent, Tab,
+ * Maj+Tab et une flèche dans un groupe de boutons radio le déplacent. Par la passerelle du serveur,
+ * `End` par ref dans « Message » fait juger Entrée sans ref sur la zone, et une frappe et Entrée sans
+ * ref lancées ensemble passent une à une, dans les deux ordres.
+ *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/touche-focus-computer.test.ts
  */
 const asked = process.env.OPENBOT_COMPUTER_BROWSER === "1";
@@ -86,12 +92,12 @@ const reglages = (
 
 /**
  * Escouade (#828) : une page de discussion dont la zone « Message » ou le lien « Supprimer » a le
- * focus au chargement (`message` ou `lien`). Entrée dans la zone envoie, Maj+Entrée passe à la ligne,
+ * focus au chargement (`message` ou `lien`), ou le champ « Objet » (`objet`, #837). Entrée dans la zone envoie, Maj+Entrée passe à la ligne,
  * Ctrl+Entrée et Cmd+Entrée envoient par le raccourci de la page ; le lien a un gestionnaire
  * JavaScript, comme un lien « Supprimer » d'une application. La page dit ce qui est parti.
  */
 const discussion = (
-  focus: "message" | "lien",
+  focus: "message" | "lien" | "objet",
 ) => `<title>Discussion</title><h1>Discussion</h1>
   <label>Objet <input id="objet" aria-label="Objet"></label>
   <textarea id="message" aria-label="Message"></textarea>
@@ -137,6 +143,17 @@ const COMPOSANT = `<title>Discussion</title><h1>Discussion</h1>
     });
     document.getElementById('recherche').focus();
   </script>`;
+
+/**
+ * Escouade (#837) : un groupe de boutons radio dont « Normale », cochée, a le focus au chargement. Une
+ * flèche coche la suivante et y déplace le focus.
+ */
+const RADIOS = `<title>Urgence</title><h1>Urgence</h1>
+  <fieldset><legend>Urgence</legend>
+    <label><input id="normale" type="radio" name="urgence" checked> Normale</label>
+    <label><input id="urgente" type="radio" name="urgence"> Urgente</label>
+  </fieldset>
+  <script>document.getElementById('normale').focus();</script>`;
 
 async function call<T = Record<string, unknown>>(
   path: string,
@@ -203,11 +220,17 @@ beforeAll(async () => {
               )
             : url.pathname === "/discussion"
               ? discussion(
-                  url.searchParams.get("focus") === "lien" ? "lien" : "message",
+                  url.searchParams.get("focus") === "lien"
+                    ? "lien"
+                    : url.searchParams.get("focus") === "objet"
+                      ? "objet"
+                      : "message",
                 )
               : url.pathname === "/composant"
                 ? COMPOSANT
-                : undefined;
+                : url.pathname === "/radios"
+                  ? RADIOS
+                  : undefined;
       return page === undefined
         ? new Response("Not found", { status: 404 })
         : new Response(page, {
@@ -404,7 +427,7 @@ describe.skipIf(!asked)(
 );
 
 /** La page de discussion ouverte à neuf, l'élément nommé au focus, et son instantané. */
-async function discussionOuverte(focus: "message" | "lien"): Promise<{
+async function discussionOuverte(focus: "message" | "lien" | "objet"): Promise<{
   snap: Snapshot;
   focused: Snapshot["elements"][number];
   objet: Snapshot["elements"][number];
@@ -415,7 +438,8 @@ async function discussionOuverte(focus: "message" | "lien"): Promise<{
   ).toBe(200);
   const { status, json: snap } = await call<Snapshot>("/snapshot", {});
   expect(status).toBe(200);
-  const name = focus === "message" ? "Message" : "Supprimer";
+  const name =
+    focus === "message" ? "Message" : focus === "lien" ? "Supprimer" : "Objet";
   const focused = snap.elements.find((each) => each.name === name);
   const objet = snap.elements.find((each) => each.name === "Objet");
   if (!focused || !objet) throw new Error("The conversation is not listed.");
@@ -732,6 +756,195 @@ describe.skipIf(!asked)(
         }),
       ).toMatchObject({ behaviour: "ask", kind: "sending" });
       expect(await etat()).toContain("Envoyé par Entrée : Bonjour");
+    });
+  },
+);
+
+/**
+ * Escouade (#837) : la passerelle du serveur, jouée contre ce processus. La porte note chaque carte et
+ * la laisse passer, comme la personne qui autorise.
+ */
+function passerelle() {
+  const provider: ComputerProvider = {
+    name: "this-test",
+    isolation: "per-person",
+    locate: async () => base,
+    status: async (seat) => ({ botId: seat.botId, state: "ready" }),
+    stop: async () => ({ wasRunning: true }),
+    reset: async () => ({ cleared: true }),
+    list: async () => [],
+  };
+  const cartes: ApprovalCandidate[] = [];
+  const gateway = createComputerGateway({
+    provider,
+    auditStore: { insert: async () => {} },
+    policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    approvalGate: async (candidate) => {
+      cartes.push(candidate);
+      return undefined;
+    },
+    snapshots: createInMemorySnapshotStore(),
+    token: TOKEN,
+  });
+  const seat = botSeat(BOT);
+  const actor = { id: "personne-837" };
+  return {
+    cartes,
+    snapshot: () => gateway.snapshot(seat),
+    taper: (input: { ref: string; snapshotId: number; text: string }) =>
+      withApprovalContext(continuation("computer_type", input), () =>
+        gateway.type(seat, actor, input),
+      ),
+    presser: (input: { key: string; ref?: string; snapshotId?: number }) =>
+      withApprovalContext(continuation("computer_key", input), () =>
+        gateway.key(seat, actor, input),
+      ),
+    /** Le nom de l'élément sur lequel la dernière touche a été jugée, et si c'est un envoi. */
+    derniereTouche: async () => {
+      const touche = cartes.findLast((each) => each.toolRef === "computer_key");
+      if (!touche) throw new Error("The gate saw no key.");
+      return {
+        element: (touche.target as { element?: { name?: string } } | undefined)
+          ?.element?.name,
+        decision: await decideAction({
+          candidate: touche,
+          team: [],
+          personal: [],
+          conversation: [],
+          customRulesEnabled: true,
+          autoReview: false,
+          askBeforeChanges: false,
+          actionKinds: {},
+        }),
+      };
+    },
+  };
+}
+
+describe.skipIf(!asked)(
+  "une touche par ref, et le focus après elle (#837)",
+  () => {
+    test.each([
+      ["End", true],
+      ["Home", true],
+      ["ArrowLeft", true],
+      ["a", true],
+      ["Tab", false],
+      ["Shift+Tab", false],
+    ] as const)(
+      "« %s » par ref dans « Message » : l'ordinateur dit si la zone a encore le focus (%p)",
+      async (key, kept) => {
+        const { snap } = await discussionOuverte("objet");
+        const pressed = await call<{ focusKept?: boolean }>("/key", {
+          key,
+          ref: nomme(snap, "Message").ref,
+          snapshotId: snap.snapshotId,
+        });
+        expect(pressed.status).toBe(200);
+        expect(pressed.json.focusKept).toBe(kept);
+        expect((await auFocus()).includes("Message")).toBe(kept);
+      },
+    );
+
+    test("une flèche dans un groupe de boutons radio coche le suivant et y déplace le focus : l'ordinateur le dit", async () => {
+      expect(
+        (await call("/navigate", { url: `${origin}/radios` })).status,
+      ).toBe(200);
+      const { json: snap } = await call<Snapshot>("/snapshot", {});
+      const pressed = await call<{ focusKept?: boolean }>("/key", {
+        key: "ArrowDown",
+        ref: nomme(snap, "Normale").ref,
+        snapshotId: snap.snapshotId,
+      });
+      expect(pressed.status).toBe(200);
+      expect(pressed.json.focusKept).toBe(false);
+      expect(await auFocus()).toEqual(["Urgente"]);
+    });
+
+    test("une touche sans ref ne dit rien du focus", async () => {
+      await discussionOuverte("message");
+      const pressed = await call("/key", { key: "End" });
+      expect(pressed.status).toBe(200);
+      expect(pressed.json).not.toHaveProperty("focusKept");
+    });
+
+    test("par la passerelle du serveur : `End` par ref dans « Message » après une frappe dans « Objet », puis Entrée sans ref, ouvre la carte d'un envoi qui nomme la zone, et la touche autorisée part", async () => {
+      await discussionOuverte("lien");
+      const serveur = passerelle();
+      const snap = await serveur.snapshot();
+      const ref = (name: string) => {
+        const found = snap.elements.find((each) => each.name === name);
+        if (!found) throw new Error(`${name} is not listed.`);
+        return found.ref;
+      };
+      await serveur.taper({
+        ref: ref("Objet"),
+        snapshotId: snap.snapshotId,
+        text: "Compte rendu",
+      });
+      const pressed = await serveur.presser({
+        key: "End",
+        ref: ref("Message"),
+        snapshotId: snap.snapshotId,
+      });
+      expect(pressed).not.toHaveProperty("focusKept");
+      await serveur.presser({ key: "Enter" });
+      const touche = await serveur.derniereTouche();
+      expect(touche.element).toBe("Message");
+      expect(touche.decision).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+      });
+      expect(await etat()).toContain("Envoyé par Entrée");
+    });
+  },
+);
+
+describe.skipIf(!asked)(
+  "une frappe et Entrée sans ref en appels parallèles, par la passerelle du serveur (#837)",
+  () => {
+    test("la frappe d'abord : la touche se juge sur « Message », la carte d'un envoi la nomme, et la touche autorisée part", async () => {
+      await discussionOuverte("objet");
+      const serveur = passerelle();
+      const snap = await serveur.snapshot();
+      const message = snap.elements.find((each) => each.name === "Message");
+      if (!message) throw new Error("Message is not listed.");
+      await Promise.all([
+        serveur.taper({
+          ref: message.ref,
+          snapshotId: snap.snapshotId,
+          text: "Bonjour",
+        }),
+        serveur.presser({ key: "Enter" }),
+      ]);
+      const touche = await serveur.derniereTouche();
+      expect(touche.element).toBe("Message");
+      expect(touche.decision).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+      });
+      expect(await etat()).toContain("Envoyé par Entrée");
+    });
+
+    test("la touche d'abord : elle se juge sur « Objet », sans carte, et part de lui avant la frappe : rien n'est envoyé", async () => {
+      await discussionOuverte("objet");
+      const serveur = passerelle();
+      const snap = await serveur.snapshot();
+      const message = snap.elements.find((each) => each.name === "Message");
+      if (!message) throw new Error("Message is not listed.");
+      await Promise.all([
+        serveur.presser({ key: "Enter" }),
+        serveur.taper({
+          ref: message.ref,
+          snapshotId: snap.snapshotId,
+          text: "Bonjour",
+        }),
+      ]);
+      const touche = await serveur.derniereTouche();
+      expect(touche.element).toBeUndefined();
+      expect(touche.decision).not.toMatchObject({ behaviour: "ask" });
+      expect(await etat()).toContain("Rien envoyé");
+      expect(await auFocus()).toEqual(["Message"]);
     });
   },
 );

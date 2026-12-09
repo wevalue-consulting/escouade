@@ -612,7 +612,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Vérifié par `server/tests/repere-secret-faux-positifs.test.ts`,
     `server/tests/ordinateur-secret-adresse-commande.test.ts` et
     `server/tests/ordinateur-personne-commande-secret.test.ts` ; banc
-    `server/scripts/mutants-vigilance.ts`, mutants 398 à 431.
+    `server/scripts/mutants-vigilance.ts`, mutants 416 à 449.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
       `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un
@@ -841,11 +841,17 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   autre exécution de l'ordinateur, garde ses marques. Une liste déroulante native se choisit sans
   recevoir le focus (`selectOption`, vérifié dans Chrome) : la marque ne bouge pas, sauf avec
   `submit`, dont la touche la met au focus. Un clic ne la déplace pas, parce qu'un bouton de mise en
-  forme (« Gras ») garde souvent le focus dans la zone de texte, ni une touche par ref, parce que
-  Tab le déplace aussitôt : dans les deux cas, la marque nommerait un élément qui n'a peut-être pas
-  le focus, et une touche jugée sur lui sans demander partirait sans vérification, là où la marque
-  d'avant l'aurait fait vérifier. Les autres touches par ref (`End`, une lettre) laissent pourtant
-  le focus sur l'élément, que Playwright y met avant d'appuyer : #837 les suit (revue de la PR 836).
+  forme (« Gras ») garde souvent le focus dans la zone de texte : la marque nommerait un élément qui
+  n'a peut-être pas le focus, et une touche jugée sur lui sans demander partirait sans vérification,
+  là où la marque d'avant l'aurait fait vérifier. Une touche par ref la déplace sur son élément
+  quand l'ordinateur dit qu'il a encore le focus après l'appui (#837, revue de la PR 836 :
+  `focusKept`, lu par `holdsFocus` sur l'élément pressé, `agent-computer/src/index.ts`). Playwright
+  met l'élément au focus avant d'appuyer, et `End`, `Home`, une flèche ou une lettre dans une zone
+  l'y laissent ; Tab et Maj+Tab le déplacent, une flèche dans un groupe de boutons radio aussi
+  (vérifié dans Chrome, touche par touche), et la page peut le déplacer sur n'importe quelle touche
+  (Échap qui ferme un dialogue, une flèche dans un menu). Aucune liste de touches ne le dit :
+  l'ordinateur le vérifie après chaque appui. Sinon, ou avec un ordinateur d'avant #837 qui ne le
+  dit pas, la marque reste où elle était. Le collègue IA ne lit pas `focusKept`.
   Une touche sans ref se juge sur cet élément quand
   elle l'active comme un clic (un bouton, un lien, une entrée de menu, une case, un interrupteur ou
   un bouton radio), quand c'est Ctrl, Cmd ou Alt+Entrée sur un lien, ou une touche d'envoi dans une
@@ -879,8 +885,9 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   d'élément, elle a été jugée sur celui qui avait le focus au dernier instantané, et si le focus a
   bougé depuis, il reprend un instantané ou passe la ref. La personne lit cette précision en
   français (`policyRefusalForPerson`). La règle ne voit en effet que le focus du dernier
-  instantané, ou le champ de la dernière frappe par ref : après Tab sans nouvel instantané, elle ne
-  voit pas l'élément qui a pris le focus (« Ce qui n'est pas reconnu »).
+  instantané, le champ de la dernière frappe par ref, ou l'élément de la dernière touche par ref
+  qui l'a gardé (#837) : après Tab sans nouvel instantané, elle ne voit pas l'élément qui a pris le
+  focus (« Ce qui n'est pas reconnu »).
 
 Quand l'élément qui a le focus n'est pas connu, la règle des frappes reste celle d'avant : la touche
 se juge sans élément (Ctrl+Entrée ou Cmd+Entrée envoie, Entrée seule ne demande pas). C'est le cas
@@ -897,6 +904,34 @@ les mêmes que la touche seule (« Payer » sur une page déjà de paiement par 
 dans la zone « Message », un envoi de toute façon, sans règle qui la nomme) : la touche part comme
 avant, sans vérification du focus, qui refuserait sinon une touche après un Tab ou un clic
 ailleurs. Voir « Ce qui n'est pas reconnu ».
+
+Les frappes et les touches d'un même siège se jugent une à une (#837, revue de la PR 836). Le modèle
+peut envoyer dans un même tour, en appels parallèles, une frappe dans « Message » et Entrée sans ref,
+et le SDK lance ensemble les outils d'une étape (`toolkit/src/native-approval.ts`). Jugées en même
+temps, la touche lisait l'instantané gardé avant que la frappe y soit notée, se jugeait sans carte
+sur la marque d'avant, et l'ordinateur, qui fait une action à la fois dans l'ordre d'arrivée, la
+pressait dans la zone remplie. La passerelle juge donc les frappes et les touches d'un même siège une à une, de la
+lecture de l'instantané gardé jusqu'à la note du focus (`govern`, `computer/gateway.ts` ;
+`computer/seat-turns.ts`). Lancée après la frappe, Entrée attend qu'elle soit faite et notée, se
+juge sur la zone, et la personne voit la carte d'un envoi qui la nomme ; lancée avant, elle se juge
+sur l'élément d'avant et part avant la frappe, quand la zone est encore vide. Dans un processus, une
+file par siège, dans l'ordre des appels ; un appel arrêté en attendant ne la vide pas, et celui
+qui arrive après lui attend toujours l'action en cours (revue de la PR 840). Entre réplicas, un
+verrou consultatif du siège dans PostgreSQL, sur une connexion à part que le serveur garde ouverte
+(`escouade-tour-du-siege` dans `pg_stat_activity`) : il se prend sans jamais attendre dans la base
+(`pg_try_advisory_lock`), se redemande toutes les 25 ms quand un autre réplica le tient, et se rend
+après la note du focus. Aujourd'hui, le verrou d'instance refuse un second serveur sur la base :
+la file du processus suffit, et le verrou par siège prépare plusieurs réplicas (#13). Aucune
+transaction ni connexion du pool n'est tenue pendant l'action, qui attend l'ordinateur et écrit
+ses lignes du registre. Une action qui attend une carte rend son tour dès que la carte est
+ouverte ; un autre siège, un clic, un défilement, une commande ou un fichier n'attendent pas, et
+Arrêter interrompt l'attente. Dans un processus, l'attente n'a pas d'autre borne que celles de
+l'action qui la précède (45 s pour l'action, deux minutes pour démarrer l'ordinateur). Un réplica
+qui meurt rend ses tours avec sa connexion ; un tour gardé plus de trois minutes par un autre
+réplica fait refuser l'action, sans la faire (`SEAT_BUSY`). Une action refusée ainsi, ou arrêtée
+en attendant son tour, n'a été ni jugée ni tentée : elle n'écrit aucune ligne au registre, et le
+collègue IA lit le refus. Une frappe en échec rend son tour sans noter le focus : une touche lancée
+ensemble se juge alors sur la marque d'avant (#841).
 
 Juste après une frappe par ref, l'élément qui a le focus est connu quel que soit l'ordinateur
 (#834) : la passerelle le note elle-même. Un ordinateur d'avant #815, pourtant, ne vérifie pas le
@@ -1193,15 +1228,19 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   depuis l'instantané alors que l'élément qu'il marquait ne donnait pas de catégorie (le collègue IA
   passe de « Gras » à « Envoyer » avec Tab, sans reprendre d'instantané, puis appuie sur Entrée).
   La porte et les règles d'action n'y voient que la touche, comme avant. Une frappe par ref déplace
-  la marque sur le champ tapé (#834) ; un clic, une touche par ref ou la page elle-même, non : après
-  un clic sur « Répondre » qui ouvre une zone de réponse et y met le focus, Entrée sans ref se juge
-  sur le bouton, pas sur la zone, jusqu'au prochain instantané ou à une frappe dans la zone. Juste
+  la marque sur le champ tapé (#834), et une touche par ref sur son élément quand il garde le focus
+  (#837) ; un clic ou la page elle-même, non : après un clic sur « Répondre » qui ouvre une zone de
+  réponse et y met le focus, Entrée sans ref se juge sur le bouton, pas sur la zone, jusqu'au
+  prochain instantané ou à une frappe dans la zone. Juste
   après une frappe, la page peut aussi déplacer le focus (une saisie semi-automatique) : si le champ
   tapé se juge au focus, l'ordinateur refuse la touche ; sinon, elle part sans vérification, là où
-  est le focus. Une frappe et une touche que le collègue IA envoie ensemble, en appels parallèles
-  d'un même tour, se jugent en même temps : la touche ne voit pas encore la frappe, et se juge sur la
-  marque d'avant elle ; l'ordinateur fait la frappe d'abord, et Entrée sans ref dans « Message »
-  part alors sans carte (#837, revue de la PR 836). Une règle d'action sur
+  est le focus. De même juste après une touche par ref, si la page déplace le focus un peu après
+  que l'ordinateur l'a vérifié. Après une touche par ref qui a déplacé le focus (Tab, une flèche
+  dans un groupe de boutons radio), la marque reste où elle était : Entrée sans ref se juge sur
+  elle, et part sans vérification si elle ne demande rien. Une frappe en échec (délai dépassé,
+  connexion coupée, base qui ne répond pas) ne note pas le champ tapé, même si l'ordinateur l'a
+  rempli : une touche sans ref lancée avec elle se juge sur la marque d'avant (#841, revue de la
+  PR 840). Une règle d'action sur
   l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
   n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
