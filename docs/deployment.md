@@ -235,6 +235,14 @@ Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en cha
   derrière un répartiteur de connexions en mode transaction (PgBouncer `pool_mode = transaction`),
   il ne tient pas. Donner au serveur une connexion directe à PostgreSQL, ou un répartiteur en mode
   session.
+- **Les tours de l'ordinateur des collègues IA** (#837). Le serveur garde aussi ouverte une
+  connexion `escouade-tour-du-siege`, où il prend un verrou consultatif par siège le temps d'une
+  frappe ou d'une touche (voir [approvals.md](approvals.md#ce-qui-demande), les frappes et les
+  touches d'un même siège). Aujourd'hui, c'est sa file en mémoire qui fait passer une à une les
+  actions d'un siège, puisque le verrou d'instance refuse un second serveur ; le verrou par siège
+  prépare plusieurs réplicas (#13). Une connexion de plus par serveur, et le même besoin d'une
+  connexion directe ou d'un répartiteur en mode session. Si elle tombe, le serveur écrit
+  `computer-seat-turn-connection-closed` dans son journal, et en rouvre une au tour suivant.
 
 L'instantané de page sur lequel un collègue IA résout ses cibles est en base. Sans superviseur, le
 serveur utilise le navigateur de son propre conteneur.

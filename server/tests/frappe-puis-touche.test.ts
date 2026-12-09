@@ -12,7 +12,8 @@
  * Après une frappe par ref qui a eu lieu, l'instantané gardé note que le champ tapé a le focus
  * (`moveFocus`, `govern`) : la touche sans ref qui suit se juge sur lui, la carte le nomme, et
  * l'ordinateur vérifie qu'il a toujours le focus. Une liste déroulante native, qui se choisit sans
- * recevoir le focus, un clic et une touche par ref ne déplacent pas la marque.
+ * recevoir le focus, et un clic ne déplacent pas la marque ; une touche par ref non plus, sauf quand
+ * l'ordinateur dit que l'élément a gardé le focus (#837, `actions-une-a-une.test.ts`).
  */
 import { describe, expect, test } from "bun:test";
 import { POLICY_REFUSAL_ON_FOCUS } from "@openbot/shared/policy-refusal";
@@ -392,7 +393,7 @@ describe("ce qui ne déplace pas la marque du focus (#834)", () => {
     expect(calls.at(-1)?.body).toMatchObject({ focused: "e1" });
   });
 
-  test("une touche par ref ne déplace pas la marque : Tab sur « Objet » en sort aussitôt", async () => {
+  test("une touche par ref dont l'ordinateur ne dit pas qu'elle a laissé le focus sur l'élément ne déplace pas la marque (#837)", async () => {
     const { gateway, store } = await setup([instantane("e1")]);
     await presser(gateway, "Tab", "e2");
     await presser(gateway, "a", "e2");

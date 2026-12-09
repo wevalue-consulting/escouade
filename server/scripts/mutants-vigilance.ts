@@ -72,7 +72,11 @@
  * l'instantané gardé, en mémoire et dans la table, seulement sur l'instantané d'où vient la ref, et
  * jamais pour une liste déroulante native sans Entrée, un clic ou une touche par ref : la touche sans
  * ref qui suit se juge sur lui (#834, mutants 382 et suivants), et l'ordinateur le vérifie dans
- * sa racine, celle d'un composant web comprise (revue de la PR 836, mutant 397).
+ * sa racine, celle d'un composant web comprise (revue de la PR 836, mutant 397) ; enfin, les
+ * frappes et les touches d'un même siège jugées une à une, de la lecture de l'instantané à la note
+ * du focus, dans un processus et entre réplicas par un verrou du siège dans Postgres, sans retenir
+ * les autres sièges ni les autres actions, et une touche par ref qui note l'élément au focus quand
+ * l'ordinateur dit qu'il l'a gardé (#837, mutants 398 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -153,6 +157,9 @@ const TYPED_FOCUS_DB_SUITE =
 const SNAPSHOT_STORE_SUITE = "server/tests/computer-snapshot-store.test.ts";
 const SNAPSHOT_STORE_DB_SUITE =
   "server/tests/computer-snapshot-store.integration.test.ts";
+const ONE_AT_A_TIME_SUITE = "server/tests/actions-une-a-une.test.ts";
+const ONE_AT_A_TIME_DB_SUITE =
+  "server/tests/actions-une-a-une.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -174,6 +181,7 @@ const NEEDS_DATABASE = new Set([
   MASQUE_DB_SUITE,
   TYPED_FOCUS_DB_SUITE,
   SNAPSHOT_STORE_DB_SUITE,
+  ONE_AT_A_TIME_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -205,6 +213,7 @@ const DATA_FUNCTIONS = "server/src/components/functions.ts";
 const FOCUSED_KEY = "agent-computer/src/focused-key.ts";
 const POLICY_REFUSAL = "shared/policy-refusal.ts";
 const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
+const SEAT_TURNS = "server/src/computer/seat-turns.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -3048,8 +3057,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "l'ordinateur ne reçoit plus l'élément jugé : la touche presse ce qui a le focus quand elle arrive, peut-être un autre élément",
     group: "défaut",
     file: GATEWAY,
-    from: "      result = await run(address, judgedOnFocus?.citation);\n",
-    to: "      result = await run(address);\n",
+    from: "        await run(address, judgedOnFocus?.citation),\n",
+    to: "        await run(address),\n",
     suites: [FOCUS_SUITE],
   },
   {
@@ -3335,32 +3344,32 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une frappe par ref ne note plus le focus : Entrée sans ref après une frappe dans « Message » se juge sur « Rechercher », et le message part sans carte",
     group: "défaut",
     file: GATEWAY,
-    from: '      toolName === "computer_type" &&\n      element &&\n      stored &&\n',
-    to: "      false &&\n      element &&\n      stored &&\n",
+    from: "        ? !element.options || subject.submit\n",
+    to: "        ? false\n",
     suites: [TYPED_FOCUS_SUITE, TYPED_FOCUS_DB_SUITE],
   },
   {
     name: "toute action par ref note le focus : après un clic sur « Gras », Entrée sans ref ne se juge plus sur la zone « Message », où le focus est resté",
     group: "défaut",
     file: GATEWAY,
-    from: '      toolName === "computer_type" &&\n      element &&\n      stored &&\n',
-    to: "      element &&\n      stored &&\n",
+    from: '      (toolName === "computer_type"\n        ? !element.options || subject.submit\n        : toolName === "computer_key" && focusKept)\n',
+    to: "      (!element.options || subject.submit)\n",
     suites: [TYPED_FOCUS_SUITE],
   },
   {
     name: "une liste déroulante native choisie note le focus, qu'elle ne reçoit pas : Entrée sans ref ne se juge plus sur la zone « Message »",
     group: "défaut",
     file: GATEWAY,
-    from: "      (!element.options || subject.submit)\n",
-    to: "      true\n",
+    from: "        ? !element.options || subject.submit\n",
+    to: "        ? true\n",
     suites: [TYPED_FOCUS_SUITE],
   },
   {
     name: "une liste déroulante choisie avec Entrée ne note plus le focus qu'elle reçoit",
     group: "défaut",
     file: GATEWAY,
-    from: "      (!element.options || subject.submit)\n",
-    to: "      !element.options\n",
+    from: "        ? !element.options || subject.submit\n",
+    to: "        ? !element.options\n",
     suites: [TYPED_FOCUS_SUITE],
   },
   {
@@ -3459,6 +3468,151 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "    (node.getRootNode() as Document | ShadowRoot).activeElement === node &&\n",
     to: "    node.ownerDocument.activeElement === node &&\n",
     suites: [FOCUSED_KEY_SUITE],
+  },
+  // Les frappes et les touches d'un même siège, jugées une à une (#837).
+  {
+    name: "les frappes et les touches ne prennent plus de tour : une frappe dans « Message » et Entrée sans ref lancées ensemble se jugent en même temps, et le message part sans carte",
+    group: "défaut",
+    file: GATEWAY,
+    from: '    return toolName === "computer_type" || toolName === "computer_key"\n',
+    to: "    return false\n",
+    suites: [ONE_AT_A_TIME_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "seule la frappe prend un tour : Entrée sans ref se juge pendant la frappe",
+    group: "défaut",
+    file: GATEWAY,
+    from: '    return toolName === "computer_type" || toolName === "computer_key"\n',
+    to: '    return toolName === "computer_type"\n',
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "seule la touche prend un tour : elle se juge pendant la frappe qui n'en prend pas",
+    group: "défaut",
+    file: GATEWAY,
+    from: '    return toolName === "computer_type" || toolName === "computer_key"\n',
+    to: '    return toolName === "computer_key"\n',
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "toute action prend un tour : un clic ou un défilement attendent la frappe en cours",
+    group: "défaut",
+    file: GATEWAY,
+    from: '    return toolName === "computer_type" || toolName === "computer_key"\n',
+    to: "    return true\n",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "une touche par ref note le focus quoi que dise l'ordinateur : après Tab par ref, Entrée sans ref se juge sur l'élément quitté",
+    group: "défaut",
+    file: GATEWAY,
+    from: '        : toolName === "computer_key" && focusKept)\n',
+    to: '        : toolName === "computer_key")\n',
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "une touche par ref ne note jamais le focus : après `End` dans « Message », Entrée sans ref se juge sur « Objet », et le message part sans carte",
+    group: "défaut",
+    file: GATEWAY,
+    from: '        : toolName === "computer_key" && focusKept)\n',
+    to: "        : false)\n",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "le collègue IA lit ce que l'ordinateur dit du focus, et le résultat gardé avec la validation aussi",
+    group: "défaut",
+    file: GATEWAY,
+    from: "  return { result: result as T, focusKept: focusKept === true };\n",
+    to: "  return { result: output, focusKept: focusKept === true };\n",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "dans un processus, un appel n'attend plus le précédent du même siège",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      await waitFor(before, signal);\n",
+    to: "",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "un appel arrêté en attendant laisse passer le suivant avant ceux d'avant lui",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "    const tail = before.then(() => mine);\n",
+    to: "    const tail = mine;\n",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "un appel qui tient déjà le siège s'attend lui-même : interblocage",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "    if (holding?.has(seat)) return work();\n",
+    to: "",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "Arrêter n'interrompt plus l'attente du tour",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "  if (!signal) return promise;\n",
+    to: "  return promise;\n",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "un appel ne rend pas son tour : le siège reste pris après lui",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      done();\n",
+    to: "",
+    suites: [ONE_AT_A_TIME_SUITE],
+  },
+  {
+    name: "entre réplicas, chaque réplica croit tenir le verrou du siège, même pris par l'autre : deux réplicas jugent ensemble",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      if (row?.held) {\n",
+    to: "      if (row) {\n",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "entre réplicas, le verrou du siège n'est jamais rendu",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: `      await connection\`select pg_advisory_unlock(hashtextextended(\${key(seat)}, 0))\`;\n`,
+    to: "",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "entre réplicas, un seul verrou pour tous les sièges : un autre siège attend",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: `  const key = (seat: string) => \`\${LOCK_PREFIX}\\u001f\${seat}\`;\n`,
+    to: "  const key = (_seat: string) => LOCK_PREFIX;\n",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "entre réplicas, un tour gardé trop longtemps fait attendre sans fin",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      if (Date.now() >= deadline) throw new ComputerUnavailableError(SEAT_BUSY);\n",
+    to: "",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "un appel arrêté en attendant vide la file du siège pendant que celui qui tient le tour court encore : Entrée lancée ensuite passe pendant la frappe, sans carte (revue de la PR 840)",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      void tail.then(() => {\n        if (tails.get(seat) === tail) tails.delete(seat);\n      });\n",
+    to: "      if (tails.get(seat) === tail) tails.delete(seat);\n",
+    suites: [ONE_AT_A_TIME_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "la connexion du verrou qui tombe ne se dit plus au journal (revue de la PR 840)",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      if (closing) return;\n",
+    to: "      return;\n",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
   },
 ];
 
