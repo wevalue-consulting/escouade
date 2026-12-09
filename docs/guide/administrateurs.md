@@ -730,11 +730,13 @@ d'Escouade ramène ces réponses à la forme d'OpenAI dès leur arrivée, pour l
 comme pour les titres des conversations, le résumé vocal, le routage, la relecture des actions et le
 choix des outils. Les appels d'outil se font comme avec n'importe quel modèle.
 
-**Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109) : pendant qu'il
-arrive, puis replié en une ligne « Raisonnement » que la personne peut rouvrir. En flux, le serveur
-met le texte des blocs `thinking` dans le champ `reasoning_content` de chaque morceau, le champ
-qu'utilisent DeepSeek et vLLM, et le rend au collègue IA comme son raisonnement. Les titres, le
-résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce qui en découle :
+**Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109), replié en une
+ligne, même pendant qu'il arrive (#838) : « Réflexion… », puis « Raisonnement », que la personne
+déroule si elle veut. Le serveur l'envoie dès qu'il arrive : ouvert, il grandit sous ses yeux. En
+flux, le serveur met le texte des blocs `thinking` dans le champ `reasoning_content` de chaque
+morceau, le champ qu'utilisent DeepSeek et vLLM, et le rend au collègue IA comme son raisonnement.
+Les titres, le résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce qui en
+découle :
 
 - `mistral-large-4-0` et `zai-glm-5-4` envoient leur raisonnement sans réglage. `mistral-medium-3-5`,
   `mistral-small-2603` et `deepseek-v4-1-flash-1017` n'en envoient que si la requête porte un

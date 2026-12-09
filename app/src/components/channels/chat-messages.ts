@@ -27,7 +27,7 @@ export type VisibleChatItem =
   | { kind: "activity"; id: string; message: ActivityMessage }
   /**
    * Escouade (#109) : le raisonnement que le modèle envoie avant d'agir ou de répondre (message
-   * `reasoning` d'AG-UI). Ouvert pendant qu'il arrive, replié ensuite : voir `TranscriptReasoning`.
+   * `reasoning` d'AG-UI). Replié, même pendant qu'il arrive (#838) : voir `TranscriptReasoning`.
    * Jamais compté comme une parole du collègue IA : il n'est ni une réponse, ni un tour.
    */
   | { kind: "reasoning"; id: string; text: string }

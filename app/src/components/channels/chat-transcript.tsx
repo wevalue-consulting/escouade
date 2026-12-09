@@ -347,42 +347,40 @@ export function Thinking({ speaker }: { speaker?: React.ReactNode }) {
 }
 
 /**
- * Escouade (#109) : le raisonnement que le modèle envoie avant d'agir ou de répondre.
+ * Escouade (#109, #838) : le raisonnement que le modèle envoie avant d'agir ou de répondre.
  *
- * OUVERT PENDANT QU'IL ARRIVE, à la place de `Thinking` : c'est le dernier élément d'un tour en cours,
- * et la personne lit ce que le modèle pèse au lieu d'attendre devant « Réflexion… ». REPLIÉ DÈS QUE
- * LA SUITE ARRIVE (une réponse, un appel d'outil) ou que le tour s'arrête, et toujours replié dans
- * l'historique : la réponse reste ce qu'on lit. La personne l'ouvre ou le ferme à son gré ; son choix
- * tient jusqu'au prochain changement d'état.
+ * REPLIÉ PAR DÉFAUT, MÊME PENDANT QU'IL ARRIVE (#838) : une seule ligne avec le chevron des lignes
+ * d'outil. Tant qu'il arrive, elle dit « Réflexion… » et respire comme une étape en cours, à la place
+ * de `Thinking` ; ensuite, « Raisonnement ». Le modèle raisonne dans sa langue, souvent l'anglais, et
+ * ce texte prenait la place de la conversation à chaque tour. La personne lit la réponse, et déroule
+ * le raisonnement si elle veut savoir comment le collègue IA y est arrivé. Avant (#109), il s'ouvrait
+ * pendant qu'il arrivait, puis se repliait dès qu'arrivait la suite.
  *
- * Un `<details>` natif, comme les lignes d'outil (`tool-line.tsx`), dont il reprend le chevron :
- * repliable au clavier, et son texte reste trouvable par la recherche du navigateur. Le texte est
- * montré tel quel, sans Markdown : il est écrit par le modèle pour lui-même, et relu à chaque morceau
- * pendant qu'il arrive. Pas de région live : lire chaque morceau à voix haute couvrirait tout le reste.
+ * SEULE LA PERSONNE L'OUVRE OU LE FERME, d'un clic ou au clavier. Rien ne le replie dans son dos :
+ * ouvert, il le reste pendant que le texte arrive, et quand la réponse arrive. Le `<details>` garde
+ * son état lui-même, comme une ligne d'outil (`tool-line.tsx`) : aucun état React à remettre à
+ * chaque changement, donc rien qui le referme sous ses yeux. Une conversation rouverte le montre
+ * replié.
+ *
+ * Un `<details>` natif : repliable au clavier, et son texte, replié, reste trouvable par la recherche
+ * du navigateur. Le texte est montré tel quel, sans Markdown : il est écrit par le modèle pour
+ * lui-même, et relu à chaque morceau pendant qu'il arrive. `children` le remplace quand l'écran le
+ * dessine autrement (la page `/bot` le passe par le rendu Markdown de l'application, #387). Pas de
+ * région live : lire chaque morceau à voix haute couvrirait tout le reste.
  */
 export function TranscriptReasoning({
   live,
   text,
+  children,
 }: {
   live: boolean;
   text: string;
+  children?: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(live);
-  /*
-   * Ouvert ou replié à chaque changement d'état, pendant le rendu plutôt que dans un effet : replié
-   * dans un effet, le raisonnement restait ouvert l'espace d'une image sous la réponse qui arrivait.
-   */
-  const [wasLive, setWasLive] = useState(live);
-  if (live !== wasLive) {
-    setWasLive(live);
-    setOpen(live);
-  }
   return (
     <details
       className="tool-line my-1.5 min-w-0 text-muted-foreground text-sm"
       data-testid="transcript-reasoning"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-      open={open}
     >
       <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
         <span
@@ -395,9 +393,13 @@ export function TranscriptReasoning({
           {live ? t("Réflexion…", "Thinking…") : t("Raisonnement", "Reasoning")}
         </span>
       </summary>
-      <p className="mt-2 whitespace-pre-wrap break-words border-l pl-3 text-xs">
-        {text}
-      </p>
+      {children ? (
+        <div className="mt-2 min-w-0 border-l pl-3">{children}</div>
+      ) : (
+        <p className="mt-2 whitespace-pre-wrap break-words border-l pl-3 text-xs">
+          {text}
+        </p>
+      )}
     </details>
   );
 }
@@ -2717,7 +2719,7 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         {speakerAt(item.id, index)}
-        {/* Ouvert tant qu'il est la dernière chose d'un tour en cours. */}
+        {/* Replié ; « Réflexion… » tant qu'il est la dernière chose d'un tour en cours. */}
         <TranscriptReasoning
           live={busy && index === items.length - 1}
           text={item.text}
