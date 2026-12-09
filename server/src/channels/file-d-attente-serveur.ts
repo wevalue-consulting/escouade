@@ -8,7 +8,7 @@ import {
 } from "@openbot/shared/file-d-attente";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
-import { and, eq, not, sql } from "drizzle-orm";
+import { and, eq, inArray, not, or, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
 import {
@@ -66,6 +66,10 @@ import type { ChannelStore } from "./routes";
  *   prise et le tour) revient en attente ; pas tant qu'un run de ce processus tourne dans ce fil (un
  *   onglet fermé dont le run continue ici), et elle s'efface si ce run a déjà mis son message dans
  *   le fil, en mémoire avant la base.
+ * - **Un message lu entre deux pas** (#428, `remiseEntreDeuxPas`) : une fois le tour fini, son texte
+ *   est dans l'historique, à sa place, et sa ligne s'efface ici. Lu depuis {@link STALE_CLAIM_MS}
+ *   sans être dans l'historique ni que le fil travaille, il revient en attente et part au tour
+ *   suivant ; pas tant qu'un run de ce processus tourne dans ce fil.
  * - **Plusieurs tours à la fois.** Un passage lance les tours dus sans attendre leur fin, au plus
  *   {@link MAX_SERVER_TURNS} à la fois par processus : un long tour ne retient pas les autres fils.
  */
@@ -280,6 +284,9 @@ const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads
 /** Le fil de la ligne travaille, d'après la base. */
 const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channelThreads.threadId} = ${queuedMessages.threadId} and ${travailleEnBase})`;
 
+/** Escouade (#428) : la ligne a été lue entre deux pas il y a plus de {@link STALE_CLAIM_MS}. */
+const readLongAgo = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
+
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
   const log = deps.log ?? ((entry) => console.error(JSON.stringify(entry)));
@@ -313,6 +320,73 @@ export function createFileServeur(deps: FileServeurDeps) {
       // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
       // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
       await file.afterFailure(thread, messageId, "same");
+    }
+    await tidyRead();
+  };
+
+  /**
+   * Escouade (#428) : les messages lus entre deux pas, une fois le tour fini. Dans l'historique, la
+   * ligne s'efface (et 👀 avec elle). Absente de l'historique depuis {@link STALE_CLAIM_MS} (le
+   * serveur arrêté en plein tour, avant d'écrire l'exécution), elle revient en attente, à sa place.
+   * Ni l'un ni l'autre tant que le fil travaille, ou qu'un run de ce processus y tourne.
+   */
+  const tidyRead = async (): Promise<void> => {
+    const lus = await database
+      .select({
+        id: queuedMessages.id,
+        threadId: queuedMessages.threadId,
+        channelId: queuedMessages.channelId,
+        userId: queuedMessages.userId,
+        written: sql<boolean>`${inHistory}`,
+      })
+      .from(queuedMessages)
+      .where(
+        and(
+          eq(queuedMessages.state, "read"),
+          not(threadWorking),
+          or(inHistory, readLongAgo),
+        ),
+      );
+    const byThread = new Map<
+      string,
+      { thread: QueueThread; written: string[]; lost: string[] }
+    >();
+    for (const { id, written, ...thread } of lus) {
+      const entry = byThread.get(thread.threadId) ?? {
+        thread,
+        written: [],
+        lost: [],
+      };
+      (written ? entry.written : entry.lost).push(id);
+      byThread.set(thread.threadId, entry);
+    }
+    for (const { thread, written, lost: absent } of byThread.values()) {
+      // Un run de ce processus tourne encore dans ce fil : son tour n'est pas fini.
+      if (deps.running(thread.threadId)) continue;
+      // Fini, son message dans la mémoire du runner mais pas encore en base : il est parti.
+      const lost: string[] = [];
+      for (const id of absent)
+        ((await file.delivered(thread, id)) ? written : lost).push(id);
+      if (written.length > 0)
+        await database
+          .delete(queuedMessages)
+          .where(
+            and(
+              inArray(queuedMessages.id, written),
+              eq(queuedMessages.state, "read"),
+            ),
+          );
+      if (lost.length > 0)
+        await database
+          .update(queuedMessages)
+          .set({ state: "pending", messageId: null, claimedAt: null })
+          .where(
+            and(
+              inArray(queuedMessages.id, lost),
+              eq(queuedMessages.state, "read"),
+            ),
+          );
+      await file.announce(thread);
     }
   };
 

@@ -245,9 +245,30 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 ### Lui écrire pendant qu'il travaille
 
 **Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est
-gardé par le serveur et attend la fin de son tour, marqué « En attente » sous la conversation
-(#427). Cela vaut pour tout tour : celui que vous avez lancé, une tâche programmée, un relais, la
-reprise après une validation ou une réponse à une question, y compris entre deux étapes de ce tour.
+gardé par le serveur, marqué « En attente » sous la conversation (#427). Cela vaut pour tout tour :
+celui que vous avez lancé, une tâche programmée, un relais, la reprise après une validation ou une
+réponse à une question, y compris entre deux étapes de ce tour.
+
+**Il le lit pendant son tour** (#428). Un collègue IA intégré lit vos messages en attente avant
+chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du tour :
+
+- **Votre message entre dans la conversation**, à sa place : après ce que le collègue IA a fait
+  jusque-là, avant ce qu'il fait ensuite. Il quitte « En attente » et porte 👀, que votre lecteur
+  d'écran lit « Lu par » suivi du nom du collègue IA. Une fois lu, il ne se retire plus.
+- **Le collègue IA continue.** Il peut vous répondre en une phrase, puis reprend, en changeant de
+  voie si votre message change la tâche. Votre message ne lui ajoute aucune étape.
+- **Pas dans ses deux dernières étapes** : il n'aurait plus le temps d'en tenir compte. Votre
+  message attend alors la fin du tour, comme avant.
+- **Un message avec une pièce jointe ou une compétence `/`** attend la fin du tour, et ceux que
+  vous avez écrits après lui aussi, pour garder l'ordre.
+- **Un tour arrêté ou en erreur** : un message lu repart aussi au tour suivant. Vous pouvez donc
+  arrêter le collègue IA pour qu'il reparte de votre message.
+- **Il ne valide rien.** Écrire « j'accepte » pendant qu'une action attend votre validation ne la
+  valide pas : la carte reste à décider, dans la conversation.
+- **Pendant un sous-agent ou une consultation**, c'est le collègue IA de la conversation qui lit
+  votre message, à son étape suivante, jamais le sous-agent ni le collègue consulté.
+- **Pas encore** dans une conversation de groupe, ni pour un collègue IA externe : votre message y
+  attend la fin du tour. 👀 reste affiché jusqu'à la fin du tour.
 
 - **Il ne se perd pas.** Recharger la page, ouvrir une autre conversation ou fermer l'onglet ne le
   perd pas. Vous le retrouvez en revenant, et il se voit aussi depuis un autre onglet ou un autre

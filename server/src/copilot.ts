@@ -36,6 +36,7 @@ import {
 } from "@openbot/toolkit/copilotkit/agents";
 import { firingChecklist } from "@openbot/toolkit/copilotkit/firing-checklist";
 import { UNATTENDED_STEPS } from "@openbot/toolkit/copilotkit/last-step";
+import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
@@ -1100,6 +1101,13 @@ export async function buildAgents(
    * tout run qui n'est pas celui de la personne (`estUnRunDeLaPersonne`, `agent-resolver.ts`).
    */
   loadPersonalSkills?: LoadPersonalSkills,
+  /**
+   * Escouade (#428) : les messages que la personne écrit pendant le tour, remis entre deux pas aux
+   * collègues IA intégrés (`toolkit/src/copilotkit/remise.ts`). Dernier, pour la raison positionnelle
+   * que donne `loadInstructions`. Absent : rien n'est remis, et un message attend la fin du tour, ce
+   * qui est la réponse pour un sous-agent et une consultation (`agent-resolver.ts`).
+   */
+  remise?: RemiseEntreDeuxPas,
 ): Promise<Record<string, AbstractAgent>> {
   let vendors: readonly string[] = [];
   try {
@@ -1184,6 +1192,7 @@ export async function buildAgents(
           botNames,
           loadApps,
           agent.type === "built_in" ? apprises : [],
+          remise,
         );
         if (loadPersonalMemory)
           built.use(new PersonalMemoryMiddleware(agent.id, loadPersonalMemory));
@@ -1481,6 +1490,8 @@ async function buildAgent(
   loadApps?: LoadAppsForBot,
   /** Escouade : les compétences apprises de la personne, déjà lues. See {@link buildAgents}. */
   apprises: readonly SelectableSkill[] = [],
+  /** Escouade (#428) : les messages remis entre deux pas. See {@link buildAgents}. */
+  remise?: RemiseEntreDeuxPas,
 ): Promise<AbstractAgent> {
   if (agent.type === "unavailable") {
     return new UnavailableAgent(agent);
@@ -1833,6 +1844,8 @@ async function buildAgent(
         ),
       ...(admit ? { admitTools: admit } : {}),
       ...(held.size > 0 ? { waiting: held } : {}),
+      // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas.
+      ...(remise ? { remise } : {}),
       /*
        * The person's attached files, then the images a tool handed back. The second runs whether
        * or not there is anything to load, because a tool's picture is not a stored attachment;
@@ -2893,6 +2906,8 @@ export async function resolveRuntimeAgents(
   loadApps?: LoadAppsForBot,
   /** Escouade : après `loadApps`, pour la même raison. See {@link buildAgents}. */
   loadPersonalSkills?: LoadPersonalSkills,
+  /** Escouade (#428) : après `loadPersonalSkills`, pour la même raison. See {@link buildAgents}. */
+  remise?: RemiseEntreDeuxPas,
 ): Promise<Record<string, AbstractAgent>> {
   const all = await loadAgents();
   if (all.length === 0) {
@@ -2953,6 +2968,7 @@ export async function resolveRuntimeAgents(
     new Map(all.map((agent) => [agent.id, agent.name])),
     loadApps,
     loadPersonalSkills,
+    remise,
   );
 }
 

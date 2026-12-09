@@ -1109,8 +1109,20 @@ ligne.
   - **Un message ne repart pas deux fois** : un tour qui a commencé (son message est dans
     l'historique) n'est pas relancé, qu'il ait fini sur une validation, une question, un arrêt ou
     une erreur. Un envoi raté depuis la page attend la personne ; le serveur ne le renvoie pas.
-  - **À venir** (#428) : qu'un message en attente ne décide jamais une validation est à vérifier et
-    à écrire avec la lecture des messages en cours de tour.
+  - **Lu entre deux étapes** (#428) : un collègue IA intégré lit les messages en attente de la
+    personne avant chacune de ses étapes, sauf les deux dernières. Seulement dans le fil de la
+    conversation, et pour les messages de la personne à qui il appartient : un sous-agent, un
+    spécialiste consulté et une conversation de groupe n'en reçoivent pas. Le message entre dans
+    le prompt comme un message de la personne, après les résultats d'outils, précédé d'une ligne
+    qui dit au modèle qu'il ne remplace jamais une carte de validation. Il ne porte que du texte :
+    une pièce jointe ou une compétence attend la fin du tour.
+  - **Un message ne décide jamais une validation** : une action qui en demande une passe par la
+    passerelle et sa carte, quoi que dise la conversation. Un « j'accepte » écrit pendant le tour
+    laisse la carte à décider (test : `toolkit/tests/remise-entre-deux-pas.test.ts`).
+  - **Rien de perdu** : la ligne passe à « lu » avant l'appel au modèle, par un passage
+    conditionnel ; un refus du fournisseur, un arrêt, une erreur ou une échéance la rend à la file,
+    à sa place, et elle part au tour suivant. Une ligne lue qui n'est pas entrée dans l'historique
+    (serveur arrêté en plein tour) revient en attente après 2 minutes, le fil arrêté.
 
 ## Les PDF joints
 

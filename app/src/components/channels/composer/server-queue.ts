@@ -36,6 +36,11 @@ import type { QueuedMessage } from "./queue";
 export type ServerQueue = {
   /** Ce qui attend, dans l'ordre d'arrivée, tel que le transcript le dessine. */
   messages: readonly QueuedMessage[];
+  /**
+   * Escouade (#428) : les messages que le collègue IA a lus entre deux pas. Ils sont dans la
+   * conversation, à leur place, sous le même identifiant ; le transcript y pose 👀. Absent : aucun.
+   */
+  read?: readonly string[];
   /** Le serveur sait qu'un tour tourne : celui de cet onglet, d'un autre, ou du serveur. */
   working: boolean;
   /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
@@ -157,6 +162,25 @@ export function queuedMessage(message: QueuedMessageWire): QueuedMessage {
 }
 
 /**
+ * Escouade (#428) : la file telle que l'écran la montre. « En attente » ne montre que ce qui attend :
+ * un message lu entre deux pas est déjà dans la conversation, à sa place. Un message pris pour le
+ * tour suivant (« envoyé ») n'est pas rendu par le serveur.
+ */
+export function ceQueMontreLaFile(messages: readonly QueuedMessageWire[]): {
+  messages: QueuedMessage[];
+  read: string[];
+} {
+  return {
+    messages: messages
+      .filter((message) => message.state === "pending")
+      .map(queuedMessage),
+    read: messages
+      .filter((message) => message.state === "read")
+      .map((message) => message.id),
+  };
+}
+
+/**
  * Les messages d'une prise en un seul message, comme la file de l'onglet le faisait
  * (`joinQueued`) : leurs mots dans l'ordre, leurs pièces jointes, chaque compétence une fois, sous
  * l'identifiant de la prise.
@@ -198,8 +222,10 @@ export function useServerQueue(
    */
   if (!enabled || !queue.isSuccess || !Array.isArray(queue.data?.messages))
     return undefined;
+  const { messages, read } = ceQueMontreLaFile(queue.data.messages);
   return {
-    messages: queue.data.messages.map(queuedMessage),
+    messages,
+    read,
     working: queue.data.working,
     add: async (draft) => {
       await add.mutateAsync({

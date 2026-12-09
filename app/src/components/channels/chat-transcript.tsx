@@ -40,7 +40,7 @@ import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -210,6 +210,11 @@ type ChatTranscriptProps = {
    * choisi).
    */
   speaker?: TranscriptSpeaker;
+  /**
+   * Escouade (#428) : les messages de la personne que le collègue IA a lus entre deux pas, par leur
+   * identifiant. Chacun porte 👀, lu « Lu par » suivi du nom du collègue IA.
+   */
+  read?: readonly string[];
 };
 
 /** Escouade (#540) : aucune ligne ne prend la parole, quand le fil ne connaît pas son collègue IA. */
@@ -217,6 +222,9 @@ const NO_RUNS: ReadonlySet<string> = new Set();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
+
+/** Escouade (#428) : aucun message lu entre deux pas. */
+const EMPTY_READ: readonly string[] = [];
 
 /**
  * The `/` commands handed to the transcript, from each command to the skill's name.
@@ -896,6 +904,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   text,
   threadId,
   messageId,
+  readBy,
 }: {
   commandLabels?: string;
   /**
@@ -914,6 +923,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming?: boolean;
   settled?: boolean;
   text: string;
+  /**
+   * Escouade (#428) : le nom du collègue IA qui a lu ce message entre deux pas. Une chaîne, pour que
+   * la ligne reste mémoïsée.
+   */
+  readBy?: string | undefined;
 }) {
   const isUser = role === "user";
   const live = useArrivedLive();
@@ -991,7 +1005,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
           <Bubble
             align={align}
             variant={isUser ? "secondary" : "ghost"}
-            className={isUser ? undefined : "w-full"}
+            className={
+              isUser ? (readBy !== undefined ? "mb-3" : undefined) : "w-full"
+            }
           >
             <BubbleContent
               className={isUser ? "conversation-person-message" : "w-full"}
@@ -1051,6 +1067,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
+            {isUser && readBy !== undefined ? <ReadMark by={readBy} /> : null}
           </Bubble>
           {finished ? (
             <AnswerActions
@@ -1065,6 +1082,23 @@ const TranscriptMessage = memo(function TranscriptMessage({
     </MessageRow>
   );
 });
+
+/**
+ * Escouade (#428) : 👀 sur le message que le collègue IA a lu pendant qu'il travaillait. Une image
+ * pour un lecteur d'écran, nommée « Lu par » suivi de son nom ; rien à cliquer.
+ */
+function ReadMark({ by }: { by: string }) {
+  const label = by
+    ? t(`Lu par ${by}`, `Read by ${by}`)
+    : t("Lu par le collègue IA", "Read by the AI coworker");
+  return (
+    <BubbleReactions side="bottom" align="start">
+      <span role="img" aria-label={label} title={label}>
+        👀
+      </span>
+    </BubbleReactions>
+  );
+}
 
 /**
  * Whose answer this is, by the name the person knows the Bot by.
@@ -2249,6 +2283,7 @@ export function ChatTranscript({
   onRetry,
   working,
   speaker,
+  read = EMPTY_READ,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2701,6 +2736,11 @@ export function ChatTranscript({
             busy && item.role === "assistant" && index === items.length - 1
           }
           text={item.text}
+          readBy={
+            item.role === "user" && read.includes(item.id)
+              ? (speaker?.name ?? "")
+              : undefined
+          }
         />
       </MessageScrollerItem>
     ) : item.kind === "attachments" ? (

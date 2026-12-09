@@ -39,7 +39,8 @@ export const TAB_TURN_WINDOW_MS = 2 * 60_000;
  * L'état d'un message de la file.
  *
  * - `pending` : en attente. Seul état où **Retirer** le retire.
- * - `read` : lu, remis au collègue IA entre deux pas (#428). Aucun code ne le pose encore.
+ * - `read` : lu, remis au collègue IA entre deux pas (#428, `toolkit/src/copilotkit/remise.ts`).
+ *   Il est dans la conversation, à sa place ; l'application pose 👀 dessus. Ni Retirer, ni une prise.
  * - `sent` : pris pour le tour qui suit la fin du tour en cours, par l'onglet ou par le serveur.
  *
  * Retirer efface la ligne : il n'y a pas d'état « retiré » gardé. La ligne d'un message envoyé
