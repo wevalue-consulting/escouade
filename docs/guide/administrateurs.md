@@ -1176,11 +1176,15 @@ elle (#485, `refusal: cut_on_card`, sans le contenu) : l'agent l'aurait autoris�
 fin.
 
 La carte d'une action de l'ordinateur d'un collègue IA montre en entier, dans Escouade et même
-au-delà de 2 000 caractères, la commande, l'adresse, le texte tapé et le contenu d'un fichier
-(#804). Elle les coupait à 2 000 caractères, et **Autoriser une fois** lançait aussi la suite, que
-l'agent n'avait pas lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi
-(#232), et un refus aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. Slack et Teams
-gardent leur limite (voir « Limite connue de Slack et Teams »).
+au-delà de 2 000 caractères, la commande, l'adresse demandée, le texte tapé et le contenu d'un
+fichier (#804) : dans la conversation, même sous **Vigilance renforcée** ou une règle **Demander**,
+et dans **Vous attendent**. La carte de la conversation ne les montrait que pour une carte sans
+réponse permanente, et seulement son titre sous **Vigilance renforcée** ; les autres les coupaient à
+2 000 caractères. **Autoriser une fois** lançait pourtant toute l'action, que l'agent n'avait pas
+lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi (#232), et un refus
+aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. L'adresse d'un lien suivi ne
+s'affiche pas encore (#819). Slack et Teams gardent leur limite (voir « Limite connue de Slack et
+Teams »).
 
 ### Vigilance renforcée par défaut
 
@@ -1581,8 +1585,8 @@ ainsi masquée. Une écriture de fichier n'est pas refusée : le fichier reste d
 sur l'ordinateur de l'agent, et la ligne n'en garde que le chemin. Dans un dossier synchronisé
 (OneDrive, Nextcloud), il part pourtant au service de synchronisation, sans autre carte que celle
 de l'écriture (`docs/approvals.md`, « La carte d'un envoi reconnu »). Une commande ou un fichier de
-plus de 2 000 caractères n'est pas refusé : sa carte le montre en entier, comme sur l'ordinateur du
-collègue IA (#804).
+plus de 2 000 caractères n'est pas refusé : sa carte le montre en entier, dans la conversation comme
+dans **Vous attendent**, comme sur l'ordinateur du collègue IA (#804).
 
 Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
 

@@ -134,6 +134,11 @@ function QuestionRow({
 /**
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
+ *
+ * Escouade (#804) : une commande, un texte tapé ou un fichier d'un ordinateur y arrive en entier, et
+ * le cadre défile au-delà de sa hauteur. Il se fait défiler au clavier, Safari compris, qui ne donne
+ * pas le focus à un cadre qui défile : une zone nommée, dans l'ordre de tabulation (Modern Web
+ * Guidance, `form-factor-adaptation`, comme le tableau de `gallery/table.tsx`).
  */
 export function ApprovalDetails({
   args,
@@ -150,22 +155,26 @@ export function ApprovalDetails({
   const details = approvalDetails(args, toolRef, destination);
   if (details.length === 0) return null;
   return (
-    <dl
+    <section
       aria-label={t("Ce qui serait envoyé", "What it would send")}
       className={cn(
-        "max-h-52 space-y-1 overflow-auto rounded bg-muted p-3 text-xs",
+        "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
         className,
       )}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
+      tabIndex={0}
     >
-      {details.map((detail) => (
-        <div key={detail.label}>
-          <dt className="font-medium">{detail.label}</dt>
-          <dd className="whitespace-pre-wrap break-words text-muted-foreground">
-            {detail.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+      <dl className="space-y-1">
+        {details.map((detail) => (
+          <div key={detail.label}>
+            <dt className="font-medium">{detail.label}</dt>
+            <dd className="whitespace-pre-wrap break-words text-muted-foreground">
+              {detail.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

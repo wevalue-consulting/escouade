@@ -8,10 +8,12 @@
  * fin, que la personne n'avait pas lue, partait aussi.
  *
  * Choix : montrer le texte entier, comme la carte d'un envoi reconnu (#232), plutôt que refuser
- * avant la carte (#485). La carte que reçoit Escouade (`publicApproval`, lue par la boîte des
- * validations) montre maintenant chaque texte de l'action en entier, arguments et cible. Ces tests
+ * avant la carte (#485). La demande que reçoit l'interface (`publicApproval`, lue par la boîte des
+ * validations) porte maintenant chaque texte de l'action en entier, arguments et cible. Ces tests
  * passent par la vraie porte (`service.gate`) et le vrai aperçu, avec un magasin en mémoire ; la
- * suite d'intégration fait de même en base, jusqu'à « Autoriser une fois ».
+ * suite d'intégration fait de même en base, jusqu'à « Autoriser une fois ». Ils prouvent ce que
+ * l'interface reçoit ; ce qu'elle dessine, la carte de la conversation comprise, est prouvé dans
+ * `app/tests/ordinateur-carte-conversation.test.tsx`. La cible n'est dessinée nulle part (#819).
  */
 import { describe, expect, test } from "bun:test";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -226,14 +228,14 @@ async function carteDuDossier(
   };
 }
 
-describe("la carte d'une action d'un ordinateur montre ses textes en entier (#804)", () => {
-  test("une commande de plus de 2 000 caractères : sa carte la montre en entier, fin comprise", async () => {
+describe("la demande que l'interface reçoit pour la carte d'une action d'un ordinateur porte ses textes en entier (#804)", () => {
+  test("une commande de plus de 2 000 caractères : la demande la porte en entier, fin comprise", async () => {
     const carte = await carteDe("computer_run_command", { command: COMMANDE });
     expect(COMMANDE.length).toBeGreaterThan(APPROVAL_PREVIEW_CHARS);
     expect(carte.args.command).toBe(COMMANDE);
   });
 
-  test("un texte tapé de plus de 2 000 caractères, hors d'un envoi : sa carte le montre en entier", async () => {
+  test("un texte tapé de plus de 2 000 caractères, hors d'un envoi : la demande le porte en entier", async () => {
     const carte = await carteDe("computer_type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
@@ -242,7 +244,7 @@ describe("la carte d'une action d'un ordinateur montre ses textes en entier (#80
     expect(carte.args.text).toBe(TEXTE);
   });
 
-  test("un fichier de plus de 2 000 caractères : sa carte montre le contenu en entier, et masque toujours un secret", async () => {
+  test("un fichier de plus de 2 000 caractères : la demande porte le contenu en entier, et masque toujours un secret", async () => {
     const avecSecret = `${CONTENU}\nDB_PASSWORD=zz804fichier\n`;
     const carte = await carteDe("computer_write_file", {
       path: "rapport.md",
@@ -254,7 +256,7 @@ describe("la carte d'une action d'un ordinateur montre ses textes en entier (#80
     expect(JSON.stringify(carte)).not.toContain("zz804");
   });
 
-  test("une adresse de plus de 2 000 caractères, lien suivi compris : l'aperçu de la carte la garde en entier, dans l'appel et dans la cible", () => {
+  test("une adresse de plus de 2 000 caractères, lien suivi compris : l'aperçu la garde en entier, dans l'appel et dans la cible", () => {
     // Une navigation, lien suivi compris (`click` dans gateway.ts), est une lecture : elle ne
     // demande que sous une règle, que ce magasin en mémoire ne lit pas. Sa carte, devant la vraie
     // porte, est dans la suite d'intégration. Ici, l'aperçu aux limites de sa carte.
@@ -274,7 +276,7 @@ describe("la carte d'une action d'un ordinateur montre ses textes en entier (#80
     });
   });
 
-  test("sur l'ordinateur de l'agent, une commande de plus de 2 000 caractères : sa carte la montre en entier, arguments et cible", async () => {
+  test("sur l'ordinateur de l'agent, une commande de plus de 2 000 caractères : la demande la porte en entier, arguments et cible", async () => {
     const carte = await carteDuDossier("host_run_command", {
       command: COMMANDE,
     });
@@ -283,7 +285,7 @@ describe("la carte d'une action d'un ordinateur montre ses textes en entier (#80
     expect(carte.target.command).toBe(COMMANDE);
   });
 
-  test("sur l'ordinateur de l'agent, un fichier de plus de 2 000 caractères : sa carte montre le contenu en entier", async () => {
+  test("sur l'ordinateur de l'agent, un fichier de plus de 2 000 caractères : la demande porte le contenu en entier", async () => {
     const carte = await carteDuDossier("host_write_file", {
       path: "rapport.md",
       content: CONTENU,

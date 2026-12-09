@@ -36,9 +36,10 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  *
  * La personne a demandé qu'on lui demande : « Vigilance renforcée » pour les commandes, les frappes
  * et les écritures, et une règle « Demander » pour les navigations, qui sinon passent sans carte.
- * Avant #804, la carte coupait chacun de ces textes à 2 000 caractères, et « Autoriser une fois »
- * lançait l'action entière. Maintenant la carte les montre en entier, et « Autoriser une fois » lance
- * exactement ce qu'elle montrait.
+ * Avant #804, la boîte coupait chacun de ces textes à 2 000 caractères, et « Autoriser une fois »
+ * lançait l'action entière. Maintenant elle les donne en entier, et « Autoriser une fois » lance
+ * exactement ce texte. Ces tests prouvent ce que l'interface reçoit (`GET /api/approvals`) ; ce
+ * qu'elle dessine est prouvé dans `app/tests/ordinateur-carte-conversation.test.tsx`.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -261,8 +262,8 @@ afterAll(async () => {
   await database.$client.close();
 });
 
-describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vraie porte (#804)", () => {
-  test("une commande : sa carte la montre en entier, et « Autoriser une fois » lance exactement ce qu'elle montrait", async () => {
+describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vraie porte : ce que l'interface reçoit pour sa carte (#804)", () => {
+  test("une commande : GET /api/approvals la donne en entier, et « Autoriser une fois » lance exactement ce texte", async () => {
     const bot = `${prefix}-commande`;
     const carte = await demande(bot, "computer_run_command", {
       command: COMMANDE,
@@ -276,7 +277,7 @@ describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vra
     expect(reached[0]?.body.command).toBe(carte.action.args.command);
   });
 
-  test("un texte tapé hors d'un envoi : sa carte le montre en entier, et « Autoriser une fois » tape exactement ce qu'elle montrait", async () => {
+  test("un texte tapé hors d'un envoi : GET /api/approvals le donne en entier, et « Autoriser une fois » tape exactement ce texte", async () => {
     const bot = `${prefix}-frappe`;
     const carte = await demande(bot, "computer_type", {
       ref: "e1",
@@ -291,7 +292,7 @@ describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vra
     ]);
   });
 
-  test("un fichier : sa carte montre son contenu en entier", async () => {
+  test("un fichier : GET /api/approvals donne son contenu en entier", async () => {
     const bot = `${prefix}-fichier`;
     const carte = await demande(bot, "computer_write_file", {
       path: "rapport.md",
@@ -300,7 +301,7 @@ describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vra
     expect(carte.action.args.contents).toBe(CONTENU);
   });
 
-  test("une adresse, sous une règle « Demander » : sa carte la montre en entier, dans l'appel et dans sa cible, comme la ligne de l'écran Activité", async () => {
+  test("une adresse, sous une règle « Demander » : GET /api/approvals la donne en entier, dans l'appel et dans la cible, et la ligne d'Activité reçoit la cible entière (elle ne dessine que la phrase)", async () => {
     const bot = `${prefix}-adresse`;
     const carte = await demande(bot, "computer_navigate", { url: ADRESSE });
     expect(carte.action.args.url).toBe(ADRESSE);
@@ -315,7 +316,7 @@ describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vra
     ).toBe(ADRESSE);
   });
 
-  test("un lien suivi, sous une règle « Demander » : la cible de sa carte garde l'adresse du lien en entier", async () => {
+  test("un lien suivi, sous une règle « Demander » : GET /api/approvals donne l'adresse du lien entière dans la cible, que l'interface ne dessine pas encore (#819)", async () => {
     const bot = `${prefix}-lien`;
     const carte = await demande(bot, "computer_click", {
       ref: "e2",
@@ -325,7 +326,7 @@ describe("une action d'un ordinateur de plus de 2 000 caractères, devant la vra
     expect(carte.action.target.pageUrl).toBe(ADRESSE);
   });
 
-  test("sur l'ordinateur de l'agent, une commande : sa carte la montre en entier, arguments et cible", async () => {
+  test("sur l'ordinateur de l'agent, une commande : GET /api/approvals la donne en entier, arguments et cible", async () => {
     const bot = `${prefix}-hote`;
     const broker = createHostAccessBroker(Date.now, {
       approvalGate: (candidate) => service.gate(candidate),

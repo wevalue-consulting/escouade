@@ -13,6 +13,7 @@ import {
   type PersonError,
   personError,
 } from "@openbot/shared/person-messages";
+import { ownApprovalTool } from "@openbot/shared/tool-name";
 import {
   type ApprovalContinuation,
   currentApprovalContext,
@@ -653,14 +654,15 @@ export type TargetSubject = {
  * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
  * names a tool and a folder, and nobody can tell which of the actions beside it it was about.
  *
- * Escouade (#803, suite de #794) : chaque champ tel qu'une carte de validation le montrerait, secret
- * masqué (`maskSecretsInText`, `[private value]`), comme la carte masque toute la cible
- * (`approvalPreview(action.target)`, `publicApproval` dans service.ts). Sans cela, la ligne
- * `approval.evaluated` ou `approval.person_decided` d'un clic sur une page dont l'adresse porte un
- * jeton (`?token=…`) le gardait en clair, lisible par tout administrateur au registre et dans ses
- * exports, quand la ligne `computer.*` de la même action le masquait depuis #794. Sans secret, le
- * texte est le même. Les écrans qui rejouent les règles ou les consignes du relecteur nomment
- * l'action par ce même sujet, masqué de même ; ce qu'ils décident ne le lit pas (voir
+ * Escouade (#803, suite de #794) : chaque champ tel qu'une carte de validation le montrerait,
+ * secret masqué (`maskSecretsInText`, `[private value]`), comme la carte masque toute la cible
+ * (`approvalPreview(action.target, 0, cardLimitsOf(action))`, `publicApproval` dans service.ts). Le
+ * texte reste entier, comme sur la carte d'une action d'un ordinateur depuis #804. Sans cela, la
+ * ligne `approval.evaluated` ou `approval.person_decided` d'un clic sur une page dont l'adresse
+ * porte un jeton (`?token=…`) le gardait en clair, lisible par tout administrateur au registre et
+ * dans ses exports, quand la ligne `computer.*` de la même action le masquait depuis #794. Sans
+ * secret, le texte est le même. Les écrans qui rejouent les règles ou les consignes du relecteur
+ * nomment l'action par ce même sujet, masqué de même ; ce qu'ils décident ne le lit pas (voir
  * `rule-backtest.ts` et `reviewer-guidance.ts`). Les empreintes d'une demande (`actionDigest`,
  * `equivalenceOf`) restent calculées sur l'action entière : voir `approvalAction`.
  */
@@ -881,11 +883,13 @@ export const WHOLE_TEXT_LIMITS: ApprovalPreviewLimits = {
  *
  * Une action de l'ordinateur d'un collègue IA (`computer_*`, `govern` dans `computer/gateway.ts`) ou
  * d'un dossier que l'agent a partagé depuis son ordinateur (`host/*`, `callHost` dans
- * `host-access/broker.ts`) montre ses textes en entier dans Escouade, arguments et cible, comme un
- * envoi reconnu : la commande, l'adresse (lien suivi compris, dans `target.pageUrl`), le texte tapé,
- * le contenu et le chemin d'un fichier. Au-delà de {@link APPROVAL_PREVIEW_CHARS} caractères, la
- * carte les coupait, et « Autoriser une fois » lançait l'action entière, fin comprise, que la
- * personne n'avait pas lue.
+ * `host-access/broker.ts`) arrive à l'interface avec ses textes en entier, arguments et cible, comme
+ * un envoi reconnu : la commande, l'adresse (lien suivi compris, dans `target.pageUrl`), le texte
+ * tapé, le contenu et le chemin d'un fichier. Au-delà de {@link APPROVAL_PREVIEW_CHARS} caractères,
+ * la carte les coupait, et « Autoriser une fois » lançait l'action entière, fin comprise, que la
+ * personne n'avait pas lue. La carte dessine les arguments (`ApprovalDetails`, dans la conversation
+ * pour toute action d'un ordinateur, même prédicat `ownApprovalTool`) ; la cible n'est pas encore
+ * dessinée (#819).
  *
  * Montrer plutôt que refuser avant la carte, comme #485 : une action de l'ordinateur ne porte que des
  * textes, dans un appel aux champs fixes, que la carte peut montrer en entier ; ses listes et son
@@ -902,10 +906,7 @@ export const WHOLE_TEXT_LIMITS: ApprovalPreviewLimits = {
 export function cardLimitsOf(action: {
   toolRef: string;
 }): ApprovalPreviewLimits {
-  return action.toolRef.startsWith("computer_") ||
-    action.toolRef.startsWith("host/")
-    ? WHOLE_TEXT_LIMITS
-    : CARD_LIMITS;
+  return ownApprovalTool(action.toolRef) ? WHOLE_TEXT_LIMITS : CARD_LIMITS;
 }
 const MASK_ONLY: ApprovalPreviewLimits = { cutText: false, bounded: false };
 /** Même sans limite, l'aperçu s'arrête là : ce qui est plus profond compte comme caché. */

@@ -392,16 +392,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
     celui-ci reste, et le jour où le courtier reviendrait.
   - **Les lignes `approval.*` de la même action, de même** (#803, suite de #794). La carte masque
     toute la cible de l'action (`approvalPreview(action.target, 0, cardLimitsOf(action))`,
-    `publicApproval` dans `approvals/service.ts`). Les lignes `approval.evaluated` et `approval.person_decided` nomment
-    l'action par cette cible (`targetSubject`, `approvals/types.ts`) : la page (`page`), le fichier
-    (`file`), la commande (`command`) et le dossier (`folder`). Elles gardaient ces champs en clair.
-    Un clic ou une frappe sur une page dont l'adresse porte un jeton (`?token=…`, `access_token=…`)
-    n'est pas refusé par #794, qui ne juge que l'adresse d'une navigation : sa carte s'ouvre, et le
-    jeton de la page restait lisible dans ces deux lignes, au registre et dans ses exports, quand la
-    ligne `computer.*` de la même action le masquait. Chaque champ est maintenant écrit tel que la
-    carte le montre, le secret remplacé par `[private value]` (`maskSecretsInText`), quel que soit
-    l'outil : l'ordinateur du collègue IA, un dossier de l'ordinateur de l'agent, ou un champ que
-    `targetSubject` lirait plus tard. Sans secret, le texte est le même.
+    `publicApproval` dans `approvals/service.ts`). Les lignes `approval.evaluated` et
+    `approval.person_decided` nomment l'action par cette cible (`targetSubject`,
+    `approvals/types.ts`) : la page (`page`), le fichier (`file`), la commande (`command`) et le
+    dossier (`folder`). Elles gardaient ces champs en clair. Un clic ou une frappe sur une page dont
+    l'adresse porte un jeton (`?token=…`, `access_token=…`) n'est pas refusé par #794, qui ne juge
+    que l'adresse d'une navigation : sa carte s'ouvre, et le jeton de la page restait lisible dans
+    ces deux lignes, au registre et dans ses exports, quand la ligne `computer.*` de la même action
+    le masquait. Chaque champ est maintenant écrit tel que la carte le montre, le secret remplacé
+    par `[private value]` (`maskSecretsInText`), quel que soit l'outil : l'ordinateur du collègue
+    IA, un dossier de l'ordinateur de l'agent, ou un champ que `targetSubject` lirait plus tard.
+    Sans secret, le texte est le même.
 
     Les autres lignes de la même action, que la carte masquait aussi :
     - la ligne `computer.*` garde le nom de l'élément (`element.name`) et le chemin du fichier
@@ -503,18 +504,30 @@ partir sans carte : ces deux refus valent tout de même, puisqu'ils viennent ava
 
 Depuis #804 (suite de #794 et de #485), la carte d'une action de l'ordinateur d'un collègue IA
 (`computer_*`, `govern` dans `computer/gateway.ts`) ou d'un dossier que l'agent a partagé depuis son
-ordinateur (`host/*`, `callHost` dans `host-access/broker.ts`) montre ses textes en entier dans
-Escouade, même au-delà de 2 000 caractères : la commande, l'adresse ouverte, le texte tapé, le
-contenu et le chemin d'un fichier, la commande et le dossier de travail sur l'ordinateur de l'agent.
-Cela vaut pour l'appel (`args`) comme pour la cible (`target`), où se trouve l'adresse d'un lien
-suivi (`target.pageUrl`). Avant, la carte coupait chacun de ces textes à 2 000 caractères
-(`APPROVAL_PREVIEW_CHARS`), et « Autoriser une fois » lançait l'action entière : la fin d'une
-commande, d'une adresse ou d'un texte, que la personne n'avait pas lue, partait aussi.
+ordinateur (`host/*`, `callHost` dans `host-access/broker.ts`) montre en entier, dans Escouade et
+même au-delà de 2 000 caractères, ce que l'action enverra : la commande, l'adresse demandée, le
+texte tapé, le contenu et le chemin d'un fichier, la commande et le dossier de travail sur
+l'ordinateur de l'agent. Avant, deux choses le cachaient, et « Autoriser une fois » lançait pourtant
+l'action entière :
+- le serveur coupait chacun de ces textes à 2 000 caractères (`APPROVAL_PREVIEW_CHARS`) ;
+- la carte de la conversation (`InlineApproval`, `app/src/components/approvals/inline-approval.tsx`)
+  ne dessinait ce qui partira que pour une carte sans réponse permanente. Sous « Vigilance
+  renforcée » ou une règle « Demander », la carte la plus fréquente, elle ne montrait que son titre,
+  « Exécuter une commande sur workspace ».
 
-- **Comment.** `cardLimitsOf` (`approvals/types.ts`) donne à ces actions l'aperçu sans coupe des
-  textes (`WHOLE_TEXT_LIMITS`), celui de la carte d'un envoi reconnu (#232). `publicApproval`
-  (`approvals/service.ts`) le lit pour l'appel et pour la cible, et l'écran Activité
-  (`activity/activity.ts`) pour la cible de sa ligne. Les autres cartes ne changent pas.
+- **Côté serveur.** `cardLimitsOf` (`approvals/types.ts`) donne à ces actions l'aperçu sans coupe
+  des textes (`WHOLE_TEXT_LIMITS`), celui de la carte d'un envoi reconnu (#232). `publicApproval`
+  (`approvals/service.ts`) le lit pour l'appel (`args`) et pour la cible (`target`), et la ligne de
+  l'écran Activité (`activity/activity.ts`) pour sa cible. Les autres cartes ne changent pas.
+- **Ce que la personne lit.** L'appel, en lignes (`ApprovalDetails`,
+  `app/src/components/approvals/waiting.tsx`) : dans la carte de la conversation, pour toute action
+  d'un ordinateur, même quand elle offre une réponse permanente, et, comme avant, dans « Vous
+  attendent » et la liste des validations en attente. Le même prédicat, `ownApprovalTool`
+  (`shared/tool-name.ts`), décide côté serveur et dans la carte. Le cadre défile au-delà de sa
+  hauteur, et se fait défiler au clavier, Safari compris (une zone nommée dans l'ordre de
+  tabulation, Modern Web Guidance). La cible n'est dessinée nulle part : elle arrive entière, mais
+  l'adresse d'un lien suivi (`target.pageUrl`) ne s'affiche pas encore (#819), et la ligne
+  d'Activité ne dessine que la phrase de l'action.
 - **Ce qui reste borné.** Vingt éléments par liste ou champs par objet, et quatre niveaux
   d'imbrication, comme ailleurs. Les appels de ces outils ont des champs fixes (`z.strictObject`,
   `computer/headless-tools.ts`), sans liste ni imbrication : rien n'y est coupé. Seule la
@@ -554,6 +567,8 @@ Contrepartie : une carte peut être longue. Ses détails défilent dans leur cad
   administrateurs.
 - La carte d'un lien suivi nomme le site, pas l'adresse : celle-ci n'est que dans sa cible, que
   l'interface ne dessine pas (#819).
+- Rien ne signale, dans le cadre de ce qui partira, qu'il reste une suite plus bas : une barre de
+  défilement superposée (macOS) ne se voit qu'au défilement.
 - Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
   `approvals/policy.ts`, #820).
 
