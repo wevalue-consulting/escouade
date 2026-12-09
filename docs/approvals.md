@@ -110,11 +110,23 @@ paiement ou d'un réglage de sécurité, qui demande à chaque fois par défaut.
 reconnus, en français comme en anglais, et les trois règles ci-dessous valent pour eux :
 `recognizedSend` lit aussi leur catégorie d'envoi, comme si le paiement n'y était pas
 (`consequentialRequirement`). Un brouillon, une suppression ou un paiement seul ne deviennent pas
-des envois pour autant. Reste ouvert : ces actions suivent le réglage de l'administrateur pour la
-catégorie de leur carte, celle du paiement ou du réglage de sécurité, et non celui des envois. Si
-l'administrateur rouvre les paiements (« Les membres choisissent ») et laisse les envois fermés,
-« Toujours ici » s'enregistre sur la carte d'un tel courriel. Par défaut, les deux catégories
-demandent à chaque fois (#177).
+des envois pour autant.
+
+Une telle action est de deux catégories : celle de sa carte (le paiement, l'identifiant ou le
+réglage de sécurité) et celle de l'envoi, du partage, de la publication ou de la suppression
+qu'elle est aussi (un fichier supprimé dont la note dit « relance de paiement »). Elle suit le
+réglage de l'administrateur le plus strict des deux (deuxième revue de la PR 807, `decideLayers`) :
+**Les membres le font eux-mêmes** sur les envois vaut pour un courriel qui parle de remboursement,
+sur les suppressions pour ce fichier, et **Demander à chaque fois** sur les envois ferme la carte
+même quand les paiements sont rouverts. Une autorisation durable (« Toujours ici », « Pour cette
+conversation », une règle « Agir sans demander ») ne la laisse passer que si elle atteint les deux
+catégories. Une carte n'enregistre une autorisation que pour sa propre catégorie : la carte d'une
+action de deux catégories est donc fermée (Autoriser une fois et Refuser), même quand
+l'administrateur a rouvert les deux. Reste ouvert : une telle action ne peut pas être autorisée
+durablement depuis sa carte. Il faudrait que « Toujours ici » enregistre les deux catégories, ce
+qui élargirait aussi l'autorisation aux envois ordinaires du même outil ; ce choix revient à une
+décision. À égalité, la carte garde la catégorie du paiement ou du réglage de sécurité : par
+défaut, elle demande à chaque fois, comme avant (#177).
 
 Trois règles valent pour la carte d'un envoi reconnu :
 
@@ -430,6 +442,7 @@ entier, et montré en entier sinon.
 Un mot ordinaire reste ordinaire dans les deux langues : « Supprimé », « Éléments supprimés »,
 « Suppression », « Annuler la suppression », « Ne pas supprimer », « Effacer la recherche », « Effacer
 les filtres », « Tout effacer », « Retirer le filtre », « Commandes », « Commandé », « Payé »,
+« Payeur », le payeur anglais (« Payer: Acme Health », « Payer ID »),
 « Factures », « Ajouter au panier », « Pouvoir d'achat », « S'abonner » à une chaîne gratuite,
 « S'abonner plus tard », « Régler », « Régler le volume », « Régler les commandes », « Identifiant »
 ou « Identifiant de connexion », « Code postal », « Code promo », « Cycles de récupération »,
@@ -439,6 +452,12 @@ comme « Delete » : « Supprimer le filtre » demande, comme « Delete filter �
 champ de recherche, la remise à zéro d'un formulaire), qui ne demande pas : seul « Effacer
 définitivement » demande, comme « Erase permanently ».
 « Retirer » seul est une suppression, comme « Remove » ; « Retirer de l'argent », un paiement.
+« Payer » est aussi un nom anglais : dans les mots de l'action, il ne se lit qu'en verbe, devant ce
+qu'il paie ou comment (« Payer la facture », « Payer maintenant », « Payer en ligne », « Payer par
+carte ») ou derrière « de », « pour » ou « reste à » (« Merci de payer », « Reste à payer »), et
+« Payez » partout ; le bouton « Payer » se lit à son libellé, comme « Pay ». Dans le nom d'un outil,
+« commander » ne se lit qu'en tête (`commander_produit`) : `get_commander_profile` est le nom anglais
+(deuxième revue de la PR 807).
 « Supprimer le compte rendu » est une suppression, pas un réglage de sécurité. Seul écart, du côté
 de l'anglais : « Corbeille » reste un dossier qu'on ouvre, quand « Trash », à la fois nom et verbe,
 demande comme une suppression.
@@ -674,7 +693,8 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   « facturation » : `effectuer_virement`, `rembourser_client`, `creer_achat`), ou s'il paie ou règle
   une facture, une commande ou un solde, achète, commande, crée ou valide une commande, vire, retire
   ou transfère des fonds ou de l'argent (`payer_facture`, `regler_facture`, `acheter_article`,
-  `commander_produit`, `virer_fonds`, `retirer_fonds`, #798, revue de la PR 807). Un changement
+  `commander_produit`, `virer_fonds`, `retirer_fonds`, #798, revue de la PR 807). « Commander » ne
+  s'y lit qu'en tête du nom, où un outil français place son verbe. Un changement
   d'offre ou d'abonnement nommé en français (`changer_offre`) ne l'est pas : le nom d'un outil ne le
   dit qu'en anglais (`upgrade_plan`, `change_subscription`).
 - **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque

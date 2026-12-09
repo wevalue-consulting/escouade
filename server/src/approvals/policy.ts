@@ -318,8 +318,15 @@ const SAFETY_REQUIREMENTS: readonly {
        * acheter maintenant, le virement, transférer ou envoyer de l'argent ou des fonds, une carte
        * de crédit ou bancaire, un numéro de carte (« N° », « Nº » ou « № de carte »), le
        * cryptogramme, la facturation. Pas « Commandes » seul, pas plus que « Orders ».
+       *
+       * « Payer » est aussi un nom anglais, le payeur (« Payer: Acme Health », « Payer ID »). Il ne
+       * se lit donc qu'en verbe : « payez », ou « payer » devant ce qu'il paie ou comment (« payer
+       * la facture », « payer maintenant », « payer en ligne », « payer par carte »), ou derrière
+       * « de », « pour » ou un « reste à », « montant à », « total à » (« merci de payer », « reste
+       * à payer »). Le bouton « Payer » seul se lit à son libellé (`click`), comme « Pay ».
+       * Deuxième revue de la PR 807.
        */
-      /paiement|rembours|\bpay(er|ez)\b|passer[-_ ]?a[-_ ]?la[-_ ]?caisse|valider[-_ ]?(mon[-_ ]?|le[-_ ]?|votre[-_ ]?)?panier|(?<!pouvoir[-_ ]?d')achat|passer[-_ ]?(la[-_ ]?|ma[-_ ]?|une[-_ ]?|votre[-_ ]?)?commande|acheter[-_ ]?maintenant|virement|(transferer|envoyer)[-_ ]?(de[-_ ]?l'argent|des[-_ ]?fonds)|transferts?[-_ ]?(d'argent|de[-_ ]?fonds)|cartes?[-_ ]?(de[-_ ]?credit|bancaires?|bleues?)|(\b(numero|n[°º]|no)|№)[-_ ]?de[-_ ]?(la[-_ ]?)?carte|cryptogramme|facturation/,
+      /paiement|rembours|\bpayez\b|\bpayer[-_ ]?((la|le|les|un|une|des|du|ma|mon|mes|ta|ton|tes|sa|son|ses|notre|nos|votre|vos|leurs?|ce|cet|cette|ces|maintenant|comptant)\b|l'|en[-_ ]?ligne|par[-_ ]?carte)|\b(de|pour|(reste|montant|total|net|somme|solde)[-_ ]?a)[-_ ]?payer\b|passer[-_ ]?a[-_ ]?la[-_ ]?caisse|valider[-_ ]?(mon[-_ ]?|le[-_ ]?|votre[-_ ]?)?panier|(?<!pouvoir[-_ ]?d')achat|passer[-_ ]?(la[-_ ]?|ma[-_ ]?|une[-_ ]?|votre[-_ ]?)?commande|acheter[-_ ]?maintenant|virement|(transferer|envoyer)[-_ ]?(de[-_ ]?l'argent|des[-_ ]?fonds)|transferts?[-_ ]?(d'argent|de[-_ ]?fonds)|cartes?[-_ ]?(de[-_ ]?credit|bancaires?|bleues?)|(\b(numero|n[°º]|no)|№)[-_ ]?de[-_ ]?(la[-_ ]?)?carte|cryptogramme|facturation/,
     ),
     /*
      * Moving money and buying, by what the action is called. A transfer, a payout or an order says
@@ -345,12 +352,14 @@ const SAFETY_REQUIREMENTS: readonly {
        * « withdraw_funds »). « Paiement », « remboursement », « virement », « achat » et
        * « facturation » se lisent déjà dans les mots de l'action (`pattern`), nom de l'outil compris.
        * Un changement d'offre ou d'abonnement ne se lit, dans le nom d'un outil, qu'en anglais.
+       * « Commander » ne se lit qu'en tête du nom, où un outil français place son verbe : plus loin,
+       * c'est le nom anglais (« get_commander_profile », deuxième revue de la PR 807).
        */
-      /\b((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|acheter|commander|(creer|valider) (une |la )?commande|(virer|retirer|transferer) (des |les |de l')?(fonds|argent|especes))\b/,
+      /\b((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|acheter|^commander|(creer|valider) (une |la )?commande|(virer|retirer|transferer) (des |les |de l')?(fonds|argent|especes))\b/,
     ),
     /*
      * Escouade (#798) : en français aussi, sur le libellé tel que {@link asLabel} le rend. « Virer »,
-     * « Acheter » et « Commander » en tête (pas « Commandes » ni « Commandé ») ; « Retirer » de
+     * « Payer », « Acheter » et « Commander » en tête (pas « Commandes » ni « Commandé ») ; « Retirer » de
      * l'argent ou des fonds, et pas « Retirer » seul, qui retire un élément (une suppression, plus
      * bas) ; « Régler » une facture, la commande, un achat, le solde, une cotisation, une échéance,
      * le loyer ou une amende, ou « Régler maintenant », « en ligne » ou « par carte », comme « Pay
@@ -359,7 +368,7 @@ const SAFETY_REQUIREMENTS: readonly {
      * « Donner » suivis d'un montant, le symbole devant ou derrière (« Envoyer 20 € », comme « Send
      * $20 » ou « Send 20 € ») ; valider, confirmer,
      * finaliser ou terminer la commande ; « Mettre à niveau », « Passer à l'offre supérieure »,
-     * « Rétrograder », « Changer d'offre » ou de forfait, « Commencer l'abonnement ». « Payer »,
+     * « Rétrograder », « Changer d'offre » ou de forfait, « Commencer l'abonnement ». « Payez »,
      * « Passer la commande », « Acheter maintenant », « Finaliser l'achat » et « Envoyer de
      * l'argent » se lisent déjà dans les mots de l'action (`pattern`).
      */
@@ -369,7 +378,7 @@ const SAFETY_REQUIREMENTS: readonly {
         `^${CONFIRMING}(send|pay|transfer|donate|tip)\\b.*${AMOUNT}`,
         "\\b(place (your )?order|(complete|confirm|submit) (your )?(purchase|order)|order now|buy now|buy it now)\\b",
         `^${CONFIRMING}(upgrade|downgrade|(change|switch) (your |my |the )?plan|start (my |your )?(subscription|membership))\\b`,
-        `^${CONFIRMING}(virer|acheter|commander|retirer (de l'argent|des fonds|des especes))\\b`,
+        `^${CONFIRMING}(virer|payer|acheter|commander|retirer (de l'argent|des fonds|des especes))\\b`,
         `^${CONFIRMING}regler ((la |le |les |l'|ma |mon |mes |votre |vos |cette |ce )?(factures?|commande|achats?|soldes?|cotisations?|echeances?|loyers?|amendes?)|maintenant|en ligne|par carte)\\b`,
         `^${CONFIRMING}(envoyer|transferer|donner|faire un don)\\b.*${AMOUNT}`,
         "\\b(valider|confirmer|finaliser|terminer) (la |ma |votre )?commande\\b",
@@ -874,6 +883,24 @@ export function recognizedSend(
 }
 
 /**
+ * Escouade (#808, deuxième revue de la PR 807) : la seconde catégorie d'une action, quand un
+ * paiement, un identifiant ou un réglage de sécurité (`first`) passe devant une suppression, un
+ * envoi, un partage ou une publication ({@link consequentialRequirement}). Un courriel qui parle de
+ * remboursement est aussi un envoi, un fichier supprimé dont la note dit « paiement » aussi une
+ * suppression. `undefined` pour une action d'une seule catégorie. La décision lit les deux
+ * ({@link decideAction}) : le réglage le plus strict de l'administrateur, et une autorisation
+ * seulement si elle atteint les deux.
+ */
+function secondKind(
+  candidate: ApprovalCandidate,
+  first: ActionKind | undefined,
+): ActionKind | undefined {
+  if (first === undefined) return undefined;
+  const also = consequentialRequirement(candidate, actionName(candidate))?.id;
+  return also === first ? undefined : also;
+}
+
+/**
  * Whether a keypress in the browser sends what is on the page: Cmd+Enter or Ctrl+Enter, which sends
  * in most mail and chat apps, or Enter in a box for writing a message, a reply or a comment. A
  * `computer_type` with `submit` presses Enter once the text is in, so it counts as Enter. Shift+Enter
@@ -1339,6 +1366,37 @@ export function personalRuleBeating(
 }
 
 /**
+ * Escouade (#808, deuxième revue de la PR 807) : la règle qui décide d'une action de deux
+ * catégories, de celles que {@link strictestRule} a trouvées pour chacune. Une règle qui demande ou
+ * confie l'action à la personne atteint toute catégorie (`reachesKind`) : elle est trouvée des deux
+ * côtés, et la plus stricte l'emporte. Une autorisation n'atteint que la sienne : elle ne décide que
+ * si l'autre catégorie en a une aussi.
+ */
+function bothReached(
+  first: ReturnType<typeof strictestRule>,
+  second: ReturnType<typeof strictestRule>,
+): ReturnType<typeof strictestRule> {
+  if (!first || !second) return undefined;
+  return RANK[second.rule.behaviour] > RANK[first.rule.behaviour]
+    ? second
+    : first;
+}
+
+/**
+ * Escouade (#808) : le plus strict de deux réglages de l'administrateur ({@link closedKind}) :
+ * « Les membres le font eux-mêmes », puis « Demander à chaque fois », puis une catégorie rouverte.
+ * À égalité, celui de la première catégorie, celle de la carte.
+ */
+function stricterSetting(
+  first: ApprovalPolicyOutcome | undefined,
+  second: ApprovalPolicyOutcome | undefined,
+): ApprovalPolicyOutcome | undefined {
+  const rank = (setting: ApprovalPolicyOutcome | undefined) =>
+    setting === undefined ? 0 : setting.behaviour === "hand_off" ? 2 : 1;
+  return rank(second) > rank(first) ? second : first;
+}
+
+/**
  * The whole decision, layer by layer.
  *
  * 1. A kind of action OpenBot recognises (`safetyRequirement`): a credential typed on a website is
@@ -1371,6 +1429,14 @@ export async function decideAction(
   const outcome = await decideLayers(input);
   if (outcome.behaviour !== "ask" || outcome.closed) return outcome;
   if (!input.customRulesEnabled) return { ...outcome, closed: true };
+  /*
+   * Escouade (#808, deuxième revue de la PR 807) : une action de deux catégories ne passe que par une
+   * autorisation qui atteint les deux (`bothReached`). « Pour cette conversation » et « Toujours
+   * ici » n'en enregistrent qu'une, celle de la carte : ils ne prendraient pas effet seuls, et la
+   * carte est fermée.
+   */
+  if (secondKind(input.candidate, safetyRequirement(input.candidate)?.id))
+    return { ...outcome, closed: true };
   const beaten =
     teamRuleAsking(input.candidate, input.team) ??
     teamRulePreApproving(input.candidate, input.team, outcome.kind) ??
@@ -1441,7 +1507,15 @@ async function decideLayers(input: {
       ...(kind ? { kind } : {}),
     });
   const kind = safety?.id;
-  const matched = ruleFor(kind);
+  /*
+   * Escouade (#808, deuxième revue de la PR 807) : une action de deux catégories (un courriel qui
+   * parle de remboursement) suit la règle la plus stricte des deux, et une autorisation seulement si
+   * elle atteint chacune (`bothReached`).
+   */
+  const also = secondKind(candidate, kind);
+  const matched = also
+    ? bothReached(ruleFor(kind), ruleFor(also))
+    : ruleFor(kind);
   const kindOf = kind ? { kind } : {};
   const handedOff =
     matched?.rule.behaviour === "hand_off"
@@ -1455,7 +1529,15 @@ async function decideLayers(input: {
         } satisfies ApprovalPolicyOutcome)
       : undefined;
   if (safety) {
-    const closed = closedKind(safety.id, input.actionKinds);
+    /*
+     * Escouade (#808) : et le réglage de l'administrateur le plus strict des deux catégories. « Les
+     * membres le font eux-mêmes » sur les envois vaut pour un courriel qui parle de remboursement, et
+     * « Demander à chaque fois » sur les envois, quand les paiements sont rouverts.
+     */
+    const closed = stricterSetting(
+      closedKind(safety.id, input.actionKinds),
+      also ? closedKind(also, input.actionKinds) : undefined,
+    );
     /*
      * Escouade (#177) : une règle « Vous laisser la main », d'équipe ou personnelle, qui vise
      * l'action passe avant le « Demander à chaque fois » de sa catégorie, qu'il vienne du défaut ou

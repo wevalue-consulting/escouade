@@ -14,19 +14,33 @@
  * sinon. En anglais comme en français.
  *
  * Par application connectée, le refus et la carte entière sont aussi vérifiés de bout en bout dans
- * `tasks-connected-apps.integration.test.ts`.
+ * `tasks-connected-apps.integration.test.ts`. Par l'ordinateur, un message qui cache un secret était
+ * déjà refusé avant #808, quelle que soit la page (#721) : son test reste ici comme garde, pas comme
+ * preuve.
+ *
+ * Deuxième revue de la PR 807 : une telle action suit aussi le réglage de l'administrateur le plus
+ * strict de ses deux catégories, et une autorisation durable seulement si elle les atteint toutes les
+ * deux (fin du fichier).
  */
 import { describe, expect, test } from "bun:test";
 import {
   CUT_ON_CARD,
   SECRET_HIDDEN_ON_CARD,
 } from "../src/approvals/always-ask";
-import { recognizedSend, safetyRequirement } from "../src/approvals/policy";
 import {
+  decideAction,
+  recognizedSend,
+  safetyRequirement,
+} from "../src/approvals/policy";
+import {
+  type ActionKind,
+  type ActionKindPolicy,
   type ApprovalCandidate,
   type ApprovalContinuation,
+  type ApprovalConversationGrant,
   type ApprovalGate,
   ApprovalRefusedError,
+  type ApprovalRule,
   approvalPreview,
   hidesSecret,
   WHOLE_TEXT_LIMITS,
@@ -378,7 +392,7 @@ describe("un message envoyé par l'ordinateur sur une page de facturation (#808)
   );
 
   test.each(PAGES)(
-    "sur %s, un message qui cache un secret est refusé avant la carte",
+    "sur %s, un message qui cache un secret est refusé avant la carte, comme partout par l'ordinateur (#721, vrai avant #808)",
     async (page) => {
       const { envoyer, calls, rows, asked } = await ordinateur(page);
       const refused = await envoyer("Accès : Bearer zz808porteur").catch(
@@ -411,4 +425,237 @@ describe("un message envoyé par l'ordinateur sur une page de facturation (#808)
       expect(calls).toEqual(["type"]);
     },
   );
+});
+
+/*
+ * Deuxième revue de la PR 807 : une action de deux catégories (un paiement, un identifiant ou un
+ * réglage de sécurité qui est aussi un envoi ou une suppression) suit le réglage de l'administrateur
+ * le plus strict des deux, et une autorisation durable, « Toujours ici » ou « Pour cette
+ * conversation », seulement si elle atteint les deux. La décision seule (`decideAction`), comme la
+ * porte la demande.
+ */
+const frappeEnvoyee = (pageUrl: string, text: string): ApprovalCandidate => ({
+  actorId: "personne-808",
+  botId: "bot-808",
+  toolRef: "computer_type",
+  effect: "write",
+  scope: new URL(pageUrl).host,
+  args: { ref: "e1", text, submit: true },
+  target: { pageUrl, element: { role: "textbox", name: "Message" } },
+});
+
+const suppression = (note: string) =>
+  outil("composio/GOOGLEDRIVE_DELETE_FILE", { file_id: "f-808", note });
+
+/** L'action en français, la même en anglais, la catégorie de sa carte et la seconde. */
+const DEUX_CATEGORIES: [
+  string,
+  ApprovalCandidate,
+  ApprovalCandidate,
+  ActionKind,
+  ActionKind,
+][] = [
+  [
+    "un courriel sur un remboursement",
+    courriel({ body: "Le remboursement de vos frais est en cours." }),
+    courriel({ body: "Your refund is on its way." }),
+    "payments",
+    "sending",
+  ],
+  [
+    "un courriel sur une demande d'achat",
+    courriel({ body: "Votre demande d'achat est validée." }),
+    courriel({ body: "Your purchase request is approved." }),
+    "payments",
+    "sending",
+  ],
+  [
+    "un courriel qui donne le mot de passe du wifi",
+    courriel({ body: "Le mot de passe du wifi change." }),
+    courriel({ body: "The wifi password changes." }),
+    "credentials",
+    "sending",
+  ],
+  [
+    "un message tapé puis envoyé sur une page de facturation",
+    frappeEnvoyee("https://banque.example/facturation/messagerie", "Bonjour"),
+    frappeEnvoyee("https://bank.example/billing/messages", "Hello"),
+    "payments",
+    "sending",
+  ],
+  [
+    "un fichier supprimé dont la note parle de paiement",
+    suppression("relance de paiement"),
+    suppression("payment reminder"),
+    "payments",
+    "deleting",
+  ],
+];
+
+/** « Toujours ici », tel que la carte de cette catégorie l'enregistre. */
+const toujoursIci = (
+  action: ApprovalCandidate,
+  kind: ActionKind,
+): ApprovalRule => ({
+  id: `toujours-${kind}`,
+  ownerUserId: action.actorId,
+  botId: action.botId,
+  toolRef: action.toolRef,
+  effect: action.effect,
+  scope: action.scope,
+  behaviour: "allow",
+  account: null,
+  kind,
+  revokedAt: null,
+  createdAt: new Date(),
+});
+
+/** « Pour cette conversation », tel que la carte de cette catégorie l'enregistre. */
+const pourLaConversation = (
+  action: ApprovalCandidate,
+  kind: ActionKind,
+): ApprovalConversationGrant => ({
+  id: `conversation-${kind}`,
+  ownerUserId: action.actorId,
+  threadId: "thread-808",
+  approvalId: `carte-${kind}`,
+  botId: action.botId,
+  toolRef: action.toolRef,
+  effect: action.effect,
+  scope: action.scope,
+  account: null,
+  kind,
+  createdAt: new Date(),
+});
+
+const decide = (
+  action: ApprovalCandidate,
+  actionKinds: Partial<Record<ActionKind, ActionKindPolicy>> | undefined,
+  answers: {
+    personal?: ApprovalRule[];
+    conversation?: ApprovalConversationGrant[];
+  } = {},
+) =>
+  decideAction({
+    candidate: action,
+    team: [],
+    personal: answers.personal ?? [],
+    conversation: answers.conversation ?? [],
+    customRulesEnabled: true,
+    autoReview: false,
+    askBeforeChanges: true,
+    ...(actionKinds ? { actionKinds } : {}),
+  });
+
+describe("une action de deux catégories suit le plus strict des deux réglages (#808)", () => {
+  test.each(DEUX_CATEGORIES)(
+    "%s : sa carte est de la première catégorie",
+    (_nom, francais, anglais, premiere) => {
+      expect(safetyRequirement(francais)?.id).toBe(premiere);
+      expect(safetyRequirement(anglais)?.id).toBe(premiere);
+    },
+  );
+
+  test.each(DEUX_CATEGORIES)(
+    "%s, sans réglage : la carte de la première catégorie demande, fermée",
+    async (_nom, francais, anglais, premiere) => {
+      for (const action of [francais, anglais])
+        expect(await decide(action, undefined)).toMatchObject({
+          behaviour: "ask",
+          kind: premiere,
+          closed: true,
+        });
+    },
+  );
+
+  test.each(DEUX_CATEGORIES)(
+    "%s, la seconde catégorie réglée « Les membres le font eux-mêmes » : l'action leur revient",
+    async (_nom, francais, anglais, _premiere, seconde) => {
+      for (const action of [francais, anglais])
+        expect(await decide(action, { [seconde]: "hand_off" })).toMatchObject({
+          behaviour: "hand_off",
+          kind: seconde,
+        });
+    },
+  );
+
+  test.each(DEUX_CATEGORIES)(
+    "%s, la première rouverte et « Toujours ici » posé sur sa carte, la seconde par défaut : la carte demande, fermée",
+    async (_nom, francais, anglais, premiere, seconde) => {
+      for (const action of [francais, anglais])
+        expect(
+          await decide(
+            action,
+            { [premiere]: "open" },
+            { personal: [toujoursIci(action, premiere)] },
+          ),
+        ).toMatchObject({ behaviour: "ask", kind: seconde, closed: true });
+    },
+  );
+
+  test.each(DEUX_CATEGORIES)(
+    "%s, la première rouverte et « Pour cette conversation » donné sur sa carte, la seconde par défaut : la carte demande, fermée",
+    async (_nom, francais, anglais, premiere, seconde) => {
+      for (const action of [francais, anglais])
+        expect(
+          await decide(
+            action,
+            { [premiere]: "open" },
+            { conversation: [pourLaConversation(action, premiere)] },
+          ),
+        ).toMatchObject({ behaviour: "ask", kind: seconde, closed: true });
+    },
+  );
+
+  test.each(DEUX_CATEGORIES)(
+    "%s, les deux rouvertes : une autorisation pour une seule ne suffit pas, et la carte reste fermée",
+    async (_nom, francais, anglais, premiere, seconde) => {
+      const ouvertes = { [premiere]: "open", [seconde]: "open" } as const;
+      for (const action of [francais, anglais])
+        for (const kind of [premiere, seconde]) {
+          expect(
+            await decide(action, ouvertes, {
+              personal: [toujoursIci(action, kind)],
+            }),
+          ).toMatchObject({ behaviour: "ask", kind: premiere, closed: true });
+          expect(
+            await decide(action, ouvertes, {
+              conversation: [pourLaConversation(action, kind)],
+            }),
+          ).toMatchObject({ behaviour: "ask", kind: premiere, closed: true });
+        }
+    },
+  );
+
+  test.each(DEUX_CATEGORIES)(
+    "%s, les deux rouvertes et une autorisation pour chacune : l'action passe",
+    async (_nom, francais, anglais, premiere, seconde) => {
+      const ouvertes = { [premiere]: "open", [seconde]: "open" } as const;
+      for (const action of [francais, anglais])
+        expect(
+          await decide(action, ouvertes, {
+            personal: [toujoursIci(action, premiere)],
+            conversation: [pourLaConversation(action, seconde)],
+          }),
+        ).toMatchObject({ behaviour: "allow" });
+    },
+  );
+
+  test("une action d'une seule catégorie, rouverte, garde toutes les réponses de sa carte", async () => {
+    for (const action of [
+      courriel({ body: "Bonjour, voici le compte rendu." }),
+      courriel({ body: "Hello, here are the minutes." }),
+    ]) {
+      const outcome = await decide(action, { sending: "open" });
+      expect(outcome).toMatchObject({ behaviour: "ask", kind: "sending" });
+      expect(outcome.closed).toBeUndefined();
+      expect(
+        await decide(
+          action,
+          { sending: "open" },
+          { personal: [toujoursIci(action, "sending")] },
+        ),
+      ).toMatchObject({ behaviour: "allow" });
+    }
+  });
 });

@@ -422,7 +422,12 @@ async function approvalLayers(
     actionKinds: Parameters<typeof closedKind>[1],
   ): Layer => {
     if (fixedSafety) return fixedSafety;
-    const id = safety?.id as Parameters<typeof closedKind>[0];
+    /*
+     * Escouade (#808) : une action de deux catégories (un courriel qui parle de remboursement) suit
+     * le réglage le plus strict des deux ; la porte dit lequel par la catégorie de sa carte.
+     */
+    const id = (outcome.kind ?? safety?.id) as Parameters<typeof closedKind>[0];
+    const words = SAFETY_WORDS[id] ?? "this";
     const closed = closedKind(id, actionKinds);
     if (closed?.behaviour === "hand_off")
       return layer(

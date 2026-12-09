@@ -620,10 +620,53 @@ describe("les arguments d'un outil d'application, en français (#798)", () => {
       ["regler_volume", "adjust_volume"],
       ["executer_commande", "run_command"],
       ["lire_payeur", "get_payer"],
+      // Deuxième revue de la PR 807 : « commander » derrière un autre verbe est le nom anglais.
+      ["lire_commandant", "get_commander_profile"],
     ]) {
       expect(categorie(outil(anglais, { id: "1" }))).toBeUndefined();
       expect(categorie(outil(francais, { id: "1" }))).toBeUndefined();
     }
+  });
+
+  /**
+   * Deuxième revue de la PR 807 : « payer » se lit en verbe, comme « pay » en anglais, devant ce
+   * qu'il paie ou comment, ou derrière « de », « pour » ou « reste à ». Le nom anglais, le payeur
+   * d'une assurance santé (« Payer: Acme Health »), n'est pas un paiement, pas plus que le payeur
+   * français.
+   */
+  const NOTES_QUI_PAIENT: [string, string][] = [
+    ["Payer la facture du fournisseur", "Pay the supplier invoice"],
+    ["Payer l'amende avant vendredi", "Pay the fine before Friday"],
+    ["Payer maintenant", "Pay now"],
+    ["Payer en ligne", "Pay online"],
+    ["Payer par carte", "Pay by card"],
+    ["Merci de payer avant vendredi", "Please pay before Friday"],
+    ["Cliquer pour payer", "Click to pay"],
+    ["Reste à payer : 40", "Left to pay: 40"],
+    ["Montant à payer : 40", "Amount to pay: 40"],
+    ["Payez avant vendredi", "Pay before Friday"],
+  ];
+
+  test.each(NOTES_QUI_PAIENT)(
+    "une note qui dit « %s » paie, comme « %s »",
+    (francais, anglais) => {
+      expect(categorie(outil("enregistrer_note", { note: anglais }))).toBe(
+        "payments",
+      );
+      expect(categorie(outil("enregistrer_note", { note: francais }))).toBe(
+        "payments",
+      );
+    },
+  );
+
+  test("le payeur, nom anglais ou français, n'est pas un paiement", () => {
+    for (const note of [
+      "Payer: Acme Health",
+      "Payer ID 4411",
+      "The primary payer is Acme Health",
+      "Payeur : Acme Santé",
+    ])
+      expect(categorie(outil("enregistrer_note", { note }))).toBeUndefined();
   });
 
   test("une fiche ordinaire, en français comme en anglais, reste ordinaire", () => {

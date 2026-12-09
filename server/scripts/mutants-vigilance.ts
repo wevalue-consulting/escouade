@@ -35,7 +35,10 @@
  * d'argent ou de compte, carte d'un paiement ou d'un réglage de sécurité, qui reste un envoi
  * reconnu, refusé avant la carte s'il cache un secret ou si elle ne le montrait pas en entier, et
  * les points de la revue de la PR 807 (« Effacer », « Régler », les outils nommés en français qui
- * paient, « S'abonner plus tard ») (#808, mutants 196 et suivants).
+ * paient, « S'abonner plus tard ») (#808, mutants 196 et suivants) ; enfin, une action de deux
+ * catégories qui suit le plus strict des deux réglages de l'administrateur et une autorisation
+ * seulement si elle atteint les deux, et « payer » et « commander » qui ne lisent plus les noms
+ * anglais (deuxième revue de la PR 807, mutants 214 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -1448,12 +1451,12 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FRENCH_KINDS_SUITE],
   },
   {
-    name: "« Payer » n'est plus lu",
+    name: "« Payez » n'est plus lu",
     group: "défaut",
     file: POLICY,
-    from: "|\\bpay(er|ez)\\b",
+    from: "|\\bpayez\\b",
     to: "",
-    suites: [FRENCH_KINDS_SUITE, CONSEQUENTIAL_SUITE],
+    suites: [FRENCH_KINDS_SUITE],
   },
   {
     name: "« Passer à la caisse » et « Valider mon panier » ne sont plus lus",
@@ -1529,10 +1532,10 @@ const MUTANTS: MutantDeVigilance[] = [
   },
   // Les paiements, au bouton.
   {
-    name: "« Virer », « Acheter » et « Commander » redeviennent des clics ordinaires",
+    name: "« Virer », « Payer », « Acheter » et « Commander » redeviennent des clics ordinaires",
     group: "défaut",
     file: POLICY,
-    from: "(virer|acheter|commander|retirer (de l'argent|des fonds|des especes))",
+    from: "(virer|payer|acheter|commander|retirer (de l'argent|des fonds|des especes))",
     to: "(zz798)",
     suites: [FRENCH_KINDS_SUITE, CONSEQUENTIAL_SUITE],
   },
@@ -1548,8 +1551,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« Commandes » devient un paiement",
     group: "défaut",
     file: POLICY,
-    from: "(virer|acheter|commander|",
-    to: "(virer|acheter|commander|commandes?|",
+    from: "(virer|payer|acheter|commander|",
+    to: "(virer|payer|acheter|commander|commandes?|",
     suites: [FRENCH_KINDS_SUITE],
   },
   {
@@ -1758,8 +1761,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un envoi qui parle de paiement n'est plus reconnu à son nom d'outil",
     group: "défaut",
     file: POLICY,
-    from: "consequentialRequirement(candidate, actionName(candidate))",
-    to: "consequentialRequirement(candidate, undefined)",
+    from: "const sent = consequentialRequirement(candidate, actionName(candidate))",
+    to: "const sent = consequentialRequirement(candidate, undefined)",
     suites: [PAYMENT_SEND_SUITE],
   },
   {
@@ -1830,7 +1833,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un outil nommé en français qui paie redevient ordinaire",
     group: "défaut",
     file: POLICY,
-    from: "      /\\b((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|acheter|commander|",
+    from: "      /\\b((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|acheter|^commander|",
     to: "      /\\b(zz798|",
     suites: [FRENCH_KINDS_SUITE],
   },
@@ -1865,6 +1868,104 @@ const MUTANTS: MutantDeVigilance[] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     from: "const english = new RegExp(`^${CONFIRMING}subscribe\\\\b`).test(named.name);",
     to: "const english = true;",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  // Deuxième revue de la PR 807 : une action de deux catégories suit le plus strict des deux réglages.
+  {
+    name: "deux catégories : le réglage de la seconde est perdu, « Les membres le font eux-mêmes » sur les envois ne vaut plus pour un courriel qui parle de remboursement",
+    group: "défaut",
+    file: POLICY,
+    from: "      also ? closedKind(also, input.actionKinds) : undefined,",
+    to: "      undefined,",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "deux catégories : « Toujours ici » sur la carte du paiement suffit, sans autorisation pour l'envoi",
+    group: "défaut",
+    file: POLICY,
+    from: "    ? bothReached(ruleFor(kind), ruleFor(also))",
+    to: "    ? ruleFor(kind)",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "deux catégories : la carte offre « Toujours ici », qui n'enregistrerait qu'une catégorie",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (secondKind(input.candidate, safetyRequirement(input.candidate)?.id))",
+    to: "  if (false)",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "deux catégories : un envoi ordinaire compte pour deux, et sa carte rouverte se ferme",
+    group: "défaut",
+    file: POLICY,
+    from: "  return also === first ? undefined : also;",
+    to: "  return also;",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "deux catégories : à égalité, la carte prend la seconde au lieu de celle du paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "  return rank(second) > rank(first) ? second : first;",
+    to: "  return rank(second) >= rank(first) ? second : first;",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "deux catégories : « Les membres le font eux-mêmes » ne pèse pas plus que « Demander à chaque fois »",
+    group: "défaut",
+    file: POLICY,
+    from: 'setting === undefined ? 0 : setting.behaviour === "hand_off" ? 2 : 1;',
+    to: "setting === undefined ? 0 : 1;",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "« Et si… ? » : la couche de sécurité lit la première catégorie, et dit « demande » quand la porte laisse l'action aux membres",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "    const id = (outcome.kind ?? safety?.id) as Parameters<typeof closedKind>[0];",
+    to: "    const id = safety?.id as Parameters<typeof closedKind>[0];",
+    suites: [WHAT_IF_SUITE],
+  },
+  // Deuxième revue de la PR 807 : « payer » et « commander » ne lisent plus les noms anglais.
+  {
+    name: "« Payer la facture » n'est plus lu dans les mots de l'action",
+    group: "défaut",
+    file: POLICY,
+    from: "|\\bpayer[-_ ]?((la|le|les|un|une|des|du|ma|mon|mes|ta|ton|tes|sa|son|ses|notre|nos|votre|vos|leurs?|ce|cet|cette|ces|maintenant|comptant)\\b|l'|en[-_ ]?ligne|par[-_ ]?carte)",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Merci de payer » et « Reste à payer » ne sont plus lus",
+    group: "défaut",
+    file: POLICY,
+    from: "|\\b(de|pour|(reste|montant|total|net|somme|solde)[-_ ]?a)[-_ ]?payer\\b",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« payer » se lit de nouveau seul : « Payer: Acme Health » devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "|\\bpayez\\b|",
+    to: "|\\bpayez\\b|\\bpayer\\b|",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "le bouton « Payer » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: "(virer|payer|acheter|",
+    to: "(virer|acheter|",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« commander » se lit partout dans le nom : « get_commander_profile » devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "|acheter|^commander|",
+    to: "|acheter|commander|",
     suites: [FRENCH_KINDS_SUITE],
   },
 ];

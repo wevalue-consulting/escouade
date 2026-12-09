@@ -861,7 +861,10 @@ message dit « virement » ou un message envoyé depuis une page de facturation,
 la carte d'un paiement ou d'un réglage de sécurité, qui demande elle aussi à chaque fois par défaut.
 Il garde les règles d'un envoi, en français comme en anglais : la carte le montre en entier, et il
 est refusé d'avance s'il cache un mot de passe ou une clé, ou si la carte ne pouvait pas le montrer
-en entier (#808).
+en entier (#808). Il suit aussi le réglage de votre administrateur pour les envois : si les envois
+vous sont laissés, il vous revient. Sa carte n'offre que **Autoriser une fois** et **Refuser** :
+une autorisation durable devrait valoir à la fois pour le paiement et pour l'envoi, et une carte ne
+l'enregistre que pour l'un des deux. De même pour une suppression dont la note parle de paiement.
 
 La même règle vaut pour ce que le collègue IA tape depuis son ordinateur, sur un site : tout ce
 qu'il tape dans une page, envoyé avec Entrée ou non, est refusé d'avance, sans carte et quelles que
