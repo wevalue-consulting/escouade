@@ -6,10 +6,18 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  vector,
 } from "drizzle-orm/pg-core";
 import type { MemoryRecord, MemorySource } from "../../memory/types";
 import { agents, users } from "./core";
 import { jsonb } from "./json";
+
+/**
+ * Escouade (#8) : la dimension des vecteurs du rappel par sens, celle de `bge-m3`, le modèle
+ * d'embeddings d'Albert (`openweight-embeddings`, 1024 dimensions). Un modèle d'une autre dimension
+ * est refusé à l'écriture (`memory/embeddings.ts`) : la mémoire garde alors le rappel par mots.
+ */
+export const EMBEDDING_DIMENSIONS = 1024;
 
 export const memorySources = pgTable(
   "memory_sources",
@@ -90,6 +98,15 @@ export const personalMemories = pgTable(
      * ne le rend pas.
      */
     turnServices: text("turn_services").array(),
+    /**
+     * Escouade (#8) : le vecteur du texte de la mémoire, calculé par le modèle d'embeddings du
+     * fournisseur des modèles (Albert), et le nom de ce modèle. NULL tant qu'il n'est pas calculé,
+     * et remis à NULL quand le texte change ou que la mémoire est oubliée : le rattrapage
+     * (`memory/embeddings.ts`) le calcule de nouveau. Le rappel par sens ne compare que des vecteurs
+     * du modèle configuré ; un vecteur d'un autre modèle est recalculé.
+     */
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
+    embeddingModel: text("embedding_model"),
     observedAt: timestamp("observed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -114,5 +131,11 @@ export const personalMemories = pgTable(
     uniqueIndex("personal_memories_formed_digest_per_bot_idx")
       .on(table.ownerUserId, table.formedByAgentId, table.importDigest)
       .where(sql`${table.formedBy} = 'bot'`),
+    // Escouade (#8) : le rappel par sens, à la distance cosinus. HNSW plutôt qu'ivfflat : il n'a
+    // pas d'apprentissage, se remplit ligne à ligne et sert dès la première mémoire.
+    index("personal_memories_embedding_idx").using(
+      "hnsw",
+      table.embedding.op("vector_cosine_ops"),
+    ),
   ],
 );
