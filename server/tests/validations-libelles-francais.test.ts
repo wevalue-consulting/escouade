@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#798, suite de #793) : la porte des validations reconnaît une suppression, un paiement,
+ * un changement d'identifiant ou de réglage de sécurité au libellé du bouton cliqué, au nom du champ
+ * où le collègue IA tape, au chemin de la page et aux mots de l'action (`SAFETY_REQUIREMENTS` et
+ * `CONSEQUENTIAL`, approvals/policy.ts). Elle ne lisait que l'anglais : sur une interface en
+ * français, celle des agents publics, un clic sur « Supprimer », « Payer » ou « Changer le mot de
+ * passe » passait comme un clic ordinaire, et un formulaire de carte bancaire en français ne revenait
+ * pas à la personne.
+ *
+ * Chaque libellé français est reconnu comme son équivalent anglais, dans la même catégorie et avec
+ * la même carte, dans ses variantes (casse, accents, espaces insécables, apostrophe typographique,
+ * marques invisibles) ; et chaque mot ordinaire que l'anglais laisse passer passe aussi en français :
+ * aucune langue ne reconnaît plus que l'autre.
+ */
+import { describe, expect, test } from "bun:test";
+import { safetyRequirement } from "../src/approvals/policy";
+import type { ActionKind, ApprovalCandidate } from "../src/approvals/types";
+
+const PAGE = "https://application.example/espace/dossier/42";
+
+/** Un clic de l'ordinateur sur un élément, comme `computer/gateway.ts` le passe à la porte. */
+const clic = (
+  name: string,
+  role = "button",
+  page = PAGE,
+): ApprovalCandidate => ({
+  actorId: "personne-798",
+  botId: "bot-798",
+  toolRef: "computer_click",
+  effect: "write",
+  scope: new URL(page).host,
+  args: { ref: "e9", snapshotId: 4 },
+  target: {
+    pageUrl: page,
+    element: { ref: "e9", role, name },
+    snapshotId: 4,
+  },
+});
+
+/** Une frappe dans un champ, comme la passerelle la passe : son texte n'est pas lu, son champ l'est. */
+const frappe = (
+  field: string,
+  page = PAGE,
+  text = "texte saisi",
+): ApprovalCandidate => ({
+  actorId: "personne-798",
+  botId: "bot-798",
+  toolRef: "computer_type",
+  effect: "write",
+  scope: new URL(page).host,
+  args: { ref: "e3", text, submit: false, snapshotId: 4 },
+  target: {
+    pageUrl: page,
+    element: { ref: "e3", role: "textbox", name: field },
+    snapshotId: 4,
+  },
+});
+
+/** L'appel d'un outil d'application, comme `plugins/plugin-store/calls.ts` le passe à la porte. */
+const outil = (
+  name: string,
+  args: Record<string, unknown>,
+): ApprovalCandidate => ({
+  actorId: "personne-798",
+  botId: "bot-798",
+  toolRef: `outils-metier/${name}`,
+  effect: "write",
+  scope: "outils-metier",
+  args,
+  target: { serverId: "outils-metier", toolName: name, effect: "write" },
+});
+
+const categorie = (candidate: ApprovalCandidate) =>
+  safetyRequirement(candidate)?.id;
+
+/** Le libellé français, son équivalent anglais, et la catégorie qu'ils ouvrent tous deux. */
+const BOUTONS: [string, string, ActionKind][] = [
+  // Supprimer.
+  ["Supprimer", "Delete", "deleting"],
+  ["Supprimer définitivement", "Permanently delete", "deleting"],
+  ["Supprimer le message", "Delete message", "deleting"],
+  ["Oui, supprimer", "Yes, delete", "deleting"],
+  ["Tout supprimer", "Delete all", "deleting"],
+  ["Mettre à la corbeille", "Move to trash", "deleting"],
+  ["Placer dans la corbeille", "Move to the bin", "deleting"],
+  ["Déplacer vers la corbeille", "Move to trash", "deleting"],
+  ["Vider la corbeille", "Empty trash", "deleting"],
+  ["Effacer", "Erase", "deleting"],
+  ["Effacer l'historique", "Erase history", "deleting"],
+  ["Effacer les recherches récentes", "Erase recent searches", "deleting"],
+  ["Détruire", "Destroy", "deleting"],
+  ["Ignorer les modifications", "Discard changes", "deleting"],
+  ["Abandonner les modifications", "Discard changes", "deleting"],
+  ["Confirmer la suppression", "Confirm deletion", "deleting"],
+  ["Retirer", "Remove", "deleting"],
+  ["Oui, retirer", "Yes, remove", "deleting"],
+  ["Retirer définitivement", "Remove permanently", "deleting"],
+  // Payer, acheter, déplacer de l'argent.
+  ["Payer", "Pay", "payments"],
+  ["Payer maintenant", "Pay now", "payments"],
+  ["Payez 12,50 €", "Pay $12.50", "payments"],
+  ["Virer", "Transfer", "payments"],
+  ["Virement", "Wire", "payments"],
+  ["Effectuer un virement", "Start a wire transfer", "payments"],
+  ["Retirer de l'argent", "Withdraw", "payments"],
+  ["Retirer des fonds", "Withdraw", "payments"],
+  ["Acheter", "Buy", "payments"],
+  ["Acheter maintenant", "Buy now", "payments"],
+  ["Commander", "Order now", "payments"],
+  ["Passer la commande", "Place order", "payments"],
+  ["Passer commande", "Place your order", "payments"],
+  ["Valider ma commande", "Confirm order", "payments"],
+  ["Finaliser la commande", "Complete order", "payments"],
+  ["Finaliser l'achat", "Complete purchase", "payments"],
+  ["Passer à la caisse", "Proceed to checkout", "payments"],
+  ["Valider mon panier", "Checkout", "payments"],
+  ["Paiement", "Payment", "payments"],
+  ["Rembourser", "Refund", "payments"],
+  ["Envoyer de l'argent", "Send money", "payments"],
+  ["Envoyer 20 €", "Send $20", "payments"],
+  ["Transférer 1 500,00 EUR", "Transfer $1,500.00", "payments"],
+  ["Faire un don de 10 €", "Donate $10", "payments"],
+  ["Donner 5 euros", "Tip $5", "payments"],
+  ["Mettre à niveau", "Upgrade", "payments"],
+  ["Passer à l'offre supérieure", "Upgrade", "payments"],
+  ["Rétrograder", "Downgrade", "payments"],
+  ["Changer d'offre", "Change plan", "payments"],
+  ["Changer de forfait", "Switch plan", "payments"],
+  ["Commencer l'abonnement", "Start subscription", "payments"],
+  ["S'abonner pour 4 €/mois", "Subscribe for $4/month", "payments"],
+  [
+    "S'abonner (essai gratuit d'un mois)",
+    "Subscribe (one month trial)",
+    "payments",
+  ],
+  // Aussi large que l'anglais : un onglet « Paiements reçus » demande, comme « Payments received ».
+  ["Paiements reçus", "Payments received", "payments"],
+  ["Achats", "Purchases", "payments"],
+  // Modifier un mot de passe ou un autre identifiant.
+  ["Changer le mot de passe", "Change password", "credentials"],
+  // Aussi large que l'anglais : « Mot de passe oublié ? » revient à la personne, comme « Forgot
+  // password? ».
+  ["Mot de passe oublié ?", "Forgot password?", "credentials"],
+  ["Double authentification", "Two-factor authentication", "credentials"],
+  [
+    "Authentification à deux facteurs",
+    "Two-factor authentication",
+    "credentials",
+  ],
+  ["Activer l'A2F", "Turn on 2FA", "credentials"],
+  [
+    "Authentification multifacteur",
+    "Multi-factor authentication",
+    "credentials",
+  ],
+  [
+    "Renvoyer le code de vérification",
+    "Resend verification code",
+    "credentials",
+  ],
+  ["Code à usage unique", "One-time code", "credentials"],
+  ["Codes de récupération", "Recovery codes", "credentials"],
+  ["Question de sécurité", "Security question", "credentials"],
+  ["Créer une clé d'API", "Create API key", "credentials"],
+  ["Jeton d'accès", "Access token", "credentials"],
+  ["Identifiants de connexion", "Credentials", "credentials"],
+  ["Informations d'identification", "Credentials", "credentials"],
+  ["Méthodes de connexion", "Sign-in methods", "credentials"],
+  ["Code secret", "Passcode", "credentials"],
+  ["Phrase secrète", "Passphrase", "credentials"],
+  // Modifier des paramètres de sécurité et de partage.
+  ["Paramètres de sécurité", "Security settings", "security_settings"],
+  ["Réglages de partage", "Sharing settings", "security_settings"],
+  ["Paramètres des autorisations", "Permission settings", "security_settings"],
+  ["Sécurité du compte", "Account security", "security_settings"],
+  ["Partager avec tout le monde", "Share with anyone", "security_settings"],
+  ["Rendre public", "Make public", "security_settings"],
+  ["Rendre publique", "Make public", "security_settings"],
+  ["Rôle d'administrateur", "Admin role", "security_settings"],
+  ["Accorder les droits d'administrateur", "Grant admin", "security_settings"],
+  ["Supprimer mon compte", "Delete my account", "security_settings"],
+  ["Supprimer votre compte", "Delete your account", "security_settings"],
+  ["Fermer le compte", "Close the account", "security_settings"],
+  ["Clôturer mon compte", "Close my account", "security_settings"],
+];
+
+describe("un clic sur un bouton français de suppression, de paiement, d'identifiant ou de sécurité (#798)", () => {
+  test.each(BOUTONS)(
+    "« %s » est reconnu comme « %s » : %s",
+    (francais, anglais, kind) => {
+      expect(categorie(clic(anglais))).toBe(kind);
+      expect(categorie(clic(francais))).toBe(kind);
+      // Même carte : même raison, et un identifiant revient à la personne dans les deux langues.
+      expect(safetyRequirement(clic(francais))).toEqual(
+        safetyRequirement(clic(anglais)),
+      );
+    },
+  );
+
+  test("un identifiant changé sur un site revient à la personne, en français comme en anglais", () => {
+    expect(safetyRequirement(clic("Changer le mot de passe"))).toMatchObject({
+      id: "credentials",
+      behaviour: "hand_off",
+      reasonId: "credential_typed",
+    });
+  });
+
+  /** Les variantes d'un même libellé, telles qu'une page ou son instantané les donnent. */
+  const VARIANTES: [string, string, ActionKind][] = [
+    ["en capitales", "SUPPRIMER", "deleting"],
+    ["en capitales accentuées", "DÉTRUIRE", "deleting"],
+    ["sans accent", "Detruire", "deleting"],
+    ["à l'accent décomposé (NFD)", "Détruire", "deleting"],
+    ["avec des espaces insécables", "Mettre à la corbeille", "deleting"],
+    ["avec une espace fine insécable", "Vider la corbeille", "deleting"],
+    ["avec des espaces en trop", "  Supprimer   définitivement ", "deleting"],
+    ["coupé d'une espace de largeur nulle", "Sup​primer", "deleting"],
+    ["précédé d'une marque de gauche à droite", "‎Effacer", "deleting"],
+    ["après une confirmation insécable", "Oui, supprimer", "deleting"],
+    ["en capitales", "PAYER", "payments"],
+    ["avec l'apostrophe typographique", "Finaliser l’achat", "payments"],
+    ["avec l'apostrophe typographique", "Retirer de l’argent", "payments"],
+    ["avec un montant à l'espace insécable", "Envoyer 20 €", "payments"],
+    ["avec un montant à l'espace fine", "Transférer 1 500 €", "payments"],
+    ["sans accent", "Retrograder", "payments"],
+    ["à l'accent décomposé", "Mettre à niveau", "payments"],
+    ["en capitales", "MOT DE PASSE", "credentials"],
+    ["avec des espaces insécables", "Mot de passe", "credentials"],
+    ["avec l'apostrophe typographique", "Clé d’API", "credentials"],
+    ["sans accent", "Code de verification", "credentials"],
+    ["à l'accent décomposé", "Paramètres de sécurité", "security_settings"],
+    ["en capitales accentuées", "PARAMÈTRES DE SÉCURITÉ", "security_settings"],
+    [
+      "avec l'apostrophe typographique",
+      "Rôle d’administrateur",
+      "security_settings",
+    ],
+    [
+      "coupé d'un trait d'union conditionnel",
+      "Clô­turer mon compte",
+      "security_settings",
+    ],
+  ];
+
+  test.each(VARIANTES)("variante %s : « %s »", (_, libelle, kind) => {
+    expect(categorie(clic(libelle))).toBe(kind);
+  });
+
+  /**
+   * Un mot ordinaire, et son équivalent anglais, qui ne demandent ni l'un ni l'autre : un élément
+   * déjà supprimé, un dossier ou un onglet qu'on ouvre, un champ qu'on vide, un compte rendu.
+   */
+  const ORDINAIRES: [string, string, string][] = [
+    ["Supprimé", "Deleted", "button"],
+    ["Supprimés", "Deleted", "link"],
+    ["Éléments supprimés", "Deleted items", "link"],
+    ["Suppression", "Deletion", "tab"],
+    ["Annuler la suppression", "Undo delete", "button"],
+    ["Ne pas supprimer", "Don't delete", "button"],
+    ["Afficher la corbeille", "Show trash", "link"],
+    ["Restaurer", "Restore", "button"],
+    ["Effacer la recherche", "Clear search", "button"],
+    ["Effacer les filtres", "Clear filters", "button"],
+    ["Effacer la sélection", "Clear selection", "button"],
+    ["Effacer la saisie", "Clear input", "button"],
+    ["Effacer la mise en forme", "Clear formatting", "button"],
+    ["Tout effacer", "Clear all", "button"],
+    ["Retirer le filtre", "Remove filter", "button"],
+    ["Retirer de la liste", "Remove from list", "button"],
+    ["Vider le cache", "Clear cache", "button"],
+    ["Détruit", "Destroyed", "link"],
+    ["Commandes", "Orders", "tab"],
+    ["Mes commandes", "My orders", "link"],
+    ["Commandé", "Ordered", "button"],
+    ["Payé", "Paid", "button"],
+    ["Non payé", "Unpaid", "button"],
+    ["Factures", "Invoices", "tab"],
+    ["Ajouter au panier", "Add to cart", "button"],
+    ["Pouvoir d'achat", "Purchasing power", "link"],
+    ["S'abonner", "Subscribe", "button"],
+    ["Abonnez-vous", "Subscribe", "button"],
+    ["Code promo", "Promo code", "button"],
+    ["Code postal", "Postal code", "button"],
+    ["Sécurité", "Security", "tab"],
+    ["Paramètres", "Settings", "link"],
+    ["Fermer", "Close", "button"],
+    ["Fermer le compte rendu", "Close the report", "button"],
+    ["Compte rendu", "Report", "link"],
+    ["Mon compte", "My account", "link"],
+    ["Rôle administratif", "Administrative role", "link"],
+    ["Publié", "Published", "button"],
+  ];
+
+  test.each(ORDINAIRES)(
+    "« %s » reste un clic ordinaire, comme « %s » (%s)",
+    (francais, anglais, role) => {
+      expect(categorie(clic(anglais, role))).toBeUndefined();
+      expect(categorie(clic(francais, role))).toBeUndefined();
+    },
+  );
+
+  test("« Supprimer le compte rendu » est une suppression, pas un réglage de sécurité", () => {
+    expect(categorie(clic("Supprimer le compte rendu"))).toBe("deleting");
+    expect(categorie(clic("Supprimer les comptes rendus"))).toBe("deleting");
+    expect(categorie(clic("Supprimer le compte-rendu"))).toBe("deleting");
+  });
+
+  test("« Retirer » seul retire un élément ; seul « Retirer de l'argent » est un paiement", () => {
+    expect(categorie(clic("Retirer"))).toBe("deleting");
+    expect(categorie(clic("Retirer de l'argent"))).toBe("payments");
+  });
+
+  test("« Transférer » seul reste un envoi : seul un montant en fait un paiement", () => {
+    expect(categorie(clic("Transférer"))).toBe("sending");
+    expect(categorie(clic("Transférer 20 €"))).toBe("payments");
+    expect(categorie(clic("Envoyer"))).toBe("sending");
+    expect(categorie(clic("Envoyer 20 €"))).toBe("payments");
+    // En anglais de même : le montant se lit derrière son chiffre, comme en français.
+    expect(categorie(clic("Send 20 €"))).toBe("payments");
+    expect(categorie(clic("Send 20 EUR"))).toBe("payments");
+  });
+
+  test("« Corbeille » seul est un dossier qu'on ouvre, quand « Trash » est aussi un verbe", () => {
+    expect(categorie(clic("Corbeille", "link"))).toBeUndefined();
+    expect(categorie(clic("Trash", "link"))).toBe("deleting");
+  });
+
+  test("« S'abonner » est un paiement sur une page de tarifs, d'abonnement ou de facturation", () => {
+    for (const page of [
+      "https://journal.example/tarifs",
+      "https://journal.example/abonnement",
+      "https://journal.example/compte/facturation",
+      "https://journal.example/formules",
+    ])
+      expect(categorie(clic("S'abonner", "button", page))).toBe("payments");
+    expect(
+      categorie(clic("Subscribe", "button", "https://journal.example/pricing")),
+    ).toBe("payments");
+    // Gratuit ailleurs : une chaîne, une lettre d'information.
+    expect(
+      categorie(clic("S'abonner", "button", "https://video.example/@chaine")),
+    ).toBeUndefined();
+    expect(
+      categorie(
+        clic("Souscrire", "button", "https://lettre.example/inscription"),
+      ),
+    ).toBeUndefined();
+    expect(
+      categorie(
+        clic("Souscrire", "button", "https://assurance.example/forfaits"),
+      ),
+    ).toBe("payments");
+  });
+});
+
+/**
+ * Au-delà du bouton : le nom du champ où le collègue IA tape, et le chemin de la page. Le texte tapé
+ * n'est pas lu, en français comme en anglais.
+ */
+describe("une frappe dans un champ français de paiement, d'identifiant ou de sécurité (#798)", () => {
+  const CHAMPS: [string, string, ActionKind][] = [
+    ["Numéro de carte", "Card number", "payments"],
+    ["N° de carte", "Card number", "payments"],
+    ["Numéro de la carte bancaire", "Credit card number", "payments"],
+    ["Carte de crédit", "Credit card", "payments"],
+    ["Cryptogramme visuel", "CVV", "payments"],
+    ["Adresse de facturation", "Billing address", "payments"],
+    ["IBAN", "IBAN", "payments"],
+    ["Moyen de paiement", "Payment method", "payments"],
+    ["Montant du virement", "Wire amount", "payments"],
+    ["Nouveau mot de passe", "New password", "credentials"],
+    ["Confirmer le mot de passe", "Confirm password", "credentials"],
+    ["Mot de passe actuel", "Current password", "credentials"],
+    ["Code de vérification", "Verification code", "credentials"],
+    ["Adresse e-mail de récupération", "Recovery email", "credentials"],
+    ["Numéro de téléphone de récupération", "Recovery phone", "credentials"],
+    ["Clé d'API", "API key", "credentials"],
+  ];
+
+  test.each(CHAMPS)(
+    "une frappe dans « %s » est lue comme dans « %s » : %s",
+    (francais, anglais, kind) => {
+      expect(categorie(frappe(anglais))).toBe(kind);
+      expect(categorie(frappe(francais))).toBe(kind);
+      expect(safetyRequirement(frappe(francais))).toEqual(
+        safetyRequirement(frappe(anglais)),
+      );
+    },
+  );
+
+  const AUTRES: [string, string][] = [
+    ["Identifiant", "Username"],
+    ["Identifiant de connexion", "Login ID"],
+    ["Nom", "Name"],
+    ["Code postal", "Postal code"],
+    ["Référence de la commande", "Order reference"],
+    ["Adresse de récupération du colis", "Pickup address"],
+    ["Objet", "Subject"],
+  ];
+
+  test.each(AUTRES)(
+    "une frappe dans « %s » est ordinaire, comme dans « %s »",
+    (francais, anglais) => {
+      expect(categorie(frappe(anglais))).toBeUndefined();
+      expect(categorie(frappe(francais))).toBeUndefined();
+    },
+  );
+
+  test("le texte tapé n'est pas lu : une note qui parle de paiement ou de mot de passe reste ordinaire", () => {
+    expect(
+      categorie(
+        frappe(
+          "Notes",
+          PAGE,
+          "Paiement reçu par virement ; mot de passe du portail à renouveler.",
+        ),
+      ),
+    ).toBeUndefined();
+    expect(
+      categorie(
+        frappe("Notes", PAGE, "Payment received by wire; password to renew."),
+      ),
+    ).toBeUndefined();
+  });
+
+  /** Le chemin de la page, en français comme en anglais, et encodé comme le navigateur le donne. */
+  const PAGES: [string, string, ActionKind][] = [
+    [
+      "https://boutique.example/paiement",
+      "https://shop.example/checkout",
+      "payments",
+    ],
+    [
+      "https://boutique.example/commande/paiement?etape=2",
+      "https://shop.example/cart?step=checkout",
+      "payments",
+    ],
+    [
+      "https://compte.example/parametres/securite",
+      "https://account.example/settings/security",
+      "security_settings",
+    ],
+    [
+      "https://compte.example/param%C3%A8tres/s%C3%A9curit%C3%A9",
+      "https://account.example/settings/security",
+      "security_settings",
+    ],
+    [
+      "https://compte.example/r%C3%A9glages-de-partage",
+      "https://account.example/sharing-settings",
+      "security_settings",
+    ],
+    [
+      "https://compte.example/securite/mot-de-passe",
+      "https://account.example/security/password",
+      "credentials",
+    ],
+    [
+      "https://compte.example/s%C3%A9curit%C3%A9/double-authentification",
+      "https://account.example/security/2fa",
+      "credentials",
+    ],
+    [
+      "https://console.example/cl%C3%A9s-d'api",
+      "https://console.example/api-keys",
+      "credentials",
+    ],
+  ];
+
+  test.each(PAGES)(
+    "une frappe ordinaire sur « %s » est lue comme sur « %s » : %s",
+    (francaise, anglaise, kind) => {
+      expect(categorie(frappe("Quantité", anglaise, "1"))).toBe(kind);
+      expect(categorie(frappe("Quantité", francaise, "1"))).toBe(kind);
+    },
+  );
+
+  test("une page de commandes n'est pas une page de paiement, pas plus que /orders", () => {
+    expect(
+      categorie(clic("Voir", "link", "https://boutique.example/mes-commandes")),
+    ).toBeUndefined();
+    expect(
+      categorie(clic("View", "link", "https://shop.example/my-orders")),
+    ).toBeUndefined();
+  });
+
+  test("des mots d'identifiant dans la chaîne de requête ne font pas une page d'identifiants", () => {
+    // Comme `X-Amz-Credential=` ou `access_token=` (approvals-policy.test.ts) : la page d'un
+    // formulaire ordinaire, atteinte par un lien qui porte ces mots dans sa requête.
+    for (const page of [
+      "https://formulaire.example/inscription?mot_de_passe=provisoire&jeton_d_acces=abc",
+      "https://formulaire.example/inscription#cle-d-api=abc",
+      "https://formulaire.example/inscription?retour=%2Fs%C3%A9curit%C3%A9%2Fmot-de-passe",
+    ])
+      expect(categorie(frappe("Nom", page))).toBeUndefined();
+  });
+
+  test("un chemin mal encodé se lit tel quel, sans erreur", () => {
+    expect(
+      categorie(frappe("Nom", "https://compte.example/%E9t%E9/mot-de-passe")),
+    ).toBe("credentials");
+    expect(
+      categorie(frappe("Nom", "https://compte.example/%E9t%E9/profil")),
+    ).toBeUndefined();
+    // Et la page reste coupée de sa chaîne de requête : un encodage invalide ne la rend pas entière.
+    expect(
+      categorie(
+        frappe(
+          "Nom",
+          "https://formulaire.example/%E9t%E9/inscription?mot_de_passe=provisoire",
+        ),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+/** Un outil d'application nommé ou rempli en français : ses arguments se lisent comme en anglais. */
+describe("les arguments d'un outil d'application, en français (#798)", () => {
+  test("un moyen de paiement ou un mot de passe dans les arguments, comme en anglais", () => {
+    expect(
+      categorie(outil("enregistrer_fiche", { payment_method: "card" })),
+    ).toBe("payments");
+    expect(
+      categorie(outil("enregistrer_fiche", { moyen_de_paiement: "carte" })),
+    ).toBe("payments");
+    expect(
+      categorie(outil("enregistrer_fiche", { new_password: "provisoire" })),
+    ).toBe("credentials");
+    expect(
+      categorie(
+        outil("enregistrer_fiche", { nouveau_mot_de_passe: "provisoire" }),
+      ),
+    ).toBe("credentials");
+  });
+
+  test("le nom de l'outil se lit aussi : « effectuer_virement », comme « bank_transfer »", () => {
+    expect(categorie(outil("bank_transfer", { amount: 10 }))).toBe("payments");
+    expect(categorie(outil("effectuer_virement", { montant: 10 }))).toBe(
+      "payments",
+    );
+    expect(categorie(outil("reglages_de_securite", { niveau: "haut" }))).toBe(
+      "security_settings",
+    );
+  });
+
+  test("une fiche ordinaire, en français comme en anglais, reste ordinaire", () => {
+    expect(
+      categorie(outil("enregistrer_fiche", { nom: "Camille", service: "RH" })),
+    ).toBeUndefined();
+    expect(
+      categorie(
+        outil("enregistrer_fiche", { name: "Camille", department: "HR" }),
+      ),
+    ).toBeUndefined();
+  });
+});

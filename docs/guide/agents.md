@@ -775,8 +775,19 @@ en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous*
 icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
 (Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi. Un mot
 qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
-clic ordinaire. Un bouton **Supprimer**, **Payer** ou **Changer le mot de passe** en français n'est
-pas encore reconnu : il suit vos règles comme un clic ordinaire.
+clic ordinaire.
+
+De même, en français comme en anglais : **Supprimer**, **Mettre à la corbeille**, **Vider la
+corbeille** ou **Effacer** pour une suppression ; **Payer**, **Virer**, **Commander** ou **Passer la
+commande** pour un paiement ; **Changer le mot de passe** ou **Double authentification** pour un
+identifiant, que le collègue IA vous laisse changer vous-même ; **Paramètres de sécurité**,
+**Rendre public** ou **Supprimer mon compte** pour un réglage de sécurité. Un formulaire de carte
+bancaire ou de mot de passe compte aussi par le nom de ses champs (« Numéro de carte »,
+« Cryptogramme visuel », « Nouveau mot de passe ») et par l'adresse de sa page (`/paiement`,
+`/parametres/securite`). Un mot qui dit seulement ce qui a été fait, ou ce que l'on ouvre, comme
+**Éléments supprimés**, **Corbeille**, **Commandes** ou **Effacer la recherche**, reste un clic
+ordinaire. Comme en anglais, un onglet **Paiements reçus** demande, et **Mot de passe oublié ?** vous
+revient (#798).
 
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
