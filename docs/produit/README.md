@@ -33,6 +33,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [26](26-la-conformite-outillee.md) | La conformité outillée : les droits des personnes et le règlement sur l'IA | pilote administration (proposé), à confirmer par Félix | homologation (proposé) |
 
 Prérequis communs :
 
@@ -231,6 +232,15 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
   sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
   spec restent ouvertes.
+- 8 décembre 2026 : Yacine, mainteneur, propose d'outiller la conformité d'une administration qui
+  ouvre Escouade. Spec 26 écrite le même jour
+  ([#765](https://github.com/wevalue-consulting/escouade/issues/765)) : un inventaire, tenu par un
+  test, de ce que l'instance garde sur une personne ; l'export de ses données par la personne ; ce
+  qu'on supprime enfin effacé, après un délai, et l'effacement d'une personne par un administrateur ;
+  une mention, posée par le serveur, sur ce qu'un collègue IA écrit hors d'Escouade ; une fiche du
+  registre des traitements et une analyse d'impact types. Elle relève qu'une conversation supprimée
+  reste en base. Le RGPD et le règlement sur l'IA ont été relus le même jour ; la spec n'est pas un
+  avis juridique. À confirmer par Félix.
 
 ## Gabarit
 
