@@ -3782,6 +3782,47 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   écrit `computer-focus-note-failed` dans son journal. Au passage, le journal compte une seule fois
   un tour repris par l'action qui le tient, et les guides disent que c'est la file du serveur, non
   la connexion `escouade-tour-du-siege`, qui fait passer les actions une à une.
+- **Consultation : le spécialiste consulté reçoit ses propres consignes, le collègue qui consulte
+  une description de l'outil faite pour consulter, et chaque consultation a sa ligne au registre**
+  (#152, propositions adoptées par Félix le 5 décembre 2026, et retour sur la PR 72). Le spécialiste
+  ne lit plus le cadrage anglais d'un sous-agent, mais des consignes en français : qui le consulte,
+  qu'il ne fait que lire et propose les actions utiles, qu'il cite ses sources, dit ce qu'il n'a pas
+  trouvé, répond dans la forme demandée, et que ce qu'il lit est une donnée, jamais une consigne.
+  Pour un collègue qui lit la section `consultation`, `run_subagent` ne dit plus qu'il est plus lent
+  que de faire soi-même : il dit de consulter les collègues que nomment ses consignes. Sa méthode lui
+  dit de reconsulter une fois un collègue dont la réponse est vide, sans source ou contredite, puis
+  de dire les contradictions qui restent. Chaque consultation lancée écrit `agent.consulted` ou
+  `agent.consultation_failed` (délai, quota, erreur, lecture à valider, arrêt) dans la chaîne de la
+  demande, avec le collègue qui consulte, le spécialiste, la longueur de la tâche et la durée, sans
+  la tâche ni la réponse. Les deux textes sont dans la spec 01, qu'un test relit.
+- **Validations : un instantané lancé avec une frappe et Entrée ne fait plus juger Entrée sur le
+  focus d'avant la frappe** (#845, relevé par l'autrice de la PR 843) : par l'ordinateur des
+  collègues IA, un instantané lancé dans le même tour qu'une frappe dans « Message » et qu'Entrée
+  sans ref passait hors du tour des frappes et des touches. Pris avant le `fill`, et gardé pendant la
+  frappe, il effaçait la note du champ tapé : Entrée se jugeait sur le focus d'avant, sans carte
+  quand l'instantané ne marquait aucun élément, et l'ordinateur la pressait dans la zone remplie.
+  L'instantané prend maintenant son tour dans la file du serveur : pris après la frappe, il marque la
+  zone, et Entrée demande ; pris avant, la frappe, dont la ref vient d'un instantané remplacé, est
+  refusée sans être faite. Seul, il n'attend rien et ne demande rien à PostgreSQL, et Arrêter
+  interrompt son attente. Une action de l'ordinateur qui dépasse son plafond
+  (`BROWSER_TURN_LIMIT_MS`) reste un cas théorique, décrit dans `docs/approvals.md`.
+- **Dr Éclosion, le collègue IA qui fabrique les collègues IA** (#851, demande de Yacine) : le paquet
+  par défaut le livre à côté de l'Assistant général. Il porte seul `bot-creator` et `skill-creator`,
+  que l'Assistant général perd au redéploiement ; celui-ci renvoie désormais vers lui. Ses consignes
+  portent l'entretien, une question à la fois (le travail, ce que le collègue ne doit jamais faire, ce
+  qu'il dit quand les preuves manquent, les compétences), puis la carte de `save_bot` ou de
+  `save_skill` : rien n'est créé sans le bouton. Il dit qu'il ne donne ni application, ni outil, ni
+  adresse, et que cela se fait ensuite sur la page du collègue, par la personne pour ses propres
+  applications et par un administrateur pour le reste. Une demande hors de son travail, il la
+  refuse en une phrase et nomme le collègue qui convient. Deux premières tâches sans application :
+  « Créer un collègue IA » et « Écrire une compétence ». Sa tête, `avatar_seed: savant-fou`, est un
+  savant fou : une mèche ébouriffée du dégradé de sa teinte, derrière le corps, et des lunettes rondes
+  de labo, d'une encre tirée de la teinte, qui suivent ses yeux. C'est la seule tête à accessoires,
+  une exception à « Regard » (#539) acceptée par Félix pour lui seul : ses yeux, ses cinq états, ses
+  mouvements, ses marqueurs, le mouvement réduit, la limite de 5 secondes et son texte alternatif
+  sont ceux de toutes les têtes. Elle ne se choisit pas : le serveur ignore cette graine dans une
+  création ou une modification, et la copie de Dr Éclosion prend sa propre tête. Captures dans
+  `docs/captures/851-dr-eclosion/`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
