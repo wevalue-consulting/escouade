@@ -779,6 +779,24 @@ describe("agent profile store integration", () => {
     expect(duplicatePreferences).toHaveLength(0);
   });
 
+  test("la copie de Dr Éclosion ne garde pas sa tête, qui n'est qu'à lui (#851)", async () => {
+    const owner = await createUser();
+    const source = await createProfileFixture({
+      owner,
+      visibility: "public",
+      avatarSeed: "savant-fou",
+    });
+
+    const duplicate = await store.duplicate(owner, source.agentId);
+    createdAgentIds.push(duplicate.id);
+
+    // La graine par défaut d'un nouveau collègue IA : son identifiant.
+    expect(duplicate.avatarSeed).toBe(duplicate.id);
+    expect((await profileById(owner, source.agentId)).avatarSeed).toBe(
+      "savant-fou",
+    );
+  });
+
   test("duplicates no channel membership or Intelligence mapping from the source", async () => {
     const owner = await createUser();
     const source = await createProfileFixture({ owner, visibility: "public" });

@@ -1,6 +1,7 @@
 import { canUseComputer } from "./computer-access";
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AuditEventType, AuditStore } from "../audit";
@@ -206,7 +207,12 @@ export function parseAgentInput(
         error: "Avatar must be a short name of letters, digits and dashes.",
       };
     }
-    avatarSeed = input.avatarSeed;
+    /*
+     * Escouade (#851) : la tête de Dr Éclosion, la seule à porter des accessoires, ne se choisit pas.
+     * Demandée, elle est ignorée comme une graine absente : rien ne change.
+     */
+    avatarSeed =
+      input.avatarSeed === TETE_SAVANT_FOU ? undefined : input.avatarSeed;
   }
 
   return {

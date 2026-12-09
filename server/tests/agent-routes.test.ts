@@ -241,6 +241,46 @@ describe("agent input parser", () => {
   });
 });
 
+describe("la tête de Dr Éclosion (#851)", () => {
+  test("ne se choisit pas : demandée, elle est ignorée comme une graine absente", () => {
+    expect(
+      parseAgentInput({ ...validInput, avatarSeed: "savant-fou" }),
+    ).toEqual({ ok: true, value: validInput });
+    // Une autre graine passe toujours, même voisine.
+    expect(
+      parseAgentInput({ ...validInput, avatarSeed: "Savant-Fou" }),
+    ).toEqual({ ok: true, value: { ...validInput, avatarSeed: "Savant-Fou" } });
+  });
+
+  test("ni la création ni la modification ne la donnent", async () => {
+    const store = fakeStore();
+    const admin = { ...actor, role: "admin" } as const;
+    const app = appFor(store, async (context, next) => {
+      context.set("actor", admin);
+      await next();
+    });
+    for (const [path, method] of [
+      ["/", "POST"],
+      ["/agent-1", "PATCH"],
+    ] as const) {
+      const response = await app.request(`http://openbot.test${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...validInput, avatarSeed: "savant-fou" }),
+      });
+      expect(response.status).toBe(method === "POST" ? 201 : 200);
+    }
+    const written = store.calls.filter(
+      ([name]) => name === "create" || name === "update",
+    );
+    expect(written).toHaveLength(2);
+    for (const call of written) {
+      expect(call.at(-1)).toMatchObject(validInput);
+      expect(call.at(-1)).not.toHaveProperty("avatarSeed");
+    }
+  });
+});
+
 describe("agent lifecycle routes", () => {
   test("attaches authentication middleware to every route before calling the store", async () => {
     const store = fakeStore();

@@ -1,5 +1,6 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
 import type { CredentialStore } from "../credentials";
@@ -879,7 +880,11 @@ export function createAgentProfileStore(
           ownerUserId: actor.id,
           title: source.title,
           roleDescription: source.roleDescription,
-          avatarSeed: source.avatarSeed,
+          // Escouade (#851) : la copie de Dr Éclosion ne garde pas sa tête, qui n'est qu'à lui.
+          avatarSeed:
+            source.avatarSeed === TETE_SAVANT_FOU
+              ? duplicateId
+              : source.avatarSeed,
           visibility: "private",
           isolated: source.isolated && mayKeepIsolated,
         });

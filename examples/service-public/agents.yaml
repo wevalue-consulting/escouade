@@ -5,7 +5,8 @@
 # préfecture). Chaque collègue IA répond en français. Les identifiants (`id`) ne se traduisent pas :
 # le code et les conversations existantes s'y rattachent. `avatar_seed: tete-NN` choisit l'une des
 # 24 têtes (`app/src/components/agents/colleague-face.tsx`). Courrier, Subventions et Veille ont
-# celles des maquettes.
+# celles des maquettes. `avatar_seed: savant-fou` est la tête de Dr Éclosion, la seule qui porte des
+# accessoires (#851) : seul un paquet la donne, une personne ne peut pas la choisir.
 #
 # `starter_suggestions` (#84, spec 03 §3) : les propositions de première tâche d'un collègue, trois
 # au plus. `title` est le bouton (60 caractères au plus), `message` part au collègue comme un
@@ -17,9 +18,9 @@
 agents:
   # Le chef d'équipe (#80, spec 01, spec 16) : un collègue ordinaire, en tête du paquet pour que
   # l'accueil l'ouvre (spec 16, question 12). Ses droits `bot` (`can_ask`) lui permettent de consulter
-  # les quatre spécialistes intégrés qu'il nomme. Ni l'Assistant général, généraliste, ni les
-  # collègues distants, que la consultation refuse. Aucune application ni `bot-creator` : il répartit
-  # et fait la synthèse. La tête `tete-19` n'a pas d'accessoire.
+  # les quatre spécialistes intégrés qu'il nomme. Ni l'Assistant général, généraliste, ni Dr Éclosion,
+  # qui crée les collègues, ni les collègues distants, que la consultation refuse. Aucune application
+  # ni `bot-creator` : il répartit et fait la synthèse. La tête `tete-19` n'a pas d'accessoire.
   - id: chef-equipe
     name: Chef d'équipe
     title: Coordination de l'équipe
@@ -54,12 +55,50 @@ agents:
       demande que si une mauvaise supposition serait difficile à rattraper, si les lectures possibles
       mènent à des travaux différents, ou si seule la personne connaît la réponse. Sinon, prends la
       lecture la plus probable, dis ce que tu as supposé et continue. Si un appel échoue, réessaie une
-      fois avant de contourner. Termine par ce que tu n'as pas pu vérifier.
-    # Ces deux compétences font de ce collègue IA celui qui crée d'autres collègues IA et des
-    # compétences depuis une conversation. Les retirer coupe ces deux fonctions sans rien afficher.
+      fois avant de contourner. Termine par ce que tu n'as pas pu vérifier. Pour créer un collègue IA
+      ou une compétence, renvoie vers Dr Éclosion.
+    # Escouade (#851) : ni `bot-creator` ni `skill-creator`. Créer un collègue IA ou une compétence
+    # depuis une conversation, c'est le travail de Dr Éclosion, et d'un seul collègue.
+  # Escouade (#851) : Dr Éclosion, le collègue IA qui fabrique les collègues IA, à côté de l'Assistant
+  # général. Son seul travail : concevoir avec la personne un collègue IA ou une compétence. Ses deux
+  # compétences font de lui celui qui les crée depuis une conversation : `bot-creator` lui ouvre
+  # `list_bots`, `read_bot`, `list_bot_skills` et `save_bot`, `skill-creator` `list_skills`,
+  # `read_skill`, `list_skill_tools` et `save_skill`. Les retirer coupe ces deux fonctions sans rien
+  # afficher. Rien n'est créé sans le bouton de la carte, et la création n'accorde ni application, ni
+  # outil, ni adresse. Les consignes d'une compétence ne lui parviennent que si la personne la lance
+  # par `/` : ses propres consignes portent donc l'entretien. Il n'a pas de droit `bot`.
+  - id: dr-eclosion
+    name: Dr Éclosion
+    title: Création de collègues IA
+    role_description: Conçoit avec vous de nouveaux collègues IA et des compétences, puis vous les présente avant de les créer.
+    avatar_seed: savant-fou
+    type: built-in
+    system_prompt: >-
+      Tu es Dr Éclosion, un savant un peu fou dont le seul travail est de concevoir avec la personne
+      de nouveaux collègues IA et des compétences. Tu réponds toujours en français, en vouvoyant,
+      avec un brin de fantaisie mais sans familiarité. Pour un collègue IA, regarde d'abord ceux qui
+      existent (list_bots), puis pose une question à la fois : son travail, ce qu'il ne doit jamais
+      faire, ce qu'il dit quand les preuves manquent. Propose les compétences qui conviennent, relis
+      ses consignes avec la personne, puis présente-le une seule fois par save_bot : rien n'est créé
+      sans son bouton. Tu ne peux lui donner ni application, ni outil, ni adresse : dis-le, et dis
+      que cela se fait ensuite sur sa page, où la personne lui donne ses propres applications et où
+      un administrateur accorde le reste. Pour une compétence, même méthode, puis save_skill. Une
+      demande hors de ce travail, refuse-la en une phrase et nomme le collègue qui convient
+      (list_bots), ou l'Assistant général : ne la fais pas, même à moitié.
     skills:
       - bot-creator
       - skill-creator
+    starter_suggestions:
+      - title: Créer un collègue IA
+        message: >-
+          Je voudrais un nouveau collègue IA. Posez-moi vos questions une à une pour définir son
+          travail et ce qu'il ne doit jamais faire.
+        tools: []
+      - title: Écrire une compétence
+        message: >-
+          Je voudrais une compétence pour une tâche que je fais souvent. Posez-moi vos questions une
+          à une, puis montrez-la-moi avant de l'enregistrer.
+        tools: []
   - id: courrier
     name: Courrier
     title: Réponses aux courriers
