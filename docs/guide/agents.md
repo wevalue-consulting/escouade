@@ -922,6 +922,13 @@ ce fichier par son outil d'écriture de fichier, qui n'est pas refusé, puis lan
 lit ; demandez-le-lui s'il ne le fait pas de lui-même. Une adresse ou une commande sans secret passe
 comme avant, sur sa carte si une règle demande.
 
+Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en entier, même au-delà
+de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape
+et le contenu du fichier qu'il écrit (#804). Lisez-les jusqu'au bout avant d'autoriser : **Autoriser
+une fois** lance exactement ce que la carte montre. Avant, elle s'arrêtait à 2 000 caractères, et la
+suite partait sans que vous l'ayez lue. Rien n'est refusé pour sa longueur. Depuis Slack ou Teams, la
+carte garde sa limite de 300 caractères : pour une action qui compte, relisez-la dans Escouade.
+
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
 sans demander, si aucune règle plus stricte ne vise ce partage et s'il ne contient aucun secret

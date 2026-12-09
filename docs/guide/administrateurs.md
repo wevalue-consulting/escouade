@@ -1175,6 +1175,13 @@ liste (un courriel à 21 destinataires) ou 20 champs, ou 4 niveaux d'imbrication
 elle (#485, `refusal: cut_on_card`, sans le contenu) : l'agent l'aurait autorisé sans en voir la
 fin.
 
+La carte d'une action de l'ordinateur d'un collègue IA montre en entier, dans Escouade et même
+au-delà de 2 000 caractères, la commande, l'adresse, le texte tapé et le contenu d'un fichier
+(#804). Elle les coupait à 2 000 caractères, et **Autoriser une fois** lançait aussi la suite, que
+l'agent n'avait pas lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi
+(#232), et un refus aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. Slack et Teams
+gardent leur limite (voir « Limite connue de Slack et Teams »).
+
 ### Vigilance renforcée par défaut
 
 **Disponible.** **Vigilance renforcée** fait demander une validation avant toute modification, et
@@ -1573,7 +1580,9 @@ réglage des commandes demande ou laisse faire, comme sur l'ordinateur du collè
 ainsi masquée. Une écriture de fichier n'est pas refusée : le fichier reste dans le dossier partagé,
 sur l'ordinateur de l'agent, et la ligne n'en garde que le chemin. Dans un dossier synchronisé
 (OneDrive, Nextcloud), il part pourtant au service de synchronisation, sans autre carte que celle
-de l'écriture (`docs/approvals.md`, « La carte d'un envoi reconnu »).
+de l'écriture (`docs/approvals.md`, « La carte d'un envoi reconnu »). Une commande ou un fichier de
+plus de 2 000 caractères n'est pas refusé : sa carte le montre en entier, comme sur l'ordinateur du
+collègue IA (#804).
 
 Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
 

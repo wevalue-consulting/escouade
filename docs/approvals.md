@@ -391,8 +391,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
     n'est offert à un collègue IA, et ce refus ne se voit pas aujourd'hui. Il tient le code tant que
     celui-ci reste, et le jour où le courtier reviendrait.
   - **Les lignes `approval.*` de la même action, de même** (#803, suite de #794). La carte masque
-    toute la cible de l'action (`approvalPreview(action.target)`, `publicApproval` dans
-    `approvals/service.ts`). Les lignes `approval.evaluated` et `approval.person_decided` nomment
+    toute la cible de l'action (`approvalPreview(action.target, 0, cardLimitsOf(action))`,
+    `publicApproval` dans `approvals/service.ts`). Les lignes `approval.evaluated` et `approval.person_decided` nomment
     l'action par cette cible (`targetSubject`, `approvals/types.ts`) : la page (`page`), le fichier
     (`file`), la commande (`command`) et le dossier (`folder`). Elles gardaient ces champs en clair.
     Un clic ou une frappe sur une page dont l'adresse porte un jeton (`?token=…`, `access_token=…`)
@@ -453,16 +453,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
       d'avant, le fermerait sans réécrire le registre ; c'est une décision à part.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
-      et comme une carte ordinaire : coupé au-delà de 2 000 caractères.
+      en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).
     - Ce refus lit le texte que porte une frappe. Une frappe touche par touche (`computer_key`), un
       collage ou un secret coupé en deux frappes lui échappent.
     - Les libellés français des autres catégories se lisent depuis #798 (voir « Ce qui demande »).
       Un bouton « Envoyer 20 € » y devient un paiement, comme « Send $20 » l'était déjà : sa carte
       est celle d'un paiement, et il reste un envoi reconnu (#808).
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
-  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
-  limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
-  pas, et un message renvoie à Escouade.
+  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`), comme celui de toute action
+  d'un ordinateur depuis #804 (voir « La carte d'une action d'un ordinateur »). Slack et Teams
+  gardent leur limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne
+  s'y autorise pas, et un message renvoie à Escouade.
 - **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
   L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
   objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y
@@ -497,6 +498,64 @@ Avec le défaut de #177 : sous « Demander à chaque fois », la carte n'offre q
 et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret, ou que la
 carte couperait, ne l'atteint jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut
 partir sans carte : ces deux refus valent tout de même, puisqu'ils viennent avant la porte.
+
+## La carte d'une action d'un ordinateur
+
+Depuis #804 (suite de #794 et de #485), la carte d'une action de l'ordinateur d'un collègue IA
+(`computer_*`, `govern` dans `computer/gateway.ts`) ou d'un dossier que l'agent a partagé depuis son
+ordinateur (`host/*`, `callHost` dans `host-access/broker.ts`) montre ses textes en entier dans
+Escouade, même au-delà de 2 000 caractères : la commande, l'adresse ouverte, le texte tapé, le
+contenu et le chemin d'un fichier, la commande et le dossier de travail sur l'ordinateur de l'agent.
+Cela vaut pour l'appel (`args`) comme pour la cible (`target`), où se trouve l'adresse d'un lien
+suivi (`target.pageUrl`). Avant, la carte coupait chacun de ces textes à 2 000 caractères
+(`APPROVAL_PREVIEW_CHARS`), et « Autoriser une fois » lançait l'action entière : la fin d'une
+commande, d'une adresse ou d'un texte, que la personne n'avait pas lue, partait aussi.
+
+- **Comment.** `cardLimitsOf` (`approvals/types.ts`) donne à ces actions l'aperçu sans coupe des
+  textes (`WHOLE_TEXT_LIMITS`), celui de la carte d'un envoi reconnu (#232). `publicApproval`
+  (`approvals/service.ts`) le lit pour l'appel et pour la cible, et l'écran Activité
+  (`activity/activity.ts`) pour la cible de sa ligne. Les autres cartes ne changent pas.
+- **Ce qui reste borné.** Vingt éléments par liste ou champs par objet, et quatre niveaux
+  d'imbrication, comme ailleurs. Les appels de ces outils ont des champs fixes (`z.strictObject`,
+  `computer/headless-tools.ts`), sans liste ni imbrication : rien n'y est coupé. Seule la
+  description de l'élément visé, dans la cible, peut l'être : au-delà de vingt choix d'une liste
+  déroulante (`element.options`). C'est ce que la page dit du contrôle, pas ce que l'action envoie.
+- **Le masquage d'un secret vaut toujours.** Un fichier qui porte `DB_PASSWORD=…` au-delà de 2 000
+  caractères y est montré en entier, la valeur remplacée par `[private value]`. Une adresse, une
+  commande ou une frappe qui cache un secret reste refusée avant la carte (#721, #794, #800).
+- **Quel que soit ce qui ouvre la carte.** « Vigilance renforcée », une règle « Demander », une
+  catégorie fermée, une lecture du web après un contenu tiers, la carte d'une tâche ou le relecteur
+  automatique qui demande : la carte est bâtie de l'action (`publicApproval`), pas de la raison qui
+  l'ouvre. Une action qui passe sans carte (une règle « Agir sans demander », une navigation sans
+  règle, qui est une lecture) passe comme avant, quelle que soit sa longueur.
+
+**Pourquoi montrer plutôt que refuser avant la carte, comme #485.**
+- **Comme le texte d'un envoi** (#232) : un appel de l'ordinateur ne porte que des textes, que la
+  carte peut montrer en entier. #485 a refusé ce qu'une carte ne pouvait pas montrer lisiblement,
+  des listes et une imbrication sans borne ; rien de tel ici.
+- **Un refus vaudrait aussi là où aucune carte ne s'ouvre**, pour rien : une navigation, une règle
+  « Agir sans demander », ou une commande et une frappe quand « Vigilance renforcée » est désactivée.
+- **Une frappe longue n'aurait aucun recours.** `computer_type` remplace le contenu du champ : il ne
+  l'écrit pas en plusieurs fois. Un long courriel tapé dans une messagerie web, sans Entrée, aurait
+  été refusé, alors que le même texte envoyé d'Entrée dans une zone de message s'ouvre sur la carte
+  d'un envoi, qui le montre en entier.
+- **Un refus d'une commande longue n'aurait rien protégé.** Le collègue IA aurait écrit le script
+  par `computer_write_file`, puis lancé `bash script.sh`, et la carte de cette écriture devait de
+  toute façon montrer le contenu en entier.
+
+Contrepartie : une carte peut être longue. Ses détails défilent dans leur cadre (`ApprovalDetails`,
+`app/src/components/approvals/waiting.tsx`), comme ceux d'un long courriel (#232).
+
+**Reste ouvert.**
+- Slack et Teams gardent leur limite (dix lignes de 300 caractères, `shownWholeInChat`,
+  `delivery/opentag.ts`). Une action ordinaire de l'ordinateur y arrive coupée et s'y autorise
+  (choix de #104, `server/tests/delivery-routes.test.ts`) ; une action fermée qu'ils ne montrent pas
+  en entier se décide dans Escouade. Voir « Limite connue de Slack et Teams » dans le guide des
+  administrateurs.
+- La carte d'un lien suivi nomme le site, pas l'adresse : celle-ci n'est que dans sa cible, que
+  l'interface ne dessine pas (#819).
+- Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
+  `approvals/policy.ts`, #820).
 
 ## Répondre à une carte
 
