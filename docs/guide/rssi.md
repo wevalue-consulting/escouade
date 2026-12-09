@@ -1120,9 +1120,19 @@ ligne.
     passerelle et sa carte, quoi que dise la conversation. Un « j'accepte » écrit pendant le tour
     laisse la carte à décider (test : `toolkit/tests/remise-entre-deux-pas.test.ts`).
   - **Rien de perdu** : la ligne passe à « lu » avant l'appel au modèle, par un passage
-    conditionnel ; un refus du fournisseur, un arrêt, une erreur ou une échéance la rend à la file,
-    à sa place, et elle part au tour suivant. Une ligne lue qui n'est pas entrée dans l'historique
-    (serveur arrêté en plein tour) revient en attente après 2 minutes, le fil arrêté.
+    conditionnel ; un arrêt, une erreur ou une échéance la rend à la file, à sa place, et elle part
+    au tour suivant. Une ligne lue qui n'est pas entrée dans l'historique (serveur arrêté en plein
+    tour) revient en attente après 2 minutes, le fil arrêté. Un message déjà dans l'historique
+    n'est pas remis une seconde fois.
+  - **Un refus du fournisseur ne fait pas échouer le tour** : si le fournisseur refuse l'appel qui
+    porte des messages remis (certains modèles refusent un message de la personne juste après un
+    résultat d'outil), les lignes reviennent à la file, l'étape est refaite une fois sans elles, et
+    plus rien n'est remis dans ce tour : elles attendent la fin du tour. Le tour n'échoue que si
+    l'étape sans elles est refusée aussi.
+  - **La marque interne** : le message passe dans le flux de l'exécution derrière une marque que le
+    serveur pose lui-même, sous un identifiant qu'il tire au hasard. Un modèle qui appelle l'outil
+    du même nom (`escouade_message_remis`), par exemple poussé par un document, fait un appel à un
+    outil inconnu ordinaire, refusé comme tel ; il n'arrête pas le tour.
 
 ## Les PDF joints
 

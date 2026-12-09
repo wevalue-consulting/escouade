@@ -61,9 +61,18 @@ import { lastStepOf, type RunSteps, turnsIn } from "./last-step";
  * des résultats d'outils que le runtime n'avait pas encore lus dans le flux.
  *
  * « LU ». La ligne de la file passe à « lu » juste avant l'appel, par un passage conditionnel : un
- * message pris pour cet appel ne se retire plus. Si le fournisseur refuse l'appel, il revient en
- * attente, à sa place. S'il l'accepte, la personne en est prévenue (👀), et le message entre dans le
- * flux : c'est le début du flux de ce pas qui le porte.
+ * message pris pour cet appel ne se retire plus. Si le fournisseur accepte l'appel, la personne en est
+ * prévenue (👀), et le message entre dans le flux : c'est le début du flux de ce pas qui le porte.
+ *
+ * UN REFUS DU FOURNISSEUR. Certains modèles refusent un message de la personne juste après un
+ * résultat d'outil. Si le fournisseur refuse l'appel qui porte des messages remis, ils reviennent en
+ * attente, à leur place, et le même pas est refait une fois, sans eux. Plus rien n'est remis dans
+ * cette exécution : les messages attendent la fin du tour, comme avant la remise entre deux pas. Le
+ * tour n'échoue que si le fournisseur refuse aussi le pas sans eux.
+ *
+ * DÉJÀ DANS LA CONVERSATION. Un message rendu à la file (exécution arrêtée, en erreur) est déjà dans
+ * l'historique, sous l'identifiant de sa ligne. Une exécution qui le trouve dans ses messages ne le
+ * remet pas : il part à la fin du tour, sous un nouvel identifiant, et ceux qui le suivent aussi.
  *
  * RIEN DE PERDU. Une exécution arrêtée, en erreur ou échue rend ses messages lus à la file
  * ({@link rendLaRemiseInterrompue}) : ils partent aussi dans le tour suivant, avec les messages non
@@ -120,6 +129,15 @@ export type RemiseEnCours = {
   lots: Lot[];
   /** Les lots dont le message n'est pas encore entré dans le flux, par leur marque. */
   aEmettre: Map<string, readonly MessageARemettre[]>;
+  /**
+   * Les marques que cette exécution a posées dans le flux. Seules elles sont remplacées : un appel
+   * du modèle à {@link OUTIL_DE_REMISE} passe tel quel, comme tout appel à un outil inconnu.
+   */
+  marques: Set<string>;
+  /** Les identifiants des messages déjà dans la conversation quand l'exécution a commencé. */
+  dejaLa: Set<string>;
+  /** Le fournisseur a refusé un appel qui portait des messages remis : plus rien n'est remis. */
+  refusee: boolean;
   /** Les identifiants pris dans cette exécution, pour ne jamais les remettre deux fois. */
   pris: Set<string>;
   /** Les identifiants déjà rendus à la file. */
@@ -130,7 +148,12 @@ export type RemiseEnCours = {
   arretee: boolean;
 };
 
-/** Le nom de l'outil de la marque. Aucun collègue IA n'a d'outil de ce nom : il ne peut pas l'appeler. */
+/**
+ * Le nom de l'outil de la marque. Aucun collègue IA n'a d'outil de ce nom. Un modèle peut quand même
+ * l'appeler, comme tout outil qu'on ne lui a pas donné : son appel n'est pas une marque (l'identifiant
+ * vient du fournisseur, pas de {@link RemiseEnCours.marques}), et l'AI SDK lui répond par une erreur
+ * d'outil ordinaire.
+ */
 export const OUTIL_DE_REMISE = "escouade_message_remis";
 
 const PREFIXE_DE_MARQUE = "escouade-remise:";
@@ -140,6 +163,9 @@ export function nouvelleRemise(source?: RemiseEntreDeuxPas): RemiseEnCours {
     ...(source ? { source } : {}),
     lots: [],
     aEmettre: new Map(),
+    marques: new Set(),
+    dejaLa: new Set(),
+    refusee: false,
     pris: new Set(),
     rendus: new Set(),
     renduEnCours: Promise.resolve(),
@@ -147,11 +173,21 @@ export function nouvelleRemise(source?: RemiseEntreDeuxPas): RemiseEnCours {
   };
 }
 
-/** Une nouvelle exécution part de rien, dans son fil. */
-export function commencerLaRemise(remise: RemiseEnCours, threadId: string) {
+/**
+ * Une nouvelle exécution part de rien, dans son fil, avec les identifiants des messages qu'elle
+ * reçoit : un message de la file déjà parmi eux n'est pas remis une seconde fois.
+ */
+export function commencerLaRemise(
+  remise: RemiseEnCours,
+  threadId: string,
+  messages: readonly { id: string }[] = [],
+) {
   remise.threadId = threadId;
   remise.lots = [];
   remise.aEmettre = new Map();
+  remise.marques = new Set();
+  remise.dejaLa = new Set(messages.map((message) => message.id));
+  remise.refusee = false;
   remise.pris = new Set();
   remise.rendus = new Set();
   remise.renduEnCours = Promise.resolve();
@@ -316,7 +352,7 @@ export function remetEntreDeuxPas(
     step: number,
   ): Promise<readonly MessageARemettre[]> => {
     const { threadId } = remise;
-    if (threadId === undefined) return [];
+    if (threadId === undefined || remise.refusee) return [];
     if (step > lastStepOf(steps, maxSteps, run.unattended) - 2) return [];
     let lus: readonly MessageARemettre[];
     try {
@@ -325,9 +361,14 @@ export function remetEntreDeuxPas(
       journal("queue-delivery-read-failed", error);
       return [];
     }
-    const candidats = lus.filter(
-      (message) => !remise.pris.has(message.id) && message.text.trim(),
+    // Jusqu'au premier déjà dans la conversation, exclu : lui et ceux qui le suivent attendent la
+    // fin du tour, pour garder l'ordre.
+    const premierDejaLa = lus.findIndex((message) =>
+      remise.dejaLa.has(message.id),
     );
+    const candidats = (
+      premierDejaLa === -1 ? lus : lus.slice(0, premierDejaLa)
+    ).filter((message) => !remise.pris.has(message.id) && message.text.trim());
     if (candidats.length === 0) return [];
     let pris: readonly string[];
     try {
@@ -367,8 +408,9 @@ export function remetEntreDeuxPas(
         prompt: enPlace(options.prompt, [...remise.lots, lot]),
       });
     } catch (error) {
-      // Refusé par le fournisseur : rien n'est lu. Le message revient à sa place, et une nouvelle
-      // tentative du même pas le reprendra.
+      // Refusé par le fournisseur : rien n'est lu. Les messages reviennent à leur place, et attendent
+      // la fin du tour : plus rien n'est remis dans cette exécution.
+      remise.refusee = true;
       const ids = nouveaux.map((message) => message.id);
       for (const id of ids) remise.pris.delete(id);
       const { threadId } = remise;
@@ -376,9 +418,17 @@ export function remetEntreDeuxPas(
         await source.rendre(threadId, ids).catch((failure) => {
           journal("queue-delivery-give-back-failed", failure);
         });
-      throw error;
+      // Arrêtée pendant l'appel : rien à refaire.
+      if (options.abortSignal?.aborted) throw error;
+      journal("queue-delivery-refused", error);
+      // Le même pas, une fois, sans eux. Un second refus est celui du pas : il remonte.
+      return inner.doStream({
+        ...options,
+        prompt: enPlace(options.prompt, remise.lots),
+      });
     }
     remise.lots.push(lot);
+    remise.marques.add(lot.marque);
     remise.aEmettre.set(lot.marque, lot.messages);
     const { threadId } = remise;
     if (threadId !== undefined)
@@ -424,9 +474,11 @@ function evenementsDuMessage(message: MessageARemettre): BaseEvent[] {
 }
 
 /**
- * Le flux du runtime, chaque marque remplacée par les messages de la personne qu'elle porte, un
- * message par ligne de la file, sous son identifiant. Une marque qui ne porte rien (déjà émise) est
- * retirée : un faux appel d'outil n'entre jamais dans la conversation.
+ * Le flux du runtime, chaque marque de cette exécution remplacée par les messages de la personne
+ * qu'elle porte, un message par ligne de la file, sous son identifiant. Une marque qui ne porte plus
+ * rien (déjà émise) est retirée : un faux appel d'outil n'entre jamais dans la conversation. Tout
+ * autre début d'appel passe, même au nom de {@link OUTIL_DE_REMISE} : retiré, il laisserait la suite
+ * de cet appel (arguments, fin, résultat) sans début, et l'exécution échouerait.
  */
 export function avecLesMessagesRemis(
   source: Observable<BaseEvent>,
@@ -436,13 +488,10 @@ export function avecLesMessagesRemis(
   return source.pipe(
     concatMap((event) => {
       if (event.type !== EventType.TOOL_CALL_START) return of(event);
-      const start = event as BaseEvent & {
-        toolCallId?: unknown;
-        toolCallName?: unknown;
-      };
-      if (start.toolCallName !== OUTIL_DE_REMISE) return of(event);
+      const start = event as BaseEvent & { toolCallId?: unknown };
       const marque =
         typeof start.toolCallId === "string" ? start.toolCallId : "";
+      if (!remise.marques.has(marque)) return of(event);
       const messages = remise.aEmettre.get(marque);
       remise.aEmettre.delete(marque);
       return messages ? from(messages.flatMap(evenementsDuMessage)) : EMPTY;

@@ -72,6 +72,36 @@ const repondre = (texte = "Voici."): Part[] => [
   { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
 ];
 
+/**
+ * Un pas qui appelle l'outil de la marque par son nom, comme un document lu pourrait l'y pousser :
+ * l'appel seul, ou en flux (`tool-input-start`, `tool-input-delta`, `tool-input-end`, puis l'appel).
+ */
+const appelerLaMarque = (enFlux: boolean): Part[] => [
+  { type: "stream-start", warnings: [] },
+  ...(enFlux
+    ? [
+        {
+          type: "tool-input-start",
+          id: "call_x",
+          toolName: "escouade_message_remis",
+        },
+        { type: "tool-input-delta", id: "call_x", delta: "{}" },
+        { type: "tool-input-end", id: "call_x" },
+      ]
+    : []),
+  {
+    type: "tool-call",
+    toolCallId: "call_x",
+    toolName: "escouade_message_remis",
+    input: "{}",
+  },
+  {
+    type: "finish",
+    finishReason: { unified: "tool-calls", raw: "tool_calls" },
+    usage,
+  },
+];
+
 type Pas = Part[] | { refuse: Error } | { casse: Error } | { attend: true };
 
 /**
@@ -235,10 +265,15 @@ async function lancer(
   options: {
     fil?: string;
     pendant?: (agent: BuiltInAgentWithSaneHistory) => void;
+    /** Les messages déjà dans la conversation, après la question. */
+    historique?: Message[];
   } = {},
 ): Promise<Issue> {
   agent.threadId = options.fil ?? "conversation";
-  agent.setMessages([{ id: "q", role: "user", content: "Lis le fichier." }]);
+  agent.setMessages([
+    { id: "q", role: "user", content: "Lis le fichier." },
+    ...(options.historique ?? []),
+  ]);
   const vu: Issue = { messages: [] };
   const releve: MiddlewareFunction = (input, next) =>
     next.run(input).pipe(
@@ -397,6 +432,72 @@ describe("l'historique", () => {
   });
 });
 
+describe("un appel du modèle à l'outil de la marque", () => {
+  for (const enFlux of [false, true])
+    test(`appelé par son nom pendant une remise${enFlux ? ", en flux" : ""}, il est traité comme tout outil inconnu : l'exécution finit, et le message remis reste à sa place`, async () => {
+      const appels: Appel[] = [];
+      const { source, journal } = file({ 2: [MARS] });
+      const agent = new BuiltInAgentWithSaneHistory(
+        configuration(
+          // Le pas 2 porte la marque et appelle l'outil de la marque.
+          [chercher(1), appelerLaMarque(enFlux), repondre("Mars, donc.")],
+          appels,
+          8,
+        ),
+        { observe: (run) => run, remise: source },
+      );
+      const { messages, fin, erreur } = await lancer(agent);
+      expect(erreur).toBeUndefined();
+      expect(fin).toBe("RUN_FINISHED");
+      expect(appels).toHaveLength(3);
+      expect(journal.pris).toEqual([["m-mars"]]);
+
+      // Le message remis, une fois, à sa place : après le résultat du pas 1, avant l'appel du pas 2.
+      const resultat = messages.findIndex(
+        (message) =>
+          message.role === "tool" && message.toolCallId === "appel-1",
+      );
+      const remis = messages.findIndex((message) => message.id === MARS.id);
+      expect(remis).toBe(resultat + 1);
+      expect(messages.filter((message) => message.id === MARS.id)).toHaveLength(
+        1,
+      );
+
+      // L'appel du modèle reste un appel, avec son résultat : une erreur d'outil ordinaire.
+      const appel = messages.findIndex(
+        (message) =>
+          message.role === "assistant" &&
+          message.toolCalls?.some(
+            (call) =>
+              call.id === "call_x" &&
+              call.function.name === "escouade_message_remis",
+          ),
+      );
+      expect(appel).toBeGreaterThan(remis);
+      const reponse = messages.find(
+        (message) => message.role === "tool" && message.toolCallId === "call_x",
+      );
+      expect(reponse).toBeDefined();
+      expect(messages.at(-1)).toMatchObject({
+        role: "assistant",
+        content: "Mars, donc.",
+      });
+    });
+
+  test("appelé par son nom sans rien à remettre, il est traité comme tout outil inconnu", async () => {
+    const appels: Appel[] = [];
+    const { source } = file({});
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([appelerLaMarque(true), repondre()], appels, 8),
+      { observe: (run) => run, remise: source },
+    );
+    const { fin, erreur } = await lancer(agent);
+    expect(erreur).toBeUndefined();
+    expect(fin).toBe("RUN_FINISHED");
+    expect(appels).toHaveLength(2);
+  });
+});
+
 describe("les bornes", () => {
   test("il ne compte pas comme un pas : le dernier pas reste le même, sans outils, et aucun pas n'est ajouté", async () => {
     const appels: Appel[] = [];
@@ -478,25 +579,108 @@ describe("« lu »", () => {
     expect(journal.rendus).toEqual([]);
   });
 
-  test("un appel que le fournisseur refuse ne le lit pas : il revient en file, n'est pas annoncé, et n'entre pas dans la conversation", async () => {
+  test("un appel que le fournisseur refuse ne le lit pas : il revient en file, le même pas est refait sans lui, et le tour continue sans rien remettre", async () => {
     const appels: Appel[] = [];
     const frise: string[] = [];
     const { source, journal } = file({ 2: [MARS] }, frise);
     const agent = new BuiltInAgentWithSaneHistory(
       configuration(
-        [chercher(1), { refuse: new Error("Le fournisseur refuse.") }],
+        [
+          chercher(1),
+          { refuse: new Error("Le fournisseur refuse.") },
+          chercher(2),
+          repondre(),
+        ],
         appels,
         8,
         frise,
       ),
       { observe: (run) => run, remise: source },
     );
-    const { messages, fin } = await lancer(agent);
-    expect(fin).toBe("RUN_ERROR");
-    expect(frise).not.toContain("remis");
+    const { messages, fin, erreur } = await lancer(agent);
+    expect(erreur).toBeUndefined();
+    expect(fin).toBe("RUN_FINISHED");
+    // Le pas 2, refusé avec le message, refait aussitôt sans lui ; le pas 3 ne relit plus la file.
+    expect(frise).toEqual([
+      "lecture 1",
+      "appel 1",
+      "lecture 2",
+      "pris m-mars",
+      "appel 2",
+      "rendus m-mars",
+      "appel 3",
+      "appel 4",
+    ]);
+    expect(appels[2]?.prompt).toEqual(
+      appels[1]?.prompt.slice(0, -1) as PromptMessage[],
+    );
+    for (const appel of appels.slice(2))
+      expect(JSON.stringify(appel.prompt)).not.toContain(QUEUED_MESSAGE_NOTICE);
+    // En file, pour la fin du tour ; pas annoncé ; pas dans la conversation.
     expect(journal.rendus).toEqual([["m-mars"]]);
     expect(journal.etat.get(MARS.id)).toBe("pending");
     expect(messages.some((message) => message.id === MARS.id)).toBe(false);
+  });
+
+  test("si le fournisseur refuse aussi le pas sans le message, l'exécution échoue, et le message reste en file", async () => {
+    const appels: Appel[] = [];
+    const { source, journal } = file({ 2: [MARS] });
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration(
+        [
+          chercher(1),
+          { refuse: new Error("Le fournisseur refuse.") },
+          { refuse: new Error("Le fournisseur refuse encore.") },
+        ],
+        appels,
+        8,
+      ),
+      { observe: (run) => run, remise: source },
+    );
+    const { fin } = await lancer(agent);
+    expect(fin).toBe("RUN_ERROR");
+    expect(appels).toHaveLength(3);
+    expect(journal.rendus).toEqual([["m-mars"]]);
+    expect(journal.etat.get(MARS.id)).toBe("pending");
+  });
+});
+
+describe("déjà dans la conversation", () => {
+  test("un message rendu à la file mais déjà dans la conversation n'est pas remis une seconde fois, ni ceux qui le suivent : ils attendent la fin du tour", async () => {
+    const appels: Appel[] = [];
+    const avril = { id: "m-avril", text: "Et celui d'avril." };
+    // Rendu par une exécution arrêtée : en file, et déjà dans l'historique sous son identifiant.
+    const { source, journal } = file({ 1: [MARS], 2: [avril] });
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([chercher(1), chercher(2), repondre()], appels, 8),
+      { observe: (run) => run, remise: source },
+    );
+    const { messages, fin } = await lancer(agent, {
+      historique: [{ id: MARS.id, role: "user", content: MARS.text }],
+    });
+    expect(fin).toBe("RUN_FINISHED");
+    expect(journal.pris).toEqual([]);
+    for (const appel of appels)
+      expect(JSON.stringify(appel.prompt)).not.toContain(QUEUED_MESSAGE_NOTICE);
+    expect(messages.filter((message) => message.id === MARS.id)).toEqual([
+      { id: MARS.id, role: "user", content: MARS.text },
+    ]);
+    expect(messages.some((message) => message.id === avril.id)).toBe(false);
+    expect(journal.etat.get(MARS.id)).toBe("pending");
+    expect(journal.etat.get(avril.id)).toBe("pending");
+  });
+
+  test("un message en file qui n'est pas dans la conversation est remis, même quand d'autres y sont déjà", async () => {
+    const appels: Appel[] = [];
+    const { source, journal } = file({ 2: [MARS] });
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([chercher(1), repondre()], appels, 8),
+      { observe: (run) => run, remise: source },
+    );
+    await lancer(agent, {
+      historique: [{ id: "m-fevrier", role: "user", content: "Février." }],
+    });
+    expect(journal.pris).toEqual([["m-mars"]]);
   });
 });
 

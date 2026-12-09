@@ -254,11 +254,14 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
 
 - **Votre message entre dans la conversation**, à sa place : après ce que le collègue IA a fait
   jusque-là, avant ce qu'il fait ensuite. Il quitte « En attente » et porte 👀, que votre lecteur
-  d'écran lit « Lu par » suivi du nom du collègue IA. Une fois lu, il ne se retire plus.
+  d'écran lit « Lu par » suivi du nom du collègue IA. 👀 reste affiché jusqu'à la fin du tour. Une
+  fois lu, il ne se retire plus.
 - **Le collègue IA continue.** Il peut vous répondre en une phrase, puis reprend, en changeant de
   voie si votre message change la tâche. Votre message ne lui ajoute aucune étape.
 - **Pas dans ses deux dernières étapes** : il n'aurait plus le temps d'en tenir compte. Votre
   message attend alors la fin du tour, comme avant.
+- **Si le modèle n'accepte pas votre message en cours de route**, le collègue IA refait son étape
+  sans lui et continue. Votre message, et ceux qui suivent, attendent la fin du tour, comme avant.
 - **Un message avec une pièce jointe ou une compétence `/`** attend la fin du tour, et ceux que
   vous avez écrits après lui aussi, pour garder l'ordre.
 - **Un tour arrêté ou en erreur** : un message lu repart aussi au tour suivant. Vous pouvez donc
@@ -268,7 +271,7 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
 - **Pendant un sous-agent ou une consultation**, c'est le collègue IA de la conversation qui lit
   votre message, à son étape suivante, jamais le sous-agent ni le collègue consulté.
 - **Pas encore** dans une conversation de groupe, ni pour un collègue IA externe : votre message y
-  attend la fin du tour. 👀 reste affiché jusqu'à la fin du tour.
+  attend la fin du tour.
 
 - **Il ne se perd pas.** Recharger la page, ouvrir une autre conversation ou fermer l'onglet ne le
   perd pas. Vous le retrouvez en revenant, et il se voit aussi depuis un autre onglet ou un autre

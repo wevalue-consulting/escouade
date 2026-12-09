@@ -308,8 +308,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   run(input: RunAgentInput): Observable<BaseEvent> {
     // Counted from nothing, and the count put on the run's last event when the runtime put none.
     remettreAZero(this.jetons);
-    // Escouade (#428) : rien de remis encore, dans le fil de cette exécution ; rendu si elle s'arrête.
-    commencerLaRemise(this.remise, input.threadId);
+    // Escouade (#428) : rien de remis encore dans le fil de cette exécution, ni ce qu'elle a déjà ;
+    // rendu si elle s'arrête.
+    commencerLaRemise(this.remise, input.threadId, input.messages);
     return rendLaRemiseInterrompue(
       completerUsage(this.runCounted(input), this.jetons),
       this.remise,
