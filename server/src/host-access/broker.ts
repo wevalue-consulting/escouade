@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { SECRET_HIDDEN_ON_CARD } from "@openbot/shared/approval-outcomes";
 import {
   type ApprovalGate,
   currentApprovalContext,
   type HostCommandPolicy,
+  hidesSecret,
 } from "../approvals/types";
 import {
   HOST_ACCESS_DESKTOP_LEASE_MS,
@@ -304,6 +306,25 @@ export function createHostAccessBroker(
         throw new HostAccessRefusedError(
           "Commands on your computer are set to never run, by you or by your team. Change it in Settings → Approvals if you want Bots to run commands here.",
         );
+      /*
+       * Escouade (#800, suite de #794) : une commande dont la carte de validation masquerait un
+       * secret (`curl -H "Authorization: Bearer …"`, `API_KEY=… python3 export.py`) est refusée
+       * ici, avant la porte, quelles que soient les règles et que le réglage des commandes demande
+       * ou laisse faire : « Autoriser une fois » l'aurait lancée sur l'ordinateur de la personne avec
+       * le secret en clair, et elle l'aurait envoyé là où elle va. Jugée sur l'appel que la carte
+       * montre (`args`, plus bas), commande et dossier de travail compris, comme une commande de
+       * l'ordinateur du collègue IA (`govern`, `computer/gateway.ts`). Après « Jamais », qui refuse
+       * d'abord : le réglage de la personne ou de son équipe passe avant, comme une règle de
+       * l'ordinateur avant ce refus. Rien n'est mis en file pour le bureau, et la ligne du registre
+       * garde la commande masquée (`audit`, `host-access/tools.ts`).
+       *
+       * Une écriture de fichier (`write_file`) n'est pas refusée : le fichier reste dans le dossier
+       * que la personne a partagé, sur son ordinateur, comme une écriture dans l'espace de travail
+       * (#794), et la ligne du registre n'en garde que le chemin. La commande qui l'enverrait est
+       * jugée sur sa propre carte.
+       */
+      if (input.kind === "run_command" && hidesSecret(input))
+        throw new HostAccessRefusedError(SECRET_HIDDEN_ON_CARD);
       // Safety requirements, rules and auto-review apply whatever the command policy is.
       const approval =
         options.approvalGate &&
