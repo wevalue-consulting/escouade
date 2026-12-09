@@ -3528,6 +3528,260 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   personne a quitté le groupe entre-temps. Tant qu'il attend, la zone de saisie garde ce qui est
   écrit ensuite sans l'envoyer. En ligne, le message s'affiche dès l'envoi, sans attendre que le
   groupe soit relu.
+- **Mouvement « Signature »** (#536) : un mouvement calme, et trois moments en relief. D'un écran à
+  l'autre, l'écran passe en fondu croisé court (170 ms, transition de vue du routeur) ; ce qui reste
+  identique, un avis ou un menu ouvert par exemple, reste net, et un filtre ou une recherche qui ne
+  change pas d'écran n'en fait pas. Bouger la souris arrête le fondu, pour que le clic qui suit
+  atteigne son bouton ; sur un appareil à écran tactile, l'écran change d'un coup. Les lignes des
+  listes de réglages et d'administration, une réponse qui arrive et l'étape suivante de l'accueil
+  paraissent en 170 ms en montant de 6 px ; une ligne déjà entrée qui change de place ne rejoue pas
+  son entrée. L'étape d'avant de l'accueil s'efface en 100 ms, sans glisser de côté. Un ressort court
+  (`linear()`, 460 ms) marque la carte d'une validation qui arrive pendant que la conversation est
+  ouverte, le message envoyé et les boutons d'une réponse qui vient de se terminer. Les jetons
+  (`--ease-calm`, `--ease-spring`, `--duration-enter`, `--duration-leave`, `--duration-spring`,
+  `--rise-enter`, `--rise-spring`) sont dans `theme.css`. Sous « réduire les animations », aucun de
+  ces mouvements ne joue, fondus et décalages compris ; d'autres éléments, comme les menus et les
+  fenêtres, gardent leur animation d'avant. Le fondu d'un écran à l'autre demande Chrome ou Edge 142,
+  Safari 26.2 ou Firefox 147 ; avant, l'écran change d'un coup. Sans `@starting-style`, les
+  lignes, les messages, la carte et les boutons paraissent tout de suite ; l'étape de l'accueil,
+  animée par `motion`, entre partout.
+- La présence du collègue IA : sa tête (28 px) et son nom sur une ligne au-dessus de chacune de ses
+  réponses, en tête-à-tête comme en groupe, à la place de la colonne d'avatar d'un groupe ou d'une
+  réponse relayée. La tête de la réponse en cours suit le tour, par le même calcul que la tête de
+  l'en-tête : elle réfléchit au-dessus de « Réflexion… », travaille pendant une action, un relais ou
+  une tâche programmée, attend une validation, puis a fini. Un tour arrêté, par **Arrêter le
+  collègue IA** ou sur une erreur, revient au repos, et l'en-tête aussi, qui disait « a fini » ;
+  l'en-tête dit désormais « au travail » pendant que le collègue IA lit votre réponse à sa question,
+  comme la ligne qui le dit sous la conversation. En groupe, seule une ligne terminée a fini : une
+  ligne en échec, ou qui attend votre réponse à une question, revient au repos, et une question
+  n'est pas une validation, même quand un autre collègue IA travaille ensuite ; une demande d'accès,
+  ligne à part, reste au repos. La ligne d'une consultation porte la tête de chaque spécialiste
+  (20 px, trois au plus), qui travaille puis a fini quand sa réponse arrive sous les yeux, et reste
+  au repos en échec, ou quand le tour s'arrête avant sa réponse ; un spécialiste refusé n'y a pas de
+  tête. La carte d'une consultation passe aussi à 20 px. La page d'un collègue IA s'ouvre sur sa
+  tête (80 px), son nom, sa fonction et son rôle en entier. L'accueil d'un nouveau sujet, sous
+  l'apparence par défaut, présente le collègue IA (tête de 96 px, nom, ce qu'il fait) et, sous
+  **Pour commencer**, jusqu'à quatre de ses amorces retenues par le serveur, sans celles de la
+  visite de départ ; un clic l'envoie, et sans amorce l'accueil s'arrête à la présentation. Sa tête
+  y est cachée aux lecteurs d'écran, qui lisent son nom dans le titre, et un nouveau groupe n'a pas
+  d'accueil (#540).
+- Dépôt public : l'option d'Étape du Project s'appelle « v1 : première instance », dans le Project et
+  dans `CLAUDE.md` et le sommaire des specs. Le garde-fou du dépôt public n'a plus d'exception pour
+  l'ancien nom de l'option. « Valuer » est gardé, par décision de Félix (#607).
+- **Validations : par l'ordinateur des collègues IA, toute frappe qui cache un secret est refusée,
+  envoyée d'Entrée ou non** (#721, suite de #482) : une touche Entrée ou un clic sur **Envoyer**,
+  après une frappe à part, envoyait le texte déjà dans le champ sans que sa carte le montre ni que le
+  refus d'un secret le voie. La frappe dont la carte masquerait ce qui ressemble à un mot de passe,
+  une clé ou un jeton est donc refusée elle-même, avant la porte, quelles que soient les règles :
+  rien n'est tapé, et le registre garde la touche, le champ et la page (`computer.action_refused`,
+  `refusal: secret_hidden_on_card`), jamais le texte. Sans conversation, la route directe de
+  l'ordinateur (`/api/computers/:botId/type`) passe à la porte le texte et `submit`, qu'elle ne
+  recevait pas : un secret y est refusé, en 403 et non plus en 500, et un message envoyé d'Entrée
+  dans une zone de message y est reconnu comme un envoi, qui attend une conversation où demander au
+  lieu de partir selon les règles seules.
+- **Validations : un clic sur « Envoyer », « Répondre » ou « Publier » est reconnu comme un envoi
+  par l'ordinateur des collègues IA** (#793, relevé par #721) : la porte ne lisait que des libellés
+  de bouton et des noms de champ anglais, et sur une interface en français un message pouvait partir
+  sans la carte que le réglage par défaut demande pour un envoi. Elle lit maintenant « Envoyer »,
+  « Valider l'envoi », « Répondre », « Répondre à tous », « Commenter », « Transférer », « Publier »,
+  « Poster », « Partager », « Inviter » et leurs variantes, une confirmation devant comprise (« Oui,
+  envoyer »), sans tenir compte de la casse, des accents, des espaces insécables, de l'apostrophe
+  typographique ni des caractères invisibles ; une icône seule se lit à son `aria-label`. Entrée
+  envoie aussi dans un champ « Répondre », « Votre réponse », « Ajouter un commentaire » ou « Écrire
+  à … », pas dans « Rechercher un message ». « Reply all » et « Forward » rejoignent les libellés
+  anglais. Un mot ordinaire comme « Renvoyer le code » ou « Messages envoyés » reste un clic
+  ordinaire, et « Posté par … » ne passe plus pour « Post ». Les boutons français de paiement,
+  d'identifiant et de suppression ne sont pas encore lus.
+- **Validations : par l'ordinateur des collègues IA, une adresse ou une commande qui cache un secret
+  est refusée avant la carte** (#794, suite de #721) : une adresse (`https://…?token=…`) part au site
+  dès que la page s'ouvre, et une commande (`curl -H "Authorization: Bearer …"`) envoie ce qu'elle
+  porte. Quand une règle demandait, leur carte masquait le secret, et « Autoriser une fois » le
+  faisait partir en clair. Elles sont maintenant refusées avant la porte, quelles que soient les
+  règles, comme une frappe, un lien suivi dont l'adresse porte le secret compris : rien n'est ouvert
+  ni lancé, aucune carte ne s'ouvre, et le collègue IA lit pourquoi (`secret_hidden_on_card`). La
+  ligne du registre garde l'adresse et la commande avec le secret remplacé par `[private value]`,
+  celle d'une règle de l'ordinateur qui refuse d'abord comprise. Une écriture de fichier n'est pas
+  refusée : le fichier reste dans l'espace de travail, et la commande qui l'enverrait est jugée sur
+  sa propre carte.
+- **Validations : « Supprimer », « Payer », « Changer le mot de passe » et les réglages de sécurité
+  sont reconnus en français** (#798, suite de #793) : la porte ne lisait ces catégories qu'en anglais,
+  et sur une interface en français le collègue IA pouvait supprimer, payer ou toucher à un mot de
+  passe sans la carte que le réglage par défaut demande. Elle lit maintenant « Supprimer », « Tout
+  supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement »,
+  « Détruire », « Confirmer la suppression » et exactement « Retirer » ; « Payer », « Régler la
+  facture », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande »,
+  « Valider ma commande », « Mettre à niveau », « Changer d'offre », « S'abonner » payant, et
+  « Envoyer 20 € » ; « mot de passe », « double authentification », « code de vérification », « clé
+  d'API » ; « Paramètres de sécurité », « Rendre public », « Supprimer mon compte », « Fermer le
+  compte ». Au-delà du bouton, le nom du champ (« Numéro de carte », « Nº de carte », « Nouveau mot
+  de passe »), le chemin de la page, décodé (`/paiement`, `/parametres/securite`), et le nom d'un
+  outil qui paie (`payer_facture`, `virer_fonds`) se lisent comme en anglais : une saisie dans un
+  formulaire de carte bancaire en français demande avant d'être faite, et un changement de mot de
+  passe revient à la personne. Mots de l'action, champs et pages se lisent sans tenir compte de la
+  casse, des accents, des espaces insécables ni de l'apostrophe typographique.
+  Chaque terme français traduit un terme anglais, et « verification code », « multi-factor »,
+  « Delete your account », « Close the account », « Confirm deletion » et « Send 20 € » s'ajoutent
+  en anglais, pour qu'aucune langue ne reconnaisse plus que l'autre. « Supprimé », « Éléments
+  supprimés », « Corbeille », « Commandes », « Effacer » seul (le plus souvent « Clear »),
+  « Effacer la recherche », « Retirer le filtre », « Régler le volume », « S'abonner plus tard »,
+  « Identifiant » ou « Fermer le compte rendu » restent des clics ordinaires, et le payeur anglais
+  (« Payer: Acme Health ») ou un outil `get_commander_profile` ne sont pas des paiements.
+- **Validations : sur l'ordinateur de l'agent, une commande qui cache un secret est refusée avant
+  la carte** (#800, suite de #794) : une commande lancée dans un dossier que l'agent a partagé
+  (`host/run_command`) passait par la porte des validations sans le refus de #794. Le réglage des
+  commandes y demande par défaut : `curl -H "Authorization: Bearer …"` ouvrait une carte qui
+  masquait le jeton, et « Autoriser une fois » la lançait avec le jeton en clair. Elle est
+  maintenant refusée avant la porte, quelles que soient les règles et que ce réglage demande ou
+  laisse faire : rien ne part au bureau, aucune carte ne s'ouvre, et le collègue IA lit pourquoi
+  (`secret_hidden_on_card`). « Jamais » refuse d'abord, avec sa propre phrase. Toute ligne du
+  registre d'une commande sur l'ordinateur de l'agent garde la commande avec le secret remplacé par
+  `[private value]`. Une écriture de fichier n'est pas refusée : le fichier reste sur l'ordinateur
+  de l'agent. Le courtier de ces dossiers n'est pas construit dans Escouade (#181) : le refus tient
+  son code tant qu'il reste.
+- **Validations : un envoi programmé par un clic, et Entrée dans une zone de message dont le nom
+  contient « search », ouvrent la carte d'un envoi** (#801, relevé par la revue de la PR 796) : par
+  l'ordinateur des collègues IA, un clic sur « Programmer l'envoi », « Planifier l'envoi » ou
+  « Schedule send » passait comme un clic ordinaire, et le message partait plus tard sans que
+  personne ait été consulté. C'est maintenant un envoi, en français comme en anglais, et le choix de
+  l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi aussi (« Demain matin
+  10 déc., 08:00 » dans Gmail). L'ordinateur relève pour cela le nom du dialogue ou du menu de
+  chaque élément ; le serveur le garde pour la porte et ne le montre pas au collègue IA. « Annuler
+  l'envoi programmé », « Modifier l'heure » ou la même heure dans « Mettre en attente jusqu'à… »
+  restent des clics ordinaires. Un champ de recherche n'est plus exclu que si son nom s'ouvre sur
+  son verbe, en anglais comme en français : Entrée dans « Message #search-team » envoie. « Valider
+  et envoyer », « Enregistrer et envoyer », « Confirm and send » et « Save and send » sont reconnus,
+  et « Invité » ne passe plus pour le bouton anglais « Invite ».
+- **Registre : aucune ligne d'une action ne garde en clair un secret que sa carte masque** (#803,
+  suite de #794) : un clic ou une frappe sur une page dont l'adresse porte un jeton (`?token=…`)
+  ouvre sa carte, qui le masque, et les lignes `approval.evaluated` et `approval.person_decided` de
+  l'action le gardaient en clair, lisible par tout administrateur au registre et dans ses exports.
+  Elles nomment maintenant la page, le fichier, la commande et le dossier tels que la carte les
+  montre, le secret remplacé par `[private value]` ; de même le nom de l'élément et le chemin du
+  fichier des lignes de l'ordinateur du collègue IA, et le dossier et le fichier des lignes d'un
+  dossier de l'ordinateur de l'agent. L'essai d'une règle d'équipe et le banc des consignes de la
+  relecture automatique nomment l'action masquée et décident comme avant. Les empreintes d'une
+  demande restent calculées sur l'action entière, hors du registre, pour qu'un accord donné pour un
+  jeton ne serve pas à un autre. Les lignes écrites avant ne sont pas réécrites.
+- **Validations : la carte d'une action d'un ordinateur montre une commande, une adresse, un texte
+  tapé ou un fichier en entier, même au-delà de 2 000 caractères** (#804, suite de #794 et de #485) :
+  sur l'ordinateur d'un collègue IA, ou dans un dossier de l'ordinateur de l'agent
+  (`host/run_command` compris), « Autoriser une fois » lançait l'action entière, alors que la carte
+  en coupait chaque texte à 2 000 caractères, et que celle de la conversation ne le montrait pas du
+  tout dès qu'elle offrait une réponse permanente (« Vigilance renforcée », une règle « Demander ») :
+  elle ne disait que « Exécuter une commande sur workspace ». La carte de la conversation, « Vous
+  attendent » et la liste des validations en attente montrent maintenant ce que l'action enverra,
+  en entier, dans un cadre qui défile, au clavier aussi. Un secret y reste masqué, et refusé avant
+  la carte quand il est dans une adresse, une commande ou une frappe. Rien n'est refusé pour sa
+  longueur : un refus aurait aussi bloqué ces actions là où aucune carte ne s'ouvre, et une frappe
+  longue sans recours. L'adresse d'un lien suivi ne s'affiche pas encore (#819). Slack et Teams
+  gardent leur limite.
+- **Validations : un envoi qui parle d'argent ou de compte garde les protections d'un envoi**
+  (#808, revue de la PR 807) : un courriel qui parlait de remboursement, un partage dont le message
+  disait « virement », une publication sur la facturation ou un message envoyé depuis une page de
+  facturation prenaient la carte d'un paiement ou d'un réglage de sécurité, et n'étaient plus des
+  envois reconnus. Leur carte pouvait masquer un mot de passe ou une clé, que « Autoriser une fois »
+  envoyait en clair, ne pas montrer un 21e destinataire, et coupait le texte à 2 000 caractères. Ils
+  gardent la carte du paiement, qui demande à chaque fois par défaut, et restent des envois
+  reconnus, en français comme en anglais : refusés d'avance s'ils cachent un secret ou si la carte
+  ne pouvait pas les montrer en entier, et montrés en entier sinon. Un brouillon, une suppression ou
+  un paiement seul ne deviennent pas des envois pour autant. Une telle action, comme une suppression
+  dont la note parle de paiement, suit aussi le plus strict des deux réglages de l'administrateur :
+  « Les membres le font eux-mêmes » sur les envois ou les suppressions vaut pour elle, et
+  « Toujours ici » ou « Pour cette conversation » sur la carte du paiement ne la laisse plus passer
+  quand les envois demandent à chaque fois. Sa carte n'offre que « Autoriser une fois » et
+  « Refuser » : une autorisation durable devrait valoir pour les deux catégories.
+- **Validations : Entrée ou Espace sur un bouton, un lien ou une entrée de menu ouvre la carte d'un
+  clic sur lui** (#815, relevé par les revues des PR 814 et 824) : par l'ordinateur des collègues
+  IA, une touche Entrée ou Espace sur « Envoyer », « Programmer l'envoi » ou l'heure de son menu,
+  « Supprimer », « Payer », « Changer le mot de passe » ou un réglage de sécurité activait l'élément
+  sans sa carte, alors qu'un clic sur lui l'ouvrait. Une telle touche, Entrée seule ou avec Maj,
+  Espace avec ou sans touche tenue, se juge maintenant comme ce clic, en français comme en anglais,
+  pour toutes les catégories : même carte, seconde catégorie comprise, identifiant confié à
+  l'agent, et pour un envoi les refus d'un envoi reconnu (un secret que la carte masquerait, un
+  appel qu'elle ne montrerait pas en entier) et la carte entière. Sans ref, la touche presse
+  l'élément qui a le focus : l'ordinateur le relève dans l'instantané de la page, le serveur le
+  garde sans le montrer au collègue IA, et l'ordinateur refuse la touche si le focus a bougé
+  depuis, comme une ref périmée, et la presse sinon sur cet élément. Quand l'élément qui a le focus
+  n'est pas connu, avec un ordinateur d'une version antérieure par exemple, la touche est jugée
+  comme avant. Tab, Échap, une flèche ou une lettre, et Entrée sur un champ, un onglet ou une case,
+  ne se jugent pas comme un clic. Ctrl+Entrée et Cmd+Entrée non plus : sur un bouton, c'est le
+  raccourci d'envoi de la page qui part, et elles restent un envoi.
+- **Registre : les lignes d'avant, la portée d'un dossier et les messages d'erreur ne gardent plus
+  en clair un secret que la carte masque** (#818, suite de #803) : les lignes écrites avant #794 et
+  #803 gardaient en base le jeton d'une adresse, d'une commande, d'un fichier, d'un dossier ou d'un
+  nom d'élément. Le registre les rend maintenant masquées, à l'écran, à l'API, à l'export CSV, dans
+  « Ce qui se passerait », l'essai d'une règle et le rapport des refus d'un composant, sans rien
+  réécrire en base. La portée d'une action (pour un fichier, le dossier de son chemin) est masquée au
+  registre, comme le retrait d'un accord donné pour la conversation ; les règles, les accords et la
+  porte gardent la portée entière, qui est leur clé. Le message d'erreur de l'ordinateur et la raison
+  d'un refus sont masqués de même, sauf une phrase écrite par le produit, et le collègue IA reçoit
+  l'erreur entière. Le masque est devenu idempotent : une ligne déjà masquée se relit telle quelle.
+- **Validations : Espace sur une case ou un interrupteur au focus, et les règles d'action qui voient
+  l'élément au focus** (#826, relevé par la revue de la PR 824) : par l'ordinateur des collègues IA,
+  Espace sans ref sur un interrupteur, une case à cocher ou un bouton radio qui avait le focus,
+  comme « Rendre public » ou « Double authentification », passait sans carte, alors qu'un clic sur
+  lui demandait. Une telle touche, Espace avec ou sans touche tenue, ou Entrée seule ou avec Maj,
+  se juge maintenant comme ce clic, avec ou sans ref, en français comme en anglais : même carte,
+  identifiant confié à la personne. Entrée y compte aussi, car elle bascule un interrupteur fait
+  d'un bouton (vérifié dans Chrome) ; sur une case native, qui envoie alors le formulaire, c'est
+  une carte de plus. Les règles d'action de l'ordinateur voient aussi l'élément qui a le focus
+  quand il change leur décision : une règle qui refuse d'activer « Supprimer » arrête Entrée sans
+  ref sur ce bouton au focus, comme un clic. La ligne du registre nomme alors cet élément, et
+  « Ce qui se passerait » rejoue la règle sur lui. Quand l'ordinateur ne dit pas quel élément a le
+  focus, avec une version antérieure par exemple, la touche est jugée comme avant.
+- **Validations : les touches d'envoi dans la zone de message et sur un lien qui ont le focus**
+  (#828, relevé par les revues des PR 824 et 831) : par l'ordinateur des collègues IA, `\n` ou `\r`
+  dans la zone « Message », que Chrome lit comme Entrée, et `Control+\n` ou `Meta+\n`, qui font
+  partir le raccourci d'envoi de la page, envoyaient sans carte. Ils sont maintenant lus comme
+  Entrée, seuls ou avec une touche tenue. Une touche d'envoi sans ref dans la zone de message qui
+  a le focus se juge sur elle, comme une touche sur un bouton : la carte nomme la zone, et la
+  touche n'est pas faite si le focus a bougé depuis la dernière lecture de la page. Sur un lien,
+  Alt+Entrée compte comme un clic, et Ctrl+Entrée ou Cmd+Entrée, qui l'activent en plus d'envoyer,
+  portent sa catégorie en seconde catégorie : sur le lien « Supprimer », un envoi et une
+  suppression. Les règles d'action de l'ordinateur voient ce lien sans ref, comme avec. Une règle
+  qui autorise un élément ne fait plus vérifier le focus d'une touche qu'aucune décision ne
+  refuse, et un refus sur l'élément qui avait le focus dit au collègue IA de relire la page.
+- **Validations : Entrée sans ref après une frappe dans la zone de message** (#834, relevé par la
+  revue de la PR 833) : par l'ordinateur des collègues IA, une frappe dans la zone « Message » par sa
+  ref, puis Entrée sans ref, envoyait sans carte quand la dernière lecture de la page marquait un
+  autre élément au focus (« Rechercher », un champ, aucun). Après une frappe par ref qui a eu lieu,
+  Escouade note que le champ tapé a le focus : la touche sans ref qui suit se juge sur lui, la carte
+  d'un envoi le nomme, et l'ordinateur ne la fait que si la zone a toujours le focus, y compris
+  quand elle est dans un composant web (revue de la PR 836). Une frappe
+  dans un champ qui n'envoie pas (« Objet ») suivie d'Entrée reste une touche ordinaire, sans carte.
+  Une liste déroulante choisie sans Entrée, un clic et une touche par ref ne déplacent pas la marque.
+- **Validations : les frappes et les touches d'un même collègue IA, jugées une à une** (#837, relevé
+  par la revue de la PR 836) : par l'ordinateur des collègues IA, une frappe dans la zone « Message »
+  et Entrée sans ref, envoyées ensemble dans un même tour, se jugeaient en même temps. La touche ne
+  voyait pas encore la frappe, se jugeait sans carte sur l'élément d'avant, et le message partait.
+  Escouade juge désormais les frappes et les touches d'un même siège une à une, de la lecture de la
+  page jusqu'à la note du focus (une file par siège dans le serveur, et un verrou du siège dans
+  PostgreSQL, sur une connexion à part, `escouade-tour-du-siege`, qui prépare plusieurs réplicas,
+  #13) : Entrée lancée après la frappe se
+  juge sur la zone, et la carte d'un envoi la nomme. Une action qui attend une carte rend son tour,
+  et les autres sièges et les autres actions n'attendent pas. Une touche par ref note aussi son
+  élément au focus quand l'ordinateur dit qu'il l'a gardé après l'appui (`End` dans « Message »,
+  pas Tab) : Entrée sans ref qui suit se juge sur lui.
+- **Conversation : le raisonnement du collègue IA reste replié pendant qu'il arrive** (#838) : une
+  seule ligne avec le chevron des lignes d'outil, « Réflexion… » tant qu'il arrive, puis
+  « Raisonnement ». Il s'ouvrait en entier pendant qu'il arrivait, souvent en anglais, et prenait la
+  place de la conversation. La personne le déroule d'un clic ou au clavier ; ouvert, il le reste
+  pendant que le texte arrive et quand la réponse arrive. La page `/bot` fait de même : son
+  raisonnement passe par la même ligne, à la place du repli du chat du SDK, qui s'ouvrait aussi
+  pendant qu'il arrivait et disait « Thought for … » une fois fini. Son texte passe toujours par le
+  rendu Markdown de l'application (#387).
+- **Validations : une frappe en échec ne laisse plus partir sans carte la touche Entrée lancée avec
+  elle** (#841, relevé par la revue de la PR 840) : par l'ordinateur des collègues IA, une frappe
+  dans « Message » qui atteignait l'ordinateur puis échouait (délai dépassé, connexion coupée,
+  Arrêter), ou dont la base ne pouvait pas noter le focus, rendait son tour sans le noter. Entrée
+  sans ref lancée dans le même tour se jugeait sur l'élément d'avant, sans carte, et l'ordinateur
+  la pressait dans la zone remplie. Désormais, une frappe ou une touche par ref en échec fait
+  perdre le focus de cet ordinateur : Entrée ou Espace sans ref est refusée sans être faite, et le
+  collègue IA relit la page ou nomme l'élément. Un nouvel instantané, ou une frappe faite, rend le
+  focus connu. Une frappe faite dont la note échoue rend tout de même son résultat, et le serveur
+  écrit `computer-focus-note-failed` dans son journal. Au passage, le journal compte une seule fois
+  un tour repris par l'action qui le tient, et les guides disent que c'est la file du serveur, non
+  la connexion `escouade-tour-du-siege`, qui fait passer les actions une à une.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
