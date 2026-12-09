@@ -3823,6 +3823,63 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   sont ceux de toutes les têtes. Elle ne se choisit pas : le serveur ignore cette graine dans une
   création ou une modification, et la copie de Dr Éclosion prend sa propre tête. Captures dans
   `docs/captures/851-dr-eclosion/`.
+- **Mémoire : le rappel par sens, par pgvector et les embeddings d'Albert** (#8) : une recherche dans
+  la mémoire (`recall_personal_memory` avec `search`) rend d'abord les mémoires qui contiennent les
+  mots, comme avant, puis jusqu'à dix mémoires proches par le sens, sans doublon et aux mêmes
+  conditions (la personne, le collègue IA qui a formé l'observation, ses applications, ses services,
+  la preuve Grist). Le texte de chaque mémoire allumée et celui de chaque recherche partent à
+  `OPENAI_BASE_URL` suivie de `/embeddings`, avec `OPENAI_API_KEY`, et à aucune autre adresse ; le
+  vecteur est calculé à l'écriture sans la faire attendre, remis à vide quand le texte change ou que
+  la mémoire est oubliée, et n'est rendu ni à l'écran ni au modèle. Les mémoires sans vecteur le
+  reçoivent par un rattrapage en tâche de fond, par lots, qui ne retarde pas le démarrage et reprend
+  après une panne ; un lot qui échoue toujours ne le bloque pas. Sans Albert, coupé
+  (`MEMOIRE_RAPPEL_PAR_SENS=coupe`) ou en panne, la mémoire se rappelle par mots, et le journal le
+  dit avec le statut et la cause ; une panne du calcul, ou des textes différents refusés un à un de
+  suite, suspendent le calcul des vecteurs une minute, puis deux fois plus à chaque panne de suite,
+  sans couper les recherches, qui ont leur propre pause d'une minute. Le modèle se règle par `MEMOIRE_MODELE_EMBEDDINGS` (défaut
+  `openweight-embeddings`, bge-m3, 1 024 dimensions). La migration `0105_rappel_par_sens` recrée
+  l'extension `vector` et ajoute à `personal_memories` le vecteur, le nom de son modèle et un index
+  HNSW ; pgvector 0.8 ou plus est requis. Les commentaires de `server/src/memory/` ne citent plus
+  Intelligence.
+- **Lui parler pendant qu'il travaille : le message remis entre deux pas** (#428, spec 14 §2 et §3) :
+  un collègue IA intégré lit les messages en attente de la personne avant chacune de ses étapes, et
+  non plus à la fin du tour. Ils entrent dans le prompt après les résultats d'outils de l'étape
+  d'avant, jamais entre un appel et son résultat, précédés d'une ligne de contexte, et restent à leur
+  place aux étapes suivantes ; ils entrent aussi dans la conversation, à leur place, sous
+  l'identifiant de la file, et dans l'historique enregistré. La ligne passe à « lu » quand l'appel
+  part, et la personne voit 👀, lu « Lu par » suivi du nom du collègue IA, quand le fournisseur l'a
+  accepté. Rien n'est remis dans les deux dernières étapes, aucune étape n'est ajoutée, et un message
+  avec une pièce jointe ou une compétence attend la fin du tour. Si le fournisseur refuse l'étape qui
+  porte des messages remis, elle est refaite une fois sans eux, et ils attendent la fin du tour ; un
+  message déjà dans la conversation n'est pas remis une seconde fois. Une exécution arrêtée, en erreur
+  ou échue rend ses messages lus à la file, et ils partent au tour suivant. Un tour de l'onglet, une
+  tâche programmée, la reprise après une validation, un relais et une réponse à une question les
+  reçoivent ; un sous-agent et un spécialiste consulté, jamais. Un « j'accepte » ne décide aucune
+  validation.
+- **Validations : ce qui n'a que la forme d'un secret n'est plus refusé avant la carte, ni masqué
+  au registre** (#483, suite de #232) : depuis #721, #794 et #800, un faux positif du repérage
+  bloquait l'action sans recours. Le repérage (`approvals/repere-secret.ts`) ne prend plus un nom
+  connu qui contient un mot de secret sans en nommer un, pris en entier et jamais tout en
+  capitales (les champs `max_tokens`, `next_page_token`, `passengers`, `bypass` ; `$skiptoken=…` de
+  Microsoft Graph, `pageToken=…`), une valeur qui ne porte qu'un nom ou du code, ni le port d'une
+  adresse (`http://vault-token:8200/`). Une valeur n'est permise que si tout le reste de sa ligne
+  est une forme permise (une variable, un appel ou un membre écrit comme du code, `None`, un type
+  après `:`), suivie seulement d'espaces, de guillemets ou de signes fermants, chaque chaîne
+  fermée, sans ligne suivante qui la continue (un opérateur, `//`, `if`, `else`) :
+  `… -H "Authorization: Bearer $API_TOKEN"` en fin de ligne, `DB_PASSWORD: ${DB_PASSWORD}`,
+  `password = getpass.getpass()`, `const token = req.query.token;`, `api_key: str | None = None`.
+  Une affectation composée (`token ??= …`, `+=`, `||=`) se lit comme `=`. `bearer` dans une phrase
+  (`git commit -m "fix bearer handling"`) reste refusé, comme avant #483. Tout le reste retombe sur
+  le masque d'avant : un vrai secret masqué et refusé avant le reste, ce qu'un test différentiel
+  vérifie sur plus de huit cents vrais secrets contre une copie figée du repérage d'avant
+  (`Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`,
+  `password=Top.Secret`, `api_key: str | None = "sk-…"`, `process.env.TOKEN || "ghp_…"`,
+  `ENV.fetch("API_KEY") { "…" }`, « Use the bearer token eyJ… », `const pageToken = '…';`, le jeton
+  de session d'un lien S3 pré-signé). Une forme permise suivie d'autre chose reste refusée, même
+  sans secret : `curl -H "Authorization: Bearer $API_TOKEN" https://…` (l'adresse en premier, elle
+  passe), `grep -rn "password=" config/`, `process.env.TOKEN || ''`, une variable suivie d'une
+  ligne `if`. Le masque se repasse jusqu'à ce que le texte ne change plus : il est idempotent par
+  construction (#818), linéaire, et le refus lit le même repérage.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
