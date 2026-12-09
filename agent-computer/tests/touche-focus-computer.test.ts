@@ -91,7 +91,10 @@ beforeAll(async () => {
     port: 0,
     fetch: (request) =>
       new URL(request.url).pathname === "/compose"
-        ? new Response(COMPOSE, { headers: { "content-type": "text/html" } })
+        ? new Response(COMPOSE, {
+            // Le texte de la page est en français : sans le jeu de caractères, « é » se lirait « Ã© ».
+            headers: { "content-type": "text/html; charset=utf-8" },
+          })
         : new Response("Not found", { status: 404 }),
   });
   origin = `http://127.0.0.1:${site.port}`;
