@@ -2113,9 +2113,9 @@ formulaire privé, le déclencheur **Courriel** d'une responsabilité. La **Gale
 dans **Paramètres** comme dans **Administration > Composants d'interface**, montre ses exemples en
 français : un dossier de subvention, des courriers, des montants en euros (« 4 280,00 € »). Une
 question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Passer
-à la suite, ou envoyer, sans avoir répondu affiche « Répondez à cette question pour continuer. »
-(#602). Dans l'interface en anglais, l'écran garde son nom, **Plugins**, et la galerie ses exemples
-d'origine.
+à la suite, ou envoyer, sans avoir répondu affiche « Cette question attend une réponse. Répondez-y
+pour continuer. » (#602). Dans l'interface en anglais, l'écran garde son nom, **Plugins**, et la
+galerie ses exemples d'origine.
 Le texte français n'a plus qu'une apostrophe, la droite ('), celle des maquettes ; certains écrans
 écrivaient encore « l’application », avec l'apostrophe courbe.
 

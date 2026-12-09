@@ -238,7 +238,7 @@ function QuestionParts({
           {/* Escouade (#602) : chaque partie est obligatoire ; l'anglais est celui de la bibliothèque. */}
           <QuestionnaireError>
             {t(
-              "Répondez à cette question pour continuer.",
+              "Cette question attend une réponse. Répondez-y pour continuer.",
               "Choose an answer to continue.",
             )}
           </QuestionnaireError>

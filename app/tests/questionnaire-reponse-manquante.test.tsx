@@ -62,7 +62,7 @@ function afficher(asked: WaitingQuestion) {
   return { view, sent };
 }
 
-test("en français, « Suivant » sans réponse dit « Répondez à cette question pour continuer. »", async () => {
+test("en français, « Suivant » sans réponse dit que la question attend une réponse", async () => {
   setLocale("fr");
   const { view } = afficher(question);
   expect(view.queryByRole("alert")).toBeNull();
@@ -70,7 +70,9 @@ test("en français, « Suivant » sans réponse dit « Répondez à cette questi
   fireEvent.click(view.getByRole("button", { name: "Suivant" }));
 
   const alerte = await view.findByRole("alert");
-  expect(alerte.textContent).toBe("Répondez à cette question pour continuer.");
+  expect(alerte.textContent).toBe(
+    "Cette question attend une réponse. Répondez-y pour continuer.",
+  );
   expect(view.queryByText(/Choose an answer/)).toBeNull();
   expect(view.getByText("Question 1 sur 2")).toBeTruthy();
 });
@@ -85,7 +87,9 @@ test("en français, la dernière question sans réponse le dit aussi, et rien ne
   fireEvent.click(view.getByRole("button", { name: "Envoyer la réponse" }));
 
   const alerte = await view.findByRole("alert");
-  expect(alerte.textContent).toBe("Répondez à cette question pour continuer.");
+  expect(alerte.textContent).toBe(
+    "Cette question attend une réponse. Répondez-y pour continuer.",
+  );
   expect(sent).toEqual([]);
 });
 

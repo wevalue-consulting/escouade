@@ -3,6 +3,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import {
+  PERSON_MESSAGE_CODES,
+  personMessageSamples,
+} from "@openbot/shared/person-messages";
 import ts from "typescript";
 import { setLocale } from "@/lib/i18n";
 import { managePaths } from "@/lib/manage-paths";
@@ -22,13 +26,17 @@ import { managePaths } from "@/lib/manage-paths";
  *   `_FR` ou `FRENCH` (`OWN_TOOL_WORDS_FR`, `SUBJECT_FRENCH`) : chacune de ses valeurs est un texte,
  *   jamais ses clés, qui sont des noms enregistrés (`plugin.grants_changed`) ou la phrase anglaise
  *   (`Asking another Bot`) ;
- * - #602 : la valeur d'une propriété `fr` (`{ en: "…", fr: "…" }`, le catalogue de
- *   `shared/person-messages.ts`).
+ * - #602 : la valeur d'une propriété `fr` (`{ en: "…", fr: "…" }`).
  * Dans ces textes, un appel imbriqué à `t()` ou `plural()` ne compte que par son côté français.
+ *
+ * #602 : le catalogue des messages (`shared/person-messages.ts`) est lu en plus par ses textes
+ * français, un par code, tels que `personMessageSamples()` les écrit. Sa syntaxe ne compte pas : les
+ * refus d'un PDF ou d'un document Office passent par une aide, `pdf(fr, en, params)`, que l'arbre
+ * syntaxique ne lit pas.
  *
  * Chaque règle dit le mot écarté et celui qui le remplace. Une règle ajoutée ici vaut pour toute
  * l'application : un texte nouveau qui l'enfreint fait échouer le test, avec son fichier et sa
- * ligne.
+ * ligne, ou son code pour le catalogue.
  */
 
 const REPO = join(import.meta.dir, "..", "..");
@@ -225,6 +233,18 @@ const TEXTES = [...fichiers(APP), ...fichiers(SHARED)].flatMap((path) =>
   textesFrancais(readFileSync(path, "utf8"), relative(REPO, path)),
 );
 
+/** Le français du catalogue des messages, un texte par code, quelle que soit l'écriture de l'entrée. */
+const CATALOGUE = personMessageSamples().map(({ code, fr }) => ({
+  lieu: `shared/person-messages.ts, ${code}`,
+  text: fr,
+}));
+
+/** Tout le texte relevé, chacun avec l'endroit où le corriger. */
+const RELEVE = [
+  ...TEXTES.map(({ file, line, text }) => ({ lieu: `${file}:${line}`, text })),
+  ...CATALOGUE,
+];
+
 describe("le côté français de t() et des tables de mots suit le glossaire (#197, #602)", () => {
   test("le relevé lit bien les textes de l'application", () => {
     // Un relevé qui ne trouverait plus rien laisserait passer n'importe quel mot.
@@ -280,13 +300,24 @@ describe("le côté français de t() et des tables de mots suit le glossaire (#1
     expect(lus("shared/audit-words-fr.ts")).toContain(
       "Modifier les actions d'un collègue IA dans une application",
     );
-    expect(lus("shared/person-messages.ts").length).toBeGreaterThan(100);
+  });
+
+  test("le relevé lit le français de chaque code du catalogue, refus d'un PDF compris (#602)", () => {
+    expect(CATALOGUE.map(({ lieu }) => lieu)).toEqual(
+      PERSON_MESSAGE_CODES.map((code) => `shared/person-messages.ts, ${code}`),
+    );
+    // Écrit par l'aide `pdf(fr, en, params)`, que l'arbre syntaxique ne lit pas.
+    const pdf = RELEVE.find(
+      ({ lieu }) =>
+        lieu === "shared/person-messages.ts, attachment.pdf_too_large",
+    );
+    expect(pdf?.text).toContain("pour un PDF");
   });
 
   for (const regle of REGLES) {
     test(`ni « ${regle.ecarte} » : ${regle.remplace}`, () => {
-      const fautes = TEXTES.filter(({ text }) => regle.motif.test(text)).map(
-        ({ file, line, text }) => `${file}:${line} « ${text} »`,
+      const fautes = RELEVE.filter(({ text }) => regle.motif.test(text)).map(
+        ({ lieu, text }) => `${lieu} « ${text} »`,
       );
       expect(fautes).toEqual([]);
     });

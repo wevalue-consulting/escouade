@@ -49,8 +49,8 @@ glossaire. Qui change le glossaire relit cet extrait.
 « assistant » reste écarté comme nom commun d'un collègue IA.
 
 L'écran « Plugins » de l'administration s'appelle « Applications » (#197) : un texte qui y renvoie
-le nomme ainsi. Un test fixe ces mots du côté français de `t()` et des tables de mots en français
-(`…_FR`, propriété `fr`), celles de `shared/` comprises (#602) :
+le nomme ainsi. Un test fixe ces mots du côté français de `t()`, des tables de mots en français
+(`…_FR`, propriété `fr`), celles de `shared/` comprises, et du catalogue des messages (#602) :
 `app/tests/glossaire-cote-francais.test.ts`.
 
 **Jamais Intelligence ni CopilotKit** dans un texte affiché : nommer la partie (l'interface, le
