@@ -90,7 +90,11 @@
  * masque dans `repere-secret.ts`) ; enfin, les trous du masque antérieurs à #483 : un nom dont le mot
  * de secret n'est pas le dernier ou qui est court, une valeur entre guillemets, sur plusieurs lignes
  * ou continuée dans du code, un en-tête, une option, une adresse, une phrase et un jeton d'une forme
- * connue, masqués au registre et refusés avant la carte (#844, mutants 549 et suivants).
+ * connue, masqués au registre et refusés avant la carte (#844, mutants 549 et suivants) ; enfin, une
+ * question de groupe plus longue que la carte, refusée avec un refus qui lui est propre (la limite,
+ * et la reposer plus courte, jamais l'invitation à la découper d'une réponse de groupe), et la limite
+ * de la carte dite au modèle par la description de l'outil des questions (#610, mutants 610 et
+ * suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -179,6 +183,9 @@ const SNAPSHOT_TURN_SUITE = "server/tests/instantane-dans-le-tour.test.ts";
 const FAUX_POSITIFS_SUITE = "server/tests/repere-secret-faux-positifs.test.ts";
 const DIFFERENTIEL_SUITE = "server/tests/repere-secret-differentiel.test.ts";
 const SECRETS_844_SUITE = "server/tests/repere-secret-844.test.ts";
+const QUESTION_610_SUITE = "server/tests/question-trop-longue.test.ts";
+const ESCALATION = "server/src/agents/escalation.ts";
+const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -5215,6 +5222,56 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "    if (texte.slice(debutDeLaValeur, fin) === MASQUE) continue;",
     to: "    if (false) continue;",
     suites: [SECRETS_844_SUITE],
+  },
+  // Une question de groupe plus longue que la carte (#610) : un refus qui lui est propre.
+  {
+    name: "une question trop longue reçoit le conseil d'une réponse, l'invitation à la découper dans un groupe",
+    group: "refus",
+    file: SHARE,
+    from: `\${why === "cut" && question ? QUESTION_TOO_LONG : instead}`,
+    to: `\${instead}`,
+    suites: [SHARE_UNIT_SUITE, QUESTION_610_SUITE],
+  },
+  {
+    name: "une question qui cache un secret reçoit le conseil de se raccourcir, qui ne l'écarterait pas",
+    group: "refus",
+    file: SHARE,
+    from: `\${why === "cut" && question ? QUESTION_TOO_LONG : instead}`,
+    to: `\${question ? QUESTION_TOO_LONG : instead}`,
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "le contrôle ne passe plus au refus que ce qui part est une question",
+    group: "refus",
+    file: SHARE,
+    from: "          input.question,\n",
+    to: "          undefined,\n",
+    suites: [QUESTION_610_SUITE],
+  },
+  {
+    name: "l'outil des questions ne dit plus au partage privé que ce qui part est une question",
+    group: "refus",
+    file: HANDOFF_TOOL,
+    from: "            question: true,\n",
+    to: "",
+    suites: [QUESTION_610_SUITE],
+  },
+  {
+    name: "le partage privé d'une question ne passe plus au contrôle que c'est une question",
+    group: "refus",
+    file: HANDOFF_TOOL,
+    from: "    ...(input.question ? { question: true as const } : {}),\n",
+    to: "",
+    suites: [QUESTION_610_SUITE],
+  },
+  // La limite de la carte, dite au modèle (#610).
+  {
+    name: "la description de l'outil des questions ne donne plus au modèle la limite de la carte",
+    group: "refus",
+    file: ESCALATION,
+    from: `      \`date. Keep the question, its why and its decisions to \${APPROVAL_PREVIEW_CHARS} characters \` +\n      "or fewer in all: where other people read the conversation, a longer question can be " +\n      "refused before anybody sees it, because the card it is approved on shows no more.",\n`,
+    to: '      "date.",\n',
+    suites: [QUESTION_610_SUITE],
   },
 ];
 
