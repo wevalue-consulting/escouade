@@ -53,7 +53,12 @@
  * l'ordinateur de l'agent, qui montre en entier, arguments et cible, une commande, une adresse, un
  * texte tapé ou un fichier de plus de 2 000 caractères, secret toujours masqué, et sa carte dans la
  * conversation qui le dessine, même quand elle offre une réponse permanente, dans un cadre qui défile
- * au clavier (#804, mutants 276 et suivants).
+ * au clavier (#804, mutants 276 et suivants) ; enfin, un masque idempotent, et le registre qui masque
+ * à la lecture ce que la carte masque dans les lignes écrites avant #794 et #803, à l'API, à l'export
+ * CSV, dans « Ce qui se passerait » et le rapport des refus d'un composant, la portée d'une action au
+ * registre seulement, l'essai d'une règle qui la lit masquée et rapproche toujours la ligne de sa
+ * demande, et le message d'erreur et la raison d'un refus d'une action d'un ordinateur (#818,
+ * mutants 285 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -115,6 +120,9 @@ const HOST_COMMAND_DB_SUITE =
 const REGISTRE_SUITE = "server/tests/registre-validations-secret.test.ts";
 const REGISTRE_DB_SUITE =
   "server/tests/registre-validations-secret.integration.test.ts";
+const MASQUE_SUITE = "server/tests/registre-masque-lecture.test.ts";
+const MASQUE_DB_SUITE =
+  "server/tests/registre-masque-lecture.integration.test.ts";
 const WHOLE_CARD_SUITE = "server/tests/ordinateur-carte-entiere.test.ts";
 const WHOLE_CARD_DB_SUITE =
   "server/tests/ordinateur-carte-entiere.integration.test.ts";
@@ -138,6 +146,7 @@ const NEEDS_DATABASE = new Set([
   HOST_COMMAND_DB_SUITE,
   REGISTRE_DB_SUITE,
   WHOLE_CARD_DB_SUITE,
+  MASQUE_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -161,6 +170,11 @@ const TOOL_NAME = "shared/tool-name.ts";
 const INLINE_CARD = "app/src/components/approvals/inline-approval.tsx";
 const WAITING = "app/src/components/approvals/waiting.tsx";
 const SNAPSHOT_PARSER = "agent-computer/src/aria-snapshot.ts";
+const AUDIT = "server/src/audit.ts";
+const AUDIT_MASQUE = "server/src/audit-secrets-masques.ts";
+const RULE_BACKTEST = "server/src/approvals/rule-backtest.ts";
+const GUIDANCE = "server/src/approvals/reviewer-guidance.ts";
+const DATA_FUNCTIONS = "server/src/components/functions.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -2487,6 +2501,239 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "      tabIndex={0}\n    >\n      <dl",
     to: "    >\n      <dl",
     suites: [WHOLE_CARD_APP_SUITE],
+  },
+  // Le registre masqué à la lecture, la portée et les messages d'erreur (#818, suite de #803).
+  {
+    name: "le masque n'est plus idempotent : token=[private value] devient token=[private value] value]",
+    group: "refus",
+    file: TYPES,
+    from: "(?!\\[private value\\](?:[\\s;]|$))[^\\s;]+/gi,",
+    to: "[^\\s;]+/gi,",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le masque prend pour déjà masquée toute valeur qui commence par [private",
+    group: "refus",
+    file: TYPES,
+    from: "(?!\\[private value\\](?:[\\s;]|$))[^\\s;]+/gi,",
+    to: "(?!\\[private)[^\\s;]+/gi,",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le masque n'est plus idempotent après Bearer",
+    group: "refus",
+    file: TYPES,
+    from: "/Bearer\\s+(?!\\[private value\\](?:\\s|$))\\S+/gi,",
+    to: "/Bearer\\s+\\S+/gi,",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le lecteur du registre rend les lignes d'avant #794 et #803 telles qu'en base, secret compris",
+    group: "refus",
+    file: AUDIT,
+    from: "          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) =>\n            sansSecretEnClair({\n",
+    to: "          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) =>\n            ({\n",
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "« Ce qui se passerait » lit une ligne d'avant telle qu'en base, secret compris",
+    group: "refus",
+    file: WHAT_IF,
+    from: "  return sansSecretEnClair({\n    id: row.id,\n",
+    to: "  return ({\n    id: row.id,\n",
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "à la lecture, la page d'une ligne approval.* d'avant #803 reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: 'const CHAMPS_DE_LA_PORTE = ["page", "file", "command", "folder", "scope"];',
+    to: 'const CHAMPS_DE_LA_PORTE = ["file", "command", "folder", "scope"];',
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, la portée d'une ligne approval.* reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: 'const CHAMPS_DE_LA_PORTE = ["page", "file", "command", "folder", "scope"];',
+    to: 'const CHAMPS_DE_LA_PORTE = ["page", "file", "command", "folder"];',
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, la page d'une ligne computer.* d'avant #794 reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: 'const CHAMPS_D_UNE_ACTION = ["page", "file", "command", "folder"];',
+    to: 'const CHAMPS_D_UNE_ACTION = ["file", "command", "folder"];',
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, le message d'erreur d'une ligne computer.* reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: 'const MESSAGES_D_UNE_ACTION = ["failure", "reason"];',
+    to: 'const MESSAGES_D_UNE_ACTION = ["reason"];',
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, la raison d'un refus d'une ligne computer.* reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: 'const MESSAGES_D_UNE_ACTION = ["failure", "reason"];',
+    to: 'const MESSAGES_D_UNE_ACTION = ["failure"];',
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, la raison d'un refus qui est une phrase du produit est masquée, et l'écran ne la traduit plus",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: "      MESSAGES_D_UNE_ACTION,\n      messageAuRegistre,\n    );",
+    to: "      MESSAGES_D_UNE_ACTION,\n    );",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "au registre, une phrase du produit qui nomme la forme d'un secret est masquée comme un message",
+    group: "refus",
+    file: TYPES,
+    from: "  return isFixedOutcome(text) ? text : maskSecretsInText(text);",
+    to: "  return maskSecretsInText(text);",
+    suites: [MASQUE_SUITE, ADDRESS_COMMAND_SUITE],
+  },
+  {
+    name: "au registre, le début d'une phrase du produit, coupé à 240 caractères, est masqué",
+    group: "refus",
+    file: OUTCOMES,
+    from: "    if (phrase.startsWith(trimmed)) return true;",
+    to: "    if (phrase === trimmed) return true;",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "un texte vide passe pour une phrase du produit",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  if (!trimmed) return false;\n",
+    to: "",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, le nom de l'élément d'une ligne computer.* d'avant #803 reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: '    const nomme = masquerChamps(element, ["name"]);',
+    to: "    const nomme = element;",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, la portée du retrait d'un accord pour la conversation reste en clair",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: '    const regle = masquerChamps(payload.rule, ["scope"]);',
+    to: "    const regle = payload.rule;",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, « Ce qui se passerait » sur une ligne garde en clair l'action recopiée d'une ligne d'avant",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: '    const action = masquerChamps(payload.action, ["label", "command", "file"]);',
+    to: "    const action = payload.action;",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "à la lecture, seules les lignes computer.action_failed sont masquées",
+    group: "refus",
+    file: AUDIT_MASQUE,
+    from: 'const LIGNE_D_UNE_ACTION = "computer.action_";',
+    to: 'const LIGNE_D_UNE_ACTION = "computer.action_failed";',
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "la ligne approval.evaluated garde en clair la portée, dossier d'un fichier compris",
+    group: "refus",
+    file: STORE,
+    from: "          scope: maskSecretsInText(input.scope),\n",
+    to: "          scope: input.scope,\n",
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "la ligne approval.person_decided garde en clair la portée, dossier d'un fichier compris",
+    group: "refus",
+    file: STORE,
+    from: "            scope: maskSecretsInText(request.action.scope),\n",
+    to: "            scope: request.action.scope,\n",
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "la ligne du retrait d'un accord pour la conversation garde sa portée en clair",
+    group: "refus",
+    file: STORE,
+    from: "            scope: maskSecretsInText(row.scope),\n",
+    to: "            scope: row.scope,\n",
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "la ligne computer.action_failed garde en clair l'adresse que cite l'erreur de l'ordinateur",
+    group: "refus",
+    file: GATEWAY,
+    from: "      ...(entry.failure ? { failure: messageAuRegistre(entry.failure) } : {}),\n",
+    to: "      ...(entry.failure ? { failure: entry.failure } : {}),\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "la ligne computer.action_refused garde en clair la raison du refus de la porte",
+    group: "refus",
+    file: GATEWAY,
+    from: "            reason: messageAuRegistre(entry.refusal.reason),\n",
+    to: "            reason: entry.refusal.reason,\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "la ligne d'un dossier de l'agent garde en clair le message du bureau",
+    group: "refus",
+    file: HOST_TOOLS,
+    from: "      : messageAuRegistre(input.reason.slice(0, 240));\n",
+    to: "      : input.reason.slice(0, 240);\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "l'essai d'une règle ne rapproche plus une ligne, portée masquée, de sa demande, portée entière",
+    group: "refus",
+    file: RULE_BACKTEST,
+    from: "                verdict.scope === maskSecretsInText(request.action.scope) &&\n",
+    to: "                verdict.scope === request.action.scope &&\n",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'essai d'une règle nomme en clair la portée d'une demande sans ligne",
+    group: "refus",
+    file: RULE_BACKTEST,
+    from: "    scope: maskSecretsInText(action.scope),\n",
+    to: "    scope: action.scope,\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "l'essai d'une règle lit en clair la portée d'une ligne passée telle qu'en base",
+    group: "refus",
+    file: RULE_BACKTEST,
+    from: "    scope: maskSecretsInText(scope),\n",
+    to: "    scope,\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le banc des consignes du relecteur nomme la portée en clair",
+    group: "refus",
+    file: GUIDANCE,
+    from: "        scope: maskSecretsInText(action.scope),\n",
+    to: "        scope: action.scope,\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le rapport des refus d'un composant rend en clair la raison d'une ligne d'avant",
+    group: "refus",
+    file: DATA_FUNCTIONS,
+    from: "              ? messageAuRegistre(row.reason)\n",
+    to: "              ? row.reason\n",
+    suites: [MASQUE_DB_SUITE],
   },
 ];
 
