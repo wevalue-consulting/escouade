@@ -947,8 +947,9 @@ un motif (`grep "password=" …`) ou qui écrit du code où une variable porte l
 (`password = getpass.getpass()`, `const token = req.query.token;`, `DB_PASSWORD: ${DB_PASSWORD}`),
 ou un message de commit comme `git commit -m "fix bearer handling"`. Dans ces cas, la carte montre
 un nom, jamais le secret qu'il désigne. Le secret lui-même reste refusé, même tout près :
-`curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…`, une clé dans
-l'adresse d'une commande `curl`, ou du code qui écrit la valeur (`password = "…"`).
+`curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…` ou
+`export FB_PAGE_TOKEN=…`, une clé dans l'adresse d'une commande `curl`, un mot de passe comme
+`Top.Secret`, ou du code qui écrit la valeur (`password = "…"`, `api_key: str = "…"`).
 
 Reste refusée une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien de
 désinscription), même quand c'est la page qui l'a mis dans le lien : le collègue IA peut ouvrir

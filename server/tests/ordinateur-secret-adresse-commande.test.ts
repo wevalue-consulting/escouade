@@ -505,6 +505,17 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
         "cat > app.py <<'FIN'\npassword = 'zz483'\nFIN",
         "cat > app.py <<'FIN'\npassword = [private value]\nFIN",
       ],
+      // Revue de la PR 842 : un nom connu avec un mot de plus, un membre hors d'une racine de code,
+      // une déclaration typée qui donne la valeur.
+      [
+        "export FB_PAGE_TOKEN=EAAG483 && ./publier.sh",
+        "export FB_PAGE_TOKEN=[private value] && ./publier.sh",
+      ],
+      ["./login --password=Top.Secret", "./login --password=[private value]"],
+      [
+        "cat > reglages.py <<'FIN'\napi_key: str = \"sk-live-483\"\nFIN",
+        "cat > reglages.py <<'FIN'\napi_key: [private value] = \"sk-live-483\"\nFIN",
+      ],
     ] as const) {
       const { gateway, reached, rows, asked } = await setup();
       const refused = await run(gateway, command).catch(

@@ -31,6 +31,9 @@ const FAUX_POSITIFS = {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
     "cat > compose.yaml <<'FIN'\nenvironment:\n  DB_PASSWORD: ${DB_PASSWORD}\nFIN",
     "cat > types.ts <<'FIN'\ninterface Login { user: string; password: string; }\nFIN",
+    // Une déclaration typée dont la valeur, après le `=`, ne porte qu'un nom ou du code.
+    "cat > server.ts <<'FIN'\nconst token: string = req.query.token;\nFIN",
+    "cat > reglages.py <<'FIN'\npassword: str = None\nFIN",
     `python3 -c "import os; token = os.environ['TOKEN']"`,
     `python3 -c "import os; token = os.getenv('GITHUB_TOKEN')"`,
     'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
@@ -52,8 +55,8 @@ const FAUX_POSITIFS = {
     "http://vault-token:8200/ui/vault/secrets",
   ],
   textes: [
-    'git commit -m "Bearer handling: accept a lowercase scheme"',
     "the bearer of good news",
+    'He called himself the "bearer of good news".',
     "Fix: the bearer token is now refreshed every hour.",
     "Le correctif touche la lecture du bearer dans l'en-tête.",
   ],
@@ -145,11 +148,98 @@ const VRAIS_SECRETS = [
   ['token = os.getenv("TOKEN", "zz483")', 'token = [private value] "zz483")'],
   ["password=correct.horse", "password=[private value]"],
   ["password=Summer[2024]", "password=[private value]"],
+  // Un nom de code, mais un indice en chiffres.
+  ["password=summer[2024]", "password=[private value]"],
   [
     "token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0ODMifQ.c2lnbmF0dXJl",
     "token=[private value]",
   ],
+  // Revue de la PR 842, premier bloquant : un nom connu ne vaut que pour le nom entier, et jamais
+  // tout en capitales (une variable d'environnement). Un jeton de page Facebook ou de synchronisation.
+  ["export FB_PAGE_TOKEN=EAAG483", "export FB_PAGE_TOKEN=[private value]"],
+  ["export PAGE_TOKEN=EAAG483", "export PAGE_TOKEN=[private value]"],
+  ["page_token=EAAG483", "page_token=[private value]"],
+  ["export SYNC_TOKEN=ghp_483", "export SYNC_TOKEN=[private value]"],
+  ["export GH_SYNC_TOKEN=ghp_483", "export GH_SYNC_TOKEN=[private value]"],
+  ["CONTINUATION_TOKEN=zz483", "CONTINUATION_TOKEN=[private value]"],
+  ["NEXT_PAGE_TOKEN=EAAG483", "NEXT_PAGE_TOKEN=[private value]"],
+  [
+    "https://api.example.org/v1/items?fb_next_page_token=EAAG483",
+    "https://api.example.org/v1/items?fb_next_page_token=[private value]",
+  ],
+  // Deuxième bloquant : un mot de passe pointé n'est pas un membre. La racine doit être une racine de
+  // code, et le dernier nom finir par un mot de secret entier.
+  ["password=Top.Secret", "password=[private value]"],
+  ["password=Ma.Passion", "password=[private value]"],
+  ["password=Mon.Passeport", "password=[private value]"],
+  ["password=Choco.Cookie", "password=[private value]"],
+  ["password=top.secret", "password=[private value]"],
+  ["password=self.passion", "password=[private value]"],
+  ["password=zz483.req.token", "password=[private value]"],
+  // Troisième bloquant : un type suivi d'un `=` sur la ligne. Ce qui suit le `=` se juge.
+  ['api_key: str = "sk-live-483"', 'api_key: [private value] = "sk-live-483"'],
+  [
+    "const token: string = 'ghp_483';",
+    "const token: [private value] = 'ghp_483';",
+  ],
+  ['val token: String = "zz483"', 'val token: [private value] = "zz483"'],
+  ['password: str = "hunter"', 'password: [private value] = "hunter"'],
+  ["password: str =\n  'hunter'", "password: [private value] =\n  'hunter'"],
+  // `Bearer` en tête d'une ligne, après un nom d'option ou d'en-tête, ou suivi d'autre chose qu'un
+  // mot ordinaire : plus de vingt-cinq lettres, ou une capitale après la première.
+  [
+    "cat > t <<EOF\nBearer abcdefgh\nEOF",
+    "cat > t <<EOF\nBearer [private value]\nEOF",
+  ],
+  [
+    'wget --header "Bearer changeme" https://api.example.org',
+    'wget --header "Bearer [private value] https://api.example.org',
+  ],
+  [
+    'curl -H "X-Token Bearer abcdefgh" https://api.example.org',
+    'curl -H "X-Token Bearer [private value] https://api.example.org',
+  ],
+  [
+    "Le jeton est bearer abcdefghijklmnopqrstuvwxyz, à garder.",
+    "Le jeton est Bearer [private value] à garder.",
+  ],
+  [
+    "Le jeton est bearer AbCdEfGhIj, à garder.",
+    "Le jeton est Bearer [private value] à garder.",
+  ],
+  // Du code qui n'en est pas : un appel en capitale sans point, un indice de mots, des chiffres
+  // dans une variable ; et un port qui ne suit ni `://` ni un `:` collé au nom.
+  ["password=Hello()", "password=[private value]"],
+  ["password=Summer[Fall]", "password=[private value]"],
+  ["token={ABCDEF123}", "token=[private value]"],
+  ["Bearer {sk_live_abc123}", "Bearer [private value]"],
+  ["token=$ABC123XYZ", "token=[private value]"],
+  ["//password:1234", "//password:[private value]"],
+  ["http://password=48300", "http://password=[private value]"],
 ] as const;
+
+/**
+ * Ce qui reste refusé sans porter de secret : les contreparties, documentées dans
+ * `docs/approvals.md`. Le collègue IA peut reformuler, ou laisser la personne faire.
+ */
+const RESTENT_REFUSES = {
+  textes: [
+    'git commit -m "Bearer handling: accept a lowercase scheme"',
+    "Le secret : on part vendredi",
+    "https://lettre.example.org/desinscription?token=zz483",
+    "cat > reglages.py <<'FIN'\npassword: Optional[str] = None\nFIN",
+  ],
+  noms: [
+    "page_token",
+    "syncToken",
+    "continuationToken",
+    "bypass_cache",
+    "bypassCache",
+    "secretary_name",
+    "MAX_TOKENS",
+    "passport",
+  ],
+};
 
 describe("ce qui a seulement la forme d'un secret n'est plus masqué ni refusé (#483)", () => {
   test("les noms de champ relevés sur l'issue : max_tokens, next_page_token, passengers, bypass", () => {
@@ -177,21 +267,18 @@ describe("ce qui a seulement la forme d'un secret n'est plus masqué ni refusé 
       "token_count",
       "tokens_used",
       "nextPageToken",
+      "next-page-token",
       "pageToken",
-      "page_token",
       "prevPageToken",
+      "previous_page_token",
       "$skiptoken",
-      "syncToken",
-      "nextSyncToken",
-      "continuationToken",
       "X-Amz-Security-Token",
+      "x-amz-security-token",
       "passenger",
       "Passengers",
-      "bypass_cache",
-      "bypassCache",
       "compass",
       "passage",
-      "secretary_name",
+      "secretary",
     ])
       expect({ nom, cache: hidesSecret({ [nom]: "CAoQAA483" }) }).toEqual({
         nom,
@@ -212,8 +299,12 @@ describe("ce qui a seulement la forme d'un secret n'est plus masqué ni refusé 
 });
 
 describe("un vrai secret proche est toujours masqué et refusé (#483)", () => {
-  test("chaque texte : la carte et le registre le masquent, et le refus le voit", () => {
+  test("chaque texte : la carte et le registre le masquent, et le refus le voit, comme avant #483", () => {
     for (const [texte, masque] of VRAIS_SECRETS) {
+      expect({ texte, avant: masqueDAvant(texte) !== texte }).toEqual({
+        texte,
+        avant: true,
+      });
       expect(maskSecretsInText(texte)).toBe(masque);
       expect({ texte, cache: hidesSecret({ command: texte }) }).toEqual({
         texte,
@@ -251,8 +342,44 @@ describe("un vrai secret proche est toujours masqué et refusé (#483)", () => {
       });
   });
 
-  test("un nom connu ne vaut qu'en mots entiers", () => {
-    for (const nom of ["bypassword", "subpage_token", "x_amz_security_tokens"])
+  test("un nom connu ne vaut que pour le nom entier : un mot de plus en fait un secret (revue de la PR 842)", () => {
+    for (const nom of [
+      "bypassword",
+      "subpage_token",
+      "x_amz_security_tokens",
+      "fb_next_page_token",
+      "x-vercel-protection-bypass",
+      "bypass_code",
+      "bypass_codes",
+      "bypassKey",
+      "passage_key",
+      "passengers_password",
+      "page_token",
+      "FbPageToken",
+      "sync_token",
+      "dropbox_sync_token",
+      "continuation_token",
+    ])
+      expect({ nom, cache: hidesSecret({ [nom]: "zz483" }) }).toEqual({
+        nom,
+        cache: true,
+      });
+  });
+
+  test("un nom tout en capitales est une variable d'environnement : il porte un secret", () => {
+    for (const nom of [
+      "FB_PAGE_TOKEN",
+      "PAGE_TOKEN",
+      "SYNC_TOKEN",
+      "GH_SYNC_TOKEN",
+      "DROPBOX_SYNC_TOKEN",
+      "CONTINUATION_TOKEN",
+      "NEXT_PAGE_TOKEN",
+      "MAX_TOKENS",
+      "X_AMZ_SECURITY_TOKEN",
+      "PASSENGERS",
+      "BYPASS",
+    ])
       expect({ nom, cache: hidesSecret({ [nom]: "zz483" }) }).toEqual({
         nom,
         cache: true,
@@ -267,6 +394,26 @@ describe("un vrai secret proche est toujours masqué et refusé (#483)", () => {
       max_tokens: 400,
       access_token: "[private value]",
     });
+  });
+});
+
+describe("ce qui reste refusé sans porter de secret : les contreparties (#483)", () => {
+  test("ces textes restent masqués et refusés", () => {
+    for (const texte of RESTENT_REFUSES.textes) {
+      expect(maskSecretsInText(texte)).not.toBe(texte);
+      expect({ texte, cache: hidesSecret({ command: texte }) }).toEqual({
+        texte,
+        cache: true,
+      });
+    }
+  });
+
+  test("ces noms de champ restent des secrets", () => {
+    for (const nom of RESTENT_REFUSES.noms)
+      expect({ nom, cache: hidesSecret({ [nom]: "CAoQAA483" }) }).toEqual({
+        nom,
+        cache: true,
+      });
   });
 });
 
@@ -298,17 +445,41 @@ function tirages(morceaux: readonly string[], nombre: number): string[] {
   });
 }
 
-describe("le masque et le refus restent d'accord (#483, #818)", () => {
+describe("le repérage se lit de même partout, et le masque reste idempotent (#483, #818)", () => {
   const TOUS = [
     ...Object.values(FAUX_POSITIFS).flat(),
     ...VRAIS_SECRETS.flat(),
   ];
 
-  test("ce qui est refusé est masqué, et ce qui passe ne l'est pas", () => {
-    for (const texte of TOUS)
-      expect(hidesSecret({ text: texte })).toBe(
-        maskSecretsInText(texte) !== texte,
-      );
+  // La règle des noms de champ (`approvalPreview`) et celle des textes (`masquerApresUnNom`) sont
+  // deux chemins : un nom connu doit passer par l'un comme par l'autre, et un secret être pris par
+  // les deux.
+  test("un nom se juge de même en nom de champ et devant = dans un texte", () => {
+    for (const nom of [
+      "next_page_token",
+      "nextPageToken",
+      "pageToken",
+      "$skiptoken",
+      "X-Amz-Security-Token",
+      "page_token",
+      "fb_next_page_token",
+      "NEXT_PAGE_TOKEN",
+      "FB_PAGE_TOKEN",
+      "SYNC_TOKEN",
+      "syncToken",
+      "access_token",
+      "bypass_token",
+      "page_token_secret",
+      "client_secret",
+      "db_password",
+      "PGPASSWORD",
+    ]) {
+      const texte = `${nom}=zz483`;
+      expect({ nom, champ: hidesSecret({ [nom]: "zz483" }) }).toEqual({
+        nom,
+        champ: maskSecretsInText(texte) !== texte,
+      });
+    }
   });
 
   test("masqué deux fois, un texte est masqué comme une fois", () => {
@@ -318,7 +489,7 @@ describe("le masque et le refus restent d'accord (#483, #818)", () => {
     }
   });
 
-  test("tirés au hasard parmi les morceaux d'un secret, d'un nom connu et du code : idempotent, et le refus d'accord", () => {
+  test("tirés au hasard parmi les morceaux d'un secret, d'un nom connu et du code : idempotent", () => {
     const morceaux = [
       "token",
       "Token",
@@ -364,11 +535,16 @@ describe("le masque et le refus restent d'accord (#483, #818)", () => {
       "of",
       "max_",
       "s",
+      "http:",
+      " = ",
+      "self.",
+      "PAGE_",
+      "next_",
+      "\t",
     ];
     for (const texte of tirages(morceaux, 20_000)) {
       const une = maskSecretsInText(texte);
       expect(maskSecretsInText(une)).toBe(une);
-      expect(hidesSecret({ text: texte })).toBe(une !== texte);
     }
   });
 
@@ -410,7 +586,7 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
   // millisecondes : la marge couvre une machine lente.
   test.each([
     ["des pages de résultats", "$skiptoken=a&"],
-    ["des ports d'adresse", "//token:8200/"],
+    ["des ports d'adresse", "http://token:8200/"],
     ["des repères de page", "pageToken=abc&"],
     ["des liens S3 pré-signés", "X-Amz-Security-Token=a&"],
   ])("%s mis bout à bout", (_genre, morceau) => {
