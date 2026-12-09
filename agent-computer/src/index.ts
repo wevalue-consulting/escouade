@@ -2292,15 +2292,20 @@ async function performAction(
     } else {
       // Escouade (#815) : jugée par le serveur sur l'élément qui avait le focus, la touche n'est
       // pressée que s'il l'a toujours ; sinon elle presserait un autre élément que celui de sa carte.
+      // Elle est pressée sur lui (revue de la PR 824) : Playwright le remet au focus juste avant,
+      // et un focus déplacé entre la vérification et l'appui ne l'envoie pas ailleurs.
       const focused = focusedRefOf(body);
-      if (
-        focused &&
-        !(await (
-          await resolveRef(session, target, focused, expected)
-        ).evaluate(holdsFocus))
-      )
-        throw new StaleSnapshotError(FOCUS_MOVED);
-      await target.keyboard.press(await keyForOpenList(target, body.key));
+      if (focused) {
+        const element = await resolveRef(session, target, focused, expected);
+        if (!(await element.evaluate(holdsFocus)))
+          throw new StaleSnapshotError(FOCUS_MOVED);
+        await element.press(
+          await keyForOpenList(target, body.key, element),
+          acting,
+        );
+      } else {
+        await target.keyboard.press(await keyForOpenList(target, body.key));
+      }
     }
     return { action: "key", key: body.key, ref, url: target.url() };
   }

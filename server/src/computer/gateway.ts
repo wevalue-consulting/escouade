@@ -35,9 +35,9 @@ import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
+  judgedKinds,
   pressedLikeAClick,
   recognizedSend,
-  safetyRequirement,
 } from "../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
@@ -962,13 +962,15 @@ export function createComputerGateway(
      * menu qui a le focus, se juge comme un clic sur cet élément (`pressedLikeAClick`,
      * approvals/policy.ts) : même catégorie, même carte, qui le nomme dans sa cible, et les refus d'un
      * envoi reconnu ci-dessous (secret masqué, carte incomplète). Seulement quand l'élément change ce
-     * que la porte en décide, une catégorie que la touche seule n'a pas : l'ordinateur refuse alors la
-     * touche si l'élément n'a plus le focus quand elle arrive (`focus`, passé à `run`), et la carte ne
-     * nomme jamais un autre élément que celui que la touche presse. Sinon rien ne change : la touche
-     * se juge sans élément, comme avant (Entrée sur « Gras », Ctrl+Entrée, déjà un envoi, sur
-     * « Envoyer »), et part sans cette vérification, qui refuserait sinon une touche après une frappe
-     * dans un autre champ. Le registre et la politique de l'ordinateur la voient comme avant, sans
-     * élément.
+     * que la porte en décide (`judgedKinds`) : sa catégorie, sa seconde catégorie (#808, « Supprimer »
+     * sur une page de paiement est un paiement et une suppression) ou l'envoi reconnu. L'ordinateur
+     * refuse alors la touche si l'élément n'a plus le focus quand elle arrive, et la presse sur lui
+     * (`focus`, passé à `run`) : la carte ne nomme jamais un autre élément que celui que la touche
+     * presse. Sinon rien ne change : la touche se juge sans élément, comme avant (Entrée sur « Gras »,
+     * ou sur « Payer » d'une page déjà de paiement par son adresse), et part sans cette vérification,
+     * qui refuserait sinon une touche après une frappe dans un autre champ. Ctrl+Entrée et Cmd+Entrée
+     * ne cliquent pas un bouton (`pressedLikeAClick`) : elles restent un envoi, comme avant. Le
+     * registre et la politique de l'ordinateur la voient comme avant, sans élément.
      */
     const onFocus =
       focused && stored
@@ -984,13 +986,17 @@ export function createComputerGateway(
             citation: { ref: focused.ref, snapshotId: stored.snapshotId },
           }
         : undefined;
-    const onFocusKind = onFocus && safetyRequirement(onFocus.candidate)?.id;
+    const onFocusKinds =
+      onFocus && pressedLikeAClick(onFocus.candidate)
+        ? judgedKinds(onFocus.candidate)
+        : undefined;
+    const asCalledKinds = onFocusKinds && judgedKinds(asCalled);
     const judgedOnFocus =
       onFocus &&
-      pressedLikeAClick(onFocus.candidate) &&
-      onFocusKind !== undefined &&
-      (onFocusKind !== safetyRequirement(asCalled)?.id ||
-        recognizedSend(onFocus.candidate) !== recognizedSend(asCalled))
+      onFocusKinds?.kind !== undefined &&
+      (onFocusKinds.kind !== asCalledKinds?.kind ||
+        onFocusKinds.also !== asCalledKinds?.also ||
+        onFocusKinds.send !== asCalledKinds?.send)
         ? onFocus
         : undefined;
     const gateCandidate = judgedOnFocus?.candidate ?? asCalled;

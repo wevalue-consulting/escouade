@@ -21,15 +21,20 @@ import {
   SECRET_HIDDEN_ON_CARD,
 } from "../src/approvals/always-ask";
 import {
+  decideAction,
+  judgedKinds,
   pressedLikeAClick,
   recognizedSend,
   safetyRequirement,
 } from "../src/approvals/policy";
 import {
+  type ActionKind,
+  type ActionKindPolicy,
   type ApprovalCandidate,
   type ApprovalContinuation,
   type ApprovalGate,
   ApprovalRefusedError,
+  type ApprovalRule,
   approvalPreview,
   WHOLE_TEXT_LIMITS,
   withApprovalContext,
@@ -106,17 +111,36 @@ const BOUTONS: [string, string, string, string][] = [
   ["Publier", "Post", "button", "publishing"],
 ];
 
-/** Les touches qui activent l'élément qui a le focus, comme un clic. */
+/**
+ * Les touches qui activent l'élément qui a le focus, comme un clic : Entrée seule ou avec Maj, Espace
+ * avec ou sans touche tenue (vérifié dans Chromium, revue de la PR 824).
+ */
 const TOUCHES = [
   "Enter",
   "Space",
   " ",
   "NumpadEnter",
   "Shift+Enter",
+  "Shift+NumpadEnter",
   "Shift+Space",
-  "Control+Enter",
+  "Control+Space",
+  "Meta+Space",
+  "Alt+Space",
+  "Control+ ",
   "\n",
   "\r",
+];
+
+/**
+ * Ctrl+Entrée et Cmd+Entrée : sur un bouton, Chromium ne le clique pas, c'est le raccourci d'envoi
+ * de la page qui part (revue de la PR 824). Elles restent un envoi, comme avant #815.
+ */
+const RACCOURCIS_ENVOI = [
+  "Control+Enter",
+  "Meta+Enter",
+  "ControlOrMeta+Enter",
+  "Control+NumpadEnter",
+  "Control+Shift+Enter",
 ];
 
 describe("Entrée ou Espace sur un bouton, un lien ou une entrée de menu se juge comme un clic sur lui (#815)", () => {
@@ -222,6 +246,35 @@ describe("ce qui reste ordinaire (#815)", () => {
     },
   );
 
+  test.each(RACCOURCIS_ENVOI)(
+    "« %s » sur un bouton, un lien ou une entrée de menu ne le clique pas : il reste un envoi, comme avant",
+    (key) => {
+      for (const [libelle, role] of [
+        ["Supprimer le brouillon", "button"],
+        ["Delete", "button"],
+        ["Supprimer", "link"],
+        ["Partager", "button"],
+        ["Share", "menuitem"],
+        ["Publier", "button"],
+        ["Envoyer", "button"],
+        ["Send", "button"],
+      ] as const) {
+        const candidate = touche(libelle, { role, key });
+        expect(pressedLikeAClick(candidate)).toBe(false);
+        expect(categorie(candidate)).toBe("sending");
+        expect(recognizedSend(candidate)).toBe("sending");
+      }
+    },
+  );
+
+  test("Alt+Entrée n'active pas un bouton : elle ne se juge pas comme un clic", () => {
+    for (const libelle of ["Supprimer", "Delete", "Envoyer", "Send"]) {
+      const candidate = touche(libelle, { key: "Alt+Enter" });
+      expect(pressedLikeAClick(candidate)).toBe(false);
+      expect(categorie(candidate)).toBeUndefined();
+    }
+  });
+
   test("un clic ordinaire reste ordinaire par une touche", () => {
     for (const [libelle, role] of [
       ["Messages envoyés", "link"],
@@ -291,11 +344,12 @@ const ACTOR = { id: "personne-815" };
 function instantane(
   elements: SnapshotElement[],
   focus?: string | string[],
+  url = PAGE,
 ): SnapshotResult {
   const focuses = focus === undefined ? [] : [focus].flat();
   return {
     snapshotId: 7,
-    url: PAGE,
+    url,
     title: "Nouveau message",
     truncated: false,
     elements: elements.map((element) =>
@@ -518,33 +572,37 @@ describe("par l'ordinateur du collègue IA : une touche sur l'élément qui a le
     }
   });
 
-  test("Ctrl+Entrée, déjà un envoi, se juge sur le bouton qui a le focus seulement s'il change la décision", async () => {
-    // Sur « Envoyer » : un envoi reconnu, avec ou sans le bouton. La touche part comme avant, sans
-    // vérification du focus, qui la refuserait après une frappe dans le corps du message.
-    const envoi = await setup(instantane(ELEMENTS, "e2"));
-    await presser(envoi.gateway, { key: "Control+Enter" });
-    expect(elementOf(envoi.asked[0])).toBeUndefined();
-    expect(recognizedSend(envoi.asked[0] as ApprovalCandidate)).toBe("sending");
-    expect(envoi.calls[0]?.body).toEqual({ key: "Control+Enter" });
+  test("Ctrl+Entrée et Cmd+Entrée sur le bouton qui a le focus restent un envoi : la page ne clique pas le bouton, son raccourci d'envoi part", async () => {
+    // Sur « Envoyer », « Supprimer », « Payer » ou le lien « Send » : la touche se juge sans le
+    // bouton, comme avant #815, un envoi reconnu. Elle part sans vérification du focus, qui la
+    // refuserait après une frappe dans le corps du message, et la carte ne nomme pas un bouton que la
+    // touche ne presse pas.
+    for (const ref of ["e2", "e3", "e4", "e9"])
+      for (const key of ["Control+Enter", "Meta+Enter"]) {
+        const { gateway, calls, asked } = await setup(
+          instantane(ELEMENTS, ref),
+        );
+        await presser(gateway, { key });
+        expect(elementOf(asked[0])).toBeUndefined();
+        expect(categorie(asked[0] as ApprovalCandidate)).toBe("sending");
+        expect(recognizedSend(asked[0] as ApprovalCandidate)).toBe("sending");
+        expect(calls[0]?.body).toEqual({ key });
+      }
+  });
 
-    // Sur « Payer » : un paiement, que la touche seule n'est pas.
-    const paiement = await setup(instantane(ELEMENTS, "e4"));
-    await presser(paiement.gateway, { key: "Control+Enter" });
-    expect(elementOf(paiement.asked[0])?.name).toBe("Payer");
-    expect(categorie(paiement.asked[0] as ApprovalCandidate)).toBe("payments");
-    expect(paiement.calls[0]?.body).toEqual({
-      key: "Control+Enter",
-      focused: "e4",
-      snapshotId: 7,
-    });
-
-    // Sur « Supprimer » : une suppression, et non plus seulement un envoi.
-    const suppression = await setup(instantane(ELEMENTS, "e3"));
-    await presser(suppression.gateway, { key: "Meta+Enter" });
-    expect(categorie(suppression.asked[0] as ApprovalCandidate)).toBe(
-      "deleting",
-    );
-    expect(suppression.calls[0]?.body).toMatchObject({ focused: "e3" });
+  test("Ctrl+Entrée sur « Supprimer » qui a le focus, appel qui cache un secret : refusé avant la carte, comme un envoi", async () => {
+    for (const ref of [undefined, "e3"]) {
+      const { gateway, calls, asked } = await setup(instantane(ELEMENTS, "e3"));
+      const refused = await presser(
+        gateway,
+        { key: "Control+Enter", ...(ref ? { ref } : {}) },
+        { note: "token: zz824raccourci" },
+      ).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ApprovalRefusedError);
+      expect((refused as Error).message).toBe(SECRET_HIDDEN_ON_CARD);
+      expect(calls).toEqual([]);
+      expect(asked).toEqual([]);
+    }
   });
 
   test("un instantané sans focus (un ordinateur d'avant #815, ou la page elle-même), ou avec deux, laisse la touche comme avant", async () => {
@@ -597,6 +655,146 @@ describe("par l'ordinateur du collègue IA : une touche sur l'élément qui a le
     );
     expect(refused).toBeInstanceOf(StaleSnapshotError);
     expect(rows.at(-1)?.eventType).toBe("computer.action_failed");
+  });
+});
+
+/** « Toujours ici », tel que la carte de cette catégorie l'enregistre. */
+const toujoursIci = (
+  action: ApprovalCandidate,
+  kind: ActionKind,
+): ApprovalRule => ({
+  id: `toujours-${kind}`,
+  ownerUserId: action.actorId,
+  botId: action.botId,
+  toolRef: action.toolRef,
+  effect: action.effect,
+  scope: action.scope,
+  behaviour: "allow",
+  account: null,
+  kind,
+  revokedAt: null,
+  createdAt: new Date(),
+});
+
+/** La décision de la porte sous les réglages d'un administrateur, comme `envoi-qui-parle-paiement`. */
+const decider = (
+  action: ApprovalCandidate,
+  actionKinds: Partial<Record<ActionKind, ActionKindPolicy>>,
+  personal: ApprovalRule[] = [],
+) =>
+  decideAction({
+    candidate: action,
+    team: [],
+    personal,
+    conversation: [],
+    customRulesEnabled: true,
+    autoReview: false,
+    askBeforeChanges: true,
+    actionKinds,
+  });
+
+/** Les pages où un clic sur « Supprimer » est de deux catégories (#808). */
+const PAGES_DE_DEUX_CATEGORIES = [
+  ["une page de paiement", "https://shop.example.org/checkout", "payments"],
+  [
+    "une page de réglages de sécurité",
+    "https://compte.example.org/settings/security",
+    "security_settings",
+  ],
+] as const;
+
+describe("par l'ordinateur : la seconde catégorie que l'élément qui a le focus donne à la touche (#815, revue de la PR 824)", () => {
+  test.each(PAGES_DE_DEUX_CATEGORIES)(
+    "Entrée sans ref sur « Supprimer » qui a le focus, sur %s : jugée comme le clic, deux catégories, et la carte nomme le bouton",
+    async (_page, url, premiere) => {
+      const touche = await setup(instantane(ELEMENTS, "e3", url));
+      await presser(touche.gateway, { key: "Enter" });
+      const clic = await setup(instantane(ELEMENTS, "e3", url));
+      await withApprovalContext(
+        {
+          ...continuation({ ref: "e3", snapshotId: 7 }),
+          toolName: "computer_click",
+        },
+        () => clic.gateway.click(SEAT, ACTOR, { ref: "e3", snapshotId: 7 }),
+      );
+      const [parTouche] = touche.asked;
+      const [parClic] = clic.asked;
+      if (!parTouche || !parClic)
+        throw new Error("La porte n'a pas été consultée.");
+
+      expect(judgedKinds(parClic)).toEqual({
+        kind: premiere,
+        also: "deleting",
+        send: undefined,
+      });
+      expect(judgedKinds(parTouche)).toEqual(judgedKinds(parClic));
+      expect(elementOf(parTouche)?.name).toBe("Supprimer");
+      expect(touche.calls[0]?.body).toEqual({
+        key: "Enter",
+        focused: "e3",
+        snapshotId: 7,
+      });
+    },
+  );
+
+  test.each(PAGES_DE_DEUX_CATEGORIES)(
+    "sur %s, les suppressions réglées « Les membres le font eux-mêmes » : la touche revient à la personne, comme le clic",
+    async (_page, url, premiere) => {
+      const touche = await setup(instantane(ELEMENTS, "e3", url));
+      await presser(touche.gateway, { key: "Enter" });
+      const [parTouche] = touche.asked;
+      if (!parTouche) throw new Error("La porte n'a pas été consultée.");
+
+      expect(await decider(parTouche, { deleting: "hand_off" })).toMatchObject({
+        behaviour: "hand_off",
+        kind: "deleting",
+      });
+      // Sans l'élément, la touche ne serait que de la première catégorie : une carte qui offre
+      // « Autoriser une fois ».
+      const sansElement: ApprovalCandidate = {
+        ...parTouche,
+        target: { pageUrl: url },
+      };
+      expect(
+        await decider(sansElement, { deleting: "hand_off" }),
+      ).toMatchObject({ behaviour: "ask", kind: premiere });
+    },
+  );
+
+  test.each(PAGES_DE_DEUX_CATEGORIES)(
+    "sur %s, la première catégorie rouverte et « Toujours ici » posé pour elle : la touche demande encore, carte fermée, comme le clic",
+    async (_page, url, premiere) => {
+      const touche = await setup(instantane(ELEMENTS, "e3", url));
+      await presser(touche.gateway, { key: "Enter" });
+      const [parTouche] = touche.asked;
+      if (!parTouche) throw new Error("La porte n'a pas été consultée.");
+
+      expect(
+        await decider(parTouche, { [premiere]: "open" }, [
+          toujoursIci(parTouche, premiere),
+        ]),
+      ).toMatchObject({ behaviour: "ask", kind: "deleting", closed: true });
+      // Sans l'élément, « Toujours ici » laisserait passer la suppression.
+      const sansElement: ApprovalCandidate = {
+        ...parTouche,
+        target: { pageUrl: url },
+      };
+      expect(
+        await decider(sansElement, { [premiere]: "open" }, [
+          toujoursIci(sansElement, premiere),
+        ]),
+      ).not.toMatchObject({ behaviour: "ask" });
+    },
+  );
+
+  test("« Payer » qui a le focus sur une page déjà de paiement : les mêmes catégories que la touche seule, qui part comme avant", async () => {
+    const { gateway, calls, asked } = await setup(
+      instantane(ELEMENTS, "e4", "https://shop.example.org/checkout"),
+    );
+    await presser(gateway, { key: "Enter" });
+    expect(elementOf(asked[0])).toBeUndefined();
+    expect(categorie(asked[0] as ApprovalCandidate)).toBe("payments");
+    expect(calls[0]?.body).toEqual({ key: "Enter" });
   });
 });
 
