@@ -1,0 +1,387 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
+# Spec 28 · Des collègues IA vivants dans la barre de gauche
+
+Statut : proposée, **en attente de l'accord de Félix**. Écrite le 9 décembre 2026
+([#862](https://github.com/wevalue-consulting/escouade/issues/862)) à la demande de Yacine,
+mainteneur : animer les têtes des collègues IA de la barre de gauche, « un peu comme sur le site »,
+« qu'on les sente vivants », avec le petit mouvement « en 3D » des têtes du site. Les faits sur le
+code sont relevés sur `main` au commit `0247fab4`. Les numéros de ligne renvoient à ce commit.
+
+Palier : C, ce que les agents et les Valuers voient chaque jour (proposé). Étape : v1 (proposée)
+pour la partie 1, la partie 2 attend la décision de Félix (question 1). Lot : hors lot.
+
+Mots de cette spec :
+
+- **Tête** : le dessin d'un collègue IA, direction « Regard » (spec 07, révision du 7 décembre ;
+  `app/src/components/agents/colleague-face.tsx`). Une pastille à deux yeux, une teinte, une
+  silhouette.
+- **Pose** : où regardent les yeux selon l'état (repos, réfléchit, au travail, attend, a fini).
+  Une position, pas un mouvement : elle reste sous « mouvement réduit ».
+- **Geste** : un mouvement court qui ne change ni la pose ni le marqueur, et revient à la pose :
+  un clin, un coup d'œil, un tour de tête. Moins de 1,5 s.
+- **Réaction** : un geste déclenché par quelque chose qui arrive (la personne survole une ligne,
+  un message arrive, l'état change).
+- **Vie au repos** : des gestes qui viennent d'eux-mêmes, sans rien qui arrive.
+- **Métronome** : l'unique minuteur de la barre de gauche qui décide quelle tête fait un geste, et
+  quand.
+
+## Pourquoi
+
+Le site montre des têtes qui bougent : au chargement, chacune joue le mouvement de son état, et
+toutes clignent quand on survole leur ligne (`escouade-site`, `public/escouade.css:158-169`). Dans
+l'application, la barre de gauche est le seul endroit où l'agent voit tous ses collègues IA à la
+fois, toute la journée. Elle est aussi l'endroit où ils paraissent le plus figés :
+
+- au repos, rien ne bouge. C'est une décision de la révision « Regard » (spec 07,
+  `docs/produit/07-visuels.md:263`) : avant, la tête clignait sans fin, et Félix l'a retiré ;
+- une animation d'état s'arrête au bout de 5 s au plus, puis la tête garde sa pose et son
+  marqueur (`app/src/theme.css:396-408`). Un collègue IA qui travaille dix minutes paraît figé
+  pendant neuf minutes cinquante-cinq ;
+- le clin au survol ne se déclenche qu'au survol de la tête elle-même, 32 pixels, pas de la ligne
+  entière (`app/src/theme.css:486`). Sur le site, toute la ligne le déclenche.
+
+Un collègue qu'on sent vivant se lit comme un collègue, pas comme une icône : c'est le pari de
+« Regard » (« tout le soin passe dans le mouvement »). La barre de gauche est l'endroit où ce soin se
+voit le plus souvent.
+
+Ce qu'on prend pour de la 3D sur le site est un effet de parallaxe : les yeux glissent sur le corps
+(`cf-ponder`, `cf-scan`), alors que le corps ne bouge pas ou se tasse (`cf-hop`, `cf-boing`), sous
+un dégradé éclairé en haut à gauche. L'œil lit une tête ronde qui tourne. Cette spec garde cet effet
+et l'appuie (§3).
+
+## Objectifs et non-objectifs
+
+Objectifs :
+
+- Les têtes de la barre de gauche réagissent à ce qui arrive : la personne qui survole ou atteint
+  une ligne au clavier, un message qui arrive, un état qui change, le retour sur l'onglet (partie 1).
+- Au repos, de temps en temps, une tête cligne, jette un coup d'œil ou tourne la tête, sans que deux
+  têtes bougent ensemble (partie 2).
+- Un collègue IA qui travaille longtemps, ou qui attend une validation, le rappelle par un geste de
+  temps en temps, au lieu de rester figé après 5 s (partie 2).
+- Le tour de tête « en 3D » du site, en mieux : parallaxe des yeux, corps qui se resserre, reflet
+  qui glisse (§3).
+- Rien de tout cela ne gêne : aucun mouvement sous `prefers-reduced-motion`, un bouton visible pour
+  figer les têtes (WCAG 2.2.2, RGAA 13.8), aucun coût mesurable sur une barre de 40 lignes.
+
+Non-objectifs :
+
+- Animer les têtes ailleurs que dans la barre de gauche : la conversation, les listes, le profil
+  gardent leur comportement (§8).
+- De nouvelles poses ou de nouveaux états. Un geste ne dit rien : l'état reste dit par la pose, le
+  marqueur et le texte alternatif.
+- Un vrai rendu 3D (WebGL, `perspective` CSS) : voir « Autres voies écartées ».
+- Changer le dessin des têtes, leurs teintes ou leurs silhouettes.
+- Un nouveau signal côté serveur. Tout ce que la barre sait déjà suffit (§4).
+
+## Ce qui existe déjà
+
+### La tête et ses mouvements
+
+- `ColleagueFace` (`app/src/components/agents/colleague-face.tsx:431`) dessine la tête en SVG,
+  dans un carré de 48 unités : un corps (`.cf-figure`, `.cf-body`), les yeux (`.cf-eyes`, deux
+  `.cf-eye`), le sourire (`.cf-smile`), les lunettes et la mèche de Dr Éclosion (`.cf-glasses`,
+  `.cf-hair`), le marqueur d'état en bas à droite.
+- Les poses et les animations sont dans `app/src/theme.css:396-620`. Toute animation attend
+  `@media (prefers-reduced-motion: no-preference)` (`theme.css:470`). Les animations d'état se
+  jouent un nombre fini de fois, sous 5 s (`--colleague-*-loops`, `theme.css:402-408`). Seule la
+  tête de l'en-tête de la conversation ouverte boucle (`[data-colleague-live]`, `theme.css:414-420`,
+  posé par `conversation-avatar.tsx:58`).
+- Le clin d'un changement d'état passe par l'API Web Animations, sans re-rendu ni classe retirée
+  puis remise (`blink`, `colleague-face.tsx:227-246`, appelé à `colleague-face.tsx:447-451`). Il
+  vérifie lui-même `prefers-reduced-motion`.
+- Le clin au survol est une règle CSS sur la tête seule :
+  `[data-colleague-state]:hover > .colleague-face .cf-eye` (`theme.css:485-488`).
+
+### La barre de gauche
+
+- Une ligne par collègue IA (`ColleagueRow`, `app/src/components/app-sidebar/colleague-row.tsx`,
+  spec 15) : un lien (`colleague-row.tsx:92-116`) qui contient `ChannelItemContent`, la tête à
+  32 pixels (`ChannelAvatar`, `channel-item-content.tsx:38-46`), le nom, l'heure ou « En cours », le
+  point des non-lus. Les groupes ont leur propre ligne (`ChannelRow`, `channel.tsx`), avec deux têtes
+  sans marqueur et un marqueur commun (`app/src/components/channels/avatar.tsx`).
+- Les lignes portent `content-visibility: auto` (`colleague-row.tsx:98`, `channel.tsx:122`) : le
+  navigateur ne dessine pas les lignes hors de l'écran.
+- L'état d'une ligne vient du serveur (`working`, `waiting` de `GET /api/channels/colleagues`), et
+  « a fini » est calculé dans le navigateur pendant 30 s (`useColleagueState`,
+  `app/src/lib/agents/colleague-state.ts`). Les non-lus arrivent par le socket
+  (`app/src/lib/channels/use-channel-events.ts`).
+
+### Les préférences
+
+- Les préférences d'une personne sont enregistrées sur son compte (`UserPreferences`,
+  `shared/user-preferences.ts:28-54`) et se règlent dans Réglages, section Apparence
+  (`app/src/routes/_authed/settings/index.tsx:76`).
+
+## Ce qu'on ajoute
+
+Deux parties, livrables séparément. La partie 1 ne demande aucune décision : chaque réaction dure
+moins de 5 s et suit quelque chose qui arrive. La partie 2 revient sur « au repos, rien ne bouge » :
+elle attend Félix (question 1).
+
+### Partie 1 · Des têtes qui réagissent
+
+#### 1. Le survol et le clavier, sur toute la ligne
+
+Quand le pointeur entre sur une ligne de collègue IA, ou que le focus clavier l'atteint
+(`:focus-visible`), sa tête cligne et vous regarde : les yeux reviennent au centre et grandissent un
+peu (`scale: 1.08`), en 360 ms avec le ressort de la tête (`--colleague-spring`). La pose revient
+quand le pointeur ou le focus repart. Le clin actuel, limité à la tête, s'étend à la ligne entière,
+comme sur le site.
+
+Une tête au travail ou qui réfléchit garde sa pose : elle cligne seulement. Elle est occupée, elle
+ne lève pas les yeux de son travail.
+
+#### 2. Les autres têtes regardent la ligne survolée
+
+Quand une ligne est survolée, les têtes au repos des autres lignes tournent les yeux vers elle : vers
+le bas pour les lignes au-dessus, vers le haut pour celles en dessous (2 unités sur 48). C'est une
+pose, déclenchée par la personne : elle n'a pas de durée et s'arrête quand le pointeur quitte la
+liste. En CSS seul, avec `:has()` sur la section (Chrome 105, Firefox 121, Safari 15.4 : dans notre
+plancher, Firefox pile à son minimum) :
+
+```css
+/* Au-dessus de la ligne survolée : on regarde vers le bas. */
+.colleague-line:has(~ .colleague-line:hover) .colleague-face.idle .cf-eyes { translate: 0 2px; }
+/* En dessous : vers le haut. */
+.colleague-line:hover ~ .colleague-line .colleague-face.idle .cf-eyes { translate: 0 -2px; }
+```
+
+Le nom de classe `colleague-line` est à poser sur l'élément de plus haut niveau de chaque ligne,
+frères dans la section. À vérifier : `ContextMenuTrigger` enveloppe le lien
+(`colleague-row.tsx:119-120`), et une ligne peut être suivie de son message d'erreur d'épingle.
+
+Seules les têtes au repos regardent : une tête au travail, qui attend ou qui a fini garde sa pose,
+pour que l'état reste lisible.
+
+#### 3. Le tour de tête « en 3D »
+
+Un nouveau geste, `colleague-turn`, qui reprend la parallaxe du site et l'appuie. En 1,1 s : la tête
+tourne d'un côté, tient 300 ms, revient.
+
+- Les yeux et les lunettes glissent de 3,4 unités vers le côté (comme `cf-scan`).
+- Le corps se resserre un peu (`scale: 0.96 1`), avec l'origine du côté où la tête tourne : le bord
+  qui s'éloigne paraît fuir.
+- Un reflet, nouvelle forme `.cf-shine` (une ellipse blanche à 18 % d'opacité, en haut à gauche du
+  corps), glisse de 2 unités dans l'autre sens : la lumière reste, la tête tourne dessous.
+- La tête penche de 3 degrés vers le côté où elle regarde, autour du bas du corps (l'origine de
+  `.cf-figure`, `transform-origin: 50% 92%`).
+- Le marqueur ne bouge pas.
+
+Seuls `translate`, `scale`, `rotate` et `opacity` bougent : le travail reste au compositeur (Modern
+Web Guidance, guide `motion`). Le reflet est présent au repos, immobile ; il est dans le dessin de
+toutes les têtes, sauf sous le thème à contraste élevé (`forced-colors: active`), où il est masqué.
+
+Le tour de tête se fait à hauteur des yeux, jamais vers le haut : « lever les yeux » est la pose de
+« réfléchit », un geste ne doit pas s'y confondre.
+
+La partie 1 l'utilise pour un message qui arrive (§4). La partie 2 l'utilise au repos.
+
+#### 4. Un message qui arrive
+
+Quand un message d'un collègue IA arrive dans un de ses sujets qui n'est pas à l'écran (ce qui pose
+le point des non-lus), sa tête fait un petit sursaut (`colleague-hop`, une fois au lieu de deux),
+puis un tour de tête vers son nom : il vient de vous écrire. Environ 1,5 s, en même temps que le
+point apparaît.
+
+Pas de geste pour un message dans le sujet à l'écran : on le lit déjà.
+
+#### 5. Un état qui change
+
+Inchangé dans son principe : un clin, puis l'animation de l'état, sous 5 s. Une seule précision :
+quand un collègue IA passe à « a fini », son rebond (`colleague-boing`) est suivi d'un tour de tête
+vers son nom, comme au §4.
+
+#### 6. L'arrivée et le retour
+
+- **L'arrivée.** Au premier dessin de la barre, après la connexion ou un rechargement, les têtes
+  visibles clignent l'une après l'autre, de haut en bas, à 80 ms d'écart, douze au plus : moins de
+  1,2 s en tout. C'est la vague du site (`.acts li`, `escouade-site`, `public/escouade.css:136-140`),
+  sans le mouvement de la ligne.
+- **Le retour.** Quand l'onglet redevient visible après au moins deux minutes caché
+  (`visibilitychange`), la même vague.
+
+#### 7. Comment c'est fait
+
+- Les gestes d'un seul coup (clin, sursaut, tour de tête) passent par l'API Web Animations, comme
+  `blink` : pas de re-rendu React, pas d'état, pas de classe retirée puis remise. Une petite
+  bibliothèque de gestes à côté de `blink`, dans `colleague-face.tsx` ou un module voisin, chacun
+  vérifiant `prefers-reduced-motion`.
+- Les poses déclenchées par le survol (§1, §2) sont en CSS seul, dans `theme.css`, sous
+  `@media (prefers-reduced-motion: no-preference)` pour leurs transitions ; la pose elle-même suit la
+  règle des poses existantes.
+- Un geste ne s'enchaîne pas sur un geste en cours de la même tête : le second est ignoré.
+
+### Partie 2 · Une vie au repos
+
+#### 8. Le métronome
+
+Un seul minuteur pour toute la barre de gauche, pas un par tête : deux têtes ne bougent jamais
+ensemble, et le coût ne croît pas avec le nombre de lignes.
+
+- Toutes les 4 à 9 secondes (tirage uniforme), il choisit une tête parmi celles qui sont à l'écran
+  (un `IntersectionObserver` sur les lignes), jamais la même deux fois de suite.
+- Il lui fait faire un geste, tiré au sort selon son état :
+
+  | État | Geste | Part |
+  |---|---|---|
+  | repos | un clin | 55 % |
+  | repos | un coup d'œil (les yeux vont d'un côté 600 ms, puis reviennent) | 25 % |
+  | repos | un tour de tête (§3) | 15 % |
+  | repos | un double clin | 5 % |
+  | au travail, réfléchit | 2 s de son animation d'état (`colleague-bob` et `colleague-scan`, ou `colleague-breathe` et `colleague-ponder`), au plus une fois toutes les 20 s par tête | tirée quand le métronome la choisit |
+  | attend une validation | un sautillement (`colleague-hop`, une fois) et un battement du « ! », au plus une fois toutes les 30 s par tête | tirée quand le métronome la choisit |
+  | a fini | un clin | 100 % |
+
+- Le tirage est fait par une fonction pure qui reçoit son générateur de hasard : testable sans
+  écran, et deux onglets ne bougent pas en même temps.
+
+#### 9. Quand le métronome s'arrête
+
+- Sous `prefers-reduced-motion: reduce` : il ne démarre pas.
+- Quand la personne a figé les têtes (§10).
+- Quand l'onglet est caché (`document.hidden`) ou que la barre de gauche est repliée ou fermée (sur
+  téléphone).
+- Après dix minutes sans geste de la personne (pointeur, clavier, toucher) dans la fenêtre : les
+  têtes restent dans leur pose. Il repart au premier geste. Une barre qui bouge pour personne ne sert
+  à rien et consomme.
+
+#### 10. Figer les têtes
+
+Le métronome fait bouger du contenu de lui-même, plus de 5 s, à côté d'autre contenu : WCAG 2.2.2
+(RGAA 13.8) demande un moyen visible de l'arrêter, et `prefers-reduced-motion` n'en tient pas lieu
+(Modern Web Guidance, guide `motion`, « Provide a pause mechanism »).
+
+- Un bouton dans le titre de la section « Conversations » de la barre de gauche, à droite : une
+  icône, avec un nom accessible qui dit ce qu'il fait, « Figer les têtes » ou « Animer les têtes »
+  (`t("Figer les têtes", "Stop the faces moving")`, `t("Animer les têtes", "Let the faces move")`).
+  Son libellé change ; il ne porte donc pas `aria-pressed`. Il s'atteint au clavier.
+- Le choix est enregistré sur le compte : une nouvelle préférence `faceMotion: "lively" | "still"`
+  dans `UserPreferences`, réglable aussi dans Réglages, section Apparence (« Têtes des collègues IA :
+  vivantes, figées »).
+- Figées, les têtes gardent la partie 1 : les réactions durent moins de 5 s et suivent ce qui arrive.
+  La personne qui ne veut aucun mouvement règle « mouvement réduit » dans son système, qui arrête
+  tout. Le texte du réglage le dit.
+- Sous `prefers-reduced-motion: reduce`, le bouton est masqué : il n'aurait rien à figer.
+
+Les mots du bouton et du réglage passent par le skill `openbot-copy` et le glossaire de l'interface
+avant la PR.
+
+#### 11. Les groupes
+
+Les têtes d'une ligne de groupe participent au métronome, chacune pour elle, avec le clin et le coup
+d'œil seulement : à 19 pixels (`ORB_PAIR`, `avatar.tsx:104`), un tour de tête ne se lit pas.
+
+#### 12. Le défaut
+
+Proposé : vivantes. C'est la demande de Yacine, et le bouton est à portée de main. Modern Web
+Guidance conseille plutôt d'envisager un défaut immobile (« Default to static views ») ; la spec 07
+avait retiré le clin sans fin. Félix tranche (question 1).
+
+### 13. Ce qui ne change pas
+
+- Les poses, les marqueurs, les états, le texte alternatif (`colleagueLabel`) : un geste n'est pas
+  annoncé aux lecteurs d'écran, il ne dit rien qu'ils n'aient déjà.
+- La tête de l'en-tête de la conversation ouverte, seule à boucler pendant le travail.
+- Les têtes de la conversation, des listes, du profil, de l'accueil.
+- Dr Éclosion : ses lunettes suivent ses yeux et sa mèche suit son corps, dans les gestes aussi.
+
+### 14. Les documents
+
+- Le guide : la section « La barre de gauche » de `docs/guide/agents.md` (ligne 1363) dit les gestes en une phrase,
+  et le réglage « Têtes des collègues IA » (partie 2), dans le même commit que la fonction.
+- La spec 07 : une ligne dans sa révision du 7 décembre renvoie à cette spec, pour la barre de
+  gauche (partie 2 seulement, si Félix l'accepte).
+- `docs/maquettes/` : une maquette jouable de la barre, sans dépendance externe, avant la partie 2,
+  pour que Félix juge les gestes en mouvement (question 1).
+
+## Autres voies écartées
+
+- **Une vraie rotation en 3D** (`rotateY` avec `perspective` sur la tête). Le SVG ne prend pas la
+  perspective sur ses éléments internes ; sur la tête entière, la rotation emporterait le marqueur,
+  aplatirait la pastille en ovale au bord, et brouillerait une tête de 32 pixels. La parallaxe donne
+  la même lecture pour un coût nul.
+- **WebGL ou une bibliothèque d'animation** (Lottie, Rive). Une dépendance, un poids, et un rendu
+  qui ne prend pas les jetons de teinte ni le thème DSFR. Les têtes sont du SVG et du CSS ; elles le
+  restent.
+- **Un minuteur par tête**, avec un intervalle tiré de sa graine. Plus simple à écrire, mais deux
+  têtes finissent par bouger ensemble, et quarante minuteurs pour quarante lignes.
+- **Des animations CSS infinies avec de longs repos** (un clin à 97 % d'un cycle de 11 s, une durée
+  par tête). Sans JavaScript, mais impossible à arrêter quand la personne est partie, et les têtes se
+  synchronisent à l'ouverture.
+- **Les yeux qui suivent le pointeur partout dans la barre.** Très vivant, mais un écouteur
+  `pointermove` et un calcul de position par tête, à chaque image ; et quarante têtes qui fixent le
+  pointeur mettent mal à l'aise. Le regard vers la ligne survolée (§2) en garde l'idée en CSS seul.
+- **Laisser boucler l'animation d'état dans la barre pendant tout le travail.** Écarté par
+  l'arbitrage du pilotage après la revue de la PR 545 (spec 07, `07-visuels.md:273-274`) : seule la
+  tête de l'en-tête boucle. Plusieurs têtes qui bougent sans fin dans la marge distrairaient de la
+  conversation. Le rappel du §8 en garde l'information, une tête à la fois.
+- **Animer aussi les têtes de la conversation.** Elles sont à côté du texte qu'on lit. Hors de cette
+  spec.
+
+## Risques et mesures
+
+| Risque | Mesure |
+|---|---|
+| La barre distrait pendant que la personne lit ou écrit. | Une seule tête à la fois, au plus toutes les 4 s, des gestes de moins de 1,5 s ; le bouton « Figer les têtes » ; l'arrêt après dix minutes sans geste. La maquette (§14) le fait juger par Félix avant la partie 2. |
+| Un geste se lit comme un état (un collègue IA qui « réfléchit »). | Aucun geste ne lève les yeux ; aucun ne touche au marqueur ; un geste revient toujours à la pose. |
+| Un auditeur RGAA juge le bouton insuffisant. | Le bouton est visible, nommé, au clavier, à côté du contenu qui bouge (critère 13.8). Les réactions de la partie 1 restent sous 5 s et suivent ce qui arrive. |
+| Le coût : batterie, image saccadée sur un poste lent. | Un minuteur, des animations au compositeur (`translate`, `scale`, `rotate`, `opacity`), les lignes hors de l'écran ignorées, l'arrêt onglet caché. Mesure : profil Chrome d'une barre de 40 lignes pendant 2 minutes, aucune tâche longue (plus de 50 ms) due aux têtes. |
+| Les têtes se synchronisent malgré tout (deux onglets, deux écrans). | Le tirage du métronome est propre à l'onglet ; un écart visible n'a pas d'effet sur le sens. |
+| Un clin lu comme un clignotement dangereux (WCAG 2.3.1). | Un clin couvre une très petite surface, une fois : loin des trois éclairs par seconde. Le double clin dure 600 ms. |
+| `:has()` et les lignes qui ne sont pas sœurs (§2). | Vérifié dans la PR de la partie 1 ; sinon, la classe se pose sur l'enveloppe qui l'est. |
+
+## Questions ouvertes
+
+1. **Félix : revient-on sur « au repos, rien ne bouge » pour la barre de gauche ?** Et le défaut :
+   vivantes (proposé, demande de Yacine) ou figées, la personne choisissant d'animer ? La partie 2
+   attend cette réponse ; la maquette (§14) aide à la donner.
+2. Où mettre le bouton « Figer les têtes » : dans le titre de la section « Conversations » (proposé),
+   ou en bas de la barre, à côté du compte ?
+3. Le regard vers la ligne survolée (§2) : charmant ou agité ? À juger sur la maquette ; il se
+   retire sans toucher au reste.
+4. Après dix minutes sans geste de la personne, les têtes pourraient s'assoupir (yeux mi-clos) au lieu
+   de simplement s'arrêter, et se réveiller d'un clin à son retour. Plus vivant, mais un collègue IA
+   « endormi » peut se lire comme indisponible. Proposé : non.
+5. Les têtes des groupes (§11) : incluses (proposé) ou laissées immobiles ?
+
+## Terminé quand
+
+Partie 1 :
+
+- Survoler une ligne de collègue IA, ou l'atteindre au clavier, fait cligner sa tête, qui vous
+  regarde ; les têtes au repos des autres lignes regardent vers elle (si la question 3 le garde).
+- Un message qui arrive dans un sujet qui n'est pas à l'écran fait sursauter la tête de son collègue
+  IA et la tourne vers son nom ; « a fini » fait de même après son rebond.
+- Au premier dessin de la barre et au retour sur l'onglet après deux minutes, une vague de clins
+  parcourt les têtes visibles, en moins de 1,2 s.
+- Sous `prefers-reduced-motion: reduce`, aucun de ces gestes ne se joue : `getAnimations()` sur les
+  têtes de la barre rend une liste vide, et un test du navigateur réel le vérifie.
+- Chaque geste dure moins de 1,5 s et revient à la pose : un test lit la durée de chaque geste de la
+  bibliothèque.
+
+Partie 2 :
+
+- Au repos, une tête visible fait un geste toutes les 4 à 9 s, jamais deux têtes ensemble, jamais la
+  même deux fois de suite : testé sur la fonction pure du métronome.
+- Une tête au travail rappelle son état au plus une fois toutes les 20 s, une tête qui attend au plus
+  une fois toutes les 30 s.
+- Le métronome s'arrête onglet caché, barre fermée, têtes figées, après dix minutes sans geste de la
+  personne, et ne démarre pas sous « mouvement réduit » : un test par cas.
+- Le bouton « Figer les têtes » est visible, s'atteint au clavier, dit ce qu'il fait, et son choix
+  survit à un rechargement et à un autre appareil (préférence du compte, testée côté serveur).
+- Le profil d'une barre de 40 lignes pendant 2 minutes ne montre aucune tâche longue due aux têtes.
+- Le guide le dit (§14).
+
+## Découpage en issues
+
+1. **Têtes vivantes, partie 1 : elles réagissent** (survol et clavier sur toute la ligne, regard vers
+   la ligne survolée, message qui arrive, « a fini », vague d'arrivée et de retour, tour de tête et
+   reflet, bibliothèque de gestes). Palier C, v1. Ne dépend de rien.
+2. **Têtes vivantes : la maquette de la barre** dans `docs/maquettes/`, avec la partie 1 et la vie au
+   repos jouables, et le bouton. Palier C, v1. Pour la question 1.
+3. **Têtes vivantes, partie 2 : une vie au repos** (métronome, rappels du travail et de l'attente,
+   arrêts, bouton et préférence `faceMotion`, groupes). Palier C. Attend : Félix (question 1), et
+   l'issue 2.
