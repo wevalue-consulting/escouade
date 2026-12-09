@@ -4,6 +4,19 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  decideAction,
+  safetyRequirement,
+} from "../../server/src/approvals/policy";
+import {
+  type ApprovalCandidate,
+  type ApprovalContinuation,
+  withApprovalContext,
+} from "../../server/src/approvals/types";
+import { botSeat } from "../../server/src/computer/computer-key";
+import { createComputerGateway } from "../../server/src/computer/gateway";
+import type { ComputerProvider } from "../../server/src/computer/provider";
+import { createInMemorySnapshotStore } from "../../server/src/computer/snapshot-store";
 import { reservePort } from "../../tests/support/reserved-port";
 import { FOCUS_MOVED } from "../src/focused-key";
 
@@ -22,6 +35,12 @@ import { FOCUS_MOVED } from "../src/focused-key";
  * Escouade (#828) : `\n` et `\r` dans la zone « Message » qui a le focus, vérifiés, envoient comme
  * Entrée ; `Control+\n` et `Meta+\n` font partir le raccourci d'envoi de la page ; Ctrl, Cmd ou
  * Alt+Entrée sur le lien qui a le focus l'activent.
+ *
+ * Escouade (#834) : une frappe par ref met le champ tapé au focus, quel que soit l'élément qui l'avait
+ * à l'instantané ; une liste déroulante native se choisit sans le recevoir, sauf avec Entrée. Le
+ * serveur juge donc la touche sans ref qui suit sur le champ tapé, et l'ordinateur la vérifie sur lui.
+ * Revue de la PR 836 : de même pour une zone dans la racine fantôme d'un composant web, où l'élément
+ * actif du document est l'hôte du composant ; la passerelle du serveur y est jouée contre ce processus.
  *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/touche-focus-computer.test.ts
  */
@@ -77,6 +96,7 @@ const discussion = (
   <label>Objet <input id="objet" aria-label="Objet"></label>
   <textarea id="message" aria-label="Message"></textarea>
   <a id="lien" href="#supprime">Supprimer</a>
+  <select id="priorite" aria-label="Priorité"><option>Basse</option><option>Haute</option></select>
   <p id="etat">Rien envoyé</p>
   <script>
     const etat = (texte) => { document.getElementById('etat').textContent = texte; };
@@ -91,6 +111,31 @@ const discussion = (
       etat('Supprimé par le lien ' + tenues(e));
     });
     document.getElementById('${focus}').focus();
+  </script>`;
+
+/**
+ * Escouade (#834, revue de la PR 836) : la zone « Message » d'une messagerie faite de composants
+ * web, dans la racine fantôme ouverte d'un élément personnalisé ; le champ « Rechercher un message »,
+ * hors du composant, a le focus au chargement. Entrée dans la zone envoie, et la page dit ce qui est
+ * parti. L'élément actif du document est l'hôte du composant, jamais la zone.
+ */
+const COMPOSANT = `<title>Discussion</title><h1>Discussion</h1>
+  <input id="recherche" aria-label="Rechercher un message">
+  <x-redaction></x-redaction>
+  <p id="etat">Rien envoyé</p>
+  <script>
+    customElements.define('x-redaction', class extends HTMLElement {
+      connectedCallback() {
+        const racine = this.attachShadow({ mode: 'open' });
+        racine.innerHTML = '<textarea aria-label="Message"></textarea>';
+        racine.querySelector('textarea').addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || e.shiftKey) return;
+          e.preventDefault();
+          document.getElementById('etat').textContent = 'Envoyé par Entrée : ' + e.target.value;
+        });
+      }
+    });
+    document.getElementById('recherche').focus();
   </script>`;
 
 async function call<T = Record<string, unknown>>(
@@ -160,7 +205,9 @@ beforeAll(async () => {
               ? discussion(
                   url.searchParams.get("focus") === "lien" ? "lien" : "message",
                 )
-              : undefined;
+              : url.pathname === "/composant"
+                ? COMPOSANT
+                : undefined;
       return page === undefined
         ? new Response("Not found", { status: 404 })
         : new Response(page, {
@@ -453,5 +500,238 @@ describe.skipIf(!asked)(
         expect(await etat()).toContain(`Supprimé par le lien ${tenue}`);
       },
     );
+  },
+);
+
+/** Les éléments que le dernier instantané marque au focus, par leur nom. */
+async function auFocus(): Promise<string[]> {
+  const { json: snap } = await call<Snapshot>("/snapshot", {});
+  return snap.elements.filter((each) => each.focused).map((each) => each.name);
+}
+
+/** L'élément de ce nom dans l'instantané, ou une erreur. */
+function nomme(snap: Snapshot, name: string): Snapshot["elements"][number] {
+  const found = snap.elements.find((each) => each.name === name);
+  if (!found) throw new Error(`${name} is not listed.`);
+  return found;
+}
+
+describe.skipIf(!asked)(
+  "une frappe par ref, puis une touche sans ref (#834)",
+  () => {
+    test.each(["lien", "message"] as const)(
+      "l'instantané marquait « %s » : une frappe dans « Message » ou « Objet » y met le focus, et l'instantané suivant le dit",
+      async (focus) => {
+        for (const name of ["Message", "Objet"]) {
+          const { snap } = await discussionOuverte(focus);
+          const typed = await call("/type", {
+            ref: nomme(snap, name).ref,
+            snapshotId: snap.snapshotId,
+            text: "Bonjour",
+          });
+          expect(typed.status).toBe(200);
+          expect(await auFocus()).toEqual([name]);
+        }
+      },
+    );
+
+    test.each(["Enter", "\n"])(
+      "l'instantané marquait le lien : après une frappe dans « Message », « %j » vérifiée sur la zone tapée envoie",
+      async (key) => {
+        const { snap } = await discussionOuverte("lien");
+        const message = nomme(snap, "Message");
+        expect(
+          (
+            await call("/type", {
+              ref: message.ref,
+              snapshotId: snap.snapshotId,
+              text: "Bonjour",
+            })
+          ).status,
+        ).toBe(200);
+        const pressed = await call("/key", {
+          key,
+          focused: message.ref,
+          snapshotId: snap.snapshotId,
+        });
+        expect(pressed.status).toBe(200);
+        expect(await etat()).toContain("Envoyé par Entrée");
+      },
+    );
+
+    test("une liste déroulante native se choisit sans prendre le focus : la zone « Message » le garde", async () => {
+      const { snap } = await discussionOuverte("message");
+      const typed = await call("/type", {
+        ref: nomme(snap, "Priorité").ref,
+        snapshotId: snap.snapshotId,
+        text: "Haute",
+      });
+      expect(typed.status).toBe(200);
+      const { json: after } = await call<
+        Snapshot & { elements: Array<{ name: string; value?: string }> }
+      >("/snapshot", {});
+      expect(
+        after.elements.filter((each) => each.focused).map((each) => each.name),
+      ).toEqual(["Message"]);
+      expect(
+        after.elements.find((each) => each.name === "Priorité")?.value,
+      ).toBe("Haute");
+    });
+
+    test("avec Entrée, la liste déroulante reçoit le focus", async () => {
+      const { snap } = await discussionOuverte("message");
+      const typed = await call("/type", {
+        ref: nomme(snap, "Priorité").ref,
+        snapshotId: snap.snapshotId,
+        text: "Haute",
+        submit: true,
+      });
+      expect(typed.status).toBe(200);
+      expect(await auFocus()).toEqual(["Priorité"]);
+      expect(await etat()).toContain("Rien envoyé");
+    });
+  },
+);
+
+/** La page du composant web ouverte à neuf, et son instantané pris par l'ordinateur. */
+async function composantOuvert(): Promise<Snapshot> {
+  expect((await call("/navigate", { url: `${origin}/composant` })).status).toBe(
+    200,
+  );
+  const { status, json: snap } = await call<Snapshot>("/snapshot", {});
+  expect(status).toBe(200);
+  return snap;
+}
+
+/** L'appel du modèle, tel que la porte le reçoit par la continuation. */
+function continuation(
+  toolName: string,
+  args: Record<string, unknown>,
+): ApprovalContinuation {
+  return {
+    runId: "run-834",
+    threadId: "thread-834",
+    toolCallId: `call-${toolName}`,
+    toolName,
+    args,
+    messages: [],
+    state: {},
+    context: [],
+    forwardedProps: {},
+  };
+}
+
+describe.skipIf(!asked)(
+  "une zone de message dans un composant web (#834, revue de la PR 836)",
+  () => {
+    test("tapée par sa ref, elle a le focus : Entrée vérifiée sur elle envoie", async () => {
+      const snap = await composantOuvert();
+      expect(nomme(snap, "Rechercher un message").focused).toBe(true);
+      const message = nomme(snap, "Message");
+      expect(
+        (
+          await call("/type", {
+            ref: message.ref,
+            snapshotId: snap.snapshotId,
+            text: "Bonjour",
+          })
+        ).status,
+      ).toBe(200);
+      const pressed = await call("/key", {
+        key: "Enter",
+        focused: message.ref,
+        snapshotId: snap.snapshotId,
+      });
+      expect(pressed.status).toBe(200);
+      expect(await etat()).toContain("Envoyé par Entrée : Bonjour");
+    });
+
+    test("le focus parti sur la recherche : la touche vérifiée sur la zone est refusée, et rien n'est envoyé", async () => {
+      const snap = await composantOuvert();
+      const message = nomme(snap, "Message");
+      for (const ref of [message.ref, nomme(snap, "Rechercher un message").ref])
+        expect(
+          (
+            await call("/type", {
+              ref,
+              snapshotId: snap.snapshotId,
+              text: "Bonjour",
+            })
+          ).status,
+        ).toBe(200);
+      const refused = await call<{ error?: string; stale?: boolean }>("/key", {
+        key: "Enter",
+        focused: message.ref,
+        snapshotId: snap.snapshotId,
+      });
+      expect(refused.status).toBe(409);
+      expect(refused.json).toEqual({ error: FOCUS_MOVED, stale: true });
+      expect(await etat()).toContain("Rien envoyé");
+    });
+
+    test("par la passerelle du serveur : la frappe par ref, puis Entrée sans ref, ouvre la carte d'un envoi qui nomme la zone, et la touche autorisée part", async () => {
+      await composantOuvert();
+      const provider: ComputerProvider = {
+        name: "this-test",
+        isolation: "per-person",
+        locate: async () => base,
+        status: async (seat) => ({ botId: seat.botId, state: "ready" }),
+        stop: async () => ({ wasRunning: true }),
+        reset: async () => ({ cleared: true }),
+        list: async () => [],
+      };
+      // La porte note la carte et la laisse passer, comme la personne qui autorise.
+      const asked: ApprovalCandidate[] = [];
+      const gateway = createComputerGateway({
+        provider,
+        auditStore: { insert: async () => {} },
+        policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+        approvalGate: async (candidate) => {
+          asked.push(candidate);
+          return undefined;
+        },
+        snapshots: createInMemorySnapshotStore(),
+        token: TOKEN,
+      });
+      const seat = botSeat(BOT);
+      const actor = { id: "personne-834" };
+      const snap = await gateway.snapshot(seat);
+      const message = snap.elements.find((each) => each.name === "Message");
+      if (!message) throw new Error("Message is not listed.");
+
+      const typed = {
+        ref: message.ref,
+        snapshotId: snap.snapshotId,
+        text: "Bonjour",
+      };
+      await withApprovalContext(continuation("computer_type", typed), () =>
+        gateway.type(seat, actor, typed),
+      );
+      await withApprovalContext(
+        continuation("computer_key", { key: "Enter" }),
+        () => gateway.key(seat, actor, { key: "Enter" }),
+      );
+
+      const touche = asked.findLast((each) => each.toolRef === "computer_key");
+      if (!touche) throw new Error("The gate saw no key.");
+      expect(
+        (touche.target as { element?: { name?: string } } | undefined)?.element
+          ?.name,
+      ).toBe("Message");
+      expect(safetyRequirement(touche)?.id).toBe("sending");
+      expect(
+        await decideAction({
+          candidate: touche,
+          team: [],
+          personal: [],
+          conversation: [],
+          customRulesEnabled: true,
+          autoReview: false,
+          askBeforeChanges: false,
+          actionKinds: {},
+        }),
+      ).toMatchObject({ behaviour: "ask", kind: "sending" });
+      expect(await etat()).toContain("Envoyé par Entrée : Bonjour");
+    });
   },
 );

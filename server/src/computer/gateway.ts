@@ -770,6 +770,9 @@ export function createComputerGateway(
      * que le dernier instantané gardé dit l'avoir (`focused`, relevé par l'ordinateur), quand il y en
      * a un : la touche cite alors cet élément comme une ref, et se juge plus bas sur lui. Un
      * ordinateur d'avant #815 ne le relève pas, et la touche reste jugée sans élément, comme avant.
+     *
+     * Escouade (#834) : après une frappe par ref, le champ tapé, que la passerelle note elle-même
+     * (plus bas, après `run`), quel que soit l'ordinateur.
      */
     const focusedRef =
       !ref && toolName === "computer_key" && intent === "activate"
@@ -1214,6 +1217,34 @@ export function createComputerGateway(
       });
       throw error;
     }
+    /*
+     * Escouade (#834, relevé par la revue de la PR 833) : après une frappe par ref, le champ tapé a le
+     * focus. L'ordinateur le remplit par `fill`, qui le met au focus (vérifié dans Chrome, pour une
+     * zone de texte, un champ et un élément éditable) ; avec `submit`, Entrée y est pressée de même.
+     * L'instantané gardé le note (`moveFocus`) avant que le collègue IA lise la réponse : une touche
+     * sans ref qui suit se juge sur ce champ (`focusedIn`, plus haut), et non sur l'élément que
+     * l'instantané marquait avant la frappe. Entrée dans la zone « Message » qu'il vient de remplir
+     * ouvre ainsi la carte d'un envoi, et l'ordinateur vérifie que la zone a toujours le focus.
+     * Entrée dans un champ qui n'envoie pas (« Objet ») reste une touche ordinaire, sans carte.
+     *
+     * Une liste déroulante native (`options`) se choisit sans recevoir le focus (`selectOption`,
+     * vérifié dans Chrome) : le focus reste où il était, et l'instantané aussi, sauf avec `submit`,
+     * dont la touche la met au focus. Seulement une frappe qui a eu lieu : refusée, en attente de la
+     * personne ou en échec, elle n'a rien déplacé de sûr. Un clic n'est pas noté : un bouton de mise
+     * en forme (« Gras ») garde souvent le focus dans la zone de texte ; ni une touche par ref, que Tab
+     * déplace aussitôt.
+     */
+    if (
+      toolName === "computer_type" &&
+      element &&
+      stored &&
+      (!element.options || subject.submit)
+    )
+      await snapshots.moveFocus(seatText(seat), {
+        snapshotId: stored.snapshotId,
+        ...(stored.session ? { session: stored.session } : {}),
+        ref: element.ref,
+      });
     return withElement(result);
   }
 
@@ -2040,6 +2071,9 @@ type FocusCitation = { ref: string; snapshotId: number };
  * d'avant #815 ne le relève pas, un instantané où le focus est hors des éléments listés (la page
  * elle-même, un texte) n'en marque aucun, et deux éléments marqués ne disent pas lequel la touche
  * presserait.
+ *
+ * Escouade (#834) : ou le champ que le collègue IA vient de remplir par sa ref, que la passerelle a
+ * noté dans l'instantané gardé à la place de la marque relevée (`moveFocus`, dans `govern`).
  */
 function focusedIn(stored: StoredSnapshot | undefined): string | undefined {
   if (!stored) return undefined;
