@@ -43,7 +43,7 @@ Ce qui existe ne le permet pas :
   recherche sur le web, et sa proposition de départ ne demande aucun outil
   (`examples/service-public/agents.yaml:145-168`) ;
 - data.gouv.fr n'apparaît que comme une adresse d'exemple que l'ordinateur des collègues IA peut
-  ouvrir (`docs/guide/administrateurs.md:3625`), c'est-à-dire de la navigation dans des pages, pas une
+  ouvrir (`docs/guide/administrateurs.md:3639`), c'est-à-dire de la navigation dans des pages, pas une
   lecture des données ;
 - la spec 25 (Légifrance, en revue) ne met data.gouv.fr qu'en cinquième et dernière des « sources
   suivantes », « quand un cas d'usage la demande » (spec 25, §8, l. 625).
@@ -67,8 +67,8 @@ Objectifs :
   lien (§4), comme la Licence Ouverte le demande.
 - Rien ne sort tant que l'exploitant n'a pas ouvert la source, d'un seul interrupteur, pour tout le
   catalogue à la fois (§6). Ouvert dans le profil souverain et sur la première instance.
-- Un accès possible dès cette semaine, sans code, par le serveur MCP officiel de data.gouv.fr
-  (§7), le temps que l'application soit livrée.
+- Un accès possible en quelques jours, par une entrée revue au catalogue pour le serveur MCP
+  officiel de data.gouv.fr (§7), le temps que l'application soit livrée.
 
 Non-objectifs :
 
@@ -108,7 +108,7 @@ Non-objectifs :
 - Tout résultat d'application passe par `vendorAnswer` (`server/src/plugins/tools.ts:79-97`), qui le
   marque comme contenu extérieur (`markUntrusted`, `server/src/untrusted-content.ts:63-68`, balise
   `<untrusted_data source=…>`).
-- Un résultat est coupé à 20 000 caractères (`MAX_RESULT_CHARS`, `server/src/plugins/mcp.ts:32`).
+- Un résultat est coupé à 20 000 caractères (`MAX_RESULT_CHARS`, `server/src/plugins/mcp.ts:41`).
 
 ### La sortie réseau et le registre
 
@@ -171,9 +171,10 @@ Non-objectifs :
   (`/api/1/datasets/licenses/`). La Licence Ouverte demande de mentionner au moins le producteur et la
   date de la dernière mise à jour, un lien suffisant, sans laisser croire à un aval officiel.
 - **Le serveur MCP officiel** : `github.com/datagouv/datagouv-mcp`, sous licence MIT, en Python,
-  sans release publiée ; une instance hébergée par l'équipe de data.gouv.fr à
-  `https://mcp.data.gouv.fr/mcp`, sans authentification, en Streamable HTTP seulement, dite
-  « expérimentale » dans son annonce du 25 février 2026. Dix outils en lecture : `search_datasets`,
+  publié en versions depuis la v1.0.0 du 4 septembre 2026 (v1.0.3 le 16 novembre 2026) ; une instance
+  hébergée par l'équipe de data.gouv.fr à `https://mcp.data.gouv.fr/mcp`, sans authentification, en
+  Streamable HTTP seulement. Son annonce du 25 février 2026, antérieure à la v1.0, le disait
+  « expérimental ». Dix outils en lecture : `search_datasets`,
   `search_organizations`, `get_dataset_info`, `list_dataset_resources`, `get_resource_info`,
   `query_resource_data`, `search_dataservices`, `get_dataservice_info`,
   `get_dataservice_openapi_spec`, `get_metrics`. Il s'auto-héberge (`docker compose up -d`) ; il
@@ -215,8 +216,9 @@ Une application intégrée en lecture seule, sur le modèle de SearXNG et de la 
 Quatre outils :
 
 - `search_datasets` : `query` (obligatoire), `organization`, `tag`, `format`, `geozone`,
-  `public_service_only` (vrai par défaut : les producteurs badgés « service public » d'abord ; le
-  collègue IA le met à faux pour chercher dans tout le catalogue, qui reste lisible en entier),
+  `public_producers_only` (vrai par défaut : les producteurs badgés « service public »
+  (`public-service`) ou « collectivité territoriale » (`local-authority`) d'abord ; le collègue IA le
+  met à faux pour chercher dans tout le catalogue, qui reste lisible en entier),
   `sort` (pertinence, `last_update`, `reuses`), `page`. Rend au plus 10 jeux par page, chacun avec son
   identifiant, son titre, son producteur, sa licence, sa dernière mise à jour, le nombre et les
   formats de ses ressources, et son lien. Le total trouvé est dit.
@@ -242,10 +244,12 @@ Quatre outils :
   de l'API tabulaire (`/profile/`). Le collègue IA s'en sert avant de filtrer.
 - `count_table` : compter ou sommer par groupe (`group_by`, `count`, `sum`, `avg`, `min`, `max`).
   Quand data.gouv.fr a activé les agrégations sur la ressource, l'outil les lui demande. Sinon, le
-  serveur d'Escouade lit les pages lui-même et calcule, jusqu'à 10 000 lignes (200 pages, sous les
-  bornes du §1) ; au-delà, il le dit et propose un filtre. Question 5.
+  serveur d'Escouade lit les pages lui-même et calcule, jusqu'à 10 000 lignes (200 pages) ; au-delà,
+  il le dit et propose un filtre. Ce calcul a son propre débit, 2 appels par seconde, pris sur les 10
+  de l'instance : il dure jusqu'à 100 s, le dit au collègue IA dès le départ, et ne prive pas les
+  autres appels. Question 5.
 - Une ressource que l'API tabulaire ne couvre pas (trop grande, PDF, JSON, ZIP) : l'outil le dit et
-  donne le lien. La lecture de ces fichiers est la partie 3 (« Découpage en issues »).
+  donne le lien. La lecture de ces fichiers est l'issue 4 (« Découpage en issues »).
 
 ### 4. Citer une donnée
 
@@ -257,9 +261,13 @@ réponse :
 
 - Le titre, le producteur, la licence et la date viennent de la fiche, jamais du modèle. La date est
   celle de la dernière mise à jour de la ressource lue, ou du jeu quand aucune ressource n'est lue.
-- La mention à l'écran suit la spec 25 (§3, « Lu à la source ») : elle est posée par l'application
-  à côté de la réponse qui a lu la donnée, pas par le modèle. Si la spec 29 est livrée avant la 25,
-  elle pose ce mécanisme et la 25 le reprend.
+- La mention à l'écran suit la spec 25 (§3, « Lu à la source ») : elle se pose lien par lien, par
+  le serveur et pas par le modèle, en comparant les liens de la réponse à ceux que l'application a
+  rendus dans la partie structurée de ses résultats. Chaque outil de cette spec rend donc, à côté du
+  texte, une partie structurée : pour chaque jeu, ressource ou API lue, son lien, son titre, son
+  producteur, sa licence et sa date. Un lien de la réponse vers data.gouv.fr qui n'y figure pas ne
+  porte aucune mention, comme un lien vers un autre site. Si la spec 29 est livrée avant la 25, elle
+  pose ce mécanisme et la 25 le reprend.
 - Une compétence `cite-open-data` dit au collègue IA de citer chaque chiffre, de ne jamais donner un
   chiffre de mémoire quand une donnée publique existe, et de dire la date de la donnée quand elle a
   plus d'un an.
@@ -270,17 +278,20 @@ réponse :
 
 - `call_open_api` : `api` (l'identifiant de l'API dans le catalogue), `path`, `query` (paramètres
   de requête). GET seulement, sans corps ni en-tête fournis par le modèle.
-- L'API doit être `open` dans le catalogue, et son producteur badgé « service public » (question 4).
-  L'adresse appelée est sa `base_api_url`, relue dans le catalogue au moment de l'appel ; le `path`
-  ne peut pas en sortir (pas de `..`, pas d'hôte, pas de schéma). L'hôte doit être public : les règles
-  de `customUrlRefusal` valent (pas d'adresse privée, pas celle des identifiants du cloud).
+- L'API doit être `open` dans le catalogue, et son producteur badgé « service public » ou
+  « collectivité territoriale » (question 4). L'adresse appelée est sa `base_api_url`, relue dans le
+  catalogue au moment de l'appel ; le `path` ne peut pas en sortir (pas de `..`, pas d'hôte, pas de
+  schéma). L'hôte doit être public : les règles de `customUrlRefusal` valent, et plus qu'elles, qui ne
+  lisent que le nom (`catalogue.ts:1862` et suivantes). Le nom est résolu au moment de l'appel, une
+  adresse privée, de bouclage ou celle des identifiants du cloud est refusée, et la connexion se fait
+  à l'adresse vérifiée, pour qu'un nom public qui pointe vers le réseau interne ne passe pas.
 - Les bornes du §1 valent, et la limite publiée de chaque API (`rate_limiting`) est respectée quand
   elle se lit.
 - Le résultat (JSON le plus souvent) est rendu tel quel, coupé à 20 000 caractères, avec sa
   référence : l'API, son producteur, l'adresse appelée et l'heure.
 - `get_api_doc` : la documentation OpenAPI de l'API, résumée (chemins, paramètres), pour que le
   collègue IA sache quoi appeler.
-- Les API à clé gratuite (Sirene de l'INSEE, Météo-France) attendent la partie 4 : une clé par API,
+- Les API à clé gratuite (Sirene de l'INSEE, Météo-France) attendent l'issue 5 : une clé par API,
   posée par l'exploitant dans la configuration, jamais dans la conversation.
 
 ### 6. Ouvrir, accorder, voir
@@ -304,24 +315,36 @@ réponse :
   data.gouv.fr ; les producteurs des API ouvertes pour la partie 2), la variable et son défaut. La
   même ligne ira dans la matrice des flux (#551).
 
-### 7. Dès maintenant, sans code : le serveur MCP officiel
+### 7. Dès maintenant : une entrée revue pour le serveur MCP officiel
 
-En attendant l'application, l'administrateur de la première instance peut ajouter le serveur MCP
-hébergé par data.gouv.fr, `https://mcp.data.gouv.fr/mcp`, comme serveur MCP public
-(`rssi.md:46`), et accorder ses outils en lecture à Veille et à Documentation.
+Ajouter le serveur hébergé `https://mcp.data.gouv.fr/mcp` à la main, par son adresse, ne suffit pas.
+Un serveur ajouté ainsi n'a pas d'entrée revue au catalogue : chacun de ses outils compte comme une
+écriture (`classifyTool`, `catalogue.ts:1616` et suivantes, « pas d'entrée, écriture »), et ce qu'il
+annonce de lui-même (`readOnlyHint`) n'est pas cru (`server/src/plugins/mcp.ts:450-478`). Sous la
+Vigilance renforcée du profil souverain, chaque recherche demanderait une validation à la personne,
+et aucune proposition de départ du paquet ne pourrait nommer ces outils.
 
-- Ce que ça donne : la recherche dans tout le catalogue, les fiches, l'interrogation des tableaux
-  (`query_resource_data`), la recherche d'API. Les résultats passent par le chemin de toute
-  application : marqués comme contenu extérieur, coupés, inscrits au registre.
-- Ce que ça ne donne pas : la référence du §4 et la mention « Lu à la source », l'appel des API,
-  les bornes du §1, un défaut fermé tenu par un test.
-- Ce qui sort : les mots de recherche et les identifiants, vers le serveur de l'équipe de
-  data.gouv.fr, qui appelle lui-même l'API. C'est le même destinataire que l'application, par un
-  intermédiaire dit « expérimental ». La spec 25 écarte un serveur MCP public « tenu par un tiers » :
-  celui-ci est tenu par l'opérateur de la donnée lui-même.
-- À vérifier sur l'instance : que le serveur d'Escouade y joint l'extérieur en https, et que
-  l'écran d'ajout accepte cette adresse.
-- Il se retire quand l'application est livrée : un seul chemin vers les mêmes données.
+D'où une petite issue de code, avant l'application : une entrée du catalogue pour ce serveur, sur le
+modèle des recherches web à hôte fixe (Parallel, Exa : `catalogue.ts:669-700` et suivantes) :
+
+- `key: "datagouv-mcp"`, `host: "https://mcp.data.gouv.fr"`, `path: "/mcp"`, `auth: none`,
+  `writeTools` vide, et ses dix outils nommés dans `readTools` après relecture de leur code à la
+  v1.0.3 ;
+- offerte seulement si `datagouv-mcp` figure dans `OPENBOT_PUBLIC_SOURCES`, nommée dans
+  `catalogueOffered`, fermée sans la variable, un test pour chaque ;
+- sa ligne au guide du RSSI : les mots de recherche et les identifiants partent vers le serveur de
+  l'équipe de data.gouv.fr, qui appelle lui-même l'API. La spec 25 écarte un serveur MCP public
+  « tenu par un tiers » (l. 663-664) : celui-ci est tenu par l'opérateur de la donnée.
+
+Ce que ça donne : la recherche dans tout le catalogue, les fiches, l'interrogation des tableaux
+(`query_resource_data`), la recherche d'API, en lecture, sans carte de validation, par le chemin de
+toute application (marque du contenu extérieur, coupe, registre). Ce que ça ne donne pas : la partie
+structurée et la mention du §4, l'appel des API (§5), nos bornes (§1).
+
+À vérifier sur l'instance : que le serveur d'Escouade y joint l'extérieur en https.
+
+L'issue 1 dira, mesures à l'appui sur l'instance, si l'application du §1 remplace cette entrée ou
+s'ajoute à elle pour ce qui lui manque (question 8).
 
 ## Autres voies écartées
 
@@ -331,11 +354,12 @@ hébergé par data.gouv.fr, `https://mcp.data.gouv.fr/mcp`, comme serveur MCP pu
   centaines de gigaoctets, des mises à jour quotidiennes : hors de portée d'une instance. Une copie
   de quelques jeux de référence (communes, établissements) reste possible plus tard, sur le modèle de
   la copie locale de Légifrance (spec 25, §7), si un client ferme toute sortie.
-- **Le serveur MCP officiel comme voie du produit**, hébergé ou auto-hébergé. Il dit lui-même être
-  expérimental, n'a pas de release, et sa forme n'est pas la nôtre : pas de référence à citer, pas
-  d'appel des API, pas de bornes, un service Python de plus à faire tourner et suivre dans chaque
-  déploiement. Gardé comme solution d'attente (§7), et comme modèle : ses outils ont guidé ceux des
-  §2 et §3.
+- **Le serveur MCP officiel comme seule voie du produit.** Il est publié en versions depuis
+  septembre 2026 et tenu par l'équipe de data.gouv.fr ; c'est la voie la plus rapide, et le §7 la
+  prend. Il ne suffit pas seul : il ne rend pas la partie structurée qui pose la mention du §4,
+  n'appelle pas les API, n'a pas nos bornes ; hébergé, il ajoute un intermédiaire, et auto-hébergé,
+  un service Python de plus à faire tourner et suivre dans chaque déploiement. Ses outils ont guidé
+  ceux des §2 et §3. Question 8.
 - **La navigation de l'ordinateur sur data.gouv.fr.** Possible aujourd'hui, lente, et le collègue
   IA lit des pages, pas des données : pas de filtre, pas de total, pas de référence sûre.
 - **Télécharger la ressource entière et la donner au modèle.** Un CSV de 100 Mo ne tient pas dans
@@ -343,15 +367,15 @@ hébergé par data.gouv.fr, `https://mcp.data.gouv.fr/mcp`, comme serveur MCP pu
 - **Toutes les API `open`, quel que soit leur producteur.** Le catalogue accepte des API publiées
   par d'autres comptes que les services publics. Appeler n'importe laquelle, c'est laisser le
   contenu d'une fiche choisir où partent les requêtes. Limité aux producteurs badgés « service
-  public » (question 4).
+  public » ou « collectivité territoriale » (question 4).
 
 ## Risques et mesures
 
 | Risque | Mesure |
 |---|---|
-| Une fiche ou une cellule contient des consignes pour le modèle (injection). | Tout résultat est marqué comme contenu extérieur (`markUntrusted`) ; l'application ne fait que lire ; toute écriture ailleurs passe par une carte de validation ; `public_service_only` vrai par défaut dans la recherche. |
+| Une fiche ou une cellule contient des consignes pour le modèle (injection). | Tout résultat est marqué comme contenu extérieur (`markUntrusted`) ; l'application ne fait que lire ; toute écriture ailleurs passe par une carte de validation ; `public_producers_only` vrai par défaut dans la recherche. |
 | Les mots de recherche révèlent un dossier (un nom, une adresse). | La ligne du guide du RSSI le dit ; la compétence demande de chercher des catégories, pas des personnes ; l'exploitant peut ne pas ouvrir la source ; le registre ne garde pas les mots. |
-| Une API du catalogue pointe vers un hôte hostile. | Seules les API `open` de producteurs « service public », hôte public, https, GET, `path` borné, aucune redirection vers un autre hôte. |
+| Une API du catalogue pointe vers un hôte hostile. | Seules les API `open` de producteurs « service public » ou « collectivité territoriale », nom résolu et adresse publique vérifiée, https, GET, `path` borné, aucune redirection vers un autre hôte. |
 | data.gouv.fr limite ou refuse nos appels. | 10 appels par seconde au plus pour l'instance, délai de 15 s, 429 dit au modèle sans réessai. |
 | L'API tabulaire, en bêta, change. | Un test d'intégration sur `demo.data.gouv.fr`, hors de la CI ordinaire, et des réponses enregistrées dans les tests unitaires. |
 | Un chiffre ancien cité comme actuel. | La date de dernière mise à jour est dans chaque référence ; la compétence demande de dire l'âge d'une donnée de plus d'un an. |
@@ -362,19 +386,26 @@ hébergé par data.gouv.fr, `https://mcp.data.gouv.fr/mcp`, comme serveur MCP pu
 
 1. **Félix : la tête du Project ?** Yacine la demande. L'exception du `CLAUDE.md` veut ta
    confirmation. Proposé : les issues 0 et 1 en tête, les suivantes à leur palier.
-2. **Félix : le défaut.** Proposé : fermé dans le code (règle du fork), ouvert dans le profil
-   souverain et sur la première instance. Ou ouvert dans le code, les hôtes étant ceux de l'État ?
+2. **Félix : le défaut.** Proposé : fermé dans le code, ouvert dans le profil souverain et sur la
+   première instance. L'ouvrir dans le code, même vers les hôtes de l'État, contredirait la règle du
+   fork (« rien ne doit sortir du déploiement sans autorisation explicite ») et la spec 08 : il
+   faudrait changer la règle elle-même, ce que la spec ne propose pas.
 3. **Le paquet peut-il accorder une source publique en lecture ?** Proposé : oui, pour une source
    sans clé et sans outil d'écriture, ouverte par l'exploitant ; une exception écrite à la règle de
    la spec 05, avec son test.
-4. **Quelles API appeler ?** Proposé : `open` et producteur badgé « service public ». Ou toutes les
+4. **Quelles API appeler ?** Proposé : `open` et producteur badgé « service public » ou
+   « collectivité territoriale ». Ou toutes les
    `open` ? Ou une liste tenue dans le code (une douzaine d'API utiles) ?
 5. **Les comptes et sommes** quand data.gouv.fr n'a pas activé les agrégations : calculés par
    Escouade jusqu'à 10 000 lignes (proposé), ou refusés ?
 6. **L'ordre avec la spec 25.** La variable `OPENBOT_PUBLIC_SOURCES` et la mention « Lu à la
    source » sont communes. Proposé : la première livrée les pose.
 7. **Les clés gratuites** (Sirene, Météo-France) : une variable par API, ou une liste
-   `DONNEES_OUVERTES_CLES` ? À trancher dans l'issue de la partie 4.
+   `DONNEES_OUVERTES_CLES` ? À trancher dans l'issue 5.
+8. **L'application, ou l'entrée du §7 complétée ?** Une fois l'entrée du §7 en service, l'issue 1
+   mesure ce qui manque (la mention, les bornes, la qualité des réponses) et choisit : l'application
+   entière du §1, ou une application réduite à la partie structurée et aux appels d'API, à côté du
+   serveur MCP officiel. Proposé : l'application entière, pour ne pas dépendre d'un intermédiaire.
 
 ## Terminé quand
 
@@ -386,7 +417,7 @@ hébergé par data.gouv.fr, `https://mcp.data.gouv.fr/mcp`, comme serveur MCP pu
 - Chaque résultat porte sa référence (titre, producteur, licence, date, lien), tirée de la fiche ;
   un test compare la référence à la fiche enregistrée.
 - Aucun appel ne part vers un autre hôte que ceux écrits dans le code (partie 1) ou qu'une API
-  `open` de producteur « service public » (partie 2) : un test par refus (hôte privé, redirection,
+  `open` de producteur public (partie 2) : un test par refus (hôte privé, redirection,
   `path` qui sort, API restreinte).
 - Les bornes tiennent : 10 jeux ou 50 lignes par page, 2 Mo lus, 15 s, 10 appels par seconde.
 - Le registre inscrit chaque appel sans les mots de recherche.
@@ -397,12 +428,13 @@ hébergé par data.gouv.fr, `https://mcp.data.gouv.fr/mcp`, comme serveur MCP pu
 
 Dans l'ordre de valeur, la première d'abord :
 
-0. **Brancher le serveur MCP officiel de data.gouv.fr sur la première instance** (§7) : sans code,
-   dans le dépôt de l'instance ; le guide des administrateurs dit comment, en attendant
-   l'application. Palier B, v1. Attend : un administrateur de l'instance.
+0. **Une entrée revue au catalogue pour le serveur MCP officiel de data.gouv.fr** (§7) : l'entrée,
+   ses dix outils en lecture, `OPENBOT_PUBLIC_SOURCES`, les tests du défaut fermé, la ligne du guide du
+   RSSI ; puis son ouverture sur la première instance. Zone sensible (nouvel appel vers l'extérieur).
+   Palier B, v1.
 1. **Données ouvertes, partie 1 : le catalogue et les tableaux** (§1 à §4, §6) : l'application,
    `OPENBOT_PUBLIC_SOURCES`, les outils de recherche, de fiche et de tableau, la référence, le
-   registre, les guides. Zone sensible (sortie réseau). Palier B, v1.
+   registre, les guides. Zone sensible (sortie réseau). Palier B, v1. Tranche d'abord la question 8.
 2. **Données ouvertes : la compétence et le paquet** : `cite-open-data`, les consignes de Veille et
    de Documentation, et l'accord du paquet si la question 3 le permet. Palier B, v1. Après l'issue 1.
 3. **Données ouvertes, partie 2 : appeler les API ouvertes de l'État** (§5). Zone sensible. Palier
@@ -411,7 +443,8 @@ Dans l'ordre de valeur, la première d'abord :
    comme une pièce jointe, avec les mêmes bornes. Palier C.
 5. **Données ouvertes : les API à clé gratuite** (Sirene de l'INSEE, Météo-France), clé de
    l'exploitant. Palier C. Attend : la question 7, et la clé (geste de l'exploitant).
-6. **Retirer le serveur MCP officiel de l'instance** quand l'issue 1 est déployée. Palier C.
+6. **Retirer l'entrée du serveur MCP officiel**, si la question 8 choisit l'application entière,
+   quand l'issue 1 est déployée. Palier C.
 
 ## Sources consultées
 
