@@ -103,6 +103,9 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.handoff_delivered": "Hand work to another Bot",
   "agent.handoff_failed": "Hand work to another Bot",
   "agent.handoff_retried": "Hand work to another Bot",
+  // Escouade (#152) : une consultation lancée, rendue ou non.
+  "agent.consulted": "Consult another Bot",
+  "agent.consultation_failed": "Consult another Bot",
   "agent.escalated": "Pass work to a person",
   "agent.escalation_failed": "Pass work to a person",
   "agent.escalation_refused": "Pass work to a person",

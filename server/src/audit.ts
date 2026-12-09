@@ -798,6 +798,20 @@ export const auditEventTypes = [
   "agent.handoff_failed",
   "agent.handoff_retried",
   /*
+   * Escouade (#152, spec 01 §5) : une consultation lancée par un collègue IA (`run_subagent` avec
+   * `colleague`), écrite quand elle finit, dans la chaîne de la demande, sur la personne et avec
+   * l'initiateur du tour qui consulte. Les lectures du spécialiste ont leurs propres lignes
+   * (`mcp.call_succeeded`, initiateur `consultation`) ; celle-ci dit la consultation elle-même.
+   * `agent.consulted` : le spécialiste a rendu sa réponse. `agent.consultation_failed` : il ne l'a pas
+   * rendue, et `payload.reason` dit pourquoi (`timeout`, `quota`, `error`, `approval_needed` avec
+   * `tool`, `stopped`). Cible `agent` (le spécialiste) ; `payload` : `bot` et `from` (le collègue qui
+   * consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de la tâche et de la forme
+   * de réponse), `durationMs`, `steps`. Ni la tâche, ni la réponse, ni un message d'erreur. Une
+   * consultation refusée avant de partir n'écrit pas de ligne (spec 01, question ouverte 5).
+   */
+  "agent.consulted",
+  "agent.consultation_failed",
+  /*
    * A Bot asking a person instead.
    *
    * The counterpart to the rows above, and the one that says a chain stopped on purpose. Without it

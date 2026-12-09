@@ -25,7 +25,10 @@
  *  - les textes de chaque refus un par un : `equipe.test.ts` les relit dans la spec, et un mutant
  *    par texte n'apprendrait rien de plus que les deux qui sont ici ;
  *  - (#150) le texte de la demande retirée, passé tel quel à `withdrawPending` par `index.ts` : la
- *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté.
+ *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté ;
+ *  - (#152) le registre passé par `index.ts` à la consultation (`registre: auditSink(…)`) : la
+ *    suite d'intégration en est le miroir. Les consignes du spécialiste et la description de l'outil
+ *    mot par mot : `equipe.test.ts` les relit dans la spec ; le choix de chacune est muté ici.
  *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
@@ -97,7 +100,8 @@ type Mutant = {
     | "lancement"
     | "délai"
     | "retour"
-    | "carte";
+    | "carte"
+    | "registre";
   file: string;
   from: string;
   to: string;
@@ -1116,6 +1120,104 @@ const MUTANTS: Mutant[] = [
     from: "<NomDuConsultantContext.Provider value={botProfile?.name}>",
     to: "<NomDuConsultantContext.Provider value={undefined}>",
     suites: [CARTE_CONVERSATION],
+  },
+  // Escouade (#152) : ce que lisent le spécialiste et le collègue qui consulte.
+  {
+    name: "le spécialiste consulté lit le cadrage d'un sous-agent",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "content: collegue\n                      ? messageDeConsultation({",
+    to: "content: false\n                      ? messageDeConsultation({",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "le spécialiste consulté n'hérite plus du contenu tiers",
+    group: "lancement",
+    file: EQUIPE,
+    from: "    ...(message.herite ? [OUTSIDE_CONTENT_INHERITED] : []),",
+    to: "",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
+    name: "le collègue qui consulte garde la description du sous-agent",
+    group: "lancement",
+    file: COPILOT,
+    from: "[...offered, ...avecLaDescriptionPourConsulter(passing, equipe)]",
+    to: "[...offered, ...passing]",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "un collègue qui ne consulte personne reçoit la description pour consulter",
+    group: "lancement",
+    file: EQUIPE,
+    from: "  if (equipe === null) return [...tools];\n",
+    to: "",
+    suites: [EQUIPE_TESTS],
+  },
+  // Escouade (#152) : la ligne du registre de chaque consultation lancée (spec 01, §5).
+  {
+    name: "une consultation rendue n'écrit rien au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: "            await inscrire();\n",
+    to: "",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "une consultation arrêtée avec le tour qui consulte n'écrit rien au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: 'await inscrire({ reason: "stopped" });',
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un échec au registre dit toujours « error »",
+    group: "registre",
+    file: SUBAGENT,
+    from: "await inscrire({ reason: raison });",
+    to: 'await inscrire({ reason: "error" });',
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une consultation arrêtée avant une lecture à valider ne dit pas l'outil au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: 'await inscrire({ reason: "approval_needed", tool });',
+    to: 'await inscrire({ reason: "approval_needed" });',
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la ligne du registre garde la tâche",
+    group: "registre",
+    file: SUBAGENT,
+    from: "                  from: parent.botId,\n",
+    to: "                  from: parent.botId,\n                  task: parsed.data.task,\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la ligne du registre perd la chaîne",
+    group: "registre",
+    file: SUBAGENT,
+    from: "                  ...(chaine ? { chaine } : {}),\n                },",
+    to: "                },",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un registre qui n'écrit pas fait échouer la consultation",
+    group: "registre",
+    file: SUBAGENT,
+    from: "            } catch (failure) {\n              console.error(",
+    to: "            } catch (failure) {\n              throw failure;\n              console.error(",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une consultation qui échoue passe pour rendue au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: 'eventType: echec\n                  ? "agent.consultation_failed"\n                  : "agent.consulted",',
+    to: 'eventType: "agent.consulted",',
+    suites: [CONSULTATION_TESTS],
   },
 ];
 

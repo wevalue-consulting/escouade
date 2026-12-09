@@ -57,6 +57,7 @@ import { attributeBotAnswers } from "./agents/bot-answers";
 import { withChatReasoning } from "./agents/chat-reasoning";
 import { isConsultationInitiator } from "./agents/consultation";
 import {
+  avecLaDescriptionPourConsulter,
   type Coequipier,
   consignesDuChef,
   equipeDuChef,
@@ -1914,7 +1915,11 @@ async function buildAgent(
       // Escouade (#82) : les collègues qu'il peut consulter, relus à chaque tour avec `run_subagent`.
       const equipe = await equipeDuChef(passing);
       signal.throwIfAborted();
-      const tools = passing.length > 0 ? [...offered, ...passing] : offered;
+      // Escouade (#152) : `run_subagent` décrit pour consulter, quand le tour lit la section.
+      const tools =
+        passing.length > 0
+          ? [...offered, ...avecLaDescriptionPourConsulter(passing, equipe)]
+          : offered;
       // Nothing added and nothing narrowed means nothing to rebuild, and reusing the agent already
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
