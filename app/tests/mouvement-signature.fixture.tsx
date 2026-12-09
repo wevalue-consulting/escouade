@@ -33,6 +33,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Sidebar,
   SidebarContent,
   SidebarInset,
@@ -40,6 +47,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { Toaster, toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { screenPassage } from "@/lib/screen-passage";
 
@@ -61,6 +69,12 @@ declare global {
     parametre: (value: string) => Promise<void>;
     /** Les données relues, sans changer d'écran. */
     relire: () => Promise<void>;
+    /** La liste à l'écran change d'ordre : React déplace ses lignes, sans les remonter. */
+    reordonner: () => void;
+    /** Une navigation du routeur, sans geste de la souris. */
+    aller: (to: string) => Promise<void>;
+    /** Un avis, dans la pile du coin de l'écran. */
+    avis: (title: string) => void;
   }
 }
 
@@ -114,12 +128,14 @@ function Conversation() {
 const LIGNES = Array.from({ length: 12 }, (_, at) => at + 1);
 
 function Liste({ title, prefix }: { title: string; prefix: string }) {
+  const [order, setOrder] = useState(LIGNES);
+  window.reordonner = () => setOrder((before) => [...before].reverse());
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <PageShell description="A list of rows." title={title}>
         <PageRows>
-          {LIGNES.map((number) => (
-            <StaggerItem index={number - 1} key={`${prefix}${number}`}>
+          {order.map((number, at) => (
+            <StaggerItem index={at} key={`${prefix}${number}`}>
               <Item size="sm">
                 <ItemContent>
                   <ItemTitle>{`${title} ${number}`}</ItemTitle>
@@ -162,6 +178,18 @@ function Cadre() {
               </SidebarMenuItem>
             ))}
           </SidebarMenu>
+          {/* Un menu qui s'ouvre au-dessus de la page : le passage ne doit pas le cacher. */}
+          <Popover>
+            <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
+              Filters
+            </PopoverTrigger>
+            <PopoverContent side="right">
+              <PopoverTitle>Shown rows</PopoverTitle>
+              <PopoverDescription>
+                Only the rows that changed this week.
+              </PopoverDescription>
+            </PopoverContent>
+          </Popover>
         </SidebarContent>
       </Sidebar>
       <SidebarInset className="min-h-0 overflow-hidden">
@@ -239,6 +267,10 @@ const router = createRouter({
 window.parametre = (value) =>
   router.navigate({ to: ".", search: { filtre: value } } as never);
 window.relire = () => router.invalidate();
+window.aller = (to) => router.navigate({ to } as never);
+window.avis = (title) => {
+  toast.add({ title, timeout: 0 });
+};
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -251,6 +283,7 @@ if (element) {
       <CopilotKitProvider runtimeUrl="/api/copilotkit">
         <TooltipProvider>
           <RouterProvider router={router} />
+          <Toaster />
         </TooltipProvider>
       </CopilotKitProvider>
     </QueryClientProvider>,

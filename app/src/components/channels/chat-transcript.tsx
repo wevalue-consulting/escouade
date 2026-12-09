@@ -74,6 +74,7 @@ import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useEntrance } from "@/lib/entrance";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -788,6 +789,8 @@ function Arriving({
   spring?: boolean;
 }) {
   const live = useArrivedLive(happenedAt);
+  // Une ligne que le fil déplace ne rejoue pas son entrée : voir `useEntrance`.
+  const { entered, onTransitionEnd } = useEntrance();
 
   return (
     <div
@@ -808,8 +811,9 @@ function Arriving({
        */
       className={cn(
         "flex w-full flex-col",
-        live && (spring ? "signature-spring" : "signature-enter"),
+        live && !entered && (spring ? "signature-spring" : "signature-enter"),
       )}
+      onTransitionEnd={onTransitionEnd}
     >
       {children}
     </div>

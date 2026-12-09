@@ -272,48 +272,30 @@
 
 /*
  * Escouade (#536) : le passage d'un écran à l'autre, une transition de vue du type `passage` que le
- * routeur n'ouvre que quand le chemin change et que le système ne demande pas de réduire les
- * animations (src/lib/screen-passage.ts).
+ * routeur n'ouvre que quand le chemin change, que le système ne demande pas de réduire les animations
+ * et que l'appareil n'est pas tactile (src/lib/screen-passage.ts).
  *
- * La page, le `<main>` du cadre, passe en fondu croisé court : le fondu du navigateur, où l'ancien
- * s'efface pendant que le nouveau paraît et où ce qui ne change pas (un titre, des onglets) reste net,
- * mais sur 170 ms et sur la courbe calme, qui fait l'essentiel du chemin dès le début : à mi-chemin,
- * l'ancien texte n'est plus qu'une trace. La taille de la page ne s'anime pas.
+ * L'écran entier passe en fondu croisé court : le fondu du navigateur, où l'ancien s'efface pendant
+ * que le nouveau paraît, mais sur 170 ms et sur la courbe calme, qui fait l'essentiel du chemin dès le
+ * début : à mi-chemin, l'ancien texte n'est plus qu'une trace. Le fondu rend à l'identique un pixel
+ * qui ne change pas : la barre de gauche, un avis, un menu ouvert restent nets et en place. Aucun
+ * élément n'a de groupe à lui : un groupe à part serait dessiné au-dessus de tout le reste, et
+ * cacherait pendant le fondu un avis ou un menu posé sur lui. Rien ne glisse, rien ne change de
+ * taille.
  *
- * Le reste, la barre latérale et le bandeau, change tout de suite (`root`, sans animation) : la ligne
- * choisie dit déjà où l'on va. Sans transitions de vue, ou sans leurs types, rien de tout cela : la
- * page change d'un coup.
+ * Pendant le passage, le navigateur envoie les clics à `<html>` : la souris qui bouge le coupe, pour
+ * que le clic suivant atteigne son bouton (`skipPassage`). Le clavier agit sans le couper.
  *
- * Pendant ces 170 ms, le navigateur garde pour lui les clics posés sur la page (Chromium les envoie
- * à `<html>`, même avec `pointer-events: none` sur `::view-transition`) ; le clavier, lui, agit.
- * C'est la raison de la durée courte, et de ne rien ouvrir de plus que le passage.
- *
- * Ces premières règles n'animent rien, elles retirent les animations du navigateur : hors de la
- * requête, pour qu'une transition `passage` ouverte sous mouvement réduit reste instantanée.
+ * Hors de la requête, le passage dure 0 s : une transition `passage` ouverte sous mouvement réduit
+ * resterait instantanée. L'ancien et le nouveau prennent la durée et la courbe du groupe.
  */
-:root:active-view-transition-type(passage) [data-slot="sidebar-inset"] {
-  view-transition-name: passage;
-}
-
-:root:active-view-transition-type(passage)::view-transition-group(root),
-:root:active-view-transition-type(passage)::view-transition-old(root),
-:root:active-view-transition-type(passage)::view-transition-new(root) {
-  animation: none;
-}
-
-/*
- * Le fondu de l'ancien et du nouveau prend la durée et la courbe du groupe ; le groupe ne bouge pas.
- * Biome lit le nom entre parenthèses (`passage`) comme un nom d'élément, d'où la dispense.
- */
-/* biome-ignore lint/correctness/noUnknownTypeSelector: un nom de transition de vue, pas un élément */
-:root:active-view-transition-type(passage)::view-transition-group(passage) {
+:root:active-view-transition-type(passage)::view-transition-group(root) {
   animation-name: none;
   animation-duration: 0s;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* biome-ignore lint/correctness/noUnknownTypeSelector: un nom de transition de vue, pas un élément */
-  :root:active-view-transition-type(passage)::view-transition-group(passage) {
+  :root:active-view-transition-type(passage)::view-transition-group(root) {
     animation-duration: var(--duration-enter);
     animation-timing-function: var(--ease-calm);
   }

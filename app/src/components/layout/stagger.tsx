@@ -1,5 +1,6 @@
 import type * as React from "react";
 
+import { useEntrance } from "@/lib/entrance";
 import { cn } from "@/lib/utils";
 
 /**
@@ -30,9 +31,12 @@ const STAGGER_CAP = 12;
  * paging a table, would replay the cascade every time. Those lists are left alone deliberately.
  *
  * Escouade (#536) : l'entrée calme du mouvement « Signature » (`.signature-enter`, par
- * `@starting-style`), qui ne joue qu'à l'insertion de l'élément, sans JavaScript à chaque image.
- * Le décalage est un `transition-delay` : pendant ce temps, la ligne attend à son état de départ.
- * Sous mouvement réduit, rien ne bouge et rien n'attend : la classe ne fait rien hors de
+ * `@starting-style`), sans JavaScript à chaque image. `@starting-style` rejouerait à chaque
+ * insertion, et React réinsère une ligne qu'il déplace quand la liste change d'ordre : la classe
+ * s'en va donc dès que l'entrée a joué (`useEntrance`), et la garantie ci-dessus tient toujours.
+ * Le décalage est un `transition-delay` : pendant ce temps, la ligne attend, transparente, à son
+ * état de départ, 480 ms au plus. Elle est déjà là : on peut la cliquer et la lire au lecteur
+ * d'écran. Sous mouvement réduit, rien ne bouge et rien n'attend : la classe ne fait rien hors de
  * `prefers-reduced-motion: no-preference`, et le délai ne retarde aucune transition.
  */
 export function StaggerItem({
@@ -46,11 +50,15 @@ export function StaggerItem({
   index: number;
 }) {
   const delay = Math.min(index, STAGGER_CAP) * STAGGER_MS;
+  const { entered, onTransitionEnd } = useEntrance();
 
   return (
     <div
-      className={cn("signature-enter", className)}
-      style={delay > 0 ? { transitionDelay: `${delay}ms` } : undefined}
+      className={cn(!entered && "signature-enter", className)}
+      onTransitionEnd={onTransitionEnd}
+      style={
+        delay > 0 && !entered ? { transitionDelay: `${delay}ms` } : undefined
+      }
     >
       {children}
     </div>

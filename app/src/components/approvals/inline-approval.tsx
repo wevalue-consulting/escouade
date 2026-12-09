@@ -20,6 +20,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
+import { useEntrance } from "@/lib/entrance";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalPhrase } from "@/lib/i18n/tool-words";
@@ -138,6 +139,8 @@ export function InlineApproval({
   const [bubbleClosed, setBubbleClosed] = useState(false);
   const bubbleId = useId();
   const section = useRef<HTMLElement>(null);
+  // Escouade (#536) : le ressort de la carte ne joue qu'une fois, même si sa ligne est déplacée.
+  const { entered, onTransitionEnd } = useEntrance();
   /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
@@ -225,9 +228,10 @@ export function InlineApproval({
              * section elle-même, pour que son `overflow: hidden` ne la coupe pas pendant qu'elle
              * monte. Ses boutons répondent dès qu'elle paraît. Rien sous mouvement réduit.
              */
-            className="signature-spring"
+            className={entered ? undefined : "signature-spring"}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
+            onTransitionEnd={onTransitionEnd}
             ref={section}
             style={{ overflow: "hidden" }}
             transition={{

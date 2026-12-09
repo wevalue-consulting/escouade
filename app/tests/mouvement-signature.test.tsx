@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { StaggerItem } from "@/components/layout/stagger";
@@ -24,7 +24,12 @@ import {
   ENTRANCE_SECONDS,
   LEAVE_SECONDS,
 } from "@/lib/motion";
-import { PASSAGE, passageTypes, screenPassage } from "@/lib/screen-passage";
+import {
+  PASSAGE,
+  passageTypes,
+  screenPassage,
+  skipPassage,
+} from "@/lib/screen-passage";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -229,20 +234,19 @@ describe("les règles de mouvement", () => {
     );
   });
 
-  test("le passage d'écran : un fondu croisé court sur la page seule, rien ailleurs, rien sous mouvement réduit", () => {
+  test("le passage d'écran : un fondu croisé court de l'écran entier, aucun groupe à part, rien sous mouvement réduit", () => {
     const passage = ":root:active-view-transition-type(passage)";
-    const named = motion.find(
-      (found) => found.prelude === `${passage} [data-slot="sidebar-inset"]`,
+    // Aucun élément n'a de groupe à lui : il serait dessiné au-dessus de tout le reste, et cacherait
+    // pendant le fondu un avis ou un menu posé sur lui. Ni dans les feuilles, ni dans un composant.
+    const src = new URL("../src/", import.meta.url).pathname;
+    const named = [
+      ...new Bun.Glob("**/*.{css,ts,tsx}").scanSync({ cwd: src }),
+    ].filter((file) =>
+      /view-transition-name|viewTransitionName/.test(read(`../src/${file}`)),
     );
-    expect(declarations(named?.body ?? "").get("view-transition-name")).toBe(
-      PASSAGE,
-    );
-    const still = motion.find((found) =>
-      found.prelude.includes(`${passage}::view-transition-new(root)`),
-    );
-    expect(declarations(still?.body ?? "").get("animation")).toBe("none");
+    expect(named).toEqual([]);
     const group = motion.filter(
-      (found) => found.prelude === `${passage}::view-transition-group(passage)`,
+      (found) => found.prelude === `${passage}::view-transition-group(root)`,
     );
     const outside = group.find((found) => found.parents.length === 0);
     const inside = group.find((found) => found.parents.includes(NO_PREFERENCE));
@@ -264,21 +268,34 @@ describe("les règles de mouvement", () => {
 
 describe("le passage d'un écran à l'autre", () => {
   const from = { pathname: "/" };
+  const mouse = { reducedMotion: false, touch: false };
 
   test("seulement quand le chemin change, jamais au premier affichage", () => {
-    expect(passageTypes({ pathChanged: true }, false)).toBe(false);
+    expect(passageTypes({ pathChanged: true }, mouse)).toBe(false);
     expect(
-      passageTypes({ fromLocation: from, pathChanged: false }, false),
+      passageTypes({ fromLocation: from, pathChanged: false }, mouse),
     ).toBe(false);
     expect(
-      passageTypes({ fromLocation: from, pathChanged: true }, false),
+      passageTypes({ fromLocation: from, pathChanged: true }, mouse),
     ).toEqual([PASSAGE]);
   });
 
   test("jamais quand le système demande de réduire les animations", () => {
-    expect(passageTypes({ fromLocation: from, pathChanged: true }, true)).toBe(
-      false,
-    );
+    expect(
+      passageTypes(
+        { fromLocation: from, pathChanged: true },
+        { ...mouse, reducedMotion: true },
+      ),
+    ).toBe(false);
+  });
+
+  test("jamais sur un écran tactile : un doigt touche sans bouger avant, son geste serait perdu", () => {
+    expect(
+      passageTypes(
+        { fromLocation: from, pathChanged: true },
+        { ...mouse, touch: true },
+      ),
+    ).toBe(false);
   });
 
   describe("selon le navigateur", () => {
@@ -290,8 +307,9 @@ describe("le passage d'un écran à l'autre", () => {
       css = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     });
     afterEach(() => {
-      // happy-dom n'a pas de transitions de vue : la propriété posée par `browser` est la seule.
+      // happy-dom n'a pas de transitions de vue : les propriétés posées par `browser` sont les seules.
       Reflect.deleteProperty(document, "startViewTransition");
+      Reflect.deleteProperty(document, "activeViewTransition");
       if (css) Object.defineProperty(globalThis, "CSS", css);
       for (const stub of stubs.splice(0)) stub.mockRestore();
     });
@@ -299,11 +317,22 @@ describe("le passage d'un écran à l'autre", () => {
       GlobalRegistrator.unregister();
     });
 
-    function browser(types: boolean, reduce = false) {
+    function browser({
+      types = true,
+      active = true,
+      reduce = false,
+      touch = false,
+    } = {}) {
       Object.defineProperty(document, "startViewTransition", {
         configurable: true,
         value: () => ({}),
       });
+      if (active)
+        Object.defineProperty(document, "activeViewTransition", {
+          configurable: true,
+          writable: true,
+          value: null,
+        });
       Object.defineProperty(globalThis, "CSS", {
         configurable: true,
         value: {
@@ -319,7 +348,9 @@ describe("le passage d'un écran à l'autre", () => {
               matches:
                 query === "(prefers-reduced-motion: no-preference)"
                   ? !reduce
-                  : false,
+                  : query === "(any-pointer: coarse)"
+                    ? touch
+                    : false,
             }) as MediaQueryList,
         ),
       );
@@ -331,21 +362,57 @@ describe("le passage d'un écran à l'autre", () => {
     });
 
     test("sans leurs types, aussi : le routeur en ouvrirait une à chaque navigation", () => {
-      browser(false);
+      browser({ types: false });
       expect(screenPassage()).toBe(false);
     });
 
-    test("avec eux, la préférence de mouvement est lue à chaque navigation", () => {
-      browser(true);
+    test("sans `document.activeViewTransition`, aussi : on ne saurait pas couper le passage pour un clic", () => {
+      browser({ active: false });
+      expect(screenPassage()).toBe(false);
+    });
+
+    test("avec eux, la préférence et l'appareil sont lus à chaque navigation", () => {
+      browser();
       const option = screenPassage();
       if (option === false) throw new Error("pas de passage");
       expect(option.types({ fromLocation: from, pathChanged: true })).toEqual([
         PASSAGE,
       ]);
-      browser(true, true);
+      browser({ reduce: true });
       expect(option.types({ fromLocation: from, pathChanged: true })).toBe(
         false,
       );
+      browser({ touch: true });
+      expect(option.types({ fromLocation: from, pathChanged: true })).toBe(
+        false,
+      );
+    });
+
+    test("la souris qui bouge coupe le passage, et seulement lui", () => {
+      browser();
+      const listening = spyOn(document, "addEventListener");
+      stubs.push(listening);
+      screenPassage();
+      expect(
+        listening.mock.calls.some(
+          ([type, listener, options]) =>
+            type === "pointermove" &&
+            listener === skipPassage &&
+            (options as AddEventListenerOptions).capture === true,
+        ),
+      ).toBe(true);
+      const skipped: string[] = [];
+      const transition = (type: string) => ({
+        types: new Set([type]),
+        skipTransition: () => skipped.push(type),
+      });
+      Object.assign(document, { activeViewTransition: transition("autre") });
+      skipPassage();
+      Object.assign(document, { activeViewTransition: transition(PASSAGE) });
+      skipPassage();
+      Object.assign(document, { activeViewTransition: null });
+      skipPassage();
+      expect(skipped).toEqual([PASSAGE]);
     });
   });
 });
@@ -370,6 +437,16 @@ describe("qui prend quelle entrée", () => {
     role: "assistant",
     content: text,
   });
+  /** La fin d'une transition, comme le navigateur l'envoie (happy-dom n'y met pas `propertyName`). */
+  const transitionEnd = (
+    element: Element,
+    { propertyName }: { propertyName: string },
+  ) =>
+    act(() => {
+      const event = new Event("transitionend", { bubbles: true });
+      Object.defineProperty(event, "propertyName", { value: propertyName });
+      element.dispatchEvent(event);
+    });
   const entry = (container: HTMLElement, id: string) =>
     container.querySelector(
       `[data-message-id="${id}"] [data-slot="message-arriving"]`,
@@ -448,6 +525,43 @@ describe("qui prend quelle entrée", () => {
       "80ms",
       "480ms",
     ]);
+  });
+
+  test("une ligne n'entre qu'une fois : sa classe s'en va quand sa montée se termine, et une ligne déplacée ne rejoue rien", () => {
+    const view = render(
+      <StaggerItem index={2}>
+        <button type="button">row</button>
+      </StaggerItem>,
+    );
+    const row = view.container.firstElementChild as HTMLElement;
+    // Le fondu finit avant la montée, et la transition d'un enfant remonte : ni l'un ni l'autre ne compte.
+    transitionEnd(row, { propertyName: "opacity" });
+    transitionEnd(view.getByRole("button"), {
+      propertyName: "translate",
+    });
+    expect(row.classList.contains("signature-enter")).toBe(true);
+    transitionEnd(row, { propertyName: "translate" });
+    expect(row.classList.contains("signature-enter")).toBe(false);
+    expect(row.style.transitionDelay).toBe("");
+  });
+
+  test("un message n'entre qu'une fois, lui aussi", () => {
+    const view = render(
+      <ChatTranscript messages={[user("u1", "one")]} restoring={false} />,
+    );
+    view.rerender(
+      <ChatTranscript
+        busy
+        messages={[user("u1", "one"), user("u2", "two")]}
+        restoring={false}
+      />,
+    );
+    const arriving = view.container.querySelector(
+      '[data-message-id="u2"] [data-slot="message-arriving"]',
+    ) as HTMLElement;
+    expect(arriving.classList.contains("signature-spring")).toBe(true);
+    transitionEnd(arriving, { propertyName: "translate" });
+    expect(arriving.className).not.toMatch(/signature-/);
   });
 
   test("la carte de validation arrive au ressort", async () => {

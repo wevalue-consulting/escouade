@@ -129,7 +129,8 @@ export function Collapse({
       /* Nothing unfurls on mount: a composer opens with neither of these against it. */
       initial={false}
       transition={{
-        // Reduced motion drops the movement, the same bargain `Arriving` and `StaggerItem` strike.
+        // Reduced motion drops the movement entirely: the height changes at once. Escouade (#536) :
+        // comme `Arriving` et `StaggerItem`, où plus rien ne bouge, fondu compris.
         duration: shouldReduceMotion ? 0 : ENTRANCE_SECONDS,
         ease: EASE_OUT,
       }}

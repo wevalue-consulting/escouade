@@ -9,10 +9,11 @@ import { compile } from "tailwindcss";
 
 /**
  * Escouade (#536) : le mouvement « Signature », dans un vrai Chromium. Un passage d'écran est un
- * fondu croisé court de la page, la barre latérale ne bouge pas ; les lignes d'une liste et la
- * réponse entrent calmement ; le message envoyé et les actions d'une réponse qui se termine arrivent
- * au ressort. Sous `prefers-reduced-motion: reduce`, rien ne bouge. Et rien de tout cela ne déplace
- * la mise en page : le CLS reste nul.
+ * fondu croisé court de l'écran entier, qui ne cache ni un avis ni un menu, et que la souris coupe
+ * pour qu'un clic atteigne son bouton ; les lignes d'une liste et la réponse entrent calmement, une
+ * seule fois ; le message envoyé et les actions d'une réponse qui se termine arrivent au ressort.
+ * Sous `prefers-reduced-motion: reduce`, rien ne bouge. Et rien de tout cela ne déplace la mise en
+ * page : le CLS reste nul.
  *
  * Le cadre est le vrai (barre latérale, `SidebarInset`, routeur avec l'option de l'application),
  * emballé depuis `mouvement-signature.fixture.tsx` ; la feuille de style est `styles.css`, construite
@@ -101,6 +102,7 @@ declare global {
     /** Ce qui a bougé, relevé à chaque image depuis la dernière remise à zéro. */
     vus: Map<string, Moving>;
     moving: () => Moving[];
+    passing: () => boolean;
   }
 }
 
@@ -233,7 +235,7 @@ async function load(path: string, reduce: boolean): Promise<Page> {
   });
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript({
-    content: `window.moving = ${moving};\n(${observe})();`,
+    content: `window.moving = ${moving};\nwindow.passing = ${passing};\n(${observe})();`,
   });
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
@@ -266,6 +268,7 @@ beforeAll(async () => {
   ]) {
     const page = await load(path, true);
     await page.getByText(ready).first().waitFor({ timeout: 8000 });
+    if (path === "/") await overlays(page);
     for (const name of await page.evaluate(() => [
       ...new Set(
         [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -294,13 +297,93 @@ async function during(
   return page.evaluate(() => [...window.vus.values()]);
 }
 
+/** Un avis dans le coin de l'écran, et le menu « Filters » ouvert à droite de la barre, sur la page. */
+async function overlays(page: Page) {
+  await page.evaluate(() => window.avis("Saved"));
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByText("Shown rows").waitFor();
+  await page.locator('[data-slot="toast"]').waitFor();
+}
+
+/** Le passage ralenti vingt fois (3,4 s), pour agir à coup sûr pendant qu'il joue. Rend l'allure normale. */
+async function slowed(page: Page): Promise<() => Promise<unknown>> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.05 });
+  return () => cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+}
+
+/** Un passage joue en ce moment : les pseudo-éléments de la transition de vue s'animent. */
+function passing(): boolean {
+  return document
+    .getAnimations()
+    .some((animation) =>
+      (animation.effect as KeyframeEffect).pseudoElement?.startsWith(
+        "::view-transition",
+      ),
+    );
+}
+
+const playing = (page: Page) => page.evaluate(() => window.passing());
+
+/** Attend que le passage joue, ou qu'il ne joue plus. */
+function until(page: Page, play: boolean, timeout: number) {
+  return page.waitForFunction((wanted) => window.passing() === wanted, play, {
+    polling: "raf",
+    timeout,
+  });
+}
+
+/**
+ * La plus grande différence, sur un canal, entre deux captures de la même région. Le navigateur
+ * décode les images : aucun décodeur PNG dans le dépôt.
+ */
+async function difference(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(
+    async ([first, second]) => {
+      const pixels = async (base64: string) => {
+        const bytes = Uint8Array.from(atob(base64), (char) =>
+          char.charCodeAt(0),
+        );
+        const image = await createImageBitmap(
+          new Blob([bytes], { type: "image/png" }),
+        );
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("no 2d context");
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height).data;
+      };
+      const [x, y] = [await pixels(first), await pixels(second)];
+      if (x.length !== y.length) return 255;
+      let most = 0;
+      for (let at = 0; at < x.length; at++)
+        most = Math.max(most, Math.abs(x[at] - y[at]));
+      return most;
+    },
+    [a.toString("base64"), b.toString("base64")] as const,
+  );
+}
+
+/** L'intérieur d'un élément, ses coins arrondis retirés : ce qui reste est le sien seul. */
+async function inside(page: Page, selector: string) {
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error(`${selector} is not on screen`);
+  return {
+    x: box.x + 12,
+    y: box.y + 12,
+    width: box.width - 24,
+    height: box.height - 24,
+  };
+}
+
 const CALM = "cubic-bezier(0.23, 1, 0.32, 1)";
 /** Un test charge sa page, puis laisse se poser chaque geste. */
 const LONG = 20_000;
 
 describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
   test(
-    "un passage d'écran : un fondu croisé de la page en 170 ms, la barre latérale immobile",
+    "un passage d'écran : un fondu croisé de l'écran entier en 170 ms, sans groupe à part",
     async () => {
       const page = await load("/", false);
       await page.getByText("Bots 12").waitFor({ timeout: 8000 });
@@ -310,13 +393,10 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
       );
       expect(await page.evaluate(() => window.passages)).toEqual([["passage"]]);
       const passage = seen.filter((animation) => animation.pseudo !== null);
-      // Seule la page passe : ni la racine (donc la barre latérale), ni un groupe qui glisse.
+      // L'écran entier passe en fondu ; aucun groupe ne glisse ni ne se pose au-dessus du reste.
       expect(
         [...new Set(passage.map((animation) => animation.pseudo))].sort(),
-      ).toEqual([
-        "::view-transition-new(passage)",
-        "::view-transition-old(passage)",
-      ]);
+      ).toEqual(["::view-transition-new(root)", "::view-transition-old(root)"]);
       for (const animation of passage) {
         expect(animation.duration).toBe(170);
         expect(animation.easing).toBe(CALM);
@@ -338,40 +418,116 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
       const page = await load("/", false);
       await page.getByText("Bots 12").waitFor({ timeout: 8000 });
       await page.waitForTimeout(700);
-      // Le passage ralenti vingt fois, pour agir à coup sûr pendant qu'il joue.
-      const cdp = await page.context().newCDPSession(page);
-      await cdp.send("Animation.enable");
-      await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.05 });
-      const playing = () =>
-        page.evaluate(() =>
-          document
-            .getAnimations()
-            .some((animation) =>
-              (animation.effect as KeyframeEffect).pseudoElement?.startsWith(
-                "::view-transition",
-              ),
-            ),
-        );
+      const normal = await slowed(page);
       await page.getByRole("link", { name: "Settings", exact: true }).click();
-      await page.waitForFunction(
-        () =>
-          document
-            .getAnimations()
-            .some((animation) =>
-              (animation.effect as KeyframeEffect).pseudoElement?.startsWith(
-                "::view-transition",
-              ),
-            ),
-        undefined,
-        { polling: "raf", timeout: 2000 },
-      );
+      await until(page, true, 2000);
       // Du lien « Settings », encore choisi, au lien d'avant, puis Entrée.
       await page.keyboard.press("Shift+Tab");
-      expect(await playing()).toBe(true);
+      expect(await playing(page)).toBe(true);
       await page.keyboard.press("Enter");
-      await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+      await normal();
       await page.getByText("Signups rose").waitFor({ timeout: 4000 });
       expect(new URL(page.url()).pathname).toBe("/conversation");
+      await page.close();
+    },
+    LONG,
+  );
+
+  test(
+    "pendant le passage, la souris qui bouge le coupe : le clic atteint son bouton",
+    async () => {
+      const page = await load("/", false);
+      const errors: Error[] = [];
+      page.on("pageerror", (error) => errors.push(error));
+      await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+      await page.waitForTimeout(700);
+      const normal = await slowed(page);
+      await page
+        .getByRole("link", { name: "Conversation", exact: true })
+        .click();
+      await until(page, true, 2000);
+      // Le bouton de l'écran suivant est déjà là, sous l'image de l'ancien.
+      const send = await page
+        .getByRole("button", { name: "Send", exact: true })
+        .boundingBox();
+      if (!send) throw new Error("no Send button");
+      expect(await playing(page)).toBe(true);
+      await page.mouse.move(send.x + send.width / 2, send.y + send.height / 2, {
+        steps: 4,
+      });
+      // Ralenti, le passage durerait encore plus de trois secondes : c'est la souris qui l'a coupé.
+      await until(page, false, 1000);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page
+        .getByText("And the reminder letter?")
+        .waitFor({ timeout: 2000 });
+      await normal();
+      // Un passage coupé ne laisse pas de promesse rejetée sans réponse.
+      expect(errors).toEqual([]);
+      await page.close();
+    },
+    LONG,
+  );
+
+  test(
+    "pendant le passage, un avis et un menu ouvert restent visibles et en place",
+    async () => {
+      const page = await load("/", false);
+      await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+      await overlays(page);
+      await page.waitForTimeout(700);
+      const toast = await inside(page, '[data-slot="toast"]');
+      const menu = await inside(page, '[data-slot="popover-content"]');
+      const before = [
+        await page.screenshot({ clip: toast }),
+        await page.screenshot({ clip: menu }),
+      ];
+      const normal = await slowed(page);
+      // Par le routeur : un clic ailleurs fermerait le menu.
+      await page.evaluate(() => {
+        void window.aller("/reglages");
+      });
+      await until(page, true, 2000);
+      await page.waitForTimeout(500);
+      const meanwhile = [
+        await page.screenshot({ clip: toast }),
+        await page.screenshot({ clip: menu }),
+      ];
+      // Encore pendant le passage : l'ancien écran ne s'est pas encore tout à fait effacé.
+      expect(await playing(page)).toBe(true);
+      await normal();
+      await page.getByText("Settings 12").waitFor();
+      // Le fondu rend à l'identique un pixel qui ne change pas, à l'arrondi près.
+      expect(await difference(page, before[0], meanwhile[0])).toBeLessThan(8);
+      expect(await difference(page, before[1], meanwhile[1])).toBeLessThan(8);
+      await page.close();
+    },
+    LONG,
+  );
+
+  test(
+    "une ligne déplacée ne rejoue pas son entrée",
+    async () => {
+      const page = await load("/", false);
+      await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+      // Chaque ligne a fini d'entrer, et sa classe d'entrée s'en est allée.
+      await page.waitForFunction(
+        () => !document.querySelector(".signature-enter"),
+        undefined,
+        { timeout: 3000 },
+      );
+      const seen = await during(page, () =>
+        page.evaluate(() => window.reordonner()),
+      );
+      // React a bien déplacé les lignes : la dernière est en tête.
+      expect(
+        await page
+          .getByText(/^Bots \d+$/)
+          .first()
+          .textContent(),
+      ).toBe("Bots 12");
+      expect(seen).toEqual([]);
       await page.close();
     },
     LONG,
