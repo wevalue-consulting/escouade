@@ -29,9 +29,56 @@ export function shouldDrawEarlier(view: {
   scrollTop: number;
   scrollHeight: number;
 }): boolean {
-  return (
-    view.from > 0 && view.scrollHeight > 0 && view.scrollTop < LOAD_MARGIN_PX
+  return view.from > 0 && nearTheTop(view);
+}
+
+/**
+ * Escouade (#509) : la personne est à moins de LOAD_MARGIN_PX du haut de ce qui est dessiné. Une vue
+ * pas encore mesurée ne décide rien.
+ */
+export function nearTheTop(view: {
+  scrollTop: number;
+  scrollHeight: number;
+}): boolean {
+  return view.scrollHeight > 0 && view.scrollTop < LOAD_MARGIN_PX;
+}
+
+/**
+ * Escouade (#509) : les lignes des sujets précédents dessinées, `ids.slice(from)`, en partant du bas.
+ * Aucune tant que rien n'en demande ; chaque `drawEarlier` en ajoute PAGE_ROWS au-dessus.
+ *
+ * Tenues par la première ligne dessinée, comme `useTranscriptPages` : chaque sujet lu ensuite
+ * s'ajoute en tête de `ids`, au-dessus, et un indice nommerait alors une autre ligne. Oubliées pendant
+ * une restauration, comme les pages du sujet en cours.
+ */
+export function useEarlierPages(
+  ids: readonly string[],
+  restoring: boolean,
+): { from: number; drawEarlier: () => void } {
+  const openingRef = useRef<object | null>(null);
+  const [drawn, setDrawn] = useState<{ opening: object; from: Mark } | null>(
+    null,
   );
+  if (restoring) {
+    openingRef.current = null;
+  } else if (openingRef.current === null) {
+    openingRef.current = {};
+  }
+  const opening = openingRef.current;
+  const from =
+    drawn !== null && drawn.opening === opening
+      ? place(ids, drawn.from)
+      : ids.length;
+
+  const stateRef = useRef({ ids, from });
+  stateRef.current = { ids, from };
+  const drawEarlier = useCallback(() => {
+    const current = openingRef.current;
+    const { ids: now, from: first } = stateRef.current;
+    if (current === null || first <= 0) return;
+    setDrawn({ opening: current, from: markAt(now, earlierFrom(first)) });
+  }, []);
+  return { from, drawEarlier };
 }
 
 /**

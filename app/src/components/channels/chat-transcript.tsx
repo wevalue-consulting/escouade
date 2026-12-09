@@ -137,6 +137,14 @@ import {
   SpeakerHeader,
   type TranscriptSpeaker,
 } from "./speaker";
+import {
+  EarlierDrawing,
+  EarlierSteps,
+  SubjectAnnouncer,
+  SubjectHeading,
+  type SujetPrecedent,
+  type SujetsPrecedents,
+} from "./sujet-separation";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   dropRepeatedAppCards,
@@ -148,7 +156,12 @@ import {
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
 import { InvalidCallBody, ToolLine } from "./tool-line";
-import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
+import {
+  nearTheTop,
+  shouldDrawEarlier,
+  useEarlierPages,
+  useTranscriptPages,
+} from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
   AT_END_PX,
@@ -215,6 +228,11 @@ type ChatTranscriptProps = {
    * identifiant. Chacun porte 👀, lu « Lu par » suivi du nom du collègue IA.
    */
   read?: readonly string[];
+  /**
+   * Escouade (#509, spec 15 §6) : au-dessus de ce sujet, les sujets précédents avec le même collègue
+   * IA, lus en remontant (`useSujetsPrecedents`). Absent, le fil ne montre que ses propres messages.
+   */
+  earlier?: SujetsPrecedents;
 };
 
 /** Escouade (#540) : aucune ligne ne prend la parole, quand le fil ne connaît pas son collègue IA. */
@@ -2270,6 +2288,129 @@ function TranscriptRenderersWatch({
   );
 }
 
+/**
+ * Escouade (#509) : les lignes d'un sujet précédent, et celles où le collègue IA y prend la parole.
+ * Calculées une fois par lecture du sujet : ses messages sont un instantané, qui ne change plus
+ * (`useSujetsPrecedents`), et le fil se redessine à chaque morceau d'une réponse en cours.
+ *
+ * Toutes les étapes s'y replient en lignes (`isDrawn` toujours faux) : un sujet précédent ne dessine
+ * ni graphique, ni carte, ni demande à la personne. Il se rouvre en entier depuis sa séparation.
+ */
+const earlierItems = new WeakMap<
+  readonly Message[],
+  { items: TranscriptItem[]; runs: ReadonlySet<string> }
+>();
+function earlierItemsOf(messages: readonly Message[]) {
+  let cached = earlierItems.get(messages);
+  if (cached === undefined) {
+    const items = groupToolSteps(
+      dropRepeatedAppCards(toVisibleChatItems(messages)),
+      () => false,
+    );
+    cached = { items, runs: prisesDeParole(items) };
+    earlierItems.set(messages, cached);
+  }
+  return cached;
+}
+
+/** Une ligne des sujets précédents : la séparation d'un sujet (`item` null), ou l'une de ses lignes. */
+type EarlierRow = {
+  id: string;
+  subject: SujetPrecedent;
+  item: TranscriptItem | null;
+};
+
+const NO_EARLIER_ROWS: readonly EarlierRow[] = [];
+
+/**
+ * Les lignes des sujets précédents, de haut en bas : le plus lointain d'abord, chacun sous sa
+ * séparation. Le plus proche finit juste au-dessus de la séparation du sujet en cours. Les
+ * identifiants portent celui du sujet : deux fils ne partagent pas les leurs.
+ */
+function earlierRowsOf(subjects: readonly SujetPrecedent[]): EarlierRow[] {
+  const rows: EarlierRow[] = [];
+  for (const subject of [...subjects].reverse()) {
+    rows.push({ id: `sujet:${subject.id}`, subject, item: null });
+    for (const item of earlierItemsOf(subject.messages).items) {
+      rows.push({ id: `${subject.id}:${item.id}`, subject, item });
+    }
+  }
+  return rows;
+}
+
+/**
+ * Escouade (#509) : une ligne d'un sujet précédent, telle qu'elle se lit, et rien qui agisse : ni
+ * « Copier » ni « Réessayer », ni carte de validation, ni interface dessinée. Mémoïsée sur la ligne,
+ * qui ne change plus : la réponse qui s'écrit en bas ne la redessine pas.
+ */
+const EarlierItem = memo(function EarlierItem({
+  item,
+  speaks,
+  speakerName,
+  speakerSeed,
+  commandLabels,
+}: {
+  item: TranscriptItem;
+  /** Le collègue IA prend la parole sur cette ligne : sa tête et son nom au-dessus. */
+  speaks: boolean;
+  speakerName?: string | undefined;
+  speakerSeed?: string | undefined;
+  commandLabels: string;
+}) {
+  const header =
+    speaks && speakerName !== undefined ? (
+      <div className="pb-2">
+        <SpeakerHeader name={speakerName} seed={speakerSeed ?? speakerName} />
+      </div>
+    ) : null;
+  switch (item.kind) {
+    case "text":
+      return (
+        <>
+          {header}
+          <TranscriptMessage
+            commandLabels={commandLabels}
+            messageId={item.id}
+            role={item.role}
+            text={item.text}
+          />
+        </>
+      );
+    case "attachments":
+      return <TranscriptAttachments attachments={item.attachments} />;
+    case "reasoning":
+      return (
+        <>
+          {header}
+          <TranscriptReasoning live={false} text={item.text} />
+        </>
+      );
+    case "tool":
+      return (
+        <>
+          {header}
+          <EarlierSteps steps={[item]} />
+        </>
+      );
+    case "tools":
+      return (
+        <>
+          {header}
+          <EarlierSteps steps={item.steps} />
+        </>
+      );
+    case "activity":
+      return (
+        <>
+          {header}
+          <EarlierDrawing />
+        </>
+      );
+    default:
+      return assertNever(item);
+  }
+});
+
 export function ChatTranscript({
   threadId,
   busy = false,
@@ -2284,6 +2425,7 @@ export function ChatTranscript({
   working,
   speaker,
   read = EMPTY_READ,
+  earlier,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2484,19 +2626,77 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+
+  /*
+   * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
+   * les sujets précédents avec le même collègue IA : sa séparation, puis celles des sujets d'avant et
+   * leurs lignes, dessinées 20 par 20 en remontant (`useEarlierPages`). Le sujet suivant n'est lu que
+   * quand tout ce qui est lu est dessiné et que la personne arrive en haut.
+   *
+   * TOUT S'AJOUTE AU-DESSUS DU PREMIER ENFANT, QUI RESTE. Le fil garde la place de la personne quand
+   * le premier enfant a bougé (voir le bloc `contents` plus bas) ; remplacé, ou avec des lignes
+   * insérées sous lui, il ne la garde plus. D'où les deux verrous : la présentation, une fois en
+   * haut, y reste et clôt la conversation (plus rien ne se lit au-dessus) ; la séparation du sujet
+   * en cours, une fois dessinée, ne s'efface pas. L'échec d'une lecture se dit dans la séparation du
+   * haut, sans ligne de plus.
+   */
+  const earlierRows = earlier ? earlierRowsOf(earlier.loaded) : NO_EARLIER_ROWS;
+  const earlierPages = useEarlierPages(
+    earlierRows.map((row) => row.id),
+    restoring,
+  );
+  const topRef = useRef({ intro: false, heading: false });
+  if (restoring) topRef.current = { intro: false, heading: false };
+  const currentDrawn = pagesFrom === 0;
+  const drawIntro =
+    currentDrawn &&
+    (earlier === undefined ||
+      topRef.current.intro ||
+      (earlier.more === false && earlierPages.from === 0));
+  const drawCurrentHeading =
+    earlier !== undefined &&
+    currentDrawn &&
+    (topRef.current.heading ||
+      earlier.loaded.length > 0 ||
+      earlier.more === true);
+  if (!restoring) {
+    topRef.current.intro ||= drawIntro;
+    topRef.current.heading ||= drawCurrentHeading;
+  }
+  const canLoadEarlier =
+    earlier?.more === true && earlier.state === "idle" && !drawIntro;
+  const stackRef = useRef<{
+    from: number;
+    drawEarlier: () => void;
+    canLoad: boolean;
+    loadMore: () => void;
+  } | null>(null);
+  stackRef.current = earlier
+    ? {
+        from: earlierPages.from,
+        drawEarlier: earlierPages.drawEarlier,
+        canLoad: canLoadEarlier,
+        loadMore: earlier.loadMore,
+      }
+    : null;
+
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
-      if (
-        element !== null &&
-        shouldDrawEarlier({
-          from,
-          scrollTop: element.scrollTop,
-          scrollHeight: element.scrollHeight,
-        })
-      ) {
+      if (element === null) return;
+      const view = {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+      };
+      if (shouldDrawEarlier({ from, ...view })) {
         drawEarlier();
+        return;
       }
+      // Escouade (#509) : tout le sujet en cours est là ; au-dessus, les sujets précédents.
+      const stack = stackRef.current;
+      if (from > 0 || stack === null || !nearTheTop(view)) return;
+      if (stack.from > 0) stack.drawEarlier();
+      else if (stack.canLoad) stack.loadMore();
     },
     [drawEarlier],
   );
@@ -2510,13 +2710,21 @@ export function ChatTranscript({
    * position is the restored one, and a page is only drawn if the reader really is still near the
    * top. Each extra page lands above the fold and is held in place, so the wait is never seen.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Escouade (#509) : relancé aussi après chaque page des sujets précédents, chaque sujet lu et chaque lecture finie, que `drawEarlierNearTop` lit par `stackRef`.
   useLayoutEffect(() => {
     if (restoring) return;
     const frame = window.requestAnimationFrame(() =>
       drawEarlierNearTop(pagesFrom),
     );
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, restoring, drawEarlierNearTop]);
+  }, [
+    pagesFrom,
+    restoring,
+    drawEarlierNearTop,
+    earlierPages.from,
+    earlierRows.length,
+    canLoadEarlier,
+  ]);
 
   /* Activities that may be waiting on their renderers; see `LateRenderersWatch`. */
   const [renderersVersion, setRenderersVersion] = useState(0);
@@ -2772,6 +2980,42 @@ export function ChatTranscript({
       assertNever(item)
     );
 
+  /*
+   * Escouade (#509) : une ligne d'un sujet précédent. Jamais une ancre (`scrollAnchor`) : le fil n'y
+   * aligne rien. Silencieuse (`aria-live="off"`) : le journal (`role="log"`) lirait chaque ligne
+   * ajoutée au-dessus ; une seule phrase le dit (`SubjectAnnouncer`).
+   */
+  const loadFailed = earlier?.state === "error";
+  const renderEarlierRow = (row: EarlierRow, index: number) =>
+    row.item === null ? (
+      <MessageScrollerItem aria-live="off" key={row.id} messageId={row.id}>
+        <SubjectHeading
+          at={row.subject.at}
+          error={loadFailed && index === 0}
+          id={row.subject.id}
+          onRetry={earlier?.retry}
+          reopen
+          title={row.subject.title}
+          unreadable={row.subject.unreadable}
+        />
+      </MessageScrollerItem>
+    ) : (
+      <MessageScrollerItem
+        aria-live="off"
+        data-earlier-subject={row.subject.id}
+        key={row.id}
+        messageId={row.id}
+      >
+        <EarlierItem
+          commandLabels={commandLabels}
+          item={row.item}
+          speakerName={speaker?.name}
+          speakerSeed={speaker?.avatarSeed}
+          speaks={earlierItemsOf(row.subject.messages).runs.has(row.item.id)}
+        />
+      </MessageScrollerItem>
+    );
+
   return (
     <ArrivalsLive>
       {hasActivities ? (
@@ -2815,7 +3059,36 @@ export function ChatTranscript({
                    * first child and every page drawn under it would be read as appended rows instead.
                    * Drawn in the same commit as the earliest page, it is the prepend.
                    */}
-                  {pages.from === 0 ? intro : null}
+                  {drawIntro ? intro : null}
+                  {/*
+                   * Escouade (#509) : les sujets précédents, puis la séparation du sujet en cours,
+                   * au-dessus de sa première ligne. Voir `earlierRows` plus haut.
+                   */}
+                  {earlier && currentDrawn ? (
+                    <ArrivalsLiveContext.Provider value={AT_REST}>
+                      {earlierRows
+                        .slice(earlierPages.from)
+                        .map((row, offset) =>
+                          renderEarlierRow(row, earlierPages.from + offset),
+                        )}
+                    </ArrivalsLiveContext.Provider>
+                  ) : null}
+                  {earlier && drawCurrentHeading ? (
+                    <MessageScrollerItem
+                      aria-live="off"
+                      key={`sujet:${earlier.current.id}`}
+                      messageId={`sujet:${earlier.current.id}`}
+                    >
+                      <SubjectHeading
+                        at={earlier.current.at}
+                        error={loadFailed && earlierRows.length === 0}
+                        id={earlier.current.id}
+                        onRetry={earlier.retry}
+                        reopen={false}
+                        title={earlier.current.title}
+                      />
+                    </MessageScrollerItem>
+                  ) : null}
                   {/*
                    * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
                    * at this block, worked the mechanism out from the library's bundle, and reached the
@@ -2928,6 +3201,9 @@ export function ChatTranscript({
               />
               <FollowScroll request={follow.request} />
               <TranscriptRail active={activeTurn} onJump={jump} turns={turns} />
+              {earlier ? (
+                <SubjectAnnouncer announcement={earlier.announcement} />
+              ) : null}
             </MessageScroller>
           </MessageScrollerProvider>
         </LateRenderersContext.Provider>

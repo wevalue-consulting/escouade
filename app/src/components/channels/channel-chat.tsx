@@ -33,6 +33,7 @@ import { useConversationColleague } from "@/components/channels/conversation-ava
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useSujetsPrecedents } from "@/components/channels/sujets-precedents";
 import {
   seedMessage,
   takeFirstMessage,
@@ -63,6 +64,7 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { runReply } from "@/lib/channels/run-reply";
+import { isSubject } from "@/lib/channels/sujet";
 import {
   onTurnFinishedAway,
   turnFinishedAway,
@@ -1809,6 +1811,16 @@ export function ChannelChat({
     avatarSeed: botSeed,
     state: colleagueState,
   };
+  /*
+   * Escouade (#509, spec 15 §6) : sous le sujet en cours avec ce collègue IA, ses sujets précédents,
+   * lus en remontant. Rien pour un groupe, une tâche confiée, ou un sujet plus ancien rouvert.
+   */
+  const earlier = useSujetsPrecedents({
+    channelId: channel.id,
+    agentId: runtimeAgentId,
+    enabled: isSubject(channel) && channel.agentIds[0] === runtimeAgentId,
+    fallbackTitle: channel.title ?? null,
+  });
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -1951,6 +1963,7 @@ export function ChannelChat({
               botOnScreen={runtimeAgentId}
               // Escouade (#540) : sa tête et son nom devant chacune de ses réponses.
               speaker={speaker}
+              earlier={earlier}
               // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
               routine={
                 channel.active

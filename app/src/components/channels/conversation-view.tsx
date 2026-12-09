@@ -33,6 +33,7 @@ import {
 import type { ServerQueue } from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
 import type { TranscriptSpeaker } from "@/components/channels/speaker";
+import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
@@ -69,6 +70,7 @@ export function ConversationView({
   botOnScreen,
   serverQueue,
   speaker,
+  earlier,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -176,6 +178,8 @@ export function ConversationView({
    * sont devant chacune de ses réponses. Voir `ChatTranscript`.
    */
   speaker?: TranscriptSpeaker;
+  /** Escouade (#509) : les sujets précédents au-dessus de ce sujet. Voir `ChatTranscript`. */
+  earlier?: SujetsPrecedents | undefined;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -764,6 +768,7 @@ export function ConversationView({
             working={working}
             {...(speaker ? { speaker } : {})}
             {...(serverQueue?.read?.length ? { read: serverQueue.read } : {})}
+            {...(earlier ? { earlier } : {})}
           />
         </BotOnScreen>
       </div>

@@ -5,6 +5,10 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import {
+  readThreadMessages,
+  type StoredThread,
+} from "@/lib/copilot/thread-messages";
 import { t } from "@/lib/i18n";
 
 /**
@@ -142,6 +146,12 @@ export const channelKeys = {
     ["channels", "list", "subjects", agentId] as const,
   /** Escouade (#505) : le sujet en cours avec ce collègue IA, que lit son adresse. */
   current: (agentId: string) => ["channels", "current", agentId] as const,
+  /**
+   * Escouade (#509) : les messages d'un sujet précédent, lus quand la personne remonte jusqu'à lui
+   * dans la conversation d'un seul tenant. Hors de `list()` : une liste relue ne les relit pas.
+   */
+  subjectThread: (channelId: string) =>
+    ["channels", "subject-thread", channelId] as const,
   /**
    * Escouade (#506) : la barre de gauche, une ligne par collègue IA, puis ses groupes, puis ce que
    * trouve sa recherche. Sous `list()`, pour que ce qui relit la barre les relise aussi.
@@ -417,5 +427,45 @@ export function channelQueryOptions(channelId: string) {
         ),
       });
     },
+  });
+}
+
+/**
+ * Escouade (#509) : combien de temps la lecture d'un sujet précédent peut prendre. Plus que la
+ * lecture du sujet en cours (1,5 s), qui ordonne l'envoi d'un message : rien n'attend celle-ci que la
+ * personne qui remonte.
+ */
+export const SUBJECT_THREAD_DEADLINE_MS = 10_000;
+
+/**
+ * Escouade (#509, spec 15 §6) : les messages d'un sujet précédent avec ce collègue IA, par la même
+ * route que l'historique d'une conversation (`readThreadMessages`). Lus un sujet à la fois, quand la
+ * personne remonte jusqu'à lui : jamais à l'ouverture. Une lecture qui échoue est une erreur, que la
+ * conversation dit avec **Réessayer** ; elle ne se lit jamais comme un sujet vide.
+ */
+export function subjectThreadQueryOptions(subject: {
+  channelId: string;
+  threadId: string;
+  agentId: string;
+}) {
+  return queryOptions({
+    queryKey: channelKeys.subjectThread(subject.channelId),
+    queryFn: async (): Promise<StoredThread> => {
+      const stored = await readThreadMessages(
+        subject.threadId,
+        subject.agentId,
+        { deadlineMs: SUBJECT_THREAD_DEADLINE_MS },
+      );
+      if (stored.availability === "unavailable") {
+        throw new Error(
+          t(
+            "Le sujet précédent n'a pas pu être chargé.",
+            "Couldn't load the previous topic.",
+          ),
+        );
+      }
+      return stored;
+    },
+    retry: false,
   });
 }
