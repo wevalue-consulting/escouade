@@ -426,8 +426,13 @@ body {
   transform-box: fill-box;
   transform-origin: 50% 92%;
 }
-/* Des transformations neutres au repos, que les états changent (Modern Web Guidance). */
-.colleague-face .cf-eyes {
+/*
+ * Des transformations neutres au repos, que les états changent (Modern Web Guidance). Les lunettes de
+ * Dr Éclosion (#851) suivent son regard, comme une tête qui tourne : elles prennent la pose et le
+ * mouvement de ses yeux, sans cligner ni disparaître quand ses yeux sourient. Sa mèche suit son corps.
+ */
+.colleague-face .cf-eyes,
+.colleague-face .cf-glasses {
   translate: 0 0;
 }
 .colleague-face .cf-eye {
@@ -438,13 +443,15 @@ body {
 .colleague-face .cf-smile {
   opacity: 0;
 }
-.colleague-face.thinking .cf-eyes {
+.colleague-face.thinking .cf-eyes,
+.colleague-face.thinking .cf-glasses {
   translate: 2.6px -3.4px;
 }
 .colleague-face.thinking .cf-eye {
   scale: 1 0.8;
 }
-.colleague-face.working .cf-eyes {
+.colleague-face.working .cf-eyes,
+.colleague-face.working .cf-glasses {
   translate: 0 3.4px;
 }
 .colleague-face.working .cf-eye {
@@ -466,6 +473,9 @@ body {
       translate 360ms var(--colleague-spring),
       opacity 140ms;
   }
+  .colleague-face .cf-glasses {
+    transition: translate 360ms var(--colleague-spring);
+  }
   .colleague-face .cf-eye {
     transition: scale 300ms var(--colleague-spring);
   }
@@ -479,14 +489,16 @@ body {
   .colleague-face.thinking .cf-figure {
     animation: colleague-breathe 2.6s ease-in-out var(--colleague-breathe-loops);
   }
-  .colleague-face.thinking .cf-eyes {
+  .colleague-face.thinking .cf-eyes,
+  .colleague-face.thinking .cf-glasses {
     animation: colleague-ponder 3.2s ease-in-out var(--colleague-ponder-loops);
   }
   .colleague-face.working .cf-figure {
     animation: colleague-bob 0.58s ease-in-out var(--colleague-bob-loops)
       alternate;
   }
-  .colleague-face.working .cf-eyes {
+  .colleague-face.working .cf-eyes,
+  .colleague-face.working .cf-glasses {
     animation: colleague-scan 1.15s ease-in-out var(--colleague-scan-loops)
       alternate;
   }

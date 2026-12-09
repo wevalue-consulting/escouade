@@ -33,8 +33,14 @@
  *
  * Le texte alternatif dit le nom et l'état (`colleagueLabel`). La pastille du béret, qui disait le
  * chef d'équipe, est partie avec le marqueur (spec 16).
+ *
+ * Escouade (#851) : une seule tête porte des accessoires, celle de Dr Éclosion (`savant-fou`), le
+ * collègue IA qui fabrique les collègues IA. Une mèche ébouriffée et des lunettes rondes de labo :
+ * une exception à « Regard », que Félix accepte pour lui seul. Ses yeux, ses états, ses mouvements,
+ * son marqueur et son texte alternatif sont ceux de toutes les têtes.
  */
 
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import { useEffect, useId, useRef } from "react";
 import { t } from "@/lib/i18n";
 
@@ -55,6 +61,8 @@ type Look = {
    */
   hue: number;
   shape: Shape;
+  /** Escouade (#851) : la mèche et les lunettes de Dr Éclosion. Aucune autre tête ne les porte. */
+  savant?: true;
 };
 
 const SHAPES: readonly Shape[] = ["round", "pebble", "soft-square", "dome"];
@@ -98,10 +106,20 @@ function hash(seed: string | null | undefined): number {
 }
 
 /**
- * La tête d'une graine : celle qui a été choisie (`tete-NN`), sinon une des 24 tirée de la graine,
- * pour qu'un collègue IA sans choix garde la même tête partout et après un renommage.
+ * Escouade (#851) : la tête de Dr Éclosion, sous sa graine `savant-fou`. L'ardoise et la silhouette
+ * ronde : un couple qu'aucune des 24 têtes n'a, et une mèche grise de vieux savant. Elle n'est pas
+ * dans `COLLEAGUE_FACES` : le sélecteur de têtes ne la propose pas, et aucune graine ne la tire au
+ * hasard.
+ */
+export const SAVANT_FOU: Look = { hue: 8, shape: "round", savant: true };
+
+/**
+ * La tête d'une graine : celle de Dr Éclosion (`savant-fou`), celle qui a été choisie (`tete-NN`),
+ * sinon une des 24 tirée de la graine, pour qu'un collègue IA sans choix garde la même tête partout
+ * et après un renommage.
  */
 export function colleagueLook(seed: string | null | undefined): Look {
+  if (seed === TETE_SAVANT_FOU) return SAVANT_FOU;
   const chosen = /^tete-(\d{2})$/.exec(seed ?? "");
   if (chosen) {
     const look = COLLEAGUE_FACES[Number(chosen[1]) - 1];
@@ -146,6 +164,64 @@ function Body({ shape, fill }: { shape: Shape; fill: string }) {
         />
       );
   }
+}
+
+/**
+ * Escouade (#851) : la mèche ébouriffée de Dr Éclosion, dessinée derrière le corps rond, du même
+ * dégradé que lui : elle déborde du haut et des côtés de la tête, plus à gauche qu'à droite, avec
+ * deux épis. Elle est dans le corps (`.cf-figure`) : elle respire, bat la mesure, sautille et
+ * rebondit avec lui. Au repos, elle dépasse le haut du carré de moins d'une unité.
+ */
+function SavantHair({ fill }: { fill: string }) {
+  return (
+    <path
+      className="cf-hair"
+      data-accessory="hair"
+      d="M9 17C5.2 16.4 3.8 13 5.8 10.6 4.8 7.4 7.4 4.8 10.4 5.6 11 2.4 14.8 1 17.4 2.8 18.6.2 22.6-.4 24.6 1.8 26.4-.2 30.4.4 31.2 3 34.4 2 37.8 4 37.6 7.2 40.6 7.8 42.4 11 40.8 13.4 43.2 14.8 42.4 17.4 39.4 17.6ZM7.6 10.4C4.6 9.8 2.6 8.2 1.8 6 4 7 6 7.2 8.4 7ZM31.6 3.6C32 1 34-.4 36.4-.6 34.8.8 34.4 2.4 34.8 4.2Z"
+      fill={fill}
+    />
+  );
+}
+
+/**
+ * Escouade (#851) : les lunettes rondes de labo de Dr Éclosion, deux verres autour des yeux et leurs
+ * branches, d'une encre tirée de la teinte. Elles suivent son regard comme une tête qui tourne
+ * (`.cf-glasses`, `theme.css`) ; elles ne clignent pas, et restent quand ses yeux sourient.
+ */
+function SavantGlasses({ hue }: { hue: number }) {
+  return (
+    <g
+      className="cf-glasses"
+      data-accessory="glasses"
+      fill="none"
+      strokeLinecap="round"
+      strokeWidth="1.4"
+      style={{
+        stroke: `color-mix(in oklab, var(--colleague-${hue}) 25%, black)`,
+      }}
+    >
+      <circle cx="18.3" cy="22.4" r="5.5" />
+      <circle cx="29.7" cy="22.4" r="5.5" />
+      <path d="M12.9 21.6 8.2 20M35.1 21.6 39.8 20" />
+    </g>
+  );
+}
+
+/**
+ * Le dégradé de la teinte, éclairé en haut à gauche par son accent. Sur la boîte de chaque forme,
+ * sauf pour Dr Éclosion : la boîte de son corps rond (4 à 44), écrite en coordonnées, pour que sa
+ * mèche continue le dégradé du corps sans couture.
+ */
+function gradientFrame(savant: boolean | undefined) {
+  return savant
+    ? {
+        gradientUnits: "userSpaceOnUse",
+        x1: "10",
+        y1: "4",
+        x2: "28.8",
+        y2: "42",
+      }
+    : { x1: "0.15", y1: "0", x2: "0.62", y2: "0.95" };
 }
 
 /**
@@ -235,6 +311,9 @@ const SMALL_MARKER_SCALE = 1.35;
  * corps « Regard » (#539) reste entre 3 et 45, et quand il sautille, il ne dépasse le haut du carré
  * que d'une unité. Pour réserver la
  * place de ce qui déborde, comme l'étape Nom sous la barre des étapes.
+ *
+ * La mèche de Dr Éclosion (#851) va plus haut : moins d'une unité au repos, et jusqu'à sept quand il
+ * sautille. Aucune démonstration ne montre sa tête : l'étape Nom dessine celle de l'Assistant général.
  */
 export const FACE_REACH = 4 / 48;
 
@@ -360,7 +439,7 @@ export function ColleagueFace({
   size?: number;
   state?: ColleagueState;
 }) {
-  const { hue, shape } = colleagueLook(seed);
+  const { hue, shape, savant } = colleagueLook(seed);
   // L'identifiant du dégradé, propre à chaque tête : plusieurs têtes partagent la page.
   const gradient = `cf-${useId().replace(/[^\w-]/g, "")}`;
   const eyes = useRef<SVGGElement>(null);
@@ -389,7 +468,7 @@ export function ColleagueFace({
       >
         <defs>
           {/* La teinte, éclairée en haut à gauche par son accent. */}
-          <linearGradient id={gradient} x1="0.15" y1="0" x2="0.62" y2="0.95">
+          <linearGradient id={gradient} {...gradientFrame(savant)}>
             <stop
               offset="0"
               style={{
@@ -403,6 +482,7 @@ export function ColleagueFace({
           </linearGradient>
         </defs>
         <g className="cf-figure">
+          {savant ? <SavantHair fill={`url(#${gradient})`} /> : null}
           <Body shape={shape} fill={`url(#${gradient})`} />
           <g className="cf-eyes" ref={eyes}>
             <rect
@@ -435,6 +515,7 @@ export function ColleagueFace({
             <path d="M14.9 25.2q3.4-5 6.8 0" />
             <path d="M26.3 25.2q3.4-5 6.8 0" />
           </g>
+          {savant ? <SavantGlasses hue={hue} /> : null}
         </g>
         <StateMarker
           scale={size < SMALL_FACE ? SMALL_MARKER_SCALE : 1}

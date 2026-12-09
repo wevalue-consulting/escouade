@@ -54,7 +54,9 @@ d'Escouade.
 
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
-faire la synthèse d'un document que vous joignez. Vous ne voyez que celles que vous pouvez lancer :
+faire la synthèse d'un document que vous joignez. Celle de Dr Éclosion, **Créer un collègue IA**,
+commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
+voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Choisir une tâche
 l'envoie à son collègue, dans une conversation avec lui seul. Si aucune ne vous est ouverte, trois
 tâches sans application s'affichent dans la conversation qu'ouvre le bouton de Vos collègues IA :
@@ -170,6 +172,10 @@ Son visage suit aussi. Sa tête est une pastille à deux yeux, et ses yeux disen
 - quand il travaille, il regarde son travail et le balaie ;
 - quand il attend votre validation, il sautille deux fois, les yeux grands ouverts ;
 - quand il a fini, ses yeux sourient.
+
+Dr Éclosion, le collègue IA qui fabrique les collègues IA, est le seul à porter des accessoires
+(#851) : une mèche ébouriffée et des lunettes rondes de labo. Ses lunettes suivent ses yeux, et sa
+mèche suit sa tête ; ses états, ses marqueurs et ce qu'en dit un lecteur d'écran sont ceux de tous.
 
 Il cligne des yeux quand vous le survolez et quand son état change. Partout, dans la liste des
 conversations comme ailleurs, ses mouvements s'arrêtent d'eux-mêmes au bout de 5 secondes au plus :
@@ -628,6 +634,34 @@ IA**, en haut de la liste des destinataires, porte le logo d'Escouade et ouvre l
 Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
+
+### Avec Dr Éclosion
+
+**Disponible.** Dr Éclosion, à côté de l'Assistant général dans **Collègues IA**, est le collègue IA
+qui fabrique les collègues IA (#851). Un savant un peu fou, mais son seul travail est de concevoir
+avec vous un collègue IA ou une compétence. Ouvrez un sujet avec lui, ou choisissez l'une de ses
+deux premières tâches : **Créer un collègue IA** ou **Écrire une compétence**.
+
+- **Il regarde d'abord vos collègues IA**, pour ne pas en faire un deuxième qui existe déjà.
+- **Il vous pose une question à la fois** : le travail du collègue, ce qu'il ne doit jamais faire,
+  ce qu'il dit quand les preuves lui manquent. Il propose ensuite les compétences qui conviennent et
+  relit ses consignes avec vous.
+- **Il vous le présente sur une carte** : son nom, sa fonction, ses compétences et ses consignes en
+  entier. Rien n'est créé sans **Le créer** ; **Ne pas créer** l'écarte. Le collègue IA démarre en
+  privé.
+- **Il ne donne ni application, ni outil, ni adresse.** Il vous le dit, et vous dit où cela se fait
+  ensuite : sur la page du nouveau collègue IA, où vous lui donnez vos propres applications, et où
+  un administrateur accorde le reste. La carte le rappelle.
+- **Une compétence** suit la même méthode : il regarde d'abord vos compétences, vous pose ses
+  questions, puis une carte : **La créer** ou **Ne pas enregistrer**.
+- **Il ne fait rien d'autre.** Une demande hors de ce travail, un courrier à rédiger par exemple, il
+  la refuse en une phrase et vous dit à qui la confier : le collègue IA qui convient, ou
+  l'Assistant général. L'Assistant général, lui, ne crée plus de collègue IA et vous renvoie vers
+  Dr Éclosion.
+
+Sa tête est la seule qui porte des accessoires, une mèche ébouriffée et des lunettes rondes : voir
+« Confier une tâche ». Elle ne se choisit pas pour un autre collègue IA, et sa copie prend une tête
+ordinaire.
 
 ## Confier une demande à un collègue IA qui en consulte d'autres
 
