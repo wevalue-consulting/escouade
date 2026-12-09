@@ -235,7 +235,13 @@ function QuestionParts({
                 : t("Votre réponse", "Your answer")
             }
           />
-          <QuestionnaireError />
+          {/* Escouade (#602) : chaque partie est obligatoire ; l'anglais est celui de la bibliothèque. */}
+          <QuestionnaireError>
+            {t(
+              "Répondez à cette question pour continuer.",
+              "Choose an answer to continue.",
+            )}
+          </QuestionnaireError>
         </QuestionnaireItem>
       ))}
       <QuestionnaireActions className="min-h-8">

@@ -197,10 +197,21 @@ function QuestionnaireInput({
   );
 }
 
+/**
+ * Escouade (#602) : le message vient de l'appelant, dans la langue de l'interface. Sans enfant, la
+ * bibliothèque écrit « Choose an answer to continue. » ou « Choose an answer or skip this question. »
+ * selon que la question est obligatoire ou non, en anglais sous une question en français. Ce choix
+ * n'est pas lisible d'ici : l'enfant est donc exigé, et l'appelant écrit le texte par `t()`.
+ */
 function QuestionnaireError({
   className,
   ...props
-}: React.ComponentProps<typeof QuestionnairePrimitive.Error>) {
+}: Omit<
+  React.ComponentProps<typeof QuestionnairePrimitive.Error>,
+  "children"
+> & {
+  children: React.ReactNode;
+}) {
   return (
     <QuestionnairePrimitive.Error
       data-slot="questionnaire-error"
