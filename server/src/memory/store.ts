@@ -16,6 +16,7 @@ import {
 import type { Database } from "../db/client";
 import { memorySources, personalMemories } from "../db/schema/memory";
 import { lockDefaults, recordOptOut, sourceServerId } from "./defaults";
+import { enVecteur, PROCHES, type RappelParSens } from "./rappel-par-sens";
 import {
   type FormedMemoryInput,
   formedMemorySchema,
@@ -33,11 +34,16 @@ type GristRecallScope = {
   organizations: readonly string[];
 };
 // Le justificatif sert au contrôle du rappel. Les réponses de l'API gardent leurs champs habituels.
+// Le vecteur du rappel par sens (#8) ne sort pas non plus : ni vers l'écran, ni vers le modèle.
 const {
   gristOrganizations: gristProof,
   turnServices,
+  embedding,
+  embeddingModel,
   ...memoryFields
 } = getTableColumns(personalMemories);
+/** Un texte qui change ou s'efface emporte son vecteur : le rappel par sens ne garde rien d'ancien. */
+const withoutVector = { embedding: null, embeddingModel: null } as const;
 
 /**
  * Escouade (#629) : les services du tour, relus à chaque appel (`servicesOfTurn` du magasin des
@@ -68,19 +74,23 @@ function withheldFor(
 /**
  * A person's memory: OpenBot's own tables (`personal_memories`, `memory_sources`), and nothing else.
  *
- * Fork souverain : la copie des mémoires vers CopilotKit Intelligence est retirée avec le mode
- * Intelligence. Rien ici n'appelle de service extérieur ; le rappel est une recherche dans les
- * lignes de la personne (le rappel vectoriel est l'issue #8).
+ * Escouade : la mémoire n'est que dans ces tables. Le rappel cherche dans les lignes de la personne,
+ * par mots, et par sens quand le rappel par sens est branché (#8, `rappel-par-sens.ts`) : le texte
+ * d'une mémoire et celui d'une recherche partent alors au fournisseur des modèles pour leur vecteur,
+ * et nulle part ailleurs.
  */
 export function createMemoryStore(
   database: Database,
   options: {
     /** Sans lui, l'instance est traitée comme sans services déclarés. `index.ts` le branche. */
     servicesOfTurn?: ServicesOfTurn;
+    /** Escouade (#8) : sans lui, le rappel par mots seul. `index.ts` le branche. */
+    rappelParSens?: RappelParSens;
   } = {},
 ) {
   const servicesOfTurn: ServicesOfTurn =
     options.servicesOfTurn ?? (async () => null);
+  const rappelParSens = options.rappelParSens;
   const getSource = async (ownerUserId: string, id: string) => {
     const [row] = await database
       .select()
@@ -111,7 +121,13 @@ export function createMemoryStore(
           services: readonly string[] | null;
         }
       | undefined,
-    narrow: { term?: string; grist?: GristRecallScope },
+    narrow: {
+      term?: string;
+      grist?: GristRecallScope;
+      /** Escouade (#8) : les plus proches de ce vecteur, du même modèle, au lieu des plus récentes. */
+      near?: { vecteur: number[]; modele: string };
+    },
+    executor: Pick<Database, "select"> = database,
   ) {
     const held = [...(formed?.heldServerIds ?? [])];
     const services = formed?.services ?? null;
@@ -149,7 +165,8 @@ export function createMemoryStore(
       ),
     );
     const grist = narrow.grist;
-    return database
+    const near = narrow.near;
+    const query = executor
       .select(memoryFields)
       .from(personalMemories)
       .where(
@@ -175,10 +192,16 @@ export function createMemoryStore(
           narrow.term
             ? sql`strpos(lower(${personalMemories.content}), lower(${narrow.term})) > 0`
             : undefined,
+          near
+            ? and(isNotNull(embedding), eq(embeddingModel, near.modele))
+            : undefined,
         ),
-      )
-      .orderBy(desc(personalMemories.updatedAt))
-      .limit(40);
+      );
+    return near
+      ? query
+          .orderBy(sql`${embedding} <=> ${enVecteur(near.vecteur)}`)
+          .limit(PROCHES)
+      : query.orderBy(desc(personalMemories.updatedAt)).limit(40);
   }
 
   return {
@@ -221,6 +244,7 @@ export function createMemoryStore(
         })
         .returning(memoryFields);
       if (!row) throw new Error("Memory insert returned no row.");
+      rappelParSens?.apresEcriture([row.id]);
       return row;
     },
     /**
@@ -306,7 +330,10 @@ export function createMemoryStore(
           where: sql`${personalMemories.formedBy} = 'bot'`,
         })
         .returning({ id: personalMemories.id });
-      if (row) return { id: row.id, duplicate: false, forgotten: false };
+      if (row) {
+        rappelParSens?.apresEcriture([row.id]);
+        return { id: row.id, duplicate: false, forgotten: false };
+      }
       // Formed by a concurrent run between the check above and this insert.
       const [raced] = await database
         .select({
@@ -336,7 +363,9 @@ export function createMemoryStore(
         .update(personalMemories)
         .set({
           ...patch,
-          ...(patch.content ? { reviewState: "edited" as const } : {}),
+          ...(patch.content
+            ? { reviewState: "edited" as const, ...withoutVector }
+            : {}),
           updatedAt: new Date(),
         })
         .where(
@@ -348,6 +377,9 @@ export function createMemoryStore(
         )
         .returning(memoryFields);
       if (!row) throw new MemoryNotFoundError();
+      // Un nouveau texte, ou une mémoire rallumée, reçoit son vecteur s'il lui manque.
+      if (patch.content || patch.enabled)
+        rappelParSens?.apresEcriture([row.id]);
       return row;
     },
     async remove(ownerUserId: string, id: string) {
@@ -358,6 +390,8 @@ export function createMemoryStore(
           deletedAt: new Date(),
           enabled: false,
           content: "",
+          // Oubliée, une mémoire ne garde pas non plus le vecteur de son texte.
+          ...withoutVector,
           updatedAt: new Date(),
         })
         .where(
@@ -494,6 +528,7 @@ export function createMemoryStore(
       records: ImportedMemory[],
       gristOrganizations?: readonly string[],
     ) {
+      const written: string[] = [];
       await database.transaction(async (transaction) => {
         const [source] = await transaction
           .select()
@@ -508,8 +543,10 @@ export function createMemoryStore(
           .for("update");
         if (!source) throw new MemoryNotFoundError();
         const keepContent = sql`${personalMemories.reviewState} = 'edited' OR ${personalMemories.deletedAt} IS NOT NULL`;
+        // Le vecteur reste tant que le texte reste ; un texte remplacé part sans lui (#8).
+        const sameContent = sql`${keepContent} OR ${personalMemories.content} = excluded.content`;
         for (const record of records) {
-          await transaction
+          const [row] = await transaction
             .insert(personalMemories)
             .values({
               id: randomUUID(),
@@ -537,10 +574,14 @@ export function createMemoryStore(
                 // Une édition conservée garde la preuve du texte dont elle provient.
                 gristOrganizations: sql`CASE WHEN ${keepContent} THEN ${gristProof} ELSE excluded.grist_organizations END`,
                 importDigest: record.digest,
+                embedding: sql`CASE WHEN ${sameContent} THEN ${embedding} ELSE NULL END`,
+                embeddingModel: sql`CASE WHEN ${sameContent} THEN ${embeddingModel} ELSE NULL END`,
                 updatedAt: new Date(),
               },
               setWhere: sql`${personalMemories.importDigest} IS DISTINCT FROM excluded.import_digest OR (NOT (${keepContent}) AND ${gristProof} IS DISTINCT FROM excluded.grist_organizations)`,
-            });
+            })
+            .returning({ id: personalMemories.id });
+          if (row) written.push(row.id);
         }
         await transaction
           .update(memorySources)
@@ -553,6 +594,7 @@ export function createMemoryStore(
           })
           .where(eq(memorySources.id, sourceId));
       });
+      rappelParSens?.apresEcriture(written);
     },
     async retrieve(
       ownerUserId: string,
@@ -567,15 +609,61 @@ export function createMemoryStore(
       grist?: GristRecallScope,
     ): Promise<MemoryRecord[]> {
       const term = search.trim();
-      const local = await eligibleRows(
+      const scope = formed
+        ? { ...formed, services: await servicesOfTurn(ownerUserId) }
+        : undefined;
+      const byWords = await eligibleRows(
         ownerUserId,
         eligibleSourceIds,
-        formed
-          ? { ...formed, services: await servicesOfTurn(ownerUserId) }
-          : undefined,
+        scope,
         { term, grist },
       );
-      return local;
+      if (!term || !rappelParSens) return byWords;
+      /*
+       * Escouade (#8) : le rappel par sens s'ajoute au rappel par mots, sans doublon, avec les mêmes
+       * conditions : seules les lignes que le rappel par mots pourrait rendre sont comparées. Sans
+       * vecteur pour la recherche (fermé, en pause, fournisseur en panne), le rappel par mots seul.
+       */
+      const near = await rappelParSens.vecteurDeRecherche(term);
+      if (!near) return byWords;
+      let bySense: MemoryRecord[];
+      try {
+        bySense = await database.transaction(async (transaction) => {
+          // pgvector 0.8 : un index HNSW filtré poursuit sa recherche jusqu'à trouver assez de lignes
+          // de la personne, au lieu de prendre les voisins de tout le monde puis de les écarter.
+          await transaction.execute(
+            sql`SET LOCAL hnsw.iterative_scan = strict_order`,
+          );
+          return eligibleRows(
+            ownerUserId,
+            eligibleSourceIds,
+            scope,
+            { grist, near },
+            transaction,
+          );
+        });
+      } catch (error) {
+        // Ni le message ni la requête : ils portent la recherche et le vecteur. Le nom de l'erreur et
+        // le code SQLSTATE de Postgres suffisent (42602 : pgvector plus ancien que 0.8, sans
+        // `hnsw.iterative_scan` ; voir docs/deployment.md).
+        const cause = (error instanceof Error ? error.cause : undefined) as
+          | { errno?: unknown }
+          | undefined;
+        console.error(
+          JSON.stringify({
+            type: "memoire-rappel-par-sens",
+            etat: "indisponible",
+            operation: "rappel",
+            cause: error instanceof Error ? error.name : "UnknownError",
+            sqlstate: typeof cause?.errno === "string" ? cause.errno : null,
+            suite: "Les mémoires se rappellent par mots.",
+            timestamp: new Date().toISOString(),
+          }),
+        );
+        return byWords;
+      }
+      const seen = new Set(byWords.map((row) => row.id));
+      return [...byWords, ...bySense.filter((row) => !seen.has(row.id))];
     },
   };
 }

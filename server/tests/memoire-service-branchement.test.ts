@@ -20,8 +20,9 @@ const source = stripComments(
 
 describe("#629 : la mémoire du serveur lit les services du tour", () => {
   test("index.ts donne au magasin de la mémoire les services du magasin des applications", () => {
+    // #8 : le rappel par sens suit les services, dans le même objet.
     expect(source).toMatch(
-      /const personalMemoryStore = createMemoryStore\(database, \{\s*servicesOfTurn: pluginStore\.servicesOfTurn,?\s*\}\);/,
+      /const personalMemoryStore = createMemoryStore\(database, \{\s*servicesOfTurn: pluginStore\.servicesOfTurn,\s*rappelParSens,?\s*\}\);/,
     );
   });
 

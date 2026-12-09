@@ -1,0 +1,512 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import type { Database } from "../db/client";
+import { EMBEDDING_DIMENSIONS, personalMemories } from "../db/schema/memory";
+import { albertFor, albertSetupCause } from "../plugins/catalogue";
+import { jsonWithin } from "../plugins/lasuite-docs";
+
+/**
+ * Escouade (#8) : le rappel par sens des mémoires personnelles, par pgvector, avec les vecteurs
+ * (embeddings) que calcule le fournisseur des modèles.
+ *
+ * AUCUNE ADRESSE NI CLÉ NOUVELLE. L'appel part à `OPENAI_BASE_URL` suivie de `/embeddings`, avec
+ * `OPENAI_API_KEY` : l'adresse et la clé des modèles, lues et vérifiées comme pour les collections
+ * Albert (`albertFor`, `plugins/albert-config.ts`), à chaque usage. Les mêmes règles valent : https,
+ * ou http pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud ;
+ * une redirection n'est jamais suivie. Aucune autre adresse n'est appelée, aucun autre service.
+ *
+ * CE QUI PART. Le texte de la mémoire, pour son vecteur, et le texte d'une recherche dans la mémoire
+ * (l'argument `search` de `recall_personal_memory`), pour le sien. Rien d'autre : ni la personne, ni
+ * le collègue IA, ni l'identifiant de la mémoire. Ce fournisseur reçoit déjà ces textes, puisque la
+ * mémoire entre dans le contexte de chaque tour.
+ *
+ * LE RAPPEL PAR MOTS RESTE. Sans configuration, coupé par `MEMOIRE_RAPPEL_PAR_SENS=coupe`, ou quand
+ * le fournisseur ne répond pas, la mémoire se rappelle par mots, comme avant (`store.ts`) : le rappel
+ * par sens s'y ajoute, il ne le remplace pas. Une panne est écrite au journal et suspend les appels
+ * une minute, pour qu'un fournisseur tombé ne coûte pas un délai à chaque rappel.
+ *
+ * LE VECTEUR SUIT LE TEXTE. Il est calculé à l'écriture d'une mémoire, sans la faire attendre, et
+ * remis à NULL quand le texte change ou que la mémoire est oubliée (`store.ts`). Un vecteur n'est
+ * écrit que si le texte est encore celui qui est parti. Le rattrapage calcule ceux qui manquent,
+ * par lots, en tâche de fond, et reprend au passage suivant après une erreur. Il recalcule aussi
+ * ceux d'un autre modèle : le rappel par sens ne compare que des vecteurs du modèle configuré.
+ */
+
+/**
+ * Le modèle d'embeddings d'Albert : `bge-m3`, 1024 dimensions, « le seul modèle d'embeddings
+ * disponible sur Albert API » (guide d'Albert, https://guides.ia.numerique.gouv.fr/albert-api/guides/embeddings,
+ * lu le 9 décembre 2026).
+ */
+export const MODELE_PAR_DEFAUT = "openweight-embeddings";
+
+/** Un appel à l'écriture ou au rattrapage : un lot de textes. */
+export const DELAI_LOT_MS = 30_000;
+/** Un appel pendant un tour, pour une recherche : court, le tour attend. */
+export const DELAI_RECHERCHE_MS = 5_000;
+/** Combien de textes partent ensemble. */
+export const TAILLE_LOT = 32;
+/** Combien de lots un passage du rattrapage envoie au plus ; le suivant reprend la suite. */
+export const LOTS_PAR_PASSAGE = 50;
+/** Combien de mémoires le rappel par sens ajoute au plus à celles du rappel par mots. */
+export const PROCHES = 10;
+/** Après une panne, combien de temps aucun appel ne part. */
+export const PAUSE_APRES_PANNE_MS = 60_000;
+
+/** Le plus long corps de réponse lu, en caractères : un lot de 32 vecteurs en fait moins de 1 Mo. */
+const REPONSE_MAX = 4_000_000;
+/** Une clé telle qu'un en-tête la porte : la même règle que `albert-config.ts`. */
+const MODELE = /^[\x21-\x7e]{1,200}$/;
+
+export type ReglagesRappelParSens = {
+  /** `MEMOIRE_RAPPEL_PAR_SENS=coupe` : aucun appel, le rappel par mots seul. */
+  actif: boolean;
+  /** `MEMOIRE_MODELE_EMBEDDINGS`, ou le modèle d'Albert. */
+  modele: string;
+};
+
+type Environment = Record<string, string | undefined>;
+
+/**
+ * Les réglages, lus au démarrage (`loadConfig`). Une valeur qu'on ne comprend pas refuse le
+ * démarrage : un `MEMOIRE_RAPPEL_PAR_SENS=off` écrit pour couper ne doit pas laisser partir les
+ * textes.
+ */
+export function lireReglagesRappelParSens(
+  environment: Environment,
+): ReglagesRappelParSens {
+  const interrupteur = environment.MEMOIRE_RAPPEL_PAR_SENS?.trim();
+  if (interrupteur && interrupteur !== "actif" && interrupteur !== "coupe")
+    throw new Error(
+      `La valeur « ${interrupteur} » de MEMOIRE_RAPPEL_PAR_SENS n'est pas reconnue : les valeurs admises sont actif et coupe.`,
+    );
+  const modele =
+    environment.MEMOIRE_MODELE_EMBEDDINGS?.trim() || MODELE_PAR_DEFAUT;
+  if (!MODELE.test(modele))
+    throw new Error(
+      "MEMOIRE_MODELE_EMBEDDINGS doit nommer un modèle : des caractères imprimables, sans espace, 200 au plus.",
+    );
+  return { actif: interrupteur !== "coupe", modele };
+}
+
+export type Vectorisation =
+  | { ok: true; vecteurs: number[][] }
+  | {
+      ok: false;
+      cause: string;
+      /**
+       * Le fournisseur a refusé ce qu'on lui a envoyé (400, 413, 422) : un texte du lot peut en
+       * être la cause, et chacun est alors essayé seul. Sinon (réseau, délai, clé, quota, 5xx), le
+       * fournisseur ne répond pas, et rien ne repart avant la fin de la pause.
+       */
+      refusDuContenu: boolean;
+    };
+
+/** Ce qui calcule les vecteurs : le fournisseur des modèles, ou un faux dans les tests. */
+export type Vectoriseur = {
+  readonly modele: string;
+  /** Pourquoi aucun appel ne part, ou null. Lu à chaque usage, sans appel. */
+  fermeture(): string | null;
+  /** Les vecteurs des textes, dans leur ordre. */
+  vectoriser(textes: string[], delaiMs: number): Promise<Vectorisation>;
+};
+
+const nombres = (valeur: unknown): valeur is number[] =>
+  Array.isArray(valeur) &&
+  valeur.every((x) => typeof x === "number" && Number.isFinite(x));
+
+/**
+ * Les vecteurs d'une réponse au format OpenAI (`{ data: [{ index, embedding }] }`), dans l'ordre
+ * des textes, ou ce qui ne va pas. Chaque texte a exactement un vecteur, de la dimension de la
+ * colonne.
+ */
+export function lireVecteurs(
+  reponse: unknown,
+  attendus: number,
+  modele: string,
+): { ok: true; vecteurs: number[][] } | { ok: false; cause: string } {
+  const data =
+    reponse && typeof reponse === "object" && "data" in reponse
+      ? (reponse as { data: unknown }).data
+      : undefined;
+  if (!Array.isArray(data) || data.length !== attendus)
+    return {
+      ok: false,
+      cause: "La réponse du fournisseur ne porte pas un vecteur par texte.",
+    };
+  const vecteurs: (number[] | undefined)[] = new Array(attendus);
+  for (const element of data) {
+    const { index, embedding } = (element ?? {}) as Record<string, unknown>;
+    if (
+      typeof index !== "number" ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= attendus ||
+      vecteurs[index] !== undefined ||
+      !nombres(embedding)
+    )
+      return {
+        ok: false,
+        cause: "La réponse du fournisseur ne se lit pas comme des vecteurs.",
+      };
+    if (embedding.length !== EMBEDDING_DIMENSIONS)
+      return {
+        ok: false,
+        cause: `Le modèle ${modele} rend des vecteurs de ${embedding.length} dimensions ; la mémoire en attend ${EMBEDDING_DIMENSIONS}. Choisissez un modèle de ${EMBEDDING_DIMENSIONS} dimensions dans MEMOIRE_MODELE_EMBEDDINGS.`,
+      };
+    vecteurs[index] = embedding;
+  }
+  return { ok: true, vecteurs: vecteurs as number[][] };
+}
+
+/**
+ * Le fournisseur des modèles : `POST <OPENAI_BASE_URL>/embeddings`, au format OpenAI qu'Albert
+ * suit (https://guides.ia.numerique.gouv.fr/albert-api/api-reference/liste-des-endpoint/embeddings).
+ * `fetch` est un paramètre pour les tests ; le serveur prend celui du processus.
+ */
+export function vectoriseurDuFournisseur(options: {
+  reglages: ReglagesRappelParSens;
+  environment?: Environment;
+  fetch?: typeof fetch;
+}): Vectoriseur {
+  const { reglages } = options;
+  const environment = options.environment ?? process.env;
+  const appeler = options.fetch ?? fetch;
+  return {
+    modele: reglages.modele,
+    fermeture() {
+      if (!reglages.actif) return "MEMOIRE_RAPPEL_PAR_SENS=coupe.";
+      return albertSetupCause(environment);
+    },
+    async vectoriser(textes, delaiMs) {
+      const injoignable = (cause: string) => ({
+        ok: false as const,
+        cause,
+        refusDuContenu: false,
+      });
+      if (!reglages.actif) return injoignable("MEMOIRE_RAPPEL_PAR_SENS=coupe.");
+      const configuration = albertFor(environment);
+      if (!configuration)
+        return injoignable(
+          albertSetupCause(environment) ?? "La configuration manque.",
+        );
+      let reponse: Response;
+      try {
+        reponse = await appeler(`${configuration.apiUrl}/embeddings`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${configuration.apiKey}`,
+            accept: "application/json",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: reglages.modele,
+            input: textes,
+            encoding_format: "float",
+          }),
+          redirect: "manual",
+          signal: AbortSignal.timeout(delaiMs),
+        });
+      } catch (error) {
+        return injoignable(
+          error instanceof Error && error.name === "TimeoutError"
+            ? "Le fournisseur n'a pas répondu à temps."
+            : "Le fournisseur est injoignable.",
+        );
+      }
+      if (
+        reponse.type === "opaqueredirect" ||
+        (reponse.status >= 300 && reponse.status < 400)
+      ) {
+        await reponse.body?.cancel().catch(() => {});
+        return injoignable(
+          "Le fournisseur a répondu par une redirection, qui n'est pas suivie : seule l'adresse écrite dans OPENAI_BASE_URL est appelée.",
+        );
+      }
+      if (!reponse.ok) {
+        await reponse.body?.cancel().catch(() => {});
+        const statut = reponse.status;
+        if (statut === 400 || statut === 413 || statut === 422)
+          return {
+            ok: false,
+            cause: `Le fournisseur a refusé le texte (${statut}).`,
+            refusDuContenu: true,
+          };
+        return injoignable(
+          statut === 401 || statut === 403
+            ? `Le fournisseur a refusé la clé de ce déploiement (${statut}).`
+            : statut === 404
+              ? `Le fournisseur ne connaît pas le modèle ${reglages.modele} ou l'adresse des embeddings (404).`
+              : statut === 429
+                ? "Le fournisseur limite les requêtes (429)."
+                : `Le fournisseur a répondu ${statut}.`,
+        );
+      }
+      const lu = await jsonWithin(reponse, REPONSE_MAX);
+      if (!lu.ok)
+        return injoignable("La réponse du fournisseur ne se lit pas.");
+      const vecteurs = lireVecteurs(lu.value, textes.length, reglages.modele);
+      return vecteurs.ok ? vecteurs : injoignable(vecteurs.cause);
+    },
+  };
+}
+
+/** Une ligne du journal, en JSON comme les autres lignes du serveur. */
+function ligne(
+  etat: "ferme" | "ouvert" | "indisponible" | "rattrapage",
+  details: Record<string, unknown>,
+): string {
+  return JSON.stringify({
+    type: "memoire-rappel-par-sens",
+    etat,
+    ...details,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+/** Un vecteur tel que Postgres le lit (`'[0.1,0.2]'::vector`). */
+export const enVecteur = (vecteur: readonly number[]) =>
+  sql`${JSON.stringify(vecteur)}::vector(${sql.raw(String(EMBEDDING_DIMENSIONS))})`;
+
+export type RapportRattrapage = {
+  /** Vecteurs écrits. */
+  calcules: number;
+  /** Textes que le fournisseur a refusés un à un : repris au passage suivant. */
+  refuses: number;
+  /** Pourquoi le passage s'est arrêté avant la fin, ou null. */
+  arret: string | null;
+};
+
+/**
+ * Le rappel par sens : le vecteur d'une recherche, le calcul à l'écriture, le rattrapage. Une seule
+ * instance par serveur, que `index.ts` donne au magasin de la mémoire (`store.ts`). Le serveur ne
+ * tourne qu'en un exemplaire par base (`verrou-instance.ts`) : le rattrapage n'a pas à se partager.
+ */
+export function createRappelParSens(options: {
+  database: Database;
+  vectoriseur: Vectoriseur;
+  journal?: (ligne: string) => void;
+  maintenant?: () => number;
+}) {
+  const { database, vectoriseur } = options;
+  const journal = options.journal ?? ((texte: string) => console.error(texte));
+  const maintenant = options.maintenant ?? Date.now;
+  let pauseJusqua = 0;
+  const enCours = new Set<Promise<unknown>>();
+
+  /**
+   * Un appel, ou rien pendant une pause. Une panne est écrite une fois et ouvre la pause : les appels
+   * suivants n'attendent pas un fournisseur tombé.
+   */
+  async function vectoriser(
+    textes: string[],
+    delaiMs: number,
+    operation: "rappel" | "ecriture" | "rattrapage",
+  ): Promise<Vectorisation | null> {
+    if (vectoriseur.fermeture() !== null) return null;
+    if (maintenant() < pauseJusqua) return null;
+    const resultat = await vectoriseur.vectoriser(textes, delaiMs);
+    if (!resultat.ok && !resultat.refusDuContenu) {
+      pauseJusqua = maintenant() + PAUSE_APRES_PANNE_MS;
+      journal(
+        ligne("indisponible", {
+          operation,
+          cause: resultat.cause,
+          suite:
+            "Les mémoires se rappellent par mots ; le calcul reprend après une minute.",
+        }),
+      );
+    }
+    return resultat;
+  }
+
+  /** Les mémoires qui attendent un vecteur du modèle configuré, parmi `ids` ou après `apres`. */
+  function sansVecteur(filtre: { ids: string[] } | { apres: string }) {
+    return database
+      .select({ id: personalMemories.id, content: personalMemories.content })
+      .from(personalMemories)
+      .where(
+        and(
+          isNull(personalMemories.deletedAt),
+          eq(personalMemories.enabled, true),
+          sql`${personalMemories.content} <> ''`,
+          or(
+            isNull(personalMemories.embedding),
+            sql`${personalMemories.embeddingModel} IS DISTINCT FROM ${vectoriseur.modele}`,
+          ),
+          "ids" in filtre
+            ? inArray(personalMemories.id, filtre.ids)
+            : gt(personalMemories.id, filtre.apres),
+        ),
+      )
+      .orderBy(asc(personalMemories.id))
+      .limit(TAILLE_LOT);
+  }
+
+  /** Écrit chaque vecteur, seulement si la mémoire porte encore le texte qui est parti. */
+  async function ecrire(
+    lignes: { id: string; content: string }[],
+    vecteurs: number[][],
+  ): Promise<number> {
+    let ecrits = 0;
+    for (const [rang, memoire] of lignes.entries()) {
+      const vecteur = vecteurs[rang];
+      if (!vecteur) continue;
+      const ecrit = await database
+        .update(personalMemories)
+        .set({
+          embedding: sql`${enVecteur(vecteur)}`,
+          embeddingModel: vectoriseur.modele,
+        })
+        .where(
+          and(
+            eq(personalMemories.id, memoire.id),
+            eq(personalMemories.content, memoire.content),
+            isNull(personalMemories.deletedAt),
+          ),
+        )
+        .returning({ id: personalMemories.id });
+      ecrits += ecrit.length;
+    }
+    return ecrits;
+  }
+
+  /**
+   * Un lot : ses vecteurs, ou, si le fournisseur refuse ce qu'on lui envoie, chaque texte seul. Rend
+   * ce qui a été écrit, ou la panne qui arrête le passage.
+   */
+  async function traiterLot(
+    lignes: { id: string; content: string }[],
+    operation: "ecriture" | "rattrapage",
+  ): Promise<{ calcules: number; refuses: number; panne: string | null }> {
+    const resultat = await vectoriser(
+      lignes.map((memoire) => memoire.content),
+      DELAI_LOT_MS,
+      operation,
+    );
+    if (resultat === null)
+      return { calcules: 0, refuses: 0, panne: "fermé ou en pause" };
+    if (resultat.ok)
+      return {
+        calcules: await ecrire(lignes, resultat.vecteurs),
+        refuses: 0,
+        panne: null,
+      };
+    if (!resultat.refusDuContenu)
+      return { calcules: 0, refuses: 0, panne: resultat.cause };
+    if (lignes.length === 1) return { calcules: 0, refuses: 1, panne: null };
+    let calcules = 0;
+    let refuses = 0;
+    for (const memoire of lignes) {
+      const seul = await traiterLot([memoire], operation);
+      if (seul.panne) return { calcules, refuses, panne: seul.panne };
+      calcules += seul.calcules;
+      refuses += seul.refuses;
+    }
+    return { calcules, refuses, panne: null };
+  }
+
+  return {
+    get modele() {
+      return vectoriseur.modele;
+    },
+
+    /** Ce que le serveur écrit au démarrage : ouvert, avec le modèle, ou fermé, avec la cause. */
+    etat(): string {
+      const cause = vectoriseur.fermeture();
+      return cause === null
+        ? ligne("ouvert", { modele: vectoriseur.modele })
+        : ligne("ferme", {
+            cause,
+            suite: "Les mémoires se rappellent par mots.",
+          });
+    },
+
+    /**
+     * Le vecteur d'une recherche, ou null : fermé, en pause, ou le fournisseur n'a pas répondu (la
+     * panne est écrite au journal). Le rappel par mots ne l'attend pas pour se faire.
+     */
+    async vecteurDeRecherche(
+      texte: string,
+    ): Promise<{ vecteur: number[]; modele: string } | null> {
+      const resultat = await vectoriser([texte], DELAI_RECHERCHE_MS, "rappel");
+      const vecteur = resultat?.ok ? resultat.vecteurs[0] : undefined;
+      return vecteur ? { vecteur, modele: vectoriseur.modele } : null;
+    },
+
+    /**
+     * Après l'écriture de ces mémoires : leurs vecteurs, sans faire attendre l'écriture. Une panne
+     * est écrite au journal ; le rattrapage reprendra ces mémoires.
+     */
+    apresEcriture(ids: readonly string[]): void {
+      if (ids.length === 0 || vectoriseur.fermeture() !== null) return;
+      const travail = (async () => {
+        for (let debut = 0; debut < ids.length; debut += TAILLE_LOT) {
+          const lignes = await sansVecteur({
+            ids: ids.slice(debut, debut + TAILLE_LOT),
+          });
+          if (lignes.length === 0) continue;
+          const lot = await traiterLot(lignes, "ecriture");
+          if (lot.panne) return;
+        }
+      })()
+        .catch((error: unknown) => {
+          journal(
+            ligne("indisponible", {
+              operation: "ecriture",
+              cause: error instanceof Error ? error.name : "UnknownError",
+            }),
+          );
+        })
+        .finally(() => enCours.delete(travail));
+      enCours.add(travail);
+    },
+
+    /** Pour les tests : attend la fin des calculs lancés à l'écriture. */
+    async calculsTermines(): Promise<void> {
+      while (enCours.size > 0) await Promise.all([...enCours]);
+    },
+
+    /**
+     * Un passage du rattrapage : les mémoires sans vecteur du modèle configuré, par lots de
+     * {@link TAILLE_LOT}, dans l'ordre de leur identifiant, {@link LOTS_PAR_PASSAGE} lots au plus.
+     * Une panne arrête le passage ; le suivant reprend là où il manque des vecteurs, puisque ceux
+     * déjà écrits ne sont plus choisis. Un texte que le fournisseur refuse seul est sauté jusqu'au
+     * passage suivant.
+     */
+    async rattraper(): Promise<RapportRattrapage> {
+      const rapport: RapportRattrapage = {
+        calcules: 0,
+        refuses: 0,
+        arret: null,
+      };
+      const fermeture = vectoriseur.fermeture();
+      if (fermeture !== null) return { ...rapport, arret: fermeture };
+      let apres = "";
+      for (let lot = 0; lot < LOTS_PAR_PASSAGE; lot++) {
+        const lignes = await sansVecteur({ apres });
+        const derniere = lignes.at(-1);
+        if (!derniere) break;
+        apres = derniere.id;
+        const traite = await traiterLot(lignes, "rattrapage");
+        rapport.calcules += traite.calcules;
+        rapport.refuses += traite.refuses;
+        if (traite.panne) {
+          rapport.arret = traite.panne;
+          break;
+        }
+      }
+      if (rapport.calcules > 0 || rapport.refuses > 0)
+        journal(
+          ligne("rattrapage", { ...rapport, modele: vectoriseur.modele }),
+        );
+      return rapport;
+    },
+  };
+}
+
+export type RappelParSens = ReturnType<typeof createRappelParSens>;
+
+/** Le rythme du rattrapage : un premier passage peu après le démarrage, puis toutes les 5 minutes. */
+export const RATTRAPAGE_PREMIER_MS = 30_000;
+export const RATTRAPAGE_TOUTES_LES_MS = 5 * 60_000;

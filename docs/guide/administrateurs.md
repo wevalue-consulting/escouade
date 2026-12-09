@@ -108,7 +108,7 @@ ouvert tant que l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées 
 place](rssi.md#les-valeurs-chiffrées-et-leur-place).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
-pgvector.
+pgvector 0.8 ou plus (le rappel par sens des mémoires, #8).
 
 **Navigateurs pris en charge** sur les postes des agents : Chrome et Edge 139, Firefox 121,
 Safari 17.4 au minimum (décision du 2026-12-04). L'interface s'appuie sur des fonctions que les
@@ -727,6 +727,67 @@ la clé du déploiement.
   dans une collection, comme pour toute action que le catalogue ne nomme pas d'avance comme lecture.
 - La clé changée, les recherches échouent jusqu'à ce que la nouvelle soit écrite dans `.env` et
   Escouade redémarré, comme pour les modèles.
+
+## Le rappel par sens des mémoires
+
+**Disponible, pas encore essayé sur un vrai compte Albert** (#8). Quand un collègue IA cherche dans la
+mémoire d'une personne (`recall_personal_memory` avec une recherche), il reçoit d'abord les mémoires
+qui contiennent les mots cherchés, comme avant, puis jusqu'à dix mémoires proches par le sens : «
+dépenses » retrouve « Le budget de la direction est voté en mars ». Les mémoires que le collègue IA
+reçoit au début de chaque tour ne changent pas : les plus récentes, sans recherche.
+
+**Ce qu'il faut.** Rien de plus que le branchement des modèles ([Brancher Albert](#brancher-albert)) :
+les vecteurs (embeddings) sont calculés par le fournisseur à l'adresse `OPENAI_BASE_URL`, avec la clé
+`OPENAI_API_KEY`, aux mêmes règles que les collections Albert (https, ou http pour un hôte nommé
+dans `MCP_ALLOWED_HOSTS`). Une clé rangée seulement dans Administration → Identifiants ne l'ouvre
+pas. Côté base, pgvector 0.8 ou plus : la migration `0105_rappel_par_sens` recrée l'extension
+`vector`, ajoute deux colonnes vides à `personal_memories` et un index HNSW. Elle est sûre sur une
+instance qui a déjà des mémoires : aucune ligne n'est réécrite.
+
+**Les réglages**, dans `.env` :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `MEMOIRE_RAPPEL_PAR_SENS` | `actif` | `coupe` arrête tout appel : la mémoire se rappelle par mots. Toute autre valeur refuse le démarrage. |
+| `MEMOIRE_MODELE_EMBEDDINGS` | `openweight-embeddings` | Le modèle d'embeddings. Celui d'Albert est bge-m3, 1 024 dimensions, le seul qu'il serve ([guide d'Albert](https://guides.ia.numerique.gouv.fr/albert-api/guides/embeddings)). Un modèle d'une autre dimension est refusé : le journal le dit, et la mémoire se rappelle par mots. Derrière un autre fournisseur qu'Albert, nommez ici son modèle d'embeddings de 1 024 dimensions, ou coupez le rappel par sens : sinon le journal dit à chaque passage que le modèle est inconnu (404). |
+
+**Ce qui part chez Albert** : le texte de chaque mémoire allumée, à son écriture et à chaque
+changement de son texte, et le texte de chaque recherche dans la mémoire. Rien d'autre. Le détail,
+pour le RSSI : [Ce qui sort du déploiement](rssi.md#ce-qui-sort-du-déploiement).
+
+**Le rattrapage.** Les mémoires sans vecteur, celles d'avant cette version comme celles écrites
+pendant une panne, reçoivent le leur en tâche de fond : un premier passage 30 secondes après le
+démarrage, qu'il ne retarde pas, puis un toutes les cinq minutes. Un passage envoie les textes par
+lots de 32, 50 lots au plus (1 600 mémoires) ; le suivant reprend la suite. Rien à lancer à la
+main. En cas d'erreur :
+
+- **Albert ne répond pas** (réseau, délai, clé refusée, quota, erreur 5xx) : le passage s'arrête,
+  plus aucun appel ne part pendant une minute, et le passage suivant reprend où il manque des
+  vecteurs. Ceux déjà calculés restent.
+- **Albert refuse un texte** (400, 413, 422) : chaque texte du lot est essayé seul ; celui qu'il
+  refuse est sauté jusqu'au passage suivant, les autres reçoivent leur vecteur.
+- **Changement de modèle** : chaque vecteur porte le nom du modèle qui l'a calculé. Le rappel par
+  sens ne compare que des vecteurs du modèle configuré, et le rattrapage recalcule les autres.
+
+**Le journal.** Chaque ligne est de type `memoire-rappel-par-sens` :
+
+- au démarrage, `"etat":"ouvert"` avec le modèle, ou `"etat":"ferme"` avec la cause
+  (`OPENAI_API_KEY n'est pas posée.`, `MEMOIRE_RAPPEL_PAR_SENS=coupe.`…) ;
+- `"etat":"indisponible"` quand Albert ne répond pas, avec l'opération (`ecriture`, `rappel`,
+  `rattrapage`) et la cause ; une seule ligne par minute de pause ;
+- `"etat":"rattrapage"` après un passage qui a calculé ou sauté des vecteurs, avec leur nombre.
+
+Pour compter les mémoires qui attendent leur vecteur :
+
+```sql
+SELECT count(*) FROM personal_memories
+WHERE deleted_at IS NULL AND enabled AND content <> ''
+  AND (embedding IS NULL OR embedding_model IS DISTINCT FROM 'openweight-embeddings');
+```
+
+**Le couper.** `MEMOIRE_RAPPEL_PAR_SENS=coupe`, puis redémarrer : plus rien ne part, et la mémoire se
+rappelle par mots. Les vecteurs déjà calculés restent en base ; pour les effacer :
+`UPDATE personal_memories SET embedding = NULL, embedding_model = NULL;`.
 
 ## Brancher Mistral en direct
 

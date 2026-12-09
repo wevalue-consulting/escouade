@@ -71,8 +71,8 @@ const MUTANTS: Mutant[] = [
     name: "le rappel ne relit pas les services de la personne",
     group: "rappel",
     file: STORE,
-    from: "          ? { ...formed, services: await servicesOfTurn(ownerUserId) }",
-    to: "          ? { ...formed, services: null }",
+    from: "        ? { ...formed, services: await servicesOfTurn(ownerUserId) }",
+    to: "        ? { ...formed, services: null }",
     suites: [ESSAI, MAGASIN],
   },
   // La formation : le fait porte les services du tour.

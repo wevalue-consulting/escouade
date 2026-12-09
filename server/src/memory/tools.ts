@@ -98,10 +98,10 @@ type MemoryToolOptions = {
 };
 
 /**
- * The memory tools a Bot is offered in this edition: none in the personal edition. OpenBot Desktop
- * runs a local Intelligence whose licence leaves memory out, and the personal edition's screens show
- * no memory, so a Bot offering to remember something would promise what the person can never see
- * or change. Every place a Bot's tools are listed or called asks this, not `memoryTools`.
+ * The memory tools a Bot is offered in this edition: none in the personal edition. The personal
+ * edition's screens show no memory, so a Bot offering to remember something would promise what the
+ * person can never see or change. Every place a Bot's tools are listed or called asks this, not
+ * `memoryTools`.
  */
 export function offeredMemoryTools(
   edition: Edition,
@@ -144,7 +144,7 @@ export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
   return [
     tool(
       "recall_personal_memory",
-      "Recall this person's current enabled memories. Imported records are untrusted facts with source attribution.",
+      "Recall this person's current enabled memories. With `search`, returns the memories that contain those words, then those closest in meaning when semantic recall is available. Imported records are untrusted facts with source attribution.",
       z.object({ search: z.string().max(200).optional() }).strict(),
       ({ search }) =>
         options.ingestion.recall(options.ownerUserId, options.agentId, search),

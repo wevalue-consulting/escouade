@@ -71,6 +71,14 @@ Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` d�
 `vector` doit être disponible, et le rôle de `DATABASE_URL` doit être celui qui la crée : ne pas l'activer
 à l'avance en administrateur, sinon les migrations échouent (`must be owner of extension vector`).
 
+**pgvector 0.8 ou plus est requis** (#8). La migration `0105_rappel_par_sens` recrée l'extension
+`vector`, retirée par `0010`, pour le rappel par sens des mémoires : une colonne de vecteurs sur
+`personal_memories` et un index HNSW, dont la recherche filtrée par personne
+(`hnsw.iterative_scan`) demande la version 0.8. L'image `pgvector/pgvector:pg17` de la composition
+et de la CI la porte. Comme `0000_schema.sql`, cette migration crée l'extension si elle manque :
+le rôle de `DATABASE_URL` doit pouvoir le faire. Les mémoires existantes reçoivent leur vecteur
+après le démarrage, en tâche de fond ([guide de l'administrateur](guide/administrateurs.md#le-rappel-par-sens-des-mémoires)).
+
 **Pas dedans :**
 
 - **Le superviseur.** Il crée un conteneur par personne et exige la socket Docker, qu'aucune

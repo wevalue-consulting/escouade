@@ -36,6 +36,10 @@ import {
 import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
 import { declareServices } from "./identity/service-declaration";
+import {
+  lireReglagesRappelParSens,
+  type ReglagesRappelParSens,
+} from "./memory/rappel-par-sens";
 import { modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
 import { gristSetupCause } from "./plugins/catalogue";
@@ -247,6 +251,12 @@ export type DeploymentConfig = {
    * Switching either off stops new defaults and leaves every existing row as it is.
    */
   memoryDefaults: { sources: boolean; research: boolean };
+  /**
+   * Escouade (#8) : le rappel par sens des mémoires (`memory/rappel-par-sens.ts`). Actif par défaut,
+   * il n'appelle que l'adresse et la clé des modèles ; `MEMOIRE_RAPPEL_PAR_SENS=coupe` le coupe, et
+   * toute autre valeur que `actif` ou `coupe` refuse le démarrage.
+   */
+  memoireRappelParSens: ReglagesRappelParSens;
   /** Audio configuration is independent of agent model providers. */
   transcription?: TranscriptionConfig;
   /**
@@ -1955,6 +1965,7 @@ export function loadConfig(
         optional(environment, "OPENBOT_PROACTIVE_DEFAULTS") ?? "",
       ),
     },
+    memoireRappelParSens: lireReglagesRappelParSens(environment),
     agentStallTimeoutMs: agentStallTimeoutMs(environment),
     auditRetentionDays: auditRetentionDays(environment),
     oauth: { google },
