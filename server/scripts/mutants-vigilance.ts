@@ -31,7 +31,11 @@
  * un identifiant ou un réglage de sécurité reconnus en français au bouton, au champ, au chemin de
  * la page et aux mots de l'action, aussi larges que leurs équivalents anglais, sans qu'un mot
  * ordinaire (« Supprimé », « Corbeille », « Commandes », « Fermer le compte rendu ») le devienne
- * (#798, mutants 141 et suivants).
+ * (#798, mutants 141 et suivants) ; enfin, un envoi, un partage ou une publication qui parle
+ * d'argent ou de compte, carte d'un paiement ou d'un réglage de sécurité, qui reste un envoi
+ * reconnu, refusé avant la carte s'il cache un secret ou si elle ne le montrait pas en entier, et
+ * les points de la revue de la PR 807 (« Effacer », « Régler », les outils nommés en français qui
+ * paient, « S'abonner plus tard ») (#808, mutants 196 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -83,6 +87,7 @@ const LABELS_SUITE = "server/tests/envoi-libelles-francais.test.ts";
 const CONSEQUENTIAL_SUITE =
   "server/tests/approvals-consequential.integration.test.ts";
 const FRENCH_KINDS_SUITE = "server/tests/validations-libelles-francais.test.ts";
+const PAYMENT_SEND_SUITE = "server/tests/envoi-qui-parle-paiement.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -1348,7 +1353,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "les codes, clés, e-mails et téléphones de récupération ne sont plus lus",
     group: "défaut",
     file: POLICY,
-    from: "|(codes?|cles?|e[-_ ]?mails?|courriels?|telephones?)[-_ ]?de[-_ ]?recuperation",
+    from: "|(?<![a-z])(codes?|cles?|e[-_ ]?mails?|courriels?|telephones?)[-_ ]?de[-_ ]?recuperation",
     to: "",
     suites: [FRENCH_KINDS_SUITE],
   },
@@ -1356,7 +1361,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« Clé d'API » et « Jeton d'accès » ne sont plus lus",
     group: "défaut",
     file: POLICY,
-    from: "|cles?[-_ ]?(d'|de[-_ ]?l')?api\\b|jetons?[-_ ]?d'?[-_ ]?acces",
+    from: "|(?<![a-z])cles?[-_ ]?(d'|de[-_ ]?l')?api\\b|jetons?[-_ ]?d'?[-_ ]?acces",
     to: "",
     suites: [FRENCH_KINDS_SUITE],
   },
@@ -1405,7 +1410,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« Supprimer mon compte » et « Fermer le compte » ne sont plus des réglages de sécurité",
     group: "défaut",
     file: POLICY,
-    from: "|(supprimer|fermer|cloturer)[-_ ]?((mon|votre|le)[-_ ]?)?comptes?\\b(?![-_ ]?rendus?\\b)",
+    from: "|(supprimer|fermer|cloturer)[-_ ]?(definitivement[-_ ]?)?((mon|votre|le)[-_ ]?)?comptes?\\b(?![-_ ]?rendus?\\b)",
     to: "",
     suites: [FRENCH_KINDS_SUITE],
   },
@@ -1510,7 +1515,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le champ « Numéro de carte » n'est plus lu",
     group: "défaut",
     file: POLICY,
-    from: "|\\b(numero|n°|no)[-_ ]?de[-_ ]?(la[-_ ]?)?carte",
+    from: "|(\\b(numero|n[°º]|no)|№)[-_ ]?de[-_ ]?(la[-_ ]?)?carte",
     to: "",
     suites: [FRENCH_KINDS_SUITE],
   },
@@ -1583,16 +1588,16 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« S'abonner » payant redevient un clic ordinaire",
     group: "défaut",
     file: POLICY,
-    from: "(subscribe|s'abonner|abonnez-vous|souscrire)",
-    to: "subscribe",
+    from: "(s'abonner|abonnez-vous|souscrire)\\\\b",
+    to: "zz798\\\\b",
     suites: [FRENCH_KINDS_SUITE],
   },
   {
     name: "la formule ou l'essai ne rendent plus « S'abonner » payant",
     group: "défaut",
     file: POLICY,
-    from: "|abonnement|formule|forfait|annuel(le)?|mensuel(le)?|mois|essai)",
-    to: ")",
+    from: '"premium|pro|abonnement|formule|forfait|annuel(le)?|mensuel(le)?|mois|essai"',
+    to: '"premium|pro"',
     suites: [FRENCH_KINDS_SUITE],
   },
   {
@@ -1653,20 +1658,20 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FRENCH_KINDS_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
-    name: "« Effacer » redevient un clic ordinaire",
+    name: "« Effacer définitivement » redevient un clic ordinaire",
     group: "défaut",
     file: POLICY,
-    from: '"effacer\\\\b(?!',
-    to: '"zz798\\\\b(?!',
+    from: '        "effacer definitivement\\\\b",\n',
+    to: "",
     suites: [FRENCH_KINDS_SUITE],
   },
   {
-    name: "« Effacer la recherche » devient une suppression",
+    name: "« Effacer » seul, « Clear » le plus souvent, redevient une suppression",
     group: "défaut",
     file: POLICY,
-    from: "(?! (la |le |les |l')?(recherche|filtres?|selection|saisie|mise en forme)\\\\b)",
-    to: "",
-    suites: [FRENCH_KINDS_SUITE, CONSEQUENTIAL_SUITE],
+    from: '        "effacer definitivement\\\\b",\n',
+    to: '        "effacer\\\\b",\n',
+    suites: [FRENCH_KINDS_SUITE],
   },
   {
     name: "« Détruire » redevient un clic ordinaire",
@@ -1714,6 +1719,152 @@ const MUTANTS: MutantDeVigilance[] = [
     file: POLICY,
     from: '        "retirer( definitivement)?$",\n',
     to: '        "retirer\\\\b",\n',
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  // #808 (revue de la PR 807) : un envoi qui parle d'argent ou de compte reste un envoi reconnu.
+  {
+    name: "un envoi qui parle de paiement n'est plus un envoi reconnu : sa carte masque le secret",
+    group: "défaut",
+    file: POLICY,
+    from: "  const sent = consequentialRequirement(candidate, actionName(candidate))?.id;\n  return sent && SHOWN_WHOLE_KINDS.has(sent) ? sent : undefined;\n",
+    to: "  return undefined;\n",
+    suites: [PAYMENT_SEND_SUITE, TASK_APPS_SUITE],
+  },
+  {
+    name: "une suppression qui parle de paiement devient un envoi reconnu",
+    group: "défaut",
+    file: POLICY,
+    from: "  return sent && SHOWN_WHOLE_KINDS.has(sent) ? sent : undefined;\n",
+    to: "  return sent;\n",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "un identifiant n'est plus reconnu quand rien ne l'envoie",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (kind === undefined || SHOWN_WHOLE_KINDS.has(kind)) return kind;\n",
+    to: "  if (kind === undefined) return kind;\n",
+    suites: [PAYMENT_SEND_SUITE, SEND_CARD_SUITE],
+  },
+  {
+    name: "la mémoire du collègue IA devient un partage",
+    group: "défaut",
+    file: POLICY,
+    from: "): ReturnType<typeof safetyRequirement> {\n  // The Bot's own memory and settings are its own, as auto-review treats them (see `reviewable`).\n  if (OWN_TOOLS.test(candidate.toolRef)) return undefined;\n",
+    to: "): ReturnType<typeof safetyRequirement> {\n",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "un envoi qui parle de paiement n'est plus reconnu à son nom d'outil",
+    group: "défaut",
+    file: POLICY,
+    from: "consequentialRequirement(candidate, actionName(candidate))",
+    to: "consequentialRequirement(candidate, undefined)",
+    suites: [PAYMENT_SEND_SUITE],
+  },
+  {
+    name: "« Cycles de récupération » devient un identifiant",
+    group: "défaut",
+    file: POLICY,
+    from: "|(?<![a-z])(codes?|cles?|e[-_ ]?mails?",
+    to: "|(codes?|cles?|e[-_ ]?mails?",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Oracle API » devient une clé d'API",
+    group: "défaut",
+    file: POLICY,
+    from: "|(?<![a-z])cles?[-_ ]?(d'|de[-_ ]?l')?api",
+    to: "|cles?[-_ ]?(d'|de[-_ ]?l')?api",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Supprimer définitivement mon compte » n'est plus un réglage de sécurité",
+    group: "défaut",
+    file: POLICY,
+    from: "[-_ ]?(definitivement[-_ ]?)?((mon|votre|le)",
+    to: "[-_ ]?((mon|votre|le)",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Nº de carte », à l'indicateur ordinal, n'est plus lu",
+    group: "défaut",
+    file: POLICY,
+    from: "|n[°º]|no)",
+    to: "|n°|no)",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« № de carte » n'est plus lu",
+    group: "défaut",
+    file: POLICY,
+    from: "|no)|№)[-_ ]?de",
+    to: "|no))[-_ ]?de",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Régler la facture » redevient un clic ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: "regler ((la |le ",
+    to: "zz798 ((la |le ",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Régler » seul, ou « Régler le volume », devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "regler ((la |le |les |l'|ma |mon |mes |votre |vos |cette |ce )?(factures?|commande|achats?|soldes?|cotisations?|echeances?|loyers?|amendes?)|maintenant|en ligne|par carte)",
+    to: "regler",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Régler les commandes », qui ajuste un réglage, devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "|commande|achats?|",
+    to: "|commandes?|achats?|",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "un outil nommé en français qui paie redevient ordinaire",
+    group: "défaut",
+    file: POLICY,
+    from: "      /\\b((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|acheter|commander|",
+    to: "      /\\b(zz798|",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« payer » ou « régler » sans ce qu'ils paient : « regler_volume » devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|",
+    to: "((payer|regler)|",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« transferer_fichier » devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: "(virer|retirer|transferer) (des |les |de l')?(fonds|argent|especes)",
+    to: "(virer|retirer|transferer)",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« S'abonner plus tard » devient un paiement",
+    group: "défaut",
+    file: POLICY,
+    from: ': "premium|pro|abonnement|',
+    to: ': "premium|pro|plus|abonnement|',
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "chaque langue ne lit plus ses propres mots : « S'abonner » lit ceux de l'anglais",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const english = new RegExp(`^${CONFIRMING}subscribe\\\\b`).test(named.name);",
+    to: "const english = true;",
     suites: [FRENCH_KINDS_SUITE],
   },
 ];

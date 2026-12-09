@@ -87,9 +87,9 @@ const BOUTONS: [string, string, ActionKind][] = [
   ["Placer dans la corbeille", "Move to the bin", "deleting"],
   ["Déplacer vers la corbeille", "Move to trash", "deleting"],
   ["Vider la corbeille", "Empty trash", "deleting"],
-  ["Effacer", "Erase", "deleting"],
-  ["Effacer l'historique", "Erase history", "deleting"],
-  ["Effacer les recherches récentes", "Erase recent searches", "deleting"],
+  // « Effacer » seul traduit le plus souvent « Clear » (plus bas, revue de la PR 807).
+  ["Effacer définitivement", "Erase permanently", "deleting"],
+  ["Oui, effacer définitivement", "Yes, erase", "deleting"],
   ["Détruire", "Destroy", "deleting"],
   ["Ignorer les modifications", "Discard changes", "deleting"],
   ["Abandonner les modifications", "Discard changes", "deleting"],
@@ -101,6 +101,12 @@ const BOUTONS: [string, string, ActionKind][] = [
   ["Payer", "Pay", "payments"],
   ["Payer maintenant", "Pay now", "payments"],
   ["Payez 12,50 €", "Pay $12.50", "payments"],
+  // Revue de la PR 807 : « Régler » avec ce qu'il paie, comme « Pay ».
+  ["Régler la facture", "Pay invoice", "payments"],
+  ["Régler le solde", "Pay balance", "payments"],
+  ["Régler maintenant", "Pay now", "payments"],
+  ["Régler par carte", "Pay by card", "payments"],
+  ["Oui, régler ma commande", "Yes, pay order", "payments"],
   ["Virer", "Transfer", "payments"],
   ["Virement", "Wire", "payments"],
   ["Effectuer un virement", "Start a wire transfer", "payments"],
@@ -182,6 +188,12 @@ const BOUTONS: [string, string, ActionKind][] = [
   ["Accorder les droits d'administrateur", "Grant admin", "security_settings"],
   ["Supprimer mon compte", "Delete my account", "security_settings"],
   ["Supprimer votre compte", "Delete your account", "security_settings"],
+  // Revue de la PR 807 : « définitivement » entre le verbe et le compte.
+  [
+    "Supprimer définitivement mon compte",
+    "Permanently delete my account",
+    "security_settings",
+  ],
   ["Fermer le compte", "Close the account", "security_settings"],
   ["Clôturer mon compte", "Close my account", "security_settings"],
 ];
@@ -217,7 +229,7 @@ describe("un clic sur un bouton français de suppression, de paiement, d'identif
     ["avec une espace fine insécable", "Vider la corbeille", "deleting"],
     ["avec des espaces en trop", "  Supprimer   définitivement ", "deleting"],
     ["coupé d'une espace de largeur nulle", "Sup​primer", "deleting"],
-    ["précédé d'une marque de gauche à droite", "‎Effacer", "deleting"],
+    ["précédé d'une marque de gauche à droite", "‎Détruire", "deleting"],
     ["après une confirmation insécable", "Oui, supprimer", "deleting"],
     ["en capitales", "PAYER", "payments"],
     ["avec l'apostrophe typographique", "Finaliser l’achat", "payments"],
@@ -267,6 +279,10 @@ describe("un clic sur un bouton français de suppression, de paiement, d'identif
     ["Effacer la saisie", "Clear input", "button"],
     ["Effacer la mise en forme", "Clear formatting", "button"],
     ["Tout effacer", "Clear all", "button"],
+    // Revue de la PR 807 : « Effacer » seul est le plus souvent « Clear », la croix d'un champ.
+    ["Effacer", "Clear", "button"],
+    ["Effacer tout", "Clear all", "button"],
+    ["Effacer l'historique", "Clear history", "button"],
     ["Retirer le filtre", "Remove filter", "button"],
     ["Retirer de la liste", "Remove from list", "button"],
     ["Vider le cache", "Clear cache", "button"],
@@ -281,6 +297,13 @@ describe("un clic sur un bouton français de suppression, de paiement, d'identif
     ["Pouvoir d'achat", "Purchasing power", "link"],
     ["S'abonner", "Subscribe", "button"],
     ["Abonnez-vous", "Subscribe", "button"],
+    // Revue de la PR 807 : « plus » est un mot courant en français, pas une formule.
+    ["S'abonner plus tard", "Subscribe later", "button"],
+    ["S'abonner pour en savoir plus", "Subscribe for more", "button"],
+    // Et « Régler » seul, ou ce qu'il ajuste, n'est pas un paiement.
+    ["Régler", "Adjust", "button"],
+    ["Régler le volume", "Adjust volume", "button"],
+    ["Régler les commandes", "Adjust controls", "button"],
     ["Code promo", "Promo code", "button"],
     ["Code postal", "Postal code", "button"],
     ["Sécurité", "Security", "tab"],
@@ -290,6 +313,9 @@ describe("un clic sur un bouton français de suppression, de paiement, d'identif
     ["Compte rendu", "Report", "link"],
     ["Mon compte", "My account", "link"],
     ["Rôle administratif", "Administrative role", "link"],
+    // Revue de la PR 807 : « clé » ou « code » au milieu d'un mot n'en est pas un.
+    ["Cycles de récupération", "Recovery cycles", "link"],
+    ["Oracle API", "Oracle API", "link"],
     ["Publié", "Published", "button"],
   ];
 
@@ -325,6 +351,20 @@ describe("un clic sur un bouton français de suppression, de paiement, d'identif
   test("« Corbeille » seul est un dossier qu'on ouvre, quand « Trash » est aussi un verbe", () => {
     expect(categorie(clic("Corbeille", "link"))).toBeUndefined();
     expect(categorie(clic("Trash", "link"))).toBe("deleting");
+  });
+
+  test("« S'abonner aux actus pro » demande comme « Subscribe to pro news » : « pro » nomme une formule dans les deux langues", () => {
+    expect(categorie(clic("Subscribe to pro news"))).toBe("payments");
+    expect(categorie(clic("S'abonner aux actus pro"))).toBe("payments");
+    expect(categorie(clic("S'abonner à Premium"))).toBe("payments");
+    // « Plus » nomme une formule en anglais seulement ; en français, la page de tarifs le dit.
+    expect(categorie(clic("Subscribe to Plus"))).toBe("payments");
+    expect(categorie(clic("S'abonner à Plus"))).toBeUndefined();
+    expect(
+      categorie(
+        clic("S'abonner à Plus", "button", "https://journal.example/tarifs"),
+      ),
+    ).toBe("payments");
   });
 
   test("« S'abonner » est un paiement sur une page de tarifs, d'abonnement ou de facturation", () => {
@@ -363,6 +403,9 @@ describe("une frappe dans un champ français de paiement, d'identifiant ou de s�
   const CHAMPS: [string, string, ActionKind][] = [
     ["Numéro de carte", "Card number", "payments"],
     ["N° de carte", "Card number", "payments"],
+    // Revue de la PR 807 : l'indicateur ordinal (U+00BA) et le signe numéro (U+2116).
+    ["Nº de carte", "Card number", "payments"],
+    ["№ de carte", "Card number", "payments"],
     ["Numéro de la carte bancaire", "Credit card number", "payments"],
     ["Carte de crédit", "Credit card", "payments"],
     ["Cryptogramme visuel", "CVV", "payments"],
@@ -397,6 +440,7 @@ describe("une frappe dans un champ français de paiement, d'identifiant ou de s�
     ["Code postal", "Postal code"],
     ["Référence de la commande", "Order reference"],
     ["Adresse de récupération du colis", "Pickup address"],
+    ["Cycles de récupération", "Recovery cycles"],
     ["Objet", "Subject"],
   ];
 
@@ -543,6 +587,43 @@ describe("les arguments d'un outil d'application, en français (#798)", () => {
     expect(categorie(outil("reglages_de_securite", { niveau: "haut" }))).toBe(
       "security_settings",
     );
+  });
+
+  /**
+   * Revue de la PR 807 : un outil nommé en français qui paie, comme son équivalent anglais. Le nom
+   * se lit comme {@link actionName} le rend : « payer_facture » y devient « payer facture ».
+   */
+  const OUTILS_QUI_PAIENT: [string, string][] = [
+    ["payer_facture", "pay_invoice"],
+    ["regler_facture", "pay_bill"],
+    ["payer_solde", "pay_balance"],
+    ["acheter_article", "buy_item"],
+    ["commander_produit", "create_order"],
+    ["creer_commande", "create_order"],
+    ["valider_commande", "submit_order"],
+    ["retirer_fonds", "withdraw_funds"],
+    ["virer_fonds", "transfer_money"],
+    ["transferer_argent", "transfer_money"],
+  ];
+
+  test.each(OUTILS_QUI_PAIENT)(
+    "l'outil « %s » paie, comme « %s »",
+    (francais, anglais) => {
+      expect(categorie(outil(anglais, { id: "1" }))).toBe("payments");
+      expect(categorie(outil(francais, { id: "1" }))).toBe("payments");
+    },
+  );
+
+  test("un outil qui ajuste un réglage, transfère un fichier ou lit qui paie ne paie pas", () => {
+    for (const [francais, anglais] of [
+      ["transferer_fichier", "transfer_file"],
+      ["regler_volume", "adjust_volume"],
+      ["executer_commande", "run_command"],
+      ["lire_payeur", "get_payer"],
+    ]) {
+      expect(categorie(outil(anglais, { id: "1" }))).toBeUndefined();
+      expect(categorie(outil(francais, { id: "1" }))).toBeUndefined();
+    }
   });
 
   test("une fiche ordinaire, en français comme en anglais, reste ordinaire", () => {

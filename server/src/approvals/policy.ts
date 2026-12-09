@@ -275,9 +275,11 @@ const SAFETY_REQUIREMENTS: readonly {
        * une « Adresse de récupération » seule, qui est souvent celle d'un colis), une question de
        * sécurité, une clé d'API, un jeton d'accès, des identifiants de connexion (au pluriel :
        * « Identifiant » ou « Identifiant de connexion » nomme le compte, comme « Username »), des
-       * informations d'identification, une méthode ou un moyen de connexion.
+       * informations d'identification, une méthode ou un moyen de connexion. Une clé ou un code de
+       * récupération, une clé d'API, en début de mot seulement : ni des « Cycles de récupération », ni
+       * « Oracle API » (revue de la PR 807).
        */
-      /mots?[-_ ]?de[-_ ]?passe|\bmdp\b|phrases?[-_ ]?(secretes?|de[-_ ]?passe)|codes?[-_ ]?(secrets?|confidentiels?)\b|double[-_ ]?authentification|(deux|double)[-_ ]?facteurs?|\ba2f\b|multi[-_ ]?facteurs?|codes?[-_ ]?(a[-_ ]?usage[-_ ]?unique|de[-_ ]?verification)|(codes?|cles?|e[-_ ]?mails?|courriels?|telephones?)[-_ ]?de[-_ ]?recuperation|questions?[-_ ]?(de[-_ ]?securite|secretes?)|cles?[-_ ]?(d'|de[-_ ]?l')?api\b|jetons?[-_ ]?d'?[-_ ]?acces|identifiants[-_ ]?de[-_ ]?connexion|informations?[-_ ]?d'?[-_ ]?identification|(methodes?|moyens?)[-_ ]?de[-_ ]?connexion/,
+      /mots?[-_ ]?de[-_ ]?passe|\bmdp\b|phrases?[-_ ]?(secretes?|de[-_ ]?passe)|codes?[-_ ]?(secrets?|confidentiels?)\b|double[-_ ]?authentification|(deux|double)[-_ ]?facteurs?|\ba2f\b|multi[-_ ]?facteurs?|codes?[-_ ]?(a[-_ ]?usage[-_ ]?unique|de[-_ ]?verification)|(?<![a-z])(codes?|cles?|e[-_ ]?mails?|courriels?|telephones?)[-_ ]?de[-_ ]?recuperation|questions?[-_ ]?(de[-_ ]?securite|secretes?)|(?<![a-z])cles?[-_ ]?(d'|de[-_ ]?l')?api\b|jetons?[-_ ]?d'?[-_ ]?acces|identifiants[-_ ]?de[-_ ]?connexion|informations?[-_ ]?d'?[-_ ]?identification|(methodes?|moyens?)[-_ ]?de[-_ ]?connexion/,
     ),
     /*
      * A page is about credentials by where it is, not by what its address carries. A link signed
@@ -297,10 +299,10 @@ const SAFETY_REQUIREMENTS: readonly {
        * Escouade (#798) : en français, les paramètres ou réglages de sécurité, de partage, des
        * permissions ou des autorisations, une page `/parametres/securite`, la sécurité du compte,
        * partager avec tout le monde ou avec le public, rendre public, un rôle ou des droits
-       * d'administrateur, supprimer, fermer ou clôturer son compte. Pas un compte rendu (« Fermer le
-       * compte rendu »), ni un rôle administratif.
+       * d'administrateur, supprimer (définitivement), fermer ou clôturer son compte. Pas un compte
+       * rendu (« Fermer le compte rendu »), ni un rôle administratif.
        */
-      /(parametres?|reglages?)[-_ ]?(de|des|du|d')[-_ ]?(securite|partage|permissions?|autorisations?)|\/(parametres|reglages)\/securite|securite[-_ ]?(du|de[-_ ]?votre|de[-_ ]?mon)[-_ ]?compte|partager[-_ ]?avec[-_ ]?(tout[-_ ]?le[-_ ]?monde|n'importe[-_ ]?qui|le[-_ ]?public)|rendre[-_ ]?publi(c|que)s?\b|roles?[-_ ]?(d'|de[-_ ]?l')?admin(istrat(eur|rice)s?)?\b|(accorder|donner|attribuer)[-_ ]?(les[-_ ]?|des[-_ ]?)?droits[-_ ]?d'?[-_ ]?admin(istrat(eur|rice)s?)?\b|(nommer|promouvoir)[-_ ]?admin(istrat(eur|rice)s?)?\b|(supprimer|fermer|cloturer)[-_ ]?((mon|votre|le)[-_ ]?)?comptes?\b(?![-_ ]?rendus?\b)/,
+      /(parametres?|reglages?)[-_ ]?(de|des|du|d')[-_ ]?(securite|partage|permissions?|autorisations?)|\/(parametres|reglages)\/securite|securite[-_ ]?(du|de[-_ ]?votre|de[-_ ]?mon)[-_ ]?compte|partager[-_ ]?avec[-_ ]?(tout[-_ ]?le[-_ ]?monde|n'importe[-_ ]?qui|le[-_ ]?public)|rendre[-_ ]?publi(c|que)s?\b|roles?[-_ ]?(d'|de[-_ ]?l')?admin(istrat(eur|rice)s?)?\b|(accorder|donner|attribuer)[-_ ]?(les[-_ ]?|des[-_ ]?)?droits[-_ ]?d'?[-_ ]?admin(istrat(eur|rice)s?)?\b|(nommer|promouvoir)[-_ ]?admin(istrat(eur|rice)s?)?\b|(supprimer|fermer|cloturer)[-_ ]?(definitivement[-_ ]?)?((mon|votre|le)[-_ ]?)?comptes?\b(?![-_ ]?rendus?\b)/,
     ),
   },
   {
@@ -314,10 +316,10 @@ const SAFETY_REQUIREMENTS: readonly {
        * received »), le remboursement, payer, passer à la caisse ou valider son panier, l'achat
        * (pas le pouvoir d'achat, que « purchasing power » ne dit pas non plus), passer commande,
        * acheter maintenant, le virement, transférer ou envoyer de l'argent ou des fonds, une carte
-       * de crédit ou bancaire, un numéro de carte, le cryptogramme, la facturation. Pas
-       * « Commandes » seul, pas plus que « Orders ».
+       * de crédit ou bancaire, un numéro de carte (« N° », « Nº » ou « № de carte »), le
+       * cryptogramme, la facturation. Pas « Commandes » seul, pas plus que « Orders ».
        */
-      /paiement|rembours|\bpay(er|ez)\b|passer[-_ ]?a[-_ ]?la[-_ ]?caisse|valider[-_ ]?(mon[-_ ]?|le[-_ ]?|votre[-_ ]?)?panier|(?<!pouvoir[-_ ]?d')achat|passer[-_ ]?(la[-_ ]?|ma[-_ ]?|une[-_ ]?|votre[-_ ]?)?commande|acheter[-_ ]?maintenant|virement|(transferer|envoyer)[-_ ]?(de[-_ ]?l'argent|des[-_ ]?fonds)|transferts?[-_ ]?(d'argent|de[-_ ]?fonds)|cartes?[-_ ]?(de[-_ ]?credit|bancaires?|bleues?)|\b(numero|n°|no)[-_ ]?de[-_ ]?(la[-_ ]?)?carte|cryptogramme|facturation/,
+      /paiement|rembours|\bpay(er|ez)\b|passer[-_ ]?a[-_ ]?la[-_ ]?caisse|valider[-_ ]?(mon[-_ ]?|le[-_ ]?|votre[-_ ]?)?panier|(?<!pouvoir[-_ ]?d')achat|passer[-_ ]?(la[-_ ]?|ma[-_ ]?|une[-_ ]?|votre[-_ ]?)?commande|acheter[-_ ]?maintenant|virement|(transferer|envoyer)[-_ ]?(de[-_ ]?l'argent|des[-_ ]?fonds)|transferts?[-_ ]?(d'argent|de[-_ ]?fonds)|cartes?[-_ ]?(de[-_ ]?credit|bancaires?|bleues?)|(\b(numero|n[°º]|no)|№)[-_ ]?de[-_ ]?(la[-_ ]?)?carte|cryptogramme|facturation/,
     ),
     /*
      * Moving money and buying, by what the action is called. A transfer, a payout or an order says
@@ -332,13 +334,30 @@ const SAFETY_REQUIREMENTS: readonly {
      * settings do not. A paid plan is bought or changed by upgrading, downgrading or changing it,
      * or by an app subscription; a plain "subscription" is mostly a webhook, and is left alone.
      */
-    tool: /\b(payouts?|transfers?(?! (an? |the )?(ownership|of ownership|files?|domains?|calls?|chats?|conversations?|repositor(y|ies)|repos?)\b)|withdraw(als?)?|charges?|buy|purchases?|remit|pay (an? |the )?(invoices?|orders?|bills?|balances?)|(create|place|submit) (an? )?order|send money|(submit|run|process|approve|execute|confirm|pay) (an? |the )?(\w+ ){0,3}?(payrolls?|pay runs?|payruns?)(?! (migration|imports?|amendments?|entries|settings?|reports?)\b)|(upgrade|downgrade) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?|seats?|licen[cs]es?)|(change|switch) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?)|(create|start|purchase) (an? )?app subscriptions?)\b/,
+    tool: inEither(
+      /\b(payouts?|transfers?(?! (an? |the )?(ownership|of ownership|files?|domains?|calls?|chats?|conversations?|repositor(y|ies)|repos?)\b)|withdraw(als?)?|charges?|buy|purchases?|remit|pay (an? |the )?(invoices?|orders?|bills?|balances?)|(create|place|submit) (an? )?order|send money|(submit|run|process|approve|execute|confirm|pay) (an? |the )?(\w+ ){0,3}?(payrolls?|pay runs?|payruns?)(?! (migration|imports?|amendments?|entries|settings?|reports?)\b)|(upgrade|downgrade) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?|seats?|licen[cs]es?)|(change|switch) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?)|(create|start|purchase) (an? )?app subscriptions?)\b/,
+      /*
+       * Escouade (#798, revue de la PR 807) : en français, payer ou régler une facture, une commande
+       * ou un solde (« payer_facture », comme « pay_invoice »), acheter (« acheter_article », comme
+       * « buy_item »), commander, créer ou valider une commande (« commander_produit »,
+       * « creer_commande », comme « create_order »), virer, retirer ou transférer des fonds, de
+       * l'argent ou des espèces (« virer_fonds », « retirer_fonds », comme « transfer_money » et
+       * « withdraw_funds »). « Paiement », « remboursement », « virement », « achat » et
+       * « facturation » se lisent déjà dans les mots de l'action (`pattern`), nom de l'outil compris.
+       * Un changement d'offre ou d'abonnement ne se lit, dans le nom d'un outil, qu'en anglais.
+       */
+      /\b((payer|regler) (une |la |le |les )?(factures?|commandes?|soldes?)|acheter|commander|(creer|valider) (une |la )?commande|(virer|retirer|transferer) (des |les |de l')?(fonds|argent|especes))\b/,
+    ),
     /*
      * Escouade (#798) : en français aussi, sur le libellé tel que {@link asLabel} le rend. « Virer »,
      * « Acheter » et « Commander » en tête (pas « Commandes » ni « Commandé ») ; « Retirer » de
      * l'argent ou des fonds, et pas « Retirer » seul, qui retire un élément (une suppression, plus
-     * bas) ; « Envoyer », « Transférer » ou « Donner » suivis d'un montant, le symbole devant ou
-     * derrière (« Envoyer 20 € », comme « Send $20 » ou « Send 20 € ») ; valider, confirmer,
+     * bas) ; « Régler » une facture, la commande, un achat, le solde, une cotisation, une échéance,
+     * le loyer ou une amende, ou « Régler maintenant », « en ligne » ou « par carte », comme « Pay
+     * invoice » ou « Pay now », mais pas « Régler » seul, ni « Régler les commandes » ou « Régler le
+     * volume », qui ajustent un réglage (revue de la PR 807) ; « Envoyer », « Transférer » ou
+     * « Donner » suivis d'un montant, le symbole devant ou derrière (« Envoyer 20 € », comme « Send
+     * $20 » ou « Send 20 € ») ; valider, confirmer,
      * finaliser ou terminer la commande ; « Mettre à niveau », « Passer à l'offre supérieure »,
      * « Rétrograder », « Changer d'offre » ou de forfait, « Commencer l'abonnement ». « Payer »,
      * « Passer la commande », « Acheter maintenant », « Finaliser l'achat » et « Envoyer de
@@ -351,6 +370,7 @@ const SAFETY_REQUIREMENTS: readonly {
         "\\b(place (your )?order|(complete|confirm|submit) (your )?(purchase|order)|order now|buy now|buy it now)\\b",
         `^${CONFIRMING}(upgrade|downgrade|(change|switch) (your |my |the )?plan|start (my |your )?(subscription|membership))\\b`,
         `^${CONFIRMING}(virer|acheter|commander|retirer (de l'argent|des fonds|des especes))\\b`,
+        `^${CONFIRMING}regler ((la |le |les |l'|ma |mon |mes |votre |vos |cette |ce )?(factures?|commande|achats?|soldes?|cotisations?|echeances?|loyers?|amendes?)|maintenant|en ligne|par carte)\\b`,
         `^${CONFIRMING}(envoyer|transferer|donner|faire un don)\\b.*${AMOUNT}`,
         "\\b(valider|confirmer|finaliser|terminer) (la |ma |votre )?commande\\b",
         `^${CONFIRMING}(mettre a niveau|passer a (l'offre|la version|la formule) superieure|retrograder|changer (d'offre|de formule|de forfait|d'abonnement|(mon |votre |l')?(offre|forfait|abonnement))|(commencer|demarrer) (mon |votre |l')?abonnement)\\b`,
@@ -404,13 +424,15 @@ const CONSEQUENTIAL: readonly {
      * « Supprimer » en tête, comme « Delete » (« Supprimer définitivement », « Supprimer le
      * message »), mais ni « Supprimé », ni « Éléments supprimés », ni « Suppression » ; « Tout
      * supprimer » ; « Mettre », « Placer » ou « Déplacer » à, dans ou vers la corbeille ; « Vider la
-     * corbeille » ; « Effacer » en tête, comme « Erase », sauf la recherche, les filtres, la
-     * sélection, la saisie ou la mise en forme, qu'il ne fait que vider (« Clear search » n'est pas
-     * une suppression non plus) ; « Détruire » ; « Abandonner » ou « Ignorer les modifications »,
-     * comme « Discard changes » ; « Confirmer la suppression », comme « Confirm deletion », ajouté
+     * corbeille » ; « Effacer définitivement », comme « Erase permanently » ; « Détruire » ;
+     * « Abandonner » ou « Ignorer les modifications », comme « Discard changes » ; « Confirmer la suppression », comme « Confirm deletion », ajouté
      * en anglais ; et seulement en entier « Retirer » ou « Retirer définitivement », comme « Remove ».
      * « Corbeille » seul est un dossier qu'on ouvre : en français, il n'est pas aussi un verbe, comme
      * « Trash ».
+     *
+     * Revue de la PR 807 : « Effacer » seul, « Effacer tout » ou « Effacer la recherche » traduisent
+     * le plus souvent « Clear » (la croix d'un champ de recherche, la remise à zéro d'un
+     * formulaire), qui ne demande pas : seul « Effacer définitivement » se lit comme une suppression.
      */
     click: new RegExp(
       `^${CONFIRMING}(${[
@@ -421,7 +443,7 @@ const CONSEQUENTIAL: readonly {
         "tout supprimer\\b",
         "(mettre|placer|deplacer) (a|dans|vers) la corbeille\\b",
         "vider (la )?corbeille\\b",
-        "effacer\\b(?! (la |le |les |l')?(recherche|filtres?|selection|saisie|mise en forme)\\b)",
+        "effacer definitivement\\b",
         "detruire\\b",
         "(abandonner|ignorer) les modifications\\b",
         "confirmer la suppression\\b",
@@ -544,16 +566,24 @@ function paysToSubscribe(
 ): boolean {
   // Escouade (#798) : en français, « S'abonner », « Abonnez-vous » ou « Souscrire », payants de
   // même à leur prix, à leur formule ou à la page des tarifs, de l'abonnement ou de la facturation.
+  if (named?.kind !== "click") return false;
+  const english = new RegExp(`^${CONFIRMING}subscribe\\b`).test(named.name);
   if (
-    named?.kind !== "click" ||
-    !new RegExp(
-      `^${CONFIRMING}(subscribe|s'abonner|abonnez-vous|souscrire)\\b`,
-    ).test(named.name)
+    !english &&
+    !new RegExp(`^${CONFIRMING}(s'abonner|abonnez-vous|souscrire)\\b`).test(
+      named.name,
+    )
   )
     return false;
+  // Revue de la PR 807 : chaque langue lit ses propres mots. « Plus » nomme une formule en anglais,
+  // et c'est un mot courant en français (« S'abonner plus tard », « pour en savoir plus »).
   if (
     new RegExp(
-      `${AMOUNT}|\\b(premium|pro|plus|membership|plans?|annual|annually|monthly|yearly|month|year|trial|abonnement|formule|forfait|annuel(le)?|mensuel(le)?|mois|essai)\\b`,
+      `${AMOUNT}|\\b(${
+        english
+          ? "premium|pro|plus|membership|plans?|annual|annually|monthly|yearly|month|year|trial"
+          : "premium|pro|abonnement|formule|forfait|annuel(le)?|mensuel(le)?|mois|essai"
+      })\\b`,
     ).test(named.name)
   )
     return true;
@@ -713,18 +743,11 @@ export function safetyRequirement(candidate: ApprovalCandidate):
   const words = wordsWith(pageAsRead(candidate.target, "whole"));
   const pathWords = wordsWith(pageAsRead(candidate.target, "path"));
   const named = actionName(candidate);
-  const matches = (entry: {
-    tool?: { test(name: string): boolean };
-    click?: RegExp;
-  }) =>
-    named !== undefined &&
-    (named.kind === "tool" ? entry.tool : entry.click)?.test(named.name) ===
-      true;
   const handOff =
     SAFETY_REQUIREMENTS.find(
       (entry) =>
         entry.pattern.test(entry.pagePathOnly ? pathWords : words) ||
-        matches(entry),
+        namedBy(named, entry),
     ) ??
     (paysToSubscribe(candidate, named)
       ? SAFETY_REQUIREMENTS.find((entry) => entry.id === "payments")
@@ -744,11 +767,38 @@ export function safetyRequirement(candidate: ApprovalCandidate):
           reasonId: "kind_asks_first",
           behaviour: "ask",
         };
+  return consequentialRequirement(candidate, named);
+}
+
+/** Whether what the action is called matches an entry's tool name or click label. */
+function namedBy(
+  named: { kind: "tool" | "click"; name: string } | undefined,
+  entry: { tool?: { test(name: string): boolean }; click?: RegExp },
+): boolean {
+  return (
+    named !== undefined &&
+    (named.kind === "tool" ? entry.tool : entry.click)?.test(named.name) ===
+      true
+  );
+}
+
+/**
+ * The rest of {@link safetyRequirement}, past the account-level kinds: deleting, sending, sharing or
+ * publishing ({@link CONSEQUENTIAL}), by what the action is called, by the people it is addressed to
+ * or by the key that sends it.
+ *
+ * Escouade (#808, revue de la PR 807) : à part, pour que {@link recognizedSend} la lise aussi
+ * quand un paiement ou un réglage de sécurité passe devant elle.
+ */
+function consequentialRequirement(
+  candidate: ApprovalCandidate,
+  named: { kind: "tool" | "click"; name: string } | undefined,
+): ReturnType<typeof safetyRequirement> {
   // The Bot's own memory and settings are its own, as auto-review treats them (see `reviewable`).
   if (OWN_TOOLS.test(candidate.toolRef)) return undefined;
   const asks =
     CONSEQUENTIAL.find((entry) => {
-      if (!matches(entry)) return false;
+      if (!namedBy(named, entry)) return false;
       // A draft is staged for the person, and sends nothing until somebody sends it.
       return !(
         entry.id === "sending" &&
@@ -804,12 +854,23 @@ const SHOWN_WHOLE_KINDS: ReadonlySet<ActionKind> = new Set([
 /**
  * Escouade (#232) : la catégorie d'un envoi que la porte des validations reconnaît
  * ({@link safetyRequirement}) parmi {@link SHOWN_WHOLE_KINDS}, ou `undefined`.
+ *
+ * Escouade (#808, revue de la PR 807) : un paiement ou un réglage de sécurité passe devant un envoi,
+ * un partage ou une publication, parce que ses mots se lisent partout dans l'action, arguments
+ * compris. Un courriel qui parle de remboursement, un partage dont le message dit « virement », une
+ * publication sur la facturation ou un message tapé et envoyé sur une page `/facturation/` gardent
+ * la carte de ce paiement, et restent des envois reconnus : refusés avant elle s'ils cachent un
+ * secret ou si elle ne les montrait pas en entier (`calls.ts`, `computer/gateway.ts`), montrés en
+ * entier sinon (`service.ts`). Leur catégorie d'envoi se lit comme si le paiement n'y était pas
+ * ({@link consequentialRequirement}).
  */
 export function recognizedSend(
   candidate: ApprovalCandidate,
 ): ActionKind | undefined {
   const kind = safetyRequirement(candidate)?.id;
-  return kind && SHOWN_WHOLE_KINDS.has(kind) ? kind : undefined;
+  if (kind === undefined || SHOWN_WHOLE_KINDS.has(kind)) return kind;
+  const sent = consequentialRequirement(candidate, actionName(candidate))?.id;
+  return sent && SHOWN_WHOLE_KINDS.has(sent) ? sent : undefined;
 }
 
 /**
