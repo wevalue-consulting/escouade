@@ -305,6 +305,41 @@ Trois règles valent pour la carte d'un envoi reconnu :
     (`curl -T rapport.txt …`) envoie son contenu sans que sa carte le montre, secret ou non, comme
     un fichier que le collègue IA a téléchargé. Sa carte montre le nom du fichier et la
     destination.
+  - **Une commande sur l'ordinateur de l'agent, de même** (#800). Une commande que le collègue IA
+    lance dans un dossier que l'agent lui a partagé, sur son propre ordinateur (`host/run_command`,
+    `callHost` dans `host-access/broker.ts`), passe par la même porte. Le réglage des commandes de
+    l'accès à l'ordinateur y demande par défaut : `curl -H "Authorization: Bearer …"` ouvrait une
+    carte qui masquait le jeton, et « Autoriser une fois » lançait la commande avec le jeton en
+    clair, qui partait là où elle va. Elle est refusée avant la porte, sous le même code, quelles que
+    soient les règles et que ce réglage demande ou laisse faire. « Jamais » refuse d'abord, avec sa
+    propre phrase : le réglage de l'agent ou de son équipe passe avant, comme une règle de
+    l'ordinateur avant le refus de #794. Le refus lit l'appel que la carte montre, commande et
+    dossier de travail compris. Rien n'est mis en file pour le bureau, aucune carte ne s'ouvre, et
+    le collègue IA lit `Refused.` suivi de la même raison qu'à la frappe (`SECRET_HIDDEN_ON_CARD`).
+    La ligne `computer.action_refused` (`targetType: "host_access"`) porte
+    `refusal: "secret_hidden_on_card"`, que la colonne « Décision » et « Ce qui se passerait »
+    lisent comme pour l'ordinateur du collègue IA, et garde la commande telle que la carte l'aurait
+    montrée, le secret remplacé par `[private value]` (`maskSecretsInText`, `audit` dans
+    `host-access/tools.ts`). Cela vaut pour toute ligne d'une commande sur l'ordinateur de l'agent,
+    celle d'un refus par « Jamais » ou d'un dossier retiré comprise : sans secret, le texte est le
+    même, et la ligne de ce qui est parti au bureau garde la commande en entier. Les contreparties
+    sont celles de #794 : une commande qui nomme un secret sans le porter (`Bearer $API_TOKEN`,
+    `grep "password=" …`), ou qui écrit du code nommant une variable de secret, est refusée aussi.
+
+    Une écriture de fichier (`host/write_file`) n'est pas refusée, comme `computer_write_file`. Le
+    fichier reste dans le dossier que l'agent a partagé, sur son ordinateur. La carte en masque le
+    secret comme toute carte, et la ligne du registre n'en garde que le chemin, jamais le contenu. Ce
+    qui le ferait sortir est une autre action, jugée sur sa propre carte : une commande, refusée si
+    elle porte elle-même un secret. La refuser casserait l'écriture légitime d'un `.env`, ou d'un code
+    qui nomme un mot de passe, la voie que #794 laisse au collègue IA pour ces fichiers. Reste
+    ouvert : un dossier synchronisé (OneDrive, Nextcloud) envoie le fichier écrit à son service de
+    synchronisation, sans autre carte que celle de l'écriture ; une commande qui envoie un fichier
+    du dossier (`curl -T .env …`) en envoie le contenu, que sa carte ne montre pas, comme sur
+    l'ordinateur du collègue IA.
+
+    Le courtier de ces dossiers n'est pas construit dans Escouade (#181) : aucun outil `host_*`
+    n'est offert à un collègue IA, et ce refus ne se voit pas aujourd'hui. Il tient le code tant que
+    celui-ci reste, et le jour où le courtier reviendrait.
   - **Reste ouvert.**
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,

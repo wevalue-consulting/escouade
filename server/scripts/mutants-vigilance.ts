@@ -38,7 +38,11 @@
  * paient, « S'abonner plus tard ») (#808, mutants 196 et suivants) ; enfin, une action de deux
  * catégories qui suit le plus strict des deux réglages de l'administrateur et une autorisation
  * seulement si elle atteint les deux, et « payer » et « commander » qui ne lisent plus les noms
- * anglais (deuxième revue de la PR 807, mutants 214 et suivants).
+ * anglais (deuxième revue de la PR 807, mutants 214 et suivants) ; enfin, une commande lancée sur
+ * l'ordinateur de la personne (`host/run_command`) dont la carte masquerait un secret, refusée avant
+ * la porte quel que soit le réglage des commandes, une écriture de fichier qui ne l'est pas, et la
+ * ligne du registre qui garde la commande masquée et dit le code du refus (#800, mutants 226 et
+ * suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -91,6 +95,10 @@ const CONSEQUENTIAL_SUITE =
   "server/tests/approvals-consequential.integration.test.ts";
 const FRENCH_KINDS_SUITE = "server/tests/validations-libelles-francais.test.ts";
 const PAYMENT_SEND_SUITE = "server/tests/envoi-qui-parle-paiement.test.ts";
+const HOST_COMMAND_SUITE =
+  "server/tests/ordinateur-personne-commande-secret.test.ts";
+const HOST_COMMAND_DB_SUITE =
+  "server/tests/ordinateur-personne-commande-secret.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -106,6 +114,7 @@ const NEEDS_DATABASE = new Set([
   NO_CONVERSATION_SUITE,
   CONSEQUENTIAL_SUITE,
   ADDRESS_COMMAND_DB_SUITE,
+  HOST_COMMAND_DB_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -122,6 +131,8 @@ const COMPUTER_ROUTES = "server/src/computer/routes.ts";
 const CARD_LIMITS_FILE = "shared/approval-card-limits.ts";
 const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
+const HOST_BROKER = "server/src/host-access/broker.ts";
+const HOST_TOOLS = "server/src/host-access/tools.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -1967,6 +1978,55 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "|acheter|^commander|",
     to: "|acheter|commander|",
     suites: [FRENCH_KINDS_SUITE],
+  },
+  // Une commande sur l'ordinateur de la personne qui cache un secret (#800, suite de #794).
+  {
+    name: "une commande sur l'ordinateur de la personne dont la carte masquerait un secret est lancée quand même : elle l'envoie",
+    group: "refus",
+    file: HOST_BROKER,
+    from: '      if (input.kind === "run_command" && hidesSecret(input))\n',
+    to: "      if (false)\n",
+    suites: [HOST_COMMAND_SUITE, HOST_COMMAND_DB_SUITE],
+  },
+  {
+    name: "le refus d'une commande sur l'ordinateur de la personne ne vaut que si le réglage demande : « Toujours » la lance avec son secret",
+    group: "refus",
+    file: HOST_BROKER,
+    from: '      if (input.kind === "run_command" && hidesSecret(input))\n',
+    to: '      if (input.kind === "run_command" && commandPolicy === "ask" && hidesSecret(input))\n',
+    suites: [HOST_COMMAND_SUITE, HOST_COMMAND_DB_SUITE],
+  },
+  {
+    name: "le refus d'une commande sur l'ordinateur de la personne ne lit que la commande, pas le dossier de travail que la carte montre aussi",
+    group: "refus",
+    file: HOST_BROKER,
+    from: 'input.kind === "run_command" && hidesSecret(input))',
+    to: 'input.kind === "run_command" && hidesSecret(input.command))',
+    suites: [HOST_COMMAND_SUITE],
+  },
+  {
+    name: "une écriture de fichier sur l'ordinateur de la personne qui cache un secret est refusée aussi : un .env ne s'y écrit plus",
+    group: "refus",
+    file: HOST_BROKER,
+    from: '      if (input.kind === "run_command" && hidesSecret(input))\n',
+    to: "      if (hidesSecret(input))\n",
+    suites: [HOST_COMMAND_SUITE],
+  },
+  {
+    name: "la ligne du registre d'une commande sur l'ordinateur de la personne garde la commande, secret compris",
+    group: "refus",
+    file: HOST_TOOLS,
+    from: "    ...(target.command ? { command: maskSecretsInText(target.command) } : {}),\n",
+    to: "    ...(target.command ? { command: target.command } : {}),\n",
+    suites: [HOST_COMMAND_SUITE, HOST_COMMAND_DB_SUITE],
+  },
+  {
+    name: "la ligne du refus d'une commande sur l'ordinateur de la personne ne dit plus son code : la colonne « Décision » ne le lit pas",
+    group: "refus",
+    file: HOST_TOOLS,
+    from: '      ...(input.outcome === "refused" && input.reason === SECRET_HIDDEN_ON_CARD\n',
+    to: "      ...(false\n",
+    suites: [HOST_COMMAND_SUITE, HOST_COMMAND_DB_SUITE],
   },
 ];
 

@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  DECLINED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -7,6 +10,7 @@ import { z } from "zod";
 import {
   ApprovalAlreadyAnsweredError,
   ApprovalRefusedError,
+  maskSecretsInText,
 } from "../approvals/types";
 import {
   type AuditEventType,
@@ -85,7 +89,13 @@ type HostAudit = {
   folder?: string;
   /** The file, relative to the folder granted. Never its contents. */
   file?: string;
-  /** The command, in full, as a computer's is. Never its output. */
+  /**
+   * The command, in full, as a computer's is. Never its output.
+   *
+   * Escouade (#800) : sauf ce que sa carte masquerait, masqué ici de même (`maskSecretsInText`,
+   * `[private value]`), comme sur l'ordinateur du collègue IA (#794). Une commande qui en porte est
+   * refusée avant la porte (`callHost`, `broker.ts`) : celle qui est partie au bureau est en entier.
+   */
   command?: string;
 };
 
@@ -120,6 +130,14 @@ async function auditHostAccess(
       ((input.reason !== undefined && DENIED_ON_DESKTOP.has(input.reason)) ||
         input.reason === DECLINED_BY_PERSON)
         ? { refusal: "person_declined" }
+        : {}),
+      /*
+       * Escouade (#800) : une commande refusée avant la porte, que sa carte aurait masquée
+       * (`callHost`, `broker.ts`). Le code de l'ordinateur du collègue IA (#794), que la colonne
+       * « Décision » et « Ce qui se passerait » lisent dans les mots de la personne.
+       */
+      ...(input.outcome === "refused" && input.reason === SECRET_HIDDEN_ON_CARD
+        ? { refusal: "secret_hidden_on_card" }
         : {}),
       ...(input.outcome === "refused" && reason ? { reason } : {}),
       ...((input.outcome === "failed" || input.outcome === "stopped") && reason
@@ -216,7 +234,7 @@ export function hostAccessTools(options: {
     })(),
     // The folder itself is no file to name.
     ...(target.file && target.file !== "." ? { file: target.file } : {}),
-    ...(target.command ? { command: target.command } : {}),
+    ...(target.command ? { command: maskSecretsInText(target.command) } : {}),
   });
 
   const tools: GrantedTool[] = [

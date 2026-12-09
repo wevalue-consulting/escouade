@@ -1167,10 +1167,13 @@ leur carte masquerait un secret (#794) : `https://…?token=…` le donnerait au
 `[private value]`, comme toute ligne de l'ordinateur, celle d'une règle de l'ordinateur qui refuse
 d'abord comprise. Une écriture de fichier n'est pas refusée : le fichier reste dans l'espace de
 travail, et la commande qui l'enverrait est jugée sur sa propre carte, qui montre le fichier et la
-destination, pas son contenu. De même, quel que soit le réglage, un envoi que cette carte ne
-montrerait pas en entier, parce qu'il dépasse 20 éléments par liste (un courriel à 21
-destinataires) ou 20 champs, ou 4 niveaux d'imbrication, est refusé avant elle (#485,
-`refusal: cut_on_card`, sans le contenu) : l'agent l'aurait autorisé sans en voir la fin.
+destination, pas son contenu. Une commande lancée sur l'ordinateur de l'agent, dans un dossier qu'il
+a partagé, est refusée de même, que le réglage des commandes demande ou laisse faire (#800, voir
+« Écrans masqués » : ce courtier n'est pas construit dans Escouade). De même, quel que soit le
+réglage, un envoi que cette carte ne montrerait pas en entier, parce qu'il dépasse 20 éléments par
+liste (un courriel à 21 destinataires) ou 20 champs, ou 4 niveaux d'imbrication, est refusé avant
+elle (#485, `refusal: cut_on_card`, sans le contenu) : l'agent l'aurait autorisé sans en voir la
+fin.
 
 ### Vigilance renforcée par défaut
 
@@ -1558,6 +1561,19 @@ quand on l'autorise. `OPENBOT_DESKTOP_HOST_TOKEN` n'est plus lue, et `docker-com
 transmet plus. **Administration → Ordinateurs** lit ce 404 comme « pas de bureau » : la section
 **Dossiers de cet ordinateur** reste masquée, sans message d'erreur, et la page ne relance plus la
 route.
+
+Le code du courtier reste jusqu'au retrait du bureau, et il garde les refus des validations. Une
+commande dont la carte de validation masquerait un secret (`curl -H "Authorization: Bearer …"`,
+`API_KEY=… python3 export.py`) y est refusée avant la porte, quelles que soient les règles et que le
+réglage des commandes demande ou laisse faire, comme sur l'ordinateur du collègue IA (#800, suite de
+#794) : **Autoriser une fois** l'aurait lancée sur l'ordinateur de l'agent avec le secret en clair.
+**Jamais** refuse d'abord, avec sa propre phrase. Rien ne part au bureau, et la ligne
+`computer.action_refused` garde la commande avec le secret remplacé par `[private value]`, sous
+`refusal: secret_hidden_on_card`. Toute ligne d'une commande sur l'ordinateur de l'agent la garde
+ainsi masquée. Une écriture de fichier n'est pas refusée : le fichier reste dans le dossier partagé,
+sur l'ordinateur de l'agent, et la ligne n'en garde que le chemin. Dans un dossier synchronisé
+(OneDrive, Nextcloud), il part pourtant au service de synchronisation, sans autre carte que celle
+de l'écriture (`docs/approvals.md`, « La carte d'un envoi reconnu »).
 
 Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
 
