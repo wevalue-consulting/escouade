@@ -134,10 +134,13 @@ et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un mod
 exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
 (#530).
 
-**Son raisonnement**, quand le modèle l'envoie, s'affiche pendant qu'il arrive, sous « Réflexion… ».
-Il se replie en une ligne « Raisonnement » dès que la réponse ou une action commence, et reste replié
-quand vous rouvrez la conversation : cliquez dessus pour le relire. Un modèle qui raisonne avant
-chaque action en a un par étape. Le raisonnement est gardé avec la conversation, mais il n'est pas
+**Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
+arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
+en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
+flèche, ou atteignez-la avec Tab puis appuyez sur Entrée ou Espace. Ouvert, il le reste pendant que
+le texte arrive et quand la réponse arrive ; refermez-le de la même façon. Il est replié quand vous
+rouvrez la conversation. La page `/bot` d'un collègue IA l'affiche de la même façon. Un modèle qui
+raisonne avant chaque action en a un par étape. Le raisonnement est gardé avec la conversation, mais il n'est pas
 renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
 `mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
 
