@@ -33,6 +33,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [28](28-des-collegues-vivants.md) | Des collègues IA vivants dans la barre de gauche | v1 (partie 1, proposée), partie 2 en attente de Félix | hors lot |
 
 Prérequis communs :
 
