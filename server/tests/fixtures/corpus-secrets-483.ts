@@ -5,7 +5,7 @@
  * Escouade (#483, revues de la PR 842) : un corpus de vrais secrets, écrits comme un collègue IA ou
  * une personne les écrit, famille par famille. Chacun était masqué et refusé avant #483
  * (`masque-avant-483.ts`) ; le test différentiel vérifie qu'il l'est encore. On y met :
- * - les exemples des trois revues de la PR 842 ;
+ * - les exemples des quatre revues de la PR 842 ;
  * - un gabarit par forme courante, essayé avec plusieurs secrets (`§` marque la place du secret).
  *
  * Une forme que le masque d'avant ne prenait pas (`AWS_SECRET_ACCESS_KEY=…`, `curl -u user:…`,
@@ -24,7 +24,7 @@ const SECRETS = [
 ];
 /**
  * Des jetons, pour `bearer` dans une phrase : un JWT, une clé d'API, un jeton GitHub, et un de
- * chaque forme seule (le début d'un JWT, un préfixe connu court, seize signes sans préfixe).
+ * chaque forme courte (le début d'un JWT, un préfixe connu court, seize signes sans préfixe).
  */
 const JETONS = [
   "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
@@ -123,6 +123,46 @@ export const CORPUS_SECRETS_483 = sansDoublon({
     'token = os.environ.get("TOKEN") or base64.b64decode("c2stbGl2ZQ==").decode()',
     'const token = process.env.TOKEN || ("ghp_R4nd0mT0k3nAbC123");',
     'password = " sk-live-9fA2xQ7LmZ3pR8tW"',
+    // Revue de a4af075 : une ligne `if` qui porte son `else` (yapf, autopep8, ou à la main).
+    'client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY")\n                if "OPENAI_API_KEY" in os.environ else "sk-live-9fA2xQ7LmZ3pR8tW")',
+    'client = OpenAI(\n    api_key=os.environ.get("OPENAI_API_KEY")\n    if "OPENAI_API_KEY" in os.environ else "sk-live-9fA2xQ7LmZ3pR8tW",\n)',
+    // `bearer` dans une phrase : un jeton coupé par `+`, `/` ou des points, court, ou à la ligne.
+    'git commit -m "rotate bearer token Xk9m+P2qR7vLw/Tz8sYb4Nc+Qh3Jd6Fe"',
+    "Here is the bearer token\neyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
+    "Use the bearer token Xk9mP2qR7vLw to call the API",
+    "my bearer token is t0k3n.9fA2xQ7L.mZ3pR8tW",
+    // Une affectation composée à la ligne suivante.
+    'let token = process.env.GITHUB_TOKEN;\ntoken ??= "ghp_R4nd0mT0k3nAbC123";',
+    'let token = process.env.GITHUB_TOKEN;\ntoken ||= "ghp_R4nd0mT0k3nAbC123";',
+    // Masqué une fois, un premier nom emporte son guillemet fermant (#818).
+    'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
+    "x='token=abc' y_token='$API_TOKEN'",
+    // Une espace d'Unicode en tête de la ligne suivante.
+    ...[
+      "\u00a0",
+      "\v",
+      "\f",
+      "\u2028",
+      "\u2029",
+      "\u0085",
+      "\u180e",
+      "\u200b",
+      "\u3000",
+      "\ufeff",
+    ].map(
+      (espace) =>
+        `const token = process.env.TOKEN\n${espace} || "sk-live-9fA2xQ7LmZ3pR8tW";`,
+    ),
+    // Une ligne de commentaire qui porte une autre fin de ligne : la suite se lit comme du code.
+    ...["\r", "\u0085", "\u2028", "\u2029"].map(
+      (fin) =>
+        `const token = process.env.TOKEN\n// repli${fin}|| "sk-live-9fA2xQ7LmZ3pR8tW";`,
+    ),
+    'api_key = os.environ.get("API_KEY")\n# repli\r or "sk-live-9fA2xQ7LmZ3pR8tW"',
+    // `else` collé à sa valeur.
+    'api_key = os.environ.get("API_KEY")\nelse("sk-live-9fA2xQ7LmZ3pR8tW")',
+    "api_key = os.environ.get('API_KEY')\nelse'sk-live-9fA2xQ7LmZ3pR8tW'",
+    'api_key = os.environ.get("API_KEY")\n    else"sk-live-9fA2xQ7LmZ3pR8tW"',
   ],
   shell: avec(SECRETS, [
     "TOKEN=§ ./deploy.sh",
@@ -360,3 +400,29 @@ export const CORPUS_SECRETS_483 = sansDoublon({
     "Voici l'en-tête à envoyer \nBearer changeme",
   ],
 });
+
+/**
+ * Des affectations composées sous un nom de secret (quatrième revue de la PR 842). Le masque d'avant
+ * ne les prenait pas, faute d'un `=` collé au nom : elles ne sont pas dans le corpus différentiel,
+ * mais elles sont masquées et refusées, comme `=`.
+ */
+export const AFFECTATIONS_COMPOSEES = avec(SECRETS, [
+  'token ??= "§";',
+  'token ||= "§";',
+  'token &&= "§";',
+  'token += "§";',
+  "token -= '§'",
+  "$token .= '§';",
+  "$password //= '§';",
+  "API_TOKEN ?= §",
+  "api_key **= §",
+  "secret <<= §",
+  "secret >>= §",
+  "secret >>>= §",
+  "password *= §",
+  "password /= §",
+  "password %= §",
+  "password &= §",
+  "password |= §",
+  "password ^= §",
+]);

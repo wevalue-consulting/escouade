@@ -249,7 +249,6 @@ describe("une commande sur l'ordinateur de la personne qui cache un secret (#800
 
   test("une commande qui a seulement la forme d'un secret passe par la porte et part au bureau (#483)", async () => {
     for (const command of [
-      'git commit -m "fix bearer handling"',
       "cat > app.py <<'FIN'\npassword = getpass.getpass()\nFIN",
       'curl https://api.example.org/ -H "Authorization: Bearer $API_TOKEN"',
     ]) {
@@ -277,6 +276,8 @@ describe("une commande sur l'ordinateur de la personne qui cache un secret (#800
       // Revues de la PR 842 : après la variable, la ligne continue. Seul ce qui entre dans les
       // formes permises passe ; l'adresse après l'en-tête fait retomber sur le masque d'avant.
       'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/',
+      // Quatrième revue de la PR 842 : `bearer` dans une phrase reste refusé, comme avant #483.
+      'git commit -m "fix bearer handling"',
     ]) {
       const { asked, gate } = porte();
       const broker = brokerFor(gate, "ask");

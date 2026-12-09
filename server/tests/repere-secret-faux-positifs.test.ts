@@ -4,16 +4,19 @@
  * Escouade (#483, suite de #232) : les faux positifs du repérage d'un secret sur la carte de
  * validation. Depuis #721, #794 et #800, ce que la carte masquerait est refusé avant elle : une frappe,
  * une adresse ou une commande de l'ordinateur d'un collègue IA, un envoi reconnu par une application.
- * Un faux positif bloquait donc l'action sans recours : `git commit -m "fix bearer handling"`, un
- * heredoc qui écrit `password = getpass.getpass()`, une page de résultats de Microsoft Graph
- * (`$skiptoken=…`), un champ `max_tokens` ou `passengers`.
+ * Un faux positif bloquait donc l'action sans recours : un heredoc qui écrit
+ * `password = getpass.getpass()`, une page de résultats de Microsoft Graph (`$skiptoken=…`), un
+ * champ `max_tokens` ou `passengers`. `bearer` dans une phrase (`fix bearer handling`) reste refusé :
+ * ce n'était pas un faux positif de #483, et l'exemption laissait passer des jetons (quatrième revue
+ * de la PR 842).
  *
  * Chaque assouplissement a ses vrais secrets proches, toujours masqués et refusés : `Authorization:
  * Bearer <jeton>`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`. Le masque du
  * registre et le refus lisent le même repérage (`repere-secret.ts`) : ce qui passe n'est pas masqué,
- * ce qui est masqué est refusé, et le masque reste idempotent (#818).
+ * ce qui est masqué est refusé, et le masque est idempotent par construction (#818).
  */
 import { describe, expect, test } from "bun:test";
+import { masquerLesSecrets } from "../src/approvals/repere-secret";
 import {
   approvalPreview,
   hidesSecret,
@@ -25,7 +28,6 @@ import { masqueAvant483 as masqueDAvant } from "./fixtures/masque-avant-483";
 const FAUX_POSITIFS = {
   // Relevés sur #483 et par les revues des PR 797 et 813.
   commandes: [
-    'git commit -m "fix bearer handling"',
     "cat > app.py <<'FIN'\nimport getpass\npassword = getpass.getpass()\nFIN",
     "cat > server.js <<'FIN'\nconst token = req.query.token;\nFIN",
     "cat > client.py <<'FIN'\napi_key = settings.api_key\nFIN",
@@ -66,15 +68,15 @@ const FAUX_POSITIFS = {
     "cat > deploiement.yaml <<'FIN'\n    args: [\"--token=${DEPLOY_TOKEN}\"]\nFIN",
     "ssh hote 'export API_TOKEN=$VAULT_TOKEN'",
     "export API_TOKEN=$VAULT_TOKEN\r\n./deploy.sh\r\n",
-    // Les lignes d'avant et d'après ne comptent pas pour les guillemets ; un chemin, une condition
-    // ou un `else` seul à la ligne suivante ne continuent pas la valeur.
+    // Les lignes d'avant et d'après ne comptent pas pour les guillemets ; un chemin ou un `else`
+    // seul à la ligne suivante ne continuent pas la valeur.
     "cat > deploy.sh <<'FIN'\n# Le jeton vient du coffre, pas d'une valeur écrite\nexport API_TOKEN=$VAULT_TOKEN\n# L'outil lit API_TOKEN\n./deploy.sh\nFIN",
-    'cat > client.py <<\'FIN\'\napi_key = os.environ.get("API_KEY")\nif api_key is None:\n    raise SystemExit("API_KEY manque")\nFIN',
     "cat > deploy.sh <<'FIN'\nif [ -n \"$CI\" ]; then\n  export API_TOKEN=$CI_TOKEN\nelse\n  export API_TOKEN=$LOCAL_TOKEN\nfi\nFIN",
-    // `bearer` dans une phrase : un mot de seize lettres, un nom avec un chiffre.
-    'git commit -m "fix bearer handling for internationalization"',
-    'git commit -m "fix bearer handling in oauth2client"',
-    'git commit -m "fix bearer handling in the task-runner"',
+    // Une ligne de commentaire finie par CRLF, ou en fin de texte, est passée comme une autre.
+    "export API_TOKEN=$VAULT_TOKEN\r\n# L'outil lit API_TOKEN\r\n./deploy.sh\r\n",
+    "export API_TOKEN=$VAULT_TOKEN\n# L'outil lit API_TOKEN",
+    // Une affectation composée se lit comme `=` : une forme permise y passe de même.
+    "cat > client.js <<'FIN'\ntoken ??= process.env.TOKEN;\nFIN",
   ],
   adresses: [
     "https://graph.microsoft.com/v1.0/users?$top=100&$skiptoken=X%274453707402000100000017%27",
@@ -82,12 +84,6 @@ const FAUX_POSITIFS = {
     "https://www.googleapis.com/drive/v3/files?pageSize=10&pageToken=CAoQAA483",
     "https://api.example.org/v1/items?next_page_token=CAoQAA483",
     "http://vault-token:8200/ui/vault/secrets",
-  ],
-  textes: [
-    "the bearer of good news",
-    'He called himself the "bearer of good news".',
-    "Fix: the bearer token is now refreshed every hour.",
-    "Le correctif touche la lecture du bearer dans l'en-tête.",
   ],
 };
 
@@ -120,7 +116,7 @@ const VRAIS_SECRETS = [
     "curl --oauth2-bearer changeme https://api.example.org",
     "curl --oauth2-Bearer [private value] https://api.example.org",
   ],
-  // `bearer` dans une phrase, suivi d'autre chose qu'un mot ordinaire.
+  // `bearer` dans une phrase, suivi d'un jeton.
   [
     "Le jeton est bearer zz483jeton, à garder.",
     "Le jeton est Bearer [private value] à garder.",
@@ -221,8 +217,8 @@ const VRAIS_SECRETS = [
   ['val token: String = "zz483"', 'val token: [private value] = "zz483"'],
   ['password: str = "hunter"', 'password: [private value] = "hunter"'],
   ["password: str =\n  'hunter'", "password: [private value] =\n  'hunter'"],
-  // `Bearer` en tête d'une ligne, après un nom d'option ou d'en-tête, ou suivi d'autre chose qu'un
-  // mot ordinaire : plus de vingt-cinq lettres, ou une capitale après la première.
+  // `Bearer` en tête d'une ligne, après un nom d'option ou d'en-tête, ou suivi d'un mot quel qu'il
+  // soit.
   [
     "cat > t <<EOF\nBearer abcdefgh\nEOF",
     "cat > t <<EOF\nBearer [private value]\nEOF",
@@ -337,6 +333,31 @@ const VRAIS_SECRETS = [
     "const pageToken = [private value];",
   ],
   ["pageToken: EAAGm0PX4ZCpsBAabc123", "pageToken: [private value]"],
+  // Quatrième revue de la PR 842 : une ligne `if` après la valeur la continue (yapf, autopep8, ou
+  // à la main), et une affectation composée se lit comme `=`.
+  [
+    'client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY")\n                if "OPENAI_API_KEY" in os.environ else "sk-live-483")',
+    'client = OpenAI(api_key=[private value]\n                if "OPENAI_API_KEY" in os.environ else "sk-live-483")',
+  ],
+  [
+    'let token = process.env.GITHUB_TOKEN;\ntoken ??= "ghp_abc123";',
+    "let token = process.env.GITHUB_TOKEN;\ntoken ??= [private value];",
+  ],
+  [
+    'git commit -m "rotate bearer token Xk9m+P2qR7vLw/Tz8sYb4Nc+Qh3Jd6Fe"',
+    'git commit -m "rotate Bearer [private value] Xk9m+P2qR7vLw/Tz8sYb4Nc+Qh3Jd6Fe"',
+  ],
+  // Masqué une fois, le premier nom emporte son guillemet fermant : la ligne relue ne ferme plus
+  // ses chaînes, et la forme permise qui suit est masquée au passage d'après. Le masque se repasse
+  // jusqu'à ce que le texte ne change plus.
+  [
+    'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
+    'echo "token=[private value] && export GH_TOKEN=[private value]',
+  ],
+  [
+    "x='token=abc' y_token='$API_TOKEN'",
+    "x='token=[private value] y_token=[private value]",
+  ],
 ] as const;
 
 /**
@@ -360,9 +381,24 @@ const RESTENT_REFUSES = {
     "cat > client.py <<'FIN'\napi_key = os.getenv('API_KEY') or getpass.getpass()\nFIN",
     'grep -rn "password=" config/ || echo "absent"',
     "cat > client.py <<'FIN'\napi_key = os.environ['API_KEY']  # depuis le coffre\nFIN",
-    // `bearer` dans une phrase suivi d'un mot avec une capitale, ou d'un jeton plus loin.
+    // `bearer` dans une phrase, comme avant #483 : ce n'était pas un faux positif de l'issue, et
+    // l'exemption laissait passer des jetons (quatrième revue de la PR 842).
     "echo Bearer Changeme",
     "fix bearer handling for abcdef0123456789xyz",
+    'git commit -m "fix bearer handling"',
+    'git commit -m "fix bearer handling for internationalization"',
+    'git commit -m "fix bearer handling in oauth2client"',
+    'git commit -m "fix bearer handling in the task-runner"',
+    "the bearer of good news",
+    'He called himself the "bearer of good news".',
+    "Fix: the bearer token is now refreshed every hour.",
+    "Le correctif touche la lecture du bearer dans l'en-tête.",
+    // Une ligne `if` après la valeur, même quand elle commence une autre instruction (quatrième
+    // revue de la PR 842).
+    'cat > client.py <<\'FIN\'\napi_key = os.environ.get("API_KEY")\nif api_key is None:\n    raise SystemExit("API_KEY manque")\nFIN',
+    'export API_TOKEN=$VAULT_TOKEN\nif [ -z "$API_TOKEN" ]; then exit 1; fi',
+    // `Bearer` en fin de ligne, la variable à la suivante : le masque joint les deux lignes.
+    "Bearer\n$API_TOKEN",
   ],
   noms: [
     "page_token",
@@ -681,21 +717,144 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
     }
   });
 
-  test("un mot dans une valeur masquée ne fait pas d'un autre bearer une phrase : idempotent", () => {
-    // Masquée au premier passage, `xyz` n'est plus un mot au second : le second `bearer` ne doit
-    // pas passer pour une phrase au premier, sans quoi le masque ne se relit pas de même.
-    for (const texte of [
-      "Bearer xyz bearer abc",
-      "token=abc bearer handling",
-      "Authorization: Bearer xyz, then bearer of",
+  // Quatrième revue de la PR 842 : le masque d'un premier nom emporte le guillemet fermant de sa
+  // valeur, et la ligne, relue, ne ferme plus ses chaînes. Le masque se repasse jusqu'à ce que le
+  // texte ne change plus : la forme permise qui suit est masquée dès le premier appel.
+  test("un premier nom masqué entre guillemets, puis une forme permise sur la ligne : idempotent", () => {
+    for (const [texte, masque] of [
+      [
+        'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
+        'echo "token=[private value] && export GH_TOKEN=[private value]',
+      ],
+      [
+        "x='token=abc' y_token='$API_TOKEN'",
+        "x='token=[private value] y_token=[private value]",
+      ],
+      [
+        'echo "Bearer abc" && export GH_TOKEN="$API_TOKEN"',
+        'echo "Bearer [private value] && export GH_TOKEN=[private value]',
+      ],
+      [
+        "echo 'password=abc' && curl -H 'Authorization: Bearer $API_TOKEN'",
+        "echo 'password=[private value] && curl -H 'Authorization: Bearer [private value]",
+      ],
     ]) {
+      expect({ texte, une: maskSecretsInText(texte) }).toEqual({
+        texte,
+        une: masque,
+      });
+      expect(maskSecretsInText(masque)).toBe(masque);
+      expect(hidesSecret({ command: texte })).toBe(true);
+    }
+  });
+
+  test("tirés au hasard, plusieurs noms sur une ligne : idempotent, et le refus d'accord avec le masque", () => {
+    const morceaux = [
+      '"token=abc" ',
+      "'token=abc' ",
+      '"password: abc" ',
+      '"Bearer abc" ',
+      "token=",
+      "GH_TOKEN=",
+      "y_token=",
+      "password: ",
+      "api_key=",
+      "token ??= ",
+      "token += ",
+      "Bearer ",
+      "bearer ",
+      "abc",
+      '"$API_TOKEN"',
+      "'$API_TOKEN'",
+      "$API_TOKEN",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le morceau d'une commande, pas un gabarit.
+      '"${DB_PASSWORD:-}"',
+      "process.env.TOKEN",
+      'os.environ.get("TOKEN")',
+      "str | None = None",
+      "None",
+      '"',
+      "'",
+      "`",
+      " ",
+      " && export ",
+      "; ",
+      ", ",
+      ")",
+      "\n",
+      "\n  || ",
+      "\nif x\n",
+      "\nelse(",
+      "\n# note\n",
+      "\n// note\u2028",
+      "\r\n",
+      "\u00a0",
+      "[private value]",
+    ];
+    for (const texte of tirages(morceaux, 20_000)) {
       const une = maskSecretsInText(texte);
       expect({ texte, deux: maskSecretsInText(une) }).toEqual({
         texte,
         deux: une,
       });
-      expect(une).not.toContain("abc");
+      expect({ texte, refus: hidesSecret({ command: texte }) }).toEqual({
+        texte,
+        refus: une !== texte,
+      });
     }
+  });
+
+  // Au-delà de ses passages, le masque retombe sur un repli sans forme permise : il masque plus,
+  // jamais moins, et reste idempotent. Aucun texte relevé n'y arrive : un passage seul le montre.
+  test("le repli, après le dernier passage, masque toute forme permise et reste idempotent", () => {
+    for (const [texte, repli] of [
+      [
+        'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"',
+        'echo "token=[private value] && export GH_TOKEN=[private value]',
+      ],
+      [
+        "token=abc\nexport API_TOKEN=$VAULT_TOKEN",
+        "token=[private value]\nexport API_TOKEN=[private value]",
+      ],
+      [
+        'token=abc\ncurl -H "Authorization: Bearer $API_TOKEN"',
+        'token=[private value]\ncurl -H "Authorization: Bearer [private value]',
+      ],
+    ]) {
+      expect({ texte, repli: masquerLesSecrets(texte, 1) }).toEqual({
+        texte,
+        repli,
+      });
+      expect(maskSecretsInText(repli)).toBe(repli);
+    }
+    // Un texte que le premier passage laisse tel quel n'arrive pas au repli.
+    expect(masquerLesSecrets("export API_TOKEN=$VAULT_TOKEN", 1)).toBe(
+      "export API_TOKEN=$VAULT_TOKEN",
+    );
+    // Sans passage, c'est le repli : aucune forme permise, chaque commande du relevé est masquée.
+    for (const texte of FAUX_POSITIFS.commandes)
+      expect({ texte, repli: masquerLesSecrets(texte, 0) !== texte }).toEqual({
+        texte,
+        repli: true,
+      });
+  });
+
+  // Seul un défaut du repérage empêcherait le repli de se stabiliser : borné ici à un passage, il le
+  // montre. Le masque s'arrête toujours, et ce qu'il rend se relit tel quel.
+  test("le repli qui ne se stabilise pas remplace le texte entier, qui se relit tel quel", () => {
+    expect(masquerLesSecrets("token=abc", 0, 1)).toBe("[private value]");
+    expect(masquerLesSecrets("token=abc", 0, 2)).toBe("token=[private value]");
+    expect(masquerLesSecrets("ls -la", 0, 1)).toBe("ls -la");
+    expect(maskSecretsInText("[private value]")).toBe("[private value]");
+    expect(hidesSecret({ command: "[private value]" })).toBe(false);
+  });
+
+  test("des lignes masquées en deux passages, puis une forme permise : le repli ne vient pas", () => {
+    const texte =
+      'echo "token=abc123" && export GH_TOKEN="$API_TOKEN"\nexport API_TOKEN=$VAULT_TOKEN';
+    expect(maskSecretsInText(texte)).toBe(
+      'echo "token=[private value] && export GH_TOKEN=[private value]\nexport API_TOKEN=$VAULT_TOKEN',
+    );
   });
 
   test("hors de ce que #483 assouplit, le masque est celui d'avant", () => {
@@ -740,8 +899,8 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
     ["des repères de page", "&pageToken=abc"],
     ["des variables", "token=$A\n"],
     ["des déclarations typées", "token: str | None = None\n"],
-    ["des phrases", "fix bearer handling\n"],
     ["des noms dans des commentaires", "# token=$A\n"],
+    ["des affectations composées", "token ??= $A\n"],
     ["des lignes de commentaire", "token=$A\n// note\n"],
     ["des chaînes fermées", 'x = "token=$A"\n'],
     ["des repères de page suivante", "next_page_token=a&"],
@@ -763,18 +922,31 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
     expect(performance.now() - debut).toBeLessThan(2_000);
   });
 
-  // Ce que le repérage lit sans le laisser passer : une suite de lettres finie par un chiffre après
-  // `bearer` dans une phrase (la forme d'un jeton ne se lit que depuis le début d'une suite), des
-  // lignes de commentaire après une variable, des phrases sur une seule ligne.
+  // Ce que le repérage lit sans le laisser passer : des lignes de commentaire après une variable,
+  // des phrases, et des lignes que le masque repasse une fois (quatrième revue de la PR 842).
   test.each([
-    ["une longue suite après bearer", "fix bearer handling ", "a", "1"],
     ["des commentaires après une variable", "token=$A\n", "// note\n", "|| x"],
     ["des phrases sur une ligne", "", "fix bearer handling ", ""],
+    ["des phrases", "", "fix bearer handling\n", ""],
+    [
+      "des lignes masquées en deux passages",
+      "",
+      'echo "token=abc" && export GH_TOKEN="$API_TOKEN"\n',
+      "",
+    ],
+    ["des variables, puis une ligne if", "", "token=$A\n", "if x"],
   ])("%s", (_genre, avant, morceau, apres) => {
     const texte = `${avant}${morceau.repeat(Math.ceil(200_000 / morceau.length))}${apres}`;
     const debut = performance.now();
     expect(maskSecretsInText(texte)).not.toBe(texte);
     expect(hidesSecret({ texte })).toBe(true);
+    expect(performance.now() - debut).toBeLessThan(2_000);
+  });
+
+  test("le repli, sur un long texte de formes permises", () => {
+    const texte = `token=abc\n${"export API_TOKEN=$VAULT_TOKEN\n".repeat(7_000)}`;
+    const debut = performance.now();
+    expect(masquerLesSecrets(texte, 1)).not.toContain("$VAULT_TOKEN");
     expect(performance.now() - debut).toBeLessThan(2_000);
   });
 });

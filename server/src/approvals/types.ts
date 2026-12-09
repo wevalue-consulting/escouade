@@ -26,8 +26,7 @@ import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 import {
-  masquerApresBearer,
-  masquerApresUnNom,
+  masquerLesSecrets,
   nommeUnSecret,
   SECRET_DANS_UN_NOM,
 } from "./repere-secret";
@@ -969,13 +968,15 @@ export function approvalPreview(
  * `[private value]`, est masqué comme avant.
  *
  * Escouade (#483) : rien de ce qui ne peut pas porter de secret. Ni un nom connu qui n'en nomme pas
- * (`pageToken=…`, `$skiptoken=…`, `X-Amz-Security-Token=…`), ni une valeur qui ne porte qu'un nom, du
- * code ou rien (`Bearer $API_TOKEN`, `password = getpass.getpass()`, `grep "password="`), ni
- * `bearer` dans une phrase (`fix bearer handling`), ni le port d'une adresse
- * (`http://vault-token:8200/`). Voir `repere-secret.ts`.
+ * (`pageToken=…` dans une adresse, `$skiptoken=…`, `next_page_token=…`), ni une valeur qui ne porte
+ * qu'un nom, du code ou rien (`Bearer $API_TOKEN`, `password = getpass.getpass()`,
+ * `grep "password="`), ni le port d'une adresse (`http://vault-token:8200/`). `X-Amz-Security-Token=…`
+ * reste masqué (décision du pilote sur la PR 842), comme `bearer` dans une phrase. Le masque se
+ * repasse jusqu'à ce que le texte ne change plus : il est idempotent par construction, quelle que
+ * soit la forme permise qu'un premier masque rend illisible. Voir `repere-secret.ts`.
  */
 export function maskSecretsInText(text: string): string {
-  return masquerApresBearer(masquerApresUnNom(text));
+  return masquerLesSecrets(text);
 }
 
 /**

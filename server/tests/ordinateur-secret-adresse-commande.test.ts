@@ -17,8 +17,9 @@
  * registre n'en garde jamais le contenu).
  *
  * Escouade (#483) : une commande ou une adresse qui a seulement la forme d'un secret passe de nouveau
- * (`git commit -m "fix bearer handling"`, un heredoc qui écrit `password = getpass.getpass()`, un
- * `$skiptoken=…` de Microsoft Graph), et un vrai secret proche reste refusé.
+ * (un heredoc qui écrit `password = getpass.getpass()`, un `$skiptoken=…` de Microsoft Graph), et
+ * un vrai secret proche reste refusé. `bearer` dans une phrase reste refusé, comme avant #483
+ * (`git commit -m "fix bearer handling"`, quatrième revue de la PR 842).
  */
 import { describe, expect, test } from "bun:test";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -424,7 +425,6 @@ describe("la page déjà ouverte (#794)", () => {
 describe("ce qui a seulement la forme d'un secret (#483)", () => {
   /** Des commandes qu'un collègue IA qui code lance, refusées depuis #794 : elles ne cachent rien. */
   const COMMANDES = [
-    'git commit -m "fix bearer handling"',
     "cat > app.py <<'FIN'\nimport getpass\npassword = getpass.getpass()\nFIN",
     "cat > server.js <<'FIN'\nconst token = req.query.token;\nFIN",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
@@ -474,17 +474,20 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
     });
   });
 
-  test("une frappe qui parle du bearer d'un en-tête est tapée", async () => {
+  // Quatrième revue de la PR 842 : `bearer` dans une phrase reste un jeton, comme avant #483.
+  test("une frappe qui parle du bearer d'un en-tête reste refusée", async () => {
     const frappe = {
       ref: "e3",
       text: "Corrigé : la lecture du bearer dans l'en-tête.",
       snapshotId: 9,
     };
     const { gateway, reached } = await setup();
-    await withApprovalContext(continuation("computer_type", frappe), () =>
-      gateway.type(SEAT, ACTOR, frappe),
-    );
-    expect(reached).toEqual(["/type"]);
+    const refused = await withApprovalContext(
+      continuation("computer_type", frappe),
+      () => gateway.type(SEAT, ACTOR, frappe),
+    ).catch((error: unknown) => error);
+    expect((refused as Error).message).toBe(SECRET_HIDDEN_ON_CARD);
+    expect(reached).toEqual([]);
   });
 
   test("un vrai secret proche reste refusé avant la carte, et masqué au registre", async () => {
@@ -542,6 +545,15 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
       [
         'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
         'curl -H "Authorization: Bearer [private value] https://api.example.org/rapport',
+      ],
+      // Quatrième revue de la PR 842 : `bearer` dans une phrase, une ligne `if` après la valeur.
+      [
+        'git commit -m "fix bearer handling"',
+        'git commit -m "fix Bearer [private value]',
+      ],
+      [
+        "cat > client.py <<'FIN'\napi_key = os.environ.get(\"API_KEY\")\nif api_key is None:\n    raise SystemExit(1)\nFIN",
+        "cat > client.py <<'FIN'\napi_key = [private value]\nif api_key is None:\n    raise SystemExit(1)\nFIN",
       ],
     ] as const) {
       const { gateway, reached, rows, asked } = await setup();

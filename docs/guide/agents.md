@@ -955,12 +955,16 @@ garde tel quel (#483). Ainsi une page de résultats de Microsoft Graph ou de Sha
 (`$skiptoken=…`), une page suivante (`pageToken=…`), une commande qui finit par une variable
 (`curl https://… -H "Authorization: Bearer $API_TOKEN"`) ou par un motif cherché
 (`grep -rn config/ -e "password="`), du code où une variable porte le nom d'un secret
-(`password = getpass.getpass()`, `const token = req.query.token;`, `DB_PASSWORD: ${DB_PASSWORD}`),
-ou un message de commit comme `git commit -m "fix bearer handling"`. Dans ces cas, la carte montre
-un nom, jamais le secret qu'il désigne. Il faut que rien d'autre ne suive ce nom sur sa ligne :
-`curl -H "Authorization: Bearer $API_TOKEN" https://…`, avec l'adresse après la variable, ou
-`grep -rn "password=" config/`, avec le dossier après le motif, restent refusés. Le collègue IA
-peut les réécrire dans l'autre ordre. Le secret lui-même reste refusé, même tout près :
+(`password = getpass.getpass()`, `const token = req.query.token;`, `DB_PASSWORD: ${DB_PASSWORD}`).
+Dans ces cas, la carte montre un nom, jamais le secret qu'il désigne. Il faut que rien d'autre ne
+suive ce nom sur sa ligne : `curl -H "Authorization: Bearer $API_TOKEN" https://…`, avec l'adresse
+après la variable, ou `grep -rn "password=" config/`, avec le dossier après le motif, restent
+refusés. Le collègue IA peut les réécrire dans l'autre ordre. Restent aussi refusés un message de
+commit qui parle du « bearer » (`git commit -m "fix bearer handling"`), comme avant #483, et une
+variable suivie d'une ligne `if` (`api_key = os.environ.get("API_KEY")` puis
+`if api_key is None:`) : le collègue IA peut reformuler le message, écrire le fichier de code par
+son outil d'écriture de fichier, ou vous laisser faire. Le secret lui-même reste refusé, même tout
+près :
 `curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…` ou
 `export FB_PAGE_TOKEN=…`, une clé dans l'adresse d'une commande `curl`, un mot de passe comme
 `Top.Secret`, ou du code qui écrit la valeur (`password = "…"`, `api_key: str = "…"`).

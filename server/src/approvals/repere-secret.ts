@@ -29,24 +29,23 @@
  *   - rien (`grep -rn config/ -e "password="`).
  *   Tout autre signe sur la ligne fait retomber sur le masque d'avant : un opérateur, un littéral,
  *   `{`, un commentaire, `\`. Il en va de même quand la ligne suivante la continue en commençant
- *   par un opérateur.
- * - **`bearer` dans une phrase** ({@link bearerDansUnePhrase}) : juste après un mot sur la même
- *   ligne (`fix bearer handling`, `the bearer of good news`), suivi d'un mot tout en minuscules,
- *   et sans rien qui ait la forme d'un jeton sur le reste de la ligne ({@link FORME_DE_JETON}). En
- *   tête d'une ligne, après `Authorization`, après un nom d'option ou d'en-tête (`--header`, `-H`,
- *   `X-Token`), ou après tout autre signe, tout ce qui suit `Bearer` reste un secret, même un mot
- *   ordinaire.
+ *   par un opérateur, `if` ou `else` ({@link DEBUT_QUI_CONTINUE}). Après `Bearer`, la forme permise
+ *   est sur la même ligne.
  * - **Le port d'une adresse** : `http://vault-token:8200/` n'est pas `token:8200`.
+ *
+ * `bearer` dans une phrase (`fix bearer handling`) reste refusé, comme avant #483 : tout ce qui
+ * suit `Bearer`, quelle que soit son écriture, est un jeton (quatrième revue de la PR 842).
  *
  * Ce qui reste un secret, même proche : `Authorization: Bearer abc`, `token=abc`, `api_key=…` dans
  * une commande `curl`, `export X_TOKEN=abc`, `password=$Summer2024` (une variable n'est écrite qu'en
  * capitales, sans chiffre), `${TOKEN:-abc}` (une valeur par défaut), `os.getenv("TOKEN", "abc")`,
  * `getpass("abc1")`, `Hello()`, `password=Top.Secret` (un membre hors d'une racine de code),
  * `api_key: str | None = "abc"`, `process.env.TOKEN || "abc"`, `ENV.fetch("TOKEN") { "abc" }`,
- * `const pageToken = 'abc';`.
+ * `const pageToken = 'abc';`, `token ??= "abc"` (une affectation composée se lit comme `=`).
  *
- * Le masque reste idempotent (#818) et linéaire : un texte qu'il a masqué se masque de même. Le
- * masque du registre et le refus avant la carte lisent ce même repérage.
+ * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
+ * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
+ * avant la carte lisent ce même repérage.
  */
 
 /** Ce que contient le nom d'un champ qui porte un secret (`approvalPreview`, `types.ts`). */
@@ -196,16 +195,34 @@ const TYPE_SEUL = new RegExp(`${TYPES}${FIN_PERMISE}`, "y");
 const TYPE_PUIS_EGAL = new RegExp(`${TYPES}[ \\t]*=[ \\t]*`, "y");
 
 /**
- * Une ligne qui en continue une autre : la suivante, lignes vides, lignes de commentaire (`// …`,
- * `# …`) et lignes `if …` passées, commence par un opérateur qui donne une valeur : `.` (sauf un
- * chemin `./`, `../`), `?`, `|`, `&`, `+`, un commentaire `/*`, `or`, `and`, ou `else` suivi d'une
- * valeur. Ainsi Prettier, Black ou un développeur coupent une expression : `  || "…"`,
- * `  .concat("…")`, `  ? process.env.TOKEN`, `  if debug` puis `  else "…"`.
+ * Des espaces en tête d'une ligne : toute espace d'Unicode (`\s`, sauf `\n`), et celles sans
+ * largeur qu'un éditeur ou un copier-coller y laissent (U+0085, U+180E, U+200B).
  */
-const LIGNES_SAUTEES =
-  /\n(?:[ \t\r]*(?:(?:\/\/|#|if(?![A-Za-z0-9_]))[^\n]*)?\n)*[ \t]*/y;
-const DEBUT_QUI_CONTINUE =
-  /(?:[?|&+]|\.(?!\.?\/)|\/\*|(?:or|and)(?![A-Za-z0-9_])|else[ \t]+[^ \t\r\n:#])/y;
+const ESPACES = "(?:[^\\S\\n]|[\\u0085\\u180e\\u200b])*";
+/**
+ * Les lignes passées avant la suivante : lignes vides, et lignes de commentaire (`// …`, `# …`)
+ * qui ne portent aucune autre fin de ligne. Un retour chariot seul, U+0085, U+2028 ou U+2029 peut
+ * finir le commentaire pour JavaScript ou Python, et ce qui suit se lirait comme du code : la
+ * ligne n'est pas passée, et elle continue la valeur ({@link DEBUT_QUI_CONTINUE}).
+ */
+const LIGNES_SAUTEES = new RegExp(
+  `\\n(?:${ESPACES}(?:(?:\\/\\/|#)[^\\n\\r\\u0085\\u2028\\u2029]*)?\\r?(?:\\n|$))*${ESPACES}`,
+  "y",
+);
+/**
+ * Une ligne qui en continue une autre, lignes passées comprises ({@link LIGNES_SAUTEES}) : elle
+ * commence par un opérateur qui donne une valeur, `.` (sauf un chemin `./`, `../`), `?`, `|`, `&`,
+ * `+`, un commentaire (`/*`, ou `//` et `#` qui n'ont pas pu être passés), `or`, `and`, `if`, ou
+ * `else` suivi d'autre chose que `:` ou un commentaire sur sa ligne (`else "…"`, `else("…")`).
+ * Ainsi Prettier, Black, yapf ou un développeur coupent une expression : `  || "…"`,
+ * `  .concat("…")`, `  ? process.env.TOKEN`, `  if "TOKEN" in os.environ else "…"`. Une ligne
+ * `if …` qui suit la valeur fait donc refuser, même quand elle commence une autre instruction
+ * (quatrième revue de la PR 842).
+ */
+const DEBUT_QUI_CONTINUE = new RegExp(
+  `(?:[?|&+]|\\.(?!\\.?\\/)|\\/[*/]|#|(?:or|and|if)(?![A-Za-z0-9_])|else(?![A-Za-z0-9_])${ESPACES}[^\\s:#])`,
+  "y",
+);
 
 /**
  * Pour un texte : vrai quand la ligne qui finit à `fin` est continuée par une suivante
@@ -319,8 +336,13 @@ function finsDeValeur(texte: string): (debut: number) => number {
   };
 }
 
-/** Ce qui suit le nom d'un secret et son `=` ou son `:`. */
-const NOM_PUIS_SEPARATEUR = /(password|token|secret|api[_-]?key)\s*[=:]\s*/gi;
+/**
+ * Ce qui suit le nom d'un secret et son `=` ou son `:`. Une affectation composée se lit comme `=`
+ * (`token ??= "…"`, `||=`, `&&=`, `+=`, `-=`, `.=` de PHP, `//=` de Perl, `?=` d'un Makefile…) :
+ * elle donne une valeur au nom, comme `=` (quatrième revue de la PR 842).
+ */
+const NOM_PUIS_SEPARATEUR =
+  /(password|token|secret|api[_-]?key)\s*(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=)\s*/gi;
 /** Ce qui fait partie du nom entier devant le mot de secret : `X-Amz-Security-`, `$skip`, `page`. */
 const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
 
@@ -329,9 +351,13 @@ const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
  * `[private value]`. Pas quand le nom entier est un nom connu sans secret, ni quand le reste de la
  * ligne ne porte qu'un nom ou du code ({@link restesSansSecret}), ni pour le port d'une adresse
  * (`http://vault-token:8200/`). Un nom dans ce reste permis en fait partie (`${TOKEN:-}`). Le reste
- * du texte se lit ensuite, valeur comprise : `$skiptoken=X&token=abc` masque `token=abc`.
+ * du texte se lit ensuite, valeur comprise : `$skiptoken=X&token=abc` masque `token=abc`. Sans
+ * `formesPermises`, aucun reste n'est permis : c'est le repli de {@link masquerLesSecrets}.
  */
-export function masquerApresUnNom(texte: string): string {
+export function masquerApresUnNom(
+  texte: string,
+  formesPermises = true,
+): string {
   let rendu = "";
   let copie = 0;
   let permis = 0;
@@ -352,10 +378,12 @@ export function masquerApresUnNom(texte: string): string {
     // `pageToken` n'est un nom connu que dans la requête d'une adresse, après `?` ou `&`.
     const dansUneRequete = /[?&]/.test(texte.charAt(debutDuNom - 1));
     if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete)) continue;
-    const finPermise = finDuReste(debutDeLaValeur, trouve[0].includes(":"));
-    if (finPermise !== -1) {
-      permis = finPermise;
-      continue;
+    if (formesPermises) {
+      const finPermise = finDuReste(debutDeLaValeur, trouve[0].includes(":"));
+      if (finPermise !== -1) {
+        permis = finPermise;
+        continue;
+      }
     }
     if (
       trouve[0] === `${trouve[1]}:` &&
@@ -370,81 +398,18 @@ export function masquerApresUnNom(texte: string): string {
 }
 
 /**
- * Vrai quand `bearer` est écrit dans une phrase : après un mot sur la même ligne, puis un espace,
- * et des espaces ou des guillemets (`fix bearer handling`, `the "bearer of good news"`), sauf
- * `Authorization` et un nom d'option ou d'en-tête (`--header`, `-H`, `X-Token`). En tête d'une
- * ligne, collé à un mot (`f"Bearer …"`, `xBearer`), ou après tout autre signe (`:`, `=`, une
- * virgule, une parenthèse), il annonce un jeton. Un mot dans une valeur déjà masquée, avant
- * `masque`, n'en est plus un : le masque doit se relire de même.
+ * `Bearer …`, quelle que soit son écriture : tout ce qui suit, jusqu'à un espace, devient
+ * `Bearer [private value]`, même un mot dans une phrase (`fix bearer handling`). Pas quand le reste
+ * de la ligne ne porte qu'un nom ou du code ({@link restesSansSecret} : `Bearer $API_TOKEN`), sur
+ * la ligne de `Bearer` : le masque d'un `Bearer` en fin de ligne joint deux lignes, et la ligne
+ * jointe se relirait autrement. Sans `formesPermises`, aucun reste n'est permis.
  */
-function bearerDansUnePhrase(
+export function masquerApresBearer(
   texte: string,
-  debut: number,
-  masque: number,
-): boolean {
-  let avant = debut;
-  while (avant > 0 && /[ \t"'`]/.test(texte.charAt(avant - 1))) avant--;
-  let mot = avant;
-  while (mot > 0 && /[\p{L}\p{N}]/u.test(texte.charAt(mot - 1))) mot--;
-  return (
-    mot < avant &&
-    mot >= masque &&
-    /[ \t]/.test(texte.charAt(avant)) &&
-    texte.charAt(mot - 1) !== "-" &&
-    !/^authorization$/i.test(texte.slice(mot, avant))
-  );
-}
-/** Un mot tout en minuscules, suivi au plus d'une ponctuation : `handling"`, `of`, `token.` */
-const MOT_ORDINAIRE = /^[a-z]{1,25}["'`.,;:!?)\]}]*$/;
-
-/**
- * Ce qui a la forme d'un jeton : un JWT (`eyJ…`), un préfixe connu en tête d'un mot (`sk-`, `ghp_`,
- * `xoxb-`, `AKIA`, `glpat-`…), ou une suite de seize lettres, chiffres, `_` ou `-` ou plus, dont un
- * chiffre au moins. Et un autre `bearer` : le masque l'écrit `Bearer`, et le mot qui suit une
- * phrase doit se relire de même. Une suite ne se lit que depuis son début : le masque reste linéaire.
- */
-const FORME_DE_JETON = new RegExp(
-  [
-    "[Bb][Ee][Aa][Rr][Ee][Rr]\\s",
-    "eyJ[A-Za-z0-9_-]{4,}",
-    "(?<![A-Za-z0-9_])(?:sk[-_]|pk_|rk_|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|ASIA|AIza|ya29\\.|npm_|hf_|shpat_|pypi-)",
-    "(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{16})(?=[A-Za-z_-]*[0-9])",
-  ].join("|"),
-  "g",
-);
-
-/**
- * Pour un texte : vrai quand, depuis `debut` et jusqu'à la fin de la ligne, une suite a la forme
- * d'un jeton ({@link FORME_DE_JETON}). Le texte se lit une fois, et les curseurs avancent : le
- * masque reste linéaire.
- */
-function jetonsSurLaLigne(texte: string): (debut: number) => boolean {
-  let positions: number[] | undefined;
-  let suivant = 0;
-  let finDeLigne = -1;
-  return (debut) => {
-    positions ??= [...texte.matchAll(FORME_DE_JETON)].map(
-      (jeton) => jeton.index,
-    );
-    if (finDeLigne < debut) {
-      finDeLigne = texte.indexOf("\n", debut);
-      if (finDeLigne === -1) finDeLigne = texte.length;
-    }
-    while (suivant < positions.length && positions[suivant] < debut) suivant++;
-    return suivant < positions.length && positions[suivant] < finDeLigne;
-  };
-}
-
-/**
- * `Bearer …` : tout ce qui suit, jusqu'à un espace, devient `Bearer [private value]`. Pas quand le
- * reste de la ligne ne porte qu'un nom ou du code ({@link restesSansSecret} : `Bearer $API_TOKEN`),
- * ni quand `bearer` est écrit dans une phrase, suivi d'un mot tout en minuscules, sans rien qui ait
- * la forme d'un jeton sur le reste de la ligne ({@link bearerDansUnePhrase}, {@link jetonsSurLaLigne}).
- */
-export function masquerApresBearer(texte: string): string {
+  formesPermises = true,
+): string {
   let rendu = "";
   let copie = 0;
-  const jetonSurLaLigne = jetonsSurLaLigne(texte);
   const finDuReste = restesSansSecret(texte);
   for (const trouve of texte.matchAll(/Bearer\s+/gi)) {
     const debut = trouve.index;
@@ -458,16 +423,80 @@ export function masquerApresBearer(texte: string): string {
       finDeLaValeur++;
     if (finDeLaValeur === debutDeLaValeur) continue;
     if (dejaMasque(texte, debutDeLaValeur, FIN_APRES_BEARER)) continue;
-    const valeur = texte.slice(debutDeLaValeur, finDeLaValeur);
-    if (finDuReste(debutDeLaValeur, false) !== -1) continue;
     if (
-      bearerDansUnePhrase(texte, debut, copie) &&
-      MOT_ORDINAIRE.test(valeur) &&
-      !jetonSurLaLigne(debutDeLaValeur)
+      formesPermises &&
+      !trouve[0].includes("\n") &&
+      finDuReste(debutDeLaValeur, false) !== -1
     )
       continue;
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
     copie = finDeLaValeur;
   }
   return rendu + texte.slice(copie);
+}
+
+/**
+ * Les passages du masque, puis ceux du repli. Sur le corpus et 300 000 textes tirés au hasard, aucun
+ * texte n'a changé plus de deux fois : un troisième passage le confirme, et le quatrième est une
+ * marge.
+ */
+const PASSAGES = 4;
+
+/**
+ * Un passage du masque : {@link masquerApresUnNom} puis {@link masquerApresBearer}. Sans
+ * `formesPermises`, aucun reste n'est permis.
+ */
+function unPassage(texte: string, formesPermises: boolean): string {
+  return masquerApresBearer(
+    masquerApresUnNom(texte, formesPermises),
+    formesPermises,
+  );
+}
+
+/**
+ * Repasse le masque, `passages` fois au plus, jusqu'à ce que le texte ne change plus : le texte
+ * stable, ou `undefined` s'il change encore au dernier passage.
+ */
+function stable(
+  texte: string,
+  formesPermises: boolean,
+  passages: number,
+): string | undefined {
+  let rendu = texte;
+  for (let passage = 0; passage < passages; passage++) {
+    const suivant = unPassage(rendu, formesPermises);
+    if (suivant === rendu) return rendu;
+    rendu = suivant;
+  }
+  return undefined;
+}
+
+/**
+ * Le masque d'un texte (`maskSecretsInText`, `types.ts`) : {@link masquerApresUnNom} puis
+ * {@link masquerApresBearer}, repassés jusqu'à ce que le texte ne change plus. Il ne rend qu'un
+ * texte qu'un passage laisse tel quel : il est donc idempotent par construction (#818), et le
+ * registre remasque à la lecture une ligne déjà masquée à l'écriture, que l'essai d'une règle
+ * compare (`rule-backtest.ts`). Un passage peut en appeler un autre : le masque d'une valeur peut
+ * emporter son guillemet fermant (`echo "token=abc" && export GH_TOKEN="$API_TOKEN"`), et la ligne,
+ * relue, ne ferme plus ses chaînes ; la forme permise qui la suit est alors masquée au passage
+ * d'après (quatrième revue de la PR 842). Le masque ne fait qu'ajouter des `[private value]` : un
+ * texte que le premier passage laisse tel quel est rendu tel quel, et `hidesSecret` reste d'accord
+ * avec lui.
+ *
+ * Si le texte change encore après `passages`, le repli le masque depuis le début sans aucune forme
+ * permise, `passagesDuRepli` fois au plus : c'est le masque d'avant #483, aux noms connus et au
+ * port près, qui se stabilise dès le passage d'après. S'il change encore, ce que seul un défaut du
+ * repérage peut faire, le texte entier est remplacé par `[private value]`, qui se relit tel quel.
+ * Le masque s'arrête donc toujours, reste linéaire, et masque plus, jamais moins.
+ */
+export function masquerLesSecrets(
+  texte: string,
+  passages = PASSAGES,
+  passagesDuRepli = PASSAGES,
+): string {
+  return (
+    stable(texte, true, passages) ??
+    stable(texte, false, passagesDuRepli) ??
+    MASQUE
+  );
 }

@@ -2008,25 +2008,33 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     le même repérage, qui liste ce qu'il laisse passer et garde le masque d'avant pour tout le
     reste : un nom connu qui contient un mot de secret sans en nommer un, pris en entier et jamais
     tout en capitales (`max_tokens`, `next_page_token`, `passengers`, `$skiptoken`), une valeur
-    qui ne porte qu'un nom ou du code, `bearer` dans une phrase, et le port d'une adresse. **Une
+    qui ne porte qu'un nom ou du code, et le port d'une adresse. Dans le doute, l'exemption est
+    retirée et le texte refusé. **Une
     valeur n'est permise que si tout le reste de sa ligne, depuis elle, est une forme permise (une
     variable comme `$API_TOKEN` ou `${DB_PASSWORD}`, un appel comme `getpass.getpass()` ou
     `os.environ.get("API_KEY")`, un membre comme `req.query.token`, `None` ou `null`, un type
     après `:`) suivie seulement d'espaces, de guillemets, de `;`, `,`, `)`, `]` ou `}`, que chaque
-    chaîne de la ligne s'y ferme, et que la ligne suivante ne la continue pas par un opérateur.**
-    Tout autre signe fait retomber sur le masque d'avant : un opérateur, un littéral, un bloc, une
-    concaténation, un commentaire, un `\`. `bearer` dans une phrase n'est permis que suivi d'un
-    mot tout en minuscules, sans jeton sur le reste de la ligne (un JWT, un préfixe connu comme
-    `sk-` ou `ghp_`, seize signes dont un chiffre). Ce qui est permis n'est ni masqué au registre ni
+    chaîne de la ligne s'y ferme, et que la ligne suivante ne la continue pas par un opérateur,
+    `if` ou `else`.** Tout autre signe fait retomber sur le masque d'avant : un opérateur, un
+    littéral, un bloc, une concaténation, un commentaire, un `\`. Une affectation composée
+    (`token ??= …`, `+=`, `||=`…) se lit comme `=`. `bearer` dans une phrase
+    (`git commit -m "fix bearer handling"`) reste refusé, comme avant #483 : ce n'était pas un des
+    faux positifs de l'issue, et l'exemption laissait passer des jetons coupés par `+`, `/` ou des
+    points, courts, ou écrits à la ligne suivante (quatrième revue de la PR 842). Ce qui est permis n'est ni masqué au registre ni
     refusé : la carte montre le nom, pas le secret qu'il désigne. Un vrai secret masqué et refusé
     avant #483 le reste : un test différentiel le vérifie sur plus de huit cents vrais secrets
     écrits comme dans un shell, `curl`, un `.env`, du YAML, du JSON, du JavaScript, du Python, du
     Go, du Ruby, du Java, du PHP, du Lua, une adresse, un en-tête ou un texte libre, contre une
-    copie figée du repérage d'avant (`server/tests/repere-secret-differentiel.test.ts`). Restent
+    copie figée du repérage d'avant (`server/tests/repere-secret-differentiel.test.ts`). Le
+    masque se repasse jusqu'à ce que le texte ne change plus : il est idempotent par construction
+    (#818), et le registre, qui remasque à la lecture, rapproche toujours une ligne de sa demande.
+    Le nombre de passages est borné : un texte qui ne se stabiliserait pas, ce que seul un défaut
+    du repérage peut faire, est remplacé en entier par `[private value]`.
+    Restent
     ainsi des secrets `Authorization: Bearer …`, `token=…`, `api_key=…` dans une commande `curl`,
     `export X_TOKEN=…`, `password=Top.Secret`, `api_key: str | None = "sk-…"`, `${TOKEN:-…}`,
     `process.env.TOKEN || "ghp_…"`, `ENV.fetch("API_KEY") { "sk-…" }`, `"Bearer " .. "sk-…"`,
-    « Use the bearer token eyJ… » et `const pageToken = '…';` dans du code.
+    « Use the bearer token eyJ… », `token ??= "ghp_…"` et `const pageToken = '…';` dans du code.
 
     Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) reste masqué, et
     l'adresse qui le porte reste refusée, comme avant #483. C'est un vrai jeton : avec la signature
@@ -2037,9 +2045,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     Limites assumées, par décision du pilote sur la PR 842. Passent ces formes : un `$` suivi de
     capitales seules (`$UPERMAN`), des lettres entre accolades (`{TopSecret}`), un appel sans
     argument écrit comme du code (`hello()`), un membre d'une racine de code qui finit par un mot
-    de secret (`config.token`), un type après `:` (`password: str`), et `bearer` dans une phrase,
-    suivi d'un mot tout en minuscules sans jeton sur la ligne (`echo bearer abcdefgh`). Un mot de passe pourrait en principe s'écrire ainsi. Un vrai secret de
-    forme réaliste, avec des chiffres, des capitales mêlées ou des signes, est pris. Les refus évités
+    de secret (`config.token`), et un type après `:` (`password: str`). Un mot de passe pourrait
+    en principe s'écrire ainsi. Un vrai secret de forme réaliste, avec des chiffres, des capitales
+    mêlées ou des signes, est pris. Une ligne de commentaire Lua (`--`) entre la valeur et un
+    opérateur n'est pas passée, et l'opérateur qui la suit n'est pas lu. Les refus évités
     sont courants chez un collègue IA qui code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`,
     `getpass.getpass()`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`,
