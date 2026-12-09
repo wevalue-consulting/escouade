@@ -151,6 +151,7 @@ import {
 import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
+import { createReactions } from "./channels/reactions";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
@@ -1806,6 +1807,15 @@ const fileDAttente = createFileDAttente({
       ) === true,
 });
 
+/**
+ * Escouade (#429) : les réactions des collègues IA sur les messages de la personne, servies par
+ * `/api/channels/:id/reactions`. Voir channels/reactions.ts.
+ */
+const reactions = createReactions({
+  database,
+  threadOf: fileDAttente.threadOf,
+});
+
 /*
  * Escouade (#181) : pas de courtier `host-access`. Il servait les dossiers de l'ordinateur à
  * l'application de bureau d'OpenBot, qu'Escouade ne livre pas : il n'est plus construit, ses routes
@@ -2481,6 +2491,9 @@ const actorAgentResolver = createActorAgentResolver({
   loadPersonalSkillsForActor: apprentissage.pourLesRuns,
   // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas, par sa file.
   remiseForActor: (actorId) => fileDAttente.remiseEntreDeuxPas(actorId),
+  // Escouade (#429) : les réactions du collègue IA sur les messages de la personne.
+  reactionsForActor: (actorId, options) => (agentId) =>
+    reactions.pourLesRuns(actorId, agentId, options),
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -3565,6 +3578,7 @@ const app = createApp(
     models: modelCatalogue,
     modelChoices,
     fileDAttente,
+    reactions,
     // The checklist onboarding ends on. Facts and verdicts about this configuration, never values.
     setup: createSetupSources({
       productName: tenantPackage.productName,

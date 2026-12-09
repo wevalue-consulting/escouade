@@ -36,6 +36,7 @@ import {
 } from "@openbot/toolkit/copilotkit/agents";
 import { firingChecklist } from "@openbot/toolkit/copilotkit/firing-checklist";
 import { UNATTENDED_STEPS } from "@openbot/toolkit/copilotkit/last-step";
+import type { ReactionsDuCollegue } from "@openbot/toolkit/copilotkit/reactions";
 import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
@@ -1108,6 +1109,13 @@ export async function buildAgents(
    * qui est la réponse pour un sous-agent et une consultation (`agent-resolver.ts`).
    */
   remise?: RemiseEntreDeuxPas,
+  /**
+   * Escouade (#429) : où chaque collègue IA intégré pose ses réactions sur les messages de la
+   * personne (`toolkit/src/copilotkit/reactions.ts`), par son identifiant. Dernier, pour la raison
+   * positionnelle que donne `loadInstructions`. Absent : l'outil des réactions n'est pas offert, ce
+   * qui est la réponse pour un sous-agent et une consultation (`agent-resolver.ts`).
+   */
+  reactions?: ReactionsPourLesCollegues,
 ): Promise<Record<string, AbstractAgent>> {
   let vendors: readonly string[] = [];
   try {
@@ -1193,6 +1201,7 @@ export async function buildAgents(
           loadApps,
           agent.type === "built_in" ? apprises : [],
           remise,
+          reactions?.(agent.id),
         );
         if (loadPersonalMemory)
           built.use(new PersonalMemoryMiddleware(agent.id, loadPersonalMemory));
@@ -1492,6 +1501,8 @@ async function buildAgent(
   apprises: readonly SelectableSkill[] = [],
   /** Escouade (#428) : les messages remis entre deux pas. See {@link buildAgents}. */
   remise?: RemiseEntreDeuxPas,
+  /** Escouade (#429) : où ce collègue IA pose ses réactions. See {@link buildAgents}. */
+  reactions?: ReactionsDuCollegue,
 ): Promise<AbstractAgent> {
   if (agent.type === "unavailable") {
     return new UnavailableAgent(agent);
@@ -1779,10 +1790,17 @@ async function buildAgent(
      * What waits behind a search, decided where the run's tools are final. The count includes what
      * this configuration does not list but the provider is sent anyway: the client's tools when the
      * request is known, and the runtime's two.
+     *
+     * Escouade (#429) : et l'outil des réactions, que l'agent ajoute à sa configuration quand il a
+     * où les poser (`avecLaReaction`). Compté comme le compte `admitTools`, pour qu'un collègue IA
+     * juste à la limite passe par la recherche au lieu d'être refusé.
      */
     const waiting = planToolSearch(tools, {
       ...(pinned ? { pinned } : {}),
-      alsoSent: (input?.tools.length ?? 0) + RUNTIME_STATE_TOOLS.length,
+      alsoSent:
+        (input?.tools.length ?? 0) +
+        RUNTIME_STATE_TOOLS.length +
+        (reactions ? 1 : 0),
     });
     const configuration = builtInAgentConfiguration(
       agent,
@@ -1846,6 +1864,8 @@ async function buildAgent(
       ...(held.size > 0 ? { waiting: held } : {}),
       // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas.
       ...(remise ? { remise } : {}),
+      // Escouade (#429) : ses réactions sur les messages de la personne.
+      ...(reactions ? { reactions } : {}),
       /*
        * The person's attached files, then the images a tool handed back. The second runs whether
        * or not there is anything to load, because a tool's picture is not a stored attachment;
@@ -2908,6 +2928,8 @@ export async function resolveRuntimeAgents(
   loadPersonalSkills?: LoadPersonalSkills,
   /** Escouade (#428) : après `loadPersonalSkills`, pour la même raison. See {@link buildAgents}. */
   remise?: RemiseEntreDeuxPas,
+  /** Escouade (#429) : après `remise`, pour la même raison. See {@link buildAgents}. */
+  reactions?: ReactionsPourLesCollegues,
 ): Promise<Record<string, AbstractAgent>> {
   const all = await loadAgents();
   if (all.length === 0) {
@@ -2969,8 +2991,17 @@ export async function resolveRuntimeAgents(
     loadApps,
     loadPersonalSkills,
     remise,
+    reactions,
   );
 }
+
+/**
+ * Escouade (#429) : où un collègue IA intégré pose ses réactions sur les messages de la personne, par
+ * l'identifiant du collègue IA (`toolkit/src/copilotkit/reactions.ts`, `channels/reactions.ts`).
+ */
+export type ReactionsPourLesCollegues = (
+  agentId: string,
+) => ReactionsDuCollegue;
 
 /**
  * The model the person picked for the conversation this run answers in, already checked against

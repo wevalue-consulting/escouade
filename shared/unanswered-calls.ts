@@ -75,6 +75,8 @@ export const WRITES_OUTSIDE_APPS: ReadonlyMap<string, string> = new Map([
     "un sous-agent, qui peut écrire, ou une consultation, qui a pu commencer",
   ],
   ["ask_person", "une question posée à la personne"],
+  // Escouade (#429) : la réaction sur un message de la personne (`toolkit/src/copilotkit/reactions.ts`).
+  ["react_to_message", "une réaction posée sur le message de la personne"],
   // La mémoire de la personne (`memory/tools.ts`).
   ["remember_personal_fact", "un souvenir enregistré"],
   ["save_observed_memory", "un souvenir enregistré"],

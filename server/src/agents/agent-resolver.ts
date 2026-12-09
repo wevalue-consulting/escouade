@@ -16,6 +16,7 @@ import {
   type MarkAttachmentsSent,
   onOpenBotRunner,
   type PickedModel,
+  type ReactionsPourLesCollegues,
   type RecordToolLimitRefusal,
   type RuntimeModel,
   resolveRuntimeAgents,
@@ -130,6 +131,17 @@ export type ActorAgentResolverDependencies = {
    * fil de l'exécution.
    */
   remiseForActor?: (actorId: string) => RemiseEntreDeuxPas;
+  /**
+   * Escouade (#429) : où les collègues IA intégrés posent leurs réactions sur les messages de la
+   * personne (`channels/reactions.ts`). Demandé pour les mêmes runs que {@link remiseForActor}
+   * ({@link recoitLesMessagesDuTour}) : un sous-agent et un spécialiste consulté n'ont pas l'outil.
+   * `surLeLanceur` : le run est celui de la personne ({@link estUnRunDeLaPersonne}), et une réaction
+   * peut viser le message qui l'a lancé ; sinon, seulement un message remis pendant le tour.
+   */
+  reactionsForActor?: (
+    actorId: string,
+    options: { surLeLanceur: boolean },
+  ) => ReactionsPourLesCollegues;
 };
 
 /**
@@ -214,6 +226,11 @@ export function createActorAgentResolver(
         : undefined,
       recoitLesMessagesDuTour(context)
         ? deps.remiseForActor?.(actor.id)
+        : undefined,
+      recoitLesMessagesDuTour(context)
+        ? deps.reactionsForActor?.(actor.id, {
+            surLeLanceur: estUnRunDeLaPersonne(context),
+          })
         : undefined,
     ).then((agents) => {
       const loadName = deps.loadNameForActor;

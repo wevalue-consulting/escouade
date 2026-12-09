@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
   type ReactNode,
   useCallback,
@@ -71,6 +72,7 @@ export function ConversationView({
   serverQueue,
   speaker,
   earlier,
+  reactions,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -180,6 +182,11 @@ export function ConversationView({
   speaker?: TranscriptSpeaker;
   /** Escouade (#509) : les sujets précédents au-dessus de ce sujet. Voir `ChatTranscript`. */
   earlier?: SujetsPrecedents | undefined;
+  /**
+   * Escouade (#429) : les réactions du collègue IA sur les messages de la personne, par identifiant
+   * de message (`useMessageReactions`). Voir `ChatTranscript`.
+   */
+  reactions?: ReadonlyMap<string, ReactionDuCollegue>;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -768,6 +775,7 @@ export function ConversationView({
             working={working}
             {...(speaker ? { speaker } : {})}
             {...(serverQueue?.read?.length ? { read: serverQueue.read } : {})}
+            {...(reactions?.size ? { reactions } : {})}
             {...(earlier ? { earlier } : {})}
           />
         </BotOnScreen>

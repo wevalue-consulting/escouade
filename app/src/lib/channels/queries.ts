@@ -1,4 +1,5 @@
 import type { QueueWire } from "@openbot/shared/file-d-attente";
+import type { MessageReactionWire } from "@openbot/shared/reactions";
 import {
   infiniteQueryOptions,
   type QueryClient,
@@ -137,6 +138,11 @@ export const channelKeys = {
   queue: (channelId: string) => ["channels", "queue", channelId] as const,
   /** Toutes les files, à relire ensemble au retour de la WebSocket. */
   queues: () => ["channels", "queue"] as const,
+  /** Escouade (#429) : les réactions des collègues IA sur les messages de la personne. */
+  reactions: (channelId: string) =>
+    ["channels", "reactions", channelId] as const,
+  /** Toutes les réactions, à relire ensemble au retour de la WebSocket. */
+  allReactions: () => ["channels", "reactions"] as const,
   /**
    * Escouade (#505) : les listes de sujets, une par collègue IA. Sous `list()`, pour que ce qui relit
    * la barre (un renommage, une suppression, le retour de la WebSocket) les relise aussi.
@@ -375,6 +381,28 @@ export function channelQueueQueryOptions(channelId: string) {
       );
       return (await response.json()) as QueueWire;
     },
+  });
+}
+
+/**
+ * Escouade (#429) : les réactions des collègues IA sur les messages de la personne dans cette
+ * conversation. Relues quand la WebSocket des conversations dit qu'une réaction a été posée, ou
+ * qu'elle s'est reconnectée (`use-channel-events.ts`).
+ */
+export function channelReactionsQueryOptions(channelId: string) {
+  return queryOptions({
+    queryKey: channelKeys.reactions(channelId),
+    queryFn: (): Promise<MessageReactionWire[]> =>
+      client(
+        `/api/channels/${encodeURIComponent(channelId)}/reactions`,
+        "reactions",
+        {
+          fallback: t(
+            "Les réactions n'ont pas pu être chargées.",
+            "Couldn't load the reactions.",
+          ),
+        },
+      ),
   });
 }
 

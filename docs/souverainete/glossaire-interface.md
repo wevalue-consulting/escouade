@@ -87,6 +87,7 @@ en dur.
 | Loading… | Chargement… | |
 | Queued (a message written while a Bot works, read on a later turn) | En attente : sous le message, en conversation avec un collègue IA comme en groupe (#427, #425) | En attente du réseau, pour ce message |
 | Waiting for the network (a message written offline, not sent yet) | En attente du réseau : jamais « En attente » seul, qui dit que le message est parti (#527, #556) | En attente |
+| Reaction (a Bot's mark under a person's message) | réaction : 👀 « Lu par » suivi du nom, 👍 « D'accord », ✅ « Fait », 🙏 « Merci », ⏳ « Je m'en occupe » ; un lecteur d'écran lit « D'accord, réaction de » suivi du nom (#428, #429) | Terminé, pour ✅ |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |
 

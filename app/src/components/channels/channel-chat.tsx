@@ -32,6 +32,7 @@ import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { useConversationColleague } from "@/components/channels/conversation-avatar";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useMessageReactions } from "@/components/channels/message-reactions";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useSujetsPrecedents } from "@/components/channels/sujets-precedents";
 import {
@@ -1715,6 +1716,14 @@ export function ChannelChat({
     channel.agentIds.length === 1,
   );
   /*
+   * Escouade (#429) : les réactions du collègue IA sur les messages de la personne. Seulement avec un
+   * collègue IA seul : il n'en pose pas en conversation de groupe.
+   */
+  const reactions = useMessageReactions(
+    channel.id,
+    channel.agentIds.length === 1,
+  );
+  /*
    * The question a message sent now answers. The inbox above is polled, so a person who answers the
    * moment the Bot asks can be ahead of it: their answer went as a plain message, the question stayed
    * open, and its card and badge came back after the turn it should have closed. So when the
@@ -2179,6 +2188,7 @@ export function ChannelChat({
                */
               queueWhileBusy
               {...(serverQueue ? { serverQueue } : {})}
+              reactions={reactions}
               restoring={historyLoading}
               /*
                * The run, not the turn. Stop reaches a run through the core's abort controller, and that

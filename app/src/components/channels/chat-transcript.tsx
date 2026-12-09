@@ -10,6 +10,7 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { answeredBy } from "@openbot/shared/handoff-markers";
+import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
@@ -40,7 +41,7 @@ import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
-import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -127,6 +128,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import { ResearchResults } from "./research-results";
@@ -229,6 +231,12 @@ type ChatTranscriptProps = {
    */
   read?: readonly string[];
   /**
+   * Escouade (#429) : la réaction que le collègue IA a posée sur des messages de la personne, par
+   * leur identifiant (`useMessageReactions`). Chacune se dessine sous la bulle, à côté de 👀, lue
+   * par son libellé suivi du nom du collègue IA.
+   */
+  reactions?: ReadonlyMap<string, ReactionDuCollegue>;
+  /**
    * Escouade (#509, spec 15 §6) : au-dessus de ce sujet, les sujets précédents avec le même collègue
    * IA, lus en remontant (`useSujetsPrecedents`). Absent, le fil ne montre que ses propres messages.
    */
@@ -243,6 +251,7 @@ const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 
 /** Escouade (#428) : aucun message lu entre deux pas. */
 const EMPTY_READ: readonly string[] = [];
+const EMPTY_REACTIONS: ReadonlyMap<string, ReactionDuCollegue> = new Map();
 
 /**
  * The `/` commands handed to the transcript, from each command to the skill's name.
@@ -923,6 +932,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   threadId,
   messageId,
   readBy,
+  reaction,
+  reactionBy,
 }: {
   commandLabels?: string;
   /**
@@ -946,8 +957,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * la ligne reste mémoïsée.
    */
   readBy?: string | undefined;
+  /** Escouade (#429) : la réaction que le collègue IA a posée sur ce message. */
+  reaction?: ReactionDuCollegue | undefined;
+  /** Escouade (#429) : le nom du collègue IA qui l'a posée, pour un lecteur d'écran. */
+  reactionBy?: string | undefined;
 }) {
   const isUser = role === "user";
+  const marked = isUser && (readBy !== undefined || reaction !== undefined);
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
   // A person's message arrives whole; only a Bot's reply is paced.
@@ -1023,9 +1039,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           <Bubble
             align={align}
             variant={isUser ? "secondary" : "ghost"}
-            className={
-              isUser ? (readBy !== undefined ? "mb-3" : undefined) : "w-full"
-            }
+            className={isUser ? (marked ? "mb-3" : undefined) : "w-full"}
           >
             <BubbleContent
               className={isUser ? "conversation-person-message" : "w-full"}
@@ -1085,7 +1099,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
-            {isUser && readBy !== undefined ? <ReadMark by={readBy} /> : null}
+            {marked ? (
+              <MessageMarks
+                readBy={readBy}
+                reaction={reaction}
+                reactionBy={reactionBy}
+              />
+            ) : null}
           </Bubble>
           {finished ? (
             <AnswerActions
@@ -1100,23 +1120,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
     </MessageRow>
   );
 });
-
-/**
- * Escouade (#428) : 👀 sur le message que le collègue IA a lu pendant qu'il travaillait. Une image
- * pour un lecteur d'écran, nommée « Lu par » suivi de son nom ; rien à cliquer.
- */
-function ReadMark({ by }: { by: string }) {
-  const label = by
-    ? t(`Lu par ${by}`, `Read by ${by}`)
-    : t("Lu par le collègue IA", "Read by the AI coworker");
-  return (
-    <BubbleReactions side="bottom" align="start">
-      <span role="img" aria-label={label} title={label}>
-        👀
-      </span>
-    </BubbleReactions>
-  );
-}
 
 /**
  * Whose answer this is, by the name the person knows the Bot by.
@@ -2425,6 +2428,7 @@ export function ChatTranscript({
   working,
   speaker,
   read = EMPTY_READ,
+  reactions = EMPTY_REACTIONS,
   earlier,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
@@ -2949,6 +2953,12 @@ export function ChatTranscript({
               ? (speaker?.name ?? "")
               : undefined
           }
+          {...(item.role === "user" && reactions.has(item.id)
+            ? {
+                reaction: reactions.get(item.id),
+                reactionBy: speaker?.name ?? "",
+              }
+            : {})}
         />
       </MessageScrollerItem>
     ) : item.kind === "attachments" ? (

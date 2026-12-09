@@ -49,6 +49,8 @@ export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
   // Faire intervenir quelqu'un d'autre.
   ["Asking you", "Vous pose une question"],
   ["Asked you", "Vous a posé une question"],
+  ["Reacting to your message", "Réagit à votre message"],
+  ["Reacted to your message", "A réagi à votre message"],
   ["Asking another Bot", "Demande à un autre collègue IA"],
   ["Asked another Bot", "A demandé à un autre collègue IA"],
   ["Working on a subtask", "Travail sur une sous-tâche"],

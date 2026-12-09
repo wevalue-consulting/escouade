@@ -32,6 +32,13 @@ import { firingChecklist } from "./firing-checklist";
 import { explainsInvalidCalls } from "./invalid-calls";
 import { answersOnLastStep, type RunSteps, startRun } from "./last-step";
 import {
+  avecLaReaction,
+  commencerLesReactions,
+  nouvellesReactions,
+  type ReactionsDuCollegue,
+  type ReactionsEnCours,
+} from "./reactions";
+import {
   avecLesMessagesRemis,
   commencerLaRemise,
   nouvelleRemise,
@@ -106,6 +113,12 @@ export type BuiltInAgentHooks = {
    * dans une conversation), rien n'est remis et le message attend la fin du tour. Voir `remise.ts`.
    */
   remise?: RemiseEntreDeuxPas;
+  /**
+   * Escouade (#429) : où le collègue IA pose ses réactions sur les messages de la personne, par
+   * l'outil `react_to_message`. Absent (un sous-agent, une consultation), l'outil n'est pas offert.
+   * Voir `reactions.ts`.
+   */
+  reactions?: ReactionsDuCollegue;
 };
 
 /**
@@ -252,6 +265,14 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   private readonly jetons: CompteurJetons;
   /** Escouade (#428) : les messages remis entre deux pas de cette exécution. Voir `remise.ts`. */
   private readonly remise: RemiseEnCours;
+  /** Escouade (#429) : ce que vise une réaction dans cette exécution. Voir `reactions.ts`. */
+  private readonly reactions: ReactionsEnCours;
+  /**
+   * Escouade (#429) : la configuration avec ce que l'agent y ajoute, l'outil des réactions, telle
+   * que le fournisseur la reçoit. {@link configuration} reste celle qu'il a reçue, pour {@link clone},
+   * qui l'ajoute de nouveau.
+   */
+  private readonly offerte: BuiltInAgentConfiguration;
 
   constructor(
     configuration: BuiltInAgentConfiguration,
@@ -261,6 +282,15 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const steps: RunSteps = {};
     const jetons = nouveauCompteur();
     const remise = nouvelleRemise(hooks.remise);
+    const reactions = nouvellesReactions();
+    // Escouade (#429) : l'outil des réactions, compté et enveloppé comme tout outil configuré.
+    const offerte = avecLaReaction(
+      configuration,
+      hooks.reactions,
+      reactions,
+      remise,
+    );
+    remise.reagit = offerte !== configuration;
     super(
       toolsWithin(
         // Outermost, so each step is counted once, as the runtime sees it.
@@ -275,7 +305,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
             oneMessagePerStep(
               answersOnLastStep(
                 // Innermost, the last word before the provider: an invalid call says what to fix.
-                explainsInvalidCalls(configuration),
+                explainsInvalidCalls(offerte),
                 steps,
                 { unattended: hooks.unattended === true },
               ),
@@ -295,6 +325,8 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     this.steps = steps;
     this.jetons = jetons;
     this.remise = remise;
+    this.reactions = reactions;
+    this.offerte = offerte;
     /*
      * The runtime names where a model is hosted from its name, for its own telemetry, and a model
      * handed over already wrapped has no name to read. Named from the configuration it was given.
@@ -311,6 +343,8 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     // Escouade (#428) : rien de remis encore dans le fil de cette exécution, ni ce qu'elle a déjà ;
     // rendu si elle s'arrête.
     commencerLaRemise(this.remise, input.threadId, input.messages);
+    // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
+    commencerLesReactions(this.reactions, input.threadId, input.messages);
     return rendLaRemiseInterrompue(
       completerUsage(this.runCounted(input), this.jetons),
       this.remise,
@@ -323,7 +357,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      * never started, and nothing downstream should record it as though it had.
      */
     const refusal = this.hooks.admitTools?.(
-      toolNamesSent(this.configuration, input, this.hooks.waiting),
+      toolNamesSent(this.offerte, input, this.hooks.waiting),
     );
     if (refusal !== undefined)
       return of(

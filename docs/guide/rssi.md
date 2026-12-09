@@ -1130,6 +1130,36 @@ ligne.
     résultat d'outil), les lignes reviennent à la file, l'étape est refaite une fois sans elles, et
     plus rien n'est remis dans ce tour : elles attendent la fin du tour. Le tour n'échoue que si
     l'étape sans elles est refusée aussi.
+  - **Les réactions du collègue IA** (#429) : un collègue IA intégré peut poser une réaction sur un
+    message de la personne, par son outil `react_to_message`, dans une liste fixe (👍 `ok`, ✅ `done`,
+    🙏 `thanks`, ⏳ `on_it`). 👀 n'en fait pas partie : Escouade seule le pose, d'après la file. Elles
+    sont gardées en base (`message_reactions`), une par collègue IA et par message, rangées par fil
+    et effacées avec lui, donc avec la conversation ou la personne. La base refuse une réaction hors
+    de la liste.
+    - **Le modèle ne choisit pas le message** : il n'en voit pas les identifiants. L'outil vise le
+      dernier message remis dans l'exécution, ou, dans un tour de la personne seulement
+      (`initiator.kind == "person"` ou un tour du navigateur), celui qui a lancé le tour.
+    - **Dans le cercle de la remise** : le fil de l'exécution doit être celui de la personne, dans
+      une conversation qui existe encore, dont elle est membre, avec ce collègue IA et lui seul.
+      Sinon rien n'est posé. Un sous-agent et un spécialiste consulté n'ont pas l'outil.
+    - **Pas de carte** : une réaction ne sort pas d'Escouade, et l'outil ne passe pas par la
+      passerelle. Il suit la règle de tout outil d'un collègue IA intégré
+      (`executeNativeApprovalTool`) : un appel qui commence une fois une carte ouverte ne pose
+      rien. Une réaction ne décide jamais une validation, et n'exécute jamais l'action qui
+      l'attend.
+      - **Dans un même pas qu'une action qui demande une validation**, les appels partent
+        ensemble. La porte de l'action passe par la base avant d'ouvrir sa carte. La réaction est
+        donc en général posée, quel que soit l'ordre des appels.
+      - **Son résultat** arrive dans la conversation, ou l'appel reste sans réponse si la carte
+        s'est ouverte avant. Un appel resté sans réponse est dit « peut-être fait »
+        (`shared/unanswered-calls.ts`).
+      - **Dans tous les cas**, l'action attend la personne et l'exécution s'arrête sur la carte.
+        Test : `toolkit/tests/reactions.test.ts`, « à côté d'une action qui demande une
+        validation », avec une porte qui ouvre sa carte sans attendre et une qui attend.
+    - **Seule la personne à qui appartient le fil les lit**, par
+      `GET /api/channels/:id/reactions` : un autre membre ne lit que celles de son propre fil, et
+      une personne qui n'est pas membre reçoit la même réponse qu'une conversation introuvable.
+      L'avis de la WebSocket ne nomme que cette personne, et ne porte aucun contenu.
   - **La marque interne** : le message passe dans le flux de l'exécution derrière une marque que le
     serveur pose lui-même, sous un identifiant qu'il tire au hasard. Un modèle qui appelle l'outil
     du même nom (`escouade_message_remis`), par exemple poussé par un document, fait un appel à un
