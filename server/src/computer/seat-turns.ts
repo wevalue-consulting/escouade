@@ -23,7 +23,11 @@
  *   consultatif de session par siège, sur une connexion à part que ce module garde ouverte
  *   (`createSeatTurns`). Il se prend par `pg_try_advisory_lock`, qui n'attend jamais dans la base,
  *   et se rend par `pg_advisory_unlock` : deux requêtes courtes par action, sans transaction ouverte.
- *   Pris par un autre réplica, il se redemande toutes les {@link POLL_MS} ms.
+ *   Pris par un autre réplica, il se redemande toutes les {@link POLL_MS} ms. Aujourd'hui, le verrou
+ *   d'instance (verrou-instance.ts) refuse un second serveur sur la base : la file du processus
+ *   suffit, et ce verrou prépare plusieurs réplicas (#13). Il ne remplace pas la file : une session
+ *   reprend sans attendre un verrou consultatif qu'elle tient déjà, et tous les appels d'un réplica
+ *   passent par la même connexion.
  *
  * Ni transaction ni verrou de ligne tenus pendant l'action : l'action attend l'ordinateur, parfois
  * son démarrage (deux minutes au plus), et une connexion du pool tenue tout ce temps manquerait aux
@@ -77,8 +81,10 @@ export const SEAT_BUSY =
   "Another action on this computer is still running, so this one was not performed. Try it again in a moment.";
 
 /**
- * La clé du verrou d'un siège, préfixée pour ne pas croiser les autres verrous consultatifs du
- * serveur, qui sont à une clé (`bigint`) eux aussi (voir verrou-instance.ts).
+ * La clé du verrou d'un siège, préfixée pour ne pas croiser les autres verrous consultatifs à une clé
+ * (`bigint`) du serveur : ceux de audit-retention.ts et de admin/controls.ts, et les
+ * `pg_advisory_xact_lock(hashtext…)` ou `hashtextextended(…)` des transactions. Le verrou d'instance
+ * (verrou-instance.ts) est à deux clés `int4`, rangées dans un autre espace : il ne les croise pas.
  */
 const LOCK_PREFIX = "escouade-tour-du-siege";
 
@@ -105,6 +111,9 @@ export function createSeatTurns(
 ): SeatTurns {
   const pollMs = options.pollMs ?? POLL_MS;
   const maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
+  // Combien de tours ce processus tient dans Postgres, pour le dire au journal si la connexion tombe.
+  let turnsHeld = 0;
+  let closing = false;
   const connection = postgres(databaseUrl, {
     max: 1,
     idle_timeout: 0,
@@ -117,6 +126,21 @@ export function createSeatTurns(
       tcp_keepalives_interval: 10,
       tcp_keepalives_count: 3,
     },
+    /*
+     * Revue de la PR 840 : une connexion qui tombe (PostgreSQL redémarré, réseau coupé) rend ses
+     * verrous sans prévenir, et postgres.js en rouvre une autre à la requête suivante. Les tours en
+     * cours finissent sans verrou : le journal le dit. Pas à l'arrêt du serveur (`close`).
+     */
+    onclose: () => {
+      if (closing) return;
+      console.error(
+        JSON.stringify({
+          type: "computer-seat-turn-connection-closed",
+          note: "The connection that holds the computer seat turns closed; Postgres released its locks, and the next turn opens a new one.",
+          turnsHeld,
+        }),
+      );
+    },
   });
   const key = (seat: string) => `${LOCK_PREFIX}\u001f${seat}`;
 
@@ -127,7 +151,10 @@ export function createSeatTurns(
       const [row] = await connection<{ held: boolean }[]>`
         select pg_try_advisory_lock(hashtextextended(${key(seat)}, 0)) as held
       `;
-      if (row?.held) return;
+      if (row?.held) {
+        turnsHeld += 1;
+        return;
+      }
       if (Date.now() >= deadline) throw new ComputerUnavailableError(SEAT_BUSY);
       await pause(pollMs, signal);
     }
@@ -138,6 +165,7 @@ export function createSeatTurns(
    * rendu le verrou avec elle, et il n'y a plus rien à rendre.
    */
   async function release(seat: string): Promise<void> {
+    turnsHeld -= 1;
     try {
       await connection`select pg_advisory_unlock(hashtextextended(${key(seat)}, 0))`;
     } catch (error) {
@@ -167,6 +195,7 @@ export function createSeatTurns(
         signal,
       ),
     close: async () => {
+      closing = true;
       await connection.end({ timeout: 5 });
     },
   };
@@ -196,7 +225,15 @@ function inOrder(): SeatTurns["take"] {
       return await held.run(new Set([...(holding ?? []), seat]), work);
     } finally {
       done();
-      if (tails.get(seat) === tail) tails.delete(seat);
+      /*
+       * La file du siège se retire quand tous ceux d'avant ont fini aussi, pas seulement celui-ci
+       * (revue de la PR 840) : un appel arrêté en attendant sort pendant que celui qui tient le tour
+       * court encore, et un appel arrivé après lui trouverait la file vide et passerait pendant lui.
+       * `tail` ne rejette jamais.
+       */
+      void tail.then(() => {
+        if (tails.get(seat) === tail) tails.delete(seat);
+      });
     }
   };
 }

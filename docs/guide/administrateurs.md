@@ -1141,9 +1141,9 @@ touche est jugée sur cet élément, l'ordinateur la refuse s'il n'a plus le foc
 Dans la zone de message qui a le focus, ou juste après une frappe dans cette zone, **Entrée**
 demande donc comme un envoi, et la carte nomme la zone (#828, #834), même quand le collègue IA
 envoie la frappe et la touche ensemble : Escouade juge les frappes et les touches d'un collègue IA
-sur son ordinateur une à une, dans l'ordre où elles arrivent, sur un serveur comme sur plusieurs
-(#837). Escouade ne voit pas le focus bouger autrement (Tab, un clic, la page elle-même) : si
-l'élément qu'il croit au focus ne demande rien, la touche part comme avant, sans vérification.
+sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Escouade ne voit pas le
+focus bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne
+demande rien, la touche part comme avant, sans vérification.
 Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une version antérieure, par
 exemple), la touche est jugée comme avant : **Ctrl+Entrée** demande comme un envoi, **Entrée**
 seule non. Les retours à la ligne que le collègue

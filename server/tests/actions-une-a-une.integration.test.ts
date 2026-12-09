@@ -7,7 +7,10 @@ import type { MiddlewareHandler } from "hono";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import type { AppVariables } from "../src/auth/guards";
-import { ComputerUnavailableError } from "../src/computer/client";
+import {
+  ComputerStoppedError,
+  ComputerUnavailableError,
+} from "../src/computer/client";
 import { createComputerGateway } from "../src/computer/gateway";
 import type { PolicyStore } from "../src/computer/policy-store";
 import { createComputerRoutes } from "../src/computer/routes";
@@ -335,6 +338,65 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     expect(fait).toBe(false);
     rendre();
     await tenu;
+  });
+
+  test("sur un même réplica, un appel arrêté en attendant ne laisse pas passer le suivant pendant celui qui tient le tour : le verrou de session, que la connexion du réplica tient déjà, ne l'arrêterait pas (revue de la PR 840)", async () => {
+    const turns = tours();
+    const siege = `${prefix}/siege-arret`;
+    const vus: string[] = [];
+    let rendre = () => {};
+    const tenu = turns.take(siege, async () => {
+      vus.push("a début");
+      await new Promise<void>((resolve) => {
+        rendre = resolve;
+      });
+      vus.push("a fin");
+    });
+    await Bun.sleep(50);
+    const arret = new AbortController();
+    const arrete = turns
+      .take(siege, async () => void vus.push("b"), arret.signal)
+      .catch((error: unknown) => error);
+    await Bun.sleep(20);
+    arret.abort();
+    expect(await arrete).toBeInstanceOf(ComputerStoppedError);
+    const suivant = turns.take(siege, async () => void vus.push("d"));
+    await Bun.sleep(100);
+    expect(vus).toEqual(["a début"]);
+    rendre();
+    await Promise.all([tenu, suivant]);
+    expect(vus).toEqual(["a début", "a fin", "d"]);
+  });
+
+  test("la connexion du verrou qui tombe se dit au journal, et le tour suivant passe sur une nouvelle (revue de la PR 840)", async () => {
+    const turns = tours();
+    const siege = `${prefix}/siege-coupe`;
+    const cle = `escouade-tour-du-siege\u001f${siege}`;
+    const journal: string[] = [];
+    const avant = console.error;
+    console.error = (line: unknown) => void journal.push(String(line));
+    try {
+      await turns.take(siege, async () => {
+        await database.$client`
+          select pg_terminate_backend(pid) from pg_locks
+          where locktype = 'advisory' and objsubid = 1
+            and classid::bigint = (hashtextextended(${cle}, 0) >> 32) & 4294967295
+            and objid::bigint = hashtextextended(${cle}, 0) & 4294967295
+        `;
+        await Bun.sleep(100);
+      });
+      expect(
+        journal.some((line) =>
+          line.includes('"type":"computer-seat-turn-connection-closed"'),
+        ),
+      ).toBe(true);
+      expect(
+        journal.find((line) => line.includes("connection-closed")),
+      ).toContain('"turnsHeld":1');
+      expect(await turns.take(siege, async () => "passé")).toBe("passé");
+    } finally {
+      console.error = avant;
+    }
   });
 
   test("deux sièges ne se gênent pas d'un réplica à l'autre", async () => {

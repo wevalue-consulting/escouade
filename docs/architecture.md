@@ -81,7 +81,7 @@ Les règles peuvent porter sur :
   Ctrl, Cmd ou Alt+Entrée sur le lien qui l'a (#828). Juste après une frappe par ref, l'élément qui
   a le focus est le champ tapé (#834), et après une touche par ref, son élément, quand l'ordinateur
   dit qu'il l'a gardé (#837). Les frappes et les touches d'un même siège se jugent une à une, même
-  lancées ensemble, sur un réplica comme sur plusieurs (`computer/seat-turns.ts`)
+  lancées ensemble (`computer/seat-turns.ts`, avec un verrou par siège dans PostgreSQL pour #13)
 - `key`
 - `command`
 - `file.path`, `file.name`, `file.extension`

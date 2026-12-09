@@ -3570,8 +3570,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "entre réplicas, chaque réplica croit tenir le verrou du siège, même pris par l'autre : deux réplicas jugent ensemble",
     group: "défaut",
     file: SEAT_TURNS,
-    from: "      if (row?.held) return;\n",
-    to: "      if (row) return;\n",
+    from: "      if (row?.held) {\n",
+    to: "      if (row) {\n",
     suites: [ONE_AT_A_TIME_DB_SUITE],
   },
   {
@@ -3596,6 +3596,22 @@ const MUTANTS: MutantDeVigilance[] = [
     file: SEAT_TURNS,
     from: "      if (Date.now() >= deadline) throw new ComputerUnavailableError(SEAT_BUSY);\n",
     to: "",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "un appel arrêté en attendant vide la file du siège pendant que celui qui tient le tour court encore : Entrée lancée ensuite passe pendant la frappe, sans carte (revue de la PR 840)",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      void tail.then(() => {\n        if (tails.get(seat) === tail) tails.delete(seat);\n      });\n",
+    to: "      if (tails.get(seat) === tail) tails.delete(seat);\n",
+    suites: [ONE_AT_A_TIME_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "la connexion du verrou qui tombe ne se dit plus au journal (revue de la PR 840)",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "      if (closing) return;\n",
+    to: "      return;\n",
     suites: [ONE_AT_A_TIME_DB_SUITE],
   },
 ];

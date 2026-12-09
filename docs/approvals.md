@@ -849,15 +849,23 @@ lecture de l'instantané gardé jusqu'à la note du focus (`govern`, `computer/g
 `computer/seat-turns.ts`). Lancée après la frappe, Entrée attend qu'elle soit faite et notée, se
 juge sur la zone, et la personne voit la carte d'un envoi qui la nomme ; lancée avant, elle se juge
 sur l'élément d'avant et part avant la frappe, quand la zone est encore vide. Dans un processus, une
-file par siège, dans l'ordre des appels. Entre réplicas, un verrou consultatif du siège dans
-PostgreSQL, sur une connexion à part que le serveur garde ouverte (`escouade-tour-du-siege` dans
-`pg_stat_activity`) : il se prend sans jamais attendre dans la base (`pg_try_advisory_lock`), se
-redemande toutes les 25 ms quand un autre réplica le tient, et se rend après la note du focus.
-Aucune transaction ni connexion du pool n'est tenue pendant l'action, qui attend l'ordinateur et
-écrit ses lignes du registre. Une action qui attend une carte rend son tour dès que la carte est
+file par siège, dans l'ordre des appels ; un appel arrêté en attendant ne la vide pas, et celui
+qui arrive après lui attend toujours l'action en cours (revue de la PR 840). Entre réplicas, un
+verrou consultatif du siège dans PostgreSQL, sur une connexion à part que le serveur garde ouverte
+(`escouade-tour-du-siege` dans `pg_stat_activity`) : il se prend sans jamais attendre dans la base
+(`pg_try_advisory_lock`), se redemande toutes les 25 ms quand un autre réplica le tient, et se rend
+après la note du focus. Aujourd'hui, le verrou d'instance refuse un second serveur sur la base :
+la file du processus suffit, et le verrou par siège prépare plusieurs réplicas (#13). Aucune
+transaction ni connexion du pool n'est tenue pendant l'action, qui attend l'ordinateur et écrit
+ses lignes du registre. Une action qui attend une carte rend son tour dès que la carte est
 ouverte ; un autre siège, un clic, un défilement, une commande ou un fichier n'attendent pas, et
-Arrêter interrompt l'attente. Un réplica qui meurt rend ses tours avec sa connexion ; un tour gardé
-plus de trois minutes par un autre réplica fait refuser l'action, sans la faire (`SEAT_BUSY`).
+Arrêter interrompt l'attente. Dans un processus, l'attente n'a pas d'autre borne que celles de
+l'action qui la précède (45 s pour l'action, deux minutes pour démarrer l'ordinateur). Un réplica
+qui meurt rend ses tours avec sa connexion ; un tour gardé plus de trois minutes par un autre
+réplica fait refuser l'action, sans la faire (`SEAT_BUSY`). Une action refusée ainsi, ou arrêtée
+en attendant son tour, n'a été ni jugée ni tentée : elle n'écrit aucune ligne au registre, et le
+collègue IA lit le refus. Une frappe en échec rend son tour sans noter le focus : une touche lancée
+ensemble se juge alors sur la marque d'avant (#841).
 
 Juste après une frappe par ref, l'élément qui a le focus est connu quel que soit l'ordinateur
 (#834) : la passerelle le note elle-même. Un ordinateur d'avant #815, pourtant, ne vérifie pas le
@@ -1163,7 +1171,10 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   est le focus. De même juste après une touche par ref, si la page déplace le focus un peu après
   que l'ordinateur l'a vérifié. Après une touche par ref qui a déplacé le focus (Tab, une flèche
   dans un groupe de boutons radio), la marque reste où elle était : Entrée sans ref se juge sur
-  elle, et part sans vérification si elle ne demande rien. Une règle d'action sur
+  elle, et part sans vérification si elle ne demande rien. Une frappe en échec (délai dépassé,
+  connexion coupée, base qui ne répond pas) ne note pas le champ tapé, même si l'ordinateur l'a
+  rempli : une touche sans ref lancée avec elle se juge sur la marque d'avant (#841, revue de la
+  PR 840). Une règle d'action sur
   l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
   n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de

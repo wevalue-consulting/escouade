@@ -362,6 +362,39 @@ describe("ce qui n'attend pas (#837)", () => {
     expect(calls.map((call) => call.path)).toEqual(["type"]);
     expect(asked.map((each) => each.toolRef)).toEqual(["computer_type"]);
   });
+
+  test("une touche d'un autre appelant, arrêtée en attendant, ne vide pas la file : Entrée lancée ensuite attend toujours la frappe, et se juge sur « Message » (revue de la PR 840)", async () => {
+    const frappe = retenue();
+    const { gateway, calls, asked } = await setup({
+      retenir: { type: frappe.promesse },
+    });
+    const tapee = taper(gateway, "e1", "Le compte rendu est en ligne.");
+    await unInstant();
+    // Une autre conversation du même collègue IA, ou la route directe dont le client coupe.
+    const arret = new AbortController();
+    const arretee = presser(gateway, "a", undefined, {
+      signal: arret.signal,
+    }).catch((error: unknown) => error);
+    await unInstant();
+    arret.abort();
+    expect(await arretee).toBeInstanceOf(ComputerStoppedError);
+    const touche = presser(gateway, "Enter");
+    await unInstant();
+    // La frappe est toujours chez l'ordinateur : Entrée n'est ni jugée ni envoyée.
+    expect(calls.map((call) => call.path)).toEqual(["type"]);
+    expect(asked.map((each) => each.toolRef)).toEqual(["computer_type"]);
+    frappe.rendre();
+    await Promise.all([tapee, touche]);
+    expect(calls.map((call) => call.path)).toEqual(["type", "key"]);
+    const jugee = derniereTouche(asked);
+    expect(elementOf(jugee)?.name).toBe("Message");
+    expect(recognizedSend(jugee)).toBe("sending");
+    expect(calls.at(-1)?.body).toEqual({
+      key: "Enter",
+      focused: "e1",
+      snapshotId: 7,
+    });
+  });
 });
 
 describe("une touche par ref qui laisse le focus sur l'élément (#837)", () => {
@@ -473,5 +506,29 @@ describe("les tours d'un siège dans un processus (#837)", () => {
     premier.rendre();
     await Promise.all([a, c]);
     expect(vus).toEqual(["a", "c"]);
+  });
+
+  test("le dernier appel de la file, arrêté en attendant, ne la vide pas : celui qui arrive après attend toujours celui qui tient le tour (revue de la PR 840)", async () => {
+    const turns = createInMemorySeatTurns();
+    const vus: string[] = [];
+    const premier = retenue();
+    const a = turns.take("siege", async () => {
+      vus.push("a début");
+      await premier.promesse;
+      vus.push("a fin");
+    });
+    const arret = new AbortController();
+    const b = turns
+      .take("siege", async () => void vus.push("b"), arret.signal)
+      .catch((error: unknown) => error);
+    await unInstant();
+    arret.abort();
+    expect(await b).toBeInstanceOf(ComputerStoppedError);
+    const d = turns.take("siege", async () => void vus.push("d"));
+    await unInstant();
+    expect(vus).toEqual(["a début"]);
+    premier.rendre();
+    await Promise.all([a, d]);
+    expect(vus).toEqual(["a début", "a fin", "d"]);
   });
 });
