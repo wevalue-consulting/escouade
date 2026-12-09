@@ -1790,10 +1790,17 @@ async function buildAgent(
      * What waits behind a search, decided where the run's tools are final. The count includes what
      * this configuration does not list but the provider is sent anyway: the client's tools when the
      * request is known, and the runtime's two.
+     *
+     * Escouade (#429) : et l'outil des réactions, que l'agent ajoute à sa configuration quand il a
+     * où les poser (`avecLaReaction`). Compté comme le compte `admitTools`, pour qu'un collègue IA
+     * juste à la limite passe par la recherche au lieu d'être refusé.
      */
     const waiting = planToolSearch(tools, {
       ...(pinned ? { pinned } : {}),
-      alsoSent: (input?.tools.length ?? 0) + RUNTIME_STATE_TOOLS.length,
+      alsoSent:
+        (input?.tools.length ?? 0) +
+        RUNTIME_STATE_TOOLS.length +
+        (reactions ? 1 : 0),
     });
     const configuration = builtInAgentConfiguration(
       agent,

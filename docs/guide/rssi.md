@@ -1143,10 +1143,18 @@ ligne.
       une conversation qui existe encore, dont elle est membre, avec ce collègue IA et lui seul.
       Sinon rien n'est posé. Un sous-agent et un spécialiste consulté n'ont pas l'outil.
     - **Pas de carte** : une réaction ne sort pas d'Escouade, et l'outil ne passe pas par la
-      passerelle. Il suit la règle de tout outil d'un collègue IA intégré : une exécution déjà
-      arrêtée sur une carte n'en pose plus. Une réaction ne décide aucune validation (test :
-      `toolkit/tests/reactions.test.ts`). Un appel resté sans réponse est dit « peut-être fait »
-      (`shared/unanswered-calls.ts`).
+      passerelle. Il suit la règle de tout outil d'un collègue IA intégré
+      (`executeNativeApprovalTool`) : une exécution déjà arrêtée sur une carte n'en pose plus. Une
+      réaction ne décide aucune validation. Dans un même pas qu'une action qui demande une
+      validation, l'ordre des appels compte :
+      - appelée avant l'action, la réaction est posée, puis l'action ouvre sa carte et attend la
+        personne ;
+      - appelée après, elle n'est pas posée : la carte est déjà ouverte.
+
+      Dans les deux cas, l'exécution s'arrête sur la carte, et l'appel de la réaction reste sans
+      réponse dans la conversation. Un appel resté sans réponse est dit « peut-être fait »
+      (`shared/unanswered-calls.ts`). Test : `toolkit/tests/reactions.test.ts`, « à côté d'une
+      action qui demande une validation ».
     - **Seule la personne à qui appartient le fil les lit**, par
       `GET /api/channels/:id/reactions` : un autre membre ne lit que celles de son propre fil, et
       une personne qui n'est pas membre reçoit la même réponse qu'une conversation introuvable.

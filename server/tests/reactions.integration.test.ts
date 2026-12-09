@@ -9,7 +9,7 @@ import { REACT_TO_MESSAGE_TOOL } from "@openbot/shared/reactions";
 import { QUEUED_MESSAGE_NOTICE_WITH_REACTION } from "@openbot/shared/run-notices";
 import { BuiltInAgentWithSaneHistory } from "@openbot/toolkit/copilotkit/agents";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import postgres from "postgres";
 import { lastValueFrom, toArray } from "rxjs";
@@ -278,6 +278,35 @@ describe("hors d'une conversation de la personne avec ce collègue IA seul, rien
           reaction: "ok",
         }),
     ).toBe("hors-conversation");
+  });
+
+  test("une conversation dont la personne n'est plus membre, même si son fil reste", async () => {
+    const owner = await person();
+    const other = await person();
+    const { channelId, threads, agentId } = await conversation([owner, other]);
+    const threadId = threads[owner] as string;
+    // Seule son appartenance part : son fil, la conversation, le collègue IA et un autre membre
+    // restent.
+    await database
+      .delete(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, channelId),
+          eq(channelMemberships.userId, owner),
+        ),
+      );
+    expect(
+      await database
+        .select({ threadId: channelThreads.threadId })
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId)),
+    ).toEqual([{ threadId }]);
+    expect(
+      await reactions()
+        .pourLesRuns(owner, agentId, { surLeLanceur: true })
+        .poser({ threadId, messageId: "m1", reaction: "ok" }),
+    ).toBe("hors-conversation");
+    expect(await stored(threadId)).toEqual([]);
   });
 });
 

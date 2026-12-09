@@ -438,7 +438,7 @@ describe("à côté d'une action qui demande une validation", () => {
   for (const ordre of ["avant", "après"] as const)
     test(`appelée ${ordre} l'action dans le même pas, la réaction ne décide pas la carte : l'action attend la personne, et l'exécution s'arrête sur la carte`, async () => {
       const appels: Appel[] = [];
-      const { reactions } = serveur();
+      const { reactions, posees } = serveur();
       let porte = 0;
       const reaction = {
         nom: REACT_TO_MESSAGE_TOOL,
@@ -484,6 +484,22 @@ describe("à côté d'une action qui demande une validation", () => {
         ),
       ).toBe(false);
       expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+      // Avant l'action, la réaction est posée : la carte n'est pas encore ouverte. Après, elle ne
+      // l'est pas : une exécution arrêtée sur une carte ne pose plus de réaction.
+      expect(posees).toEqual(
+        ordre === "avant"
+          ? [{ threadId: "conversation", messageId: "m-ok", reaction: "ok" }]
+          : [],
+      );
+      // Dans les deux ordres, l'exécution s'arrête sur la carte avant de rendre les résultats du pas :
+      // l'appel de la réaction reste sans réponse, posée ou non.
+      const reactionId = `appel-2-${ordre === "avant" ? 0 : 1}`;
+      expect(
+        messages.some(
+          (message) =>
+            message.role === "tool" && message.toolCallId === reactionId,
+        ),
+      ).toBe(false);
     });
 });
 
