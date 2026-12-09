@@ -242,7 +242,10 @@ Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en cha
   actions d'un siège, puisque le verrou d'instance refuse un second serveur ; le verrou par siège
   prépare plusieurs réplicas (#13). Une connexion de plus par serveur, et le même besoin d'une
   connexion directe ou d'un répartiteur en mode session. Si elle tombe, le serveur écrit
-  `computer-seat-turn-connection-closed` dans son journal, et en rouvre une au tour suivant.
+  `computer-seat-turn-connection-closed` dans son journal, et en rouvre une au tour suivant. Si la
+  base ne répond pas quand il note où une frappe a laissé le focus, il écrit
+  `computer-focus-note-failed`, et refuse Entrée ou Espace sans ref sur cet ordinateur jusqu'au
+  prochain instantané (#841).
 
 L'instantané de page sur lequel un collègue IA résout ses cibles est en base. Sans superviseur, le
 serveur utilise le navigateur de son propre conteneur.

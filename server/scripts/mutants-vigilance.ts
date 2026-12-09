@@ -76,7 +76,11 @@
  * frappes et les touches d'un même siège jugées une à une, de la lecture de l'instantané à la note
  * du focus, dans un processus et entre réplicas par un verrou du siège dans Postgres, sans retenir
  * les autres sièges ni les autres actions, et une touche par ref qui note l'élément au focus quand
- * l'ordinateur dit qu'il l'a gardé (#837, mutants 398 et suivants).
+ * l'ordinateur dit qu'il l'a gardé (#837, mutants 398 et suivants) ; enfin, une frappe ou une
+ * touche par ref en échec, ou la note du focus en échec, qui perd le focus du siège : la touche sans
+ * ref qui presserait l'élément au focus est refusée, sans être jugée sur la marque d'avant, jusqu'à
+ * un instantané demandé après l'échec ou une frappe notée après lui, et une prise réentrante du
+ * tour comptée une fois au journal (#841, mutants 416 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -160,6 +164,7 @@ const SNAPSHOT_STORE_DB_SUITE =
 const ONE_AT_A_TIME_SUITE = "server/tests/actions-une-a-une.test.ts";
 const ONE_AT_A_TIME_DB_SUITE =
   "server/tests/actions-une-a-une.integration.test.ts";
+const FAILED_ACTION_SUITE = "server/tests/frappe-en-echec.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -2988,8 +2993,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une touche qui cite sa ref se juge sur l'élément qui a le focus : Entrée sur « Supprimer » montre la carte d'« Envoyer »",
     group: "défaut",
     file: GATEWAY,
-    from: '      !ref && toolName === "computer_key" && intent === "activate"\n',
-    to: '      toolName === "computer_key" && intent === "activate"\n',
+    from: '      !ref && toolName === "computer_key" && intent === "activate";\n',
+    to: '      toolName === "computer_key" && intent === "activate";\n',
     suites: [FOCUS_SUITE],
   },
   {
@@ -3349,12 +3354,12 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [TYPED_FOCUS_SUITE, TYPED_FOCUS_DB_SUITE],
   },
   {
-    name: "toute action par ref note le focus : après un clic sur « Gras », Entrée sans ref ne se juge plus sur la zone « Message », où le focus est resté",
+    name: "toute action par ref met le focus sur son élément : un clic sur « Gras » en échec perd le focus, et Entrée sans ref est refusée, alors que le focus est resté dans la zone « Message » (#841)",
     group: "défaut",
     file: GATEWAY,
-    from: '      (toolName === "computer_type"\n        ? !element.options || subject.submit\n        : toolName === "computer_key" && focusKept)\n',
+    from: '      (toolName === "computer_type"\n        ? !element.options || subject.submit\n        : toolName === "computer_key")\n',
     to: "      (!element.options || subject.submit)\n",
-    suites: [TYPED_FOCUS_SUITE],
+    suites: [FAILED_ACTION_SUITE],
   },
   {
     name: "une liste déroulante native choisie note le focus, qu'elle ne reçoit pas : Entrée sans ref ne se juge plus sur la zone « Message »",
@@ -3376,8 +3381,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le focus se note sans l'exécution de l'ordinateur : avec un fournisseur qui la dit, la frappe ne le note jamais",
     group: "défaut",
     file: GATEWAY,
-    from: "        ...(stored.session ? { session: stored.session } : {}),\n        ref: element.ref,\n",
-    to: "        ref: element.ref,\n",
+    from: "            ...(stored.session ? { session: stored.session } : {}),\n            ref: element.ref,\n",
+    to: "            ref: element.ref,\n",
     suites: [TYPED_FOCUS_SUITE],
   },
   {
@@ -3506,16 +3511,16 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une touche par ref note le focus quoi que dise l'ordinateur : après Tab par ref, Entrée sans ref se juge sur l'élément quitté",
     group: "défaut",
     file: GATEWAY,
-    from: '        : toolName === "computer_key" && focusKept)\n',
-    to: '        : toolName === "computer_key")\n',
+    from: '    if (focusOn && (toolName === "computer_type" || focusKept))\n',
+    to: "    if (focusOn)\n",
     suites: [ONE_AT_A_TIME_SUITE],
   },
   {
     name: "une touche par ref ne note jamais le focus : après `End` dans « Message », Entrée sans ref se juge sur « Objet », et le message part sans carte",
     group: "défaut",
     file: GATEWAY,
-    from: '        : toolName === "computer_key" && focusKept)\n',
-    to: "        : false)\n",
+    from: '    if (focusOn && (toolName === "computer_type" || focusKept))\n',
+    to: '    if (focusOn && toolName === "computer_type")\n',
     suites: [ONE_AT_A_TIME_SUITE],
   },
   {
@@ -3612,6 +3617,95 @@ const MUTANTS: MutantDeVigilance[] = [
     file: SEAT_TURNS,
     from: "      if (closing) return;\n",
     to: "      return;\n",
+    suites: [ONE_AT_A_TIME_DB_SUITE],
+  },
+  // Une frappe ou une touche par ref en échec, et la touche sans ref lancée avec elle (#841).
+  {
+    name: "une frappe en échec ne perd plus le focus : Entrée sans ref lancée avec elle se juge sur la marque d'avant, et l'ordinateur la presse dans « Message » remplie, sans carte",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      if (focusOn) focusLost.set(seatText(seat), ++focusClock);\n",
+    to: "",
+    suites: [FAILED_ACTION_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "une touche par ref ne déplace plus le focus, ni faite ni en échec : après `End` dans « Message » en échec, Entrée sans ref se juge sur la marque d'avant",
+    group: "défaut",
+    file: GATEWAY,
+    from: '        : toolName === "computer_key")\n',
+    to: "        : false)\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "la note du focus en échec ne perd plus le focus : la base ne répond pas, et Entrée sans ref lancée avec la frappe se juge sur la marque d'avant",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      focusLost.set(seatKey, ++focusClock);\n",
+    to: "",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "la note du focus en échec fait échouer la frappe faite : le collègue IA lit qu'elle n'a pas eu lieu",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      focusLost.set(seatKey, ++focusClock);\n",
+    to: "      focusLost.set(seatKey, ++focusClock);\n      throw error;\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "une touche sans ref ne lit plus le focus perdu : Entrée se juge sur la marque d'avant après une frappe en échec",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const focusUnknown = readsFocus && focusLost.has(seatText(seat));\n",
+    to: "    const focusUnknown = false;\n",
+    suites: [FAILED_ACTION_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "le focus perdu refuse toute touche sans ref, une lettre ou Tab aussi, qui ne lisent pas le focus",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const focusUnknown = readsFocus && focusLost.has(seatText(seat));\n",
+    to: '    const focusUnknown =\n      !ref && toolName === "computer_key" && focusLost.has(seatText(seat));\n',
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "le focus perdu, la touche se juge encore sur la marque d'avant avant d'être refusée : la ligne du registre la nomme",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      readsFocus && !focusUnknown ? focusedIn(stored) : undefined;\n",
+    to: "      readsFocus ? focusedIn(stored) : undefined;\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un instantané demandé avant l'échec, et rendu après, rend le focus connu : il a pu être pris avant le `fill`",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n",
+    to: "    if (focusLost.has(seatText(seat)))\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un instantané ne rend plus le focus connu : après une frappe en échec, Entrée sans ref reste refusée",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n      focusLost.delete(seatText(seat));\n",
+    to: "",
+    suites: [FAILED_ACTION_SUITE, ONE_AT_A_TIME_DB_SUITE],
+  },
+  {
+    name: "une frappe ou une touche par ref notée ne rend plus le focus connu : Entrée sans ref reste refusée après une frappe refaite",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      await snapshots.moveFocus(seatKey, focus);\n      focusLost.delete(seatKey);\n",
+    to: "      await snapshots.moveFocus(seatKey, focus);\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "une prise réentrante du tour compte deux tours au journal (revue de la PR 840)",
+    group: "défaut",
+    file: SEAT_TURNS,
+    from: "          turnsHeld: seatsHeld.size,\n",
+    to: "          turnsHeld: [...seatsHeld.values()].reduce((sum, each) => sum + each, 0),\n",
     suites: [ONE_AT_A_TIME_DB_SUITE],
   },
 ];
