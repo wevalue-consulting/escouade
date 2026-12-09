@@ -39,6 +39,8 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * la touche se juge sur la zone, la porte demande, et rien ne part sans la conversation où demander.
  * Un autre siège n'attend pas ; un réplica qui meurt rend ses tours ; un tour gardé trop longtemps
  * fait refuser l'action, sans la faire.
+ *
+ * Escouade (#845) : un instantané prend son tour dans la file du réplica, pas le verrou de Postgres.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -49,6 +51,8 @@ const autreBot = `${prefix}-autre-bot`;
 const approvals = createApprovalStore(database);
 const service = createApprovalService(approvals);
 const reached: string[] = [];
+/** Les instantanés que l'ordinateur a pris, par siège (#845). */
+const pris: string[] = [];
 const ouvertes: SeatTurns[] = [];
 
 /** Ce que l'ordinateur retient, par chemin, jusqu'à ce que le test le rende. */
@@ -117,8 +121,11 @@ function replica() {
     turns: tours(),
     fetchImpl: (async (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
-      if (path === "/snapshot") return Response.json(SNAPSHOT);
       const bot = new Headers(init?.headers).get("x-openbot-bot-id");
+      if (path === "/snapshot") {
+        pris.push(bot === autreBot ? "autre" : "siège");
+        return Response.json(SNAPSHOT);
+      }
       const line =
         `${bot === autreBot ? "autre " : ""}${path} ${typeof init?.body === "string" ? init.body : ""}`.trim();
       reached.push(line);
@@ -195,6 +202,7 @@ beforeEach(async () => {
   expect((await a("/snapshot")).status).toBe(200);
   expect((await a("/snapshot", undefined, autreBot)).status).toBe(200);
   reached.length = 0;
+  pris.length = 0;
 });
 
 afterAll(async () => {
@@ -310,6 +318,56 @@ describe("une frappe en échec et Entrée sans ref sur un réplica, avec la base
     expect((await a("/snapshot")).status).toBe(200);
     expect((await a("/key", { key: "Enter" })).status).toBe(200);
     expect(reached.at(-1)).toBe('/key {"key":"Enter"}');
+  });
+});
+
+describe("un instantané pendant une frappe, avec la base et les tours d'un déploiement (#845)", () => {
+  test("sur le même réplica, il attend que la frappe soit faite et notée, et Entrée lancée après lui l'attend aussi : elle se juge sur « Message », et rien ne part", async () => {
+    const rendre = retenir("/type");
+    const typed = a("/type", {
+      ref: "e1",
+      snapshotId: SNAPSHOT.snapshotId,
+      text: "Le compte rendu 845 est en ligne.",
+    });
+    await Bun.sleep(30);
+    const vue = a("/snapshot");
+    await Bun.sleep(30);
+    const pressed = a("/key", { key: "Enter" });
+    await Bun.sleep(150);
+    // L'ordinateur n'a rien pris pendant la frappe.
+    expect(pris).toEqual([]);
+    expect(reached).toHaveLength(1);
+    rendre();
+
+    expect((await typed).status).toBe(200);
+    expect((await vue).status).toBe(200);
+    expect(pris).toEqual(["siège"]);
+    const answer = await pressed;
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({
+      needsConversation: true,
+      notPerformed: true,
+    });
+    expect(reached).toHaveLength(1);
+    expect(await marques()).toEqual(["e1"]);
+  });
+
+  test("sur l'autre réplica, il ne prend pas le verrou du siège : il n'attend pas la frappe de l'autre réplica (#13)", async () => {
+    const rendre = retenir("/type");
+    const typed = a("/type", {
+      ref: "e1",
+      snapshotId: SNAPSHOT.snapshotId,
+      text: "Bonjour",
+    });
+    await Bun.sleep(30);
+    const vue = await Promise.race([
+      b("/snapshot"),
+      Bun.sleep(500).then(() => "attend" as const),
+    ]);
+    expect(vue === "attend" ? vue : vue.status).toBe(200);
+    expect(pris).toEqual(["siège"]);
+    rendre();
+    expect((await typed).status).toBe(200);
   });
 });
 

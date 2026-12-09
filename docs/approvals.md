@@ -867,6 +867,21 @@ réplica fait refuser l'action, sans la faire (`SEAT_BUSY`). Une action refusée
 en attendant son tour, n'a été ni jugée ni tentée : elle n'écrit aucune ligne au registre, et le
 collègue IA lit le refus.
 
+Un instantané prend aussi son tour (#845, relevé par l'autrice de la PR 843). Il remplace
+l'instantané gardé, et la note d'une frappe ne vaut que pour l'instantané d'où vient sa ref
+(`moveFocus`). Lancé dans le même tour qu'une frappe dans « Message » et qu'Entrée sans ref, et pris
+par l'ordinateur avant le `fill`, il était gardé entre la lecture de la frappe et sa note : la note
+ne s'appliquait plus, et Entrée se jugeait sur le focus d'avant la frappe, sans carte quand
+l'instantané ne marquait aucun élément. L'ordinateur pressait pourtant Entrée dans la zone remplie.
+Dans le tour, l'instantané passe dans l'ordre des appels. Après la frappe, il attend qu'elle soit
+faite et notée : pris après le `fill`, il marque la zone, et Entrée demande. Avant elle, la ref de la
+frappe vient d'un instantané remplacé : elle est refusée sans atteindre l'ordinateur, et Entrée se
+juge sur la page telle qu'elle est. Il ne prend que la file du processus (`takeInProcess`), sans le
+verrou du siège dans PostgreSQL : seul, il n'attend rien et ne coûte aucune requête. Entre réplicas
+(#13), il ne serait donc pas rangé avec la frappe d'un autre réplica, pas plus que la perte du focus,
+gardée dans le processus (plus bas). Arrêter interrompt son attente, et un instantané demandé
+pendant une action qui tient déjà le tour y passe sans s'attendre lui-même.
+
 Une frappe ou une touche par ref en échec perd le focus du siège (#841, revue de la PR 840). En
 échec, elle ne note rien, et pourtant elle a pu atteindre l'ordinateur : après le délai de 45 s,
 une connexion coupée ou Arrêter, le `fill` a pu être fait et le focus mis dans le champ (Playwright
@@ -884,8 +899,11 @@ instantané, ou passer la ref de l'élément (`FOCUS_UNKNOWN`). Sa ligne au regi
 élément. Le focus redevient connu avec un instantané demandé après la perte, que l'ordinateur prend
 après l'action en échec puisqu'il les fait dans l'ordre d'arrivée, ou avec une frappe ou une touche
 par ref notée après elle ; un instantané demandé avant, même rendu après, a pu être pris avant le
-`fill`, et ne compte pas. Les autres touches sans ref (une lettre, Tab), les touches par ref et les
-autres sièges ne changent pas, et un clic en échec ne perd pas le focus, comme un clic fait ne le
+`fill`, et ne compte pas. Depuis #845, un instantané lancé avec la frappe attend son tour derrière
+elle, et part chez l'ordinateur après son échec ; il ne compte toujours pas. Le serveur renonce au
+délai de 45 s alors que l'ordinateur peut faire la frappe encore, et, passé son propre plafond, il
+prendrait l'instantané avant le `fill` (« Ce qui n'est pas reconnu »). Les autres touches sans ref
+(une lettre, Tab), les touches par ref et les autres sièges ne changent pas, et un clic en échec ne perd pas le focus, comme un clic fait ne le
 note pas. Une frappe dont la note échoue rend tout de même son résultat, puisqu'elle a eu lieu :
 une erreur ferait recommencer au collègue IA une frappe faite, deux fois un envoi avec Entrée. Le
 serveur écrit alors `computer-focus-note-failed` dans son journal. Cette perte est gardée dans le
@@ -1201,8 +1219,18 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   (#841, revue de la PR 840) : Entrée ou Espace sans ref est refusée jusqu'au prochain instantané
   ou à une frappe notée, plutôt que jugée sur la marque d'avant. Cette perte est gardée dans le
   processus du serveur, comme la file des tours : un redémarrage du serveur l'oublie, et un autre
-  réplica ne la verrait pas (#13) ; la touche se jugerait alors sur la marque d'avant. Une règle
-  d'action sur
+  réplica ne la verrait pas (#13) ; la touche se jugerait alors sur la marque d'avant. Un
+  instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
+  une action qui dépasse le plafond de l'ordinateur (#845, revue de la PR 843) : l'ordinateur fait une
+  action à la fois, mais passé `BROWSER_TURN_LIMIT_MS` (50 s par défaut), il laisse passer la
+  suivante pendant qu'elle court encore, et l'écrit dans son journal (`browser-turn-overrun`). Le
+  serveur, lui, renonce à 45 s, et le focus est perdu. Si le collègue IA, ayant lu l'échec, demande
+  alors un instantané, l'ordinateur peut le prendre avant le `fill` de la frappe bloquée :
+  l'instantané rend le focus connu, et Entrée sans ref qui suit se juge sur le focus d'avant la
+  frappe. C'est théorique, chaque étape de Playwright étant bornée à 10 s ; seul l'ordinateur sait
+  qu'une action a dépassé son plafond, et le dire au serveur changerait ce qu'il répond à un
+  instantané. Un instantané lancé dans le même tour que la frappe, lui, ne rend pas le focus connu.
+  Une règle d'action sur
   l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
   n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
