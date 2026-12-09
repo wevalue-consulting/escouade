@@ -3880,6 +3880,44 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   passe), `grep -rn "password=" config/`, `process.env.TOKEN || ''`, une variable suivie d'une
   ligne `if`. Le masque se repasse jusqu'à ce que le texte ne change plus : il est idempotent par
   construction (#818), linéaire, et le refus lit le même repérage.
+- **Une conversation d'un seul tenant avec un collègue IA** (#509, spec 15 §6) : dans le sujet en
+  cours, les sujets précédents avec ce collègue IA se suivent au-dessus de lui, dans l'ordre de
+  **Sujets**, chacun sous une ligne « titre · date » qui est un titre de niveau 2. L'écran ne lit que le
+  sujet en cours à l'ouverture ; le sujet précédent n'est lu que quand la personne arrive en haut, un
+  sujet à la fois, et ses lignes sont dessinées 20 par 20 au-dessus de la première, qui reste, pour
+  que le fil garde la place de la personne. Seul le sujet en cours reçoit les messages : un sujet
+  précédent se lit sans **Copier**, sans **Réessayer**, sans carte de validation ni interface
+  dessinée, et son titre le rouvre seul. Les conversations des tâches confiées n'y sont pas. Un échec
+  de lecture se dit en haut, avec **Réessayer** ; les lignes ajoutées au-dessus sont silencieuses
+  pour les lecteurs d'écran, et une phrase polie annonce chaque sujet ajouté.
+- **Langue : suites de la PR 566** (#602). Une question laissée sans réponse le dit en français :
+  « Cette question attend une réponse. Répondez-y pour continuer. », là où la bibliothèque du
+  questionnaire écrivait « Choose an answer to continue. ». L'enveloppe `QuestionnaireError` exige
+  désormais son texte. Le test du glossaire lit aussi les tables de mots françaises, celles de
+  `shared/` (`audit-words-fr.ts`, `tool-name-fr.ts`) comme celles de `app/src/lib/i18n/` : leurs
+  valeurs, jamais leurs clés. Il lit aussi le français de chaque code du catalogue des messages,
+  refus d'un PDF ou d'un document Office compris. L'anglais des 14 exemples de la galerie est fixé
+  mot pour mot par un test.
+- **Validations : les secrets que le masque laissait lisibles au registre sont masqués et refusés
+  avant la carte** (#844, trous antérieurs à #483). Règle du pilote : dans le doute, on masque et
+  on refuse. Le masque (`approvals/repere-secret.ts`) lit le nom mot par mot
+  (`AWS_SECRET_ACCESS_KEY=…`, `DB_PASSWORD_PROD=…`, `pwd=…`, `private_key=…`, `mdp=…`, et les champs
+  ainsi nommés), d'autres séparateurs (`"password": "…"`, `os.environ["API_KEY"] = "…"`, `:=`, `=>`,
+  `var token string = "…"`, `define('DB_PASSWORD', '…')`, `os.getenv("TOKEN", "…")`), et toute la
+  valeur : une chaîne ou une parenthèse jusqu'à sa fin, sur plusieurs lignes au besoin, un bloc
+  YAML, le `=` après un type, une valeur de repli (`|| "…"`, `or "…"`, `? … : "…"`,
+  `if … else "…"`) sur la ligne ou la suivante, un commentaire en fin de ligne. Il prend aussi
+  `Bearer` après un espace échappé, deux fois, après une option ou concaténé, les en-têtes
+  `Authorization` et `Cookie`, la valeur d'une option (`docker login --password …`,
+  `sshpass -p …`, `mysql -p…`, `curl -u compte:…`, `http --auth …`), le mot de passe d'une
+  adresse (même avec un `@` non encodé), un secret dans une phrase (« mon mot de passe est … ») et
+  un jeton d'une forme connue (clé privée, GitHub, GitLab, Slack, OpenAI, Stripe, AWS, Google, JWT,
+  npm, Hugging Face, SendGrid).
+  Les faux positifs de #483 passent toujours, comme une valeur qui ne porte que des variables
+  (`curl -u $USER:$PASS`). Contreparties : des textes sans secret sont refusés
+  (`postgres://user:password@localhost`, « Le mot de passe : 12 caractères au moins »), et la
+  carte masque une expression enchaînée jusqu'au bout. Le masque reste idempotent et linéaire,
+  et le refus d'accord avec lui.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
