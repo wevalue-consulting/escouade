@@ -94,7 +94,11 @@
  * question de groupe plus longue que la carte, refusée avec un refus qui lui est propre (la limite,
  * et la reposer plus courte, jamais l'invitation à la découper d'une réponse de groupe), et la limite
  * de la carte dite au modèle par la description de l'outil des questions (#610, mutants 610 et
- * suivants).
+ * suivants) ; enfin, les formes que le masque laissait lisibles après #844 : une option à un tiret,
+ * `curl.exe`, l'option de mot de passe de LDAP, `sqlcmd`, `keytool`, `twine` et `zip`, un élément
+ * XML, un nom en `_KEY`, une phrase dont le nom a un complément, un commentaire avant un repli, un
+ * en-tête Digest, un cookie nommé `cookie` et une valeur faite d'une commande, masqués au registre
+ * et refusés avant la carte sans devenir quadratiques (#869, mutants 616 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -184,6 +188,7 @@ const FAUX_POSITIFS_SUITE = "server/tests/repere-secret-faux-positifs.test.ts";
 const DIFFERENTIEL_SUITE = "server/tests/repere-secret-differentiel.test.ts";
 const SECRETS_844_SUITE = "server/tests/repere-secret-844.test.ts";
 const QUESTION_610_SUITE = "server/tests/question-trop-longue.test.ts";
+const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -3916,8 +3921,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un nom connu vaut au début d'un autre nom : bypassKey, bypass_code et passage_key passent (revue de la PR 842)",
     group: "refus",
     file: REPERE_SECRET,
-    from: '.join("|")})$`);',
-    to: '.join("|")})`);',
+    from: 'NOMS_SANS_SECRET.join("|")})$`);',
+    to: 'NOMS_SANS_SECRET.join("|")})`);',
     suites: [FAUX_POSITIFS_SUITE],
   },
   {
@@ -4755,8 +4760,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "key après api, access ou private ne compte plus : private_key=… passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: '      (mot === "key" && AVANT_KEY.has(mots[i - 1] ?? "")),\n',
-    to: "      false,\n",
+    from: '        (AVANT_KEY.has(mots[i - 1] ?? "") ||\n',
+    to: "        (false ||\n",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -5067,15 +5072,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "sshpass -p ne se lit plus : sshpass -p … passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: '  if (commandes.has("sshpass") || login) return ["entier", position];\n',
-    to: "",
+    from: '  if (commandes.has("sshpass") || commandes.has("twine") || login)\n',
+    to: '  if (commandes.has("twine") || login)\n',
     suites: [SECRETS_844_SUITE],
   },
   {
     name: "une ligne ne commence plus une autre commande : docker run -u app:app après curl à la ligne fait refuser",
     group: "refus",
     file: REPERE_SECRET,
-    from: "      commandes = new Set();\n      login = false;\n      attente = undefined;\n",
+    from: "      autreCommande(debut);\n      attente = undefined;\n",
     to: "      attente = undefined;\n",
     suites: [SECRETS_844_SUITE],
   },
@@ -5083,15 +5088,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "&& ne commence plus une autre commande : docker run -u app:app après curl fait refuser",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (/(?:^|[^\\\\])[;|&]$/.test(mot)) {",
-    to: "    if (false) {",
+    from: "    if (/(?:^|[^\\\\])[;|&]$/.test(mot)) autreCommande(debut);",
+    to: "    if (false) autreCommande(debut);",
     suites: [SECRETS_844_SUITE],
   },
   {
     name: "la référence d'un secret de BuildKit se masque : docker build --secret id=…,src=… fait refuser",
     group: "refus",
     file: REPERE_SECRET,
-    from: '    if (nomDeLOption === "secret" && REFERENCE_DE_SECRET.test(valeur))\n      return fin;\n',
+    from: '    if (nomDeLOption === "secret" && REFERENCE_DE_SECRET.test(valeur))\n      return false;\n',
     to: "",
     suites: [SECRETS_844_SUITE],
   },
@@ -5115,8 +5120,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "les phrases ne se masquent plus : « mon mot de passe est … » passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    masquerLesPhrases,\n  ])",
-    to: "  ])",
+    from: "    masquerLesPhrases,\n    masquerLesBalises,\n  ])",
+    to: "    masquerLesBalises,\n  ])",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -5179,7 +5184,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'le guillemet qui ferme l\'en-tête ouvre le secret : {"Authorization": "Basic " + identifiants} est refusé',
     group: "refus",
     file: REPERE_SECRET,
-    from: '        if (texte.charAt(debut) === (trouve[2] ?? "").slice(-1)) continue;',
+    from: "        if (texte.charAt(debut) === fermant) continue;",
     to: "        if (false) continue;",
     suites: [SECRETS_844_SUITE],
   },
@@ -5195,8 +5200,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une valeur collée à son option ne se saute plus : chaque curl -u( relit le texte jusqu'au bout, et le masque devient quadratique",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    mots.lastIndex = Math.max(mots.lastIndex, fin);",
-    to: "    mots.lastIndex = mots.lastIndex;",
+    from: "    mots.lastIndex = reprise !== -1 ? reprise : Math.max(mots.lastIndex, fin);",
+    to: "    mots.lastIndex = reprise !== -1 ? reprise : mots.lastIndex;",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -5272,6 +5277,175 @@ const MUTANTS: MutantDeVigilance[] = [
     from: `      \`date. Keep the question, its why and its decisions to \${APPROVAL_PREVIEW_CHARS} characters \` +\n      "or fewer in all: where other people read the conversation, a longer question can be " +\n      "refused before anybody sees it, because the card it is approved on shows no more.",\n`,
     to: '      "date.",\n',
     suites: [QUESTION_610_SUITE],
+  },
+  // Les formes que le masque laissait encore lisibles après #844 (#869).
+  {
+    name: "une option longue à un seul tiret ne prend plus le mot suivant : java -jar … -password … passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (longueAUnTiret && attente === undefined)\n",
+    to: "      if (false)\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "curl.exe n'est plus reconnu comme curl : curl.exe -u admin:… passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return /\\.exe$/i.test(nom) ? nom.slice(0, -4).toLowerCase() : nom;",
+    to: "  return nom;",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "un dossier Windows ne se retire plus du nom de la commande : C:\\…\\curl.exe -u admin:… passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '.replace(/^.*[\\\\/]/, "");',
+    to: '.replace(/^.*\\//, "");',
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "-w des commandes LDAP ne se lit plus : ldapsearch -w … passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    if (option === "w" && commande.startsWith("ldap"))\n',
+    to: "    if (false)\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "-P de sqlcmd et de zip ne se lit plus : sqlcmd -P … passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    if (option === "P" && MOT_DE_PASSE_EN_P.test(commande))\n',
+    to: "    if (false)\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "storepass et keypass ne nomment plus un secret : keytool -storepass … passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "|apikey|storepass|keypass)$/;",
+    to: "|apikey)$/;",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "-p de twine ne se lit plus : twine upload -u __token__ -p … passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  if (commandes.has("sshpass") || commandes.has("twine") || login)\n',
+    to: '  if (commandes.has("sshpass") || login)\n',
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "les éléments XML ne se masquent plus : <password>…</password> passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    masquerLesPhrases,\n    masquerLesBalises,\n  ])",
+    to: "    masquerLesPhrases,\n  ])",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une section CDATA ne se lit plus : <password><![CDATA[…]]></password> passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (texte.startsWith(DEBUT_CDATA, debut)) {",
+    to: "    if (false) {",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "le ]]> d'une section CDATA se cherche à chaque élément : des sections fermées au même endroit relisent le texte, et le masque devient quadratique",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (finDeCdata < debut) {\n",
+    to: "      if (true) {\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "un nom en capitales qui finit par _KEY ne compte plus : STRIPE_KEY=… passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          (capitales &&\n",
+    to: "          (false &&\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une clé de données en capitales compte comme un secret : PRIMARY_KEY=id fait refuser",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '            !AVANT_UNE_CLE_DE_DONNEES.has(mots[i - 1] ?? "")))),\n',
+    to: "            true))),\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "des mots entre le nom et le verbe ne se lisent plus : « le mot de passe de admin est … » passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: 'const PREPOSITIONS = "de|du|des|pour|sur|chez|of|for|on|at|to";',
+    to: 'const PREPOSITIONS = "(?!)";',
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "l'état d'un mot de passe passe pour un complément : « Mot de passe oublié : cliquez ici. » fait refuser",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: `\${BLANCS}+(?!\${ETATS_D_UN_SECRET})\${MOT_D_UN_COMPLEMENT}`,
+    to: `\${BLANCS}+\${MOT_D_UN_COMPLEMENT}`,
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "l'opérateur après un commentaire sur sa ligne n'est plus passé : /* repli */ puis || \"…\" laisse le repli lisible",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (OPERATEUR_QUI_CONTINUE.test(texte)) {\n      ENTRE_DEUX.lastIndex = OPERATEUR_QUI_CONTINUE.lastIndex;\n",
+    to: "    if (false) {\n      ENTRE_DEUX.lastIndex = OPERATEUR_QUI_CONTINUE.lastIndex;\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "les paramètres d'un en-tête Digest s'arrêtent au premier mot : response=\"…\" reste lisible",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        fin = SCHEMAS_A_PARAMETRES.test(schema)\n",
+    to: "        fin = false\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "un cookie nommé cookie coupe la valeur de l'en-tête : Cookie: session=$SESSION; cookie=… passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (!nomDUnCookie(texte, trouve)) prochain = trouve.index;\n",
+    to: "    prochain = trouve.index;\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "un nom de cookie déjà lu se relit : chaque ; cookie= relit l'en-tête jusqu'au bout, et le masque devient quadratique",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        fin++;\n      lu = fin;\n",
+    to: "        fin++;\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: 'une valeur qui porte une commande ne se relit plus : curl --user="$(op read x --password …)" passe en clair',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (!substitution) return fin;\n",
+    to: "    return fin;\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une valeur imbriquée dans une substitution relue se juge en entier : curl -u$(curl -u$(… --password …)) passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (debutDuMot < relecture) {\n",
+    to: "    if (false) {\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une commande dans une substitution fait oublier celle qui la porte : curl -u$(cat f; echo) -b session=… passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    const dedans = position < relecture;\n",
+    to: "    const dedans = false;\n",
+    suites: [SECRETS_869_SUITE],
   },
 ];
 

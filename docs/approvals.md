@@ -840,12 +840,89 @@ Trois règles valent pour la carte d'un envoi reconnu :
     essayaient la lecture de la ligne suivante (mutants 511 et 517 à 524, 547, 548) portaient un
     jeton d'une forme connue, que `masquerLesJetons` masque désormais de toute façon : ils portent
     maintenant une phrase de passe, que seule cette lecture masque.
+  - **Les formes encore lisibles après #844** (#869). Relevées sur l'issue 869, ses commentaires
+    et les revues de la PR 864, elles passaient en clair, ou refusées mais lisibles. Elles sont
+    masquées au registre et refusées avant la carte, avec la même règle du pilote :
+    - **une option longue à un seul tiret** prend le mot suivant comme `--password …`, quelle que
+      soit la commande : `java -jar outil.jar -password …`, `-Password …` et `-Token …` de
+      PowerShell, `-pw …` de PuTTY, `keytool -storepass …`, `-srcstorepass`, `jarsigner -keypass`
+      (`storepass` et `keypass` nomment désormais un secret, en option comme en nom de champ) ;
+    - **le nom d'une commande** se lit sans son dossier Windows ni `.exe`, en minuscules :
+      `curl.exe -u admin:…`, `C:\Windows\System32\curl.exe`, `CURL.EXE`, `mysql.exe -p…` ;
+    - **l'option de mot de passe d'un outil** : `-w` des commandes LDAP (`ldapsearch`,
+      `ldapmodify`…), `-P` de `sqlcmd`, `bcp`, `osql`, `zip` et `unzip`, `-p` de `twine` ;
+    - **un élément XML nommé comme un secret** (`masquerLesBalises`) : `<password>…</password>`,
+      `<api-key>…</api-key>`, sur plusieurs lignes, avec des attributs, ou dans une section CDATA.
+      Son contenu est masqué s'il n'est ni vide, ni déjà masqué, ni une forme permise
+      (`<password>${env.MAVEN_PASSWORD}</password>`, `<password>$DB_PASSWORD</password>`) ;
+    - **un nom en capitales qui finit par `_KEY`** : `STRIPE_KEY`, `MAILGUN_KEY`, `SENDGRID_KEY`,
+      sauf après un mot qui en fait une clé de données (`PRIMARY_KEY`, `PUBLIC_KEY`, `CACHE_KEY`,
+      `SORT_KEY`, `PARTITION_KEY`, `IDEMPOTENCY_KEY`…) ;
+    - **une phrase dont le nom a un complément** avant le verbe ou le `:` : « le mot de passe de
+      admin est … », « d'admin », « du compte root », « le mot de passe Wi-Fi est … », « Mot de
+      passe provisoire : … », `the password for admin is …`, `the API key for production is …`. Le
+      complément tient en quatre mots au plus, après une préposition, ou en un mot après un nom
+      français, sauf un état (« Mot de passe oublié : cliquez ici » passe). `secret` seul ne prend
+      plus de complément (« The secret to success is persistence. » passe) ;
+    - **un commentaire `/* … */` sur sa ligne, avant le repli** : `process.env.TOKEN`, puis
+      `/* repli */`, puis `|| "…"` ; l'opérateur qui suit le commentaire est passé, et le repli
+      masqué avec la valeur ;
+    - **un en-tête à paramètres** (`Digest`, `OAuth`, `Signature`, `Hawk`, `MAC`,
+      `AWS4-HMAC-SHA256`) : toute la liste de paramètres jusqu'à la fin de la ligne, de sa chaîne
+      ou l'en-tête suivant (`response="…"` n'est plus lisible) ;
+    - **un cookie nommé `cookie`**, ou dont le nom finit par `-cookie`, après un `;`, ne commence
+      plus un autre en-tête : il fait partie de la valeur de `Cookie:`, masquée en entier
+      (`Cookie: session=$SESSION; cookie=…`, `Cookie: _ga=1; auth-cookie=…`) ;
+    - **une valeur faite d'une commande** : une valeur d'option fermée, laissée en clair, qui porte
+      `$(` ou `` ` `` se relit depuis cette commande, dont les options se lisent à leur tour
+      (`curl --user="$(op read x --password …)"`, `curl -u$(cat f; mysql -p…)`,
+      ``curl -u `mysql -p…` ``). Dans la substitution, la commande qui la porte reste lue après un
+      `;` (`curl -u$(cat f; echo) -b session=…`), et une valeur imbriquée n'y est pas jugée en
+      entier : ses mots se lisent à leur tour.
+
+    **Contreparties, assumées** (règle du pilote). S'ajoutent des refus : `S3_KEY=uploads/a.png`
+    et `GPG_KEY=ABCDEF12` (un nom en `_KEY` qu'on ne distingue pas d'une clé d'éditeur),
+    « The token for each request is signed. » et « Le mot de passe de votre compte : 12 caractères
+    au moins. » (un complément puis un verbe ou un `:`), « Réinitialisation du mot de passe de
+    votre compte : cliquez ici », `-Password $SecurePassword` et
+    `-Password (Read-Host -AsSecureString)` de PowerShell (une option à un tiret prend le mot
+    suivant, qui n'est pas une forme permise en entier), `keytool -storepass:env STORE_PASS`,
+    `openssl enc -pass env:MYPASS` et `-pass file:pw.txt`, et
+    `Authorization: Digest username="$USER", response="$RESP"` (la liste de paramètres se lit en
+    entier, et n'est pas qu'une variable). Passent toujours : les faux positifs de #483, les formes
+    permises d'un élément XML, un élément vide, `Enter your <password> here`,
+    `<passwordPolicy>strict</passwordPolicy>`, `AWS_KMS_KEY_ID`, `KEY=…`, « The password policy is
+    strict. », « Le jeton JWT est signé avec RS256. », `ssh -p 2222`, `curl -w`, `mysql -P 3306`,
+    `zip -r`, `ldapsearch -W`, `-NoPassword`, `-passwordFile`, `curl -u "$(cat identifiants)"`,
+    `Authorization: Digest $DIGEST`.
+
+    Le masque reste idempotent, le refus d'accord avec lui, et le repérage linéaire : 200 000
+    caractères écrits pour pousser à bout chaque nouvelle règle (options à un tiret, `curl.exe`,
+    outils, substitutions imbriquées ou collées, éléments jamais fermés, sections CDATA ouvertes,
+    noms en `_KEY`, compléments sans verbe, cookies nommés `cookie`, en-têtes Digest, commentaires
+    avant un repli) se masquent et se refusent en moins de 100 ms ; le test en garde chacun sous
+    2 s. Le `]]>` d'une section CDATA se cherche une fois pour toutes les sections ouvertes avant
+    lui, un nom de cookie déjà lu ne se relit pas, et une valeur imbriquée dans une substitution
+    relue n'y est pas jugée en entier. Un élément dans une section CDATA jamais fermée, ou dont la
+    balise fermante ne correspond pas, se lit à son tour. Comparé à
+    `main` et au masque d'avant #483 sur un corpus de régression (les corpus de #483 et #844, et
+    123 formes réalistes avec cinq secrets chacune, 1 690 textes) et sur 360 000 textes tirés au
+    hasard, aucun secret que l'un d'eux masquait et refusait ne passe, hors des faux positifs que
+    #483 a retirés (`next_page_token=…`). Vérifié par
+    `server/tests/repere-secret-869.test.ts` (corpus `fixtures/corpus-secrets-869.ts` : chaque
+    forme de l'issue et ses variantes, famille par famille, masquée, illisible, refusée et masquée
+    de même une seconde fois ; les textes sans secret qui passent ; ce que la carte montre) ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 616 à 636.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
       suite de lettres et de chiffres sans rien de tout cela, un jeton nu dans une adresse
       (`/partage/3f9c…`) ou dans un message d'erreur, reste lisible, au registre comme sur la
-      carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant.
+      carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Restent
+      aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
+      (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`) et une phrase
+      sans nom de secret (« voici … »). À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
+      refusé, comme avant #869.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).
