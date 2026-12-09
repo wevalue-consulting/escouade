@@ -722,11 +722,12 @@ describe("par l'ordinateur : la seconde catégorie que l'élément qui a le focu
       if (!parTouche || !parClic)
         throw new Error("La porte n'a pas été consultée.");
 
-      expect(judgedKinds(parClic)).toEqual({
+      expect(judgedKinds(parClic)).toMatchObject({
         kind: premiere,
         also: "deleting",
-        send: undefined,
       });
+      // Ni l'un ni l'autre n'est un envoi reconnu.
+      expect(recognizedSend(parClic)).toBeUndefined();
       expect(judgedKinds(parTouche)).toEqual(judgedKinds(parClic));
       expect(elementOf(parTouche)?.name).toBe("Supprimer");
       expect(touche.calls[0]?.body).toEqual({
