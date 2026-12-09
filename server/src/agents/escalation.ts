@@ -21,6 +21,7 @@
 import { PUT_TO } from "@openbot/shared/handoff-markers";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   type AuditEventInput,
   type AuditInitiator,
@@ -237,6 +238,15 @@ export function escalationTool(options: {
      * The closed test the prompt's asking section gives, in the same words. This used to say
      * "Prefer this to guessing" and was offered on every run, which pulled a routine with nobody
      * watching toward questions instead of a delivered answer with its assumptions said.
+     *
+     * Escouade (#610) : LA LIMITE DE LA CARTE, DITE AU MODÈLE. Lue par d'autres personnes que le
+     * propriétaire, dans un groupe, la question passe avec son pourquoi et ses décisions par la carte
+     * du partage privé, qui en montre `APPROVAL_PREVIEW_CHARS` ensemble ; au-delà, elle est refusée
+     * avant la carte (#217). Le schéma des `parts` en accepte bien plus (six décisions de 40, 500 et
+     * six fois 120 caractères). La limite est dite ici plutôt que bornée par le schéma : des
+     * arguments que le schéma refuse, le contrôle ne lit plus les décisions (`partsShared`), et il
+     * ouvrirait une carte pour la question seule, que l'outil refuserait ensuite ; et le schéma
+     * bornerait aussi la question posée à la seule personne, qu'aucune carte ne montre.
      */
     description:
       "Put a question to a person only when you cannot go on without them: a wrong guess would " +
@@ -247,7 +257,10 @@ export function escalationTool(options: {
       "need and why, then stop and wait for their answer. Put each decision in `parts`, one " +
       "entry each: one decision is a single entry, and several are separate entries rather than " +
       "numbered inside one sentence. `options` is optional: give it when you can name the likely " +
-      "answers, and leave it out when the person types the answer, such as a city, a name or a date.",
+      "answers, and leave it out when the person types the answer, such as a city, a name or a " +
+      `date. Keep the question, its why and its decisions to ${APPROVAL_PREVIEW_CHARS} characters ` +
+      "or fewer in all: where other people read the conversation, a longer question can be " +
+      "refused before anybody sees it, because the card it is approved on shows no more.",
     parameters,
     execute: async (args: unknown) => {
       const parsed = parameters.safeParse(args);

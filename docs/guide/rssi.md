@@ -2307,17 +2307,30 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'autorise pas le partage, et celui du partage ne fait partir que le relais de ce même appel, à
   l'empreinte que la personne a autorisée. Refusé à la carte du partage, il écrit
   `private_share_denied`, comme ci-dessus.
-  Une question qu'un collègue IA pose (`ask_person`) et que d'autres personnes que le propriétaire
-  liraient, dans une conversation de groupe ou un canal partagé, passe par le même partage privé.
-  Depuis #585, ce contrôle, et sa carte, portent sur tout le texte qui part : la question, son
-  pourquoi et chacune de ses décisions (`parts` : titre, question, réponses proposées). Un secret
-  dans une seule réponse proposée fait refuser la question avant la carte
-  (`private_share_not_shown_whole`), et l'accord du propriétaire ne vaut que pour les décisions
-  que sa carte montrait. Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue
-  « Refusés », avec les mêmes motifs et dans les mêmes cas qu'un relais : `private_share_denied`,
-  écrit avec la décision du propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le
-  collègue IA et le run, jamais la question, son pourquoi ni ses décisions. Un envoi par une
-  application connectée, retenu par le partage privé,
+  Une question qu'un collègue IA pose (`ask_person`) dans une conversation de groupe, que d'autres
+  personnes que le propriétaire liraient, passe par le même partage privé. Depuis #585, ce
+  contrôle, et sa carte, portent sur tout le texte qui part : la question, son pourquoi et chacune
+  de ses décisions (`parts` : titre, question, réponses proposées). Un secret dans une seule
+  réponse proposée fait refuser la question avant la carte (`private_share_not_shown_whole`), et
+  l'accord du propriétaire ne vaut que pour les décisions que sa carte montrait. Une question plus
+  longue que la carte (2 000 caractères pour la question, son pourquoi et ses décisions ensemble)
+  est refusée de même. Depuis #610, la description de l'outil donne cette limite au collègue IA,
+  et le refus lui demande de reposer la question plus courte, en une fois, et non plus de
+  l'envoyer en plusieurs messages comme une réponse de groupe : la même question reposée dans le
+  même run avec d'autres décisions ne les ferait pas partir. Retenue là, la question écrit
+  `agent.escalation_refused` (#409), dans la vue « Refusés », avec les mêmes motifs et dans les
+  mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du propriétaire, ou
+  `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais la question, son
+  pourquoi ni ses décisions.
+  Une question posée dans un canal partagé, elle, ne passe par aucun contrôle ni aucune carte, et
+  c'est voulu. Le collègue IA y travaille dans la conversation du canal elle-même, et la question
+  ne va qu'aux membres du canal, qui lisent déjà cette conversation : le partage privé ne contrôle
+  pas un contenu tiré d'une conversation que tous ses destinataires lisent déjà
+  (`shared_conversation`). Rien n'y est donc refusé avant une carte, pas même un secret dans la
+  question, son pourquoi ou ses décisions. Avant #610, ce guide et le journal de la v0.2.15 (#585)
+  laissaient croire le contraire. Sa ligne au registre ne garde pas pour autant la question (voir
+  plus haut).
+  Un envoi par une application connectée, retenu par le partage privé,
   écrit `mcp.call_rejected` avec son motif dans `refusal`. `private_share_denied` est le seul refus
   du propriétaire, à la carte du partage. Les autres motifs disent pourquoi rien n'est parti, sans
   que personne ait refusé :

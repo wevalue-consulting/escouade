@@ -563,6 +563,8 @@ async function sharePermission(
     auditStore?: AuditStore;
     /** Escouade (#409) : l'accord du relais en cours d'exécution, que ce partage retient. */
     actionRetenue?: PrivateShareInput["actionRetenue"];
+    /** Escouade (#610) : une question, que le refus d'un texte trop long dit de raccourcir. */
+    question?: true;
   },
 ): Promise<string | { claimed?: { approvalId: string } }> {
   const continuation = currentApprovalContext();
@@ -574,6 +576,7 @@ async function sharePermission(
     origin: input.origin,
     ...(continuation ? { continuation } : {}),
     ...(input.actionRetenue ? { actionRetenue: input.actionRetenue } : {}),
+    ...(input.question ? { question: true as const } : {}),
     /*
      * Escouade (#399) : refusé par le propriétaire à la carte, le partage est inscrit avec sa
      * décision, une fois, par le magasin des validations. La reprise d'un refus ne relance pas cet
@@ -770,6 +773,12 @@ export function createCoordinationTools(options: {
               ...partsShared(args),
             ],
             refused: "That was not put to anybody",
+            /*
+             * Escouade (#610) : trop longue pour la carte, la question se repose plus courte, en
+             * une fois. Le refus d'une réponse de groupe trop longue invite à la découper, ce
+             * qu'une question ne doit pas faire (`QUESTION_TOO_LONG`, proactive/private-share.ts).
+             */
+            question: true,
             /*
              * Escouade (#409) : retenue par le partage privé, la question est un refus, comme un
              * relais (#399) : `agent.escalation_refused`, dans la vue « Refusés ». La ligne ne garde
