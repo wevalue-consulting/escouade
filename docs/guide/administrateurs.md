@@ -1125,8 +1125,10 @@ un mot de passe sur un site reste toujours confié à l'agent, quel que soit le 
 
 Sur un site, une catégorie se reconnaît au bouton que le collègue IA presse, d'un clic ou d'une
 touche : **Entrée** ou **Espace** sur un bouton, un lien ou une entrée de menu comptent comme un
-clic sur lui, et ouvrent la même carte (#815). **Ctrl+Entrée** et **Cmd+Entrée** restent un
-envoi : sur un bouton, c'est le raccourci d'envoi de la page qui part. Une touche qui ne dit pas
+clic sur lui, et ouvrent la même carte (#815). De même sur une case à cocher, un interrupteur ou
+un bouton radio, comme **Rendre public** ou **Double authentification** (#826). **Ctrl+Entrée**
+et **Cmd+Entrée** restent un envoi : sur un bouton, c'est le raccourci d'envoi de la page qui part.
+Une touche qui ne dit pas
 sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
 instantané de la page, et l'ordinateur refuse la touche si le focus a bougé depuis. Quand Escouade ne sait pas quel élément a
 le focus (un ordinateur d'une version antérieure, par exemple), la touche est jugée comme avant :
@@ -1328,11 +1330,21 @@ gèrent dans **Administration → Règles d'action**, ou dans `AGENT_COMPUTER_PO
 
 Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activate`, `read_file`,
 `write_file`, `download_file`, `list_files`, `read_tool`, `write_tool`, `run_command`), `bot.id`,
-`actor.id`, `page.url`, `page.host`, `file.path`, `file.name`, `file.extension`, `command`, `mcp.*`,
-`initiator.kind` (ce qui a lancé l'action, par exemple une routine).
+`actor.id`, `page.url`, `page.host`, `element.role`, `element.name`, `element.type`,
+`element.ref` (le bouton, le lien ou le champ que l'action presse ou remplit), `key` (la touche
+pressée), `file.path`, `file.name`, `file.extension`, `command`, `mcp.*`, `initiator.kind` (ce qui a
+lancé l'action, par exemple une routine).
 
 Exemple : interdire le terminal aux tâches lancées sans personne devant l'écran :
 `initiator.kind == "routine" && intent == "run_command"`.
+
+Une règle sur l'élément vaut aussi pour une touche : **Entrée** ou **Espace** sans élément nommé
+presse celui qui a le focus, et la règle le voit quand Escouade sait lequel l'a et qu'il change sa
+décision (#826). Ainsi `intent == "activate" && element.name == "Supprimer"` arrête un clic sur
+**Supprimer**, une touche qui le cite, et **Entrée** pressée quand il a le focus ; le registre
+nomme alors ce bouton. Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une
+version antérieure, par exemple), la règle ne le voit pas : pour arrêter toute touche qui valide,
+refusez-la elle-même (`tool.name == "computer_key" && intent == "activate"`).
 
 Un outil qu'une règle `deny` refuse sans condition n'est même plus proposé aux collègues IA, en
 conversation comme dans les tâches sans écran : avec `intent == "run_command"`, le terminal disparaît

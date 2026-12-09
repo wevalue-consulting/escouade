@@ -800,7 +800,9 @@ recherche**, reste un clic ordinaire. Comme en anglais, un onglet **Paiements re
 revient (#798).
 
 Appuyer sur **Entrée** ou sur **Espace** quand l'un de ces boutons, liens ou entrées de menu a le
-focus revient à cliquer dessus : vous voyez la même carte qu'après un clic (#815).
+focus revient à cliquer dessus : vous voyez la même carte qu'après un clic (#815). De même pour une
+case à cocher, un interrupteur ou un bouton radio : **Espace** sur l'interrupteur **Rendre public**
+vous demande, comme un clic sur lui, et **Double authentification** vous revient (#826).
 **Ctrl+Entrée** et **Cmd+Entrée**, elles, envoient le message en cours, comme avant. Quand le
 collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel avait le focus
 la dernière fois qu'il a lu la page, et la carte le nomme ; si le focus a bougé depuis, la touche

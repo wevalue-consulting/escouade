@@ -74,7 +74,10 @@ Les règles peuvent porter sur :
 - `bot.id`
 - `actor.id`
 - `page.url`, `page.host`
-- `element.ref`, `element.role`, `element.name`, `element.type`
+- `element.ref`, `element.role`, `element.name`, `element.type` : l'élément de la ref citée, ou,
+  pour Entrée ou Espace sans ref, celui que le dernier instantané dit avoir le focus, quand il
+  change la décision (#826, voir [approvals.md](approvals.md), « Une touche sur un bouton, comme un
+  clic »)
 - `key`
 - `command`
 - `file.path`, `file.name`, `file.extension`
