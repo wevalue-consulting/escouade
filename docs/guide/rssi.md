@@ -2048,7 +2048,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     de secret (`config.token`), et un type après `:` (`password: str`). Un mot de passe pourrait
     en principe s'écrire ainsi. Un vrai secret de forme réaliste, avec des chiffres, des capitales
     mêlées ou des signes, est pris. Une ligne de commentaire Lua (`--`) entre la valeur et un
-    opérateur n'est pas passée, et l'opérateur qui la suit n'est pas lu. Les refus évités
+    opérateur n'est pas passée, et l'opérateur qui la suit n'est pas lu ; une ligne suivante qui
+    commence par un autre opérateur (`==`, `!=`, `-`, `,`…) ne continue pas la valeur. Une ligne
+    `//` après la valeur la continue toujours (le « défini ou » de Perl), même un commentaire
+    JavaScript, et un caractère invisible (catégorie Cf) en tête de ligne se lit comme une
+    espace (cinquième revue de la PR 842). Les refus évités
     sont courants chez un collègue IA qui code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`,
     `getpass.getpass()`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`,

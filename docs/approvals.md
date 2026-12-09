@@ -610,13 +610,18 @@ Trois règles valent pour la carte d'un envoi reconnu :
       `..`), un commentaire, une ligne continuée par `\`, une adresse ou un dossier après la
       variable. De même pour une chaîne ouverte et pas fermée sur la ligne (`password="` ou `"""`
       suivi du secret à la ligne suivante), et pour une ligne suivante qui continue l'expression :
-      lignes vides et de commentaire (`//`, `#`) passées, et toute espace d'Unicode en tête, elle
-      commence par `.` (sauf un chemin `./`, `../`), `?`, `|`, `&`, `+`, `/*`, `or`, `and`, `if`, ou
+      lignes vides et de commentaire `#` passées, et toute espace d'Unicode ou tout caractère
+      invisible (catégorie Cf : U+200B, U+2060, U+00AD, les marques de direction…) en tête, elle
+      commence par `.` (sauf un chemin `./`, `../`), `?`, `|`, `&`, `+`, `/*`, `//`, `or`, `and`,
+      `if`, ou
       `else` suivi d'autre chose que `:` ou un commentaire (`else "…"`, `else("…")`), comme
       Prettier, Black ou yapf coupent une expression. Une ligne `if` après la valeur fait donc
       refuser, même quand elle commence une autre instruction (quatrième revue de la PR 842). Une
       ligne de commentaire qui porte une autre fin de ligne (un retour chariot seul, U+0085, U+2028
-      ou U+2029) n'est pas passée : elle continue la valeur. La carte montre ce nom, jamais le secret qu'il
+      ou U+2029) n'est pas passée : elle continue la valeur. Une ligne `//` n'est jamais passée :
+      en Perl, c'est l'opérateur « défini ou » (`my $token = get_token()` puis
+      `// 'ghp_…';`), et elle continue la valeur, même quand c'est un commentaire JavaScript
+      (cinquième revue de la PR 842). La carte montre ce nom, jamais le secret qu'il
       désigne : rien n'y est caché. Restent des secrets : `password=$Summer2024` et `$ABC123XYZ`,
       `${TOKEN:-abc}` (une valeur par défaut), `{ABCDEF123}`, `getpass("abc1")`,
       `os.getenv("TOKEN", "abc")`, `Hello()`, `Summer[Fall]`, `Summer[2024]`, `password=Top.Secret`,
@@ -672,7 +677,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
     - un type ou une valeur vide après `:` (`password: str`, `password: None`) ;
     - une ligne de commentaire Lua (`--`) entre la valeur et un opérateur n'est pas passée : elle
       ne continue pas la valeur, et l'opérateur qui la suit n'est pas lu (décision du pilote sur la
-      quatrième revue de la PR 842).
+      quatrième revue de la PR 842) ;
+    - une ligne suivante qui commence par un autre opérateur que ceux lus plus haut (`==`, `!=`,
+      `-`, `*`, `:`, `,`, `(`…) ne continue pas la valeur : un formateur coupe après `=`, ou
+      avant `?` et `:` ; seul un `!= null` écrit à la main en tête de ligne, en Java, passerait
+      (décision du pilote sur la cinquième revue de la PR 842).
 
     La raison : un vrai secret de forme réaliste ne ressemble pas à cela. Un mot de passe, une
     clé ou un jeton porte des chiffres, des capitales mêlées ou des signes, que chacune de ces
@@ -692,7 +701,9 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `if [ -z "$API_TOKEN" ]`) ; `bearer` dans une phrase, comme avant #483
     (`git commit -m "fix bearer handling"`, « the bearer of good news », « the bearer token is now
     refreshed », `echo Bearer Changeme`) ; `Bearer` en fin de ligne suivi d'une variable à la ligne
-    d'après. Et toujours : une adresse dont le paramètre se nomme seulement `token` (le `token=…`
+    d'après. Depuis la cinquième revue : une ligne `//` après la valeur, même un commentaire
+    JavaScript (`const token = process.env.TOKEN;` puis `// Le jeton vient de l'environnement.`).
+    Et toujours : une adresse dont le paramètre se nomme seulement `token` (le `token=…`
     d'un lien de désinscription) ; un lien S3 pré-signé qui porte un jeton de session
     (`X-Amz-Security-Token=…`), que la personne peut ouvrir elle-même ; une phrase qui a la forme
     d'un secret (« Le secret : on part vendredi », « Mon token : demain »), qui commence par
@@ -711,7 +722,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `server/tests/ordinateur-secret-adresse-commande.test.ts` et
     `server/tests/ordinateur-personne-commande-secret.test.ts`, et le test différentiel
     `server/tests/repere-secret-differentiel.test.ts` (corpus `fixtures/corpus-secrets-483.ts`) ;
-    banc `server/scripts/mutants-vigilance.ts`, mutants 433 à 546.
+    banc `server/scripts/mutants-vigilance.ts`, mutants 433 à 548.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
       `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un

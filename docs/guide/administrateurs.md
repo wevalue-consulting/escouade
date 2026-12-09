@@ -1788,7 +1788,7 @@ d'espaces, de guillemets ou de signes fermants : une variable (`… -H "Authoriz
 $API_TOKEN"` en fin de ligne, `DB_PASSWORD: ${DB_PASSWORD}`), un appel ou un membre écrit comme
 du code (`password = getpass.getpass()`, `const token = req.query.token;`), un type
 (`api_key: str | None = None`). Tout autre signe sur la ligne, une adresse, un opérateur, un
-commentaire, une ligne suivante qui commence par un opérateur, `if` ou `else`, fait retomber sur
+commentaire, une ligne suivante qui commence par un opérateur, `//`, `if` ou `else`, fait retomber sur
 le masque d'avant : `curl -H "Authorization: Bearer $API_TOKEN" https://…` reste refusé, écrit
 avec l'adresse en premier il passe. Une affectation composée (`token ??= …`, `+=`) se lit comme
 `=`. Le registre garde ces adresses et ces commandes telles quelles, comme

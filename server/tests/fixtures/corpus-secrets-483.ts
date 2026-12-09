@@ -5,7 +5,7 @@
  * Escouade (#483, revues de la PR 842) : un corpus de vrais secrets, écrits comme un collègue IA ou
  * une personne les écrit, famille par famille. Chacun était masqué et refusé avant #483
  * (`masque-avant-483.ts`) ; le test différentiel vérifie qu'il l'est encore. On y met :
- * - les exemples des quatre revues de la PR 842 ;
+ * - les exemples des cinq revues de la PR 842 ;
  * - un gabarit par forme courante, essayé avec plusieurs secrets (`§` marque la place du secret).
  *
  * Une forme que le masque d'avant ne prenait pas (`AWS_SECRET_ACCESS_KEY=…`, `curl -u user:…`,
@@ -163,6 +163,29 @@ export const CORPUS_SECRETS_483 = sansDoublon({
     'api_key = os.environ.get("API_KEY")\nelse("sk-live-9fA2xQ7LmZ3pR8tW")',
     "api_key = os.environ.get('API_KEY')\nelse'sk-live-9fA2xQ7LmZ3pR8tW'",
     'api_key = os.environ.get("API_KEY")\n    else"sk-live-9fA2xQ7LmZ3pR8tW"',
+    // Cinquième revue : une ligne `//` est le « défini ou » de Perl, et continue la valeur.
+    "my $token = get_token()\n    // 'ghp_R4nd0mT0k3nAbC123';",
+    "my $token = prompt()\n    // 'ghp_R4nd0mT0k3nAbC123';",
+    "my $token = $TOKEN\n    // 'ghp_R4nd0mT0k3nAbC123';",
+    // Cinquième revue : un caractère invisible (catégorie Cf) en tête de la ligne suivante.
+    ...[
+      "\u2060",
+      "\u200c",
+      "\u200d",
+      "\u00ad",
+      "\u200e",
+      "\u200f",
+      "\u202e",
+      "\u2066",
+    ].map(
+      (invisible) =>
+        `const token = process.env.TOKEN\n${invisible}|| "ghp_R4nd0mT0k3nAbC123";`,
+    ),
+    // Une ligne de commentaire `#` qui porte une autre fin de ligne.
+    ...["\u0085", "\u2028", "\u2029"].map(
+      (fin) =>
+        `api_key = os.environ.get("API_KEY")\n# repli${fin}or "sk-live-9fA2xQ7LmZ3pR8tW"`,
+    ),
   ],
   shell: avec(SECRETS, [
     "TOKEN=§ ./deploy.sh",

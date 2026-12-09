@@ -195,24 +195,29 @@ const TYPE_SEUL = new RegExp(`${TYPES}${FIN_PERMISE}`, "y");
 const TYPE_PUIS_EGAL = new RegExp(`${TYPES}[ \\t]*=[ \\t]*`, "y");
 
 /**
- * Des espaces en tête d'une ligne : toute espace d'Unicode (`\s`, sauf `\n`), et celles sans
- * largeur qu'un éditeur ou un copier-coller y laissent (U+0085, U+180E, U+200B).
+ * Des espaces en tête d'une ligne : toute espace d'Unicode (`\s`, sauf `\n`), U+0085, et tout
+ * caractère invisible de la catégorie Cf (`\p{Cf}` : U+200B, U+2060, U+200C, U+200D, U+00AD, les
+ * marques de direction…), qu'un éditeur ou un copier-coller y laisse et qui cacherait l'opérateur
+ * qui suit (cinquième revue de la PR 842). Les expressions qui l'emploient portent le drapeau `u`.
  */
-const ESPACES = "(?:[^\\S\\n]|[\\u0085\\u180e\\u200b])*";
+const ESPACES = "(?:[^\\S\\n]|\\u0085|\\p{Cf})*";
 /**
- * Les lignes passées avant la suivante : lignes vides, et lignes de commentaire (`// …`, `# …`)
- * qui ne portent aucune autre fin de ligne. Un retour chariot seul, U+0085, U+2028 ou U+2029 peut
- * finir le commentaire pour JavaScript ou Python, et ce qui suit se lirait comme du code : la
- * ligne n'est pas passée, et elle continue la valeur ({@link DEBUT_QUI_CONTINUE}).
+ * Les lignes passées avant la suivante : lignes vides, et lignes de commentaire `# …` qui ne
+ * portent aucune autre fin de ligne. Un retour chariot seul, U+0085, U+2028 ou U+2029 pourrait finir
+ * le commentaire, et ce qui suit se lirait comme du code : la ligne n'est pas passée, et elle
+ * continue la valeur ({@link DEBUT_QUI_CONTINUE}). Une ligne `//` n'est jamais passée : en Perl,
+ * c'est l'opérateur « défini ou » (`my $token = get_token()` puis `// '…';`), et elle continue la
+ * valeur, même quand c'est un commentaire JavaScript (cinquième revue de la PR 842).
  */
 const LIGNES_SAUTEES = new RegExp(
-  `\\n(?:${ESPACES}(?:(?:\\/\\/|#)[^\\n\\r\\u0085\\u2028\\u2029]*)?\\r?(?:\\n|$))*${ESPACES}`,
-  "y",
+  `\\n(?:${ESPACES}(?:#[^\\n\\r\\u0085\\u2028\\u2029]*)?\\r?(?:\\n|$))*${ESPACES}`,
+  "uy",
 );
 /**
  * Une ligne qui en continue une autre, lignes passées comprises ({@link LIGNES_SAUTEES}) : elle
  * commence par un opérateur qui donne une valeur, `.` (sauf un chemin `./`, `../`), `?`, `|`, `&`,
- * `+`, un commentaire (`/*`, ou `//` et `#` qui n'ont pas pu être passés), `or`, `and`, `if`, ou
+ * `+`, `/*`, `//` (un commentaire, ou le « défini ou » de Perl), un `#` qui n'a pas pu être passé,
+ * `or`, `and`, `if`, ou
  * `else` suivi d'autre chose que `:` ou un commentaire sur sa ligne (`else "…"`, `else("…")`).
  * Ainsi Prettier, Black, yapf ou un développeur coupent une expression : `  || "…"`,
  * `  .concat("…")`, `  ? process.env.TOKEN`, `  if "TOKEN" in os.environ else "…"`. Une ligne
@@ -221,7 +226,7 @@ const LIGNES_SAUTEES = new RegExp(
  */
 const DEBUT_QUI_CONTINUE = new RegExp(
   `(?:[?|&+]|\\.(?!\\.?\\/)|\\/[*/]|#|(?:or|and|if)(?![A-Za-z0-9_])|else(?![A-Za-z0-9_])${ESPACES}[^\\s:#])`,
-  "y",
+  "uy",
 );
 
 /**

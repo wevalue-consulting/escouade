@@ -996,7 +996,7 @@ après la variable, ou `grep -rn "password=" config/`, avec le dossier après le
 refusés. Le collègue IA peut les réécrire dans l'autre ordre. Restent aussi refusés un message de
 commit qui parle du « bearer » (`git commit -m "fix bearer handling"`), comme avant #483, et une
 variable suivie d'une ligne `if` (`api_key = os.environ.get("API_KEY")` puis
-`if api_key is None:`) : le collègue IA peut reformuler le message, écrire le fichier de code par
+`if api_key is None:`) ou d'une ligne de commentaire `//` : le collègue IA peut reformuler le message, écrire le fichier de code par
 son outil d'écriture de fichier, ou vous laisser faire. Le secret lui-même reste refusé, même tout
 près :
 `curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…` ou

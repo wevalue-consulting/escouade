@@ -358,6 +358,16 @@ const VRAIS_SECRETS = [
     "x='token=abc' y_token='$API_TOKEN'",
     "x='token=[private value] y_token=[private value]",
   ],
+  // Cinquième revue de la PR 842 : une ligne `//` est le « défini ou » de Perl, et un caractère
+  // invisible (catégorie Cf) en tête de la ligne suivante ne cache plus l'opérateur.
+  [
+    "my $token = get_token()\n    // 'ghp_R4nd0mT0k3nAbC123';",
+    "my $token = [private value]\n    // 'ghp_R4nd0mT0k3nAbC123';",
+  ],
+  [
+    'const token = process.env.TOKEN\n\u2060|| "ghp_R4nd0mT0k3nAbC123";',
+    'const token = [private value]\n\u2060|| "ghp_R4nd0mT0k3nAbC123";',
+  ],
 ] as const;
 
 /**
@@ -399,6 +409,9 @@ const RESTENT_REFUSES = {
     'export API_TOKEN=$VAULT_TOKEN\nif [ -z "$API_TOKEN" ]; then exit 1; fi',
     // `Bearer` en fin de ligne, la variable à la suivante : le masque joint les deux lignes.
     "Bearer\n$API_TOKEN",
+    // Une ligne `//` après la valeur la continue, même un commentaire JavaScript : en Perl, c'est le
+    // « défini ou » (cinquième revue de la PR 842).
+    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN;\n// Le jeton vient de l'environnement.\nfetchAll(token);\nFIN",
   ],
   noms: [
     "page_token",
@@ -787,6 +800,8 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
       "\nelse(",
       "\n# note\n",
       "\n// note\u2028",
+      "\n// note\n",
+      "\u2060",
       "\r\n",
       "\u00a0",
       "[private value]",
@@ -901,7 +916,7 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
     ["des déclarations typées", "token: str | None = None\n"],
     ["des noms dans des commentaires", "# token=$A\n"],
     ["des affectations composées", "token ??= $A\n"],
-    ["des lignes de commentaire", "token=$A\n// note\n"],
+    ["des lignes de commentaire", "token=$A\n# note\n"],
     ["des chaînes fermées", 'x = "token=$A"\n'],
     ["des repères de page suivante", "next_page_token=a&"],
   ])("%s mis bout à bout", (_genre, morceau) => {
@@ -925,7 +940,9 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
   // Ce que le repérage lit sans le laisser passer : des lignes de commentaire après une variable,
   // des phrases, et des lignes que le masque repasse une fois (quatrième revue de la PR 842).
   test.each([
-    ["des commentaires après une variable", "token=$A\n", "// note\n", "|| x"],
+    ["des commentaires après une variable", "token=$A\n", "# note\n", "|| x"],
+    ["des lignes // après une variable", "token=$A\n", "// note\n", ""],
+    ["des caractères invisibles", "token=$A\n", "\u2060\u200d", "|| x"],
     ["des phrases sur une ligne", "", "fix bearer handling ", ""],
     ["des phrases", "", "fix bearer handling\n", ""],
     [
