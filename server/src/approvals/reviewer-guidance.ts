@@ -219,6 +219,13 @@ export type GuidanceBacktestRow = {
   toolRef: string;
   effect: string;
   scope: string;
+  /**
+   * What the action was aimed at, as its approval rows name it.
+   *
+   * Escouade (#803) : un secret y est masqué comme sur la carte (`targetSubject`). Le relecteur
+   * rejoué, lui, lit l'action entière gardée avec la demande, comme la porte la lui a donnée
+   * (`reviewAction`) : ce qu'il aurait fait ne change pas.
+   */
   subject: ReturnType<typeof targetSubject>;
   /** What the person pressed when they were asked. */
   person: "allow_once" | "allow_always" | "deny";

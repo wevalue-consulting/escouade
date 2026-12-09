@@ -828,18 +828,27 @@ export function createComputerGateway(
      * le texte est le même, et la ligne de ce qui a été lancé garde la commande en entier. La page
      * d'une autre action (un clic, une frappe) est celle déjà ouverte : un jeton dans son adresse
      * n'y est pas gardé non plus.
+     *
+     * Escouade (#803) : de même, le nom de l'élément et le chemin du fichier, que la carte montre
+     * dans sa cible (`target.element`, `target.filePath`), masqués : aucune ligne de l'action ne
+     * garde en clair ce que sa carte masque. Les lignes `approval.*` de la même action, qui nomment
+     * la page et le fichier, les masquent de même (`targetSubject`). Seule la ligne change : la
+     * politique, la porte et l'ordinateur reçoivent l'élément et le fichier tels quels.
      */
     const subjectOf = {
       toolName,
       seat,
       actor,
-      element,
+      element: element && {
+        ...element,
+        name: maskSecretsInText(element.name),
+      },
       ref,
       ...(subject.key ? { key: subject.key } : {}),
       ...(subject.command
         ? { command: maskSecretsInText(subject.command) }
         : {}),
-      filePath,
+      filePath: filePath && maskSecretsInText(filePath),
       pageUrl: maskSecretsInText(pageUrl),
       decision,
     };

@@ -78,7 +78,14 @@ export type BacktestChange = {
   toolRef: string;
   effect: string;
   scope: string;
-  /** The file, page, command or folder it was aimed at, as its audit row names it. */
+  /**
+   * The file, page, command or folder it was aimed at, as its audit row names it.
+   *
+   * Escouade (#803) : un secret y est masqué comme sur la carte (`targetSubject`), de la ligne comme
+   * de la demande. Le rejeu ne le lit pas : une règle d'équipe se décide sur le collègue IA, l'outil,
+   * l'effet, la portée et le compte ({@link backtestApprovalRules}), jamais sur ce sujet. Une ligne
+   * écrite avant #803 le garde tel qu'elle l'a écrit.
+   */
   subject: ReturnType<typeof targetSubject>;
   was: Behaviour;
   /** Which layer decided what happened: `safety`, `team_rule`, `personal_rule`, `default`… */
