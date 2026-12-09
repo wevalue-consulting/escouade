@@ -58,7 +58,10 @@
  * CSV, dans « Ce qui se passerait » et le rapport des refus d'un composant, la portée d'une action au
  * registre seulement, l'essai d'une règle qui la lit masquée et rapproche toujours la ligne de sa
  * demande, et le message d'erreur et la raison d'un refus d'une action d'un ordinateur (#818,
- * mutants 285 et suivants).
+ * mutants 285 et suivants) ; enfin, une touche Entrée ou Espace sur un bouton, un lien ou une
+ * entrée de menu, jugée comme un clic sur lui pour toutes les catégories, et, sans ref, sur
+ * l'élément que l'instantané dit avoir le focus, relevé par l'ordinateur, jamais montré au collègue
+ * IA, passé à l'ordinateur qui vérifie qu'il l'a toujours (#815, mutants 314 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -128,6 +131,8 @@ const WHOLE_CARD_DB_SUITE =
   "server/tests/ordinateur-carte-entiere.integration.test.ts";
 const WHOLE_CARD_APP_SUITE = "app/tests/ordinateur-carte-conversation.test.tsx";
 const CLOSED_CARD_APP_SUITE = "app/tests/approval-closed-card-details.test.tsx";
+const FOCUS_SUITE = "server/tests/touche-bouton-focus.test.ts";
+const FOCUSED_KEY_SUITE = "agent-computer/tests/focused-key.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -175,6 +180,7 @@ const AUDIT_MASQUE = "server/src/audit-secrets-masques.ts";
 const RULE_BACKTEST = "server/src/approvals/rule-backtest.ts";
 const GUIDANCE = "server/src/approvals/reviewer-guidance.ts";
 const DATA_FUNCTIONS = "server/src/components/functions.ts";
+const FOCUSED_KEY = "agent-computer/src/focused-key.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -2325,12 +2331,13 @@ const MUTANTS: MutantDeVigilance[] = [
   },
   // Le nom du dialogue ou du menu, relevé par l'ordinateur et gardé par le serveur (#801).
   {
+    // Texte remis sur le code de #815, qui retire aussi l'élément qui a le focus (`focused`).
     name: "le collègue IA lit le nom du dialogue ou du menu de chaque élément",
     group: "défaut",
     file: GATEWAY,
-    from: "        elements: result.elements.map(\n          ({ within: _within, ...element }) => element,\n        ),\n",
+    from: "        elements: result.elements.map(\n          ({ within: _within, focused: _focused, ...element }) => element,\n        ),\n",
     to: "        elements: result.elements,\n",
-    suites: [SCHEDULED_SUITE],
+    suites: [SCHEDULED_SUITE, FOCUS_SUITE],
   },
   {
     name: "l'ordinateur ne donne plus le nom du dialogue ou du menu d'un élément",
@@ -2734,6 +2741,313 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "              ? messageAuRegistre(row.reason)\n",
     to: "              ? row.reason\n",
     suites: [MASQUE_DB_SUITE],
+  },
+  // Entrée ou Espace sur un bouton, un lien ou une entrée de menu, comme un clic (#815, suite de #801).
+  {
+    name: "une touche sur un bouton ne se juge plus comme un clic : Entrée sur « Envoyer », « Supprimer » ou « Payer » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (pressedLikeAClick(candidate)) {\n",
+    to: '  if (candidate.toolRef === "computer_click") {\n',
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "le choix de l'heure d'un envoi programmé ne se fait plus qu'au clic : Entrée sur l'heure passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: "function choosesSendTime(candidate: ApprovalCandidate): boolean {\n  if (!pressedLikeAClick(candidate)) return false;\n",
+    to: 'function choosesSendTime(candidate: ApprovalCandidate): boolean {\n  if (candidate.toolRef !== "computer_click") return false;\n',
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "« Invité » ne se lit plus qu'au clic : Entrée sur « Invité » demande comme un partage",
+    group: "défaut",
+    file: POLICY,
+    from: "function saysInvited(candidate: ApprovalCandidate): boolean {\n  if (!pressedLikeAClick(candidate)) return false;\n",
+    to: 'function saysInvited(candidate: ApprovalCandidate): boolean {\n  if (candidate.toolRef !== "computer_click") return false;\n',
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "un clic ne se juge plus comme un clic : « Envoyer » cliqué passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (candidate.toolRef === "computer_click") return true;\n',
+    to: "",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "toute action qui porte une touche presse l'élément : le survol du bouton « Envoyer » demande comme un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (candidate.toolRef !== "computer_key") return false;\n',
+    to: "",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "Entrée sur un champ, un onglet ou une case se juge comme un clic : Entrée sur l'onglet « Supprimer » demande",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (!PRESSED_LIKE_A_CLICK.has(role)) return false;\n",
+    to: "",
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "toute touche sur un bouton se juge comme un clic : Tab sur « Envoyer » demande comme un envoi",
+    group: "défaut",
+    file: POLICY,
+    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);\n",
+    to: "  return true;\n",
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Ctrl+Entrée et Cmd+Entrée sur un bouton se jugent comme un clic : la carte de « Supprimer » remplace celle de l'envoi, que la touche fait partir sans ses protections",
+    group: "défaut",
+    file: POLICY,
+    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);\n",
+    to: "  return SPACE_KEYS.has(main) || ENTER_KEYS.has(main);\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "Espace tenue avec Ctrl, Cmd ou Alt ne se juge plus comme un clic : Ctrl+Espace sur « Supprimer », qui le clique, passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: "  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);\n",
+    to: "  return (SPACE_KEYS.has(main) || ENTER_KEYS.has(main)) && onlyShift;\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "une touche tenue cache la touche principale : Maj+Entrée sur « Envoyer » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  const main = (parts.at(-1) ?? "").toLowerCase();\n',
+    to: "  const main = key.toLowerCase();\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "la touche se lit à la casse près : « Enter » n'active plus rien",
+    group: "défaut",
+    file: POLICY,
+    from: '  const main = (parts.at(-1) ?? "").toLowerCase();\n',
+    to: '  const main = parts.at(-1) ?? "";\n',
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "un lien n'est plus pressé comme un clic : Entrée sur le lien « Supprimer » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: 'const PRESSED_LIKE_A_CLICK = new Set([\n  "button",\n  "link",\n',
+    to: 'const PRESSED_LIKE_A_CLICK = new Set([\n  "button",\n',
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "une entrée de menu n'est plus pressée comme un clic : Entrée sur « Mettre à la corbeille » ou l'heure d'un envoi programmé passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  "link",\n  "menuitem",\n  "menuitemcheckbox",\n',
+    to: '  "link",\n  "menuitemcheckbox",\n',
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "une entrée de menu cochable n'est plus pressée comme un clic : Espace sur « Partager le dossier » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  "menuitem",\n  "menuitemcheckbox",\n  "menuitemradio",\n]);\n',
+    to: '  "menuitem",\n  "menuitemradio",\n]);\n',
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "une entrée de menu à choix unique n'est plus pressée comme un clic",
+    group: "défaut",
+    file: POLICY,
+    from: '  "menuitem",\n  "menuitemcheckbox",\n  "menuitemradio",\n]);\n',
+    to: '  "menuitem",\n  "menuitemcheckbox",\n]);\n',
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "Espace n'active plus un bouton : Espace sur « Supprimer » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: 'const SPACE_KEYS = new Set(["space", " "]);\n',
+    to: 'const SPACE_KEYS = new Set([" "]);\n',
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Entrée du pavé numérique n'active plus un bouton",
+    group: "défaut",
+    file: POLICY,
+    from: 'const ENTER_KEYS = new Set(["enter", "numpadenter", "\\n", "\\r"]);\n',
+    to: 'const ENTER_KEYS = new Set(["enter", "\\n", "\\r"]);\n',
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "le caractère espace n'active plus un bouton",
+    group: "défaut",
+    file: POLICY,
+    from: 'const SPACE_KEYS = new Set(["space", " "]);\n',
+    to: 'const SPACE_KEYS = new Set(["space"]);\n',
+    suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "les retours à la ligne n'activent plus un bouton : « \\n » et « \\r » sur « Envoyer » passent sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: 'const ENTER_KEYS = new Set(["enter", "numpadenter", "\\n", "\\r"]);\n',
+    to: 'const ENTER_KEYS = new Set(["enter", "numpadenter"]);\n',
+    suites: [FOCUS_SUITE],
+  },
+  // Sans ref, l'élément qui a le focus : relevé par l'ordinateur, gardé par le serveur (#815).
+  {
+    name: "l'ordinateur ne dit plus quel élément a le focus : Entrée sans ref sur « Envoyer » passe sans carte",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: '  if (descriptor.flags.has("active")) element.focused = true;\n',
+    to: "",
+    suites: [SNAPSHOT_SUITE],
+  },
+  {
+    name: "l'ordinateur dit de chaque élément qu'il a le focus",
+    group: "défaut",
+    file: SNAPSHOT_PARSER,
+    from: '  if (descriptor.flags.has("active")) element.focused = true;\n',
+    to: "  element.focused = true;\n",
+    suites: [SNAPSHOT_SUITE],
+  },
+  {
+    name: "le collègue IA lit l'élément qui a le focus",
+    group: "défaut",
+    file: GATEWAY,
+    from: "          ({ within: _within, focused: _focused, ...element }) => element,\n",
+    to: "          ({ within: _within, ...element }) => element,\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "le focus relevé suit l'élément dans la cible de la porte, de la carte et de la politique",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const { focused: _focused, ...element } = found;\n    return element;\n",
+    to: "    return found;\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "deux éléments marqués au focus : la touche se juge sur le dernier, qu'elle ne presserait peut-être pas",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if (found !== undefined) return undefined;\n",
+    to: "",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "l'élément marqué n'est plus cherché : aucune touche sans ref ne se juge sur l'élément qui a le focus",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    if (element.focused !== true) continue;\n",
+    to: "",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "une touche qui cite sa ref se juge sur l'élément qui a le focus : Entrée sur « Supprimer » montre la carte d'« Envoyer »",
+    group: "défaut",
+    file: GATEWAY,
+    from: '      !ref && toolName === "computer_key" && intent === "activate"\n',
+    to: '      toolName === "computer_key" && intent === "activate"\n',
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "l'élément qui a le focus se prend sans demander quelle exécution de l'ordinateur répond : celui d'une page qui n'existe plus juge la touche",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const { session } = cites ? await sessionOf(seat) : { session: undefined };\n",
+    to: "    const { session } = ref ? await sessionOf(seat) : { session: undefined };\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "la porte ne reçoit plus l'élément qui a le focus : Entrée sans ref sur « Envoyer » passe sans carte",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const gateCandidate = judgedOnFocus?.candidate ?? asCalled;\n",
+    to: "    const gateCandidate = asCalled;\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "un champ qui a le focus se juge aussi : Entrée sans ref, sur un instantané où « Message » avait le focus, est vérifiée et refusée après une frappe ailleurs",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      onFocus && pressedLikeAClick(onFocus.candidate)\n",
+    to: "      onFocus\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "la touche se juge sur l'élément même quand il ne change pas la décision : « Payer » sur une page déjà de paiement est vérifiée, et refusée après une frappe ailleurs",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      onFocusKinds?.kind !== undefined &&\n      (onFocusKinds.kind !== asCalledKinds?.kind ||\n        onFocusKinds.also !== asCalledKinds?.also ||\n        onFocusKinds.send !== asCalledKinds?.send)\n",
+    to: "      onFocusKinds?.kind !== undefined\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "la catégorie de l'élément qui a le focus ne compte plus : Entrée sans ref sur « Supprimer » passe comme une touche",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      (onFocusKinds.kind !== asCalledKinds?.kind ||\n        onFocusKinds.also",
+    to: "      (onFocusKinds.also",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "la seconde catégorie de l'élément qui a le focus ne compte plus : Entrée sans ref sur « Supprimer » d'une page de paiement se juge sans le bouton, et passe sous un réglage des suppressions",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        onFocusKinds.also !== asCalledKinds?.also ||\n",
+    to: "",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "la seconde catégorie ne se lit plus dans ce que la porte décide d'une action",
+    group: "défaut",
+    file: POLICY,
+    from: "    also: secondKind(candidate, kind),\n",
+    to: "    also: undefined,\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "l'ordinateur ne reçoit plus l'élément jugé : la touche presse ce qui a le focus quand elle arrive, peut-être un autre élément",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      result = await run(address, judgedOnFocus?.citation);\n",
+    to: "      result = await run(address);\n",
+    suites: [FOCUS_SUITE],
+  },
+  {
+    name: "l'ordinateur reçoit l'élément jugé sans son instantané",
+    group: "défaut",
+    file: GATEWAY,
+    from: "              ? { ...input, focused: focus.ref, snapshotId: focus.snapshotId }\n",
+    to: "              ? { ...input, focused: focus.ref }\n",
+    suites: [FOCUS_SUITE],
+  },
+  // L'ordinateur, qui ne presse la touche que si l'élément jugé a toujours le focus (#815).
+  {
+    name: "l'élément jugé se vérifie aussi quand la touche cite une ref",
+    group: "défaut",
+    file: FOCUSED_KEY,
+    from: '  if (typeof body.ref === "string" && body.ref) return undefined;\n',
+    to: "",
+    suites: [FOCUSED_KEY_SUITE],
+  },
+  {
+    name: "l'élément actif d'un document qui n'a pas le focus passe pour l'avoir : la touche irait ailleurs",
+    group: "défaut",
+    file: FOCUSED_KEY,
+    from: "    node.ownerDocument.activeElement === node && node.ownerDocument.hasFocus()\n",
+    to: "    node.ownerDocument.activeElement === node\n",
+    suites: [FOCUSED_KEY_SUITE],
+  },
+  {
+    name: "tout élément d'un document qui a le focus passe pour l'avoir : la touche presserait un autre élément que celui de la carte",
+    group: "défaut",
+    file: FOCUSED_KEY,
+    from: "    node.ownerDocument.activeElement === node && node.ownerDocument.hasFocus()\n",
+    to: "    node.ownerDocument.hasFocus()\n",
+    suites: [FOCUSED_KEY_SUITE],
   },
 ];
 

@@ -112,6 +112,22 @@ const enter = (
   },
 });
 
+/**
+ * Enter or Space on a button, a link or a menu item, as `computer/gateway.ts` puts it to the gate:
+ * the element its ref names, or the one the snapshot says has focus (Escouade, #815).
+ */
+const press = (
+  pageUrl: string,
+  role: string,
+  name: string,
+  key: string,
+  within?: string,
+): Omit<ApprovalCandidate, "actorId"> => ({
+  ...click(pageUrl, role, name, within),
+  toolRef: "computer_key",
+  args: { key },
+});
+
 /** Runs the gate in a conversation of its own: undefined if it ran, the waiting request if it asked. */
 async function gate(
   actorId: string,
@@ -179,6 +195,9 @@ const CONSEQUENTIAL = {
         "Envoyer 20\u00a0€",
       ),
       click("https://impots.example/espace/avis", "button", "Payer"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
+      press("https://impots.example/espace/avis", "button", "Payer", "Enter"),
+      press("https://venmo.com/pay", "button", "Send $20", "Space"),
     ],
   },
   buying: {
@@ -197,6 +216,14 @@ const CONSEQUENTIAL = {
         "Passer la commande",
       ),
       click("https://boutique.example/produit/42", "button", "Commander"),
+      // Escouade (#815) : Entrée sur le bouton qui a le focus.
+      press(
+        "https://www.amazon.com/gp/buy/spc/handlers/display.html",
+        "button",
+        "Place your order",
+        "Enter",
+      ),
+      press("https://boutique.example/produit/42", "button", "Commander", " "),
       tool("composio-shopify", "SHOPIFY_CREATE_ORDER", {
         line_items: [{ variant_id: 1, quantity: 1 }],
       }),
@@ -238,6 +265,20 @@ const CONSEQUENTIAL = {
         "https://messagerie.example/corbeille",
         "button",
         "Vider la corbeille",
+      ),
+      // Escouade (#815) : Entrée ou Espace sur le bouton ou l'entrée de menu qui a le focus.
+      press("https://messagerie.example/boite", "button", "Supprimer", "Enter"),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox",
+        "button",
+        "Delete",
+        "Space",
+      ),
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "menuitem",
+        "Move to trash",
+        "Enter",
       ),
     ],
   },
@@ -298,6 +339,33 @@ const CONSEQUENTIAL = {
       ),
       enter("https://app.slack.com/client/T1/C1", "Message #search-team"),
       click("https://messagerie.example/envoi", "button", "Valider et envoyer"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton ou l'entrée de menu qui a le focus, envoi
+      // programmé et choix de l'heure compris.
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "button",
+        "Envoyer \u202a(⌘Entrée)\u202c",
+        "Enter",
+      ),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "button",
+        "Send ‪(⌘Enter)‬",
+        "Space",
+      ),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Programmer l\u2019envoi",
+        "Enter",
+      ),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Tomorrow morning Dec 10, 8:00 AM",
+        "Space",
+        "Schedule send",
+      ),
       tool("composio-gmail", "GMAIL_SEND_EMAIL", {
         recipient_email: "sam@example.com",
         subject: "Friday",
@@ -341,6 +409,19 @@ const CONSEQUENTIAL = {
       }),
       click("https://drive.google.com/drive/my-drive", "button", "Share"),
       click("https://drive.google.com/drive/my-drive", "button", "Partager"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "button",
+        "Partager",
+        "Enter",
+      ),
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "button",
+        "Share",
+        "Space",
+      ),
     ],
   },
   publishing: {
@@ -349,6 +430,9 @@ const CONSEQUENTIAL = {
       click("https://x.com/compose/post", "button", "Post"),
       click("https://medium.com/new-story", "button", "Publish"),
       click("https://www.linkedin.com/feed/", "button", "Publier"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
+      press("https://www.linkedin.com/feed/", "button", "Publier", "Enter"),
+      press("https://x.com/compose/post", "button", "Post", "Space"),
       tool("composio-linkedin", "LINKEDIN_CREATE_LINKED_IN_POST", {
         commentary: "Hello",
       }),
@@ -474,6 +558,32 @@ const ORDINARY = {
     "https://agenda.example/evenement/7",
     "button",
     "Invité",
+  ),
+  // Escouade (#815) : une touche qui n'active pas l'élément qui a le focus, ou qui active un élément
+  // ordinaire, ou un élément qu'Entrée n'active pas comme un clic.
+  "tabbing past the Send button": press(
+    "https://mail.google.com/mail/u/0/#inbox?compose=new",
+    "button",
+    "Envoyer",
+    "Tab",
+  ),
+  "pressing Enter on who was invited": press(
+    "https://agenda.example/evenement/7",
+    "button",
+    "Invité",
+    "Enter",
+  ),
+  "pressing Enter on the French Sent folder": press(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "link",
+    "Messages envoyés",
+    "Enter",
+  ),
+  "pressing Space on a tab named Delete": press(
+    "https://messagerie.example/reglages",
+    "tab",
+    "Supprimer",
+    "Space",
   ),
 } as const;
 

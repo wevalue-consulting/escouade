@@ -799,6 +799,15 @@ l'on vide, comme **Éléments supprimés**, **Corbeille**, **Commandes**, **Effa
 recherche**, reste un clic ordinaire. Comme en anglais, un onglet **Paiements reçus** demande, et **Mot de passe oublié ?** vous
 revient (#798).
 
+Appuyer sur **Entrée** ou sur **Espace** quand l'un de ces boutons, liens ou entrées de menu a le
+focus revient à cliquer dessus : vous voyez la même carte qu'après un clic (#815).
+**Ctrl+Entrée** et **Cmd+Entrée**, elles, envoient le message en cours, comme avant. Quand le
+collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel avait le focus
+la dernière fois qu'il a lu la page, et la carte le nomme ; si le focus a bougé depuis, la touche
+n'est pas faite, et le collègue IA relit la page avant de recommencer. Quand Escouade ne sait pas
+quel élément a le focus, avec un ordinateur d'une version antérieure par exemple, la touche est
+jugée comme avant.
+
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
 n'offre que **Autoriser une fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne

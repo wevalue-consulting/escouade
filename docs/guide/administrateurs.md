@@ -1123,6 +1123,16 @@ catégorie que vous avez réglée garde votre réglage, et vous la rouvrez par *
 choisissent**. Chaque changement est inscrit au registre (`approval.settings_changed`). Changer
 un mot de passe sur un site reste toujours confié à l'agent, quel que soit le réglage.
 
+Sur un site, une catégorie se reconnaît au bouton que le collègue IA presse, d'un clic ou d'une
+touche : **Entrée** ou **Espace** sur un bouton, un lien ou une entrée de menu comptent comme un
+clic sur lui, et ouvrent la même carte (#815). **Ctrl+Entrée** et **Cmd+Entrée** restent un
+envoi : sur un bouton, c'est le raccourci d'envoi de la page qui part. Une touche qui ne dit pas
+sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
+instantané de la page, et l'ordinateur refuse la touche si le focus a bougé depuis. Quand Escouade ne sait pas quel élément a
+le focus (un ordinateur d'une version antérieure, par exemple), la touche est jugée comme avant :
+**Ctrl+Entrée** demande comme un envoi, **Entrée** seule non. Le détail est dans
+`docs/approvals.md` (« Ce qui demande »).
+
 Une action peut être de deux catégories : un courriel qui parle de remboursement est un paiement
 et un envoi, un fichier supprimé dont la note dit « paiement » est un paiement et une suppression.
 Elle suit le plus strict de vos deux réglages : **Les membres le font eux-mêmes** sur les envois

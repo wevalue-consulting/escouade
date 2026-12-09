@@ -34,7 +34,11 @@ import type {
 import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { recognizedSend } from "../approvals/policy";
+import {
+  judgedKinds,
+  pressedLikeAClick,
+  recognizedSend,
+} from "../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
   type ApprovalGate,
@@ -612,11 +616,12 @@ export function createComputerGateway(
     // Element names and values are whatever the page says they are, so they are marked too.
     // Escouade (#801) : le dialogue ou le menu d'un élément (`within`) reste avec l'instantané gardé,
     // pour la porte des validations ; ce que le collègue IA lit de la page ne change pas.
+    // Escouade (#815) : de même, l'élément qui a le focus (`focused`).
     return withPageNotice(
       {
         ...result,
         elements: result.elements.map(
-          ({ within: _within, ...element }) => element,
+          ({ within: _within, focused: _focused, ...element }) => element,
         ),
       },
       SNAPSHOT_FIELDS,
@@ -684,7 +689,15 @@ export function createComputerGateway(
     if (session && stored.session && stored.session !== session) {
       return undefined;
     }
-    return stored.elements.get(ref);
+    const found = stored.elements.get(ref);
+    if (!found) return undefined;
+    /*
+     * Escouade (#815) : le focus relevé par l'ordinateur ne sert qu'à trouver l'élément d'une touche
+     * sans ref (`focusedIn`). Il ne suit pas l'élément dans la cible de la porte, de la carte et de la
+     * politique, qui le voient comme avant.
+     */
+    const { focused: _focused, ...element } = found;
+    return element;
   }
 
   /**
@@ -738,13 +751,30 @@ export function createComputerGateway(
       /** The person's Stop, on its way to the browser. See the acting methods below. */
       signal?: AbortSignal;
     },
-    run: (address?: string) => Promise<T>,
+    /*
+     * Escouade (#815) : `focus`, l'élément sur lequel une touche sans ref a été jugée, celui que
+     * l'instantané gardé dit avoir le focus. Seule la touche le passe à l'ordinateur, qui vérifie
+     * qu'il l'a toujours avant de la presser (`key`, plus bas).
+     */
+    run: (address?: string, focus?: FocusCitation) => Promise<T>,
     validation?: "déjà vérifiée par le connecteur",
   ): Promise<T> {
     const { ref, filePath, snapshotId } = subject;
     // Loaded from the store, not this process's memory: the snapshot these refs belong to was very
     // likely taken by another replica, and resolving against a local map would find nothing there.
     const stored = await snapshots.load(seatText(seat));
+    const intent = intentOf(toolName, subject.key);
+    /*
+     * Escouade (#815) : une touche Entrée ou Espace sans ref presse l'élément qui a le focus. Le seul
+     * que le dernier instantané gardé dit l'avoir (`focused`, relevé par l'ordinateur), quand il y en
+     * a un : la touche cite alors cet élément comme une ref, et se juge plus bas sur lui. Un
+     * ordinateur d'avant #815 ne le relève pas, et la touche reste jugée sans élément, comme avant.
+     */
+    const focusedRef =
+      !ref && toolName === "computer_key" && intent === "activate"
+        ? focusedIn(stored)
+        : undefined;
+    const cites = ref ?? focusedRef;
     /*
      * LOCATE FIRST, THEN ASK WHICH RUN THAT WAS. The order is the check.
      *
@@ -761,17 +791,21 @@ export function createComputerGateway(
      * else needs the run, and a scroll or a file read should not have to reach the supervisor before
      * the policy has even seen it. The address that comes back is the one the attempt then uses, so
      * on the supervisor this costs no extra call for the actions that do need it.
+     *
+     * Escouade (#815) : une touche sans ref qui presse l'élément que l'instantané dit avoir le focus
+     * le cite aussi : il n'est pris que de l'instantané de cette exécution de l'ordinateur.
      */
-    const located = ref ? await locateForAction(seat) : undefined;
+    const located = cites ? await locateForAction(seat) : undefined;
     const address = located?.address;
-    const { session } = ref ? await sessionOf(seat) : { session: undefined };
+    const { session } = cites ? await sessionOf(seat) : { session: undefined };
     const element = resolve(stored, ref, snapshotId, session);
+    const focused = focusedRef
+      ? resolve(stored, focusedRef, stored?.snapshotId, session)
+      : undefined;
     // For a navigation the relevant page is the one being opened, not the one already loaded. Using
     // the stored URL would mean `page.host == "..."` could never match the destination, which is the
     // only thing a rule about navigation would ever want to say.
     const pageUrl = subject.targetUrl ?? stored?.url ?? "";
-
-    const intent = intentOf(toolName, subject.key);
 
     /*
      * Every field is bound, present or not.
@@ -907,7 +941,7 @@ export function createComputerGateway(
      * et `submit` compris (#721).
      */
     const continuation = currentApprovalContext();
-    const gateCandidate = {
+    const asCalled = {
       actorId: actor.id,
       botId: seat.botId,
       toolRef: toolName,
@@ -924,6 +958,49 @@ export function createComputerGateway(
         ...(filePath ? { filePath } : {}),
       },
     };
+    /*
+     * Escouade (#815) : une touche Entrée ou Espace sans ref, sur un bouton, un lien ou une entrée de
+     * menu qui a le focus, se juge comme un clic sur cet élément (`pressedLikeAClick`,
+     * approvals/policy.ts) : même catégorie, même carte, qui le nomme dans sa cible, et les refus d'un
+     * envoi reconnu ci-dessous (secret masqué, carte incomplète). Seulement quand l'élément change ce
+     * que la porte en décide (`judgedKinds`) : sa catégorie, sa seconde catégorie (#808, « Supprimer »
+     * sur une page de paiement est un paiement et une suppression) ou l'envoi reconnu. L'ordinateur
+     * refuse alors la touche si l'élément n'a plus le focus quand elle arrive, et la presse sur lui
+     * (`focus`, passé à `run`) : la carte ne nomme jamais un autre élément que celui que la touche
+     * presse. Sinon rien ne change : la touche se juge sans élément, comme avant (Entrée sur « Gras »,
+     * ou sur « Payer » d'une page déjà de paiement par son adresse), et part sans cette vérification,
+     * qui refuserait sinon une touche après une frappe dans un autre champ. Ctrl+Entrée et Cmd+Entrée
+     * ne cliquent pas un bouton (`pressedLikeAClick`) : elles restent un envoi, comme avant. Le
+     * registre et la politique de l'ordinateur la voient comme avant, sans élément.
+     */
+    const onFocus =
+      focused && stored
+        ? {
+            candidate: {
+              ...asCalled,
+              target: {
+                ...asCalled.target,
+                element: focused,
+                snapshotId: stored.snapshotId,
+              },
+            },
+            citation: { ref: focused.ref, snapshotId: stored.snapshotId },
+          }
+        : undefined;
+    const onFocusKinds =
+      onFocus && pressedLikeAClick(onFocus.candidate)
+        ? judgedKinds(onFocus.candidate)
+        : undefined;
+    const asCalledKinds = onFocusKinds && judgedKinds(asCalled);
+    const judgedOnFocus =
+      onFocus &&
+      onFocusKinds?.kind !== undefined &&
+      (onFocusKinds.kind !== asCalledKinds?.kind ||
+        onFocusKinds.also !== asCalledKinds?.also ||
+        onFocusKinds.send !== asCalledKinds?.send)
+        ? onFocus
+        : undefined;
+    const gateCandidate = judgedOnFocus?.candidate ?? asCalled;
     /*
      * Escouade (#482, suite de #232, point 2, tranché le 7 décembre 2026) : un envoi que la porte
      * reconnaît (une frappe suivie d'Entrée dans une zone de message) ne s'ouvre jamais sur une carte
@@ -1058,7 +1135,7 @@ export function createComputerGateway(
     await write(auditStore, { ...subjectOf, attempt });
     let result: T;
     try {
-      result = await run(address);
+      result = await run(address, judgedOnFocus?.citation);
       await approval?.complete(result);
     } catch (error) {
       if (error instanceof HeadlessToolSuspension) throw error;
@@ -1651,8 +1728,22 @@ export function createComputerGateway(
           key: input.key,
           ...(signal ? { signal } : {}),
         },
-        (address) =>
-          post<ActionResult>(seat, "/key", input, signal, undefined, address),
+        /*
+         * Escouade (#815) : une touche sans ref jugée sur l'élément qui avait le focus porte cet
+         * élément et son instantané. L'ordinateur la refuse comme périmée s'il n'a plus le focus, au
+         * lieu de presser un autre élément que celui que la carte a montré.
+         */
+        (address, focus) =>
+          post<ActionResult>(
+            seat,
+            "/key",
+            focus
+              ? { ...input, focused: focus.ref, snapshotId: focus.snapshotId }
+              : input,
+            signal,
+            undefined,
+            address,
+          ),
       );
     },
 
@@ -1884,6 +1975,30 @@ function mainKey(key: string): string {
     } else building += char;
   }
   return building || last;
+}
+
+/**
+ * Escouade (#815) : l'élément sur lequel une touche sans ref a été jugée, et l'instantané d'où il
+ * vient. L'ordinateur reçoit les deux avec la touche (`focused`, `snapshotId`).
+ */
+type FocusCitation = { ref: string; snapshotId: number };
+
+/**
+ * Escouade (#815) : la ref du seul élément que l'instantané gardé dit avoir le focus (`focused`,
+ * relevé par l'ordinateur à partir de la marque `[active]` de Playwright), ou rien. Un ordinateur
+ * d'avant #815 ne le relève pas, un instantané où le focus est hors des éléments listés (la page
+ * elle-même, un texte) n'en marque aucun, et deux éléments marqués ne disent pas lequel la touche
+ * presserait.
+ */
+function focusedIn(stored: StoredSnapshot | undefined): string | undefined {
+  if (!stored) return undefined;
+  let found: string | undefined;
+  for (const [ref, element] of stored.elements) {
+    if (element.focused !== true) continue;
+    if (found !== undefined) return undefined;
+    found = ref;
+  }
+  return found;
 }
 
 /**

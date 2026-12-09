@@ -958,11 +958,36 @@ function secondKind(
 }
 
 /**
+ * Escouade (#815, revue de la PR 824) : ce que la porte lit d'une action pour la décider : sa
+ * catégorie, sa seconde catégorie ({@link secondKind}, #808 : le réglage le plus strict des deux, et
+ * une autorisation seulement si elle atteint les deux) et l'envoi reconnu ({@link recognizedSend} :
+ * ses refus et sa carte entière). La passerelle de l'ordinateur compare ainsi une touche sans ref
+ * jugée sur l'élément qui a le focus et la même touche sans élément (`govern`, computer/gateway.ts).
+ */
+export function judgedKinds(candidate: ApprovalCandidate): {
+  kind: ActionKind | undefined;
+  also: ActionKind | undefined;
+  send: ActionKind | undefined;
+} {
+  const kind = safetyRequirement(candidate)?.id;
+  return {
+    kind,
+    also: secondKind(candidate, kind),
+    send: recognizedSend(candidate),
+  };
+}
+
+/**
  * Whether a keypress in the browser sends what is on the page: Cmd+Enter or Ctrl+Enter, which sends
  * in most mail and chat apps, or Enter in a box for writing a message, a reply or a comment. A
  * `computer_type` with `submit` presses Enter once the text is in, so it counts as Enter. Shift+Enter
  * starts a new line there and is not a send. Ctrl+Enter also inserts a page break in some editors;
  * asking about that costs one click.
+ *
+ * Escouade (#815) : Entrée ou Espace sur un bouton, un lien ou une entrée de menu se lisent d'abord
+ * comme un clic sur ce contrôle ({@link pressedLikeAClick}, par son libellé). Ce qui suit s'y lit
+ * encore, comme avant, pour ne rien laisser passer de ce qui demandait : Entrée sur un bouton nommé
+ * « Message » demande comme dans le champ du même nom, une carte de plus qu'un clic.
  */
 function pressesSend(candidate: ApprovalCandidate): boolean {
   if (
@@ -1037,9 +1062,11 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
  * heure d'une liste déroulante (une `option`), que confirme ensuite un bouton « Programmer
  * l'envoi » ; ni « Annuler » ou « Modifier l'heure », même suivis d'une heure. Le même choix dans un
  * autre menu (« Snooze until… », « Me le rappeler ») reste un clic ordinaire.
+ *
+ * Escouade (#815) : Entrée ou Espace sur cette heure la choisissent de même ({@link pressedLikeAClick}).
  */
 function choosesSendTime(candidate: ApprovalCandidate): boolean {
-  if (candidate.toolRef !== "computer_click") return false;
+  if (!pressedLikeAClick(candidate)) return false;
   const element = (
     candidate.target as
       | { element?: { role?: unknown; name?: unknown; within?: unknown } }
@@ -1077,9 +1104,11 @@ const CHANGES_THE_TIME =
  * « Invité » se lirait « invite », le bouton anglais d'un partage (« Invite ») : il se lit donc sur le
  * libellé tel que la page le donne, en minuscules, l'accent recomposé (NFC) et sans caractères
  * invisibles. « Invited », son équivalent anglais, n'est pas un partage non plus.
+ *
+ * Escouade (#815) : sur un clic, ou une touche qui presse l'élément comme un clic ({@link pressedLikeAClick}).
  */
 function saysInvited(candidate: ApprovalCandidate): boolean {
-  if (candidate.toolRef !== "computer_click") return false;
+  if (!pressedLikeAClick(candidate)) return false;
   const name = (
     candidate.target as { element?: { name?: unknown } } | undefined
   )?.element?.name;
@@ -1121,15 +1150,77 @@ function asLabel(text: string): string {
 const OWN_TOOLS = /^memory\/|^bot\/[^/]*(settings|preferences)/i;
 
 /**
+ * Escouade (#815) : les rôles qu'Entrée ou Espace activent comme un clic quand ils ont le focus : un
+ * bouton, un lien, une entrée de menu (cochable ou à choix unique comprises). Pas un champ, où Entrée
+ * envoie selon son nom ({@link pressesSend}), ni une case, un onglet ou une option.
+ */
+const PRESSED_LIKE_A_CLICK = new Set([
+  "button",
+  "link",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+]);
+
+/**
+ * Escouade (#815, revue de la PR 824) : Entrée, en minuscules (« Enter », « NumpadEnter », `\n` et
+ * `\r`, que Playwright lit comme Entrée). Elle active un bouton, un lien ou une entrée de menu seule
+ * ou avec Maj, et seulement ainsi (vérifié dans Chromium) : Ctrl+Entrée et Cmd+Entrée sur un bouton ne
+ * le cliquent pas, c'est le raccourci d'envoi de la page qui part, et elles restent jugées comme un
+ * envoi ({@link pressesSend}) ; Alt+Entrée n'active pas un bouton. Avec `SPACE_KEYS`, les touches
+ * d'`ACTIVATING_KEYS` de computer/gateway.ts, qui en fait l'intention `activate` des règles de
+ * l'ordinateur.
+ */
+const ENTER_KEYS = new Set(["enter", "numpadenter", "\n", "\r"]);
+
+/**
+ * Escouade (#815, revue de la PR 824) : Espace, en minuscules (« Space », ou le caractère lui-même).
+ * Chromium active un bouton sur Espace quelle que soit la touche tenue, Ctrl, Cmd ou Alt compris :
+ * elle se juge comme un clic avec ou sans elle. Aucun raccourci d'envoi ne se lit sur Espace.
+ */
+const SPACE_KEYS = new Set(["space", " "]);
+
+/**
+ * Escouade (#815) : une action jugée comme un clic sur son élément. Un clic, ou une touche Entrée
+ * seule ou avec Maj ({@link ENTER_KEYS}) ou Espace ({@link SPACE_KEYS}) sur un bouton, un lien ou une
+ * entrée de menu ({@link PRESSED_LIKE_A_CLICK}) : la page l'active comme un clic, et la porte lui donne la même carte
+ * (libellé du bouton, envoi programmé, « Invité »). L'élément est celui de la cible : celui de la ref
+ * que la touche cite, ou, pour une touche sans ref, celui que le dernier instantané dit avoir le
+ * focus, quand la passerelle de l'ordinateur le juge ainsi (`govern`, computer/gateway.ts). Sans
+ * élément, une touche reste jugée par {@link pressesSend}, comme avant.
+ */
+export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
+  if (candidate.toolRef === "computer_click") return true;
+  if (candidate.toolRef !== "computer_key") return false;
+  const key = (candidate.args as { key?: unknown } | null | undefined)?.key;
+  const role = (
+    candidate.target as { element?: { role?: unknown } } | undefined
+  )?.element?.role;
+  if (typeof key !== "string" || typeof role !== "string") return false;
+  if (!PRESSED_LIKE_A_CLICK.has(role)) return false;
+  // La touche principale et celles tenues : « Shift+Enter » est Entrée tenue avec Maj, « Shift++ » le
+  // signe plus.
+  const parts = key.split(/\+(?=.)/);
+  const main = (parts.at(-1) ?? "").toLowerCase();
+  const onlyShift = parts
+    .slice(0, -1)
+    .every((held) => held.toLowerCase() === "shift");
+  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);
+}
+
+/**
  * What the action is called, apart from what it carries: a connector tool's own name, split into
  * lower-case words ("GOOGLEDRIVE_DELETE_FILE" is "googledrive delete file"), or the label of the
  * control a browser click presses ("Place your order"). Undefined for every other computer action,
  * which presses nothing with a name.
+ *
+ * Escouade (#815) : une touche Entrée ou Espace sur un bouton, un lien ou une entrée de menu presse
+ * ce contrôle comme un clic ({@link pressedLikeAClick}) : elle a son libellé.
  */
 function actionName(
   candidate: ApprovalCandidate,
 ): { kind: "tool" | "click"; name: string } | undefined {
-  if (candidate.toolRef === "computer_click") {
+  if (pressedLikeAClick(candidate)) {
     const target = candidate.target as
       | { element?: { name?: unknown } }
       | undefined;

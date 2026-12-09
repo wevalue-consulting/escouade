@@ -36,6 +36,7 @@ import {
 import { keyForOpenList } from "./dropdown-list";
 import { handleEgressPolicyRequest, startEgressFilter } from "./egress";
 import { enterText, FieldValueError } from "./enter-text";
+import { FOCUS_MOVED, focusedRefOf, holdsFocus } from "./focused-key";
 import { identity } from "./identity";
 import { createInputQueue, type InputQueue } from "./input-queue";
 import {
@@ -2117,6 +2118,8 @@ type ActionBody = {
   key?: unknown;
   deltaY?: unknown;
   submit?: unknown;
+  /** Escouade (#815) : pour une touche sans ref, l'élément sur lequel le serveur l'a jugée. */
+  focused?: unknown;
 };
 
 const ACTIONS = new Set(["/click", "/type", "/key", "/scroll"]);
@@ -2287,7 +2290,22 @@ async function performAction(
         acting,
       );
     } else {
-      await target.keyboard.press(await keyForOpenList(target, body.key));
+      // Escouade (#815) : jugée par le serveur sur l'élément qui avait le focus, la touche n'est
+      // pressée que s'il l'a toujours ; sinon elle presserait un autre élément que celui de sa carte.
+      // Elle est pressée sur lui (revue de la PR 824) : Playwright le remet au focus juste avant,
+      // et un focus déplacé entre la vérification et l'appui ne l'envoie pas ailleurs.
+      const focused = focusedRefOf(body);
+      if (focused) {
+        const element = await resolveRef(session, target, focused, expected);
+        if (!(await element.evaluate(holdsFocus)))
+          throw new StaleSnapshotError(FOCUS_MOVED);
+        await element.press(
+          await keyForOpenList(target, body.key, element),
+          acting,
+        );
+      } else {
+        await target.keyboard.press(await keyForOpenList(target, body.key));
+      }
     }
     return { action: "key", key: body.key, ref, url: target.url() };
   }
