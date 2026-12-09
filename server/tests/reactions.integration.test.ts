@@ -187,9 +187,11 @@ describe("une réaction posée", () => {
     ).toEqual(["m1:done", "m2:thanks"]);
   });
 
-  test("la personne est prévenue, elle seule, sur la conversation", async () => {
+  test("la personne est prévenue, elle seule, sur la conversation : un autre membre n'est pas nommé", async () => {
     const owner = await person();
-    const { channelId, threads, agentId } = await conversation([owner]);
+    // Un autre membre de la même conversation, avec son propre fil : il ne reçoit rien.
+    const other = await person();
+    const { channelId, threads, agentId } = await conversation([owner, other]);
     const recues = await annonces(async () => {
       await reactions()
         .pourLesRuns(owner, agentId, { surLeLanceur: true })

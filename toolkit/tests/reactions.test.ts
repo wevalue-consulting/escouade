@@ -435,71 +435,108 @@ describe("aucune carte", () => {
 });
 
 describe("à côté d'une action qui demande une validation", () => {
-  for (const ordre of ["avant", "après"] as const)
-    test(`appelée ${ordre} l'action dans le même pas, la réaction ne décide pas la carte : l'action attend la personne, et l'exécution s'arrête sur la carte`, async () => {
-      const appels: Appel[] = [];
-      const { reactions, posees } = serveur();
-      let porte = 0;
-      const reaction = {
-        nom: REACT_TO_MESSAGE_TOOL,
-        input: { reaction: "ok" },
-      };
-      const envoi = { nom: "send" };
-      const agent = new BuiltInAgentWithSaneHistory(
-        configuration(
-          [
-            chercher(1),
-            appelsOutils(
-              2,
-              ordre === "avant" ? [reaction, envoi] : [envoi, reaction],
-            ),
-            repondre("Envoyé."),
-          ],
-          appels,
-          true,
-          async () => {
-            porte += 1;
-            throw new HeadlessToolSuspension("En attente de la personne.", {
-              kind: "approval",
-              requestId: "carte",
-            } as never);
-          },
-        ),
-        {
-          observe: (run) => run,
-          remise: file({ 2: [{ id: "m-ok", text: "Oui, envoie-le." }] }),
-          reactions,
+  /**
+   * Les deux appels d'un pas, la réaction et une action à valider, dans cet ordre. `attente` : ce que
+   * la porte de l'action attend avant d'ouvrir sa carte. La vraie passe par la base d'abord
+   * (`server/src/approvals/service.ts`), et les appels d'un même pas partent ensemble.
+   */
+  async function aCoteDeLaCarte(
+    ordre: "avant" | "après",
+    attente?: () => Promise<void>,
+  ) {
+    const appels: Appel[] = [];
+    const { reactions, posees } = serveur();
+    let porte = 0;
+    const reaction = {
+      nom: REACT_TO_MESSAGE_TOOL,
+      input: { reaction: "ok" },
+    };
+    const envoi = { nom: "send" };
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration(
+        [
+          chercher(1),
+          appelsOutils(
+            2,
+            ordre === "avant" ? [reaction, envoi] : [envoi, reaction],
+          ),
+          repondre("Envoyé."),
+        ],
+        appels,
+        true,
+        async () => {
+          porte += 1;
+          await attente?.();
+          throw new HeadlessToolSuspension("En attente de la personne.", {
+            kind: "approval",
+            requestId: "carte",
+          } as never);
         },
+      ),
+      {
+        observe: (run) => run,
+        remise: file({ 2: [{ id: "m-ok", text: "Oui, envoie-le." }] }),
+        reactions,
+      },
+    );
+    const { messages, events, erreur } = await lancer(agent);
+    const reponse = (id: string) =>
+      messages.some(
+        (message) => message.role === "tool" && message.toolCallId === id,
       );
-      const { messages, events, erreur } = await lancer(agent);
-      expect(erreur).toBeUndefined();
-      // L'envoi est passé par la porte, qui a ouvert la carte au lieu d'envoyer.
-      expect(porte).toBe(1);
-      expect(appels).toHaveLength(2);
-      const envoiId = `appel-2-${ordre === "avant" ? 1 : 0}`;
-      expect(
-        messages.some(
-          (message) =>
-            message.role === "tool" && message.toolCallId === envoiId,
-        ),
-      ).toBe(false);
-      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
-      // Avant l'action, la réaction est posée : la carte n'est pas encore ouverte. Après, elle ne
-      // l'est pas : une exécution arrêtée sur une carte ne pose plus de réaction.
-      expect(posees).toEqual(
+    return {
+      erreur,
+      porte,
+      appels,
+      events,
+      posees,
+      envoiRepondu: reponse(`appel-2-${ordre === "avant" ? 1 : 0}`),
+      reactionRepondue: reponse(`appel-2-${ordre === "avant" ? 0 : 1}`),
+    };
+  }
+
+  /**
+   * Ce qui tient quel que soit l'ordre et le temps que met la porte : l'action est passée une fois
+   * par la porte, qui a ouvert la carte au lieu d'envoyer, l'action n'a pas de résultat, aucun pas
+   * de plus n'est demandé au modèle, et l'exécution s'arrête sur la carte.
+   */
+  function laCarteDecide(issue: Awaited<ReturnType<typeof aCoteDeLaCarte>>) {
+    expect(issue.erreur).toBeUndefined();
+    expect(issue.porte).toBe(1);
+    expect(issue.envoiRepondu).toBe(false);
+    expect(issue.appels).toHaveLength(2);
+    expect(
+      issue.events.some(
+        (event) =>
+          String(event.type) === "CUSTOM" &&
+          (event as { name?: string }).name === "openbot.headless.waiting",
+      ),
+    ).toBe(true);
+    expect(String(issue.events.at(-1)?.type)).toBe("RUN_FINISHED");
+  }
+
+  for (const ordre of ["avant", "après"] as const)
+    test(`appelée ${ordre} l'action, la porte ouvrant sa carte sans attendre : la réaction ne décide pas la carte, et n'est posée que si la carte n'est pas encore ouverte`, async () => {
+      const issue = await aCoteDeLaCarte(ordre);
+      laCarteDecide(issue);
+      // La porte de ce test ouvre sa carte sans rien attendre. Avant l'action, la réaction est posée :
+      // la carte n'est pas encore ouverte. Après, elle ne l'est pas : un appel qui arrive une fois la
+      // carte ouverte ne pose rien (`executeNativeApprovalTool`).
+      expect(issue.posees).toEqual(
         ordre === "avant"
           ? [{ threadId: "conversation", messageId: "m-ok", reaction: "ok" }]
           : [],
       );
-      // Dans les deux ordres, l'exécution s'arrête sur la carte avant de rendre les résultats du pas :
-      // l'appel de la réaction reste sans réponse, posée ou non.
-      const reactionId = `appel-2-${ordre === "avant" ? 0 : 1}`;
-      expect(
-        messages.some(
-          (message) =>
-            message.role === "tool" && message.toolCallId === reactionId,
-        ),
-      ).toBe(false);
+      expect(issue.reactionRepondue).toBe(false);
+    });
+
+  for (const ordre of ["avant", "après"] as const)
+    test(`appelée ${ordre} l'action, la porte passant d'abord par la base : posée ou non, la réaction ne décide pas la carte`, async () => {
+      // Comme la vraie porte, qui lit et écrit en base avant d'ouvrir sa carte. La réaction peut alors
+      // être posée dans les deux ordres, et son résultat arriver : seul l'invariant est vérifié.
+      const issue = await aCoteDeLaCarte(ordre, () => Bun.sleep(5));
+      laCarteDecide(issue);
+      expect(issue.posees.length).toBeLessThanOrEqual(1);
     });
 });
 

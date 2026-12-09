@@ -270,8 +270,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
     tâche programmée, un relais ou un point de suivi, il ne réagit qu'à un message que vous lui
     envoyez pendant le tour.
   - Une réaction ne demande aucune validation : elle ne sort pas de la conversation. Elle ne valide
-    rien non plus : une action qui attend votre validation l'attend toujours. Une fois qu'une action
-    attend votre validation, il ne pose plus de réaction dans ce tour.
+    rien non plus : une action qui attend votre validation l'attend toujours. Une réaction peut
+    encore arriver dans la même étape que cette action ; ensuite, il n'en pose plus avant votre
+    décision.
   - Elle ne lui coûte pas d'étape s'il la pose en même temps que son action suivante, ce qui lui est
     demandé. Il ne réagit pas à sa dernière étape, où il n'a plus d'outils.
   - Seulement avec un collègue IA intégré seul : ni en conversation de groupe, ni pour un collègue

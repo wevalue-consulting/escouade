@@ -1144,17 +1144,18 @@ ligne.
       Sinon rien n'est posé. Un sous-agent et un spécialiste consulté n'ont pas l'outil.
     - **Pas de carte** : une réaction ne sort pas d'Escouade, et l'outil ne passe pas par la
       passerelle. Il suit la règle de tout outil d'un collègue IA intégré
-      (`executeNativeApprovalTool`) : une exécution déjà arrêtée sur une carte n'en pose plus. Une
-      réaction ne décide aucune validation. Dans un même pas qu'une action qui demande une
-      validation, l'ordre des appels compte :
-      - appelée avant l'action, la réaction est posée, puis l'action ouvre sa carte et attend la
-        personne ;
-      - appelée après, elle n'est pas posée : la carte est déjà ouverte.
-
-      Dans les deux cas, l'exécution s'arrête sur la carte, et l'appel de la réaction reste sans
-      réponse dans la conversation. Un appel resté sans réponse est dit « peut-être fait »
-      (`shared/unanswered-calls.ts`). Test : `toolkit/tests/reactions.test.ts`, « à côté d'une
-      action qui demande une validation ».
+      (`executeNativeApprovalTool`) : un appel qui commence une fois une carte ouverte ne pose
+      rien. Une réaction ne décide jamais une validation, et n'exécute jamais l'action qui
+      l'attend.
+      - **Dans un même pas qu'une action qui demande une validation**, les appels partent
+        ensemble. La porte de l'action passe par la base avant d'ouvrir sa carte. La réaction est
+        donc en général posée, quel que soit l'ordre des appels.
+      - **Son résultat** arrive dans la conversation, ou l'appel reste sans réponse si la carte
+        s'est ouverte avant. Un appel resté sans réponse est dit « peut-être fait »
+        (`shared/unanswered-calls.ts`).
+      - **Dans tous les cas**, l'action attend la personne et l'exécution s'arrête sur la carte.
+        Test : `toolkit/tests/reactions.test.ts`, « à côté d'une action qui demande une
+        validation », avec une porte qui ouvre sa carte sans attendre et une qui attend.
     - **Seule la personne à qui appartient le fil les lit**, par
       `GET /api/channels/:id/reactions` : un autre membre ne lit que celles de son propre fil, et
       une personne qui n'est pas membre reçoit la même réponse qu'une conversation introuvable.
