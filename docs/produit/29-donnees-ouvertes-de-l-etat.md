@@ -196,8 +196,9 @@ Une application intégrée en lecture seule, sur le modèle de SearXNG et de la 
 - **Ouverture.** Elle n'est offerte que si `donnees-ouvertes` figure dans `OPENBOT_PUBLIC_SOURCES`,
   la variable que la spec 25 propose aussi (spec 25, l. 272-282). L'issue 0 de cette spec la crée
   (§7) ; la spec 25 l'étend avec `legifrance`. Le même nom, `donnees-ouvertes`, ouvre l'entrée du §7
-  et l'application : un seul interrupteur pour les données ouvertes, quelle que soit la voie. `catalogueOffered` la nomme explicitement, pour ne pas tomber dans le
-  défaut ouvert de `catalogue.ts:1421`, et un test tient qu'elle est fermée sans la variable.
+  et l'application : un seul interrupteur pour les données ouvertes, quelle que soit la voie.
+  `catalogueOffered` la nomme explicitement, pour ne pas tomber dans le défaut ouvert de
+  `catalogue.ts:1421`, et un test tient qu'elle est fermée sans la variable.
 - **Hôtes.** Les adresses sont écrites dans le code : `www.data.gouv.fr` et
   `tabular-api.data.gouv.fr` pour la partie 1 ; les hôtes des API ouvertes pour la partie 2 (§5). Pas
   d'adresse fournie par le modèle, pas de redirection suivie vers un autre hôte, https seulement.
@@ -217,14 +218,15 @@ Une application intégrée en lecture seule, sur le modèle de SearXNG et de la 
 
 Quatre outils :
 
-- `search_datasets` : `query` (obligatoire), `organization`, `tag`, `format`, `geozone`,
-  `producers` (un filtre, pas un classement : `public-service`, les producteurs badgés « service
-  public », par défaut ; `local-authority`, les collectivités territoriales ; `all`, tout le
-  catalogue, qui reste lisible en entier). Une seule valeur par recherche : l'API de data.gouv.fr ne
-  prend qu'un badge à la fois (`organization_badge`), et une recherche ne fusionne jamais deux
-  réponses, ce qui fausserait les pages et le total. `sort` (pertinence, `last_update`, `reuses`), `page`. Rend au plus 10 jeux par page, chacun avec son
-  identifiant, son titre, son producteur, sa licence, sa dernière mise à jour, le nombre et les
-  formats de ses ressources, et son lien. Le total trouvé est dit.
+- `search_datasets` : `query` (obligatoire), `organization`, `tag`, `format`, `geozone`, `producers`
+  (un filtre, pas un classement : `public-service`, les producteurs badgés « service public », par
+  défaut ; `local-authority`, les collectivités territoriales ; `all`, tout le catalogue, qui reste
+  lisible en entier). Une seule valeur par recherche : l'API de data.gouv.fr ne prend qu'un badge à
+  la fois (`organization_badge`), et une recherche ne fusionne jamais deux réponses, ce qui
+  fausserait les pages et le total. `sort` (pertinence, `last_update`, `reuses`), `page`. Rend au
+  plus 10 jeux par page, chacun avec son identifiant, son titre, son producteur, sa licence, sa
+  dernière mise à jour, le nombre et les formats de ses ressources, et son lien. Le total trouvé est
+  dit.
 - `get_dataset` : `dataset` (identifiant ou slug). Rend la fiche : description coupée à 2 000
   caractères, producteur, licence, fréquence, couverture, dernière mise à jour, et chaque ressource
   avec son `rid`, son format, sa taille, sa dernière modification, et si elle s'interroge comme un
