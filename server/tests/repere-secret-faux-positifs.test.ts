@@ -19,6 +19,7 @@ import {
   hidesSecret,
   maskSecretsInText,
 } from "../src/approvals/types";
+import { masqueAvant483 as masqueDAvant } from "./fixtures/masque-avant-483";
 
 /** Des textes qui ont la forme d'un secret sans en porter un : la carte les montre tels quels. */
 const FAUX_POSITIFS = {
@@ -36,21 +37,44 @@ const FAUX_POSITIFS = {
     "cat > reglages.py <<'FIN'\npassword: str = None\nFIN",
     `python3 -c "import os; token = os.environ['TOKEN']"`,
     `python3 -c "import os; token = os.getenv('GITHUB_TOKEN')"`,
-    'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
+    // L'en-tête en dernier : après la variable, plus rien sur la ligne (revues de la PR 842).
+    'curl https://api.example.org/rapport -H "Authorization: Bearer $API_TOKEN"',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
-    'curl -H "Authorization: Bearer ${API_TOKEN}" https://api.example.org/rapport',
-    'grep -rn "password=" config/',
-    'grep -r "token:" .',
+    'curl https://api.example.org/rapport -H "Authorization: Bearer ${API_TOKEN}"',
+    // Le motif en dernier, de même.
+    'grep -rn config/ -e "password="',
+    'grep -r . -e "token:"',
     'cat > client.py <<\'FIN\'\nheaders = {"Authorization": f"Bearer {token}"}\nFIN',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
     "cat > client.js <<'FIN'\nconst headers = { Authorization: `Bearer ${this.token}` };\nFIN",
     'export API_TOKEN="$VAULT_TOKEN"',
-    // Une valeur de repli qui n'est qu'un nom ou du code, et une commande du shell après `||`
-    // (revue de la PR 842).
-    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || '';\nconst apiKey = config.apiKey ?? null;\nFIN",
-    "cat > client.py <<'FIN'\napi_key = os.getenv('API_KEY') or getpass.getpass()\nFIN",
-    'grep -rn "password=" config/ || echo "absent"',
-    'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport || echo "échec"',
+    // Les formes permises de la grammaire (revues de la PR 842) : une union de types, une variable
+    // vide si elle n'est pas définie, une liste YAML de variables.
+    "cat > reglages.py <<'FIN'\napi_key: str | None = None\nFIN",
+    "cat > client.ts <<'FIN'\nconst token: string | undefined = process.env.TOKEN;\nFIN",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
+    "export DB_PASSWORD=${DB_PASSWORD:-}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
+    "cat > compose.yaml <<'FIN'\n    environment:\n      - DB_PASSWORD=${DB_PASSWORD}\n      - POSTGRES_USER=app\nFIN",
+    "cat > Client.kt <<'FIN'\nval token: String = System.getenv(\"TOKEN\")\nFIN",
+    // Un booléen sous un nom de secret, dans un réglage.
+    "cat > reglages.yaml <<'FIN'\nverify_token: true\nrequire_password: false\nFIN",
+    // Une forme permise, puis une fin de ligne permise : `,`, `)`, `"]`, `'`, un retour chariot.
+    "cat > client.ts <<'FIN'\nconst client = new Client({\n  token: process.env.TOKEN,\n});\nFIN",
+    "cat > client.py <<'FIN'\nclient = OpenAI(api_key=os.environ[\"OPENAI_API_KEY\"])\nFIN",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
+    "cat > deploiement.yaml <<'FIN'\n    args: [\"--token=${DEPLOY_TOKEN}\"]\nFIN",
+    "ssh hote 'export API_TOKEN=$VAULT_TOKEN'",
+    "export API_TOKEN=$VAULT_TOKEN\r\n./deploy.sh\r\n",
+    // Les lignes d'avant et d'après ne comptent pas pour les guillemets ; un chemin, une condition
+    // ou un `else` seul à la ligne suivante ne continuent pas la valeur.
+    "cat > deploy.sh <<'FIN'\n# Le jeton vient du coffre, pas d'une valeur écrite\nexport API_TOKEN=$VAULT_TOKEN\n# L'outil lit API_TOKEN\n./deploy.sh\nFIN",
+    'cat > client.py <<\'FIN\'\napi_key = os.environ.get("API_KEY")\nif api_key is None:\n    raise SystemExit("API_KEY manque")\nFIN',
+    "cat > deploy.sh <<'FIN'\nif [ -n \"$CI\" ]; then\n  export API_TOKEN=$CI_TOKEN\nelse\n  export API_TOKEN=$LOCAL_TOKEN\nfi\nFIN",
+    // `bearer` dans une phrase : un mot de seize lettres, un nom avec un chiffre.
+    'git commit -m "fix bearer handling for internationalization"',
+    'git commit -m "fix bearer handling in oauth2client"',
+    'git commit -m "fix bearer handling in the task-runner"',
   ],
   adresses: [
     "https://graph.microsoft.com/v1.0/users?$top=100&$skiptoken=X%274453707402000100000017%27",
@@ -326,6 +350,19 @@ const RESTENT_REFUSES = {
     "https://lettre.example.org/desinscription?token=zz483",
     "cat > reglages.py <<'FIN'\npassword: Optional[str] = None\nFIN",
     "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || 'dev';\nFIN",
+    // Après une forme permise, tout autre signe sur la ligne fait retomber sur le masque d'avant
+    // (revues de la PR 842) : une adresse après l'en-tête, un dossier après le motif, une
+    // valeur de repli même vide, un commentaire.
+    'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
+    'grep -rn "password=" config/',
+    'grep -r "token:" .',
+    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN || '';\nconst apiKey = config.apiKey ?? null;\nFIN",
+    "cat > client.py <<'FIN'\napi_key = os.getenv('API_KEY') or getpass.getpass()\nFIN",
+    'grep -rn "password=" config/ || echo "absent"',
+    "cat > client.py <<'FIN'\napi_key = os.environ['API_KEY']  # depuis le coffre\nFIN",
+    // `bearer` dans une phrase suivi d'un mot avec une capitale, ou d'un jeton plus loin.
+    "echo Bearer Changeme",
+    "fix bearer handling for abcdef0123456789xyz",
   ],
   noms: [
     "page_token",
@@ -513,19 +550,6 @@ describe("ce qui reste refusé sans porter de secret : les contreparties (#483)"
   });
 });
 
-/** Le masque d'avant #483, tel que #818 l'a laissé : la référence sur ce que #483 ne touche pas. */
-function masqueDAvant(texte: string): string {
-  return texte
-    .replace(
-      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)(?!\[private value\](?:[\s;]|$))[^\s;]+/gi,
-      "$1[private value]",
-    )
-    .replace(
-      /Bearer\s+(?!\[private value\](?:\s|$))\S+/gi,
-      "Bearer [private value]",
-    );
-}
-
 /** Des textes tirés au hasard, toujours les mêmes, faits de morceaux donnés. */
 function tirages(morceaux: readonly string[], nombre: number): string[] {
   let graine = 483;
@@ -657,6 +681,23 @@ describe("le repérage se lit de même partout, et le masque reste idempotent (#
     }
   });
 
+  test("un mot dans une valeur masquée ne fait pas d'un autre bearer une phrase : idempotent", () => {
+    // Masquée au premier passage, `xyz` n'est plus un mot au second : le second `bearer` ne doit
+    // pas passer pour une phrase au premier, sans quoi le masque ne se relit pas de même.
+    for (const texte of [
+      "Bearer xyz bearer abc",
+      "token=abc bearer handling",
+      "Authorization: Bearer xyz, then bearer of",
+    ]) {
+      const une = maskSecretsInText(texte);
+      expect({ texte, deux: maskSecretsInText(une) }).toEqual({
+        texte,
+        deux: une,
+      });
+      expect(une).not.toContain("abc");
+    }
+  });
+
   test("hors de ce que #483 assouplit, le masque est celui d'avant", () => {
     // Pas de nom connu, de code, de port ni de `bearer` après un mot : rien ne doit changer.
     const morceaux = [
@@ -697,14 +738,43 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
     ["des pages de résultats", "$skiptoken=a&"],
     ["des ports d'adresse", "http://token:8200/"],
     ["des repères de page", "&pageToken=abc"],
-    ["des valeurs de repli", "token=$A || b "],
-    ["des lignes qui continuent", "token=$A\n || b"],
+    ["des variables", "token=$A\n"],
+    ["des déclarations typées", "token: str | None = None\n"],
+    ["des phrases", "fix bearer handling\n"],
+    ["des noms dans des commentaires", "# token=$A\n"],
+    ["des lignes de commentaire", "token=$A\n// note\n"],
+    ["des chaînes fermées", 'x = "token=$A"\n'],
     ["des repères de page suivante", "next_page_token=a&"],
   ])("%s mis bout à bout", (_genre, morceau) => {
     const texte = morceau.repeat(Math.ceil(200_000 / morceau.length));
     const debut = performance.now();
     expect(maskSecretsInText(texte)).toBe(texte);
     expect(hidesSecret({ texte })).toBe(false);
+    expect(performance.now() - debut).toBeLessThan(2_000);
+  });
+
+  // Un nom dans une ligne de commentaire a un reste permis : la ligne suivante se cherche après les
+  // commentaires qui suivent, et ces lignes sautées ne se relisent pas à chaque nom. Relues, c'est
+  // quadratique : sur un million de caractères, plusieurs dizaines de secondes.
+  test("des noms dans des commentaires, sur un million de caractères", () => {
+    const texte = "# token=$A\n".repeat(100_000);
+    const debut = performance.now();
+    expect(maskSecretsInText(texte)).toBe(texte);
+    expect(performance.now() - debut).toBeLessThan(2_000);
+  });
+
+  // Ce que le repérage lit sans le laisser passer : une suite de lettres finie par un chiffre après
+  // `bearer` dans une phrase (la forme d'un jeton ne se lit que depuis le début d'une suite), des
+  // lignes de commentaire après une variable, des phrases sur une seule ligne.
+  test.each([
+    ["une longue suite après bearer", "fix bearer handling ", "a", "1"],
+    ["des commentaires après une variable", "token=$A\n", "// note\n", "|| x"],
+    ["des phrases sur une ligne", "", "fix bearer handling ", ""],
+  ])("%s", (_genre, avant, morceau, apres) => {
+    const texte = `${avant}${morceau.repeat(Math.ceil(200_000 / morceau.length))}${apres}`;
+    const debut = performance.now();
+    expect(maskSecretsInText(texte)).not.toBe(texte);
+    expect(hidesSecret({ texte })).toBe(true);
     expect(performance.now() - debut).toBeLessThan(2_000);
   });
 });

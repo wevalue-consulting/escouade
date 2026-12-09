@@ -429,10 +429,9 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
     "cat > server.js <<'FIN'\nconst token = req.query.token;\nFIN",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: une commande telle que le collègue IA l'écrit, pas un gabarit.
     "cat > compose.yaml <<'FIN'\n  DB_PASSWORD: ${DB_PASSWORD}\nFIN",
-    'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
-    'grep -rn "password=" config/',
-    'grep -rn "password=" config/ || echo "absent"',
-    "cat > client.js <<'FIN'\nconst token = process.env.TOKEN ?? null;\nFIN",
+    'curl https://api.example.org/rapport -H "Authorization: Bearer $API_TOKEN"',
+    'grep -rn config/ -e "password="',
+    "cat > reglages.py <<'FIN'\napi_key: str | None = None\nFIN",
   ];
   /** Des adresses dont l'application a mis elle-même le repère dans le lien. */
   const ADRESSES = [
@@ -525,6 +524,24 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
       [
         "cat > client.js <<'FIN'\nconst pageToken = 'EAAG483';\nFIN",
         "cat > client.js <<'FIN'\nconst pageToken = [private value];\nFIN",
+      ],
+      // Revue de 5227194 : une union de types, un bloc Ruby, une phrase suivie d'un jeton.
+      [
+        "cat > reglages.py <<'FIN'\napi_key: str | None = \"sk-live-483\"\nFIN",
+        "cat > reglages.py <<'FIN'\napi_key: [private value] | None = \"sk-live-483\"\nFIN",
+      ],
+      [
+        'cat > reglages.rb <<\'FIN\'\napi_key = ENV.fetch("API_KEY") { "sk-live-483" }\nFIN',
+        "cat > reglages.rb <<'FIN'\napi_key = [private value] { \"sk-live-483\" }\nFIN",
+      ],
+      [
+        'git commit -m "rotate bearer token sk-live-9fA2xQ7LmZ3pR8tW"',
+        'git commit -m "rotate Bearer [private value] sk-live-9fA2xQ7LmZ3pR8tW"',
+      ],
+      // Une adresse après l'en-tête : le reste de la ligne n'entre pas dans les formes permises.
+      [
+        'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/rapport',
+        'curl -H "Authorization: Bearer [private value] https://api.example.org/rapport',
       ],
     ] as const) {
       const { gateway, reached, rows, asked } = await setup();
