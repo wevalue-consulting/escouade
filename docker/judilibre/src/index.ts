@@ -24,6 +24,9 @@ try {
 const piste = new ClientPiste({ configuration });
 Bun.serve({
   port: configuration.port,
+  // Bun coupe par défaut une requête muette au bout de 10 s ; un appel peut en attendre 48
+  // (`DELAI_MS` dans `./piste.ts`). 55 s, sous les 60 s d'Escouade.
+  idleTimeout: 55,
   fetch: gestionnaire({ piste, cleAcces: configuration.cleAcces }),
 });
 

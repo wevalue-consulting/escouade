@@ -35,8 +35,13 @@ export class ErreurJudilibre extends Error {
   }
 }
 
-/** Le délai d'une requête vers PISTE, jeton compris. */
-const DELAI_MS = 20_000;
+/**
+ * Le délai d'une requête vers PISTE. Un appel d'outil en fait quatre au pire (jeton, API, nouveau
+ * jeton, API) : 4 × 12 s restent sous le délai d'un appel chez Escouade (`CALL_TIMEOUT_MS`, 60 s,
+ * `server/src/plugins/mcp.ts`), et sous `idleTimeout` (`./index.ts`). Le modèle lit ainsi notre
+ * « indisponible », pas une coupure du transport.
+ */
+export const DELAI_MS = 12_000;
 /** Le jeton est tenu pour expiré un peu avant son heure, pour ne pas partir avec un jeton mourant. */
 const MARGE_EXPIRATION_MS = 60_000;
 /** La durée admise quand PISTE ne dit pas celle du jeton. */

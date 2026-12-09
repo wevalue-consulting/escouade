@@ -5,7 +5,7 @@
  *
  * Les adresses de PISTE sont écrites ici, pas dans la configuration : l'exploitant choisit un
  * environnement par son nom (`JUDILIBRE_ENVIRONNEMENT`), et le serveur n'appelle que les deux hôtes
- * de cet environnement (`./sortie.ts`). Une adresse posée dans l'environnement serait une sortie
+ * de cet environnement (`ClientPiste.sortir`, `./piste.ts`). Une adresse posée dans l'environnement serait une sortie
  * réseau qu'aucune relecture n'a vue.
  *
  * Sources des adresses, relevées le 9 décembre 2026 : la spécification OpenAPI publique de Judilibre

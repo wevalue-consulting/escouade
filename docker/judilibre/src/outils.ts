@@ -19,11 +19,23 @@ export const PAR_PAGE_MAX = 10;
 /** La dernière page admise : au-delà, c'est un parcours du corpus, pas une recherche. */
 export const PAGE_MAX = 100;
 /**
- * La taille d'une tranche de texte. Escouade coupe un résultat d'outil à 20 000 caractères
- * (`MAX_RESULT_CHARS`, `server/src/plugins/mcp.ts`) : la tranche laisse la place des métadonnées et
- * de la note de reprise, pour que la coupure soit toujours la nôtre, avec sa reprise.
+ * Le plus long résultat que rend `lire_decision`. Escouade coupe un résultat d'outil à 20 000
+ * caractères (`MAX_RESULT_CHARS`, `server/src/plugins/mcp.ts`) : la sortie reste en dessous, pour que
+ * la coupure soit toujours la nôtre, avec sa reprise. La tranche de texte prend ce que l'en-tête et le
+ * pied laissent ({@link tailleTranche}).
  */
+export const SORTIE_MAX = 19_500;
+/** La place gardée pour le pied : la ligne « Texte intégral… » et la ligne « Suite… ». */
+const PIED_MAX = 400;
+/** Le plus long en-tête : au-delà, il est coupé, pour qu'il reste toujours une tranche de texte. */
+const EN_TETE_MAX = 6_000;
+/** La plus grande tranche, quand l'en-tête est court. */
 export const TAILLE_TRANCHE = 18_000;
+
+/** La taille de la tranche que laisse un en-tête de cette longueur. */
+export function tailleTranche(longueurEnTete: number): number {
+  return Math.min(TAILLE_TRANCHE, SORTIE_MAX - longueurEnTete - PIED_MAX);
+}
 /** La longueur d'un extrait dans une liste de résultats. */
 const LONGUEUR_EXTRAIT = 400;
 
@@ -339,7 +351,7 @@ function reference(decision: Decision): string {
   ].filter(Boolean);
   const numero = enTexte(decision.number);
   if (numero) morceaux.push(`${cassation ? "pourvoi" : "RG"} n° ${numero}`);
-  return morceaux.join(", ");
+  return morceaux.map((morceau) => couper(morceau, 300)).join(", ");
 }
 
 /** Les lignes de métadonnées communes à la recherche et à la lecture. */
@@ -525,11 +537,15 @@ async function decisionEntiere(
  * La fin d'une tranche : au dernier saut de ligne de son dernier cinquième, pour ne pas couper une
  * phrase, sinon à la taille pleine.
  */
-export function finDeTranche(texteEntier: string, debut: number): number {
-  const fin = debut + TAILLE_TRANCHE;
+export function finDeTranche(
+  texteEntier: string,
+  debut: number,
+  taille = TAILLE_TRANCHE,
+): number {
+  const fin = debut + taille;
   if (fin >= texteEntier.length) return texteEntier.length;
   const saut = texteEntier.lastIndexOf("\n", fin);
-  return saut > debut + TAILLE_TRANCHE * 0.8 ? saut + 1 : fin;
+  return saut > debut + taille * 0.8 ? saut + 1 : fin;
 }
 
 export async function lireDecision(
@@ -580,7 +596,7 @@ export async function lireDecision(
   if (nature) lignes.push(`Nature : ${nature}`);
   const numeros = liste(decision.numbers);
   if (numeros.length > 1)
-    lignes.push(`Tous les numéros : ${numeros.join(", ")}`);
+    lignes.push(`Tous les numéros : ${couper(numeros.join(", "), 400)}`);
   if (debut === 0) {
     const matieres = liste(decision.themes);
     if (matieres.length > 0)
@@ -591,20 +607,24 @@ export async function lireDecision(
   lignes.push(SOURCE, "");
 
   if (!texteEntier) {
-    lignes.push("Judilibre ne donne pas le texte intégral de cette décision.");
-    return texte(lignes.join("\n"));
+    return texte(
+      `${couper(lignes.join("\n"), EN_TETE_MAX)}\nJudilibre ne donne pas le texte intégral de cette décision.`,
+    );
   }
-  const fin = finDeTranche(texteEntier, debut);
-  lignes.push(
-    `Texte intégral pseudonymisé, caractères ${debut} à ${fin} sur ${texteEntier.length} :`,
-    "",
-    texteEntier.slice(debut, fin),
-    "",
-    fin < texteEntier.length
-      ? `Suite : rappelez lire_decision avec identifiant « ${identifiant} » et debut ${fin}.`
-      : "Fin du texte de la décision.",
+  const enTete = couper(lignes.join("\n"), EN_TETE_MAX);
+  const fin = finDeTranche(texteEntier, debut, tailleTranche(enTete.length));
+  return texte(
+    [
+      enTete,
+      `Texte intégral pseudonymisé, caractères ${debut} à ${fin} sur ${texteEntier.length} :`,
+      "",
+      texteEntier.slice(debut, fin),
+      "",
+      fin < texteEntier.length
+        ? `Suite : rappelez lire_decision avec identifiant « ${identifiant} » et debut ${fin}.`
+        : "Fin du texte de la décision.",
+    ].join("\n"),
   );
-  return texte(lignes.join("\n"));
 }
 
 /** Le plus de valeurs rendues pour un filtre. */
@@ -665,14 +685,21 @@ export async function listerValeurs(
   const lignes = [
     `Valeurs du filtre « ${filtre} » dans Judilibre${id === "jurisdiction" ? "" : `, pour la juridiction « ${contexte} »`}. Passez la clé (à gauche) à rechercher_decisions.`,
     "",
-    ...valeurs
-      .slice(0, VALEURS_MAX)
-      .map(([cle, intitule]) => (intitule ? `${cle} : ${intitule}` : cle)),
   ];
-  if (valeurs.length > VALEURS_MAX) {
+  // Bornées en nombre et en caractères, pour rester sous la coupure d'Escouade (`SORTIE_MAX`).
+  let longueur = lignes.join("\n").length;
+  let montrees = 0;
+  for (const [cle, intitule] of valeurs.slice(0, VALEURS_MAX)) {
+    const ligne = couper(intitule ? `${cle} : ${intitule}` : cle, 300);
+    if (longueur + ligne.length + 1 > SORTIE_MAX - PIED_MAX) break;
+    lignes.push(ligne);
+    longueur += ligne.length + 1;
+    montrees += 1;
+  }
+  if (valeurs.length > montrees) {
     lignes.push(
       "",
-      `${valeurs.length - VALEURS_MAX} valeurs de plus ne sont pas montrées.`,
+      `${valeurs.length - montrees} valeurs de plus ne sont pas montrées.`,
     );
   }
   return texte(lignes.join("\n"));

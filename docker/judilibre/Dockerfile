@@ -8,7 +8,8 @@
 # Le fichier de verrouillage avec le manifeste : `--frozen-lockfile` installe l'arbre relu, pas ce que
 # le registre aurait ce jour-là. Aucun secret dans l'image : les identifiants PISTE et la clé d'accès
 # arrivent par l'environnement au démarrage.
-FROM oven/bun:1.4.3-alpine
+# Épinglée par son condensat, comme l'image de la racine : ce service détient les identifiants PISTE.
+FROM oven/bun:1.4.3@sha256:ec06c3b6cea04192ae6770c434f668ca41d343ad19fa6472216c7b48be39c598
 
 WORKDIR /app
 COPY package.json bun.lock ./

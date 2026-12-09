@@ -24,7 +24,7 @@ import {
   TAILLE_TRANCHE,
   viderCache,
 } from "../src/outils";
-import { ClientPiste, ErreurJudilibre } from "../src/piste";
+import { ClientPiste, DELAI_MS, ErreurJudilibre } from "../src/piste";
 import { gestionnaire } from "../src/serveur";
 
 const ID = "piste-id-a-ne-jamais-montrer";
@@ -739,5 +739,61 @@ describe("serveur MCP", () => {
     const reponse = await traiter(new Request("http://judilibre.test/sante"));
     expect(reponse.status).toBe(200);
     expect(await reponse.text()).toBe("ok");
+  });
+});
+
+describe("sous la coupure d'Escouade (20 000 caractères)", () => {
+  test("une première tranche aux métadonnées longues garde sa reprise, et les tranches se suivent", async () => {
+    const texteSansSaut = "mot ".repeat(15_000);
+    const decision = {
+      ...RESULTAT,
+      chamber: "C".repeat(2_000),
+      numbers: Array.from({ length: 200 }, (_, i) => `2${i}-12.345`),
+      themes: Array.from(
+        { length: 30 },
+        (_, i) => `Matière numéro ${i} de la décision`,
+      ),
+      summary: "S".repeat(5_000),
+      formation: "F".repeat(1_000),
+      text: texteSansSaut,
+    };
+    const faux = fauxPiste(() => json(decision));
+    const piste = client(faux);
+    let debut = 0;
+    let relu = "";
+    for (let tour = 0; tour < 20; tour++) {
+      const sortie = texteDe(
+        await lireDecision(piste, { identifiant: RESULTAT.id, debut }),
+      );
+      expect(sortie.length).toBeLessThan(20_000);
+      const entete = /caractères (\d+) à (\d+) sur/.exec(sortie);
+      const [a, b] = [Number(entete?.[1]), Number(entete?.[2])];
+      expect(a).toBe(debut);
+      expect(sortie).toContain(texteSansSaut.slice(a, b));
+      relu += texteSansSaut.slice(a, b);
+      if (sortie.includes("Fin du texte de la décision.")) break;
+      expect(sortie).toContain(`debut ${b}.`);
+      debut = b;
+    }
+    expect(relu).toBe(texteSansSaut);
+  });
+
+  test("une longue liste de valeurs reste sous la coupure, et dit ce qu'elle ne montre pas", async () => {
+    const result = Object.fromEntries(
+      Array.from({ length: 1_000 }, (_, i) => [
+        `matiere-${i}`,
+        `Intitulé assez long de la matière ${i} `.repeat(3),
+      ]),
+    );
+    const faux = fauxPiste(() => json({ id: "theme", result }));
+    const sortie = texteDe(
+      await listerValeurs(client(faux), { filtre: "matiere" }),
+    );
+    expect(sortie.length).toBeLessThan(20_000);
+    expect(sortie).toMatch(/\d+ valeurs de plus ne sont pas montrées\./);
+  });
+
+  test("le pire cas d'un appel tient dans le délai d'Escouade (60 s)", () => {
+    expect(4 * DELAI_MS).toBeLessThan(55_000);
   });
 });
