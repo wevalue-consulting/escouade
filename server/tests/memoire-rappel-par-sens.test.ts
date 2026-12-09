@@ -11,7 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { loadConfig } from "../src/config";
-import { EMBEDDING_DIMENSIONS } from "../src/db/schema/memory";
+import { EMBEDDING_DIMENSIONS } from "../src/memory/dimension";
 import {
   createRappelParSens,
   lireReglagesRappelParSens,
@@ -172,6 +172,26 @@ describe("#8 : ce qui part chez le fournisseur, et où", () => {
     );
   });
 
+  test("sans `fetch` donné, comme dans index.ts : le fetch du processus, vers la même adresse seulement", async () => {
+    const { requetes, appeler } = reseau(vecteursPourChaqueTexte);
+    const original = globalThis.fetch;
+    globalThis.fetch = appeler;
+    try {
+      const vectoriseur = vectoriseurDuFournisseur({
+        reglages: { actif: true, modele: MODELE_PAR_DEFAUT },
+        environment: ALBERT,
+      });
+      expect((await vectoriseur.vectoriser(["Un souvenir"], 1_000)).ok).toBe(
+        true,
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+    expect(requetes.map((requete) => requete.adresse)).toEqual([
+      "https://albert.api.etalab.gouv.fr/v1/embeddings",
+    ]);
+  });
+
   test("rien ne part sans clé, sans adresse, sur une adresse refusée, ou coupé", async () => {
     const { requetes, appeler } = reseau(vecteursPourChaqueTexte);
     const cas: [Record<string, string>, boolean, string][] = [
@@ -245,7 +265,9 @@ describe("#8 : les réponses du fournisseur", () => {
       reglages: { actif: true, modele: MODELE_PAR_DEFAUT },
       environment: ALBERT,
       fetch: (async () =>
-        typeof reponse === "function" ? reponse() : reponse) as typeof fetch,
+        typeof reponse === "function"
+          ? reponse()
+          : reponse) as unknown as typeof fetch,
     }).vectoriser(["Un souvenir"], 1_000);
 
   test("400, 413 et 422 sont un refus du texte ; le reste, une panne", async () => {

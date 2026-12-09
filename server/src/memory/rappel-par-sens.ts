@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { EMBEDDING_DIMENSIONS, personalMemories } from "../db/schema/memory";
+import { personalMemories } from "../db/schema/memory";
+import { EMBEDDING_DIMENSIONS } from "./dimension";
 import { albertFor, albertSetupCause } from "../plugins/catalogue";
 import { jsonWithin } from "../plugins/lasuite-docs";
 

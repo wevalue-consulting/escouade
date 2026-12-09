@@ -16,10 +16,8 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { createDatabase } from "../src/db/client";
 import { agents, users } from "../src/db/schema/core";
-import {
-  EMBEDDING_DIMENSIONS,
-  personalMemories,
-} from "../src/db/schema/memory";
+import { personalMemories } from "../src/db/schema/memory";
+import { EMBEDDING_DIMENSIONS } from "../src/memory/dimension";
 import {
   createRappelParSens,
   PAUSE_APRES_PANNE_MS,
