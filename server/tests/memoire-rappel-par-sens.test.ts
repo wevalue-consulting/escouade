@@ -270,10 +270,12 @@ describe("#8 : les réponses du fournisseur", () => {
           : reponse) as unknown as typeof fetch,
     }).vectoriser(["Un souvenir"], 1_000);
 
-  test("400, 413 et 422 sont un refus du texte ; le reste, une panne", async () => {
+  test("400, 413 et 422 sont un refus de la requête, peut-être d'un texte ; le reste, une panne ; le statut suit", async () => {
     for (const statut of [400, 413, 422])
       expect(await avec(new Response("{}", { status: statut }))).toMatchObject({
         ok: false,
+        statut,
+        cause: expect.stringContaining(`(${statut})`),
         refusDuContenu: true,
       });
     for (const [statut, cause] of [
@@ -286,6 +288,7 @@ describe("#8 : les réponses du fournisseur", () => {
     ] as const)
       expect(await avec(new Response("{}", { status: statut }))).toMatchObject({
         ok: false,
+        statut,
         refusDuContenu: false,
         cause: expect.stringContaining(cause),
       });

@@ -19,13 +19,21 @@ import { jsonWithin } from "../plugins/lasuite-docs";
  *
  * CE QUI PART. Le texte de la mémoire, pour son vecteur, et le texte d'une recherche dans la mémoire
  * (l'argument `search` de `recall_personal_memory`), pour le sien. Rien d'autre : ni la personne, ni
- * le collègue IA, ni l'identifiant de la mémoire. Ce fournisseur reçoit déjà ces textes, puisque la
- * mémoire entre dans le contexte de chaque tour.
+ * le collègue IA, ni l'identifiant de la mémoire. Le rattrapage envoie le texte de toute mémoire
+ * allumée et non oubliée, y compris celles qu'aucun collègue IA ne peut plus rappeler (services
+ * quittés, preuve Grist perdue, application qu'il ne détient plus).
  *
  * LE RAPPEL PAR MOTS RESTE. Sans configuration, coupé par `MEMOIRE_RAPPEL_PAR_SENS=coupe`, ou quand
  * le fournisseur ne répond pas, la mémoire se rappelle par mots, comme avant (`store.ts`) : le rappel
- * par sens s'y ajoute, il ne le remplace pas. Une panne est écrite au journal et suspend les appels
- * une minute, pour qu'un fournisseur tombé ne coûte pas un délai à chaque rappel.
+ * par sens s'y ajoute, il ne le remplace pas. Une panne est écrite au journal, avec le statut et la
+ * cause, et suspend les appels : une minute, puis deux fois plus à chaque panne qui suit sans appel
+ * réussi entre elles, une heure au plus. Un fournisseur tombé ne coûte pas un délai à chaque rappel,
+ * ni un appel par mémoire à chaque passage.
+ *
+ * UN REFUS N'EST PAS TOUJOURS CELUI D'UN TEXTE. Un lot refusé (400, 413, 422) est essayé texte par
+ * texte, {@link ESSAIS_SEULS_PAR_PASSAGE} textes au plus par passage. Quand des textes différents,
+ * envoyés seuls, sont refusés {@link REFUS_AVANT_PANNE} fois de suite, le refus vient du modèle ou de
+ * la requête (Albert répond 422 à un modèle qui n'est pas un modèle d'embeddings) : c'est une panne.
  *
  * LE VECTEUR SUIT LE TEXTE. Il est calculé à l'écriture d'une mémoire, sans la faire attendre, et
  * remis à NULL quand le texte change ou que la mémoire est oubliée (`store.ts`). Un vecteur n'est
@@ -51,8 +59,21 @@ export const TAILLE_LOT = 32;
 export const LOTS_PAR_PASSAGE = 50;
 /** Combien de mémoires le rappel par sens ajoute au plus à celles du rappel par mots. */
 export const PROCHES = 10;
-/** Après une panne, combien de temps aucun appel ne part. */
+/** Après une panne, combien de temps aucun appel ne part ; la pause double à chaque panne de suite. */
 export const PAUSE_APRES_PANNE_MS = 60_000;
+/** La plus longue pause. */
+export const PAUSE_MAX_MS = 60 * 60_000;
+/** Combien de textes un passage du rattrapage (ou une écriture) essaie un à un au plus. */
+export const ESSAIS_SEULS_PAR_PASSAGE = 8;
+/** Combien de textes différents, refusés seuls de suite, font une panne. */
+export const REFUS_AVANT_PANNE = 3;
+
+/** La pause après la n-ième panne de suite : 1, 2, 4, 8… minutes, une heure au plus. */
+export const dureeDePause = (pannesDeSuite: number) =>
+  Math.min(
+    PAUSE_APRES_PANNE_MS * 2 ** Math.min(Math.max(pannesDeSuite - 1, 0), 10),
+    PAUSE_MAX_MS,
+  );
 
 /** Le plus long corps de réponse lu, en caractères : un lot de 32 vecteurs en fait moins de 1 Mo. */
 const REPONSE_MAX = 4_000_000;
@@ -95,6 +116,8 @@ export type Vectorisation =
   | {
       ok: false;
       cause: string;
+      /** Le statut HTTP de la réponse, s'il y en a eu une. */
+      statut?: number;
       /**
        * Le fournisseur a refusé ce qu'on lui a envoyé (400, 413, 422) : un texte du lot peut en
        * être la cause, et chacun est alors essayé seul. Sinon (réseau, délai, clé, quota, 5xx), le
@@ -230,18 +253,25 @@ export function vectoriseurDuFournisseur(options: {
         if (statut === 400 || statut === 413 || statut === 422)
           return {
             ok: false,
-            cause: `Le fournisseur a refusé le texte (${statut}).`,
+            cause:
+              statut === 413
+                ? "Le fournisseur a refusé la requête, trop grosse (413)."
+                : `Le fournisseur a refusé la requête (${statut}) : un texte, ou le modèle ${reglages.modele}.`,
+            statut,
             refusDuContenu: true,
           };
-        return injoignable(
-          statut === 401 || statut === 403
-            ? `Le fournisseur a refusé la clé de ce déploiement (${statut}).`
-            : statut === 404
-              ? `Le fournisseur ne connaît pas le modèle ${reglages.modele} ou l'adresse des embeddings (404).`
-              : statut === 429
-                ? "Le fournisseur limite les requêtes (429)."
-                : `Le fournisseur a répondu ${statut}.`,
-        );
+        return {
+          ...injoignable(
+            statut === 401 || statut === 403
+              ? `Le fournisseur a refusé la clé de ce déploiement (${statut}).`
+              : statut === 404
+                ? `Le fournisseur ne connaît pas le modèle ${reglages.modele} ou l'adresse des embeddings (404).`
+                : statut === 429
+                  ? "Le fournisseur limite les requêtes (429)."
+                  : `Le fournisseur a répondu ${statut}.`,
+          ),
+          statut,
+        };
       }
       const lu = await jsonWithin(reponse, REPONSE_MAX);
       if (!lu.ok)
@@ -272,10 +302,25 @@ export const enVecteur = (vecteur: readonly number[]) =>
 export type RapportRattrapage = {
   /** Vecteurs écrits. */
   calcules: number;
-  /** Textes que le fournisseur a refusés un à un : repris au passage suivant. */
+  /** Textes que le fournisseur a refusés un à un : repris au tour suivant de la table. */
   refuses: number;
+  /** La cause du dernier refus, avec son statut, ou null. */
+  dernierRefus: string | null;
   /** Pourquoi le passage s'est arrêté avant la fin, ou null. */
   arret: string | null;
+};
+
+/** Ce qu'a donné un lot. */
+type Traitement = {
+  calcules: number;
+  refuses: number;
+  dernierRefus: string | null;
+  /** La dernière mémoire du lot traitée, écrite ou refusée : le rattrapage reprend après elle. */
+  jusqua: string | null;
+  /** Pourquoi le traitement s'est arrêté, ou null. */
+  arret: string | null;
+  /** L'appel du lot entier a échoué : ni fermé, ni en pause, ni un refus. */
+  lotEnPanne: boolean;
 };
 
 /**
@@ -293,11 +338,41 @@ export function createRappelParSens(options: {
   const journal = options.journal ?? ((texte: string) => console.error(texte));
   const maintenant = options.maintenant ?? Date.now;
   let pauseJusqua = 0;
+  /** Les pannes sans appel réussi entre elles : la pause double à chacune. */
+  let pannesDeSuite = 0;
+  /** Les textes différents refusés seuls de suite, et le dernier. */
+  let refusDeSuite = 0;
+  let dernierRefuse: string | null = null;
+  /** Le rattrapage reprend après cet identifiant ; vide, au début de la table. */
+  let curseur = "";
+  /** La taille du prochain lot du rattrapage : coupée en deux après une panne, puis rendue. */
+  let taille = TAILLE_LOT;
   const enCours = new Set<Promise<unknown>>();
+
+  /** Une panne : une ligne au journal, avec le statut et la cause, et une pause qui s'allonge. */
+  function panne(
+    operation: "rappel" | "ecriture" | "rattrapage",
+    cause: string,
+    statut: number | undefined,
+  ) {
+    pannesDeSuite += 1;
+    const pause = dureeDePause(pannesDeSuite);
+    pauseJusqua = maintenant() + pause;
+    journal(
+      ligne("indisponible", {
+        operation,
+        statut: statut ?? null,
+        cause,
+        pauseSecondes: pause / 1000,
+        suite: `Les mémoires se rappellent par mots ; le calcul reprend dans ${pause / 60_000} min.`,
+      }),
+    );
+  }
 
   /**
    * Un appel, ou rien pendant une pause. Une panne est écrite une fois et ouvre la pause : les appels
-   * suivants n'attendent pas un fournisseur tombé.
+   * suivants n'attendent pas un fournisseur tombé. Des textes différents refusés seuls de suite
+   * sont une panne aussi : le modèle ou la requête est en cause, pas un texte.
    */
   async function vectoriser(
     textes: string[],
@@ -307,22 +382,36 @@ export function createRappelParSens(options: {
     if (vectoriseur.fermeture() !== null) return null;
     if (maintenant() < pauseJusqua) return null;
     const resultat = await vectoriseur.vectoriser(textes, delaiMs);
-    if (!resultat.ok && !resultat.refusDuContenu) {
-      pauseJusqua = maintenant() + PAUSE_APRES_PANNE_MS;
-      journal(
-        ligne("indisponible", {
-          operation,
-          cause: resultat.cause,
-          suite:
-            "Les mémoires se rappellent par mots ; le calcul reprend après une minute.",
-        }),
-      );
+    if (resultat.ok) {
+      pannesDeSuite = 0;
+      refusDeSuite = 0;
+      dernierRefuse = null;
+      return resultat;
     }
-    return resultat;
+    if (!resultat.refusDuContenu) {
+      panne(operation, resultat.cause, resultat.statut);
+      return resultat;
+    }
+    // Un lot refusé : chacun de ses textes sera essayé seul. Le refus d'un texte seul compte.
+    const [texte] = textes;
+    if (textes.length !== 1 || texte === undefined) return resultat;
+    if (texte !== dernierRefuse) {
+      refusDeSuite += 1;
+      dernierRefuse = texte;
+    }
+    if (refusDeSuite < REFUS_AVANT_PANNE) return resultat;
+    refusDeSuite = 0;
+    dernierRefuse = null;
+    const cause = `${resultat.cause} Le fournisseur refuse aussi ${REFUS_AVANT_PANNE} textes différents envoyés seuls : le modèle ou la requête est en cause, pas un texte. Vérifiez MEMOIRE_MODELE_EMBEDDINGS.`;
+    panne(operation, cause, resultat.statut);
+    return { ok: false, cause, statut: resultat.statut, refusDuContenu: false };
   }
 
   /** Les mémoires qui attendent un vecteur du modèle configuré, parmi `ids` ou après `apres`. */
-  function sansVecteur(filtre: { ids: string[] } | { apres: string }) {
+  function sansVecteur(
+    filtre: { ids: string[] } | { apres: string },
+    limite = TAILLE_LOT,
+  ) {
     return database
       .select({ id: personalMemories.id, content: personalMemories.content })
       .from(personalMemories)
@@ -341,7 +430,7 @@ export function createRappelParSens(options: {
         ),
       )
       .orderBy(asc(personalMemories.id))
-      .limit(TAILLE_LOT);
+      .limit(limite);
   }
 
   /** Écrit chaque vecteur, seulement si la mémoire porte encore le texte qui est parti. */
@@ -373,38 +462,54 @@ export function createRappelParSens(options: {
   }
 
   /**
-   * Un lot : ses vecteurs, ou, si le fournisseur refuse ce qu'on lui envoie, chaque texte seul. Rend
-   * ce qui a été écrit, ou la panne qui arrête le passage.
+   * Un lot : ses vecteurs, ou, si le fournisseur refuse ce qu'on lui envoie, chaque texte seul, dans
+   * la limite de `budget.essaisSeuls`. Rend ce qui a été écrit ou refusé, et ce qui arrête le passage.
    */
   async function traiterLot(
     lignes: { id: string; content: string }[],
     operation: "ecriture" | "rattrapage",
-  ): Promise<{ calcules: number; refuses: number; panne: string | null }> {
+    budget: { essaisSeuls: number },
+  ): Promise<Traitement> {
+    const issue: Traitement = {
+      calcules: 0,
+      refuses: 0,
+      dernierRefus: null,
+      jusqua: null,
+      arret: null,
+      lotEnPanne: false,
+    };
     const resultat = await vectoriser(
       lignes.map((memoire) => memoire.content),
       DELAI_LOT_MS,
       operation,
     );
-    if (resultat === null)
-      return { calcules: 0, refuses: 0, panne: "fermé ou en pause" };
+    if (resultat === null) return { ...issue, arret: "fermé ou en pause" };
     if (resultat.ok)
       return {
+        ...issue,
         calcules: await ecrire(lignes, resultat.vecteurs),
-        refuses: 0,
-        panne: null,
+        jusqua: lignes.at(-1)?.id ?? null,
       };
     if (!resultat.refusDuContenu)
-      return { calcules: 0, refuses: 0, panne: resultat.cause };
-    if (lignes.length === 1) return { calcules: 0, refuses: 1, panne: null };
-    let calcules = 0;
-    let refuses = 0;
+      return { ...issue, arret: resultat.cause, lotEnPanne: true };
+    issue.dernierRefus = resultat.cause;
+    if (lignes.length === 1)
+      return { ...issue, refuses: 1, jusqua: lignes[0]?.id ?? null };
     for (const memoire of lignes) {
-      const seul = await traiterLot([memoire], operation);
-      if (seul.panne) return { calcules, refuses, panne: seul.panne };
-      calcules += seul.calcules;
-      refuses += seul.refuses;
+      if (budget.essaisSeuls <= 0)
+        return {
+          ...issue,
+          arret: `${ESSAIS_SEULS_PAR_PASSAGE} textes essayés un à un : la suite au passage suivant.`,
+        };
+      budget.essaisSeuls -= 1;
+      const seul = await traiterLot([memoire], operation, budget);
+      issue.calcules += seul.calcules;
+      issue.refuses += seul.refuses;
+      issue.dernierRefus = seul.dernierRefus ?? issue.dernierRefus;
+      if (seul.arret !== null) return { ...issue, arret: seul.arret };
+      issue.jusqua = memoire.id;
     }
-    return { calcules, refuses, panne: null };
+    return issue;
   }
 
   return {
@@ -442,13 +547,14 @@ export function createRappelParSens(options: {
     apresEcriture(ids: readonly string[]): void {
       if (ids.length === 0 || vectoriseur.fermeture() !== null) return;
       const travail = (async () => {
+        const budget = { essaisSeuls: ESSAIS_SEULS_PAR_PASSAGE };
         for (let debut = 0; debut < ids.length; debut += TAILLE_LOT) {
           const lignes = await sansVecteur({
             ids: ids.slice(debut, debut + TAILLE_LOT),
           });
           if (lignes.length === 0) continue;
-          const lot = await traiterLot(lignes, "ecriture");
-          if (lot.panne) return;
+          const lot = await traiterLot(lignes, "ecriture", budget);
+          if (lot.arret !== null) return;
         }
       })()
         .catch((error: unknown) => {
@@ -470,30 +576,45 @@ export function createRappelParSens(options: {
 
     /**
      * Un passage du rattrapage : les mémoires sans vecteur du modèle configuré, par lots de
-     * {@link TAILLE_LOT}, dans l'ordre de leur identifiant, {@link LOTS_PAR_PASSAGE} lots au plus.
-     * Une panne arrête le passage ; le suivant reprend là où il manque des vecteurs, puisque ceux
-     * déjà écrits ne sont plus choisis. Un texte que le fournisseur refuse seul est sauté jusqu'au
-     * passage suivant.
+     * {@link TAILLE_LOT} au plus, dans l'ordre de leur identifiant, {@link LOTS_PAR_PASSAGE} lots
+     * au plus, à partir d'un curseur qui avance d'un passage à l'autre. Au bout de la table, le
+     * passage suivant repart du début, où attendent les textes refusés et ceux qu'une panne a sautés.
+     *
+     * Une panne arrête le passage. Sur un lot qui échoue, le passage suivant reprend au même endroit
+     * avec un lot deux fois plus petit, et un texte seul qui échoue encore est sauté jusqu'au tour
+     * suivant : un lot qui fait toujours échouer le fournisseur (trop gros, ou un texte qui le fait
+     * tomber) ne bloque pas le rattrapage. Après un lot réussi, la taille double, jusqu'à
+     * {@link TAILLE_LOT}.
      */
     async rattraper(): Promise<RapportRattrapage> {
       const rapport: RapportRattrapage = {
         calcules: 0,
         refuses: 0,
+        dernierRefus: null,
         arret: null,
       };
       const fermeture = vectoriseur.fermeture();
       if (fermeture !== null) return { ...rapport, arret: fermeture };
-      let apres = "";
+      const budget = { essaisSeuls: ESSAIS_SEULS_PAR_PASSAGE };
       for (let lot = 0; lot < LOTS_PAR_PASSAGE; lot++) {
-        const lignes = await sansVecteur({ apres });
+        const lignes = await sansVecteur({ apres: curseur }, taille);
         const derniere = lignes.at(-1);
-        if (!derniere) break;
-        apres = derniere.id;
-        const traite = await traiterLot(lignes, "rattrapage");
+        if (!derniere) {
+          curseur = "";
+          break;
+        }
+        const traite = await traiterLot(lignes, "rattrapage", budget);
         rapport.calcules += traite.calcules;
         rapport.refuses += traite.refuses;
-        if (traite.panne) {
-          rapport.arret = traite.panne;
+        rapport.dernierRefus = traite.dernierRefus ?? rapport.dernierRefus;
+        if (traite.jusqua !== null) curseur = traite.jusqua;
+        if (traite.lotEnPanne) {
+          if (lignes.length > 1) taille = Math.ceil(lignes.length / 2);
+          else curseur = derniere.id;
+        } else if (traite.arret === null)
+          taille = Math.min(TAILLE_LOT, taille * 2);
+        if (traite.arret !== null) {
+          rapport.arret = traite.arret;
           break;
         }
       }

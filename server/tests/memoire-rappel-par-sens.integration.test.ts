@@ -13,14 +13,18 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { createDatabase } from "../src/db/client";
 import { agents, users } from "../src/db/schema/core";
 import { personalMemories } from "../src/db/schema/memory";
 import { EMBEDDING_DIMENSIONS } from "../src/memory/dimension";
 import {
   createRappelParSens,
+  dureeDePause,
+  ESSAIS_SEULS_PAR_PASSAGE,
   PAUSE_APRES_PANNE_MS,
+  PAUSE_MAX_MS,
+  REFUS_AVANT_PANNE,
   TAILLE_LOT,
   type Vectoriseur,
   vectoriseurDuFournisseur,
@@ -79,7 +83,7 @@ type Faux = Vectoriseur & { envois: string[][]; ferme: string | null };
 function fauxVectoriseur(
   options: {
     modele?: string;
-    panne?: () => boolean;
+    panne?: (textes: string[]) => boolean;
     refuse?: (texte: string) => boolean;
     pendant?: (textes: string[]) => Promise<void>;
   } = {},
@@ -92,7 +96,7 @@ function fauxVectoriseur(
     async vectoriser(textes) {
       faux.envois.push(textes);
       await options.pendant?.(textes);
-      if (options.panne?.())
+      if (options.panne?.(textes))
         return { ok: false, cause: "Panne simulée.", refusDuContenu: false };
       if (textes.some((texte) => options.refuse?.(texte)))
         return { ok: false, cause: "Refus simulé.", refusDuContenu: true };
@@ -232,9 +236,15 @@ describe("#8 : le rappel par sens", () => {
       enabled: false,
     });
     await rappel.calculsTermines();
+    expect((await vecteurEnBase(oubliee.id))?.modele).toBe("faux-modele");
     await store.remove(owner, oubliee.id);
 
-    // Oubliée, la mémoire perd son vecteur avec son texte.
+    // Oubliée, la mémoire perd son vecteur avec son texte, et le rattrapage ne lui en rend pas.
+    expect(await vecteurEnBase(oubliee.id)).toEqual({
+      embedding: null,
+      modele: null,
+    });
+    await rattraperTout(rappel);
     expect(await vecteurEnBase(oubliee.id)).toEqual({
       embedding: null,
       modele: null,
@@ -479,7 +489,9 @@ describe("#8 : sans le fournisseur, le rappel par mots", () => {
       type: "memoire-rappel-par-sens",
       etat: "indisponible",
       operation: "ecriture",
+      statut: null,
       cause: "Le fournisseur est injoignable.",
+      pauseSecondes: PAUSE_APRES_PANNE_MS / 1000,
     });
 
     // Le rappel par mots répond comme sans rappel par sens, sans appeler pendant la pause.
@@ -500,9 +512,13 @@ describe("#8 : sans le fournisseur, le rappel par mots", () => {
       await parMots.retrieve(owner, [], marque),
     );
     expect(journal).toHaveLength(2);
+    // Une deuxième panne sans appel réussi entre les deux : la pause double.
     expect(JSON.parse(journal[1] ?? "{}")).toMatchObject({
       operation: "rappel",
+      pauseSecondes: (2 * PAUSE_APRES_PANNE_MS) / 1000,
     });
+    horloge += PAUSE_APRES_PANNE_MS + 1;
+    expect((await rappel.rattraper()).arret).toBe("fermé ou en pause");
 
     // Le fournisseur revient : le rattrapage calcule le vecteur manquant.
     horloge += PAUSE_APRES_PANNE_MS + 1;
@@ -671,5 +687,244 @@ describe("#8 : le rattrapage", () => {
     const avant = faux.envois.length;
     await rappel.rattraper();
     expect(faux.envois.slice(avant).flat()).toContain(refuse);
+  });
+});
+
+/** Un rappel sur un faux qui accepte tout : la base partagée n'a plus de mémoire sans vecteur. */
+async function viderLeRetard() {
+  await rattraperTout(
+    createRappelParSens({
+      database,
+      vectoriseur: fauxVectoriseur(),
+      journal: () => {},
+    }),
+  );
+}
+
+/** Des mémoires de la personne, écrites sans vecteur, comme avant la migration. */
+async function sansVecteurs(nom: string, textes: string[]) {
+  const lignes = textes.map((content, rang) => ({
+    id: `${prefix}-${nom}-${String(rang).padStart(4, "0")}`,
+    ownerUserId: owner,
+    content,
+    provenance: "You",
+  }));
+  await database.insert(personalMemories).values(lignes);
+  return lignes;
+}
+
+describe("#8 : un refus qui ne vient pas d'un texte (revue de la PR 860)", () => {
+  test("le fournisseur répond 422 à tout, puis 400 : une poignée d'appels par passage, une panne au journal avec le statut, une pause qui s'allonge", async () => {
+    await viderLeRetard();
+    const marque = randomUUID().slice(0, 8);
+    await sansVecteurs(
+      "refus-tout",
+      Array.from({ length: 200 }, (_, rang) => `Souvenir ${rang} ${marque}`),
+    );
+    let statut = 422;
+    const appels: string[][] = [];
+    let horloge = 9_000_000;
+    const journal: string[] = [];
+    const rappel = createRappelParSens({
+      database,
+      // Le vrai client du fournisseur ; seul le réseau est simulé, comme dans la revue.
+      vectoriseur: vectoriseurDuFournisseur({
+        reglages: { actif: true, modele: "faux-modele" },
+        environment: {
+          OPENAI_BASE_URL: "https://albert.api.etalab.gouv.fr/v1",
+          OPENAI_API_KEY: "cle-de-test",
+        },
+        fetch: (async (
+          _adresse: string | URL | Request,
+          init?: RequestInit,
+        ) => {
+          appels.push(
+            (JSON.parse(String(init?.body)) as { input: string[] }).input,
+          );
+          return Response.json(
+            { detail: "Model is not an embeddings model." },
+            { status: statut },
+          );
+        }) as typeof fetch,
+      }),
+      journal: (ligne) => journal.push(ligne),
+      maintenant: () => horloge,
+    });
+    const passage = async () => {
+      const avant = appels.length;
+      const rapport = await rappel.rattraper();
+      const envoyes = appels.slice(avant);
+      return {
+        rapport,
+        appels: envoyes.length,
+        seuls: envoyes.filter((textes) => textes.length === 1).flat(),
+      };
+    };
+    const pannes = () =>
+      journal
+        .map((ligne) => JSON.parse(ligne) as Record<string, unknown>)
+        .filter((ligne) => ligne.etat === "indisponible");
+
+    // Un lot, puis trois textes seuls, différents : c'est le modèle, pas un texte.
+    const premier = await passage();
+    expect(premier.appels).toBe(1 + REFUS_AVANT_PANNE);
+    expect(premier.rapport.arret).toContain("Le fournisseur refuse aussi");
+    expect(pannes()).toHaveLength(1);
+    expect(pannes()[0]).toMatchObject({
+      operation: "rattrapage",
+      statut: 422,
+      cause: expect.stringContaining("Vérifiez MEMOIRE_MODELE_EMBEDDINGS"),
+      pauseSecondes: PAUSE_APRES_PANNE_MS / 1000,
+    });
+
+    // Pendant la pause, rien ne part.
+    expect((await passage()).appels).toBe(0);
+
+    // Après la pause, de nouveau : la même poignée, une pause deux fois plus longue.
+    horloge += PAUSE_APRES_PANNE_MS + 1;
+    const troisieme = await passage();
+    expect(troisieme.appels).toBe(1 + REFUS_AVANT_PANNE);
+    // Le curseur avance : les textes refusés ne repartent pas, et le passage reprend au texte dont
+    // le refus a fait la panne.
+    const [refuse1, refuse2, refuseEnPanne] = premier.seuls;
+    expect(troisieme.seuls[0]).toBe(refuseEnPanne ?? "");
+    expect(troisieme.seuls).not.toContain(refuse1 ?? "");
+    expect(troisieme.seuls).not.toContain(refuse2 ?? "");
+    expect(pannes()[1]).toMatchObject({
+      statut: 422,
+      pauseSecondes: dureeDePause(2) / 1000,
+    });
+
+    // 400 à tout : de même.
+    statut = 400;
+    horloge += dureeDePause(2) + 1;
+    expect((await passage()).appels).toBe(1 + REFUS_AVANT_PANNE);
+    expect(pannes()[2]).toMatchObject({
+      statut: 400,
+      pauseSecondes: dureeDePause(3) / 1000,
+    });
+    // La pause ne dépasse pas une heure.
+    expect(dureeDePause(50)).toBe(PAUSE_MAX_MS);
+    // Rien n'a été écrit.
+    const [{ vecteurs } = { vecteurs: -1 }] = await database
+      .select({
+        vecteurs: sql<number>`count(${personalMemories.embedding})::int`,
+      })
+      .from(personalMemories)
+      .where(sql`${personalMemories.content} like ${`%${marque}`}`);
+    expect(vecteurs).toBe(0);
+  });
+
+  test("un texte sur deux refusé : au plus ESSAIS_SEULS_PAR_PASSAGE textes essayés seuls par passage, et le rattrapage avance", async () => {
+    await viderLeRetard();
+    const marque = randomUUID().slice(0, 8);
+    const lignes = await sansVecteurs(
+      "refus-impair",
+      Array.from({ length: 40 }, (_, rang) =>
+        rang % 2 === 1
+          ? `Texte refusé ${rang} ${marque}`
+          : `Texte admis ${rang} ${marque}`,
+      ),
+    );
+    const faux = fauxVectoriseur({
+      refuse: (texte) => texte.startsWith("Texte refusé"),
+    });
+    const rappel = createRappelParSens({
+      database,
+      vectoriseur: faux,
+      journal: () => {},
+    });
+    const admis = lignes.filter((ligne) =>
+      ligne.content.startsWith("Texte admis"),
+    );
+    const tousCalcules = async () =>
+      (
+        await database
+          .select({ id: personalMemories.id })
+          .from(personalMemories)
+          .where(
+            and(
+              inArray(
+                personalMemories.id,
+                admis.map((ligne) => ligne.id),
+              ),
+              isNotNull(personalMemories.embedding),
+            ),
+          )
+      ).length === admis.length;
+    let passages = 0;
+    while (!(await tousCalcules())) {
+      passages += 1;
+      expect(passages).toBeLessThanOrEqual(10);
+      const avant = faux.envois.length;
+      const rapport = await rappel.rattraper();
+      const seuls = faux.envois
+        .slice(avant)
+        .filter((textes) => textes.length === 1);
+      expect(seuls.length).toBeLessThanOrEqual(ESSAIS_SEULS_PAR_PASSAGE);
+      // Le premier lot, de 32 textes, épuise les essais : le passage s'arrête et le dit.
+      if (passages === 1)
+        expect(rapport.arret).toContain("textes essayés un à un");
+      expect(rapport.dernierRefus).toBe("Refus simulé.");
+    }
+    // Un passage ne suffit pas : le budget a arrêté le premier, le suivant a repris la suite.
+    expect(passages).toBeGreaterThan(1);
+    for (const ligne of lignes.filter((l) =>
+      l.content.startsWith("Texte refusé"),
+    ))
+      expect((await vecteurEnBase(ligne.id))?.modele).toBeNull();
+  });
+
+  test("un lot qui fait toujours tomber le fournisseur ne bloque pas le rattrapage à cet endroit", async () => {
+    await viderLeRetard();
+    const marque = randomUUID().slice(0, 8);
+    const lignes = await sansVecteurs(
+      "lot-qui-tombe",
+      Array.from({ length: TAILLE_LOT + 8 }, (_, rang) =>
+        rang === 5
+          ? `Texte qui fait tomber ${marque}`
+          : `Texte ${rang} ${marque}`,
+      ),
+    );
+    const poison = `Texte qui fait tomber ${marque}`;
+    const faux = fauxVectoriseur({
+      panne: (textes) => textes.includes(poison),
+    });
+    let horloge = 12_000_000;
+    const rappel = createRappelParSens({
+      database,
+      vectoriseur: faux,
+      journal: () => {},
+      maintenant: () => horloge,
+    });
+    const restants = async () =>
+      (
+        await database
+          .select({ id: personalMemories.id })
+          .from(personalMemories)
+          .where(
+            and(
+              inArray(
+                personalMemories.id,
+                lignes.filter((l) => l.content !== poison).map((l) => l.id),
+              ),
+              isNull(personalMemories.embedding),
+            ),
+          )
+      ).length;
+    let passages = 0;
+    while ((await restants()) > 0) {
+      passages += 1;
+      // Le lot qui tombe est coupé en deux à chaque panne, puis le texte seul est sauté.
+      expect(passages).toBeLessThanOrEqual(20);
+      await rappel.rattraper();
+      horloge += PAUSE_MAX_MS + 1;
+    }
+    const memoirePoison = lignes.find((l) => l.content === poison);
+    expect((await vecteurEnBase(memoirePoison?.id ?? ""))?.modele).toBeNull();
+    // Il n'est pas perdu de vue : il reviendra au tour suivant de la table.
+    expect(
+      faux.envois.filter((textes) => textes.includes(poison)).length,
+    ).toBeGreaterThan(1);
   });
 });

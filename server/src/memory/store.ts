@@ -631,6 +631,10 @@ export function createMemoryStore(
         bySense = await database.transaction(async (transaction) => {
           // pgvector 0.8 : un index HNSW filtré poursuit sa recherche jusqu'à trouver assez de lignes
           // de la personne, au lieu de prendre les voisins de tout le monde puis de les écarter.
+          // Plus ancien, sur une connexion qui n'a pas encore chargé `vector`, Postgres retire ce
+          // réglage inconnu avec un simple avertissement, et la recherche part sans lui : le rappel
+          // par sens peut alors rendre moins de mémoires, jamais d'autres (le filtre reste dans le
+          // WHERE). Sur une connexion qui l'a chargé, l'erreur 42602 est attrapée plus bas.
           await transaction.execute(
             sql`SET LOCAL hnsw.iterative_scan = strict_order`,
           );
@@ -645,7 +649,7 @@ export function createMemoryStore(
       } catch (error) {
         // Ni le message ni la requête : ils portent la recherche et le vecteur. Le nom de l'erreur et
         // le code SQLSTATE de Postgres suffisent (42602 : pgvector plus ancien que 0.8, sans
-        // `hnsw.iterative_scan` ; voir docs/deployment.md).
+        // `hnsw.iterative_scan`, sur une connexion qui a déjà chargé `vector` ; docs/deployment.md).
         const cause = (error instanceof Error ? error.cause : undefined) as
           | { errno?: unknown }
           | undefined;

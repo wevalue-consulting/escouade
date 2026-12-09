@@ -1867,10 +1867,13 @@ droit à l'ajout, à chaque synchronisation et avant de rappeler un souvenir iss
 trouve les souvenirs qui contiennent les mots cherchés, et aussi ceux qui en sont proches par le
 sens : « dépenses » retrouve « Le budget de la direction est voté en mars ». Pour cela, le texte de
 chacun de vos souvenirs, et celui de chaque recherche, part chez Albert, le fournisseur des modèles
-de votre instance, qui en calcule une empreinte numérique (un vecteur). Albert reçoit déjà vos
-souvenirs dans chaque conversation : rien ne part chez un autre service. Un souvenir **Oublié**
-perd son empreinte avec son texte ; un souvenir désactivé n'est pas envoyé. Si votre administration
-a coupé cette recherche, ou si Albert ne répond pas, la recherche se fait par mots, comme avant.
+de votre instance, qui en calcule une empreinte numérique (un vecteur). Rien ne part chez un
+autre service. Tous vos souvenirs actifs partent, y compris ceux qu'aucun collègue IA ne peut plus
+utiliser, par exemple ceux d'un service que vous avez quitté. Un souvenir **Oublié** perd son
+empreinte avec son texte ; un souvenir désactivé n'est pas envoyé. Les dix souvenirs les plus
+proches sont ajoutés même quand aucun n'a vraiment de rapport avec la recherche : il n'y a pas de
+seuil. Si votre administration a coupé cette recherche, ou si Albert ne répond pas, la recherche se
+fait par mots, comme avant.
 
 **Quand vous changez de service** (#629). Si votre administration a déclaré des services, un
 souvenir qu'un collègue IA retient de lui-même porte les services de la conversation : ceux du
