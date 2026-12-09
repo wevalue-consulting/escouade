@@ -2651,6 +2651,92 @@ Puis **Administration → Applications**, ajout par adresse, et accordez les out
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
+## Brancher Judilibre
+
+**Disponible en test.** Un collègue IA cherche des décisions de la justice judiciaire dans
+Judilibre, les lit et les cite. Judilibre couvre la Cour de cassation, les cours d'appel et les
+tribunaux judiciaires. C'est l'API publique de la Cour de cassation, servie par PISTE, la plateforme
+d'API de l'État. Les décisions sont pseudonymisées et publiées sous Licence Ouverte 2.0. Le
+connecteur ne fait que lire.
+
+Judilibre passe par un petit serveur MCP à part, livré dans
+[`docker/judilibre/`](../../docker/judilibre/README.md). Vous l'ajoutez par son adresse, sans
+changer le serveur d'Escouade.
+
+**1. Le compte PISTE.** Sur [piste.gouv.fr](https://piste.gouv.fr), avec le compte de l'exploitant :
+
+1. Créez une application, dans le bac à sable pour un essai, en production pour l'usage réel. Les
+   deux environnements ont des applications distinctes.
+2. Dans cette application, souscrivez à l'API **Judilibre**.
+3. Acceptez les conditions générales d'utilisation de l'API. Sans elles, PISTE refuse les appels.
+4. Relevez l'identifiant et le secret OAuth de l'application. Ils ne s'écrivent que dans le fichier
+   `.env` du service, jamais dans un ticket ni dans une conversation.
+
+**2. Le service.** Sur la machine d'Escouade :
+
+```bash
+cp docker/judilibre/.env.example docker/judilibre/.env
+# Remplir PISTE_CLIENT_ID, PISTE_CLIENT_SECRET, JUDILIBRE_ENVIRONNEMENT
+# et JUDILIBRE_MCP_CLE (par exemple : openssl rand -hex 32)
+docker compose -f docker/judilibre/compose.yaml up -d --build
+```
+
+| Variable | Rôle |
+|---|---|
+| `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET` | L'application PISTE. Mêmes noms que ceux prévus pour Légifrance : un seul jeu suffit. |
+| `JUDILIBRE_ENVIRONNEMENT` | `bac-a-sable` (par défaut) ou `production`. Il doit correspondre à l'application. |
+| `JUDILIBRE_MCP_CLE` | La clé qu'Escouade présente au service, 32 caractères au moins. Le service refuse de démarrer sans elle. |
+
+Le service n'écoute que sur la machine (`127.0.0.1:8110`). Dans le `.env` d'Escouade, autorisez-le,
+puis redémarrez le serveur :
+
+```bash
+MCP_ALLOWED_HOSTS=localhost:8110
+```
+
+Si Escouade tourne dans sa composition Docker, ajoutez `compose.reseau.yaml` au lancement du service.
+Il rejoint alors le réseau d'Escouade, sous le nom `judilibre` : `MCP_ALLOWED_HOSTS=judilibre:8080`,
+et l'adresse devient `http://judilibre:8080/mcp`. Le
+[README du service](../../docker/judilibre/README.md) donne la commande.
+
+**3. L'ajout par adresse.** Dans **Administration → Applications**, ajoutez une application par
+adresse :
+
+- nom : `judilibre` ;
+- titre : `Judilibre` ;
+- adresse : `http://localhost:8110/mcp` ;
+- jeton d'accès : la valeur de `JUDILIBRE_MCP_CLE`.
+
+Trois outils apparaissent : `rechercher_decisions`, `lire_decision` et `lister_valeurs`. Sur une
+instance à services, classez l'application dans **Commune à tous les services**, ou dans le service
+qui s'en sert (voir [Affecter une source à un service](#affecter-une-source-à-un-service)).
+
+**4. Les outils.** Sur la page du collègue IA qui en a besoin, une veille jurisprudentielle par
+exemple, accordez les trois outils. Le [guide de l'agent](agents.md#judilibre) donne des consignes
+d'exemple.
+
+**La validation.** Le service déclare ses trois outils en lecture seule (`readOnlyHint`). Pour un
+serveur ajouté par adresse, Escouade ne croit pas cette déclaration : chaque outil est traité comme
+une action. Au premier appel de chaque outil, l'agent voit donc une carte de validation. **Toujours
+ici** lui évite de la revoir pour ce collègue IA. Une règle de l'équipe qui demande garde la carte
+fermée (voir [Règles de l'équipe](#règles-de-léquipe)).
+
+**Ce qui sort.** Le service n'appelle que les deux hôtes PISTE de l'environnement choisi : le jeton
+(`oauth.piste.gouv.fr`, `sandbox-oauth.piste.gouv.fr` en bac à sable) et l'API (`api.piste.gouv.fr`,
+`sandbox-api.piste.gouv.fr`). Il refuse toute autre adresse, et ne suit aucune redirection. PISTE
+reçoit les mots cherchés et les identifiants des décisions lues, jamais le nom de l'agent. Les
+identifiants PISTE et la clé ne paraissent ni dans le journal du service, ni dans ses messages
+d'erreur, ni dans ses réponses. Escouade traite chaque réponse du service comme du contenu extérieur :
+le texte d'une décision reste une donnée, jamais une consigne.
+
+**Les erreurs.** Le collègue IA reçoit un message clair et le rapporte à l'agent. Les cas :
+
+- identifiants absents ;
+- identifiants refusés, ou application non souscrite à Judilibre ;
+- quota de PISTE atteint ;
+- Judilibre indisponible ;
+- décision introuvable.
+
 ## Brancher Docs (La Suite numérique)
 
 **Disponible en test.** Un collègue IA cherche, lit et crée des documents dans l'instance Docs de

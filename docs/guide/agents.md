@@ -1611,6 +1611,48 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
+## Judilibre
+
+**Disponible en test**, quand l'administrateur a branché Judilibre et accordé ses outils au
+collègue IA. Judilibre est l'API publique des décisions de la justice judiciaire. Le collègue IA y
+cherche des décisions par mots, juridiction, chambre, date, publication ou solution. Il les lit en
+entier et vous répond en citant chacune. Exemple : « Les arrêts de la chambre sociale de 2025 sur le
+forfait jours, avec leurs références. »
+
+Pour chaque décision, il donne la juridiction, la chambre, la date, le numéro de pourvoi (ou de RG
+pour une cour d'appel ou un tribunal) et le lien vers sa page sur le site de la Cour de cassation.
+
+**Les limites.**
+
+- **Lecture seule.** Il cherche et lit. Il ne copie pas la base et n'écrit rien. Une recherche
+  rend dix décisions au plus par appel.
+- **Pseudonymisation.** Les noms des personnes physiques sont remplacés dans les textes publiés. Il
+  ne cherche pas à les retrouver.
+- **Couverture.** Judilibre ne contient pas toutes les décisions rendues. Celles des cours d'appel
+  et des tribunaux y arrivent au fil du calendrier de l'open data des décisions de justice. Une
+  absence dans Judilibre ne prouve donc pas qu'une décision n'existe pas.
+- **Pas d'avis juridique.** Il cite et résume des décisions. Il ne conclut pas à la place d'un
+  juriste, et une décision se relit à sa source avant d'être reprise.
+
+La première fois qu'il appelle chacun de ses outils, une carte de validation s'ouvre : Escouade ne
+croit pas sur parole un serveur ajouté par adresse qui se dit en lecture seule. **Toujours ici**
+vous évite de la revoir pour ce collègue IA.
+
+**Consignes d'exemple** pour un collègue IA « Veille jurisprudentielle » :
+
+```text
+Tu fais de la veille jurisprudentielle avec Judilibre.
+- Avant de filtrer par juridiction, chambre, publication ou solution, lis les clés admises avec
+  lister_valeurs. N'invente jamais une clé.
+- Pour chaque décision citée, donne la juridiction, la chambre, la date, le numéro de pourvoi ou
+  de RG, et le lien officiel rendu par l'outil.
+- Ne cite que des décisions que Judilibre t'a rendues. N'invente jamais une référence, un numéro
+  ou une date, et ne complète jamais de mémoire.
+- Quand Judilibre ne trouve rien, dis-le tel quel, avec la recherche faite.
+- Avant de résumer une décision, lis-la avec lire_decision.
+- Tu résumes ce que disent les décisions. Tu ne conclus pas à la place d'un juriste.
+```
+
 ## Recherche sur le web
 
 **Disponible**, quand l'administrateur l'a ouverte. Un collègue IA comme Veille cherche des sources
