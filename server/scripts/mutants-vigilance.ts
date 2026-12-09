@@ -5176,6 +5176,46 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "        if (false) continue;",
     suites: [SECRETS_844_SUITE],
   },
+  {
+    name: "la valeur d'un cookie va jusqu'à la fin de la ligne, par-dessus les en-têtes suivants : chaque Cookie: d'une ligne la relit, et le masque devient quadratique",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        fin < enTeteSuivant &&",
+    to: "        fin < texte.length &&",
+    suites: [SECRETS_844_SUITE],
+  },
+  {
+    name: "une valeur collée à son option ne se saute plus : chaque curl -u( relit le texte jusqu'au bout, et le masque devient quadratique",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    mots.lastIndex = Math.max(mots.lastIndex, fin);",
+    to: "    mots.lastIndex = mots.lastIndex;",
+    suites: [SECRETS_844_SUITE],
+  },
+  {
+    name: "une valeur jamais fermée n'est plus masquée dans le doute : curl -u(x --password … passe en clair",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  valeurOuverte = chaine !== "" || profondeur > 0;',
+    to: "  valeurOuverte = false;",
+    suites: [SECRETS_844_SUITE],
+  },
+  {
+    name: "le mot de passe d'une adresse s'arrête au premier @ : postgres://app:P@ssw0rd@db laisse lisible ssw0rd",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      if (texte.charAt(i) === "@") fin = i;',
+    to: '      if (fin === -1 && texte.charAt(i) === "@") fin = i;',
+    suites: [SECRETS_844_SUITE],
+  },
+  {
+    name: "un jeton déjà masqué après Bearer se réécrit : Bearer, une tabulation et [private value] change et est refusé",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (texte.slice(debutDeLaValeur, fin) === MASQUE) continue;",
+    to: "    if (false) continue;",
+    suites: [SECRETS_844_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

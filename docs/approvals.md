@@ -777,15 +777,19 @@ Trois règles valent pour la carte d'un envoi reconnu :
       `Set-Cookie`, après `:` ou `=` : le secret qui suit un schéma connu (`Basic`, `token`,
       `Digest`, `ApiKey`, `AWS4-HMAC-SHA256`…), entre guillemets ou non, sauf quand le guillemet
       ferme la chaîne de l'en-tête (`{"Authorization": "Basic " + identifiants}` passe), sinon le
-      premier mot ; pour un cookie, toute la valeur jusqu'à la fin de sa chaîne ou de sa ligne, si
-      elle porte un `=` ;
+      premier mot ; pour un cookie, toute la valeur jusqu'à la fin de sa chaîne, de sa ligne ou
+      l'en-tête suivant, si elle porte un `=` ;
     - **les options** (`masquerLesOptions`) : le mot qui suit une option nommée comme un secret ou
       qui finit par `auth` (`--password …`, `--api-key …`, `--client-secret …`), et, dans une
       commande qui les lit ainsi, `curl -u compte:…` (`--user`, `--proxy-user`), `curl -b` et
       `--cookie` avec un `=`, `http -a` et `--auth`, `redis-cli -a`, `sshpass -p`, `-p` des
       commandes de MongoDB et d'une commande `… login`, `mysql -p…` collé. Une ligne, `;`, `|` ou
-      `&&` commencent une autre commande ;
-    - **les adresses** (`masquerLesAdresses`) : le mot de passe entre `://compte:` et `@` ;
+      `&&` commencent une autre commande. Une valeur, collée ou non, se lit une fois et se saute ;
+      jamais fermée (`curl -u(x --password …`), elle emporte la suite, et est masquée dans le
+      doute, même sans `:` ni `=` ;
+    - **les adresses** (`masquerLesAdresses`) : le mot de passe entre `://compte:` et le dernier `@`
+      de l'autorité (`postgres://app:P@ssw0rd@db/app` devient
+      `postgres://app:[private value]@db/app`) ;
     - **les phrases** (`masquerLesPhrases`) : « mon mot de passe est … », « le jeton : … », « la
       clé d'API : … », `My password is …`, `The API key: …`. Le mot qui suit est masqué, ou toute la
       valeur entre guillemets ; après « est » ou « is », un mot courant (« expiré », « incorrect »)
@@ -820,15 +824,18 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `computer_write_file`, ou laisser la personne faire.
 
     Le masque reste idempotent, le refus d'accord avec lui (`hidesSecret` lit le même masque), et
-    le repérage linéaire : 200 000 caractères écrits pour le pousser à bout se lisent en moins de
-    100 ms. Vérifié par `server/tests/repere-secret-844.test.ts` (corpus
+    le repérage linéaire : 200 000 caractères écrits pour le pousser à bout, famille par famille
+    (noms, `Bearer`, en-têtes, plusieurs cookies sur une ligne, options collées à une parenthèse
+    jamais fermée, adresses, phrases, jetons), se masquent et se refusent en moins de 120 ms ; le
+    test en garde chacun sous 2 s. Un jeton déjà masqué se relit tel quel après `Bearer`, ses
+    espaces compris (`Bearer\t[private value]` ne change pas et n'est pas refusé). Vérifié par `server/tests/repere-secret-844.test.ts` (corpus
     `fixtures/corpus-secrets-844.ts` : chaque exemple de l'issue et ses variantes, famille par
     famille, masqué, illisible, refusé et masqué de même une seconde fois ; les textes sans secret
     qui passent), `server/tests/repere-secret-differentiel.test.ts` (aucun secret du corpus de #483
     ne reste lisible), `server/tests/repere-secret-faux-positifs.test.ts`,
     `server/tests/registre-masque-lecture.test.ts` et
     `server/tests/ordinateur-secret-adresse-commande.test.ts` ; banc
-    `server/scripts/mutants-vigilance.ts`, mutants 549 à 604 (et 285 à 287, qui suivent le masque
+    `server/scripts/mutants-vigilance.ts`, mutants 549 à 609 (et 285 à 287, qui suivent le masque
     déjà posé, et 439, le port, remis sur le code). Les textes de la revue de la PR 842 qui
     essayaient la lecture de la ligne suivante (mutants 511 et 517 à 524, 547, 548) portaient un
     jeton d'une forme connue, que `masquerLesJetons` masque désormais de toute façon : ils portent

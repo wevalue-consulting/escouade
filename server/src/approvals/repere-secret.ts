@@ -466,6 +466,7 @@ function guillemetsOuverts(texte: string): (position: number) => string {
  * valeur, seuls la fin de cette chaîne ou de la ligne : `-d "password=correct horse"`.
  */
 function finDuJeton(texte: string, debut: number, fermant: string): number {
+  valeurOuverte = false;
   let chaine = "";
   let profondeur = 0;
   let exterieure = fermant;
@@ -530,8 +531,16 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
     )
       break;
   }
+  valeurOuverte = chaine !== "" || profondeur > 0;
   return i;
 }
+
+/**
+ * Vrai quand la dernière valeur lue par {@link finDuJeton} finit sur une chaîne ou une parenthèse
+ * que le texte ne ferme pas : la valeur va alors jusqu'à la fin de la ligne ou du texte, et ce
+ * qu'elle emporte ne se lit pas ailleurs ({@link masquerLesOptions}).
+ */
+let valeurOuverte = false;
 
 /**
  * Les signes qui ferment ce qui était ouvert avant la valeur : la chaîne ouverte avant elle, une
@@ -987,6 +996,9 @@ export function masquerApresBearer(
       mot = APRES_BEARER.lastIndex;
       fin = finDuMot(texte, mot);
     }
+    // Un jeton déjà masqué se relit tel quel, avec ses espaces : `Bearer\t[private value]` ne
+    // devient pas `Bearer [private value]`, et n'est pas refusé.
+    if (texte.slice(debutDeLaValeur, fin) === MASQUE) continue;
     if (fin !== finDeLaValeur) {
       rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
       copie = fin;
@@ -1051,15 +1063,19 @@ const APRES_LE_SCHEMA = /(?:[ \t]|\\(?=[ \t]))+(?=\S)/y;
  * Sans schéma connu, le premier mot, qui est alors le secret (`Authorization: sk_…`). Pour `Cookie`
  * et `Set-Cookie`, toute la valeur jusqu'à la fin de sa chaîne ou de sa ligne, quand elle porte un
  * `=` (`Cookie: session=…; theme=…`) : une valeur sans `=` n'est pas un cookie
- * (`cookie: { secure: true }`). Comme après un nom, une forme permise sur le reste de la ligne passe
- * (`Authorization: $AUTH_HEADER`). Sans `formesPermises`, aucune ne passe.
+ * (`cookie: { secure: true }`). La valeur d'un cookie s'arrête à l'en-tête suivant : plusieurs
+ * en-têtes sur une ligne se lisent chacun une fois, et le masque reste linéaire. Comme après un nom,
+ * une forme permise sur le reste de la ligne passe (`Authorization: $AUTH_HEADER`). Sans
+ * `formesPermises`, aucune ne passe.
  */
 export function masquerUnEnTete(texte: string, formesPermises = true): string {
   let rendu = "";
   let copie = 0;
   const permise = valeursPermises(texte, formesPermises);
-  for (const trouve of texte.matchAll(EN_TETE)) {
+  const trouves = [...texte.matchAll(EN_TETE)];
+  for (const [rang, trouve] of trouves.entries()) {
     const apres = trouve.index + trouve[0].length;
+    const enTeteSuivant = trouves[rang + 1]?.index ?? texte.length;
     if (trouve.index < copie) continue;
     let debut = apres;
     let fin: number;
@@ -1067,7 +1083,7 @@ export function masquerUnEnTete(texte: string, formesPermises = true): string {
       const guillemet = (trouve[2] ?? "").slice(-1);
       fin = debut;
       while (
-        fin < texte.length &&
+        fin < enTeteSuivant &&
         texte.charAt(fin) !== "\n" &&
         (guillemet === ""
           ? !/["'`]/.test(texte.charAt(fin))
@@ -1249,14 +1265,17 @@ export function masquerLesOptions(
   let motPrecedent = "";
   const masquer = (debutDuMot: number, genre: Attente) => {
     const fin = finDuJeton(texte, debutDuMot, "");
+    // Une valeur jamais fermée emporte la suite, que le masque ne lit plus : dans le doute, elle
+    // est masquée, même sans `:` ni `=` (`curl -u(x --password …`).
+    const ouverte = valeurOuverte;
     const valeur = texte.slice(debutDuMot, fin);
     let debut = debutDuMot;
     if (genre === "compte" || genre === "auth") {
       const deuxPoints = valeur.indexOf(":");
       if (deuxPoints !== -1) debut += deuxPoints + 1;
-      else if (genre === "compte") return fin;
+      else if (genre === "compte" && !ouverte) return fin;
     }
-    if (genre === "cookie" && !valeur.includes("=")) return fin;
+    if (genre === "cookie" && !valeur.includes("=") && !ouverte) return fin;
     if (nomDeLOption === "secret" && REFERENCE_DE_SECRET.test(valeur))
       return fin;
     if (debut >= fin || debut < copie || texte.startsWith(MASQUE, debut))
@@ -1265,6 +1284,13 @@ export function masquerLesOptions(
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = fin;
     return fin;
+  };
+  // Une valeur collée à son option (`-u…`, `--user=…`) se saute comme une valeur séparée : une
+  // parenthèse ou une chaîne jamais fermée ne se relit pas à chaque option, et le masque reste
+  // linéaire.
+  const sauter = (fin: number) => {
+    mots.lastIndex = Math.max(mots.lastIndex, fin);
+    finPrecedente = mots.lastIndex;
   };
   for (let trouve = mots.exec(texte); trouve; trouve = mots.exec(texte)) {
     const mot = trouve[0];
@@ -1302,14 +1328,14 @@ export function masquerLesOptions(
         nommeUnSecret(nomDeLOption, SECRET_DEVANT_UNE_VALEUR);
       if (longue[2] === "") attente = genre;
       else if (genre !== undefined && !dejaLu)
-        masquer(debut + longue[0].length, genre);
+        sauter(masquer(debut + longue[0].length, genre));
     } else if (mot.startsWith("-")) {
       nomDeLOption = "";
       const courte = attenteDeLOptionCourte(mot, commandes, login);
       if (courte) {
         const [genre, collee] = courte;
         if (collee === -1) attente = genre;
-        else masquer(debut + collee, genre);
+        else sauter(masquer(debut + collee, genre));
       }
     }
     if (/(?:^|[^\\])[;|&]$/.test(mot)) {
@@ -1326,8 +1352,9 @@ const VARIABLE_SEULE = /^\$(?:[A-Z_]+|\{[A-Za-z_.]+\})$/;
 /**
  * Escouade (#844) : le mot de passe d'une adresse, que le masque laissait lisible :
  * `https://admin:[private value]@hôte`, `postgres://app:[private value]@db/app`. Il suit le premier
- * `:` du compte, entre `://` et `@`. Une variable seule passe (`postgres://app:${DB_PASSWORD}@db`).
- * Sans `formesPermises`, elle ne passe pas.
+ * `:` du compte, entre `://` et le dernier `@` de l'autorité : un `@` non encodé reste dans le mot
+ * de passe (`postgres://app:[private value]@db/app` pour `P@ssw0rd`). Une variable seule passe
+ * (`postgres://app:${DB_PASSWORD}@db`). Sans `formesPermises`, elle ne passe pas.
  */
 export function masquerLesAdresses(
   texte: string,
@@ -1341,13 +1368,17 @@ export function masquerLesAdresses(
     schema = texte.indexOf("://", schema + 3)
   ) {
     if (!/[A-Za-z0-9]/.test(texte.charAt(schema - 1))) continue;
-    let fin = schema + 3;
+    let fin = -1;
     let deuxPoints = -1;
-    while (fin < texte.length && !/[\s@/?#"'<>`\\]/.test(texte.charAt(fin))) {
-      if (deuxPoints === -1 && texte.charAt(fin) === ":") deuxPoints = fin;
-      fin++;
+    for (
+      let i = schema + 3;
+      i < texte.length && !/[\s/?#"'<>`\\]/.test(texte.charAt(i));
+      i++
+    ) {
+      if (texte.charAt(i) === "@") fin = i;
+      else if (deuxPoints === -1 && texte.charAt(i) === ":") deuxPoints = i;
     }
-    if (texte.charAt(fin) !== "@" || deuxPoints === -1) continue;
+    if (fin === -1 || deuxPoints === -1 || deuxPoints > fin) continue;
     const debut = deuxPoints + 1;
     if (debut === fin || debut < copie) continue;
     if (formesPermises && VARIABLE_SEULE.test(texte.slice(debut, fin)))

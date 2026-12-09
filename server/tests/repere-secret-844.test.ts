@@ -151,6 +151,11 @@ describe("ce que le masque montre de plus (#844)", () => {
       ],
       ["mon mot de passe est hunter2", "mon mot de passe est [private value]"],
       ["Bearer Bearer abc", "Bearer [private value]"],
+      [
+        "postgres://app:P@ssw0rd@db/app",
+        "postgres://app:[private value]@db/app",
+      ],
+      ["curl -u(x --password zz844abc", "curl -u[private value]"],
     ])
       expect(maskSecretsInText(texte)).toBe(masque);
   });
@@ -167,23 +172,47 @@ describe("ce que le masque montre de plus (#844)", () => {
 });
 
 describe("le masque reste linéaire (#844)", () => {
-  // Chaque ligne, chaque chaîne et chaque suite d'opérateurs se lit une fois : 200 000 caractères
-  // écrits pour le pousser à bout se lisent en quelques dizaines de millisecondes.
+  // Chaque ligne, chaque chaîne, chaque en-tête, chaque option et chaque suite d'opérateurs se lit
+  // une fois : 200 000 caractères écrits pour le pousser à bout se lisent en quelques dizaines de
+  // millisecondes, refus compris. Un masque quadratique y passe des dizaines de secondes, et
+  // `hidesSecret` le lance avant chaque carte.
   test.each([
-    ["des fins U+2028", "token=a\u2028"],
-    ["des lignes // après une valeur", "token = a\n// x\n"],
-    ["des valeurs enchaînées", 'token = a || "b" ?? c\n'],
-    ["des chaînes jamais fermées", 'password="a\n'],
-    ["des options", "curl -u a:b --password c "],
-    ["des en-têtes", "Authorization: Basic abc\n"],
-    ["des phrases", "le mot de passe est abc. "],
-  ])("%s mis bout à bout", (_genre, morceau) => {
-    const texte = morceau.repeat(Math.ceil(200_000 / morceau.length));
-    const debut = performance.now();
-    const une = maskSecretsInText(texte);
-    expect(maskSecretsInText(une)).toBe(une);
-    expect(performance.now() - debut).toBeLessThan(2_000);
-  });
+    ["noms", "des fins U+2028", "token=a\u2028"],
+    ["noms", "des lignes // après une valeur", "token = a\n// x\n"],
+    ["noms", "des valeurs enchaînées", 'token = a || "b" ?? c\n'],
+    ["noms", "des chaînes jamais fermées", 'password="a\n'],
+    ["noms", "des noms sur une ligne", "token=a password=b "],
+    ["Bearer", "des parenthèses jamais fermées", "Bearer ( "],
+    ["Bearer", "des jetons déjà masqués", "Bearer\t[private value] "],
+    ["en-têtes", "un en-tête par ligne", "Authorization: Basic abc\n"],
+    ["en-têtes", "des cookies de variables sur une ligne", "Cookie: a=$B;"],
+    ["en-têtes", "des cookies sans = sur une ligne", "Cookie: a "],
+    [
+      "en-têtes",
+      "des cookies d'Express sur une ligne",
+      "cookie: { secure: true } ",
+    ],
+    ["options", "des options séparées", "curl -u a:b --password c "],
+    ["options", "curl -u collé à une parenthèse", "curl -u( "],
+    ["options", "curl -b collé à une parenthèse", "curl -b( "],
+    ["options", "curl --user= puis une parenthèse", "curl --user=( "],
+    ["options", "http --auth= puis une parenthèse", "http --auth=( "],
+    ["options", "mysql -p collé à une parenthèse", "mysql -p( "],
+    ["adresses", "des @ dans le mot de passe", "https://a:b@c@d@ "],
+    ["adresses", "des adresses sans @", "https://a:( "],
+    ["phrases", "des phrases", "le mot de passe est abc. "],
+    ["jetons", "des jetons d'une forme connue", "ghp_R4nd0mT0k3nAbC123 "],
+  ])(
+    "%s, %s : 200 000 caractères en moins de 2 s",
+    (_famille, _genre, morceau) => {
+      const texte = morceau.repeat(Math.ceil(200_000 / morceau.length));
+      const debut = performance.now();
+      const une = maskSecretsInText(texte);
+      hidesSecret({ command: texte });
+      expect(performance.now() - debut).toBeLessThan(2_000);
+      expect(maskSecretsInText(une)).toBe(une);
+    },
+  );
 
   // Une ligne `if` après un retour chariot seul se lit jusqu'à la fin de sa ligne, pas jusqu'au
   // prochain `\n` : sinon chaque nom relit la suite du texte, plusieurs secondes ici.

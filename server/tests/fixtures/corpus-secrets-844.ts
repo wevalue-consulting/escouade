@@ -86,6 +86,17 @@ export const CORPUS_SECRETS_844: Record<string, readonly SecretDansUnTexte[]> =
         "zz844abc",
       ],
       ["vault login --client-secret zz844abc", "zz844abc"],
+      // Une valeur jamais fermée emporte la suite : dans le doute, elle est masquée.
+      ["curl -u(x --password zz844abc", "zz844abc"],
+      ['curl -b "x --password zz844abc', "zz844abc"],
+    ],
+    // Un `@` non encodé dans le mot de passe d'une adresse.
+    adresses: [
+      ["postgres://app:P@ssw0rd@db/app", "ssw0rd"],
+      [
+        "git clone https://admin:Sup3r@S3cret@git.example.org/depot.git",
+        "S3cret",
+      ],
     ],
     // Les autres schémas d'un en-tête.
     entetes: [
@@ -231,6 +242,12 @@ export const SANS_SECRET_844 = [
   "ssh -p 2222 admin@hote",
   "docker run -p 5432:5432 -u 1000 postgres",
   "curl -u $USER:$PASS https://api.example.org",
+  'curl -u "$(cat identifiants)" https://api.example.org',
+  "ssh://git@depot.example.org:22/depot.git",
+  // Un jeton déjà masqué se relit tel quel, avec ses espaces.
+  "Bearer\t[private value]",
+  "Bearer\n[private value]",
+  "Authorization: Bearer  [private value]",
   'curl -H "Authorization: token $GITHUB_TOKEN" https://api.github.com/user',
   'curl -H "Cookie: session=$SESSION" https://example.org',
   'headers = {"Authorization": "Basic " + identifiants}',
