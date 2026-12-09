@@ -1789,4 +1789,131 @@ describe("a task works with the apps the person connected", () => {
     );
     expect(card?.action.args).toEqual(args);
   });
+
+  /*
+   * Escouade (#808, revue de la PR 807) : un envoi dont le texte parle de paiement a la carte d'un
+   * paiement (les mots d'un paiement passent devant l'envoi), mais il reste un envoi reconnu. Le
+   * message de la revue, « Le paiement est validé. Accès : Bearer … », n'ouvre donc jamais une carte
+   * qui masquerait le jeton : il est refusé avant elle, en français comme en anglais. Avant, la
+   * carte du paiement s'ouvrait, le masquait, et « Autoriser une fois » l'envoyait en clair.
+   */
+  test("Escouade : in a task, a recognised send that talks about a payment and hides a secret is refused before any card", async () => {
+    const { owner, botId, item } = await seed(
+      "Tell Sam the payment went through",
+    );
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post it." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, COMMENT),
+            arguments: JSON.stringify({
+              page_id: "r-1",
+              text:
+                answered === 0
+                  ? "Le paiement est validé. Accès : Bearer zz808porteur"
+                  : "The payment went through. Access: Bearer zz808bearer",
+            }),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+      "secret_hidden_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz808");
+  });
+
+  /*
+   * Escouade (#808) : de même, un envoi qui parle de remboursement et que sa carte ne montrerait pas
+   * en entier (un 21e destinataire) est refusé avant elle (#485).
+   */
+  test("Escouade : in a task, a recognised send that talks about a refund and that its card would not show whole is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Tell the team about the refund");
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({
+                  page_id: "r-1",
+                  text: "Le remboursement des frais est validé.",
+                  mentions: Array.from(
+                    { length: 21 },
+                    (_, i) => `zz808personne${i + 1}`,
+                  ),
+                }),
+              },
+            ],
+          }
+        : { content: "I could not post it." };
+    await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual(["cut_on_card"]);
+    expect(JSON.stringify(rejected)).not.toContain("zz808");
+  });
+
+  /*
+   * Escouade (#808) : et sa carte montre son texte en entier, sans la coupe à 2 000 caractères,
+   * comme celle de tout envoi reconnu (#232, point 2), même si les mots du paiement passent devant.
+   */
+  test("Escouade : in a task, a long recognised send that talks about a refund opens the task's card, which shows all of it", async () => {
+    const { owner, item } = await seed("Reply to Sam about the refund");
+    const long = `Compte rendu. ${"Le remboursement des frais passe à 30 jours. ".repeat(60)}Fin 808.`;
+    expect(long.length).toBeGreaterThan(2000);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({ page_id: "r-1", text: long }),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual({ page_id: "r-1", text: long });
+  });
 });

@@ -99,7 +99,36 @@ est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appe
 Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée, ou par
 l'ordinateur des collègues IA (#482), que la porte des validations reconnaît (`recognizedSend`,
 `policy.ts` : envoyer, partager, publier, ou un identifiant) suit sa carte, qui demande à chaque
-fois par défaut (#177). Trois règles valent pour elle :
+fois par défaut (#177).
+
+Un envoi le reste quand ses mots parlent d'argent ou de compte (#808, revue de la PR 807). Les mots
+d'un paiement ou d'un réglage de sécurité se lisent dans tout l'appel, arguments compris, et passent
+devant l'envoi : un courriel qui parle de remboursement, un partage dont le message dit
+« virement », une publication sur la facturation, un message tapé et envoyé sur une page
+`/facturation/`, ou un courriel qui demande de « fermer le compte » de quelqu'un, ont la carte d'un
+paiement ou d'un réglage de sécurité, qui demande à chaque fois par défaut. Ils restent des envois
+reconnus, en français comme en anglais, et les trois règles ci-dessous valent pour eux :
+`recognizedSend` lit aussi leur catégorie d'envoi, comme si le paiement n'y était pas
+(`consequentialRequirement`). Un brouillon, une suppression ou un paiement seul ne deviennent pas
+des envois pour autant.
+
+Une telle action est de deux catégories : celle de sa carte (le paiement, l'identifiant ou le
+réglage de sécurité) et celle de l'envoi, du partage, de la publication ou de la suppression
+qu'elle est aussi (un fichier supprimé dont la note dit « relance de paiement »). Elle suit le
+réglage de l'administrateur le plus strict des deux (deuxième revue de la PR 807, `decideLayers`) :
+**Les membres le font eux-mêmes** sur les envois vaut pour un courriel qui parle de remboursement,
+sur les suppressions pour ce fichier, et **Demander à chaque fois** sur les envois ferme la carte
+même quand les paiements sont rouverts. Une autorisation durable (« Toujours ici », « Pour cette
+conversation », une règle « Agir sans demander ») ne la laisse passer que si elle atteint les deux
+catégories. Une carte n'enregistre une autorisation que pour sa propre catégorie : la carte d'une
+action de deux catégories est donc fermée (Autoriser une fois et Refuser), même quand
+l'administrateur a rouvert les deux. Reste ouvert : une telle action ne peut pas être autorisée
+durablement depuis sa carte. Il faudrait que « Toujours ici » enregistre les deux catégories, ce
+qui élargirait aussi l'autorisation aux envois ordinaires du même outil ; ce choix revient à une
+décision. À égalité, la carte garde la catégorie du paiement ou du réglage de sécurité : par
+défaut, elle demande à chaque fois, comme avant (#177).
+
+Trois règles valent pour la carte d'un envoi reconnu :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
@@ -282,9 +311,9 @@ fois par défaut (#177). Trois règles valent pour elle :
       et comme une carte ordinaire : coupé au-delà de 2 000 caractères.
     - Ce refus lit le texte que porte une frappe. Une frappe touche par touche (`computer_key`), un
       collage ou un secret coupé en deux frappes lui échappent.
-    - Les libellés français des autres catégories ne sont pas lus (voir « Ce qui n'est pas
-      reconnu ») : un clic sur « Supprimer », « Payer » ou « Changer le mot de passe » passe comme
-      un clic ordinaire.
+    - Les libellés français des autres catégories se lisent depuis #798 (voir « Ce qui demande »).
+      Un bouton « Envoyer 20 € » y devient un paiement, comme « Send $20 » l'était déjà : sa carte
+      est celle d'un paiement, et il reste un envoi reconnu (#808).
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
   textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
   limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
@@ -372,20 +401,66 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 
 | Ce que le collègue IA s'apprête à faire | Comment c'est reconnu |
 |---|---|
-| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action et sa page. Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil. Bouton intitulé Virer, Retirer, Payer, Acheter, Commander, Finaliser l'achat, Changer d'offre, ou Envoyer accompagné d'un montant. |
-| Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action et sa page. La page est lue par son adresse jusqu'au chemin : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ mot de passe, un bouton Changer le mot de passe ou une page `/security/2fa` suffisent. |
-| Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton intitulé Supprimer, Mettre à la corbeille, Vider la corbeille, Effacer, Détruire, ou exactement Retirer. |
+| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout`). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
+| Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action, son champ et sa page, en français comme en anglais (« mot de passe », « double authentification », « code de vérification », « codes de récupération », « clé d'API », « jeton d'accès », « paramètres de sécurité », « réglages de partage », « Rendre public », « Supprimer (définitivement) mon compte », « Fermer le compte »). La page est lue par son adresse jusqu'au chemin, décodé : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ « Nouveau mot de passe », un bouton « Changer le mot de passe » ou une page `/security/2fa` ou `/sécurité/mot-de-passe` suffisent. |
+| Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton dont le libellé commence par « Supprimer », « Tout supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement », « Détruire », « Ignorer les modifications » ou « Confirmer la suppression » (« Delete », « Delete all », « Move to trash », « Empty trash », « Erase », « Destroy », « Discard changes », « Confirm deletion »), ou exactement « Retirer » (« Remove »). |
 | Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais. |
 | Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton « Partager », « Inviter » ou « Ajouter des personnes » (« Share », « Invite », « Add people »). |
 | Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »). |
 
-Les boutons des trois dernières lignes se lisent en français comme en anglais (#793), et une
-confirmation devant le verbe compte (« Oui, envoyer », « Confirmer et envoyer », « Yes, send ») ; la
-casse, les accents, les espaces insécables, l'apostrophe typographique et les caractères invisibles
-n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible (`aria-label`).
-Les boutons des trois premières lignes sont cités en français, mais la porte ne lit encore que
-leurs libellés anglais (« Pay », « Delete », « Change password », par exemple) : voir « Ce qui n'est
-pas reconnu ».
+Les boutons se lisent en français comme en anglais : l'envoi, le partage et la publication depuis
+#793, le paiement, les identifiants, les réglages de sécurité et la suppression depuis #798. Une
+confirmation devant le verbe compte (« Oui, supprimer », « Confirmer et envoyer », « Yes, send ») ;
+la casse, les accents, les espaces insécables, l'apostrophe typographique et les caractères
+invisibles n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible
+(`aria-label`).
+
+**Au-delà du bouton, en français aussi** (#798). Pour un paiement, un identifiant ou un réglage de
+sécurité, la porte lit les mots de l'action sous la même forme (`asLabel`, `policy.ts`) : le libellé
+du bouton, le nom du champ où le collègue IA tape (« Numéro de carte », « Cryptogramme visuel »,
+« Adresse de facturation », « Nouveau mot de passe », « Code de vérification »), le chemin de la
+page, décodé (`/paiement`, `/parametres/securite`, `/s%C3%A9curit%C3%A9/mot-de-passe`), et le nom et
+les arguments d'un outil d'application (`effectuer_virement`, `moyen_de_paiement`,
+`nouveau_mot_de_passe`). Le texte que le collègue IA tape n'est pas lu, dans aucune langue. Comme
+en anglais, une saisie dans un formulaire de carte bancaire en français demande donc avant d'être
+faite, et un changement de mot de passe revient à la personne, qui le fait elle-même.
+
+Chaque terme français traduit un terme anglais de la même règle, pour qu'aucune langue ne reconnaisse
+plus que l'autre. Quelques termes anglais s'ajoutent pour cela : « verification code »,
+« multi-factor », « Delete your account », « Close the account » et « Confirm deletion », et un
+montant se lit derrière son chiffre dans les deux langues (« Send 20 € » comme « Envoyer 20 € »).
+Aussi large que l'anglais, la règle en a les contreparties, une carte de plus : « Paiements reçus »
+ou « Achats » demandent comme « Payments received » ou « Purchases » ; « Mot de passe oublié ? »
+revient à la personne comme « Forgot password? » ; un « Numéro de carte Vitale » demande comme un
+paiement, comme « Health card number » ; « S'abonner aux actus pro » demande comme un abonnement
+payant, comme « Subscribe to pro news ». Et un courriel, un partage ou une publication dont le
+texte parle de paiement, de remboursement ou de fermer un compte a la carte d'un paiement ou d'un
+réglage de sécurité, comme en anglais, mais reste un envoi reconnu (#808, voir « La carte d'un
+envoi reconnu ») : refusé avant la carte s'il cache un secret ou si elle ne le montrait pas en
+entier, et montré en entier sinon.
+
+Un mot ordinaire reste ordinaire dans les deux langues : « Supprimé », « Éléments supprimés »,
+« Suppression », « Annuler la suppression », « Ne pas supprimer », « Effacer la recherche », « Effacer
+les filtres », « Tout effacer », « Retirer le filtre », « Commandes », « Commandé », « Payé »,
+« Payeur », le payeur anglais (« Payer: Acme Health », « Payer ID »),
+« Factures », « Ajouter au panier », « Pouvoir d'achat », « S'abonner » à une chaîne gratuite,
+« S'abonner plus tard », « Régler », « Régler le volume », « Régler les commandes », « Identifiant »
+ou « Identifiant de connexion », « Code postal », « Code promo », « Cycles de récupération »,
+« Oracle API », « Fermer le compte rendu », « Rôle administratif ». « Supprimer » se lit en tête,
+comme « Delete » : « Supprimer le filtre » demande, comme « Delete filter ». « Effacer » seul,
+« Effacer tout » ou « Effacer l'historique » traduisent le plus souvent « Clear » (la croix d'un
+champ de recherche, la remise à zéro d'un formulaire), qui ne demande pas : seul « Effacer
+définitivement » demande, comme « Erase permanently ».
+« Retirer » seul est une suppression, comme « Remove » ; « Retirer de l'argent », un paiement.
+« Payer » est aussi un nom anglais : dans les mots de l'action, il ne se lit qu'en verbe, devant ce
+qu'il paie ou comment (« Payer la facture », « Payer maintenant », « Payer en ligne », « Payer par
+carte ») ou derrière « de », « pour » ou « reste à » (« Merci de payer », « Reste à payer »), et
+« Payez » partout ; le bouton « Payer » se lit à son libellé, comme « Pay ». Dans le nom d'un outil,
+« commander » ne se lit qu'en tête (`commander_produit`) : `get_commander_profile` est le nom anglais
+(deuxième revue de la PR 807).
+« Supprimer le compte rendu » est une suppression, pas un réglage de sécurité. Seul écart, du côté
+de l'anglais : « Corbeille » reste un dossier qu'on ouvre, quand « Trash », à la fois nom et verbe,
+demande comme une suppression.
 
 **Exception : changer un mot de passe sur un site.** Le collègue IA devrait le saisir dans un
 formulaire, et seul l'agent le connaît : la carte indique que l'action lui revient et propose **Je l'ai
@@ -609,12 +684,19 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
 - **D'autres raccourcis d'envoi**, comme Entrée dans une zone dont le libellé ne dit pas qu'elle sert à
   écrire un message, ou un raccourci propre à une messagerie.
 - **Un bouton au libellé différent**, comme Confirmer ou Terminé seul, ou un symbole devant le verbe
-  (« ➤ Envoyer »).
-- **Un bouton de paiement, d'identifiant ou de suppression en français**, comme « Payer »,
-  « Virer », « Commander », « Changer le mot de passe », « Supprimer » ou « Mettre à la corbeille » :
-  la porte ne lit que leurs libellés anglais. Seuls l'envoi, le partage et la publication se lisent
-  en français (#793). De même, « Envoyer 20 € » est un envoi, pas un paiement : « Send $20 » en est
-  un.
+  (« ➤ Envoyer », « 🗑 Supprimer »).
+- **Un outil d'application nommé en français qui supprime, envoie, partage ou publie**, comme
+  `supprimer_document` : ces catégories lisent le nom d'un outil en anglais seulement. Un outil nommé
+  en français qui touche à un identifiant ou à un réglage de sécurité est reconnu aux mêmes mots que
+  ses arguments (`changer_mot_de_passe`, `reglages_de_securite`). Un outil nommé en français qui paie
+  l'est s'il porte un de ces mots (« paiement », « remboursement », « virement », « achat »,
+  « facturation » : `effectuer_virement`, `rembourser_client`, `creer_achat`), ou s'il paie ou règle
+  une facture, une commande ou un solde, achète, commande, crée ou valide une commande, vire, retire
+  ou transfère des fonds ou de l'argent (`payer_facture`, `regler_facture`, `acheter_article`,
+  `commander_produit`, `virer_fonds`, `retirer_fonds`, #798, revue de la PR 807). « Commander » ne
+  s'y lit qu'en tête du nom, où un outil français place son verbe. Un changement
+  d'offre ou d'abonnement nommé en français (`changer_offre`) ne l'est pas : le nom d'un outil ne le
+  dit qu'en anglais (`upgrade_plan`, `change_subscription`).
 - **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque
   pas comme destructif**, comme un outil qui met des messages à la corbeille en changeant leurs
   étiquettes. Activer la relecture automatique ou la vigilance renforcée, ou ajouter une règle, pour le

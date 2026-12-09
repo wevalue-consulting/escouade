@@ -775,8 +775,19 @@ en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous*
 icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
 (Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi. Un mot
 qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
-clic ordinaire. Un bouton **Supprimer**, **Payer** ou **Changer le mot de passe** en français n'est
-pas encore reconnu : il suit vos règles comme un clic ordinaire.
+clic ordinaire.
+
+De même, en français comme en anglais : **Supprimer**, **Mettre à la corbeille**, **Vider la
+corbeille** ou **Effacer définitivement** pour une suppression ; **Payer**, **Régler la facture**,
+**Virer**, **Commander** ou **Passer la commande** pour un paiement ; **Changer le mot de passe** ou **Double authentification** pour un
+identifiant, que le collègue IA vous laisse changer vous-même ; **Paramètres de sécurité**,
+**Rendre public** ou **Supprimer mon compte** pour un réglage de sécurité. Un formulaire de carte
+bancaire ou de mot de passe compte aussi par le nom de ses champs (« Numéro de carte »,
+« Cryptogramme visuel », « Nouveau mot de passe ») et par l'adresse de sa page (`/paiement`,
+`/parametres/securite`). Un mot qui dit seulement ce qui a été fait, ce que l'on ouvre ou ce que
+l'on vide, comme **Éléments supprimés**, **Corbeille**, **Commandes**, **Effacer** ou **Effacer la
+recherche**, reste un clic ordinaire. Comme en anglais, un onglet **Paiements reçus** demande, et **Mot de passe oublié ?** vous
+revient (#798).
 
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
@@ -844,6 +855,16 @@ et quelles que soient vos règles : **Autoriser une fois** aurait envoyé ce que
 Rien n'est envoyé. Le collègue IA vous dit pourquoi : vous pouvez lui demander de faire l'envoi en
 plusieurs fois, chacun sur sa propre carte, ou le faire vous-même. Le registre garde le refus, avec
 sa raison, mais jamais le contenu.
+
+Un envoi qui parle d'argent ou de compte, comme un courriel sur un remboursement, un partage dont le
+message dit « virement » ou un message envoyé depuis une page de facturation, vous est présenté sur
+la carte d'un paiement ou d'un réglage de sécurité, qui demande elle aussi à chaque fois par défaut.
+Il garde les règles d'un envoi, en français comme en anglais : la carte le montre en entier, et il
+est refusé d'avance s'il cache un mot de passe ou une clé, ou si la carte ne pouvait pas le montrer
+en entier (#808). Il suit aussi le réglage de votre administrateur pour les envois : si les envois
+vous sont laissés, il vous revient. Sa carte n'offre que **Autoriser une fois** et **Refuser** :
+une autorisation durable devrait valoir à la fois pour le paiement et pour l'envoi, et une carte ne
+l'enregistre que pour l'un des deux. De même pour une suppression dont la note parle de paiement.
 
 La même règle vaut pour ce que le collègue IA tape depuis son ordinateur, sur un site : tout ce
 qu'il tape dans une page, envoyé avec Entrée ou non, est refusé d'avance, sans carte et quelles que

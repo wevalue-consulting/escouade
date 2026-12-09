@@ -1123,6 +1123,13 @@ catégorie que vous avez réglée garde votre réglage, et vous la rouvrez par *
 choisissent**. Chaque changement est inscrit au registre (`approval.settings_changed`). Changer
 un mot de passe sur un site reste toujours confié à l'agent, quel que soit le réglage.
 
+Une action peut être de deux catégories : un courriel qui parle de remboursement est un paiement
+et un envoi, un fichier supprimé dont la note dit « paiement » est un paiement et une suppression.
+Elle suit le plus strict de vos deux réglages : **Les membres le font eux-mêmes** sur les envois
+vaut pour ce courriel, même si vous avez rouvert les paiements. Sa carte n'offre que **Autoriser une
+fois** et **Refuser**, même si vous avez rouvert les deux catégories : une autorisation durable de
+l'agent ne vaut que pour la catégorie de la carte où il l'a donnée.
+
 **Les autorisations déjà données.** Un « Toujours ici » ou un « Pour cette conversation » donné pour
 une catégorie quand elle était ouverte cesse de s'appliquer tant qu'elle demande à chaque fois. Il
 n'est pas effacé : il reprend effet si vous rouvrez la catégorie. Prévenez les agents qui s'en

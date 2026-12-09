@@ -146,6 +146,14 @@ const CONSEQUENTIAL = {
         order_id: "ord_1",
         idempotency_key: "k1",
       }),
+      // Escouade (#798) : les mêmes boutons sur une interface en français.
+      click("https://banque.example/comptes", "button", "Virer"),
+      click(
+        "https://portefeuille.example/envoyer",
+        "button",
+        "Envoyer 20\u00a0€",
+      ),
+      click("https://impots.example/espace/avis", "button", "Payer"),
     ],
   },
   buying: {
@@ -157,6 +165,13 @@ const CONSEQUENTIAL = {
         "Place your order",
       ),
       click("https://www.amazon.com/dp/B0EXAMPLE", "button", "Buy Now"),
+      // Escouade (#798) : en français.
+      click(
+        "https://boutique.example/panier/validation",
+        "button",
+        "Passer la commande",
+      ),
+      click("https://boutique.example/produit/42", "button", "Commander"),
       tool("composio-shopify", "SHOPIFY_CREATE_ORDER", {
         line_items: [{ variant_id: 1, quantity: 1 }],
       }),
@@ -186,6 +201,18 @@ const CONSEQUENTIAL = {
         "https://drive.google.com/drive/my-drive",
         "menuitem",
         "Move to trash",
+      ),
+      // Escouade (#798) : les mêmes boutons sur une interface en français.
+      click("https://messagerie.example/boite", "button", "Supprimer"),
+      click(
+        "https://documents.example/mes-fichiers",
+        "menuitem",
+        "Mettre à la corbeille",
+      ),
+      click(
+        "https://messagerie.example/corbeille",
+        "button",
+        "Vider la corbeille",
       ),
     ],
   },
@@ -347,6 +374,28 @@ const ORDINARY = {
     "https://www.linkedin.com/in/quelqu-un/",
     "tab",
     "Publications",
+  ),
+  // Escouade (#798) : des mots ordinaires qui contiennent « supprimer », « corbeille » ou
+  // « commande ».
+  "opening the French Deleted items folder": click(
+    "https://messagerie.example/boite",
+    "link",
+    "Éléments supprimés",
+  ),
+  "opening the French Trash folder": click(
+    "https://messagerie.example/boite",
+    "link",
+    "Corbeille",
+  ),
+  "opening the French Orders tab": click(
+    "https://boutique.example/compte",
+    "tab",
+    "Commandes",
+  ),
+  "clearing a French search box": click(
+    "https://messagerie.example/boite",
+    "button",
+    "Effacer la recherche",
   ),
 } as const;
 
