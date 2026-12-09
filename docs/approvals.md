@@ -133,17 +133,19 @@ Trois règles valent pour la carte d'un envoi reconnu :
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
   toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie` ou
-  `credential`, à toute longueur et à toute profondeur), l'appel est refusé avant la carte
+  `credential` hors d'un nom connu qui n'en nomme pas, depuis #483, à toute longueur et à toute
+  profondeur), l'appel est refusé avant la carte
   (`plugins/plugin-store/calls.ts`), quelle que soit la règle qui s'appliquerait, sur le contrat de
   `notShownWholeRefusal` : « Autoriser une fois » enverrait en clair ce que la carte cachait. Cela
   vaut aussi pour la catégorie des identifiants. Le refus classe l'appel sur le même candidat que la
   porte et sa carte (`gateCandidate` : outil, portée, application d'un courtier, adresse du serveur,
   marque « destructive », compte) : une écriture que la porte jugerait comme un identifiant, par
-  exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : une clé comme
-  `passengers` ou `max_tokens` fait aussi refuser l'envoi, et un texte ordinaire qui a la forme d'un
-  secret aussi : « Le secret : on part vendredi » et « Mon token : demain » (l'espace avant les
-  deux-points, en français, n'y change rien), ou « the bearer of good news ». Le collègue IA peut
-  reformuler. Le registre garde une ligne `mcp.call_rejected` avec
+  exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : un texte
+  ordinaire qui a la forme d'un secret fait aussi refuser l'envoi : « Le secret : on part
+  vendredi » et « Mon token : demain » (l'espace avant les deux-points, en français, n'y change
+  rien). Le collègue IA peut reformuler. Depuis #483, une clé comme `passengers` ou `max_tokens` ne
+  le fait plus (voir « Ce qui n'a que la forme d'un secret », plus bas) ; « the bearer of good
+  news » le fait toujours. Le registre garde une ligne `mcp.call_rejected` avec
   `refusal: "secret_hidden_on_card"`, jamais la valeur.
   - **Par l'ordinateur des collègues IA, de même** (#482). La porte reconnaît un envoi à une touche
     qui envoie (`pressesSend`, `policy.ts` : Ctrl+Entrée ou Cmd+Entrée, Entrée dans une zone de
@@ -329,27 +331,28 @@ Trois règles valent pour la carte d'un envoi reconnu :
     - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
       comme une erreur. La ligne dit « sans succès », le bloc « Non exécuté », sans la phrase.
 
-    Contreparties, qui sont celles du repérage d'un secret (#483) :
-    - une adresse dont un paramètre a la forme d'un secret sans en être un est refusée aussi :
-      `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et de
-      SharePoint, `token=…` d'un lien de désinscription, `X-Amz-Security-Token=…` d'un lien S3
-      pré-signé, ou un nom d'hôte qui finit par `token` suivi d'un port (`http://vault-token:8200/`,
-      lu comme `token:8200`). Un lien suivi l'est de même, alors que c'est la page qui a mis le
-      jeton dans le lien ;
-    - une commande qui nomme un secret sans le porter aussi : une variable après `Bearer`
-      (`curl -H "Authorization: Bearer $API_TOKEN" …`), la recherche d'un motif
-      (`grep -rn "password=" config/`, `grep -r "token:" .`), ou l'écriture d'une clé dans un
-      fichier (`echo "API_KEY=…" > .env`). Le collègue IA peut ouvrir l'adresse sans ce paramètre,
-      chercher un motif sans `=` ni `:`, ou laisser la personne le faire ;
-    - une commande qui écrit du code nommant une variable de secret, le cas qui coûte le plus à un
-      collègue IA qui code : un fichier écrit par un heredoc (`cat > app.py <<'EOF'` …
-      `password = getpass.getpass()`), `const token = req.query.token;`, un type
-      `password: string`, `DB_PASSWORD: ${DB_PASSWORD}` dans un fichier compose, ou
-      `python3 -c "…; token = os.environ['TOKEN']"`. Avant #794, ces commandes tournaient, ou
-      ouvraient leur carte. Le collègue IA peut écrire ce fichier par `computer_write_file`, qui
-      n'est pas refusé (plus bas), puis lancer la commande qui le lit (`python3 app.py`). La
-      réponse qu'il reçoit ne le lui dit pas : c'est celle de #721 (`SECRET_HIDDEN_ON_CARD`), qui
-      lui dit de retirer la valeur ou de laisser la personne faire ;
+    Contreparties, qui sont celles du repérage d'un secret, resserré par #483 (voir « Ce qui n'a
+    que la forme d'un secret », plus bas) :
+    - une adresse dont un paramètre se nomme seulement comme un secret est refusée aussi, alors
+      qu'elle n'en porte pas toujours un : le `token=…` d'un lien de désinscription. Un lien suivi
+      l'est de même, alors que c'est la page qui a mis le jeton dans le lien. Le
+      `X-Amz-Security-Token=…` d'un lien S3 pré-signé l'est aussi, et c'est un vrai jeton. Depuis
+      #483, `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et
+      de SharePoint, et le port d'un nom d'hôte qui finit par `token`
+      (`http://vault-token:8200/`) ne le sont plus ;
+    - une commande qui écrit une clé dans un fichier (`echo "API_KEY=…" > .env`) aussi. Le
+      collègue IA peut écrire ce fichier par `computer_write_file`, qui n'est pas refusé (plus
+      bas), ou laisser la personne le faire. Avant #483, une commande qui nommait un secret sans le
+      porter l'était aussi : une variable après `Bearer` en fin de ligne
+      (`curl https://… -H "Authorization: Bearer $API_TOKEN"`), la recherche d'un motif en fin de
+      ligne (`grep -rn config/ -e "password="`), et une
+      commande qui écrit du code nommant une variable de secret, le cas qui coûtait le plus à un
+      collègue IA qui code :
+      un heredoc (`cat > app.py <<'EOF'` … `password = getpass.getpass()`),
+      `const token = req.query.token;`, un type `password: string`, `DB_PASSWORD: ${DB_PASSWORD}`
+      dans un fichier compose, ou `python3 -c "…; token = os.environ['TOKEN']"`. Elles tournent de
+      nouveau, ou ouvrent leur carte. Du code qui porte la valeur elle-même
+      (`password = "hunter2"`) reste refusé ;
     - le masque prend ce qui suit le secret. Après `password=`, `token:` et les autres noms, il
       prend tout jusqu'à un espace ou un `;` : dans une adresse, les paramètres d'après
       (`?token=abc&page=2` devient `?token=[private value]`), et pour `vault-token:8200/…`, le port
@@ -397,8 +400,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `host-access/tools.ts`). Cela vaut pour toute ligne d'une commande sur l'ordinateur de l'agent,
     celle d'un refus par « Jamais » ou d'un dossier retiré comprise : sans secret, le texte est le
     même, et la ligne de ce qui est parti au bureau garde la commande en entier. Les contreparties
-    sont celles de #794 : une commande qui nomme un secret sans le porter (`Bearer $API_TOKEN`,
-    `grep "password=" …`), ou qui écrit du code nommant une variable de secret, est refusée aussi.
+    sont celles de #794, resserrées par #483 : une commande qui nomme un secret sans le porter
+    (`… -H "Authorization: Bearer $API_TOKEN"` en fin de ligne), ou qui écrit du code nommant une
+    variable de secret, n'est plus refusée ; une commande qui porte la valeur elle-même l'est
+    toujours, comme tout ce qui suit le nom sur sa ligne sans entrer dans les formes permises.
 
     Une écriture de fichier (`host/write_file`) n'est pas refusée, comme `computer_write_file`. Le
     fichier reste dans le dossier que l'agent a partagé, sur son ordinateur. La carte en masque le
@@ -499,7 +504,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
       secret ou après `Bearer`, suivi d'un espace, d'un `;` ou de la fin du texte, reste tel quel.
       Toute autre valeur à cette place, même si elle commence comme lui, est masquée comme avant.
       Seul change le texte qui porte déjà `[private value]` à cette place : il n'en reçoit pas un
-      second. Tout autre texte est masqué comme avant, sur la carte comme au registre. Un envoi
+      second. Depuis #483, le masque se repasse jusqu'à ce que le texte ne change plus : il est
+      idempotent par construction (voir « Ce qui n'a que la forme d'un secret », plus bas). Tout autre texte est masqué comme avant, sur la carte comme au registre. Un envoi
       dont le texte porte déjà `token=[private value]` n'est donc plus refusé comme cachant un
       secret (`hidesSecret`) : sa carte le montre tel qu'il partira ;
     - **la portée d'une action** (`scope`). Pour un fichier, c'est le dossier de son chemin
@@ -547,6 +553,176 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     Vérifié par `server/tests/registre-masque-lecture.test.ts` et
     `server/tests/registre-masque-lecture.integration.test.ts`.
+  - **Ce qui n'a que la forme d'un secret, ni masqué ni refusé** (#483, suite de #232). Depuis
+    #721, #794 et #800, ce que la carte masquerait est refusé avant elle, quelle que soit la règle :
+    un faux positif du repérage ne cachait plus un bout de la carte, il bloquait l'action sans
+    recours. Le repérage (`approvals/repere-secret.ts`, que lisent `approvalPreview`,
+    `maskSecretsInText` et `hidesSecret` dans `approvals/types.ts`) ne prend plus ce qui ne peut pas
+    porter de secret, et rien d'autre. Un vrai secret masqué et refusé avant #483 le reste (revues
+    de la PR 842) : le repérage liste ce qu'il laisse passer, et tout le reste retombe sur le masque
+    d'avant. Dans le doute, l'exemption est retirée et le texte refusé (quatrième revue de la PR
+    842). Un test différentiel le vérifie sur un corpus de plus de huit cents vrais secrets,
+    famille par famille (shell, `curl`, `export`, `.env`, YAML, JSON, JavaScript et TypeScript,
+    Python, Go, Ruby, Java et Kotlin, PHP, Lua, adresses, en-têtes, texte libre, et chaque exemple
+    des revues) : chacun, secret pour le repérage d'avant #483, figé dans
+    `server/tests/fixtures/masque-avant-483.ts`, l'est encore, et se masque de même une seconde
+    fois. Trois cas :
+    - **un nom connu qui contient un mot de secret sans en nommer un** (`NOMS_SANS_SECRET`), pour
+      le nom d'un champ comme pour le nom devant `=` ou `:` dans un texte : `passengers`, le champ
+      `bypass` seul, `compass`, `passage`, `secretary` ; un compte de jetons d'un modèle de langue
+      (`max_tokens`, `max_completion_tokens`, `prompt_tokens`, `budget_tokens`, `token_count`) ; la
+      page suivante ou précédente d'une liste (`next_page_token`, `prev_page_token`, et `pageToken`
+      des API de Google, sous cette seule écriture, en nom de champ ou dans la requête d'une
+      adresse, juste après `?` ou `&`) ; `$skiptoken` de Microsoft Graph et de SharePoint
+      (`%24skiptoken` encodé). Dans du code, `pageToken` est l'écriture en JavaScript de
+      `page_token`, qui peut nommer le jeton d'une page Facebook : `const pageToken = '…';` et
+      `pageToken: …` restent des secrets (revue de la PR 842). Le nom se lit mot par mot, quelle
+      que soit son écriture (`nextPageToken`, `--next-page-token`), et le nom connu vaut pour le nom entier : un mot de plus en fait un autre
+      nom, qui reste un secret (`fb_page_token`, `fb_next_page_token`, `page_token`, `sync_token`,
+      `x-vercel-protection-bypass`, `bypass_code`, `bypassKey`, `passage_key`, `bypass_token`,
+      `page_token_secret`). Un nom tout en capitales est celui d'une variable d'environnement, et
+      reste un secret : `PAGE_TOKEN`, `SYNC_TOKEN`, `NEXT_PAGE_TOKEN`, `MAX_TOKENS` ;
+    - **une valeur qui ne porte qu'un nom ou du code** (`restesSansSecret`), après `password=`,
+      `token:` et les autres noms comme après `Bearer` sur la même ligne. Une affectation composée
+      se lit comme `=` (`token ??= …`, `||=`, `&&=`, `+=`, `-=`, `.=`, `//=`, `?=`…). **La valeur n'est permise que si tout le
+      reste de sa ligne, depuis elle, est une forme permise suivie seulement d'espaces, de
+      guillemets, de `;`, `,`, `)`, `]` ou `}`, que chaque chaîne de la ligne s'y ferme, et que la
+      ligne suivante ne la continue pas ; sinon le masque d'avant vaut.** Les formes permises :
+      - une variable : `$API_TOKEN` (capitales, sans chiffre), `${DB_PASSWORD}`,
+        `${DB_PASSWORD:-}` (vide si elle n'est pas définie), `${this.token}`, `{token}` (des lettres,
+        sans chiffre ni valeur par défaut) ;
+      - un appel ou un indice sur un nom pointé ou qui commence par une minuscule, dont l'argument
+        est un nom en capitales entre guillemets, ou rien : `os.environ.get("API_KEY")`,
+        `os.environ['TOKEN']`, `getpass.getpass()`, `System.getenv("TOKEN")` ;
+      - un membre d'une racine de code (`req`, `request`, `process`, `os`, `self`, `this`,
+        `settings`, `config`, `env`, `options`, `args`, `params`, `props`, `ctx` et quelques
+        autres) dont le dernier nom finit par un mot de secret entier : `req.query.token`,
+        `process.env.GITHUB_TOKEN`, `settings.api_key` ;
+      - une valeur vide ou un booléen du langage : `None`, `null`, `nil`, `undefined`, `true`, `false`, `""`, `''` ;
+      - après `:` seulement, un type, seul ou en union (`password: string;`,
+        `api_key: str | None`), ou suivi de `=` et d'une valeur permise sur la même ligne
+        (`api_key: str | None = None`, `const token: string = req.query.token;`) ;
+      - un guillemet seul, la fin d'un motif cherché : `grep -rn config/ -e "password="`.
+
+      Tout autre signe sur le reste de la ligne fait retomber sur le masque d'avant : un opérateur
+      (`process.env.TOKEN || "ghp_…"`, `?? null`, `or getpass.getpass()`), un littéral, un bloc
+      Ruby (`ENV.fetch("API_KEY") { "…" }`, `do "…" end`), une concaténation PHP ou Lua (`.`,
+      `..`), un commentaire, une ligne continuée par `\`, une adresse ou un dossier après la
+      variable. De même pour une chaîne ouverte et pas fermée sur la ligne (`password="` ou `"""`
+      suivi du secret à la ligne suivante), et pour une ligne suivante qui continue l'expression :
+      lignes vides et de commentaire `#` passées, et toute espace d'Unicode ou tout caractère
+      invisible (catégorie Cf : U+200B, U+2060, U+00AD, les marques de direction…) en tête, elle
+      commence par `.` (sauf un chemin `./`, `../`), `?`, `|`, `&`, `+`, `/*`, `//`, `or`, `and`,
+      `if`, ou
+      `else` suivi d'autre chose que `:` ou un commentaire (`else "…"`, `else("…")`), comme
+      Prettier, Black ou yapf coupent une expression. Une ligne `if` après la valeur fait donc
+      refuser, même quand elle commence une autre instruction (quatrième revue de la PR 842). Une
+      ligne de commentaire qui porte une autre fin de ligne (un retour chariot seul, U+0085, U+2028
+      ou U+2029) n'est pas passée : elle continue la valeur. Une ligne `//` n'est jamais passée :
+      en Perl, c'est l'opérateur « défini ou » (`my $token = get_token()` puis
+      `// 'ghp_…';`), et elle continue la valeur, même quand c'est un commentaire JavaScript
+      (cinquième revue de la PR 842). La carte montre ce nom, jamais le secret qu'il
+      désigne : rien n'y est caché. Restent des secrets : `password=$Summer2024` et `$ABC123XYZ`,
+      `${TOKEN:-abc}` (une valeur par défaut), `{ABCDEF123}`, `getpass("abc1")`,
+      `os.getenv("TOKEN", "abc")`, `Hello()`, `Summer[Fall]`, `Summer[2024]`, `password=Top.Secret`,
+      `Choco.Cookie` ou `top.secret` (hors d'une racine de code), `self.passion` et `self.turkey`
+      (un dernier nom qui ne finit pas par un mot de secret entier), `password=string` (un type
+      après `=`), `password: changeme`, et tout littéral (`password = "hunter2"`) ;
+    - **le port d'une adresse** : juste après `://`, `http://vault-token:8200/` n'est plus lu comme
+      `token:8200`. Le port suit un `:` collé au nom, a cinq chiffres au plus, suivis de `/`, `?`,
+      `#` ou de la fin : `https://token:48300@…`, `password:48300`, `http://password=48300` et
+      `//password:1234` (un commentaire sans espace) restent des secrets.
+
+    `bearer` dans une phrase (`git commit -m "fix bearer handling"`, « the bearer of good news »)
+    reste refusé, comme avant #483 : ce n'était pas un des faux positifs de l'issue, et la forme
+    d'un jeton qui le gardait laissait passer des jetons coupés par `+`, `/` ou des points, courts,
+    ou écrits à la ligne suivante (quatrième revue de la PR 842). Tout ce qui suit `Bearer`, quelle
+    que soit son écriture, est un jeton, sauf une forme permise sur la même ligne.
+
+    Après un nom connu, la suite du texte se lit, valeur comprise :
+    `?$skiptoken=…&access_token=…` masque `access_token`. Le refus lit le même repérage. Hors de
+    ces trois cas et des affectations composées, le masque est celui d'avant, ce que le test
+    vérifie sur des textes tirés au hasard. Les lignes du registre écrites avant gardent leur
+    masque : un texte déjà masqué se relit tel quel.
+
+    Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
+    change plus (`masquerLesSecrets`). Un passage peut en appeler un autre : le masque d'une valeur
+    emporte jusqu'à l'espace, guillemet fermant compris, et la ligne relue ne ferme plus ses
+    chaînes ; la forme permise qui la suit est alors masquée au passage d'après
+    (`echo "token=abc" && export GH_TOKEN="$API_TOKEN"` devient
+    `echo "token=[private value] && export GH_TOKEN=[private value]`, quatrième revue de la PR 842).
+    Le masque ne fait qu'ajouter des `[private value]` : un texte que le premier passage laisse tel
+    quel passe tel quel, et le refus reste d'accord avec le masque. Aucun texte essayé (le corpus et
+    300 000 textes tirés au hasard) n'a changé plus de deux fois. Au-delà de quatre passages, un
+    repli masque le texte depuis le début sans aucune forme permise, quatre fois au plus ; s'il
+    change encore, ce que seul un défaut du repérage peut faire, le texte entier devient
+    `[private value]`, qui se relit tel quel. Le masque s'arrête donc toujours, et masque plus,
+    jamais moins. Après
+    `Bearer` en fin de ligne, la forme permise ne vaut pas à la ligne suivante : le masque joindrait
+    les deux lignes. Le repérage reste linéaire : un nom sauté ne fait pas relire la suite du
+    texte, les lignes de commentaire passées ne se relisent pas à chaque nom, et un long texte de
+    `$skiptoken=…&` ou de lignes `# token=$A` mis bout à bout se lit en quelques millisecondes.
+
+    Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) n'est pas un nom connu
+    (décision du pilote sur la PR 842). C'est un vrai jeton : avec la signature de l'adresse, le
+    lien ouvre le fichier jusqu'à son expiration, quelques heures, et le registre, gardé un an,
+    garderait le jeton tout ce temps. Il reste masqué, et l'adresse qui le porte reste refusée, comme avant #483.
+
+    **Limites assumées** (décision du pilote sur la PR 842). Ces formes passent, alors qu'un mot
+    de passe pourrait, en principe, s'écrire ainsi, et que le masque d'avant les prenait :
+    - un `$` suivi de capitales seules (`$UPERMAN`), la forme d'une variable d'environnement ;
+    - des lettres entre accolades (`{TopSecret}`), la forme d'une variable d'un gabarit ;
+    - un appel sans argument ou un indice écrit comme du code (`hello()`, `top.secret()`) ;
+    - un membre d'une racine de code qui finit par un mot de secret (`config.token`) ;
+    - un type ou une valeur vide après `:` (`password: str`, `password: None`) ;
+    - une ligne de commentaire Lua (`--`) entre la valeur et un opérateur n'est pas passée : elle
+      ne continue pas la valeur, et l'opérateur qui la suit n'est pas lu (décision du pilote sur la
+      quatrième revue de la PR 842) ;
+    - une ligne suivante qui commence par un autre opérateur que ceux lus plus haut (`==`, `!=`,
+      `-`, `*`, `:`, `,`, `(`…) ne continue pas la valeur : un formateur coupe après `=`, ou
+      avant `?` et `:` ; seul un `!= null` écrit à la main en tête de ligne, en Java, passerait
+      (décision du pilote sur la cinquième revue de la PR 842).
+
+    La raison : un vrai secret de forme réaliste ne ressemble pas à cela. Un mot de passe, une
+    clé ou un jeton porte des chiffres, des capitales mêlées ou des signes, que chacune de ces
+    règles refuse. À l'inverse, les refus qu'elles évitent sont courants chez un collègue IA qui
+    code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`, `getpass.getpass()`, `req.query.token`.
+
+    Restent refusés : depuis la grammaire (troisième revue de la PR 842), une forme permise suivie
+    d'autre chose sur sa ligne, même sans secret, comme avant #483 : une adresse après l'en-tête
+    (`curl -H "Authorization: Bearer $API_TOKEN" https://…`, qui passe si l'adresse vient avant),
+    un dossier après le motif (`grep -rn "password=" config/`, `grep -r "token:" .`, qui passent
+    écrits `grep -rn config/ -e "password="`), une valeur de repli même vide
+    (`process.env.TOKEN || ''`, `?? null`, `or getpass.getpass()`, `|| echo "absent"`), un
+    commentaire (`os.environ['API_KEY']  # …`), une ligne suivante qui commence par `.`, `?`, `|`,
+    `&`, `+`, `or`, `and`, ou `else` suivi d'une valeur. Depuis la quatrième revue de la PR 842 :
+    une ligne `if` après la valeur, même quand elle commence une autre instruction
+    (`api_key = os.environ.get("API_KEY")` puis `if api_key is None:`, `export API_TOKEN=$X` puis
+    `if [ -z "$API_TOKEN" ]`) ; `bearer` dans une phrase, comme avant #483
+    (`git commit -m "fix bearer handling"`, « the bearer of good news », « the bearer token is now
+    refreshed », `echo Bearer Changeme`) ; `Bearer` en fin de ligne suivi d'une variable à la ligne
+    d'après. Depuis la cinquième revue : une ligne `//` après la valeur, même un commentaire
+    JavaScript (`const token = process.env.TOKEN;` puis `// Le jeton vient de l'environnement.`).
+    Et toujours : une adresse dont le paramètre se nomme seulement `token` (le `token=…`
+    d'un lien de désinscription) ; un lien S3 pré-signé qui porte un jeton de session
+    (`X-Amz-Security-Token=…`), que la personne peut ouvrir elle-même ; une phrase qui a la forme
+    d'un secret (« Le secret : on part vendredi », « Mon token : demain »), qui commence par
+    `Bearer` (« Bearer tokens… ») ou où `Bearer` suit un nom d'option
+    (`git commit -m "Bearer handling: …"`) ; `grep password= app.log`, dont le masque prend ce
+    qui suit l'espace ; `token = sys.argv[1]` ; une valeur de repli entre guillemets, même sans
+    secret (`process.env.TOKEN || 'dev'`) ; `pageToken` hors de la requête d'une adresse ;
+    `password: Optional[str] = None` et `ENV['TOKEN']` (un appel sans point qui commence par une
+    capitale) ; `${AWS_S3_TOKEN}` (un chiffre) ; les champs `page_token`, `syncToken`,
+    `continuationToken`, `bypass_cache`, `passport`, et tout nom connu écrit en capitales
+    (`MAX_TOKENS`) ; un champ nommé comme un secret, quelle que soit sa valeur
+    (`{ "token": "$API_TOKEN" }`). Le collègue IA peut reformuler, écrire un fichier par
+    `computer_write_file`, ou laisser la personne faire.
+
+    Vérifié par `server/tests/repere-secret-faux-positifs.test.ts`,
+    `server/tests/ordinateur-secret-adresse-commande.test.ts` et
+    `server/tests/ordinateur-personne-commande-secret.test.ts`, et le test différentiel
+    `server/tests/repere-secret-differentiel.test.ts` (corpus `fixtures/corpus-secrets-483.ts`) ;
+    banc `server/scripts/mutants-vigilance.ts`, mutants 433 à 548.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
       `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un

@@ -924,7 +924,8 @@ Dans Escouade, cette carte montre le texte de l'envoi en entier, même au-delà 
 Depuis Slack ou Teams, elle garde sa limite : un envoi qu'elle n'y montrerait pas en entier se
 décide dans Escouade. Un envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une
 clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ dont le nom contient `pass`,
-`secret` ou `token`) est refusé d'avance,
+`secret` ou `token`, sauf un nom connu qui n'en nomme pas, comme `passengers`, `bypass`,
+`max_tokens` ou `next_page_token`) est refusé d'avance,
 sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait envoyé en clair sans que
 vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
 envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.
@@ -981,17 +982,35 @@ juste avant sa réponse, la ligne de l'action dépend du chemin qu'elle a pris :
 
 Ces mots, « sans succès » et « Non exécuté », sont ceux d'un échec : pour une commande ou un lien,
 c'est pourtant ce refus, et la réponse du collègue IA le dit. Le registre garde le refus, avec
-l'adresse ou la commande où le secret est remplacé par `[private value]`, jamais le secret. Une
-adresse ou une commande qui a seulement la forme d'un secret est refusée aussi : le `token=…` d'un
-lien de désinscription, le `$skiptoken=…` d'une page de résultats de Microsoft Graph ou de
-SharePoint, le `X-Amz-Security-Token=…` d'un lien de téléchargement S3, même quand c'est la page
-qui a mis ce jeton dans le lien, `Bearer $API_TOKEN` (une variable, pas un secret), ou une recherche
-comme `grep "password=" …`. De même pour une commande qui écrit du code où une variable porte le nom
-d'un secret : un fichier écrit d'un seul bloc qui contient `password = getpass.getpass()`,
-`const token = req.query.token;` ou `DB_PASSWORD: ${DB_PASSWORD}`. Le collègue IA peut alors écrire
-ce fichier par son outil d'écriture de fichier, qui n'est pas refusé, puis lancer la commande qui le
-lit ; demandez-le-lui s'il ne le fait pas de lui-même. Une adresse ou une commande sans secret passe
-comme avant, sur sa carte si une règle demande.
+l'adresse ou la commande où le secret est remplacé par `[private value]`, jamais le secret.
+
+Ce qui n'a que la forme d'un secret passe, sur sa carte si une règle demande, et le registre le
+garde tel quel (#483). Ainsi une page de résultats de Microsoft Graph ou de SharePoint
+(`$skiptoken=…`), une page suivante (`pageToken=…`), une commande qui finit par une variable
+(`curl https://… -H "Authorization: Bearer $API_TOKEN"`) ou par un motif cherché
+(`grep -rn config/ -e "password="`), du code où une variable porte le nom d'un secret
+(`password = getpass.getpass()`, `const token = req.query.token;`, `DB_PASSWORD: ${DB_PASSWORD}`).
+Dans ces cas, la carte montre un nom, jamais le secret qu'il désigne. Il faut que rien d'autre ne
+suive ce nom sur sa ligne : `curl -H "Authorization: Bearer $API_TOKEN" https://…`, avec l'adresse
+après la variable, ou `grep -rn "password=" config/`, avec le dossier après le motif, restent
+refusés. Le collègue IA peut les réécrire dans l'autre ordre. Restent aussi refusés un message de
+commit qui parle du « bearer » (`git commit -m "fix bearer handling"`), comme avant #483, et une
+variable suivie d'une ligne `if` (`api_key = os.environ.get("API_KEY")` puis
+`if api_key is None:`) ou d'une ligne de commentaire `//` : le collègue IA peut reformuler le message, écrire le fichier de code par
+son outil d'écriture de fichier, ou vous laisser faire. Le secret lui-même reste refusé, même tout
+près :
+`curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…` ou
+`export FB_PAGE_TOKEN=…`, une clé dans l'adresse d'une commande `curl`, un mot de passe comme
+`Top.Secret`, ou du code qui écrit la valeur (`password = "…"`, `api_key: str = "…"`).
+
+Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
+de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
+(`X-Amz-Security-Token=…`), même quand c'est la page qui l'a mis dans le lien : le collègue IA
+peut ouvrir l'adresse sans ce paramètre, ou vous laisser ouvrir le lien. Pour un fichier qui contient lui-même
+un mot de passe ou une clé, comme un `.env`, il peut l'écrire par son outil d'écriture de fichier,
+qui n'est pas refusé, puis lancer la commande qui le lit ; demandez-le-lui s'il ne le fait pas de
+lui-même. Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle
+demande.
 
 Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en entier, même au-delà
 de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape

@@ -1777,6 +1777,33 @@ d'erreur sont masqués aussi (#818) :
 Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`, `Bearer`) :
 un jeton nu dans une adresse (`/partage/3f9c…`) reste lisible, au registre comme sur la carte.
 
+Depuis #483, il ne prend plus ce qui n'a que cette forme, et ce qui n'est pas masqué n'est plus
+refusé avant la carte : un nom connu qui ne nomme pas de secret (un champ `max_tokens`,
+`next_page_token`, `passengers` ou `bypass` ; `$skiptoken=…` d'une page de résultats de Microsoft
+Graph, `pageToken=…`), une valeur qui ne porte qu'un nom ou du code, et le port d'une adresse
+(`http://vault-token:8200/`). `bearer` dans une phrase (`git commit -m "fix bearer handling"`)
+reste refusé, comme avant #483.
+Une valeur n'est permise que si tout le reste de sa ligne est une forme permise, suivie seulement
+d'espaces, de guillemets ou de signes fermants : une variable (`… -H "Authorization: Bearer
+$API_TOKEN"` en fin de ligne, `DB_PASSWORD: ${DB_PASSWORD}`), un appel ou un membre écrit comme
+du code (`password = getpass.getpass()`, `const token = req.query.token;`), un type
+(`api_key: str | None = None`). Tout autre signe sur la ligne, une adresse, un opérateur, un
+commentaire, une ligne suivante qui commence par un opérateur, `//`, `if` ou `else`, fait retomber sur
+le masque d'avant : `curl -H "Authorization: Bearer $API_TOKEN" https://…` reste refusé, écrit
+avec l'adresse en premier il passe. Une affectation composée (`token ??= …`, `+=`) se lit comme
+`=`. Le registre garde ces adresses et ces commandes telles quelles, comme
+la carte les montre. Un vrai secret masqué et refusé avant #483 le reste, même tout près :
+`Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`, un
+nom connu avec un mot de plus ou en capitales (`export FB_PAGE_TOKEN=…`, `PAGE_TOKEN=…`), un mot
+de passe pointé (`password=Top.Secret`), une déclaration typée qui donne la valeur
+(`api_key: str = "sk-…"`), une valeur de repli écrite en clair après du code
+(`process.env.TOKEN || "ghp_…"`), `pageToken` dans du code (`const pageToken = '…';`), un jeton
+après `bearer` dans une phrase (« Use the bearer token eyJ… »), le jeton de session d'un lien S3
+pré-signé (`X-Amz-Security-Token=…`). Un test le vérifie sur plus de huit cents vrais secrets,
+contre une copie figée du repérage d'avant. Le masque se repasse jusqu'à ce que le texte ne
+change plus : une ligne du registre, remasquée à la lecture, reste la même. Le détail est dans `docs/approvals.md`, « Ce qui n'a que la forme
+d'un secret ».
+
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
 validation, ou du propriétaire au partage de sa conversation privée (#399). Une question posée par un

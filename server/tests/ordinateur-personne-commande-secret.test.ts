@@ -246,6 +246,55 @@ describe("une commande sur l'ordinateur de la personne qui cache un secret (#800
       args: { content },
     });
   });
+
+  test("une commande qui a seulement la forme d'un secret passe par la porte et part au bureau (#483)", async () => {
+    for (const command of [
+      "cat > app.py <<'FIN'\npassword = getpass.getpass()\nFIN",
+      'curl https://api.example.org/ -H "Authorization: Bearer $API_TOKEN"',
+    ]) {
+      const { asked, gate } = porte();
+      const broker = brokerFor(gate, "ask");
+      const running = broker.callHost({
+        kind: "run_command",
+        botId: BOT,
+        actorId: PERSON,
+        grantId: GRANT,
+        command,
+      });
+      const operation = await leBureauRepond(broker, { stdout: "ok" });
+
+      await expect(running).resolves.toEqual({ stdout: "ok" });
+      expect(operation).toMatchObject({ kind: "run_command", command });
+      expect(asked).toHaveLength(1);
+    }
+  });
+
+  test("un vrai secret proche reste refusé avant la porte (#483)", async () => {
+    for (const command of [
+      'git commit -m "fix" && curl -H "Authorization: Bearer changeme" https://api.example.org/',
+      "export X_TOKEN=zz483 && ./deploy.sh",
+      // Revues de la PR 842 : après la variable, la ligne continue. Seul ce qui entre dans les
+      // formes permises passe ; l'adresse après l'en-tête fait retomber sur le masque d'avant.
+      'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.org/',
+      // Quatrième revue de la PR 842 : `bearer` dans une phrase reste refusé, comme avant #483.
+      'git commit -m "fix bearer handling"',
+    ]) {
+      const { asked, gate } = porte();
+      const broker = brokerFor(gate, "ask");
+      const refused = await sansAttendreLeBureau(
+        broker.callHost({
+          kind: "run_command",
+          botId: BOT,
+          actorId: PERSON,
+          grantId: GRANT,
+          command,
+        }),
+      );
+      expect((refused as Error).message).toBe(SECRET_HIDDEN_ON_CARD);
+      expect(asked).toEqual([]);
+      expect(broker.nextDesktopOperation()).toBeNull();
+    }
+  });
 });
 
 describe("la ligne du registre d'une commande sur l'ordinateur de la personne (#800)", () => {
