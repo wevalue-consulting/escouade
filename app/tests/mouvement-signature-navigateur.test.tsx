@@ -692,6 +692,49 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
     );
 
     test(
+      "ni un délai : la dernière ligne d'une liste prend tout de suite un changement de style",
+      async () => {
+        const page = await load("/", true);
+        await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+        await page.waitForTimeout(700);
+        // Une couleur que la ligne hérite, comme au changement de thème.
+        const after = await page.evaluate(async () => {
+          const row = document
+            .evaluate(
+              "//*[text()='Bots 12']",
+              document,
+              null,
+              XPathResult.FIRST_ORDERED_NODE_TYPE,
+            )
+            .singleNodeValue?.parentElement?.closest(".signature-enter");
+          if (!(row instanceof HTMLElement)) throw new Error("no last row");
+          (row.parentElement as HTMLElement).style.color = "rgb(255, 0, 0)";
+          await new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          );
+          return {
+            color: getComputedStyle(row).color,
+            // Rien qui attende : ni la ligne, ni une transition retardée. Les éléments qui ont leur
+            // propre transition de couleur (`transition-colors`) la gardent, courte et sans délai.
+            waiting: document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation instanceof CSSTransition &&
+                  ((
+                    animation.effect as KeyframeEffect
+                  ).target?.classList.contains("signature-enter") ||
+                    Number(animation.effect?.getTiming().delay) > 0),
+              ).length,
+          };
+        });
+        expect(after).toEqual({ color: "rgb(255, 0, 0)", waiting: 0 });
+        await page.close();
+      },
+      LONG,
+    );
+
+    test(
       "ni le message envoyé, ni la réponse, ni ses actions",
       async () => {
         const page = await load("/conversation", true);

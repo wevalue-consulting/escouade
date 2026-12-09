@@ -9,6 +9,7 @@ import {
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
 import { ApprovalDetails } from "@/components/approvals/waiting";
+import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
@@ -139,7 +140,12 @@ export function InlineApproval({
   const [bubbleClosed, setBubbleClosed] = useState(false);
   const bubbleId = useId();
   const section = useRef<HTMLElement>(null);
-  // Escouade (#536) : le ressort de la carte ne joue qu'une fois, même si sa ligne est déplacée.
+  /*
+   * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
+   * (`useArrivedLive`, décidé au premier rendu de la ligne : une carte déjà en attente à l'ouverture
+   * de la conversation est là, sans mouvement), et une seule fois, même si sa ligne est déplacée.
+   */
+  const live = useArrivedLive();
   const { entered, onTransitionEnd } = useEntrance();
   /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
@@ -223,12 +229,12 @@ export function InlineApproval({
               "Waiting for your approval",
             )}
             /*
-             * Escouade (#536) : la carte arrive au ressort (`.signature-spring`, par
+             * Escouade (#536) : la carte qui arrive en direct vient au ressort (`.signature-spring`, par
              * `@starting-style`), l'un des trois moments en relief du mouvement « Signature ». Sur la
              * section elle-même, pour que son `overflow: hidden` ne la coupe pas pendant qu'elle
              * monte. Ses boutons répondent dès qu'elle paraît. Rien sous mouvement réduit.
              */
-            className={entered ? undefined : "signature-spring"}
+            className={live && !entered ? "signature-spring" : undefined}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             onTransitionEnd={onTransitionEnd}

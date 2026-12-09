@@ -14,12 +14,14 @@
  * fait pas passer d'écran. Pas au premier affichage. Jamais quand le système demande de réduire les
  * animations : la page change d'un coup, comme avant.
  *
- * UN CLIC N'EST JAMAIS PERDU. Pendant une transition de vue, le navigateur envoie les clics posés sur
- * la page à `<html>`, et `pointer-events: none` sur `::view-transition` n'y change rien (Chrome 159).
- * Alors la souris qui bouge coupe le passage (`skipTransition()`) : la page est déjà la nouvelle, et
- * le clic qui suit atteint son bouton. Mieux vaut perdre un fondu qu'un clic. Un doigt, lui, ne bouge
- * pas avant de toucher : sur un écran tactile, pas de passage du tout, la page change d'un coup.
- * Le clavier agit pendant le passage : le focus reste sur un élément de la page.
+ * UN CLIC QUI SUIT UN GESTE DE LA SOURIS N'EST PAS PERDU. Pendant une transition de vue, le
+ * navigateur envoie les clics posés sur la page à `<html>`, et `pointer-events: none` sur
+ * `::view-transition` n'y change rien (Chrome 159). Alors la souris qui bouge coupe le passage
+ * (`skipTransition()`) : la page est déjà la nouvelle, et le clic qui suit atteint son bouton. Mieux
+ * vaut perdre un fondu qu'un clic. Reste un cas : un second clic posé aussitôt au même endroit, sans
+ * bouger la souris (un double clic sur un lien), part encore à `<html>` pendant les 170 ms. Un
+ * doigt, lui, ne bouge pas avant de toucher : sur un écran tactile, pas de passage du tout, la page
+ * change d'un coup. Le clavier agit pendant le passage : le focus reste sur un élément de la page.
  *
  * LES NAVIGATEURS. Le routeur ne sait choisir une navigation (le `false` de `types`) que si le
  * navigateur connaît `:active-view-transition-type()` (Chrome et Edge 125, Safari 18.2, Firefox 147) ;

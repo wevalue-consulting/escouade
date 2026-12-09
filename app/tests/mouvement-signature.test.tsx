@@ -15,7 +15,9 @@ import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { ArrivalsLiveContext } from "@/components/channels/arrivals-live";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { StaggerItem } from "@/components/layout/stagger";
 import {
@@ -232,6 +234,22 @@ describe("les règles de mouvement", () => {
     expect(rule(".signature-spring")).toBe(
       "opacity var(--duration-enter) var(--ease-calm),\n      translate var(--duration-spring) var(--ease-spring)",
     );
+  });
+
+  test("le décalage d'une ligne n'est lu que sous `no-preference` : sous mouvement réduit, rien n'attend", () => {
+    // Posé en ligne, un `transition-delay` retarderait sous mouvement réduit tout changement de style de
+    // la ligne : la transition n'y finit jamais, et la classe reste.
+    const reading = blocks(styles).filter(
+      (found) =>
+        !found.prelude.startsWith("@") && found.body.includes("--enter-delay"),
+    );
+    expect(
+      reading.map((found) => [
+        found.prelude,
+        found.parents.includes(NO_PREFERENCE),
+        declarations(found.body).get("transition-delay"),
+      ]),
+    ).toEqual([[".signature-enter", true, "var(--enter-delay, 0ms)"]]);
   });
 
   test("le passage d'écran : un fondu croisé court de l'écran entier, aucun groupe à part, rien sous mouvement réduit", () => {
@@ -518,12 +536,16 @@ describe("qui prend quelle entrée", () => {
     expect(rows.every((row) => row.classList.contains("signature-enter"))).toBe(
       true,
     );
-    // Plafonnées à douze : une longue liste ne laisse pas son bas vide.
+    // Plafonnées à douze : une longue liste ne laisse pas son bas vide. Par une variable, que seule la
+    // règle sous `no-preference` lit ; aucun délai en ligne.
+    expect(
+      rows.map((row) => row.style.getPropertyValue("--enter-delay")),
+    ).toEqual(["", "40ms", "80ms", "480ms"]);
     expect(rows.map((row) => row.style.transitionDelay)).toEqual([
       "",
-      "40ms",
-      "80ms",
-      "480ms",
+      "",
+      "",
+      "",
     ]);
   });
 
@@ -542,7 +564,7 @@ describe("qui prend quelle entrée", () => {
     expect(row.classList.contains("signature-enter")).toBe(true);
     transitionEnd(row, { propertyName: "translate" });
     expect(row.classList.contains("signature-enter")).toBe(false);
-    expect(row.style.transitionDelay).toBe("");
+    expect(row.style.getPropertyValue("--enter-delay")).toBe("");
   });
 
   test("un message n'entre qu'une fois, lui aussi", () => {
@@ -564,7 +586,10 @@ describe("qui prend quelle entrée", () => {
     expect(arriving.className).not.toMatch(/signature-/);
   });
 
-  test("la carte de validation arrive au ressort", async () => {
+  /** La carte de validation d'une demande en attente, dans `wrap` (le fil, par exemple). */
+  async function approvalCard(
+    wrap: (card: ReactNode) => ReactNode = (card) => card,
+  ): Promise<HTMLElement> {
     const originalFetch = global.fetch;
     global.fetch = (async (input: RequestInfo | URL) =>
       String(input) === "/api/approvals"
@@ -607,15 +632,36 @@ describe("qui prend quelle entrée", () => {
             new QueryClient({ defaultOptions: { queries: { retry: false } } })
           }
         >
-          <InlineApproval fallback={null} toolCallId="call-1" />
+          {wrap(<InlineApproval fallback={null} toolCallId="call-1" />)}
         </QueryClientProvider>,
       );
-      const card = await view.findByRole("region", {
+      return await view.findByRole("region", {
         name: "Waiting for your approval",
       });
-      expect(card.classList.contains("signature-spring")).toBe(true);
     } finally {
       global.fetch = originalFetch;
     }
+  }
+
+  test("la carte de validation arrive au ressort", async () => {
+    const card = await approvalCard();
+    expect(card.classList.contains("signature-spring")).toBe(true);
+  });
+
+  test("la carte arrivée pendant que la conversation est ouverte fait son ressort ; déjà là à l'ouverture, elle ne bouge pas", async () => {
+    // Le fil dit depuis quand une ligne arrive en direct : rien pendant le rendu qui monte l'historique.
+    const live = await approvalCard((card) => (
+      <ArrivalsLiveContext.Provider value={{ current: Date.now() }}>
+        {card}
+      </ArrivalsLiveContext.Provider>
+    ));
+    expect(live.classList.contains("signature-spring")).toBe(true);
+    cleanup();
+    const opening = await approvalCard((card) => (
+      <ArrivalsLiveContext.Provider value={{ current: null }}>
+        {card}
+      </ArrivalsLiveContext.Provider>
+    ));
+    expect(opening.className).not.toContain("signature-");
   });
 });

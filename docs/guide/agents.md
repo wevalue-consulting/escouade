@@ -2023,8 +2023,9 @@ forcées de Windows), il devient un contour aux couleurs de votre système.
   d'un cinquième de seconde. Ce qui ne change pas reste net et en place : la barre de gauche, un
   avis, un menu ouvert. Changer un filtre ou une recherche dans la page n'en fait pas.
 - **Ce qui arrive** (les lignes d'une liste, une réponse du collègue IA, l'étape suivante de
-  l'accueil) apparaît en montant de quelques pixels, dans le même temps. Ce qui s'en va s'efface,
-  plus vite encore.
+  l'accueil) apparaît en montant de quelques pixels, dans le même temps. Seule l'étape d'avant de
+  l'accueil s'efface en partant, plus vite encore ; une ligne retirée d'une liste disparaît d'un
+  coup.
 - **Trois moments ont un léger rebond** : la carte d'une validation qui arrive dans la conversation,
   votre message quand vous l'envoyez, et les boutons d'une réponse quand le collègue IA vient de la
   terminer.
@@ -2032,17 +2033,24 @@ forcées de Windows), il devient un contour aux couleurs de votre système.
 Le mouvement ne vous fait pas attendre :
 
 - Pendant le passage d'un écran à l'autre, la page suivante est déjà là. Bouger la souris arrête
-  le fondu : votre clic atteint toujours son bouton. Au clavier, vous agissez pendant le fondu. Sur
-  un écran tactile, il n'y a pas de fondu : la page change d'un coup.
+  le fondu, et votre clic atteint alors son bouton. Un second clic posé aussitôt, sans bouger la
+  souris, n'est pas pris. Au clavier, vous agissez pendant le fondu. Sur un écran tactile, il n'y a
+  pas de fondu : la page change d'un coup.
 - Dans une longue liste, les lignes paraissent l'une après l'autre : la dernière peut rester
   transparente près d'une demi-seconde avant d'apparaître. Elle est pourtant déjà là : vous pouvez
   la cliquer, et un lecteur d'écran la lit.
-- Une conversation que vous ouvrez s'affiche telle quelle : seul ce qui arrive pendant que vous la
-  regardez entre en mouvement. Une ligne qui change de place ne rejoue pas son entrée.
+- Quand vous ouvrez une conversation, ses derniers messages paraissent en un bref fondu, l'un
+  après l'autre ; une carte de validation déjà en attente est là, sans rebond. Ensuite, seul ce qui
+  arrive pendant que vous la regardez entre en mouvement. Une ligne qui change de place ne rejoue
+  pas son entrée.
 
 Si votre système demande de réduire les animations (Windows : **Paramètres**, **Accessibilité**,
-**Effets visuels** ; macOS : **Réglages Système**, **Accessibilité**, **Affichage**), rien ne bouge :
-ni fondu, ni montée, ni rebond. Le passage en fondu d'un écran à l'autre demande un navigateur
+**Effets visuels** ; macOS : **Réglages Système**, **Accessibilité**, **Affichage**), aucun de ces
+mouvements ne joue : ni passage, ni montée, ni rebond, ni fondu à l'ouverture d'une conversation,
+et les lignes d'une liste paraissent toutes ensemble. D'autres éléments, que cette section ne
+décrit pas, gardent leur animation courte : une conversation qui paraît ou disparaît dans la barre
+de gauche, le contenu du panneau de côté, une pièce jointe ajoutée à un message, l'ouverture d'un
+menu ou d'une fenêtre. Le passage en fondu d'un écran à l'autre demande un navigateur
 récent (Chrome ou Edge 142, Safari 26.2, Firefox 147) ; avant, la page change d'un coup. De même,
 les entrées demandent Firefox 129 ou Safari 17.5 ; avant, ce qui arrive paraît tout de suite.
 

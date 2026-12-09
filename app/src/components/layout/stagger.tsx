@@ -36,8 +36,11 @@ const STAGGER_CAP = 12;
  * s'en va donc dès que l'entrée a joué (`useEntrance`), et la garantie ci-dessus tient toujours.
  * Le décalage est un `transition-delay` : pendant ce temps, la ligne attend, transparente, à son
  * état de départ, 480 ms au plus. Elle est déjà là : on peut la cliquer et la lire au lecteur
- * d'écran. Sous mouvement réduit, rien ne bouge et rien n'attend : la classe ne fait rien hors de
- * `prefers-reduced-motion: no-preference`, et le délai ne retarde aucune transition.
+ * d'écran. Il passe par `--enter-delay`, que seule la règle de `.signature-enter` lit, sous
+ * `prefers-reduced-motion: no-preference` : posé en ligne, il retarderait aussi, sous mouvement
+ * réduit, tout changement de style de la ligne (un thème, une couleur héritée), puisque la
+ * transition n'y finit jamais et que la classe reste. Sous mouvement réduit, rien ne bouge et rien
+ * n'attend.
  */
 export function StaggerItem({
   children,
@@ -57,7 +60,9 @@ export function StaggerItem({
       className={cn(!entered && "signature-enter", className)}
       onTransitionEnd={onTransitionEnd}
       style={
-        delay > 0 && !entered ? { transitionDelay: `${delay}ms` } : undefined
+        delay > 0 && !entered
+          ? ({ "--enter-delay": `${delay}ms` } as React.CSSProperties)
+          : undefined
       }
     >
       {children}

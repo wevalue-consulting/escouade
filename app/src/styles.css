@@ -229,6 +229,8 @@
     transition:
       opacity var(--duration-enter) var(--ease-calm),
       translate var(--duration-enter) var(--ease-calm);
+    /* Le décalage d'une ligne de liste (`StaggerItem`), lu ici seulement : rien sous mouvement réduit. */
+    transition-delay: var(--enter-delay, 0ms);
   }
 
   .signature-spring {
