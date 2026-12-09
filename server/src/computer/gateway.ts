@@ -47,6 +47,7 @@ import {
   currentApprovalContext,
   hidesSecret,
   maskSecretsInText,
+  messageAuRegistre,
   shownWholeOnSendCard,
 } from "../approvals/types";
 import {
@@ -2189,10 +2190,20 @@ function auditRow(entry: ActionRow): AuditEventInput {
         : entry.ref
           ? "not in the current snapshot"
           : undefined,
-      ...(entry.failure ? { failure: entry.failure } : {}),
+      /*
+       * Escouade (#818) : le message d'erreur de l'ordinateur et la raison d'un refus, tels qu'une
+       * carte de validation les montrerait, secret masqué (`messageAuRegistre`), comme la page et la
+       * commande de la même ligne (`subjectOf`). Une navigation qui échoue cite souvent son adresse,
+       * et une commande son texte. Une phrase du produit (`SECRET_HIDDEN_ON_CARD`) reste telle
+       * quelle. Seule la ligne change : le collègue IA reçoit l'erreur entière.
+       */
+      ...(entry.failure ? { failure: messageAuRegistre(entry.failure) } : {}),
       ...(entry.attempt ? { attempt: entry.attempt } : {}),
       ...(entry.refusal
-        ? { refusal: entry.refusal.kind, reason: entry.refusal.reason }
+        ? {
+            refusal: entry.refusal.kind,
+            reason: messageAuRegistre(entry.refusal.reason),
+          }
         : {}),
       /*
        * The policy's decision, as it was made. A refusal by the person or the gate leaves `allowed`

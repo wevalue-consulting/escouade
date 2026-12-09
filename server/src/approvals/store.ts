@@ -33,6 +33,7 @@ import {
   ApprovalRefusedError,
   type ApprovalStore,
   type ApprovalTeamSettings,
+  maskSecretsInText,
   offersStandingRule,
   SERVED_LIKE_LIMIT,
   targetSubject,
@@ -290,7 +291,12 @@ export function createApprovalStore(
             decision,
             bot: request.action.botId,
             tool: request.action.toolRef,
-            scope: request.action.scope,
+            /*
+             * Escouade (#818) : la portée masquée comme le sujet (#803), au registre seulement. Pour
+             * un fichier, c'est le dossier de son chemin, que la carte masque dans le chemin. La règle
+             * ou l'accord enregistré plus haut garde la portée entière : c'est sa clé.
+             */
+            scope: maskSecretsInText(request.action.scope),
             ...targetSubject(request.action.target),
             // Escouade (#83) : la décision reste dans la chaîne de la demande qui l'a demandée.
             ...chaineDe(request.action),
@@ -927,7 +933,9 @@ function createPolicyStore(
             botId: row.botId,
             toolRef: row.toolRef,
             effect: row.effect,
-            scope: row.scope,
+            // Escouade (#818) : celle de l'action sur la carte de laquelle l'accord a été donné,
+            // masquée au registre comme sur la carte. L'accord garde la portée entière, sa clé.
+            scope: maskSecretsInText(row.scope),
             ...(row.kind ? { kind: row.kind } : {}),
           },
           threadId: row.threadId,
@@ -946,7 +954,12 @@ function createPolicyStore(
           bot: input.botId,
           tool: input.toolRef,
           effect: input.effect,
-          scope: input.scope,
+          /*
+           * Escouade (#818) : la portée masquée comme le sujet (#803), au registre seulement. Pour un
+           * fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv` y laissait
+           * `exports/api_key=…` en clair. La porte, les règles et les accords la lisent entière.
+           */
+          scope: maskSecretsInText(input.scope),
           ...targetSubject(input.target),
           outcome: input.outcome,
           ...(input.call ? { call: input.call } : {}),

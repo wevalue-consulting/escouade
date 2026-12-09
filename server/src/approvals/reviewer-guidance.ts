@@ -57,6 +57,7 @@ import {
   type ApprovalRule,
   ApprovalRefusedError,
   approvalErrorBody,
+  maskSecretsInText,
   relayedRefusal,
   targetSubject,
 } from "./types";
@@ -402,7 +403,8 @@ export async function backtestGuidance(input: {
         bot: action.botId,
         toolRef: action.toolRef,
         effect: action.effect,
-        scope: action.scope,
+        // Escouade (#818) : masquée comme le sujet. Le relecteur rejoué lit l'action entière.
+        scope: maskSecretsInText(action.scope),
         subject: targetSubject(action.target),
         person,
         would,

@@ -11,6 +11,7 @@ import {
   ApprovalAlreadyAnsweredError,
   ApprovalRefusedError,
   maskSecretsInText,
+  messageAuRegistre,
 } from "../approvals/types";
 import {
   type AuditEventType,
@@ -114,7 +115,16 @@ async function auditHostAccess(
   },
 ) {
   if (!options.auditStore) return;
-  const reason = input.reason?.slice(0, 240);
+  /*
+   * Escouade (#818) : le message du bureau ou de la porte, coupé, puis masqué comme la carte le
+   * montrerait (`messageAuRegistre`) : une erreur peut citer la commande ou le chemin, que la ligne
+   * garde masqués depuis #800 et #803. Une phrase du produit, même coupée, reste telle quelle. Les
+   * codes ci-dessous se lisent sur le message entier.
+   */
+  const reason =
+    input.reason === undefined
+      ? undefined
+      : messageAuRegistre(input.reason.slice(0, 240));
   await recordAuditEvent(options.auditStore, {
     eventType: EVENT_FOR[input.outcome],
     targetType: "host_access",

@@ -1964,28 +1964,61 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   personne garde la raison du relecteur (puce suivante). Les lignes écrites avant #620 la gardent
   en base. Le lecteur du registre la retire pour l'API, l'export CSV et l'écran, par la même
   règle, et la ligne dit ce qu'elle a perdu (`withheld`).
-- **Les secrets que la carte masque** (#794, #800, #803). La carte de validation remplace par
-  `[private value]` une valeur qui ressemble à un mot de passe, une clé ou un jeton
+- **Les secrets que la carte masque** (#794, #800, #803, #818). La carte de validation remplace
+  par `[private value]` une valeur qui ressemble à un mot de passe, une clé ou un jeton
   (`password=…`, `token: …`, `api_key=…`, `Bearer …`). Aucune ligne d'une action ne la garde en
   clair : ni les lignes de la porte (`approval.evaluated`, `approval.person_decided` : page,
-  fichier, commande, dossier), ni celles de l'ordinateur du collègue IA (`computer.*` : page,
-  commande, nom de l'élément, chemin du fichier), ni celles d'un dossier de l'ordinateur de l'agent
-  (dossier, fichier, commande). Cela vaut pour l'écran, l'API, l'export CSV et les rejeux des
-  règles et des consignes, qui nomment l'action par ces mêmes champs. Seule la ligne change : la
-  politique, la porte et l'ordinateur reçoivent la valeur entière.
+  fichier, commande, dossier, portée), ni celles de l'ordinateur du collègue IA (`computer.*` :
+  page, commande, nom de l'élément, chemin du fichier, message d'erreur, raison d'un refus), ni
+  celles d'un dossier de l'ordinateur de l'agent (dossier, fichier, commande, message du bureau).
+  Cela vaut pour l'écran, l'API, l'export CSV et les rejeux des règles et des consignes, qui
+  nomment l'action par ces mêmes champs. Seule la ligne change : la politique, la porte et
+  l'ordinateur reçoivent la valeur entière.
   - La demande de validation (`approval_requests`) garde l'action entière, qu'il faut pour la
     lancer une fois autorisée, avec deux empreintes SHA-256 calculées sur elle : celle qui vérifie
     que l'action lancée est celle que la personne a autorisée, et celle qui retrouve une action
     équivalente dans la conversation. Calculées sur le texte masqué, un accord donné pour un jeton
     servirait à l'action portant un autre jeton. Elles ne vont jamais au registre.
   - Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en
-    base, et le lecteur du registre les rend telles quelles. Les masquer à la lecture, comme la
-    raison du relecteur depuis #587, reste à décider.
+    base. Depuis #818, le lecteur du registre les rend masquées, comme la raison du relecteur depuis
+    #587 : à l'écran, à l'API, à l'export CSV, dans l'essai d'une règle et « Ce qui se passerait »
+    (sur l'historique, et sur une ligne choisie, dont il recopie l'action dans sa propre ligne). Le
+    rapport des refus qu'un composant peut afficher, qui lit la table lui-même, masque de même.
+    Seuls changent, sur les lignes d'une action, les champs que la carte montre ; une ligne d'un
+    autre type passe telle quelle. Le masque est idempotent : une ligne déjà masquée se lit telle
+    quelle.
+  - **La portée** (#818). Pour un fichier, la portée d'une action est le dossier de son chemin, qui
+    gardait en clair une clé dans un nom de dossier (`exports/api_key=…`). Elle est masquée au
+    registre seulement : dans les lignes de la porte, et dans celle du retrait d'un accord donné
+    pour la conversation. La porte, les règles, les accords et la demande gardent la portée
+    entière, qui est leur clé : masquée, un accord donné pour un dossier aurait servi à un autre
+    dont seule la clé diffère. L'essai d'une règle d'équipe rejoue sur la portée masquée, la seule
+    que le registre garde pour une action qui n'a rien demandé : une règle qui nomme la clé
+    elle-même ne s'y rejoue pas comme à la porte. Une règle tapée par une personne ou par
+    l'administrateur garde au registre la portée telle qu'elle a été tapée.
+  - **Les messages d'erreur** (#818). Le message de l'ordinateur quand une action échoue
+    (`failure`), et la raison d'un refus (`reason`, sur l'ordinateur de l'agent le message du
+    bureau), peuvent citer une adresse ou une commande. Ils sont masqués à l'écriture, et à la
+    lecture pour les lignes d'avant. Le collègue IA reçoit le message entier. Seule exception, une
+    phrase écrite par le produit lui-même, entière ou coupée, qui ne cite rien de l'action : elle
+    reste telle quelle pour que l'écran la traduise. C'est le refus d'une action qui cache un
+    secret, qui nomme en exemple `password=…` et `token: …`. Un message qui la prolonge d'autre
+    chose est masqué.
+  - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`,
+    `api_key=`, `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`)
+    reste lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
+    d'un autre type que celles d'une action (une demande d'aide, une question tapée dans « Ce qui
+    se passerait ») garde son texte tel qu'il a été écrit.
 
   Vérifié par `server/tests/registre-validations-secret.test.ts` et
   `server/tests/registre-validations-secret.integration.test.ts` (un clic autorisé puis refusé sur
   une page dont l'adresse porte un jeton, devant la vraie porte et le vrai registre : aucune ligne,
-  ni l'export CSV, ni l'essai d'une règle ne garde le jeton).
+  ni l'export CSV, ni l'essai d'une règle ne garde le jeton), et par
+  `server/tests/registre-masque-lecture.test.ts` et
+  `server/tests/registre-masque-lecture.integration.test.ts` (des lignes écrites comme avant, en
+  clair, rendues masquées par l'API, l'export CSV, « Ce qui se passerait » et le rapport des refus ;
+  une écriture dans un dossier dont le nom porte une clé, dont les lignes gardent la portée masquée
+  en base, la demande et l'accord la portée entière).
 - **Le banc des consignes de la relecture automatique** (#621, #646). Il n'écrit rien au registre,
   et ne rejoue donc jamais les demandes des autres. **Sur les décisions récentes**
   (**Administration → Validations → Consignes de la relecture automatique**) rejoue le relecteur,

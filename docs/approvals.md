@@ -430,7 +430,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
       demande, masqué l'un et l'autre. Il ne le lit pas pour décider : une règle d'équipe se rejoue
       sur le collègue IA, l'outil, l'effet, la portée et le compte, et les lignes se rapprochent des
       demandes par l'appel, ou par la personne, le collègue IA, l'outil, la portée, la décision et
-      l'heure. Ses comptes ne changent pas ;
+      l'heure. Ses comptes ne changent pas (sauf pour une portée qui porte elle-même un secret,
+      depuis #818, plus bas) ;
     - **le rejeu des consignes du relecteur** (`reviewer-guidance.ts`) nomme de même chaque demande
       par son sujet masqué. Le relecteur rejoué lit l'action entière gardée avec la demande, comme la
       porte la lui a donnée (`reviewAction`) : sa réponse ne change pas. Ce banc ne rejoue que les
@@ -452,15 +453,89 @@ Trois règles valent pour la carte d'un envoi reconnu :
     faut pour la lancer une fois autorisée ; la carte et l'écran Activité la montrent masquée.
 
     Les lignes écrites avant #803 ne sont pas réécrites : le registre est en ajout seul. Elles
-    gardent en base la page, le fichier ou la commande en clair, et le lecteur du registre les rend
-    telles quelles, à l'écran, à l'API et à l'export CSV ; de même les lignes `computer.*` écrites
-    avant #794. Voir « Reste ouvert ».
+    gardent en base la page, le fichier ou la commande en clair ; de même les lignes `computer.*`
+    écrites avant #794. Le lecteur du registre les masque à la lecture depuis #818 (puce suivante).
+  - **Les lignes d'avant, la portée et les messages d'erreur, masqués aussi** (#818, suite de #803).
+    Trois cas gardaient encore un secret que la carte masque :
+    - **les lignes écrites avant #794 et #803.** Elles sont masquées à la lecture, sans réécrire la
+      base, comme le lecteur retire depuis #587 et #620 la raison du relecteur des lignes d'avant
+      (`sansSecretEnClair`, `audit-secrets-masques.ts`, appelé par `createAuditReader` dans
+      `audit.ts`). Cela vaut pour l'écran du registre, son API (`GET /api/admin/audit-events`), son
+      export CSV (`readAuditExportRows`), et les rejeux qui le lisent : l'essai d'une règle, « Ce qui
+      se passerait » sur l'historique (`computer/policy-dry-run.ts`), et la lecture d'une seule
+      ligne par « Ce qui se passerait » (`readAuditEvent`, `what-if.ts`), qui recopie l'action
+      qu'il en tire dans sa propre ligne (`what_if.checked`). Le rapport des refus d'un composant
+      (`recentRefusals`, `components/functions.ts`), qui lit la table lui-même, masque de même la
+      raison d'un refus. Les champs masqués sont ceux que la carte montre, et seulement sur les
+      lignes d'une action : la page, le fichier, la commande, le dossier et la portée des lignes
+      `approval.evaluated` et `approval.person_decided` ; la page, le fichier, la commande, le
+      dossier, le nom de l'élément, le message d'erreur et la raison d'un refus des lignes
+      `computer.action_*`, sur l'ordinateur du collègue IA comme dans un dossier de l'ordinateur de
+      l'agent ; la portée du retrait d'un accord donné pour la conversation ; l'élément, la commande
+      et le fichier qu'une ligne `what_if.checked` sur une ligne du registre (`from: "audit_row"`)
+      a recopiés d'une ligne d'avant. Une ligne d'un autre type passe telle quelle, même avec un
+      champ du même nom, comme une question tapée par l'administrateur dans « Ce qui se passerait ».
+      Le nombre et l'ordre des lignes ne changent pas : la pagination reste juste.
+
+      Le masque est devenu idempotent (`maskSecretsInText`, `approvals/types.ts`), car le lecteur
+      relit aussi les lignes déjà masquées à l'écriture. Il prenait tout jusqu'à un espace ou un
+      `;`, et `[private value]` contient un espace : `token=[private value]` devenait
+      `token=[private value] value]`. Un masque déjà posé, `[private value]` juste après le nom du
+      secret ou après `Bearer`, suivi d'un espace, d'un `;` ou de la fin du texte, reste tel quel.
+      Toute autre valeur à cette place, même si elle commence comme lui, est masquée comme avant.
+      Seul change le texte qui porte déjà `[private value]` à cette place : il n'en reçoit pas un
+      second. Tout autre texte est masqué comme avant, sur la carte comme au registre. Un envoi
+      dont le texte porte déjà `token=[private value]` n'est donc plus refusé comme cachant un
+      secret (`hidesSecret`) : sa carte le montre tel qu'il partira ;
+    - **la portée d'une action** (`scope`). Pour un fichier, c'est le dossier de son chemin
+      (`approvalScopeOf`, `computer/gateway.ts`), écrit tel quel : `exports/api_key=…/rapport.csv`
+      laissait `scope: "exports/api_key=…"` dans les lignes `approval.*`, quand leur fichier était
+      masqué. L'écran du registre l'affiche pour une ligne qui n'a ni page ni fichier, et l'export
+      CSV la contient. **Elle est masquée au registre seulement** : à l'écriture des lignes
+      `approval.evaluated` et `approval.person_decided` (`recordDecision`, `decide` dans
+      `approvals/store.ts`), et de la ligne `approval.rule_changed` du retrait d'un accord donné
+      pour la conversation, que la personne avait donné sur la carte de l'action ; à la lecture pour
+      les lignes d'avant. La porte, les règles personnelles et d'équipe, les accords pour la
+      conversation et la demande gardent la portée entière. C'est leur clé : une règle
+      « Toujours autoriser ici » enregistrée pour `exports/api_key=A` ne doit pas servir au dossier
+      `exports/api_key=B`, ce qu'une clé masquée aurait fait. Les empreintes de la demande restent
+      calculées sur l'action entière (#803).
+
+      La contrepartie est dans l'essai d'une règle d'équipe (`rule-backtest.ts`). Pour une action
+      qui n'a rien demandé, la ligne de la porte est tout ce qu'il a, et elle ne garde que la portée
+      masquée. Il rejoue donc les règles sur la portée masquée, de la ligne comme de la demande, et
+      rapproche une ligne de sa demande sur cette portée masquée. Une règle dont la portée nomme ce
+      qui suit `api_key=` ou `token=` dans un nom de dossier ne s'y rejoue pas comme à la porte ;
+      une règle sur le dossier d'au-dessus (`exports/*`) ou sur `*` si. Le banc des consignes du
+      relecteur montre aussi la portée masquée, et son relecteur rejoué lit l'action entière.
+
+      Une règle tapée par une personne ou par l'administrateur (`approval.rule_changed` d'une règle
+      personnelle ou d'équipe) garde au registre la portée telle qu'elle a été tapée, comme l'écran
+      des règles la montre : la ligne dit quelle règle a changé. Une règle « Toujours autoriser
+      ici », enregistrée depuis une carte, n'a pas de ligne `approval.rule_changed` à sa création :
+      sa ligne est `approval.person_decided`, masquée ;
+    - **les messages d'erreur.** Le champ `failure` des lignes `computer.*` (le message de
+      l'ordinateur quand une action autorisée échoue) et `reason` (la phrase d'un refus, ou, dans un
+      dossier de l'ordinateur de l'agent, le message du bureau, coupé à 240 caractères) gardaient
+      le message tel quel. Une navigation qui échoue cite souvent son adresse, une commande son
+      texte. Ils sont masqués à l'écriture (`messageAuRegistre`, `approvals/types.ts`, appelé par
+      `auditRow` dans `computer/gateway.ts`, seul changement de ce fichier, et par
+      `auditHostAccess` dans `host-access/tools.ts`), et à la lecture pour les lignes d'avant. Le
+      collègue IA reçoit l'erreur entière, et les codes d'un refus (`person_declined`,
+      `secret_hidden_on_card`) se lisent sur le message entier. Une phrase que le produit écrit
+      lui-même, entière ou coupée à 240 caractères, reste telle quelle (`isFixedOutcome`,
+      `shared/approval-outcomes.ts`) : elle ne cite rien de l'action, et l'écran la traduit mot
+      pour mot. C'est le cas de `SECRET_HIDDEN_ON_CARD`, la raison du refus d'une action qui
+      cache un secret (#721, #794, #800), qui nomme en exemple `password=…` et `token: …` :
+      masquée, elle ne se lirait plus dans les mots de la personne. Un message qui la prolonge
+      d'autre chose est masqué comme les autres.
+
+    Vérifié par `server/tests/registre-masque-lecture.test.ts` et
+    `server/tests/registre-masque-lecture.integration.test.ts`.
   - **Reste ouvert.**
-    - Les lignes `approval.*` et `computer.*` écrites avant #803 (avant #794 pour la page et la
-      commande des lignes `computer.*`) gardent un secret de la page, de la commande, du fichier, du
-      dossier ou du nom de l'élément, et le lecteur du registre les rend telles quelles. Les masquer
-      à la lecture, comme le lecteur retire depuis #587 et #620 la raison du relecteur des lignes
-      d'avant, le fermerait sans réécrire le registre ; c'est une décision à part.
+    - Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`,
+      `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`) ou dans un
+      message d'erreur reste lisible, au registre comme sur la carte.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

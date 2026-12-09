@@ -1637,7 +1637,7 @@ peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les
 [guide du RSSI](rssi.md#cloisonnement-entre-services).
 
 **Disponible.** Ce que la carte de validation masque, le registre ne le garde pas non plus (#794,
-#800, #803). Une valeur qui ressemble à un mot de passe, une clé ou un jeton (`?token=…`,
+#800, #803, #818). Une valeur qui ressemble à un mot de passe, une clé ou un jeton (`?token=…`,
 `api_key=…`, `Bearer …`) y est remplacée par `[private value]`, dans toutes les lignes d'une même
 action :
 
@@ -1652,8 +1652,29 @@ Un clic sur une page dont l'adresse porte un jeton se lit donc
 à l'API et à l'export CSV. Le masque prend tout ce qui suit le nom du secret jusqu'à un espace ou un
 `;` : la ligne perd aussi les paramètres d'après (`&page=2`). L'essai d'une règle d'équipe et le
 banc des consignes de la relecture automatique nomment l'action de même, et décident comme avant.
-Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en clair,
-et le registre les rend telles quelles.
+
+**Disponible.** Les lignes écrites avant ces changements, la portée d'un dossier et les messages
+d'erreur sont masqués aussi (#818) :
+
+- **Les lignes d'avant.** Elles ne sont pas réécrites : elles gardent le secret en base. Le registre
+  les rend masquées, à l'écran, à l'API, à l'export CSV, dans « Ce qui se passerait » et l'essai
+  d'une règle, et dans le rapport des refus qu'un composant peut afficher.
+- **La portée.** Pour un fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv`
+  se lit `exports/api_key=[private value]` dans les lignes de la porte, et dans la ligne qui dit
+  qu'une personne a retiré un accord donné pour la conversation. Les règles et les accords gardent
+  la portée entière, qui est leur clé : un « Toujours autoriser ici » pour un dossier ne sert pas à
+  un autre dossier dont seule la clé diffère. L'essai d'une règle d'équipe lit la portée masquée :
+  une règle sur `exports/*` s'y rejoue comme à la porte, une règle qui nomme la clé elle-même non.
+  Une règle que vous tapez, ou qu'une personne tape, garde au registre la portée telle qu'elle a été
+  tapée.
+- **Les messages d'erreur.** Quand une action de l'ordinateur échoue ou est refusée, le message gardé
+  au registre (`failure`, `reason`) est masqué de même, même s'il cite l'adresse ou la commande. Le
+  collègue IA reçoit le message entier. Une phrase écrite par Escouade elle-même reste telle quelle,
+  et la colonne « Décision » la traduit : ainsi le refus d'une action qui cache un secret, qui cite
+  en exemple `password=…` et `token: …`.
+
+Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`, `api_key=`, `Bearer`) :
+un jeton nu dans une adresse (`/partage/3f9c…`) reste lisible, au registre comme sur la carte.
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de

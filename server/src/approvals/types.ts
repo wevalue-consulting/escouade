@@ -5,6 +5,7 @@ import {
   APPROVAL_CARD_DEPTH,
   APPROVAL_CARD_ENTRIES,
 } from "@openbot/shared/approval-card-limits";
+import { isFixedOutcome } from "@openbot/shared/approval-outcomes";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
@@ -948,14 +949,41 @@ export function approvalPreview(
   return args;
 }
 
-/** Ce que l'aperçu masque dans un texte : `password=…`, `token: …`, `api_key=…`, `Bearer …`. */
+/**
+ * Ce que l'aperçu masque dans un texte : `password=…`, `token: …`, `api_key=…`, `Bearer …`.
+ *
+ * Escouade (#818) : idempotent. Appliqué à un texte qu'il a déjà masqué, il le rend tel quel. Le
+ * lecteur du registre masque à la lecture les lignes écrites avant #794 et #803
+ * (`audit-secrets-masques.ts`), et lit aussi celles d'après, déjà masquées à l'écriture. Sans cela,
+ * `token=[private value]` y devenait `token=[private value] value]` : le masque prend tout jusqu'à
+ * un espace ou un `;`, et `[private value]` en contient un. Un masque déjà posé est `[private value]`
+ * juste après le nom du secret (ou après `Bearer`), suivi d'un espace, d'un `;` ou de la fin du
+ * texte, comme le laisse un premier passage. Tout autre texte à cette place, même s'il commence par
+ * `[private value]`, est masqué comme avant.
+ */
 export function maskSecretsInText(text: string): string {
   return text
     .replace(
-      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)[^\s;]+/gi,
+      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)(?!\[private value\](?:[\s;]|$))[^\s;]+/gi,
       "$1[private value]",
     )
-    .replace(/Bearer\s+\S+/gi, "Bearer [private value]");
+    .replace(
+      /Bearer\s+(?!\[private value\](?:\s|$))\S+/gi,
+      "Bearer [private value]",
+    );
+}
+
+/**
+ * Escouade (#818) : le message d'erreur d'une action ou la raison de son refus, tels que le registre
+ * les garde (`failure`, `reason`). Ils peuvent citer l'adresse, la commande ou le chemin de l'action,
+ * et sont masqués comme la carte les masquerait ({@link maskSecretsInText}). Sauf une phrase que le
+ * produit écrit lui-même, ou son début (`isFixedOutcome`) : elle ne cite rien de l'action, et l'écran
+ * la traduit mot pour mot. `SECRET_HIDDEN_ON_CARD`, la raison du refus de #721, #794 et #800, nomme
+ * en exemple `password=…` et `token: …` : masquée, elle ne se lirait plus dans les mots de la
+ * personne.
+ */
+export function messageAuRegistre(text: string): string {
+  return isFixedOutcome(text) ? text : maskSecretsInText(text);
 }
 
 /**

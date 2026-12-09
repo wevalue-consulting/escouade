@@ -8,6 +8,7 @@ import {
   outcomeForPerson,
 } from "@openbot/shared/approval-outcomes";
 import { type SQL, sql } from "drizzle-orm";
+import { messageAuRegistre } from "../approvals/types";
 import type { Database } from "../db/client";
 import { currentEdition } from "../edition";
 
@@ -194,11 +195,13 @@ export const DATA_FUNCTIONS: DataFunction[] = [
         bot: string | null;
         what: string;
         reason: string | null;
+        rule?: string | null;
       }>(
         sql`select created_at as at,
                    payload->>'bot' as bot,
                    event_type as what,
-                   coalesce(payload->>'reason', payload->'decision'->>'rule') as reason
+                   payload->>'reason' as reason,
+                   payload->'decision'->>'rule' as rule
             from audit_events
             where event_type in (
               'computer.action_refused',
@@ -214,11 +217,23 @@ export const DATA_FUNCTIONS: DataFunction[] = [
       // in the language they read the interface in (Escouade, #24).
       const language = reader?.language ?? "en";
       return {
-        rows: [...rows].map((row) => ({
-          ...row,
-          reason:
-            row.reason === null ? null : outcomeForPerson(row.reason, language),
-        })),
+        rows: [...rows].map(({ rule, ...row }) => {
+          /*
+           * Escouade (#818) : la raison d'un refus, masquée comme le lecteur du registre la rend
+           * (`audit-secrets-masques.ts`) : celle d'un dossier de l'ordinateur de l'agent est le
+           * message du bureau, qui peut citer la commande ou le chemin, et une ligne d'avant #818 le
+           * garde en base. La règle qui a refusé, à défaut, est l'expression de l'administrateur,
+           * rendue telle quelle.
+           */
+          const reason =
+            typeof row.reason === "string"
+              ? messageAuRegistre(row.reason)
+              : (rule ?? null);
+          return {
+            ...row,
+            reason: reason === null ? null : outcomeForPerson(reason, language),
+          };
+        }),
       };
     },
   },
