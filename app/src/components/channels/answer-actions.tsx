@@ -81,11 +81,17 @@ type Said = "copied" | "failed" | null;
  */
 export function AnswerActions({
   text,
+  justFinished = false,
   last,
   onRetry,
 }: {
   /** Le Markdown de la réponse entière : voir `answersToCopy`. */
   text: string;
+  /**
+   * Escouade (#536) : la réponse vient de se terminer sous les yeux de la personne. Ses actions
+   * arrivent alors au ressort, l'un des trois moments en relief du mouvement « Signature ».
+   */
+  justFinished?: boolean;
   /** La dernière réponse du fil : actions toujours visibles. */
   last: boolean;
   /** « Réessayer » : seulement sous la dernière réponse, quand sa demande peut repartir. */
@@ -122,11 +128,15 @@ export function AnswerActions({
       aria-label={t("Actions sur la réponse", "Answer actions")}
       className={cn(
         "-ml-2 flex items-center gap-0.5 text-muted-foreground",
-        "motion-safe:transition-opacity motion-safe:duration-150",
         last
-          ? // Arrive en fondu quand la réponse se termine, sans bouger ce qui l'entoure.
-            "starting:opacity-0"
-          : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/answer:opacity-100 focus-within:opacity-100 data-[said]:opacity-100",
+          ? /*
+             * Escouade (#536) : quand la réponse se termine, ses actions montent au ressort
+             * (`.signature-spring`, un `translate` : rien ne bouge autour). Sous la dernière réponse
+             * d'une conversation qu'on ouvre, elles sont là, sans mouvement. Rien sous mouvement
+             * réduit.
+             */
+            justFinished && "signature-spring"
+          : "motion-safe:transition-opacity motion-safe:duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/answer:opacity-100 focus-within:opacity-100 data-[said]:opacity-100",
       )}
       data-slot="answer-actions"
       {...(said ? { "data-said": said } : {})}

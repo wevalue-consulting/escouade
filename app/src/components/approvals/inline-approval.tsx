@@ -219,6 +219,13 @@ export function InlineApproval({
               "En attente de votre validation",
               "Waiting for your approval",
             )}
+            /*
+             * Escouade (#536) : la carte arrive au ressort (`.signature-spring`, par
+             * `@starting-style`), l'un des trois moments en relief du mouvement « Signature ». Sur la
+             * section elle-même, pour que son `overflow: hidden` ne la coupe pas pendant qu'elle
+             * monte. Ses boutons répondent dès qu'elle paraît. Rien sous mouvement réduit.
+             */
+            className="signature-spring"
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             ref={section}

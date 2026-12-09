@@ -2013,6 +2013,30 @@ Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un ann
 en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
 forcées de Windows), il devient un contour aux couleurs de votre système.
 
+## Mouvement
+
+**Disponible.** Escouade bouge peu, et toujours de la même façon (#536).
+
+- **D'un écran à l'autre**, depuis la barre de gauche ou un lien, la page passe en fondu, en moins
+  d'un cinquième de seconde ; la barre de gauche ne bouge pas. Changer un filtre ou une recherche
+  dans la page n'en fait pas.
+- **Ce qui arrive** (les lignes d'une liste, une réponse du collègue IA, l'étape suivante de
+  l'accueil) apparaît en montant de quelques pixels, dans le même temps. Ce qui s'en va s'efface,
+  plus vite encore.
+- **Trois moments ont un léger rebond** : la carte d'une validation qui arrive dans la conversation,
+  votre message quand vous l'envoyez, et les boutons d'une réponse quand le collègue IA vient de la
+  terminer.
+
+Rien de tout cela ne retarde un clic ni ne cache un texte : la page suivante est déjà là, et vous
+pouvez agir pendant le mouvement. Une conversation que vous ouvrez s'affiche telle quelle : seul ce
+qui arrive pendant que vous la regardez entre en mouvement.
+
+Si votre système demande de réduire les animations (Windows : **Paramètres**, **Accessibilité**,
+**Effets visuels** ; macOS : **Réglages Système**, **Accessibilité**, **Affichage**), rien ne bouge :
+ni fondu, ni montée, ni rebond. Le passage en fondu d'un écran à l'autre demande un navigateur
+récent (Chrome ou Edge 125, Safari 18.2, Firefox 147) ; avant, la page change d'un coup. De même,
+les entrées demandent Firefox 129 ou Safari 17.5 ; avant, ce qui arrive paraît tout de suite.
+
 ## Ce que le collègue IA ne fait pas
 
 - Il ne lance une tâche programmée que si vous l'avez créée ; ces tâches suivent des règles propres,

@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+import { readFileSync } from "node:fs";
+import type { Message } from "@ag-ui/core";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render } from "@testing-library/react";
+import { InlineApproval } from "@/components/approvals/inline-approval";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { StaggerItem } from "@/components/layout/stagger";
+import {
+  EASE_OUT,
+  ENTRANCE_RISE_PX,
+  ENTRANCE_SECONDS,
+  LEAVE_SECONDS,
+} from "@/lib/motion";
+import { PASSAGE, passageTypes, screenPassage } from "@/lib/screen-passage";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * Escouade (#536) : le mouvement « Signature ». Un mouvement calme partout, et trois moments en
+ * relief : la carte de validation qui arrive, le message envoyé qui monte, la réponse qui se termine.
+ *
+ * Ce que ce fichier tient sans navigateur : les jetons de theme.css et leur copie pour `motion`, les
+ * règles de styles.css (toutes sous `prefers-reduced-motion: no-preference`, seulement l'opacité et
+ * `translate`), le choix des passages d'écran, et quel élément prend quelle entrée. Ce qu'en fait un
+ * vrai navigateur (les transitions qui partent, la transition de vue, rien sous mouvement réduit, un
+ * CLS nul) : `mouvement-signature-navigateur.test.tsx`.
+ */
+
+const read = (path: string) =>
+  readFileSync(new URL(path, import.meta.url), "utf8");
+
+type Block = { prelude: string; body: string; parents: string[] };
+
+/** Chaque bloc sans bloc dedans, avec les en-têtes des blocs qui l'entourent. */
+function blocks(css: string): Block[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found: Block[] = [];
+  const open: { prelude: string; from: number; nested: boolean }[] = [];
+  let boundary = 0;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (char === "{") {
+      const parent = open.at(-1);
+      if (parent) parent.nested = true;
+      open.push({
+        prelude: text.slice(boundary, at).trim(),
+        from: at + 1,
+        nested: false,
+      });
+      boundary = at + 1;
+    } else if (char === "}") {
+      const block = open.pop();
+      if (block && !block.nested)
+        found.push({
+          prelude: block.prelude,
+          body: text.slice(block.from, at).trim(),
+          parents: open.map((outer) => outer.prelude),
+        });
+      boundary = at + 1;
+    } else if (char === ";") {
+      boundary = at + 1;
+    }
+  }
+  return found;
+}
+
+function declarations(body: string): Map<string, string> {
+  return new Map(
+    [...body.matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)].map((match) => [
+      match[1],
+      match[2].trim(),
+    ]),
+  );
+}
+
+const NO_PREFERENCE = "@media (prefers-reduced-motion: no-preference)";
+
+const theme = read("../src/theme.css");
+const styles = read("../src/styles.css");
+
+const TOKENS = (() => {
+  const block = blocks(theme).find(
+    (found) => found.prelude === "@theme static",
+  );
+  if (!block) throw new Error("theme.css n'a pas de bloc `@theme static`");
+  return declarations(block.body);
+})();
+
+const milliseconds = (token: string) => {
+  const value = TOKENS.get(token);
+  if (!value?.endsWith("ms")) throw new Error(`${token}: ${value}`);
+  return Number(value.slice(0, -2));
+};
+const pixels = (token: string) => {
+  const value = TOKENS.get(token);
+  if (!value?.endsWith("px")) throw new Error(`${token}: ${value}`);
+  return Number(value.slice(0, -2));
+};
+
+describe("les jetons de mouvement", () => {
+  test("ce qui entre paraît en 160 à 180 ms et monte de 4 à 6 px, ce qui sort s'efface plus vite", () => {
+    expect(milliseconds("--duration-enter")).toBeGreaterThanOrEqual(160);
+    expect(milliseconds("--duration-enter")).toBeLessThanOrEqual(180);
+    expect(pixels("--rise-enter")).toBeGreaterThanOrEqual(4);
+    expect(pixels("--rise-enter")).toBeLessThanOrEqual(6);
+    expect(milliseconds("--duration-leave")).toBeLessThan(
+      milliseconds("--duration-enter"),
+    );
+  });
+
+  test("le ressort est court, en `linear()`, et dépasse un peu avant de se poser", () => {
+    expect(milliseconds("--duration-spring")).toBeGreaterThanOrEqual(420);
+    expect(milliseconds("--duration-spring")).toBeLessThanOrEqual(500);
+    const spring = TOKENS.get("--ease-spring") ?? "";
+    expect(spring).toMatch(/^linear\(0,.*, 1\)$/);
+    const stops = [...spring.matchAll(/(\d+(?:\.\d+)?)(?: \d+%)?/g)].map(
+      (match) => Number(match[1]),
+    );
+    expect(Math.max(...stops)).toBeGreaterThan(1);
+    expect(Math.max(...stops)).toBeLessThan(1.1);
+  });
+
+  test("les têtes des collègues IA prennent le même ressort", () => {
+    const face = blocks(theme).find(
+      (found) =>
+        found.prelude === ".colleague-face" &&
+        found.body.includes("--colleague-spring"),
+    );
+    expect(declarations(face?.body ?? "").get("--colleague-spring")).toBe(
+      "var(--ease-spring)",
+    );
+  });
+
+  test("`motion` reçoit les mêmes valeurs que les règles CSS", () => {
+    expect(ENTRANCE_SECONDS * 1000).toBe(milliseconds("--duration-enter"));
+    expect(LEAVE_SECONDS * 1000).toBe(milliseconds("--duration-leave"));
+    expect(ENTRANCE_RISE_PX).toBe(pixels("--rise-enter"));
+    expect(TOKENS.get("--ease-calm")).toBe(
+      `cubic-bezier(${EASE_OUT.join(", ")})`,
+    );
+  });
+
+  test("`:root` ne porte toujours que les jetons de shadcn : les jetons de mouvement sont des jetons de Tailwind", () => {
+    const root = blocks(theme)
+      .filter((found) => found.prelude === ":root")
+      .flatMap((found) => [...declarations(found.body).keys()]);
+    expect(root.filter((token) => /ease|duration|rise/.test(token))).toEqual(
+      [],
+    );
+  });
+});
+
+describe("les règles de mouvement", () => {
+  const motion = blocks(styles).filter(
+    (found) =>
+      /signature-|history-arrive|view-transition/.test(found.prelude) ||
+      found.parents.some((parent) => parent === "@starting-style"),
+  );
+
+  test("tout ce qui fait bouger attend `prefers-reduced-motion: no-preference`", () => {
+    const moving = motion.filter((found) => {
+      const said = declarations(found.body);
+      return (
+        said.has("transition") ||
+        (said.get("animation") ?? "none") !== "none" ||
+        found.parents.includes("@starting-style") ||
+        (said.get("animation-duration") ?? "0s") !== "0s"
+      );
+    });
+    expect(moving.length).toBeGreaterThan(0);
+    expect(
+      moving.filter((found) => !found.parents.includes(NO_PREFERENCE)),
+    ).toEqual([]);
+  });
+
+  test("seuls l'opacité et `translate` bougent", () => {
+    for (const found of motion) {
+      const transition = declarations(found.body).get("transition");
+      if (!transition) continue;
+      const animated = transition
+        .split(",")
+        .map((part) => part.trim().split(/\s+/)[0]);
+      expect(animated.sort()).toEqual(["opacity", "translate"]);
+    }
+    for (const found of motion.filter((candidate) =>
+      candidate.parents.includes("@starting-style"),
+    ))
+      expect([...declarations(found.body).keys()].sort()).toEqual([
+        "opacity",
+        "translate",
+      ]);
+    const arrive = blocks(styles).find(
+      (found) =>
+        found.prelude === "from" &&
+        found.parents.includes("@keyframes history-arrive"),
+    );
+    expect([...declarations(arrive?.body ?? "").keys()].sort()).toEqual([
+      "opacity",
+      "translate",
+    ]);
+  });
+
+  test("l'entrée calme et le ressort lisent les jetons", () => {
+    const rule = (selector: string) =>
+      declarations(
+        motion.find(
+          (found) =>
+            found.prelude === selector &&
+            !found.parents.includes("@starting-style"),
+        )?.body ?? "",
+      ).get("transition");
+    expect(rule(".signature-enter")).toBe(
+      "opacity var(--duration-enter) var(--ease-calm),\n      translate var(--duration-enter) var(--ease-calm)",
+    );
+    expect(rule(".signature-spring")).toBe(
+      "opacity var(--duration-enter) var(--ease-calm),\n      translate var(--duration-spring) var(--ease-spring)",
+    );
+  });
+
+  test("le passage d'écran : un fondu croisé court sur la page seule, rien ailleurs, rien sous mouvement réduit", () => {
+    const passage = ":root:active-view-transition-type(passage)";
+    const named = motion.find(
+      (found) => found.prelude === `${passage} [data-slot="sidebar-inset"]`,
+    );
+    expect(declarations(named?.body ?? "").get("view-transition-name")).toBe(
+      PASSAGE,
+    );
+    const still = motion.find((found) =>
+      found.prelude.includes(`${passage}::view-transition-new(root)`),
+    );
+    expect(declarations(still?.body ?? "").get("animation")).toBe("none");
+    const group = motion.filter(
+      (found) => found.prelude === `${passage}::view-transition-group(passage)`,
+    );
+    const outside = group.find((found) => found.parents.length === 0);
+    const inside = group.find((found) => found.parents.includes(NO_PREFERENCE));
+    // Le groupe ne bouge pas ; l'ancien et le nouveau prennent sa durée et sa courbe.
+    expect(declarations(outside?.body ?? "").get("animation-name")).toBe(
+      "none",
+    );
+    expect(declarations(outside?.body ?? "").get("animation-duration")).toBe(
+      "0s",
+    );
+    expect(declarations(inside?.body ?? "").get("animation-duration")).toBe(
+      "var(--duration-enter)",
+    );
+    expect(
+      declarations(inside?.body ?? "").get("animation-timing-function"),
+    ).toBe("var(--ease-calm)");
+  });
+});
+
+describe("le passage d'un écran à l'autre", () => {
+  const from = { pathname: "/" };
+
+  test("seulement quand le chemin change, jamais au premier affichage", () => {
+    expect(passageTypes({ pathChanged: true }, false)).toBe(false);
+    expect(
+      passageTypes({ fromLocation: from, pathChanged: false }, false),
+    ).toBe(false);
+    expect(
+      passageTypes({ fromLocation: from, pathChanged: true }, false),
+    ).toEqual([PASSAGE]);
+  });
+
+  test("jamais quand le système demande de réduire les animations", () => {
+    expect(passageTypes({ fromLocation: from, pathChanged: true }, true)).toBe(
+      false,
+    );
+  });
+
+  describe("selon le navigateur", () => {
+    const stubs: { mockRestore(): void }[] = [];
+    let css: PropertyDescriptor | undefined;
+    beforeAll(() => {
+      GlobalRegistrator.register({ url: "http://localhost/" });
+      // happy-dom rend `CSS` par un accesseur, qui donne un objet neuf à chaque lecture.
+      css = Object.getOwnPropertyDescriptor(globalThis, "CSS");
+    });
+    afterEach(() => {
+      // happy-dom n'a pas de transitions de vue : la propriété posée par `browser` est la seule.
+      Reflect.deleteProperty(document, "startViewTransition");
+      if (css) Object.defineProperty(globalThis, "CSS", css);
+      for (const stub of stubs.splice(0)) stub.mockRestore();
+    });
+    afterAll(() => {
+      GlobalRegistrator.unregister();
+    });
+
+    function browser(types: boolean, reduce = false) {
+      Object.defineProperty(document, "startViewTransition", {
+        configurable: true,
+        value: () => ({}),
+      });
+      Object.defineProperty(globalThis, "CSS", {
+        configurable: true,
+        value: {
+          supports: (query: string) =>
+            types && query === "selector(:active-view-transition-type(a))",
+        },
+      });
+      for (const stub of stubs.splice(0)) stub.mockRestore();
+      stubs.push(
+        spyOn(window, "matchMedia").mockImplementation(
+          (query: string) =>
+            ({
+              matches:
+                query === "(prefers-reduced-motion: no-preference)"
+                  ? !reduce
+                  : false,
+            }) as MediaQueryList,
+        ),
+      );
+    }
+
+    test("sans transitions de vue, la page change d'un coup", () => {
+      expect("startViewTransition" in document).toBe(false);
+      expect(screenPassage()).toBe(false);
+    });
+
+    test("sans leurs types, aussi : le routeur en ouvrirait une à chaque navigation", () => {
+      browser(false);
+      expect(screenPassage()).toBe(false);
+    });
+
+    test("avec eux, la préférence de mouvement est lue à chaque navigation", () => {
+      browser(true);
+      const option = screenPassage();
+      if (option === false) throw new Error("pas de passage");
+      expect(option.types({ fromLocation: from, pathChanged: true })).toEqual([
+        PASSAGE,
+      ]);
+      browser(true, true);
+      expect(option.types({ fromLocation: from, pathChanged: true })).toBe(
+        false,
+      );
+    });
+  });
+});
+
+describe("qui prend quelle entrée", () => {
+  beforeAll(() => {
+    GlobalRegistrator.register({ url: "http://localhost/" });
+  });
+  afterEach(cleanup);
+  afterAll(async () => {
+    await settleReactWork();
+    GlobalRegistrator.unregister();
+  });
+
+  const user = (id: string, text: string): Message => ({
+    id,
+    role: "user",
+    content: text,
+  });
+  const bot = (id: string, text: string): Message => ({
+    id,
+    role: "assistant",
+    content: text,
+  });
+  const entry = (container: HTMLElement, id: string) =>
+    container.querySelector(
+      `[data-message-id="${id}"] [data-slot="message-arriving"]`,
+    )?.className ?? "";
+
+  test("le message envoyé monte au ressort, la réponse entre calmement, l'historique ne bouge pas", () => {
+    const history = [user("u1", "one"), bot("a1", "two")];
+    const view = render(
+      <ChatTranscript messages={history} restoring={false} />,
+    );
+    view.rerender(
+      <ChatTranscript
+        busy
+        messages={[...history, user("u2", "three")]}
+        restoring={false}
+      />,
+    );
+    view.rerender(
+      <ChatTranscript
+        busy
+        messages={[...history, user("u2", "three"), bot("a2", "four")]}
+        restoring={false}
+      />,
+    );
+    expect(entry(view.container, "u1")).not.toMatch(/signature-/);
+    expect(entry(view.container, "a1")).not.toMatch(/signature-/);
+    expect(entry(view.container, "u2")).toContain("signature-spring");
+    expect(entry(view.container, "a2")).toContain("signature-enter");
+    expect(entry(view.container, "a2")).not.toContain("signature-spring");
+  });
+
+  test("la réponse qui se termine sous les yeux : ses actions arrivent au ressort", () => {
+    const thread = [user("u1", "one"), bot("a1", "two")];
+    const view = render(
+      <ChatTranscript busy messages={thread} restoring={false} />,
+    );
+    expect(view.container.querySelector('[data-slot="answer-actions"]')).toBe(
+      null,
+    );
+    view.rerender(<ChatTranscript messages={thread} restoring={false} />);
+    expect(
+      view.container.querySelector('[data-slot="answer-actions"]')?.className,
+    ).toContain("signature-spring");
+  });
+
+  test("une réponse déjà finie à l'ouverture garde ses actions, sans mouvement", () => {
+    const view = render(
+      <ChatTranscript
+        messages={[user("u1", "one"), bot("a1", "two")]}
+        restoring={false}
+      />,
+    );
+    const actions = view.container.querySelector(
+      '[data-slot="answer-actions"]',
+    );
+    expect(actions).not.toBe(null);
+    expect(actions?.className).not.toContain("signature-");
+  });
+
+  test("les lignes d'une liste entrent calmement, l'une après l'autre", () => {
+    const view = render(
+      [0, 1, 2, 20].map((index) => (
+        <StaggerItem index={index} key={index}>
+          {`row ${index}`}
+        </StaggerItem>
+      )),
+    );
+    const rows = [...view.container.children] as HTMLElement[];
+    expect(rows.every((row) => row.classList.contains("signature-enter"))).toBe(
+      true,
+    );
+    // Plafonnées à douze : une longue liste ne laisse pas son bas vide.
+    expect(rows.map((row) => row.style.transitionDelay)).toEqual([
+      "",
+      "40ms",
+      "80ms",
+      "480ms",
+    ]);
+  });
+
+  test("la carte de validation arrive au ressort", async () => {
+    const originalFetch = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL) =>
+      String(input) === "/api/approvals"
+        ? Response.json({
+            enabled: false,
+            rules: [],
+            teamRules: [],
+            questions: [],
+            requests: [
+              {
+                id: "r1",
+                status: "pending",
+                createdAt: "2026-12-09T09:00:00Z",
+                action: {
+                  actorId: "me",
+                  botId: "assistant",
+                  toolRef: "computer_click",
+                  effect: "write",
+                  scope: "example.com",
+                  threadId: "thread-1",
+                  runId: "run-1",
+                  toolCallId: "call-1",
+                  actionDigest: "digest-1",
+                  args: { ref: "e12" },
+                  target: null,
+                  policy: {
+                    behaviour: "ask",
+                    source: "task",
+                    reason: "Tasks ask before every change.",
+                  },
+                },
+              },
+            ],
+          })
+        : Response.json({})) as typeof fetch;
+    try {
+      const view = render(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <InlineApproval fallback={null} toolCallId="call-1" />
+        </QueryClientProvider>,
+      );
+      const card = await view.findByRole("region", {
+        name: "Waiting for your approval",
+      });
+      expect(card.classList.contains("signature-spring")).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+});

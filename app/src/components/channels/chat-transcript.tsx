@@ -23,7 +23,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import {
   createContext,
   memo,
@@ -95,7 +95,6 @@ import {
   replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
-import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { useOnline } from "@/lib/online";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -758,36 +757,40 @@ export function messageMode(
  * nothing to follow from the composer to the transcript. This bridges that, and nothing more — it
  * is not decoration on something the reader is trying to read.
  *
- * IT RUNS ONCE, ON MOUNT. `initial`/`animate` fire when the element mounts, and the memoised parents
- * mean a streaming answer re-renders without remounting — so the fade plays when the message first
- * appears and never again while its text is still arriving. Animating per chunk would strobe.
+ * IT RUNS ONCE, ON MOUNT. Escouade (#536) : par `@starting-style` (`.signature-enter` dans
+ * styles.css), qui ne joue qu'à l'insertion de l'élément. The memoised parents mean a streaming
+ * answer re-renders without remounting — so the fade plays when the message first appears and never
+ * again while its text is still arriving. Animating per chunk would strobe.
  *
  * TRANSFORM AND OPACITY ONLY, so the scroller can still measure. `MessageScroller` sizes items and
- * places its anchor and spacer from layout; a transform is composited and changes no layout box, so
- * a message can fade in without moving the thing the scroller just measured.
- *
- * The full transform string rather than motion's `y` shorthand: the shorthand is not hardware
- * accelerated and drops frames exactly when the main thread is busy, which here is while a reply is
- * streaming.
+ * places its anchor and spacer from layout; `translate` is composited and changes no layout box, so
+ * a message can fade in without moving the thing the scroller just measured. In CSS, not in
+ * `motion`: nothing runs on the main thread while a reply is streaming.
  *
  * ONLY FOR WHAT ARRIVES WHILE THE CONVERSATION IS OPEN. A row mounted with the history draws at
  * rest here and takes the opening stagger instead (`openingStagger`); `ArrivalsLiveContext` says
  * which is which, decided once at the row's first render so a streaming answer can never replay it.
+ *
+ * Escouade (#536) : le message que la personne vient d'envoyer monte au ressort (`spring`,
+ * `.signature-spring`), l'un des trois moments en relief du mouvement « Signature ». Sous mouvement
+ * réduit, rien ne bouge, pas même le fondu : les deux classes ne font rien hors de
+ * `prefers-reduced-motion: no-preference`.
  */
 function Arriving({
   children,
   happenedAt,
+  spring = false,
 }: {
   children: React.ReactNode;
   /** When what the row shows happened, if it can say; see `useArrivedLive`. */
   happenedAt?: string;
+  /** Escouade (#536) : arrive au ressort plutôt qu'en entrée calme. */
+  spring?: boolean;
 }) {
-  const shouldReduceMotion = useReducedMotion();
   const live = useArrivedLive(happenedAt);
 
   return (
-    <motion.div
-      animate={{ opacity: 1, transform: "translateY(0px)" }}
+    <div
       /*
        * `data-slot` IS LOAD-BEARING, NOT DECORATION. `MessageContent` right-aligns a person's own
        * message with `group-data-[align=end]/message:*:data-slot:self-end` — a selector that reaches
@@ -803,23 +806,13 @@ function Arriving({
        * the bubble's own width and short messages wrap for no reason, and `self-end` does nothing at
        * all outside a flex container.
        */
-      className="flex w-full flex-col"
-      initial={
-        live
-          ? {
-              opacity: 0,
-              // Reduced motion keeps the fade and drops the movement: gentler, not absent.
-              transform: shouldReduceMotion ? "none" : "translateY(8px)",
-            }
-          : false
-      }
-      transition={{
-        duration: ENTRANCE_SECONDS,
-        ease: EASE_OUT,
-      }}
+      className={cn(
+        "flex w-full flex-col",
+        live && (spring ? "signature-spring" : "signature-enter"),
+      )}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -964,6 +957,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
     threadId ? { threadId, messageId } : undefined,
     !isUser && settled && revealed.trim().length > 0,
   );
+  /*
+   * Escouade (#529) : une réponse n'a ses actions qu'une fois finie, et finie à l'écran : le tour est
+   * clos et le dévoilement progressif a rattrapé le texte. Un bouton sous une phrase encore en train
+   * de s'écrire copierait une réponse à moitié montrée.
+   */
+  const finished =
+    !isUser &&
+    copyText !== undefined &&
+    settled &&
+    !streaming &&
+    revealed.length >= text.length;
+  /*
+   * Escouade (#536) : la réponse qui se termine sous les yeux de la personne, et non celle qui l'était
+   * déjà quand la conversation s'est ouverte. Ses actions arrivent alors au ressort.
+   */
+  const [finishedOnArrival] = useState(finished);
   const firing = isUser ? readFiring(text) : null;
   if (firing !== null) {
     return (
@@ -990,17 +999,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * réponse de la conversation, et non plus dans une colonne à gauche.
    */
   const answerer = isUser ? null : answeredBy(messageId);
-  /*
-   * Escouade (#529) : une réponse n'a ses actions qu'une fois finie, et finie à l'écran : le tour est
-   * clos et le dévoilement progressif a rattrapé le texte. Un bouton sous une phrase encore en train
-   * de s'écrire copierait une réponse à moitié montrée.
-   */
-  const finished =
-    !isUser &&
-    copyText !== undefined &&
-    settled &&
-    !streaming &&
-    revealed.length >= text.length;
 
   return (
     <MessageRow
@@ -1008,7 +1006,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
       {...(answerer ? { "data-speaker": answerer } : {})}
     >
       <MessageContent className={finished ? "group/answer" : undefined}>
-        <Arriving>
+        {/* Escouade (#536) : le message envoyé monte au ressort. */}
+        <Arriving spring={isUser}>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
             Le texte du collègue IA dispose de sa largeur de lecture. La bulle de la personne
@@ -1080,6 +1079,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           </Bubble>
           {finished ? (
             <AnswerActions
+              justFinished={!finishedOnArrival}
               last={lastAnswer}
               onRetry={onRetry}
               text={copyText}

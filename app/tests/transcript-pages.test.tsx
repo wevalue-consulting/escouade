@@ -54,8 +54,12 @@ function conversation(count: number, prefix = "m"): Message[] {
   );
 }
 
+/* Escouade (#536) : une ligne qui entre porte la classe de son entrée (`@starting-style`). */
 function startsHidden(element: Element): boolean {
-  return /opacity:\s*0(?![.\d])/.test(element.getAttribute("style") ?? "");
+  return (
+    element.classList.contains("signature-enter") ||
+    element.classList.contains("signature-spring")
+  );
 }
 
 function rows(container: HTMLElement): HTMLElement[] {

@@ -207,34 +207,115 @@
 }
 
 /*
+ * Escouade (#536) : le mouvement « Signature », sur les jetons de theme.css.
+ *
+ * TOUT EST SOUS `prefers-reduced-motion: no-preference`. Quand le système demande de réduire les
+ * animations, rien ne bouge, pas même un fondu : l'élément est à sa place et à pleine opacité dès
+ * qu'il paraît. Seuls l'opacité et `translate` bougent : rien ne déplace ce que la page a mis en
+ * place (CLS), et le compositeur les anime sans repeindre.
+ */
+
+/*
+ * Ce qui entre. `.signature-enter` : un élément inséré paraît en fondu et monte de quelques pixels.
+ * `.signature-spring` : le même au ressort, pour les trois moments en relief.
+ *
+ * Par `@starting-style` : la transition part de cet état, à l'insertion de l'élément, une seule
+ * fois. Une classe posée plus tard ne rejoue rien. Firefox avant 129 et Safari avant 17.5 ignorent
+ * `@starting-style` : l'élément paraît tout de suite. Rien ne masque le contenu : il est là, lisible,
+ * dès la fin du fondu, et rien n'attend ce fondu pour répondre.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .signature-enter {
+    transition:
+      opacity var(--duration-enter) var(--ease-calm),
+      translate var(--duration-enter) var(--ease-calm);
+  }
+
+  .signature-spring {
+    transition:
+      opacity var(--duration-enter) var(--ease-calm),
+      translate var(--duration-spring) var(--ease-spring);
+  }
+
+  @starting-style {
+    .signature-enter {
+      opacity: 0;
+      translate: 0 var(--rise-enter);
+    }
+
+    .signature-spring {
+      opacity: 0;
+      translate: 0 var(--rise-spring);
+    }
+  }
+}
+
+/*
  * A conversation's newest rows rendering in as it opens. The delay is set per row as
  * `--arrive-delay`; see
- * `openingStagger` in chat-transcript.tsx. Opacity and transform only, so nothing the scroller
- * measured moves.
+ * `openingStagger` in chat-transcript.tsx. Opacity and translate only, so nothing the scroller
+ * measured moves. Escouade (#536) : l'entrée calme des jetons, et rien sous mouvement réduit.
  */
-.history-arrive {
-  animation: history-arrive 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
-  animation-delay: var(--arrive-delay, 0ms);
+@media (prefers-reduced-motion: no-preference) {
+  .history-arrive {
+    animation: history-arrive var(--duration-enter) var(--ease-calm) both;
+    animation-delay: var(--arrive-delay, 0ms);
+  }
 }
 
 @keyframes history-arrive {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    translate: 0 var(--rise-enter);
   }
 }
 
-/* Reduced motion keeps the fade and drops the movement and the queue: gentler, not absent. */
-@media (prefers-reduced-motion: reduce) {
-  .history-arrive {
-    animation-name: history-arrive-fade;
-    animation-delay: 0ms;
-  }
+/*
+ * Escouade (#536) : le passage d'un écran à l'autre, une transition de vue du type `passage` que le
+ * routeur n'ouvre que quand le chemin change et que le système ne demande pas de réduire les
+ * animations (src/lib/screen-passage.ts).
+ *
+ * La page, le `<main>` du cadre, passe en fondu croisé court : le fondu du navigateur, où l'ancien
+ * s'efface pendant que le nouveau paraît et où ce qui ne change pas (un titre, des onglets) reste net,
+ * mais sur 170 ms et sur la courbe calme, qui fait l'essentiel du chemin dès le début : à mi-chemin,
+ * l'ancien texte n'est plus qu'une trace. La taille de la page ne s'anime pas.
+ *
+ * Le reste, la barre latérale et le bandeau, change tout de suite (`root`, sans animation) : la ligne
+ * choisie dit déjà où l'on va. Sans transitions de vue, ou sans leurs types, rien de tout cela : la
+ * page change d'un coup.
+ *
+ * Pendant ces 170 ms, le navigateur garde pour lui les clics posés sur la page (Chromium les envoie
+ * à `<html>`, même avec `pointer-events: none` sur `::view-transition`) ; le clavier, lui, agit.
+ * C'est la raison de la durée courte, et de ne rien ouvrir de plus que le passage.
+ *
+ * Ces premières règles n'animent rien, elles retirent les animations du navigateur : hors de la
+ * requête, pour qu'une transition `passage` ouverte sous mouvement réduit reste instantanée.
+ */
+:root:active-view-transition-type(passage) [data-slot="sidebar-inset"] {
+  view-transition-name: passage;
 }
 
-@keyframes history-arrive-fade {
-  from {
-    opacity: 0;
+:root:active-view-transition-type(passage)::view-transition-group(root),
+:root:active-view-transition-type(passage)::view-transition-old(root),
+:root:active-view-transition-type(passage)::view-transition-new(root) {
+  animation: none;
+}
+
+/*
+ * Le fondu de l'ancien et du nouveau prend la durée et la courbe du groupe ; le groupe ne bouge pas.
+ * Biome lit le nom entre parenthèses (`passage`) comme un nom d'élément, d'où la dispense.
+ */
+/* biome-ignore lint/correctness/noUnknownTypeSelector: un nom de transition de vue, pas un élément */
+:root:active-view-transition-type(passage)::view-transition-group(passage) {
+  animation-name: none;
+  animation-duration: 0s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* biome-ignore lint/correctness/noUnknownTypeSelector: un nom de transition de vue, pas un élément */
+  :root:active-view-transition-type(passage)::view-transition-group(passage) {
+    animation-duration: var(--duration-enter);
+    animation-timing-function: var(--ease-calm);
   }
 }
 
