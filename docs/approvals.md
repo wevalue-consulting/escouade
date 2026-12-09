@@ -335,10 +335,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
     que la forme d'un secret », plus bas) :
     - une adresse dont un paramètre se nomme seulement comme un secret est refusée aussi, alors
       qu'elle n'en porte pas toujours un : le `token=…` d'un lien de désinscription. Un lien suivi
-      l'est de même, alors que c'est la page qui a mis le jeton dans le lien. Depuis #483,
-      `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et de
-      SharePoint, `X-Amz-Security-Token=…` d'un lien S3 pré-signé et le port d'un nom d'hôte qui
-      finit par `token` (`http://vault-token:8200/`) ne le sont plus ;
+      l'est de même, alors que c'est la page qui a mis le jeton dans le lien. Le
+      `X-Amz-Security-Token=…` d'un lien S3 pré-signé l'est aussi, et c'est un vrai jeton. Depuis
+      #483, `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et
+      de SharePoint, et le port d'un nom d'hôte qui finit par `token`
+      (`http://vault-token:8200/`) ne le sont plus ;
     - une commande qui écrit une clé dans un fichier (`echo "API_KEY=…" > .env`) aussi. Le
       collègue IA peut écrire ce fichier par `computer_write_file`, qui n'est pas refusé (plus
       bas), ou laisser la personne le faire. Avant #483, une commande qui nommait un secret sans le
@@ -564,8 +565,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
       (`max_tokens`, `max_completion_tokens`, `prompt_tokens`, `budget_tokens`, `token_count`) ; la
       page suivante ou précédente d'une liste (`next_page_token`, `prev_page_token`, et `pageToken`
       des API de Google, sous cette seule écriture) ; `$skiptoken` de Microsoft Graph et de
-      SharePoint (`%24skiptoken` encodé) ; `X-Amz-Security-Token`, le jeton de session d'un lien S3
-      pré-signé. Le nom se lit mot par mot, quelle que soit son écriture (`nextPageToken`,
+      SharePoint (`%24skiptoken` encodé). Le nom se lit mot par mot, quelle que soit son écriture (`nextPageToken`,
       `--next-page-token`), et le nom connu vaut pour le nom entier : un mot de plus en fait un autre
       nom, qui reste un secret (`fb_page_token`, `fb_next_page_token`, `page_token`, `sync_token`,
       `x-vercel-protection-bypass`, `bypass_code`, `bypassKey`, `passage_key`, `bypass_token`,
@@ -613,23 +613,30 @@ Trois règles valent pour la carte d'un envoi reconnu :
     fait pas relire la suite du texte, et un long texte de `$skiptoken=…&` mis bout à bout se lit en
     quelques millisecondes.
 
-    Le jeton de session d'un lien S3 pré-signé passe en clair. Un lien pré-signé avec des
-    identifiants temporaires demande sa signature et ce jeton : masqué, le jeton rendait la copie du
-    registre inutilisable. Le registre garde maintenant, lignes d'avant #794 comprises (masquées à
-    la lecture depuis #818), un lien qui ouvre le fichier jusqu'à son expiration, au plus la durée
-    de ces identifiants, quelques heures. Le registre a toujours gardé en clair un lien pré-signé
-    sans jeton de session, valable jusqu'à sept jours.
+    Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) n'est pas un nom connu
+    (décision du pilote sur la PR 842). C'est un vrai jeton : avec la signature de l'adresse, le
+    lien ouvre le fichier jusqu'à son expiration, et le registre, gardé un an, le garderait aussi
+    longtemps. Il reste masqué, et l'adresse qui le porte reste refusée, comme avant #483.
 
-    Ce qui passe encore et pourrait, écrit ainsi, être un mot de passe : un `$` suivi de capitales
-    seules (`$UPERMAN`), des lettres entre accolades (`{TopSecret}`), un appel ou un indice écrit
-    comme du code (`hello()`, `top.secret()`), un membre d'une racine de code qui finit par un mot
-    de secret (`config.token`), et `bearer` dans une phrase suivi d'un jeton de vingt-cinq lettres
-    minuscules au plus (`echo Bearer abcdefgh`). Ce sont les formes d'une variable, d'un appel et
-    d'une phrase que le collègue IA écrit en codant.
+    **Limites assumées** (décision du pilote sur la PR 842). Ces formes passent, alors qu'un mot
+    de passe pourrait, en principe, s'écrire ainsi, et que le masque d'avant les prenait :
+    - un `$` suivi de capitales seules (`$UPERMAN`), la forme d'une variable d'environnement ;
+    - des lettres entre accolades (`{TopSecret}`), la forme d'une variable d'un gabarit ;
+    - un appel ou un indice écrit comme du code (`hello()`, `top.secret()`) ;
+    - un membre d'une racine de code qui finit par un mot de secret (`config.token`) ;
+    - `bearer` juste après un mot, suivi d'un mot de vingt-cinq lettres minuscules au plus
+      (`echo Bearer abcdefgh`).
+
+    La raison : un vrai secret de forme réaliste ne ressemble pas à cela. Un mot de passe, une
+    clé ou un jeton porte des chiffres, des capitales mêlées ou des signes, que chacune de ces
+    règles refuse. À l'inverse, les refus qu'elles évitent sont courants chez un collègue IA qui
+    code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`, `getpass.getpass()`, `req.query.token`,
+    `git commit -m "fix bearer handling"`.
 
     Restent refusés : une adresse dont le paramètre se nomme seulement `token` (le `token=…` d'un
-    lien de désinscription) ; une phrase qui a la forme d'un secret (« Le secret : on part
-    vendredi », « Mon token : demain »), qui commence par `Bearer` (« Bearer tokens… ») ou où
+    lien de désinscription) ; un lien S3 pré-signé qui porte un jeton de session
+    (`X-Amz-Security-Token=…`), que la personne peut ouvrir elle-même ; une phrase qui a la forme
+    d'un secret (« Le secret : on part vendredi », « Mon token : demain »), qui commence par `Bearer` (« Bearer tokens… ») ou où
     `Bearer` suit un nom d'option (`git commit -m "Bearer handling: …"`) ; `grep password= app.log`,
     dont le masque prend ce qui suit l'espace ; `token = sys.argv[1]` ;
     `password: Optional[str] = None` et `ENV['TOKEN']` (un appel sans point qui commence par une

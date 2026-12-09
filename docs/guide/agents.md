@@ -945,9 +945,8 @@ l'adresse ou la commande où le secret est remplacé par `[private value]`, jama
 
 Ce qui n'a que la forme d'un secret passe, sur sa carte si une règle demande, et le registre le
 garde tel quel (#483). Ainsi une page de résultats de Microsoft Graph ou de SharePoint
-(`$skiptoken=…`), une page suivante (`pageToken=…`), un lien de téléchargement S3
-(`X-Amz-Security-Token=…`), une commande qui nomme une variable (`Bearer $API_TOKEN`), qui cherche
-un motif (`grep "password=" …`) ou qui écrit du code où une variable porte le nom d'un secret
+(`$skiptoken=…`), une page suivante (`pageToken=…`), une commande qui nomme une variable
+(`Bearer $API_TOKEN`), qui cherche un motif (`grep "password=" …`) ou qui écrit du code où une variable porte le nom d'un secret
 (`password = getpass.getpass()`, `const token = req.query.token;`, `DB_PASSWORD: ${DB_PASSWORD}`),
 ou un message de commit comme `git commit -m "fix bearer handling"`. Dans ces cas, la carte montre
 un nom, jamais le secret qu'il désigne. Le secret lui-même reste refusé, même tout près :
@@ -955,9 +954,10 @@ un nom, jamais le secret qu'il désigne. Le secret lui-même reste refusé, mêm
 `export FB_PAGE_TOKEN=…`, une clé dans l'adresse d'une commande `curl`, un mot de passe comme
 `Top.Secret`, ou du code qui écrit la valeur (`password = "…"`, `api_key: str = "…"`).
 
-Reste refusée une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien de
-désinscription), même quand c'est la page qui l'a mis dans le lien : le collègue IA peut ouvrir
-l'adresse sans ce paramètre, ou vous laisser ouvrir le lien. Pour un fichier qui contient lui-même
+Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
+de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
+(`X-Amz-Security-Token=…`), même quand c'est la page qui l'a mis dans le lien : le collègue IA
+peut ouvrir l'adresse sans ce paramètre, ou vous laisser ouvrir le lien. Pour un fichier qui contient lui-même
 un mot de passe ou une clé, comme un `.env`, il peut l'écrire par son outil d'écriture de fichier,
 qui n'est pas refusé, puis lancer la commande qui le lit ; demandez-le-lui s'il ne le fait pas de
 lui-même. Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle

@@ -12,9 +12,9 @@
  * (revue de la PR 842) :
  *
  * - **un nom connu qui contient un mot de secret sans en nommer un** ({@link NOMS_SANS_SECRET}) :
- *   `passengers`, le champ `bypass`, `max_tokens`, `next_page_token`, `pageToken`, `$skiptoken`,
- *   `X-Amz-Security-Token`. Il vaut pour le nom entier, lu mot par mot quelle que soit son écriture
- *   (`nextPageToken`, `--next-page-token`). Un mot de plus en fait un autre nom, qui reste un secret
+ *   `passengers`, le champ `bypass`, `max_tokens`, `next_page_token`, `pageToken`, `$skiptoken`.
+ *   Il vaut pour le nom entier, lu mot par mot quelle que soit son écriture (`nextPageToken`,
+ *   `--next-page-token`). Un mot de plus en fait un autre nom, qui reste un secret
  *   (`fb_page_token`, `x-vercel-protection-bypass`, `bypass_code`, `passage_key`), de même qu'un nom
  *   tout en capitales, celui d'une variable d'environnement (`PAGE_TOKEN`, `SYNC_TOKEN`) ;
  * - **une valeur qui ne porte qu'un nom, du code ou rien** ({@link valeurSansSecret}) : un motif
@@ -66,8 +66,6 @@ const NOMS_SANS_SECRET = [
   "(?:next|prev|previous)_page_token",
   // `$skiptoken` de Microsoft Graph et de SharePoint ; `%24skiptoken` une fois le `$` encodé.
   "(?:24_)?skiptoken",
-  // Le jeton de session d'une adresse S3 pré-signée.
-  "x_amz_security_token",
 ];
 const SANS_SECRET = new RegExp(`^(?:${NOMS_SANS_SECRET.join("|")})$`);
 /**

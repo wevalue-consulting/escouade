@@ -49,7 +49,6 @@ const FAUX_POSITIFS = {
   adresses: [
     "https://graph.microsoft.com/v1.0/users?$top=100&$skiptoken=X%274453707402000100000017%27",
     "https://graph.microsoft.com/v1.0/users?%24skiptoken=X%274453707402000100000017%27",
-    "https://depot.s3.eu-west-3.amazonaws.com/rapport.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEJr483&X-Amz-Signature=5f2c483",
     "https://www.googleapis.com/drive/v3/files?pageSize=10&pageToken=CAoQAA483",
     "https://api.example.org/v1/items?next_page_token=CAoQAA483",
     "http://vault-token:8200/ui/vault/secrets",
@@ -167,6 +166,13 @@ const VRAIS_SECRETS = [
     "https://api.example.org/v1/items?fb_next_page_token=EAAG483",
     "https://api.example.org/v1/items?fb_next_page_token=[private value]",
   ],
+  // Le jeton de session d'un lien S3 pré-signé : avec la signature de l'adresse, le lien ouvre le
+  // fichier jusqu'à son expiration (décision du pilote sur la PR 842).
+  [
+    "https://depot.s3.eu-west-3.amazonaws.com/rapport.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEJr483&X-Amz-Signature=5f2c483",
+    "https://depot.s3.eu-west-3.amazonaws.com/rapport.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Security-Token=[private value]",
+  ],
+  ["x-amz-security-token: IQoJ483", "x-amz-security-token: [private value]"],
   // Deuxième bloquant : un mot de passe pointé n'est pas un membre. La racine doit être une racine de
   // code, et le dernier nom finir par un mot de secret entier.
   ["password=Top.Secret", "password=[private value]"],
@@ -272,8 +278,6 @@ describe("ce qui a seulement la forme d'un secret n'est plus masqué ni refusé 
       "prevPageToken",
       "previous_page_token",
       "$skiptoken",
-      "X-Amz-Security-Token",
-      "x-amz-security-token",
       "passenger",
       "Passengers",
       "compass",
@@ -588,7 +592,7 @@ describe("le masque reste linéaire sur un long texte (#483)", () => {
     ["des pages de résultats", "$skiptoken=a&"],
     ["des ports d'adresse", "http://token:8200/"],
     ["des repères de page", "pageToken=abc&"],
-    ["des liens S3 pré-signés", "X-Amz-Security-Token=a&"],
+    ["des repères de page suivante", "next_page_token=a&"],
   ])("%s mis bout à bout", (_genre, morceau) => {
     const texte = morceau.repeat(Math.ceil(200_000 / morceau.length));
     const debut = performance.now();

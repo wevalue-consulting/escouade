@@ -2007,7 +2007,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - **Ce qui n'a que la forme d'un secret** (#483). Le masque et le refus avant la carte lisent
     le même repérage, resserré sur ce qui ne peut pas porter de secret : un nom connu qui
     contient un mot de secret sans en nommer un, pris en entier et jamais tout en capitales
-    (`max_tokens`, `next_page_token`, `passengers`, `$skiptoken`, `X-Amz-Security-Token`), une
+    (`max_tokens`, `next_page_token`, `passengers`, `$skiptoken`), une
     valeur qui ne porte qu'un nom ou du code (une variable d'environnement en capitales comme
     `$API_TOKEN`, `${DB_PASSWORD}`, `getpass.getpass()`, `req.query.token`), `bearer` dans une
     phrase suivi d'un mot ordinaire, et le port d'une adresse. Ce n'est ni masqué au registre ni
@@ -2017,13 +2017,20 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     `api_key: str = "sk-…"`, `${TOKEN:-…}`, `password=$Summer2024`). Hors de ces cas, le masque est
     celui d'avant.
 
-    Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) passe en clair. Un lien
-    pré-signé avec des identifiants temporaires ne s'ouvre qu'avec sa signature et ce jeton : tant
-    que le jeton était masqué, la copie du registre ne servait à rien. Le registre garde maintenant,
-    lignes d'avant #794 comprises (masquées à la lecture), un lien qui ouvre le fichier jusqu'à son
-    expiration, au plus la durée de ces identifiants, quelques heures. Il a toujours gardé en clair
-    un lien pré-signé sans jeton de session, valable jusqu'à sept jours. Qui lit le registre peut
-    donc, pendant ce temps, ouvrir le fichier que le collègue IA a ouvert.
+    Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) reste masqué, et
+    l'adresse qui le porte reste refusée, comme avant #483. C'est un vrai jeton : avec la signature
+    de l'adresse, le lien ouvre le fichier jusqu'à son expiration, et le registre, gardé un an,
+    l'aurait gardé aussi longtemps. Masqué, il rend la copie du registre inutilisable. Le registre
+    garde en clair un lien pré-signé sans jeton de session, comme il l'a toujours fait.
+
+    Limites assumées, par décision du pilote sur la PR 842. Passent ces formes : un `$` suivi de
+    capitales seules (`$UPERMAN`), des lettres entre accolades (`{TopSecret}`), un appel écrit comme
+    du code (`hello()`), un membre d'une racine de code qui finit par un mot de secret
+    (`config.token`), et `bearer` après un mot, suivi d'un mot tout en minuscules
+    (`echo Bearer abcdefgh`). Un mot de passe pourrait en principe s'écrire ainsi. Un vrai secret de
+    forme réaliste, avec des chiffres, des capitales mêlées ou des signes, est pris. Les refus évités
+    sont courants chez un collègue IA qui code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`,
+    `getpass.getpass()`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (`password=`, `token:`,
     `api_key=`, `Bearer`, et leurs variantes) : un jeton nu dans une adresse (`/partage/3f9c…`)
     reste lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne

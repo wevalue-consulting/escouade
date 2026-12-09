@@ -1727,7 +1727,7 @@ un jeton nu dans une adresse (`/partage/3f9c…`) reste lisible, au registre com
 Depuis #483, il ne prend plus ce qui n'a que cette forme, et ce qui n'est pas masqué n'est plus
 refusé avant la carte : un nom connu qui ne nomme pas de secret (un champ `max_tokens`,
 `next_page_token`, `passengers` ou `bypass` ; `$skiptoken=…` d'une page de résultats de Microsoft
-Graph, `pageToken=…`, `X-Amz-Security-Token=…` d'un lien S3 pré-signé), une valeur qui ne porte
+Graph, `pageToken=…`), une valeur qui ne porte
 qu'un nom ou du code (`Bearer $API_TOKEN`, `DB_PASSWORD: ${DB_PASSWORD}`,
 `password = getpass.getpass()`, `const token = req.query.token;`, `grep "password=" …`), `bearer`
 dans une phrase (`git commit -m "fix bearer handling"`) et le port d'une adresse
@@ -1736,8 +1736,8 @@ la carte les montre. Un vrai secret masqué et refusé avant #483 le reste, mêm
 `Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`, un
 nom connu avec un mot de plus ou en capitales (`export FB_PAGE_TOKEN=…`, `PAGE_TOKEN=…`), un mot
 de passe pointé (`password=Top.Secret`), une déclaration typée qui donne la valeur
-(`api_key: str = "sk-…"`). Le lien S3 pré-signé, lui, reste au registre utilisable jusqu'à son
-expiration, quelques heures. Le détail est dans `docs/approvals.md`, « Ce qui n'a que la forme
+(`api_key: str = "sk-…"`), le jeton de session d'un lien S3 pré-signé
+(`X-Amz-Security-Token=…`). Le détail est dans `docs/approvals.md`, « Ce qui n'a que la forme
 d'un secret ».
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous

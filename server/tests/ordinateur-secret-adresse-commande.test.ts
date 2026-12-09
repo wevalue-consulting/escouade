@@ -435,7 +435,6 @@ describe("ce qui a seulement la forme d'un secret (#483)", () => {
   /** Des adresses dont l'application a mis elle-même le repère dans le lien. */
   const ADRESSES = [
     "https://graph.microsoft.com/v1.0/users?$top=100&$skiptoken=X%27483%27",
-    "https://depot.s3.amazonaws.com/rapport.pdf?X-Amz-Security-Token=IQoJ483&X-Amz-Signature=5f2c483",
     "https://www.googleapis.com/drive/v3/files?pageToken=CAoQ483",
   ];
 

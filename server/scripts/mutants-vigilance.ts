@@ -3726,7 +3726,7 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FAUX_POSITIFS_SUITE],
   },
   {
-    name: "$skiptoken, pageToken et X-Amz-Security-Token font de nouveau refuser une adresse : le nom devant = se lit tel quel",
+    name: "$skiptoken et pageToken font de nouveau refuser une adresse : le nom devant = se lit tel quel",
     group: "refus",
     file: REPERE_SECRET,
     from: "    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) continue;\n",
@@ -3855,11 +3855,11 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
   },
   {
-    name: "X-Amz-Security-Token fait de nouveau refuser un lien S3 pré-signé",
+    name: "X-Amz-Security-Token passe de nouveau pour un nom connu : le jeton de session d'un lien S3 pré-signé part en clair au registre (décision du pilote sur la PR 842)",
     group: "refus",
     file: REPERE_SECRET,
-    from: '  "x_amz_security_token",\n',
-    to: "",
+    from: '  "(?:24_)?skiptoken",\n',
+    to: '  "(?:24_)?skiptoken",\n  "x_amz_security_token",\n',
     suites: [FAUX_POSITIFS_SUITE, ADDRESS_COMMAND_SUITE],
   },
   {
