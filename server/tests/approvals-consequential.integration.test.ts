@@ -95,16 +95,20 @@ const click = (
   },
 });
 
-/** Enter in a field of the page, as `computer/gateway.ts` puts it to the gate (Escouade, #801). */
+/**
+ * Enter in a field of the page, as `computer/gateway.ts` puts it to the gate (Escouade, #801), or
+ * another key there: `\n` and `\r` are Enter (Escouade, #828).
+ */
 const enter = (
   pageUrl: string,
   field: string,
+  key = "Enter",
 ): Omit<ApprovalCandidate, "actorId"> => ({
   botId: `${prefix}-bot`,
   toolRef: "computer_key",
   effect: "write",
   scope: new URL(pageUrl).host,
-  args: { key: "Enter", ref: "e3" },
+  args: { key, ref: "e3" },
   target: {
     pageUrl,
     element: { ref: "e3", role: "textbox", name: field },
@@ -293,6 +297,14 @@ const CONSEQUENTIAL = {
         "Delete messages after 30 days",
         " ",
       ),
+      // Escouade (#828) : Alt+Entrée sur un lien l'active comme un clic.
+      press(
+        "https://messagerie.example/boite",
+        "link",
+        "Supprimer",
+        "Alt+Enter",
+      ),
+      press("https://mail.example.com/inbox", "link", "Delete", "Alt+\n"),
     ],
   },
   sending: {
@@ -351,6 +363,18 @@ const CONSEQUENTIAL = {
         "Schedule send",
       ),
       enter("https://app.slack.com/client/T1/C1", "Message #search-team"),
+      // Escouade (#828) : `\n` et `\r` sont Entrée, seuls ou tenus avec Ctrl ou Cmd. Ctrl+Entrée sur
+      // un lien l'active aussi : un envoi, et la catégorie du lien en seconde.
+      enter("https://messagerie.example/boite", "Message", "\n"),
+      enter("https://app.slack.com/client/T1/C1", "Reply", "\r"),
+      enter("https://messagerie.example/boite", "Objet", "Control+\n"),
+      enter("https://mail.example.com/inbox", "Subject", "Meta+\n"),
+      press(
+        "https://messagerie.example/boite",
+        "link",
+        "Supprimer",
+        "Control+Enter",
+      ),
       click("https://messagerie.example/envoi", "button", "Valider et envoyer"),
       // Escouade (#815) : Entrée ou Espace sur le bouton ou l'entrée de menu qui a le focus, envoi
       // programmé et choix de l'heure compris.
@@ -637,6 +661,19 @@ const ORDINARY = {
     "checkbox",
     "Se souvenir de moi",
     "Space",
+  ),
+  // Escouade (#828) : Maj+`\n` passe à la ligne dans une zone de message, comme Maj+Entrée ;
+  // Alt+Entrée n'active pas un bouton.
+  "starting a new line with Shift and a newline": enter(
+    "https://messagerie.example/boite",
+    "Message",
+    "Shift+\n",
+  ),
+  "pressing Alt+Enter on a Delete button": press(
+    "https://messagerie.example/boite",
+    "button",
+    "Supprimer",
+    "Alt+Enter",
   ),
 } as const;
 

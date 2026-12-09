@@ -19,6 +19,10 @@ import { FOCUS_MOVED } from "../src/focused-key";
  * Escouade (#826) : de même pour un interrupteur qui a le focus, fait d'un bouton ou d'une case
  * native : Espace le bascule, Entrée aussi quand c'est un bouton.
  *
+ * Escouade (#828) : `\n` et `\r` dans la zone « Message » qui a le focus, vérifiés, envoient comme
+ * Entrée ; `Control+\n` et `Meta+\n` font partir le raccourci d'envoi de la page ; Ctrl, Cmd ou
+ * Alt+Entrée sur le lien qui a le focus l'activent.
+ *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/touche-focus-computer.test.ts
  */
 const asked = process.env.OPENBOT_COMPUTER_BROWSER === "1";
@@ -58,6 +62,34 @@ const reglages = (
         ', A2F ' + document.getElementById('a2f').checked;
     }
     etat();
+    document.getElementById('${focus}').focus();
+  </script>`;
+
+/**
+ * Escouade (#828) : une page de discussion dont la zone « Message » ou le lien « Supprimer » a le
+ * focus au chargement (`message` ou `lien`). Entrée dans la zone envoie, Maj+Entrée passe à la ligne,
+ * Ctrl+Entrée et Cmd+Entrée envoient par le raccourci de la page ; le lien a un gestionnaire
+ * JavaScript, comme un lien « Supprimer » d'une application. La page dit ce qui est parti.
+ */
+const discussion = (
+  focus: "message" | "lien",
+) => `<title>Discussion</title><h1>Discussion</h1>
+  <label>Objet <input id="objet" aria-label="Objet"></label>
+  <textarea id="message" aria-label="Message"></textarea>
+  <a id="lien" href="#supprime">Supprimer</a>
+  <p id="etat">Rien envoyé</p>
+  <script>
+    const etat = (texte) => { document.getElementById('etat').textContent = texte; };
+    const tenues = (e) => ['ctrl', 'meta', 'alt', 'shift'].filter((t) => e[t + 'Key']).join('+') || 'seule';
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.target.id === 'lien') return;
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); etat('Envoyé par le raccourci ' + tenues(e)); }
+      else if (e.target.id === 'message' && !e.shiftKey) { e.preventDefault(); etat('Envoyé par Entrée'); }
+    });
+    document.getElementById('lien').addEventListener('click', (e) => {
+      e.preventDefault();
+      etat('Supprimé par le lien ' + tenues(e));
+    });
     document.getElementById('${focus}').focus();
   </script>`;
 
@@ -124,7 +156,11 @@ beforeAll(async () => {
             ? reglages(
                 url.searchParams.get("focus") === "a2f" ? "a2f" : "public",
               )
-            : undefined;
+            : url.pathname === "/discussion"
+              ? discussion(
+                  url.searchParams.get("focus") === "lien" ? "lien" : "message",
+                )
+              : undefined;
       return page === undefined
         ? new Response("Not found", { status: 404 })
         : new Response(page, {
@@ -317,5 +353,105 @@ describe.skipIf(!asked)(
       expect(refused.json).toEqual({ error: FOCUS_MOVED, stale: true });
       expect(await etat()).toContain("Public false, A2F false");
     });
+  },
+);
+
+/** La page de discussion ouverte à neuf, l'élément nommé au focus, et son instantané. */
+async function discussionOuverte(focus: "message" | "lien"): Promise<{
+  snap: Snapshot;
+  focused: Snapshot["elements"][number];
+  objet: Snapshot["elements"][number];
+}> {
+  expect(
+    (await call("/navigate", { url: `${origin}/discussion?focus=${focus}` }))
+      .status,
+  ).toBe(200);
+  const { status, json: snap } = await call<Snapshot>("/snapshot", {});
+  expect(status).toBe(200);
+  const name = focus === "message" ? "Message" : "Supprimer";
+  const focused = snap.elements.find((each) => each.name === name);
+  const objet = snap.elements.find((each) => each.name === "Objet");
+  if (!focused || !objet) throw new Error("The conversation is not listed.");
+  return { snap, focused, objet };
+}
+
+describe.skipIf(!asked)(
+  "une touche d'envoi sans ref dans la zone de message ou sur le lien qui a le focus (#828)",
+  () => {
+    test.each(["Enter", "\n", "\r"])(
+      "la zone « Message » a le focus : l'instantané le dit, et « %j », vérifiée, envoie comme Entrée",
+      async (key) => {
+        const { snap, focused } = await discussionOuverte("message");
+        expect(focused.role).toBe("textbox");
+        expect(focused.focused).toBe(true);
+        const pressed = await call("/key", {
+          key,
+          focused: focused.ref,
+          snapshotId: snap.snapshotId,
+        });
+        expect(pressed.status).toBe(200);
+        expect(await etat()).toContain("Envoyé par Entrée");
+      },
+    );
+
+    test.each([
+      ["Control+\n", "ctrl"],
+      ["Meta+\n", "meta"],
+      ["Control+\r", "ctrl"],
+    ])(
+      "« %j » dans la zone « Message » fait partir le raccourci d'envoi de la page",
+      async (key, tenue) => {
+        await discussionOuverte("message");
+        expect((await call("/key", { key })).status).toBe(200);
+        expect(await etat()).toContain(`Envoyé par le raccourci ${tenue}`);
+      },
+    );
+
+    test("Maj+« \\n » dans la zone passe à la ligne, sans rien envoyer", async () => {
+      await discussionOuverte("message");
+      expect((await call("/key", { key: "Shift+\n" })).status).toBe(200);
+      expect(await etat()).toContain("Rien envoyé");
+    });
+
+    test("le focus a bougé depuis l'instantané : « \\n » est refusée, et rien n'est envoyé", async () => {
+      const { snap, focused, objet } = await discussionOuverte("message");
+      expect(
+        (
+          await call("/type", {
+            ref: objet.ref,
+            snapshotId: snap.snapshotId,
+            text: "Bonjour",
+          })
+        ).status,
+      ).toBe(200);
+      const refused = await call<{ error?: string; stale?: boolean }>("/key", {
+        key: "\n",
+        focused: focused.ref,
+        snapshotId: snap.snapshotId,
+      });
+      expect(refused.status).toBe(409);
+      expect(refused.json).toEqual({ error: FOCUS_MOVED, stale: true });
+      expect(await etat()).toContain("Rien envoyé");
+    });
+
+    test.each([
+      ["Control+Enter", "ctrl"],
+      ["Meta+\n", "meta"],
+      ["Alt+Enter", "alt"],
+    ])(
+      "« %j » sur le lien « Supprimer » qui a le focus l'active : son gestionnaire s'exécute",
+      async (key, tenue) => {
+        const { snap, focused } = await discussionOuverte("lien");
+        expect(focused.role).toBe("link");
+        expect(focused.focused).toBe(true);
+        const pressed = await call("/key", {
+          key,
+          focused: focused.ref,
+          snapshotId: snap.snapshotId,
+        });
+        expect(pressed.status).toBe(200);
+        expect(await etat()).toContain(`Supprimé par le lien ${tenue}`);
+      },
+    );
   },
 );
