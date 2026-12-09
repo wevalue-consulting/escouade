@@ -16,6 +16,9 @@ import { FOCUS_MOVED } from "../src/focused-key";
  * `snapshotId`) : l'ordinateur ne la presse que si l'élément a toujours le focus. Sinon il la refuse
  * comme une ref périmée, et la page ne reçoit rien.
  *
+ * Escouade (#826) : de même pour un interrupteur qui a le focus, fait d'un bouton ou d'une case
+ * native : Espace le bascule, Entrée aussi quand c'est un bouton.
+ *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/touche-focus-computer.test.ts
  */
 const asked = process.env.OPENBOT_COMPUTER_BROWSER === "1";
@@ -34,6 +37,29 @@ const COMPOSE = `<title>Nouveau message</title><h1>Nouveau message</h1>
   <button id="envoyer" onclick="document.getElementById('etat').textContent = 'Envoyé ' + (++window.envois)">Envoyer</button>
   <p id="etat">Rien envoyé</p>
   <script>window.envois = 0; document.getElementById('envoyer').focus();</script>`;
+
+/**
+ * Escouade (#826) : une page de réglages dont un interrupteur a le focus au chargement (`public` ou
+ * `a2f`). L'un est fait d'un bouton (`<button role="switch">`, comme dans beaucoup de bibliothèques
+ * d'interface), l'autre d'une case native ; la page dit l'état de chacun.
+ */
+const reglages = (
+  focus: "public" | "a2f",
+) => `<title>Profil</title><h1>Profil</h1>
+  <label>Nom <input id="nom" aria-label="Nom"></label>
+  <button id="public" type="button" role="switch" aria-checked="false"
+    onclick="this.setAttribute('aria-checked', String(this.getAttribute('aria-checked') !== 'true')); etat()">Rendre public</button>
+  <label><input id="a2f" type="checkbox" role="switch" onchange="etat()"> Double authentification</label>
+  <p id="etat"></p>
+  <script>
+    function etat() {
+      document.getElementById('etat').textContent =
+        'Public ' + document.getElementById('public').getAttribute('aria-checked') +
+        ', A2F ' + document.getElementById('a2f').checked;
+    }
+    etat();
+    document.getElementById('${focus}').focus();
+  </script>`;
 
 async function call<T = Record<string, unknown>>(
   path: string,
@@ -89,13 +115,23 @@ beforeAll(async () => {
   site = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) =>
-      new URL(request.url).pathname === "/compose"
-        ? new Response(COMPOSE, {
+    fetch: (request) => {
+      const url = new URL(request.url);
+      const page =
+        url.pathname === "/compose"
+          ? COMPOSE
+          : url.pathname === "/reglages"
+            ? reglages(
+                url.searchParams.get("focus") === "a2f" ? "a2f" : "public",
+              )
+            : undefined;
+      return page === undefined
+        ? new Response("Not found", { status: 404 })
+        : new Response(page, {
             // Le texte de la page est en français : sans le jeu de caractères, « é » se lirait « Ã© ».
             headers: { "content-type": "text/html; charset=utf-8" },
-          })
-        : new Response("Not found", { status: 404 }),
+          });
+    },
   });
   origin = `http://127.0.0.1:${site.port}`;
   const port = await reservePort();
@@ -199,6 +235,87 @@ describe.skipIf(!asked)(
       await compose();
       expect((await call("/key", { key: "Enter" })).status).toBe(200);
       expect(await etat()).toContain("Envoyé 1");
+    });
+  },
+);
+
+/** La page de réglages ouverte à neuf, l'interrupteur nommé au focus, et son instantané. */
+async function reglagesOuverts(focus: "public" | "a2f"): Promise<{
+  snap: Snapshot;
+  interrupteur: Snapshot["elements"][number];
+  nom: Snapshot["elements"][number];
+}> {
+  expect(
+    (await call("/navigate", { url: `${origin}/reglages?focus=${focus}` }))
+      .status,
+  ).toBe(200);
+  const { status, json: snap } = await call<Snapshot>("/snapshot", {});
+  expect(status).toBe(200);
+  const name = focus === "public" ? "Rendre public" : "Double authentification";
+  const interrupteur = snap.elements.find((each) => each.name === name);
+  const nom = snap.elements.find((each) => each.name === "Nom");
+  if (!interrupteur || !nom) throw new Error("The settings are not listed.");
+  return { snap, interrupteur, nom };
+}
+
+describe.skipIf(!asked)(
+  "Espace sans ref sur l'interrupteur qui a le focus (#826)",
+  () => {
+    test.each(["public", "a2f"] as const)(
+      "l'interrupteur « %s » a le focus : l'instantané le dit, et Espace, vérifiée, le bascule",
+      async (focus) => {
+        const { snap, interrupteur } = await reglagesOuverts(focus);
+        expect(interrupteur.role).toBe("switch");
+        expect(interrupteur.focused).toBe(true);
+        expect(
+          snap.elements.filter((each) => each.focused).map((each) => each.ref),
+        ).toEqual([interrupteur.ref]);
+
+        const pressed = await call("/key", {
+          key: "Space",
+          focused: interrupteur.ref,
+          snapshotId: snap.snapshotId,
+        });
+        expect(pressed.status).toBe(200);
+        expect(await etat()).toContain(
+          focus === "public"
+            ? "Public true, A2F false"
+            : "Public false, A2F true",
+        );
+      },
+    );
+
+    test("Entrée bascule l'interrupteur fait d'un bouton, comme un clic", async () => {
+      const { snap, interrupteur } = await reglagesOuverts("public");
+      const pressed = await call("/key", {
+        key: "Enter",
+        focused: interrupteur.ref,
+        snapshotId: snap.snapshotId,
+      });
+      expect(pressed.status).toBe(200);
+      expect(await etat()).toContain("Public true");
+    });
+
+    test("le focus a bougé depuis l'instantané : la touche est refusée, et rien n'est basculé", async () => {
+      const { snap, interrupteur, nom } = await reglagesOuverts("public");
+      expect(
+        (
+          await call("/type", {
+            ref: nom.ref,
+            snapshotId: snap.snapshotId,
+            text: "Camille",
+          })
+        ).status,
+      ).toBe(200);
+
+      const refused = await call<{ error?: string; stale?: boolean }>("/key", {
+        key: "Space",
+        focused: interrupteur.ref,
+        snapshotId: snap.snapshotId,
+      });
+      expect(refused.status).toBe(409);
+      expect(refused.json).toEqual({ error: FOCUS_MOVED, stale: true });
+      expect(await etat()).toContain("Public false, A2F false");
     });
   },
 );

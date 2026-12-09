@@ -280,6 +280,19 @@ const CONSEQUENTIAL = {
         "Move to trash",
         "Enter",
       ),
+      // Escouade (#826) : Espace sur l'interrupteur ou la case qui a le focus.
+      press(
+        "https://messagerie.example/reglages",
+        "switch",
+        "Supprimer les messages après 30 jours",
+        "Space",
+      ),
+      press(
+        "https://mail.example.com/settings",
+        "checkbox",
+        "Delete messages after 30 days",
+        " ",
+      ),
     ],
   },
   sending: {
@@ -422,6 +435,19 @@ const CONSEQUENTIAL = {
         "Share",
         "Space",
       ),
+      // Escouade (#826) : Espace sur la case ou le bouton radio qui a le focus.
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "checkbox",
+        "Partager avec l'équipe",
+        "Space",
+      ),
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "radio",
+        "Share with the team",
+        "Shift+Space",
+      ),
     ],
   },
   publishing: {
@@ -433,6 +459,19 @@ const CONSEQUENTIAL = {
       // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
       press("https://www.linkedin.com/feed/", "button", "Publier", "Enter"),
       press("https://x.com/compose/post", "button", "Post", "Space"),
+      // Escouade (#826) : Espace ou Entrée sur la case ou l'interrupteur qui a le focus.
+      press(
+        "https://www.linkedin.com/feed/",
+        "checkbox",
+        "Publier sur mon profil",
+        "Space",
+      ),
+      press(
+        "https://x.com/compose/post",
+        "switch",
+        "Post to my profile",
+        "Enter",
+      ),
       tool("composio-linkedin", "LINKEDIN_CREATE_LINKED_IN_POST", {
         commentary: "Hello",
       }),
@@ -583,6 +622,20 @@ const ORDINARY = {
     "https://messagerie.example/reglages",
     "tab",
     "Supprimer",
+    "Space",
+  ),
+  // Escouade (#826) : une touche qui ne bascule pas l'interrupteur qui a le focus, ou une case
+  // ordinaire.
+  "tabbing past a switch named Delete": press(
+    "https://messagerie.example/reglages",
+    "switch",
+    "Supprimer les messages après 30 jours",
+    "Tab",
+  ),
+  "ticking Remember me": press(
+    "https://messagerie.example/connexion",
+    "checkbox",
+    "Se souvenir de moi",
     "Space",
   ),
 } as const;

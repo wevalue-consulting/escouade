@@ -823,20 +823,23 @@ export function createComputerGateway(
      * Neutral rather than absent: `contains("", "rm -rf")` is false, which is the honest answer to
      * "is this click running rm -rf". The audit row below still omits what did not happen, because a
      * trail should not claim a click had a command.
+     *
+     * Escouade (#826) : l'élément est un paramètre, pour qu'une touche sans ref se juge aussi sur
+     * l'élément qui a le focus (plus bas).
      */
-    const context: PolicyContext = {
+    const contextOn = (on: SnapshotElement | undefined): PolicyContext => ({
       tool: { name: toolName },
       bot: { id: seat.botId },
       actor: { id: actor.id },
       page: { url: pageUrl, host: hostOf(pageUrl) },
       ...(intent ? { intent } : {}),
       key: subject.key ?? "",
-      element: element
+      element: on
         ? {
-            ref: element.ref,
-            role: element.role,
-            name: element.name,
-            type: element.type ?? "",
+            ref: on.ref,
+            role: on.role,
+            name: on.name,
+            type: on.type ?? "",
           }
         : { ref: "", role: "", name: "", type: "" },
       file: filePath
@@ -850,9 +853,98 @@ export function createComputerGateway(
       // tool and an empty effect match no MCP rule, so a boundary drawn around MCP leaves the browser
       // alone. The MCP context carries the browser fields empty for the mirror of this reason.
       mcp: { server: "", tool: "", effect: "" },
-    };
+    });
 
-    const decision = evaluateActionPolicy(options.policy(), context);
+    /*
+     * Escouade (#482, suite de #232) : l'action telle que la porte des validations la juge et que sa
+     * carte la reclasse (`recognizedSend` dans `publicApproval`), bâtie une seule fois. Le refus
+     * ci-dessous et la porte reçoivent le même objet : un envoi par l'ordinateur se reconnaît aussi au
+     * champ visé (`target.element`, `pressesSend` dans approvals/policy.ts), et la carte montre l'appel
+     * du modèle (`continuation.args`), texte tapé compris. Sans conversation, l'action elle-même, texte
+     * et `submit` compris (#721).
+     */
+    const continuation = currentApprovalContext();
+    const asCalled = {
+      actorId: actor.id,
+      botId: seat.botId,
+      toolRef: toolName,
+      effect: approvalEffectOf(intent),
+      scope: approvalScopeOf({
+        filePath,
+        command: subject.command,
+        pageUrl,
+      }),
+      args: continuation?.args ?? { ...subject, signal: undefined },
+      target: {
+        pageUrl,
+        ...(element ? { element, snapshotId } : {}),
+        ...(filePath ? { filePath } : {}),
+      },
+    };
+    /*
+     * Escouade (#815) : une touche Entrée ou Espace sans ref, sur un bouton, un lien ou une entrée de
+     * menu qui a le focus, se juge comme un clic sur cet élément (`pressedLikeAClick`,
+     * approvals/policy.ts) : même catégorie, même carte, qui le nomme dans sa cible, et les refus d'un
+     * envoi reconnu ci-dessous (secret masqué, carte incomplète). Seulement quand l'élément change ce
+     * que la porte en décide (`judgedKinds`) : sa catégorie, sa seconde catégorie (#808, « Supprimer »
+     * sur une page de paiement est un paiement et une suppression) ou l'envoi reconnu. L'ordinateur
+     * refuse alors la touche si l'élément n'a plus le focus quand elle arrive, et la presse sur lui
+     * (`focus`, passé à `run`) : la carte ne nomme jamais un autre élément que celui que la touche
+     * presse. Sinon rien ne change : la touche se juge sans élément, comme avant (Entrée sur « Gras »,
+     * ou sur « Payer » d'une page déjà de paiement par son adresse), et part sans cette vérification,
+     * qui refuserait sinon une touche après une frappe dans un autre champ. Ctrl+Entrée et Cmd+Entrée
+     * ne cliquent pas un bouton (`pressedLikeAClick`) : elles restent un envoi, comme avant.
+     *
+     * Escouade (#826) : une case, un interrupteur ou un bouton radio aussi (« Rendre public »,
+     * « Double authentification »), que la touche active comme un clic. Et la politique de
+     * l'ordinateur compte comme la porte : la touche se juge aussi sur l'élément quand il change ce
+     * que décident les règles d'action (`element.*`), c'est-à-dire la règle qui décide (`matched`) :
+     * la même règle donne la même décision, autorisation et mode compris. Une règle `deny` sur
+     * `element.name` arrête alors Entrée sans ref sur le bouton qu'elle nomme, comme un clic sur lui.
+     * Jugée sur l'élément, la touche l'est partout : la politique le voit, la ligne du registre le
+     * nomme (sa ref, avec `focused`), la porte et sa carte aussi, et l'ordinateur vérifie qu'il a
+     * toujours le focus. Le collègue IA ne lit toujours pas quel élément l'avait (`withElement` ne lit
+     * que la ref citée).
+     */
+    const onFocus =
+      focused && stored
+        ? {
+            element: focused,
+            candidate: {
+              ...asCalled,
+              target: {
+                ...asCalled.target,
+                element: focused,
+                snapshotId: stored.snapshotId,
+              },
+            },
+            citation: { ref: focused.ref, snapshotId: stored.snapshotId },
+          }
+        : undefined;
+    const pressedOnFocus =
+      onFocus && pressedLikeAClick(onFocus.candidate) ? onFocus : undefined;
+    const onFocusKinds =
+      pressedOnFocus && judgedKinds(pressedOnFocus.candidate);
+    const asCalledKinds = onFocusKinds && judgedKinds(asCalled);
+    const policy = options.policy();
+    const asCalledDecision = evaluateActionPolicy(policy, contextOn(element));
+    const onFocusDecision =
+      pressedOnFocus &&
+      evaluateActionPolicy(policy, contextOn(pressedOnFocus.element));
+    const judgedOnFocus =
+      (onFocusKinds?.kind !== undefined &&
+        (onFocusKinds.kind !== asCalledKinds?.kind ||
+          onFocusKinds.also !== asCalledKinds?.also ||
+          onFocusKinds.send !== asCalledKinds?.send)) ||
+      (onFocusDecision !== undefined &&
+        onFocusDecision.matched !== asCalledDecision.matched)
+        ? pressedOnFocus
+        : undefined;
+    const gateCandidate = judgedOnFocus?.candidate ?? asCalled;
+    const decision =
+      judgedOnFocus && onFocusDecision ? onFocusDecision : asCalledDecision;
+    // Escouade (#826) : l'élément que la politique a vu, celui de la ref citée ou celui jugé au focus.
+    const judged = element ?? judgedOnFocus?.element;
     /**
      * What every row about this action carries: its subject, and the policy's decision on it.
      *
@@ -869,16 +961,23 @@ export function createComputerGateway(
      * garde en clair ce que sa carte masque. Les lignes `approval.*` de la même action, qui nomment
      * la page et le fichier, les masquent de même (`targetSubject`). Seule la ligne change : la
      * politique, la porte et l'ordinateur reçoivent l'élément et le fichier tels quels.
+     *
+     * Escouade (#826) : pour une touche sans ref jugée sur l'élément qui a le focus, cet élément et
+     * sa ref, comme pour une touche qui la cite, et `focused` pour dire qu'elle ne la citait pas. La
+     * ligne nomme ainsi l'élément que la politique a vu et que la carte nomme, et « Ce qui se
+     * passerait » rejoue la règle sur le même élément (`contextFromAuditPayload`,
+     * policy-dry-run.ts).
      */
     const subjectOf = {
       toolName,
       seat,
       actor,
-      element: element && {
-        ...element,
-        name: maskSecretsInText(element.name),
+      element: judged && {
+        ...judged,
+        name: maskSecretsInText(judged.name),
       },
-      ref,
+      ref: ref ?? judgedOnFocus?.citation.ref,
+      ...(judgedOnFocus ? { focused: true as const } : {}),
       ...(subject.key ? { key: subject.key } : {}),
       ...(subject.command
         ? { command: maskSecretsInText(subject.command) }
@@ -932,75 +1031,6 @@ export function createComputerGateway(
       element && output && typeof output === "object"
         ? { ...output, element: { role: element.role, name: element.name } }
         : output;
-    /*
-     * Escouade (#482, suite de #232) : l'action telle que la porte des validations la juge et que sa
-     * carte la reclasse (`recognizedSend` dans `publicApproval`), bâtie une seule fois. Le refus
-     * ci-dessous et la porte reçoivent le même objet : un envoi par l'ordinateur se reconnaît aussi au
-     * champ visé (`target.element`, `pressesSend` dans approvals/policy.ts), et la carte montre l'appel
-     * du modèle (`continuation.args`), texte tapé compris. Sans conversation, l'action elle-même, texte
-     * et `submit` compris (#721).
-     */
-    const continuation = currentApprovalContext();
-    const asCalled = {
-      actorId: actor.id,
-      botId: seat.botId,
-      toolRef: toolName,
-      effect: approvalEffectOf(intent),
-      scope: approvalScopeOf({
-        filePath,
-        command: subject.command,
-        pageUrl,
-      }),
-      args: continuation?.args ?? { ...subject, signal: undefined },
-      target: {
-        pageUrl,
-        ...(element ? { element, snapshotId } : {}),
-        ...(filePath ? { filePath } : {}),
-      },
-    };
-    /*
-     * Escouade (#815) : une touche Entrée ou Espace sans ref, sur un bouton, un lien ou une entrée de
-     * menu qui a le focus, se juge comme un clic sur cet élément (`pressedLikeAClick`,
-     * approvals/policy.ts) : même catégorie, même carte, qui le nomme dans sa cible, et les refus d'un
-     * envoi reconnu ci-dessous (secret masqué, carte incomplète). Seulement quand l'élément change ce
-     * que la porte en décide (`judgedKinds`) : sa catégorie, sa seconde catégorie (#808, « Supprimer »
-     * sur une page de paiement est un paiement et une suppression) ou l'envoi reconnu. L'ordinateur
-     * refuse alors la touche si l'élément n'a plus le focus quand elle arrive, et la presse sur lui
-     * (`focus`, passé à `run`) : la carte ne nomme jamais un autre élément que celui que la touche
-     * presse. Sinon rien ne change : la touche se juge sans élément, comme avant (Entrée sur « Gras »,
-     * ou sur « Payer » d'une page déjà de paiement par son adresse), et part sans cette vérification,
-     * qui refuserait sinon une touche après une frappe dans un autre champ. Ctrl+Entrée et Cmd+Entrée
-     * ne cliquent pas un bouton (`pressedLikeAClick`) : elles restent un envoi, comme avant. Le
-     * registre et la politique de l'ordinateur la voient comme avant, sans élément.
-     */
-    const onFocus =
-      focused && stored
-        ? {
-            candidate: {
-              ...asCalled,
-              target: {
-                ...asCalled.target,
-                element: focused,
-                snapshotId: stored.snapshotId,
-              },
-            },
-            citation: { ref: focused.ref, snapshotId: stored.snapshotId },
-          }
-        : undefined;
-    const onFocusKinds =
-      onFocus && pressedLikeAClick(onFocus.candidate)
-        ? judgedKinds(onFocus.candidate)
-        : undefined;
-    const asCalledKinds = onFocusKinds && judgedKinds(asCalled);
-    const judgedOnFocus =
-      onFocus &&
-      onFocusKinds?.kind !== undefined &&
-      (onFocusKinds.kind !== asCalledKinds?.kind ||
-        onFocusKinds.also !== asCalledKinds?.also ||
-        onFocusKinds.send !== asCalledKinds?.send)
-        ? onFocus
-        : undefined;
-    const gateCandidate = judgedOnFocus?.candidate ?? asCalled;
     /*
      * Escouade (#482, suite de #232, point 2, tranché le 7 décembre 2026) : un envoi que la porte
      * reconnaît (une frappe suivie d'Entrée dans une zone de message) ne s'ouvre jamais sur une carte
@@ -2080,6 +2110,11 @@ type ActionRow = {
   actor: ActionActor;
   element: SnapshotElement | undefined;
   ref: string | undefined;
+  /**
+   * Escouade (#826) : vrai pour une touche sans ref jugée sur l'élément qui avait le focus. `ref` et
+   * `element` sont alors les siens : la touche ne citait aucune ref.
+   */
+  focused?: true;
   /** Which key, for a keypress. Recorded because a keypress can act without naming a button. */
   key?: string | undefined;
   filePath: string | undefined;
@@ -2150,6 +2185,8 @@ function auditRow(entry: ActionRow): AuditEventInput {
       actor: entry.actor.id,
       page: entry.pageUrl,
       ref: entry.ref ?? null,
+      // Escouade (#826) : la ref et l'élément de cette ligne sont ceux qui avaient le focus.
+      ...(entry.focused ? { focused: true } : {}),
       /*
        * The key, where there is one. A keypress can submit a form from inside a text field, so the
        * element it was aimed at is not always the thing it acted on. Without the key, the trail

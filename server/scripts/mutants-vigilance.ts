@@ -61,7 +61,10 @@
  * mutants 285 et suivants) ; enfin, une touche Entrée ou Espace sur un bouton, un lien ou une
  * entrée de menu, jugée comme un clic sur lui pour toutes les catégories, et, sans ref, sur
  * l'élément que l'instantané dit avoir le focus, relevé par l'ordinateur, jamais montré au collègue
- * IA, passé à l'ordinateur qui vérifie qu'il l'a toujours (#815, mutants 314 et suivants).
+ * IA, passé à l'ordinateur qui vérifie qu'il l'a toujours (#815, mutants 314 et suivants) ; enfin,
+ * Espace ou Entrée sur une case, un interrupteur ou un bouton radio, jugée comme un clic sur lui, et
+ * la politique de l'ordinateur qui voit l'élément jugé au focus quand il change sa décision, avec la
+ * ligne du registre qui le nomme (#826, mutants 352 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -133,6 +136,7 @@ const WHOLE_CARD_APP_SUITE = "app/tests/ordinateur-carte-conversation.test.tsx";
 const CLOSED_CARD_APP_SUITE = "app/tests/approval-closed-card-details.test.tsx";
 const FOCUS_SUITE = "server/tests/touche-bouton-focus.test.ts";
 const FOCUSED_KEY_SUITE = "agent-computer/tests/focused-key.test.ts";
+const FOCUS_POLICY_SUITE = "server/tests/touche-focus-politique.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -2400,9 +2404,10 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la ligne computer.* garde le nom de l'élément en clair, secret compris",
     group: "refus",
     file: GATEWAY,
-    from: "        name: maskSecretsInText(element.name),\n",
-    to: "        name: element.name,\n",
-    suites: [REGISTRE_SUITE],
+    // Texte remis sur le code de #826 : l'élément de la ligne est aussi celui jugé au focus.
+    from: "        name: maskSecretsInText(judged.name),\n",
+    to: "        name: judged.name,\n",
+    suites: [REGISTRE_SUITE, FOCUS_POLICY_SUITE],
   },
   {
     name: "la ligne computer.* garde le chemin du fichier en clair, secret compris",
@@ -2851,16 +2856,18 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une entrée de menu cochable n'est plus pressée comme un clic : Espace sur « Partager le dossier » passe sans carte",
     group: "défaut",
     file: POLICY,
-    from: '  "menuitem",\n  "menuitemcheckbox",\n  "menuitemradio",\n]);\n',
-    to: '  "menuitem",\n  "menuitemradio",\n]);\n',
+    // Texte remis sur le code de #826, qui ajoute la case, l'interrupteur et le bouton radio.
+    from: '  "menuitem",\n  "menuitemcheckbox",\n  "menuitemradio",\n  "checkbox",\n',
+    to: '  "menuitem",\n  "menuitemradio",\n  "checkbox",\n',
     suites: [FOCUS_SUITE],
   },
   {
     name: "une entrée de menu à choix unique n'est plus pressée comme un clic",
     group: "défaut",
     file: POLICY,
-    from: '  "menuitem",\n  "menuitemcheckbox",\n  "menuitemradio",\n]);\n',
-    to: '  "menuitem",\n  "menuitemcheckbox",\n]);\n',
+    // Texte remis sur le code de #826.
+    from: '  "menuitem",\n  "menuitemcheckbox",\n  "menuitemradio",\n  "checkbox",\n',
+    to: '  "menuitem",\n  "menuitemcheckbox",\n  "checkbox",\n',
     suites: [FOCUS_SUITE],
   },
   {
@@ -2972,31 +2979,35 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un champ qui a le focus se juge aussi : Entrée sans ref, sur un instantané où « Message » avait le focus, est vérifiée et refusée après une frappe ailleurs",
     group: "défaut",
     file: GATEWAY,
-    from: "      onFocus && pressedLikeAClick(onFocus.candidate)\n",
-    to: "      onFocus\n",
+    // Texte remis sur le code de #826.
+    from: "      onFocus && pressedLikeAClick(onFocus.candidate) ? onFocus : undefined;\n",
+    to: "      onFocus;\n",
     suites: [FOCUS_SUITE],
   },
   {
     name: "la touche se juge sur l'élément même quand il ne change pas la décision : « Payer » sur une page déjà de paiement est vérifiée, et refusée après une frappe ailleurs",
     group: "défaut",
     file: GATEWAY,
-    from: "      onFocusKinds?.kind !== undefined &&\n      (onFocusKinds.kind !== asCalledKinds?.kind ||\n        onFocusKinds.also !== asCalledKinds?.also ||\n        onFocusKinds.send !== asCalledKinds?.send)\n",
-    to: "      onFocusKinds?.kind !== undefined\n",
+    // Texte remis sur le code de #826, qui compare aussi la décision de la politique.
+    from: "      (onFocusKinds?.kind !== undefined &&\n        (onFocusKinds.kind !== asCalledKinds?.kind ||\n          onFocusKinds.also !== asCalledKinds?.also ||\n          onFocusKinds.send !== asCalledKinds?.send)) ||\n",
+    to: "      onFocusKinds?.kind !== undefined ||\n",
     suites: [FOCUS_SUITE],
   },
   {
     name: "la catégorie de l'élément qui a le focus ne compte plus : Entrée sans ref sur « Supprimer » passe comme une touche",
     group: "défaut",
     file: GATEWAY,
-    from: "      (onFocusKinds.kind !== asCalledKinds?.kind ||\n        onFocusKinds.also",
-    to: "      (onFocusKinds.also",
+    // Texte remis sur le code de #826.
+    from: "        (onFocusKinds.kind !== asCalledKinds?.kind ||\n          onFocusKinds.also",
+    to: "        (onFocusKinds.also",
     suites: [FOCUS_SUITE],
   },
   {
     name: "la seconde catégorie de l'élément qui a le focus ne compte plus : Entrée sans ref sur « Supprimer » d'une page de paiement se juge sans le bouton, et passe sous un réglage des suppressions",
     group: "défaut",
     file: GATEWAY,
-    from: "        onFocusKinds.also !== asCalledKinds?.also ||\n",
+    // Texte remis sur le code de #826.
+    from: "          onFocusKinds.also !== asCalledKinds?.also ||\n",
     to: "",
     suites: [FOCUS_SUITE],
   },
@@ -3048,6 +3059,104 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "    node.ownerDocument.activeElement === node && node.ownerDocument.hasFocus()\n",
     to: "    node.ownerDocument.hasFocus()\n",
     suites: [FOCUSED_KEY_SUITE],
+  },
+  // Une case, un interrupteur ou un bouton radio, comme un clic (#826, revue de la PR 824).
+  {
+    name: "une case n'est plus pressée comme un clic : Espace sur la case « Partager avec l'équipe » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  "menuitemradio",\n  "checkbox",\n  "switch",\n',
+    to: '  "menuitemradio",\n  "switch",\n',
+    suites: [FOCUS_POLICY_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "un interrupteur n'est plus pressé comme un clic : Espace sans ref sur « Rendre public » au focus passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  "checkbox",\n  "switch",\n  "radio",\n',
+    to: '  "checkbox",\n  "radio",\n',
+    suites: [FOCUS_POLICY_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "un bouton radio n'est plus pressé comme un clic : Espace sur « Partager avec l'équipe » passe sans carte",
+    group: "défaut",
+    file: POLICY,
+    from: '  "switch",\n  "radio",\n]);\n',
+    to: '  "switch",\n]);\n',
+    suites: [FOCUS_POLICY_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  // La politique de l'ordinateur et le registre voient l'élément jugé au focus (#826).
+  {
+    name: "la politique ne voit pas l'élément qui a le focus : une règle qui refuse « Gras » laisse passer Entrée sans ref sur lui",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      evaluateActionPolicy(policy, contextOn(pressedOnFocus.element));\n",
+    to: "      evaluateActionPolicy(policy, contextOn(element));\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "la décision de la politique ne compte plus pour juger la touche sur l'élément : la règle qui refuse « Gras » ne l'arrête pas",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      (onFocusDecision !== undefined &&\n        onFocusDecision.matched !== asCalledDecision.matched)\n",
+    to: "      false\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "la touche se juge sur l'élément même quand la politique décide pareil : elle est vérifiée, et refusée après une frappe ailleurs",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        onFocusDecision.matched !== asCalledDecision.matched)\n",
+    to: "        onFocusDecision.matched === asCalledDecision.matched)\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "la touche jugée sur l'élément garde la décision de la politique sans lui : la règle qui refuse « Gras » la laisse partir",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      judgedOnFocus && onFocusDecision ? onFocusDecision : asCalledDecision;\n",
+    to: "      asCalledDecision;\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "la ligne du registre ne nomme pas l'élément jugé au focus",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    const judged = element ?? judgedOnFocus?.element;\n",
+    to: "    const judged = element;\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "la ligne du registre ne donne pas la ref de l'élément jugé au focus : « Ce qui se passerait » le rejoue sans elle",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      ref: ref ?? judgedOnFocus?.citation.ref,\n",
+    to: "      ref,\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "la ligne du registre ne dit pas que l'élément est celui qui avait le focus",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      ...(judgedOnFocus ? { focused: true as const } : {}),\n",
+    to: "",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "chaque ligne dit que son élément avait le focus, même quand la touche ne s'est pas jugée sur lui",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      ...(judgedOnFocus ? { focused: true as const } : {}),\n",
+    to: "      focused: true as const,\n",
+    suites: [FOCUS_POLICY_SUITE],
+  },
+  {
+    name: "le registre perd la marque du focus en écrivant la ligne",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      ...(entry.focused ? { focused: true } : {}),\n",
+    to: "",
+    suites: [FOCUS_POLICY_SUITE],
   },
 ];
 

@@ -228,16 +228,9 @@ describe("ce qui reste ordinaire (#815)", () => {
     },
   );
 
-  test.each([
-    "textbox",
-    "searchbox",
-    "combobox",
-    "tab",
-    "option",
-    "checkbox",
-    "radio",
-    "switch",
-  ])(
+  // Une case, un bouton radio et un interrupteur se jugent comme un clic depuis #826
+  // (`touche-focus-politique.test.ts`).
+  test.each(["textbox", "searchbox", "combobox", "tab", "option"])(
     "Entrée sur un élément « %s » nommé « Supprimer » ou « Partager » ne se juge pas comme un clic",
     (role) => {
       for (const libelle of ["Supprimer", "Delete", "Partager", "Share"])

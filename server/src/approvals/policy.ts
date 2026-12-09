@@ -984,7 +984,8 @@ export function judgedKinds(candidate: ApprovalCandidate): {
  * starts a new line there and is not a send. Ctrl+Enter also inserts a page break in some editors;
  * asking about that costs one click.
  *
- * Escouade (#815) : Entrée ou Espace sur un bouton, un lien ou une entrée de menu se lisent d'abord
+ * Escouade (#815) : Entrée ou Espace sur un bouton, un lien ou une entrée de menu (une case, un
+ * interrupteur ou un bouton radio depuis #826) se lisent d'abord
  * comme un clic sur ce contrôle ({@link pressedLikeAClick}, par son libellé). Ce qui suit s'y lit
  * encore, comme avant, pour ne rien laisser passer de ce qui demandait : Entrée sur un bouton nommé
  * « Message » demande comme dans le champ du même nom, une carte de plus qu'un clic.
@@ -1152,7 +1153,16 @@ const OWN_TOOLS = /^memory\/|^bot\/[^/]*(settings|preferences)/i;
 /**
  * Escouade (#815) : les rôles qu'Entrée ou Espace activent comme un clic quand ils ont le focus : un
  * bouton, un lien, une entrée de menu (cochable ou à choix unique comprises). Pas un champ, où Entrée
- * envoie selon son nom ({@link pressesSend}), ni une case, un onglet ou une option.
+ * envoie selon son nom ({@link pressesSend}), ni un onglet ou une option.
+ *
+ * Escouade (#826, revue de la PR 824) : une case à cocher, un interrupteur ou un bouton radio aussi
+ * (« Rendre public », « Double authentification »). Vérifié dans Chrome : Espace les coche ou les
+ * bascule quelle que soit la touche tenue, comme elle clique un bouton (un bouton radio déjà coché ne
+ * change pas). Entrée clique un interrupteur ou une case faits d'un bouton (`<button
+ * role="switch">`, courant dans les bibliothèques d'interface), comme tout bouton ; sur une case ou
+ * un bouton radio natifs, elle envoie le formulaire sans les cocher. L'instantané ne distingue pas
+ * les deux, qui ont le même rôle : Entrée s'y juge donc aussi comme un clic, une carte de plus sur
+ * une case native.
  */
 const PRESSED_LIKE_A_CLICK = new Set([
   "button",
@@ -1160,6 +1170,9 @@ const PRESSED_LIKE_A_CLICK = new Set([
   "menuitem",
   "menuitemcheckbox",
   "menuitemradio",
+  "checkbox",
+  "switch",
+  "radio",
 ]);
 
 /**
@@ -1182,8 +1195,9 @@ const SPACE_KEYS = new Set(["space", " "]);
 
 /**
  * Escouade (#815) : une action jugée comme un clic sur son élément. Un clic, ou une touche Entrée
- * seule ou avec Maj ({@link ENTER_KEYS}) ou Espace ({@link SPACE_KEYS}) sur un bouton, un lien ou une
- * entrée de menu ({@link PRESSED_LIKE_A_CLICK}) : la page l'active comme un clic, et la porte lui donne la même carte
+ * seule ou avec Maj ({@link ENTER_KEYS}) ou Espace ({@link SPACE_KEYS}) sur un bouton, un lien, une
+ * entrée de menu, une case, un interrupteur ou un bouton radio ({@link PRESSED_LIKE_A_CLICK}, #826) :
+ * la page l'active comme un clic, et la porte lui donne la même carte
  * (libellé du bouton, envoi programmé, « Invité »). L'élément est celui de la cible : celui de la ref
  * que la touche cite, ou, pour une touche sans ref, celui que le dernier instantané dit avoir le
  * focus, quand la passerelle de l'ordinateur le juge ainsi (`govern`, computer/gateway.ts). Sans
@@ -1215,7 +1229,8 @@ export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
  * which presses nothing with a name.
  *
  * Escouade (#815) : une touche Entrée ou Espace sur un bouton, un lien ou une entrée de menu presse
- * ce contrôle comme un clic ({@link pressedLikeAClick}) : elle a son libellé.
+ * ce contrôle comme un clic ({@link pressedLikeAClick}) : elle a son libellé. Sur une case, un
+ * interrupteur ou un bouton radio aussi (#826).
  */
 function actionName(
   candidate: ApprovalCandidate,

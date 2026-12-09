@@ -730,40 +730,61 @@ Alt+Entrée n'active pas un bouton. Un envoi, un envoi programmé et le choix de
 une suppression, un paiement, un identifiant (confié à la personne) ou un réglage de sécurité
 demandent comme par un clic, et ce qui reste un clic ordinaire (« Messages envoyés », « Invité »)
 reste une touche ordinaire. Une touche qui n'active rien (Tab, Échap, une flèche, une lettre), ou
-Entrée sur un champ, un onglet, une case ou une option, ne se juge pas comme un clic. L'élément
-est :
+Entrée sur un champ, un onglet ou une option, ne se juge pas comme un clic.
+
+Une case à cocher, un interrupteur ou un bouton radio aussi (#826, relevé par la revue de la PR
+824) : Espace sur « Rendre public » ou « Double authentification » demande comme un clic sur eux
+(un réglage de sécurité, un identifiant confié à la personne), et Espace sur une case « Partager
+avec l'équipe » comme un partage. Vérifié dans Chrome : Espace les coche ou les bascule, avec ou
+sans touche tenue ; Entrée clique un interrupteur ou une case faits d'un bouton (`<button
+role="switch">`, courant dans les bibliothèques d'interface) ; sur une case ou un bouton radio
+natifs, Entrée envoie le formulaire sans les cocher. L'instantané ne distingue pas les deux, qui
+ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
 
 - celui de la ref que la touche cite : l'ordinateur le met au focus avant d'appuyer ;
 - sans ref, celui qui a le focus. L'ordinateur relève, dans l'instantané de la page, l'élément qui
   a le focus quand l'instantané est pris (`focused`, la marque `[active]` de Playwright,
   `agent-computer/src/aria-snapshot.ts`) ; le serveur le garde avec l'instantané et ne le montre pas
   au collègue IA, qui lit la page comme avant. Une touche sans ref se juge sur cet élément quand
-  c'est un bouton, un lien ou une entrée de menu qui change ce que la porte décide (`judgedKinds`,
-  `policy.ts` ; `govern`, `computer/gateway.ts`) : sa catégorie, sa seconde catégorie (#808 :
-  « Supprimer » sur une page de paiement est un paiement et une suppression, et suit le plus strict
-  des deux réglages) ou l'envoi reconnu. La carte le nomme dans sa cible, et l'ordinateur reçoit
-  avec la touche l'élément jugé et son instantané. Il ne la presse que si cet élément a toujours le
-  focus (`agent-computer/src/focused-key.ts`), et la presse alors sur lui : Playwright le remet au
-  focus juste avant, si bien qu'un focus déplacé entre la vérification et l'appui ne l'envoie pas
-  ailleurs. Si le focus a bougé depuis l'instantané (Tab, une frappe dans un autre champ, la page
-  elle-même), il la refuse comme une ref périmée, et le collègue IA reprend un instantané. La
-  touche ne presse jamais un autre élément que celui de la carte.
+  elle l'active comme un clic (un bouton, un lien, une entrée de menu, une case, un interrupteur ou
+  un bouton radio) et qu'il change ce que la porte décide (`judgedKinds`, `policy.ts` ; `govern`,
+  `computer/gateway.ts`) : sa catégorie, sa seconde catégorie (#808 : « Supprimer » sur une page
+  de paiement est un paiement et une suppression, et suit le plus strict des deux réglages) ou
+  l'envoi reconnu. Ou, depuis #826, quand il change ce que décident les règles d'action de
+  l'ordinateur (la politique, `element.*`), c'est-à-dire la règle qui décide : une règle `deny` sur
+  `element.name == "Gras"` arrête Entrée sans ref sur le bouton « Gras » qui a le focus, comme un
+  clic sur lui ou une touche qui cite sa ref. La politique voit alors l'élément, et la ligne
+  `computer.*` du registre le nomme, avec sa ref et `focused: true` pour dire que la touche ne la
+  citait pas ; « Ce qui se passerait » rejoue la règle sur le même élément. La carte le nomme dans
+  sa cible, et l'ordinateur reçoit avec la touche l'élément jugé et son instantané. Il ne la presse
+  que si cet élément a toujours le focus (`agent-computer/src/focused-key.ts`), et la presse alors
+  sur lui : Playwright le remet au focus juste avant, si bien qu'un focus déplacé entre la
+  vérification et l'appui ne l'envoie pas ailleurs. Si le focus a bougé depuis l'instantané (Tab,
+  une frappe dans un autre champ, la page elle-même), il la refuse comme une ref périmée, et le
+  collègue IA reprend un instantané. La touche ne presse jamais un autre élément que celui de la
+  carte.
 
 Quand l'élément qui a le focus n'est pas connu, la règle des frappes reste celle d'avant : la touche
 se juge sans élément (Ctrl+Entrée ou Cmd+Entrée envoie, Entrée seule ne demande pas). C'est le cas
 avec un ordinateur d'avant #815, qui ne relève pas le focus ; d'un instantané où il est hors des
 éléments listés (la page elle-même, un texte), ou qui en marque deux ; et d'un instantané pris par
-une exécution précédente de l'ordinateur. De même quand l'élément qui avait le focus ne donne pas
-de catégorie (« Gras », un champ), ou les mêmes que la touche seule (« Payer » sur une page déjà
-de paiement par son adresse) : la touche part comme avant, sans vérification du focus, qui
-refuserait sinon une touche après une frappe dans un autre champ. Voir « Ce qui n'est pas
-reconnu ».
+une exécution précédente de l'ordinateur. Les règles d'action ne voient alors pas d'élément non
+plus, et la ligne du registre n'en nomme aucun : une règle `deny` sur `element.name` n'arrête pas
+une touche sans ref quand l'ordinateur ne dit pas quel élément a le focus. Pour l'arrêter à coup
+sûr, une règle doit refuser la touche elle-même (`intent == "activate"` avec `tool.name ==
+"computer_key"`), comme le dit l'exemple de `.env.example`. De même quand l'élément qui avait le
+focus ne donne pas de catégorie et ne change pas la règle qui décide (« Gras » sans règle qui le
+nomme, un champ), ou donne les mêmes que la touche seule (« Payer » sur une page déjà de paiement
+par son adresse) : la touche part comme avant, sans vérification du focus, qui refuserait sinon une
+touche après une frappe dans un autre champ. Voir « Ce qui n'est pas reconnu ».
 
 Contreparties, une carte de plus : Espace sur un lien, qui ne le suit pas dans un navigateur, se
 juge comme un clic ; Entrée sur un lien qui a une adresse se juge sur son libellé, alors qu'un clic
 l'ouvre comme une adresse tapée, une lecture ; Entrée sur un bouton nommé comme une zone de message
 (« Message », « Chat ») demande comme un envoi, comme avant (`pressesSend`), alors qu'un clic sur lui
-ne demande pas.
+ne demande pas ; Entrée sur une case ou un bouton radio natifs, qui envoie le formulaire sans les
+cocher, se juge comme un clic sur eux (#826) ; Espace sur un bouton radio déjà coché, qui ne
+change rien, aussi.
 
 **Au-delà du bouton, en français aussi** (#798). Pour un paiement, un identifiant ou un réglage de
 sécurité, la porte lit les mots de l'action sous la même forme (`asLabel`, `policy.ts`) : le libellé
@@ -1037,10 +1058,13 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   d'avant #815, un instantané qui ne marque aucun élément au focus, ou quand le focus a bougé
   depuis l'instantané alors que l'élément qu'il marquait ne donnait pas de catégorie (le collègue IA
   passe de « Gras » à « Envoyer » avec Tab, sans reprendre d'instantané, puis appuie sur Entrée).
-  La porte n'y voit que la touche, comme avant. Une touche sans ref sur un champ qui a le focus se
-  juge aussi sans élément : Entrée dans la zone « Message » n'est un envoi que si la touche cite sa
-  ref, ou par Ctrl+Entrée. Seul un bouton, un lien ou une entrée de menu se lit au focus. Un bouton
-  dans un composant web (une racine fantôme, *shadow DOM*) n'est jamais marqué au focus : dans son
+  La porte et les règles d'action n'y voient que la touche, comme avant. Une touche sans ref sur un
+  champ qui a le focus se juge aussi sans élément : Entrée dans la zone « Message » n'est un envoi
+  que si la touche cite sa ref, ou par Ctrl+Entrée. Seuls un bouton, un lien, une entrée de menu,
+  une case, un interrupteur ou un bouton radio (#826) se lisent au focus. Une flèche dans un groupe
+  de boutons radio coche le suivant et y déplace le focus (vérifié dans Chrome) : elle ne se juge
+  pas comme un clic, ni sur le bouton qu'elle coche, que la porte ne connaît pas. Un bouton dans un
+  composant web (une racine fantôme, *shadow DOM*) n'est jamais marqué au focus : dans son
   document, l'élément actif est l'hôte du composant, pas le bouton (revue de la PR 824). Le focus y
   est donc inconnu, et la touche jugée comme avant. Alt+Entrée sur un lien l'active, sans se juger
   comme un clic.
