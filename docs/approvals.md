@@ -147,7 +147,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
   `refusal: "secret_hidden_on_card"`, jamais la valeur.
   - **Par l'ordinateur des collègues IA, de même** (#482). La porte reconnaît un envoi à une touche
     qui envoie (`pressesSend`, `policy.ts` : Ctrl+Entrée ou Cmd+Entrée, Entrée dans une zone de
-    message, de réponse ou de commentaire, `computer_type` avec `submit` compris) et un identifiant
+    message, de réponse ou de commentaire, `\n` et `\r` comme Entrée depuis #828, `computer_type`
+    avec `submit` compris) et un identifiant
     tapé. La carte montre l'appel du modèle (`continuation.args`), texte tapé compris : s'il en
     masquait une partie, l'action est refusée avant la porte (`govern`, `computer/gateway.ts`),
     quelle que soit la règle, sur le même candidat que la porte (`gateCandidate` : outil, page,
@@ -274,6 +275,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
     touche sur un bouton, comme un clic » dans « Ce qui demande ») : un envoi reconnu, refusé avant
     la carte si l'appel du modèle cache un secret ou si la carte ne le montrait pas en entier, et
     montré en entier sinon.
+  - **`\n`, `\r` ou Entrée sans ref dans la zone de message, de même** (#828, relevé par les revues
+    des PR 824 et 831). Playwright lit `\n` et `\r` comme Entrée (vérifié dans Chrome, seules ou
+    tenues avec Ctrl, Cmd ou Maj) : `\n` dans la zone « Message » envoyait, et `Control+\n` faisait
+    partir le raccourci d'envoi de la page, sans carte, car la porte ne les comptait pas comme
+    Entrée. Entrée sans ref dans la zone « Message » qui avait le focus envoyait aussi sans carte.
+    Toutes se jugent maintenant comme un envoi reconnu, avec ses protections, et la carte nomme la
+    zone quand la touche ne la citait pas.
   - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
     commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
     porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
@@ -707,7 +715,7 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 | Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout`). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
 | Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action, son champ et sa page, en français comme en anglais (« mot de passe », « double authentification », « code de vérification », « codes de récupération », « clé d'API », « jeton d'accès », « paramètres de sécurité », « réglages de partage », « Rendre public », « Supprimer (définitivement) mon compte », « Fermer le compte »). La page est lue par son adresse jusqu'au chemin, décodé : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ « Nouveau mot de passe », un bouton « Changer le mot de passe » ou une page `/security/2fa` ou `/sécurité/mot-de-passe` suffisent. |
 | Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton dont le libellé commence par « Supprimer », « Tout supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement », « Détruire », « Ignorer les modifications » ou « Confirmer la suppression » (« Delete », « Delete all », « Move to trash », « Empty trash », « Erase », « Destroy », « Discard changes », « Confirm deletion »), ou exactement « Retirer » (« Remove »). |
-| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… »). |
+| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… ») ; `\n` et `\r` comptent comme Entrée (#828). Sur un lien, Cmd+Entrée ou Ctrl+Entrée l'activent aussi : sa catégorie s'ajoute en seconde (#828). |
 | Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton « Partager », « Inviter » ou « Ajouter des personnes » (« Share », « Invite », « Add people »). |
 | Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »). |
 
@@ -726,7 +734,13 @@ comme un clic sur cet élément, pour toutes les catégories du tableau : même 
 son libellé (`pressedLikeAClick`, `policy.ts`). Ctrl+Entrée et Cmd+Entrée n'en sont pas (revue de la
 PR 824, vérifié dans Chromium) : elles ne cliquent pas un bouton, c'est le raccourci d'envoi de la
 page qui part, et elles restent un envoi reconnu, comme avant (`pressesSend`), avec ou sans ref.
-Alt+Entrée n'active pas un bouton. Un envoi, un envoi programmé et le choix de son heure,
+Alt+Entrée n'active pas un bouton. Sur un lien, en revanche (#828, relevé par la revue de la PR 831,
+vérifié dans Chrome), Alt+Entrée l'active comme un clic et se juge comme lui ; Ctrl+Entrée et
+Cmd+Entrée l'activent aussi, en plus d'être un envoi : la carte porte l'envoi, et la catégorie du
+lien en seconde catégorie (`secondKind`, `followedLinkKind`), si bien que Ctrl+Entrée sur le lien
+« Supprimer » est un envoi et une suppression, et suit le plus strict des deux réglages. `\n` et
+`\r` sont Entrée partout où la porte lit Entrée (`keyParts`, `policy.ts`, coupe la touche comme
+Playwright : `Control+\n` est Ctrl et `\n`). Un envoi, un envoi programmé et le choix de son heure,
 une suppression, un paiement, un identifiant (confié à la personne) ou un réglage de sécurité
 demandent comme par un clic, et ce qui reste un clic ordinaire (« Messages envoyés », « Invité »)
 reste une touche ordinaire. Une touche qui n'active rien (Tab, Échap, une flèche, une lettre), ou
@@ -747,13 +761,19 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   `agent-computer/src/aria-snapshot.ts`) ; le serveur le garde avec l'instantané et ne le montre pas
   au collègue IA, qui lit la page comme avant. Une touche sans ref se juge sur cet élément quand
   elle l'active comme un clic (un bouton, un lien, une entrée de menu, une case, un interrupteur ou
-  un bouton radio) et qu'il change ce que la porte décide (`judgedKinds`, `policy.ts` ; `govern`,
+  un bouton radio), quand c'est Ctrl, Cmd ou Alt+Entrée sur un lien, ou une touche d'envoi dans une
+  zone de message (Entrée seule, `\n`, `\r`, Ctrl+Entrée : #828 ; `pressesElement`, `policy.ts`),
+  et qu'il change ce que la porte décide (`judgedKinds`, `policy.ts` ; `govern`,
   `computer/gateway.ts`) : sa catégorie, sa seconde catégorie (#808 : « Supprimer » sur une page
   de paiement est un paiement et une suppression, et suit le plus strict des deux réglages) ou
   l'envoi reconnu. Ou, depuis #826, quand il change ce que décident les règles d'action de
-  l'ordinateur (la politique, `element.*`), c'est-à-dire la règle qui décide : une règle `deny` sur
-  `element.name == "Gras"` arrête Entrée sans ref sur le bouton « Gras » qui a le focus, comme un
-  clic sur lui ou une touche qui cite sa ref. La politique voit alors l'élément, et la ligne
+  l'ordinateur (la politique, `element.*`) : une règle `deny` sur `element.name == "Gras"` arrête
+  Entrée sans ref sur le bouton « Gras » qui a le focus, comme un clic sur lui ou une touche qui
+  cite sa ref. Depuis #828 (revue de la PR 831), la politique compte par ce qu'elle décide
+  (`allowed`, et `forward` en mode d'essai), non par la règle qui décide (`matched`) : une règle
+  `allow` sur `element.role == "button"` devant `true` autorisait la touche comme `true`, mais en
+  changeait la règle, si bien que le focus était vérifié et la touche refusée après une frappe
+  ailleurs. La politique voit alors l'élément, et la ligne
   `computer.*` du registre le nomme, avec sa ref et `focused: true` pour dire que la touche ne la
   citait pas ; « Ce qui se passerait » rejoue la règle sur le même élément. La carte le nomme dans
   sa cible, et l'ordinateur reçoit avec la touche l'élément jugé et son instantané. Il ne la presse
@@ -762,7 +782,13 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   vérification et l'appui ne l'envoie pas ailleurs. Si le focus a bougé depuis l'instantané (Tab,
   une frappe dans un autre champ, la page elle-même), il la refuse comme une ref périmée, et le
   collègue IA reprend un instantané. La touche ne presse jamais un autre élément que celui de la
-  carte.
+  carte. Refusée par une règle d'action sur cet élément, la touche porte une phrase de plus pour le
+  collègue IA (`POLICY_REFUSAL_ON_FOCUS`, `shared/policy-refusal.ts`, #828) : elle ne nommait pas
+  d'élément, elle a été jugée sur celui qui avait le focus au dernier instantané, et si le focus a
+  bougé depuis, il reprend un instantané ou passe la ref. La personne lit cette précision en
+  français (`policyRefusalForPerson`). La règle ne voit en effet que le focus du dernier
+  instantané : après Tab sans nouvel instantané, elle ne voit pas l'élément qui a pris le focus
+  (« Ce qui n'est pas reconnu »).
 
 Quand l'élément qui a le focus n'est pas connu, la règle des frappes reste celle d'avant : la touche
 se juge sans élément (Ctrl+Entrée ou Cmd+Entrée envoie, Entrée seule ne demande pas). C'est le cas
@@ -773,10 +799,12 @@ plus, et la ligne du registre n'en nomme aucun : une règle `deny` sur `element.
 une touche sans ref quand l'ordinateur ne dit pas quel élément a le focus. Pour l'arrêter à coup
 sûr, une règle doit refuser la touche elle-même (`intent == "activate"` avec `tool.name ==
 "computer_key"`), comme le dit l'exemple de `.env.example`. De même quand l'élément qui avait le
-focus ne donne pas de catégorie et ne change pas la règle qui décide (« Gras » sans règle qui le
-nomme, un champ), ou donne les mêmes que la touche seule (« Payer » sur une page déjà de paiement
-par son adresse) : la touche part comme avant, sans vérification du focus, qui refuserait sinon une
-touche après une frappe dans un autre champ. Voir « Ce qui n'est pas reconnu ».
+focus ne donne pas de catégorie et ne change pas ce que décide la politique (« Gras » sans règle qui le
+nomme, un champ qui n'est pas une zone de message, la zone de message sous Maj+Entrée), ou donne
+les mêmes que la touche seule (« Payer » sur une page déjà de paiement par son adresse, Ctrl+Entrée
+dans la zone « Message », un envoi de toute façon, sans règle qui la nomme) : la touche part comme
+avant, sans vérification du focus, qui refuserait sinon une touche après une frappe dans un autre
+champ. Voir « Ce qui n'est pas reconnu ».
 
 Contreparties, une carte de plus : Espace sur un lien, qui ne le suit pas dans un navigateur, se
 juge comme un clic ; Entrée sur un lien qui a une adresse se juge sur son libellé, alors qu'un clic
@@ -784,7 +812,14 @@ l'ouvre comme une adresse tapée, une lecture ; Entrée sur un bouton nommé com
 (« Message », « Chat ») demande comme un envoi, comme avant (`pressesSend`), alors qu'un clic sur lui
 ne demande pas ; Entrée sur une case ou un bouton radio natifs, qui envoie le formulaire sans les
 cocher, se juge comme un clic sur eux (#826) ; Espace sur un bouton radio déjà coché, qui ne
-change rien, aussi.
+change rien, aussi. Alt+Entrée sur un lien qui a une adresse, que Chrome télécharge au lieu de
+l'ouvrir, se juge sur son libellé comme un clic (#828). Ctrl+Entrée sur un lien qui a une adresse,
+que Chrome ouvre dans un onglet en arrière-plan, porte sa catégorie en seconde : le lien
+« Supprimer » qui mène à une page de confirmation demande comme un envoi et une suppression.
+
+Une action n'a que deux catégories (#808). Sur une page de paiement par son adresse, Ctrl+Entrée
+sur le lien « Supprimer » est un paiement et un envoi : la suppression du lien n'y figure pas
+(#828), et la carte suit le plus strict des réglages des paiements et des envois.
 
 **Au-delà du bouton, en français aussi** (#798). Pour un paiement, un identifiant ou un réglage de
 sécurité, la porte lit les mots de l'action sous la même forme (`asLabel`, `policy.ts`) : le libellé
@@ -1058,16 +1093,26 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   d'avant #815, un instantané qui ne marque aucun élément au focus, ou quand le focus a bougé
   depuis l'instantané alors que l'élément qu'il marquait ne donnait pas de catégorie (le collègue IA
   passe de « Gras » à « Envoyer » avec Tab, sans reprendre d'instantané, puis appuie sur Entrée).
-  La porte et les règles d'action n'y voient que la touche, comme avant. Une touche sans ref sur un
-  champ qui a le focus se juge aussi sans élément : Entrée dans la zone « Message » n'est un envoi
-  que si la touche cite sa ref, ou par Ctrl+Entrée. Seuls un bouton, un lien, une entrée de menu,
-  une case, un interrupteur ou un bouton radio (#826) se lisent au focus. Une flèche dans un groupe
+  La porte et les règles d'action n'y voient que la touche, comme avant. Une règle d'action sur
+  l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
+  « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
+  n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
+  message se juge sans élément : Entrée dans « Numéro de carte » qui a le focus ne demande comme
+  un paiement que si la touche cite sa ref, ou si l'adresse de la page le dit. Seuls un bouton, un
+  lien, une entrée de menu, une case, un interrupteur ou un bouton radio (#826), et une zone de
+  message sous une touche d'envoi (#828), se lisent au focus. Une flèche dans un groupe
   de boutons radio coche le suivant et y déplace le focus (vérifié dans Chrome) : elle ne se juge
   pas comme un clic, ni sur le bouton qu'elle coche, que la porte ne connaît pas. Un bouton dans un
   composant web (une racine fantôme, *shadow DOM*) n'est jamais marqué au focus : dans son
   document, l'élément actif est l'hôte du composant, pas le bouton (revue de la PR 824). Le focus y
-  est donc inconnu, et la touche jugée comme avant. Alt+Entrée sur un lien l'active, sans se juger
-  comme un clic.
+  est donc inconnu, et la touche jugée comme avant.
+- **L'élément qui avait le focus, au rejeu** (#828, relevé par la revue de la PR 831). L'essai d'une
+  règle sur l'historique et « Ce qui se passerait » ne voient l'élément qui avait le focus que sur
+  une ligne `computer.*` où la touche a été jugée sur lui (`focused: true`). Une touche passée sans
+  lui, parce qu'aucune règle d'alors ne le nommait et qu'il ne changeait pas la catégorie, se
+  rejoue sans élément : une nouvelle règle sur `element.name` ne la compte pas parmi celles
+  qu'elle aurait refusées. Le rejeu les sous-compte ; le corriger demanderait de garder l'élément
+  qui avait le focus sur chaque ligne d'une touche, même passée sans lui.
 - **Un bouton au libellé différent**, comme Confirmer ou Terminé seul, ou un symbole devant le verbe
   (« ➤ Envoyer », « 🗑 Supprimer »). Le nom du dialogue où il se trouve ne se lit que pour le choix
   de l'heure d'un envoi programmé (#801) : « Confirmer » dans un dialogue « Supprimer le compte »

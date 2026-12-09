@@ -947,14 +947,22 @@ export function recognizedSend(
  * suppression. `undefined` pour une action d'une seule catégorie. La décision lit les deux
  * ({@link decideAction}) : le réglage le plus strict de l'administrateur, et une autorisation
  * seulement si elle atteint les deux.
+ *
+ * Escouade (#828, revue de la PR 824) : Ctrl+Entrée ou Cmd+Entrée sur un lien est un envoi, et
+ * active aussi le lien ({@link followsLink}) : la catégorie d'un clic sur lui est sa seconde
+ * catégorie, quand l'envoi n'en a pas déjà une autre. Sur le lien « Supprimer », un envoi et une
+ * suppression. Une action n'a que deux catégories : sur une page de paiement, la touche est un
+ * paiement et un envoi, et la suppression du lien ne s'y ajoute pas.
  */
 function secondKind(
   candidate: ApprovalCandidate,
   first: ActionKind | undefined,
 ): ActionKind | undefined {
   if (first === undefined) return undefined;
-  const also = consequentialRequirement(candidate, actionName(candidate))?.id;
-  return also === first ? undefined : also;
+  return [
+    consequentialRequirement(candidate, actionName(candidate))?.id,
+    followedLinkKind(candidate),
+  ].find((also) => also !== undefined && also !== first);
 }
 
 /**
@@ -989,13 +997,37 @@ export function judgedKinds(candidate: ApprovalCandidate): {
  * comme un clic sur ce contrôle ({@link pressedLikeAClick}, par son libellé). Ce qui suit s'y lit
  * encore, comme avant, pour ne rien laisser passer de ce qui demandait : Entrée sur un bouton nommé
  * « Message » demande comme dans le champ du même nom, une carte de plus qu'un clic.
+ *
+ * Escouade (#828, relevé par la revue de la PR 824) : `\n` et `\r` sont Entrée, seuls ou avec une
+ * touche tenue ({@link enterPress}).
  */
 function pressesSend(candidate: ApprovalCandidate): boolean {
+  const press = enterPress(candidate);
+  if (press === "shortcut") return true;
+  return press === "alone" && writesAMessage(candidate);
+}
+
+/**
+ * Escouade (#828) : Entrée telle que {@link pressesSend} la lit. `shortcut` : tenue avec Ctrl ou Cmd,
+ * le raccourci d'envoi de la plupart des messageries ; `alone` : seule, qui envoie d'une zone de
+ * message ({@link writesAMessage}) ; rien pour toute autre touche, Maj+Entrée comprise, qui y passe
+ * à la ligne. Un `computer_type` avec `submit` appuie sur Entrée seule une fois le texte tapé.
+ *
+ * La touche est coupée comme Playwright la coupe ({@link keyParts}), chaque partie sans ses espaces
+ * et en minuscules, sauf `\n` et `\r`, qui ne sont que des blancs : `trim()` les vidait, et
+ * « Control+\n » ne se coupait pas, `.` ne lisant pas un saut de ligne. Playwright les lit comme
+ * Entrée (des alias de la touche `Enter`), et Chrome aussi, vérifié dans une zone de texte : `\n` y
+ * passe à la ligne ou envoie comme Entrée, `Control+\n` et `Meta+\n` font partir le raccourci
+ * Ctrl+Entrée ou Cmd+Entrée de la page.
+ */
+function enterPress(
+  candidate: ApprovalCandidate,
+): "shortcut" | "alone" | undefined {
   if (
     candidate.toolRef !== "computer_key" &&
     candidate.toolRef !== "computer_type"
   )
-    return false;
+    return undefined;
   const args = (candidate.args ?? {}) as { key?: unknown; submit?: unknown };
   const key =
     candidate.toolRef === "computer_key"
@@ -1005,10 +1037,9 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
       : args.submit === true
         ? "Enter"
         : "";
-  const parts = key.split(/\+(?=.)/).map((part) => part.trim().toLowerCase());
+  const parts = keyParts(key).map((part) => part.trim().toLowerCase() || part);
   const main = parts.at(-1) ?? "";
-  if (main !== "enter" && main !== "numpadenter" && main !== "return")
-    return false;
+  if (!ENTER_KEYS.has(main) && main !== "return") return undefined;
   if (
     parts
       .slice(0, -1)
@@ -1018,9 +1049,38 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
         ),
       )
   )
-    return true;
+    return "shortcut";
   // Shift+Enter starts a new line in a box for writing a message.
-  if (parts.length > 1) return false;
+  return parts.length > 1 ? undefined : "alone";
+}
+
+/**
+ * Escouade (#828) : une touche telle que Playwright la coupe (`Keyboard.press`) : les touches
+ * tenues, puis la touche principale. Il coupe sur « + », sauf un « + » que rien ne précède depuis la
+ * dernière coupe : « Shift++ » est le signe plus tenu avec Maj. `mainKey` (computer/gateway.ts) lit
+ * la touche principale de la même façon.
+ */
+function keyParts(key: string): string[] {
+  const parts: string[] = [];
+  let building = "";
+  for (const char of key) {
+    if (char === "+" && building) {
+      parts.push(building);
+      building = "";
+    } else building += char;
+  }
+  parts.push(building);
+  return parts;
+}
+
+/**
+ * Whether the field a keypress is in is a box for writing a message, a reply or a comment, where
+ * Enter on its own sends.
+ *
+ * Escouade (#828) : à part, pour que la passerelle de l'ordinateur juge Entrée sans ref sur la zone
+ * de message qui a le focus ({@link pressesElement}).
+ */
+function writesAMessage(candidate: ApprovalCandidate): boolean {
   const target = candidate.target as
     | { element?: { name?: unknown } }
     | undefined;
@@ -1202,6 +1262,11 @@ const SPACE_KEYS = new Set(["space", " "]);
  * que la touche cite, ou, pour une touche sans ref, celui que le dernier instantané dit avoir le
  * focus, quand la passerelle de l'ordinateur le juge ainsi (`govern`, computer/gateway.ts). Sans
  * élément, une touche reste jugée par {@link pressesSend}, comme avant.
+ *
+ * Escouade (#828, revue de la PR 831) : sur un lien, Alt+Entrée aussi, Maj tenue ou non. Vérifié dans
+ * Chrome : Entrée active un lien quelle que soit la touche tenue (un `click`, avec `altKey`), et son
+ * gestionnaire JavaScript s'exécute ; seules Ctrl+Entrée et Cmd+Entrée font aussi partir le
+ * raccourci d'envoi de la page, et restent un envoi ({@link followsLink}).
  */
 export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
   if (candidate.toolRef === "computer_click") return true;
@@ -1213,13 +1278,73 @@ export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
   if (typeof key !== "string" || typeof role !== "string") return false;
   if (!PRESSED_LIKE_A_CLICK.has(role)) return false;
   // La touche principale et celles tenues : « Shift+Enter » est Entrée tenue avec Maj, « Shift++ » le
-  // signe plus.
-  const parts = key.split(/\+(?=.)/);
+  // signe plus, « Shift+\n » Entrée tenue avec Maj (#828), coupées comme Playwright les coupe.
+  const parts = keyParts(key);
   const main = (parts.at(-1) ?? "").toLowerCase();
-  const onlyShift = parts
+  const heldForAClick = parts
     .slice(0, -1)
-    .every((held) => held.toLowerCase() === "shift");
-  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && onlyShift);
+    .every(
+      (held) =>
+        held.toLowerCase() === "shift" ||
+        (role === "link" && held.toLowerCase() === "alt"),
+    );
+  return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && heldForAClick);
+}
+
+/**
+ * Escouade (#828, revue de la PR 824) : Ctrl+Entrée ou Cmd+Entrée (une autre touche tenue avec elles
+ * comprise) sur un lien. Vérifié dans Chrome : elles font partir le raccourci d'envoi de la page
+ * **et** activent le lien, comme un clic tenu avec Ctrl ou Cmd : son gestionnaire JavaScript
+ * s'exécute, puis l'ouverture dans un nouvel onglet. Un lien « Supprimer » supprime donc sous la
+ * carte d'un envoi. La touche reste un envoi ({@link pressesSend}), et la catégorie d'un clic sur le
+ * lien devient sa seconde catégorie ({@link secondKind}). Sur un bouton, elles ne le cliquent pas.
+ */
+function followsLink(candidate: ApprovalCandidate): boolean {
+  const role = (
+    candidate.target as { element?: { role?: unknown } } | undefined
+  )?.element?.role;
+  if (candidate.toolRef !== "computer_key" || role !== "link") return false;
+  const key = (candidate.args as { key?: unknown } | null | undefined)?.key;
+  return (
+    typeof key === "string" &&
+    ENTER_KEYS.has((keyParts(key).at(-1) ?? "").toLowerCase()) &&
+    !pressedLikeAClick(candidate)
+  );
+}
+
+/**
+ * Escouade (#828) : la catégorie d'un clic sur le lien qu'une touche active sans s'y juger comme un
+ * clic ({@link followsLink}), ou rien.
+ */
+function followedLinkKind(
+  candidate: ApprovalCandidate,
+): ActionKind | undefined {
+  if (!followsLink(candidate)) return undefined;
+  return safetyRequirement({ ...candidate, toolRef: "computer_click" })?.id;
+}
+
+/**
+ * Escouade (#828) : une touche qui agit sur l'élément où elle est pressée, et que la passerelle de
+ * l'ordinateur juge donc, sans ref, sur l'élément qui a le focus (`govern`, computer/gateway.ts) :
+ *
+ * - elle l'active comme un clic ({@link pressedLikeAClick}, #815 et #826) ;
+ * - elle active le lien en même temps que le raccourci d'envoi de la page ({@link followsLink}) ;
+ * - ou elle envoie d'une zone de message, de réponse ou de commentaire ({@link pressesSend},
+ *   {@link writesAMessage}) : Entrée seule, `\n`, `\r` et `NumpadEnter` compris, qui n'est un envoi
+ *   que par le nom de la zone, et Ctrl+Entrée ou Cmd+Entrée, qui envoient sans lui mais partent de
+ *   cette zone.
+ *
+ * Les autres touches qui activent (Entrée dans un autre champ, Alt+Entrée ou Ctrl+Entrée sur un
+ * bouton) se jugent sans l'élément, comme avant.
+ */
+export function pressesElement(candidate: ApprovalCandidate): boolean {
+  return (
+    pressedLikeAClick(candidate) ||
+    followsLink(candidate) ||
+    (candidate.toolRef === "computer_key" &&
+      pressesSend(candidate) &&
+      writesAMessage(candidate))
+  );
 }
 
 /**

@@ -803,9 +803,12 @@ Appuyer sur **Entrée** ou sur **Espace** quand l'un de ces boutons, liens ou en
 focus revient à cliquer dessus : vous voyez la même carte qu'après un clic (#815). De même pour une
 case à cocher, un interrupteur ou un bouton radio : **Espace** sur l'interrupteur **Rendre public**
 vous demande, comme un clic sur lui, et **Double authentification** vous revient (#826).
-**Ctrl+Entrée** et **Cmd+Entrée**, elles, envoient le message en cours, comme avant. Quand le
+**Ctrl+Entrée** et **Cmd+Entrée**, elles, envoient le message en cours, comme avant. Sur un lien,
+elles l'activent aussi : la carte vous le dit, par exemple un envoi et une suppression pour le lien
+**Supprimer**. **Alt+Entrée** sur un lien revient à cliquer dessus (#828). Quand le
 collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel avait le focus
-la dernière fois qu'il a lu la page, et la carte le nomme ; si le focus a bougé depuis, la touche
+la dernière fois qu'il a lu la page, et la carte le nomme : **Entrée** dans la zone de message qui a
+le focus vous demande comme un envoi (#828). Si le focus a bougé depuis, la touche
 n'est pas faite, et le collègue IA relit la page avant de recommencer. Quand Escouade ne sait pas
 quel élément a le focus, avec un ordinateur d'une version antérieure par exemple, la touche est
 jugée comme avant.
