@@ -399,17 +399,15 @@ jobs:
           }
       # Escouade (#496) : avant de démarrer l'ordinateur, separate-workspaces.sh demande au serveur
       # s'il est à une personne ou à plusieurs (server/scripts/mode-une-personne.ts, sous apiuser). Les
-      # tests le lancent hors de l'image, chemins remplacés ; ici, les vrais. Une personne seule : la
-      # réponse se lit, et l'ordinateur reçoit COMPUTER_SEPARATE_WORKSPACES=off. Illisible, il
-      # recevrait `on`, et le journal le dirait.
+      # tests le lancent hors de l'image, chemins remplacés ; ici, avec les vrais, comme le service
+      # computer le lance (with-contenv, root). Une personne seule : la réponse se lit, et vaut `off`.
+      # Illisible, elle vaudrait `on`, avec une ligne sur la sortie d'erreur, lue ici aussi.
       - name: The computer reads the server's one-person decision
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2016 # `$e` is the container's shell's to expand, not this one's.
-          # Un processus qui sort pendant la lecture ne compte pas : `exit 0`.
-          environ=$(docker exec openbot-ci sh -c 'for e in /proc/[0-9]*/environ; do tr "\0" "\n" 2>/dev/null < "$e"; done; exit 0')
-          if ! grep -qx 'COMPUTER_SEPARATE_WORKSPACES=off' <<<"$environ"; then
-            echo "::error::The computer did not receive COMPUTER_SEPARATE_WORKSPACES=off for a one-person deployment."
+          decision=$(docker exec openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1)
+          if [ "$decision" != "off" ]; then
+            echo "::error::separate-workspaces.sh answered \"$decision\" for a one-person deployment, not off."
             docker logs openbot-ci 2>&1 | tail -50
             exit 1
           fi
