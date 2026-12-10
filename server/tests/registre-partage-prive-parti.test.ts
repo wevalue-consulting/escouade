@@ -45,6 +45,7 @@ import type {
   ShareAudience,
 } from "../src/proactive/private-share";
 import type { WorkQueue } from "../src/work/queue";
+import type { Inscription } from "../src/trace-obligatoire";
 
 const CAPS: HandoffCaps = { maxDepth: 2, maxPerRun: 3 };
 const PERSONNE = "personne-1";
@@ -99,9 +100,11 @@ function registre() {
 function bureau(destinataire: AgentProfile, store: AuditStore): HandoffDesk {
   const cles = new Set<string>();
   const queue = {
-    offer: async (item: { key: string }) => {
+    offer: async (item: { key: string; inscrire?: Inscription }) => {
       if (cles.has(item.key)) return "already";
       cles.add(item.key);
+      // Comme la vraie file : la trace d'un travail qui y entre (#549).
+      await item.inscrire?.({} as never, undefined);
       return "queued";
     },
   } as unknown as WorkQueue;

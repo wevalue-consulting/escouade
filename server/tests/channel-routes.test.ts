@@ -80,7 +80,9 @@ function fakeStore(
     },
     list: unexpected,
     colleagues: unexpected,
-    async setColleaguePinned(receivedActor, agentId, pinned) {
+    // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du changement.
+    async setColleaguePinned(receivedActor, agentId, pinned, inscrire) {
+      await inscrire?.({} as never, undefined);
       calls.push(["setColleaguePinned", receivedActor, agentId, pinned]);
     },
     recordActivity: unexpected,
@@ -102,7 +104,8 @@ function fakeStore(
     async markRead(receivedActor, id) {
       calls.push(["markRead", receivedActor, id]);
     },
-    async softDelete(receivedActor, id) {
+    async softDelete(receivedActor, id, _discardFailedStart, inscrire) {
+      await inscrire?.({} as never, undefined);
       calls.push(["softDelete", receivedActor, id]);
       return true;
     },
@@ -1239,17 +1242,30 @@ describe("channel delete audit", () => {
   });
 
   /*
-   * The channel is already hidden and the caller has already been told so by the time this runs. A
-   * trail that is briefly unavailable is not a reason to report a failure that did not happen.
+   * Escouade (#549, décision du 10 décembre 2026) : supprimer une conversation est un changement.
+   * Sa trace s'écrit dans la même transaction ; un registre en panne la refuse, et la conversation
+   * reste (503 `audit.write_failed`).
    */
-  test("still answers when the audit write throws", async () => {
-    const response = await appWithAudit(fakeStore(), {
-      insert: async () => {
-        throw new Error("audit table is unreachable");
-      },
-    }).request("http://openbot.test/channel-1", { method: "DELETE" });
+  test("a trail that is down refuses the delete: 503 audit.write_failed", async () => {
+    const store = fakeStore();
+    const realError = console.error;
+    console.error = () => undefined;
+    let response: Response;
+    try {
+      response = await appWithAudit(store, {
+        insert: async () => {
+          throw new Error("audit table is unreachable");
+        },
+      }).request("http://openbot.test/channel-1", { method: "DELETE" });
+    } finally {
+      console.error = realError;
+    }
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "audit.write_failed",
+    );
+    expect(store.calls).toEqual([]);
   });
 
   test("deletes without a trail when the deployment keeps none", async () => {

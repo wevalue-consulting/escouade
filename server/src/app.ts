@@ -118,7 +118,7 @@ import {
   CredentialRefusedError,
 } from "./credentials";
 import type { Database } from "./db/client";
-import { withoutStatement } from "./db/query-failure";
+import { reasonWithoutStatement, withoutStatement } from "./db/query-failure";
 import {
   createDeliveryRoutes,
   createDeliveryWebhookRoutes,
@@ -1251,7 +1251,7 @@ export function createApp(
         console.error(
           JSON.stringify({
             type: "registre-protection-illisible",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
         return context.json(personError("audit.protection_unreadable"), 503);
@@ -1806,7 +1806,7 @@ export function createApp(
             console.error(
               JSON.stringify({
                 type: "routine-dispatch-audit-write-failed",
-                error: String(error),
+                error: reasonWithoutStatement(error),
               }),
             );
           }

@@ -87,6 +87,12 @@ export function updateAgentMutationOptions(queryClient: QueryClient) {
         invalidateAgents(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
       ]),
+    /*
+     * Escouade (#549) : un refus n'est pas toujours « rien n'a changé ». Rendre privé un collègue IA
+     * public se fait même quand le registre est en panne, et seul le reste est alors refusé. L'écran
+     * relit le collègue IA pour montrer ce qui est fait.
+     */
+    onError: () => invalidateAgents(queryClient),
   });
 }
 

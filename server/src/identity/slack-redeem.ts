@@ -1,5 +1,5 @@
-import { type AuditStore, recordAuditEvent } from "../audit";
-import { logLinkAuditFailure } from "./audit-failure";
+import type { AuditStore } from "../audit";
+import { inscription } from "../trace-obligatoire";
 import { slackRealm } from "./providers";
 import type { IdentityStore } from "./store";
 import {
@@ -11,8 +11,9 @@ import {
 /**
  * Redeems a link code a person sent from Slack, or (`discard`) cancels one they exposed in a shared
  * conversation, reporting whether a live Slack code was cancelled. Failures a person can cause (a bad or used code, or a
- * blank or rejected team id, all reported as "invalid") become a result; any other error propagates. The audit event is written after the link commits; a failed write is
- * logged and the person is still told they are linked. It names the link and provider, never the realm or Slack subject.
+ * blank or rejected team id, all reported as "invalid") become a result; any other error propagates. Escouade (#549) : the audit event is written
+ * in the link's own transaction, so a trail that refuses it undoes the link, leaves the code unspent, and propagates as
+ * `TraceRefuseeError`. It names the link and provider, never the realm or Slack subject.
  */
 export function slackCodeRedeemer(
   store: Pick<IdentityStore, "redeemChallenge" | "discardChallenge">,
@@ -27,18 +28,26 @@ export function slackCodeRedeemer(
   return {
     discard: (code) => store.discardChallenge(code, "slack"),
     async redeem(code, sender) {
-      let link: Awaited<ReturnType<typeof store.redeemChallenge>>;
       try {
         const realm = slackRealm({
           connectionId: "opentag",
           installationId: "opentag",
           workspaceId: sender.teamId,
         });
-        link = await store.redeemChallenge(code, {
-          provider: "slack",
-          realm,
-          subject: sender.userId,
-        });
+        // Escouade (#549) : la trace du lien s'écrit dans sa transaction ; un refus du registre le
+        // défait et laisse le code inutilisé.
+        await store.redeemChallenge(
+          code,
+          { provider: "slack", realm, subject: sender.userId },
+          undefined,
+          inscription<{ id: string; userId: string }>(auditStore, (linked) => ({
+            eventType: "identity.linked",
+            targetType: "identity_link",
+            targetId: linked.id,
+            actorUserId: linked.userId,
+            payload: { actor: linked.userId, provider: "slack" },
+          })),
+        );
       } catch (error) {
         if (
           error instanceof IdentityLinkError ||
@@ -47,15 +56,6 @@ export function slackCodeRedeemer(
           return "invalid";
         if (error instanceof IdentityConflictError) return "conflict";
         throw error;
-      }
-      if (auditStore) {
-        await recordAuditEvent(auditStore, {
-          eventType: "identity.linked",
-          targetType: "identity_link",
-          targetId: link.id,
-          actorUserId: link.userId,
-          payload: { actor: link.userId, provider: "slack" },
-        }).catch((error) => logLinkAuditFailure("slack", error));
       }
       return "linked";
     },

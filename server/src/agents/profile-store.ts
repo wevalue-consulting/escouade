@@ -22,6 +22,7 @@ import {
   teamBotAccess,
   hasTeamBotPublication,
 } from "../team-bots/access";
+import type { Inscription } from "../trace-obligatoire";
 import {
   authFromConfiguration,
   retireReplacedKey,
@@ -81,15 +82,36 @@ export type AgentProfileStore = {
        */
       systemPrompt?: string;
     },
+    /**
+     * Escouade (#549) : la trace de la création, écrite dans sa transaction. Les autres changements
+     * ci-dessous la prennent aussi ; un refus du registre les défait (`trace-obligatoire.ts`).
+     */
+    inscrire?: Inscription<AgentProfile>,
   ): Promise<AgentProfile>;
   update(
     actor: AgentActor,
     id: string,
     input: CreateAgentInput,
+    inscrire?: Inscription<AgentProfile>,
   ): Promise<AgentProfile>;
-  duplicate(actor: AgentActor, id: string): Promise<AgentProfile>;
-  setHidden(actor: AgentActor, id: string, hidden: boolean): Promise<void>;
-  setPinned(actor: AgentActor, id: string, pinned: boolean): Promise<void>;
+  duplicate(
+    actor: AgentActor,
+    id: string,
+    inscrire?: Inscription<AgentProfile>,
+  ): Promise<AgentProfile>;
+  setHidden(
+    actor: AgentActor,
+    id: string,
+    hidden: boolean,
+    inscrire?: Inscription,
+  ): Promise<void>;
+  setPinned(
+    actor: AgentActor,
+    id: string,
+    pinned: boolean,
+    inscrire?: Inscription,
+  ): Promise<void>;
+  /** Un geste d'arrêt : sa trace reste écrite après lui, au mieux (#549). */
   softDelete(actor: AgentActor, id: string): Promise<void>;
   /**
    * Issue this agent a credential for calling tools back, and return it once.
@@ -98,7 +120,11 @@ export type AgentProfileStore = {
    * a readable form. Calling it again replaces the old one, which is how rotation works and how a
    * leaked token is retired.
    */
-  issueCallbackToken(actor: AgentActor, id: string): Promise<string>;
+  issueCallbackToken(
+    actor: AgentActor,
+    id: string,
+    inscrire?: Inscription,
+  ): Promise<string>;
   /** Take the credential away. The agent may talk, and may no longer call anything back. */
   revokeCallbackToken(actor: AgentActor, id: string): Promise<void>;
   /**
@@ -644,7 +670,7 @@ export function createAgentProfileStore(
       return findAccessibleProfile(executor, actor, id);
     },
 
-    async create(actor, input) {
+    async create(actor, input, inscrire) {
       if (input.isolated === true) await requireMayIsolate(actor);
       return database.transaction(async (transaction) => {
         const id = newAgentId();
@@ -719,11 +745,12 @@ export function createAgentProfileStore(
 
         const profile = await findAccessibleProfile(transaction, actor, id);
         if (!profile) throw new AgentNotFoundError(id);
+        await inscrire?.(transaction, profile);
         return profile;
       });
     },
 
-    async update(actor, id, input) {
+    async update(actor, id, input, inscrire) {
       if (input.isolated === true)
         await requireOwnerMayIsolate(database, actor, id);
       return database.transaction(
@@ -891,13 +918,14 @@ export function createAgentProfileStore(
 
           const updated = await findAccessibleProfile(transaction, actor, id);
           if (!updated) throw new AgentNotFoundError(id);
+          await inscrire?.(transaction, updated);
           return updated;
         },
         { isolationLevel: "read committed" },
       );
     },
 
-    async duplicate(actor, id) {
+    async duplicate(actor, id, inscrire) {
       /*
        * A copy is the duplicator's Bot, so it keeps a computer of its own only if they may give it
        * one. Asked up front for the reason `requireMayIsolate` gives, and answered for every
@@ -958,11 +986,12 @@ export function createAgentProfileStore(
           duplicateId,
         );
         if (!duplicate) throw new AgentNotFoundError(duplicateId);
+        await inscrire?.(transaction, duplicate);
         return duplicate;
       });
     },
 
-    setHidden(actor, id, hidden) {
+    setHidden(actor, id, hidden, inscrire) {
       return database.transaction(async (transaction) => {
         const profile = await findAccessibleProfile(transaction, actor, id);
         if (!profile) throw new AgentNotFoundError(id);
@@ -992,6 +1021,7 @@ export function createAgentProfileStore(
             target: [agentPreferences.userId, agentPreferences.agentId],
             set: { hiddenAt: hidden ? new Date() : null },
           });
+        await inscrire?.(transaction, undefined);
       });
     },
 
@@ -1001,7 +1031,7 @@ export function createAgentProfileStore(
      * two tabs, pinning at once meet on the (user, agent) primary key, so the second write updates
      * the row the first one made instead of failing.
      */
-    setPinned(actor, id, pinned) {
+    setPinned(actor, id, pinned, inscrire) {
       return database.transaction(async (transaction) => {
         const profile = await findAccessibleProfile(transaction, actor, id);
         if (!profile) throw new AgentNotFoundError(id);
@@ -1017,6 +1047,7 @@ export function createAgentProfileStore(
             target: [agentPreferences.userId, agentPreferences.agentId],
             set: { pinnedAt: pinned ? new Date() : null },
           });
+        await inscrire?.(transaction, undefined);
       });
     },
 
@@ -1070,7 +1101,7 @@ export function createAgentProfileStore(
       );
     },
 
-    issueCallbackToken(actor, id) {
+    issueCallbackToken(actor, id, inscrire) {
       return database.transaction(
         async (transaction) => {
           await lockProfileMutationRows(transaction, id);
@@ -1094,6 +1125,7 @@ export function createAgentProfileStore(
               updatedAt: issuedAt,
             })
             .where(eq(agentProfiles.agentId, id));
+          await inscrire?.(transaction, undefined);
 
           // The only time it is readable. Nothing here writes it to a log.
           return token;

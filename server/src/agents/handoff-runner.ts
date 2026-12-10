@@ -23,6 +23,7 @@ import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
 import { ThreadBusyError } from "./handoff-delivery";
 import { BOT_PAUSED_REASON, isBotPaused } from "./lifecycle";
+import { reasonWithoutStatement } from "../db/query-failure";
 
 /** What a hop carries, as `handoff.ts` wrote it. */
 export type HandoffWork = {
@@ -535,9 +536,10 @@ export function createHandoffRunner(options: {
               await relay(work, item.key, answer).catch((failure) => {
                 // The turn happened and is on record; a relay that cannot be queued must not undo
                 // that by failing the hop into a retry and a second turn.
+                // Escouade (#549) : la raison, sans la requête ni la réponse qu'elle portait.
                 console.warn(
                   "Could not queue the relay for a delivered hop.",
-                  failure,
+                  reasonWithoutStatement(failure),
                 );
               });
             }
@@ -621,7 +623,7 @@ export function createHandoffRunner(options: {
                 // claimed would be worse than a hop nobody was told about.
                 console.warn(
                   "Could not queue the notice for a hop that failed for good.",
-                  failure,
+                  reasonWithoutStatement(failure),
                 );
               });
             }

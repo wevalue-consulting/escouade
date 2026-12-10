@@ -840,7 +840,6 @@
     "server/tests/host-folder-names.test.ts": 3,
     "server/tests/human-input-end-to-end.test.ts": 59,
     "server/tests/identity-app-wiring.test.ts": 26,
-    "server/tests/identity-audit-failure.test.ts": 0,
     "server/tests/identity-challenges.integration.test.ts": 340,
     "server/tests/identity-github-callback.integration.test.ts": 58,
     "server/tests/identity-github-callback.test.ts": 22,

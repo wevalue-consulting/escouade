@@ -204,7 +204,19 @@ function workingCallbackFor(environment: Record<string, string | undefined>) {
         })
       : Response.json({ id: 4242, login: "octo" }),
   );
-  const linkVerified = mock(async () => ({ id: "link-1" }));
+  // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du lien.
+  const linkVerified = mock(
+    async (
+      _value: unknown,
+      _userId: string,
+      _proof: unknown,
+      inscrire?: (transaction: never, link: { id: string }) => Promise<void>,
+    ) => {
+      const link = { id: "link-1" };
+      await inscrire?.({} as never, link);
+      return link;
+    },
+  );
   const audited: unknown[] = [];
   const encryptionKey = loadConfig(
     testEnvironment(environment),

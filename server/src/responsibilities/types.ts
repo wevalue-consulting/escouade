@@ -1,5 +1,6 @@
 import type { HeadlessWaiting } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
+import type { Inscription } from "../trace-obligatoire";
 
 export const responsibilitySources = [
   "manual",
@@ -276,7 +277,14 @@ export type ResponsibilityStore = {
   /** Why this goal runs again and again, or null when its runs may complete it. */
   repeats(ownerUserId: string, id: string): Promise<GoalRepeats | null>;
   listRuns(ownerUserId: string, id: string): Promise<ResponsibilityRun[]>;
-  ingestEvent(input: unknown): Promise<ResponsibilityEventResult>;
+  /**
+   * Escouade (#549) : `inscrire` écrit la trace d'un évènement nouveau (pas d'une répétition) dans
+   * la transaction qui le range et ouvre ses passages ; un refus du registre les défait.
+   */
+  ingestEvent(
+    input: unknown,
+    inscrire?: Inscription<ResponsibilityEventResult>,
+  ): Promise<ResponsibilityEventResult>;
   beginRun(
     runId: string,
     options?: { recovered: boolean },

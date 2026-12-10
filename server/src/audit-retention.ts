@@ -31,6 +31,7 @@ import {
   FRAME_RETENTION_MS,
   type PageFrameStore,
 } from "./computer/page-frames";
+import { reasonWithoutStatement } from "./db/query-failure";
 import type { ProactiveStore } from "./proactive/store";
 
 /**
@@ -223,7 +224,7 @@ export function startRetentionSweeps(
           JSON.stringify({
             type: "audit-retention-failed",
             note: "Old audit rows were not removed. The trail is intact; it is only larger than the policy asks for.",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
       });

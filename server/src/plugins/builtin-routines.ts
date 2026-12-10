@@ -25,6 +25,7 @@ import {
   type RoutineStore,
   type RoutineSummary,
 } from "../routines/store";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import { messageDuReseau } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
@@ -710,6 +711,11 @@ export async function callTool(
      * choose between. Rewording it here would turn an actionable refusal into a vague one.
      */
     if (error instanceof RoutineRefusedError) return failure(error.message);
+    // Escouade (#549) : le registre a refusé la trace, et la routine n'a pas été changée.
+    if (error instanceof TraceRefuseeError) {
+      journaliserLeRefus(error);
+      return failure(error.message);
+    }
     // A routine that is not yours is a routine that does not exist, which is the store's rule; this
     // is the same fact said to somebody who is holding an id.
     if (error instanceof RoutineNotFoundError) {

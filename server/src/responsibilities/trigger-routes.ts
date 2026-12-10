@@ -14,7 +14,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
+import {
+  type Inscription,
+  inscription,
+  refusSansTrace,
+} from "../trace-obligatoire";
 import {
   linearTimestampFresh,
   verifyBearer,
@@ -36,7 +41,10 @@ export const TRIGGER_BODY_LIMIT = 256 * 1024;
 
 export type TriggerIngressDeps = {
   directory: TriggerDirectory;
-  ingest: (event: ResponsibilityEvent) => Promise<ResponsibilityEventResult>;
+  ingest: (
+    event: ResponsibilityEvent,
+    inscrire?: Inscription<ResponsibilityEventResult>,
+  ) => Promise<ResponsibilityEventResult>;
   auditStore?: AuditStore;
   now?: () => number;
 };
@@ -71,17 +79,24 @@ export async function deliverToTrigger(
     };
   if (!filterPasses)
     return { status: "ignored", reason: "The trigger's filter did not match." };
-  const result = await deps.ingest({
-    ownerUserId: trigger.ownerUserId,
-    responsibilityId: trigger.responsibilityId,
-    triggerId: trigger.id,
-    source: trigger.kind,
-    externalId: `${trigger.id}:${delivery.deliveryId}`.slice(0, 256),
-    type: delivery.type.slice(0, 128) || "received",
-    payload: fitPayload(delivery.payload),
-  });
-  if (deps.auditStore && !result.duplicate)
-    await recordAuditEvent(deps.auditStore, {
+  /*
+   * Escouade (#549) : un évènement venu de l'extérieur qui lance le travail d'un collègue IA. Ni un
+   * changement fait par une personne ni un geste d'arrêt : le choix le plus prudent est de le traiter
+   * comme un changement. Sa trace s'écrit dans la transaction qui range l'évènement et ouvre ses
+   * passages ; un refus du registre les défait, rien ne part, et l'expéditeur reçoit une erreur
+   * (503 pour un webhook) et peut renvoyer : l'évènement est reconnu à son identifiant, sans doublon.
+   */
+  const result = await deps.ingest(
+    {
+      ownerUserId: trigger.ownerUserId,
+      responsibilityId: trigger.responsibilityId,
+      triggerId: trigger.id,
+      source: trigger.kind,
+      externalId: `${trigger.id}:${delivery.deliveryId}`.slice(0, 256),
+      type: delivery.type.slice(0, 128) || "received",
+      payload: fitPayload(delivery.payload),
+    },
+    inscription<ResponsibilityEventResult>(deps.auditStore, (ingested) => ({
       eventType: "responsibility.triggered",
       targetType: "responsibility",
       targetId: trigger.responsibilityId,
@@ -92,18 +107,11 @@ export async function deliverToTrigger(
         triggerId: trigger.id,
         eventType: delivery.type,
         deliveryId: delivery.deliveryId.slice(0, 256),
-        eventId: result.eventId,
-        runIds: result.runIds,
+        eventId: ingested.eventId,
+        runIds: ingested.runIds,
       },
-    }).catch((error) =>
-      console.error(
-        JSON.stringify({
-          type: "responsibility-trigger-audit-failed",
-          triggerId: trigger.id,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      ),
-    );
+    })),
+  );
   return { status: "queued", ...result };
 }
 
@@ -192,13 +200,21 @@ export function createTriggerIngressRoutes(deps: TriggerIngressDeps) {
     ) => {
       const filter =
         trigger.config.kind === "slack" ? null : trigger.config.filter;
-      const outcome = await deliverToTrigger(
-        deps,
-        trigger,
-        delivery,
-        extraPass &&
-          (!filter || matchesFilter(filter, delivery.type, delivery.payload)),
-      );
+      let outcome: DeliveryOutcome;
+      try {
+        outcome = await deliverToTrigger(
+          deps,
+          trigger,
+          delivery,
+          extraPass &&
+            (!filter || matchesFilter(filter, delivery.type, delivery.payload)),
+        );
+      } catch (error) {
+        // Escouade (#549) : le registre a refusé la trace, rien n'est parti (503, à renvoyer).
+        const sansTrace = refusSansTrace(context, error);
+        if (sansTrace) return sansTrace;
+        throw error;
+      }
       if (outcome.status === "inactive" && trigger.kind === "webhook")
         return context.json(
           { error: outcome.reason, accepted: false, queued: false },

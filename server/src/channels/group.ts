@@ -55,6 +55,11 @@ import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import { leadingSkillCommand } from "../plugins/picked-skill";
 import type { CheckPrivateShare } from "../proactive/private-share";
+import {
+  inscription,
+  journaliserLeRefus,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
 
 import {
@@ -145,6 +150,15 @@ function memberLine(gate: {
   if (gate.refusal === undefined) return GROUP_REPLY_DECLINED;
   if (gate.refusal === "not_shown_whole") return gate.message;
   return GROUP_REPLY_NOT_ALLOWED;
+}
+
+/**
+ * Escouade (#549) : ce que lisent les membres d'un groupe, et le collègue IA qui a parlé, quand le
+ * registre n'a pas pu inscrire le relais de sa réponse vers un autre collègue IA : le relais n'est
+ * pas parti. En français pour les membres, comme les autres lignes du groupe.
+ */
+export function groupRelayNotSent(peer: string): string {
+  return `${peer} n'a pas reçu ce message : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant.`;
 }
 
 export type GroupMessage = typeof groupMessages.$inferSelect;
@@ -977,47 +991,77 @@ export function createGroupConversations(deps: {
         depth: depth + 1,
         fromAgentId: speaker.id,
       };
-      await deps.queue.offer({
-        kind: GROUP_TURN_KIND,
-        key: next.messageId,
-        payload: { ...next },
-      });
-      await recordAuditEvent(deps.auditStore, {
-        eventType: "agent.handoff_offered",
-        targetType: "agent",
-        targetId: peer.id,
-        actorUserId: turn.ownerUserId,
-        initiator,
-        payload: {
-          bot: speaker.id,
-          from: speaker.id,
-          to: peer.id,
-          run: runId,
-          depth: depth + 1,
-          /*
-           * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
-           * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
-           * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
-           * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
-           * (`agents/handoff.ts`).
-           *
-           * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
-           * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
-           * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
-           *
-           * Escouade (#631) : sur une instance à services, la longueur seule, même seul dans le
-           * groupe avec son propre collègue IA (`texteDuRelaisAuRegistre`).
-           */
-          ...(texteDuRelaisAuRegistre(
-            peer,
-            turn.ownerUserId,
-            deps.servicesEnabled === true,
-          ) && (await aloneInGroup())
-            ? { task: reply.slice(0, 500), ownerOnly: true }
-            : { characters: reply.length }),
-          group: turn.channelId,
-        },
-      });
+      /*
+       * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
+       * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
+       * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
+       * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
+       * (`agents/handoff.ts`).
+       *
+       * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
+       * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
+       * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
+       *
+       * Escouade (#631) : sur une instance à services, la longueur seule, même seul dans le
+       * groupe avec son propre collègue IA (`texteDuRelaisAuRegistre`).
+       */
+      const relayed =
+        texteDuRelaisAuRegistre(
+          peer,
+          turn.ownerUserId,
+          deps.servicesEnabled === true,
+        ) && (await aloneInGroup())
+          ? { task: reply.slice(0, 500), ownerOnly: true }
+          : { characters: reply.length };
+      /*
+       * Escouade (#549, question 6 tranchée par Yacine le 10 décembre 2026) : le relais et sa ligne
+       * `agent.handoff_offered` s'écrivent dans la même transaction. Si le registre refuse la ligne,
+       * ce relais n'est pas mis en file, le refus part au journal, et les autres relais de la réponse
+       * suivent leur cours. Une ligne de la conversation le dit : les membres la lisent, et le
+       * collègue IA qui a parlé la relit à son tour suivant, comme un résultat d'outil.
+       */
+      try {
+        await deps.queue.offer({
+          kind: GROUP_TURN_KIND,
+          key: next.messageId,
+          payload: { ...next },
+          inscrire: inscription(deps.auditStore, () => ({
+            eventType: "agent.handoff_offered",
+            targetType: "agent",
+            targetId: peer.id,
+            actorUserId: turn.ownerUserId,
+            initiator,
+            payload: {
+              bot: speaker.id,
+              from: speaker.id,
+              to: peer.id,
+              run: runId,
+              depth: depth + 1,
+              ...relayed,
+              group: turn.channelId,
+            },
+          })),
+        });
+      } catch (error) {
+        if (!(error instanceof TraceRefuseeError)) throw error;
+        journaliserLeRefus(error);
+        const threadId = await deps.store
+          .thread(turn.ownerUserId, turn.channelId, speaker.id)
+          .catch(() => null);
+        if (threadId)
+          await deps.store
+            .append({
+              id: `${next.messageId}:non-transmis`,
+              ownerUserId: turn.ownerUserId,
+              channelId: turn.channelId,
+              agentId: speaker.id,
+              threadId,
+              text: groupRelayNotSent(peer.name),
+              status: "failed",
+              details: { relayNotSent: { to: peer.id } },
+            })
+            .catch(() => false);
+      }
     }
   }
 

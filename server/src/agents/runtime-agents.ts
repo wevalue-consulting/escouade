@@ -23,6 +23,7 @@ import {
 } from "./external-endpoint";
 import { isManagedEndpoint } from "./managed-endpoint";
 import type { AgentActor } from "./profile-types";
+import { reasonWithoutStatement } from "../db/query-failure";
 
 /** Ce que le chargeur sait d'un lancement refusé : qui l'a lancé, quel collègue IA, vers où. */
 export type ExternalRunRefusal = {
@@ -58,7 +59,11 @@ export function recordExternalRunRefusal(
         endpoint,
       },
     }).catch((error) => {
-      console.error("Could not record a refused external Bot run.", error);
+      // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse, la personne).
+      console.error(
+        "Could not record a refused external Bot run.",
+        reasonWithoutStatement(error),
+      );
     });
   };
 }

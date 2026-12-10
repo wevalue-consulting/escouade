@@ -6,6 +6,7 @@ import {
   DEPLOYMENT_INITIATOR,
   recordAuditEvent,
 } from "../audit";
+import { reasonWithoutStatement } from "../db/query-failure";
 
 /**
  * Escouade (#603) : le travail qu'un tour sans navigateur arrêté faisait, tel que le registre le
@@ -76,7 +77,8 @@ export async function inscrireLArret(
       JSON.stringify({
         type: "turn-stopped-audit-error",
         work,
-        error: failure instanceof Error ? failure.message : String(failure),
+        // Escouade (#549) : la raison, sans la requête ni ses valeurs.
+        error: reasonWithoutStatement(failure),
         timestamp: new Date().toISOString(),
       }),
     );

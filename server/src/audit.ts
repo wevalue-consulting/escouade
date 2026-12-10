@@ -32,6 +32,7 @@ import {
 import { withoutPrivateShareText } from "./audit-partage-prive";
 import { sansSecretEnClair } from "./audit-secrets-masques";
 import type { Database } from "./db/client";
+import { reasonWithoutStatement } from "./db/query-failure";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
 
@@ -1100,8 +1101,20 @@ export type AuditEventInput = {
   payload: Record<string, unknown>;
 };
 
+/** Escouade (#549) : la transaction d'un changement, où sa trace s'écrit avec lui. */
+export type AuditTransaction = Parameters<
+  Parameters<Database["transaction"]>[0]
+>[0];
+
 export type AuditStore = {
   insert: (event: AuditEventInput) => Promise<void>;
+  /**
+   * Escouade (#549) : le même registre, sur la transaction d'un changement. Une ligne écrite ici
+   * n'existe que si le changement est validé, et un refus du registre défait le changement
+   * (`server/src/trace-obligatoire.ts`). Toujours là sur le registre de la base
+   * ({@link createAuditStore}) ; absent d'un registre de test.
+   */
+  dans?: (transaction: AuditTransaction) => AuditStore;
 };
 
 export type AuditEvent = {
@@ -1312,7 +1325,7 @@ export function notifyAuditTaps(row: AuditTapEvent) {
         JSON.stringify({
           type: "audit-tap-failed",
           eventType: row.eventType,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -1336,6 +1349,7 @@ export function createAuditStore(database: Database): AuditStore {
         .returning({ id: auditEvents.id, createdAt: auditEvents.createdAt });
       notifyAuditTaps({ ...row, ...persisted });
     },
+    dans: (transaction) => createAuditStore(transaction as unknown as Database),
   };
 }
 
@@ -1804,7 +1818,7 @@ export function auditExportStream(
             note: "Un export du registre s'est interrompu, et sa fin n'a pas pu être inscrite au registre. Sa ligne audit.export_started y est.",
             rows,
             bytes,
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
       });
@@ -1853,7 +1867,7 @@ export function auditExportStream(
               type: "audit-export-non-inscrit",
               note: "Un export du registre est allé au bout, mais sa fin n'a pas pu être inscrite au registre : le fichier est rendu en échec. Sa ligne audit.export_started y est.",
               ...summary,
-              error: String(error),
+              error: reasonWithoutStatement(error),
             }),
           );
           controller.error(error);

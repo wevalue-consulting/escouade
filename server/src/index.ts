@@ -343,7 +343,10 @@ import { responsibilityTools } from "./responsibilities/tools";
 import { createTriggerIngressRoutes } from "./responsibilities/trigger-routes";
 import { useTriggerTools } from "./responsibilities/trigger-tools";
 import { createTriggerStore } from "./responsibilities/triggers";
-import type { Responsibility } from "./responsibilities/types";
+import type {
+  Responsibility,
+  ResponsibilityEventResult,
+} from "./responsibilities/types";
 import { createServerResponsibilityEngine } from "./responsibilities/wiring";
 import { createRoutineRunner } from "./routines/runner";
 import { createRoutineStore } from "./routines/store";
@@ -375,6 +378,7 @@ import {
   loadTenantPackage,
   synchronizeTenantPackage,
 } from "./tenant-package";
+import type { Inscription } from "./trace-obligatoire";
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
 import {
@@ -387,6 +391,7 @@ import { createVoiceSummarizer } from "./voice/summary";
 import { readAuditEvent, readWhatIfVocabulary } from "./what-if";
 import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
+import { reasonWithoutStatement } from "./db/query-failure";
 
 const config = loadServerConfig();
 const servicesEnabled = Boolean(config.services?.length);
@@ -1046,7 +1051,7 @@ void lireProtectionDuRegistre(database)
       JSON.stringify({
         type: "registre-protection-illisible",
         note: "La protection du registre d'audit n'a pas pu être lue au démarrage. Voir docs/guide/rssi.md, « Protéger le registre ».",
-        error: String(error),
+        error: reasonWithoutStatement(error),
       }),
     );
   });
@@ -1529,7 +1534,8 @@ const responsibilityTriggerStore = createTriggerStore(
 );
 const triggerIngressDeps = {
   directory: responsibilityTriggerStore.directory,
-  ingest: (event: unknown) => responsibilityEngine.ingest(event),
+  ingest: (event: unknown, inscrire?: Inscription<ResponsibilityEventResult>) =>
+    responsibilityEngine.ingest(event, inscrire),
   auditStore: bootAuditStore,
 };
 const inboundEmail = inboundEmailConfigFromEnv(process.env);
@@ -2299,7 +2305,11 @@ const agentFetch = createAgentFetch({
       // A trail that cannot be written must not take a refusal down with it: the request is
       // already refused by the time this runs, and the alternative to a logged failure here is
       // an unhandled rejection.
-      console.error("Could not record a refused agent dial.", error);
+      // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse refusée).
+      console.error(
+        "Could not record a refused agent dial.",
+        reasonWithoutStatement(error),
+      );
     });
   },
 });

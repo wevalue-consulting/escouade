@@ -17,6 +17,7 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { botLifecycle, updateRoutingPreferences } from "../db/schema/lifecycle";
+import type { Inscription } from "../trace-obligatoire";
 
 /** The sentence every skipped dispatch records, so the trail and the run rows say the same thing. */
 export const BOT_PAUSED_REASON = "The Bot is paused, so it did not run.";
@@ -238,8 +239,9 @@ export function createBotLifecycleStore(database: Database) {
     ownerUserId: string,
     agentId: string,
     values: { pausedAt?: Date | null; notify?: BotNotify },
+    executor: Pick<Database, "insert"> = database,
   ) =>
-    database
+    executor
       .insert(botLifecycle)
       .values({ ownerUserId, agentId, ...values })
       .onConflictDoUpdate({
@@ -310,16 +312,32 @@ export function createBotLifecycleStore(database: Database) {
       return stopRunningTurns(keyOf(ownerUserId, agentId));
     },
 
-    async resume(ownerUserId: string, agentId: string): Promise<void> {
-      await upsert(ownerUserId, agentId, { pausedAt: null });
+    /**
+     * Escouade (#549) : reprendre est un changement, et sa trace (`bot.resumed`) s'écrit dans la
+     * même transaction ; un refus du registre le défait. La pause, elle, est un geste d'arrêt : elle
+     * ne prend pas de trace ici et se fait même quand le registre est en panne.
+     */
+    async resume(
+      ownerUserId: string,
+      agentId: string,
+      inscrire?: Inscription,
+    ): Promise<void> {
+      await database.transaction(async (transaction) => {
+        await upsert(ownerUserId, agentId, { pausedAt: null }, transaction);
+        await inscrire?.(transaction, undefined);
+      });
     },
 
     async setNotify(
       ownerUserId: string,
       agentId: string,
       notify: BotNotify,
+      inscrire?: Inscription,
     ): Promise<void> {
-      await upsert(ownerUserId, agentId, { notify });
+      await database.transaction(async (transaction) => {
+        await upsert(ownerUserId, agentId, { notify }, transaction);
+        await inscrire?.(transaction, undefined);
+      });
     },
 
     /** Where each kind of update goes. A kind with no row goes everywhere the person is reachable. */

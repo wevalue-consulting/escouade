@@ -37,6 +37,7 @@ import {
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
 import { REFUSAL_MARKER } from "../plugins/tools";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import type {
   CheckPrivateShare,
   PrivateShareInput,
@@ -364,8 +365,18 @@ export function handoffTool(options: {
          * demandé et l'accord, jamais la tâche ni ce que le bureau a levé (une requête peut porter
          * le contenu) ; un avis au propriétaire ; et une réponse au collègue IA. Hors d'un accord
          * pris, l'erreur remonte comme avant.
+         *
+         * Escouade (#549, question 6) : un relais que le registre n'a pas pu inscrire n'est pas parti.
+         * Le refus part au journal, et le collègue IA l'apprend par le résultat de l'outil, comme pour
+         * une relance (`bot.follow_up_scheduled`).
          */
-        if (!claimed || !privateShare) throw error;
+        const sansTrace = error instanceof TraceRefuseeError;
+        if (sansTrace) journaliserLeRefus(error);
+        if (!claimed || !privateShare) {
+          if (sansTrace)
+            return "That handoff was not sent: the audit trail couldn't record it, so nothing was handed over. Tell the person, and try again in a moment.";
+          throw error;
+        }
         // Escouade (#524, point 3) : « averti » seulement si l'avis est parti.
         return handoffLostAfterAccord(await lostClaim(privateShare, claimed));
       }
