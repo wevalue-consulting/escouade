@@ -78,6 +78,14 @@ function fakeStore(
     async markCurrentSubject() {
       return true;
     },
+    // Escouade (#781) : le pointeur remplacé par une création, et rendu quand elle est défaite.
+    async subjectPointer() {
+      return null;
+    },
+    async restoreCurrentSubject(receivedActor, channelId, previous) {
+      calls.push(["restoreCurrentSubject", receivedActor, channelId, previous]);
+      return true;
+    },
     list: unexpected,
     colleagues: unexpected,
     // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du changement.
@@ -504,6 +512,136 @@ describe("le sujet en cours", () => {
             agentId: null,
             at: new Date().toISOString(),
           }),
+        )
+      ).status,
+    ).toBe(204);
+  });
+
+  /*
+   * Escouade (#781) : un sujet créé pour y écrire rend le pointeur qu'il remplace, que l'application
+   * rapporte si elle le défait avant son premier envoi. Ce que la base en fait (repris seulement s'il
+   * désigne encore un sujet de la personne, et si le pointeur désigne encore le sujet défait) est
+   * prouvé dans `sujet-en-cours.integration.test.ts`.
+   */
+  test("créer un sujet pour y écrire rend le pointeur qu'il remplace ; un groupe, ou une conversation sans `writing`, rien", async () => {
+    const read: unknown[][] = [];
+    const { app } = subjectApp({
+      async subjectPointer(receivedActor, agentId) {
+        read.push([receivedActor.id, agentId]);
+        return "channel-before";
+      },
+    });
+    const created = async (body: unknown) =>
+      (await json(await app.request("/", post(body)))) as Record<
+        string,
+        unknown
+      >;
+
+    expect(
+      await created({ agentIds: ["agent-1"], writing: true }),
+    ).toMatchObject({ replacedSubject: "channel-before" });
+    expect(read).toEqual([["user-1", "agent-1"]]);
+    expect(
+      await created({ agentIds: ["agent-1", "agent-2"], writing: true }),
+    ).not.toHaveProperty("replacedSubject");
+    expect(await created({ agentIds: ["agent-1"] })).not.toHaveProperty(
+      "replacedSubject",
+    );
+    expect(read).toHaveLength(1);
+  });
+
+  test("sans pointeur avant, la création le dit ; une lecture qui échoue ne la fait pas échouer, et ne rend rien", async () => {
+    const none = subjectApp({
+      async subjectPointer() {
+        return null;
+      },
+    });
+    expect(
+      await json(
+        await none.app.request(
+          "/",
+          post({ agentIds: ["agent-1"], writing: true }),
+        ),
+      ),
+    ).toMatchObject({ replacedSubject: null });
+
+    const failing = subjectApp({
+      async subjectPointer() {
+        throw new Error("connection reset");
+      },
+    });
+    const response = await failing.app.request(
+      "/",
+      post({ agentIds: ["agent-1"], writing: true }),
+    );
+    expect(response.status).toBe(201);
+    expect(await json(response)).not.toHaveProperty("replacedSubject");
+    expect(failing.marked).toEqual([["user-1", "channel-1"]]);
+  });
+
+  test("défaire un sujet rend le pointeur rapporté ; une suppression ordinaire, ou répétée, ne rend rien", async () => {
+    const store = fakeStore();
+    const app = appFor(store);
+    const restored = () =>
+      store.calls.filter(([method]) => method === "restoreCurrentSubject");
+
+    expect(
+      (
+        await app.request(
+          "/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+          { method: "DELETE" },
+        )
+      ).status,
+    ).toBe(204);
+    expect(restored()).toEqual([
+      ["restoreCurrentSubject", actor, "channel-1", "channel-before"],
+    ]);
+
+    // Sans pointeur rapporté, il est vidé, et le repli répond.
+    await app.request("/channel-2?discardFailedStart=true", {
+      method: "DELETE",
+    });
+    expect(restored().at(-1)).toEqual([
+      "restoreCurrentSubject",
+      actor,
+      "channel-2",
+      null,
+    ]);
+
+    // Une suppression ordinaire ne rend rien, même avec le mot.
+    await app.request("/channel-3?replacedSubject=channel-before", {
+      method: "DELETE",
+    });
+    expect(restored()).toHaveLength(2);
+
+    // Une répétition n'a rien supprimé : elle ne rend rien non plus.
+    const repeat = fakeStore({
+      async softDelete() {
+        return false;
+      },
+    });
+    await appFor(repeat).request(
+      "/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+      { method: "DELETE" },
+    );
+    expect(
+      repeat.calls.filter(([method]) => method === "restoreCurrentSubject"),
+    ).toEqual([]);
+  });
+
+  test("un pointeur qui ne se rend pas ne fait pas échouer la suppression", async () => {
+    const app = appFor(
+      fakeStore({
+        async restoreCurrentSubject() {
+          throw new Error("connection reset");
+        },
+      }),
+    );
+    expect(
+      (
+        await app.request(
+          "/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+          { method: "DELETE" },
         )
       ).status,
     ).toBe(204);

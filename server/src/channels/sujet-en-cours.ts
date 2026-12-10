@@ -15,13 +15,14 @@
  * l'horloge du serveur) ne bouge que par {@link markCurrentSubject}, que seules les routes d'un geste
  * de la personne appellent : un message envoyé (écrit, ou dit pendant un appel vocal), un message mis
  * en attente, un sujet créé pour y écrire. La conversation qu'un formulaire de tâche programmée crée
- * n'en est pas un.
+ * n'en est pas un. Escouade (#781) : un sujet créé pour y écrire, puis défait avant son premier envoi,
+ * rend le pointeur d'avant ({@link restoreCurrentSubject}).
  *
  * UNE SEULE RÈGLE LE LIT, {@link currentSubjects}. La route de l'adresse et `direct()` passent par
  * {@link currentSubject}, qui la lit pour un collègue IA, et la barre de gauche par elle, pour tous
  * (#506) : elles ne peuvent pas désigner deux sujets différents.
  */
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import {
   agentPreferences,
@@ -32,7 +33,10 @@ import {
 } from "../db/schema";
 
 /** Une connexion ou une transaction : `direct()` lit le sujet en cours sous son verrou. */
-type Connection = Pick<Database, "select" | "selectDistinctOn" | "insert">;
+type Connection = Pick<
+  Database,
+  "select" | "selectDistinctOn" | "insert" | "update"
+>;
 
 /**
  * Un sujet : une conversation qui n'a que ce collègue IA, et qui n'est pas celle d'une tâche confiée.
@@ -162,4 +166,109 @@ export async function markCurrentSubject(
       setWhere: sql`${agentPreferences.currentChannelAt} is null or ${agentPreferences.currentChannelAt} <= excluded.current_channel_at`,
     });
   return true;
+}
+
+/**
+ * Escouade (#781) : ce que désigne le pointeur de cette personne avec ce collègue IA, tel qu'il est en
+ * base : une conversation, supprimée peut-être, ou rien. Lu juste avant qu'un sujet créé pour y écrire
+ * le prenne (`POST /api/channels`), pour le rendre si ce sujet est défait
+ * ({@link restoreCurrentSubject}). Ce n'est pas le sujet en cours, que dit {@link currentSubject}.
+ */
+export async function subjectPointer(
+  connection: Connection,
+  userId: string,
+  agentId: string,
+): Promise<string | null> {
+  const [row] = await connection
+    .select({ channelId: agentPreferences.currentChannelId })
+    .from(agentPreferences)
+    .where(
+      and(
+        eq(agentPreferences.userId, userId),
+        eq(agentPreferences.agentId, agentId),
+      ),
+    );
+  return row?.channelId ?? null;
+}
+
+/**
+ * Escouade (#781) : un sujet créé pour y écrire, défait avant son premier envoi, rend le pointeur qu'il
+ * avait pris à sa création. C'est le cas quand le modèle choisi pour lui ne s'enregistre pas :
+ * l'application supprime la conversation vide (`startWithModel`, `DELETE ?discardFailedStart=true`).
+ *
+ * `previous` est le pointeur que la création a remplacé ({@link subjectPointer}), que l'application
+ * rapporte. Il n'est repris que s'il désigne encore un sujet de cette personne avec ce collègue IA ;
+ * sinon le pointeur est vidé, et le repli répond, comme avant la création quand le pointeur d'avant
+ * ne désignait rien, ou un sujet supprimé depuis.
+ *
+ * Rien ne change si le pointeur ne désigne plus le sujet défait (un message écrit entre-temps dans un
+ * autre sujet, depuis un autre onglet, garde le sien), ni si ce sujet n'est pas supprimé et vide. Son
+ * heure reste celle de la création. Rend vrai quand le pointeur a été rendu.
+ */
+export async function restoreCurrentSubject(
+  connection: Connection,
+  userId: string,
+  discardedChannelId: string,
+  previous: string | null,
+): Promise<boolean> {
+  const [discarded] = await connection
+    .select({ agentId: agentPreferences.agentId })
+    .from(agentPreferences)
+    .innerJoin(channels, eq(channels.id, agentPreferences.currentChannelId))
+    .where(
+      and(
+        eq(agentPreferences.userId, userId),
+        eq(agentPreferences.currentChannelId, discardedChannelId),
+        isNotNull(channels.deletedAt),
+        isNull(channels.lastMessageAt),
+      ),
+    )
+    .limit(1);
+  if (!discarded) return false;
+  const kept =
+    previous === null
+      ? undefined
+      : await stillASubject(connection, userId, discarded.agentId, previous);
+  const restored = await connection
+    .update(agentPreferences)
+    .set({ currentChannelId: kept ?? null })
+    .where(
+      and(
+        eq(agentPreferences.userId, userId),
+        eq(agentPreferences.agentId, discarded.agentId),
+        eq(agentPreferences.currentChannelId, discardedChannelId),
+      ),
+    )
+    .returning({ agentId: agentPreferences.agentId });
+  return restored.length > 0;
+}
+
+/** Ce sujet, s'il est encore un sujet de cette personne avec ce collègue IA, non supprimé. */
+async function stillASubject(
+  connection: Connection,
+  userId: string,
+  agentId: string,
+  channelId: string,
+): Promise<string | undefined> {
+  const [row] = await connection
+    .select({ id: channels.id })
+    .from(channelMemberships)
+    .innerJoin(channels, eq(channels.id, channelMemberships.channelId))
+    .innerJoin(
+      channelAgents,
+      and(
+        eq(channelAgents.channelId, channels.id),
+        eq(channelAgents.agentId, agentId),
+      ),
+    )
+    .where(
+      and(
+        eq(channelMemberships.userId, userId),
+        eq(channels.id, channelId),
+        isNull(channels.deletedAt),
+        IS_SUBJECT,
+      ),
+    )
+    .limit(1);
+  return row?.id;
 }

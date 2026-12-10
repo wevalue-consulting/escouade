@@ -14,6 +14,9 @@ import { join } from "node:path";
  * messagerie) passe par `recordActivity`, qui ne le touche pas, et la conversation qu'un formulaire de
  * tâche programmée crée n'envoie pas `writing` : la suite d'intégration le prouve sur une vraie base.
  * Cette garde dit où l'appel a le droit d'être, pour qu'un nouvel appel ailleurs se voie à la relecture.
+ *
+ * Escouade (#781) : le pointeur se rend aussi, par `restoreCurrentSubject`, quand un sujet créé pour y
+ * écrire est défait avant son premier envoi. Seule la suppression `discardFailedStart` l'appelle.
  */
 test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", async () => {
   // Depuis le dossier de ce fichier : relatif au dossier de travail, le motif ne lirait rien.
@@ -22,11 +25,16 @@ test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", 
     new Bun.Glob("**/*.ts").scan({ cwd: source }),
   );
   const callers: Record<string, number> = {};
+  const restorers: Record<string, number> = {};
   for (const file of files) {
     const text = await Bun.file(join(source, file)).text();
     // Un appel, pas une mention dans un commentaire (`markCurrentSubject`) ni la déclaration du type.
     const calls = text.match(/markCurrentSubject\(\s*(?!actor: AgentActor)/g);
     if (calls) callers[file] = calls.length;
+    const restores = text.match(
+      /restoreCurrentSubject\((?!\s*actor: AgentActor)/g,
+    );
+    if (restores) restorers[file] = restores.length;
   }
   expect(callers).toEqual({
     // Le branchement de la file des messages en attente sur la route `POST /:id/queue`.
@@ -44,6 +52,17 @@ test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", 
       (match) => match[1],
     ),
   ).toEqual(["channel-create", "channel-activity"]);
+
+  // La définition, celle du magasin qui la relaie, et l'appel des routes, dans `restoreSubject`.
+  expect(restorers).toEqual({
+    "channels/sujet-en-cours.ts": 1,
+    "channels/routes.ts": 2,
+  });
+  // `restoreSubject` n'est appelé que par une suppression qui a eu lieu, pour défaire un départ.
+  expect(routes.match(/restoreSubject\(\s*context,/g)).toHaveLength(1);
+  expect(routes).toContain(
+    "if (deleted && discardFailedStart)\n        await restoreSubject(",
+  );
 
   const queue = await Bun.file(
     join(source, "channels/file-d-attente.ts"),

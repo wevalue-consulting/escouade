@@ -9,15 +9,15 @@ function steps(saveFails = false) {
     calls,
     create: async () => {
       calls.push("create");
-      return { id: "c-1" };
+      return { id: "c-1", replacedSubject: "s-before" };
     },
     save: async (channelId: string, pick: ConversationModel) => {
       calls.push(`save ${channelId} ${pick.model} ${pick.effort}`);
       if (saveFails)
         throw new Error("That model isn't available. Pick another one.");
     },
-    discard: async (channelId: string) => {
-      calls.push(`discard ${channelId}`);
+    discard: async (created: { id: string; replacedSubject: string }) => {
+      calls.push(`discard ${created.id} ${created.replacedSubject}`);
     },
     open: async (channelId: string) => {
       calls.push(`open ${channelId}`);
@@ -49,5 +49,10 @@ test("a pick that cannot be saved discards the conversation, opens nothing, and 
   await expect(
     startWithModel({ pick: { model: "gpt-4o", effort: null }, ...run }),
   ).rejects.toThrow("That model isn't available. Pick another one.");
-  expect(run.calls).toEqual(["create", "save c-1 gpt-4o null", "discard c-1"]);
+  expect(run.calls).toEqual([
+    "create",
+    "save c-1 gpt-4o null",
+    // Escouade (#781) : avec tout ce que la création a rendu, dont le sujet en cours qu'elle a remplacé.
+    "discard c-1 s-before",
+  ]);
 });
