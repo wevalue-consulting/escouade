@@ -58,6 +58,7 @@ import {
   personMayUse,
   refusedHere,
 } from "./person-access";
+import { presserTouche, ToucheInconnueError } from "./pression-touche";
 import { createProfiles, numberFromEnv, VIEWPORT } from "./profiles";
 import { createRealBrowserHost, isRealBrowserPath } from "./real-browser";
 import {
@@ -2083,6 +2084,11 @@ serve<StreamData & TerminalSocketData>({
           if (error instanceof FieldValueError) {
             return json({ error: error.message }, 400);
           }
+          // Escouade (#997) : une touche que Playwright ne connaît pas, refusée avant que rien ne
+          // soit enfoncé. Au collègue IA de la nommer autrement.
+          if (error instanceof ToucheInconnueError) {
+            return json({ error: error.message }, 400);
+          }
           // The element is on the page and the action could not finish: the page refused to send its
           // form, something covers the element, it is hidden or turned off, or the page is still
           // loading what the action set off. Said as that, and marked so the server does not read the
@@ -2224,7 +2230,9 @@ async function performHumanInput(
     if (typeof body.key !== "string" || !body.key) {
       throw new Error("A key press needs a key name.");
     }
-    await target.keyboard.press(body.key);
+    // Escouade (#997) : refusée sans rien enfoncer si Playwright ne la connaît pas, et rien ne reste
+    // enfoncé après un échec, qui partirait avec la touche suivante du collègue IA.
+    await presserTouche(target.keyboard, body.key);
     return { action: "human_key", key: body.key, url: target.url() };
   }
 
@@ -2285,7 +2293,12 @@ async function performAction(
     if (body.submit === true) {
       // Enter on a dropdown whose list is open would accept the list's stale highlight over the
       // choice just typed, so it closes the list instead (dropdown-list.ts).
-      await field.press(await keyForOpenList(target, "Enter", field), acting);
+      await presserTouche(
+        target.keyboard,
+        await keyForOpenList(target, "Enter", field),
+        field,
+        acting,
+      );
     }
     // The text itself is deliberately NOT returned. It is echoed nowhere: this response is read by
     // the model and logged by the server, and a value typed into a form is exactly where a password
@@ -2317,8 +2330,10 @@ async function performAction(
         timeout: ACTION_TIMEOUT_MS,
       });
       try {
-        await element.press(
+        await presserTouche(
+          target.keyboard,
           await keyForOpenList(target, body.key, element),
+          element,
           acting,
         );
         return {
@@ -2341,12 +2356,17 @@ async function performAction(
         const element = await resolveRef(session, target, focused, expected);
         if (!(await element.evaluate(holdsFocus)))
           throw new StaleSnapshotError(FOCUS_MOVED);
-        await element.press(
+        await presserTouche(
+          target.keyboard,
           await keyForOpenList(target, body.key, element),
+          element,
           acting,
         );
       } else {
-        await target.keyboard.press(await keyForOpenList(target, body.key));
+        await presserTouche(
+          target.keyboard,
+          await keyForOpenList(target, body.key),
+        );
       }
     }
     return { action: "key", key: body.key, ref, url: target.url() };
