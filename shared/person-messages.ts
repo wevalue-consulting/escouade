@@ -1055,6 +1055,20 @@ const CATALOGUE = {
     en: () =>
       "Every new or wider grant must be confirmed. Nothing was updated.",
   } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#589) : la liste des modèles autorisés, sur une instance qui exige l'Union européenne
+  // (`MODELES_EN_UE=exige`, `server/src/admin/routes.ts`).
+  "models.outside_eu": {
+    params: { models: "string", count: "number" },
+    fr: ({ models, count }) =>
+      count === 1
+        ? `Ce déploiement n'admet que des modèles servis dans l'Union européenne. ${models} n'y est pas servi, ou son lieu de service n'est pas connu : retirez-le de la liste, puis enregistrez.`
+        : `Ce déploiement n'admet que des modèles servis dans l'Union européenne. ${models} n'y sont pas servis, ou leur lieu de service n'est pas connu : retirez-les de la liste, puis enregistrez.`,
+    en: ({ models, count }) =>
+      count === 1
+        ? `This deployment only admits models served in the European Union. ${models} isn't served there, or where it's served isn't known: remove it from the list, then save.`
+        : `This deployment only admits models served in the European Union. ${models} aren't served there, or where they're served isn't known: remove them from the list, then save.`,
+  } satisfies Entry<{ models: string; count: number }>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

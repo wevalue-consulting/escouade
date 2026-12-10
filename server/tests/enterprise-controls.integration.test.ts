@@ -1084,6 +1084,96 @@ describe("models", () => {
       for (const note of notes) expect(note).toMatch(/after it streamed/);
     });
   });
+
+  /*
+   * Escouade (#589) : avec `MODELES_EN_UE=exige`, l'écran n'enregistre pas une liste qui autorise un
+   * modèle servi hors de l'Union européenne, ou dont le lieu est inconnu. Rien n'est enregistré, et
+   * le refus porte son code du catalogue. Sans l'exigence, la même liste passe.
+   */
+  describe("Escouade : un déploiement qui exige l'Union européenne", () => {
+    const env = () => controls.deps.env as Record<string, string | undefined>;
+    const enregistree = async () =>
+      (
+        (await (await asAdmin.request("/api/admin/enterprise")).json()) as {
+          settings: { modelAllowlist: { enabled: boolean; models: string[] } };
+        }
+      ).settings.modelAllowlist;
+
+    test("refuse une liste qui autorise un modèle hors de l'Union européenne ou de lieu inconnu", async () => {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+      env().MODELES_EN_UE = "exige";
+      env().OPENAI_BASE_URL = "https://albert.api.etalab.gouv.fr/v1";
+      env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+      try {
+        const refus = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          {
+            value: {
+              enabled: true,
+              models: [
+                "openai/gpt-test",
+                "anthropic/claude-test",
+                "gpt-distant-nu",
+              ],
+            },
+          },
+        );
+        expect(refus.status).toBe(409);
+        expect(await refus.json()).toMatchObject({
+          code: "models.outside_eu",
+          params: { models: "anthropic/claude-test, gpt-distant-nu", count: 2 },
+        });
+        expect(await enregistree()).toEqual({
+          enabled: true,
+          models: ["openai/gpt-test"],
+        });
+
+        // Le modèle d'Albert, servi dans l'Union européenne, passe.
+        const admise = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          { value: { enabled: false, models: ["openai/gpt-test"] } },
+        );
+        expect(admise.status).toBe(200);
+        expect(await enregistree()).toEqual({
+          enabled: false,
+          models: ["openai/gpt-test"],
+        });
+      } finally {
+        delete env().MODELES_EN_UE;
+        delete env().OPENAI_BASE_URL;
+        delete env().ANTHROPIC_BASE_URL;
+        await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+          value: { enabled: true, models: ["openai/gpt-test"] },
+        });
+      }
+    });
+
+    test("sans l'exigence, la même liste s'enregistre", async () => {
+      env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+      try {
+        const response = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          {
+            value: {
+              enabled: true,
+              models: ["openai/gpt-test", "anthropic/claude-test"],
+            },
+          },
+        );
+        expect(response.status).toBe(200);
+      } finally {
+        delete env().ANTHROPIC_BASE_URL;
+        await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+          value: { enabled: true, models: ["openai/gpt-test"] },
+        });
+      }
+    });
+  });
 });
 
 describe("the gate cannot be stepped around", () => {

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ConsommationSection } from "@/components/admin/controls/consommation-section";
+import { LieuDesModelesSection } from "@/components/admin/controls/lieu-des-modeles-section";
 import {
   ModelAllowlistSection,
   ModelChoiceSection,
@@ -31,17 +32,18 @@ export function ProvidersPage() {
       description={
         team
           ? t(
-              "Voyez quel fournisseur sert les modèles de vos collègues IA, et choisissez les modèles que les agents peuvent utiliser. Chaque modification apparaît dans le registre.",
-              "See which provider serves your Bots' models, and choose which models people may pick. All changes appear in Audit.",
+              "Voyez quel fournisseur sert les modèles de vos collègues IA et où il les sert, et choisissez les modèles que les agents peuvent utiliser. Chaque modification apparaît dans le registre.",
+              "See which provider serves your Bots' models and where it serves them, and choose which models people may pick. All changes appear in Audit.",
             )
           : t(
-              "Voyez quel fournisseur sert les modèles de vos collègues IA et sur quoi ils ont fonctionné.",
-              "See which provider serves your Bots' models and what they ran on.",
+              "Voyez quel fournisseur sert les modèles de vos collègues IA, où il les sert, et sur quoi ils ont fonctionné.",
+              "See which provider serves your Bots' models, where it serves them, and what they ran on.",
             )
       }
       title={t("Fournisseurs", "Providers")}
     >
       <ProviderSection />
+      <LieuDesModelesSection />
       <ModelChoiceSection />
       {team ? <ModelAllowlistSection /> : null}
       <ModelUsageSection team={team} />

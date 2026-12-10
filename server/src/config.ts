@@ -37,6 +37,10 @@ import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
 import { declareServices } from "./identity/service-declaration";
 import {
+  refusDeLaListeHorsUe,
+  refusDesModelesHorsUe,
+} from "./lieu-des-modeles";
+import {
   lireReglagesRappelParSens,
   type ReglagesRappelParSens,
 } from "./memory/rappel-par-sens";
@@ -1996,6 +2000,22 @@ export function loadConfig(
       : {}),
     ...(workerSharedSecret ? { workerSharedSecret } : {}),
   };
+  /*
+   * Escouade (#589) : avec `MODELES_EN_UE=exige`, une adresse de modèle écrite qui n'est servie ni
+   * dans l'Union européenne ni sur l'instance refuse le démarrage, chacune nommée avec ce qu'il faut
+   * faire. La liste fixée par `MODEL_ALLOWLIST` suit la même règle, là où elle a un effet. Lu une
+   * fois le reste lu, pour qu'une adresse mal écrite soit dite par son propre refus d'abord. Voir
+   * `lieu-des-modeles.ts`.
+   */
+  const modelesHorsUe = refusDesModelesHorsUe(environment);
+  if (modelesHorsUe) throw new Error(modelesHorsUe);
+  if (!loaded.singleUser && loaded.modelAllowlist) {
+    const listeHorsUe = refusDeLaListeHorsUe(
+      loaded.modelAllowlist,
+      environment,
+    );
+    if (listeHorsUe) throw new Error(listeHorsUe);
+  }
   // Read once the rest has been, so a deployment missing something more basic is told that first.
   const config: DeploymentConfig = {
     ...loaded,
