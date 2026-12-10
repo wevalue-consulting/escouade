@@ -113,7 +113,13 @@
  * après la seconde revue, une valeur d'en-tête déjà masquée qui ne se relit plus, la valeur d'un nom
  * dans une substitution ouverte dans une chaîne, qui s'arrête à son guillemet ou à sa `)`, un jeton
  * Bearer qui ouvre une substitution et une valeur d'option jamais fermée mais permise, qui ne fait
- * plus sauter les lignes suivantes (mutants 667 et suivants).
+ * plus sauter les lignes suivantes (mutants 667 et suivants) ; enfin, un masque qui reste linéaire
+ * sur les textes qui le rendaient quadratique : les espaces entre un nom et son séparateur, une
+ * valeur d'option imbriquée dans un seul mot, un JWT, un bloc YAML et la ponctuation de fin d'une
+ * phrase, chacun lu une fois (#898, mutants 680 et suivants), puis, après la revue de la PR 910,
+ * les noms lus sans essayer cent fins à chaque mot de secret, un long texte qui n'a plus huit
+ * passages, et les lignes d'un bloc YAML lues depuis leur début, une ligne vide en `\r\n` comprise
+ * (mutants 689 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -205,6 +211,7 @@ const SECRETS_844_SUITE = "server/tests/repere-secret-844.test.ts";
 const QUESTION_610_SUITE = "server/tests/question-trop-longue.test.ts";
 const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
+const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -2598,8 +2605,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le masque n'est plus idempotent : token=[private value] devient token=[private value] value] (depuis #844, le crochet du masque se lit jusqu'à son ])",
     group: "refus",
     file: REPERE_SECRET,
-    from: '    } else if ("([{".includes(car)) profondeur++;',
-    to: '    } else if ("({".includes(car)) profondeur++;',
+    from: '    } else if (car === "(" || car === "[" || car === "{") profondeur++;',
+    to: '    } else if (car === "(" || car === "{") profondeur++;',
     suites: [MASQUE_SUITE],
   },
   {
@@ -4670,7 +4677,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le masque n'a plus de repli après son dernier passage : le texte entier est remplacé sans essayer le masque sans forme permise",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, passagesDuRepli) ??\n",
+    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
     to: "",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4726,7 +4733,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le repli ne se borne plus : un défaut du repérage qui empêche le texte de se stabiliser ferait tourner le masque sans fin",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, passagesDuRepli) ??\n",
+    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
     to: "    stable(texte, false, Number.POSITIVE_INFINITY) ??\n",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4816,16 +4823,16 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "pw, mdp et jeton ne commencent plus un nom de secret : pwd=… et mdp=… passent en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "(?:pass|pw|token|secret|key|mdp|jeton)[\\w-]{0,100}?)",
-    to: "(?:pass|token|secret|key)[\\w-]{0,100}?)",
+    from: "const DEBUT_D_UN_NOM = /pass|pw|token|secret|key|mdp|jeton/gi;",
+    to: "const DEBUT_D_UN_NOM = /pass|token|secret|key/gi;",
     suites: [SECRETS_844_SUITE],
   },
   {
     name: 'un nom fermé par un guillemet ne se lit plus : {"password": "…"} passe en clair',
     group: "refus",
     file: REPERE_SECRET,
-    from: "([\"'\\]]{0,2})\\s*((?::=",
-    to: "()\\s*((?::=",
+    from: "/([\"'\\]]{0,2})(?=(\\s*))\\2((?::=",
+    to: "/()(?=(\\s*))\\2((?::=",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -4840,15 +4847,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la virgule ne sépare plus un nom de sa valeur : define('DB_PASSWORD', '…') passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "|,|[ \\t]+(?:\\[\\]|\\*)?",
-    to: "|[ \\t]+(?:\\[\\]|\\*)?",
+    from: "|,|(?<=[ \\t])(?:\\[\\]|\\*)?",
+    to: "|(?<=[ \\t])(?:\\[\\]|\\*)?",
     suites: [SECRETS_844_SUITE],
   },
   {
     name: 'le type d\'une déclaration en Go ne se lit plus : var token string = "…" passe en clair',
     group: "refus",
     file: REPERE_SECRET,
-    from: "[ \\t]+(?:\\[\\]|\\*)?(?:string|byte|rune)[ \\t]*=|",
+    from: "(?<=[ \\t])(?:\\[\\]|\\*)?(?:string|byte|rune)[ \\t]*=|",
     to: "",
     suites: [SECRETS_844_SUITE],
   },
@@ -4888,7 +4895,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'une parenthèse dans la valeur ne la prolonge plus : os.getenv("TOKEN", "…") laisse lisible la valeur de repli',
     group: "refus",
     file: REPERE_SECRET,
-    from: '    } else if ("([{".includes(car)) profondeur++;',
+    from: '    } else if (car === "(" || car === "[" || car === "{") profondeur++;',
     to: "    } else if (false) profondeur++;",
     suites: [SECRETS_844_SUITE],
   },
@@ -4896,7 +4903,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un bloc YAML ne se lit plus : password: | puis le secret aux lignes suivantes passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  if (BLOC_YAML.test(texte.slice(debut, fin)))\n    fin = finDuBlocYaml(texte, debut, fin);\n",
+    from: "  if (BLOC_YAML.test(texte.slice(debut, fin)))\n    fin = finDuBlocYaml(texte, debut, fin, lignes);\n",
     to: "",
     suites: [SECRETS_844_SUITE],
   },
@@ -5104,7 +5111,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "&& ne commence plus une autre commande : docker run -u app:app après curl fait refuser",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (/(?:^|[^\\\\])[;|&]$/.test(mot)) autreCommande(debut);",
+    from: "    if (finitUneCommande(texte, debut, finDuMot)) autreCommande(debut);",
     to: "    if (false) autreCommande(debut);",
     suites: [SECRETS_844_SUITE],
   },
@@ -5216,8 +5223,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une valeur collée à son option ne se saute plus : chaque curl -u( relit le texte jusqu'au bout, et le masque devient quadratique",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    mots.lastIndex = reprise !== -1 ? reprise : Math.max(mots.lastIndex, fin);",
-    to: "    mots.lastIndex = reprise !== -1 ? reprise : mots.lastIndex;",
+    from: "    curseur = reprise !== -1 ? reprise : Math.max(curseur, fin);",
+    to: "    curseur = reprise !== -1 ? reprise : curseur;",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -5515,15 +5522,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'une seconde substitution collée cache sa commande : curl -u "$(cat f)$(mysql -p…)" passe en clair (#891)',
     group: "refus",
     file: REPERE_SECRET,
-    from: "    dollar === -1 ? 0 : dollar + 2,\n",
-    to: "    0,\n",
+    from: "      dollar >= debut ? dollar + 2 : debut,\n",
+    to: "      debut,\n",
     suites: [SECRETS_891_SUITE],
   },
   {
     name: "une commande en valeur d'option ne se lit plus : plink -pw curl -u admin:… passe en clair (#891)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "        if (COMMANDES.test(commandeEnValeur)) commandes.add(commandeEnValeur);\n",
+    from: "        if (commandeEnValeur.connue) commandes.add(commandeEnValeur.commande);\n",
     to: "",
     suites: [SECRETS_891_SUITE],
   },
@@ -5603,8 +5610,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un accent grave en tête d'une valeur imbriquée ne se relit plus : curl -u `sshpass -p … ssh h` passe en clair dans une substitution relue (revue de la PR 896)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return ACCENT_GRAVE_EN_TETE.test(texte) ? ACCENT_GRAVE_EN_TETE.lastIndex : -1;\n",
-    to: "  return -1;\n",
+    from: "    return ACCENT_GRAVE_EN_TETE.test(texte)\n      ? ACCENT_GRAVE_EN_TETE.lastIndex\n      : -1;\n",
+    to: "    return -1;\n",
     suites: [SECRETS_891_SUITE],
   },
   {
@@ -5806,6 +5813,134 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "      ouverteRestante -= fin - debutDuMot;\n",
     to: "",
     suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'les espaces entre un nom et son séparateur se relisent à chaque essai du type d\'une déclaration en Go : "password" suivi de 200 000 espaces prend 45 s (#898)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "(?=(\\s*))\\2((?::=|=>|===?)(?=\\s*[^\\s;])|,|(?<=[ \\t])",
+    to: "(\\s*)((?::=|=>|===?)(?=\\s*[^\\s;])|,|[ \\t]+",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "le masque des options relit le mot entier à chaque niveau d'une valeur imbriquée : curl -u$(-u$(…x)x) redevient quadratique (#898)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (debut < debutDuMot || debut >= finDuMot) {\n      BLANCS_AVANT_UN_MOT.lastIndex = depuis;\n      BLANCS_AVANT_UN_MOT.test(texte);\n      debut = BLANCS_AVANT_UN_MOT.lastIndex;\n      if (debut >= texte.length) return undefined;\n      if (debut < debutDuMot || debut >= finDuMot) {",
+    to: "    if (true) {\n      BLANCS_AVANT_UN_MOT.lastIndex = depuis;\n      BLANCS_AVANT_UN_MOT.test(texte);\n      debut = BLANCS_AVANT_UN_MOT.lastIndex;\n      if (debut >= texte.length) return undefined;\n      if (true) {",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "la dernière substitution d'un mot se cherche à chaque niveau d'une valeur imbriquée : curl --user=$(--user=$(…)) redevient quadratique (#898)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (fin !== finDuMot || debut < debutDuMot) {",
+    to: "    if (true) {",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "la commande d'un mot se relit à chaque niveau d'une valeur imbriquée : curl -u$(-u$(…x)x) redevient quadratique (#898)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (substitution !== depuis) {",
+    to: "    if (true) {",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: 'la fin d\'une commande se cherche par une expression qui relit le mot : curl -u"$(-u"$(…)")" redevient quadratique (#898)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  return (\n    /[;|&]/.test(texte.charAt(fin - 1)) &&\n    (fin - debut === 1 || texte.charAt(fin - 2) !== "\\\\")\n  );',
+    to: "  return /(?:^|[^\\\\])[;|&]$/.test(texte.slice(debut, fin));",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "chaque eyJ d'un même morceau relit le morceau et sa suite : eyJ- répété redevient quadratique (#898)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (trouve.index <= debutDuMorceau || fin >= finDuMorceau) {",
+    to: "      if (true) {",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "la ligne d'un nom et son retrait se relisent à chaque bloc YAML : token: | répété après un long retrait redevient quadratique (#898)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (position < ligne.debut || position > ligne.fin)",
+    to: "      if (true)",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "les lignes vides qui suivent un bloc YAML se relisent à chaque bloc : \\rtoken: | puis des lignes vides redevient quadratique (#898)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (debut < depuis || debut > jusqua) {",
+    to: "      if (true) {",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: 'la ponctuation de fin d\'une valeur dans une phrase se retire par une expression qui la relit : the password is ")")… redevient quadratique (#898)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    const mot = texte.slice(debut, finDuMot).toLowerCase();",
+    to: '    const mot = texte\n      .slice(debut, fin)\n      .toLowerCase()\n      .replace(/[.,;:!?»”’"\')\\]]+$/u, "");',
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "les noms se cherchent de nouveau par une expression qui essaie cent fins de nom à chaque mot de secret : pw répété, suivi d'un secret ou d'une queue instable, dépasse 150 ms (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  for (const trouve of nomsPuisSeparateurs(texte)) {",
+    to: '  for (const trouve of texte.matchAll(new RegExp("((?:pass|pw|token|secret|key|mdp|jeton)[\\\\w-]{0,100}?)" + NOM_PUIS_SEPARATEUR.source.replace("\\\\2", "\\\\3"), "gi"))) {',
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "un long texte a de nouveau ses huit passages : vingt valeurs -u`\") qui ne se referment qu'une par passage font dépasser 150 ms à 200 000 caractères (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  const permis = passagesPermis(texte.length);",
+    to: "  const permis = 2 * PASSAGES;",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "la ligne qui porte une position commence sur son \\n : un bloc YAML dont le nom n'est pas en première ligne laisse son secret lisible (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '          texte.lastIndexOf("\\n", position - 1) + 1,\n        );\n      return ligne;',
+    to: '          texte.lastIndexOf("\\n", position - 1),\n        );\n      return ligne;',
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "une ligne qui n'a qu'un retour chariot n'est plus vide : un bloc YAML coupé d'une ligne vide en \\r\\n laisse lisible sa fin (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '            lue.debut + lue.retrait < lue.fin &&\n            texte.charAt(lue.debut + lue.retrait) !== "\\r"\n',
+    to: "            lue.debut + lue.retrait < lue.fin\n",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "dans une substitution relue, le mot se relit jusqu'à sa fin à chaque niveau : curl -u`-u`…`` suivi d'une ligne relue dépasse 150 ms (#898, revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (debut < debutDuMot || debut >= finDuMot) {\n      SUITE_SANS_BLANC.lastIndex = debut;",
+    to: "    if (true) {\n      SUITE_SANS_BLANC.lastIndex = debut;",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "dans une substitution relue, le premier $( qui suit se cherche jusqu'à la fin du texte à chaque niveau : curl -u`-u`…`` suivi d'une ligne relue dépasse 150 ms (#898, revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (depuis === -1 || debut < depuis || (dollar !== -1 && debut > dollar)) {",
+    to: "    if (true) {",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: 'un texte de plus de 150 000 caractères a de nouveau deux passages : -u`") répété sur 150 000 à 200 000 caractères en coûte le double (revue de la PR 910)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return Math.max(1, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));",
+    to: "  return Math.max(2, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));",
+    suites: [SECRETS_898_SUITE],
   },
 ];
 

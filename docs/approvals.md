@@ -1064,6 +1064,84 @@ Trois règles valent pour la carte d'un envoi reconnu :
     masque donne la sortie de `main` pour la commande seule. La PR 896 les liste par classe.
     Vérifié par `server/tests/repere-secret-891.test.ts` (corpus `fixtures/corpus-secrets-891.ts`) ;
     banc `server/scripts/mutants-vigilance.ts`, mutants 641 à 679.
+  - **Un masque linéaire sur les textes qui le rendaient quadratique** (#898). `hidesSecret` lance
+    le masque avant chaque carte, et le registre le lance à chaque ligne : un texte de 200 000
+    caractères écrit pour pousser une règle à bout prenait jusqu'à 45 s à masquer, et autant à
+    refuser. Chaque règle lit désormais son texte en avançant, sans relire ce qu'elle a lu :
+    - **les espaces entre un nom et son séparateur** se lisent d'un seul tenant : l'expression des
+      noms les relisait à chaque essai du type d'une déclaration en Go (`"password"` suivi
+      d'espaces, `pw` suivi de tabulations) ;
+    - **le nom d'un secret** se lit jusqu'à la fin de sa suite de lettres, une fois par suite, et
+      chaque mot de secret de la suite la reprend : l'expression essayait jusqu'à cent fins de nom
+      à chaque mot de secret (`pw` répété, 48 ms par passage sur 200 000 caractères) ;
+    - **une valeur d'option imbriquée dans un seul mot** (`curl -u$(-u$(…x)x)`,
+      `--user=$(--user=$(…))`, `-u"$(-u"$(…)")"`, `` curl -u`-u`…`` `` suivi d'une autre ligne) :
+      la fin du mot, sa dernière substitution, sa commande et le premier `$(` qui suit se lisent
+      une fois, la fin d'une commande (`;`, `|`, `&`) se lit au dernier signe du mot, sans
+      expression qui le relise, et une valeur relue saute d'un coup les signes qui ne changent rien
+      à sa fin (ni guillemet, ni parenthèse, ni blanc), et compare un à un ceux qui la changent ;
+    - **un JWT** se lit en deux temps, son premier morceau puis sa suite : chaque `eyJ` d'un même
+      morceau (`eyJ-` répété) relisait le morceau jusqu'à sa fin ;
+    - **un bloc YAML** (`token: |`) : la ligne du nom, son retrait et les lignes vides qui le
+      suivent se lisent une fois, au lieu d'une fois par nom (un long retrait suivi de `token: | `
+      répété, `\rtoken: |` suivi de lignes vides) ;
+    - **la ponctuation de fin d'une valeur dans une phrase** se retire depuis la fin du mot :
+      `the password is ")")…x` la relisait depuis chacun de ses signes ;
+    - **le nombre de passages** (revue de la PR 910). Le masque repasse jusqu'à ce que le texte ne
+      change plus, quatre fois au plus, puis quatre fois au plus sans forme permise (le repli),
+      avant de masquer le texte entier. Un texte qui ne se stabilise pas faisait donc huit passages
+      entiers : `` -u`") `` répété, dont chaque passage ne referme que les dernières valeurs, placé
+      derrière 200 000 caractères lents à lire (`curl -u$(-u$(…x)x)`), multipliait leur temps par
+      huit (155 ms de masque). Le masque lit désormais 300 000 caractères au plus, passages et
+      repli compris : jusqu'à 37 500 caractères, ses huit passages ; au-delà, le repli retiré
+      d'abord, six à 50 000 caractères, trois à 100 000, deux jusqu'à 150 000 ; au-delà, un seul,
+      et le texte qu'il change est masqué en entier, faute d'un passage qui confirme ce masque.
+
+    Temps sur 200 000 caractères, masque puis refus, en ms :
+
+    | Texte piège | `main` | #898 |
+    |---|---|---|
+    | `"password"` puis des espaces | 42 350 + 42 612 | 0 + 0 |
+    | `pw` puis des tabulations | 11 441 + 11 711 sur 100 000 | 0 + 0 |
+    | `curl -u$(-u$(…x)x)` | 4 008 + 3 785 | 9 + 9 |
+    | `curl --user=$(--user=$(…))` | 1 591 + 1 570 | 9 + 9 |
+    | `curl -u"$(-u"$(…)")"` | 3 035 + 3 010 | 10 + 10 |
+    | `eyJ-` répété | 1 315 + 1 311 | 2 + 2 |
+    | `token: \| ` répété après un long retrait | 4 613 + 4 571 | 8 + 7 |
+    | `\rtoken: \|` puis 50 lignes vides, répété | 2 377 + 2 359 | 8 + 9 |
+    | `the password is ` puis `")` répété | 13 707 + 13 797 | 2 + 2 |
+    | `` curl -u`") `` répété | 98 + 98 | 11 + 11 |
+    | `curl -u$(-u$(…x)x)` puis `` curl -u`") `` × 20 | 29 477 + 30 051 | 9 + 9 |
+    | `pw` répété puis `` curl -u`") `` × 20 | 318 + 314 | 1 + 2 |
+    | `pw` répété puis `password=hunter2` | 87 + 85 | 3 + 3 |
+    | `` curl -u`-u`…`` `` puis `` curl -u`") `` × 20 | 3 731 + 3 757 sur 40 000 | 9 + 9 |
+
+    Le pire temps n'est plus à 200 000 caractères : un texte qui garde deux passages, juste sous
+    150 000 caractères, ou six, à 50 000, lit 300 000 caractères (`` curl -u`") `` répété : 17 + 17
+    et 16 + 15 ms). Au-delà de 300 000 caractères, un passage, dont le temps double avec la taille.
+    Un banc de pièges
+    de temps (55 583 textes : chaque mot-clé d'une règle répété, imbriqué ou suivi d'une masse
+    d'espaces, de lignes, de guillemets ou de substitutions jamais fermées, après chaque commande
+    connue) ne trouve plus aucun texte dont le temps croît plus vite que sa taille.
+
+    Ce que le masque cache ne change pas, sauf pour un texte de plus de 37 500 caractères qui ne
+    se stabilise pas dans les passages qu'il a désormais, et pour un texte de plus de 150 000
+    caractères qui porte un secret : il est masqué en entier, comme un texte qui ne se stabilise
+    jamais. Dans le doute, on masque : son refus ne change pas, et aucun secret ne devient lisible.
+    Sur 150 textes de 60 000 à 250 000 caractères faits des corpus de #844, #869 et #891 mêlés de
+    commandes sans secret, denses en secrets dont le masque en fait apparaître d'autres,
+    115 sont ainsi masqués en entier. Sur
+    520 000 textes distincts tirés au hasard (morceaux, formes réalistes séparées ou collées,
+    substitutions imbriquées sur quatre niveaux, lignes shell mêlées à du XML, pièges de temps), le
+    masque rend exactement le texte de `main` : aucun refus perdu, aucun texte non idempotent, aucun
+    désaccord avec `hidesSecret`, aucun secret que `main` masquait devenu lisible. Vérifié par
+    `server/tests/repere-secret-898.test.ts` : chaque texte piège masqué et refusé en moins de
+    150 ms, à 50 000 puis à 200 000 caractères (300 000 pour un mot imbriqué, 400 000 pour `pw`
+    répété), et les blocs YAML dont le nom n'est pas en première ligne, en retrait ou coupé d'une
+    ligne vide en `\n` ou en `\r\n` ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 680 à 695, chacun rendant une règle quadratique,
+    rendant au masque ses huit passages ou ses deux au-delà de 150 000 caractères, ou laissant
+    lisible un bloc YAML.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
