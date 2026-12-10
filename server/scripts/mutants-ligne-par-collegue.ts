@@ -11,11 +11,14 @@
  * premiers mots ; épinglées d'abord, puis par dernier message ; les groupes à part (`?kind=group`).
  * Désépingler retire l'épingle du collègue IA et celles de ses sujets, pas celles d'un groupe, d'un
  * autre collègue IA ni d'une autre personne, et annonce chaque sujet désépinglé à la personne seule ;
- * épingler et désépingler depuis la barre s'inscrivent au registre comme dans `/bots`. La recherche,
- * sur le serveur : les noms sans casse ni accents, les titres, résumés et premiers mots sans accents,
- * ses signes lus tels quels, « ^ » et « ` » compris ; une recherche vide refusée, une marque
- * diacritique seule sans résultat ; deux cents caractères au plus ; de la plus récente à la plus
- * ancienne, cinquante au plus et le dire.
+ * épingler et désépingler depuis la barre s'inscrivent au registre comme dans `/bots`, seulement
+ * quand le geste change quelque chose (#790), et un collègue IA qu'on ne peut pas utiliser, ou qui
+ * n'existe pas, est introuvable sans rien d'épinglé. La recherche, sur le serveur : les noms sans
+ * casse ni accents, les titres, résumés et premiers mots sans accents, ses signes lus tels quels,
+ * « ^ » et « ` » compris ; Œ, Æ et Ÿ sans casse sur une base en langue C, le coréen, les signes
+ * japonais et un titre décomposé (#790) ; une recherche vide refusée, une marque diacritique seule
+ * sans résultat ; deux cents caractères au plus ; de la plus récente à la plus ancienne, cinquante
+ * au plus et le dire.
  *
  * Côté application : le clic mène à l'adresse du collègue IA ; la ligne du collègue IA à l'écran est
  * la page courante ; le point ne compte pas le sujet à l'écran et se dit au lecteur d'écran ; le menu
@@ -23,9 +26,11 @@
  * une épingle refusée ; le panneau d'un sujet épingle le collègue IA et attend la barre ; la barre se
  * relit, sa lecture en vol annulée d'abord, la première comprise, à chaque évènement, à chaque carte
  * qui arrive, quand on masque un collègue IA, après chaque marquage lu qui aboutit, et toutes les 15
- * secondes tant que l'un travaille ; marquer lu éteint le point tout de suite ; la recherche attend la
- * fin de la frappe, et ne redit pas le compte d'avant ; les échecs de lecture se disent ; « Nouveau
- * message » et l'état vide.
+ * secondes tant que l'un travaille ; un message ou une épingle d'un groupe qu'elle ne tient pas relit
+ * la section Groupes ; marquer lu éteint le point tout de suite ; le panneau d'un sujet lit la ligne
+ * avant le profil ; la recherche attend la fin de la frappe, ne redit pas le compte d'avant, et ne
+ * dit son état vide qu'avec la réponse ; les échecs de lecture se disent ; « Nouveau message » et
+ * l'état vide.
  *
  *   bun server/scripts/mutants-ligne-par-collegue.ts         # depuis la racine
  *   bun server/scripts/mutants-ligne-par-collegue.ts 1 4     # seulement ces numéros
@@ -195,16 +200,72 @@ const MUTANTS: Mutant[] = [
     name: "épingler une ligne n'épingle pas le collègue IA",
     group: "épingle",
     file: ROUTES,
-    from: "      if (pinned) return profileStore.setPinned(actor, agentId, true, inscrire);",
-    to: "      if (pinned) return;",
+    from: "            .values({ userId: actor.id, agentId, pinnedAt: new Date() })",
+    to: "            .values({ userId: actor.id, agentId, pinnedAt: null })",
+    suites: [BASE],
+  },
+  {
+    name: "on épingle un collègue IA qu'on ne peut pas utiliser",
+    group: "épingle",
+    file: ROUTES,
+    from: "          if (!(await profileStore.getWithin(transaction, actor, agentId)))\n            throw new AgentNotFoundError(agentId);\n          const changed",
+    to: "          const changed",
+    suites: [BASE],
+  },
+  {
+    name: "épingler un collègue IA déjà épinglé change l'heure de l'épingle et s'inscrit encore",
+    group: "épingle",
+    file: ROUTES,
+    from: "              setWhere: isNull(agentPreferences.pinnedAt),\n",
+    to: "",
+    suites: [BASE],
+  },
+  {
+    name: "épingler s'inscrit au registre même sans rien changer",
+    group: "épingle",
+    file: ROUTES,
+    from: "          if (changed.length > 0) await inscrire?.(transaction, undefined);",
+    to: "          await inscrire?.(transaction, undefined);",
     suites: [BASE],
   },
   {
     name: "désépingler garde l'épingle du collègue IA",
     group: "épingle",
     file: ROUTES,
-    from: "                eq(agentPreferences.userId, actor.id),\n                eq(agentPreferences.agentId, agentId),\n              ),\n            );\n          const unpinned",
-    to: '                eq(agentPreferences.userId, actor.id),\n                eq(agentPreferences.agentId, ""),\n              ),\n            );\n          const unpinned',
+    from: "                eq(agentPreferences.agentId, agentId),\n                isNotNull(agentPreferences.pinnedAt),",
+    to: '                eq(agentPreferences.agentId, ""),\n                isNotNull(agentPreferences.pinnedAt),',
+    suites: [BASE],
+  },
+  {
+    name: "désépingler sans rien d'épinglé s'inscrit au registre, même pour un collègue IA introuvable",
+    group: "épingle",
+    file: ROUTES,
+    from: "          if (preference.length === 0 && unpinned.length === 0) {",
+    to: "          if (false) {",
+    suites: [BASE],
+  },
+  {
+    name: "désépingler un collègue IA qu'on ne peut pas utiliser répond comme s'il était là",
+    group: "épingle",
+    file: ROUTES,
+    from: "            if (!(await profileStore.getWithin(transaction, actor, agentId)))\n              throw new AgentNotFoundError(agentId);\n            return;",
+    to: "            return;",
+    suites: [BASE],
+  },
+  {
+    name: "un collègue IA supprimé dont un sujet est épinglé ne se désépingle plus",
+    group: "épingle",
+    file: ROUTES,
+    from: "          if (preference.length === 0 && unpinned.length === 0) {",
+    to: "          if (preference.length === 0) {",
+    suites: [BASE],
+  },
+  {
+    name: "désépingler le collègue IA seul ne s'inscrit pas au registre",
+    group: "épingle",
+    file: ROUTES,
+    from: "          if (preference.length === 0 && unpinned.length === 0) {",
+    to: "          if (unpinned.length === 0) {",
     suites: [BASE],
   },
   {
@@ -442,7 +503,7 @@ const MUTANTS: Mutant[] = [
     name: "un nom accentué ne se trouve pas sans ses accents",
     group: "recherche",
     file: REGLES,
-    from: '    .replace(/(?=\\p{M})\\p{Diacritic}/gu, "")\n',
+    from: '    .replace(LATIN_ACCENT, "")\n',
     to: "",
     suites: [PUR, BASE],
   },
@@ -450,9 +511,43 @@ const MUTANTS: Mutant[] = [
     name: "un signe du clavier, « ^ » ou « ` », disparaît de la recherche",
     group: "recherche",
     file: REGLES,
-    from: '    .replace(/(?=\\p{M})\\p{Diacritic}/gu, "")\n',
-    to: '    .replace(/\\p{Diacritic}/gu, "")\n',
+    from: "  /(?<!(?=\\p{L})\\P{Script=Latin}\\p{M}*)(?=\\p{M})\\p{Diacritic}/gu;",
+    to: "  /(?<!(?=\\p{L})\\P{Script=Latin}\\p{M}*)\\p{Diacritic}/gu;",
     suites: [PUR, BASE],
+  },
+  {
+    name: "la marque d'un signe japonais part de la recherche, comme un accent",
+    group: "recherche",
+    file: REGLES,
+    from: "  /(?<!(?=\\p{L})\\P{Script=Latin}\\p{M}*)(?=\\p{M})\\p{Diacritic}/gu;",
+    to: "  /(?=\\p{M})\\p{Diacritic}/gu;",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "la recherche ne recompose pas le texte : le coréen reste en lettres séparées",
+    group: "recherche",
+    file: REGLES,
+    from: '    .toLocaleLowerCase()\n    .normalize("NFC")\n',
+    to: "    .toLocaleLowerCase()\n",
+    suites: [PUR, BASE],
+  },
+  {
+    name: "Œ, Æ et Ÿ manquent à la table de la base",
+    group: "recherche",
+    file: REGLES,
+    from: 'ÿŒÆŸ";\nexport const PLAIN = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyyœæY";',
+    to: 'ÿ";\nexport const PLAIN = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy";',
+    suites: [BASE],
+  },
+  {
+    name: "la base ne recompose pas un titre décomposé",
+    group: "recherche",
+    file: ROUTES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    from: "translate(normalize(coalesce(${column}, ''), NFC), ${ACCENTED}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
+    to: "translate(coalesce(${column}, ''), ${ACCENTED}",
+    suites: [BASE],
   },
   {
     name: "la recherche tient compte de la casse",
@@ -484,9 +579,9 @@ const MUTANTS: Mutant[] = [
     group: "recherche",
     file: ROUTES,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: "translate(coalesce(${column}, ''), ${ACCENTED}, ${PLAIN})",
+    from: "translate(normalize(coalesce(${column}, ''), NFC), ${ACCENTED}, ${PLAIN})",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    to: "coalesce(${column}, '')",
+    to: "normalize(coalesce(${column}, ''), NFC)",
     suites: [BASE],
   },
   {
@@ -728,6 +823,14 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
+    name: "le panneau d'un sujet lit le profil avant la ligne",
+    group: "application, menu",
+    file: PANNEAU,
+    from: "      ? (row.data?.pinned ?? colleague.pinned)\n      : undefined",
+    to: "      ? (colleague.pinned ?? row.data?.pinned)\n      : undefined",
+    suites: [APP_BARRE],
+  },
+  {
     name: "le panneau d'un collègue IA masqué et assigné offre de le désépingler",
     group: "application, menu",
     file: PANNEAU,
@@ -778,6 +881,14 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
+    name: "une épingle sur un groupe qu'elle ne tient pas ne relit pas les groupes",
+    group: "application, en direct",
+    file: EVENEMENTS,
+    from: "(activity.lastMessageAt !== null || activity.pinned !== undefined) &&",
+    to: "activity.lastMessageAt !== null &&",
+    suites: [APP_BARRE],
+  },
+  {
     name: "un message d'un sujet connu relit les groupes",
     group: "application, en direct",
     file: EVENEMENTS,
@@ -802,6 +913,14 @@ const MUTANTS: Mutant[] = [
     suites: [APP_BARRE],
   },
   {
+    name: "une carte arrivée pendant la première lecture de la barre la laisse finir",
+    group: "application, en direct",
+    file: BARRE,
+    from: "      void rereadColleagues(queryClient);\n    waitingSeen.current = waitingRead;",
+    to: "      void queryClient.invalidateQueries({\n        queryKey: colleaguesQueryOptions().queryKey,\n        exact: true,\n      });\n    waitingSeen.current = waitingRead;",
+    suites: [APP_BARRE],
+  },
+  {
     name: "la première lecture de la boîte relit la barre",
     group: "application, en direct",
     file: BARRE,
@@ -815,6 +934,14 @@ const MUTANTS: Mutant[] = [
     file: AGENTS,
     from: "    rereadColleagues(queryClient),\n",
     to: "",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "masquer un collègue IA pendant la première lecture de la barre la laisse finir",
+    group: "application, en direct",
+    file: AGENTS,
+    from: "    rereadColleagues(queryClient),\n",
+    to: "    queryClient.invalidateQueries({\n      queryKey: channelKeys.colleagues(),\n      exact: true,\n    }),\n",
     suites: [APP_BARRE],
   },
   {
@@ -931,6 +1058,14 @@ const MUTANTS: Mutant[] = [
     file: BARRE,
     from: "  const settled = found.isSuccess && text === typed;",
     to: "  const settled = found.isSuccess;",
+    suites: [APP_BARRE],
+  },
+  {
+    name: "l'état vide de la recherche s'affiche avant la réponse, et pendant la frappe",
+    group: "application, recherche",
+    file: BARRE,
+    from: "      {settled && count === 0 ? (",
+    to: "      {count === 0 ? (",
     suites: [APP_BARRE],
   },
   {

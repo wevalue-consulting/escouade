@@ -291,10 +291,22 @@ const ALONE = sql`(select count(*) from ${channelAgents} where ${channelAgents.c
  * premiers mots contiennent ce texte, sans casse ni accents (`searchPattern`).
  */
 function titled(text: string) {
-  const pattern = searchPattern(text);
-  const plain = (column: unknown) =>
-    sql`translate(coalesce(${column}, ''), ${ACCENTED}, ${PLAIN}) ilike ${pattern} escape '\\'`;
+  const plain = searchedIn(text);
   return sql`(${plain(channels.title)} or ${plain(channels.summary)} or ${plain(channels.opening)})`;
+}
+
+/**
+ * Escouade (#506, #790) : une colonne de texte contient-elle ce texte, sans casse ni accents.
+ *
+ * Le texte de la base est d'abord recomposé (NFC), comme la recherche (`folded`) : un titre collé
+ * sous sa forme décomposée, « E » suivi de son accent, se lit « É », puis « E ». `normalize` et
+ * `translate` ne dépendent pas de la langue de la base ; `ilike` n'en dépend plus que pour les
+ * lettres hors de `ACCENTED`. Exporté pour le test, qui l'essaie sous la langue `C`.
+ */
+export function searchedIn(text: string) {
+  const pattern = searchPattern(text);
+  return (column: unknown) =>
+    sql`translate(normalize(coalesce(${column}, ''), NFC), ${ACCENTED}, ${PLAIN}) ilike ${pattern} escape '\\'`;
 }
 
 /** The transaction `create` and `direct` share, as the driver hands it to a callback. */
@@ -357,12 +369,18 @@ export type ChannelStore = {
    * Escouade (#506, question 6 de la spec 15) : épingler la ligne épingle le collègue IA (comme dans
    * `/bots`) ; la désépingler retire son épingle et celles de ses sujets. Throws AgentNotFoundError
    * pour épingler un collègue IA que la personne ne peut pas utiliser.
+   *
+   * Escouade (#790) : et pour désépingler un collègue IA qu'elle ne peut pas utiliser, ou qui n'existe
+   * pas, quand rien de ce qui est à elle n'était épinglé : la réponse de `/bots`.
    */
   setColleaguePinned(
     actor: AgentActor,
     agentId: string,
     pinned: boolean,
-    /** Escouade (#549) : `bot.pinned` ou `bot.unpinned`, écrit dans la transaction du geste. */
+    /**
+     * Escouade (#549) : `bot.pinned` ou `bot.unpinned`, écrit dans la transaction du geste.
+     * Escouade (#790) : seulement si le geste a changé quelque chose.
+     */
     inscrire?: Inscription,
   ): Promise<void>;
   /** Pin or unpin the caller's own membership. Throws ChannelNotFoundError for a non-member. */
@@ -948,8 +966,26 @@ export function createChannelStore(
     },
 
     async setColleaguePinned(actor, agentId, pinned, inscrire) {
-      // Épingler : le collègue IA, comme dans `/bots`, s'il est là et que la personne peut l'utiliser.
-      if (pinned) return profileStore.setPinned(actor, agentId, true, inscrire);
+      /*
+       * Épingler : le collègue IA, comme dans `/bots`, s'il est là et que la personne peut l'utiliser.
+       * Escouade (#790) : déjà épinglé, rien ne change, ni l'heure de son épingle ni le registre, qui
+       * garde les gestes, pas les essais (`recordDeleted`).
+       */
+      if (pinned)
+        return database.transaction(async (transaction) => {
+          if (!(await profileStore.getWithin(transaction, actor, agentId)))
+            throw new AgentNotFoundError(agentId);
+          const changed = await transaction
+            .insert(agentPreferences)
+            .values({ userId: actor.id, agentId, pinnedAt: new Date() })
+            .onConflictDoUpdate({
+              target: [agentPreferences.userId, agentPreferences.agentId],
+              set: { pinnedAt: new Date() },
+              setWhere: isNull(agentPreferences.pinnedAt),
+            })
+            .returning({ agentId: agentPreferences.agentId });
+          if (changed.length > 0) await inscrire?.(transaction, undefined);
+        });
       /*
        * Désépingler : son épingle et celles de ses sujets (question 6), même pour un collègue IA
        * supprimé, dont les sujets restent. Chaque sujet désépinglé s'annonce à la personne seule,
@@ -957,15 +993,17 @@ export function createChannelStore(
        */
       await database.transaction(
         async (transaction) => {
-          await transaction
+          const preference = await transaction
             .update(agentPreferences)
             .set({ pinnedAt: null })
             .where(
               and(
                 eq(agentPreferences.userId, actor.id),
                 eq(agentPreferences.agentId, agentId),
+                isNotNull(agentPreferences.pinnedAt),
               ),
-            );
+            )
+            .returning({ agentId: agentPreferences.agentId });
           const unpinned = await transaction
             .update(channelMemberships)
             .set({ pinnedAt: null })
@@ -978,6 +1016,16 @@ export function createChannelStore(
               ),
             )
             .returning({ channelId: channelMemberships.channelId });
+          /*
+           * Escouade (#790) : rien de ce qui est à elle n'était épinglé, rien à inscrire. Et comme
+           * dans `/bots`, un collègue IA qu'elle ne peut pas utiliser, ou qui n'existe pas, est
+           * introuvable. Un collègue IA supprimé dont un sujet était épinglé est passé plus haut.
+           */
+          if (preference.length === 0 && unpinned.length === 0) {
+            if (!(await profileStore.getWithin(transaction, actor, agentId)))
+              throw new AgentNotFoundError(agentId);
+            return;
+          }
           for (const { channelId } of unpinned) {
             const event: ChannelActivityEvent = {
               channelId,
@@ -1922,6 +1970,8 @@ export function createChannelRoutes(
    * Escouade (#506) : épingler ou désépingler un collègue IA depuis la barre de gauche s'inscrit au
    * registre comme depuis `/bots` (`bot.pinned`, `bot.unpinned`) : c'est la même épingle.
    * Escouade (#549) : dans la transaction du geste, qu'un refus du registre défait.
+   * Escouade (#790) : seulement quand le geste change quelque chose (`setColleaguePinned`) : rien
+   * pour un collègue IA déjà épinglé, ni pour un désépinglage qui ne trouve rien à désépingler.
    */
   const inscrireLEpingle = (
     context: Context<{ Variables: AppVariables }>,

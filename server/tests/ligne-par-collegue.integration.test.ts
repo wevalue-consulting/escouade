@@ -9,6 +9,7 @@ import postgres from "postgres";
 import { HANDOFF_KIND } from "../src/agents/handoff";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
+import type { AuditEventInput } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import {
   CHANNEL_ACTIVITY_TOPIC,
@@ -17,6 +18,7 @@ import {
 import {
   createChannelRoutes,
   createChannelStore,
+  searchedIn,
 } from "../src/channels/routes";
 import { currentSubject } from "../src/channels/sujet-en-cours";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -75,8 +77,19 @@ const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
 const app = new Hono<{ Variables: AppVariables }>();
 app.route("/api/channels", createChannelRoutes(store, requireUser));
 
+/** Escouade (#790) : les mêmes routes, avec un registre qui garde chaque ligne qu'on lui donne. */
+const audited: AuditEventInput[] = [];
+const auditedApp = new Hono<{ Variables: AppVariables }>();
+auditedApp.route(
+  "/api/channels",
+  createChannelRoutes(store, requireUser, undefined, {
+    insert: async (event) => void audited.push(event),
+  }),
+);
+
 afterEach(async () => {
   signedIn = undefined;
+  audited.length = 0;
   const ids = createdChannelIds.splice(0);
   for (let start = 0; start < ids.length; start += 500) {
     const slice = ids.slice(start, start + 500);
@@ -168,9 +181,14 @@ async function rowOf(owner: AgentActor, agentId: string) {
   return (await bar(owner)).find((row) => row.agentId === agentId);
 }
 
-async function pin(owner: AgentActor, agentId: string, pinned: boolean) {
+async function pin(
+  owner: AgentActor,
+  agentId: string,
+  pinned: boolean,
+  through = app,
+) {
   signedIn = owner;
-  return app.request(`/api/channels/colleagues/${agentId}/pin`, {
+  return through.request(`/api/channels/colleagues/${agentId}/pin`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ pinned }),
@@ -670,6 +688,90 @@ describe("les épingles (question 6)", () => {
     expect((await pin(stranger, albertine, true)).status).toBe(404);
     expect(await bar(stranger)).toEqual([]);
   });
+
+  test("un collègue IA qu'on ne voit pas, ou qui n'existe pas : 404 comme dans /bots, rien au registre (#790)", async () => {
+    const owner = await createUser();
+    const stranger = await createUser();
+    // Budget, le collègue IA privé d'une autre, épinglé par elle : son épingle ne bouge pas.
+    const budget = await createAgent(owner, "Budget");
+    expect((await pin(owner, budget, true)).status).toBe(200);
+    for (const agentId of [budget, `${prefix}-nimporte-quoi`])
+      for (const pinned of [false, true]) {
+        const response = await pin(stranger, agentId, pinned, auditedApp);
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({
+          code: "agent.not_found",
+        });
+      }
+    expect(audited).toEqual([]);
+    expect((await rowOf(owner, budget))?.pinned).toBe(true);
+  });
+
+  test("le registre ne garde que les épingles qui changent quelque chose (#790)", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner, "Albertine");
+    const through = async (pinned: boolean) =>
+      (await pin(owner, albertine, pinned, auditedApp)).status;
+    const pinnedAt = async () =>
+      (
+        await database
+          .select({ pinnedAt: agentPreferences.pinnedAt })
+          .from(agentPreferences)
+          .where(
+            and(
+              eq(agentPreferences.userId, owner.id),
+              eq(agentPreferences.agentId, albertine),
+            ),
+          )
+      )[0]?.pinnedAt ?? null;
+
+    // Rien n'est épinglé : désépingler répond comme avant, et n'inscrit rien.
+    expect(await through(false)).toBe(200);
+    expect(audited).toEqual([]);
+    // Épingler deux fois : une ligne au registre, et l'heure de la première épingle reste.
+    expect(await through(true)).toBe(200);
+    const first = await pinnedAt();
+    expect(first).not.toBeNull();
+    expect(await through(true)).toBe(200);
+    expect(await pinnedAt()).toEqual(first);
+    // Désépingler deux fois : une ligne.
+    expect(await through(false)).toBe(200);
+    expect(await through(false)).toBe(200);
+    expect(audited).toEqual([
+      {
+        eventType: "bot.pinned",
+        targetType: "agent",
+        targetId: albertine,
+        actorUserId: owner.id,
+        payload: { bot: albertine, actor: `${owner.id}@example.test` },
+      },
+      {
+        eventType: "bot.unpinned",
+        targetType: "agent",
+        targetId: albertine,
+        actorUserId: owner.id,
+        payload: { bot: albertine, actor: `${owner.id}@example.test` },
+      },
+    ]);
+  });
+
+  test("un collègue IA supprimé dont un sujet est épinglé se désépingle et s'inscrit ; sans rien d'épinglé, il est introuvable (#790)", async () => {
+    const owner = await createUser();
+    const parti = await createAgent(owner, "Parti");
+    const kept = await conversation(owner, [parti]);
+    await store.setPinned(owner, kept.id, true);
+    await profileStore.softDelete(owner, parti);
+    expect((await rowOf(owner, parti))?.pinned).toBe(true);
+
+    expect((await pin(owner, parti, false, auditedApp)).status).toBe(200);
+    expect((await rowOf(owner, parti))?.pinned).toBe(false);
+    expect(audited.map((event) => [event.eventType, event.targetId])).toEqual([
+      ["bot.unpinned", parti],
+    ]);
+    // Plus rien d'épinglé, et la personne ne peut plus l'utiliser.
+    expect((await pin(owner, parti, false, auditedApp)).status).toBe(404);
+    expect(audited).toHaveLength(1);
+  });
 });
 
 describe("la recherche, sur le serveur", () => {
@@ -793,6 +895,64 @@ describe("la recherche, sur le serveur", () => {
     expect((await search(owner, "^")).channels.map((c) => c.id)).toEqual([
       power.id,
     ]);
+  });
+
+  test("Œ, Æ et Ÿ, le coréen, les signes japonais et un titre décomposé se trouvent (#790)", async () => {
+    const owner = await createUser();
+    const albertine = await createAgent(owner);
+    const named = async (title: string) => {
+      const subject = await conversation(owner, [albertine]);
+      await store.rename(owner, subject.id, title);
+      return subject.id;
+    };
+    const oeuvre = await named("Œuvre commune");
+    const vitae = await named("CURRICULUM VITÆ");
+    const hay = await named("Réunion à L'HAŸ-LES-ROSES");
+    const hangeul = await named("한글 회의");
+    const kana = await named("がんばる会議");
+    // Collé sous sa forme décomposée (NFD) : « E » suivi de l'accent aigu.
+    const decomposed = await named("Équipe de nuit");
+    // Le coréen et le japonais aussi, décomposés.
+    const decomposedKana = await named("がっこう de nuit");
+    const ids = async (q: string) =>
+      (await search(owner, q)).channels.map((channel) => channel.id);
+
+    expect(await ids("œuvre")).toEqual([oeuvre]);
+    expect(await ids("ŒUVRE")).toEqual([oeuvre]);
+    expect(await ids("vitæ")).toEqual([vitae]);
+    expect(await ids("hay")).toEqual([hay]);
+    expect(await ids("haÿ")).toEqual([hay]);
+    expect(await ids("한글")).toEqual([hangeul]);
+    expect((await ids("が")).sort()).toEqual([kana, decomposedKana].sort());
+    expect(await ids("がんばる")).toEqual([kana]);
+    expect(await ids("équipe")).toEqual([decomposed]);
+    expect(await ids("EQUIPE")).toEqual([decomposed]);
+    // Tapé décomposé lui aussi.
+    expect(await ids("équipe")).toEqual([decomposed]);
+    expect(await ids("がっこう")).toEqual([decomposedKana]);
+    // La marque japonaise compte : « か » seul ne trouve ni « が » ni « が » décomposé.
+    expect(await ids("か")).toEqual([]);
+  });
+
+  test("Œ, Æ et Ÿ se trouvent sans casse sur une base en langue C, que `ilike` ne replie pas (#790)", async () => {
+    const found = async (title: string, q: string) => {
+      const [row] = await database.execute<{ found: boolean }>(
+        sql`select ${searchedIn(q)(sql`${title}::text collate "C"`)} as found`,
+      );
+      return row?.found;
+    };
+    // La langue C ne replie que la casse des lettres ASCII.
+    const [plainIlike] = await database.execute<{ found: boolean }>(
+      sql`select ${"Œuvre"}::text collate "C" ilike '%œuvre%' as found`,
+    );
+    expect(plainIlike?.found).toBe(false);
+    expect(await found("Œuvre commune", "œuvre")).toBe(true);
+    expect(await found("œuvre commune", "ŒUVRE")).toBe(true);
+    expect(await found("CURRICULUM VITÆ", "vitæ")).toBe(true);
+    expect(await found("L'HAŸ-LES-ROSES", "hay")).toBe(true);
+    expect(await found("ÉQUIPE", "équipe")).toBe(true);
+    expect(await found("ÉQUIPE", "équipe")).toBe(true);
+    expect(await found("Budget", "œuvre")).toBe(false);
   });
 
   test("un sujet sans nom ni résumé se trouve par ses premiers mots", async () => {
