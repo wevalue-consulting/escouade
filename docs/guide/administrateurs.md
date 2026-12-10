@@ -1426,6 +1426,12 @@ plus quel élément a le focus, et refuse **Entrée** ou **Espace** sans éléme
 que le collègue IA relise la page ou tape de nouveau (#841). Escouade ne voit pas le
 focus bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne
 demande rien, la touche part comme avant, sans vérification.
+Une touche que l'ordinateur ne sait pas presser, comme `Control+NomInconnu`, est refusée sans rien
+enfoncer, et une touche dont l'appui échoue en route (page fermée, délai dépassé, **Arrêter**)
+relâche ses touches de modification (**Ctrl**, **Maj**, **Alt**, **Cmd**) : la touche suivante part
+telle qu'Escouade l'a jugée, jamais avec un **Ctrl** resté appuyé qui ferait d'une **Entrée** un
+**Ctrl+Entrée** sans carte. Une page occupée ne retient chaque relâchement qu'une seconde au plus.
+De même d'une touche que vous pressez quand vous avez la main (#997).
 Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une version antérieure, par
 exemple), la touche est jugée comme avant : **Ctrl+Entrée** demande comme un envoi, **Entrée**
 seule non. Les retours à la ligne que le collègue
