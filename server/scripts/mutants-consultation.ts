@@ -31,9 +31,9 @@
  *    mot par mot : `equipe.test.ts` les relit dans la spec ; le choix de chacune est muté ici.
  *
  * Escouade (#711) : le filtre « Lancé par » du registre propose la consultation (groupe « filtre ») :
- * le menu, sa puce et le code envoyé à l'écran ; l'origine enregistrée et une question au registre au
- * serveur ; et, sur la vraie base, ce que le filtre trouve, sans rien faire lire de plus à un
- * administrateur, sur une instance à services comme sans.
+ * le menu, sa puce et le code envoyé à l'écran, pour la liste comme pour l'export ; l'origine
+ * enregistrée et une question au registre au serveur ; et, sur la vraie base, ce que le filtre
+ * trouve, sans rien faire lire de plus à un administrateur, sur une instance à services comme sans.
  *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
@@ -108,6 +108,7 @@ const TELEMETRIE = "server/tests/product-telemetry-stop-outcome.test.ts";
 const FILTRES = "app/src/components/audit/audit-filters.tsx";
 const REGISTRE_SERVEUR = "server/src/audit.ts";
 const QUESTION_AU_REGISTRE = "server/src/audit-ask.ts";
+const PAGE_DU_REGISTRE = "app/src/components/manage/audit-page.tsx";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -1318,6 +1319,14 @@ const MUTANTS: Mutant[] = [
     from: "        events: await withoutPrivateShareText(\n",
     to: "        events: await (query.initiatorKind\n          ? async (_base: unknown, lignes: AuditEvent[]) => lignes\n          : withoutPrivateShareText)(\n",
     suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "l'export du registre ne demande pas l'origine que la liste demande",
+    group: "filtre",
+    file: PAGE_DU_REGISTRE,
+    from: "href={auditExportUrl(search)}",
+    to: 'href={auditExportUrl("")}',
+    suites: [FILTRE_ECRAN],
   },
 ];
 

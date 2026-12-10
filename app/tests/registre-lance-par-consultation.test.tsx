@@ -27,9 +27,9 @@ import { settleReactWork } from "./settle-react-work";
  * leur origine.
  *
  * Les deux entrées, dans les deux langues de l'interface : Administration → Registre → Ajouter un
- * filtre → Lancé par, puis une question au registre. Chaque fois le menu, la puce et la requête
- * envoyée au serveur. La page est la vraie, avec ses vraies requêtes ; seul `fetch` répond, comme le
- * serveur.
+ * filtre → Lancé par, puis une question au registre. Chaque fois le menu, la puce, la requête
+ * envoyée au serveur et le lien de l'export. La page est la vraie, avec ses vraies requêtes ; seul
+ * `fetch` répond, comme le serveur.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -93,6 +93,7 @@ type Mots = {
   puce: string;
   interroger: string;
   demander: string;
+  exporter: string;
 };
 
 const MOTS: Record<Locale, Mots> = {
@@ -115,6 +116,7 @@ const MOTS: Record<Locale, Mots> = {
     puce: "Lancé par : Une consultation entre collègues IA",
     interroger: "Interroger le registre",
     demander: "Demander",
+    exporter: "Exporter en CSV",
   },
   en: {
     deux: "2 events",
@@ -135,6 +137,7 @@ const MOTS: Record<Locale, Mots> = {
     puce: "Started by: A consultation between Bots",
     interroger: "Ask about the audit trail",
     demander: "Ask",
+    exporter: "Export CSV",
   },
 };
 
@@ -205,6 +208,23 @@ function registre(langue: Locale) {
 const compte = (view: ReturnType<typeof render>) =>
   view.container.querySelector("[data-audit-count]")?.textContent;
 
+/** L'origine que le lien « Exporter en CSV » demande au serveur : l'export suit le même filtre. */
+function origineExportee(view: ReturnType<typeof render>, mots: Mots) {
+  const lien = view.getByRole("link", { name: mots.exporter });
+  const url = new URL(lien.getAttribute("href") ?? "", "http://127.0.0.1");
+  return [
+    url.pathname,
+    url.searchParams.get("format"),
+    url.searchParams.get("initiatorKind"),
+  ];
+}
+
+const EXPORT_DE_LA_CONSULTATION = [
+  "/api/admin/audit-events",
+  "csv",
+  "consultation",
+];
+
 /** Les puces posées, par leur texte. */
 function puces(view: ReturnType<typeof render>): (string | null)[] {
   return [...view.container.querySelectorAll("[data-audit-chip]")].map(
@@ -263,6 +283,8 @@ for (const langue of ["fr", "en"] as const) {
     await waitFor(() => expect(puces(view)).toEqual([mots.puce]));
     // La ligne de la consultation, et elle seule.
     await waitFor(() => expect(compte(view)).toBe(mots.une));
+    // L'export demande la même origine, par son code.
+    expect(origineExportee(view, mots)).toEqual(EXPORT_DE_LA_CONSULTATION);
 
     // La puce rouverte coche la consultation, et elle seule.
     fireEvent.keyDown(document.activeElement ?? document.body, {
@@ -290,6 +312,7 @@ for (const langue of ["fr", "en"] as const) {
       ),
     );
     await waitFor(() => expect(compte(view)).toBe(mots.une));
+    expect(origineExportee(view, mots)).toEqual(EXPORT_DE_LA_CONSULTATION);
     expect(await choixDeLaPuce(view, mots)).toEqual(cocheLaConsultation(mots));
   });
 }
