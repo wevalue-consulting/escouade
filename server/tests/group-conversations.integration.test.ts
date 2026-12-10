@@ -906,6 +906,54 @@ describe("group conversations in PostgreSQL", () => {
     expect(calls.map((call) => call.agentId)).toEqual([grace, ada]);
   });
 
+  /*
+   * Escouade (#739) : ce que le guide des agents dit de `@Nom`, de plusieurs `@Nom` et d'une puce,
+   * dans une conversation de groupe (`docs/guide/agents.md`, « Qui répond »).
+   */
+  test("Escouade (#739) : un @Nom compte n'importe où, plusieurs @Nom répondent dans l'ordre écrit, une puce l'emporte", async () => {
+    const owner = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const linus = await bot(owner, "Linus");
+    const { conversations, calls } = service({
+      replies: { [ada]: () => "a", [grace]: () => "g", [linus]: () => "l" },
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [linus, ada, grace],
+    });
+    const answering = async (
+      id: string,
+      text: string,
+      agentId?: string,
+    ): Promise<string[]> => {
+      calls.length = 0;
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-739-${id}`,
+        text,
+        ...(agentId ? { agentId } : {}),
+      });
+      await drain(conversations);
+      return calls.map((call) => call.agentId);
+    };
+
+    // `@Nom` au milieu du message, en minuscules : ce seul collègue IA répond.
+    expect(await answering("milieu", "Merci. @grace, tu relis ?")).toEqual([
+      grace,
+    ]);
+    // Plusieurs `@Nom` : dans l'ordre écrit, et un nom écrit deux fois ne répond qu'une fois.
+    expect(
+      await answering("plusieurs", "@Ada d'abord, puis @Linus, et @Ada encore"),
+    ).toEqual([ada, linus]);
+    // `@` collé à un mot, ou un nom qu'aucun collègue IA du groupe ne porte : tous répondent.
+    expect(
+      await answering("adresse", "Écrivez à jo@grace.fr ou à @Personne"),
+    ).toEqual([linus, ada, grace]);
+    // Une puce : son seul collègue IA répond, même si le texte en nomme d'autres.
+    expect(
+      await answering("puce", "@Linus regarde, pas @Ada ni @Grace", linus),
+    ).toEqual([linus]);
+  });
+
   test("partial text is visible while a Bot runs, an approval resumes into the row, and a relayed answer is attributed", async () => {
     const owner = await person();
     const ada = await bot(owner, "Ada");
@@ -1658,5 +1706,115 @@ describe("group conversations in PostgreSQL", () => {
       await expect(conversations.list(gone.id, channel.id)).rejects.toThrow(
         GroupNotFoundError,
       );
+  });
+
+  /*
+   * Escouade (#701) : ce que dit le guide des agents (« Groupe en lecture seule »). Une personne
+   * sortie du service ne quitte plus le groupe ; la personne qui l'a créé, encore dans le service,
+   * peut l'en retirer. Sortie du service à son tour, elle ne retire plus personne, et les membres
+   * encore dans le service peuvent toujours le quitter.
+   */
+  test("#701 : sortie du service, une personne ne quitte plus le groupe, et la personne qui l'a créé l'en retire", async () => {
+    const a = await person();
+    const b = await person();
+    const c = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(inArray(users.id, [a.id, b.id, c.id]));
+    const { conversations } = service({
+      replies: {},
+      declaredServices: ["Finances"],
+    });
+    const groupe = await conversations.create(a.id, {
+      agentIds,
+      service: "Finances",
+    });
+    for (const membre of [b, c])
+      await conversations.addMember(a.id, groupe.id, {
+        email: `${membre.id}@example.test`,
+      });
+    const lectureSeule = { body: { code: "group.read_only" } };
+
+    await database.update(users).set({ groups: [] }).where(eq(users.id, b.id));
+    expect(await conversations.list(b.id, groupe.id)).toMatchObject({
+      readOnly: true,
+    });
+    await expect(
+      conversations.removeMember(b.id, groupe.id, b.id),
+    ).rejects.toMatchObject(lectureSeule);
+    await conversations.removeMember(a.id, groupe.id, b.id);
+    await expect(conversations.list(b.id, groupe.id)).rejects.toThrow(
+      GroupNotFoundError,
+    );
+
+    await database.update(users).set({ groups: [] }).where(eq(users.id, a.id));
+    await expect(
+      conversations.removeMember(a.id, groupe.id, c.id),
+    ).rejects.toMatchObject(lectureSeule);
+    expect(await conversations.list(c.id, groupe.id)).toMatchObject({
+      readOnly: false,
+    });
+    await conversations.removeMember(c.id, groupe.id, c.id);
+    await expect(conversations.list(c.id, groupe.id)).rejects.toThrow(
+      GroupNotFoundError,
+    );
+  });
+
+  test("#701 : sans service commun, personne ne quitte le groupe, n'en retire quelqu'un ni ne le supprime, même avec un service partagé plus tard", async () => {
+    const a = await person();
+    const b = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    const ancien = service({ replies: {} }).conversations;
+    const groupe = await ancien.create(a.id, { agentIds });
+    await ancien.addMember(a.id, groupe.id, {
+      email: `${b.id}@example.test`,
+    });
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, a.id));
+    await database
+      .update(users)
+      .set({ groups: ["Archives"] })
+      .where(eq(users.id, b.id));
+    const declared = ["Finances", "Archives"];
+    const { conversations } = service({
+      replies: {},
+      declaredServices: declared,
+    });
+    const canaux = createChannelStore(
+      database,
+      profileStore,
+      threadIdentity,
+      declared,
+    );
+    const lectureSeule = { body: { code: "group.read_only" } };
+    for (const partage of [false, true]) {
+      if (partage)
+        await database
+          .update(users)
+          .set({ groups: ["Finances"] })
+          .where(eq(users.id, b.id));
+      for (const qui of [a, b])
+        expect(await conversations.list(qui.id, groupe.id)).toMatchObject({
+          service: null,
+          readOnly: true,
+        });
+      await expect(
+        conversations.removeMember(a.id, groupe.id, b.id),
+      ).rejects.toMatchObject(lectureSeule);
+      await expect(
+        conversations.removeMember(b.id, groupe.id, b.id),
+      ).rejects.toMatchObject(lectureSeule);
+      for (const qui of [a, b])
+        await expect(
+          canaux.softDelete({ id: qui.id, role: "user" }, groupe.id),
+        ).rejects.toMatchObject(lectureSeule);
+    }
+    expect(
+      (await conversations.list(b.id, groupe.id)).people.map((p) => p.userId),
+    ).toEqual([a.id, b.id]);
   });
 });

@@ -469,8 +469,9 @@ s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du documen
 
 Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
-- il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`) : ouvrez-le et enregistrez-le en
-  `.docx` ou en `.odt` (un classeur en `.xlsx` ou en `.ods`) ;
+- il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`), même renommé en `.csv` ou en
+  `.txt` : ouvrez-le et enregistrez-le en `.docx` ou en `.odt` (un classeur en `.xlsx` ou en
+  `.ods`) ;
 - il est protégé par un mot de passe ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
@@ -631,13 +632,25 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
   de reprendre un montant dans votre synthèse.
 - **Un fichier texte qui n'est pas en UTF-8**, rangé dans OneDrive, SharePoint, Fichiers ou Google
-  Drive, comme un export en Windows-1252 (« ANSI ») de certains logiciels, est lu en Windows-1252,
-  avec ses accents : le collègue IA reçoit une note qui le dit (#654). Si une lettre reste fausse,
-  le fichier est dans un autre codage : enregistrez-le en UTF-8.
+  Drive (#654) ou joint à la conversation (#742), comme un export en Windows-1252 (« ANSI ») de
+  certains logiciels, est lu en Windows-1252, avec ses accents : le collègue IA reçoit une note qui
+  le dit. C'est le codage du « CSV (séparateur : point-virgule) » d'Excel sous Windows. Si une
+  lettre reste fausse, le fichier est dans un autre codage : enregistrez-le en UTF-8 (« CSV UTF-8 »
+  dans Excel).
+  - Joint, le fichier garde ses octets d'origine : celui que vous téléchargez de la conversation est
+    le vôtre, tel quel.
+  - Joint, il doit avoir un nom de fichier texte (`.txt`, `.md`, `.csv`, `.json`) et ne porter aucun
+    caractère de contrôle. Sinon, il est refusé comme un type de fichier illisible, comme avant.
+    C'est le cas d'un fichier en UTF-16, comme le « Texte Unicode » d'Excel.
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
-  SharePoint, Fichiers ou Google Drive (#654). Un vrai classeur `.xls` reste refusé, même renommé
-  en `.csv`.
+  SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
+  `.xls` reste refusé, même renommé en `.csv`, avec la phrase de l'ancien format.
+  - Joint, ce type vient de Firefox sous Windows, jusqu'à sa version 152 (la 140 « ESR » comprise).
+    Chrome et Edge, et Firefox depuis sa version 153, annoncent un `.csv` comme un CSV.
+  - Le champ de message laisse partir ce fichier comme un texte, avec la limite d'un fichier texte
+    (1 Mo). Il ne lit pas le fichier : le serveur le lit, et refuse un `.xls` renommé.
+  - Ce cas n'a pas encore été essayé dans un vrai navigateur sous Windows.
 
 ### Relire
 
@@ -836,6 +849,11 @@ rien ne bouge sous vos yeux ; l'écran **Collègues IA** de même, avec **Vous a
 (#530). La ligne **Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant
 qu'il n'a rien fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton
 pour lui écrire et lui confier une première tâche (#530).
+
+Dans cette liste, un relais entre collègues IA porte « Passage de relais », puis « Confié à » suivi
+du collègue IA à qui il l'a passé, ou « Demandé par » suivi de celui qui le lui a passé. **Arrêter**
+l'interrompt tant qu'il est en attente ou en cours. « Tâche confiée » désigne autre chose : la tâche
+que vous démarrez depuis un point de suivi (#740, voir [Notifications](#notifications)).
 
 ## Valider ou refuser une action
 
@@ -1418,8 +1436,8 @@ conversation à son premier message (#540).
 - **Sujets** ouvre la liste de vos sujets avec ce collègue IA, du plus récent au plus ancien, les
   épinglés à leur place : titre, date et point des non-lus. Un sujet qui n'a encore aucun message
   s'appelle « Sujet sans message ». Le sujet en cours porte « Sujet en cours », la conversation
-  d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu **…** de sa ligne le
-  renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
+  d'une tâche confiée, démarrée depuis un point de suivi, « Tâche confiée ». Un clic ouvre un
+  sujet ; le menu **…** de sa ligne le renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
   message non lu, parmi ceux que la liste a déjà chargés : les 50 plus récents, et ceux
   qu'**Afficher plus** a ajoutés. Un sujet que vous ouvrez est lu, que vous l'ayez ouvert
   depuis **Sujets** ou depuis la barre de gauche, et une réponse que vous lisez à l'écran aussi :
@@ -1545,10 +1563,26 @@ d'autres personnes de votre administration.
   choisissez au moins deux collègues IA dans le champ **À :**, vingt au plus, et envoyez votre
   message. Sur une instance à plusieurs services, choisissez aussi le service du groupe parmi les
   vôtres. Il faut appartenir à un service pour y créer un groupe.
-  Chaque collègue IA répond à son tour, dans l'ordre où vous les avez choisis. Commencez
-  votre message par `@Nom` pour ne vous adresser qu'à l'un d'eux. Un collègue IA peut passer la
-  parole à un autre en le nommant de même, dans les limites des passages de relais que fixe votre
-  administration.
+- **Qui répond.** Si votre message ne nomme aucun collègue IA, chacun répond à son tour, dans
+  l'ordre où vous les avez choisis, et lit ce que les précédents ont dit. Pour ne vous adresser qu'à
+  certains, dès le premier message :
+  - **`@Nom`**, n'importe où dans le message : seul ce collègue IA répond. Écrivez son nom en
+    entier, en majuscules ou non. Un `@` collé à un mot, comme dans une adresse électronique, ne
+    nomme personne.
+  - **Plusieurs `@Nom`** : ces collègues IA répondent l'un après l'autre, dans l'ordre où vous les
+    avez écrits. Nommé deux fois, un collègue IA ne répond qu'une fois.
+  - **Une puce** : tapez `@`, puis choisissez un collègue IA dans la liste. Son nom s'inscrit dans le
+    message, et seul ce collègue IA répond, même si vous en nommez d'autres par un `@Nom` tapé. Un
+    message ne garde qu'une puce, la dernière du texte : une autre puce placée avant elle disparaît,
+    même si vous venez de la choisir.
+
+  Un `@Nom` qui ne désigne aucun collègue IA du groupe que vous pouvez utiliser ne compte pas : si
+  votre message n'en nomme pas d'autre, chacun répond. Tant qu'une question d'un collègue IA attend
+  votre réponse au-dessus de la zone de saisie, ce que vous envoyez y répond, même avec un `@Nom`
+  tapé. Seul ce collègue IA vous répond alors. La puce d'un autre collègue IA en fait un nouveau
+  message, pour ce seul collègue IA, et la question attend toujours. Un collègue IA peut passer la
+  parole à un autre en écrivant `@Nom` dans sa réponse, dans les limites des passages de relais que
+  fixe votre administration.
 - **Ajouter une personne.** Le bouton en haut de la conversation dit combien de personnes y sont
   (« 1 personne ») et ouvre **Personnes dans ce groupe**. Écrivez l'adresse électronique de la
   personne, puis **Ajouter**. Seule une personne qui s'est déjà connectée à Escouade peut être
@@ -1556,9 +1590,15 @@ d'autres personnes de votre administration.
   Le motif d'un refus s'affiche sous le champ. La personne ajoutée lit **toute** la conversation, y compris
   ce qui a été écrit avant son arrivée, et la retrouve dans sa liste.
 - **Retirer une personne.** Seule la personne qui a créé le groupe (« A créé ce groupe ») voit
-  **Retirer** en face des autres. La conversation quitte alors la liste de la personne retirée.
-- **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne. La personne qui a
-  créé le groupe ne peut pas le quitter tant que d'autres y sont.
+  **Retirer** en face des autres, tant que le groupe n'est pas en lecture seule pour elle. La
+  conversation quitte alors la liste de la personne retirée. Elle peut ainsi retirer une personne
+  qui a quitté le service du groupe.
+- **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne, tant que le groupe
+  n'est pas en lecture seule pour elles. La personne qui a créé le groupe ne voit pas **Quitter** :
+  pour en sortir, elle ne peut que le supprimer, pour tous.
+
+Un groupe en lecture seule pour vous n'a ni **Ajouter**, ni **Retirer**, ni **Quitter** (voir
+[Groupe en lecture seule](#groupe-en-lecture-seule)).
 
 Dans un groupe de service, un collègue IA consulte les sources du service du groupe, les sources
 communes et les applications connectées au nom de la personne qui écrit. Si vous appartenez aux
@@ -1582,7 +1622,8 @@ lui-même.
 Si vous quittez le service, le groupe reste consultable en lecture seule. Vous pouvez relire son
 historique. Lors du passage à plusieurs services, un groupe existant prend le premier service dans
 l'ordre déclaré auquel appartiennent tous ses membres. Si aucun service ne leur est commun, le
-groupe reste en lecture seule.
+groupe reste en lecture seule. Ces deux cas sont détaillés plus bas (voir
+[Groupe en lecture seule](#groupe-en-lecture-seule)).
 
 Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au groupe sans votre
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
@@ -1595,6 +1636,28 @@ L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
+
+### Groupe en lecture seule
+
+**Disponible.** Sur une instance à services, un groupe passe en lecture seule dans les deux cas
+ci-dessous. Il reste dans votre liste, sous **Groupes**, et vous pouvez relire son historique. En
+haut de la conversation, une ligne dit pourquoi il est en lecture seule et pourquoi il reste dans
+votre liste. La zone de saisie disparaît. **Personnes dans ce groupe** montre ses membres et redit
+pourquoi, sans **Ajouter**, **Retirer** ni **Quitter**. Le clic droit sur sa ligne ne propose plus
+que d'épingler ou de désépingler la conversation.
+
+- **Vous avez quitté le service du groupe.** Le groupe n'est en lecture seule que pour les membres
+  sortis du service. Vous ne pouvez plus y écrire, y ajouter ou en retirer une personne, le quitter
+  ni le supprimer. Les membres qui font encore partie du service continuent d'y écrire. La personne
+  qui l'a créé peut vous en retirer si elle fait encore partie du service : le groupe quitte alors
+  votre liste. Si c'est elle qui a quitté le service, personne ne peut plus retirer quelqu'un du
+  groupe, mais les autres membres encore dans le service peuvent toujours le quitter. Si vous
+  faites de nouveau partie du service, le groupe repasse en écriture pour vous.
+- **Ses membres n'avaient aucun service en commun.** Au passage à plusieurs services, si aucun
+  service n'est commun à tous ses membres, le groupe passe en lecture seule pour tous. Il le reste,
+  même si ses membres partagent un service plus tard. Personne ne peut plus y écrire, y ajouter ou
+  en retirer une personne, le quitter ni le supprimer : il reste dans la liste de chacun de ses
+  membres.
 
 ### Écrire pendant qu'un collègue IA travaille
 
@@ -1636,6 +1699,17 @@ Les lectures se font sans vous déranger. Chaque ajout ou mise à jour s'arrête
 montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'offre que **Autoriser
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
+
+Si une règle « Vous laisser la main » vise ces écritures, la carte vous les laisse : vous les faites
+vous-même dans Grist, puis vous choisissez **Je l'ai fait moi-même** (#696). Le collègue IA n'écrit
+rien et reprend à partir de là. La conversation indique « Vous l'avez fait vous-même. », et le
+registre garde votre décision, « Fait par l'agent », sans refus, au retour de la carte comme à sa
+relecture, tant que le document reste dans votre espace Grist. Une limite : si vous changez de
+service entre-temps et que le document n'y est plus, le collègue IA reçoit un refus en revenant à
+sa carte, comme pour toute écriture dans ce document. Rien n'est écrit, et votre décision reste au
+registre. Une écriture que vous avez autorisée part une fois. Si le collègue IA relit
+ensuite sa carte, rien n'est réécrit, et sur une instance à services son résultat ne vous est
+rendu que si son organisation vous reste ouverte.
 
 ## Collections Albert
 
@@ -2046,6 +2120,11 @@ s'affiche sur l'écran **Collègues IA**, dans **Vous attendent**, sous « Issus
 L'interrupteur **Tous vos collègues IA** les active ou les coupe pour tous ; la fréquence de chacun
 se règle sur sa page, ligne **Mémoire**. Si votre administrateur les a coupés, la ligne dit
 « Désactivés par l'administrateur. »
+
+**S'en occuper**, sur ce qu'un point de suivi a signalé, en fait une **tâche confiée** : le
+collègue IA la fait dans une conversation à part, que **Sujets** marque « Tâche confiée ». Un relais
+entre collègues IA n'en est pas une : il porte « Passage de relais » dans l'activité du collègue IA
+(#740).
 
 Escouade ne vous écrit nulle part ailleurs tant que votre administration n'a configuré aucun canal
 (Slack, Teams, SMS, téléphone) : la section **Où vont les nouvelles** n'apparaît qu'avec un canal.

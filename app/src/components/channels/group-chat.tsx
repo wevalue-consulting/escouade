@@ -38,6 +38,7 @@ import {
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
 import { Composer, toAgentOptions } from "./composer";
+import { readOnlyGroupNotice } from "./group-read-only";
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
 import { SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -208,7 +209,9 @@ export function GroupChat({ channelId }: { channelId: string }) {
                     "Ce groupe n'a pas de service commun à tous ses membres. Vous pouvez relire la conversation.",
                     "This group has no service shared by all its members. You can still read the conversation.",
                   )}{" "}
-              {t("Groupe en lecture seule.", "Read-only group.")}
+              {t("Groupe en lecture seule.", "Read-only group.")}{" "}
+              {/* Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter. */}
+              {readOnlyGroupNotice(group.data, me?.id)}
             </p>
           ) : null}
           {messages.length === 0 && outgoing.length === 0 && !readOnly ? (

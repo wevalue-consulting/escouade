@@ -8,6 +8,13 @@
  * écrites, même marquées `ownerOnly`, pour l'API, l'export CSV et l'écran, qui la lit ; les outils de
  * coordination tiennent l'instance à services de la configuration. Sans services, rien ne change.
  *
+ * Et une écriture Grist reprise par la personne (#696, suite de la revue croisée de #693) : au premier
+ * retour comme à la relecture de sa carte, elle est dite faite par la personne, à la conversation
+ * comme au registre, sans refus de service ni écriture rejouée ; une écriture validée part une fois,
+ * et son résultat n'est rendu que si ses organisations restent ouvertes à la personne. Seules la
+ * phrase de la porte et la marque du magasin disent la reprise : un autre rejeu en chaîne reste un
+ * résultat de l'application, et une application qui écrit la phrase reste dans son enveloppe.
+ *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts 1 3   # seulement ces numéros
  *
@@ -28,6 +35,8 @@ import { jouerLesMutants } from "./support/mutants";
 const ESSAI = "server/tests/cloisonnement-deux-services.integration.test.ts";
 const QUESTIONS = "server/tests/registre-questions-services.test.ts";
 const RELAIS = "server/tests/registre-relais-services.test.ts";
+/** #696 : l'enveloppe du contenu tiers, autour de la réponse d'une application. */
+const ENVELOPPE = "server/tests/untrusted-content.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([ESSAI]);
@@ -37,11 +46,25 @@ const REGLE = "server/src/agents/meme-personne.ts";
 const LECTEUR = "server/src/audit-partage-prive.ts";
 const COORDINATION = "server/src/agents/handoff-tool.ts";
 const BRANCHEMENT = "server/src/agents/coordination-wiring.ts";
+/** #696 : le magasin des connecteurs, la réponse du collègue IA, et la porte des validations. */
+const MAGASIN = "server/src/plugins/plugin-store/calls.ts";
+const REPONSE = "server/src/plugins/tools.ts";
+const PORTE = "server/src/approvals/service.ts";
+/** #696 : la ligne d'une étape dans la conversation, et l'étape dans une suite repliée. */
+const LIGNE = "app/src/components/channels/chat-transcript.tsx";
+const ETAPES = "app/src/components/channels/tool-activity.tsx";
+const FRANCAIS = "app/tests/interface-en-francais.test.tsx";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
   name: string;
-  group: "écriture" | "lecture" | "règle" | "branchement";
+  group:
+    | "écriture"
+    | "lecture"
+    | "règle"
+    | "branchement"
+    | "reprise"
+    | "restitution";
   file: string;
   from: string;
   to: string;
@@ -109,6 +132,80 @@ const MUTANTS: Mutant[] = [
     from: "    servicesEnabled: Boolean(config.services?.length),\n",
     to: "",
     suites: [ESSAI],
+  },
+  // #696 : une écriture Grist reprise par la personne.
+  {
+    name: "une reprise par la personne est lue comme un résultat de Grist, et refusée pour son organisation",
+    group: "reprise",
+    file: MAGASIN,
+    from: '        typeof approval.replay === "string" &&\n        doneByPerson(approval.replay)\n',
+    to: "        false\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "le magasin ne marque pas la reprise par la personne",
+    group: "reprise",
+    file: MAGASIN,
+    from: "          isError: false,\n          handledByPerson: true,\n",
+    to: "          isError: false,\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "la phrase de la reprise arrive au collègue IA dans l'enveloppe du contenu tiers",
+    group: "reprise",
+    file: REPONSE,
+    from: "  if (result.handledByPerson) return HANDLED_BY_PERSON;\n",
+    to: "",
+    suites: [ESSAI],
+  },
+  {
+    name: "la conversation montre la phrase de la reprise écrite pour le collègue IA",
+    group: "reprise",
+    file: LIGNE,
+    from: "              doneByYou(answer)\n",
+    to: "              false\n",
+    suites: [FRANCAIS],
+  },
+  {
+    name: "une suite d'étapes repliée montre la phrase de la reprise écrite pour le collègue IA",
+    group: "reprise",
+    file: ETAPES,
+    from: "          doneByYou(answer)\n",
+    to: "          false\n",
+    suites: [FRANCAIS],
+  },
+  {
+    name: "la porte laisse partir une écriture que la personne a reprise",
+    group: "reprise",
+    file: PORTE,
+    from: "        return { replay: HANDLED_BY_PERSON, complete: async () => undefined };",
+    to: "        return { complete: async () => undefined };",
+    suites: [ESSAI],
+  },
+  {
+    name: "un résultat d'écriture Grist est rendu sans relire les organisations de la personne",
+    group: "restitution",
+    file: MAGASIN,
+    from: "        if (gristByService) {\n          const current = await gristOrganizationsOf(",
+    to: "        if (false) {\n          const current = await gristOrganizationsOf(",
+    suites: [ESSAI],
+  },
+  // #696, revue de la PR : seule la marque dit la reprise, jamais un autre texte.
+  {
+    name: "tout rejeu en chaîne est dit fait par la personne, sans relire ses organisations",
+    group: "reprise",
+    file: MAGASIN,
+    from: '        typeof approval.replay === "string" &&\n        doneByPerson(approval.replay)\n',
+    to: '        typeof approval.replay === "string"\n',
+    suites: [ESSAI],
+  },
+  {
+    name: "une application qui écrit la phrase de la reprise sort de son enveloppe",
+    group: "reprise",
+    file: REPONSE,
+    from: "  if (result.handledByPerson) return HANDLED_BY_PERSON;\n",
+    to: "  if (result.handledByPerson || result.text?.trim() === HANDLED_BY_PERSON)\n    return HANDLED_BY_PERSON;\n",
+    suites: [ENVELOPPE],
   },
 ];
 

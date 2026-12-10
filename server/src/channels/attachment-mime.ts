@@ -6,8 +6,10 @@ import {
   mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
+  textFileUnderExcelType,
 } from "@openbot/shared/attachments";
 import { hasZipSignature } from "../documents/zip-archive";
+import { decodeTextFile } from "../plugins/text-lines";
 
 /**
  * Escouade (#571, revue de la PR 595) : un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
@@ -25,6 +27,24 @@ export function untypedOfficeUpload(
   name: string,
 ): boolean {
   return mayBeUntypedOffice(claimed, name) && hasZipSignature(bytes);
+}
+
+/**
+ * Escouade (#742) : le type annoncé que la route fait juger à `sniffMimeType`.
+ *
+ * Un `.csv` ou un `.txt` qu'un poste Windows a typé classeur Excel ancien
+ * (`textFileUnderExcelType`) s'annonce comme un texte : `text/csv` ou `text/plain`, d'après son
+ * nom. Ses octets décident ensuite, comme pour tout texte annoncé : du texte est accepté, et un vrai
+ * `.xls` renommé ne l'est pas. La route le refuse alors sur sa signature, avec la phrase de l'ancien
+ * format. Toute autre annonce est rendue telle quelle.
+ *
+ * Bun 1.4.5 remplace aujourd'hui, en lisant un envoi multipart, le type de la partie par celui qu'il
+ * déduit du nom : par la vraie route, ce fichier arrive déjà typé `text/csv`. Cette porte ne dépend
+ * pas de ce comportement, qui n'est écrit nulle part et peut changer (voir `untypedOfficeUpload`).
+ */
+export function uploadClaim(claimed: string, name: string): string {
+  if (!textFileUnderExcelType(claimed, name)) return claimed;
+  return /\.csv$/i.test(name) ? "text/csv" : "text/plain";
 }
 
 /**
@@ -118,6 +138,38 @@ function isValidUtf8(bytes: Uint8Array): boolean {
 }
 
 /**
+ * Escouade (#742) : les caractères de contrôle qu'un texte ne porte pas. Tous ceux de C0, sauf la
+ * tabulation, le saut de ligne, le retour chariot et le saut de page ; DEL ; et ceux de C1, que
+ * Windows-1252 ne donne qu'aux cinq octets qu'il ne définit pas (0x81, 0x8D, 0x8F, 0x90, 0x9D).
+ */
+const NOT_IN_TEXT =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on cherche.
+  /[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/;
+
+/**
+ * Escouade (#742) : un texte en Windows-1252 (« ANSI »), comme en exporte Excel sous Windows dans
+ * son format « CSV (séparateur : point-virgule) ». Le codage se décide par la règle des connecteurs
+ * de fichiers (`decodeTextFile`, #654) : au premier caractère hors ASCII, s'il n'est pas de l'UTF-8.
+ * Un fichier dont ce caractère est de l'UTF-8 et qu'un octet plus loin rend invalide n'en est pas :
+ * il reste refusé, comme avant.
+ *
+ * Windows-1252 donne un caractère à presque chaque octet : sans autre garde, n'importe quels octets
+ * passeraient pour du texte sous une annonce de texte, et la vérification de cette annonce (plus
+ * bas, `sniffMimeType`) ne vaudrait plus rien. Le texte décodé ne doit donc porter aucun caractère
+ * de contrôle (`NOT_IN_TEXT`) : un exécutable ou des octets chiffrés en ont presque toujours, à
+ * commencer par l'octet nul, et un export de tableur jamais. Un fichier en UTF-16 aussi, dont chaque
+ * caractère ASCII a son octet nul : il reste refusé.
+ */
+function isWindows1252Text(bytes: Uint8Array): boolean {
+  const decoded = decodeTextFile(bytes);
+  return (
+    decoded.kind === "text" &&
+    decoded.encoding === "windows-1252" &&
+    !NOT_IN_TEXT.test(decoded.text)
+  );
+}
+
+/**
  * A file's `type` field is whatever the uploading client said it was, and
  * this app turns around and serves that string back as the `Content-Type`
  * header on its own origin. This function *resolves* that claim rather than
@@ -165,6 +217,9 @@ function isValidUtf8(bytes: Uint8Array): boolean {
  * `ACCEPTED_IMAGE_MIME`, imported from `shared/attachments.ts` because the
  * composer screens against the same one, and `MIME_BY_LOWER_CLAIM`, at the top
  * of this file.
+ *
+ * Escouade (#742) : le contrôle des quatre types texte accepte aussi un texte
+ * en Windows-1252 sans caractère de contrôle (`isWindows1252Text`).
  */
 export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
   /*
@@ -229,9 +284,18 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    * `classifyAttachment` refuses, exactly as the accepted-image branch below
    * does and for the same reason: falling through to the guesses further
    * down would let a refused claim try its luck under a different name.
+   *
+   * Escouade (#742) : un texte annoncé se reconnaît aussi en Windows-1252, le
+   * codage des exports « ANSI » d'Excel et de bien des logiciels de gestion,
+   * à la condition qu'il ne porte aucun caractère de contrôle
+   * (`isWindows1252Text`). Ses octets sont rangés tels quels, et le tour les
+   * décode par la même règle, en le disant au modèle (`attachment-parts.ts`).
+   * Un fichier sans annonce de texte, plus bas, reste reconnu à l'UTF-8 seul.
    */
   if (MIME_BY_LOWER_CLAIM.has(normalizedClaim)) {
-    return isValidUtf8(bytes) ? normalizedClaim : "application/octet-stream";
+    return isValidUtf8(bytes) || isWindows1252Text(bytes)
+      ? normalizedClaim
+      : "application/octet-stream";
   }
 
   /*

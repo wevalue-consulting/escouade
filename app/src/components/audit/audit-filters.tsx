@@ -137,14 +137,39 @@ export function sameFilters(a: ChipFilters, b: ChipFilters): boolean {
   return withFilters("", a) === withFilters("", b);
 }
 
-const STARTED_BY: Record<string, string> = {
-  person: t("Une personne", "A person"),
-  routine: t("Une tâche programmée", "A routine"),
-  handoff: t("Un autre collègue IA", "Another Bot"),
-  responsibility: t("Un objectif", "A goal"),
-  memory: t("Une source de mémoire", "A memory source"),
-  deployment: PRODUCT,
-};
+/**
+ * The Started by choices, in menu order, each with the kind the server stores (`auditInitiatorKinds`
+ * in `server/src/audit.ts`).
+ *
+ * Escouade (#711) : la consultation entre collègues IA (`consultation`, #82) manquait au menu, et la
+ * puce d'une question au registre qui la choisissait affichait son code. Son libellé n'est pas celui
+ * du relais (`handoff`). Lus à l'appel, comme les mots d'un filtre par action : la langue de
+ * l'interface est celle du moment, pas celle du chargement du module.
+ */
+function startedByChoices(): { kind: string; label: string }[] {
+  return [
+    { kind: "person", label: t("Une personne", "A person") },
+    { kind: "routine", label: t("Une tâche programmée", "A routine") },
+    { kind: "handoff", label: t("Un autre collègue IA", "Another Bot") },
+    {
+      kind: "consultation",
+      label: t(
+        "Une consultation entre collègues IA",
+        "A consultation between Bots",
+      ),
+    },
+    { kind: "responsibility", label: t("Un objectif", "A goal") },
+    { kind: "memory", label: t("Une source de mémoire", "A memory source") },
+    { kind: "deployment", label: PRODUCT },
+  ];
+}
+
+/** One Started by kind in words; a kind the menu doesn't offer keeps its stored code. */
+function startedByWords(kind: string): string {
+  return (
+    startedByChoices().find((choice) => choice.kind === kind)?.label ?? kind
+  );
+}
 
 /** Groups of event types an admin adds by name, from the lists the saved views are built from. */
 const TYPE_GROUPS: { label: string; types: readonly string[] }[] = [
@@ -247,7 +272,7 @@ export function chipText(
     case "actorUserId":
       return `${t("Personne : ", "Person: ")}${personName(filters.actorUserId as string, names)}`;
     case "initiatorKind":
-      return `${t("Lancé par : ", "Started by: ")}${some((filters.initiatorKind ?? []).map((kind) => STARTED_BY[kind] ?? kind))}`;
+      return `${t("Lancé par : ", "Started by: ")}${some((filters.initiatorKind ?? []).map(startedByWords))}`;
     case "eventType": {
       const types = filters.eventType ?? [];
       const group = TYPE_GROUPS.find(
@@ -380,7 +405,7 @@ function FilterOptions({
     case "initiatorKind":
       return (
         <>
-          {Object.entries(STARTED_BY).map(([kind, label]) =>
+          {startedByChoices().map(({ kind, label }) =>
             tick("initiatorKind", kind, label),
           )}
         </>
@@ -443,7 +468,11 @@ function FilterOptions({
   }
 }
 
-const FILTER_TITLES: Record<ChipKey, string> = {
+/**
+ * Each filter's name in Add filter, in the order the chips are drawn. Escouade (#711) : lus à l'appel,
+ * comme les choix de Lancé par, pour être dans la langue de l'interface du moment.
+ */
+const filterTitles = (): Record<ChipKey, string> => ({
   outcome: t("Résultat", "Outcome"),
   bot: t("Collègue IA", "Bot"),
   initiatorKind: t("Lancé par", "Started by"),
@@ -457,7 +486,7 @@ const FILTER_TITLES: Record<ChipKey, string> = {
   from: t("Après", "After"),
   to: t("Avant", "Before"),
   chaine: t("Demande", "Request"),
-};
+});
 
 /** The menu a chip opens: change what it holds, or take it off. */
 function Chip({
@@ -619,11 +648,12 @@ export function AuditFilterChips({
   nameFor: (botId: string) => string;
 }) {
   const names: Names = { labels, vocabulary, nameFor };
-  const present = (Object.keys(FILTER_TITLES) as ChipKey[]).filter((key) => {
+  const titles = filterTitles();
+  const present = (Object.keys(titles) as ChipKey[]).filter((key) => {
     const value = filters[key];
     return Array.isArray(value) ? value.length > 0 : Boolean(value);
   });
-  const addable = (Object.keys(FILTER_TITLES) as ChipKey[]).filter(
+  const addable = (Object.keys(titles) as ChipKey[]).filter(
     // Une chaîne se pose depuis une entrée du registre (« Suivre cette demande »), pas d'un menu.
     (key) =>
       !present.includes(key) &&
@@ -660,9 +690,7 @@ export function AuditFilterChips({
         <DropdownMenuContent className="w-auto min-w-52">
           {addable.map((key) => (
             <DropdownMenuSub key={key}>
-              <DropdownMenuSubTrigger>
-                {FILTER_TITLES[key]}
-              </DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{titles[key]}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
                 {key === "eventType" ? (
                   TYPE_GROUPS.map((group) => (

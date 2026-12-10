@@ -2212,6 +2212,15 @@ Les pages d'apprentissage ne sont pas concernées.
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
 
+**Disponible.** **Ajouter un filtre → Lancé par** choisit ce qui a lancé le tour : une personne, une
+tâche programmée, un autre collègue IA (un relais), une consultation entre collègues IA, un
+objectif, une source de mémoire ou le produit lui-même. **Une consultation entre collègues IA**
+(#711) retrouve les lignes du tour d'un spécialiste qu'un collègue IA a consulté, par exemple les
+lectures faites pour relire une note. La liste et l'export demandent alors `initiatorKind=consultation`
+au serveur. Une question au registre qui vise cette origine pose la même puce. Le filtre ne fait
+rien lire de plus que la liste sans filtre : sur une instance à services, le texte d'un relais ou
+d'une question reste retiré (#631, #771).
+
 **Disponible.** **Exporter en CSV** prend toute la période du filtre, sans plafond (#549) : le
 navigateur télécharge le fichier au fil de l'eau, quelle que soit sa taille. Le registre inscrit
 qui a lancé l'export et avec quels filtres (`audit.export_started`), puis, à la fin, le nombre de
@@ -4143,10 +4152,12 @@ autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administrat
 Réseau. »
 
 **Une liste d'exemple.** Une règle par ligne ; un domaine couvre aussi les noms en dessous
-(`service-public.fr` admet `www.service-public.fr` et `annuaire.service-public.fr`). Pour des
-collègues IA qui lisent les sites publics de l'État, à recopier et à ajuster :
+(`service-public.gouv.fr` admet `www.service-public.gouv.fr`), mais pas un autre domaine :
+`service-public.fr` n'admet pas `service-public.gouv.fr`. Pour des collègues IA qui lisent les sites
+publics de l'État, à recopier et à ajuster :
 
 ```text
+service-public.gouv.fr
 service-public.fr
 legifrance.gouv.fr
 vie-publique.fr
@@ -4157,9 +4168,28 @@ impots.gouv.fr
 boamp.fr
 ```
 
-Une page charge parfois ses images ou ses scripts depuis un autre site : l'aperçu « Sur les pages
-récemment visitées », sous la liste, dit ce qu'elle aurait laissé passer ou refusé. Ajoutez
-`qwant.com` si la barre d'adresse du navigateur d'un collègue IA doit pouvoir chercher.
+Le site Service Public est passé de `service-public.fr` à `service-public.gouv.fr` (relevé le
+10 décembre 2026). La liste garde l'ancien domaine, pour deux raisons : les liens qui le nomment
+encore (un document, un résultat de recherche, une autre page) passent par lui avant d'être redirigés,
+et `https://service-public.gouv.fr/`, sans `www`, redirige vers `www.service-public.fr`, qui redirige
+à son tour vers `www.service-public.gouv.fr`. Sans l'ancien domaine, ces adresses sont refusées en
+chemin. Les autres domaines redirigent au plus vers un nom en dessous (`www.`), sans quitter la liste.
+
+**Une redirection est jugée comme une adresse tapée.** Le serveur ne juge que l'adresse demandée
+(`enterpriseChecks`, `server/src/admin/controls.ts`). Le navigateur de l'ordinateur suit ensuite la
+redirection en passant par le filtre de l'ordinateur, qui juge le site d'arrivée par la même politique
+(`decide` puis `egressDecision`, `agent-computer/src/egress.ts`). Un site d'arrivée absent de la liste
+est refusé, et la page ne s'ouvre pas. Ce refus vient de l'ordinateur, pas du serveur : il ne renvoie
+pas à cet écran, et pour un site en `https`, le collègue IA voit seulement que la page n'a pas chargé.
+Si une page admise ne s'ouvre pas, regardez où elle mène (`curl -sI -L https://<site>/`) et ajoutez le
+site d'arrivée. Les tests de `agent-computer/tests/egress-private-browser.test.ts` le vérifient dans
+un vrai Chromium : une redirection vers un domaine absent de la liste est refusée, et elle arrive quand
+la liste porte les deux domaines.
+
+Une page charge aussi ses images ou ses scripts depuis d'autres sites, jugés de même. L'aperçu « Sur
+les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque page ouverte :
+il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la barre d'adresse du
+navigateur d'un collègue IA doit pouvoir chercher.
 
 **À la mise à jour.** Une instance déjà installée sans politique en base passe, à la mise à jour qui
 porte #176, à « rien n'est joignable » : ses collègues IA ne lisent plus aucune page (Veille, lecture

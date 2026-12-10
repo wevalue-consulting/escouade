@@ -62,6 +62,7 @@ import {
 } from "@/lib/plugins/research-results";
 import {
   asText,
+  doneByYou,
   forDisplay,
   REFUSAL_MARKER,
   refusalOf,
@@ -505,13 +506,16 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ? { output: invalid.sentence, technical: invalid.detail }
       : unfinished && answer
         ? { output: outcomeForPerson(answer) }
-        : body && !own && folderStepBody(name, body)
-          ? {
-              output: unoffered
-                ? UNOFFERED_TOOL_SENTENCE
-                : (folderStepBody(name, body) ?? ""),
-            }
-          : {}),
+        : // #696 : une étape faite par la personne, dite dans sa langue (`doneByYou`).
+          doneByYou(answer)
+          ? { output: outcomeForPerson(answer) }
+          : body && !own && folderStepBody(name, body)
+            ? {
+                output: unoffered
+                  ? UNOFFERED_TOOL_SENTENCE
+                  : (folderStepBody(name, body) ?? ""),
+              }
+            : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);

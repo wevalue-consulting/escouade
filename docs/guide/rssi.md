@@ -1844,6 +1844,17 @@ par son application Grist ([#88](https://github.com/wevalue-consulting/escouade/
   service, seul le compte dédié est membre de l'organisation réservée : la liste de ses membres le
   montre.
 - **Le registre de Grist identifie le compte de l'organisation concernée.** Celui d'Escouade indique qui a demandé chaque écriture.
+- **Une écriture reprise par la personne** (règle « Vous laisser la main ») ne passe pas par le
+  compte dédié : la personne la fait elle-même dans Grist, et rien ne part d'Escouade. Le registre
+  d'Escouade garde sa décision (`approval.person_decided`, `handled`), sans ligne
+  `mcp.call_rejected`, au premier retour de la carte comme à sa relecture, tant que le document
+  reste dans l'espace Grist de la personne (#696). Limite : si la personne change de service avant
+  ce retour ou cette relecture, et que le document n'est plus dans son espace, le précontrôle de
+  Grist refuse l'appel avant la porte des validations. Une ligne `mcp.call_rejected`
+  (`before_approval`) s'ajoute alors à la décision, qui reste au registre, et rien n'est écrit.
+  Une écriture validée part une fois. Relue, elle n'est pas refaite, et son résultat n'est rendu que si ses
+  organisations restent ouvertes à la personne : sinon une ligne `mcp.call_rejected`
+  (`other_service`) le dit.
 - **Date d'expiration obligatoire** : passé cette date, les appels qui utilisent la clé expirée
   échouent. Noter la date et la repousser avant l'échéance.
 

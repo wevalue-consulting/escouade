@@ -333,3 +333,50 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     expect(accepted).not.toContain(".doc");
   });
 });
+
+describe("screenPickedFiles et un .csv typé classeur Excel ancien (#742)", () => {
+  /*
+   * Firefox, jusqu'à sa version 152, donne `application/vnd.ms-excel` à un `.csv` sous Windows quand
+   * Excel est installé (bug 2038901 de Mozilla). Cet écran ne lit pas les octets : il laisse partir
+   * le fichier comme un texte, et le serveur refuse un vrai `.xls` renommé avec la phrase de l'ancien
+   * format (`server/tests/piece-jointe-texte-route.test.ts`).
+   */
+  test("accepte un .csv ou un .txt typé classeur Excel ancien, quelle que soit la casse", () => {
+    const exports = [
+      file("export.csv", "application/vnd.ms-excel"),
+      file("EXPORT.CSV", "application/vnd.ms-excel"),
+      file("export.csv", "application/x-msexcel"),
+      file("notes.txt", "application/vnd.ms-excel"),
+    ];
+    const result = screenPickedFiles(exports, { alreadyStaged: 0 });
+    expect(result.accepted).toEqual(exports);
+    expect(result.rejected).toEqual([]);
+  });
+
+  test("il garde la limite d'un fichier texte", () => {
+    const result = screenPickedFiles(
+      [file("export.csv", "application/vnd.ms-excel", MAX_FILE_BYTES + 1)],
+      { alreadyStaged: 0 },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected[0]?.reason).toMatch(
+      /trop volumineux pour un fichier texte|too large for a text file/,
+    );
+  });
+
+  test("un .xls typé classeur Excel ancien reste refusé comme l'ancien format", () => {
+    const result = screenPickedFiles(
+      [
+        file("budget.xls", "application/vnd.ms-excel"),
+        file("budget.csv.xls", "application/vnd.ms-excel"),
+      ],
+      { alreadyStaged: 0 },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toHaveLength(2);
+    for (const refused of result.rejected)
+      expect(refused.reason).toMatch(
+        /ancien format de Word ou d'Excel|old Word or Excel format/,
+      );
+  });
+});
