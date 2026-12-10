@@ -2020,11 +2020,14 @@ export function createApp(
             store: agentProfileStore,
             router: intentRouter,
             auditStore,
-            // Escouade : et les compétences apprises de la personne qui écrit (#61).
+            /*
+             * Escouade : et les compétences apprises de la personne qui écrit (#61). Celles que le
+             * collègue IA tient sont lues pour elle, comme son tour (#922, suite de #775).
+             */
             skillsFor: pluginStore
               ? commandesPourLeRoutage(
-                  async (agentId) =>
-                    (await pluginStore.listForAgent(agentId)).skills.map(
+                  async (agentId, qui) =>
+                    (await pluginStore.listForAgent(agentId, qui)).skills.map(
                       (skill) => skill.slug,
                     ),
                   coworker?.apprentissage?.menu,

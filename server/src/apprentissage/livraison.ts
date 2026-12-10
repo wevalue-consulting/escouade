@@ -111,16 +111,20 @@ export function menuDesCompetencesApprises(
  * de cette personne que son menu `/` lui propose sur ce collègue (`menu`, collègue IA intégré
  * seulement). Sans elles, une compétence apprise choisie sur l'accueil ne trouverait aucun collègue.
  * Le routage n'inscrit que le collègue choisi au registre, jamais la commande.
+ *
+ * Escouade (#922, suite de #775) : celles qu'il tient sont lues pour `personneId`, comme son tour
+ * les lirait. Sur une instance à services, la compétence d'une personne d'un autre service n'y est
+ * pas : `/<sa commande>` ne fait pas choisir son collègue IA public.
  */
 export function commandesPourLeRoutage(
-  tenues: (agentId: string) => Promise<readonly string[]>,
+  tenues: (agentId: string, personneId: string) => Promise<readonly string[]>,
   menu?: (
     personneId: string,
     agentId: string,
   ) => Promise<readonly CompetenceDuMenu[]>,
 ) {
   return async (agentId: string, personneId: string): Promise<string[]> => [
-    ...(await tenues(agentId)),
+    ...(await tenues(agentId, personneId)),
     // Une lecture qui échoue coûte les compétences apprises, jamais le routage.
     ...(menu
       ? (await menu(personneId, agentId).catch(() => [])).map(

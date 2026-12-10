@@ -4514,6 +4514,84 @@ describe("#775 : la compétence de B ne passe pas aux finances par son collègue
     return reponse.text();
   }
 
+  /** L'administrateur rend public le collègue IA de B, comme dans l'essai : `canManageAgent` l'accepte. */
+  async function rendrePublic() {
+    const avant = await profiles.get(ADMIN, deB);
+    if (!avant)
+      throw new Error("l'administrateur ne voit pas le collègue IA de B");
+    if (avant.visibility === "public") return;
+    const rendu = await profiles.update(ADMIN, deB, {
+      name: avant.name,
+      title: avant.title,
+      roleDescription: avant.roleDescription,
+      visibility: "public",
+    });
+    expect(rendu.visibility).toBe("public");
+  }
+
+  /**
+   * Escouade (#922) : le routage de l'accueil (`POST /api/route`) de cette personne, par la vraie
+   * app, avec le vrai magasin des collègues IA et le magasin des applications donnés à `createApp`
+   * comme dans `index.ts`. Un message qui commence par `/<commande>` part avec sa commande
+   * (`skillSlugs`) : seuls les collègues IA qui la tiennent pour cette personne sont candidats. Le
+   * routeur simulé note les candidats et prend le premier.
+   */
+  async function routage(
+    actor: AgentActor,
+    commande: string,
+    magasinDe: ReturnType<typeof createPluginStore> = magasin,
+  ) {
+    const candidats: string[][] = [];
+    // createApp est positionnel : l'annuaire (9e), les plugins (15e) et le routeur (20e).
+    const args = new Array(createApp.length) as unknown as Parameters<
+      typeof createApp
+    >;
+    args[0] = loadConfig(testEnvironment());
+    args[1] = {
+      handler: () => new Response(null, { status: 204 }),
+      api: {
+        getSession: async () => ({
+          user: {
+            id: actor.id,
+            name: actor.id,
+            email: `${actor.id}@example.test`,
+          },
+        }),
+      },
+    } as never;
+    args[2] = { rolesForUser: async () => [actor.role] };
+    args[9] = profiles;
+    args[14] = magasinDe;
+    args[19] = {
+      route: async (
+        _texte: string,
+        liste: readonly { id: string; name: string }[],
+      ) => {
+        candidats.push(liste.map((candidat) => candidat.id));
+        return {
+          agentId: liste[0]?.id ?? "",
+          name: liste[0]?.name ?? "",
+          reason: "le premier candidat",
+          fallback: false,
+          undecided: null,
+        };
+      },
+    } as never;
+    const reponse = await createApp(...args).request("/api/route", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: `/${commande} Prépare l'entretien de demain.`,
+        skillSlugs: [commande],
+      }),
+    });
+    return {
+      status: reponse.status,
+      corps: (await reponse.json()) as { agentId?: string; code?: string },
+      candidats,
+    };
+  }
+
   beforeAll(async () => {
     applications = await import("../src/plugins/routes");
     outils = await import("../src/plugins/tools");
@@ -4673,5 +4751,140 @@ describe("#775 : la compétence de B ne passe pas aux finances par son collègue
     const deA = await tour(financesA, SKILL, store);
     expect(deA.commandes).toContain(SKILL);
     expect(deA.consignes).toContain(DOSSIER);
+  });
+
+  test("#922 : A tape `/<commande de B>` sur l'accueil : le routage ne choisit pas le collègue IA public de B pour elle", async () => {
+    await rendrePublic();
+    expect(
+      await annuaire.setByAdmin(rhC, adminFinances, ["Ressources humaines"]),
+    ).toBe("ok");
+
+    // A, des finances : aucun collègue IA ne tient la commande pour elle, le routeur n'est pas appelé.
+    const deA = await routage(A, SKILL);
+    expect(deA.status).toBe(409);
+    expect(deA.corps.code).toBe("routing.no_agent_for_skills");
+    expect(deA.candidats).toEqual([]);
+    // L'administrateur des finances non plus, bien qu'il joigne tous les collègues IA.
+    const deLAdmin = await routage(ADMIN, SKILL);
+    expect(deLAdmin.status).toBe(409);
+    expect(deLAdmin.candidats).toEqual([]);
+
+    // Ce n'est pas le collègue IA qui est écarté, c'est la commande : celle de l'instance l'y mène.
+    const commune = await routage(A, COMMUNE);
+    expect(commune.status).toBe(200);
+    expect(commune.corps.agentId).toBe(deB);
+    expect(commune.candidats).toEqual([[deB]]);
+
+    // C, des ressources humaines comme B, et B elle-même : le collègue IA de B est choisi.
+    for (const qui of [C, B]) {
+      const routee = await routage(qui, SKILL);
+      expect(routee.status).toBe(200);
+      expect(routee.corps.agentId).toBe(deB);
+      expect(routee.candidats).toEqual([[deB]]);
+    }
+  });
+
+  test("#922 : témoin sans services, le routage menait A au collègue IA de B par sa commande", async () => {
+    await rendrePublic();
+    // `store` est le magasin du haut du fichier : aucun service déclaré.
+    const deA = await routage(A, SKILL, store);
+    expect(deA.status).toBe(200);
+    expect(deA.corps.agentId).toBe(deB);
+    expect(deA.candidats).toEqual([[deB]]);
+  });
+
+  test("#922 : dans un fil de groupe, le magasin lit le service du groupe, pas ceux de la personne", async () => {
+    // C, des deux services : hors de tout groupe, elle reçoit la compétence de B.
+    expect(
+      await annuaire.setByAdmin(rhC, adminFinances, [
+        "Finances",
+        "Ressources humaines",
+      ]),
+    ).toBe("ok");
+    /** Ce que le magasin rend à cette personne pour le collègue IA de B, dans ce fil s'il est donné. */
+    async function tenues(actorId: string, fil?: string) {
+      const lire = () => magasin.listForAgent(deB, actorId);
+      const lues = fil ? await withSourceThread(fil, lire) : await lire();
+      return lues.skills.map((competence) => competence.slug);
+    }
+    expect(await tenues(rhC)).toContain(SKILL);
+
+    /*
+     * Un groupe des finances, où C et A parlent au collègue IA de B, et un groupe des ressources
+     * humaines, où C lui parle : le fil de chacune avec ce collègue IA, comme le groupe le pose.
+     */
+    const groupeFinances = `groupe-finances-${tag}`;
+    const groupeRH = `groupe-rh-${tag}`;
+    const fils = {
+      cFinances: `fil-c-finances-${tag}`,
+      aFinances: `fil-a-finances-${tag}`,
+      cRH: `fil-c-rh-${tag}`,
+    };
+    try {
+      await database.insert(channels).values([
+        {
+          id: groupeFinances,
+          name: groupeFinances,
+          description: "Groupe de l'essai.",
+          service: "Finances",
+        },
+        {
+          id: groupeRH,
+          name: groupeRH,
+          description: "Groupe de l'essai.",
+          service: "Ressources humaines",
+        },
+      ]);
+      await database.insert(channelMemberships).values([
+        { channelId: groupeFinances, userId: rhC },
+        { channelId: groupeFinances, userId: financesA },
+        { channelId: groupeRH, userId: rhC },
+      ]);
+      await database.insert(tables.groupBotThreads).values([
+        {
+          ownerUserId: rhC,
+          channelId: groupeFinances,
+          agentId: deB,
+          threadId: fils.cFinances,
+        },
+        {
+          ownerUserId: financesA,
+          channelId: groupeFinances,
+          agentId: deB,
+          threadId: fils.aFinances,
+        },
+        {
+          ownerUserId: rhC,
+          channelId: groupeRH,
+          agentId: deB,
+          threadId: fils.cRH,
+        },
+      ]);
+
+      // Le groupe des finances : le tour est des finances seules. Ni C ni A ne reçoivent la
+      // compétence de B, ni ses consignes ; celle de l'instance, si.
+      for (const [qui, fil] of [
+        [rhC, fils.cFinances],
+        [financesA, fils.aFinances],
+      ] as const) {
+        const lues = await tenues(qui, fil);
+        expect(lues).not.toContain(SKILL);
+        expect(lues).toContain(COMMUNE);
+        const auTour = await withSourceThread(fil, () => tour(qui, SKILL));
+        expect(auTour.consignes).toBeUndefined();
+        expect(auTour.texte).not.toContain(DOSSIER);
+      }
+
+      // Le groupe des ressources humaines : C la reçoit, consignes comprises.
+      expect(await tenues(rhC, fils.cRH)).toContain(SKILL);
+      expect(
+        (await withSourceThread(fils.cRH, () => tour(rhC, SKILL))).consignes,
+      ).toContain(DOSSIER);
+    } finally {
+      // Les adhésions et les fils partent avec leur groupe.
+      await database
+        .delete(channels)
+        .where(inArray(channels.id, [groupeFinances, groupeRH]));
+    }
   });
 });

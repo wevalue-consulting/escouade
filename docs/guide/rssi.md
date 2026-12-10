@@ -3064,8 +3064,11 @@ personne, elle, ne lit par les composants que l'activité des collègues IA qu'e
 - **La compétence au tour d'une autre personne** (#775). La compétence qu'une personne a écrite
   n'est donnée qu'aux tours des personnes de chacun de ses services. Au tour de toute autre
   personne, rien ne va : ni son titre, ni ses outils, ni ses consignes. Son menu `/` ne la propose
-  pas (`GET /api/plugins/for/<collègue IA>`). Cela vaut quel que soit le chemin vers le collègue IA
-  qui la porte : rendu public par un administrateur, publié, ou lancé par un administrateur. Un
+  pas (`GET /api/plugins/for/<collègue IA>`). Sur l'accueil, un message qui commence par
+  `/<sa commande>` ne fait pas choisir le collègue IA qui la porte (`POST /api/route`, #922) : le
+  routage lit les compétences pour la personne qui écrit, comme son tour, et ne dit donc pas quel
+  collègue IA tient la commande. Cela vaut quel que soit le chemin vers le collègue IA qui la
+  porte : rendu public par un administrateur, publié, ou lancé par un administrateur. Un
   administrateur des finances ne reçoit donc pas, dans son tour, les consignes d'une compétence des
   ressources humaines. Les services sont relus à chaque tour, comme pour la mémoire (#629) : dans un
   groupe, celui du groupe, sinon ceux de la personne ; et ceux de l'autrice. Une autrice de deux
@@ -3116,7 +3119,8 @@ deux comptes de deux services : les deux relais, une ligne écrite avant, la com
 pose refusée, les fonctions appelées par B ; bloc « #771 » : la question du collègue IA de B, et deux
 lignes de question écrites avant, lues par un administrateur des finances ; bloc « #775 » : le
 collègue IA de B rendu public par un administrateur, A qui le joint et choisit la compétence de B,
-le témoin sans services), `server/tests/competence-service.test.ts`,
+le témoin sans services, puis #922 : A qui tape la commande de B sur l'accueil, et le magasin dans
+un fil de groupe), `server/tests/competence-service.test.ts`,
 `server/tests/competence-autrui-pose.integration.test.ts`,
 `server/tests/registre-relais-services.test.ts`,
 `server/tests/registre-relais-services.integration.test.ts`,
