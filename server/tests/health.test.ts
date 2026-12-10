@@ -71,6 +71,9 @@ describe("runtime capabilities", () => {
       // before the server reads it (see sovereign-defaults.test.ts).
       browserDictation: true,
       voice: false,
+      // Escouade (#206) : les fonctions non retenues rouvertes par OPENBOT_UPSTREAM_FEATURES, par
+      // leur clé ; aucune ici.
+      upstreamFeatures: [],
       // Names only. The sign-in screen reads this to know which buttons to draw.
       authProviders: ["google"],
       // A boolean, not a list: naming the registered providers would tell anybody who loads the
@@ -100,6 +103,7 @@ describe("runtime capabilities", () => {
       "pdfOcr",
       "browserDictation",
       "voice",
+      "upstreamFeatures",
       "authProviders",
       "ssoConfigured",
       "ssoRequired",

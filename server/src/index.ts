@@ -57,7 +57,6 @@ import {
   isBotPaused,
 } from "./agents/lifecycle";
 import { createBotReset } from "./agents/lifecycle-reset";
-import { subscriptionLeftovers } from "./agents/plan-model";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
 import { isUnattended, runModeOf } from "./agents/run-mode";
@@ -446,19 +445,6 @@ if (!verrouInstance) {
     }),
   );
   process.exit(CODE_SORTIE_SERVEUR_DEJA_LANCE);
-}
-// Escouade (#181) : les abonnements ChatGPT et Claude ne sont plus lus (`agents/plan-model.ts`).
-// Le dire au démarrage, par le nom des variables seulement.
-{
-  const abonnements = subscriptionLeftovers(process.env);
-  if (abonnements.length > 0)
-    console.warn(
-      JSON.stringify({
-        type: "subscription-variables-ignored",
-        variables: abonnements,
-        message: `Ces variables d'abonnement ne sont plus lues : ${DEFAULT_PRODUCT_NAME} n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.`,
-      }),
-    );
 }
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);

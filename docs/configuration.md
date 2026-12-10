@@ -6,8 +6,41 @@ YAML). Le serveur valide les deux au démarrage et refuse de démarrer sur une c
 Cette page couvre la configuration utile à Escouade. Les variables gardent leur préfixe d'origine
 `OPENBOT_`. Les fonctions d'OpenBot non retenues pour Escouade (courtiers Composio et Arcade, Slack et
 Teams par OpenTag, SMS Twilio, courriel entrant par Amazon SES, appels vocaux OpenAI ou xAI,
-apprentissage automatique, édition personnelle et application de bureau, Web Bot Auth, proxys
-résidentiels) sont décrites dans la [référence d'origine, en anglais](amont-openbot/configuration-reference.md).
+apprentissage automatique, édition personnelle et application de bureau, Web Bot Auth) sont décrites
+dans la [référence d'origine, en anglais](amont-openbot/configuration-reference.md).
+
+## Fonctions non retenues : `OPENBOT_UPSTREAM_FEATURES`
+
+Celles qui mènent à un service hors de l'Union européenne, ou à un client qu'Escouade ne livre pas, sont
+fermées derrière une seule porte (#206). Sans `OPENBOT_UPSTREAM_FEATURES`,
+`server/src/sovereign-defaults.ts` retire de l'environnement les variables de chaque fonction, avant que
+tout autre module ne les lise : poser `COMPOSIO_API_KEY` ou `VOICE_PROVIDER` ne rouvre plus rien.
+`OPENBOT_UPSTREAM_FEATURES` liste, séparées par des virgules ou des espaces, les clés des fonctions que
+l'exploitant rouvre. **Non prise en charge : rouverte à vos risques, sans test ni guide.**
+
+| Fonction | Clé | Variables retirées sans la clé |
+|---|---|---|
+| Courtier Composio | `composio` | `COMPOSIO_*` ; `OPENBOT_BROKER_PROVIDER` quand elle vaut `composio` |
+| Courtier Arcade | `arcade` | `ARCADE_*` ; `OPENBOT_BROKER_PROVIDER` quand elle vaut `arcade` |
+| Slack et Teams par OpenTag | `opentag` | `OPENTAG_*`, et les variables de l'ancien Slack direct (`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_TEAM_ID`, `SLACK_SIGNING_SECRET`), qui feraient refuser le démarrage |
+| SMS par Twilio | `twilio` | `TWILIO_*`, `DELIVERY_PUBLIC_URL` |
+| Courriel entrant par Amazon SES | `inbound-email` | `OPENBOT_INBOUND_EMAIL_*` |
+| Voix en direct, OpenAI ou xAI | `voice` | `VOICE_*` |
+| Web Bot Auth | `web-bot-auth` | `WEB_BOT_AUTH`, `WEB_BOT_AUTH_*` |
+| Édition personnelle | `personal-edition` | `OPENBOT_EDITION` quand elle vaut `personal` |
+
+Une clé inconnue refuse le démarrage : « La fonction “slack” de OPENBOT_UPSTREAM_FEATURES n'existe pas.
+Clés admises : composio, arcade, opentag, twilio, inbound-email, voice, web-bot-auth,
+personal-edition. » Au démarrage, un avertissement (`variables-non-retenues-ignorees`) nomme chaque
+variable retirée, par son nom seul, et les clés qui la rouvriraient. `/api/capabilities` annonce les clés
+rouvertes (`upstreamFeatures`, dans l'ordre de la table).
+
+L'application de bureau et l'application mobile ne sont pas livrées, et aucune clé ne les rouvre :
+`OPENBOT_DESKTOP_HOST_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`, `OPENBOT_MODEL_OAUTH_FILE`,
+`EXPO_PROJECT_ID`, `EXPO_ACCESS_TOKEN` et `OPENBOT_EXPO_PUSH` sont toujours retirées, et nommées dans
+l'avertissement `variables-bureau-mobile-ignorees`. « Abonnement ChatGPT » et « Abonnement Claude » ne
+sont jamais annoncés, le relais OAuth vers Google et xAI ne s'ouvre pas, et aucune notification ne part
+par Expo.
 
 ## Mise en place
 
@@ -77,7 +110,7 @@ et poser un budget ».
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
 | `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot ; le filtre de son poste refuse aussi ces noms et l'adresse de SearXNG, sur tout port, quel que soit le nom qui s'y résout (#112) : donnez à SearXNG un nom, une adresse et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
-| `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
+| `OPENBOT_EXPO_PUSH` | retirée | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). L'application mobile n'est pas livrée : la variable est toujours retirée au démarrage, avec `EXPO_PROJECT_ID` et `EXPO_ACCESS_TOKEN`, même à `true` (#206, voir [Fonctions non retenues](#fonctions-non-retenues--openbot_upstream_features)). Aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
 | `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. Sur un registre protégé, la purge garde au moins la durée écrite à la protection ([Protéger le registre](guide/rssi.md#protéger-le-registre)). |
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
@@ -92,7 +125,7 @@ et poser un budget ».
 | `MEMOIRE_RAPPEL_PAR_SENS` | `actif` | Rappel par sens des mémoires (#8) : le texte de chaque mémoire et celui de chaque recherche dans la mémoire partent à `OPENAI_BASE_URL` suivie de `/embeddings`, avec `OPENAI_API_KEY`, pour leur vecteur. Fermé sans ces deux variables. `coupe` arrête tout appel : la mémoire se rappelle par mots. Toute autre valeur que `actif` ou `coupe` refuse le démarrage. Voir le [guide de l'administrateur](guide/administrateurs.md#le-rappel-par-sens-des-mémoires). |
 | `MEMOIRE_MODELE_EMBEDDINGS` | `openweight-embeddings` | Le modèle d'embeddings du rappel par sens : celui d'Albert (bge-m3, 1 024 dimensions). Un modèle d'une autre dimension est refusé, et la mémoire se rappelle par mots. |
 | `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` | `false` | « Vigilance renforcée » (validation avant toute modification) pour une personne qui ne l'a pas encore réglée, dans les deux éditions. `true` ou `1` l'active, `false` ou `0` la désactive ; toute autre valeur refuse le démarrage. Lue au démarrage du serveur (la changer demande un redémarrage), jamais écrite : une personne qui a basculé l'interrupteur, ou changé un autre réglage des validations, garde son choix. `.env.souverain.example` : `true`. Voir le [guide de l'administrateur](guide/administrateurs.md#vigilance-renforcée-par-défaut). |
-| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
+| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. Lue seulement quand `OPENBOT_UPSTREAM_FEATURES` contient `voice` : sinon, toutes les `VOICE_*` sont retirées au démarrage (#206). **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
 `AGENT_TOOL_TOKEN` et `MANAGED_AGENT_TOKEN` forment une paire non interchangeable : le second prouve
@@ -325,7 +358,8 @@ lancées dans deux onglets : seule la dernière aboutit. Le cookie est exigé au
 Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
 par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le
 monde, c'est-à-dire une intégration partagée. Les courtiers (Composio, Arcade) restent fermés tant que
-`COMPOSIO_API_KEY` et `ARCADE_API_KEY` ne sont pas posées ; une instance qui les pose peut y activer une
+`OPENBOT_UPSTREAM_FEATURES` ne les rouvre pas ([Fonctions non retenues](#fonctions-non-retenues--openbot_upstream_features)) ;
+une instance qui les rouvre et pose `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` peut y activer une
 app Notion partagée, ce que ces règles ne couvrent pas.
 
 ### Microsoft 365
