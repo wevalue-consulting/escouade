@@ -1,4 +1,5 @@
 import { sourceThreadId, withSourceThread } from "../agents/source-thread";
+import { HANDLED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import {
   addressedTo,
@@ -80,7 +81,16 @@ export function vendorAnswer(result: {
   text: string;
   isError: boolean;
   note?: string;
+  handledByPerson?: true;
 }) {
+  /*
+   * Escouade (#696) : la personne a fait l'action elle-même (`callTool` le marque). La phrase de la
+   * reprise est du produit, pas de l'application : elle passe telle quelle, hors de l'enveloppe,
+   * comme la reprise de la carte la donne à la conversation. Le collègue IA la lit comme une
+   * consigne (ne pas refaire), et la conversation la dit faite par la personne. Jamais lue dans
+   * `text` : une application qui écrirait cette phrase reste dans son enveloppe.
+   */
+  if (result.handledByPerson) return HANDLED_BY_PERSON;
   /*
    * Marked as outside content either way. A vendor's answer is somebody else's data: an issue title,
    * an email body, a document, any of which can be written to read like an instruction. The error
