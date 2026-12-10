@@ -1046,16 +1046,23 @@ compromis ne peut pas l'élever.
 
 **Ce que fait `sortie`.**
 
-- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout chaque nom lui-même,
-  refuse un nom dont une seule adresse est privée, de bouclage, de lien local ou réservée, admis ou
-  non, sauf adresse ou plage écrite dans la liste, et se connecte à l'adresse vérifiée. Un nom qui
-  répondrait une adresse publique au poste, puis une adresse interne au mandataire (*DNS rebinding*),
-  est donc refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy
-  qui résout un nom admis par son écriture et s'y connecte : sa configuration doit refuser les
-  adresses privées.
+- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout lui-même chaque nom que
+  la liste peut admettre (point suivant), refuse un nom dont une seule adresse est privée, de
+  bouclage, de lien local ou réservée, admis ou non, sauf adresse ou plage écrite dans la liste, et
+  se connecte à l'adresse vérifiée. Un nom qui répondrait une adresse publique au poste, puis une
+  adresse interne au mandataire (*DNS rebinding*), est donc refusé là. Derrière le proxy de
+  l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis par son écriture
+  et s'y connecte : sa configuration doit refuser les adresses privées.
+- Il juge un nom avant de le résoudre, sur chacune de ses voies : `CONNECT`, requête HTTP en adresse
+  absolue, derrière le proxy de l'administration compris (#982). Un nom qu'aucune entrée ne nomme,
+  sur un port qu'aucune adresse ni plage de la liste n'ouvre, est refusé sans requête DNS : une
+  commande qui vise `sortie` ne fait pas sortir une donnée dans un nom. La règle reste la même : une
+  adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports. Sur ces ports (tous,
+  pour une entrée sans port), un nom absent de la liste est donc résolu pour être jugé, et sous `*`,
+  tout nom l'est : la fuite par le DNS y reste ouverte. Une raison de plus d'écrire une adresse seule,
+  avec son port.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
-  seulement un nom admis (tous sous `*`) : un autre nom ne part pas en requête DNS, ce qui ferme la
-  fuite d'une donnée par le DNS.
+  seulement un nom qu'une entrée nomme (tous sous `*`) : un autre nom ne part pas en requête DNS.
 - Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,
   même nommé dans `SORTIE_HOTES` ou couvert par l'une de ses plages (#112).
 - Il lit `egress.env` et enchaîne vers `EGRESS_PROXY_DEFAULT`. Dans cette forme, les
@@ -1095,6 +1102,8 @@ pas éprouvé.
 - Le journal du superviseur ne porte pas `computer-network-outside-closed`.
 - `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
 - Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
+  Il donne aussi à `sortie` un faux DNS, à la place des résolveurs de l'hôte, et vérifie qu'aucun nom
+  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982).
 
 Les postes appartiennent au superviseur, pas à Compose : `docker compose down -v` ne les supprime pas.
 

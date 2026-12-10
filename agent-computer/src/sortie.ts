@@ -19,7 +19,14 @@
  *
  * Il sert aussi la résolution des noms aux ordinateurs (`GET /resoudre?nom=`), que le réseau interne ne
  * leur donne plus, mais seulement d'un nom que l'exploitant a nommé (tous sous `*`) : un autre nom ne
- * part pas en requête DNS, ce qui ferme aussi la fuite par le DNS.
+ * part pas en requête DNS.
+ *
+ * Escouade (#982) : sur ses voies de mandataire aussi (CONNECT, HTTP en adresse absolue), il juge un
+ * nom avant de le résoudre (`judgeNamesBeforeResolving`). Un nom que `SORTIE_HOTES` refuse quelles que
+ * soient ses adresses est refusé sans requête DNS : aucune entrée ne le nomme, et aucune adresse ni
+ * plage de la liste n'ouvre ce port. C'est ce qui ferme la fuite d'une donnée par le DNS. La règle ne
+ * change pas : une adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports, et un
+ * tel nom est donc résolu pour être jugé, comme tout nom sous `*`.
  *
  * C'est un plafond du déploiement, pas la politique d'un collègue IA : la liste de l'écran Réseau
  * (#176), poussée à chaque ordinateur, décide toujours ce que chaque collègue IA joint. Un site doit
@@ -340,6 +347,8 @@ export async function demarrerSortie(
         `sortie : connexion refusée vers ${isIP(host) === 6 ? `[${host}]` : host}:${portVise}. ${reason} ${reason.includes(MOTIF_GARDE) ? CONSEIL_GARDE : "Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES."}`,
       ),
     checkAddresses: gardeDesAdresses(admis),
+    // Escouade (#982) : aucun nom refusé ne part au DNS, quelle que soit la voie.
+    judgeNamesBeforeResolving: true,
     ownRoutes: routesDeSortie(admis, {
       journal,
       ...(options.resoudre ? { resoudre: options.resoudre } : {}),
