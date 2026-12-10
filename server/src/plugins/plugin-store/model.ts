@@ -1,6 +1,7 @@
 import type { SourceGroupReader } from "../group-source";
 import type { SourceServiceScope } from "./source-scopes";
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
+import type { PersonMessageCode } from "@openbot/shared/person-messages";
 import { and, eq, sql } from "drizzle-orm";
 import { type ApprovalGate, ApprovalRefusedError } from "../../approvals/types";
 import {
@@ -159,6 +160,13 @@ export type ServerRecord = {
   hasCredential: boolean;
   toolsRefreshedAt: string | null;
   lastError: string | null;
+  /**
+   * Escouade (#692) : là où le diagnostic de `lastError` n'est pas destiné à la personne qui lit,
+   * le code du catalogue des messages (`shared/person-messages.ts`) que l'interface montre à sa
+   * place, dans sa langue. `lastError` porte alors la phrase anglaise de ce code, en repli pour un
+   * script. Absent pour un administrateur, qui lit le diagnostic tel quel.
+   */
+  lastErrorCode?: PersonMessageCode;
   /** What the last stored listing left out for its names; a warning, never a failure. */
   skippedTools: string[];
   addedBy: string | null;

@@ -756,6 +756,18 @@ pas proposée.
 4. **Une collection ajoutée dans Albert** n'apparaît qu'après une relecture des outils de
    l'application. Elle n'est accordée à personne.
 
+**Quand la lecture des collections échoue** (Albert ne répond pas, refuse la clé, ou rend une liste
+illisible), les collections déjà lues restent des outils, et la page de l'application, dans
+Administration → Applications, affiche le diagnostic de l'échec. Ce diagnostic est réservé aux
+administrateurs : il est en anglais et peut reprendre le nom ou la description d'une collection, y
+compris d'un autre service. Une personne qui n'administre pas lit à la place, dans le choix des
+outils d'une compétence (**Capacités > Compétences**), une ligne **Collections Albert** marquée
+**Indisponible** : « La liste des collections Albert n'a pas pu être lue. Prévenez l'administrateur,
+puis réessayez quand il l'aura actualisée. » Cette ligne n'apparaît que si l'application ne lui
+propose aucune collection ; sans échec, une liste vide n'en montre aucune. La règle vaut sur une
+instance avec ou sans services. La liste n'est relue que par **Actualiser les outils** sur la page de
+l'application : après l'avoir fait, prévenez les personnes qui ont signalé la panne.
+
 **Ce que le collègue IA fait.** Il cherche dans une collection qui lui est accordée : une question,
 5 passages par défaut, 20 au plus, par recherche sémantique. Il reçoit chaque passage avec le nom du
 document, et le cite dans sa réponse. Une recherche est une lecture : comme les autres lectures, elle

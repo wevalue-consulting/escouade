@@ -241,10 +241,14 @@ export function PluginsListPage({
                               server.lastError ? "text-destructive" : undefined
                             }
                           >
-                            {toolsListError(server.lastError, {
-                              title: server.title,
-                              personal: false,
-                            }) ?? server.summary}
+                            {toolsListError(
+                              server.lastError,
+                              {
+                                title: server.title,
+                                personal: false,
+                              },
+                              server.lastErrorCode,
+                            ) ?? server.summary}
                           </ItemDescription>
                         </ItemContent>
                         <ItemActions>

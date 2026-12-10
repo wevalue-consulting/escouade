@@ -485,10 +485,14 @@ export function PluginBotPage({
           icon={IconTool}
           title={t("Aucune action listée", "No actions listed")}
         >
-          {toolsListError(server.lastError, {
-            title: server.title,
-            personal: false,
-          }) ??
+          {toolsListError(
+            server.lastError,
+            {
+              title: server.title,
+              personal: false,
+            },
+            server.lastErrorCode,
+          ) ??
             t(
               "Actualisez ses outils pour vérifier à nouveau.",
               "Refresh its tools to check again.",
