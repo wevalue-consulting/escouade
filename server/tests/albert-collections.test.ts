@@ -21,6 +21,7 @@ import {
   closedEntryRefusal,
   configurationRefusal,
 } from "../src/plugins/catalogue";
+import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import {
   ALBERT_KEY,
@@ -794,10 +795,13 @@ describe("la recherche dans la collection de l'outil", () => {
         ] as const;
       try {
         // Un 404 et un 429 : passager, quel que soit celui qui répond le premier, et quel que soit
-        // le document qui a le 429. Le modèle peut relancer ; le serveur ne relance pas.
+        // le document qui a le 429. Le modèle peut relancer ; le serveur ne relance pas. Deux
+        // passagers, un 429 sur la note 11 et un 503 sur la note 14 : celui de la note 11, le
+        // premier des passages, jamais le premier arrivé (revue de la PR 993).
         for (const [status11, status14] of [
           [404, 429],
           [429, 404],
+          [429, 503],
         ] as const) {
           const [firstOrder, otherOrder] = await inBothOrders(
             status11,
@@ -821,6 +825,48 @@ describe("la recherche dans la collection de l'outil", () => {
         albert.stop();
       }
     }, 20_000);
+
+    test("un résultat raccourci sous le plafond garde la ligne des passages écartés (revue de la PR 993)", async () => {
+      // Dix notes lisibles aux passages longs, que le plafond d'un résultat ne laisse pas tenir
+      // toutes, et une onzième qu'Albert ne laisse pas lire.
+      const long = "Le télétravail est ouvert trois jours par semaine. ".repeat(
+        70,
+      );
+      const crowded = startFakeAlbert({
+        collections: COLLECTIONS,
+        documents: Array.from({ length: 11 }, (_, index) => ({
+          id: 21 + index,
+          name: `Note ${21 + index} télétravail.pdf`,
+          collectionId: 1,
+          chunks: [{ id: 100 + index, content: long }],
+        })),
+      });
+      try {
+        crowded.failOn({ perDocument: { 31: { status: 429 } } });
+        const result = await search(
+          "search_collection_1",
+          { query: "télétravail par semaine", max_results: MAX_PASSAGES },
+          CONNECTION,
+          crowded.environment(),
+        );
+        expect(result.isError).toBe(false);
+        expect(result.truncated).toBe(true);
+        expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+        const body = JSON.parse(result.text);
+        expect(body.results.length).toBeGreaterThan(0);
+        expect(body.results.length).toBeLessThan(10);
+        expect(body.omitted).toBe(LEFT_OUT_NOTE);
+        expect(result.text).not.toContain("Note 31");
+        // Les onze documents ont bien été demandés : le 31 a échoué, pas été oublié.
+        expect(
+          crowded.requests.filter((request) =>
+            request.path.startsWith("/v1/documents/"),
+          ),
+        ).toHaveLength(11);
+      } finally {
+        crowded.stop();
+      }
+    });
   });
 
   test("un document de la collection dont le nom ne se lit pas : son passage est rendu, sans nom", async () => {

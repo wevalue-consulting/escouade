@@ -51,11 +51,11 @@ import { PluginRefusedError } from "./plugin-store/model";
  * n'est rendu que si la recherche le dit de la collection de l'outil ET que la lecture de son
  * document l'y range ; sinon il est écarté, nom et texte. Un passage écarté parce que son document
  * ne s'est pas lu est signalé au modèle par une ligne fixe (`LEFT_OUT_NOTE`, #340), qui ne nomme
- * rien. Le magasin rend ce texte tel quel ;
- * l'enveloppe « untrusted data » est posée ensuite par `vendorAnswer` (`./tools.ts`), aux portes du
- * modèle (`grantedTools`, `/api/agent-tools/call`, l'action exécutée après sa validation dans
- * `approvals/execute.ts`), comme pour tout connecteur. Les noms et descriptions des collections, qui
- * finissent dans la description d'un outil, sont ramenés à une ligne bornée.
+ * rien. Le magasin rend ce texte tel quel ; l'enveloppe « untrusted data » est posée ensuite par
+ * `vendorAnswer` (`./tools.ts`), aux portes du modèle (`grantedTools`, `/api/agent-tools/call`,
+ * l'action exécutée après sa validation dans `approvals/execute.ts`), comme pour tout connecteur.
+ * Les noms et descriptions des collections, qui finissent dans la description d'un outil, sont
+ * ramenés à une ligne bornée.
  *
  * L'AUDIT ne garde que les identifiants (`identifiers`) : la collection et les documents cités.
  * Jamais la requête, ni un passage.
@@ -407,6 +407,12 @@ const albertFailure = (answer: { status: number | null; message: string }) =>
 /**
  * La ligne fixe qui dit au modèle que des passages trouvés ont été écartés, faute d'avoir pu lire
  * leur document (#340). Elle ne nomme rien : ni document, ni passage, ni nombre.
+ *
+ * Elle est écrite dans le JSON du résultat (`omitted`), à côté de `note`, et passe donc dans
+ * l'enveloppe des contenus extérieurs avec les passages qu'elle qualifie. Elle vient de nous, et
+ * aurait aussi sa place dans `McpCallResult.note` (#651), hors de l'enveloppe ; le choix est fait
+ * pour qu'elle soit lue avec la liste des passages, comme `note`. Quand le résultat est raccourci
+ * sous `MAX_RESULT_CHARS`, elle y reste.
  */
 export const LEFT_OUT_NOTE =
   "Some passages Albert found were left out, because their documents could not be read to confirm they belong to this collection. These results may be incomplete.";

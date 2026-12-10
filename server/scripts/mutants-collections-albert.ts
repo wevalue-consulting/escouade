@@ -6,7 +6,7 @@
  *   l'ordre des réponses d'Albert : la première lecture passagère dans l'ordre des passages s'il y en
  *   a une (le modèle peut relancer), le premier refus dans cet ordre sinon (définitif) ;
  * - quand une partie seulement des documents se lit, le résultat le dit au modèle en une ligne fixe,
- *   qui ne nomme rien, et seulement dans ce cas.
+ *   qui ne nomme rien, seulement dans ce cas, et qui reste quand le résultat est raccourci.
  *
  *   bun server/scripts/mutants-collections-albert.ts       # depuis la racine
  *   bun server/scripts/mutants-collections-albert.ts 2 5   # seulement ces numéros
@@ -70,6 +70,31 @@ const MUTANTS: Mutant[] = [
     file: TRANSPORT,
     from: "    ...(failedRead ? { omitted: LEFT_OUT_NOTE } : {}),\n",
     to: "    omitted: LEFT_OUT_NOTE,\n",
+    suites: [COLLECTIONS],
+  },
+  // Les trois suivants viennent de la revue de la PR 993.
+  {
+    name: "entre deux lectures passagères, la première arrivée l'emporte sur la première des passages",
+    group: "erreur rendue",
+    file: TRANSPORT,
+    from: "    failedReads.find((failed) => !definitiveStatus(failed.status)) ??\n",
+    to: "    [...unread.values()].find((failed) => !definitiveStatus(failed.status)) ??\n",
+    suites: [COLLECTIONS],
+  },
+  {
+    name: "un 404 devient passager",
+    group: "erreur rendue",
+    file: TRANSPORT,
+    from: "  status === 401 || status === 403 || status === 404;\n",
+    to: "  status === 401 || status === 403;\n",
+    suites: [COLLECTIONS],
+  },
+  {
+    name: "la ligne des passages écartés se perd quand le résultat est raccourci",
+    group: "passages écartés",
+    file: TRANSPORT,
+    from: "    kept = kept.slice(0, -1);\n    rendered = JSON.stringify({ ...head, results: kept, ...tail });\n",
+    to: "    kept = kept.slice(0, -1);\n    rendered = JSON.stringify({ ...head, results: kept, note: tail.note });\n",
     suites: [COLLECTIONS],
   },
 ];

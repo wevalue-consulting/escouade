@@ -830,9 +830,11 @@ ne passe pas par une carte de validation.
 limite les requêtes), un délai dépassé ou une panne d'Albert, l'échec est passager : c'est le
 collègue IA qui peut relancer sa recherche un peu plus tard. Une clé refusée (401, 403), une
 collection ou un document introuvables (404) donnent un échec définitif, qu'une nouvelle recherche
-ne changerait pas. Quand plusieurs documents cités ne se lisent pas, l'échec rendu suit une règle
-fixe, quel que soit l'ordre dans lequel Albert répond : passager si au moins une lecture a échoué de
-façon passagère, définitif sinon.
+ne changerait pas. Quand aucun passage ne reste et que plusieurs documents cités ne se sont pas lus,
+l'échec rendu suit une règle fixe, quel que soit l'ordre dans lequel Albert répond : passager si au
+moins une lecture a échoué de façon passagère, définitif sinon. Si une partie seulement des
+documents se lit, il n'y a pas d'échec : le collègue IA reçoit les passages confirmés et la ligne
+fixe décrite plus bas.
 
 **Ce qu'il ne fait pas.**
 
