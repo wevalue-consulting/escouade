@@ -34,6 +34,10 @@ ENV BUN_INSTALL=/usr/local
 ENV PATH="/usr/local/bin:${PATH}"
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report, que Bun lit dans l'environnement
+# reçu au lancement. Il vaut pour chaque processus de l'image : l'ordinateur, `sortie`, et chaque
+# ordinateur que le superviseur crée depuis elle (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
 # Ubuntu's primary mirror can serve a package index that disagrees with its own release file for
 # hours ("File has unexpected size ... Mirror sync in progress?"), and then every build here fails.
 # The Azure mirror is public and kept in step, so apt reads from it unless UBUNTU_MIRROR says

@@ -786,8 +786,10 @@ test("puts the server beside the database and the Bots, and the worker beside th
   // Escouade (#550) : et le réseau interne des ordinateurs, pour les joindre par leur nom.
   expect(services.server.networks).toEqual(["data", "default", "ordinateurs"]);
   expect(services.worker.networks).toEqual(["data"]);
+  // Escouade (#994) : et `DO_NOT_TRACK`, que Bun lit lui-même (`tests/do-not-track.test.ts`).
   expect(Object.keys(services.worker.environment ?? {}).sort()).toEqual([
     "DATABASE_URL",
+    "DO_NOT_TRACK",
     "SERVER_INTERNAL_URL",
     "WORKER_SHARED_SECRET",
   ]);

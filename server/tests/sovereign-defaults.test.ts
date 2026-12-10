@@ -199,14 +199,23 @@ describe("le module est chargé avant tout le reste du serveur", () => {
     expect(first).toBe('import "./sovereign-defaults";');
   });
 
-  test("production-entry.ts l'importe avant index.ts", () => {
+  // Escouade (#994) : en premier, comme dans index.ts, avant `eventsource` lui-même ; et `eventsource`
+  // reste chargé avant index.ts, pour le transport SSE du SDK MCP.
+  test("production-entry.ts l'importe en premier, avant eventsource et index.ts (#994)", () => {
     const source = readFileSync(
       `${import.meta.dir}/../src/production-entry.ts`,
       "utf8",
     );
-    const defaultsAt = source.indexOf('import "./sovereign-defaults";');
-    expect(defaultsAt).toBeGreaterThan(-1);
-    expect(defaultsAt).toBeLessThan(source.indexOf('import("./index")'));
+    const imports = [...source.matchAll(/^import\s[^;]*;/gm)].map(
+      (found) => found[0],
+    );
+    expect(imports).toEqual([
+      'import "./sovereign-defaults";',
+      'import "eventsource";',
+    ]);
+    expect(source.indexOf('import "eventsource";')).toBeLessThan(
+      source.indexOf('await import("./index");'),
+    );
   });
 });
 
