@@ -712,11 +712,23 @@ describe("GET /api/models/lieux", () => {
 });
 
 /*
- * Escouade (#589, revue) : l'inventaire des adresses que le serveur lit. Chaque variable `*_URL` (donc
- * `*_BASE_URL`) nommée dans `server/src` ou `shared` est soit lue par la règle du lieu de service,
- * soit listée ici hors de son champ, avec la raison. Un point d'accès de modèle ajouté plus tard
- * (`OPENBOT_MODELES_<X>_BASE_URL` de la spec 24, par exemple) fait échouer ce test tant qu'il ne passe
- * pas par `usagesDesModeles` : il ne contourne pas l'exigence en silence.
+ * Escouade (#589, revues) : l'inventaire des adresses que le serveur lit, dans `server/src` et
+ * `shared` (tests exceptés). Il échoue tant qu'une de ces lectures n'est ni lue par la règle du lieu
+ * de service, ni listée ici hors de son champ avec sa raison :
+ *
+ * - un nom de variable `*_URL` (donc `*_BASE_URL`) écrit en toutes lettres
+ *   (`process.env.OPENBOT_MODELES_INTERNE_BASE_URL`, `"OCR_BASE_URL"`) ;
+ * - un nom construit dont la fin `_URL` est écrite dans le code, en majuscules ou non : après une
+ *   interpolation de gabarit (`OPENBOT_MODELES_${nom}_BASE_URL`, la forme que propose la spec 24),
+ *   ou en morceau à coller entre guillemets (`"_BASE_URL"`, `'_url'`), qu'il serve à une
+ *   concaténation, à `process.env[cle]` ou à un filtre sur les noms (`endsWith("_BASE_URL")`). Un nom
+ *   construit ne se résout pas sans lancer le code : il est listé par son fichier et son morceau, et
+ *   la raison dit s'il passe par la règle.
+ *
+ * Un point d'accès de modèle ajouté plus tard sous l'une de ces formes fait donc échouer ce test tant
+ * qu'il ne passe pas par `usagesDesModeles` : il ne contourne pas l'exigence en silence. Le témoin
+ * plus bas le prouve. Ce que l'inventaire ne voit pas, et que le guide du RSSI dit : un nom pris tout
+ * entier hors du code (lu d'un fichier ou de la base), et un nom d'une autre forme (`*_ENDPOINT`).
  */
 describe("l'inventaire des adresses que lit le serveur", () => {
   const HORS_DU_CHAMP: Readonly<Record<string, string>> = {
@@ -764,41 +776,78 @@ describe("l'inventaire des adresses que lit le serveur", () => {
     USER_URL: "une constante de la connexion GitHub",
   };
 
-  const lues = (() => {
+  /**
+   * Les noms construits, par `<fichier> : <morceau>`, avec leur raison : lus par la règle, ou hors
+   * de son champ. Aucun aujourd'hui.
+   */
+  const CONSTRUITS: Readonly<Record<string, string>> = {};
+
+  /** Les noms `*_URL` écrits en toutes lettres dans un texte, et les morceaux des noms construits. */
+  function lireLesAdresses(texte: string): {
+    noms: string[];
+    construits: string[];
+  } {
+    return {
+      noms: [...texte.matchAll(/\b[A-Z][A-Z0-9_]*_URL\b/g)].map(([nom]) => nom),
+      construits: [
+        // Après une interpolation de gabarit : `…_${nom}_BASE_URL`, `${prefixe}_url`.
+        ...texte.matchAll(/\}[A-Za-z0-9_]*url(?![A-Za-z0-9_])/gi),
+        // Un morceau de nom à coller, entre guillemets : "_BASE_URL", '_url'.
+        ...texte.matchAll(/(["'`])_[A-Za-z0-9_]*url\1/gi),
+      ].map(([morceau]) => morceau),
+    };
+  }
+
+  /** Lue par la règle, d'après la règle elle-même : posée seule, elle donne une ligne à son nom. */
+  function luParLaRegle(nom: string): boolean {
+    return usagesDesModeles({ [nom]: "https://modeles.exemple.fr/v1" }).some(
+      (usage) => usage.variable === nom,
+    );
+  }
+
+  /** Ce qui manque à l'inventaire dans ces fichiers : un nom ni lu ni listé, un nom construit non listé. */
+  function horsInventaire(
+    fichiers: Iterable<readonly [chemin: string, texte: string]>,
+  ): string[] {
+    const manques = new Set<string>();
+    for (const [chemin, texte] of fichiers) {
+      const { noms, construits } = lireLesAdresses(texte);
+      for (const nom of noms)
+        if (!luParLaRegle(nom) && !(nom in HORS_DU_CHAMP)) manques.add(nom);
+      for (const morceau of construits)
+        if (!(`${chemin} : ${morceau}` in CONSTRUITS))
+          manques.add(`${chemin} : ${morceau}`);
+    }
+    return [...manques].sort();
+  }
+
+  /** Les fichiers du serveur et de `shared`, tests exceptés : `[chemin depuis la racine, texte]`. */
+  const SOURCES = (() => {
     const racine = new URL("../..", import.meta.url).pathname;
-    const noms = new Set<string>();
+    const sources: [string, string][] = [];
     for (const dossier of ["server/src", "shared"])
       for (const chemin of new Bun.Glob("**/*.ts").scanSync({
         cwd: `${racine}${dossier}`,
       }))
         if (!chemin.endsWith(".test.ts"))
-          for (const [nom] of readFileSync(
-            `${racine}${dossier}/${chemin}`,
-            "utf8",
-          ).matchAll(/\b[A-Z][A-Z0-9_]*_URL\b/g))
-            noms.add(nom);
-    return noms;
+          sources.push([
+            `${dossier}/${chemin}`,
+            readFileSync(`${racine}${dossier}/${chemin}`, "utf8"),
+          ]);
+    return sources;
   })();
 
-  /** Ce que la règle lit, d'après la règle elle-même : chaque variable posée, ce qu'elle en fait. */
-  const luesParLaRegle = new Set(
-    usagesDesModeles(
-      Object.fromEntries(
-        [...lues].map((nom) => [nom, "https://modeles.exemple.fr/v1"]),
-      ),
-    ).map((usage) => usage.variable),
+  const lues = new Set(
+    SOURCES.flatMap(([, texte]) => lireLesAdresses(texte).noms),
   );
 
-  test("chaque adresse est lue par la règle, ou dite hors de son champ", () => {
-    expect(
-      [...lues]
-        .filter((nom) => !luesParLaRegle.has(nom) && !(nom in HORS_DU_CHAMP))
-        .sort(),
-    ).toEqual([]);
+  test("chaque adresse, écrite ou construite, est lue par la règle, ou dite hors de son champ", () => {
+    expect(SOURCES.length).toBeGreaterThan(100);
+    expect(horsInventaire(SOURCES)).toEqual([]);
   });
 
   test("la règle lit chaque adresse de modèle", () => {
-    expect([...luesParLaRegle].sort()).toEqual([
+    expect([...lues].filter(luParLaRegle).sort()).toEqual([
       "ANTHROPIC_BASE_URL",
       "GOOGLE_GENERATIVE_AI_BASE_URL",
       "OCR_BASE_URL",
@@ -809,11 +858,58 @@ describe("l'inventaire des adresses que lit le serveur", () => {
     ]);
   });
 
-  test("la liste hors du champ ne garde ni un nom disparu, ni un nom que la règle lit", () => {
+  test("les listes hors du champ ne gardent ni un nom disparu, ni un nom que la règle lit", () => {
     expect(
       Object.keys(HORS_DU_CHAMP)
-        .filter((nom) => !lues.has(nom) || luesParLaRegle.has(nom))
+        .filter((nom) => !lues.has(nom) || luParLaRegle(nom))
         .sort(),
     ).toEqual([]);
+    const textes = new Map(SOURCES);
+    expect(
+      Object.keys(CONSTRUITS).filter((cle) => {
+        const [chemin, morceau] = cle.split(" : ");
+        return !textes.get(chemin)?.includes(morceau);
+      }),
+    ).toEqual([]);
+  });
+
+  test("témoin : un point d'accès de modèle ajouté plus tard, écrit ou construit, fait échouer l'inventaire", () => {
+    // `$` et `{` séparés : ces textes sont des sources lues, pas des gabarits de ce test.
+    const interpolation = (nom: string) => `$${"{"}${nom}}`;
+    expect(
+      horsInventaire([
+        [
+          "server/src/ecrit.ts",
+          "const a = process.env.OPENBOT_MODELES_INTERNE_BASE_URL;",
+        ],
+        [
+          "server/src/gabarit.ts",
+          `const b = process.env[\`OPENBOT_MODELES_${interpolation("nom")}_BASE_URL\`];`,
+        ],
+        [
+          "server/src/concatenation.ts",
+          'const cle = "OPENBOT_MODELES_" + nom + "_BASE_URL";\nconst c = process.env[cle];',
+        ],
+        [
+          "server/src/minuscules.ts",
+          "const d = environment[(nom + '_url').toUpperCase()];",
+        ],
+        [
+          "server/src/filtre.ts",
+          'const e = Object.keys(process.env).filter((cle) => cle.endsWith("_BASE_URL"));',
+        ],
+        // Ce que la règle lit, et ce qui n'est pas un nom de variable : rien ne manque.
+        [
+          "server/src/rien.ts",
+          `const f = process.env.OPENAI_BASE_URL;\nconst g = \`${interpolation("base")}/v1\`;\nconst h = { url: "url" };`,
+        ],
+      ]),
+    ).toEqual([
+      "OPENBOT_MODELES_INTERNE_BASE_URL",
+      'server/src/concatenation.ts : "_BASE_URL"',
+      'server/src/filtre.ts : "_BASE_URL"',
+      "server/src/gabarit.ts : }_BASE_URL",
+      "server/src/minuscules.ts : '_url'",
+    ]);
   });
 });

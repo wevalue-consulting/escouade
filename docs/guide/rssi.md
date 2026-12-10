@@ -118,9 +118,13 @@ route vers le modèle n'est pas lue par Escouade), un harnais publié qui ne lit
 environnement, et la dictée du navigateur (ligne « Dictée du navigateur »). **L'exigence ne ferme pas
 non plus la recherche web par Parallel, Exa ou Firecrawl**, qui ne sont pas des modèles : elle reste
 fermée tant que `OPENBOT_WEB_RESEARCH_VENDORS` ne les nomme pas (ligne « Recherche web par Parallel,
-Exa ou Firecrawl »). Un test d'inventaire tient la règle à jour : chaque variable `*_URL` que lit
-le serveur y est lue, ou listée hors de son champ avec sa raison, et un point d'accès de modèle
-ajouté plus tard le fait échouer tant qu'il n'y passe pas. Vérifié par `server/tests/lieu-des-modeles.test.ts` et, dans le
+Exa ou Firecrawl »). Un test d'inventaire tient la règle à jour. Dans `server/src` et `shared`,
+chaque nom de variable `*_URL` (donc `*_BASE_URL`) écrit en toutes lettres, et chaque nom construit
+dont la fin `_URL` est écrite dans le code (un gabarit comme `OPENBOT_MODELES_${nom}_BASE_URL`, un
+morceau `"_BASE_URL"` à coller), est lu par la règle ou listé hors de son champ avec sa raison : un
+point d'accès de modèle ajouté plus tard sous l'une de ces formes fait échouer le test tant qu'il n'y
+passe pas. Le test ne voit pas un nom pris tout entier hors du code (lu d'un fichier ou de la base),
+ni un nom d'une autre forme (`*_ENDPOINT`). Vérifié par `server/tests/lieu-des-modeles.test.ts` et, dans le
 serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de mutants :
 `server/scripts/mutants-lieu-des-modeles.ts`.
 
