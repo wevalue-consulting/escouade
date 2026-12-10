@@ -75,6 +75,16 @@
  * qui colle du texte à sa substitution se masque en entier quand un secret y est masqué
  * ({@link colleASaSubstitution}) ; une balise peut aller à la ligne entre ses attributs.
  *
+ * Escouade (#907) : un nom de secret entre guillemets échappés, dans une chaîne d'un argument de
+ * n'importe quelle commande : le corps JSON de `curl -d "{\"password\":\"…\"}"`, de `--data-raw`,
+ * de `wget --post-data`, d'`Invoke-RestMethod -Body "{`"password`":`"…`"}"`, un JSON doublement
+ * échappé (`\\\"`), un en-tête (`\"Authorization\":\"Basic …\"`, `\"Cookie\":\"…\"`, et les
+ * guillemets doublés `""Authorization"":""…""` de PowerShell) et un attribut XML
+ * (`<add key=\"DbPassword\" value=\"…\"/>`). Le guillemet échappé cachait la fin du nom. La valeur
+ * entre guillemets échappés va jusqu'au même guillemet, échappé de même ({@link fermantEchappe}).
+ * Ce masque passe le dernier ({@link masquerLesGuillemetsEchappes}) : les autres lisent le texte
+ * comme avant, et il ne fait qu'ajouter des masques à ce qu'ils rendent.
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
@@ -600,20 +610,109 @@ const SIGNES_ORDINAIRES = (() => {
 })();
 
 /**
+ * Escouade (#907) : le plus long échappement lu devant un guillemet, en barres obliques : 15 est
+ * celui d'un JSON échappé quatre fois. Chaque guillemet échappé se lit ainsi en un temps borné.
+ */
+const ECHAPPEMENT_AU_PLUS = 15;
+
+/**
+ * Escouade (#907) : le guillemet échappé qui commence à `debut`, son échappement compris, ou `""` :
+ * `\"` d'un JSON dans une chaîne shell, `\\\"` d'un JSON échappé deux fois, `\'`, ou `` `" `` de
+ * PowerShell.
+ */
+function guillemetEchappe(texte: string, debut: number): string {
+  let i = debut;
+  if (texte.charAt(i) === "`") i++;
+  else while (i - debut < ECHAPPEMENT_AU_PLUS && texte.charAt(i) === "\\") i++;
+  const guillemet = texte.charAt(i);
+  return i > debut && (guillemet === '"' || guillemet === "'")
+    ? texte.slice(debut, i + 1)
+    : "";
+}
+
+/**
+ * Escouade (#907) : dans une chaîne ouverte par un guillemet échappé (`ouvrant`,
+ * {@link guillemetEchappe}), lue depuis `depuis`, le début du même guillemet échappé de même, qui
+ * la ferme ; -1 si la ligne ou `limite` vient avant. Un guillemet échappé autrement ne la ferme
+ * pas : plus (`\\\"`, un guillemet dans la valeur), ou moins (`"`, la fin de la chaîne shell qui la
+ * porte, comme dans `"{\"password\":\"" + "…" + "\"}"`). Un `` `" `` de PowerShell qui suit une
+ * barre oblique (`` \`" ``) est un guillemet échappé du JSON qu'il porte : il ne ferme pas non plus.
+ * `""`, le guillemet doublé de PowerShell, se ferme par `""`. Chaque signe se lit une fois.
+ */
+function fermantEchappe(
+  texte: string,
+  depuis: number,
+  ouvrant: string,
+  limite = texte.length,
+): number {
+  const echappement = ouvrant.charAt(0);
+  const longueur = ouvrant.length - 1;
+  const guillemet = ouvrant.charAt(longueur);
+  // Les signes d'échappement qui précèdent le signe lu, et le signe qui précède leur suite.
+  let suite = 0;
+  let avant = "";
+  for (let i = depuis; i < limite; i++) {
+    const car = texte.charAt(i);
+    if (car === "\n") return -1;
+    if (car === guillemet && suite === longueur && avant !== "\\")
+      return i - longueur;
+    if (car !== echappement) suite = 0;
+    else if (suite++ === 0) avant = texte.charAt(i - 1);
+  }
+  return -1;
+}
+
+/**
+ * Escouade (#907) : ce qui finit une valeur juste après sa chaîne entre guillemets échappés : un
+ * blanc, `,`, `;`, un fermant, un guillemet ou un autre échappement. Le reste d'un objet JSON
+ * (`,\"user\":\"…\"}"`) reste lisible, et la chaîne shell qui le porte reste fermée.
+ */
+const APRES_UNE_VALEUR_ECHAPPEE = /[\s,;)\]}"'`\\]/;
+
+/**
  * Escouade (#844) : la fin d'une valeur masquée, depuis `debut`. Comme avant, le prochain espace ou
  * `;` ; mais une chaîne ou une parenthèse ouverte dans la valeur va jusqu'à sa fin, sur plusieurs
  * lignes au besoin : `os.getenv("TOKEN", "abc")`, `"correct horse battery staple"`, `"""` puis le
  * secret à la ligne suivante. Le masque s'arrêtait à l'espace, et laissait lisible ce qui le suivait.
  * Dans une chaîne ouverte avant la valeur (`fermant`, son guillemet de fin), un espace ne finit pas la
  * valeur, seuls la fin de cette chaîne ou de la ligne : `-d "password=correct horse"`.
+ *
+ * Escouade (#907) : après un nom entre guillemets échappés (`nomEchappe` :
+ * `curl -d "{\"password\":\"…\"}"`), une valeur ouverte par un guillemet échappé
+ * ({@link guillemetEchappe}) va jusqu'au même guillemet, échappé de même ({@link fermantEchappe}),
+ * espaces compris, et s'arrête après lui ({@link APRES_UNE_VALEUR_ECHAPPEE}) : le masque lisait
+ * `\"` comme la fin de la chaîne shell. Jamais fermée sur sa ligne, elle va jusqu'à la fin de la
+ * ligne. Une valeur déjà masquée s'y relit telle quelle. Suivie d'autre chose, la valeur se lit
+ * ensuite comme ailleurs.
  */
 function finDuJeton(
   texte: string,
   debut: number,
   fermant: string,
   dansUneSubstitution = false,
+  nomEchappe = false,
 ): number {
   valeurOuverte = false;
+  let i = debut;
+  if (nomEchappe) {
+    const ouvrant = texte.startsWith(MASQUE, debut)
+      ? MASQUE
+      : guillemetEchappe(texte, debut);
+    if (ouvrant !== "") {
+      i = debut + ouvrant.length;
+      if (ouvrant !== MASQUE) {
+        const fin = fermantEchappe(texte, i, ouvrant);
+        if (fin === -1) {
+          valeurOuverte = true;
+          const finDeLigne = texte.indexOf("\n", i);
+          return finDeLigne === -1 ? texte.length : finDeLigne;
+        }
+        i = fin + ouvrant.length;
+      }
+      if (i >= texte.length || APRES_UNE_VALEUR_ECHAPPEE.test(texte.charAt(i)))
+        return i;
+    }
+  }
   let chaine = "";
   let profondeur = 0;
   let exterieure = fermant;
@@ -641,7 +740,6 @@ function finDuJeton(
   // Escouade (#891, seconde revue de la PR 896) : dans une substitution ouverte dans la chaîne
   // d'avant (`dansUneSubstitution`), la dernière `)` qui n'ouvre rien dans la valeur, ou -1.
   let finDeSaSubstitution = -1;
-  let i = debut;
   for (; i < texte.length; i++) {
     if (chaine === "" && SIGNES_ORDINAIRES[texte.charCodeAt(i)] === 1) continue;
     const car = texte.charAt(i);
@@ -928,6 +1026,8 @@ type Lecture = {
   dansUneSubstitution?: boolean;
   /** Un `=` ou un `:` entouré d'espaces, comme dans du code : un opérateur continue la valeur. */
   enchaine: boolean;
+  /** Vrai quand le nom est fermé par un guillemet échappé (`\"password\":`, #907). */
+  nomEchappe?: boolean;
 };
 
 /**
@@ -954,6 +1054,7 @@ function finDuMasque(
     debut,
     lecture.fermant,
     lecture.dansUneSubstitution,
+    lecture.nomEchappe,
   );
   // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
   // (`--password="$(curl -H "Authorization: …" …)"`) va jusqu'à sa fin, comme dans une option.
@@ -1070,9 +1171,16 @@ function finsDeValeur(texte: string): (debut: number) => number {
  * relisait les espaces à chaque essai du type : `"password"` suivi de 200 000 espaces prenait 45 s.
  * Le séparateur est le groupe 4. Le nom se lit à part ({@link nomsPuisSeparateurs}) : cette
  * expression lit, depuis sa fin, ses guillemets (groupe 1 ici), ses espaces (2) et son séparateur (3).
+ *
+ * Escouade (#907) : un guillemet du nom peut être échappé, d'au plus {@link ECHAPPEMENT_AU_PLUS}
+ * barres obliques ou d'un accent grave : `\"password\":` d'un JSON dans une chaîne shell,
+ * `\\\"token\\\":` d'un JSON échappé deux fois, `` `"password`": `` de PowerShell. Le nom est alors
+ * entre guillemets échappés, et sa valeur se lit comme telle ({@link finDuJeton}).
  */
 const NOM_PUIS_SEPARATEUR =
-  /(["'\]]{0,2})(?=(\s*))\2((?::=|=>|===?)(?=\s*[^\s;])|,|(?<=[ \t])(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/iy;
+  /((?:\\{1,15}["']|`["']|["'\]]){0,2})(?=(\s*))\2((?::=|=>|===?)(?=\s*[^\s;])|,|(?<=[ \t])(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/iy;
+/** Un guillemet échappé dans les guillemets d'un nom ({@link NOM_PUIS_SEPARATEUR}). */
+const GUILLEMET_ECHAPPE_DU_NOM = /[\\`]/;
 /** Un mot de secret, au début d'un nom ({@link nomsPuisSeparateurs}). */
 const DEBUT_D_UN_NOM = /pass|pw|token|secret|key|mdp|jeton/gi;
 /** Le plus long mot de secret : `secret`. */
@@ -1164,6 +1272,23 @@ const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
  */
 const APPEL_AVANT_UN_NOM =
   /(?:env|default|define|fetch|get|property)\s*\(\s*["']$/i;
+/**
+ * Escouade (#907) : {@link APPEL_AVANT_UN_NOM}, et la valeur entre guillemets qui suit le nom, pour
+ * un nom entre guillemets échappés : `define(\"DB_PASSWORD\", \"…\")`.
+ */
+const APPEL_AVANT_UN_NOM_ECHAPPE =
+  /(?:env|default|define|fetch|get|property)\s*\(\s*(?:\\{1,15}|`)["']$/i;
+const VALEUR_ENTRE_GUILLEMETS_ECHAPPES = /^(?:\\{1,15}|`)?["'`]/;
+
+/** Escouade (#907) : vrai quand le nom du mot de secret à `debutDuMot` suit un appel échappé. */
+function appelAvantUnNomEchappe(texte: string, debutDuMot: number): boolean {
+  let debutDuNom = debutDuMot;
+  while (debutDuNom > 0 && DANS_UN_NOM.test(texte.charAt(debutDuNom - 1)))
+    debutDuNom--;
+  return APPEL_AVANT_UN_NOM_ECHAPPE.test(
+    texte.slice(Math.max(0, debutDuNom - 40), debutDuNom),
+  );
+}
 
 /**
  * `password=…`, `token: …`, `secret=…`, `api_key=…` : la valeur, jusqu'à un espace ou un `;`, devient
@@ -1172,10 +1297,17 @@ const APPEL_AVANT_UN_NOM =
  * (`http://vault-token:8200/`). Un nom dans ce reste permis en fait partie (`${TOKEN:-}`). Le reste
  * du texte se lit ensuite, valeur comprise : `$skiptoken=X&token=abc` masque `token=abc`. Sans
  * `formesPermises`, aucun reste n'est permis : c'est le repli de {@link masquerLesSecrets}.
+ *
+ * Escouade (#907) : avec `echappes`, seulement un nom fermé par un guillemet échappé
+ * (`\"password\":\"…\"`, {@link NOM_PUIS_SEPARATEUR}), dont la valeur entre guillemets échappés
+ * se lit jusqu'au même guillemet, échappé de même ({@link finDuJeton}). Sans `echappes`, un tel nom
+ * est passé, comme l'expression d'avant #907, qui ne le lisait pas : le masque d'avant, signe pour
+ * signe.
  */
 export function masquerApresUnNom(
   texte: string,
   formesPermises = true,
+  echappes = false,
 ): string {
   let rendu = "";
   let copie = 0;
@@ -1207,6 +1339,19 @@ export function masquerApresUnNom(
   let debutDuMasque = -1;
   for (const trouve of nomsPuisSeparateurs(texte)) {
     const debutDuMot = trouve.index;
+    // Escouade (#907) : un nom entre guillemets échappés (`\"password\":`) ne se lit qu'avec
+    // `echappes`, et lui seul.
+    const nomEchappe = GUILLEMET_ECHAPPE_DU_NOM.test(trouve[2]);
+    if (nomEchappe !== echappes) continue;
+    // `,` ne sépare un nom échappé de sa valeur qu'en premier argument d'un appel
+    // (`define(\"DB_PASSWORD\", \"…\")`) : ailleurs, `\"zz907mdp\",` finit une valeur, et la
+    // valeur qu'il prendrait serait la clé suivante (`\"PassWord\":`), qui ne se lirait plus.
+    if (
+      nomEchappe &&
+      trouve[4] === "," &&
+      !appelAvantUnNomEchappe(texte, debutDuMot)
+    )
+      continue;
     // Escouade (#844) : un nom que le masque a pris, sans sa valeur, qui suit le masque
     // (`token = a || password = "…"`, `--password :…`, `TOKEN=` puis `password: …` à la ligne). Le
     // masque, qui ne relisait pas ce nom, laissait sa valeur lisible : il la prend aussi.
@@ -1226,6 +1371,7 @@ export function masquerApresUnNom(
           enchaine: /\s/.test(
             trouve[0].slice(trouve[1].length + trouve[2].length),
           ),
+          nomEchappe,
         },
         ligneSuivante,
         lignes,
@@ -1252,7 +1398,10 @@ export function masquerApresUnNom(
     const avantLeNom = texte.slice(Math.max(0, debutDuNom - 40), debutDuNom);
     if (
       separateur === "," &&
-      !(APPEL_AVANT_UN_NOM.test(avantLeNom) && /^["'`]/.test(valeur))
+      !(nomEchappe
+        ? APPEL_AVANT_UN_NOM_ECHAPPE.test(avantLeNom) &&
+          VALEUR_ENTRE_GUILLEMETS_ECHAPPES.test(valeur)
+        : APPEL_AVANT_UN_NOM.test(avantLeNom) && /^["'`]/.test(valeur))
     )
       continue;
     if (formesPermises) {
@@ -1273,6 +1422,7 @@ export function masquerApresUnNom(
     const lecture: Lecture = {
       ...guillemetOuvert(debutDeLaValeur),
       enchaine: /\s/.test(trouve[0].slice(trouve[1].length + trouve[2].length)),
+      nomEchappe,
     };
     // Une valeur qui n'est qu'un fermant (`password=)`) se masque jusqu'à l'espace, comme avant.
     const finDuMasqueLu = finDuMasque(
@@ -1359,11 +1509,19 @@ export function masquerApresBearer(
       continue;
     }
     // `"Bearer " + "…"`, `'Bearer ' . env('API_TOKEN', '…')`, `"Bearer " .. "…"` : le jeton suit
-    // la concaténation, qui le laissait lisible.
+    // la concaténation, qui le laissait lisible. Depuis #907, entre guillemets échappés aussi :
+    // `\"Bearer \" + \"…\"` d'un `node -e "…"`.
     CONCATENATION.lastIndex = finDeLaValeur;
-    if (/^["'`]$/.test(valeur) && CONCATENATION.test(texte)) {
+    if (GUILLEMET_SEUL.test(valeur) && CONCATENATION.test(texte)) {
       rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
-      copie = finDuJeton(texte, CONCATENATION.lastIndex, "");
+      // L'opérande d'une chaîne échappée se lit jusqu'à son guillemet, échappé de même (#907).
+      copie = finDuJeton(
+        texte,
+        CONCATENATION.lastIndex,
+        "",
+        false,
+        valeur.length > 1,
+      );
       continue;
     }
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
@@ -1377,16 +1535,18 @@ export function masquerApresBearer(
 }
 /** Le mot qui suit, sur la même ligne, après des espaces. */
 const MOT_SUIVANT = /[ \t]+(?=\S)/y;
+/** Un guillemet seul, échappé ou non (#907) : `"`, `'`, `` ` ``, `\"`, `` `" ``. */
+const GUILLEMET_SEUL = /^(?:["'`]|(?:\\{1,15}|`)["'])$/;
 /** Une concaténation, puis l'opérande qui la suit : `+`, `.` de PHP, `..` de Lua. */
 const CONCATENATION = /[ \t]*(?:\+|\.\.?)\s*(?=\S)/y;
 
 /**
  * La fin d'un mot : le prochain espace depuis `debut`, hors d'un `[private value]` qu'un autre
- * masque y a posé (`Bearer PASS=[private value];…`).
+ * masque y a posé (`Bearer PASS=[private value];…`). Pas au-delà de `limite` (#907).
  */
-function finDuMot(texte: string, debut: number): number {
+function finDuMot(texte: string, debut: number, limite = texte.length): number {
   let fin = debut;
-  while (fin < texte.length && !/\s/.test(texte.charAt(fin)))
+  while (fin < limite && !/\s/.test(texte.charAt(fin)))
     fin += texte.startsWith(MASQUE, fin) ? MASQUE.length : 1;
   return fin;
 }
@@ -1406,6 +1566,22 @@ function finitParBearer(texte: string, debut: number, fin: number): boolean {
  */
 const EN_TETE =
   /\b(?:proxy-)?(authorization|(?:set-)?cookie)["']?(?:[ \t]|\\(?=[ \t]))*[:=](?:[ \t]|\\(?=[ \t]))*([fFbBrRuU]{0,2}["'`])?/gi;
+/**
+ * Escouade (#907) : {@link EN_TETE}, dont les guillemets peuvent être échappés, après le nom comme
+ * devant la valeur : `\"Authorization\":\"Basic …\"` d'un JSON dans une chaîne shell,
+ * `-H \"Cookie: …\"`, `` `"Authorization`": `` ou `""Authorization"": ` de PowerShell. Lu par le
+ * dernier masque d'un passage ({@link masquerLesGuillemetsEchappes}), qui ne garde que les en-têtes
+ * échappés ({@link GUILLEMET_ECHAPPE}) ou doublés ({@link EN_TETE_DOUBLE}).
+ */
+const EN_TETE_ECHAPPE =
+  /\b(?:proxy-)?(authorization|(?:set-)?cookie)(?:`["']|""|\\{0,15}["'])?(?:[ \t]|\\(?=[ \t]))*[:=](?:[ \t]|\\(?=[ \t]))*([fFbBrRuU]{0,2}(?:`["']|""|\\{0,15}["'`]))?/gi;
+/**
+ * Escouade (#907) : un en-tête entre guillemets doublés de PowerShell, nom et valeur :
+ * `""Authorization"": ""Basic …""` d'un `-Body "{…}"`.
+ */
+const EN_TETE_DOUBLE = /^[\w-]+""[\s\S]*""$/;
+/** Le préfixe d'une chaîne de Python, devant le guillemet qui ouvre la valeur d'un en-tête. */
+const PREFIXE_DE_CHAINE = /^[fFbBrRuU]{0,2}/;
 /** Les schémas d'un en-tête `Authorization`, que suit le secret (`Bearer` a son propre masque). */
 const SCHEMAS =
   /^(?:basic|token|digest|negotiate|ntlm|apikey|api-key|key|oauth|hmac|aws4-hmac-sha256|sharedkey|sharedkeylite|ssws|splunk|geniekey|hawk|jwt|bot|dpop|signature|mac|kerberos)$/i;
@@ -1468,12 +1644,23 @@ function finDesParametres(
  * en-têtes sur une ligne se lisent chacun une fois, et le masque reste linéaire. Comme après un nom,
  * une forme permise sur le reste de la ligne passe (`Authorization: $AUTH_HEADER`). Sans
  * `formesPermises`, aucune ne passe.
+ *
+ * Escouade (#907) : avec `echappes`, seulement un en-tête dont un guillemet est échappé
+ * ({@link EN_TETE_ECHAPPE}) : `\"Authorization\":\"Basic …\"`, `\"Cookie\":\"session=…\"`. Sa
+ * valeur entre guillemets échappés va jusqu'au même guillemet, échappé de même
+ * ({@link fermantEchappe}). Sans `echappes`, le masque d'avant #907, qui prend en plus le mot qui
+ * suit `\"Basic` quand seule la valeur est entre guillemets échappés
+ * (`Authorization: \"Basic …\"`).
  */
-export function masquerUnEnTete(texte: string, formesPermises = true): string {
+export function masquerUnEnTete(
+  texte: string,
+  formesPermises = true,
+  echappes = false,
+): string {
   let rendu = "";
   let copie = 0;
   const permise = valeursPermises(texte, formesPermises);
-  const trouves = [...texte.matchAll(EN_TETE)];
+  const trouves = [...texte.matchAll(echappes ? EN_TETE_ECHAPPE : EN_TETE)];
   // Escouade (#869) : le début de l'en-tête suivant, pour chacun. Un nom de cookie
   // ({@link nomDUnCookie}) n'en commence pas un : il fait partie de la valeur qu'il suit.
   const suivants: number[] = [];
@@ -1492,35 +1679,84 @@ export function masquerUnEnTete(texte: string, formesPermises = true): string {
     if (trouve.index < copie || trouve.index < lu) continue;
     let debut = apres;
     let fin: number;
+    // Le guillemet qui ouvre la valeur, son échappement compris (#907) : `"`, `\"`, `` `" ``, `""`.
+    const ouvrant = (trouve[2] ?? "").replace(PREFIXE_DE_CHAINE, "");
+    // Un en-tête sans guillemet échappé a été lu par le masque d'avant #907. `""` n'ouvre la
+    // valeur que d'un nom entre `""` : `"Authorization": ""` est une valeur vide.
+    if (
+      echappes &&
+      !(ouvrant === '""' ? EN_TETE_DOUBLE : GUILLEMET_ECHAPPE).test(trouve[0])
+    )
+      continue;
     if (/cookie$/i.test(trouve[1] ?? "")) {
-      const guillemet = (trouve[2] ?? "").slice(-1);
-      fin = debut;
+      const guillemet = ouvrant.slice(-1);
+      // Escouade (#907) : une valeur entre guillemets échappés va jusqu'au même guillemet, échappé
+      // de même ({@link fermantEchappe}) ; jamais fermée, jusqu'à la fin de sa ligne ou à l'en-tête
+      // suivant.
+      const fermant =
+        ouvrant.length > 1
+          ? fermantEchappe(texte, debut, ouvrant, enTeteSuivant)
+          : -1;
+      fin = fermant === -1 ? debut : fermant;
       while (
+        fermant === -1 &&
         fin < enTeteSuivant &&
         texte.charAt(fin) !== "\n" &&
         (guillemet === ""
           ? !/["'`]/.test(texte.charAt(fin))
-          : texte.charAt(fin) !== guillemet)
+          : ouvrant.length > 1 || texte.charAt(fin) !== guillemet)
       )
         fin++;
       lu = fin;
       while (fin > debut && /[ \t\r]/.test(texte.charAt(fin - 1))) fin--;
       if (!texte.slice(debut, fin).includes("=")) continue;
     } else {
+      // Escouade (#907) : une valeur entre guillemets échappés va jusqu'au même guillemet, échappé
+      // de même, avant l'en-tête suivant ({@link fermantEchappe}) : espaces compris
+      // (`\"Authorization\": \"correct horse …\"`), et sans prendre l'en-tête qui la suit dans le
+      // même objet (`\"Basic …\",\"Authorization\": \"token …\"`). Vide (`\"\"`), il n'y a rien à
+      // masquer. Elle ne se lit pas au-delà de ce guillemet : une valeur vide, que le masque passe,
+      // faisait lire à chaque en-tête le mot qui la suit jusqu'à sa fin (`""Authorization"":""`
+      // répété : 17 s sur 200 000 caractères).
+      const fermant =
+        echappes && ouvrant.length > 1
+          ? fermantEchappe(texte, debut, ouvrant, enTeteSuivant)
+          : -1;
+      const borne = fermant === -1 ? texte.length : fermant;
       fin = debut;
-      while (fin < texte.length && !/[\s"'`\\]/.test(texte.charAt(fin))) fin++;
+      while (fin < borne && !/[\s"'`\\]/.test(texte.charAt(fin))) fin++;
       const schema = texte.slice(debut, fin);
       if (SCHEMAS.test(schema)) {
         APRES_LE_SCHEMA.lastIndex = fin;
         if (!APRES_LE_SCHEMA.test(texte)) continue;
         debut = APRES_LE_SCHEMA.lastIndex;
-        const fermant = (trouve[2] ?? "").slice(-1);
-        if (texte.charAt(debut) === fermant) continue;
+        // Le guillemet qui ferme la chaîne de l'en-tête suit le schéma : `"Basic " + identifiants`,
+        // `\"Basic \" + identifiants` (#907).
+        if (ouvrant !== "" && texte.startsWith(ouvrant, debut)) continue;
         fin = SCHEMAS_A_PARAMETRES.test(schema)
-          ? finDesParametres(texte, debut, enTeteSuivant, fermant)
-          : finDuMot(texte, debut);
+          ? finDesParametres(texte, debut, enTeteSuivant, ouvrant.slice(-1))
+          : finDuMot(texte, debut, borne);
       } else if (/^bearer$/i.test(texte.slice(debut, fin))) continue;
-      else fin = finDuMot(texte, debut);
+      else {
+        fin = finDuMot(texte, debut, borne);
+        // Escouade (#907) : `Authorization: \"Basic …\"` d'un `node -e "…"` : un guillemet échappé,
+        // que l'en-tête ne lit pas comme le sien, ouvre la valeur (`` `" `` de PowerShell : l'en-tête
+        // a pris l'accent grave). Le masque prenait `\"Basic`, et laissait lisible le secret qui le
+        // suit : il prend aussi le mot d'après.
+        const echappe = echappes
+          ? ""
+          : ouvrant === "`" && /["']/.test(texte.charAt(debut))
+            ? texte.charAt(debut)
+            : guillemetEchappe(texte, debut);
+        APRES_LE_SCHEMA.lastIndex = fin;
+        if (
+          echappe !== "" &&
+          SCHEMAS.test(texte.slice(debut + echappe.length, fin)) &&
+          APRES_LE_SCHEMA.test(texte)
+        )
+          fin = finDuMot(texte, APRES_LE_SCHEMA.lastIndex);
+      }
+      if (fermant !== -1) fin = fermant;
       // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
       // (`Authorization: Basic $(echo -n admin:… | base64)`) va jusqu'à sa fin : le masque prenait
       // `$(echo`, laissait lisible le secret de la commande, et la valeur qui porte l'en-tête
@@ -2407,6 +2643,14 @@ const DEBUT_CDATA = "<![CDATA[";
  */
 const ATTRIBUT =
   /\s+([A-Za-z_][\w.:-]{0,100})\s*=\s*(?:"([^"]{0,500})"|'([^']{0,500})')/y;
+/**
+ * Escouade (#907) : {@link ATTRIBUT}, ou un attribut entre guillemets échappés (groupes 4 à 6),
+ * d'un élément écrit dans une chaîne shell (`echo "<add key=\"DbPassword\" value=\"…\"/>"`) :
+ * l'échappement (4), le guillemet (5), puis la valeur (6), jusqu'au premier guillemet, qui doit
+ * être échappé de même. Bornée comme lui.
+ */
+const ATTRIBUT_ECHAPPE =
+  /\s+([A-Za-z_][\w.:-]{0,100})\s*=\s*(?:"([^"]{0,500})"|'([^']{0,500})'|(\\{1,15}|`)(["'])((?:(?!\5)[\s\S]){0,500}?)\4\5)/y;
 /** Ce que les attributs d'une balise se lisent au plus, depuis son nom. */
 const LONGUEUR_DES_ATTRIBUTS = 1_000;
 /** Les attributs qui nomment un élément : `name="…password"`, `key="DbPassword"`. */
@@ -2429,26 +2673,39 @@ function nomDUneCle(texte: string): boolean {
  * dit qu'un attribut `name` ou `key` nomme un secret : `<property name="…password">`,
  * `<add key="DbPassword" …/>`. `valeur` donne alors les bornes de la valeur de l'attribut `value`,
  * s'il y en a un, dans le texte.
+ *
+ * Escouade (#907) : avec `echappes`, un attribut entre guillemets échappés se lit aussi
+ * ({@link ATTRIBUT_ECHAPPE}), et `echappe` dit qu'il y en a un.
  */
 function lireLesAttributs(
   texte: string,
   depuis: number,
-): { nomme: boolean; valeur: [number, number] | undefined } {
+  echappes = false,
+): {
+  nomme: boolean;
+  valeur: [number, number] | undefined;
+  echappe: boolean;
+} {
   let nomme = false;
+  let echappe = false;
   let valeur: [number, number] | undefined;
-  ATTRIBUT.lastIndex = depuis;
+  const attributs = echappes ? ATTRIBUT_ECHAPPE : ATTRIBUT;
+  attributs.lastIndex = depuis;
   for (
-    let trouve = ATTRIBUT.exec(texte);
+    let trouve = attributs.exec(texte);
     trouve !== null && trouve.index < depuis + LONGUEUR_DES_ATTRIBUTS;
-    trouve = ATTRIBUT.exec(texte)
+    trouve = attributs.exec(texte)
   ) {
     const attribut = (trouve[1] ?? "").toLowerCase();
-    const contenu = trouve[2] ?? trouve[3] ?? "";
-    const fin = ATTRIBUT.lastIndex - 1;
+    const contenu = trouve[2] ?? trouve[3] ?? trouve[6] ?? "";
+    // La fin de la valeur : avant son guillemet, et avant son échappement (#907).
+    const echappement = trouve[4]?.length ?? 0;
+    if (echappement > 0) echappe = true;
+    const fin = attributs.lastIndex - 1 - echappement;
     if (ATTRIBUTS_DE_NOM.has(attribut) && nomDUneCle(contenu)) nomme = true;
     else if (attribut === "value") valeur = [fin - contenu.length, fin];
   }
-  return { nomme, valeur: nomme ? valeur : undefined };
+  return { nomme, valeur: nomme ? valeur : undefined, echappe };
 }
 
 /**
@@ -2520,10 +2777,15 @@ function elementApresUnNom(
  * (plist, Hadoop) : la valeur de son attribut `value`, son élément de valeur, ou son contenu. Une
  * variable de Xcode ou de MSBuild, une expression de gabarit y passent aussi
  * ({@link CONTENU_PERMIS_891}).
+ *
+ * Escouade (#907) : avec `echappes`, seulement un élément dont un attribut est entre guillemets
+ * échappés ({@link ATTRIBUT_ECHAPPE}) : `echo "<add key=\"DbPassword\" value=\"…\"/>"`. Sans
+ * `echappes`, le masque d'avant #907, signe pour signe.
  */
 export function masquerLesBalises(
   texte: string,
   formesPermises = true,
+  echappes = false,
 ): string {
   let rendu = "";
   let copie = 0;
@@ -2542,7 +2804,13 @@ export function masquerLesBalises(
       // l'élément `<key>` ou `<name>` qui le précède. Sa valeur est dans l'attribut `value`, dans
       // un élément de valeur ({@link ELEMENTS_DE_VALEUR}), ou dans son contenu.
       permis = CONTENU_PERMIS_891;
-      const attributs = lireLesAttributs(texte, trouve.index + 1 + nom.length);
+      const attributs = lireLesAttributs(
+        texte,
+        trouve.index + 1 + nom.length,
+        echappes,
+      );
+      // Un élément sans attribut échappé a été lu par le masque d'avant #907.
+      if (echappes && !attributs.echappe) continue;
       if (attributs.nomme && attributs.valeur) {
         const [debutDeLaValeur, finDeLaValeur] = attributs.valeur;
         const contenu = texte.slice(debutDeLaValeur, finDeLaValeur);
@@ -2563,7 +2831,7 @@ export function masquerLesBalises(
         : elementApresUnNom(texte, nom, debut);
       if (element === undefined) continue;
       ({ nom, debut } = element);
-    }
+    } else if (echappes) continue;
     while (/\s/.test(texte.charAt(debut))) debut++;
     let fin: number;
     let fermeture: number;
@@ -2687,11 +2955,43 @@ export function masquerLesJetons(texte: string): string {
  */
 const PASSAGES = 4;
 
+/** Escouade (#907) : un guillemet échappé, d'une barre oblique ou d'un accent grave : `\"`, `` `" ``. */
+const GUILLEMET_ECHAPPE = /[\\`]["']/;
+/** Escouade (#907) : ce que lit le dernier masque d'un passage : un guillemet échappé, ou doublé. */
+const GUILLEMET_ECHAPPE_OU_DOUBLE = /[\\`]["']|""/;
+
+/**
+ * Escouade (#907) : le dernier masque d'un passage, pour ce que les guillemets échappés cachaient
+ * aux autres : un nom de secret ({@link masquerApresUnNom}), un en-tête ({@link masquerUnEnTete})
+ * ou un attribut XML ({@link masquerLesBalises}) entre guillemets échappés, dans la chaîne d'un
+ * argument de n'importe quelle commande. Il passe après tous les autres, qui lisent le texte comme
+ * avant #907 (deux d'entre eux masquent un peu plus : le mot qui suit `Authorization: \"Basic`, et
+ * l'opérande échappé de `\"Bearer \" + …`) : il ne fait qu'ajouter des `[private value]` à ce
+ * qu'ils rendent, et ne peut pas leur cacher ce qu'ils masquaient (un nom échappé dont la valeur
+ * serait la commande `curl` de la ligne suivante cachait l'option `-u` de cette commande au masque
+ * des options). Un texte sans guillemet échappé ni doublé est rendu tel quel, sans être relu.
+ */
+function masquerLesGuillemetsEchappes(
+  texte: string,
+  formesPermises: boolean,
+): string {
+  if (!GUILLEMET_ECHAPPE_OU_DOUBLE.test(texte)) return texte;
+  return masquerLesBalises(
+    masquerUnEnTete(
+      masquerApresUnNom(texte, formesPermises, true),
+      formesPermises,
+      true,
+    ),
+    formesPermises,
+    true,
+  );
+}
+
 /**
  * Un passage du masque : {@link masquerApresUnNom} puis {@link masquerApresBearer}, puis, depuis
  * #844, {@link masquerUnEnTete}, {@link masquerLesOptions}, {@link masquerLesAdresses},
- * {@link masquerLesPhrases}, {@link masquerLesBalises} (#869), et enfin {@link masquerLesJetons}.
- * `Bearer` passe avant les masques
+ * {@link masquerLesPhrases}, {@link masquerLesBalises} (#869), {@link masquerLesJetons}, et enfin,
+ * depuis #907, {@link masquerLesGuillemetsEchappes}. `Bearer` passe avant les masques
  * de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le jeton qui le suit. Sans
  * `formesPermises`, aucun reste n'est permis.
  */
@@ -2708,7 +3008,7 @@ function unPassage(texte: string, formesPermises: boolean): string {
     masquerLesBalises,
   ])
     rendu = masquer(rendu, formesPermises);
-  return masquerLesJetons(rendu);
+  return masquerLesGuillemetsEchappes(masquerLesJetons(rendu), formesPermises);
 }
 
 /**

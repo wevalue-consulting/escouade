@@ -2281,6 +2281,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     dans `docs/approvals.md`,
     « Un masque linéaire sur les textes qui le rendaient quadratique ». Vérifié par
     `server/tests/repere-secret-898.test.ts`.
+  - **Un secret entre guillemets échappés** (#907). Le corps JSON d'une commande s'écrit souvent
+    dans une chaîne shell : `curl -d "{\"password\":\"hunter2\"}" https://a` n'était ni masqué au
+    registre ni refusé avant la carte, le `\"` qui suit le nom le cachant au masque. Sont masqués et
+    refusés désormais, dans un argument de n'importe quelle commande (`curl -d`, `--data-raw`,
+    `--json`, `wget --post-data`, `http`, `kubectl patch -p`, `Invoke-RestMethod -Body`, un JSON
+    échappé deux fois dans `bash -c` ou `ssh`) : un nom de secret entre guillemets échappés, un
+    en-tête (`\"Authorization\":\"Basic …\"`, `\"Cookie\":\"…\"`, les guillemets doublés
+    `""Authorization"":""…""` de PowerShell) et un attribut XML
+    (`<add key=\"DbPassword\" value=\"…\"/>`). La valeur va jusqu'au même guillemet, échappé de
+    même, et la clé qui la suit reste lisible. Ce masque passe après les autres : ce qu'ils
+    masquaient le reste, aucun refus n'est perdu, et le masque reste idempotent et linéaire. Le
+    détail, et ce qui reste lisible comme avant, est dans `docs/approvals.md`, « Un secret entre
+    guillemets échappés ». Vérifié par `server/tests/repere-secret-907.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
