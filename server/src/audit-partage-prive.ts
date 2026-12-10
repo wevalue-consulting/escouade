@@ -63,12 +63,18 @@
  * - **un relais de groupe** perd la réponse relayée, même avec la marque `ownerOnly` ;
  * - **la décision de la porte sur un relais** est rebâtie, même avec la marque `ownerOnly`.
  *
- * Une question (`agent.escalated`, `agent.escalation_failed`) suit toujours la règle de #560.
+ * Escouade (#771) : LA MÊME RÈGLE POUR UNE QUESTION (`agent.escalated`, `agent.escalation_failed`).
+ * Sur une instance à services, une question perd son texte, qui a été joint et ce que la route a
+ * levé, même avec la marque `ownerOnly` (`texteDeLaQuestionAuRegistre`). Sans services, elle suit
+ * toujours la règle de #560.
  */
 import { isDeepStrictEqual } from "node:util";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { inArray } from "drizzle-orm";
-import { texteDuRelaisAuRegistre } from "./agents/meme-personne";
+import {
+  texteDeLaQuestionAuRegistre,
+  texteDuRelaisAuRegistre,
+} from "./agents/meme-personne";
 import {
   outcomeAuRegistre,
   outcomeRelueAuRegistre,
@@ -94,13 +100,27 @@ const QUESTION_WITHHELD = ["question", "why", "reached", "failure"] as const;
 
 /**
  * Les champs à retirer de cette ligne si la règle ne garde pas son texte, ou rien à relire. Sur une
- * instance à services, la marque ne garde pas le texte d'un relais (#631).
+ * instance à services, la marque ne garde pas le texte d'un relais (#631), ni celui d'une question
+ * (#771).
  */
 function textOf(
   event: AuditEvent,
   servicesEnabled: boolean,
 ): readonly string[] | null {
   const payload = event.payload ?? {};
+  /*
+   * Escouade (#771) : une question se relit par la règle de son écriture
+   * (`texteDeLaQuestionAuRegistre`). La marque dit que seule la personne de la conversation la
+   * lisait ; sur une instance à services, cela ne suffit plus.
+   */
+  if (QUESTIONS.has(event.eventType)) {
+    const seuleLaPersonneLaLisait = payload[OWNER_ONLY] === true;
+    if (texteDeLaQuestionAuRegistre(seuleLaPersonneLaLisait, servicesEnabled))
+      return null;
+    return QUESTION_TEXT.some((key) => key in payload)
+      ? QUESTION_WITHHELD
+      : null;
+  }
   if (
     payload[OWNER_ONLY] === true &&
     !(servicesEnabled && event.eventType === RELAY)
@@ -108,10 +128,6 @@ function textOf(
     return null;
   if (event.eventType === RELAY)
     return RELAY_TEXT.some((key) => key in payload) ? RELAY_TEXT : null;
-  if (QUESTIONS.has(event.eventType))
-    return QUESTION_TEXT.some((key) => key in payload)
-      ? QUESTION_WITHHELD
-      : null;
   return null;
 }
 
@@ -201,8 +217,8 @@ function gateWithoutText(
  * juste. Une seule lecture des profils pour la page, et seulement s'il y a un relais à relire. Une
  * lecture qui échoue est un doute : le texte est retiré.
  *
- * Escouade (#631) : `servicesEnabled`, une instance à services. Aucun texte de relais n'y reste.
- * Absent : l'instance n'a pas de services.
+ * Escouade (#631) : `servicesEnabled`, une instance à services. Aucun texte de relais n'y reste, ni
+ * de question (#771). Absent : l'instance n'a pas de services.
  */
 export async function withoutPrivateShareText(
   database: Database,

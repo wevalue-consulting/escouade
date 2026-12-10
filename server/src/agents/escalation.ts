@@ -29,6 +29,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { RunAssertion } from "./callback-token";
+import { texteDeLaQuestionAuRegistre } from "./meme-personne";
 import { sourceThreadId } from "./source-thread";
 
 /** What the model is offered. One name, so a transcript can find every escalation by searching. */
@@ -227,9 +228,21 @@ export function escalationTool(options: {
    * ni ses décisions (`parts`), que cette longueur compte aussi ({@link partsText}).
    */
   readByOthers?: true;
+  /**
+   * Escouade (#771) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). Les
+   * lignes d'une question n'y gardent jamais son texte, même quand seule la personne de la
+   * conversation la lit : la longueur, comme lue par d'autres (`texteDeLaQuestionAuRegistre`).
+   * Absent : l'instance n'a pas de services.
+   */
+  servicesEnabled?: boolean;
 }): GrantedTool {
   const { from, route, auditStore, privateShareApproval, readByOthers } =
     options;
+  /** Escouade (#771) : la règle des relais, appliquée à la question (`meme-personne.ts`). */
+  const texteGarde = texteDeLaQuestionAuRegistre(
+    readByOthers !== true,
+    options.servicesEnabled === true,
+  );
 
   return {
     name: ESCALATE_TOOL,
@@ -369,10 +382,11 @@ export function escalationTool(options: {
                   reason: "private_share_send_failed",
                   approval: privateShareApproval,
                 }
-              : readByOthers
+              : !texteGarde
                 ? {
                     // Escouade (#560) : lue par d'autres personnes, la question reste hors du registre.
                     // Escouade (#585) : ses décisions (`parts`) aussi, comptées dans sa longueur.
+                    // Escouade (#771) : sur une instance à services, même lue de sa seule personne.
                     bot: from.botId,
                     run: from.runId,
                     ...("reached" in outcome
@@ -399,9 +413,10 @@ export function escalationTool(options: {
                     ...(thrown ? { failure: thrown } : {}),
                     /*
                      * Escouade (#587) : la règle de #560 garde ici la question, que seule la
-                     * personne de la conversation lit, et la ligne le dit. Qui lisait la question
-                     * ne se retrouve pas après coup : à la lecture, une question sans cette marque
-                     * est retirée (`audit-partage-prive.ts`).
+                     * personne de la conversation lit, sur une instance sans services (#771), et
+                     * la ligne le dit. Qui lisait la question ne se retrouve pas après coup : à la
+                     * lecture, une question sans cette marque est retirée
+                     * (`audit-partage-prive.ts`).
                      */
                     ownerOnly: true,
                   },

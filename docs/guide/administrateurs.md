@@ -2236,10 +2236,12 @@ compris : un registre en panne n'enferme personne dehors. La liste complète est
 [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
-même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. D'une
-compétence écrite par une autre personne, **Administration → Compétences** montre le titre, le
-résumé et les outils, pas les consignes. L'administrateur ne la pose sur aucun collègue IA : il
-peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les siens. Voir le
+même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend
+pas non plus le texte d'une question qu'un collègue IA pose à une personne, même quand elle est
+seule à la lire (#771) : la ligne n'en garde que la longueur. D'une compétence écrite par une autre
+personne, **Administration → Compétences** montre le titre, le résumé et les outils, pas les
+consignes. L'administrateur ne la pose sur aucun collègue IA : il peut seulement la retirer de ceux
+qui la proposent ; son autrice la pose sur les siens. Voir le
 [guide du RSSI](rssi.md#cloisonnement-entre-services).
 
 **Disponible.** Ce que la carte de validation masque, le registre ne le garde pas non plus (#794,

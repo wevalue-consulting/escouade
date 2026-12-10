@@ -2323,8 +2323,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
   écrites avant #560 gardent leur texte en base, mais l'API et l'export CSV ne le rendent plus
   depuis #587 (dernière puce).
-  - Sur une instance à services, aucune ligne de relais ne garde son texte, et le registre n'en
-    rend aucun, quelle que soit sa date (#631) : voir
+  - Sur une instance à services, aucune ligne de relais ni de question ne garde son texte, et le
+    registre n'en rend aucun, quelle que soit sa date (#631, #771) : voir
     [Cloisonnement entre services](#cloisonnement-entre-services). Ce qui suit vaut sans services.
   - La décision de la porte des validations sur un relais (`approval.evaluated`) suit la même
     règle (#586). Le relecteur automatique lit la tâche et écrit une raison libre, qui peut la
@@ -3012,15 +3012,23 @@ composants que l'activité des collègues IA qu'elle peut joindre (#631, spec 17
   IA. La ligne ne porte pas la marque `ownerOnly`. La décision de la porte sur un relais
   (`approval.evaluated` de `bot/message_bot`) ne garde que ses champs codés et la phrase fixe à la
   place des raisons, comme pour un relais vers une autre personne (#586).
+- **Les questions** (#771). Une question qu'un collègue IA pose à une personne (`ask_person`) suit
+  la règle des relais. Ses lignes, `agent.escalated` et `agent.escalation_failed`, ne gardent que
+  la longueur de la question, de son pourquoi et de ses décisions (`characters`), même quand seule
+  la personne de la conversation la lit : la question d'un collègue IA à sa propriétaire, dans sa
+  conversation à elle, reprend ce qu'elle lui a confié. Elles ne gardent ni la question, ni son pourquoi, ni ses décisions, ni l'erreur levée par la
+  route, et ne portent pas la marque `ownerOnly`. Elles gardent le collègue IA, le run, qui a été
+  joint (`reached`) ou pourquoi personne ne l'a été (`reason`). La question part entière vers la
+  personne : seul le registre ne la garde pas.
 - **Les lignes déjà écrites.** Le lecteur du registre retire le texte d'un relais quelle que soit la
   date de la ligne, avec ou sans la marque `ownerOnly` : la tâche d'un relais par `message_bot`, la
-  réponse relayée d'un groupe, la raison du relecteur sur un relais. Il le fait pour l'API
-  (`GET /api/admin/audit-events`), son export CSV et l'écran. Le profil du collègue IA n'y change
-  rien : un collègue IA qu'un administrateur repasse en privé ne fait pas réapparaître ces textes.
-  En base, les lignes restent entières : le registre est en ajout seul (#587). Les branchements
-  (OTel, SIEM) avaient reçu les lignes écrites avant #631 avec leur texte.
-- **Les questions** (`ask_person`) suivent la règle de #560 : une question à la seule personne de la
-  conversation garde son texte et son pourquoi, avec la marque `ownerOnly`.
+  réponse relayée d'un groupe, la raison du relecteur sur un relais. Il retire de même le texte
+  d'une question, avec ou sans la marque : la question, son pourquoi, qui a été joint et l'erreur
+  levée par la route (`question`, `why`, `reached`, `failure`, #771). Il le fait pour l'API
+  (`GET /api/admin/audit-events`), son export CSV et l'écran, qui ne lit ses lignes que par l'API.
+  Le profil du collègue IA n'y change rien : un collègue IA qu'un administrateur repasse en privé ne
+  fait pas réapparaître ces textes. En base, les lignes restent entières : le registre est en ajout
+  seul (#587).
 - **Les compétences.** D'une compétence qu'une autre personne a écrite, l'administrateur voit le
   titre, le résumé et les outils déclarés, pas les consignes : ni sur **Administration →
   Compétences** (`GET /api/plugins`), ni dans ce que tient un collègue IA
@@ -3056,13 +3064,24 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
   quand c'est une personne d'un autre service qui l'a provoqué sur un collègue IA public. Ce motif
   est la raison du refus que garde le registre (`reason`, ou la règle qui a refusé), et il peut
   évoquer ce que l'autre personne demandait.
+- **Les branchements (OTel, SIEM) gardent ce qu'ils ont reçu.** Une ligne part vers le collecteur
+  au moment où elle est écrite, telle qu'elle est écrite. Les lignes écrites avant #631 pour un
+  relais, et avant #771 pour une question, y sont donc arrivées avec leur texte : la tâche, la
+  réponse relayée, la raison du relecteur, la question et son pourquoi. Le lecteur du registre ne
+  retire ce texte que de ce qu'Escouade rend (l'API, l'export CSV, l'écran) : Escouade ne peut ni
+  reprendre ces lignes ni les effacer chez le collecteur. C'est à l'exploitant de les purger dans
+  son SIEM, s'il le faut, selon sa propre politique de rétention. Les lignes écrites depuis n'y
+  portent que la longueur.
 
 Vérifié par `server/tests/cloisonnement-deux-services.integration.test.ts` (bloc « #631 », l'essai à
 deux comptes de deux services : les deux relais, une ligne écrite avant, la compétence de B et sa
-pose refusée, les fonctions appelées par B), `server/tests/competence-autrui-pose.integration.test.ts`,
+pose refusée, les fonctions appelées par B ; bloc « #771 » : la question du collègue IA de B, et deux
+lignes de question écrites avant, lues par un administrateur des finances),
+`server/tests/competence-autrui-pose.integration.test.ts`,
 `server/tests/registre-relais-services.test.ts`,
-`server/tests/registre-relais-services.integration.test.ts` et
-`app/tests/admin-skills-pages.test.tsx`.
+`server/tests/registre-relais-services.integration.test.ts`,
+`server/tests/registre-questions-services.test.ts`, `app/tests/admin-skills-pages.test.tsx` et
+`app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`.
 
 ## Les mots de passe des sites
 

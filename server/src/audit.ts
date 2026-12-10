@@ -1510,8 +1510,8 @@ export function createAuditReader(
   database: Database,
   /**
    * Escouade (#631) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). Le texte
-   * d'un relais n'y est rendu par aucune ligne, quelle que soit sa date (`audit-partage-prive.ts`).
-   * Absent : l'instance n'a pas de services.
+   * d'un relais n'y est rendu par aucune ligne, quelle que soit sa date (`audit-partage-prive.ts`),
+   * ni celui d'une question (#771). Absent : l'instance n'a pas de services.
    */
   options: { servicesEnabled?: boolean } = {},
 ): AuditReader {
@@ -1584,7 +1584,8 @@ export function createAuditReader(
 
       return {
         // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
-        // Escouade (#631) : sur une instance à services, celui de tout relais.
+        // Escouade (#631) : sur une instance à services, celui de tout relais ; (#771) et de toute
+        // question.
         // Escouade (#818) : ce que la carte d'une action masque, masqué aussi dans les lignes écrites
         // avant #794 et #803, et dans la portée et les messages d'erreur (audit-secrets-masques.ts).
         events: await withoutPrivateShareText(

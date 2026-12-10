@@ -4118,3 +4118,293 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
     expect(refusVides.rows).toEqual([]);
   });
 });
+
+/**
+ * Escouade (#771) : les questions d'un collègue IA, au registre d'une instance à services.
+ *
+ * La règle des relais (#631) vaut pour une question (`ask_person`) : la ligne `agent.escalated` ne
+ * garde que sa longueur, même quand seule la personne de la conversation la lit, et le lecteur du
+ * registre retire le texte des lignes déjà écrites, même marquées `ownerOnly`. Chemins réels : les
+ * outils de coordination branchés par `wireCoordination` sur la configuration (comme dans
+ * `index.ts`), la vraie file des questions, le vrai registre et son lecteur, la route
+ * `GET /api/admin/audit-events`, en JSON et en CSV. L'écran du registre (Administration → Registre)
+ * ne lit ses lignes que par cette route (`auditEventsQueryOptions`, app/src/lib/audit/queries.ts) :
+ * ce qu'elle ne rend pas, il ne l'a pas.
+ *
+ * B, du service « Ressources humaines », reçoit dans sa conversation la question de son propre
+ * collègue IA, qui nomme un dossier de son service. Un administrateur du service « Finances » lit le
+ * registre.
+ */
+describe("#771 : les questions d'un collègue IA, au registre d'une instance à services", () => {
+  let coordinationWiring: typeof import("../src/agents/coordination-wiring");
+  let escalation: typeof import("../src/agents/escalation");
+  let registre: typeof import("../src/audit");
+  type AuditEvent = import("../src/audit").AuditEvent;
+  type AuditEventInput = import("../src/audit").AuditEventInput;
+
+  const tag = `771-${suite}`;
+  /** Ce que la question de son collègue IA reprend du travail de B : un dossier des RH. */
+  const DOSSIER = `${tag}-dossier de reclassement de Mme Exemple`;
+  /** Ce qu'une ligne écrite avant gardait. */
+  const DOSSIER_ANCIEN = `${tag}-arrêt de M. Exemple`;
+  /** Un administrateur du service « Finances ». */
+  const adminFinances = `cloison-admin-finances-${tag}`;
+  const B: AgentActor = { id: rhB, role: "user" };
+  const avecServices = () =>
+    loadServerConfig(testEnvironment({ OPENBOT_SERVICES: names.join(",") }));
+  const sansServices = () => loadConfig(testEnvironment());
+
+  /** Le collègue IA privé de B. */
+  let deB = "";
+  const conversation = `conversation-${tag}`;
+
+  /** La session d'une personne, et son rôle, pour `createApp`. */
+  function auth(id: string, groups: string[]) {
+    return {
+      handler: () => new Response(null, { status: 204 }),
+      api: {
+        getSession: async () => ({
+          user: { id, name: id, email: `${id}@example.test`, groups },
+        }),
+      },
+    } as never;
+  }
+
+  /** Le registre lu par l'administrateur des finances, par la vraie route, en JSON puis en CSV. */
+  async function lu(services: boolean) {
+    const app = createApp(
+      services ? avecServices() : sansServices(),
+      auth(adminFinances, ["Lecteurs", "Finances"]),
+      { rolesForUser: async () => ["admin"] },
+      registre.createAuditReader(database, { servicesEnabled: services }),
+    );
+    const json = await app.request(
+      `http://openbot.test/api/admin/audit-events?bot=${deB}&limit=100`,
+    );
+    expect(json.status).toBe(200);
+    const csv = await app.request(
+      `http://openbot.test/api/admin/audit-events?format=csv&bot=${deB}`,
+    );
+    expect(csv.status).toBe(200);
+    return {
+      events: ((await json.json()) as { events: AuditEvent[] }).events,
+      csv: await csv.text(),
+    };
+  }
+
+  /**
+   * Le collègue IA de B pose sa question dans la conversation de B, par `ask_person` tel que le run
+   * le reçoit, sur une configuration avec ou sans services. Rend l'identifiant du run.
+   */
+  async function poser(config: ReturnType<typeof sansServices>) {
+    const source = async () => ({ channelId: conversation, botId: deB });
+    const { coordinationForActor } = coordinationWiring.wireCoordination({
+      handoffDesk: {
+        send: async () => ({ ok: false, refusal: "Aucun relais." }),
+      } as never,
+      config,
+      approvalService,
+      agentProfileStore: profiles,
+      actorFor: async (id) => ({ id, role: "user" }),
+      // Ni un canal ni un groupe : seule B lit la question.
+      channelSourceForRun: async () => null,
+      database,
+      pluginStore: { botsReachableFrom: async () => [] } as never,
+      bootAuditStore: createAuditStore(database),
+      peopleStore: createPeopleStore(database, []),
+      sourceForCoordinationRun: source,
+      channelStore: { recordActivity: async () => undefined } as never,
+      notify: async () => undefined,
+    });
+    const runId = randomUUID();
+    const tools = await coordinationForActor(rhB)(deB, {
+      threadId: `fil-${tag}-${runId}`,
+      runId,
+      messages: [],
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps: {},
+    });
+    const demander = tools.find(
+      (tool) => tool.name === escalation.ESCALATE_TOOL,
+    );
+    if (!demander) throw new Error("le run de B n'a pas reçu ask_person");
+    const dit = await demander.execute({
+      question: `Faut-il transmettre le ${DOSSIER} ?`,
+      why: `Le ${DOSSIER} n'est pas encore signé.`,
+      parts: [
+        {
+          header: "Transmission",
+          question: `Transmettre le ${DOSSIER} ?`,
+          options: ["Oui", "Non"],
+        },
+      ],
+    });
+    expect(String(dit)).toStartWith(escalation.PUT_TO);
+    return runId;
+  }
+
+  /** Les lignes que la question de ce run a écrites, en base. */
+  async function enBase(runId: string) {
+    return database
+      .select({
+        eventType: auditEvents.eventType,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetId, deB),
+          sql`${auditEvents.payload} ->> 'run' = ${runId}`,
+        ),
+      );
+  }
+
+  beforeAll(async () => {
+    coordinationWiring = await import("../src/agents/coordination-wiring");
+    escalation = await import("../src/agents/escalation");
+    registre = await import("../src/audit");
+
+    await database.insert(users).values({
+      id: adminFinances,
+      groups: ["Lecteurs", "Finances"],
+      email: `${adminFinances}@example.test`,
+      name: adminFinances,
+      emailVerified: true,
+    });
+    deB = (
+      await profiles.create(B, {
+        name: `Dossiers ${suite}`,
+        title: "Dossiers",
+        roleDescription: "Dossiers, pour l'essai.",
+        visibility: "private",
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    if (deB) {
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "person.question"),
+            sql`${workItems.payload} ->> 'botId' = ${deB}`,
+          ),
+        );
+      await database
+        .delete(agentProfiles)
+        .where(eq(agentProfiles.agentId, deB));
+      await database.delete(agents).where(eq(agents.id, deB));
+    }
+    await database.delete(users).where(eq(users.id, adminFinances));
+  });
+
+  test("la question du collègue IA de B, que B seule lit, n'entre au registre que par sa longueur", async () => {
+    const runId = await poser(avecServices());
+
+    // En base : la longueur, jamais la question, son pourquoi ni sa décision, et pas de marque.
+    const ecrites = await enBase(runId);
+    expect(ecrites.map((row) => row.eventType)).toEqual(["agent.escalated"]);
+    expect(ecrites[0]?.payload).toHaveProperty("characters");
+    expect(ecrites[0]?.payload).not.toHaveProperty("ownerOnly");
+    expect(JSON.stringify(ecrites)).not.toContain(DOSSIER);
+
+    // La question est bien partie vers B, entière : seul le registre ne la garde pas.
+    const [posee] = await database
+      .select({ payload: workItems.payload })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, "person.question"),
+          sql`${workItems.payload} ->> 'runId' = ${runId}`,
+        ),
+      );
+    expect(JSON.stringify(posee?.payload)).toContain(DOSSIER);
+
+    // L'administrateur des finances ne lit le dossier ni par l'API, ni dans l'export CSV.
+    const { events, csv } = await lu(true);
+    const ligne = events.find((event) => event.payload.run === runId);
+    expect(ligne?.eventType).toBe("agent.escalated");
+    expect(JSON.stringify(events)).not.toContain(DOSSIER);
+    expect(csv).toContain(runId);
+    expect(csv).not.toContain(DOSSIER);
+  });
+
+  test("témoin sans services : la question que B seule lit garde son texte, avec la marque (#560)", async () => {
+    const runId = await poser(sansServices());
+
+    const ecrites = await enBase(runId);
+    expect(ecrites).toHaveLength(1);
+    expect(ecrites[0]?.payload).toMatchObject({
+      question: `Faut-il transmettre le ${DOSSIER} ?`,
+      ownerOnly: true,
+    });
+  });
+
+  test("une question de B écrite avant, avec son texte et sa marque, n'est rendue ni par l'API ni par l'export CSV ; en base, elle reste", async () => {
+    const store = createAuditStore(database);
+    const anciennes = [
+      // Posée à B seule : la règle de #560 gardait la question et son pourquoi, avec la marque.
+      {
+        eventType: "agent.escalated",
+        targetType: "agent",
+        targetId: deB,
+        actorUserId: rhB,
+        payload: {
+          bot: deB,
+          run: randomUUID(),
+          question: `Faut-il classer le ${DOSSIER_ANCIEN} ?`,
+          why: `Le ${DOSSIER_ANCIEN} est incomplet.`,
+          reached: "the person in this conversation",
+          ownerOnly: true,
+        },
+      },
+      // La route est tombée : la ligne gardait la question et ce que la route avait levé.
+      {
+        eventType: "agent.escalation_failed",
+        targetType: "agent",
+        targetId: deB,
+        actorUserId: rhB,
+        payload: {
+          bot: deB,
+          run: randomUUID(),
+          question: `Faut-il classer le ${DOSSIER_ANCIEN} ?`,
+          reason: "That did not reach anybody: nobody could be asked just now.",
+          failure: `File refusée pour le ${DOSSIER_ANCIEN}`,
+          ownerOnly: true,
+        },
+      },
+    ] as const;
+    for (const ligne of anciennes)
+      await store.insert(ligne as unknown as AuditEventInput);
+
+    const { events, csv } = await lu(true);
+    const relues = events.filter(
+      (event) =>
+        event.eventType.startsWith("agent.escalat") &&
+        Array.isArray(event.payload.withheld),
+    );
+    expect(relues.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(events)).not.toContain(DOSSIER_ANCIEN);
+    expect(csv).not.toContain(DOSSIER_ANCIEN);
+
+    // Le témoin : sans services, la marque de #587 les rendait.
+    const avant = await lu(false);
+    expect(JSON.stringify(avant.events)).toContain(
+      `Faut-il classer le ${DOSSIER_ANCIEN} ?`,
+    );
+    expect(JSON.stringify(avant.events)).toContain(
+      `File refusée pour le ${DOSSIER_ANCIEN}`,
+    );
+    expect(avant.csv).toContain(DOSSIER_ANCIEN);
+
+    // Rien n'est réécrit : la base garde chaque ligne entière.
+    const gardees = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(sql`${auditEvents.payload}::text like ${`%${DOSSIER_ANCIEN}%`}`);
+    expect(gardees).toHaveLength(2);
+  });
+});
