@@ -14,7 +14,13 @@
  * Sans Playwright, pour que la règle se teste sans navigateur. `holdsFocus` s'exécute dans la page.
  */
 
-/** Ce que l'ordinateur répond quand l'élément jugé n'a plus le focus. Écrit pour le collègue IA. */
+/**
+ * Ce que l'ordinateur répond quand l'élément jugé n'a plus le focus. Écrit pour le collègue IA.
+ *
+ * Escouade (#835) : recopiée mot pour mot dans `shared/approval-outcomes.ts`
+ * (`COMPUTER_FOCUS_MOVED`), où la personne la lit dans ses mots ; changer l'une sans l'autre la lui
+ * montre en anglais, et `server/tests/refus-focus-835.test.ts` échoue.
+ */
 export const FOCUS_MOVED =
   "The focus has moved since the last snapshot, so this key was not pressed. Take a new snapshot and press it again, or pass the ref of the element to press.";
 

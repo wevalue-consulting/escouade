@@ -260,11 +260,19 @@ describe("ce qui reste ordinaire (#815)", () => {
     },
   );
 
-  test("Alt+Entrée n'active pas un bouton : elle ne se juge pas comme un clic", () => {
+  /*
+   * Escouade (#835, revue de la PR 833) : Alt+Entrée n'active pas un vrai bouton, mais un bouton
+   * peut être un lien (`<a href role="button">`), qu'elle active, et que l'instantané ne distingue
+   * pas : elle s'y juge comme un clic. Sur une entrée de menu, non, comme avant.
+   */
+  test("Alt+Entrée sur un bouton, qui peut être un lien, se juge comme un clic ; sur une entrée de menu, non (#835)", () => {
     for (const libelle of ["Supprimer", "Delete", "Envoyer", "Send"]) {
       const candidate = touche(libelle, { key: "Alt+Enter" });
-      expect(pressedLikeAClick(candidate)).toBe(false);
-      expect(categorie(candidate)).toBeUndefined();
+      expect(pressedLikeAClick(candidate)).toBe(true);
+      expect(categorie(candidate)).toBe(categorie(clic(libelle)));
+      const menu = touche(libelle, { key: "Alt+Enter", role: "menuitem" });
+      expect(pressedLikeAClick(menu)).toBe(false);
+      expect(categorie(menu)).toBeUndefined();
     }
   });
 
@@ -567,11 +575,10 @@ describe("par l'ordinateur du collègue IA : une touche sur l'élément qui a le
   });
 
   test("Ctrl+Entrée et Cmd+Entrée sur le bouton qui a le focus restent un envoi : la page ne clique pas le bouton, son raccourci d'envoi part", async () => {
-    // Sur « Envoyer », « Supprimer », « Payer » ou le lien « Send » : la touche se juge sans le
-    // bouton, comme avant #815, un envoi reconnu. Elle part sans vérification du focus, qui la
-    // refuserait après une frappe dans le corps du message, et la carte ne nomme pas un bouton que la
-    // touche ne presse pas.
-    for (const ref of ["e2", "e3", "e4", "e9"])
+    // Sur « Envoyer » ou le lien « Send » : la touche se juge sans le bouton, comme avant #815, un
+    // envoi reconnu. Elle part sans vérification du focus, qui la refuserait après une frappe dans le
+    // corps du message, et la carte ne nomme pas un bouton qui n'ajoute rien à l'envoi.
+    for (const ref of ["e2", "e9"])
       for (const key of ["Control+Enter", "Meta+Enter"]) {
         const { gateway, calls, asked } = await setup(
           instantane(ELEMENTS, ref),
@@ -581,6 +588,28 @@ describe("par l'ordinateur du collègue IA : une touche sur l'élément qui a le
         expect(categorie(asked[0] as ApprovalCandidate)).toBe("sending");
         expect(recognizedSend(asked[0] as ApprovalCandidate)).toBe("sending");
         expect(calls[0]?.body).toEqual({ key });
+      }
+    /*
+     * Escouade (#835, revue de la PR 833) : « Supprimer » ou « Payer » peut être un lien qui se dit
+     * bouton, que ces touches activent avec le raccourci d'envoi. La carte nomme le bouton, un envoi
+     * et sa catégorie, et l'ordinateur vérifie qu'il a toujours le focus.
+     */
+    for (const [ref, also] of [
+      ["e3", "deleting"],
+      ["e4", "payments"],
+    ] as const)
+      for (const key of ["Control+Enter", "Meta+Enter"]) {
+        const { gateway, calls, asked } = await setup(
+          instantane(ELEMENTS, ref),
+        );
+        await presser(gateway, { key });
+        expect(elementOf(asked[0])?.ref).toBe(ref);
+        expect(judgedKinds(asked[0] as ApprovalCandidate)).toEqual({
+          kind: "sending",
+          also,
+          send: "sending",
+        });
+        expect(calls[0]?.body).toEqual({ key, focused: ref, snapshotId: 7 });
       }
   });
 

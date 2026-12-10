@@ -1117,11 +1117,19 @@ export function createComputerGateway(
      * instantané, la touche le nomme, et dit au collègue IA de reprendre un instantané si le focus a
      * bougé depuis : elle n'aurait peut-être pas pressé cet élément (`POLICY_REFUSAL_ON_FOCUS`). La
      * ligne du registre garde la décision telle quelle, avec `focused`.
+     *
+     * Escouade (#835, revue de la PR 833) : seulement quand l'élément fait le refus, c'est-à-dire
+     * quand la touche sans lui serait passée (`asCalledDecision.forward`). Une règle qui ne lit pas
+     * l'élément (`tool.name == "computer_key"`), ou les contrôles d'entreprise, refusent la touche
+     * quel que soit l'élément au focus : un nouvel instantané ou la ref n'y changeraient rien, et la
+     * consigne ne ferait que lancer le collègue IA dans un second essai refusé de même.
      */
     if (!decision.forward) {
       await write(auditStore, subjectOf);
       throw new ActionRefusedError(
-        judgedOnFocus ? policyRefusalOnFocus(decision.reason) : decision.reason,
+        judgedOnFocus && asCalledDecision.forward
+          ? policyRefusalOnFocus(decision.reason)
+          : decision.reason,
         decision.matched,
       );
     }

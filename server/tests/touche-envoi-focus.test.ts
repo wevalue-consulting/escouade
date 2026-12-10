@@ -201,14 +201,26 @@ describe("une touche qui active un lien (#828, revue de la PR 824)", () => {
     },
   );
 
-  test("Alt+Entrée sur un bouton ne l'active pas : ni clic ni catégorie, comme avant", () => {
+  /*
+   * Escouade (#835, revue de la PR 833) : un bouton peut être un lien (`<a href role="button">`),
+   * que l'instantané ne distingue pas : Alt+Entrée s'y juge comme un clic, comme sur un lien. Une
+   * entrée de menu ou une case, elles, restent comme avant.
+   */
+  test("Alt+Entrée sur un bouton, qui peut être un lien, se juge comme un clic sur lui (#835)", () => {
     for (const key of ["Alt+Enter", "Alt+\n"])
       for (const libelle of ["Supprimer", "Payer", "Partager"]) {
         const candidate = touche(libelle, "button", key);
-        expect(pressedLikeAClick(candidate)).toBe(false);
-        expect(pressesElement(candidate)).toBe(false);
-        expect(categorie(candidate)).toBeUndefined();
+        expect(pressedLikeAClick(candidate)).toBe(true);
+        expect(pressesElement(candidate)).toBe(true);
+        expect(categorie(candidate)).toBe(categorie(clic(libelle, "button")));
+        expect(categorie(candidate)).toBeDefined();
       }
+    for (const role of ["menuitem", "checkbox"]) {
+      const candidate = touche("Supprimer", role, "Alt+Enter");
+      expect(pressedLikeAClick(candidate)).toBe(false);
+      expect(pressesElement(candidate)).toBe(false);
+      expect(categorie(candidate)).toBeUndefined();
+    }
   });
 
   test.each([
@@ -243,9 +255,19 @@ describe("une touche qui active un lien (#828, revue de la PR 824)", () => {
     },
   );
 
-  test("Ctrl+Entrée sur un bouton « Supprimer » ne le clique pas : un envoi seul, comme avant", () => {
+  test("Ctrl+Entrée sur un bouton « Supprimer », qui peut être un lien : un envoi et une suppression (#835)", () => {
     for (const key of ["Control+Enter", "Meta+\n"]) {
       const candidate = touche("Supprimer", "button", key);
+      expect(pressedLikeAClick(candidate)).toBe(false);
+      expect(judgedKinds(candidate)).toEqual({
+        kind: "sending",
+        also: "deleting",
+        send: "sending",
+      });
+    }
+    // Une entrée de menu ou une case « Supprimer » : un envoi seul, comme avant.
+    for (const role of ["menuitem", "checkbox"]) {
+      const candidate = touche("Supprimer", role, "Control+Enter");
       expect(judgedKinds(candidate)).toMatchObject({
         kind: "sending",
         send: "sending",
@@ -299,19 +321,23 @@ describe("les touches qui se jugent sur l'élément où elles sont pressées (#8
       touche("Supprimer", "link", "Alt+Enter"),
       touche("Supprimer", "button", "Enter"),
       touche("Rendre public", "switch", "Space"),
+      // Escouade (#835) : un bouton peut être un lien.
+      touche("Supprimer", "button", "Control+Enter"),
+      touche("Payer", "button", "Meta+\n"),
+      touche("Supprimer", "button", "Alt+Enter"),
     ])
       expect(pressesElement(candidate)).toBe(true);
   });
 
-  test("un autre champ, Maj+Entrée dans la zone, Ctrl+Entrée sur un bouton, une touche qui n'active rien : non", () => {
+  test("un autre champ, Maj+Entrée dans la zone, Ctrl+Entrée sur une case ou une entrée de menu, une touche qui n'active rien : non", () => {
     for (const candidate of [
       touche("Objet", "textbox", "Enter"),
       touche("Rechercher un message", "textbox", "\n"),
       touche("Message", "textbox", "Shift+Enter"),
       touche("Message", "textbox", "Shift+\n"),
       touche("Message", "textbox", "Space"),
-      touche("Supprimer", "button", "Control+Enter"),
-      touche("Payer", "button", "Meta+\n"),
+      touche("Supprimer", "menuitem", "Control+Enter"),
+      touche("Payer", "checkbox", "Meta+\n"),
       touche("Supprimer", "link", "Tab"),
       touche("Supprimer", "tab", "Control+Enter"),
     ])
@@ -542,18 +568,41 @@ describe("par l'ordinateur : une touche d'envoi sans ref dans la zone de message
     },
   );
 
-  test("Ctrl+Entrée sur un bouton au focus ne le clique pas : un envoi sans lui, même quand son nom donne une catégorie", async () => {
+  /*
+   * Escouade (#835, revue de la PR 833) : le bouton au focus peut être un lien, que Ctrl+Entrée
+   * active : la touche se juge sur lui quand son nom donne une catégorie, comme avec sa ref, et
+   * l'ordinateur vérifie qu'il a toujours le focus. Sur « Gras », rien ne change.
+   */
+  test("Ctrl+Entrée sur un bouton au focus, qui peut être un lien : la carte le nomme quand son nom donne une catégorie (#835)", async () => {
     for (const ref of ["e4", "e9", "e11"]) {
       const { gateway, calls, asked } = await setup(instantane(ref));
       await presser(gateway, { key: "Control+Enter" });
-      expect(elementOf(asked[0])).toBeUndefined();
-      expect(judgedKinds(premier(asked))).toMatchObject({
-        kind: "sending",
-        send: "sending",
+      const candidate = premier(asked);
+      const bouton = elementOf(candidate);
+      expect(bouton?.ref).toBe(ref);
+      // Un envoi, et la catégorie d'un clic sur le bouton : la plus stricte des deux d'abord.
+      const { kind, also, send } = judgedKinds(candidate);
+      expect(send).toBe("sending");
+      expect([String(kind), String(also)].sort()).toEqual(
+        [
+          "sending",
+          String(categorie(clic(bouton?.name ?? "", "button"))),
+        ].sort(),
+      );
+      expect(calls[0]?.body).toEqual({
+        key: "Control+Enter",
+        focused: ref,
+        snapshotId: 7,
       });
-      expect(judgedKinds(premier(asked)).also).toBeUndefined();
-      expect(calls[0]?.body).toEqual({ key: "Control+Enter" });
+
+      const citee = await setup(instantane(ref));
+      await presser(citee.gateway, { key: "Control+Enter", ref });
+      expect(judgedKinds(premier(citee.asked))).toEqual(judgedKinds(candidate));
     }
+    const gras = await setup(instantane("e6"));
+    await presser(gras.gateway, { key: "Control+Enter" });
+    expect(elementOf(gras.asked[0])).toBeUndefined();
+    expect(gras.calls[0]?.body).toEqual({ key: "Control+Enter" });
   });
 
   test("Maj+Entrée dans la zone, Entrée dans un autre champ ou une recherche : la touche part comme avant", async () => {
@@ -632,14 +681,25 @@ describe("par l'ordinateur : Ctrl, Cmd ou Alt+Entrée sans ref sur le lien qui a
     },
   );
 
-  test("Alt+Entrée sur un bouton au focus ne l'active pas : la touche part comme avant, sans carte", async () => {
-    for (const ref of ["e4", "e9"]) {
+  test("Alt+Entrée sur un bouton au focus, qui peut être un lien : la carte d'un clic sur lui (#835)", async () => {
+    for (const [ref, kind] of [
+      ["e4", "deleting"],
+      ["e9", "payments"],
+    ] as const) {
       const { gateway, calls, asked } = await setup(instantane(ref));
       await presser(gateway, { key: "Alt+Enter" });
-      expect(elementOf(asked[0])).toBeUndefined();
-      expect(categorie(premier(asked))).toBeUndefined();
-      expect(calls[0]?.body).toEqual({ key: "Alt+Enter" });
+      expect(elementOf(asked[0])?.ref).toBe(ref);
+      expect(categorie(premier(asked))).toBe(kind);
+      expect(calls[0]?.body).toEqual({
+        key: "Alt+Enter",
+        focused: ref,
+        snapshotId: 7,
+      });
     }
+    // Sur « Gras », sans catégorie : la touche part comme avant, sans vérification.
+    const gras = await setup(instantane("e6"));
+    await presser(gras.gateway, { key: "Alt+Enter" });
+    expect(gras.calls[0]?.body).toEqual({ key: "Alt+Enter" });
   });
 });
 
@@ -681,14 +741,26 @@ describe("par l'ordinateur : la politique voit la zone ou le lien jugé au focus
     },
   );
 
-  test("la même règle laisse passer Alt+Entrée et Ctrl+Entrée sans ref sur le bouton « Supprimer » au focus, qu'elles ne cliquent pas", async () => {
-    for (const key of ["Alt+Enter", "Control+Enter"]) {
+  /*
+   * Escouade (#835, revue de la PR 833) : le bouton « Supprimer » peut être un lien
+   * (`<a href role="button">`), que ces touches activent. Elles le laissaient passer.
+   */
+  test("la même règle arrête Alt+Entrée, Ctrl+Entrée et Cmd+Entrée sans ref sur le bouton « Supprimer » au focus, qui peut être un lien (#835)", async () => {
+    for (const key of ["Alt+Enter", "Control+Enter", "Meta+\n"]) {
       const { gateway, calls, rows } = await setup(instantane("e4"), {
         policy: refuse("Supprimer"),
       });
-      await presser(gateway, { key });
-      expect(calls[0]?.body).toEqual({ key });
-      expect(payload(rows.at(-1))).not.toHaveProperty("focused");
+      const refused = await presser(gateway, { key }).catch(
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(ActionRefusedError);
+      expect(calls).toEqual([]);
+      expect(payload(rows.at(-1))).toMatchObject({
+        key,
+        ref: "e4",
+        focused: true,
+        element: { role: "button", name: "Supprimer" },
+      });
     }
   });
 
@@ -741,7 +813,7 @@ describe("par l'ordinateur : un refus jugé sur l'élément au focus dit de repr
     expect(forPerson).toStartWith(
       "La politique de ce déploiement ne le permet pas : l'élément « Supprimer » sur mail.example.org est bloqué par la règle",
     );
-    expect(forPerson).toContain("La touche ne nommait pas d'élément");
+    expect(forPerson).toContain("La touche ne visait aucun élément.");
     expect(forPerson).not.toContain("snapshot");
   });
 

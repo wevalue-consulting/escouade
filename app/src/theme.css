@@ -317,6 +317,14 @@ body {
     outline: 3px solid var(--ring);
     outline-offset: 2px;
   }
+  /*
+   * Escouade (#832) : sans titre d'écran, c'est le cadre de l'écran qui reçoit le focus à un changement
+   * d'écran, le temps de l'avoir (`lib/screen-focus.ts`). Ce n'est pas un contrôle : pas d'anneau
+   * autour de tout le panneau, comme pour le titre d'un écran.
+   */
+  main[tabindex="-1"]:focus {
+    outline: none;
+  }
 
   /*
    * Barres de défilement, selon Modern Web Guidance (« browser-ui-theming ») : la largeur du
