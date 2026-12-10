@@ -30,6 +30,11 @@
  *    suite d'intégration en est le miroir. Les consignes du spécialiste et la description de l'outil
  *    mot par mot : `equipe.test.ts` les relit dans la spec ; le choix de chacune est muté ici.
  *
+ * Escouade (#711) : le filtre « Lancé par » du registre propose la consultation (groupe « filtre ») :
+ * le menu, sa puce et le code envoyé à l'écran, pour la liste comme pour l'export ; l'origine
+ * enregistrée et une question au registre au serveur ; et, sur la vraie base, ce que le filtre
+ * trouve, sans rien faire lire de plus à un administrateur, sur une instance à services comme sans.
+ *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
 import { jouerLesMutants } from "./support/mutants";
@@ -45,9 +50,18 @@ const CARTE = "app/tests/subtask-step.test.tsx";
 const REGISTRE = "app/tests/audit-consultation.test.tsx";
 const CABLAGE_TESTS = "server/tests/cablage-du-tour.test.ts";
 const LIVRAISON_TESTS = "server/tests/agent-handoff-delivery.test.ts";
+// Escouade (#711) : le filtre « Lancé par » du registre, à l'écran et au serveur.
+const FILTRE_ECRAN = "app/tests/registre-lance-par-consultation.test.tsx";
+const FILTRE_SERVEUR = "server/tests/registre-filtre-consultation.test.ts";
+const FILTRE_INTEGRATION =
+  "server/tests/registre-filtre-consultation.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([INTEGRATION, GRIST_INTEGRATION]);
+const NEEDS_DATABASE = new Set([
+  INTEGRATION,
+  GRIST_INTEGRATION,
+  FILTRE_INTEGRATION,
+]);
 
 const EQUIPE = "server/src/agents/equipe.ts";
 const CONSULTATION = "server/src/agents/consultation.ts";
@@ -90,6 +104,11 @@ const TOOL_SEARCH_TESTS = "server/tests/tool-search.test.ts";
 const DRY_RUN_TESTS = "server/tests/policy-dry-run.test.ts";
 const ET_SI_TESTS = "server/tests/what-if-consultation.test.ts";
 const TELEMETRIE = "server/tests/product-telemetry-stop-outcome.test.ts";
+// Escouade (#711)
+const FILTRES = "app/src/components/audit/audit-filters.tsx";
+const REGISTRE_SERVEUR = "server/src/audit.ts";
+const QUESTION_AU_REGISTRE = "server/src/audit-ask.ts";
+const PAGE_DU_REGISTRE = "app/src/components/manage/audit-page.tsx";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -101,7 +120,8 @@ type Mutant = {
     | "délai"
     | "retour"
     | "carte"
-    | "registre";
+    | "registre"
+    | "filtre";
   file: string;
   from: string;
   to: string;
@@ -1218,6 +1238,95 @@ const MUTANTS: Mutant[] = [
     from: 'eventType: echec\n                  ? "agent.consultation_failed"\n                  : "agent.consulted",',
     to: 'eventType: "agent.consulted",',
     suites: [CONSULTATION_TESTS],
+  },
+  // Escouade (#711) : le filtre « Lancé par » du registre propose la consultation.
+  {
+    name: "le menu Lancé par ne propose pas la consultation",
+    group: "filtre",
+    file: FILTRES,
+    from: '    {\n      kind: "consultation",\n      label: t(\n        "Une consultation entre collègues IA",\n        "A consultation between Bots",\n      ),\n    },\n',
+    to: "",
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "la consultation prend le libellé du relais",
+    group: "filtre",
+    file: FILTRES,
+    from: '        "Une consultation entre collègues IA",\n        "A consultation between Bots",\n',
+    to: '        "Un autre collègue IA",\n        "Another Bot",\n',
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "le menu envoie un autre code que celui que le registre enregistre",
+    group: "filtre",
+    file: FILTRES,
+    from: '      kind: "consultation",\n',
+    to: '      kind: "consulted",\n',
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "la puce Lancé par affiche le code enregistré",
+    group: "filtre",
+    file: FILTRES,
+    from: "some((filters.initiatorKind ?? []).map(startedByWords))",
+    to: "some(filters.initiatorKind ?? [])",
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "le registre n'enregistre plus la consultation parmi ses origines",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "  // Escouade (#82) : le tour d'un spécialiste consulté par son chef d'équipe.\n  \"consultation\",\n",
+    to: "",
+    suites: [FILTRE_SERVEUR],
+  },
+  {
+    name: "le modèle ne sait pas ce que la consultation désigne",
+    group: "filtre",
+    file: QUESTION_AU_REGISTRE,
+    from: '  consultation: "a consulting Bot asking a colleague, who only reads",\n',
+    to: "",
+    suites: [FILTRE_SERVEUR],
+  },
+  {
+    name: "la relecture d'une question au registre dit la consultation par son code",
+    group: "filtre",
+    file: QUESTION_AU_REGISTRE,
+    from: '  // Escouade (#82)\n  consultation: "a consulting Bot",\n',
+    to: "",
+    suites: [FILTRE_SERVEUR],
+  },
+  {
+    name: "le lecteur du registre ignore le filtre Lancé par",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "        matchesRequested(\n          auditEvents.initiatorKind,\n          requestedValues(query.initiatorKind),\n        ),\n",
+    to: "",
+    suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "une liste filtrée par origine garde le texte confié sur une instance à services",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "          { servicesEnabled: options.servicesEnabled === true },\n",
+    to: "          {\n            servicesEnabled:\n              options.servicesEnabled === true && !query.initiatorKind,\n          },\n",
+    suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "une liste filtrée par origine échappe au lecteur des partages privés",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "        events: await withoutPrivateShareText(\n",
+    to: "        events: await (query.initiatorKind\n          ? async (_base: unknown, lignes: AuditEvent[]) => lignes\n          : withoutPrivateShareText)(\n",
+    suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "l'export du registre ne demande pas l'origine que la liste demande",
+    group: "filtre",
+    file: PAGE_DU_REGISTRE,
+    from: "href={auditExportUrl(search)}",
+    to: 'href={auditExportUrl("")}',
+    suites: [FILTRE_ECRAN],
   },
 ];
 
