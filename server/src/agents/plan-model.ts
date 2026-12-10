@@ -33,22 +33,14 @@ export { PLAN_RUN_COMPLETED };
  * ne construit plus : posées, `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` faisaient lever
  * cette fonction au chargement, et le serveur ne démarrait pas. Elles ne sont plus lues : le
  * serveur démarre sur la clé de son fournisseur, et « Abonnement ChatGPT » ou « Abonnement
- * Claude » n'est jamais annoncé. `subscriptionLeftovers` les nomme au démarrage. Le reste de ce
- * module part avec le code du bureau (spec 09, issue 4).
+ * Claude » n'est jamais annoncé. Depuis #206, `sovereign-defaults.ts` les retire de
+ * l'environnement avant tout autre module, et le démarrage les nomme (`fonctions-non-retenues.ts`).
+ * Le reste de ce module part avec le code du bureau (spec 09, issue 4).
  */
 export function planModelForEnvironment(
   _environment: Record<string, string | undefined>,
 ): PlanModelConfig | undefined {
   return undefined;
-}
-
-/** Les variables d'abonnement posées, qui ne sont plus lues (#181), pour l'avertissement de démarrage. */
-export function subscriptionLeftovers(
-  environment: Record<string, string | undefined>,
-): string[] {
-  return ["CLAUDE_CODE_OAUTH_TOKEN", "CHATGPT_AUTH_FILE"].filter(
-    (name) => !!environment[name]?.trim(),
-  );
 }
 
 const UNKNOWN_USAGE: GenerateResult["usage"] = {

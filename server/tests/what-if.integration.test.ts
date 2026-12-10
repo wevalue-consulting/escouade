@@ -608,10 +608,11 @@ describe("checking an action the admin set", () => {
       );
       expect(body.result.outcome).toBe("hands_off");
       expect(body.result.decidedBy).toBe("safety");
+      // Escouade (#811) : la couche nomme aussi l'autre catégorie, celle de la carte.
       expect(layerOf(body.result, "safety")).toMatchObject({
         verdict: "hands_off",
         summary:
-          "The team set sending something to other people to be left to the person.",
+          "The team set sending something to other people to be left to the person. It's also paying or moving money, and the stricter of the team's two settings applies.",
         basis: "Actions that ask first",
       });
     } finally {
@@ -619,6 +620,209 @@ describe("checking an action the admin set", () => {
         .delete(approvalTeamSettings)
         .where(eq(approvalTeamSettings.id, "team"));
     }
+  });
+
+  /*
+   * Escouade (#811, troisième revue de la PR 807) : « Et si… ? » lisait la règle de la seule
+   * catégorie de la carte. Paiements et envois rouverts, « Toujours ici » posé côté paiement : la
+   * porte demande, à raison (`bothReached`), mais la couche des validations disait qu'« une règle
+   * personnelle laisserait passer l'action », et rien ne nommait l'envoi.
+   */
+  describe("Escouade (#811) : une action de deux catégories, expliquée comme la porte la décide", () => {
+    const reminder = action({
+      surface: "computer",
+      app: "",
+      tool: "",
+      intent: "activate",
+      host: "mail.example.org",
+      label: "Send payment reminder",
+    });
+    /** « Toujours ici » sur la carte d'une catégorie : la règle personnelle, avec sa catégorie. */
+    const alwaysHere = async (kind: "payments" | "sending") => {
+      const [rule] = await database
+        .insert(approvalRules)
+        .values({
+          id: crypto.randomUUID(),
+          ownerUserId: SAM.id,
+          botId: SALES_BOT.id,
+          toolRef: "computer_click",
+          effect: "write",
+          scope: "*",
+          kind,
+        })
+        .returning();
+      if (!rule) throw new Error("no rule");
+      return rule;
+    };
+    const reopened = () =>
+      approvals.policy?.setTeamSettings(ADMIN.id, {
+        actionKinds: { payments: "open", sending: "open" },
+      });
+    const cleanUp = async (ruleIds: string[]) => {
+      for (const id of ruleIds) await approvals.revoke(SAM.id, id);
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+    };
+
+    test("« Toujours ici » posé seulement côté paiement : la porte demande, et l'explication nomme l'envoi qui manque", async () => {
+      const { app } = appFor({});
+      await reopened();
+      const rule = await alwaysHere("payments");
+      try {
+        const { body } = await checkOf(app, reminder);
+        expect(body.result.outcome).toBe("asks");
+        expect(body.result.decidedBy).toBe("safety");
+        expect(layerOf(body.result, "safety")).toMatchObject({
+          verdict: "asks",
+          summary:
+            "Built in: paying or moving money asks the person first. It's also sending something to other people, and an allow saved for only one of the two doesn't cover it. Here they can only allow it once or deny it: no standing answer would take effect.",
+        });
+        // Pas « A personal rule would let it run without asking » : elle n'atteint pas l'envoi.
+        expect(layerOf(body.result, "approvals")).toMatchObject({
+          verdict: "allows",
+          unreached: true,
+          summary:
+            "A personal rule allows paying or moving money without asking, but not sending something to other people, which this also is. So it doesn't apply here.",
+          basis: "computer_click, changes only, one Bot",
+        });
+      } finally {
+        await cleanUp([rule.id]);
+      }
+    });
+
+    test("« Toujours ici » posé seulement côté envoi : de même, l'explication nomme le paiement qui manque", async () => {
+      const { app } = appFor({});
+      await reopened();
+      const rule = await alwaysHere("sending");
+      try {
+        const { body } = await checkOf(app, reminder);
+        expect(body.result.outcome).toBe("asks");
+        expect(body.result.decidedBy).toBe("safety");
+        expect(layerOf(body.result, "approvals")).toMatchObject({
+          verdict: "allows",
+          summary:
+            "A personal rule allows sending something to other people without asking, but not paying or moving money, which this also is. So it doesn't apply here.",
+        });
+      } finally {
+        await cleanUp([rule.id]);
+      }
+    });
+
+    test("une autorisation de chaque côté laisse passer l'action, et les deux couches le disent", async () => {
+      const { app } = appFor({});
+      await reopened();
+      const both = [await alwaysHere("payments"), await alwaysHere("sending")];
+      try {
+        const { body } = await checkOf(app, reminder);
+        expect(body.result.outcome).toBe("allowed");
+        expect(body.result.decidedBy).toBeNull();
+        expect(layerOf(body.result, "safety")).toMatchObject({
+          verdict: "allows",
+          summary:
+            "Built in: paying or moving money asks the person first. It's also sending something to other people, so only a rule, or an allow saved for both, decides it instead. Here one does.",
+        });
+        expect(layerOf(body.result, "approvals")).toMatchObject({
+          verdict: "allows",
+          summary: "A personal rule lets it run without asking.",
+        });
+      } finally {
+        await cleanUp(both.map((rule) => rule.id));
+      }
+    });
+
+    test("sans réglage, la couche dit les deux catégories, et ne promet pas qu'en rouvrir une rendrait les autres réponses", async () => {
+      const { app } = appFor({});
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+      const { body } = await checkOf(app, reminder);
+      expect(body.result.outcome).toBe("asks");
+      expect(body.result.decidedBy).toBe("safety");
+      expect(layerOf(body.result, "safety")).toMatchObject({
+        verdict: "asks",
+        summary:
+          "By default, paying or moving money asks every time, with Allow once and Deny only. It's also sending something to other people, and the stricter of the team's two settings applies.",
+      });
+    });
+
+    /*
+     * Escouade (#811, revue de la PR 971) : paiements rouverts, envois au défaut, et une règle
+     * « Vous laisser la main ». La porte rend la main par la règle, avec la catégorie de la carte
+     * (paiements), mais le « Demander » qu'elle passe vient des envois. Une autorisation des deux
+     * côtés n'y déciderait rien : la couche le dit, au lieu de « Here one does ».
+     */
+    test("une règle « Vous laisser la main » passe avant le « Demander » de la seconde catégorie, et la couche nomme ce réglage", async () => {
+      const { app } = appFor({});
+      await approvals.policy?.setTeamSettings(ADMIN.id, {
+        actionKinds: { payments: "open" },
+      });
+      const [rule] = await database
+        .insert(approvalRules)
+        .values({
+          id: crypto.randomUUID(),
+          ownerUserId: SAM.id,
+          botId: SALES_BOT.id,
+          toolRef: "computer_click",
+          effect: "write",
+          scope: "*",
+          behaviour: "hand_off",
+        })
+        .returning();
+      if (!rule) throw new Error("no rule");
+      const both = [await alwaysHere("payments"), await alwaysHere("sending")];
+      let revoked = false;
+      try {
+        const { body } = await checkOf(app, reminder);
+        expect(body.result.outcome).toBe("hands_off");
+        expect(body.result.decidedBy).toBe("approvals");
+        expect(layerOf(body.result, "safety")).toMatchObject({
+          verdict: "allows",
+          summary:
+            "By default, sending something to other people asks every time, with Allow once and Deny only. It's also paying or moving money, and the stricter of the team's two settings applies. Here a rule that leaves it to the person comes first.",
+        });
+        expect(layerOf(body.result, "approvals").verdict).toBe("hands_off");
+        // Sans la règle, les deux autorisations ne décident rien : le « Demander » des envois reste.
+        await approvals.revoke(SAM.id, rule.id);
+        revoked = true;
+        const { body: without } = await checkOf(app, reminder);
+        expect(without.result.outcome).toBe("asks");
+        expect(without.result.decidedBy).toBe("safety");
+        expect(layerOf(without.result, "safety")).toMatchObject({
+          verdict: "asks",
+          summary:
+            "By default, sending something to other people asks every time, with Allow once and Deny only. It's also paying or moving money, and the stricter of the team's two settings applies.",
+        });
+      } finally {
+        await cleanUp([
+          ...(revoked ? [] : [rule.id]),
+          ...both.map((saved) => saved.id),
+        ]);
+      }
+    });
+
+    test("une action d'une seule catégorie garde son explication d'avant", async () => {
+      const { app } = appFor({});
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+      const { body } = await checkOf(
+        app,
+        action({
+          surface: "computer",
+          app: "",
+          tool: "",
+          intent: "activate",
+          host: "mail.example.org",
+          label: "Pay now",
+        }),
+      );
+      expect(layerOf(body.result, "safety")).toMatchObject({
+        verdict: "asks",
+        summary:
+          "By default, paying or moving money asks every time, with Allow once and Deny only. The team can open it.",
+      });
+    });
   });
 
   test("an allow the person saved for the kind lets it through once the team opened it, and the approvals layer says whose", async () => {

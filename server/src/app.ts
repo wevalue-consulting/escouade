@@ -747,6 +747,12 @@ export function createApp(
       browserDictation: config.browserDictation,
       voice: Boolean(config.voice),
       /*
+       * Escouade (#206) : les fonctions d'OpenBot non retenues que l'exploitant a rouvertes, par leur
+       * clé (OPENBOT_UPSTREAM_FEATURES). Des clés seulement, jamais leurs variables. L'app ne montre
+       * un écran d'une fonction non retenue que si sa clé y figure (#182).
+       */
+      upstreamFeatures: config.upstreamFeatures,
+      /*
        * Which identity providers this deployment can sign somebody in with.
        *
        * Ids only, never the credentials: `configuredAuthProviders` returns names, and the clients
