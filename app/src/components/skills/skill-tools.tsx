@@ -26,6 +26,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { plural, t } from "@/lib/i18n";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
+import { unreadableToolsNotice } from "@/lib/plugins/tools-error";
 import { undeclaredElsewhere } from "@/lib/skills/form";
 
 /**
@@ -66,6 +67,11 @@ type ToolGroup = {
   }[];
   /** Refs no app here offers: shown so they can be removed, never offered for adding. */
   unavailable?: boolean;
+  /**
+   * Escouade (#692) : une application dont la liste n'a pas pu être lue, et ce que la personne en
+   * lit. Une ligne qui n'ouvre rien : il n'y a rien à cocher.
+   */
+  unreadable?: string;
 };
 
 /** `create_routine` → "Create routine". The raw name stays on the row's tooltip. */
@@ -149,6 +155,17 @@ export function SkillTools({
     servers.flatMap((server) => server.tools.map((tool) => tool.ref)),
   );
 
+  /*
+   * Escouade (#692) : une application sans outils dont la dernière lecture a échoué n'est pas une
+   * application qui ne propose rien. Gardée, sur une ligne qui le dit, seulement quand le serveur a
+   * écrit cette phrase pour la personne (`unreadableToolsNotice`).
+   */
+  const unreadable = plugins.data.servers.flatMap((server) => {
+    const notice =
+      server.tools.length === 0 ? unreadableToolsNotice(server) : null;
+    return notice ? [{ server, notice }] : [];
+  });
+
   const groups: ToolGroup[] = [
     ...servers.map((server) => ({
       key: server.id,
@@ -161,6 +178,13 @@ export function SkillTools({
         description: firstSentence(tool.description) || tool.name,
         writes: tool.effect === "write",
       })),
+    })),
+    ...unreadable.map(({ server, notice }) => ({
+      key: server.id,
+      title: server.title,
+      media: <PluginLogo logo={server.logo} name={server.title} />,
+      tools: [],
+      unreadable: notice,
     })),
     {
       key: "research",
@@ -203,6 +227,28 @@ export function SkillTools({
       <PageRows>
         {groups.map((group, index) => {
           const count = group.tools.filter((tool) => held.has(tool.ref)).length;
+          /* Read-only: the state as a value, no chevron, nothing to open. */
+          if (group.unreadable !== undefined) {
+            return (
+              <div data-testid={`unreadable-${group.key}`} key={group.key}>
+                <Item size="sm">
+                  <ItemMedia variant="icon">{group.media}</ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>{group.title}</ItemTitle>
+                    <ItemDescription className="line-clamp-none">
+                      {group.unreadable}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <span className="text-muted-foreground text-xs">
+                      {t("Indisponible", "Unavailable")}
+                    </span>
+                  </ItemActions>
+                </Item>
+                {index !== groups.length - 1 && <Separator />}
+              </div>
+            );
+          }
           return (
             <div key={group.key}>
               {/* A real button with no children: children passed to `render` replace the row's own. */}

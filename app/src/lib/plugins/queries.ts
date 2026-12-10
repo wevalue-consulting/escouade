@@ -76,6 +76,12 @@ export type PluginServer = {
   toolsRefreshedAt: string | null;
   lastError: string | null;
   /**
+   * Escouade (#692) : le code du catalogue des messages qui remplace le diagnostic de `lastError`
+   * pour une personne qui n'administre pas. Lu par `unreadableToolsNotice`
+   * (`lib/plugins/tools-error.ts`), jamais affiché seul. Absent pour un administrateur.
+   */
+  lastErrorCode?: string;
+  /**
    * What the last refresh left out for its names. A warning: the rest were stored. Optional because
    * a server replica older than this field does not send it, mid-rollout.
    */
