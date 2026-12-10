@@ -127,7 +127,7 @@ import {
 } from "./browser/host";
 import { personBrowserId, personBrowserInstallId } from "./browser/person";
 import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
-import { createCatalogueService } from "./catalogue/installation";
+import { createCatalogueAdmin } from "./catalogue/mise-a-jour";
 import {
   loadAttachmentForTurn,
   markAttachmentsSent,
@@ -3430,13 +3430,13 @@ const app = createApp(
     productTelemetry,
     approvals: approvalService,
     /*
-     * Escouade (#97) : l'écran Catalogue et l'installation. Les règles de la fiche passent par le
-     * magasin des validations, dans la transaction de l'installation ; le paquet de l'instance sert à
-     * signaler un collègue au rôle proche.
+     * Escouade (#97, #98) : l'écran Catalogue, l'installation et la mise à jour. Les règles de la
+     * fiche passent par le magasin des validations, dans la transaction de l'installation ou de la
+     * mise à jour ; le paquet de l'instance sert à signaler un collègue au rôle proche.
      */
     ...(storedApprovals.policy?.createTeamRules
       ? {
-          catalogue: createCatalogueService({
+          catalogue: createCatalogueAdmin({
             database,
             catalogue: catalogueLivre,
             paquet: tenantPackage.agents,

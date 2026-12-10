@@ -510,6 +510,7 @@ async function writeTeamRules(
   by: string,
   inputs: readonly ApprovalRuleInput[],
   authoring?: ApprovalRuleAuthoring,
+  context: Record<string, unknown> = {},
 ) {
   const executor = tx as unknown as Database;
   const before = await teamRuleRows(executor);
@@ -531,6 +532,9 @@ async function writeTeamRules(
     targetId: TEAM,
     actorUserId: by,
     payload: {
+      // Escouade (#98) : d'où viennent ces règles, quand l'appelant le dit (une fiche du catalogue).
+      // En premier : il ne remplace aucun des champs qui suivent.
+      ...context,
       change: "created",
       layer: "team",
       added: rows.map(ruleRow),
@@ -721,11 +725,11 @@ function createPolicyStore(
      * One save, one row on the trail: the rules a description was written into are added together or
      * not at all, and the row says who saved them, the team rules either side, and the sentence.
      */
-    async createTeamRules(by, inputs, authoring, within) {
+    async createTeamRules(by, inputs, authoring, within, context) {
       // Escouade (#97) : dans la transaction de l'appelant, qui valide ou annule tout ensemble.
-      if (within) return writeTeamRules(within, by, inputs, authoring);
+      if (within) return writeTeamRules(within, by, inputs, authoring, context);
       return database.transaction((tx) =>
-        writeTeamRules(tx, by, inputs, authoring),
+        writeTeamRules(tx, by, inputs, authoring, context),
       );
     },
     async recentRequests(limit) {

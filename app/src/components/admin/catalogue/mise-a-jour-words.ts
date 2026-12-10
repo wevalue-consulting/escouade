@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { limite, outil } from "@/components/admin/catalogue/plan-words";
+import type {
+  MembreDuDifferentiel,
+  PartieDuDifferentiel,
+} from "@/lib/catalogue/queries";
+import { t } from "@/lib/i18n";
+
+/**
+ * Escouade (#98, spec 02 §4) : les mots de l'écran de mise à jour, partie par partie. Une page
+ * d'administration : les outils et les motifs des règles sont nommés tels quels.
+ */
+
+/** Ce que la ligne d'une partie nomme. */
+export function titreDePartie(partie: PartieDuDifferentiel): string {
+  const libelle = partie.libelle ?? partie.cle ?? "";
+  switch (partie.genre) {
+    case "name":
+      return t("Nom", "Name");
+    case "title":
+      return t("Titre", "Title");
+    case "roleDescription":
+      return t("Ce qu'il fait", "What it does");
+    case "avatarSeed":
+      return t("Tête", "Face");
+    case "systemPrompt":
+      return t("Consignes de la fiche", "Entry instructions");
+    case "tool":
+      return t(
+        `Outil ${outil(partie.cle ?? "")} (${libelle})`,
+        `Tool ${outil(partie.cle ?? "")} (${libelle})`,
+      );
+    case "skill":
+      return t(`Compétence « ${libelle} »`, `Skill "${libelle}"`);
+    case "canAsk":
+      return t(`Solliciter ${libelle}`, `Ask ${libelle}`);
+    case "rule": {
+      const regle = partie.regle;
+      const cible = regle
+        ? `${regle.toolRef}${limite(regle.effect, regle.scope)}`
+        : libelle;
+      return t(`Règle sur ${cible}`, `Rule on ${cible}`);
+    }
+    case "member":
+      return t("Place dans l'équipe", "Place in the team");
+  }
+}
+
+/** Une partie de texte : nom, titre, ce qu'il fait, tête, consignes de la fiche. */
+export function estUnTexte(partie: PartieDuDifferentiel): boolean {
+  return (
+    partie.genre === "name" ||
+    partie.genre === "title" ||
+    partie.genre === "roleDescription" ||
+    partie.genre === "avatarSeed" ||
+    partie.genre === "systemPrompt"
+  );
+}
+
+/** Ce que vaut une règle, dans une phrase. */
+export function comportement(valeur: string | null): string {
+  switch (valeur) {
+    case "ask":
+      return t("Demande une validation", "Asks for approval");
+    case "hand_off":
+      return t(
+        "La personne le fait elle-même",
+        "The person does it themselves",
+      );
+    case "allow":
+      return t("Passe sans validation", "Goes through without approval");
+    case "pre_approved":
+      return t(
+        "Passe quand la personne l'a demandé",
+        "Goes through when the person asked for it",
+      );
+    case null:
+      return t("Aucune règle", "No rule");
+    default:
+      return valeur;
+  }
+}
+
+/** Ce que vaut un droit (outil, compétence, collègue à solliciter) d'un côté. */
+function droit(valeur: string | null): string {
+  switch (valeur) {
+    case "present":
+      return t("Oui", "Yes");
+    case "catalogue":
+      return t("Oui (par la fiche)", "Yes (by the entry)");
+    case "main":
+      return t("Oui (à la main)", "Yes (by hand)");
+    default:
+      return t("Non", "No");
+  }
+}
+
+/** Une valeur d'une partie, telle que l'écran la montre. */
+function valeur(partie: PartieDuDifferentiel, brute: string | null): string {
+  if (estUnTexte(partie)) return brute ?? "";
+  if (partie.genre === "rule") return comportement(brute);
+  return droit(brute);
+}
+
+/**
+ * Les valeurs d'une partie à comparer : la version installée et la nouvelle, et celle d'ici quand
+ * elle a été changée depuis l'installation.
+ */
+export function valeursDePartie(
+  partie: PartieDuDifferentiel,
+): { libelle: string; texte: string }[] {
+  if (partie.genre === "member") return [];
+  return [
+    {
+      libelle: t("Version installée", "Installed version"),
+      texte: valeur(partie, partie.avant),
+    },
+    ...(partie.etat === "conflit"
+      ? [
+          {
+            libelle: t("La vôtre", "Yours"),
+            texte: valeur(partie, partie.local),
+          },
+        ]
+      : []),
+    {
+      libelle: t("Nouvelle version", "New version"),
+      texte: valeur(partie, partie.apres),
+    },
+  ];
+}
+
+/** Ce que la mise à jour fait de cette partie, en une phrase. */
+export function phraseDePartie(partie: PartieDuDifferentiel): string {
+  const libelle = partie.libelle ?? partie.cle ?? "";
+  switch (partie.etat) {
+    case "deja":
+      return t("Déjà ainsi : rien ne change.", "Already so: nothing changes.");
+    case "conflit":
+      return t(
+        "Changé ici depuis l'installation. Choisissez la version à garder : sans choix, la vôtre reste.",
+        "Changed here since installing. Choose the version to keep: without a choice, yours stays.",
+      );
+    case "manquante":
+      return partie.manque === "competence"
+        ? t(
+            "Pas accordée : une autre compétence porte déjà ce nom.",
+            "Not granted: another skill already has this name.",
+          )
+        : partie.manque === "collegue"
+          ? t(
+              `Pas accordé : ${libelle} n'est pas installé.`,
+              `Not granted: ${libelle} isn't installed.`,
+            )
+          : t(
+              `Pas accordé : ${libelle} n'est pas branchée sur ce déploiement, ou n'annonce pas cet outil.`,
+              `Not granted: ${libelle} isn't set up on this deployment, or doesn't list this tool.`,
+            );
+    case "reportee":
+      if (partie.genre === "member")
+        return t(
+          "La nouvelle version le retire de l'équipe. Il reste installé, sans équipe : il ne sollicite plus ses collègues, et eux ne le sollicitent plus.",
+          "The new version takes it out of the team. It stays installed, on its own: it no longer asks its colleagues, and they no longer ask it.",
+        );
+      if (estUnTexte(partie))
+        return t(
+          "La nouvelle version remplace celle installée.",
+          "The new version replaces the installed one.",
+        );
+      if (partie.genre === "rule")
+        return partie.apres === null
+          ? t(
+              "La mise à jour retire cette règle.",
+              "The update removes this rule.",
+            )
+          : partie.avant === null
+            ? t(
+                "La mise à jour pose cette règle.",
+                "The update sets this rule.",
+              )
+            : t(
+                "La mise à jour change cette règle.",
+                "The update changes this rule.",
+              );
+      return partie.apres === null
+        ? t("La mise à jour retire ce droit.", "The update removes this grant.")
+        : t("La mise à jour l'accorde.", "The update grants it.");
+  }
+}
+
+/** La case à cocher d'une partie qui élargit : ce que l'administrateur accorde. */
+export function confirmationDePartie(partie: PartieDuDifferentiel): string {
+  return partie.genre === "rule"
+    ? t(
+        "J'accepte que ce collègue IA demande moins de validations",
+        "I accept that this Bot asks for fewer approvals",
+      )
+    : t("J'accorde ce droit", "I grant this");
+}
+
+/** Ce qui arrive à un collègue de l'installation, sous son nom. */
+export function phraseDuMembre(membre: MembreDuDifferentiel): string {
+  if (membre.statut === "absent")
+    return t(
+      "La nouvelle version ajoute ce collègue IA à l'équipe. La mise à jour ne le crée pas.",
+      "The new version adds this Bot to the team. The update doesn't create it.",
+    );
+  if (membre.statut === "retire")
+    return t(
+      "La nouvelle version n'a plus ce collègue IA dans l'équipe.",
+      "The new version no longer has this Bot in the team.",
+    );
+  return membre.parties.length === 0
+    ? t(
+        "La nouvelle version ne change rien pour ce collègue IA.",
+        "The new version changes nothing for this Bot.",
+      )
+    : t(
+        "Ce que la nouvelle version change. Le reste, même modifié ici, ne bouge pas.",
+        "What the new version changes. Everything else, even if changed here, stays.",
+      );
+}

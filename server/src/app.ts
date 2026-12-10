@@ -11,7 +11,7 @@ import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "hono/bun";
 import type { AccueilService } from "./accueil/propositions";
 import { accueilRoutes } from "./accueil/routes";
-import type { CatalogueService } from "./catalogue/installation";
+import type { CatalogueAdmin } from "./catalogue/mise-a-jour";
 import { catalogueRoutes } from "./catalogue/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
 import { enterpriseControls } from "./admin/controls";
@@ -564,7 +564,7 @@ export function createApp(
      * Escouade (#97) : l'écran Catalogue d'Administration (`GET /api/admin/catalogue`) et
      * l'installation d'une fiche. Absent, rien n'est monté.
      */
-    catalogue?: CatalogueService;
+    catalogue?: CatalogueAdmin;
     /** The Recorder extension's routes and guards (recorder/wiring.ts). Absent, nothing about it is mounted. */
     recorder?: RecorderExtensionDeps;
     /** A person's own OpenBot browser, with the Recorder in it already connected (browser/routes.ts). Absent, nothing

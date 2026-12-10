@@ -108,6 +108,7 @@ function serve(
     visibility?: AgentProfile["visibility"];
     instructions?: string;
     title?: string;
+    catalogue?: AgentProfile["catalogue"];
   } = {},
 ) {
   let profile: AgentProfile = {
@@ -131,6 +132,7 @@ function serve(
     ...(options.instructions === undefined
       ? {}
       : { instructions: options.instructions }),
+    ...(options.catalogue ? { catalogue: options.catalogue } : {}),
   };
   const store = {
     get: async () => profile,
@@ -655,4 +657,61 @@ test("the starter's subtitle shows the new wording, and an edit sends back the s
   await user.click(view.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(updates).toHaveLength(2));
   expect(updates[1]).toMatchObject({ title: stored });
+});
+
+/*
+ * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue a ses consignes en deux
+ * couches, chacune sa rangée. Celles de la fiche, qu'une mise à jour peut remplacer ; celles que
+ * l'administration ajoute, qu'aucune mise à jour ne touche. Chaque rangée n'envoie que la sienne.
+ */
+const CATALOGUE = {
+  entryId: "veille",
+  version: 1,
+  ficheInstructions: "Cherche sur le web public.",
+  addedInstructions: "",
+};
+
+test("#98 : a Bot from the catalogue edits its entry's instructions and its added ones apart", async () => {
+  serve(MANAGED, actor.id, { catalogue: CATALOGUE });
+  const view = draw();
+  const user = userEvent.setup({ document: view.baseElement.ownerDocument });
+
+  const fiche = await view.findByRole("button", {
+    name: /^Entry instructions/,
+  });
+  expect(fiche.textContent).toContain("Cherche sur le web public.");
+  const ajoutees = view.getByRole("button", { name: /^Added instructions/ });
+  expect(ajoutees.textContent).toContain(
+    "None. They add to the entry's and take precedence over them.",
+  );
+
+  await user.click(ajoutees);
+  await user.type(
+    await view.findByRole("textbox", { name: "Added instructions" }),
+    "Cite toujours la date.",
+  );
+  await user.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(updates).toHaveLength(1));
+  expect(updates[0]).toMatchObject({
+    addedInstructions: "Cite toujours la date.",
+  });
+  expect(updates[0]).not.toHaveProperty("ficheInstructions");
+
+  // Another edit sends neither layer back.
+  await rename(view, "Receipts");
+  await waitFor(() => expect(updates).toHaveLength(2));
+  expect(updates[1]).not.toHaveProperty("ficheInstructions");
+  expect(updates[1]).not.toHaveProperty("addedInstructions");
+});
+
+test("#98 : a Bot that isn't from the catalogue has no instruction layers", async () => {
+  serve(MANAGED);
+  const view = draw();
+  await view.findByRole("button", { name: /^Name/ });
+  expect(
+    view.queryByRole("button", { name: /^Entry instructions/ }),
+  ).toBeNull();
+  expect(
+    view.queryByRole("button", { name: /^Added instructions/ }),
+  ).toBeNull();
 });

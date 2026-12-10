@@ -140,6 +140,7 @@ const ECRAN: EcranCatalogue = {
       installId: "install-1",
       installedAt: "2026-12-09T10:00:00.000Z",
       regles: 1,
+      miseAJour: null,
     },
   ],
 };

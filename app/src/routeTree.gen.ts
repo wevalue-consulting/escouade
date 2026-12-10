@@ -103,6 +103,7 @@ import { Route as AuthedAppBotsAgentIdSetupRouteImport } from './routes/_authed/
 import { Route as AuthedAppBotsAgentIdSharingRouteImport } from './routes/_authed/_app/bots.$agentId.sharing'
 import { Route as AuthedAppConnectionsBrowseArcadeRouteImport } from './routes/_authed/_app/connections.browse.arcade'
 import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes/_authed/_app/connections.browse.composio'
+import { Route as AuthedAdminCatalogueMiseAJourInstallIdRouteImport } from './routes/_authed/admin/catalogue_.mise-a-jour.$installId'
 import { Route as AuthedSettingsPersonalCredentialsNewRouteImport } from './routes/_authed/settings/_personal/credentials_.new'
 import { Route as AuthedSettingsPersonalPluginsSplatRouteImport } from './routes/_authed/settings/_personal/plugins.$'
 import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_authed/settings/_personal/skills_.$slug'
@@ -620,6 +621,12 @@ const AuthedAppConnectionsBrowseComposioRoute =
     path: '/connections/browse/composio',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAdminCatalogueMiseAJourInstallIdRoute =
+  AuthedAdminCatalogueMiseAJourInstallIdRouteImport.update({
+    id: '/catalogue_/mise-a-jour/$installId',
+    path: '/catalogue/mise-a-jour/$installId',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedSettingsPersonalCredentialsNewRoute =
   AuthedSettingsPersonalCredentialsNewRouteImport.update({
     id: '/credentials_/new',
@@ -760,6 +767,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
+  '/admin/catalogue/mise-a-jour/$installId': typeof AuthedAdminCatalogueMiseAJourInstallIdRoute
   '/settings/credentials/new': typeof AuthedSettingsPersonalCredentialsNewRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -858,6 +866,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
+  '/admin/catalogue/mise-a-jour/$installId': typeof AuthedAdminCatalogueMiseAJourInstallIdRoute
   '/settings/credentials/new': typeof AuthedSettingsPersonalCredentialsNewRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -963,6 +972,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/_authed/_app/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/_authed/_app/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
+  '/_authed/admin/catalogue_/mise-a-jour/$installId': typeof AuthedAdminCatalogueMiseAJourInstallIdRoute
   '/_authed/settings/_personal/credentials_/new': typeof AuthedSettingsPersonalCredentialsNewRoute
   '/_authed/settings/_personal/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/_authed/settings/_personal/skills_/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -1066,6 +1076,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/sharing'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
+    | '/admin/catalogue/mise-a-jour/$installId'
     | '/settings/credentials/new'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
@@ -1164,6 +1175,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/sharing'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
+    | '/admin/catalogue/mise-a-jour/$installId'
     | '/settings/credentials/new'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
@@ -1268,6 +1280,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/sharing'
     | '/_authed/_app/connections/browse/arcade'
     | '/_authed/_app/connections/browse/composio'
+    | '/_authed/admin/catalogue_/mise-a-jour/$installId'
     | '/_authed/settings/_personal/credentials_/new'
     | '/_authed/settings/_personal/plugins/$'
     | '/_authed/settings/_personal/skills_/$slug'
@@ -1944,6 +1957,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppConnectionsBrowseComposioRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/admin/catalogue_/mise-a-jour/$installId': {
+      id: '/_authed/admin/catalogue_/mise-a-jour/$installId'
+      path: '/catalogue/mise-a-jour/$installId'
+      fullPath: '/admin/catalogue/mise-a-jour/$installId'
+      preLoaderRoute: typeof AuthedAdminCatalogueMiseAJourInstallIdRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/settings/_personal/credentials_/new': {
       id: '/_authed/settings/_personal/credentials_/new'
       path: '/credentials/new'
@@ -2035,6 +2055,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminSkillsNewRoute: typeof AuthedAdminSkillsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
   AuthedAdminPluginsIndexRoute: typeof AuthedAdminPluginsIndexRoute
+  AuthedAdminCatalogueMiseAJourInstallIdRoute: typeof AuthedAdminCatalogueMiseAJourInstallIdRoute
   AuthedAdminPluginsKeyBotsAgentIdRoute: typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   AuthedAdminPluginsKeyToolsToolRoute: typeof AuthedAdminPluginsKeyToolsToolRoute
 }
@@ -2071,6 +2092,8 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminSkillsNewRoute: AuthedAdminSkillsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
   AuthedAdminPluginsIndexRoute: AuthedAdminPluginsIndexRoute,
+  AuthedAdminCatalogueMiseAJourInstallIdRoute:
+    AuthedAdminCatalogueMiseAJourInstallIdRoute,
   AuthedAdminPluginsKeyBotsAgentIdRoute: AuthedAdminPluginsKeyBotsAgentIdRoute,
   AuthedAdminPluginsKeyToolsToolRoute: AuthedAdminPluginsKeyToolsToolRoute,
 }

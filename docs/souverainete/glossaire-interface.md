@@ -92,6 +92,9 @@ en dur.
 | catalogue entry | fiche : ce que le catalogue décrit d'un collègue IA ou d'une équipe ; « Fiches », « Fiche « Veille », version 1 » (#96, #97) | modèle, template, recette |
 | rejected entry, rejected starter task | fiche écartée, proposition écartée : toujours avec sa raison, qui commence par « Fiche écartée : » (#96, #97) | rejetée, invalide |
 | install (an entry) ; installed Bot | installer, « Installer… » ; collègue IA installé : un collègue IA créé depuis une fiche (#97) | déployer ; ajouter, pour une fiche |
+| update (an installed Bot) ; Updates | mettre à jour, « Mettre à jour « Veille » », « Passer à la version 2 » ; la section « Mises à jour » de l'écran Catalogue (#98) | mise à niveau, upgrade |
+| conflict (an update) | conflit : une partie qu'une mise à jour change et que l'administrateur a modifiée depuis l'installation ; « La vôtre » ou « Celle de la fiche », la sienne cochée d'avance (#98) | collision, divergence |
+| Entry instructions ; Added instructions | Consignes de la fiche : celles qu'une fiche livre, qu'une mise à jour peut remplacer ; Consignes ajoutées : celles de l'administration, qu'aucune mise à jour ne touche (#98) | prompt, consignes personnalisées, surcharge |
 | set up (an app, on this deployment) | branchée : une application ajoutée dans **Administration → Applications** et que la configuration du déploiement ouvre ; « Branchée sur ce déploiement », « Pas encore branchée sur ce déploiement » (#97) | connectée (une connexion est le compte d'une personne), installée |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |

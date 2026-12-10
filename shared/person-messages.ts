@@ -1033,6 +1033,28 @@ const CATALOGUE = {
     en: () =>
       "What installing would grant changed since the page was shown. Reload the page and read the grants again before installing.",
   } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#98) : la mise à jour de collègues installés depuis le catalogue (`server/src/catalogue/routes.ts`).
+  "catalogue.update_unknown": {
+    params: {},
+    fr: () =>
+      "Ces collègues IA n'ont pas de mise à jour proposée. Rechargez la page Catalogue.",
+    en: () => "These Bots have no update on offer. Reload the Catalogue page.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.update_changed": {
+    params: {},
+    fr: () =>
+      "La fiche ou ces collègues IA ont changé depuis l'affichage. Rechargez la page et relisez la mise à jour.",
+    en: () =>
+      "The entry or these Bots changed since the page was shown. Reload the page and read the update again.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.update_unconfirmed": {
+    params: {},
+    fr: () =>
+      "Chaque droit nouveau ou plus large doit être confirmé. Rien n'a été mis à jour.",
+    en: () =>
+      "Every new or wider grant must be confirmed. Nothing was updated.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

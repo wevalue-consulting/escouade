@@ -4,6 +4,7 @@ import {
   IconAlertTriangle,
   IconBooks,
   IconChevronRight,
+  IconRefresh,
   IconUsers,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -43,6 +44,9 @@ import { cn } from "@/lib/utils";
  * catalogue, que l'administrateur peut supprimer. Le serveur décide de tout ce qui est montré : les
  * fiches qu'il tait (les deux fiches de Grist, tant que leurs cas d'évaluation manquent, #93)
  * n'arrivent jamais au navigateur.
+ *
+ * Escouade (#98) : une quatrième, les mises à jour, quand le serveur propose une version plus récente
+ * d'une fiche installée. Chacune ouvre son écran (`mise-a-jour-page.tsx`).
  */
 export function CataloguePage() {
   const catalogue = useQuery(catalogueQueryOptions());
@@ -50,6 +54,7 @@ export function CataloguePage() {
   // À part, pour que le dialogue garde son texte pendant qu'il se ferme.
   const [ouvert, setOuvert] = useState(false);
   const [dit, setDit] = useState<string | null>(null);
+  const miseAJour = misesAJour(catalogue.data?.installations ?? []);
 
   return (
     <PageShell
@@ -161,6 +166,48 @@ export function CataloguePage() {
             </PageSection>
           ) : null}
 
+          {miseAJour.length > 0 ? (
+            <PageSection
+              description={t(
+                "Une nouvelle version de leur fiche est livrée. Ouvrez-la pour voir ce qu'elle change avant de l'appliquer.",
+                "A new version of their entry has shipped. Open it to see what it changes before applying it.",
+              )}
+              title={t("Mises à jour", "Updates")}
+            >
+              <PageRows>
+                {miseAJour.map((installation, index) => (
+                  <StaggerItem index={index} key={installation.installId}>
+                    <Item
+                      render={(props) => (
+                        <Link
+                          {...props}
+                          params={{ installId: installation.installId }}
+                          to="/admin/catalogue/mise-a-jour/$installId"
+                        />
+                      )}
+                      size="sm"
+                    >
+                      <ItemMedia variant="icon">
+                        <IconRefresh />
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle>{installation.entryName}</ItemTitle>
+                        <ItemDescription className="line-clamp-none">
+                          {t(
+                            `Version ${installation.vers} proposée, version ${installation.depuis} installée · ${installation.noms.join(", ")}`,
+                            `Version ${installation.vers} offered, version ${installation.depuis} installed · ${installation.noms.join(", ")}`,
+                          )}
+                        </ItemDescription>
+                      </ItemContent>
+                      <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    </Item>
+                    {index !== miseAJour.length - 1 && <Separator />}
+                  </StaggerItem>
+                ))}
+              </PageRows>
+            </PageSection>
+          ) : null}
+
           <PageSection
             description={t(
               "Supprimer un collègue installé révoque aussi les règles d'action que sa fiche avait posées.",
@@ -250,6 +297,46 @@ export function CataloguePage() {
       />
     </PageShell>
   );
+}
+
+/**
+ * Escouade (#98) : les installations dont le serveur propose une version plus récente, une par
+ * installation (une équipe se met à jour ensemble), avec les noms de ses collègues.
+ */
+export function misesAJour(installations: readonly CollegueInstalle[]): {
+  installId: string;
+  entryName: string;
+  depuis: number;
+  vers: number;
+  noms: string[];
+}[] {
+  const parInstallation = new Map<
+    string,
+    {
+      installId: string;
+      entryName: string;
+      depuis: number;
+      vers: number;
+      noms: string[];
+    }
+  >();
+  for (const installe of installations) {
+    if (!installe.miseAJour) continue;
+    const deja = parInstallation.get(installe.installId);
+    if (deja) {
+      deja.noms.push(installe.name);
+      deja.depuis = Math.min(deja.depuis, installe.version);
+      continue;
+    }
+    parInstallation.set(installe.installId, {
+      installId: installe.installId,
+      entryName: installe.entryName,
+      depuis: installe.version,
+      vers: installe.miseAJour.version,
+      noms: [installe.name],
+    });
+  }
+  return [...parInstallation.values()];
 }
 
 /** La fiche, sa version, la date d'installation et les règles encore en vigueur. */

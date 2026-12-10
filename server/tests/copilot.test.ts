@@ -23,6 +23,7 @@ import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { EMPTY, lastValueFrom, Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { CONSIGNES_AJOUTEES_INTRO } from "../src/catalogue/consignes";
 import { MAX_INLINED_BYTES_PER_RUN } from "../src/channels/attachment-parts";
 import { loadConfig } from "../src/config";
 import type { LoadAttachment } from "../src/copilot";
@@ -36,6 +37,7 @@ import {
   onOpenBotRunner,
   registeredAgentFromRow,
   resolveRuntimeAgents,
+  roleSection,
   runtimeModelForEnvironment,
   selfAddressGuidance,
   standingRoleMessage,
@@ -350,6 +352,48 @@ describe("registered Copilot agents", () => {
         configuration: { endpoint: "https://risk.internal:443/ag-ui" },
       }),
     ).toMatchObject({ endpoint: "https://risk.internal:443/ag-ui" });
+  });
+
+  test("Escouade (#98) : les consignes ajoutées par l'administration suivent celles de la fiche, dans la section du rôle", () => {
+    const agent = registeredAgentFromRow({
+      ...assistantRow,
+      configuration: {
+        systemPrompt: "Tu fais la veille.",
+        addedInstructions: "  Cite la source.  ",
+      },
+    });
+    expect(agent).toMatchObject({
+      systemPrompt: "Tu fais la veille.",
+      addedInstructions: "Cite la source.",
+    });
+    // Vides, elles ne sont pas là : la section reste celle d'avant.
+    expect(
+      registeredAgentFromRow({
+        ...assistantRow,
+        configuration: { systemPrompt: "Be helpful.", addedInstructions: " " },
+      }),
+    ).not.toHaveProperty("addedInstructions");
+    expect(roleSection("Be helpful.")).toBe(
+      `Be helpful.\n\n${ROLE_SCOPE_GUIDANCE}`,
+    );
+    if (agent?.type !== "built_in")
+      throw new Error("Le collègue d'essai n'a pas été lu comme intégré.");
+    const configuration = builtInAgentConfiguration(
+      agent,
+      { provider: "openai", defaultModel: "gpt-5.6-terra" },
+      "openai-secret",
+      [],
+      undefined,
+      [],
+      undefined,
+      undefined,
+      new Set(),
+      new Date("2026-11-05T15:44:00Z"),
+    );
+    const prompt = String((configuration as { prompt?: unknown }).prompt);
+    expect(sectionOf(prompt, "role")).toBe(
+      `Tu fais la veille.\n\n${CONSIGNES_AJOUTEES_INTRO}\n\nCite la source.\n\n${ROLE_SCOPE_GUIDANCE}`,
+    );
   });
 
   test("configures an OpenAI built-in agent", () => {
