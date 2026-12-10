@@ -9,6 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { PassThrough, pipeline, type Readable } from "node:stream";
 import { ImapFlow } from "imapflow";
 import { MailParser } from "mailparser";
 import MailComposer from "nodemailer/lib/mail-composer";
@@ -672,7 +673,19 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     expect(lu.pieces.map((piece) => piece.octets)).toEqual(tailles);
   });
 
-  /** Un message à `nombre` pièces binaires de `taille` octets chacune. */
+  /**
+   * La taille de `fin.bin`, la dernière pièce de chaque message de {@link tenuPendantLAnalyse}
+   * (#596). mailparser passe la source à son découpeur par blocs d'au moins 64 Kio
+   * (`ChunkedPassthrough` de mailsplit), et tient le dernier bloc incomplet jusqu'à la suite : la
+   * limite qui finit la dernière grosse pièce doit être suivie de plus d'un bloc pour être lue avant
+   * la mesure. Encodée en base64, `fin.bin` en fait un peu plus de deux.
+   */
+  const TAILLE_DE_LA_FIN = 100_000;
+
+  /**
+   * Un message à `nombre` pièces binaires de `taille` octets chacune, puis `fin.bin`, de
+   * {@link TAILLE_DE_LA_FIN} octets (#596).
+   */
   async function messageAPiecesDe(taille: number, nombre = 1) {
     const contenu = Buffer.alloc(taille);
     for (let rang = 0; rang < taille; rang += 4093) contenu[rang] = rang % 251;
@@ -681,28 +694,36 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
       to: IDENTIFIANT,
       subject: "Archive",
       text: "L'archive, ci-jointe.",
-      attachments: Array.from({ length: nombre }, (_, rang) => ({
-        filename: `archive-${rang + 1}.bin`,
-        content: contenu,
-        contentType: "application/zip",
-      })),
+      attachments: [
+        ...Array.from({ length: nombre }, (_, rang) => ({
+          filename: `archive-${rang + 1}.bin`,
+          content: contenu,
+          contentType: "application/zip",
+        })),
+        {
+          filename: "fin.bin",
+          content: Buffer.alloc(TAILLE_DE_LA_FIN, 9),
+          contentType: "application/zip",
+        },
+      ],
     })
       .compile()
       .build();
   }
 
-  /** Dans les mesures de {@link retenuALaFin}, l'analyse témoin au lieu de `lireSource`. */
+  /** Dans {@link tenuPendantLAnalyse}, l'analyse témoin qui ne garde rien, au lieu de `lireSource`. */
   const TEMOIN = Symbol("témoin");
+  /** Dans {@link tenuPendantLAnalyse}, l'analyse témoin qui garde tout (#596). */
+  const TEMOIN_QUI_GARDE = Symbol("témoin qui garde tout");
 
   /**
    * Une analyse témoin, écrite ici et pas dans le code vérifié (#389) : mailparser avec les mêmes
-   * options que `analyser`, chaque pièce lue en flux puis lâchée, rien de gardé. Ce qu'elle retient
-   * à la fin de la dernière pièce est ce que mailparser retient de lui-même, la source recopiée
-   * comprise. Un mutant de `analyser` ne la touche pas : comparée à elle, la mémoire de
-   * `lireSource` a une borne absolue, que la comparaison de la liste à la pièce gardée n'avait pas
-   * (un mutant qui garde toutes les pièces dans les deux cas la passait).
+   * options que `analyser`, la source reçue en flux, chaque pièce lue en flux puis lâchée. Celle qui
+   * ne garde rien montre ce que mailparser tient de lui-même. Celle qui garde tout (#596) tient,
+   * jusqu'à la fin de l'analyse, chaque morceau de la source, chaque morceau de chaque pièce et chaque
+   * pièce rassemblée : ce que ferait un code qui garde tout le corps du message.
    */
-  function analyseTemoin(source: Buffer): Promise<void> {
+  function analyseTemoin(source: Readable, garderTout: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
       const analyseur = new MailParser({
         skipImageLinks: true,
@@ -710,6 +731,7 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
         skipTextToHtml: true,
         checksumAlgo: false,
       });
+      const tenus: Buffer[] = [];
       analyseur.on("error", reject);
       let enLecture = false;
       const lire = (): void => {
@@ -730,8 +752,12 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
           lire();
           return;
         }
-        donnee.content.on("data", () => {});
+        const morceaux: Buffer[] = [];
+        donnee.content.on("data", (morceau: Buffer) => {
+          if (garderTout) morceaux.push(morceau);
+        });
         donnee.content.once("end", () => {
+          if (garderTout) tenus.push(...morceaux, Buffer.concat(morceaux));
           donnee.release?.();
           lire();
         });
@@ -740,173 +766,302 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
         if (!enLecture) lire();
       });
       analyseur.on("end", () => resolve());
-      analyseur.end(source);
+      if (garderTout)
+        source.on("data", (morceau: Buffer) => {
+          tenus.push(morceau);
+        });
+      pipeline(source, analyseur, (erreur) => {
+        if (erreur) reject(erreur);
+      });
     });
   }
 
-  /**
-   * Combien de fois {@link retenuALaFin} reprend sa suite de mesures (#596). Une mesure seule
-   * dépend de ce que font, pendant l'analyse, les autres fichiers de test du même processus : dans
-   * `tests (part 4 sur 4)`, la pièce gardée du test de #350 y a été mesurée à 1,15 et 6,2 Mo pour
-   * 4 Mo, et la liste du test de #389 à 3,1 et 5 Mo au-dessus de son témoin. Rejoué en local, les
-   * 217 fichiers qui précèdent celui-ci dans cette part lancés avec lui, six processus à la fois :
-   * le bruit vient par à-coups. Une mesure sur vingt environ s'écarte de plus de 0,5 Mo des valeurs
-   * du fichier lancé seul, jusqu'à 9,6 Mo, et les autres restent en deçà. Les bornes portent donc
-   * sur la médiane des reprises, que deux mesures troublées sur cinq ne déplacent pas, et restent
-   * celles d'avant.
-   */
-  const REPRISES = 5;
+  /** La taille des blocs dans lesquels {@link tenuPendantLAnalyse} donne la source (#596). */
+  const BLOC_DE_SOURCE = 64 * 1024;
+
+  /** Un objet suivi sans être retenu, et sa taille (#596). */
+  type Suivi = { objet: WeakRef<Buffer>; octets: number };
 
   /**
-   * La valeur du milieu (#596). NaN dès qu'une mesure l'est, plutôt qu'une valeur que le tri,
-   * indéfini avec NaN, aurait mise au milieu : une analyse qui n'atteint pas sa dernière pièce fait
-   * toujours échouer la borne (#389).
+   * Ce que tient encore une lecture au milieu de son analyse, suivi objet par objet (#596).
+   *
+   * POURQUOI PLUS LA MÉMOIRE DU PROCESSUS. Jusqu'à #596, ces tests mesuraient la mémoire hors du tas
+   * (`process.memoryUsage().external`) que l'analyse laissait, le ramasse-miettes forcé. C'est celle
+   * du processus entier : dans `tests (part 4 sur 4)`, ce fichier tourne après plus de deux cents
+   * autres, et ce que leur activité laisse en route s'y ajoute. Une mesure s'y écartait jusqu'à
+   * 9,6 Mo de celle du fichier lancé seul, et faisait échouer des PR qui ne touchaient pas à la
+   * messagerie ; la médiane de cinq tours (PR 640) rendait l'échec plus rare, sans l'exclure.
+   *
+   * Ici, aucun octet du processus n'est compté. Chaque objet par lequel passe le contenu du message
+   * est suivi par une référence faible (`WeakRef`), qui ne le retient pas : après un passage forcé du
+   * ramasse-miettes, un objet que plus rien ne tient a disparu, un objet tenu est encore là. La
+   * réponse ne dépend que de ce que tient l'analyse : ni du moment où passe le ramasse-miettes, ni de
+   * ce que font les autres fichiers, dont aucun objet n'est suivi. Sont suivis :
+   * - chaque bloc de la source, donnée en flux, comme `download` d'imapflow la donne depuis #404 ;
+   * - chaque morceau du contenu décodé d'une grosse pièce, tel que mailparser le rend (`data`), pour
+   *   les seules pièces de l'analyseur à qui cette source est donnée (`pipeline` passe par `pipe`) ;
+   * - chaque rassemblement (`Buffer.concat`) fait de ces blocs ou de ces morceaux : une pièce
+   *   rassemblée, la source rassemblée. Seuls comptent ceux d'au moins une demi-pièce : mailparser
+   *   rassemble la source par blocs de 64 Kio, et tient le dernier jusqu'à la suite.
+   *
+   * LE MOMENT DE LA MESURE. La source est donnée en entier SAUF la limite qui ferme le message :
+   * l'analyse ne peut pas finir, elle attend la suite. Les grosses pièces sont alors toutes finies
+   * (lâchées par `release`), et `fin.bin`, la dernière, est en cours. mailparser garde chaque pièce
+   * passée jusqu'à la fin de l'analyse, et avec elle ce que le code y a attaché : c'est là qu'un code
+   * qui garde tout le corps le tiendrait encore (le mutant de la PR 401). Puis la source finit, et
+   * l'analyse avec elle.
+   *
+   * Les bornes des tests laissent une demi-pièce de marge : un morceau mort peut rester là si un
+   * reste de la pile le désigne encore, le ramasse-miettes de JavaScriptCore lisant la pile sans
+   * savoir ce qui y est une référence. Un code qui garde le corps en tient, lui, des pièces entières.
+   *
+   * Rend `vu`, ce qui est passé par les objets suivis avant la mesure, en octets ; `tenu`, ce qui en
+   * est encore tenu à la mesure, et la taille de chaque rassemblement encore tenu ; `lu`, ce que la
+   * lecture rend une fois la source finie (rien pour un témoin). Une analyse qui ne finit pas ses
+   * grosses pièces tant que la source n'est pas finie, parce qu'elle l'attend ou la rassemble,
+   * échoue.
    */
-  function mediane(valeurs: number[]): number {
-    if (valeurs.length === 0 || !valeurs.every(Number.isFinite))
-      return Number.NaN;
-    const triees = [...valeurs].sort((a, b) => a - b);
-    const milieu = Math.floor(triees.length / 2);
-    return triees.length % 2 === 1
-      ? (triees[milieu] as number)
-      : ((triees[milieu - 1] as number) + (triees[milieu] as number)) / 2;
-  }
+  async function tenuPendantLAnalyse(
+    brut: Buffer,
+    { grosses, taille }: { grosses: number; taille: number },
+    lecture: number | undefined | typeof TEMOIN | typeof TEMOIN_QUI_GARDE,
+  ) {
+    // La limite qui ferme le message, et rien après elle.
+    const finDuMessage = brut.lastIndexOf("\r\n--");
+    if (!/^\r\n--\S+--(\r\n)?$/.test(brut.subarray(finDuMessage).toString()))
+      throw new Error("le message ne finit pas par la limite qui le ferme");
+    const suivre = (objet: Buffer): Suivi => ({
+      objet: new WeakRef(objet),
+      octets: objet.length,
+    });
+    const blocs: Suivi[] = [];
+    const morceaux: Suivi[] = [];
+    const rassemblements: Suivi[] = [];
+    /** Les blocs et les morceaux suivis : un rassemblement qui en contient un est suivi. */
+    const suivis = new WeakSet<object>();
+    /** L'analyseur à qui la source est donnée : seules ses pièces sont suivies. */
+    const analyseurs = new WeakSet<object>();
+    let ouvertes = 0;
+    let finies = 0;
 
-  /** La médiane, sur les reprises, de la mesure `a` moins la mesure `de` du même tour (#596). */
-  function ecartMedian(tours: number[][], de: number, a: number): number {
-    return mediane(
-      tours.map(
-        (mesures) => (mesures[a] ?? Number.NaN) - (mesures[de] ?? Number.NaN),
-      ),
-    );
-  }
-
-  /**
-   * Ce que l'analyse de `source` retient en mémoire hors du tas (`external`) à la fin de sa
-   * DERNIÈRE pièce, le ramasse-miettes forcé, au-delà de ce qu'il y avait avant : `release` est
-   * enveloppé, et la mesure prise juste avant que l'analyse ne reprenne. Une mesure par élément de
-   * `suite`, la pièce gardée cette fois-là (aucune pour `undefined`), et la suite reprise
-   * {@link REPRISES} fois, après une analyse de mise en route qui ne compte pas : un tableau de
-   * mesures par tour (#596).
-   *
-   * `external`, pas `arrayBuffers` (#350) : sous Bun 1.4.3, `arrayBuffers` ne compte que les
-   * `ArrayBuffer` créés comme tels, ni `Buffer.alloc` ni `Buffer.concat`. Il voyait les morceaux
-   * que le décodeur rend, pas la pièce rassemblée : une pièce gardée entière n'y pesait rien.
-   *
-   * Le ramasse-miettes n'est forcé qu'à la fin de la `pieces`-ième pièce, la dernière (#596) : à la
-   * fin de chacune, il coûtait le plus gros du temps, et la mesure de la dernière est la même.
-   * Une analyse qui ne rend pas exactement `pieces` pièces rend NaN.
-   *
-   * {@link TEMOIN} à la place d'un numéro : la même mesure sur {@link analyseTemoin}, hors du code
-   * vérifié (#389).
-   */
-  async function retenuALaFin(
-    source: Buffer,
-    pieces: number,
-    suite: (number | undefined | typeof TEMOIN)[],
-  ): Promise<number[][]> {
-    const lire = MailParser.prototype.read;
-    let rendues = 0;
-    let aLaFin = Number.NaN;
-    const espion = spyOn(MailParser.prototype, "read").mockImplementation(
-      function (this: MailParser, ...args: unknown[]) {
-        const donnee = (lire as (...a: unknown[]) => unknown).apply(
-          this,
-          args,
-        ) as { type?: string; release?: (() => void) | null } | null;
-        if (donnee?.type === "attachment" && donnee.release) {
-          const liberer = donnee.release;
+    const source = new PassThrough();
+    const pipe = source.pipe.bind(source);
+    source.pipe = <T extends NodeJS.WritableStream>(
+      destination: T,
+      options?: { end?: boolean },
+    ): T => {
+      analyseurs.add(destination);
+      return pipe(destination, options);
+    };
+    // Remplacés à la main, pas par `spyOn` : un espion garde les arguments et les valeurs rendues de
+    // chaque appel (`mock.calls`, `mock.results`), donc chaque morceau rassemblé.
+    const prototype = MailParser.prototype as {
+      read: (...a: unknown[]) => unknown;
+    };
+    const lireReel = prototype.read;
+    const lirePropre = Object.hasOwn(prototype, "read");
+    prototype.read = function (this: object, ...args: unknown[]) {
+      const donnee = lireReel.apply(this, args) as {
+        type?: string;
+        content?: NodeJS.ReadableStream;
+        release?: (() => void) | null;
+      } | null;
+      if (analyseurs.has(this) && donnee?.type === "attachment") {
+        const rang = ouvertes;
+        ouvertes += 1;
+        if (rang < grosses)
+          donnee.content?.on("data", (morceau: Buffer) => {
+            suivis.add(morceau);
+            morceaux.push(suivre(morceau));
+          });
+        const liberer = donnee.release;
+        if (liberer)
           donnee.release = () => {
-            rendues += 1;
-            if (rendues === pieces) {
-              Bun.gc(true);
-              aLaFin = process.memoryUsage().external;
-            }
+            finies += 1;
             liberer();
           };
-        }
-        return donnee;
-      } as never,
-    );
-    const mesurer = async (numero: number | undefined | typeof TEMOIN) => {
-      // Remis à chaque mesure (#389) : une analyse qui n'atteindrait pas sa dernière pièce ne
-      // reprend pas la valeur de la précédente, elle rend NaN, et toute borne échoue.
-      aLaFin = Number.NaN;
-      rendues = 0;
-      Bun.gc(true);
-      const avant = process.memoryUsage().external;
-      if (numero === TEMOIN) await analyseTemoin(source);
-      else await lireSource(source, numero);
-      return rendues === pieces ? aLaFin - avant : Number.NaN;
-    };
-    try {
-      await mesurer(suite[0]);
-      const tours: number[][] = [];
-      for (let tour = 0; tour < REPRISES; tour += 1) {
-        const mesures: number[] = [];
-        for (const numero of suite) mesures.push(await mesurer(numero));
-        tours.push(mesures);
       }
-      return tours;
+      return donnee;
+    };
+    const concatReel = Buffer.concat;
+    Buffer.concat = ((...args: Parameters<typeof Buffer.concat>) => {
+      const rassemble = Reflect.apply(concatReel, Buffer, args) as Buffer;
+      if (Array.from(args[0]).some((morceau) => suivis.has(morceau)))
+        rassemblements.push(suivre(rassemble));
+      return rassemble;
+    }) as typeof Buffer.concat;
+
+    let analyse:
+      | Promise<Awaited<ReturnType<typeof lireSource>> | undefined>
+      | undefined;
+    try {
+      analyse =
+        lecture === TEMOIN || lecture === TEMOIN_QUI_GARDE
+          ? analyseTemoin(source, lecture === TEMOIN_QUI_GARDE).then(
+              () => undefined,
+            )
+          : lireSource(source, lecture);
+      // Une analyse qui finit ou échoue avant la fin de sa source le dit tout de suite.
+      let reglee = false;
+      let erreur: unknown;
+      analyse.then(
+        () => {
+          reglee = true;
+        },
+        (raison: unknown) => {
+          reglee = true;
+          erreur = raison;
+        },
+      );
+      for (let debut = 0; debut < finDuMessage; debut += BLOC_DE_SOURCE) {
+        // Une copie : un objet à lui, que seule l'analyse peut tenir.
+        const bloc = Buffer.from(
+          brut.subarray(debut, Math.min(finDuMessage, debut + BLOC_DE_SOURCE)),
+        );
+        suivis.add(bloc);
+        blocs.push(suivre(bloc));
+        source.write(bloc);
+      }
+      // Les grosses pièces finies, et toute la source donnée passée à l'analyseur.
+      const limite = Date.now() + 20_000;
+      while (
+        finies < grosses ||
+        source.writableLength > 0 ||
+        source.readableLength > 0
+      ) {
+        if (reglee)
+          throw (
+            erreur ?? new Error("l'analyse a fini avant la fin de sa source")
+          );
+        if (Date.now() > limite)
+          throw new Error(
+            `${finies} pièce(s) finie(s) sur ${grosses}, toute la source donnée sauf sa fin : l'analyse attend la fin de la source pour avancer`,
+          );
+        await Bun.sleep(5);
+      }
+      // Un retour à la boucle d'événements avant la mesure : une référence faible tient sa cible
+      // jusqu'à la fin du travail qui l'a créée.
+      await Bun.sleep(10);
+      Bun.gc(true);
+      const tenus = (liste: Suivi[]) =>
+        liste.filter(({ objet }) => objet.deref() !== undefined);
+      const octets = (liste: Suivi[]) =>
+        liste.reduce((total, suivi) => total + suivi.octets, 0);
+      const mesure = {
+        vu: { source: octets(blocs), pieces: octets(morceaux) },
+        tenu: {
+          source: octets(tenus(blocs)),
+          pieces: octets(tenus(morceaux)),
+          rassemblees: tenus(rassemblements)
+            .map((suivi) => suivi.octets)
+            .filter((longueur) => longueur >= taille / 2),
+        },
+      };
+      source.end(brut.subarray(finDuMessage));
+      return { ...mesure, lu: await analyse };
     } finally {
-      espion.mockRestore();
+      if (lirePropre) prototype.read = lireReel;
+      else Reflect.deleteProperty(prototype, "read");
+      Buffer.concat = concatReel;
+      // Un test en échec ne laisse pas d'analyse en attente de sa source.
+      if (!source.writableEnded) source.destroy();
     }
   }
 
-  test("la liste ne retient pas le contenu d'une pièce pendant l'analyse : ce qui reste en mémoire à la fin de la pièce (revue de la PR 342)", async () => {
-    // Le test d'avant voit qu'aucune pièce n'est rassemblée. Celui-ci voit qu'aucun morceau n'est
-    // gardé en route : à la fin de la pièce, le ramasse-miettes forcé, la mémoire hors du tas
-    // (`external`) ne doit pas porter la pièce quand seule la liste est demandée.
-    const taille = 4_000_000;
-    const source = await messageAPiecesDe(taille);
-    // À chaque tour, la liste, puis la pièce gardée entière.
-    const tours = await retenuALaFin(source, 1, [undefined, 1]);
-    expect(ecartMedian(tours, 0, 1)).toBeGreaterThan(taille / 2);
-  }, 60_000);
+  describe("ce que tient la lecture au milieu de son analyse, suivi objet par objet (#596)", () => {
+    test("la liste ne retient pas le contenu d'une pièce pendant l'analyse : ce qui reste en mémoire à la fin de la pièce (revue de la PR 342)", async () => {
+      // Le test d'avant voit qu'aucune pièce n'est rassemblée. Celui-ci voit qu'aucun morceau n'est
+      // gardé en route : la pièce finie, l'analyse encore en cours, plus rien d'elle n'est tenu quand
+      // seule la liste est demandée. La pièce demandée, elle, est tenue : la mesure voit ce que tient
+      // le code vérifié.
+      const taille = 4_000_000;
+      const source = await messageAPiecesDe(taille);
+      const liste = await tenuPendantLAnalyse(
+        source,
+        { grosses: 1, taille },
+        undefined,
+      );
+      expect(liste.vu.pieces).toBe(taille);
+      expect(liste.tenu.pieces).toBeLessThan(taille / 2);
+      expect(liste.tenu.rassemblees).toEqual([]);
+      expect(liste.tenu.source).toBeLessThan(taille / 2);
+      expect(liste.lu?.pieces.map((piece) => piece.octets)).toEqual([
+        taille,
+        TAILLE_DE_LA_FIN,
+      ]);
 
-  test("read_attachment ne retient que la pièce demandée pendant l'analyse : ni les autres, ni ses morceaux une fois rassemblés (#350)", async () => {
-    // Trois pièces de 4 Mo, la première demandée. À la fin de la dernière, il ne doit rester
-    // qu'elle : une pièce, pas trois (toutes gardées, comme avant #350), ni deux (les morceaux des
-    // autres pièces retenus sans être rassemblés, ou ceux de la pièce gardée retenus après son
-    // rassemblement).
-    const taille = 4_000_000;
-    const source = await messageAPiecesDe(taille, 3);
-    const tours = await retenuALaFin(source, 3, [undefined, 1]);
-    const gardee = ecartMedian(tours, 0, 1);
-    expect(gardee).toBeGreaterThan(taille / 2);
-    expect(gardee).toBeLessThan(taille * 1.5);
-  }, 60_000);
+      const gardee = await tenuPendantLAnalyse(
+        source,
+        { grosses: 1, taille },
+        1,
+      );
+      expect(gardee.tenu.rassemblees).toEqual([taille]);
+      expect(gardee.lu?.gardee?.octets).toBe(taille);
+    }, 60_000);
 
-  test("ni les autres pièces, en valeur absolue : la liste ne tient rien de plus que l'analyse témoin, read_attachment la pièce lue et une marge (#389)", async () => {
-    // Le test d'avant compare la pièce gardée à la liste : un code qui garderait toutes les pièces
-    // dans les deux cas le passerait. Ici, chacune est comparée à l'analyse témoin mesurée juste
-    // avant elle, qui ne garde rien.
-    //
-    // Dix pièces de 1 Mo plutôt que trois de 4 : d'une mesure à l'autre, ce que mailparser retient
-    // de lui-même saute d'une pièce encodée environ (1,4 Mo ici, 5,4 Mo pour une pièce de 4 Mo),
-    // et la marge doit tenir ce saut. Mesuré sous Bun 1.4.3 et macOS, le fichier lancé seul, en
-    // médiane de cinq tours (#596) : la liste tient 1,4 Mo de MOINS que son témoin (au premier
-    // tour, autant ; aux suivants, le témoin est dans le haut du saut), la pièce gardée 0,4 Mo de
-    // moins ; toutes les pièces gardées dans les deux cas (le mutant de la PR 401), 8,7 et 9,6 Mo
-    // de plus. Avant #596, sur une seule mesure, sous macOS et sous Linux : 0 et -0,4 Mo, 10 et
-    // 9,6 Mo.
-    const taille = 1_000_000;
-    const source = await messageAPiecesDe(taille, 10);
-    // À chaque tour : un témoin, la liste, un autre témoin, la pièce gardée.
-    const tours = await retenuALaFin(source, 10, [
-      TEMOIN,
-      undefined,
-      TEMOIN,
-      1,
-    ]);
-    // La liste : aucune pièce, à trois pièces de marge près sur dix.
-    expect(ecartMedian(tours, 0, 1)).toBeLessThan(taille * 3);
-    // read_attachment : la pièce lue, plus la même marge.
-    expect(ecartMedian(tours, 2, 3)).toBeLessThan(taille * 4);
-    // Le test mesure la mémoire, pas le temps : il a son propre délai, comme les deux d'avant. Avant
-    // #596, cinq analyses d'un message de 10 Mo, le ramasse-miettes forcé à la fin de chaque pièce,
-    // prenaient déjà 5 s sur un runner de la CI (passage 47708780508 de `main`).
-  }, 60_000);
+    test("read_attachment ne retient que la pièce demandée pendant l'analyse : ni les autres, ni ses morceaux une fois rassemblés (#350)", async () => {
+      // Trois pièces de 4 Mo, la première demandée. Les trois finies, il ne doit rester qu'elle,
+      // rassemblée : une pièce, pas trois (toutes rassemblées, comme avant #350) ni aucune ; et aucun
+      // morceau, ni des autres pièces (retenus sans être rassemblés), ni de la pièce gardée (retenus
+      // après son rassemblement).
+      const taille = 4_000_000;
+      const source = await messageAPiecesDe(taille, 3);
+      const lu = await tenuPendantLAnalyse(source, { grosses: 3, taille }, 1);
+      expect(lu.vu.pieces).toBe(3 * taille);
+      expect(lu.tenu.rassemblees).toEqual([taille]);
+      expect(lu.tenu.pieces).toBeLessThan(taille / 2);
+      expect(lu.tenu.source).toBeLessThan(taille / 2);
+      expect(lu.lu?.gardee?.nom).toBe("archive-1.bin");
+      expect(lu.lu?.gardee?.octets).toBe(taille);
+    }, 60_000);
+
+    test("ni les autres pièces, en valeur absolue : la liste ne tient rien de plus que l'analyse témoin, read_attachment la pièce lue et une marge (#389)", async () => {
+      // Le test d'avant voit une pièce gardée parmi trois. Ici, chaque lecture est comparée à ce qui
+      // passe, pas à une autre lecture : un code qui garderait toutes les pièces dans la liste comme
+      // dans la lecture d'une pièce (le mutant de la PR 401) tiendrait dix pièces sur dix.
+      const taille = 1_000_000;
+      const grosses = 10;
+      const source = await messageAPiecesDe(taille, grosses);
+
+      // Le piège est armé : ce que tient un code qui garde tout se voit en entier, chaque morceau,
+      // chaque pièce rassemblée, chaque bloc de la source.
+      const garde = await tenuPendantLAnalyse(
+        source,
+        { grosses, taille },
+        TEMOIN_QUI_GARDE,
+      );
+      expect(garde.vu.pieces).toBe(grosses * taille);
+      expect(garde.tenu.pieces).toBe(grosses * taille);
+      expect(garde.tenu.rassemblees).toEqual(Array(grosses).fill(taille));
+      expect(garde.tenu.source).toBe(garde.vu.source);
+
+      // mailparser, de lui-même, n'en tient rien (le témoin), la liste non plus, et la lecture d'une
+      // pièce ne tient qu'elle, rassemblée.
+      const rienDePlusQue = (
+        mesure: Awaited<ReturnType<typeof tenuPendantLAnalyse>>,
+        rassemblees: number[],
+      ) => {
+        expect(mesure.vu.pieces).toBe(grosses * taille);
+        expect(mesure.tenu.pieces).toBeLessThan(taille / 2);
+        expect(mesure.tenu.source).toBeLessThan(taille / 2);
+        expect(mesure.tenu.rassemblees).toEqual(rassemblees);
+      };
+      rienDePlusQue(
+        await tenuPendantLAnalyse(source, { grosses, taille }, TEMOIN),
+        [],
+      );
+      const liste = await tenuPendantLAnalyse(
+        source,
+        { grosses, taille },
+        undefined,
+      );
+      rienDePlusQue(liste, []);
+      expect(liste.lu?.pieces).toHaveLength(grosses + 1);
+      const gardee = await tenuPendantLAnalyse(source, { grosses, taille }, 1);
+      rienDePlusQue(gardee, [taille]);
+      expect(gardee.lu?.gardee?.octets).toBe(taille);
+    }, 60_000);
+  });
 });
 
 describe("la file elle-même, sans messagerie (#317)", () => {
