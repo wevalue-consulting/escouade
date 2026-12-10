@@ -281,6 +281,7 @@ const HOST_LABEL = /^[A-Za-z0-9_-]{1,63}$/;
  * Escouade (#1000) : vrai quand `host` s'écrit comme un nom d'hôte, un point final mis à part : des
  * étiquettes de 1 à 63 octets séparées par un point, faites de lettres ASCII, de chiffres, de tirets
  * ou de soulignés (ceux des services Docker Compose), 253 octets au plus en tout (RFC 1035, § 2.3.4).
+ * Les longueurs se comptent en caractères : seuls des caractères ASCII passent, un octet chacun.
  * Un octet nul, un caractère de contrôle, une espace, une étiquette vide ou trop longue n'en font pas
  * un : le filtre et le mandataire de sortie ne jugent, ne résolvent, ne joignent et n'écrivent au
  * journal aucun nom qui ne s'écrit pas ainsi. Une adresse IPv4 s'écrit aussi ainsi : `isIP` la lit
@@ -1703,6 +1704,12 @@ function forwardPlain(
   upstream: Egress | null,
   addresses?: readonly string[],
 ) {
+  /*
+   * Escouade (#1000) : un garde-fou. Une erreur émise par la réponse au client, que rien d'autre
+   * n'écoute, arrêterait le processus : `sortie` avec la sortie de tous les ordinateurs, ou le poste.
+   * Aucune voie connue n'en émet plus (plus bas, une réponse commencée est coupée, pas finie).
+   */
+  response.on("error", () => undefined);
   const headers = { ...request.headers };
   delete headers["proxy-authorization"];
   delete headers["proxy-connection"];
@@ -1737,9 +1744,17 @@ function forwardPlain(
       answer.pipe(response);
     },
   );
+  /*
+   * Escouade (#1000) : le site, ou le proxy amont, qui se trompe au milieu de sa réponse. Un trailer
+   * mal formé (`0\r\nx t: 1\r\n\r\n`, ou `x-t: \x01`) fait lever le client HTTP avant qu'il rende le
+   * corps déjà lu. La réponse était finie ici, puis `pipe` y écrivait ce corps après sa fin : l'erreur
+   * que la réponse émettait alors, que personne n'écoutait, arrêtait le processus, `sortie` ou le
+   * poste. Une réponse commencée est donc coupée, pas finie : rien ne s'y écrit plus, et le client ne
+   * prend pas une réponse tronquée pour une réponse entière.
+   */
   outbound.on("error", () => {
-    if (!response.headersSent) response.writeHead(502);
-    response.end();
+    if (!response.headersSent) response.writeHead(502).end();
+    else response.destroy();
   });
   request.pipe(outbound);
 }

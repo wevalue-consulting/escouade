@@ -1068,6 +1068,25 @@ function premiereLigne(
   });
 }
 
+/** Escouade (#1000) : tout ce qui revient d'une requête brute, jusqu'à ce que la connexion se ferme. */
+function reponseEntiere(port: number, requete: string): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = connect(port, "127.0.0.1", () => socket.write(requete));
+    let vu = "";
+    socket.setTimeout(5_000, () => socket.destroy());
+    socket.on("data", (chunk) => {
+      vu += chunk.toString("latin1");
+    });
+    socket.on("error", () => undefined);
+    socket.on("close", () => resolve(vu));
+  });
+}
+
+/** Un corps découpé dont le trailer est mal formé : un nom à l'espace, ou une valeur à l'octet 01. */
+const TRAILER_NOM = "2\r\nok\r\n0\r\nx t: 1\r\n\r\n";
+const TRAILER_VALEUR = "2\r\nok\r\n0\r\nx-t: \x01\r\n\r\n";
+const DECOUPE = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
+
 const SANTE =
   "GET /sante HTTP/1.1\r\nHost: sortie\r\nConnection: close\r\n\r\n";
 const LU_400 = "HTTP/1.1 400 Bad Request";
@@ -1130,7 +1149,8 @@ async function sortieEnProcessus(env: Record<string, string>) {
 /**
  * Un site sur la boucle locale, qui répond selon le chemin demandé : `/zero`, un statut `000` que
  * l'analyseur lit et que `writeHead` refuse ; `/coupe`, une réponse remise à zéro au milieu de son
- * corps ; tout autre chemin, la connexion fermée sans réponse.
+ * corps ; `/trailer-nom` et `/trailer-valeur`, un corps découpé au trailer mal formé ; tout autre
+ * chemin, la connexion fermée sans réponse.
  */
 async function siteDefaillant(): Promise<number> {
   const server = createServer((socket) => {
@@ -1139,6 +1159,12 @@ async function siteDefaillant(): Promise<number> {
       const ligne = chunk.toString("latin1").split("\r\n")[0] ?? "";
       if (ligne.includes(" /zero ")) {
         socket.end("HTTP/1.1 000 Zero\r\ncontent-length: 0\r\n\r\n");
+      } else if (ligne.includes(" /trailer-nom ")) {
+        socket.end(DECOUPE + TRAILER_NOM);
+      } else if (ligne.includes(" /trailer-valeur ")) {
+        socket.end(DECOUPE + TRAILER_VALEUR);
+      } else if (ligne.includes(" /trailer-valide ")) {
+        socket.end(`${DECOUPE}2\r\nok\r\n0\r\nx-t: 1\r\n\r\n`);
       } else if (ligne.includes(" /coupe ")) {
         socket.write("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc");
         setTimeout(() => socket.resetAndDestroy(), 50);
@@ -1155,7 +1181,7 @@ async function siteDefaillant(): Promise<number> {
 /**
  * Un proxy de l'administration défaillant (`EGRESS_PROXY_DEFAULT`), selon l'hôte visé : `remise.`, une
  * remise à zéro ; `illisible.`, une réponse qui n'est pas du HTTP ; `muet.`, la connexion fermée sans
- * réponse ; tout autre, un statut `000`.
+ * réponse ; `trailer.`, un corps découpé au trailer mal formé ; tout autre, un statut `000`.
  */
 async function amontDefaillant(): Promise<string> {
   const server = createServer((socket) => {
@@ -1163,6 +1189,7 @@ async function amontDefaillant(): Promise<string> {
     socket.once("data", (chunk) => {
       const ligne = chunk.toString("latin1").split("\r\n")[0] ?? "";
       if (ligne.includes("remise.")) socket.resetAndDestroy();
+      else if (ligne.includes("trailer.")) socket.end(DECOUPE + TRAILER_NOM);
       else if (ligne.includes("illisible.")) socket.end("BONJOUR\r\n\r\n");
       else if (ligne.includes("muet.")) socket.end();
       else socket.end("HTTP/1.1 000 Zero\r\ncontent-length: 0\r\n\r\n");
@@ -1457,6 +1484,69 @@ describe("aucune requête ne fait tomber sortie (#1000)", () => {
       expect(sortie.resolus()).toEqual([]);
     } finally {
       await sortie.arreter();
+    }
+  }, 30_000);
+
+  test("un corps découpé au trailer mal formé, d'un site ou du proxy de l'administration : la réponse est coupée, pas finie, et sortie répond encore", async () => {
+    const site = await siteDefaillant();
+    const amont = await amontDefaillant();
+    const direct = await sortieEnProcessus({
+      SORTIE_HOTES: `127.0.0.1:${site}`,
+    });
+    const derriere = await sortieEnProcessus({
+      SORTIE_HOTES: "admis.exemple.fr",
+      EGRESS_PROXY_DEFAULT: amont,
+    });
+    const enClair = (url: string) =>
+      `GET ${url} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`;
+    // `finie` : la réponse rendue au client se termine par le dernier morceau, `0\r\n\r\n`. Un client
+    // la prend alors pour entière.
+    const cas: [
+      nom: string,
+      sortie: typeof direct,
+      requete: string,
+      finie: boolean,
+    ][] = [
+      [
+        "site, un nom de trailer à l'espace",
+        direct,
+        enClair(`http://127.0.0.1:${site}/trailer-nom`),
+        false,
+      ],
+      [
+        "site, une valeur de trailer à l'octet 01",
+        direct,
+        enClair(`http://127.0.0.1:${site}/trailer-valeur`),
+        false,
+      ],
+      [
+        "proxy de l'administration, un nom de trailer à l'espace",
+        derriere,
+        enClair("http://trailer.admis.exemple.fr/"),
+        false,
+      ],
+      // Le témoin : un trailer bien formé, la réponse passe entière.
+      [
+        "site, un trailer bien formé",
+        direct,
+        enClair(`http://127.0.0.1:${site}/trailer-valide`),
+        true,
+      ],
+    ];
+    try {
+      for (const [nom, sortie, requete, finie] of cas) {
+        const reponse = await reponseEntiere(sortie.port, requete);
+        const sante = await premiereLigne(sortie.port, SANTE);
+        expect({
+          nom,
+          finie: reponse.endsWith("\r\n0\r\n\r\n"),
+          sante,
+          sorti: sortie.sorti(),
+        }).toEqual({ nom, finie, sante: "HTTP/1.1 200 OK", sorti: null });
+      }
+    } finally {
+      await direct.arreter();
+      await derriere.arreter();
     }
   }, 30_000);
 

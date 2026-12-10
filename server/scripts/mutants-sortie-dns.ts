@@ -131,7 +131,11 @@ const MUTANTS: Mutant[] = [
  *   HTTP en adresse absolue ;
  * - le tunnel par un proxy amont qui ferme sans répondre ;
  * - le mutant A de la revue de la PR 991 : un nom en majuscules ou au point final, qui échappait au
- *   jugement d'avant la résolution sans qu'aucun test le voie.
+ *   jugement d'avant la résolution sans qu'aucun test le voie ;
+ * - la revue de la PR 1013 : une réponse que le site rompt au milieu (un trailer mal formé) est
+ *   coupée, pas finie. Finie, elle recevait ensuite une écriture après sa fin, et l'erreur arrêtait le
+ *   processus. L'écouteur d'erreur de la réponse (`forwardPlain`) n'a pas de mutant : c'est un
+ *   garde-fou, et sans lui, la réponse coupée, rien de connu ne tombe.
  *
  * Les suites lancent `sortie` dans un processus à lui (`agent-computer/tests/fixtures/sortie-sans-dns.ts`) :
  * un mutant qui le fait tomber y est vu, sans DNS.
@@ -244,6 +248,13 @@ const MUTANTS_1000: Mutant[] = [
     file: EGRESS,
     from: "  if (isIP(host) !== 0) return null;\n  const decision = egressDecision(policy, hostInput, port, [], audience);",
     to: "  if (isIP(host) !== 0 || host !== hostInput) return null;\n  const decision = egressDecision(policy, hostInput, port, [], audience);",
+  },
+  // La revue de la PR 1013 : un site qui rompt sa réponse au milieu.
+  {
+    name: "filtre : une réponse que le site rompt au milieu (trailer mal formé) est finie au lieu d'être coupée, et le client la prend pour entière",
+    file: EGRESS,
+    from: "    if (!response.headersSent) response.writeHead(502).end();\n    else response.destroy();",
+    to: "    if (!response.headersSent) response.writeHead(502).end();\n    else response.end();",
   },
 ];
 

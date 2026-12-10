@@ -64,12 +64,13 @@ test.skipIf(!requis && reglage !== "on")(
     // privée : `SORTIE_HOTES` l'écrit, avec son port comme la configuration le conseille, sans quoi la
     // garde des adresses de `sortie` la refuserait. « interne », l'autre nom d'« ailleurs », est nommé
     // sans son adresse : refusé par cette garde. « nomme.banc.test » est nommé, et seul le faux DNS du
-    // banc (#982), à son adresse fixe, en reçoit la question.
+    // banc (#982), à son adresse fixe, en reçoit la question. Le port 8081 de « dehors » répond un corps
+    // découpé au trailer mal formé (#1000).
     const base = `10.${200 + Math.floor(Math.random() * 50)}.${Math.floor(Math.random() * 256)}`;
     const dehorsIpFixe = `${base}.10`;
     const env = {
       COMPUTER_NAMESPACE: projet,
-      SORTIE_HOTES: `dehors ${dehorsIpFixe}:8080 interne nomme.banc.test`,
+      SORTIE_HOTES: `dehors ${dehorsIpFixe}:8080 ${dehorsIpFixe}:8081 interne nomme.banc.test`,
       BANC_DEPOT: DEPOT,
       BANC_HOTE_PORT: String(hotePort),
       BANC_SOUS_RESEAU: `${base}.0/24`,
@@ -257,6 +258,10 @@ test.skipIf(!requis && reglage !== "on")(
       // reçoit un 400 au lieu d'arrêter `sortie` (plus bas, il n'a démarré qu'une fois).
       expect(poste.sortie_octet_nul_resoudre).toStartWith("400:");
       expect(poste.sortie_url_invalide).toBe("HTTP/1.1 400 Bad Request");
+      // Un site admis dont le corps découpé finit sur un trailer mal formé : la réponse est coupée, pas
+      // finie, au lieu d'arrêter `sortie` ; le témoin, au trailer bien formé, passe entier.
+      expect(poste.sortie_trailer_rompu).toStartWith("coupée:");
+      expect(poste.sortie_trailer_valide).toBe("finie:HTTP/1.1 200 OK");
       expect(poste.sortie_temoin_dns).toStartWith("refus:HTTP/1.1 403");
       expect(poste.sortie_temoin_dns).toContain(
         "nomme.banc.test could not be resolved.",
@@ -279,7 +284,7 @@ test.skipIf(!requis && reglage !== "on")(
       // Ce que l'exploitant voit : ce que le mandataire admet, et chaque refus.
       const journal = compose(["logs", "--no-color", "sortie"]).stdout;
       expect(journal).toContain(
-        `Admis : dehors, ${dehorsIpFixe}:8080, interne, nomme.banc.test.`,
+        `Admis : dehors, ${dehorsIpFixe}:8080, ${dehorsIpFixe}:8081, interne, nomme.banc.test.`,
       );
       expect(journal).toContain(
         "sortie : connexion refusée vers fuite-tunnel.attaquant.test:443.",
