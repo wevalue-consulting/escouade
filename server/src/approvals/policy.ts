@@ -2,6 +2,7 @@ import type { Message } from "@ag-ui/client";
 import { z } from "zod";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import { DEFAULT_ACTION_KIND_POLICY } from "@openbot/shared/standing-rule";
+import { ENTER_NAMES, readKey, SPACE_NAMES } from "@openbot/shared/touches";
 import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
 import { outsideContentAsks } from "./outside-content";
@@ -1013,12 +1014,15 @@ function pressesSend(candidate: ApprovalCandidate): boolean {
  * message ({@link writesAMessage}) ; rien pour toute autre touche, Maj+Entrée comprise, qui y passe
  * à la ligne. Un `computer_type` avec `submit` appuie sur Entrée seule une fois le texte tapé.
  *
- * La touche est coupée comme Playwright la coupe ({@link keyParts}), chaque partie sans ses espaces
+ * La touche est coupée comme Playwright la coupe (`keyParts`, `shared/touches.ts`), chaque partie sans ses espaces
  * et en minuscules, sauf `\n` et `\r`, qui ne sont que des blancs : `trim()` les vidait, et
  * « Control+\n » ne se coupait pas, `.` ne lisant pas un saut de ligne. Playwright les lit comme
  * Entrée (des alias de la touche `Enter`), et Chrome aussi, vérifié dans une zone de texte : `\n` y
  * passe à la ligne ou envoie comme Entrée, `Control+\n` et `Meta+\n` font partir le raccourci
  * Ctrl+Entrée ou Cmd+Entrée de la page.
+ *
+ * Escouade (#978) : Ctrl et Cmd sous tous leurs noms, `ControlLeft+Enter` comme `Control+Enter`. Une
+ * combinaison illisible est le raccourci, au plus strict ({@link unreadableKey}).
  */
 function enterPress(
   candidate: ApprovalCandidate,
@@ -1037,40 +1041,14 @@ function enterPress(
       : args.submit === true
         ? "Enter"
         : "";
-  const parts = keyParts(key).map((part) => part.trim().toLowerCase() || part);
-  const main = parts.at(-1) ?? "";
-  if (!ENTER_KEYS.has(main) && main !== "return") return undefined;
-  if (
-    parts
-      .slice(0, -1)
-      .some((part) =>
-        ["control", "ctrl", "meta", "cmd", "command", "controlormeta"].includes(
-          part,
-        ),
-      )
-  )
-    return "shortcut";
+  const press = readKey(key);
+  // Escouade (#978) : au doute, la carte. Une combinaison illisible se lit comme le raccourci
+  // d'envoi, la plus large des lectures d'une touche : un envoi, de n'importe quel champ.
+  if (press.unreadable) return "shortcut";
+  if (!ENTER_KEYS.has(press.main) && press.main !== "return") return undefined;
+  if (press.held.has("control") || press.held.has("meta")) return "shortcut";
   // Shift+Enter starts a new line in a box for writing a message.
-  return parts.length > 1 ? undefined : "alone";
-}
-
-/**
- * Escouade (#828) : une touche telle que Playwright la coupe (`Keyboard.press`) : les touches
- * tenues, puis la touche principale. Il coupe sur « + », sauf un « + » que rien ne précède depuis la
- * dernière coupe : « Shift++ » est le signe plus tenu avec Maj. `mainKey` (computer/gateway.ts) lit
- * la touche principale de la même façon.
- */
-function keyParts(key: string): string[] {
-  const parts: string[] = [];
-  let building = "";
-  for (const char of key) {
-    if (char === "+" && building) {
-      parts.push(building);
-      building = "";
-    } else building += char;
-  }
-  parts.push(building);
-  return parts;
+  return press.held.size > 0 ? undefined : "alone";
 }
 
 /**
@@ -1245,8 +1223,11 @@ const PRESSED_LIKE_A_CLICK = new Set([
  * l'ordinateur.
  *
  * Escouade (#835, revue de la PR 833) : sauf un bouton fait d'un lien ({@link LINK_ROLES}).
+ *
+ * Escouade (#978) : les noms d'Entrée de `shared/touches.ts` (`ENTER_NAMES`), les mêmes que lisent
+ * l'intention d'une touche (computer/gateway.ts) et la liste déroulante ouverte de l'ordinateur.
  */
-const ENTER_KEYS = new Set(["enter", "numpadenter", "\n", "\r"]);
+const ENTER_KEYS = lowerCased(ENTER_NAMES);
 
 /**
  * Escouade (#835, relevé par la revue de la PR 833) : les rôles qu'un lien peut porter dans
@@ -1265,8 +1246,15 @@ const LINK_ROLES = new Set(["link", "button"]);
  * Escouade (#815, revue de la PR 824) : Espace, en minuscules (« Space », ou le caractère lui-même).
  * Chromium active un bouton sur Espace quelle que soit la touche tenue, Ctrl, Cmd ou Alt compris :
  * elle se juge comme un clic avec ou sans elle. Aucun raccourci d'envoi ne se lit sur Espace.
+ *
+ * Escouade (#978) : les noms d'Espace de `shared/touches.ts` (`SPACE_NAMES`).
  */
-const SPACE_KEYS = new Set(["space", " "]);
+const SPACE_KEYS = lowerCased(SPACE_NAMES);
+
+/** Escouade (#978) : des noms de touche en minuscules, comme `readKey` les rend. */
+function lowerCased(names: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set([...names].map((name) => name.toLowerCase()));
+}
 
 /**
  * Escouade (#815) : une action jugée comme un clic sur son élément. Un clic, ou une touche Entrée
@@ -1284,6 +1272,11 @@ const SPACE_KEYS = new Set(["space", " "]);
  * raccourci d'envoi de la page, et restent un envoi ({@link followsLink}).
  *
  * Escouade (#835) : sur un bouton aussi, qui peut être un lien ({@link LINK_ROLES}).
+ *
+ * Escouade (#978, relevé par la revue de la PR 968) : chaque touche tenue sous tous ses noms
+ * (`readKey`, `shared/touches.ts`) : `ShiftLeft+Enter` est Maj+Entrée, `AltRight+Enter` Alt+Entrée,
+ * `ControlLeft+Enter` Ctrl+Entrée. Une combinaison illisible n'est pas un clic seul : elle se juge
+ * comme Ctrl+Entrée et un clic ensemble ({@link followsLink}, {@link unreadableKey}).
  */
 export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
   if (candidate.toolRef === "computer_click") return true;
@@ -1295,16 +1288,14 @@ export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
   if (typeof key !== "string" || typeof role !== "string") return false;
   if (!PRESSED_LIKE_A_CLICK.has(role)) return false;
   // La touche principale et celles tenues : « Shift+Enter » est Entrée tenue avec Maj, « Shift++ » le
-  // signe plus, « Shift+\n » Entrée tenue avec Maj (#828), coupées comme Playwright les coupe.
-  const parts = keyParts(key);
-  const main = (parts.at(-1) ?? "").toLowerCase();
-  const heldForAClick = parts
-    .slice(0, -1)
-    .every(
-      (held) =>
-        held.toLowerCase() === "shift" ||
-        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),
-    );
+  // signe plus, « Shift+\n » Entrée tenue avec Maj (#828), coupées comme Playwright les coupe, et
+  // chaque touche tenue ramenée à sa touche simple (#978).
+  const press = readKey(key);
+  if (press.unreadable) return false;
+  const main = press.main;
+  const heldForAClick = [...press.held].every(
+    (held) => held === "shift" || (LINK_ROLES.has(role) && held === "alt"),
+  );
   return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && heldForAClick);
 }
 
@@ -1318,21 +1309,26 @@ export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
  *
  * Escouade (#835) : mais un bouton peut être un lien, que l'instantané ne distingue pas
  * ({@link LINK_ROLES}) : sur un bouton aussi, la catégorie de son clic devient la seconde.
+ *
+ * Escouade (#978) : au doute, la carte. Une combinaison illisible ({@link unreadableKey}) sur tout
+ * élément qu'une touche presse comme un clic ({@link PRESSED_LIKE_A_CLICK}) se juge comme Ctrl+Entrée
+ * sur un lien : un envoi, et la catégorie d'un clic sur l'élément en seconde. Playwright presse sa
+ * partie inconnue comme une touche ordinaire : `Enter+a` ou `AltGraph+Enter` cliquent une entrée de
+ * menu « Supprimer », que Ctrl+Entrée ne clique pas.
  */
 function followsLink(candidate: ApprovalCandidate): boolean {
   const role = (
     candidate.target as { element?: { role?: unknown } } | undefined
   )?.element?.role;
-  if (
-    candidate.toolRef !== "computer_key" ||
-    typeof role !== "string" ||
-    !LINK_ROLES.has(role)
-  )
+  if (candidate.toolRef !== "computer_key" || typeof role !== "string")
     return false;
   const key = (candidate.args as { key?: unknown } | null | undefined)?.key;
+  if (typeof key !== "string") return false;
+  const press = readKey(key);
+  if (press.unreadable) return PRESSED_LIKE_A_CLICK.has(role);
   return (
-    typeof key === "string" &&
-    ENTER_KEYS.has((keyParts(key).at(-1) ?? "").toLowerCase()) &&
+    LINK_ROLES.has(role) &&
+    ENTER_KEYS.has(press.main) &&
     !pressedLikeAClick(candidate)
   );
 }
@@ -1362,6 +1358,9 @@ function followedLinkKind(
  * Les autres touches qui activent (Entrée dans un autre champ, Alt+Entrée ou Ctrl+Entrée sur une
  * case ou une entrée de menu) se jugent sans l'élément, comme avant. Depuis #835, Alt+Entrée,
  * Ctrl+Entrée et Cmd+Entrée sur un bouton se jugent sur lui, comme sur un lien.
+ *
+ * Escouade (#978) : une combinaison illisible ({@link unreadableKey}) sur un élément qu'une touche
+ * presse comme un clic, ou dans une zone de message, se juge aussi sur lui.
  */
 export function pressesElement(candidate: ApprovalCandidate): boolean {
   return (
@@ -1371,6 +1370,54 @@ export function pressesElement(candidate: ApprovalCandidate): boolean {
       pressesSend(candidate) &&
       writesAMessage(candidate))
   );
+}
+
+/**
+ * Escouade (#978, relevé par la revue de la PR 968) : une touche de l'ordinateur dont la porte ne
+ * sait pas lire la combinaison. Une touche tenue n'y est pas une touche de modification : un nom que
+ * Playwright ne connaît pas, ou une touche qu'il presse sans la tenir (`AltGraph`, `Tab`, une
+ * lettre, Entrée elle-même ; `readKey`, `shared/touches.ts`). `Tab+Enter` presse l'élément suivant,
+ * que l'instantané ne dit pas, `Enter+a` l'élément au focus, puis tape « a ».
+ *
+ * Au doute, la carte, jugée au plus strict :
+ * - la plus large des lectures d'une touche, le raccourci d'envoi : un envoi, de n'importe quel
+ *   champ ({@link enterPress}) ;
+ * - sur un élément qu'une touche presse comme un clic, la catégorie de ce clic en seconde
+ *   ({@link followsLink}), sur l'élément de la ref ou celui qui a le focus (`govern`,
+ *   computer/gateway.ts, qui juge une telle touche au focus quelle que soit sa dernière partie) ;
+ * - et une carte à chaque fois, fermée, que rien n'autorise d'avance ({@link unreadableKeyAsks}).
+ */
+export function unreadableKey(candidate: ApprovalCandidate): boolean {
+  const key = (candidate.args as { key?: unknown } | null | undefined)?.key;
+  return (
+    candidate.toolRef === "computer_key" &&
+    typeof key === "string" &&
+    readKey(key).unreadable
+  );
+}
+
+/**
+ * Escouade (#978) : la carte d'une combinaison illisible ({@link unreadableKey}), demandée à chaque
+ * fois, comme une action toujours soumise (`alwaysAsks`, always-ask.ts) : carte fermée, que ni une
+ * règle, ni une réponse durable, ni une catégorie rouverte par l'administrateur, ni la Vigilance
+ * renforcée désactivée ne passent. Seul l'emporte ce qui est plus strict : laisser l'action à la
+ * personne. Elle porte la catégorie de la touche, un envoi au moins, et sa phrase de catégorie
+ * fermée (« … asks you every time. »).
+ */
+function unreadableKeyAsks(
+  candidate: ApprovalCandidate,
+  kind: ActionKind | undefined,
+): ApprovalPolicyOutcome | undefined {
+  if (!unreadableKey(candidate)) return undefined;
+  const asked = kind ?? "sending";
+  return {
+    behaviour: "ask",
+    source: "safety",
+    kind: asked,
+    closed: true,
+    reason: closedReason(asked, "ask", false),
+    reasonId: "kind_asks_every_time",
+  };
 }
 
 /**
@@ -1946,8 +1993,11 @@ async function decideLayers(input: {
   /*
    * Une action qui demande à chaque fois (l'invitation Microsoft 365) : après ce qui est plus strict,
    * avant tout ce qui pourrait l'autoriser. Voir `always-ask.ts`.
+   *
+   * Escouade (#978) : une touche dont la porte ne sait pas lire la combinaison aussi
+   * (`unreadableKeyAsks`).
    */
-  const always = alwaysAsks(candidate);
+  const always = alwaysAsks(candidate) ?? unreadableKeyAsks(candidate, kind);
   if (always) {
     // Escouade : le réglage d'administrateur de son type peut la rendre plus stricte (laisser
     // l'action à la personne), jamais l'ouvrir ; s'il demande aussi, la phrase de la règle reste.

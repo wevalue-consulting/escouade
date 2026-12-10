@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { ENTER_NAMES } from "../../shared/touches";
 
 /**
  * A native dropdown's open list, and the Enter that would undo a Bot's choice in it.
@@ -18,27 +19,24 @@ import type { Locator, Page } from "playwright";
  * `:open` matches a `<select>` while its list is showing (https://developer.mozilla.org/docs/Web/CSS/:open).
  * A browser without it answers "not open", which leaves the key as it was.
  *
- * Escouade (#835, relevé par la revue de la PR 833) : Entrée sous tous ses noms ({@link ENTER}).
+ * Escouade (#835, relevé par la revue de la PR 833) : Entrée sous tous ses noms (`ENTER_NAMES`).
  * Seule la touche exacte `"Enter"` devenait Échap : `\n` et `\r`, que Playwright presse comme Entrée,
  * et `NumpadEnter`, l'Entrée du pavé numérique, validaient l'option surlignée de la liste ouverte, et
  * remettaient le choix du collègue IA à l'ancienne valeur. Une touche tenue avec elle (Maj+Entrée)
  * passe telle quelle, comme avant.
+ *
+ * Escouade (#978) : les noms d'Entrée sont ceux de `shared/touches.ts`, que lisent aussi la porte des
+ * validations et l'intention d'une touche au serveur. Une touche tenue sous un autre nom
+ * (`ShiftLeft+Enter`, `ControlOrMeta+Enter`) passe telle quelle, comme sous son nom simple.
  */
 export async function keyForOpenList(
   target: Page,
   key: string,
   element?: Locator,
 ): Promise<string> {
-  if (!ENTER.has(key)) return key;
+  if (!ENTER_NAMES.has(key)) return key;
   return (await listOpen(target, element)) ? "Escape" : key;
 }
-
-/**
- * Escouade (#835) : Entrée telle que Playwright la presse, seule : son nom, celui du pavé numérique,
- * et les caractères `\n` et `\r`, que `Keyboard.press` lit comme elle (des alias de la touche `Enter`
- * dans playwright-core 1.62.1).
- */
-const ENTER = new Set(["Enter", "NumpadEnter", "\n", "\r"]);
 
 /** How long one frame is given to answer, so a page busy in one frame cannot hold a key press. */
 const FRAME_CHECK_MS = 1_000;

@@ -934,7 +934,10 @@ vous demande, comme un clic sur lui, et **Double authentification** vous revient
 elles l'activent aussi : la carte vous le dit, par exemple un envoi et une suppression pour le lien
 **Supprimer**. **Alt+Entrée** sur un lien revient à cliquer dessus (#828). Sur un bouton aussi,
 car un lien peut se présenter comme un bouton : **Alt+Entrée** sur le bouton **Supprimer** vous
-demande comme un clic, et **Ctrl+Entrée** comme un envoi et une suppression (#835).
+demande comme un clic, et **Ctrl+Entrée** comme un envoi et une suppression (#835). Il en va de
+même quelle que soit la façon dont le collègue IA nomme la touche tenue : **Ctrl** ou **Maj** de
+gauche ou de droite, **Cmd**, **Option**, en majuscules ou en minuscules (#978). Une combinaison
+qu'Escouade ne sait pas lire, comme **Entrée** suivie d'une lettre, vous demande à chaque fois.
 
 Quand le collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel a le
 focus, et la carte le nomme : le champ où le collègue IA vient de taper, ou l'élément sur lequel il

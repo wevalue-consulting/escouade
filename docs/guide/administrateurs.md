@@ -1342,6 +1342,11 @@ catégorie (un envoi et une suppression pour le lien **Supprimer**), et suit le 
 deux réglages. **Alt+Entrée** sur un lien compte comme un clic (#828). Un lien peut se présenter
 comme un bouton, et Escouade ne les distingue pas : ces trois touches se jugent donc de même sur un
 bouton, quitte à vous demander pour un vrai bouton **Supprimer** qu'elles ne cliquent pas (#835).
+Une touche tenue se lit sous tous ses noms : le côté gauche ou droit (`ControlLeft`, `ShiftRight`…),
+`ControlOrMeta`, les alias `Ctrl`, `Cmd`, `Command` et `Option`, en majuscules ou en minuscules
+(#978). Une combinaison qu'Escouade ne sait pas lire, comme `Enter+a` ou `Tab+Enter`, se juge au
+plus strict et demande à chaque fois, même sous une règle ou un réglage qui l'autoriserait ;
+**Confier à l'agent** l'emporte encore.
 Une touche qui ne dit pas
 sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
 instantané de la page, ou, juste après une frappe qui nomme son champ, le tient pour ce champ
