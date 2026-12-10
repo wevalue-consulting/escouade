@@ -297,12 +297,15 @@ const SOSIES = String.raw`\uFF03\uFF05\uFF06\uFF0F\uFF1D\uFF1F\uFF20\uFF3C\uFE56
  * - un `=` qui ne précède pas un `?` (`sig=jeton`, et non `id=?`, dont le `?` se lit à part) ;
  * - une barre au début d'un mot ({@link DEBUT_DE_MOT}), toujours (troisième revue de la PR 995) :
  *   `/1234`, une fin de ligne, puis la suite du segment, est un chemin coupé à la ligne ;
- * - au milieu d'un mot, une barre qui ne précède pas une fraction ou une colonne
- *   ({@link FRACTION}) : `retry:1/3` et `line:12/col:5` n'ouvrent rien ;
- * - un caractère encodé en pourcentages, quel qu'il soit (`%3F`, `%40`, `%5C`…) ;
+ * - au milieu d'un mot, une barre qui ne précède pas une colonne ({@link COLONNE}), fraction
+ *   comprise (quatrième revue de la PR 995) : `minio:9000/1234`, `depot/1234` ou `10.0.0.5/12`,
+ *   une fin de ligne, puis la suite du segment, est un chemin coupé à la ligne. `line:12/col:5`
+ *   n'ouvre rien ; `retry:1/3`, à côté d'une exception, reste tu comme avant #558 ;
+ * - un `%`, quoi qu'il précède (`%3F`, `%40`, `%5C`…) : `%2`, une fin de ligne, puis `F1234`, est un
+ *   caractère encodé coupé à la ligne (quatrième revue de la PR 995) ;
  * - un `?` qui n'est pas seul ({@link QUESTION_SEULE}).
  */
-const OUVRE = String.raw`(?:[#@&\\${SOSIES}]|=(?!\?)|${DEBUT_DE_MOT}/|/(?!${FRACTION})|%[0-9a-f]{2}|(?!${QUESTION_SEULE})\?)`;
+const OUVRE = String.raw`(?:[#@&%\\${SOSIES}]|=(?!\?)|${DEBUT_DE_MOT}/|/(?!${COLONNE})|(?!${QUESTION_SEULE})\?)`;
 
 /**
  * Une exception de #558, où qu'elle soit dans le texte : une colonne après le port d'un nom sans
@@ -320,18 +323,18 @@ const EXCEPTION = `(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${
  * Pourquoi : la règle a des trous connus, qu'une fin de ligne laisse voir ou qu'elle laisse passer
  * seuls (« Ce qu'elle ne voit pas », `docs/guide/rssi.md`) : une clé vide (`?=jeton`), une clé
  * seule (`/x?jeton`), une ancre sans clé (`#jeton`), un hôte et son `?` puis la requête à la ligne,
- * un chemin seul ou coupé à la ligne (`/1234`, puis la suite du segment), une requête encodée, un
- * compte et son mot de passe devant un hôte sans port (`nom:secret@hote.fr`). Avant #558, un
- * message qui portait aussi `minio:9000/col:5` ou `?,b=?` était tu par ce faux positif, et le trou
- * ne se voyait pas. Une exception ne le montre pas : `minio:9000/col:5`, une fin de ligne, puis
- * `?=jeton`, reste tu.
+ * un chemin seul ou coupé à la ligne (`/1234` ou `minio:9000/1234`, puis la suite du segment), une
+ * requête encodée, même coupée à la ligne (`%2`, puis `F…`), un compte et son mot de passe devant un
+ * hôte sans port (`nom:secret@hote.fr`). Avant #558, un message qui portait aussi
+ * `minio:9000/col:5` ou `?,b=?` était tu par ce faux positif, et le trou ne se voyait pas. Une
+ * exception ne le montre pas : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, reste tu.
  *
  * Ce que la règle taisait avant #558, et qu'une exception laisse encore passer, sans aucun de ces
  * signes :
  * - un mot qui entoure l'exception : `minio:9000/col:5`, une fin de ligne, puis `abcdef`. Il ne se
  *   lit ni comme un chemin, ni comme une requête, et ne continuerait une adresse que dans le nom du
  *   segment `col:5`, où aucun secret ne vit : un jeton dans un chemin a son propre segment, après
- *   une barre ;
+ *   une barre, et toute autre barre ouvre (quatrième revue de la PR 995) ;
  * - la valeur de la clé qui commence par une virgule, continuée à la ligne : `?,b=?`, une fin de
  *   ligne, puis un mot. Aucune clé de requête réelle ne commence par une virgule ;
  * - les sosies que NFKC ne ramène pas à leur forme simple ({@link SOSIES}).

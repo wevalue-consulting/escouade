@@ -776,27 +776,32 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse
       ou la continuer après une fin de ligne (revues de la PR 995) : ni `#`, `@`, `&` ou barre
       inverse, ni leurs sosies pleine chasse ou petits (`？`, `＃`, `＠`, `﹖`…), ni `=` qui ne
-      précède pas un `?`, ni chemin (une barre au début d'un mot, ou, au milieu d'un mot, une barre
-      qui ne précède pas des chiffres ou une colonne), ni caractère encodé en pourcentages (`%3F`,
-      `%40`, `%5C`…), ni `?` qui ouvre une requête. Un `?` n'est seul qu'à la fin du texte
-      (`did you mean config.json?`, `WHERE id=?`) ou dans des paramètres de SQL (`?,b=?`) :
+      précède pas un `?`, ni chemin (toute barre, sauf, au milieu d'un mot, devant une colonne), ni
+      `%`, même sans ses deux chiffres (`%3F`, `%40`, `%5C`, `%2` puis `F…` à la ligne), ni `?` qui
+      ouvre une requête. Une barre devant des chiffres seuls ouvre aussi : `minio:9000/1234`,
+      `depot/1234` ou `10.0.0.5/12`, une fin de ligne, puis la suite du segment, est un chemin coupé
+      à la ligne (quatrième revue de la PR 995). Avec une exception, `retry:1/3`, `retry:10/20` et
+      `(1/2 done)` restent donc tus, comme avant #558 ; sans exception, ils sont recopiés. Un `?`
+      n'est seul qu'à la fin du texte (`did you mean config.json?`, `WHERE id=?`) ou dans des
+      paramètres de SQL (`?,b=?`) :
       `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la requête, en ouvre une, et la valeur
       `?` d'une autre clé, suivie d'un mot, aussi (`X-Amz-Signature=?`, une fin de ligne, puis le
       jeton). Avec une exception, `UPDATE t SET a=?,b=? WHERE id=? AND c=?` reste donc tu, comme
       avant #558 : un blanc ne se distingue pas d'une fin de ligne. Avant #558, un message qui
       portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit pas seul (plus
       bas) ; il le reste, au modèle comme au registre : `minio:9000/col:5`, une fin de ligne, puis
-      `?=jeton`, ou `/1234` et la suite du segment à la ligne d'après, n'est pas recopié. Au
-      registre, qui lit chaque mot seul, le mot d'une exception coupe comme avant #558, et, si le
-      message en porte une, le premier mot qui peut porter une adresse aussi : le registre coupe au
-      moins là où il coupait avant (`fetch failed: minio:9000/col:5`, une fin de ligne,
+      `?=jeton`, `/1234` ou `depot/1234` et la suite du segment à la ligne d'après, ou `hôte.fr%2`
+      et `F…` à la ligne d'après, n'est pas recopié. Au registre, qui lit chaque mot seul, le mot
+      d'une exception coupe comme avant #558, et, si le message en porte une, le premier mot qui
+      peut porter une adresse aussi : le registre coupe au moins là où il coupait avant
+      (`fetch failed: minio:9000/col:5`, une fin de ligne,
       `nom:secret@hôte.fr then https://…` y devient `fetch failed: (address removed)`).
-    - Ce que la règle taisait avant #558 et qu'une exception laisse encore passer au modèle, faute
-      d'aucun de ces signes (troisième revue de la PR 995) :
+    - Ce que la règle taisait avant #558 et qu'une exception laisse encore passer, au modèle comme
+      au registre, faute d'aucun de ces signes (troisième et quatrième revues de la PR 995) :
       - un mot autour de l'exception, devant ou derrière elle, collé ou non (`minio:9000/col:5`,
         une fin de ligne, puis `abcdef`). Il ne se lit ni comme un chemin ni comme une requête, et
         ne continuerait une adresse que dans le nom du segment `col:5`, où aucun secret ne vit : un
-        jeton dans un chemin a son propre segment, après une barre ;
+        jeton dans un chemin a son propre segment, après une barre, et toute autre barre ouvre ;
       - la valeur de la clé qui commence par une virgule, continuée à la ligne
         (`UPDATE t SET a=?,b=?`, une fin de ligne, puis un mot). Aucune clé de requête réelle ne
         commence par une virgule ;

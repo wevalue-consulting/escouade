@@ -657,10 +657,9 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
     recopie("parse error at line:12/col:5");
     recopie("parse error at line:120/column:42.");
     recopie("YAMLException at line:12/col:5 (bad indentation)");
-    // Un `?` en fin de texte, une fraction ou des paramètres de SQL ailleurs n'ouvrent rien.
+    // Un `?` en fin de texte ou des paramètres de SQL ailleurs n'ouvrent rien.
     recopie("parse error at line:12/col:5, did you mean config.json?");
     recopie("parse error at line:12/col:5, did you mean config.json?)");
-    recopie("retry:1/3 at line:12/col:5");
     recopie("UPDATE t SET a=?,b=? at line:12/col:5");
   });
 
@@ -732,9 +731,66 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
       "fetch failed: minio:9000/col:5 (/1234\nabcdef-jeton-nu",
       `fetch failed: ${ADRESSE_RETIREE}`,
     );
-    // Au milieu d'un mot, une fraction ou une colonne n'ouvre rien.
-    recopie("retry:1/3 at line:12/col:5");
-    recopie("parse error at line:12/col:5 (1/3)");
+    // Même devant une colonne : `/col:5` n'est l'exception qu'après le port d'un nom sans point.
+    tuCommeAvant(
+      `parse error at line:12/col:5 ${HOTE}\n/col:5\njeton-nu`,
+      `parse error at ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("une barre au milieu d'un mot, devant des chiffres seuls, puis une fin de ligne : tue (quatrième revue de la PR 995)", () => {
+    const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    // Le segment de chiffres continue à la ligne d'après : `minio:9000/1234abcdef-jeton-nu`.
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: minio:9000/1234\nabcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: depot/1234\nabcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: 10.0.0.5/12\n34abcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: minio\n:9000/1234\nabcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=? failed: minio:9000/1234\nabcdef-jeton-nu",
+      `UPDATE t SET ${ADRESSE_RETIREE}`,
+    );
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5 depot/12\n34abcdef-jeton-nu",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("un `%` séparé de ses deux chiffres par une fin de ligne : tu (quatrième revue de la PR 995)", () => {
+    const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}%2\nF1234-jeton-nu`,
+      coupe,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}%\n2F1234-jeton-nu`,
+      coupe,
+    );
+  });
+
+  test("une fraction à côté d'une exception : tue, comme sur `main` (quatrième revue de la PR 995)", () => {
+    // Une barre au milieu d'un mot, devant des chiffres, peut être un chemin coupé à la ligne. Le
+    // registre coupe au premier morceau qui peut porter une adresse, et perd ici la cause.
+    tuCommeAvant("retry:1/3 at line:12/col:5", ADRESSE_RETIREE);
+    tuCommeAvant("retry:10/20 at line:12/col:5", ADRESSE_RETIREE);
+    tuCommeAvant(
+      "parse error at line:12/col:5 (1/2 done)",
+      `parse error at ${ADRESSE_RETIREE}`,
+    );
+    // Sans exception, la fraction est recopiée, comme avant.
+    recopie("retry:1/3 failed");
+    recopie("1/2 done");
   });
 
   test("les trous que la colonne taisait sur `main` restent tus (revue de la PR 995)", () => {
@@ -797,7 +853,8 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
 describe("recopié, limite acceptée : ce que la règle taisait avant #558 et qu'une exception laisse passer (troisième revue de la PR 995)", () => {
   test("sans aucun signe qui puisse porter une adresse, un mot autour d'une exception est recopié", () => {
     // Une fin de ligne se lit comme un blanc. Un mot autour de la colonne : il ne continuerait une
-    // adresse que dans le nom du segment `col:5`, où aucun secret ne vit.
+    // adresse que dans le nom du segment `col:5`, où aucun secret ne vit. Un jeton dans un chemin a
+    // son propre segment, et toute autre barre ouvre.
     recopie("fetch failed: minio:9000/col:5 abcdef");
     // La valeur de la clé qui commence par une virgule : aucune clé de requête réelle ne
     // commence par une virgule.
@@ -993,12 +1050,12 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       // #558 : des paramètres de SQL, des colonnes, des contrôles devant un chemin et un `?`.
       "a=?,b=? ".repeat(2_500),
       " a:99/col:1".repeat(2_000),
-      " a:99/col:1 a=?,b=? 1/2 ?,c=?".repeat(650),
+      " a:99/col:1 a=?,b=? ?,c=?".repeat(650),
       // Revue de la PR 995 : des `?` suivis de ponctuations, des `=?`, des `%` sans code, des
       // caractères voisins des sosies.
       "?.".repeat(10_000),
       "=?".repeat(10_000),
-      ` a:99/col:1 ${"%2".repeat(9_000)}`,
+      "%2".repeat(10_000),
       ` a:99/col:1 ${"\uFF10\uFE50".repeat(9_000)}`,
       "\uFFFD/?".repeat(7_000),
       "\u000B:99/?".repeat(4_000),

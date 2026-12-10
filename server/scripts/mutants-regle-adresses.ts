@@ -7,9 +7,9 @@
  * une requête (`UPDATE t SET a=?,b=? WHERE id=?` recopié), et rien de plus ne passe avec eux ; une
  * colonne après le port d'un nom sans point n'est pas un chemin (`line:12/col:5` recopié), et seuls
  * `col:` et `column:` le sont, sans `?` après eux ; aucune de ces deux exceptions ne vaut quand
- * ailleurs dans le message quelque chose peut porter une adresse (une barre au début d'un mot, la
- * valeur `?` d'une autre clé suivie d'un mot…), et le registre coupe au moins là où il coupait
- * avant elles (revues de la PR 995) ; un caractère de contrôle (VT, FF et les autres,
+ * ailleurs dans le message quelque chose peut porter une adresse (toute barre qui ne précède pas
+ * une colonne, tout `%`, la valeur `?` d'une autre clé suivie d'un mot…), et le registre coupe au
+ * moins là où il coupait avant elles (revues de la PR 995) ; un caractère de contrôle (VT, FF et les autres,
  * que `cleanText` change en U+FFFD) entre un hôte et son port ou son chemin compte comme une fin de
  * ligne, et chaque fin de ligne (LF, CR, CRLF, NEL, LS, PS) devient une espace.
  *
@@ -167,13 +167,21 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
+    name: "autre morceau : un `%` n'ouvre plus rien, et `hote.fr%2Fdepot%3Fsig%3Djeton` à la ligne passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    from: "const OUVRE = String.raw`(?:[#@&%",
+    to: "const OUVRE = String.raw`(?:[#@&",
+    suites: [PORTE_TESTS],
+  },
+  {
     name: "autre morceau : une barre inverse n'ouvre plus rien, et `hote.fr\\jeton` passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:[#@&\\\\${SOSIES}]",
+    from: "(?:[#@&%\\\\${SOSIES}]",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "(?:[#@&${SOSIES}]",
+    to: "(?:[#@&%${SOSIES}]",
     suites: [PORTE_TESTS],
   },
   {
@@ -197,8 +205,8 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|${DEBUT_DE_MOT}/|/(?!${FRACTION})|%",
-    to: "|%",
+    from: "|${DEBUT_DE_MOT}/|/(?!${COLONNE})|(?!",
+    to: "|(?!",
     suites: [PORTE_TESTS],
   },
   {
@@ -215,27 +223,38 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|/(?!${FRACTION})|%",
-    to: "|/|%",
+    from: "|/(?!${COLONNE})|(?!",
+    to: "|/|(?!",
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : la barre d'une fraction ouvre un chemin, et `retry:1/3 at line:12/col:5` est tu",
+    name: "autre morceau : la barre d'une fraction n'ouvre plus rien (quatrième revue de la PR 995), et `minio:9000/1234`, une fin de ligne, puis la suite du segment, passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|/(?!${FRACTION})|%",
+    from: "|/(?!${COLONNE})|(?!",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "|/(?!${COLONNE})|%",
+    to: "|/(?!${FRACTION})|(?!",
     suites: [PORTE_TESTS],
   },
   {
     name: "autre morceau : seuls `%2F`, `%3F` et `%23` ouvrent, et `%40` ou `%5C` passent avec une colonne",
     group: "autre morceau",
     file: REGLE,
-    from: "|%[0-9a-f]{2}|",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "|${SUITE_ENCODEE}|",
+    from: "(?:[#@&%\\\\${SOSIES}]|=(?!",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?:[#@&\\\\${SOSIES}]|${SUITE_ENCODEE}|=(?!",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : un `%` n'ouvre que devant deux chiffres (quatrième revue de la PR 995), et `%2`, une fin de ligne, puis `F1234jeton`, passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:[#@&%\\\\${SOSIES}]|=(?!",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?:[#@&\\\\${SOSIES}]|%[0-9a-f]{2}|=(?!",
     suites: [PORTE_TESTS],
   },
   {
