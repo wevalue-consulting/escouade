@@ -1840,7 +1840,9 @@ qui consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de 
 forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un message d'erreur : ils
 peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
 pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
-pas ne change rien à ce que reçoit le collègue qui consulte.
+pas ne change rien à ce que reçoit le collègue qui consulte. Arrêtée avant une lecture à valider,
+la consultation écrit sa ligne avant de retirer sa demande : un retrait qui échoue ne la prive pas
+de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
 
 **Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
 paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses

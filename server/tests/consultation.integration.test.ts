@@ -7,8 +7,10 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { Message } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
@@ -26,6 +28,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { avecChaine } from "../src/agents/chaine";
 import {
   consultationInitiator,
   createConsultationScope,
@@ -266,6 +269,13 @@ let environmentBefore: Record<string, string | undefined> = {};
 
 const vendorCalls: { url: string; tool: string }[] = [];
 const auditStore = createAuditStore(database);
+/**
+ * Escouade (#854) : le registre où chaque consultation lancée écrit sa ligne, nommé pour qu'un test
+ * le fasse écrire hors de la demande (`la ligne d'une consultation au registre`).
+ */
+const registre = auditSink(auditStore);
+/** Escouade (#854) : lancer du travail hors de tout tour, sans appel d'outil ni chaîne en cours. */
+const horsDeToutTour = AsyncLocalStorage.snapshot();
 const approvalStore = createApprovalStore(database);
 const approvalService = createApprovalService(approvalStore);
 const plugins = createPluginStore({
@@ -394,7 +404,7 @@ const subagents = createSubagents({
     }),
     limites,
     // Comme `index.ts` : chaque consultation lancée écrit sa ligne au registre (#152).
-    registre: auditSink(auditStore),
+    registre,
   },
 });
 const consultationScope = createConsultationScope({ catalogue: plugins });
@@ -1388,5 +1398,102 @@ describe("arrêté avant une lecture à valider", () => {
     expect(
       demandes.map((row) => JSON.stringify(row.result)).join(" "),
     ).not.toContain(SUBAGENT_HANDED_BACK);
+  }, 30_000);
+
+  /*
+   * Escouade (#854) : la ligne au registre s'écrit avant le retrait des demandes en cours. Un retrait
+   * qui lève (la base qui tombe entre deux requêtes) ne laisse pas la consultation lancée sans ligne.
+   * Le retrait se fait ici, puis lève : aucune demande ne reste ouverte derrière le test.
+   */
+  test("un retrait qui lève ne laisse pas la consultation lancée sans sa ligne au registre", async () => {
+    await database.insert(approvalRules).values({
+      id: `regle-demande-retrait-${suite}`,
+      ownerUserId: personne,
+      botId: SUBVENTIONS,
+      toolRef: "*",
+      effect: "*",
+      scope: "*",
+      behaviour: "ask",
+    });
+    const politique = approvalStore.policy;
+    if (!politique) throw new Error("Pas de magasin de règles.");
+    const retirer = politique.withdrawPending.bind(politique);
+    const retrait = spyOn(politique, "withdrawPending").mockImplementation(
+      async (...args) => {
+        await retirer(...args);
+        throw new Error("connexion à la base perdue");
+      },
+    );
+    script = (request) => {
+      const qui = quiDemande(request);
+      if (qui === CHEF)
+        return toolResults(request).length === 0
+          ? { toolCalls: [consulter(SUBVENTIONS, "Quels dispositifs ?")] }
+          : { content: "Subventions n'a pas pu répondre." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, SEARCH),
+            arguments: JSON.stringify({ query: "école" }),
+          },
+        ],
+      };
+    };
+    try {
+      const { runId } = await ask("Quels dispositifs pour l'école ?");
+      expect(retrait).toHaveBeenCalledTimes(1);
+      expect(vendorCalls).toEqual([]);
+      const consultations = await consultationsDu(runId);
+      expect(consultations).toEqual([
+        expect.objectContaining({
+          eventType: "agent.consultation_failed",
+          targetId: SUBVENTIONS,
+          payload: expect.objectContaining({
+            from: CHEF,
+            to: SUBVENTIONS,
+            reason: "approval_needed",
+            tool: modelName(NOTION, SEARCH),
+          }),
+        }),
+      ]);
+    } finally {
+      retrait.mockRestore();
+    }
+  }, 30_000);
+});
+
+/*
+ * Escouade (#854) : la ligne d'une consultation porte d'elle-même la chaîne de sa demande. Écrite
+ * pendant la demande, comme `index.ts` l'écrit, le registre la remettrait de lui-même
+ * (`dansLaChaine`, dans `audit.ts`) ; écrite hors d'elle (un contexte asynchrone que Bun perd, un
+ * registre qui écrit plus tard, pendant une autre demande), seule la ligne la garde.
+ */
+describe("la ligne d'une consultation au registre", () => {
+  test("garde la chaîne de sa demande, même écrite pendant une autre", async () => {
+    const ecrire = registre.record;
+    const autreChaine = randomUUID();
+    const espion = spyOn(registre, "record").mockImplementation((ligne) =>
+      horsDeToutTour(() => avecChaine(autreChaine, () => ecrire(ligne))),
+    );
+    script = (request) =>
+      quiDemande(request) === CHEF
+        ? toolResults(request).length === 0
+          ? { toolCalls: [consulter(VEILLE, "Un texte récent ?")] }
+          : { content: "Veille signale un décret." }
+        : { content: "Un décret du 2 décembre." };
+    try {
+      const chaine = randomUUID();
+      const { runId } = await ask("Un texte récent ?", CHEF, chaine);
+      expect(espion).toHaveBeenCalledTimes(1);
+      const consultations = await consultationsDu(runId);
+      expect(
+        consultations.map((ligne) => [
+          ligne.eventType,
+          (ligne.payload as { chaine?: unknown }).chaine,
+        ]),
+      ).toEqual([["agent.consulted", chaine]]);
+    } finally {
+      espion.mockRestore();
+    }
   }, 30_000);
 });
