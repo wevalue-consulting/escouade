@@ -4,6 +4,7 @@ import { BotPausedError } from "../src/agents/lifecycle";
 import { createBotLifecycleRoutes } from "../src/agents/lifecycle-routes";
 import { createWakeUpRunner, type WakeUpPayload } from "../src/agents/wake-up";
 import type { AuditEventInput } from "../src/audit";
+import type { Inscription } from "../src/trace-obligatoire";
 
 const ACTOR = { id: "u1", email: "person@openbot.test", role: "user" } as const;
 
@@ -24,10 +25,18 @@ function app(options: { auditFails?: boolean } = {}) {
         state.paused = true;
         return 2;
       },
-      resume: async () => {
+      // Escouade (#549) : comme le vrai magasin, la trace s'inscrit avant que le changement tienne.
+      resume: async (_o: string, _a: string, inscrire?: Inscription) => {
+        await inscrire?.({} as never, undefined);
         state.paused = false;
       },
-      setNotify: async (_o: string, _a: string, notify: string) => {
+      setNotify: async (
+        _o: string,
+        _a: string,
+        notify: string,
+        inscrire?: Inscription,
+      ) => {
+        await inscrire?.({} as never, undefined);
         state.notify = notify;
       },
       pausedFor: async () => (state.paused ? ["bot-1"] : []),
@@ -41,9 +50,15 @@ function app(options: { auditFails?: boolean } = {}) {
     },
     reset: {
       plan: async () => ({ conversations: 3 }),
-      execute: async (actor: { id: string }) => {
+      execute: async (
+        actor: { id: string },
+        _agentId: string,
+        inscrire?: Inscription<{ conversations: number }>,
+      ) => {
+        const plan = { conversations: 3 };
+        await inscrire?.({} as never, plan);
         calls.push(`reset:${actor.id}`);
-        return { conversations: 3 };
+        return plan;
       },
     },
     activity: {
@@ -116,9 +131,10 @@ const post = (body?: unknown) => ({
 
 describe("Bot lifecycle routes", () => {
   /*
-   * Escouade (#549) : le comportement d'aujourd'hui, fixé tant que les mainteneurs n'ont pas tranché
-   * la question « au mieux » de l'issue 549. Une ligne `bot.*` que le registre refuse n'empêche pas
-   * le geste : la pause est faite, la réponse le dit, et l'échec part au journal du serveur.
+   * Escouade (#549, décision du 10 décembre 2026) : la pause est un geste d'arrêt. Une ligne que le
+   * registre refuse ne l'empêche pas : la pause est faite, la réponse le dit, et l'échec part au
+   * journal du serveur. Reprendre, choisir ses notifications et réinitialiser sont des changements :
+   * le registre en panne les refuse (503 `audit.write_failed`), et rien n'est fait.
    */
   test("a pause the trail cannot record is still made, and the failure goes to the server log", async () => {
     const { hono, state, calls } = app({ auditFails: true });
@@ -137,6 +153,41 @@ describe("Bot lifecycle routes", () => {
     expect(state.paused).toBe(true);
     expect(calls).toContain("pause:u1");
     expect(errors.join("\n")).toContain("bot-audit-write-failed");
+  });
+
+  test("a resume, a notification choice or a reset the trail cannot record is not made: 503 audit.write_failed", async () => {
+    const { hono, state, calls } = app({ auditFails: true });
+    state.paused = true;
+    const realError = console.error;
+    console.error = () => undefined;
+    try {
+      for (const [path, init] of [
+        ["resume", post()],
+        [
+          "notifications",
+          {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ notify: "none" }),
+          },
+        ],
+        ["reset", post({ confirm: true })],
+      ] as const) {
+        const response = await hono.request(
+          `http://t/api/bots/bot-1/${path}`,
+          init,
+        );
+        expect(response.status).toBe(503);
+        expect(((await response.json()) as { code: string }).code).toBe(
+          "audit.write_failed",
+        );
+      }
+    } finally {
+      console.error = realError;
+    }
+    expect(state.paused).toBe(true);
+    expect(state.notify).toBe("all");
+    expect(calls).not.toContain("reset:u1");
   });
 
   test("pause and resume act for the caller and are audited", async () => {

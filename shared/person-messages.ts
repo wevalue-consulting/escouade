@@ -1078,6 +1078,19 @@ const CATALOGUE = {
     en: () =>
       "Couldn't read whether the audit trail is protected. Reload the page, or check the server log.",
   } satisfies Entry<Record<never, never>>,
+
+  /*
+   * Escouade (#549) : un changement dont le registre d'audit n'a pas pu écrire la trace, et qui n'a
+   * donc pas été fait (`server/src/trace-obligatoire.ts`, réponse 503). Un geste d'arrêt n'y passe
+   * jamais : il se fait même quand le registre est en panne.
+   */
+  "audit.write_failed": {
+    params: {},
+    fr: () =>
+      "Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
+    en: () =>
+      "This change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

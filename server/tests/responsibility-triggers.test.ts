@@ -184,7 +184,10 @@ function trigger(
     ...overrides,
   };
 }
-function ingress(resolved: ResolvedTrigger | null) {
+function ingress(
+  resolved: ResolvedTrigger | null,
+  options: { auditFails?: boolean } = {},
+) {
   const events: ResponsibilityEvent[] = [];
   const audits: unknown[] = [];
   const routes = createTriggerIngressRoutes({
@@ -192,11 +195,24 @@ function ingress(resolved: ResolvedTrigger | null) {
       resolve: async (id) => (id === TRIGGER_ID ? resolved : null),
       slackTriggers: async () => [],
     },
-    ingest: async (event) => {
+    // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction de
+    // l'évènement, et un refus du registre le défait : il n'est alors pas rangé.
+    ingest: async (event, inscrire) => {
+      const result = {
+        eventId: "event-1",
+        duplicate: false,
+        runIds: ["run-1"],
+      };
+      await inscrire?.({} as never, result);
       events.push(event);
-      return { eventId: "event-1", duplicate: false, runIds: ["run-1"] };
+      return result;
     },
-    auditStore: { insert: async (entry) => void audits.push(entry) },
+    auditStore: {
+      insert: async (entry) => {
+        if (options.auditFails) throw new Error("the trail is unavailable");
+        audits.push(entry);
+      },
+    },
     now: () => NOW,
   });
   const post = (body: string, headers: Record<string, string>) =>
@@ -239,6 +255,30 @@ describe("generic webhook ingress", () => {
       eventType: "responsibility.triggered",
       payload: { source: "webhook" },
     });
+  });
+  /*
+   * Escouade (#549, décision du 10 décembre 2026) : un évènement qui lance le travail d'un collègue
+   * IA est traité comme un changement. Un registre qui refuse sa trace le défait : rien n'est rangé
+   * ni lancé, et l'expéditeur reçoit 503 pour renvoyer le même évènement plus tard.
+   */
+  test("a delivery the trail cannot record is not queued: 503 audit.write_failed", async () => {
+    const { events, post } = ingress(trigger(webhook), { auditFails: true });
+    const realError = console.error;
+    console.error = () => undefined;
+    let response: Response;
+    try {
+      response = await post(JSON.stringify({ type: "deploy.finished" }), {
+        authorization: "Bearer whsec_c2VjcmV0LWZpeHR1cmUtb25seQ==",
+        "idempotency-key": "abc-2",
+      });
+    } finally {
+      console.error = realError;
+    }
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "audit.write_failed",
+    );
+    expect(events).toEqual([]);
   });
   test("Standard Webhooks HMAC is accepted as an alternative to the bearer", async () => {
     const { events, post } = ingress(trigger(webhook));

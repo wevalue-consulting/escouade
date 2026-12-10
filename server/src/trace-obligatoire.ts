@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#549, décision de Yacine du 10 décembre 2026, option C de la PR 905) : un changement et
+ * sa trace s'écrivent dans la même transaction.
+ *
+ * - **Un changement** (créer, modifier, reprendre, relier, planifier) écrit sa ligne au registre sur
+ *   la transaction qui l'écrit, juste avant de la valider. Si le registre refuse la ligne, la
+ *   transaction est défaite : le changement n'a pas lieu. La route répond 503 avec le code
+ *   `audit.write_failed` ({@link refusSansTrace}), un outil lève l'erreur au collègue IA.
+ * - **Un geste d'arrêt** (pause, arrêt, révocation, suppression d'un collègue IA, d'un accès ou d'une
+ *   règle) se fait même quand le registre est en panne. Sa ligne est écrite après le geste, « au
+ *   mieux », et une ligne manquée part au journal du serveur. Un registre en panne n'empêche jamais
+ *   d'arrêter un collègue IA. Ces écritures ne passent pas par ici.
+ *
+ * L'inventaire, et le classement de chaque écriture, sont dans la PR de cette décision et dans
+ * `docs/guide/rssi.md` (« Le registre d'audit »).
+ *
+ * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
+ * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
+ * transaction, l'un n'existe jamais sans l'autre, et rien ne reste à rattraper.
+ *
+ * LES SORTIES DU REGISTRE (OpenTelemetry, enregistrement des actions) entendent la ligne à son
+ * écriture, avant la validation, comme pour les validations (`approvals/store.ts`) : la ligne est
+ * la dernière écriture de la transaction, et seul l'échec de la validation elle-même laisserait une
+ * ligne envoyée sans changement.
+ */
+import { personError } from "@openbot/shared/person-messages";
+import type { Context } from "hono";
+import {
+  type AuditEventInput,
+  type AuditStore,
+  type AuditTransaction,
+  recordAuditEvent,
+} from "./audit";
+import { reasonWithoutStatement } from "./db/query-failure";
+
+/** Le registre a refusé la trace d'un changement : la transaction du changement est défaite. */
+export class TraceRefuseeError extends Error {
+  readonly eventType: string;
+
+  constructor(eventType: string, cause: unknown) {
+    super(
+      `The audit trail could not record ${eventType}, so the change was not made.`,
+      { cause },
+    );
+    this.name = "TraceRefuseeError";
+    this.eventType = eventType;
+  }
+}
+
+/**
+ * Ce qu'un changement écrit au registre, sur sa propre transaction, après ses autres écritures et
+ * avant de la valider. `resultat` est ce que le changement a produit (le collègue IA créé, la
+ * routine), pour que la ligne le nomme.
+ */
+export type Inscription<T = void> = (
+  transaction: AuditTransaction,
+  resultat: T,
+) => Promise<void>;
+
+/**
+ * L'inscription stricte d'un changement : la ligne sur la transaction du changement, et un refus du
+ * registre levé en {@link TraceRefuseeError}, qui défait la transaction.
+ *
+ * Sans registre (un déploiement de test qui n'en passe pas), rien à écrire : le changement se fait,
+ * comme avant. Un registre sans `dans` (un registre de test en mémoire) reçoit la ligne tel quel.
+ */
+export function inscription<T = void>(
+  auditStore: AuditStore | undefined,
+  evenement: (resultat: T) => AuditEventInput,
+): Inscription<T> {
+  return async (transaction, resultat) => {
+    if (!auditStore) return;
+    const event = evenement(resultat);
+    const registre = auditStore.dans
+      ? auditStore.dans(transaction)
+      : auditStore;
+    try {
+      await recordAuditEvent(registre, event);
+    } catch (error) {
+      throw new TraceRefuseeError(event.eventType, error);
+    }
+  };
+}
+
+/** Si `error` est un refus du registre : la raison au journal, sans la requête. */
+export function journaliserLeRefus(error: TraceRefuseeError): void {
+  console.error(
+    JSON.stringify({
+      type: "changement-refuse-sans-trace",
+      eventType: error.eventType,
+      error: reasonWithoutStatement(error.cause),
+    }),
+  );
+}
+
+/**
+ * La réponse d'une route dont le changement a été défait faute de trace : 503 et
+ * `audit.write_failed`. `undefined` pour toute autre erreur, que la route traite comme avant.
+ */
+export function refusSansTrace(
+  context: Context,
+  error: unknown,
+): Response | undefined {
+  if (!(error instanceof TraceRefuseeError)) return undefined;
+  journaliserLeRefus(error);
+  return context.json(personError("audit.write_failed"), 503);
+}

@@ -21,6 +21,7 @@ import {
   offersStandingRule,
 } from "../approvals/types";
 import { withUsedBeforeWarning } from "../proactive/private-share";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import {
   ingestSlackEvent,
   type SlackTriggerEvent,
@@ -494,10 +495,22 @@ async function link(
         text: `That link code expired, was already used, or is for another app. Create a new one in ${productName()}.`,
       };
     }
-    const outcome = await deps.identity.redeem(code, {
-      teamId: sender.realm,
-      userId: sender.identity,
-    });
+    let outcome: Awaited<ReturnType<typeof deps.identity.redeem>>;
+    try {
+      outcome = await deps.identity.redeem(code, {
+        teamId: sender.realm,
+        userId: sender.identity,
+      });
+    } catch (error) {
+      // Escouade (#549) : le registre a refusé la trace du lien ; rien n'est relié, le code reste.
+      if (error instanceof TraceRefuseeError) {
+        journaliserLeRefus(error);
+        return {
+          text: `Nothing was linked, because the audit trail couldn't record it. Send the same code again in a moment.`,
+        };
+      }
+      throw error;
+    }
     if (outcome === "linked")
       return {
         text: `Linked your Slack account to ${productName()}. You can see it under Connections.`,
@@ -535,6 +548,13 @@ async function link(
     });
   } catch (error) {
     if (error instanceof DeliveryRefusedError) return { text: error.message };
+    // Escouade (#549) : le registre a refusé la trace du lien, qui n'a pas été fait.
+    if (error instanceof TraceRefuseeError) {
+      journaliserLeRefus(error);
+      return {
+        text: `Nothing was linked, because the audit trail couldn't record it. Create a new link code in ${productName()} and try again later.`,
+      };
+    }
     throw error;
   }
   const bot = await deps.store.botIdentity(scope.agentId);

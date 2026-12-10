@@ -1100,8 +1100,20 @@ export type AuditEventInput = {
   payload: Record<string, unknown>;
 };
 
+/** Escouade (#549) : la transaction d'un changement, où sa trace s'écrit avec lui. */
+export type AuditTransaction = Parameters<
+  Parameters<Database["transaction"]>[0]
+>[0];
+
 export type AuditStore = {
   insert: (event: AuditEventInput) => Promise<void>;
+  /**
+   * Escouade (#549) : le même registre, sur la transaction d'un changement. Une ligne écrite ici
+   * n'existe que si le changement est validé, et un refus du registre défait le changement
+   * (`server/src/trace-obligatoire.ts`). Toujours là sur le registre de la base
+   * ({@link createAuditStore}) ; absent d'un registre de test.
+   */
+  dans?: (transaction: AuditTransaction) => AuditStore;
 };
 
 export type AuditEvent = {
@@ -1336,6 +1348,7 @@ export function createAuditStore(database: Database): AuditStore {
         .returning({ id: auditEvents.id, createdAt: auditEvents.createdAt });
       notifyAuditTaps({ ...row, ...persisted });
     },
+    dans: (transaction) => createAuditStore(transaction as unknown as Database),
   };
 }
 

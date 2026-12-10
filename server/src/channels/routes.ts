@@ -24,7 +24,7 @@ import {
   type AgentProfileStore,
 } from "../agents/profile-store";
 import type { AgentActor, AgentProfile } from "../agents/profile-types";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
@@ -40,6 +40,11 @@ import {
   users,
 } from "../db/schema";
 import { parsePageLimit } from "../paging";
+import {
+  type Inscription,
+  inscription,
+  refusSansTrace,
+} from "../trace-obligatoire";
 import type { UserPreferencesStore } from "../user-preferences";
 import {
   CHANNEL_ACTIVITY_TOPIC,
@@ -357,6 +362,8 @@ export type ChannelStore = {
     actor: AgentActor,
     agentId: string,
     pinned: boolean,
+    /** Escouade (#549) : `bot.pinned` ou `bot.unpinned`, écrit dans la transaction du geste. */
+    inscrire?: Inscription,
   ): Promise<void>;
   /** Pin or unpin the caller's own membership. Throws ChannelNotFoundError for a non-member. */
   setPinned(
@@ -392,6 +399,11 @@ export type ChannelStore = {
     actor: AgentActor,
     channelId: string,
     discardFailedStart?: boolean,
+    /**
+     * Escouade (#549) : `channel.deleted`, écrit dans la transaction de la suppression quand elle a
+     * lieu ; un refus du registre la défait. Une répétition n'écrit rien.
+     */
+    inscrire?: Inscription,
   ): Promise<boolean>;
   recordActivity(
     actor: AgentActor,
@@ -935,9 +947,9 @@ export function createChannelStore(
       );
     },
 
-    async setColleaguePinned(actor, agentId, pinned) {
+    async setColleaguePinned(actor, agentId, pinned, inscrire) {
       // Épingler : le collègue IA, comme dans `/bots`, s'il est là et que la personne peut l'utiliser.
-      if (pinned) return profileStore.setPinned(actor, agentId, true);
+      if (pinned) return profileStore.setPinned(actor, agentId, true, inscrire);
       /*
        * Désépingler : son épingle et celles de ses sujets (question 6), même pour un collègue IA
        * supprimé, dont les sujets restent. Chaque sujet désépinglé s'annonce à la personne seule,
@@ -979,6 +991,7 @@ export function createChannelStore(
               sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
             );
           }
+          await inscrire?.(transaction, undefined);
         },
         { isolationLevel: "read committed" },
       );
@@ -1312,7 +1325,7 @@ export function createChannelStore(
       );
     },
 
-    async softDelete(actor, channelId, discardFailedStart = false) {
+    async softDelete(actor, channelId, discardFailedStart = false, inscrire) {
       return await database.transaction(
         async (transaction) => {
           const [row] = await transaction
@@ -1402,6 +1415,7 @@ export function createChannelStore(
           await transaction.execute(
             sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
           );
+          await inscrire?.(transaction, undefined);
           return true;
         },
         { isolationLevel: "read committed" },
@@ -1871,84 +1885,57 @@ export function createChannelRoutes(
   const routes = new Hono<{ Variables: AppVariables }>();
 
   /**
-   * Write the one audit row this file ever writes, tolerantly.
+   * The row of a deleted conversation.
    *
-   * Mirrors `record` in agents/routes.ts: never fatal, because the channel is already hidden and the
-   * caller has already been told so by the time this runs. A trail that is briefly unavailable is
-   * not a reason to report a failure that did not happen.
-   *
-   * Reached only after `softDelete` resolves, so a refused delete — a channel the package owns, or
-   * one the caller is not in — writes nothing. The trail records acts, not attempts.
+   * Escouade (#549) : écrite dans la transaction de la suppression (`softDelete`), et seulement
+   * quand elle a lieu : une suppression refusée (une conversation du paquet, ou dont la personne
+   * n'est pas membre) ou répétée n'écrit rien. Le registre la refuse, la suppression est défaite et
+   * la route répond 503. Supprimer une conversation n'arrête aucun collègue IA : c'est un changement.
    */
-  const recordDeleted = async (
+  const inscrireLaSuppression = (
     context: Context<{ Variables: AppVariables }>,
     channelId: string,
-  ): Promise<void> => {
-    if (!auditStore) return;
+  ): Inscription => {
     const actor = context.var.actor;
-    try {
-      await recordAuditEvent(auditStore, {
-        eventType: "channel.deleted",
-        targetType: "channel",
-        targetId: channelId,
-        /*
-         * Attributed, including in single-user mode.
-         *
-         * The other audited surfaces drop this id when the actor is the local development one, on
-         * the grounds that `audit_events.actor_user_id` has a foreign key into `users` that it would
-         * violate. It has no foreign key, and `initializeDevActorUser` writes that row at start-up
-         * anyway, so neither half of the reason holds. It matters here more than most: single-user
-         * is the mode `.env.example` ships switched on, so an unattributed row is what a fork sees
-         * by default, and "somebody deleted this conversation" is the whole point of the row.
-         */
-        actorUserId: actor.id,
-        // Named rather than implied: the channel row and its thread are still there, and a later
-        // hard delete would be a different fact about the same channel.
-        payload: { mechanism: "soft" },
-      });
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "channel-audit-write-failed",
-          eventType: "channel.deleted",
-          channelId,
-          error: String(error),
-        }),
-      );
-    }
+    return inscription(auditStore, () => ({
+      eventType: "channel.deleted",
+      targetType: "channel",
+      targetId: channelId,
+      /*
+       * Attributed, including in single-user mode.
+       *
+       * The other audited surfaces drop this id when the actor is the local development one, on
+       * the grounds that `audit_events.actor_user_id` has a foreign key into `users` that it would
+       * violate. It has no foreign key, and `initializeDevActorUser` writes that row at start-up
+       * anyway, so neither half of the reason holds. It matters here more than most: single-user
+       * is the mode `.env.example` ships switched on, so an unattributed row is what a fork sees
+       * by default, and "somebody deleted this conversation" is the whole point of the row.
+       */
+      actorUserId: actor.id,
+      // Named rather than implied: the channel row and its thread are still there, and a later
+      // hard delete would be a different fact about the same channel.
+      payload: { mechanism: "soft" },
+    }));
   };
 
   /**
    * Escouade (#506) : épingler ou désépingler un collègue IA depuis la barre de gauche s'inscrit au
-   * registre comme depuis `/bots` (`bot.pinned`, `bot.unpinned`) : c'est la même épingle. Écrit après
-   * le geste seulement, sans jamais le faire échouer, comme `recordDeleted`.
+   * registre comme depuis `/bots` (`bot.pinned`, `bot.unpinned`) : c'est la même épingle.
+   * Escouade (#549) : dans la transaction du geste, qu'un refus du registre défait.
    */
-  const recordColleaguePinned = async (
+  const inscrireLEpingle = (
     context: Context<{ Variables: AppVariables }>,
     agentId: string,
     pinned: boolean,
-  ): Promise<void> => {
-    if (!auditStore) return;
+  ): Inscription => {
     const actor = context.var.actor;
-    const eventType = pinned ? "bot.pinned" : "bot.unpinned";
-    try {
-      await recordAuditEvent(auditStore, {
-        eventType,
-        targetType: "agent",
-        targetId: agentId,
-        actorUserId: actor.id,
-        payload: { bot: agentId, actor: actor.email },
-      });
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "channel-audit-write-failed",
-          eventType,
-          agentId,
-          error: String(error),
-        }),
-      );
-    }
+    return inscription(auditStore, () => ({
+      eventType: pinned ? "bot.pinned" : "bot.unpinned",
+      targetType: "agent",
+      targetId: agentId,
+      actorUserId: actor.id,
+      payload: { bot: agentId, actor: actor.email },
+    }));
   };
 
   /**
@@ -2023,11 +2010,7 @@ export function createChannelRoutes(
         context.var.actor,
         context.req.param("agentId"),
         pinned,
-      );
-      await recordColleaguePinned(
-        context,
-        context.req.param("agentId"),
-        pinned,
+        inscrireLEpingle(context, context.req.param("agentId"), pinned),
       );
       return context.json({ pinned });
     } catch (error) {
@@ -2333,13 +2316,13 @@ export function createChannelRoutes(
   routes.delete("/:channelId", requireUser, async (context) => {
     const channelId = context.req.param("channelId");
     try {
-      const deleted = await store.softDelete(
+      // A repeat is still 204, but it deleted nothing, and the trail records acts, not attempts.
+      await store.softDelete(
         context.var.actor,
         channelId,
         context.req.query("discardFailedStart") === "true",
+        inscrireLaSuppression(context, channelId),
       );
-      // A repeat is still 204, but it deleted nothing, and the trail records acts, not attempts.
-      if (deleted !== false) await recordDeleted(context, channelId);
       return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);
@@ -2431,6 +2414,9 @@ function colleagueRowDto({
 function mapStoreError(context: Context, error: unknown): Response {
   // Escouade (#196) : chaque refus porte un code du catalogue (`shared/person-messages.ts`) ;
   // `error` garde la phrase anglaise d'avant.
+  // Escouade (#549) : le registre a refusé la trace, le changement est défait (503).
+  const sansTrace = refusSansTrace(context, error);
+  if (sansTrace) return sansTrace;
   if (error instanceof GroupRefusedError) return context.json(error.body, 400);
   if (error instanceof AgentNotFoundError) {
     return context.json(personError("agent.not_found"), 404);

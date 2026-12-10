@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { AuditEventInput, AuditStore } from "../src/audit";
 import { slackCodeRedeemer } from "../src/identity/slack-redeem";
 import type { IdentityStore } from "../src/identity/store";
@@ -8,6 +8,7 @@ import {
   type IdentityLink,
   IdentityLinkError,
 } from "../src/identity/types";
+import { type Inscription, TraceRefuseeError } from "../src/trace-obligatoire";
 
 const sender = { teamId: "T1", userId: "U1" };
 
@@ -19,9 +20,15 @@ function setup(
   const discards: unknown[][] = [];
   const events: AuditEventInput[] = [];
   const store = {
+    // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du lien.
     redeemChallenge: async (...args: unknown[]) => {
       calls.push(args);
-      return behavior();
+      const linked = await behavior();
+      await (args[3] as Inscription<IdentityLink> | undefined)?.(
+        {} as never,
+        linked,
+      );
+      return linked;
     },
     discardChallenge: async (...args: unknown[]) => {
       discards.push(args);
@@ -53,10 +60,10 @@ describe("slackCodeRedeemer", () => {
     );
     expect(result).toBe("linked");
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toHaveLength(2);
-    expect(calls[0]).toEqual([
+    expect(calls[0]?.slice(0, 3)).toEqual([
       "CODE",
       { provider: "slack", realm: "opentag:opentag:T1", subject: "U1" },
+      undefined,
     ]);
     expect(events).toHaveLength(1);
     expect(events[0]).toEqual({
@@ -120,44 +127,21 @@ describe("slackCodeRedeemer", () => {
     ).rejects.toThrow("db down");
   });
 
-  test("an audit write that fails after the link committed still reports linked, and logs", async () => {
+  /*
+   * Escouade (#549, décision du 10 décembre 2026) : relier un compte est un changement. Sa trace
+   * s'écrit dans la transaction du lien ; un registre qui la refuse défait le lien, le code reste
+   * utilisable, et l'erreur remonte à l'appelant, qui répond sans dire « relié ».
+   */
+  test("a trail that refuses the link rejects with TraceRefuseeError, and nothing says linked", async () => {
     const { store } = setup(async () => link);
-    const errors = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const failing: AuditStore = {
-        insert: async () => {
-          throw Object.assign(
-            new Error(
-              'Failed query: insert into audit params: user-id-77,link-id-88 {"actor":"user-id-77"}',
-            ),
-            {
-              name: "DrizzleQueryError",
-              cause: { name: "PostgresError", errno: "08006" },
-            },
-          );
-        },
-      };
-      expect(
-        await slackCodeRedeemer(store, failing).redeem("CODE-1", sender),
-      ).toBe("linked");
-      const logged = errors.mock.calls.map((args: unknown[]) =>
-        String(args[0]),
-      );
-      expect(logged).toHaveLength(1);
-      expect(JSON.parse(logged[0] as string)).toEqual({
-        type: "identity-link-audit-failed",
-        provider: "slack",
-        errorName: "DrizzleQueryError",
-        errorCode: "08006",
-      });
-      expect(logged[0]).not.toContain("user-id-77");
-      expect(logged[0]).not.toContain("link-id-88");
-      expect(logged[0]).not.toContain("Failed query");
-      expect(logged[0]).not.toContain("CODE-1");
-      expect(logged[0]).not.toContain("U1");
-    } finally {
-      errors.mockRestore();
-    }
+    const failing: AuditStore = {
+      insert: async () => {
+        throw new Error("the trail is unavailable");
+      },
+    };
+    await expect(
+      slackCodeRedeemer(store, failing).redeem("CODE-1", sender),
+    ).rejects.toBeInstanceOf(TraceRefuseeError);
   });
 
   test("works without an audit store", async () => {

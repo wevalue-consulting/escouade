@@ -17,6 +17,7 @@ import {
   proactiveSuggestions,
 } from "../db/schema/proactive";
 import { workItems } from "../db/schema/work";
+import type { Inscription } from "../trace-obligatoire";
 import {
   type BindingTransport,
   type DeliveryBinding,
@@ -142,7 +143,14 @@ export function createDeliveryStore(database: Database) {
           desc(proactiveSuggestions.id),
         );
     },
-    async bind(input: Omit<DeliveryBinding, "id" | "enabled">) {
+    /**
+     * Escouade (#549) : `inscrire` écrit `delivery.linked` dans la transaction du lien ; un refus du
+     * registre le défait (`guardDeliveryStore`, `trace-obligatoire.ts`).
+     */
+    async bind(
+      input: Omit<DeliveryBinding, "id" | "enabled">,
+      inscrire?: Inscription<{ id: string }>,
+    ) {
       return database.transaction(async (tx) => {
         const existing = (
           await tx
@@ -190,6 +198,7 @@ export function createDeliveryStore(database: Database) {
           throw new DeliveryRefusedError(
             "That identity is already connected to another person.",
           );
+        await inscrire?.(tx, bound);
         return bound;
       });
     },

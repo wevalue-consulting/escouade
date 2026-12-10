@@ -343,7 +343,10 @@ import { responsibilityTools } from "./responsibilities/tools";
 import { createTriggerIngressRoutes } from "./responsibilities/trigger-routes";
 import { useTriggerTools } from "./responsibilities/trigger-tools";
 import { createTriggerStore } from "./responsibilities/triggers";
-import type { Responsibility } from "./responsibilities/types";
+import type {
+  Responsibility,
+  ResponsibilityEventResult,
+} from "./responsibilities/types";
 import { createServerResponsibilityEngine } from "./responsibilities/wiring";
 import { createRoutineRunner } from "./routines/runner";
 import { createRoutineStore } from "./routines/store";
@@ -375,6 +378,7 @@ import {
   loadTenantPackage,
   synchronizeTenantPackage,
 } from "./tenant-package";
+import type { Inscription } from "./trace-obligatoire";
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
 import {
@@ -1529,7 +1533,8 @@ const responsibilityTriggerStore = createTriggerStore(
 );
 const triggerIngressDeps = {
   directory: responsibilityTriggerStore.directory,
-  ingest: (event: unknown) => responsibilityEngine.ingest(event),
+  ingest: (event: unknown, inscrire?: Inscription<ResponsibilityEventResult>) =>
+    responsibilityEngine.ingest(event, inscrire),
   auditStore: bootAuditStore,
 };
 const inboundEmail = inboundEmailConfigFromEnv(process.env);

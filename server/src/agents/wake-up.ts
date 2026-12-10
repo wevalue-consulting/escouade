@@ -19,12 +19,18 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { AuditInitiator, AuditStore } from "../audit";
+import type { AuditEventInput, AuditInitiator, AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { AgentChannel } from "../channels/routes";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { workItems } from "../db/schema/work";
 import { REFUSAL_MARKER } from "../plugins/tools";
+import {
+  inscription,
+  journaliserLeRefus,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
 import { BotPausedError } from "./lifecycle";
 import type { AgentActor } from "./profile-types";
@@ -115,32 +121,46 @@ export function createWakeUpStore(
 ) {
   const now = options.now ?? (() => new Date());
 
-  async function audit(
+  const ligne = (
     eventType: "bot.follow_up_scheduled" | "bot.follow_up_cancelled",
+    payload: WakeUpPayload & { id: string },
+    initiator?: AuditInitiator,
+  ): AuditEventInput => ({
+    eventType,
+    targetType: "agent",
+    targetId: payload.agentId,
+    actorUserId: payload.ownerUserId,
+    ...(initiator ? { initiator } : {}),
+    payload: {
+      bot: payload.agentId,
+      followUp: payload.id,
+      reason: payload.reason.slice(0, 500),
+      dueAt: payload.dueAt,
+    },
+  });
+
+  /**
+   * Escouade (#549) : seulement l'annulation, un geste d'arrêt, qui se fait même quand le registre
+   * est en panne ; la ligne manquée part au journal. Planifier est un changement : sa ligne s'écrit
+   * dans la transaction qui le planifie (`schedule`).
+   */
+  async function audit(
+    eventType: "bot.follow_up_cancelled",
     payload: WakeUpPayload & { id: string },
     initiator?: AuditInitiator,
   ) {
     if (!options.auditStore) return;
     try {
-      await recordAuditEvent(options.auditStore, {
-        eventType,
-        targetType: "agent",
-        targetId: payload.agentId,
-        actorUserId: payload.ownerUserId,
-        ...(initiator ? { initiator } : {}),
-        payload: {
-          bot: payload.agentId,
-          followUp: payload.id,
-          reason: payload.reason.slice(0, 500),
-          dueAt: payload.dueAt,
-        },
-      });
+      await recordAuditEvent(
+        options.auditStore,
+        ligne(eventType, payload, initiator),
+      );
     } catch (error) {
       console.error(
         JSON.stringify({
           type: "follow-up-audit-write-failed",
           eventType,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -204,12 +224,11 @@ export function createWakeUpStore(
           runAt: input.dueAt,
           payload,
         });
+        // Escouade (#549) : dans la même transaction ; un refus du registre défait le suivi.
+        await inscription(options.auditStore, () =>
+          ligne("bot.follow_up_scheduled", { ...payload, id }, input.initiator),
+        )(transaction, undefined);
       });
-      await audit(
-        "bot.follow_up_scheduled",
-        { ...payload, id },
-        input.initiator,
-      );
       return { ...payload, id, state: "scheduled" };
     },
 
@@ -331,6 +350,11 @@ export function wakeUpTools(options: {
         } catch (error) {
           if (error instanceof WakeUpRefusedError)
             return `${REFUSAL_MARKER} ${error.message}`;
+          // Escouade (#549) : le registre a refusé la trace, rien n'a été planifié.
+          if (error instanceof TraceRefuseeError) {
+            journaliserLeRefus(error);
+            return `${REFUSAL_MARKER} ${error.message}`;
+          }
           throw error;
         }
       },

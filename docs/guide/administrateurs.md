@@ -2219,6 +2219,16 @@ l'application, par les scripts de `server/sql/registre/` : voir
 [Protéger le registre](rssi.md#protéger-le-registre). Protégé, le registre garde au moins la durée
 écrite à la protection, quelle que soit `AUDIT_RETENTION_DAYS`.
 
+**Disponible.** **Quand le registre est en panne** (#549). Un changement ne se fait pas sans sa
+trace : créer ou modifier un collègue IA, le reprendre, le réinitialiser, supprimer une
+conversation, créer ou réactiver une routine, relier un compte ou une messagerie. La personne lit
+« Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un
+instant, ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
+`changement-refuse-sans-trace`. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer
+un collègue IA, désactiver ou supprimer une routine, retirer un lien de messagerie, révoquer un
+accès. Leur ligne manquée part au journal du serveur. La liste complète est dans le
+[guide du RSSI](rssi.md#le-registre-daudit).
+
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. D'une
 compétence écrite par une autre personne, **Administration → Compétences** montre le titre, le

@@ -22,8 +22,10 @@ import { eq } from "drizzle-orm";
 import { enterpriseControls } from "../admin/controls";
 import { type AuditStore, notifyAuditTaps, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { revokedAccess, userRoles, users } from "../db/schema";
 import { declaredMembership } from "../identity/service-declaration";
+import { inscription } from "../trace-obligatoire";
 import { roleForEmail } from "./roles";
 
 /** Modèle interne pour inscrire le changement dans la transaction SCIM qui écrit les groupes. */
@@ -128,18 +130,24 @@ export async function reconcileDirectoryState(
     .where(eq(revokedAccess.email, normalized))
     .limit(1);
   // An administrator's removal stands until an administrator lifts it.
+  /*
+   * Escouade (#549) : rendre l'accès est un changement. La levée et sa trace s'écrivent dans la même
+   * transaction ; un refus du registre la défait et fait échouer la requête de l'annuaire, qui la
+   * renverra. La désactivation, plus haut, est un geste d'arrêt : elle se fait sans attendre le
+   * registre.
+   */
   if (entry?.revokedBy.startsWith(SCIM_REVOKED_BY_PREFIX)) {
-    await deps.database
-      .delete(revokedAccess)
-      .where(eq(revokedAccess.email, normalized));
-    if (deps.auditStore) {
-      await recordAuditEvent(deps.auditStore, {
+    await deps.database.transaction(async (transaction) => {
+      await transaction
+        .delete(revokedAccess)
+        .where(eq(revokedAccess.email, normalized));
+      await inscription(deps.auditStore, () => ({
         eventType: "person.reprovisioned",
         targetType: "person",
         targetId: state.userId,
         payload: { email, via: "SCIM" },
-      }).catch(() => undefined);
-    }
+      }))(transaction, undefined);
+    });
   }
 }
 
@@ -258,5 +266,19 @@ export async function recordProvisioned(
       via: "SCIM",
       role: role?.role ?? roleForEmail(user.email, deps.initialAdminEmails),
     },
-  }).catch(() => undefined);
+    /*
+     * Escouade (#549) : au mieux, et désormais au journal. La personne est déjà créée par Better
+     * Auth (`user.create.after`), hors de toute transaction que ce fichier tienne : la ligne ne peut
+     * pas s'écrire avec elle. Question ouverte dans la PR de #549.
+     */
+  }).catch((error) =>
+    console.error(
+      JSON.stringify({
+        type: "scim-provision-audit-write-failed",
+        eventType: "person.provisioned",
+        targetId: user.id,
+        error: reasonWithoutStatement(error),
+      }),
+    ),
+  );
 }

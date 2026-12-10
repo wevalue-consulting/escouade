@@ -45,12 +45,14 @@ import {
 } from "../computer/policy-network";
 import type { ComputerProvider } from "../computer/provider";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { agentProfiles, agents } from "../db/schema";
 import { isAlwaysOn } from "../plugins/personal-defaults";
 import { searxngEndpoint } from "../plugins/searxng-address";
 import type { ProactiveAdmin } from "../proactive/contracts";
 import { createOtelEventExporter, type EventExporter } from "../telemetry/otel";
 import { scrubCommand } from "../telemetry/scrub";
+import { type Inscription, inscription } from "../trace-obligatoire";
 import type { WebBotAuth } from "../web-bot-auth";
 import { lastUsedByComputer, runningComputers } from "../work/culler";
 import {
@@ -538,7 +540,7 @@ export async function installEnterpriseControls(
         JSON.stringify({
           type: "enterprise-audit-failed",
           eventType: input.eventType,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       ),
     );
@@ -840,16 +842,42 @@ export function isBreakGlass(
 /* ------------------------------ guarding stores in place ------------------------------ */
 
 type DeliveryLike = {
-  bind(input: {
-    ownerUserId: string;
-    transport: string;
-    realm: string;
-    identity: string;
-    channelId?: string | null;
-    agentId?: string | null;
-  }): Promise<{ id: string }>;
+  bind(
+    input: {
+      ownerUserId: string;
+      transport: string;
+      realm: string;
+      identity: string;
+      channelId?: string | null;
+      agentId?: string | null;
+    },
+    inscrire?: Inscription<{ id: string }>,
+  ): Promise<{ id: string }>;
   removeBinding(owner: string, id: string): Promise<void>;
 };
+
+/**
+ * Escouade (#549) : la ligne d'un geste d'arrêt (retirer un lien de messagerie, supprimer ou
+ * désactiver une routine), écrite après lui, au mieux : le geste se fait même quand le registre est
+ * en panne, et la ligne manquée part au journal du serveur sous `type`. Avant, ces lignes manquées
+ * ne laissaient aucune trace.
+ */
+function auMieux(
+  auditStore: AuditStore,
+  type: string,
+  input: Parameters<typeof recordAuditEvent>[1],
+): Promise<void> {
+  return recordAuditEvent(auditStore, input).catch((error) =>
+    console.error(
+      JSON.stringify({
+        type,
+        eventType: input.eventType,
+        ...(input.targetId ? { targetId: input.targetId } : {}),
+        error: reasonWithoutStatement(error),
+      }),
+    ),
+  );
+}
 
 /**
  * Refuse a Slack or Teams connection for somebody without "Add Bots to Slack and Teams", and put
@@ -874,44 +902,47 @@ export function guardDeliveryStore<T extends DeliveryLike>(
       }
       if (!allowed) throw refuse(capabilityRefusal("slackTeams"));
     }
-    const bound = await bind(input);
-    await recordAuditEvent(auditStore, {
-      eventType: "delivery.linked",
-      targetType: "delivery_binding",
-      targetId: bound.id,
-      actorUserId: input.ownerUserId,
-      payload: {
-        transport: input.transport,
-        realm: input.realm,
-        channelId: input.channelId ?? null,
-        agentId: input.agentId ?? null,
-        /*
-         * Which chat account now speaks as the owner, for Slack and Teams only.
-         *
-         * A link code there is redeemed by whoever sends it, and that account then runs the Bot as
-         * its owner and decides approvals as them. The row is filed under the owner, so without
-         * this a binding somebody else redeemed reads as the owner connecting their own account,
-         * and once the binding is removed nothing anywhere says which account it was. Recorded on
-         * the link only: `delivery.unlinked` carries the same `targetId`, so the trail joins them.
-         *
-         * Not for SMS or push. There `identity` is a phone number or a device token, the trail is
-         * readable by every administrator, and the code-in-a-shared-chat risk does not exist —
-         * an SMS code proves possession of the phone it was sent to.
-         */
-        ...(chat ? { identity: input.identity } : {}),
-      },
-    }).catch(() => undefined);
-    return bound;
+    // Escouade (#549) : relier est un changement, écrit dans la transaction du lien.
+    return bind(
+      input,
+      inscription<{ id: string }>(auditStore, (bound) => ({
+        eventType: "delivery.linked",
+        targetType: "delivery_binding",
+        targetId: bound.id,
+        actorUserId: input.ownerUserId,
+        payload: {
+          transport: input.transport,
+          realm: input.realm,
+          channelId: input.channelId ?? null,
+          agentId: input.agentId ?? null,
+          /*
+           * Which chat account now speaks as the owner, for Slack and Teams only.
+           *
+           * A link code there is redeemed by whoever sends it, and that account then runs the Bot as
+           * its owner and decides approvals as them. The row is filed under the owner, so without
+           * this a binding somebody else redeemed reads as the owner connecting their own account,
+           * and once the binding is removed nothing anywhere says which account it was. Recorded on
+           * the link only: `delivery.unlinked` carries the same `targetId`, so the trail joins them.
+           *
+           * Not for SMS or push. There `identity` is a phone number or a device token, the trail is
+           * readable by every administrator, and the code-in-a-shared-chat risk does not exist —
+           * an SMS code proves possession of the phone it was sent to.
+           */
+          ...(chat ? { identity: input.identity } : {}),
+        },
+      })),
+    );
   }) as T["bind"];
+  // Escouade (#549) : retirer un lien est un geste d'arrêt, fait même quand le registre est en panne.
   store.removeBinding = (async (owner: string, id: string) => {
     await removeBinding(owner, id);
-    await recordAuditEvent(auditStore, {
+    await auMieux(auditStore, "delivery-audit-write-failed", {
       eventType: "delivery.unlinked",
       targetType: "delivery_binding",
       targetId: id,
       actorUserId: owner,
       payload: {},
-    }).catch(() => undefined);
+    });
   }) as T["removeBinding"];
   return store;
 }
@@ -994,71 +1025,85 @@ export function guardHostAccess<T extends HostAccessLike>(
 }
 
 type RoutineLike = {
-  create(input: {
-    ownerUserId: string;
-    agentId?: string;
-    channelId?: string;
-    cron?: string;
-    timezone?: string;
-  }): Promise<{ id: string }>;
-  update(ownerUserId: string, id: string, patch: object): Promise<unknown>;
+  create(
+    input: {
+      ownerUserId: string;
+      agentId?: string;
+      channelId?: string;
+      cron?: string;
+      timezone?: string;
+    },
+    inscrire?: Inscription<{ id: string }>,
+  ): Promise<{ id: string }>;
+  update(
+    ownerUserId: string,
+    id: string,
+    patch: object,
+    inscrire?: Inscription<{ id: string }>,
+  ): Promise<unknown>;
   remove(ownerUserId: string, id: string): Promise<void>;
-  setEnabled(ownerUserId: string, id: string, enabled: boolean): Promise<void>;
+  setEnabled(
+    ownerUserId: string,
+    id: string,
+    enabled: boolean,
+    inscrire?: Inscription<{ id: string }>,
+  ): Promise<void>;
 };
 
 /**
  * Put every routine change on the trail, whoever made it: the screen, or a Bot through its tools.
  * In place, so the tool registry that already holds this store is covered too.
+ *
+ * Escouade (#549) : créer, modifier et réactiver une routine sont des changements, écrits dans leur
+ * transaction ; un refus du registre les défait. Supprimer et désactiver une routine sont des gestes
+ * d'arrêt, faits même quand le registre est en panne (`routine-audit-write-failed` au journal).
  */
 export function auditRoutineStore<T extends RoutineLike>(
   store: T,
   auditStore: AuditStore,
 ): T {
   const create = store.create.bind(store);
-  const update = store.update.bind(store) as (
-    ...args: unknown[]
-  ) => Promise<unknown>;
+  const update = store.update.bind(store);
   const remove = store.remove.bind(store);
   const setEnabled = store.setEnabled.bind(store);
-  const write = (input: Parameters<typeof recordAuditEvent>[1]) =>
-    recordAuditEvent(auditStore, input).catch(() => undefined);
+  const stop = (input: Parameters<typeof recordAuditEvent>[1]) =>
+    auMieux(auditStore, "routine-audit-write-failed", input);
 
-  store.create = (async (input: Parameters<T["create"]>[0]) => {
-    const routine = await create(input);
-    await write({
-      eventType: "routine.created",
-      targetType: "routine",
-      targetId: routine.id,
-      actorUserId: input.ownerUserId,
-      payload: {
-        agentId: input.agentId ?? null,
-        channelId: input.channelId ?? null,
-        cron: input.cron ?? null,
-        timezone: input.timezone ?? null,
-      },
-    });
-    return routine;
-  }) as T["create"];
-  store.update = (async (...args: unknown[]) => {
-    const result = await update(...args);
-    const [ownerUserId, id, changes] = args as [unknown, unknown, unknown];
-    await write({
-      eventType: "routine.updated",
-      targetType: "routine",
-      ...(typeof id === "string" ? { targetId: id } : {}),
-      ...(typeof ownerUserId === "string" ? { actorUserId: ownerUserId } : {}),
-      payload: {
-        changed:
-          changes && typeof changes === "object"
-            ? Object.keys(changes as object)
-            : [],
-      },
-    });
-    return result;
-  }) as T["update"];
+  store.create = (async (input: Parameters<T["create"]>[0]) =>
+    create(
+      input,
+      inscription<{ id: string }>(auditStore, (routine) => ({
+        eventType: "routine.created",
+        targetType: "routine",
+        targetId: routine.id,
+        actorUserId: input.ownerUserId,
+        payload: {
+          agentId: input.agentId ?? null,
+          channelId: input.channelId ?? null,
+          cron: input.cron ?? null,
+          timezone: input.timezone ?? null,
+        },
+      })),
+    )) as T["create"];
+  store.update = (async (ownerUserId: string, id: string, changes: object) =>
+    update(
+      ownerUserId,
+      id,
+      changes,
+      inscription(auditStore, () => ({
+        eventType: "routine.updated",
+        targetType: "routine",
+        targetId: id,
+        actorUserId: ownerUserId,
+        payload: {
+          changed:
+            changes && typeof changes === "object" ? Object.keys(changes) : [],
+        },
+      })),
+    )) as T["update"];
   store.remove = (async (ownerUserId: string, id: string) => {
     await remove(ownerUserId, id);
-    await write({
+    await stop({
       eventType: "routine.deleted",
       targetType: "routine",
       targetId: id,
@@ -1071,14 +1116,26 @@ export function auditRoutineStore<T extends RoutineLike>(
     id: string,
     enabled: boolean,
   ) => {
-    await setEnabled(ownerUserId, id, enabled);
-    await write({
+    const event = {
       eventType: "routine.enabled_changed",
       targetType: "routine",
       targetId: id,
       actorUserId: ownerUserId,
       payload: { enabled },
-    });
+    } as const;
+    // Réactiver relance un travail : un changement, dans sa transaction.
+    if (enabled) {
+      await setEnabled(
+        ownerUserId,
+        id,
+        true,
+        inscription(auditStore, () => event),
+      );
+      return;
+    }
+    // Désactiver est un geste d'arrêt.
+    await setEnabled(ownerUserId, id, false);
+    await stop(event);
   }) as T["setEnabled"];
   return store;
 }

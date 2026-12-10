@@ -244,7 +244,7 @@ export function createResponsibilityStore(
         .orderBy(desc(responsibilityRuns.createdAt))
         .limit(50);
     },
-    async ingestEvent(input) {
+    async ingestEvent(input, inscrire) {
       const event = parseResponsibilityEvent(input);
       return database.transaction(async (transaction) => {
         if (event.responsibilityId)
@@ -345,7 +345,9 @@ export function createResponsibilityStore(
           await queueRun(transaction, runId);
           runIds.push(runId);
         }
-        return { eventId, duplicate: false, runIds };
+        const result = { eventId, duplicate: false, runIds };
+        await inscrire?.(transaction, result);
+        return result;
       });
     },
     async beginRun(runId, recovery) {

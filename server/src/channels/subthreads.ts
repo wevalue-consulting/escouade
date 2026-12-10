@@ -512,11 +512,13 @@ export function purgingSubthreadsOnDelete(
       ));
   return {
     ...store,
-    async softDelete(actor, channelId, discardFailedStart) {
+    async softDelete(actor, channelId, discardFailedStart, inscrire) {
+      // Escouade (#549) : la trace passe avec la suppression, dans sa transaction.
       const deleted = await store.softDelete(
         actor,
         channelId,
         discardFailedStart,
+        inscrire,
       );
       if (deleted) {
         try {

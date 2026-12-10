@@ -1,7 +1,8 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { inscription, refusSansTrace } from "../trace-obligatoire";
 import type { RoutineRunner } from "./runner";
 import { MINIMUM_INTERVAL_MS } from "./schedule";
 import {
@@ -55,18 +56,21 @@ export function createRoutineRoutes(
     routes.post("/:id/run", requireUser, async (context) => {
       const id = context.req.param("id");
       try {
+        /*
+         * Escouade (#549) : lancer un travail est un changement. La trace s'écrit dans la
+         * transaction qui ouvre la ligne du passage ; un refus du registre la défait, et rien ne part.
+         */
         const { runId } = await routineStore.startManualRun(
           context.var.actor.id,
           id,
-        );
-        if (options.auditStore)
-          await recordAuditEvent(options.auditStore, {
+          inscription<{ runId: string }>(options.auditStore, (opened) => ({
             eventType: "routines.run_requested",
             targetType: "routine",
             targetId: id,
             actorUserId: context.var.actor.id,
-            payload: { runId, source: "manual" },
-          }).catch(() => undefined);
+            payload: { runId: opened.runId, source: "manual" },
+          })),
+        );
         void runner.run(runId).catch(() => {});
         return context.json({ accepted: true, runId }, 202);
       } catch (error) {
@@ -295,6 +299,9 @@ function routineDto(routine: RoutineSummary): RoutineDto {
 }
 
 function mapStoreError(context: Context, error: unknown): Response {
+  // Escouade (#549) : le registre a refusé la trace, le changement est défait (503).
+  const sansTrace = refusSansTrace(context, error);
+  if (sansTrace) return sansTrace;
   // The store's own sentence, verbatim: it already reads the same whether the id belongs to nobody
   // or to somebody else, which is what keeps ownership unprobeable from out here.
   if (error instanceof RoutineNotFoundError) {

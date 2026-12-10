@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { CredentialRefusedError, type CredentialStore } from "../credentials";
 import type { Database } from "../db/client";
+import type { Inscription } from "../trace-obligatoire";
 import {
   credentials as credentialRows,
   identityLinkChallenges,
@@ -417,6 +418,11 @@ export function createIdentityStore(database: Database, credentials: Revoke) {
         handle?: string | null;
         credentialId?: string;
       },
+      /**
+       * Escouade (#549) : `identity.linked`, écrit dans la transaction du lien ; un refus du
+       * registre le défait (`trace-obligatoire.ts`). De même pour `redeemChallenge`.
+       */
+      inscrire?: Inscription<IdentityLink>,
     ): Promise<IdentityLink> {
       const identity = parseIdentity(value);
       requireUserId(userId);
@@ -438,13 +444,17 @@ export function createIdentityStore(database: Database, credentials: Revoke) {
       // Lowercase: uuid columns read back lowercase, and keep/move compare ids as strings.
       const credentialId = proof.credentialId?.toLowerCase() ?? undefined;
       const handle = normalizeHandle(proof.handle);
-      return database.transaction((transaction) =>
-        writeLink(transaction, credentials, identity, userId, {
-          method: proof.method,
-          handle,
-          credentialId,
-        }),
-      );
+      return database.transaction(async (transaction) => {
+        const link = await writeLink(
+          transaction,
+          credentials,
+          identity,
+          userId,
+          { method: proof.method, handle, credentialId },
+        );
+        await inscrire?.(transaction, link);
+        return link;
+      });
     },
 
     async markNeedsReconnect(linkId: string): Promise<void> {
@@ -570,6 +580,7 @@ export function createIdentityStore(database: Database, credentials: Revoke) {
       code: string,
       value: Identity,
       handle?: string | null,
+      inscrire?: Inscription<IdentityLink>,
     ): Promise<IdentityLink> {
       const hash = codeHash(code);
       const identity = parseIdentity(value);
@@ -593,10 +604,15 @@ export function createIdentityStore(database: Database, credentials: Revoke) {
           )
           .returning({ userId: identityLinkChallenges.userId });
         if (!consumed) throw new IdentityLinkError();
-        return writeLink(transaction, credentials, identity, consumed.userId, {
-          method: "challenge",
-          handle: normalized,
-        });
+        const link = await writeLink(
+          transaction,
+          credentials,
+          identity,
+          consumed.userId,
+          { method: "challenge", handle: normalized },
+        );
+        await inscrire?.(transaction, link);
+        return link;
       });
     },
   };
