@@ -253,6 +253,10 @@ test.skipIf(!requis && reglage !== "on")(
       );
       expect(poste.sortie_fuite_http).toStartWith("403:");
       expect(poste.sortie_fuite_resoudre).toStartWith("404:");
+      // Escouade (#1000) : un nom à l'octet nul sous un nom admis n'est pas résolu, et l'URL invalide
+      // reçoit un 400 au lieu d'arrêter `sortie` (plus bas, il n'a démarré qu'une fois).
+      expect(poste.sortie_octet_nul_resoudre).toStartWith("400:");
+      expect(poste.sortie_url_invalide).toBe("HTTP/1.1 400 Bad Request");
       expect(poste.sortie_temoin_dns).toStartWith("refus:HTTP/1.1 403");
       expect(poste.sortie_temoin_dns).toContain(
         "nomme.banc.test could not be resolved.",
@@ -295,6 +299,9 @@ test.skipIf(!requis && reglage !== "on")(
       expect(journal).toContain(
         "sortie : résolution refusée pour ailleurs, absent de SORTIE_HOTES.",
       );
+      // Escouade (#1000) : aucune requête ne l'a fait tomber. Arrêté, Docker l'aurait relancé
+      // (`restart: unless-stopped`), et il aurait écrit de nouveau qu'il écoute.
+      expect(journal.match(/sortie : à l'écoute sur le port/g)?.length).toBe(1);
     } finally {
       compose(["down", "-v", "--remove-orphans", "--timeout", "1"]);
       rmdirSync(dossier);

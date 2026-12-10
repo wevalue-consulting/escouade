@@ -103,6 +103,24 @@ function tunnel(
   });
 }
 
+/** Escouade (#1000) : une requête brute à un proxy, et la première ligne de sa réponse. */
+function premiereLigne(
+  proxy: { host: string; port: number },
+  requete: string,
+): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = connect(proxy.port, proxy.host, () => socket.write(requete));
+    let vu = "";
+    socket.setTimeout(8_000, () => socket.destroy());
+    socket.on("data", (chunk) => {
+      vu += chunk.toString();
+      if (vu.includes("\r\n")) socket.destroy();
+    });
+    socket.on("error", () => undefined);
+    socket.on("close", () => resolve(vu.split("\r\n")[0] ?? ""));
+  });
+}
+
 const resultats: Record<string, string> = {};
 
 if (role === "temoin") {
@@ -166,6 +184,16 @@ if (role === "temoin") {
   );
   resultats.sortie_fuite_resoudre = await http(
     "http://sortie:3128/resoudre?nom=fuite-resoudre.attaquant.test",
+  );
+  // Escouade (#1000) : sur l'image Linux, un nom à l'octet nul sous un nom admis n'est pas résolu (un
+  // résolveur qui le couperait à cet octet demanderait `fuite-nul.attaquant.test`), et une URL que
+  // `URL` ne lit pas, qui arrêtait `sortie`, reçoit un 400.
+  resultats.sortie_octet_nul_resoudre = await http(
+    "http://sortie:3128/resoudre?nom=fuite-nul.attaquant.test%00.dehors",
+  );
+  resultats.sortie_url_invalide = await premiereLigne(
+    { host: "sortie", port: 3128 },
+    "GET http://a%00b.dehors/ HTTP/1.1\r\nHost: dehors\r\n\r\n",
   );
   resultats.sortie_temoin_dns = await tunnel(
     { host: "sortie", port: 3128 },
