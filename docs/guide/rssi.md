@@ -2169,6 +2169,25 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     100 ms par nouvelle règle, refus compris), et le refus d'accord avec lui. Le détail est dans
     `docs/approvals.md`, « Les formes encore lisibles après #844 ». Vérifié par
     `server/tests/repere-secret-869.test.ts`, chaque forme de l'issue masquée et refusée.
+  - **Les formes encore lisibles après #869** (#891), masquées et refusées à leur tour :
+    - une valeur imbriquée dans une substitution, collée à celle qu'elle porte :
+      `curl -u "$(sshpass -p "$(cat pfx)…" ssh h cat u)"` ;
+    - une seconde substitution collée dans le même mot : `curl -u "$(cat f)$(mysql -p…)"` ;
+    - une commande en valeur d'option : `plink -pw curl -u admin:…` ;
+    - un élément XML nommé par un attribut ou par l'élément qui le précède :
+      `<property name="hibernate.connection.password">…</property>`,
+      `<add key="DbPassword" value="…"/>`, `<key>Password</key><string>…</string>` d'une plist,
+      `<name>…secret.key</name><value>…</value>` de Hadoop.
+
+    Contreparties assumées : une ressource Android ou .NET dont le nom est celui d'un secret et la
+    valeur un libellé (`<string name="password">Mot de passe</string>`) est refusée. Une variable
+    de Xcode ou de MSBuild (`$(API_KEY)`) et une expression de gabarit (`{{ password }}`) passent.
+    Ne sont pas fermés : la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+    (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
+    qui la suit au registre, comme avant ; le texte reste refusé avant la carte. Le masque reste
+    idempotent et linéaire (200 000 caractères en moins de 60 ms par nouvelle règle, refus
+    compris). Le détail est dans `docs/approvals.md`, « Les formes encore lisibles après #869 ».
+    Vérifié par `server/tests/repere-secret-891.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste

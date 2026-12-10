@@ -99,7 +99,13 @@
  * XML, un nom en `_KEY`, une phrase dont le nom a un complément, un commentaire avant un repli, un
  * en-tête Digest, un cookie nommé `cookie` et une valeur faite d'une commande, masqués au registre
  * et refusés avant la carte sans devenir quadratiques, sans faire refuser une clé de stockage ou
- * une variable de PowerShell (#869, mutants 616 et suivants).
+ * une variable de PowerShell (#869, mutants 616 et suivants) ; enfin, les formes que le masque
+ * laissait lisibles après #869 : une valeur imbriquée dans une substitution relue, une seconde
+ * substitution collée dans le même mot, une valeur d'option faite d'une commande dont les options
+ * se lisent, un élément XML nommé par un attribut ou par l'élément `<key>` ou `<name>` qui le
+ * précède, masqués au registre et refusés avant la carte sans devenir quadratiques, sans faire
+ * refuser un titre, un autre élément qu'un élément de valeur, une variable de Xcode ou un gabarit
+ * (#891, mutants 641 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -190,6 +196,7 @@ const DIFFERENTIEL_SUITE = "server/tests/repere-secret-differentiel.test.ts";
 const SECRETS_844_SUITE = "server/tests/repere-secret-844.test.ts";
 const QUESTION_610_SUITE = "server/tests/question-trop-longue.test.ts";
 const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
+const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -5479,6 +5486,102 @@ const MUTANTS: MutantDeVigilance[] = [
     from: `const MOT_D_UN_COMPLEMENT = \`(?!(?:\${VERBES})(?![\\\\p{L}\\\\p{N}_]))`,
     to: "const MOT_D_UN_COMPLEMENT = `",
     suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée dans une substitution relue n\'est plus jugée en entier : curl -u "$(sshpass -p "$(cat pfx)…" ssh h)" passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        if (debutDuMot >= jugeeJusqua) {\n",
+    to: "        if (false) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une valeur imbriquée se juge à chaque substitution qui la relit : le masque devient quadratique (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          jugeeJusqua = fin;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une seconde substitution collée cache sa commande : curl -u "$(cat f)$(mysql -p…)" passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    .replace(/^.*(?:\\$\\(|`)/, "")\n',
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une commande en valeur d'option ne se lit plus : plink -pw curl -u admin:… passe en clair (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        if (COMMANDES.test(commandeEnValeur)) commandes.add(commandeEnValeur);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'l\'attribut value d\'un élément nommé ne se lit plus : <add key="DbPassword" value="…"/> passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (attributs.nomme && attributs.valeur) {\n",
+    to: "      if (false) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'l\'attribut key ne nomme plus un élément : <add key="DbPassword" value="…"/> passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: 'const ATTRIBUTS_DE_NOM = new Set(["name", "key"]);',
+    to: 'const ATTRIBUTS_DE_NOM = new Set(["name"]);',
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'le contenu d\'un élément nommé par un attribut ne se lit plus : <property name="hibernate.connection.password">…</property> passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      const element = attributs.nomme\n",
+    to: "      const element = false\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "l'élément de valeur d'un élément nommé ne se lit plus : <setting name=\"Password\"><value>…</value></setting> passe en clair (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          : (elementQuiSuit(texte, debut) ?? { nom, debut })\n",
+    to: "          : { nom, debut }\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "l'élément qui suit une clé ne se lit plus : <key>Password</key><string>…</string> passe en clair (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return elementQuiSuit(texte, fermeture + nom.length + 3);\n",
+    to: "  return undefined;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "tout élément qui suit un nom porte sa valeur : <name>password</name><type>java.lang.String</type> fait refuser (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (!ELEMENTS_DE_VALEUR.has(nom.toLowerCase())) return undefined;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "un titre nomme un secret : <key>Forgot password</key><string>Mot de passe oublié ?</string> fait refuser (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    NOM_D_UNE_CLE.test(texte) && nommeUnSecret(texte, SECRET_DEVANT_UNE_VALEUR)\n",
+    to: "    nommeUnSecret(texte, SECRET_DEVANT_UNE_VALEUR)\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une variable de Xcode ou un gabarit n'est plus permis dans un élément nommé : <key>APIKey</key><string>$(API_KEY)</string> fait refuser (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      permis = CONTENU_PERMIS_891;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
   },
 ];
 

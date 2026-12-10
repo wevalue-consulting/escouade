@@ -932,6 +932,70 @@ Trois règles valent pour la carte d'un envoi reconnu :
     noms de cookie lus ne se relisent pas : il fait maintenant passer en clair l'en-tête
     `Authorization` qui suit un cookie sans `=` sur sa ligne
     (`Cookie: theme Authorization: Basic …`), que le corpus de #869 garde (revue de la PR 889).
+  - **Les formes encore lisibles après #869** (#891). Relevées par la revue de la PR 889, elles
+    passaient en clair. Elles sont masquées au registre et refusées avant la carte, avec la même
+    règle du pilote :
+    - **une valeur imbriquée dans une substitution relue** se juge d'abord en entier, comme hors
+      d'une substitution, avant que ses mots se relisent : un secret collé à la substitution qu'elle
+      porte n'est plus lisible (`curl -u "$(sshpass -p "$(cat pfx)…" ssh h cat u)"`,
+      `curl -u "$(mysql -p…$(date) -e x)"`). Une valeur jugée et laissée en clair ne fait plus juger
+      celles qu'elle porte que par leurs mots : aucune ne relit le texte qu'une autre a lu ;
+    - **une seconde substitution collée dans le même mot** : le nom d'une commande se lit après la
+      dernière substitution du mot (`curl -u "$(cat f)$(mysql -p…)"`, ``curl -u `cat f``mysql -p…` ``) ;
+    - **une valeur d'option faite du nom d'une commande** se masque, et cette commande se lit
+      aussi : ses options gardent leur secret (`plink -pw curl -u admin:…`,
+      `keytool -storepass mysql -p…`), même après un `\` en fin de ligne ;
+    - **un élément XML nommé par un attribut** `name` ou `key` d'un seul mot (Hibernate, Spring,
+      `App.config` de .NET) : la valeur de son attribut `value`
+      (`<add key="DbPassword" value="…"/>`, `<property name="password" value="…"/>`), son élément
+      `<value>` (`<setting name="Password"><value>…</value></setting>`), ou son contenu
+      (`<property name="hibernate.connection.password">…</property>`, CDATA comprise) ;
+    - **un élément XML nommé par l'élément qui le précède** : `<key>Password</key><string>…</string>`
+      d'une plist (`<string>` ou `<data>`), `<name>fs.s3a.secret.key</name><value>…</value>` de
+      Hadoop ou de Hive (`<value>`).
+
+    Passent : un élément vide, fermé sur lui-même ou fait d'une forme permise, un nom qui n'en est
+    pas un (`PasswordPolicy`, `CFBundleName`, un titre avec des espaces comme
+    `<key>Forgot password</key>`), un autre élément qu'un élément de valeur
+    (`<name>password</name><type>java.lang.String</type>`,
+    `<parameter name="password"><description>…</description></parameter>`), une référence
+    (`<property name="password"><ref bean="…"/></property>`), une variable de Xcode ou de MSBuild
+    (`<string>$(API_KEY)</string>`, `value="$(DbPassword)"`) et une expression de gabarit
+    (`value="{{ password }}"`, `value="{{ csrf_token() }}"`), un champ de formulaire sans valeur, une
+    substitution collée sans secret (`echo "$(date)$(hostname)"`), et les faux positifs de #483.
+
+    **Contreparties, assumées** (règle du pilote). S'ajoutent des refus : une ressource dont le
+    nom est celui d'un secret et la valeur un libellé, `<string name="password">Mot de passe</string>`
+    d'Android et `<data name="Password"><value>Mot de passe</value></data>` d'un `.resx` de .NET, et
+    un champ de formulaire prérempli (`<input type="password" name="password" value="…">`).
+
+    **Ce que #891 ne ferme pas** (dernier commentaire de l'issue 891). La valeur d'un seul mot
+    d'un nom est le mot-clé d'une autre règle : un en-tête (`SEARCH_QUERY_KEY := Authorization: …`,
+    `AZURE_STORAGE_KEY=Cookie: …`, `API_KEY: Authorization: Basic …`) ou une commande
+    (`API_KEY=curl -u admin:…`). Le masque du nom prend le mot-clé, l'autre règle ne le voit plus,
+    et le secret qui suit reste lisible au registre, comme sur `main` ; le texte reste refusé avant
+    la carte, et le test le garde. Masquer la valeur jusqu'au bout de sa ligne a été essayé : sur
+    240 000 textes tirés au hasard faits de formes réalistes, 33 laissaient lisible un secret que
+    `main` masquait (un bloc YAML, une chaîne ouverte, un élément XML ou une clé privée qui
+    continuent la ligne), et laisser l'autre règle lire le mot-clé demande de savoir si elle masquera
+    quelque chose, donc de relire la ligne pour chaque nom : le masque deviendrait quadratique.
+
+    Le masque reste idempotent, le refus d'accord avec lui, et le repérage linéaire : 200 000
+    caractères écrits pour pousser à bout chaque nouvelle règle (valeurs imbriquées, substitutions
+    collées, mots faits de substitutions, commandes en valeur d'option, attributs jamais fermés ou
+    qui portent `>`, éléments de valeur, clés de plist, noms de Hadoop) se masquent et se refusent
+    en moins de 60 ms ; le test en garde chacun sous 2 s. Comparé à `main` et au masque d'avant #483
+    sur le corpus de régression (1 659 textes), aucun secret que l'un d'eux masquait et refusait ne
+    passe, aucun ne redevient lisible. Sur 935 062 textes distincts tirés au hasard, faits de
+    morceaux ou de formes réalistes : aucun texte non idempotent, aucun désaccord avec
+    `hidesSecret`, aucun refus perdu. Avec des formes réalistes séparées par des blancs, `;`, `&&`
+    ou `|` (239 447 textes), aucun secret que `main` masquait ne redevient lisible. Collées sans
+    séparateur, 15 textes laissent lisible un secret que `main` masquait par accident : la commande
+    est maintenant reconnue (`…$(sshpass`), et son option prend pour valeur le mot-clé d'une autre
+    règle, comme sur `main` pour la même commande seule (`sshpass -p token is …`, une clé privée
+    collée à la valeur, `curl -u admin:…-----BEGIN PRIVATE KEY-----`). Vérifié par
+    `server/tests/repere-secret-891.test.ts` (corpus `fixtures/corpus-secrets-891.ts`) ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 641 à 652.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
@@ -940,11 +1004,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
       carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Restent
       aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
       (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`) et une phrase
-      sans nom de secret (« voici … »), comme sur `main` : une valeur collée à une autre
-      substitution dans une substitution relue (`curl -u "$(cat f)$(mysql -p…)"`), un élément XML
-      dont le nom est un attribut (`<property name="…password">…</property>`,
-      `<add key="DbPassword" value="…" />`, une `plist`), un en-tête `Digest` replié sur deux
-      lignes. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste refusé, comme avant #869.
+      sans nom de secret (« voici … »), comme sur `main`, et un en-tête `Digest` replié sur deux
+      lignes. Après #891, la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+      (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
+      qui la suit, refusé avant la carte. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
+      refusé, comme avant #869.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

@@ -59,6 +59,15 @@
  * paramètres d'un en-tête `Digest` ({@link finDesParametres}) et un cookie nommé `cookie`
  * ({@link nomDUnCookie}). Chaque règle avance son curseur sans relire ce qu'elle a lu.
  *
+ * Escouade (#891) : les formes que #869 laissait lisibles. Une valeur imbriquée dans une
+ * substitution relue, jugée en entier avant que ses mots se relisent (`sshpass -p "$(cat pfx)…"`),
+ * une seconde substitution collée dans le même mot (`"$(cat f)$(mysql -p…)"`,
+ * {@link nomDeCommande}), une valeur d'option faite du nom d'une commande, dont les options se
+ * lisent (`plink -pw curl -u admin:…`), et un élément XML nommé ailleurs que par sa balise : par un
+ * attribut (`<property name="hibernate.connection.password">`, `<add key="DbPassword" value="…"/>`)
+ * ou par l'élément qui le précède (`<key>Password</key><string>…</string>` d'une plist,
+ * {@link lireLesAttributs}, {@link elementApresUnNom}).
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
@@ -1298,9 +1307,16 @@ const AUCUNE_COMMANDE: ReadonlySet<string> = new Set();
  * Escouade (#869) : le nom d'une commande tel que le masque la reconnaît, depuis le mot qui la
  * porte : sans ce qui l'ouvre (`(`, un guillemet, `$`, `\`), ni son dossier (`/usr/bin/`,
  * `C:\Windows\System32\`), et, sous Windows, sans `.exe`, en minuscules (`curl.exe`, `MySQL.exe`).
+ *
+ * Escouade (#891) : ni ce qui précède la dernière substitution du mot. Une substitution collée à
+ * une autre (`"$(cat f)$(mysql -p…)"`) donne le mot `f)$(mysql`, dont la commande est `mysql` : le
+ * masque ne la reconnaissait pas, et son mot de passe passait en clair. Le mot se lit une fois.
  */
 function nomDeCommande(mot: string): string {
-  const nom = mot.replace(/^[("'`$\\]+/, "").replace(/^.*[\\/]/, "");
+  const nom = mot
+    .replace(/^.*(?:\$\(|`)/, "")
+    .replace(/^[("'`$\\]+/, "")
+    .replace(/^.*[\\/]/, "");
   return /\.exe$/i.test(nom) ? nom.slice(0, -4).toLowerCase() : nom;
 }
 /** Les premiers mots d'une option qui ne prend pas de secret : `--ask-pass`, `--no-password`, `--with-token`. */
@@ -1441,6 +1457,10 @@ export function masquerLesOptions(
   let relecture = -1;
   let commandesDeLaValeur: ReadonlySet<string> = new Set();
   let loginDeLaValeur = false;
+  // Escouade (#891) : la fin de la dernière valeur imbriquée jugée puis relue. Une valeur
+  // imbriquée qui commence avant elle n'est pas jugée : le masque ne relit pas deux fois le même
+  // texte, et reste linéaire.
+  let jugeeJusqua = -1;
   // Où reprendre la lecture quand une valeur se relit, ou -1.
   let reprise = -1;
   // Vrai quand la valeur, lue de `debutDuMot` à `fin`, est masquée.
@@ -1470,12 +1490,27 @@ export function masquerLesOptions(
   const masquer = (debutDuMot: number, genre: Attente) => {
     reprise = -1;
     // Escouade (#869) : dans une substitution que le masque relit, une valeur qui en porte une
-    // autre n'est pas jugée : ses mots se lisent à leur tour. Une valeur imbriquée ne relit pas le
-    // texte jusqu'à sa fin, et le masque reste linéaire.
+    // autre se relit depuis elle : ses mots se lisent à leur tour.
     if (debutDuMot < relecture) {
       SUBSTITUTION_DANS_LE_MOT.lastIndex = debutDuMot;
       if (SUBSTITUTION_DANS_LE_MOT.test(texte)) {
-        reprise = SUBSTITUTION_DANS_LE_MOT.lastIndex;
+        const substitution = SUBSTITUTION_DANS_LE_MOT.lastIndex;
+        // Escouade (#891) : elle est d'abord jugée en entier, comme hors d'une substitution. Un
+        // secret collé à la substitution qu'elle porte (`sshpass -p "$(cat pfx)…"`,
+        // `mysql -p…$(date)`) passait en clair. Une fois jugée et laissée en clair, les valeurs
+        // imbriquées en elle ne sont plus jugées que par leurs mots : aucune ne relit le texte
+        // qu'une autre a lu, et le masque reste linéaire.
+        if (debutDuMot >= jugeeJusqua) {
+          const fin = finDuJeton(texte, debutDuMot, "");
+          if (
+            juger(debutDuMot, fin, genre) ||
+            valeurOuverte ||
+            debutDuMot < copie
+          )
+            return fin;
+          jugeeJusqua = fin;
+        }
+        reprise = substitution;
         return reprise;
       }
     }
@@ -1529,6 +1564,10 @@ export function masquerLesOptions(
       const genre = attente;
       attente = undefined;
       if (!PAS_UNE_VALEUR.test(mot)) {
+        // Escouade (#891) : une valeur qui est le nom d'une commande (`plink -pw curl -u …`) se
+        // masque, et sa commande se lit aussi : ses options gardent leur secret.
+        const commandeEnValeur = nomDeCommande(mot);
+        if (COMMANDES.test(commandeEnValeur)) commandes.add(commandeEnValeur);
         mots.lastIndex = masquer(debut, genre);
         finPrecedente = mots.lastIndex;
         continue;
@@ -1795,12 +1834,126 @@ const CONTENU_PERMIS = new RegExp(`^(?:${FORMES_PERMISES.join("|")})$`);
 const DEBUT_CDATA = "<![CDATA[";
 
 /**
+ * Escouade (#891) : un attribut entre guillemets, lu depuis une position dans une balise : son nom
+ * (groupe 1), sa valeur (groupe 2 ou 3). La valeur peut porter `>` (`value="a>b"`), que la balise
+ * ({@link BALISE}) ne lit pas. Bornée, comme la balise : chacune se lit en un temps borné.
+ */
+const ATTRIBUT =
+  /\s+([A-Za-z_][\w.:-]{0,100})\s*=\s*(?:"([^"]{0,500})"|'([^']{0,500})')/y;
+/** Ce que les attributs d'une balise se lisent au plus, depuis son nom. */
+const LONGUEUR_DES_ATTRIBUTS = 1_000;
+/** Les attributs qui nomment un élément : `name="…password"`, `key="DbPassword"`. */
+const ATTRIBUTS_DE_NOM = new Set(["name", "key"]);
+/**
+ * Un nom d'un seul mot, comme une clé de configuration (`hibernate.connection.password`,
+ * `fs.s3a.secret.key`, `DbPassword`) : pas un titre (`<name>Token Service</name>`).
+ */
+const NOM_D_UNE_CLE = /^[\w.:$-]{1,200}$/;
+
+/** Vrai quand ce texte, la valeur d'un attribut ou le contenu d'un élément, nomme un secret. */
+function nomDUneCle(texte: string): boolean {
+  return (
+    NOM_D_UNE_CLE.test(texte) && nommeUnSecret(texte, SECRET_DEVANT_UNE_VALEUR)
+  );
+}
+
+/**
+ * Escouade (#891) : les attributs d'une balise, lus depuis la fin de son nom (`depuis`). `nomme`
+ * dit qu'un attribut `name` ou `key` nomme un secret : `<property name="…password">`,
+ * `<add key="DbPassword" …/>`. `valeur` donne alors les bornes de la valeur de l'attribut `value`,
+ * s'il y en a un, dans le texte.
+ */
+function lireLesAttributs(
+  texte: string,
+  depuis: number,
+): { nomme: boolean; valeur: [number, number] | undefined } {
+  let nomme = false;
+  let valeur: [number, number] | undefined;
+  ATTRIBUT.lastIndex = depuis;
+  for (
+    let trouve = ATTRIBUT.exec(texte);
+    trouve !== null && trouve.index < depuis + LONGUEUR_DES_ATTRIBUTS;
+    trouve = ATTRIBUT.exec(texte)
+  ) {
+    const attribut = (trouve[1] ?? "").toLowerCase();
+    const contenu = trouve[2] ?? trouve[3] ?? "";
+    const fin = ATTRIBUT.lastIndex - 1;
+    if (ATTRIBUTS_DE_NOM.has(attribut) && nomDUneCle(contenu)) nomme = true;
+    else if (attribut === "value") valeur = [fin - contenu.length, fin];
+  }
+  return { nomme, valeur: nomme ? valeur : undefined };
+}
+
+/**
+ * Escouade (#891) : ce que le contenu d'un élément nommé par un attribut ou par l'élément qui le
+ * précède peut être sans porter de secret, en plus des formes permises ({@link CONTENU_PERMIS}) :
+ * une variable de Xcode ou de MSBuild (`$(API_KEY)`, `$(DbPassword)`), une expression de gabarit
+ * (`{{ password }}`, `{{ csrf_token() }}`).
+ */
+const CONTENU_PERMIS_891 = new RegExp(
+  `^(?:${FORMES_PERMISES.join("|")}|\\$\\([A-Za-z_][\\w.]{0,100}\\)|\\{\\{[^{}]{0,200}\\}\\})$`,
+);
+
+/** Une balise ouvrante, après des blancs, lue depuis une position. */
+const BALISE_QUI_SUIT =
+  /\s*<([A-Za-z_][\w.:-]{0,100})(?:[ \t][^<>\n]{0,500})?>/y;
+/**
+ * Les éléments qui portent la valeur d'un nom donné ailleurs : `<value>` de Spring, de .NET et de
+ * Hadoop, `<string>` et `<data>` d'une plist. Un autre élément (`<description>`, `<type>`) n'en
+ * porte pas.
+ */
+const ELEMENTS_DE_VALEUR = new Set(["value", "string", "data"]);
+
+/**
+ * Escouade (#891) : l'élément de valeur ({@link ELEMENTS_DE_VALEUR}) dont la balise ouvrante suit
+ * `debut`, blancs passés : son nom et le début de son contenu. Pas un élément vide (`<true/>`).
+ */
+function elementQuiSuit(
+  texte: string,
+  debut: number,
+): { nom: string; debut: number } | undefined {
+  BALISE_QUI_SUIT.lastIndex = debut;
+  const trouve = BALISE_QUI_SUIT.exec(texte);
+  if (trouve === null || trouve[0].endsWith("/>")) return undefined;
+  const nom = trouve[1] ?? "";
+  if (!ELEMENTS_DE_VALEUR.has(nom.toLowerCase())) return undefined;
+  return { nom, debut: BALISE_QUI_SUIT.lastIndex };
+}
+
+/** Les éléments dont le contenu nomme l'élément qui les suit : `<key>` d'une plist, `<name>` de Hadoop. */
+const ELEMENTS_DE_NOM = new Set(["key", "name"]);
+
+/**
+ * Escouade (#891) : pour un élément `<key>` ou `<name>` dont le contenu, depuis `debut`, nomme un
+ * secret, l'élément qui le suit : `<key>Password</key><string>…</string>` d'une plist,
+ * `<name>javax.jdo.option.ConnectionPassword</name><value>…</value>` de Hadoop ou de Hive.
+ */
+function elementApresUnNom(
+  texte: string,
+  nom: string,
+  debut: number,
+): { nom: string; debut: number } | undefined {
+  if (!ELEMENTS_DE_NOM.has(nom.toLowerCase())) return undefined;
+  const fermeture = texte.indexOf("<", debut);
+  if (fermeture === -1 || !texte.startsWith(`</${nom}>`, fermeture))
+    return undefined;
+  if (!nomDUneCle(texte.slice(debut, fermeture).trim())) return undefined;
+  return elementQuiSuit(texte, fermeture + nom.length + 3);
+}
+
+/**
  * Escouade (#869) : le contenu d'un élément XML nommé comme un secret, que le masque laissait
  * lisible : `<password>[private value]</password>` (`settings.xml` de Maven, un fichier de
  * configuration), `<api-key>…</api-key>`, une section CDATA comprise. L'élément est fermé par sa
  * balise : `<password>` seul est un exemple à remplir (`curl -u user:<password>`), pas une valeur.
  * Un contenu vide ou qui n'est qu'une forme permise passe (`<password>${env.MAVEN_PASSWORD}</password>`).
  * Sans `formesPermises`, aucune ne passe.
+ *
+ * Escouade (#891) : aussi un élément nommé par un attribut `name` ou `key` d'un seul mot
+ * (Hibernate, Spring, `App.config` de .NET) ou par l'élément `<key>` ou `<name>` qui le précède
+ * (plist, Hadoop) : la valeur de son attribut `value`, son élément de valeur, ou son contenu. Une
+ * variable de Xcode ou de MSBuild, une expression de gabarit y passent aussi
+ * ({@link CONTENU_PERMIS_891}).
  */
 export function masquerLesBalises(
   texte: string,
@@ -1815,9 +1968,36 @@ export function masquerLesBalises(
   let apresCdata = 0;
   for (const trouve of texte.matchAll(BALISE)) {
     if (trouve.index < copie) continue;
-    const nom = trouve[1] ?? "";
-    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) continue;
+    let nom = trouve[1] ?? "";
     let debut = trouve.index + trouve[0].length;
+    let permis = CONTENU_PERMIS;
+    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) {
+      // Escouade (#891) : un élément dont le nom est dans un attribut (`name`, `key`), ou dans
+      // l'élément `<key>` ou `<name>` qui le précède. Sa valeur est dans l'attribut `value`, dans
+      // un élément de valeur ({@link ELEMENTS_DE_VALEUR}), ou dans son contenu.
+      permis = CONTENU_PERMIS_891;
+      const attributs = lireLesAttributs(texte, trouve.index + 1 + nom.length);
+      if (attributs.nomme && attributs.valeur) {
+        const [debutDeLaValeur, finDeLaValeur] = attributs.valeur;
+        const contenu = texte.slice(debutDeLaValeur, finDeLaValeur);
+        if (
+          contenu !== "" &&
+          contenu !== MASQUE &&
+          !(formesPermises && permis.test(contenu))
+        ) {
+          rendu += `${texte.slice(copie, debutDeLaValeur)}${MASQUE}`;
+          copie = finDeLaValeur;
+        }
+        continue;
+      }
+      const element = attributs.nomme
+        ? trouve[0].endsWith("/>")
+          ? undefined
+          : (elementQuiSuit(texte, debut) ?? { nom, debut })
+        : elementApresUnNom(texte, nom, debut);
+      if (element === undefined) continue;
+      ({ nom, debut } = element);
+    }
     while (/\s/.test(texte.charAt(debut))) debut++;
     let fin: number;
     let fermeture: number;
@@ -1845,7 +2025,7 @@ export function masquerLesBalises(
       continue;
     const contenu = texte.slice(debut, fin);
     if (contenu === "" || contenu === MASQUE) continue;
-    if (formesPermises && CONTENU_PERMIS.test(contenu)) continue;
+    if (formesPermises && permis.test(contenu)) continue;
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = fin;
   }
