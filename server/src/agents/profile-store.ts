@@ -3,6 +3,7 @@ import { productName } from "@openbot/shared/product-name";
 import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
+import { retirerInstallation } from "../catalogue/retrait";
 import type { CredentialStore } from "../credentials";
 import type { Database } from "../db/client";
 import {
@@ -970,6 +971,13 @@ export function createAgentProfileStore(
             .update(agentProfiles)
             .set({ deletedAt, updatedAt: deletedAt })
             .where(eq(agentProfiles.agentId, id));
+
+          /*
+           * Escouade (#97, spec 02 §2) : un collègue installé depuis le catalogue perd son origine
+           * et ses règles d'équipe ici, dans cette transaction. La ligne `agents` reste, donc aucune
+           * cascade ne le ferait, et `bot_id` d'une règle n'est pas une clé étrangère.
+           */
+          await retirerInstallation(transaction, id, actor.id);
 
           /*
            * And its key stops working.

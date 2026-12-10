@@ -1,5 +1,6 @@
 import {
   IconArrowLeft,
+  IconBooks,
   IconBrain,
   IconBuildingBank,
   IconChecks,
@@ -82,6 +83,12 @@ const GROUPS: {
   {
     label: t("Ce que les collègues IA peuvent faire", "What Bots can do"),
     items: [
+      // Escouade (#97) : le catalogue de collègues IA (spec 02 §2).
+      {
+        title: t("Catalogue", "Catalogue"),
+        icon: IconBooks,
+        linkOptions: { to: "/admin/catalogue" },
+      },
       {
         title: t("Applications", "Plugins"),
         icon: IconPuzzle,

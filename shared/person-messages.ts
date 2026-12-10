@@ -1003,6 +1003,36 @@ const CATALOGUE = {
     en: () =>
       "Another person wrote this skill. Only that person can offer it on a Bot.",
   } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#97) : l'installation d'une fiche du catalogue (`server/src/catalogue/routes.ts`).
+  "catalogue.entry_unknown": {
+    params: {},
+    fr: () =>
+      "Cette fiche n'est pas proposée par ce déploiement. Rechargez la page Catalogue.",
+    en: () =>
+      "This catalogue entry isn't offered on this deployment. Reload the Catalogue page.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.team_edition_only": {
+    params: {},
+    fr: () =>
+      "Le catalogue ne s'installe que sur un déploiement d'équipe : ses règles d'action n'auraient pas d'effet ici.",
+    en: () =>
+      "The catalogue installs only on a team deployment: its approval rules would have no effect here.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.entry_changed": {
+    params: {},
+    fr: () =>
+      "Cette fiche a changé depuis l'affichage. Rechargez la page et relisez-la avant d'installer.",
+    en: () =>
+      "This entry changed since the page was shown. Reload the page and read it again before installing.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.grants_changed": {
+    params: {},
+    fr: () =>
+      "Ce que l'installation accorderait a changé depuis l'affichage. Rechargez la page et relisez les droits avant d'installer.",
+    en: () =>
+      "What installing would grant changed since the page was shown. Reload the page and read the grants again before installing.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

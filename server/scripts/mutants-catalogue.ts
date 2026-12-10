@@ -10,23 +10,42 @@
  * un outil hors de portée de son collègue, écartée seule ; le chargement, qui ne lève jamais, et le
  * serveur qui lit le catalogue au démarrage.
  *
+ * Et l'installation (#97, spec 02 §2) : les fiches de Grist que l'écran tait tant que leurs cas
+ * d'évaluation (#93) manquent ; la règle qui n'écrit jamais d'élargissement ; un administrateur
+ * seulement ; la confirmation, qui couvre chaque droit accordé ; la marque du catalogue sur les
+ * droits ; une application absente, dont rien n'est accordé ; un identifiant neuf ; l'édition
+ * personnelle, où l'installation est refusée ; la suppression, qui retire l'origine et révoque les
+ * règles. Puis ce que la revue de la PR 893 a demandé de tenir : les règles écrites dans la
+ * transaction de l'installation (`approvals/store.ts`, zone sensible), la confirmation de chaque
+ * genre de droit, le retrait dans la transaction de la suppression, la provenance d'une application
+ * branchée, et une fiche qui élargirait, écartée seule de l'écran.
+ *
  *   bun server/scripts/mutants-catalogue.ts         # depuis la racine
  *   bun server/scripts/mutants-catalogue.ts 1 4     # seulement ces numéros
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-catalogue.ts   # avec la suite d'intégration
  *
- * Suites unitaires seulement, sans base. Chaque mutant modifie un passage d'un fichier, lance la
- * suite qui doit le tenir, puis remet le fichier octet pour octet. Un mutant est tué quand au moins
- * un test de la suite échoue.
+ * Chaque mutant modifie un passage d'un fichier, lance la suite qui doit le tenir, puis remet le
+ * fichier octet pour octet. Un mutant est tué quand au moins un test de la suite échoue. Sans
+ * `TEST_DATABASE_URL`, ceux qui n'ont que la suite d'intégration sont annoncés non mesurés.
  */
 import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 // Les suites.
 const REGLES_TESTS = "server/tests/regles-de-fiche.test.ts";
 const FICHES_TESTS = "server/tests/catalogue-fiches.test.ts";
+const INSTALLATION_TESTS = "server/tests/catalogue-installation.test.ts";
+const INSTALLATION_BASE =
+  "server/tests/catalogue-installation.integration.test.ts";
 
 // Les fichiers mutés.
 const REGLES = "server/src/approvals/regles-de-fiche.ts";
 const FICHES = "server/src/catalogue/fiches.ts";
 const INDEX = "server/src/index.ts";
+const INSTALLATION = "server/src/catalogue/installation.ts";
+const ROUTES = "server/src/catalogue/routes.ts";
+const RETRAIT = "server/src/catalogue/retrait.ts";
+const PROFILS = "server/src/agents/profile-store.ts";
+const VALIDATIONS = "server/src/approvals/store.ts";
 
 const ADMIS = '  if (behaviour === "ask" || behaviour === "hand_off")\n';
 
@@ -187,9 +206,147 @@ const MUTANTS: Mutant[] = [
     name: "démarrage : le serveur ne lit plus le catalogue",
     group: "démarrage",
     file: INDEX,
-    from: "await chargerCatalogue(CATALOGUE_LIVRE);\n",
-    to: "",
+    from: "const catalogueLivre = await chargerCatalogue(CATALOGUE_LIVRE);\n",
+    to: "const catalogueLivre: Awaited<ReturnType<typeof chargerCatalogue>> = { fiches: [], ecartees: [] };\n",
     suites: [FICHES_TESTS],
+  },
+  {
+    name: "installation : une règle qui autorise serait écrite",
+    group: "installation",
+    file: INSTALLATION,
+    from: "      !(COMPORTEMENTS_DE_FICHE as readonly string[]).includes(regle.behaviour)\n",
+    to: "      false\n",
+    suites: [INSTALLATION_TESTS],
+  },
+  {
+    name: "installation : les fiches de Grist sont montrées avant leurs cas d'évaluation",
+    group: "installation",
+    file: INSTALLATION,
+    from: '    "equipe-subventions": "#93",\n    "suivi-subventions": "#93",\n',
+    to: "",
+    suites: [INSTALLATION_TESTS, INSTALLATION_BASE],
+  },
+  {
+    name: "installation : une fiche que l'écran tait s'installe quand même",
+    group: "installation",
+    file: INSTALLATION,
+    from: "      const fiche = proposees().find((candidate) => candidate.id === id);\n",
+    to: "      const fiche = catalogue.fiches.find((candidate) => candidate.id === id);\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : une personne qui n'administre pas installe",
+    group: "installation",
+    file: ROUTES,
+    from: "    const denied = requireAdmin(context);\n    if (denied) return denied;\n",
+    to: "",
+    suites: [INSTALLATION_TESTS, INSTALLATION_BASE],
+  },
+  {
+    name: "installation : un droit que l'administrateur n'a pas vu est accordé",
+    group: "installation",
+    file: INSTALLATION,
+    from: "    if (plan.droits.some((d) => !vus.has(d)))\n",
+    to: "    if (false)\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : les droits ne portent plus la marque du catalogue",
+    group: "installation",
+    file: INSTALLATION,
+    from: "          grantedBy: CATALOGUE_GRANT,\n",
+    to: "          grantedBy: par.email,\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : une application absente donne ses outils",
+    group: "installation",
+    file: INSTALLATION,
+    from: "      const branchee = branchees.has(type);\n",
+    to: "      const branchee = true;\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : le collègue prend l'identifiant de la fiche",
+    group: "installation",
+    file: INSTALLATION,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "      fiche.agents.map((membre) => [membre.key, `agent_${randomUUID()}`]),\n",
+    to: "      fiche.agents.map((membre) => [membre.key, membre.key]),\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : l'édition personnelle installe des règles qu'elle ne lit pas",
+    group: "installation",
+    file: INSTALLATION,
+    from: '      if (currentEdition() === "personal")\n        throw new CatalogueRefus("catalogue.team_edition_only", 409);\n',
+    to: "",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "suppression : le collègue supprimé garde son origine et ses règles",
+    group: "suppression",
+    file: PROFILS,
+    from: "          await retirerInstallation(transaction, id, actor.id);\n",
+    to: "",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "suppression : l'origine part, les règles restent en vigueur",
+    group: "suppression",
+    file: RETRAIT,
+    from: "  return revokeTeamRulesWithin(transaction, by, ligne.ruleIds, {\n",
+    to: "  return revokeTeamRulesWithin(transaction, by, [], {\n",
+    suites: [INSTALLATION_BASE],
+  },
+  // Revue de la PR 893 : ce que la confirmation et la transaction garantissent.
+  {
+    name: "tout ou rien : l'installation ne passe plus sa transaction aux règles (H1)",
+    group: "tout ou rien",
+    file: INSTALLATION,
+    from: "            undefined,\n            transaction,\n",
+    to: "            undefined,\n            undefined,\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "tout ou rien : le magasin des validations ignore la transaction qu'on lui passe (H2)",
+    group: "tout ou rien",
+    file: VALIDATIONS,
+    from: "      if (within) return writeTeamRules(within, by, inputs, authoring);\n",
+    to: "      if (within) return database.transaction((tx) => writeTeamRules(tx, by, inputs, authoring));\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : la confirmation ne compte que les outils, pas les collègues ni les compétences (H3)",
+    group: "installation",
+    file: INSTALLATION,
+    from: "    if (plan.droits.some((d) => !vus.has(d)))\n",
+    to: '    if (plan.droits.some((d) => d.includes(" mcp ") && !vus.has(d)))\n',
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "suppression : le retrait se fait à côté de la transaction de la suppression (H5)",
+    group: "suppression",
+    file: PROFILS,
+    from: "          await retirerInstallation(transaction, id, actor.id);\n",
+    to: "          await retirerInstallation(database, id, actor.id);\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : une application d'une autre provenance passe pour branchée (H6)",
+    group: "installation",
+    file: INSTALLATION,
+    from: '      .filter(({ provenance }) => provenance === "first-party")\n',
+    to: "",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "écran : une fiche dont une règle élargirait fait échouer tout l'écran",
+    group: "écran",
+    file: INSTALLATION,
+    from: "      (fiche) => ficheProposee(fiche.id) && raisonDEcarter(fiche) === null,\n",
+    to: "      (fiche) => ficheProposee(fiche.id),\n",
+    suites: [INSTALLATION_BASE],
   },
 ];
 
@@ -197,4 +354,4 @@ const MUTANTS: Mutant[] = [
  * Le passage entier par le banc commun (`support/mutants.ts`). `BANC_A_SEC=1` ne fait que le
  * contrôle des textes (`server/tests/bancs-mutants-a-sec.test.ts`).
  */
-await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });
+await jouerLesMutants(MUTANTS, { needsDatabase: new Set([INSTALLATION_BASE]) });

@@ -37,8 +37,8 @@
  * Ignoré, il ferait croire à son auteur qu'il agit : `approval_team_settings` ou un réglage de
  * « Vigilance renforcée », par exemple, qu'une fiche ne peut pas toucher (spec 02, « Élargir »).
  *
- * Rien n'est écrit en base ici : l'installation, la table `catalogue_installs` et les droits
- * viennent avec l'écran (#97).
+ * Rien n'est écrit en base ici. L'installation, ses droits, ses règles et la table
+ * `catalogue_installs` sont dans `installation.ts` (#97).
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";

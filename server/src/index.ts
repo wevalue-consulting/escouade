@@ -127,6 +127,7 @@ import {
 } from "./browser/host";
 import { personBrowserId, personBrowserInstallId } from "./browser/person";
 import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
+import { createCatalogueService } from "./catalogue/installation";
 import {
   loadAttachmentForTurn,
   markAttachmentsSent,
@@ -587,9 +588,10 @@ await synchronizeTenantPackage(database, tenantPackage);
 /*
  * Escouade (#96, spec 02 §1) : le catalogue de collègues IA livré avec Escouade. Une fiche fautive
  * est écartée, et le journal le dit (`catalogue-entry-skipped`) ; le serveur démarre quand même.
- * L'écran Catalogue (#97) en lira les fiches et les raisons.
+ * L'écran Catalogue (#97) en montre les fiches et les raisons, et installe les fiches proposées
+ * (`catalogue/installation.ts`). Lu une fois : une fiche change avec la version du serveur.
  */
-await chargerCatalogue(CATALOGUE_LIVRE);
+const catalogueLivre = await chargerCatalogue(CATALOGUE_LIVRE);
 /*
  * Built before `auth`, because the deny list is consulted during sign-in and the store is what
  * holds it. It needs the administrator list too, so it can tell the screen which people the
@@ -3427,6 +3429,23 @@ const app = createApp(
   {
     productTelemetry,
     approvals: approvalService,
+    /*
+     * Escouade (#97) : l'écran Catalogue et l'installation. Les règles de la fiche passent par le
+     * magasin des validations, dans la transaction de l'installation ; le paquet de l'instance sert à
+     * signaler un collègue au rôle proche.
+     */
+    ...(storedApprovals.policy?.createTeamRules
+      ? {
+          catalogue: createCatalogueService({
+            database,
+            catalogue: catalogueLivre,
+            paquet: tenantPackage.agents,
+            reglesDEquipe: {
+              createTeamRules: storedApprovals.policy.createTeamRules,
+            },
+          }),
+        }
+      : {}),
     // Escouade (#84) : l'accueil, et la conversation de départ tant que la personne n'en a pas.
     accueil: {
       service: accueil,

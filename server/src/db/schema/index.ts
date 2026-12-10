@@ -3,6 +3,7 @@
 export * from "./admin";
 export * from "./apprentissage";
 export * from "./approvals";
+export * from "./catalogue";
 export * from "./components";
 export * from "./consommation";
 export * from "./computer";
