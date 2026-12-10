@@ -447,12 +447,16 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       écrit, moins l'administrateur du retrait d'un connecteur, que le registre nomme par son
       adresse : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
       redemandé au fournisseur. Le retrait par l'annuaire (SCIM) n'a pas d'administrateur à qui le
-      dire : seul le journal du serveur l'écrit. **Une réserve, pour le retrait d'un connecteur
-      seulement** : les applications sœurs qu'un courtier ferme avec lui, quand elles partagent une
-      connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin, que #522 n'a pas
-      changé. Un registre qui y échoue arrête encore le retrait, avant que le connecteur ne soit
-      retiré, et un second retrait le finit. Chez Composio, chaque application est sa propre
-      connexion : il n'y a pas d'application sœur, et la réserve ne joue pas.
+      dire : seul le journal du serveur l'écrit. Depuis #559, quand une autre partie du retrait
+      d'une personne échoue (ses comptes reliés, ses Recorders), ce nombre n'est plus perdu : la
+      réponse de Personnes › Retirer dit l'échec (500) avec `notRecorded` à côté, et la ligne
+      d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran, sans requête
+      ni valeurs ; `offboard-retire-failed` pour l'annuaire). **Une réserve, pour le retrait
+      d'un connecteur seulement** : les applications sœurs qu'un courtier ferme avec lui, quand
+      elles partagent une connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin,
+      que #522 n'a pas changé. Un registre qui y échoue arrête encore le retrait, avant que le
+      connecteur ne soit retiré, et un second retrait le finit. Chez Composio, chaque application
+      est sa propre connexion : il n'y a pas d'application sœur, et la réserve ne joue pas.
     - **Révocation d'un identifiant** (Identifiants › Révoquer) : le jeton d'une personne comme tout
       autre identifiant (une clé de modèle, par exemple) répond comme révoqué, avec le registre en
       échec dit à part. Avant #522, un identifiant qui n'est pas le jeton d'une personne faisait

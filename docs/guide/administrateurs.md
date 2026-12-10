@@ -3536,6 +3536,18 @@ quand elles partagent une connexion chez lui (Arcade), sont inscrites par un aut
 registre qui y échoue arrête encore le retrait, qu'un second retrait finit. Chez Composio, il n'y
 en a pas.
 
+**Un retrait de personne qui échoue en partie (#559).** **Retirer**, dans **Personnes**, retire
+d'abord l'accès de la personne, puis ses connecteurs, ses comptes reliés et ses Recorders. Chaque
+partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : « L'accès
+de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée.
+Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore **Retirer**
+jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le retrait de
+ses connecteurs a manqué des étapes au registre, la page le dit aussi, à part, avec leur nombre,
+comme pour un retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec
+l'échec, et la page ne montrait que « Impossible de modifier cette personne ». Le journal du serveur
+porte une ligne `person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans
+requête ni valeurs, et `notRecorded` quand le registre a manqué des étapes.
+
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
 la nouvelle connexion est déduit de la façon dont le serveur d'autorisation de Notion se présente,
