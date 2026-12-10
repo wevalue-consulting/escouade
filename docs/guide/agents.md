@@ -1614,8 +1614,11 @@ colonnes, ni aux formules.
 Si une règle « Vous laisser la main » vise ces écritures, la carte vous les laisse : vous les faites
 vous-même dans Grist, puis vous choisissez **Je l'ai fait moi-même** (#696). Le collègue IA n'écrit
 rien et reprend à partir de là. La conversation indique « Vous l'avez fait vous-même. », et le
-registre garde votre décision, « Fait par l'agent », sans refus, même si vous avez changé de
-service entre-temps. Une écriture que vous avez autorisée part une fois. Si le collègue IA relit
+registre garde votre décision, « Fait par l'agent », sans refus, au retour de la carte comme à sa
+relecture, tant que le document reste dans votre espace Grist. Une limite : si vous changez de
+service entre-temps et que le document n'y est plus, le collègue IA reçoit un refus en revenant à
+sa carte, comme pour toute écriture dans ce document. Rien n'est écrit, et votre décision reste au
+registre. Une écriture que vous avez autorisée part une fois. Si le collègue IA relit
 ensuite sa carte, rien n'est réécrit, et sur une instance à services son résultat ne vous est
 rendu que si son organisation vous reste ouverte.
 

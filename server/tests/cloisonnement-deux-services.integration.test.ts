@@ -3295,6 +3295,79 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       await affecter(financesA, [finances.service]);
     }
   });
+  /*
+   * #696 (revue de la PR) : seule la phrase de la reprise dit une action faite par la personne. Un
+   * autre rejeu en chaîne, comme le texte d'une écriture validée puis exécutée par la reprise de sa
+   * carte, reste un résultat de l'application : il n'a pas d'organisations, et il est refusé pour son
+   * service, même quand l'organisation de l'écriture reste ouverte à A.
+   */
+  test("#696 : un rejeu en chaîne autre que la phrase de la reprise n'est pas dit fait par la personne", async () => {
+    const outil = "add_records";
+    const ref = `grist/${outil}`;
+    await database
+      .insert(mcpTools)
+      .values({
+        serverId: "grist",
+        name: outil,
+        vendorName: outil,
+        inputSchema: {},
+        effect: "write",
+      })
+      .onConflictDoNothing();
+    await magasin.grant("mcp", ref, collegue, financesA);
+    const lignesDeA = () =>
+      database
+        .select({
+          id: auditEvents.id,
+          eventType: auditEvents.eventType,
+          payload: auditEvents.payload,
+        })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.targetId, ref),
+            sql`${auditEvents.payload} ->> 'actor' = ${financesA}`,
+          ),
+        );
+    const avant = new Set((await lignesDeA()).map((row) => row.id));
+    await affecter(financesA, [finances.service]);
+    ecritures.length = 0;
+    let cartes = 0;
+    const avecCarte = createPluginStore({
+      ...optionsGrist,
+      approvalGate: async () => {
+        cartes++;
+        requetes.length = 0;
+        return { replay: "Écriture terminée.", complete: async () => {} };
+      },
+    });
+    const relecture = avecGristFictif(() =>
+      avecCarte.callTool({
+        ref,
+        args: {
+          docId: finances.document,
+          tableId: "Tableau",
+          columns: ["Libelle"],
+          rows: [["Essai"]],
+        },
+        botId: collegue,
+        actorId: financesA,
+      }),
+    );
+    await expect(relecture).rejects.toThrow(
+      "Les organisations Grist de ce résultat ne sont plus autorisées.",
+    );
+    expect(cartes).toBe(1);
+    expect(requetes).toEqual([]);
+    expect(ecritures).toEqual([]);
+    const nouvelles = (await lignesDeA()).filter((row) => !avant.has(row.id));
+    expect(
+      nouvelles.map(
+        (row) =>
+          `${row.eventType} ${(row.payload as { refusal?: string }).refusal ?? ""}`,
+      ),
+    ).toEqual(["mcp.call_rejected other_service"]);
+  });
 });
 
 /*

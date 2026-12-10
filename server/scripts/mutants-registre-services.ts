@@ -11,7 +11,9 @@
  * Et une écriture Grist reprise par la personne (#696, suite de la revue croisée de #693) : au premier
  * retour comme à la relecture de sa carte, elle est dite faite par la personne, à la conversation
  * comme au registre, sans refus de service ni écriture rejouée ; une écriture validée part une fois,
- * et son résultat n'est rendu que si ses organisations restent ouvertes à la personne.
+ * et son résultat n'est rendu que si ses organisations restent ouvertes à la personne. Seules la
+ * phrase de la porte et la marque du magasin disent la reprise : un autre rejeu en chaîne reste un
+ * résultat de l'application, et une application qui écrit la phrase reste dans son enveloppe.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts 1 3   # seulement ces numéros
@@ -33,6 +35,8 @@ import { jouerLesMutants } from "./support/mutants";
 const ESSAI = "server/tests/cloisonnement-deux-services.integration.test.ts";
 const QUESTIONS = "server/tests/registre-questions-services.test.ts";
 const RELAIS = "server/tests/registre-relais-services.test.ts";
+/** #696 : l'enveloppe du contenu tiers, autour de la réponse d'une application. */
+const ENVELOPPE = "server/tests/untrusted-content.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([ESSAI]);
@@ -185,6 +189,23 @@ const MUTANTS: Mutant[] = [
     from: "        if (gristByService) {\n          const current = await gristOrganizationsOf(",
     to: "        if (false) {\n          const current = await gristOrganizationsOf(",
     suites: [ESSAI],
+  },
+  // #696, revue de la PR : seule la marque dit la reprise, jamais un autre texte.
+  {
+    name: "tout rejeu en chaîne est dit fait par la personne, sans relire ses organisations",
+    group: "reprise",
+    file: MAGASIN,
+    from: '        typeof approval.replay === "string" &&\n        doneByPerson(approval.replay)\n',
+    to: '        typeof approval.replay === "string"\n',
+    suites: [ESSAI],
+  },
+  {
+    name: "une application qui écrit la phrase de la reprise sort de son enveloppe",
+    group: "reprise",
+    file: REPONSE,
+    from: "  if (result.handledByPerson) return HANDLED_BY_PERSON;\n",
+    to: "  if (result.handledByPerson || result.text?.trim() === HANDLED_BY_PERSON)\n    return HANDLED_BY_PERSON;\n",
+    suites: [ENVELOPPE],
   },
 ];
 
