@@ -153,21 +153,21 @@ describe("chaque nom d'une touche tenue se juge comme sa touche simple (#978)", 
         send: "sending",
       });
       // Dans la zone « Message » : un envoi.
-      expect(judgedKinds(touche("Message", "textbox", `${nom}+Enter`))).toEqual(
-        { kind: "sending", also: undefined, send: "sending" },
-      );
+      expect(
+        judgedKinds(touche("Message", "textbox", `${nom}+Enter`)),
+      ).toStrictEqual({ kind: "sending", also: undefined, send: "sending" });
       expect(recognizedSend(sansElement(`${nom}+Enter`))).toBe("sending");
     }
     // Un vrai bouton « Supprimer » : une suppression, comme un clic.
     for (const nom of ["Shift", "ShiftLeft", "ShiftRight"])
       expect(
         judgedKinds(touche("Supprimer", "button", `${nom}+Enter`)),
-      ).toEqual({ kind: "deleting", also: undefined, send: undefined });
+      ).toStrictEqual({ kind: "deleting", also: undefined, send: undefined });
     // Alt+Entrée sur un bouton, qui peut être un lien : un clic (#835).
     for (const nom of ["Alt", "AltLeft", "AltRight", "Option"])
       expect(
         judgedKinds(touche("Supprimer", "button", `${nom}+Enter`)),
-      ).toEqual({ kind: "deleting", also: undefined, send: undefined });
+      ).toStrictEqual({ kind: "deleting", also: undefined, send: undefined });
   });
 
   test("plusieurs touches tenues, chacune sous un autre nom, se lisent ensemble", () => {
@@ -255,7 +255,7 @@ describe("au doute, la carte : une combinaison que la porte ne sait pas lire (#9
         touche("Gras", "button", key),
         sansElement(key),
       ])
-        expect(judgedKinds(candidate)).toEqual({
+        expect(judgedKinds(candidate)).toStrictEqual({
           kind: "sending",
           also: undefined,
           send: "sending",
@@ -571,7 +571,7 @@ describe("par l'ordinateur, sans ref : l'élément au focus, sous chaque nom (#9
       await presser(gateway, key);
       const candidate = premier(asked);
       expect(elementOf(candidate)).toBeUndefined();
-      expect(judgedKinds(candidate)).toEqual({
+      expect(judgedKinds(candidate)).toStrictEqual({
         kind: "sending",
         also: undefined,
         send: "sending",
