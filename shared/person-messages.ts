@@ -1102,6 +1102,20 @@ const CATALOGUE = {
   } satisfies Entry<Record<never, never>>,
 
   /*
+   * Escouade (#559) : Administration › Personnes › Retirer. L'accès est retiré, mais une partie de ce
+   * que la personne avait connecté (ses applications, ses comptes reliés, ses Recorders) n'a pas pu
+   * l'être (`POST /api/admin/people/:userId/access`, réponse 500). Ce que le registre n'a pas pu
+   * inscrire du retrait de ses applications est dit à part (`notRecorded`).
+   */
+  "people.retire_failed": {
+    params: {},
+    fr: () =>
+      "L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée. Réessayez dans un instant, ou consultez le journal du serveur.",
+    en: () =>
+      "This person's access is removed, but some of what they had connected couldn't be retired. Try again in a moment, or check the server log.",
+  } satisfies Entry<Record<never, never>>,
+
+  /*
    * Escouade (#692) : la dernière lecture de la liste des collections Albert a échoué. Pas une
    * réponse d'erreur : le code accompagne l'application Albert dans `GET /api/plugins` pour une
    * personne qui n'administre pas (`lastErrorCode`, `listServers` de

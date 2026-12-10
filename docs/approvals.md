@@ -383,12 +383,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
     - le masque prend ce qui suit le secret. Après `password=`, `token:` et les autres noms, il
       prend tout jusqu'à un espace ou un `;` : dans une adresse, les paramètres d'après
       (`?token=abc&page=2` devient `?token=[private value]`), et pour `vault-token:8200/…`, le port
-      et le chemin. Après `Bearer`, il prend tout jusqu'au prochain espace seulement, `;` et
-      guillemet fermant compris : `-H "Authorization: Bearer abc" https://…` devient
+      et le chemin (jusqu'à #483). Après `Bearer`, il prend tout jusqu'au prochain espace seulement,
+      `;` et guillemet fermant compris : `-H "Authorization: Bearer abc" https://…` devient
       `-H "Authorization: Bearer [private value] https://…`. La ligne du registre perd ce que le
       masque a pris, et un rejeu des règles sur l'historique (« Ce qui se passerait », l'essai
       d'une règle) lit cette adresse ou cette commande masquée : une règle sur ces paramètres-là ne
-      s'y rejoue pas pareil.
+      s'y rejoue pas pareil. L'aperçu d'une liste réseau sur les pages récemment visitées saute une
+      page dont on ne peut plus savoir à quel site elle appartient (#827, plus bas).
 
     Les autres outils de l'ordinateur, regardés pour #794 :
     - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
@@ -478,7 +479,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
       sur le collègue IA, l'outil, l'effet, la portée et le compte, et les lignes se rapprochent des
       demandes par l'appel, ou par la personne, le collègue IA, l'outil, la portée, la décision et
       l'heure. Ses comptes ne changent pas (sauf pour une portée qui porte elle-même un secret,
-      depuis #818, plus bas) ;
+      depuis #818, plus bas). Depuis #827, il masque aussi lui-même le sujet d'une ligne
+      `approval.evaluated` (`subjectOfPayload`, appelé par `fromEvaluated`), comme sa portée : une
+      ligne d'avant #803 qu'on lui passerait telle qu'en base, sans le lecteur du registre, n'en
+      fait plus sortir la page, le fichier, la commande ou le dossier en clair. Son seul appelant
+      lui passe les lignes du lecteur, déjà masquées, et le masque est idempotent : rien n'y change ;
     - **le rejeu des consignes du relecteur** (`reviewer-guidance.ts`) nomme de même chaque demande
       par son sujet masqué. Le relecteur rejoué lit l'action entière gardée avec la demande, comme la
       porte la lui a donnée (`reviewAction`) : sa réponse ne change pas. Ce banc ne rejoue que les
@@ -509,11 +514,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
       (`sansSecretEnClair`, `audit-secrets-masques.ts`, appelé par `createAuditReader` dans
       `audit.ts`). Cela vaut pour l'écran du registre, son API (`GET /api/admin/audit-events`), son
       export CSV (`auditExportStream`), et les rejeux qui le lisent : l'essai d'une règle, « Ce qui
-      se passerait » sur l'historique (`computer/policy-dry-run.ts`), et la lecture d'une seule
-      ligne par « Ce qui se passerait » (`readAuditEvent`, `what-if.ts`), qui recopie l'action
-      qu'il en tire dans sa propre ligne (`what_if.checked`). Le rapport des refus d'un composant
-      (`recentRefusals`, `components/functions.ts`), qui lit la table lui-même, masque de même la
-      raison d'un refus. Les champs masqués sont ceux que la carte montre, et seulement sur les
+      se passerait » sur l'historique (`computer/policy-dry-run.ts`), l'aperçu d'une liste réseau
+      sur les pages récemment visitées (`admin/network-replay.ts`, qui saute une page dont le masque
+      a pris l'hôte, #827 plus bas), et la lecture d'une seule ligne par « Ce qui se passerait »
+      (`readAuditEvent`, `what-if.ts`), qui recopie l'action qu'il en tire dans sa propre ligne
+      (`what_if.checked`). Le rapport des refus d'un composant (`recentRefusals`,
+      `components/functions.ts`) lit la table lui-même et masque, lui, la raison de chacun des
+      quatre types de refus qu'il lit (`computer.action_refused`, `component.refused`,
+      `component.function_refused`, `bot.declined`), plus que le lecteur, qui ne masque que celle
+      des lignes `computer.action_*` (#827). Masquer plus n'expose rien, et une phrase du produit y
+      reste telle quelle (`messageAuRegistre`). Les champs masqués par le lecteur sont ceux que la
+      carte montre, et seulement sur les
       lignes d'une action : la page, le fichier, la commande, le dossier et la portée des lignes
       `approval.evaluated` et `approval.person_decided` ; la page, le fichier, la commande, le
       dossier, le nom de l'élément, le message d'erreur et la raison d'un refus des lignes
@@ -582,6 +593,53 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     Vérifié par `server/tests/registre-masque-lecture.test.ts` et
     `server/tests/registre-masque-lecture.integration.test.ts`.
+
+    **L'aperçu d'une liste réseau sur une page masquée** (#827, revues des PR 825 et 969).
+    L'aperçu « Sur les pages récemment visitées », sous une liste réseau pas encore enregistrée
+    (`admin/network-replay.ts`), lit les visites par le lecteur du registre, donc masquées. **Une
+    visite dont on ne peut pas savoir à quel site elle appartient est sautée**, et n'est pas
+    comptée dans les visites lues (`siteOfVisit`). Selon l'endroit où le masque est tombé :
+    - après le nom du site (le chemin, la requête, le fragment) : l'hôte et le port sont ceux de la
+      page en clair, et la visite est comptée sous eux.
+      `https://intranet.example.org/rapports?token=…` se rejoue sous `intranet.example.org` ;
+    - sur l'hôte ou le port : `[private value]` porte une espace et des crochets, qu'aucun nom
+      d'hôte ni port n'admet, et la page ne se lit plus. C'est le cas d'un identifiant écrit avant
+      le nom du site (`https://x-access-token:…@git.example.org/` se lit
+      `https://x-access-token:[private value]`), et d'un nom de site qui porte le secret lui-même
+      (`http://password=48300/`) ;
+    - dans l'identifiant, avant un `@` : le masque a pu prendre le `/`, le `?`, le `#`, le `\` ou
+      l'espace qui fermait le nom du site. `https://token=…/;@evil.example.com/`, dont l'hôte en
+      clair est `token=…`, se lit `https://token=[private value];@evil.example.com/`, et la page se
+      lirait sous `evil.example.com`, qui n'est pas son site. Elle est sautée, comme toute page
+      dont l'identifiant porte le masque, même devant son vrai site : on ne compte pas ce qu'on ne
+      sait pas lire (revue de la PR 969).
+
+    Une visite comptée l'est donc sous son propre site, jamais sous un autre. Le test unitaire le
+    vérifie sur 115 200 adresses construites, dont 63 680 que le masque change : 23 040 sont
+    comptées, chacune sous le site de la page en clair, et 40 640 sautées.
+    Depuis #483, l'exemple de la revue de la PR 825, `http://vault-token:8200/ui/`, n'est plus
+    masqué, et il se rejoue.
+
+    L'aperçu ne cherche pas le site d'une visite sautée, car le retrouver demanderait de lire le
+    secret :
+    - depuis #794, une telle navigation est refusée avant l'ordinateur (`secret_hidden_on_card`),
+      ou par la politique réseau avant lui, et sa ligne n'a en base que l'adresse masquée : l'hôte
+      n'y est plus. La page ne s'ouvrirait sous aucune liste : la sauter ne change pas la réponse ;
+    - une ligne d'avant #794 garde l'hôte en clair, mais dans ce que le masque cache : il ne sait
+      pas où le secret s'arrête, et prend tout jusqu'à un espace ou un `;`. L'en tirer reviendrait
+      à contourner le lecteur, et à montrer à l'administrateur une part de ce que la carte et le
+      registre cachent ; dans `http://password=48300/`, l'hôte est le secret lui-même. Ces lignes
+      vieillissent : l'aperçu lit par défaut les 500 dernières visites, et la route en accepte
+      jusqu'à 2 000 (`limit`), que l'écran ne demande pas.
+
+    Vérifié par `server/tests/registre-masque-lecture.test.ts` (une visite masquée comptée sous son
+    site ou sautée, sur des formes nommées et sur une grille d'adresses construites) et
+    `server/tests/registre-masque-lecture.integration.test.ts`. Ce dernier écrit trois visites
+    d'avant #794, en clair : l'exemple, une adresse avec un identifiant et une adresse avec un jeton
+    dans sa requête. Il ouvre aussi deux pages par la vraie passerelle, qui les refuse :
+    `https://x-access-token:…@git.example.org/` et `https://token=…/;@evil.example.com/`. Seuls
+    l'exemple et la page dont le site se lit encore sont rejoués, et rien ne sort du secret, de
+    l'hôte caché ni d'un autre site.
   - **Ce qui n'a que la forme d'un secret, ni masqué ni refusé** (#483, suite de #232). Depuis
     #721, #794 et #800, ce que la carte masquerait est refusé avant elle, quelle que soit la règle :
     un faux positif du repérage ne cachait plus un bout de la carte, il bloquait l'action sans

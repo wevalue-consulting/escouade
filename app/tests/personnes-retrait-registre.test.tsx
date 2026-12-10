@@ -55,6 +55,8 @@ const MEMBER = {
 
 /** Ce que la route d'accès répond au retrait. */
 let accessAnswer: Record<string, unknown>;
+/** #559 : et son statut. */
+let accessStatus: number;
 const writes: string[] = [];
 let directory:
   | { services: string[]; scim: boolean; empty: string[] }
@@ -71,6 +73,7 @@ beforeEach(() => {
   writes.length = 0;
   queryClient.clear();
   accessAnswer = { person: { ...MEMBER, revoked: true } };
+  accessStatus = 200;
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0] ?? "";
@@ -78,7 +81,7 @@ beforeEach(() => {
         if (path.endsWith("/services"))
           writtenServices = JSON.parse(String(init.body)).services;
         writes.push(`${init.method} ${path}`);
-        return Response.json(accessAnswer);
+        return Response.json(accessAnswer, { status: accessStatus });
       }
       if (path === "/api/admin/people")
         return Response.json({
@@ -148,6 +151,49 @@ describe("#522 : retirer une personne dont le registre a manqué une partie du r
 
     await waitFor(() =>
       expect(writes).toEqual([`POST /api/admin/people/${MEMBER.id}/access`]),
+    );
+    expect(view.queryByText(/Le registre n'a pas pu inscrire/)).toBeNull();
+  });
+});
+
+/*
+ * #559 : une autre partie du retrait a échoué (500), et le retrait des connecteurs, allé au bout, a
+ * manqué des lignes au registre. La page dit l'échec, dans la phrase du catalogue, et le nombre à
+ * côté, comme pour un retrait réussi.
+ */
+describe("#559 : retirer une personne dont le retrait échoue en partie", () => {
+  const FAILED = {
+    error:
+      "This person's access is removed, but some of what they had connected couldn't be retired. Try again in a moment, or check the server log.",
+    code: "people.retire_failed",
+    params: {},
+  };
+
+  test("la page dit l'échec, et compte à part ce que le registre a manqué", async () => {
+    accessStatus = 500;
+    accessAnswer = { ...FAILED, notRecorded: 2 };
+    const { view, user } = draw();
+
+    await user.click(await view.findByRole("button", { name: "Retirer" }));
+
+    const failure = await view.findByText(
+      /L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté/,
+    );
+    expect(failure.getAttribute("role")).toBe("alert");
+    const said = await view.findByText(stepsNotRecorded(2));
+    expect(said.getAttribute("role")).toBe("alert");
+    expect(said.textContent).toContain("2 étapes");
+  });
+
+  test("sans ligne manquée, la page ne dit que l'échec", async () => {
+    accessStatus = 500;
+    accessAnswer = FAILED;
+    const { view, user } = draw();
+
+    await user.click(await view.findByRole("button", { name: "Retirer" }));
+
+    await view.findByText(
+      /L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté/,
     );
     expect(view.queryByText(/Le registre n'a pas pu inscrire/)).toBeNull();
   });

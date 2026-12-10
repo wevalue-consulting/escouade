@@ -103,8 +103,11 @@ version 2, et une valeur passe en version 2 à sa prochaine écriture. Faites un
 base juste avant de déployer cette version. Revenir à v0.2.11 reste sûr, sans restaurer de
 sauvegarde, puisqu'elle lit la version 2. Revenir plus loin demande de restaurer la sauvegarde, en
 perdant ce qui a été écrit depuis. Une installation qui n'est pas encore en v0.2.11 la déploie
-d'abord, ou accepte que la sauvegarde soit son seul retour arrière. Le détail, et ce qui reste
-ouvert tant que l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées et leur
+d'abord, ou accepte que la sauvegarde soit son seul retour arrière. Ce qu'on ne réécrit jamais
+(une clé de modèle posée une fois, par exemple) passe en version 2 par un script de l'exploitant,
+`server/scripts/rechiffrer-v1.ts` (#390) : guide du RSSI, [Rechiffrer ce qui reste en version
+1](rssi.md#rechiffrer-ce-qui-reste-en-version-1). Le détail, et ce qui reste ouvert tant que
+l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées et leur
 place](rssi.md#les-valeurs-chiffrées-et-leur-place).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
@@ -1869,7 +1872,9 @@ qui consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de 
 forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un message d'erreur : ils
 peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
 pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
-pas ne change rien à ce que reçoit le collègue qui consulte.
+pas ne change rien à ce que reçoit le collègue qui consulte. Arrêtée avant une lecture à valider,
+la consultation écrit sa ligne avant de retirer sa demande : un retrait qui échoue ne la prive pas
+de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
 
 **Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
 paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
@@ -2324,8 +2329,10 @@ banc des consignes de la relecture automatique nomment l'action de même, et dé
 d'erreur sont masqués aussi (#818) :
 
 - **Les lignes d'avant.** Elles ne sont pas réécrites : elles gardent le secret en base. Le registre
-  les rend masquées, à l'écran, à l'API, à l'export CSV, dans « Ce qui se passerait » et l'essai
-  d'une règle, et dans le rapport des refus qu'un composant peut afficher.
+  les rend masquées, à l'écran, à l'API, à l'export CSV, dans « Ce qui se passerait », l'essai
+  d'une règle et l'aperçu d'une liste réseau, et dans le rapport des refus qu'un composant peut
+  afficher. Ce rapport masque aussi la raison d'un refus d'un composant ou d'un collègue IA qui
+  décline, que l'écran du registre montre telle quelle (#827).
 - **La portée.** Pour un fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv`
   se lit `exports/api_key=[private value]` dans les lignes de la porte, et dans la ligne qui dit
   qu'une personne a retiré un accord donné pour la conversation. Les règles et les accords gardent
@@ -3563,6 +3570,18 @@ quand elles partagent une connexion chez lui (Arcade), sont inscrites par un aut
 registre qui y échoue arrête encore le retrait, qu'un second retrait finit. Chez Composio, il n'y
 en a pas.
 
+**Un retrait de personne qui échoue en partie (#559).** **Retirer**, dans **Personnes**, retire
+d'abord l'accès de la personne, puis ses connecteurs, ses comptes reliés et ses Recorders. Chaque
+partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : « L'accès
+de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée.
+Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore **Retirer**
+jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le retrait de
+ses connecteurs a manqué des étapes au registre, la page le dit aussi, à part, avec leur nombre,
+comme pour un retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec
+l'échec, et la page ne montrait que « Impossible de modifier cette personne ». Le journal du serveur
+porte une ligne `person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans
+requête ni valeurs, et `notRecorded` quand le registre a manqué des étapes.
+
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
 la nouvelle connexion est déduit de la façon dont le serveur d'autorisation de Notion se présente,
@@ -4224,6 +4243,16 @@ Une page charge aussi ses images ou ses scripts depuis d'autres sites, jugés de
 les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque page ouverte :
 il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la barre d'adresse du
 navigateur d'un collègue IA doit pouvoir chercher.
+
+L'aperçu lit les adresses telles que le registre les garde, un secret masqué (#827). Une page dont
+l'adresse portait un identifiant avant le nom du site (`https://x-access-token:…@git.example.org/`)
+se lit `https://x-access-token:[private value]` : le site n'y est plus, et la visite est sautée,
+sans être comptée. Une page dont l'identifiant porte le masque est sautée de même, car le masque a
+pu y prendre ce qui fermait le nom du site : `https://token=…/;@evil.example.com/` n'appartient pas
+à `evil.example.com`. Retrouver le site demanderait de lire le secret. Depuis #794, une telle page
+est de toute façon refusée avant de s'ouvrir, quelle que soit la liste. Un secret dans la requête ou
+le chemin laisse le site lisible, et la visite est comptée sous lui. Un port n'est pas masqué :
+`http://vault-token:8200/ui/` se rejoue. L'aperçu lit par défaut les 500 dernières visites.
 
 **À la mise à jour.** Une instance déjà installée sans politique en base passe, à la mise à jour qui
 porte #176, à « rien n'est joignable » : ses collègues IA ne lisent plus aucune page (Veille, lecture

@@ -635,8 +635,8 @@ const MUTANTS: Mutant[] = [
     name: "un arrêt avant validation dit au chef d'appeler l'outil lui-même",
     group: "retour",
     file: SUBAGENT,
-    from: "            if (collegue) {\n              const tool =",
-    to: "            if (false) {\n              const tool =",
+    from: "            if (collegue) {\n              const textes = echecs.arretAvantValidation(",
+    to: "            if (false) {\n              const textes = echecs.arretAvantValidation(",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
   {
@@ -1217,6 +1217,11 @@ const MUTANTS: Mutant[] = [
     suites: [CONSULTATION_TESTS],
   },
   {
+    /*
+     * Escouade (#854) : écrite pendant la demande, la ligne reçoit la chaîne du registre lui-même
+     * (`dansLaChaine`). La suite d'intégration voit ce mutant parce qu'un de ses tests fait écrire
+     * la ligne pendant une autre demande, où seule la ligne garde la chaîne de la sienne.
+     */
     name: "la ligne du registre perd la chaîne",
     group: "registre",
     file: SUBAGENT,
@@ -1328,6 +1333,35 @@ const MUTANTS: Mutant[] = [
     from: "href={auditExportUrl(search)}",
     to: 'href={auditExportUrl("")}',
     suites: [FILTRE_ECRAN],
+  },
+  // Escouade (#854) : suites de la PR 850. Ajoutés en fin de liste, sans renuméroter les autres.
+  {
+    name: "la ligne du registre attend le retrait des demandes en cours",
+    group: "registre",
+    file: SUBAGENT,
+    from:
+      '            await inscrire({ reason: "approval_needed", tool });\n' +
+      "            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.\n" +
+      "            const retrait = collegue\n" +
+      "              ? echecs.demandeRetiree(collegue.name)\n" +
+      "              : SUBAGENT_HANDED_BACK;\n" +
+      "            await options.withdrawApprovals(parent.actorId, runId, retrait);\n",
+    to:
+      "            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.\n" +
+      "            const retrait = collegue\n" +
+      "              ? echecs.demandeRetiree(collegue.name)\n" +
+      "              : SUBAGENT_HANDED_BACK;\n" +
+      "            await options.withdrawApprovals(parent.actorId, runId, retrait);\n" +
+      '            await inscrire({ reason: "approval_needed", tool });\n',
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un sous-agent passe par la ligne du registre d'une consultation",
+    group: "registre",
+    file: SUBAGENT,
+    from: "if (!collegue || !registre) return;",
+    to: "if (!registre) return;",
+    suites: [CONSULTATION_TESTS],
   },
 ];
 

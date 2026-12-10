@@ -93,7 +93,8 @@ export type BacktestChange = {
    * de la demande. Le rejeu ne le lit pas : une règle d'équipe se décide sur le collègue IA, l'outil,
    * l'effet, la portée et le compte ({@link backtestApprovalRules}), jamais sur ce sujet. Depuis
    * #818, une ligne écrite avant #803 arrive masquée de même par le lecteur du registre
-   * (`audit-secrets-masques.ts`).
+   * (`audit-secrets-masques.ts`). Depuis #827, le rejeu masque aussi le sujet d'une ligne qu'on
+   * lui passerait telle qu'en base, sans le lecteur.
    */
   subject: ReturnType<typeof targetSubject>;
   was: Behaviour;
@@ -178,16 +179,29 @@ function personOf(request: ApprovalRecord): PersonAnswer | null {
   return null;
 }
 
-/** The subject an audit row names, as `targetSubject` wrote it into the payload. */
+/**
+ * The subject an audit row names, as `targetSubject` wrote it into the payload.
+ *
+ * Escouade (#827, revue de la PR 825) : chaque champ masqué comme sur la carte
+ * (`maskSecretsInText`), comme la portée dans {@link fromEvaluated}. Le lecteur du registre rend
+ * déjà ces champs masqués (#818), et le masque est idempotent : sans effet sur une ligne qu'il a
+ * lue, il garde masqué le sujet d'une ligne d'avant #803 qu'un appel passerait telle qu'en base.
+ */
 function subjectOfPayload(
   payload: Record<string, unknown>,
 ): ReturnType<typeof targetSubject> {
-  return {
+  const subject: Record<string, string> = {
     ...(text(payload.file) ? { file: text(payload.file) } : {}),
     ...(text(payload.page) ? { page: text(payload.page) } : {}),
     ...(text(payload.command) ? { command: text(payload.command) } : {}),
     ...(text(payload.folder) ? { folder: text(payload.folder) } : {}),
   };
+  return Object.fromEntries(
+    Object.entries(subject).map(([field, value]) => [
+      field,
+      maskSecretsInText(value),
+    ]),
+  ) as ReturnType<typeof targetSubject>;
 }
 
 function fromEvaluated(event: AuditEvent): Recorded | null {
@@ -209,7 +223,8 @@ function fromEvaluated(event: AuditEvent): Recorded | null {
     toolRef,
     effect,
     // Escouade (#818) : masquée à l'écriture, et à la lecture pour une ligne d'avant ; de nouveau
-    // ici, sans effet sur une portée déjà masquée, pour un appel qui passerait la ligne en base.
+    // ici, sans effet sur une portée déjà masquée, pour un appel qui passerait la ligne en base. Le
+    // sujet de même, depuis #827 (`subjectOfPayload`).
     scope: maskSecretsInText(scope),
     subject: subjectOfPayload(payload),
     outcome,

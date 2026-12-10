@@ -447,12 +447,16 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       écrit, moins l'administrateur du retrait d'un connecteur, que le registre nomme par son
       adresse : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
       redemandé au fournisseur. Le retrait par l'annuaire (SCIM) n'a pas d'administrateur à qui le
-      dire : seul le journal du serveur l'écrit. **Une réserve, pour le retrait d'un connecteur
-      seulement** : les applications sœurs qu'un courtier ferme avec lui, quand elles partagent une
-      connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin, que #522 n'a pas
-      changé. Un registre qui y échoue arrête encore le retrait, avant que le connecteur ne soit
-      retiré, et un second retrait le finit. Chez Composio, chaque application est sa propre
-      connexion : il n'y a pas d'application sœur, et la réserve ne joue pas.
+      dire : seul le journal du serveur l'écrit. Depuis #559, quand une autre partie du retrait
+      d'une personne échoue (ses comptes reliés, ses Recorders), ce nombre n'est plus perdu : la
+      réponse de Personnes › Retirer dit l'échec (500) avec `notRecorded` à côté, et la ligne
+      d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran, sans requête
+      ni valeurs ; `offboard-retire-failed` pour l'annuaire). **Une réserve, pour le retrait
+      d'un connecteur seulement** : les applications sœurs qu'un courtier ferme avec lui, quand
+      elles partagent une connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin,
+      que #522 n'a pas changé. Un registre qui y échoue arrête encore le retrait, avant que le
+      connecteur ne soit retiré, et un second retrait le finit. Chez Composio, chaque application
+      est sa propre connexion : il n'y a pas d'application sœur, et la réserve ne joue pas.
     - **Révocation d'un identifiant** (Identifiants › Révoquer) : le jeton d'une personne comme tout
       autre identifiant (une clé de modèle, par exemple) répond comme révoqué, avec le registre en
       échec dit à part. Avant #522, un identifiant qui n'est pas le jeton d'une personne faisait
@@ -2112,11 +2116,23 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en
     base. Depuis #818, le lecteur du registre les rend masquées, comme la raison du relecteur depuis
     #587 : à l'écran, à l'API, à l'export CSV, dans l'essai d'une règle et « Ce qui se passerait »
-    (sur l'historique, et sur une ligne choisie, dont il recopie l'action dans sa propre ligne). Le
-    rapport des refus qu'un composant peut afficher, qui lit la table lui-même, masque de même.
-    Seuls changent, sur les lignes d'une action, les champs que la carte montre ; une ligne d'un
-    autre type passe telle quelle. Le masque est idempotent : une ligne déjà masquée se lit telle
-    quelle.
+    (sur l'historique, et sur une ligne choisie, dont il recopie l'action dans sa propre ligne), et
+    dans l'aperçu d'une liste réseau sur les pages récemment visitées. Seuls changent, sur les
+    lignes d'une action, les champs que la carte montre ; une ligne d'un autre type passe telle
+    quelle. Le rapport des refus qu'un composant peut afficher lit la table lui-même, et masque
+    plus large (#827) : la raison de chacun des refus qu'il lit, ceux d'un composant et d'un
+    collègue IA qui décline compris, que le registre rend tels quels. Le masque est idempotent :
+    une ligne déjà masquée se lit telle quelle.
+  - **L'aperçu d'une liste réseau** (#827). Il lit les visites masquées. Une visite dont on ne peut
+    plus savoir à quel site elle appartient est sautée et pas comptée : retrouver son site
+    demanderait de lire le secret. C'est le cas quand le masque a pris l'hôte d'une page, comme pour
+    un identifiant écrit avant le nom du site (`https://x-access-token:…@git.example.org/`). C'est
+    aussi le cas quand il est tombé dans l'identifiant, avant un `@` : il a pu y prendre ce qui
+    fermait le nom du site, et ce qui suit le `@` se lirait comme le site
+    (`https://token=…/;@evil.example.com/` n'appartient pas à `evil.example.com`). Depuis #794,
+    une telle page est de toute façon refusée avant de s'ouvrir, et sa ligne n'a plus que l'adresse
+    masquée. Une visite masquée ailleurs, dans la requête par exemple, est comptée sous son site :
+    une visite comptée l'est toujours sous le sien, jamais sous un autre (revue de la PR 969).
   - **La portée** (#818). Pour un fichier, la portée d'une action est le dossier de son chemin, qui
     gardait en clair une clé dans un nom de dossier (`exports/api_key=…`). Elle est masquée au
     registre seulement : dans les lignes de la porte, et dans celle du retrait d'un accord donné
@@ -3532,14 +3548,15 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
     dans une adresse pendant le déploiement, s'ouvre encore.
   Une valeur qu'on ne réécrit jamais reste à l'ancien format : une clé de modèle posée une fois, le
   client OAuth d'un connecteur qu'on n'enregistre pas de nouveau, un secret qu'on ne change pas. Le
-  rechiffrement de l'étape 3, plus bas, les reprendra.
+  script de rechiffrement (étape 3, [plus bas](#rechiffrer-ce-qui-reste-en-version-1)) les reprend.
 - **Ce que la lecture de l'ancien format laisse ouvert.** Tant qu'elle existe, une enveloppe de
   version 1 se recopie ailleurs et s'y déchiffre, comme avant #357 : celle d'une valeur pas encore
   réécrite, celle que garde la ligne révoquée qu'une rotation laisse dans le coffre, ou celle d'une
-  ancienne sauvegarde. Depuis #363, aucune n'est plus écrite, mais celles-là restent : la porte ne
-  se ferme pour de bon qu'au retrait de cette lecture (étape 5 plus bas). Hors SSO, rien ne la
-  garde : le jeton d'un connecteur à l'ancien format, recopié dans la ligne vivante d'une autre clé
-  du coffre, s'y lit. La seule garde
+  ancienne sauvegarde. Depuis #363, aucune n'est plus écrite, mais celles-là restent jusqu'au
+  passage du script de rechiffrement, lignes révoquées comprises (#390), et une ancienne sauvegarde
+  les garde : la porte ne se ferme pour de bon qu'au retrait de cette lecture (étape 5 plus bas).
+  Hors SSO, rien ne la garde : le jeton d'un connecteur à l'ancien format, recopié dans la ligne
+  vivante d'une autre clé du coffre, s'y lit. La seule garde
   ajoutée est du côté SSO : ce qui se déchiffre n'arrive au plugin que s'il a la forme d'une
   configuration (un objet JSON, et pour OIDC un `clientId`). Un jeton d'accès ou une clé de modèle
   recopiés dans `oidc_config` ne sont donc ni rendus au plugin ni cités par son journal. Deux valeurs
@@ -3564,9 +3581,10 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   2. **Franchie : #363** écrit la version 2, livrée seule. Sauvegarde de la base juste avant de la
      déployer : à partir d'elle, on ne revient pas plus loin que v0.2.11 sans la restaurer. Chaque
      valeur passe en version 2 à sa prochaine écriture.
-  3. **Un passage rechiffre les valeurs restées en version 1**, avec la clé : un script, puisque SQL
-     ne sait pas chiffrer sans elle. C'est la prochaine étape, une PR à part, à faire après la PR 240,
-     qui tient aujourd'hui le tour des migrations.
+  3. **Un passage rechiffre les valeurs restées en version 1** (#390), avec la clé : un script de
+     l'exploitant, `server/scripts/rechiffrer-v1.ts`, puisque SQL ne sait pas chiffrer sans elle. Il
+     ne demande aucune migration. Voir [Rechiffrer ce qui reste en version
+     1](#rechiffrer-ce-qui-reste-en-version-1).
   4. **La requête ci-dessous rend 0 enveloppe de version 1 partout**, et l'exploitant accepte
      qu'une sauvegarde antérieure ne se restaure plus sans repasser le script.
   5. **Une dernière PR retire la lecture de la version 1** (la branche `version === 1` de
@@ -3581,16 +3599,22 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   comme un refus, et la connexion du Recorder n'est pas fermée, comme après un changement de clé.
 - **Compter les enveloppes de chaque format, sans afficher de valeur.** La requête ne rend que des
   comptes et des versions. Une valeur qui n'est pas du JSON est comptée sans être recopiée (`IS
-  JSON`, Postgres 16 ou plus).
+  JSON`, Postgres 16 ou plus). Depuis #390, elle compte aussi les lignes révoquées : celles du
+  coffre à part, parce que leur enveloppe se recopiait encore, et les codes de connexion du
+  Recorder, qui gardent la même session que la connexion qu'ils ouvrent.
 
   ```sql
   with valeurs(place, valeur) as (
-    select 'credentials.encrypted_value', encrypted_value from credentials where revoked_at is null
+    select case when revoked_at is null then 'credentials.encrypted_value'
+        else 'credentials.encrypted_value (lignes révoquées)' end, encrypted_value
+      from credentials
     union all select 'sso_providers.oidc_config', oidc_config from sso_providers
     union all select 'sso_providers.saml_config', saml_config from sso_providers
     union all select 'saved_logins.encrypted_password', encrypted_password from saved_logins
+    union all select 'recorder_connect_codes.organization_session', organization_session
+      from recorder_connect_codes
     union all select 'recorder_connections.organization_session', organization_session
-      from recorder_connections where revoked_at is null
+      from recorder_connections
   )
   select place,
     case when valeur is null then '(vide)'
@@ -3601,6 +3625,71 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
     count(*)
   from valeurs group by 1, 2 order by 1, 2;
   ```
+
+### Rechiffrer ce qui reste en version 1
+
+L'étape 3 (#390). Un script du serveur, lancé par l'exploitant, relit chaque valeur encore en
+version 1 avec `KEY_ENCRYPTION_KEY`, et la réécrit en version 2, liée à la place où il la trouve :
+le coffre (lignes révoquées comprises), la configuration des fournisseurs SSO, les mots de passe
+enregistrés, la session d'organisation des codes et des connexions du Recorder. Il lit
+`DATABASE_URL` et `KEY_ENCRYPTION_KEY`, ceux du serveur, et ne demande aucune migration. D'abord à
+l'essai, qui relit et compte sans rien écrire, puis pour de bon :
+
+```bash
+cd server
+bun --env-file=../.env scripts/rechiffrer-v1.ts --essai
+bun --env-file=../.env scripts/rechiffrer-v1.ts
+```
+
+Avec la composition Docker, le script est dans l'image du serveur, qui a déjà les deux variables :
+`docker compose exec -T -w /app/server server bun scripts/rechiffrer-v1.ts --essai`, puis la même
+commande sans `--essai`.
+
+- **Avant.** Une sauvegarde de la base. Le script ne change que le format d'une valeur, jamais ce
+  qu'elle contient, mais une valeur réécrite en version 2 ne se lit plus par une image d'avant
+  v0.2.11, comme après #363.
+- **Pendant.** Le serveur peut tourner. Chaque valeur s'écrit seule, et seulement si sa colonne
+  garde encore la valeur lue : une valeur que le serveur a réécrite entre la lecture et l'écriture
+  reste la sienne (« changée entre-temps »). Deux passages en même temps ne réécrivent pas deux fois
+  la même valeur. La date de mise à jour des lignes ne change pas.
+- **Ce qu'il dit.** Une ligne par table et par champ : combien de valeurs il a réécrites (« à
+  réécrire », à l'essai), combien étaient déjà en version 2, et ce qu'il a laissé. Il ne montre
+  jamais une valeur, une enveloppe ni la clé. Une valeur laissée en version 1 est nommée par sa
+  place, sa ligne (`id=…`, `provider_id=…` ou `code_hash=…`) et un code, et le passage continue :
+  - `decrypt-failed` : elle ne se déchiffre pas sous cette clé (une clé changée depuis, ou une autre
+    clé donnée au script ; sous une mauvaise clé, rien n'est écrit) ;
+  - `not-a-config`, `overwritten-without-own-secret`, `overwritten-saml` : une configuration SSO
+    que le serveur ne lit pas non plus (voir « Ce que dit le journal », plus haut). Elle reste
+    telle quelle : la rechiffrer pour ce fournisseur y lierait pour de bon ce qu'on y a recopié.
+    Retirer le fournisseur, puis l'enregistrer de nouveau ;
+  - `write-failed` suivi du code SQLSTATE : la base a refusé l'écriture. Le message du pilote n'est
+    pas cité, parce qu'il peut porter une valeur.
+
+  Il sort avec 0 quand rien n'est laissé ; 1 quand une valeur est laissée, ou quand la lecture d'une
+  table échoue (il s'arrête alors, en la nommant avec son code, et ce qu'il a déjà réécrit l'est) ;
+  2 quand il ne peut pas partir (variable absente, clé qui n'a pas la forme de celle du serveur,
+  option inconnue).
+- **Ensuite.** Une seconde passe ne réécrit rien. La requête de comptage, plus haut, ne doit plus
+  rendre de version 1 que pour les valeurs laissées. Chacune se règle à la main (une clé du coffre
+  posée de nouveau, un fournisseur enregistré de nouveau), ou se perd au retrait de la lecture de la
+  version 1 (étape 5). Une sauvegarde antérieure au passage garde ses valeurs de version 1 :
+  restaurée, elle demande de repasser le script.
+- **Ce qu'il ne peut pas savoir.** Une enveloppe de version 1 n'a pas de place : le script ne peut
+  pas savoir si elle a été chiffrée pour la ligne où il la trouve. Il la lie à cette ligne, comme le
+  fait la prochaine écriture du serveur depuis #363. Une enveloppe recopiée ailleurs avant le
+  passage y serait donc liée. La garde de forme des configurations SSO s'applique comme à la
+  lecture.
+- **Les lignes révoquées du coffre** sont rechiffrées aussi, et comptées à part (« lignes
+  révoquées ») : c'est le choix qui ne supprime rien. Liée à son id, l'enveloppe d'une ligne
+  révoquée ne s'ouvre plus dans la ligne vivante de la même clé, même avant le retrait de la
+  lecture de la version 1. Les vider plutôt, puisqu'une ligne révoquée n'a plus besoin de son
+  secret, reste à décider (#390).
+- Les valeurs scellées qui voyagent dans une adresse n'ont pas de ligne : le script n'a rien à y
+  reprendre.
+
+Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre une vraie base
+(`server/tests/rechiffrement-v1.integration.test.ts`), banc de mutants
+`server/scripts/mutants-rechiffrement-v1.ts`.
 
 ## Ce qu'il faut vérifier soi-même
 

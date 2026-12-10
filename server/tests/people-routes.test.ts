@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
+import { RetirementNotRecordedError } from "../src/identity/retire";
 import type { PeopleStore, Person } from "../src/people/store";
 import { testEnvironment } from "./support/environment";
 
@@ -35,8 +36,11 @@ function person(overrides: Partial<Person> = {}): Person {
 function appWith(
   people: Person[],
   role: "admin" | "user" = "admin",
-  /** #522 : ce que le retrait rend, quand le registre n'a pas pu en inscrire une partie. */
-  retirement: { notRecorded?: number } = {},
+  /**
+   * #522 : ce que le retrait rend, quand le registre n'a pas pu en inscrire une partie. #559 : une
+   * erreur, que le retrait lève.
+   */
+  retirement: { notRecorded?: number } | Error = {},
 ): {
   request: (path: string, init?: RequestInit) => Promise<Response>;
   calls: string[];
@@ -57,6 +61,7 @@ function appWith(
     },
     retireOwned: async (userId, by) => {
       calls.push(`retireOwned:${userId}:${by}`);
+      if (retirement instanceof Error) throw retirement;
       return retirement;
     },
     restore: async (userId) => {
@@ -227,6 +232,77 @@ describe("people routes", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).not.toHaveProperty("notRecorded");
+  });
+
+  /*
+   * #559 : une autre partie du retrait a échoué, et le retrait des connecteurs, allé au bout, a
+   * manqué des lignes au registre. La réponse dit l'échec, et compte à part ce que le registre a
+   * manqué ; le journal du serveur garde l'un et l'autre.
+   */
+  test("#559 : a removal that failed in part says so, and still counts what the audit log missed", async () => {
+    const failure = new RetirementNotRecordedError(new Error("vault down"), 2);
+    const { request, calls } = appWith([person()], "admin", failure);
+    const logged: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((line: unknown) => {
+      logged.push(String(line));
+    });
+
+    let response: Response;
+    try {
+      response = await request(
+        "/api/admin/people/u1/access",
+        json({ revoked: true }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(calls).toEqual([
+      `revoke:u1:${ADMIN.id}`,
+      `retireOwned:u1:${ADMIN.id}`,
+    ]);
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      code: "people.retire_failed",
+      notRecorded: 2,
+    });
+    // Rien n'est dit fait : ni la personne, comme d'un retrait réussi.
+    expect(body).not.toHaveProperty("person");
+    const lines = logged.filter((line) =>
+      line.includes("person-retire-failed"),
+    );
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+      type: "person-retire-failed",
+      userId: "u1",
+      notRecorded: 2,
+    });
+    expect(lines[0]).toContain("vault down");
+  });
+
+  test("#559 : a removal that failed with nothing missed by the audit log says the failure alone", async () => {
+    const { request } = appWith(
+      [person()],
+      "admin",
+      new Error("composio: 503 Service Unavailable"),
+    );
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+
+    let response: Response;
+    try {
+      response = await request(
+        "/api/admin/people/u1/access",
+        json({ revoked: true }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body).toMatchObject({ code: "people.retire_failed" });
+    expect(body).not.toHaveProperty("notRecorded");
   });
 
   test("restores access for somebody already removed", async () => {

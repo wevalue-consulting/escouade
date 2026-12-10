@@ -20,6 +20,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * révocation par un administrateur ; le `held: false` du retrait d'un connecteur ; les noms de la
  * page Identifiants. Revue de la PR 541 : une panne du coffre n'est pas un registre manqué ;
  * l'adresse de l'administrateur hors du journal du serveur ; l'élision devant le nom de la personne.
+ * #559 : le nombre que le registre a manqué part avec l'échec d'une autre partie du retrait d'une
+ * personne, jusqu'à la réponse et à la page Personnes ; le journal du serveur sans la requête.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -48,6 +50,7 @@ const IDENTITY_RETIRE_SUITE =
   "server/tests/identity-retire.integration.test.ts";
 const PEOPLE_APP_SUITE = "app/tests/personnes-retrait-registre.test.tsx";
 const PLUGIN_PAGE_APP_SUITE = "app/tests/personal-app-page.test.tsx";
+const RETIRE_FAILED_SUITE = "server/tests/retrait-comptes-non-inscrits.test.ts";
 
 const NEEDS_DATABASE = new Set([
   STORE_SUITE,
@@ -1160,7 +1163,8 @@ const MUTANTS: Mutant[] = [
     name: "#522 : la page Personnes tait le registre en échec d'un retrait",
     group: "suites de la PR 513",
     file: PEOPLE_PAGE,
-    from: "        {setAccess.data?.notRecorded ? (\n",
+    // #559 : le nombre se lit désormais par `notRecordedOf`, que le retrait ait réussi ou échoué.
+    from: "        {accessNotRecorded ? (\n",
     to: "        {false ? (\n",
     suites: [PEOPLE_APP_SUITE],
   },
@@ -1228,6 +1232,71 @@ const MUTANTS: Mutant[] = [
     from: 'owner ? de(owner) : "d\'une personne"',
     to: 'owner ? "de " + owner : "d\'une personne"',
     suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  // --- #559 : le nombre que le registre a manqué, quand une autre partie du retrait échoue --------
+  {
+    name: "#559 : le retrait des comptes d'une personne perd ce que le registre a manqué quand une autre partie échoue",
+    group: "#559",
+    file: RETIRE,
+    from: "  if (notRecorded > 0)\n    throw new RetirementNotRecordedError(failure, notRecorded);\n",
+    to: "",
+    suites: [RETIRE_FAILED_SUITE, OFFBOARDING_SUITE],
+  },
+  {
+    name: "#559 : le message de l'échec porte la requête et ses valeurs",
+    group: "#559",
+    file: RETIRE,
+    from: "const messageOf = (error: unknown) => reasonWithoutStatement(error);\n",
+    to: "const messageOf = (error: unknown) =>\n  error instanceof Error ? error.message : String(error);\n",
+    suites: [RETIRE_FAILED_SUITE],
+  },
+  {
+    name: "#559 : la route des personnes laisse l'échec du retrait sans code ni nombre",
+    group: "#559",
+    file: APP,
+    from: "        const missed =\n          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;\n",
+    to: "        if (error) throw error;\n        const missed =\n          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;\n",
+    suites: [PEOPLE_ROUTES_SUITE, OFFBOARDING_SUITE],
+  },
+  {
+    name: "#559 : la réponse d'un retrait en échec tait ce que le registre a manqué",
+    group: "#559",
+    file: APP,
+    from: '            ...personError("people.retire_failed"),\n            ...(missed ? { notRecorded: missed } : {}),\n',
+    to: '            ...personError("people.retire_failed"),\n',
+    suites: [PEOPLE_ROUTES_SUITE, OFFBOARDING_SUITE],
+  },
+  {
+    name: "#559 : le journal du serveur tait ce que le registre a manqué d'un retrait en échec",
+    group: "#559",
+    file: APP,
+    from: "            error: reasonWithoutStatement(error),\n            ...(missed ? { notRecorded: missed } : {}),\n",
+    to: "            error: reasonWithoutStatement(error),\n",
+    suites: [PEOPLE_ROUTES_SUITE],
+  },
+  {
+    name: "#559 : la page Personnes perd le nombre d'un retrait en échec",
+    group: "#559",
+    file: PEOPLE_MUTATIONS,
+    from: "        throw new PersonAccessError(failure.message, notRecordedIn(said));\n",
+    to: "        throw new PersonAccessError(failure.message);\n",
+    suites: [PEOPLE_APP_SUITE],
+  },
+  {
+    name: "#559 : la page Personnes ne lit plus le nombre dans l'échec",
+    group: "#559",
+    file: PEOPLE_MUTATIONS,
+    from: "    (change.error instanceof PersonAccessError\n",
+    to: "    (change.error instanceof TypeError\n",
+    suites: [PEOPLE_APP_SUITE],
+  },
+  {
+    name: "#559 : la page Personnes remplace la phrase du serveur par la sienne",
+    group: "#559",
+    file: PEOPLE_MUTATIONS,
+    from: "        const failure = await failureOf(response, FALLBACK);\n",
+    to: "        const failure = new Error(FALLBACK);\n",
+    suites: [PEOPLE_APP_SUITE],
   },
 ];
 
