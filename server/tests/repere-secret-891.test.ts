@@ -178,6 +178,29 @@ describe("ce que la carte montre (#891)", () => {
         '<add key="DbPassword" value="hunter2"\n     xdt:Transform="SetAttributes"/>',
         '<add key="DbPassword" value="[private value]"\n     xdt:Transform="SetAttributes"/>',
       ],
+      // La seconde revue de la PR 896 : la valeur d'un nom, dans la substitution d'une chaîne,
+      // s'arrête à son guillemet fermant ou à la `)` de sa substitution, et l'élément XML qui suit
+      // se masque seul.
+      [
+        'curl -s -u "$(VAULT_TOKEN="$VT" vault read -field=user secret/app)" https://x\ncat > cfg.xml <<EOF\n<property name="hibernate.connection.password"\n value="hunter2"/>\nEOF',
+        'curl -s -u "$(VAULT_TOKEN=[private value])" https://x\ncat > cfg.xml <<EOF\n<property name="hibernate.connection.password"\n value="[private value]"/>\nEOF',
+      ],
+      [
+        'curl --user="$(PGPASSWORD="$PW" psql -tAc \'select 1\')" https://x\n<setting name="Password"\n serializeAs="String"><value>hunter2</value></setting>',
+        'curl --user="$(PGPASSWORD=[private value])" https://x\n<setting name="Password"\n serializeAs="String"><value>[private value]</value></setting>',
+      ],
+      [
+        'curl -u "$(docker login --password=x9Y8 r)"x https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        'curl -u [private value] https://x\n<property name="hibernate.connection.password"\n value="[private value]"/>',
+      ],
+      [
+        'curl -u "$(curl -H "Authorization: Bearer $(cat t)" https://api/me | jq -r .login):hunter2" https://api',
+        "curl -u [private value] https://api",
+      ],
+      [
+        "U=`op read x --password $PASS`\ncurl -u admin:hunter2 https://x",
+        "U=`op read x --password $PASS`\ncurl -u admin:[private value] https://x",
+      ],
     ])
       expect(maskSecretsInText(texte)).toBe(masque);
   });
@@ -317,11 +340,56 @@ describe("chaque règle de #891 reste linéaire", () => {
       "des valeurs collées qui portent un masque",
       repete('curl -b "$(curl -H "Authorization: Basic $(cat f)" x)z" '),
     ],
+    // La seconde revue de la PR 896.
+    [
+      "des valeurs d'option ouvertes, permises, à la ligne",
+      repete("--password [private value]$(\n"),
+    ],
+    [
+      "des comptes ouverts, permis, à la ligne",
+      repete("curl -u [private value]$(\n"),
+    ],
+    [
+      "des noms dans une substitution, entre guillemets",
+      repete('curl -u "$(PGPASSWORD="$PW" psql)" '),
+    ],
+    [
+      "des noms dans une substitution, collés à leur chaîne",
+      repete('x="$(password="$P" y)"z '),
+    ],
+    [
+      "des valeurs collées à la `)` de leur substitution",
+      repete('-u "$(docker login --password=x r)"x '),
+    ],
+    [
+      "des substitutions jamais fermées dans une chaîne",
+      repete('"$(token="x" '),
+    ],
+    [
+      "des jetons qui ouvrent une substitution",
+      repete("Bearer [private value]$( "),
+    ],
   ])("%s : 200 000 caractères en moins de 2 s", (_genre, texte) => {
     const debut = performance.now();
     const une = maskSecretsInText(texte);
     hidesSecret({ command: texte });
     expect(performance.now() - debut).toBeLessThan(2_000);
+    expect(maskSecretsInText(une)).toBe(une);
+  });
+
+  // La seconde revue de la PR 896 : une valeur d'en-tête déjà masquée qui ouvre une substitution
+  // se lisait jusqu'au bout du texte, puis se sautait, à chaque en-tête : 3,7 s pour 200 000
+  // caractères. Le garde est celui de la règle, 150 ms, masque et refus compris.
+  test.each([
+    ["Authorization: [private value]$( "],
+    ["Authorization: [private value]$(\n"],
+    ["Authorization: Basic [private value]$( "],
+  ])("%j répété : 200 000 caractères en moins de 150 ms", (morceau) => {
+    const texte = repete(morceau);
+    const debut = performance.now();
+    const une = maskSecretsInText(texte);
+    hidesSecret({ command: texte });
+    expect(performance.now() - debut).toBeLessThan(150);
     expect(maskSecretsInText(une)).toBe(une);
   });
 });

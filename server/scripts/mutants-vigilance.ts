@@ -109,7 +109,11 @@
  * commande avant son `:`, un accent grave dans une substitution relue, une valeur que ses
  * guillemets coupent dans une substitution, une valeur imbriquée sous deux autres, du texte collé
  * à une substitution qui porte un secret, la valeur d'un en-tête ou d'un nom qui ouvre une
- * substitution et une balise dont les attributs vont à la ligne (mutants 653 et suivants).
+ * substitution et une balise dont les attributs vont à la ligne (mutants 653 et suivants), puis,
+ * après la seconde revue, une valeur d'en-tête déjà masquée qui ne se relit plus, la valeur d'un nom
+ * dans une substitution ouverte dans une chaîne, qui s'arrête à son guillemet ou à sa `)`, un jeton
+ * Bearer qui ouvre une substitution et une valeur d'option jamais fermée mais permise, qui ne fait
+ * plus sauter les lignes suivantes (mutants 667 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -4876,8 +4880,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la valeur emporte le guillemet qui ferme la chaîne ouverte avant elle : la ligne relue ne ferme plus ses chaînes",
     group: "refus",
     file: REPERE_SECRET,
-    from: '      if (i > debut && finitLeMot(i)) break;\n      exterieure = "";',
-    to: '      exterieure = "";',
+    from: "      if (i > debut && finitLeMot(i)) break;\n      // Escouade (#891, seconde revue",
+    to: "      // Escouade (#891, seconde revue",
     suites: [SECRETS_844_SUITE, FAUX_POSITIFS_SUITE],
   },
   {
@@ -4972,7 +4976,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'la chaîne ouverte avant la valeur ne compte plus : curl -d "password=correct horse" laisse lisible la fin',
     group: "refus",
     file: REPERE_SECRET,
-    from: "      fermant: guillemetOuvert(debutDeLaValeur),\n",
+    from: "      ...guillemetOuvert(debutDeLaValeur),\n",
     to: '      fermant: "",\n',
     suites: [SECRETS_844_SUITE],
   },
@@ -5671,7 +5675,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la valeur d'un en-tête qui ouvre une substitution s'arrête à son premier mot : Authorization: Basic $(echo -n admin:… | base64) laisse le secret lisible (revue de la PR 896)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "      fin = finDeLaSubstitution(texte, debut, fin, false);\n",
+    from: "      if (!texte.startsWith(MASQUE, debut))\n        fin = finDeLaSubstitution(texte, debut, fin, false);\n",
     to: "",
     suites: [SECRETS_891_SUITE],
   },
@@ -5697,6 +5701,110 @@ const MUTANTS: MutantDeVigilance[] = [
     file: REPERE_SECRET,
     from: "const BALISE_QUI_SUIT = /\\s*<([A-Za-z_][\\w.:-]{0,100})(?:\\s[^<>]{0,500})?>/y;",
     to: "const BALISE_QUI_SUIT = /\\s*<([A-Za-z_][\\w.:-]{0,100})(?:[ \\t][^<>\\n]{0,500})?>/y;",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un en-tête déjà masquée se relit jusqu'à la fin de sa substitution : Authorization: [private value]$( répété rend le masque quadratique (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (!texte.startsWith(MASQUE, debut))\n",
+    to: "      if (true)\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom qui s'ouvre sur un guillemet dans une substitution ferme la chaîne d'avant : -u \"$(VAULT_TOKEN=\"$VT\" vault …)\" laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          ? dedans.guillemet\n",
+    to: "          ? dehors\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom dans une substitution ne s'arrête plus à sa `)` : -u \"$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '        dehors !== "" && dedans.guillemet === "" && dedans.substitutions > 0,\n',
+    to: "        false,\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une substitution ouverte dans une chaîne n\'ouvre plus ses propres chaînes : -u "$(VAULT_TOKEN="$VT" vault …)" laisse lisible l\'élément XML qui suit (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        guillemet === '\"' &&\n",
+    to: "        false &&\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la `)` d'une substitution ne rouvre plus la chaîne qui la porte : -u \"$(cat f)$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "            if (portee) ({ guillemet, parentheses } = portee);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une parenthèse dans une substitution n\'est plus comptée : -u "$(echo $(cat f) VAULT_TOKEN="$VT" …)" laisse lisible l\'élément XML qui suit (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '        else if (car === "(") parentheses++;\n',
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une ligne ne ferme plus les substitutions et les chaînes de la précédente : echo "a, puis -u "$(docker login --password=… r)"x, laisse lisible l\'élément XML qui suit (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      if (car === "\\n") toutFermer();\n',
+    to: "      if (false) toutFermer();\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom ne s'arrête plus à la `)` de sa substitution : -u \"$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (finDeSaSubstitution !== -1) {\n",
+    to: "      if (false) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom s'arrête à une `)` hors de toute substitution : -d \"password=abc)…\"x laisse lisible la fin du mot de passe (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      else if (car === ")" && dansUneSubstitution) finDeSaSubstitution = i;\n',
+    to: '      else if (car === ")") finDeSaSubstitution = i;\n',
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "le masque d'un nom oublie que sa valeur est dans une substitution : -u \"$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    lecture.dansUneSubstitution,\n",
+    to: "    false,\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'un jeton Bearer qui ouvre une substitution s\'arrête à son premier mot : -u "$(curl -H "Authorization: Bearer $(cat t)" …):…" laisse le compte lisible (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    copie = finDeLaSubstitution(texte, debutDeLaValeur, finDeLaValeur, false);\n",
+    to: "    copie = finDeLaValeur;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une valeur d'option jamais fermée et permise saute la suite du texte : U=`op read x --password $PASS`, puis curl -u admin:… à la ligne, laisse le secret lisible (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      valeurOuverte &&\n      debutDuMot >= copie &&\n      debutDuMot >= relecture &&\n      ouverteRestante > 0\n",
+    to: "      false\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "le masque relit sans compter les valeurs d'option ouvertes et permises : --password [private value]$( répété à la ligne le rend quadratique (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      ouverteRestante -= fin - debutDuMot;\n",
+    to: "",
     suites: [SECRETS_891_SUITE],
   },
 ];

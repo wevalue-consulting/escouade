@@ -184,6 +184,82 @@ export const CORPUS_SECRETS_891: Record<string, readonly SecretDansUnTexte[]> =
         "hunter2",
       ],
     ],
+    // La seconde revue de la PR 896 : un élément XML écrit après une commande dont la valeur entre
+    // guillemets porte une substitution, qui ouvre ses propres chaînes (`"$VT"`) ou colle du texte
+    // à sa `)`. Le masque lisait le guillemet de la substitution comme la fin de la chaîne de
+    // l'option, et la chaîne restée ouverte mangeait les lignes suivantes : l'élément XML qui les
+    // suivait passait en clair au registre, alors que `main` le masquait.
+    xmlApresUneSubstitution: [
+      [
+        'curl -s -u "$(VAULT_TOKEN="$VT" vault read -field=user secret/app)" https://x\ncat > cfg.xml <<EOF\n<property name="hibernate.connection.password"\n value="hunter2"/>\nEOF',
+        "hunter2",
+      ],
+      [
+        'curl -s --user="$(VAULT_TOKEN="$VT" vault read -field=user secret/app)" https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'curl --user="$(PGPASSWORD="$PW" psql -tAc \'select 1\')" https://x\n<setting name="Password"\n serializeAs="String"><value>hunter2</value></setting>',
+        "hunter2",
+      ],
+      [
+        'PGPASSWORD="$PW" psql -h db -c \'select 1\'\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'mysql -u root -p"$(VAULT_TOKEN="$VT" vault read -field=p s)" -e q\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'sshpass -p "$(VAULT_TOKEN="$VT" vault read -field=p s)" ssh h\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'curl -b "$(VAULT_TOKEN="$VT" vault read -field=c s)" https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'curl -u "admin:$(VAULT_TOKEN="$VT" vault read -field=p s)" https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'curl -u "$(echo $(cat f) VAULT_TOKEN="$VT" vault read x)" https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'curl -u "$(docker login --password=x9Y8 r)"x https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'curl -u "$(docker login --password=x9Y8 r)"x https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "x9Y8",
+      ],
+      [
+        'curl -u "$(cat f)$(docker login --password=x9Y8 r)"x https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        'echo "a\ncurl -u "$(docker login --password=x9Y8 r)"x https://x\n<property name="hibernate.connection.password"\n value="hunter2"/>',
+        "hunter2",
+      ],
+      ['curl -d "password=abc)hunter2"x https://x', "hunter2"],
+      // Un jeton qui ouvre une substitution, dans un compte : le masque prenait `$(cat`, et la `)`
+      // restée seule fermait la substitution qui porte l'en-tête.
+      [
+        'curl -u "$(curl -H "Authorization: Bearer $(cat t)" https://api/me | jq -r .login):hunter2" https://api',
+        "hunter2",
+      ],
+      // Une valeur d'option jamais fermée, mais permise sur sa ligne : la lecture reprend à la ligne
+      // suivante, au lieu de sauter la suite du texte.
+      [
+        "U=`op read x --password $PASS`\ncurl -u admin:hunter2 https://x",
+        "hunter2",
+      ],
+      [
+        'op read x --password "$X`"\ncurl -u admin:hunter2 https://x',
+        "hunter2",
+      ],
+    ],
   };
 
 /**

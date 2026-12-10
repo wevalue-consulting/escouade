@@ -969,7 +969,25 @@ Trois règles valent pour la carte d'un envoi reconnu :
       transformation de `Web.config` (`<add key="DbPassword" value="…"`, puis
       `xdt:Transform="SetAttributes"/>` à la ligne), `<property name="…password"` puis `value="…"/>`,
       `<setting name="Password"` puis `serializeAs="String"><value>…</value>`. Les attributs restent
-      bornés à 500 signes.
+      bornés à 500 signes ;
+    - **un élément XML écrit après une substitution ouverte dans une chaîne** (seconde revue de la
+      PR 896) : comme en shell, une substitution ouverte dans une chaîne entre `"` ouvre ses propres
+      chaînes, et la valeur d'un nom qui s'y ouvre sur un guillemet s'arrête à son guillemet fermant
+      (`curl -s -u "$(VAULT_TOKEN="$VT" vault read -field=user secret/app)"`,
+      `--user="$(PGPASSWORD="$PW" psql …)"`, `mysql -p"$(…)"`, `sshpass -p "$(…)"`) ; une valeur
+      dans une telle substitution, qui colle du texte à sa `)`, s'arrête à cette `)`
+      (`-u "$(docker login --password=… r)"x`). Le masque lisait le guillemet de la substitution
+      comme la fin de la chaîne de l'option, et la chaîne restée ouverte mangeait les lignes
+      suivantes : un élément XML écrit après (`<property name="hibernate.connection.password"` puis
+      `value="…"/>` à la ligne, `<setting name="Password"` puis `<value>…</value>`), que `main`
+      masquait, passait en clair au registre. Fermés du même coup, lisibles sur `main` : un jeton
+      `Bearer` qui ouvre une substitution va jusqu'à sa fin
+      (`-u "$(curl -H "Authorization: Bearer $(cat t)" …):…"` laissait le compte lisible), et une
+      valeur d'option jamais fermée mais permise sur sa ligne (`` U=`op read x --password $PASS` ``)
+      ne fait plus sauter la suite du texte : la lecture reprend à la ligne suivante, tant que le
+      masque n'a pas lu deux fois la longueur du texte. Une valeur d'en-tête déjà masquée ne se
+      relit plus jusqu'à la fin de sa substitution : relue à chaque en-tête, elle rendait le masque
+      quadratique (`Authorization: [private value]$(` répété).
 
     Passent : un élément vide, fermé sur lui-même ou fait d'une forme permise, un nom qui n'en est
     pas un (`PasswordPolicy`, `CFBundleName`, un titre avec des espaces comme
@@ -1014,28 +1032,38 @@ Trois règles valent pour la carte d'un envoi reconnu :
     chaque niveau ou coupées par leurs guillemets, substitutions collées, accents graves, comptes
     qui portent une commande, texte collé à une substitution, en-têtes et noms qui ouvrent une
     substitution, mots faits de substitutions, commandes en valeur d'option, attributs jamais
-    fermés, qui portent `>` ou vont à la ligne, éléments de valeur, clés de plist, noms de Hadoop)
-    se masquent et se refusent en moins de 60 ms ; le test en garde chacun sous 2 s. Les quatre
+    fermés, qui portent `>` ou vont à la ligne, éléments de valeur, clés de plist, noms de Hadoop,
+    noms et valeurs dans une substitution ouverte dans une chaîne, jetons `Bearer` et valeurs
+    d'option ouvertes à la ligne) se masquent et se refusent en 61 ms au plus ; le test en garde
+    chacun sous 2 s, et les trois valeurs d'en-tête déjà masquées qui ouvrent une substitution
+    (`Authorization: [private value]$(`, suivi d'un espace ou d'une ligne, et `Basic`) sous
+    150 ms, au lieu de 3,7 s avant la seconde revue de la PR 896. Les quatre
     textes déjà quadratiques sur `main` (issue 898) ne sont pas plus lents : `"password"` suivi
     d'espaces, au même temps ; `curl -u$(-u$(…x)x)`, `--user=$(` et `-u"$(` imbriqués en un seul
     mot, plus rapides d'un tiers, le nom d'une commande se lisant sans expression régulière.
 
-    Comparé à `main` et au masque d'avant #483 sur le corpus de régression (1 677 textes), aucun
-    secret que l'un d'eux masquait et refusait ne passe, aucun ne redevient lisible. Sur 2 402 157
-    textes distincts tirés au hasard (faits de morceaux, de formes réalistes, ou de substitutions
+    Comparé à `main` et au masque d'avant #483 sur le corpus de régression (1 693 textes), aucun
+    secret que l'un d'eux masquait et refusait ne passe, aucun ne redevient lisible. Sur 2 758 815
+    textes distincts tirés au hasard (faits de morceaux, de formes réalistes, de substitutions
     imbriquées : `VAR=$(cmd … "$(cmd …)")`, accents graves dans `$(`, jusqu'à quatre niveaux, en-têtes
-    et noms qui en ouvrent une, texte collé) : aucun texte non idempotent, aucun désaccord avec
+    et noms qui en ouvrent une, texte collé, ou de lignes shell imbriquées mêlées à du XML sur
+    plusieurs lignes dans un même texte) : aucun texte non idempotent, aucun désaccord avec
     `hidesSecret`, aucun refus perdu. Avec des formes réalistes séparées par des blancs, `;`, `&&`
-    ou `|` (573 241 textes), aucun secret que `main` masquait ne redevient lisible. Ailleurs,
-    40 textes laissent lisible un secret que `main` masquait par accident, tous refusés et sans
-    forme réaliste : un secret collé derrière une substitution dans l'argument d'`echo`
-    (`echo "$(…):…"`), qu'aucune règle ne lit et que `main` laisse lisible seul
-    (`echo "$(cat f)…"`) ; une clé privée ou une phrase collée à la valeur d'une commande que
-    `main` ne reconnaissait pas (`plink -pw curl -u admin:…-----BEGIN PRIVATE KEY-----`,
-    `{$(sshpass -p token is …`), où le masque donne la sortie de `main` pour la commande seule. La
-    PR 896 les liste un par un. Vérifié par `server/tests/repere-secret-891.test.ts` (corpus
-    `fixtures/corpus-secrets-891.ts`) ; banc `server/scripts/mutants-vigilance.ts`, mutants 641
-    à 666.
+    ou `|` (573 241 textes), aucun secret que `main` masquait ne redevient lisible. Avec des lignes
+    shell imbriquées et du XML (356 658 textes), aucun secret d'une forme que `main` masque seule :
+    928 textes laissent lisible un mot que `main` ne masquait que parce qu'une ligne voisine
+    emportait la suite du texte, 924 sans forme de secret, 3 collés derrière une substitution dans
+    l'argument d'`echo`, 1 nom de compte sans `:` (`curl -u "…$(mysql …)"`). Ailleurs, 127 textes
+    laissent lisible un secret que `main` masquait par accident, tous refusés et sans forme
+    réaliste : un secret collé derrière une substitution, le plus souvent dans l'argument
+    d'`echo` (`echo "$(…):…"`), qu'aucune règle ne lit et que `main` laisse lisible seul
+    (`echo "$(cat f)…"`, 38) ; un mot nu ou collé à un autre après une valeur masquée, que `main`
+    emportait avec une chaîne restée ouverte jusqu'à la fin du texte (66) ; une clé privée ou une
+    phrase collée à la valeur d'une commande que `main` ne reconnaissait pas
+    (`plink -pw curl -u admin:…-----BEGIN PRIVATE KEY-----`, `{$(sshpass -p token is …`, 23), où le
+    masque donne la sortie de `main` pour la commande seule. La PR 896 les liste par classe.
+    Vérifié par `server/tests/repere-secret-891.test.ts` (corpus `fixtures/corpus-secrets-891.ts`) ;
+    banc `server/scripts/mutants-vigilance.ts`, mutants 641 à 679.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une

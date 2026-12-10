@@ -536,6 +536,58 @@ function guillemetsOuverts(texte: string): (position: number) => string {
 }
 
 /**
+ * Escouade (#891, seconde revue de la PR 896) : comme {@link guillemetsOuverts}, mais une
+ * substitution ouverte dans une chaîne entre `"` ouvre ses propres chaînes, comme en shell :
+ * dans `-u "$(VAULT_TOKEN="$VT" vault …)"`, le `"` qui ouvre `"$VT"` ouvre une chaîne, il ne ferme
+ * pas celle de `-u`. Pour chaque substitution ouverte : ses parenthèses ouvertes, et la chaîne qui
+ * la porte, que sa `)` rouvre. Les positions demandées croissent : le texte se lit une fois.
+ */
+function guillemetsDesSubstitutions(
+  texte: string,
+): (position: number) => { guillemet: string; substitutions: number } {
+  let lu = 0;
+  let guillemet = "";
+  let parentheses = 0;
+  const portees: { guillemet: string; parentheses: number }[] = [];
+  const toutFermer = () => {
+    guillemet = "";
+    parentheses = 0;
+    portees.length = 0;
+  };
+  return (position) => {
+    if (position < lu) {
+      lu = texte.lastIndexOf("\n", position - 1) + 1;
+      toutFermer();
+    }
+    for (; lu < position; lu++) {
+      const car = texte.charAt(lu);
+      if (car === "\n") toutFermer();
+      else if (guillemet === "") {
+        if (ouvreUneChaine(texte, lu)) guillemet = car;
+        else if (car === "(") parentheses++;
+        else if (car === ")") {
+          if (parentheses > 0) parentheses--;
+          else {
+            const portee = portees.pop();
+            if (portee) ({ guillemet, parentheses } = portee);
+          }
+        }
+      } else if (
+        guillemet === '"' &&
+        car === "$" &&
+        texte.charAt(lu + 1) === "("
+      ) {
+        portees.push({ guillemet, parentheses });
+        guillemet = "";
+        parentheses = 0;
+        lu++;
+      } else if (car === guillemet && ouvreUneChaine(texte, lu)) guillemet = "";
+    }
+    return { guillemet, substitutions: portees.length };
+  };
+}
+
+/**
  * Escouade (#844) : la fin d'une valeur masquée, depuis `debut`. Comme avant, le prochain espace ou
  * `;` ; mais une chaîne ou une parenthèse ouverte dans la valeur va jusqu'à sa fin, sur plusieurs
  * lignes au besoin : `os.getenv("TOKEN", "abc")`, `"correct horse battery staple"`, `"""` puis le
@@ -543,7 +595,12 @@ function guillemetsOuverts(texte: string): (position: number) => string {
  * Dans une chaîne ouverte avant la valeur (`fermant`, son guillemet de fin), un espace ne finit pas la
  * valeur, seuls la fin de cette chaîne ou de la ligne : `-d "password=correct horse"`.
  */
-function finDuJeton(texte: string, debut: number, fermant: string): number {
+function finDuJeton(
+  texte: string,
+  debut: number,
+  fermant: string,
+  dansUneSubstitution = false,
+): number {
   valeurOuverte = false;
   let chaine = "";
   let profondeur = 0;
@@ -569,6 +626,9 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
   // Une chaîne ne passe à la ligne qu'ouverte en tête de la valeur, triple (`"""`, `'''`) ou entre
   // `` ` `` : ailleurs, c'est un guillemet que le texte ne ferme pas, et la valeur finit à la ligne.
   let multiligne = false;
+  // Escouade (#891, seconde revue de la PR 896) : dans une substitution ouverte dans la chaîne
+  // d'avant (`dansUneSubstitution`), la dernière `)` qui n'ouvre rien dans la valeur, ou -1.
+  let finDeSaSubstitution = -1;
   let i = debut;
   for (; i < texte.length; i++) {
     const car = texte.charAt(i);
@@ -589,6 +649,14 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
       (car !== "'" || ouvreUneChaine(texte, i))
     ) {
       if (i > debut && finitLeMot(i)) break;
+      // Escouade (#891, seconde revue de la PR 896) : la valeur, lue jusqu'au-delà de la `)` qui
+      // ferme sa substitution (`-u "$(docker login --password=… r)"x`), s'arrête à cette `)` plutôt
+      // que de prendre le guillemet qui ferme la chaîne, suivi d'autre chose : la chaîne de l'option
+      // restait ouverte, et son masque mangeait les lignes suivantes, un élément XML compris.
+      if (finDeSaSubstitution !== -1) {
+        i = finDeSaSubstitution;
+        break;
+      }
       exterieure = "";
     } else if (ouvreUneChaine(texte, i)) {
       chaine =
@@ -602,6 +670,7 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
     else if (")]}".includes(car)) {
       if (profondeur > 0) profondeur--;
       else if (i > debut && finitLeMot(i)) break;
+      else if (car === ")" && dansUneSubstitution) finDeSaSubstitution = i;
     } else if (
       profondeur === 0 &&
       (/\s/.test(car) || car === ";") &&
@@ -777,6 +846,8 @@ function finDuBlocYaml(texte: string, debut: number, fin: number): number {
 type Lecture = {
   /** Le guillemet de fin de la chaîne ouverte avant la valeur, ou `""`. */
   fermant: string;
+  /** Vrai quand la valeur est dans une substitution ouverte dans cette chaîne (#891). */
+  dansUneSubstitution?: boolean;
   /** Un `=` ou un `:` entouré d'espaces, comme dans du code : un opérateur continue la valeur. */
   enchaine: boolean;
 };
@@ -799,7 +870,12 @@ function finDuMasque(
   lecture: Lecture,
   ligneSuivante: (fin: number) => number,
 ): number {
-  let fin = finDuJeton(texte, debut, lecture.fermant);
+  let fin = finDuJeton(
+    texte,
+    debut,
+    lecture.fermant,
+    lecture.dansUneSubstitution,
+  );
   // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
   // (`--password="$(curl -H "Authorization: …" …)"`) va jusqu'à sa fin, comme dans une option.
   if (!valeurOuverte) fin = finDeLaSubstitution(texte, debut, fin, false);
@@ -939,7 +1015,26 @@ export function masquerApresUnNom(
   let permis = 0;
   const finDeValeur = finsDeValeur(texte);
   const finDuReste = restesSansSecret(texte);
-  const guillemetOuvert = guillemetsOuverts(texte);
+  const guillemetsDuTexte = guillemetsOuverts(texte);
+  const guillemetsDansLesSubstitutions = guillemetsDesSubstitutions(texte);
+  // Le guillemet de la chaîne ouverte avant la valeur. Escouade (#891, seconde revue de la PR 896) :
+  // une valeur qui s'ouvre sur ce guillemet, dans une substitution ouverte dans cette chaîne
+  // (`-u "$(VAULT_TOKEN="$VT" vault read …)"`), ouvre sa propre chaîne et s'arrête à son guillemet
+  // fermant. Le masque lisait ce guillemet comme la fin de la chaîne de `-u`, prenait la suite de
+  // la commande jusqu'au guillemet d'après, et la chaîne de `-u`, restée ouverte, mangeait les
+  // lignes suivantes : un élément XML qui les suivait passait en clair.
+  const guillemetOuvert = (position: number) => {
+    const dehors = guillemetsDuTexte(position);
+    const dedans = guillemetsDansLesSubstitutions(position);
+    return {
+      fermant:
+        dehors !== "" && texte.charAt(position) === dehors
+          ? dedans.guillemet
+          : dehors,
+      dansUneSubstitution:
+        dehors !== "" && dedans.guillemet === "" && dedans.substitutions > 0,
+    };
+  };
   const ligneSuivante = lignesQuiSuivent(texte);
   let debutDuMasque = -1;
   for (const trouve of texte.matchAll(NOM_PUIS_SEPARATEUR)) {
@@ -959,7 +1054,7 @@ export function masquerApresUnNom(
         texte,
         debutDeSaValeur,
         {
-          fermant: guillemetOuvert(debutDeSaValeur),
+          ...guillemetOuvert(debutDeSaValeur),
           enchaine: /\s/.test(
             trouve[0].slice(trouve[1].length + trouve[2].length),
           ),
@@ -1007,7 +1102,7 @@ export function masquerApresUnNom(
     rendu += `${texte.slice(copie, debutDeLaValeur)}${MASQUE}`;
     debutDuMasque = debutDeLaValeur;
     const lecture: Lecture = {
-      fermant: guillemetOuvert(debutDeLaValeur),
+      ...guillemetOuvert(debutDeLaValeur),
       enchaine: /\s/.test(trouve[0].slice(trouve[1].length + trouve[2].length)),
     };
     // Une valeur qui n'est qu'un fermant (`password=)`) se masque jusqu'à l'espace, comme avant.
@@ -1102,7 +1197,11 @@ export function masquerApresBearer(
       continue;
     }
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
-    copie = finDeLaValeur;
+    // Escouade (#891, seconde revue de la PR 896) : un jeton qui ouvre une substitution
+    // (`Bearer $(cat t)`) va jusqu'à sa fin. Le masque prenait `$(cat`, et la `)` restée seule
+    // fermait la substitution qui porte l'en-tête : `-u "$(curl -H "…Bearer $(cat t)" …):…"`
+    // laissait lisible ce qui suit le compte.
+    copie = finDeLaSubstitution(texte, debutDeLaValeur, finDeLaValeur, false);
   }
   return rendu + texte.slice(copie);
 }
@@ -1255,8 +1354,11 @@ export function masquerUnEnTete(texte: string, formesPermises = true): string {
       // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
       // (`Authorization: Basic $(echo -n admin:… | base64)`) va jusqu'à sa fin : le masque prenait
       // `$(echo`, laissait lisible le secret de la commande, et la valeur qui porte l'en-tête
-      // perdait sa parenthèse.
-      fin = finDeLaSubstitution(texte, debut, fin, false);
+      // perdait sa parenthèse. Pas une valeur déjà masquée, qui se saute : lue jusqu'au bout du
+      // texte, puis sautée, elle se relisait à chaque en-tête, et le masque devenait quadratique
+      // (`Authorization: [private value]$(` répété, seconde revue de la PR 896).
+      if (!texte.startsWith(MASQUE, debut))
+        fin = finDeLaSubstitution(texte, debut, fin, false);
     }
     if (fin === debut || texte.startsWith(MASQUE, debut)) continue;
     if (permise(debut, fin)) continue;
@@ -1568,6 +1670,9 @@ export function masquerLesOptions(
   // mots seuls sont jugés, et le masque reste linéaire.
   let jugeeJusqua = -1;
   let relectureRestante = 2 * texte.length + 1_000;
+  // Escouade (#891, seconde revue de la PR 896) : ce que le masque peut encore lire de valeurs
+  // jamais fermées et permises, avant qu'elles emportent la suite du texte comme avant.
+  let ouverteRestante = 2 * texte.length + 1_000;
   // Escouade (#891, revue de la PR 896) : vrai quand la valeur, lue de `debutDuMot` à `fin`, colle
   // du texte à sa substitution (`-b "$(…):…"`, `--user="…$(…)"`) et qu'un secret y est déjà masqué,
   // dans sa substitution, par une règle ou un passage d'avant : elle est alors masquée en entier.
@@ -1649,12 +1754,24 @@ export function masquerLesOptions(
     }
     let fin = finDuJeton(texte, debutDuMot, "");
     if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);
+    if (juger(debutDuMot, fin, genre)) return fin;
+    // Escouade (#891, seconde revue de la PR 896) : une valeur jamais fermée et laissée en clair,
+    // parce que permise sur sa ligne (`` U=`op read x --password $PASS` ``, l'accent grave lu comme
+    // une chaîne), ne fait plus sauter la suite du texte : la lecture reprend à la ligne suivante.
+    // Le masque ne lisait plus les options des lignes suivantes, et leur secret passait en clair.
+    // Tant que le masque n'a pas lu deux fois la longueur du texte : au-delà, la valeur emporte la
+    // suite comme avant, et le masque reste linéaire.
     if (
-      juger(debutDuMot, fin, genre) ||
-      valeurOuverte ||
-      debutDuMot < copie ||
-      debutDuMot < relecture
-    )
+      valeurOuverte &&
+      debutDuMot >= copie &&
+      debutDuMot >= relecture &&
+      ouverteRestante > 0
+    ) {
+      ouverteRestante -= fin - debutDuMot;
+      const finDeLigne = texte.indexOf("\n", debutDuMot);
+      return finDeLigne === -1 ? fin : finDeLigne;
+    }
+    if (valeurOuverte || debutDuMot < copie || debutDuMot < relecture)
       return fin;
     // Escouade (#869) : une valeur fermée et laissée en clair qui porte une commande
     // (`--user="$(op read x --password …)"`, `-u$(cat f; mysql -p…)`) se relit depuis cette

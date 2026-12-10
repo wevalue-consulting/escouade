@@ -2183,7 +2183,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
       #891 cachait : `R=$(curl -u "$(curl -b session=… https://…)" …)`, une commande entre accents
       graves dans une substitution, `sshpass -p "$(bash -c "redis-cli -a …")"`,
       `Authorization: Basic $(echo -n admin:… | base64)`, et du texte collé à une substitution qui
-      porte un secret (`curl -b "$(mysql -p…):…"`), masqué avec elle.
+      porte un secret (`curl -b "$(mysql -p…):…"`), masqué avec elle ;
+    - un élément XML écrit après une commande dont la valeur entre guillemets porte une
+      substitution qui ouvre ses propres chaînes (`curl -u "$(VAULT_TOKEN="$VT" vault read …)"`) ou
+      colle du texte à sa `)`, relevé par la seconde revue de la PR 896 : `main` le masquait ; et,
+      lisibles sur `main`, un jeton `Bearer $(…)` dans un compte et un secret écrit à la ligne
+      après une option jamais fermée (`` U=`op read x --password $PASS` ``).
 
     Contreparties assumées : une ressource Android ou .NET dont le nom est celui d'un secret et la
     valeur un libellé (`<string name="password">Mot de passe</string>`,
