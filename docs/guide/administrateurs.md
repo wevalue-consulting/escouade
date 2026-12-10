@@ -103,8 +103,11 @@ version 2, et une valeur passe en version 2 à sa prochaine écriture. Faites un
 base juste avant de déployer cette version. Revenir à v0.2.11 reste sûr, sans restaurer de
 sauvegarde, puisqu'elle lit la version 2. Revenir plus loin demande de restaurer la sauvegarde, en
 perdant ce qui a été écrit depuis. Une installation qui n'est pas encore en v0.2.11 la déploie
-d'abord, ou accepte que la sauvegarde soit son seul retour arrière. Le détail, et ce qui reste
-ouvert tant que l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées et leur
+d'abord, ou accepte que la sauvegarde soit son seul retour arrière. Ce qu'on ne réécrit jamais
+(une clé de modèle posée une fois, par exemple) passe en version 2 par un script de l'exploitant,
+`server/scripts/rechiffrer-v1.ts` (#390) : guide du RSSI, [Rechiffrer ce qui reste en version
+1](rssi.md#rechiffrer-ce-qui-reste-en-version-1). Le détail, et ce qui reste ouvert tant que
+l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées et leur
 place](rssi.md#les-valeurs-chiffrées-et-leur-place).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
