@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants du registre sur une instance à services (spec 17, question 12) : les questions d'un
+ * collègue IA (#771, suite de #631). Sur une instance à services, la ligne d'une question
+ * (`ask_person`, `agent.escalated` et `agent.escalation_failed`) ne garde que sa longueur, même quand
+ * seule la personne de la conversation la lit ; le lecteur du registre retire le texte des lignes déjà
+ * écrites, même marquées `ownerOnly`, pour l'API, l'export CSV et l'écran, qui la lit ; les outils de
+ * coordination tiennent l'instance à services de la configuration. Sans services, rien ne change.
+ *
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts       # depuis la racine
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts 1 3   # seulement ces numéros
+ *
+ * Le mutant 1 est celui que demande l'issue, fait d'abord à la main : l'outil des questions garde le
+ * texte sur une instance à services. L'essai à deux comptes de deux services le tue.
+ *
+ * Chaque mutant modifie un texte, lance les suites qui doivent le tenir, puis remet le fichier octet
+ * pour octet. Un mutant est tué quand au moins un test de ces suites échoue : une erreur d'import ou
+ * un plantage ne compte pas. Le script sort en erreur si une suite échoue sans mutant, si un texte à
+ * muter n'apparaît pas une fois exactement, si un fichier n'est pas rendu tel quel, ou si un mutant
+ * survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés
+ * non mesurés, et le script sort en erreur.
+ *
+ * Sur le modèle de `mutants-memoire-service.ts`.
+ */
+import { jouerLesMutants } from "./support/mutants";
+
+const ESSAI = "server/tests/cloisonnement-deux-services.integration.test.ts";
+const QUESTIONS = "server/tests/registre-questions-services.test.ts";
+const RELAIS = "server/tests/registre-relais-services.test.ts";
+
+/** Les suites qui ne tournent qu'avec une base de test. */
+const NEEDS_DATABASE = new Set([ESSAI]);
+
+const ESCALATION = "server/src/agents/escalation.ts";
+const REGLE = "server/src/agents/meme-personne.ts";
+const LECTEUR = "server/src/audit-partage-prive.ts";
+const COORDINATION = "server/src/agents/handoff-tool.ts";
+const BRANCHEMENT = "server/src/agents/coordination-wiring.ts";
+
+type Mutant = {
+  /** Ce que le mutant casse, dit comme une règle enfreinte. */
+  name: string;
+  group: "écriture" | "lecture" | "règle" | "branchement";
+  file: string;
+  from: string;
+  to: string;
+  /** Les suites dont au moins un test doit échouer. */
+  suites: string[];
+};
+
+const MUTANTS: Mutant[] = [
+  // L'écriture : la ligne d'une question ne garde que sa longueur.
+  {
+    name: "l'outil des questions garde le texte sur une instance à services",
+    group: "écriture",
+    file: ESCALATION,
+    from: "    readByOthers !== true,\n    options.servicesEnabled === true,\n",
+    to: "    readByOthers !== true,\n    false,\n",
+    suites: [ESSAI, QUESTIONS],
+  },
+  {
+    name: "sans services, l'outil des questions ne garde plus le texte que sa seule personne lit",
+    group: "écriture",
+    file: ESCALATION,
+    from: "    readByOthers !== true,\n    options.servicesEnabled === true,\n",
+    to: "    false,\n    options.servicesEnabled === true,\n",
+    suites: [ESSAI, QUESTIONS],
+  },
+  // La règle, commune aux relais et aux questions.
+  {
+    name: "la règle commune ignore l'instance à services",
+    group: "règle",
+    file: REGLE,
+    from: "  return !servicesEnabled && resteAUneSeulePersonne;",
+    to: "  return resteAUneSeulePersonne;",
+    suites: [ESSAI, QUESTIONS, RELAIS],
+  },
+  // La lecture : les lignes déjà écrites, même marquées.
+  {
+    name: "le lecteur rend le texte d'une question marquée sur une instance à services",
+    group: "lecture",
+    file: LECTEUR,
+    from: "    if (texteDeLaQuestionAuRegistre(seuleLaPersonneLaLisait, servicesEnabled))",
+    to: "    if (seuleLaPersonneLaLisait)",
+    suites: [ESSAI, QUESTIONS, RELAIS],
+  },
+  {
+    name: "sans services, le lecteur retire le texte d'une question marquée",
+    group: "lecture",
+    file: LECTEUR,
+    from: "    if (texteDeLaQuestionAuRegistre(seuleLaPersonneLaLisait, servicesEnabled))",
+    to: "    if (false)",
+    suites: [ESSAI, QUESTIONS],
+  },
+  // Le branchement : de la configuration à l'outil des questions.
+  {
+    name: "les outils de coordination ne passent pas l'instance à services à l'outil des questions",
+    group: "branchement",
+    file: COORDINATION,
+    from: "      servicesEnabled: options.servicesEnabled === true,\n",
+    to: "",
+    suites: [ESSAI, QUESTIONS],
+  },
+  {
+    name: "wireCoordination ne lit pas les services de la configuration",
+    group: "branchement",
+    file: BRANCHEMENT,
+    from: "    servicesEnabled: Boolean(config.services?.length),\n",
+    to: "",
+    suites: [ESSAI],
+  },
+];
+
+/**
+ * Le passage entier par le banc commun (`support/mutants.ts`). Les textes de tous les mutants,
+ * mesurés ou non, sont vérifiés avant la première suite ; chaque suite a une borne ; le fichier muté
+ * est rendu même sur un signal. `BANC_A_SEC=1` ne fait que le contrôle des textes
+ * (`server/tests/bancs-mutants-a-sec.test.ts`).
+ */
+await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

@@ -154,6 +154,8 @@ export function wireCoordination(deps: {
   const coordination = createCoordinationTools({
     desk: handoffDesk,
     caps: config.handoff,
+    // Escouade (#771) : sur une instance à services, la ligne d'une question ne garde que sa longueur.
+    servicesEnabled: Boolean(config.services?.length),
     approvalGate: approvalService.gate,
     privateShare: {
       check: createPrivateShareCheck({ approvals: approvalService.store }),

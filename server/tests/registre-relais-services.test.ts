@@ -18,7 +18,8 @@
  *   la marque `ownerOnly` ;
  * - le lecteur retire la tâche d'un relais du bureau, même vers un collègue IA privé de la personne
  *   de la ligne, la réponse relayée d'un groupe, même marquée, et rebâtit la décision de la porte sur
- *   un relais, même marquée ; une question garde la règle de #560.
+ *   un relais, même marquée ; une question perd aussi son texte, même marquée (#771,
+ *   `registre-questions-services.test.ts`).
  *
  * `cloisonnement-deux-services.integration.test.ts` (#631) tient l'ensemble sur la vraie base, avec
  * deux comptes et deux services ; `registre-relais-services.integration.test.ts`, le relais de groupe.
@@ -389,15 +390,21 @@ describe("le lecteur du registre, sur une instance à services (#631)", () => {
     ]);
   });
 
-  test("une question que seule la personne lit garde la règle de #560", async () => {
-    const { database } = baseAvec([PROFIL_SIEN]);
+  test("une question que seule la personne lit perd aussi son texte, même marquée (#771)", async () => {
+    const { database, lectures } = baseAvec([PROFIL_SIEN]);
     const { question } = page();
 
     const [lu] = await withoutPrivateShareText(database, [question], {
       servicesEnabled: true,
     });
 
-    expect(lu).toEqual(question);
+    // Rien à relire d'un profil : une question n'a pas de destinataire.
+    expect(lectures.n).toBe(0);
+    expect(lu?.payload).toEqual({
+      bot: "assistant",
+      ownerOnly: true,
+      withheld: ["question", "reached"],
+    });
   });
 
   test("témoin sans services : chaque ligne garde son texte, comme depuis #587", async () => {

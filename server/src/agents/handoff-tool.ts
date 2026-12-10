@@ -745,12 +745,19 @@ export function createCoordinationTools(options: {
   authoriseRun: (run: RunAssertion) => Promise<boolean>;
   approvalGate?: ApprovalGate;
   privateShare?: PrivateShareGate;
+  /**
+   * Escouade (#771) : une instance à services. La question que seule la personne de la conversation
+   * lit n'y garde au registre que sa longueur, comme celle que d'autres liraient. Absent : l'instance
+   * n'a pas de services.
+   */
+  servicesEnabled?: boolean;
 }) {
   const asking = (from: RunAssertion): GrantedTool => {
     const tool = escalationTool({
       from,
       route: options.route,
       auditStore: options.auditStore,
+      servicesEnabled: options.servicesEnabled === true,
     });
     const gate = options.privateShare;
     if (!gate?.questionAudience) return tool;
