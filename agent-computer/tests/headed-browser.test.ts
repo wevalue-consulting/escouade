@@ -461,6 +461,26 @@ describe.skipIf(!asked)(
       expect(arrived?.get("note")).toBe("Count me in");
     }, 60_000);
 
+    // Escouade (#835, relevé par la revue de la PR 833) : Entrée sous ses autres noms, `\n` et `\r`
+    // que Playwright presse comme Entrée, et l'Entrée du pavé numérique.
+    test.each(["\n", "\r", "NumpadEnter"])(
+      "pressed on the page as %j, it keeps the choice too",
+      async (key) => {
+        const form = await formWithListOpen();
+        const chosen = await post("/type", {
+          ref: form.ref("Favourite plant"),
+          snapshotId: form.snapshotId,
+          text: "Basil",
+        });
+        expectStatus(chosen, 200);
+        expectStatus(await post("/key", { key }), 200);
+
+        expect((await snapshot()).value("Favourite plant")).toBe("Basil");
+        expect((await signUp())?.get("plant")).toBe("Basil");
+      },
+      60_000,
+    );
+
     test("pressed on the dropdown itself, or sent with the typed choice, it keeps the choice", async () => {
       let form = await formWithListOpen();
       await post("/type", {

@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { RELEASE_MS } from "@/lib/screen-focus";
 
 /**
  * Escouade (#536) : le mouvement « Signature », dans un vrai Chromium. Un passage d'écran est un
@@ -14,6 +15,11 @@ import { compile } from "tailwindcss";
  * seule fois ; le message envoyé et les actions d'une réponse qui se termine arrivent au ressort.
  * Sous `prefers-reduced-motion: reduce`, rien ne bouge. Et rien de tout cela ne déplace la mise en
  * page : le CLS reste nul.
+ *
+ * Escouade (#832) : avec ou sans passage, le focus va au titre du nouvel écran, et l'arbre
+ * d'accessibilité le donne pour un titre de niveau 1 à son nom, ce qu'annonce un lecteur d'écran ;
+ * sans titre, au cadre de l'écran ; un filtre ou des données relues ne le déplacent pas. Le reste
+ * des règles : `focus-changement-ecran.test.tsx`.
  *
  * Le cadre est le vrai (barre latérale, `SidebarInset`, routeur avec l'option de l'application),
  * emballé depuis `mouvement-signature.fixture.tsx` ; la feuille de style est `styles.css`, construite
@@ -226,9 +232,13 @@ let browser: Browser;
 let script: string;
 let css = "";
 
-async function load(path: string, reduce: boolean): Promise<Page> {
+async function load(
+  path: string,
+  reduce: boolean,
+  width = 1280,
+): Promise<Page> {
   const page = await browser.newPage({
-    viewport: { width: 1280, height: 800 },
+    viewport: { width, height: 800 },
   });
   await page.emulateMedia({
     reducedMotion: reduce ? "reduce" : "no-preference",
@@ -326,6 +336,39 @@ function passing(): boolean {
 
 const playing = (page: Page) => page.evaluate(() => window.passing());
 
+/** L'élément qui a le focus : sa balise et son texte. */
+const focused = (page: Page) =>
+  page.evaluate(
+    () =>
+      `${document.activeElement?.tagName} ${document.activeElement?.textContent?.trim().slice(0, 40)}`,
+  );
+
+/**
+ * Escouade (#832) : ce que l'arbre d'accessibilité du navigateur dit de l'élément qui a le focus,
+ * celui qu'un lecteur d'écran annonce quand le focus y arrive : son rôle, son nom, son niveau.
+ */
+async function announced(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+  await cdp.detach();
+  return nodes
+    .filter(
+      (node) =>
+        !node.ignored &&
+        node.role?.value !== "RootWebArea" &&
+        node.properties?.some(
+          (property) =>
+            property.name === "focused" && property.value.value === true,
+        ),
+    )
+    .map((node) => ({
+      role: node.role?.value,
+      name: node.name?.value,
+      level: node.properties?.find((property) => property.name === "level")
+        ?.value.value,
+    }));
+}
+
 /** Attend que le passage joue, ou qu'il ne joue plus. */
 function until(page: Page, play: boolean, timeout: number) {
   return page.waitForFunction((wanted) => window.passing() === wanted, play, {
@@ -413,7 +456,7 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
   );
 
   test(
-    "pendant le passage, le clavier agit",
+    "pendant le passage, le clavier agit, déjà dans le nouvel écran",
     async () => {
       const page = await load("/", false);
       await page.getByText("Bots 12").waitFor({ timeout: 8000 });
@@ -421,13 +464,18 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
       const normal = await slowed(page);
       await page.getByRole("link", { name: "Settings", exact: true }).click();
       await until(page, true, 2000);
-      // Du lien « Settings », encore choisi, au lien d'avant, puis Entrée.
-      await page.keyboard.press("Shift+Tab");
+      // Escouade (#832) : le focus est au titre du nouvel écran avant que le fondu ne joue. Tab mène
+      // à son filtre, Entrée l'applique, pendant le passage.
+      expect(await focused(page)).toBe("H1 Settings");
+      await page.keyboard.press("Tab");
+      expect(await focused(page)).toBe("BUTTON This week");
       expect(await playing(page)).toBe(true);
       await page.keyboard.press("Enter");
       await normal();
-      await page.getByText("Signups rose").waitFor({ timeout: 4000 });
-      expect(new URL(page.url()).pathname).toBe("/conversation");
+      await page.waitForFunction(() => location.search.includes("week"), {
+        timeout: 4000,
+      });
+      expect(new URL(page.url()).pathname).toBe("/reglages");
       await page.close();
     },
     LONG,
@@ -501,6 +549,17 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
       // Le fondu rend à l'identique un pixel qui ne change pas, à l'arrondi près.
       expect(await difference(page, before[0], meanwhile[0])).toBeLessThan(8);
       expect(await difference(page, before[1], meanwhile[1])).toBeLessThan(8);
+      // Escouade (#832) : le menu ouvert garde le focus, et reste ouvert, passé le temps qu'il a pour
+      // le rendre.
+      await page.waitForTimeout(RELEASE_MS + 200);
+      expect(
+        await page.evaluate(
+          () =>
+            document.activeElement?.closest('[data-slot="popover-content"]') !==
+            null,
+        ),
+      ).toBe(true);
+      await page.getByText("Shown rows").waitFor({ timeout: 500 });
       await page.close();
     },
     LONG,
@@ -787,3 +846,146 @@ describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
     );
   });
 });
+
+describe.skipIf(!asked)(
+  "le focus d'un écran à l'autre (#832), dans Chromium",
+  () => {
+    for (const reduce of [false, true])
+      test(
+        `Entrée sur une ligne de la barre de gauche : le focus va au titre du nouvel écran, annoncé, et Tab mène à son contenu${reduce ? " (sans passage)" : ""}`,
+        async () => {
+          const page = await load("/", reduce);
+          await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+          await page.waitForTimeout(700);
+          await page
+            .getByRole("link", { name: "Settings", exact: true })
+            .focus();
+          await page.keyboard.press("Enter");
+          await page.getByText("Settings 12").waitFor();
+          expect(await page.evaluate(() => window.passages)).toEqual(
+            reduce ? [] : [["passage"]],
+          );
+          expect(await focused(page)).toBe("H1 Settings");
+          // Ce qu'annonce un lecteur d'écran : un titre de niveau 1, « Settings ».
+          expect(await announced(page)).toEqual([
+            { role: "heading", name: "Settings", level: 1 },
+          ]);
+          // Ce n'est pas un contrôle : pas d'anneau.
+          expect(
+            await page.evaluate(
+              () =>
+                getComputedStyle(document.activeElement as Element)
+                  .outlineStyle,
+            ),
+          ).toBe("none");
+          // Tab suivant mène au contenu du nouvel écran, pas au lien suivant de la barre.
+          await page.keyboard.press("Tab");
+          expect(await focused(page)).toBe("BUTTON This week");
+          await page.close();
+        },
+        LONG,
+      );
+
+    test(
+      "un filtre ou des données relues ne déplacent pas le focus",
+      async () => {
+        const page = await load("/reglages", false);
+        await page.getByText("Settings 12").waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "This week" }).focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => location.search.includes("week"));
+        await page.waitForTimeout(300);
+        expect(await focused(page)).toBe("BUTTON This week");
+        await page.evaluate(() => window.relire());
+        await page.waitForTimeout(300);
+        expect(await focused(page)).toBe("BUTTON This week");
+        await page.close();
+      },
+      LONG,
+    );
+
+    test(
+      "au premier affichage, le focus reste où le navigateur l'a mis",
+      async () => {
+        const page = await load("/reglages", false);
+        await page.getByText("Settings 12").waitFor({ timeout: 8000 });
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
+          "BODY",
+        );
+        await page.close();
+      },
+      LONG,
+    );
+
+    test(
+      "un écran sans titre : le focus va à son cadre, annoncé comme le contenu principal, sans anneau",
+      async () => {
+        const page = await load("/", false);
+        await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+        await page.waitForTimeout(700);
+        await page
+          .getByRole("link", { name: "Conversation", exact: true })
+          .focus();
+        await page.keyboard.press("Enter");
+        await page.getByText("Signups rose").waitFor();
+        expect(
+          await page.evaluate(() => [
+            document.activeElement?.getAttribute("data-slot"),
+            document.activeElement?.getAttribute("tabindex"),
+            getComputedStyle(document.activeElement as Element).outlineStyle,
+          ]),
+        ).toEqual(["sidebar-inset", "-1", "none"]);
+        expect((await announced(page)).map((node) => node.role)).toEqual([
+          "main",
+        ]);
+        // Tab mène dans l'écran ; le cadre n'est plus focalisable.
+        await page.keyboard.press("Tab");
+        expect(
+          await page.evaluate(() => {
+            const main = document.querySelector("main");
+            return [
+              main?.contains(document.activeElement) &&
+                document.activeElement !== main,
+              main?.hasAttribute("tabindex"),
+            ];
+          }),
+        ).toEqual([true, false]);
+        await page.close();
+      },
+      LONG,
+    );
+
+    test(
+      "dans une fenêtre étroite, la barre de gauche est une feuille : refermée, elle laisse le focus au titre du nouvel écran",
+      async () => {
+        // Sans passage : la feuille a encore le focus quand le nouvel écran est rendu, et le rend en
+        // se refermant (avec le passage, elle l'a déjà rendu : le titre le reçoit tout de suite).
+        const page = await load("/", true, 375);
+        await page.getByText("Bots 12").waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "Show sidebar" }).click();
+        const settings = page.getByRole("link", {
+          name: "Settings",
+          exact: true,
+        });
+        await settings.waitFor();
+        await settings.focus();
+        await page.keyboard.press("Enter");
+        await page.getByText("Settings 12").waitFor();
+        // La feuille se referme et rend le focus au bouton de l'écran d'avant, parti avec lui : le
+        // titre le reçoit une fois la feuille refermée.
+        await page.waitForFunction(
+          () => document.activeElement?.tagName === "H1",
+          undefined,
+          { timeout: RELEASE_MS + 1000 },
+        );
+        expect(await focused(page)).toBe("H1 Settings");
+        expect(
+          await page.evaluate(() => document.querySelector('[role="dialog"]')),
+        ).toBeNull();
+        await page.close();
+      },
+      LONG,
+    );
+  },
+);

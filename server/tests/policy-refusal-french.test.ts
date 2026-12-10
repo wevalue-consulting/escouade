@@ -193,8 +193,9 @@ describe("un refus de la politique, relu en français", () => {
       if (rule) expect(readPolicyRefusal(onFocus)?.rule).toBe(rule);
       const forPerson = policyRefusalForPerson(onFocus);
       expect(forPerson).toContain(french);
+      // Escouade (#835, revue de la PR 833) : deux phrases simples.
       expect(forPerson).toEndWith(
-        " La touche ne nommait pas d'élément : elle a été jugée sur celui qui avait le focus quand le collègue IA a lu la page pour la dernière fois.",
+        " La touche ne visait aucun élément. Elle a été jugée sur celui qui avait le focus quand le collègue IA a lu la page pour la dernière fois.",
       );
       for (const fragment of [...ENGLISH, "snapshot", "focus has moved"])
         expect(forPerson).not.toContain(fragment);

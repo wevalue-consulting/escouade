@@ -139,20 +139,27 @@ function QuestionRow({
  * le cadre défile au-delà de sa hauteur. Il se fait défiler au clavier, Safari compris, qui ne donne
  * pas le focus à un cadre qui défile : une zone nommée, dans l'ordre de tabulation (Modern Web
  * Guidance, `form-factor-adaptation`, comme le tableau de `gallery/table.tsx`).
+ *
+ * Escouade (#819) : un lien suivi y montre l'adresse qu'il ouvrira, « URL », tirée de sa cible, en
+ * entier et secret masqué comme le serveur l'envoie. Une adresse sans espace se coupe où il faut
+ * (`break-words`, `overflow-wrap: break-word`, Modern Web Guidance, `typography`).
  */
 export function ApprovalDetails({
   args,
   toolRef,
   destination,
+  target,
   className,
 }: {
   args: unknown;
   /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
   toolRef: string;
   destination?: unknown;
+  /** Escouade (#819) : ce que vise l'action (`action.target`), où est l'adresse d'un lien suivi. */
+  target?: unknown;
   className?: string;
 }) {
-  const details = approvalDetails(args, toolRef, destination);
+  const details = approvalDetails(args, toolRef, destination, target);
   if (details.length === 0) return null;
   return (
     <section
@@ -218,6 +225,7 @@ function RequestRow({
           destination={request.action.notionDestination}
           args={request.action.args}
           className="mt-1"
+          target={request.action.target}
           toolRef={request.action.toolRef}
         />
       </ItemContent>
@@ -618,6 +626,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
         <ApprovalDetails
           destination={request.action.notionDestination}
           args={request.action.args}
+          target={request.action.target}
           toolRef={request.action.toolRef}
         />
       }

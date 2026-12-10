@@ -441,8 +441,9 @@ const MUTANTS: Mutant[] = [
     name: "un refus de la politique n'est plus traduit dans l'issue d'une étape",
     group: "#37",
     file: APPROVAL_OUTCOMES,
-    from: 'if (language === "fr") {',
-    to: "if (false) {",
+    // Escouade (#835) : relu en anglais aussi, pour la précision d'un refus jugé au focus.
+    from: "const policy = policyRefusalForPerson(text, language);",
+    to: "const policy = undefined;",
     suites: [APP_FRENCH],
   },
   {

@@ -132,7 +132,12 @@
  * masque aussi le sujet d'une ligne passée telle qu'en base, le rapport des refus d'un composant qui
  * masque la raison des quatre types de ligne qu'il lit, et l'aperçu d'une liste réseau qui rejoue
  * `http://vault-token:8200/ui/` et saute une page dont le masque a pris l'hôte (#827, mutants 733 à
- * 735 ; le mutant 298, sans effet sur le produit, y est remplacé).
+ * 735 ; le mutant 298, sans effet sur le produit, y est remplacé) ; enfin, les suites de la revue
+ * de la PR 833 : la précision d'un refus jugé au focus seulement quand l'élément fait le refus, lue
+ * par la personne en anglais sans la consigne du collègue IA, la touche que l'ordinateur n'a pas
+ * pressée parce que le focus a bougé, dite dans ses mots, un bouton qui peut être un lien jugé comme
+ * lui sous Alt, Ctrl ou Cmd+Entrée, et Entrée sous tous ses noms sur une liste déroulante ouverte
+ * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -230,6 +235,9 @@ const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
 const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
 const GATE_REFUSAL_CONVERSATION_SUITE =
   "app/tests/computer-activity-conversation.test.tsx";
+const FOCUS_835_SUITE = "server/tests/refus-focus-835.test.ts";
+const FOCUS_MOVED_APP_SUITE = "app/tests/touche-focus-bouge.test.ts";
+const OPEN_LIST_SUITE = "agent-computer/tests/liste-ouverte.test.ts";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -290,6 +298,7 @@ const REPERE_SECRET = "server/src/approvals/repere-secret.ts";
 const COMPUTER_CALL = "app/src/lib/computers/call.ts";
 const BROWSER_STEP = "app/src/components/channels/browser-activity.tsx";
 const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
+const DROPDOWN_LIST = "agent-computer/src/dropdown-list.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -3320,25 +3329,27 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "Alt+Entrée n'active plus un lien : Alt+Entrée sur le lien « Supprimer » passe sans carte",
     group: "défaut",
     file: POLICY,
-    from: '        (role === "link" && held.toLowerCase() === "alt"),\n',
+    from: '        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),\n',
     to: "        false,\n",
     suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
   },
+  // Escouade (#835) : un bouton peut être un lien, qu'Alt+Entrée active ; une entrée de menu, non.
   {
-    name: "Alt+Entrée active tout élément : Alt+Entrée sur le bouton « Supprimer », qui ne le clique pas, demande comme une suppression",
+    name: "Alt+Entrée active tout élément : Alt+Entrée sur l'entrée de menu « Supprimer », qu'elle n'active pas, demande comme une suppression",
     group: "défaut",
     file: POLICY,
-    from: '        (role === "link" && held.toLowerCase() === "alt"),\n',
+    from: '        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),\n',
     to: '        held.toLowerCase() === "alt",\n',
     suites: [FOCUS_SEND_SUITE, FOCUS_SUITE, CONSEQUENTIAL_SUITE],
   },
+  // Escouade (#835) : un bouton peut être un lien, que Ctrl+Entrée active ; une case, non.
   {
-    name: "Ctrl+Entrée sur un bouton se juge comme sur un lien : « Supprimer » qu'elle ne clique pas devient sa seconde catégorie",
+    name: "Ctrl+Entrée sur une case ou une entrée de menu se juge comme sur un lien : « Supprimer » qu'elle ne clique pas devient sa seconde catégorie",
     group: "défaut",
     file: POLICY,
-    from: '  if (candidate.toolRef !== "computer_key" || role !== "link") return false;\n',
-    to: '  if (candidate.toolRef !== "computer_key") return false;\n',
-    suites: [FOCUS_SEND_SUITE, FOCUS_SUITE],
+    from: '    typeof role !== "string" ||\n    !LINK_ROLES.has(role)\n',
+    to: '    typeof role !== "string"\n',
+    suites: [FOCUS_SEND_SUITE],
   },
   {
     name: "le lien qu'active Ctrl+Entrée ne donne plus sa catégorie : le lien « Supprimer » supprime sous la carte d'un envoi seul",
@@ -3392,7 +3403,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le refus jugé au focus ne dit plus de reprendre un instantané",
     group: "défaut",
     file: GATEWAY,
-    from: "        judgedOnFocus ? policyRefusalOnFocus(decision.reason) : decision.reason,\n",
+    from: "        judgedOnFocus && asCalledDecision.forward\n          ? policyRefusalOnFocus(decision.reason)\n          : decision.reason,\n",
     to: "        decision.reason,\n",
     suites: [FOCUS_SEND_SUITE],
   },
@@ -3400,7 +3411,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "tout refus de la politique dit que la touche a été jugée au focus, même avec sa ref",
     group: "défaut",
     file: GATEWAY,
-    from: "        judgedOnFocus ? policyRefusalOnFocus(decision.reason) : decision.reason,\n",
+    from: "        judgedOnFocus && asCalledDecision.forward\n          ? policyRefusalOnFocus(decision.reason)\n          : decision.reason,\n",
     to: "        policyRefusalOnFocus(decision.reason),\n",
     suites: [FOCUS_SEND_SUITE],
   },
@@ -3408,7 +3419,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la personne ne lit plus la précision du focus en français",
     group: "défaut",
     file: POLICY_REFUSAL,
-    from: `  return forPerson && onFocus ? \`\${forPerson}\${ON_FOCUS_FR}\` : forPerson;\n`,
+    from: `  return forPerson && onFocus\n    ? \`\${forPerson}\${ON_FOCUS_FOR_PERSON.fr}\`\n    : forPerson;\n`,
     to: "  return forPerson;\n",
     suites: [POLICY_REFUSAL_SUITE, FOCUS_SEND_SUITE],
   },
@@ -6301,4 +6312,103 @@ const MUTANTS: MutantDeVigilance[] = [
   },
 ];
 
-await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });
+/**
+ * Escouade (#835) : les suites de la revue de la PR 833. À part, joués après tous les autres, comme
+ * ceux de #811 (`MUTANTS_811`, PR 971) : deux PR qui ajoutent des mutants au banc en même temps ne
+ * se touchent pas. Quand les deux tableaux sont là, ceux-ci passent après `MUTANTS_811` et prennent
+ * leur numéro à sa suite.
+ */
+const MUTANTS_835: MutantDeVigilance[] = [
+  {
+    name: 'un refus qui ne lit pas l\'élément dit de reprendre un instantané : `tool.name == "computer_key"` pousse le collègue IA à un second essai refusé de même (#835)',
+    group: "défaut",
+    file: GATEWAY,
+    from: "        judgedOnFocus && asCalledDecision.forward\n",
+    to: "        judgedOnFocus\n",
+    suites: [FOCUS_835_SUITE],
+  },
+  {
+    name: "en anglais, la personne lit la consigne du collègue IA dans un refus jugé au focus (#835)",
+    group: "défaut",
+    file: POLICY_REFUSAL,
+    from: "    return onFocus && refusalForPerson(refusal)\n",
+    to: "    return false\n",
+    suites: [FOCUS_835_SUITE],
+  },
+  {
+    name: "en anglais, la personne lit en français la précision d'un refus jugé au focus (#835)",
+    group: "défaut",
+    file: POLICY_REFUSAL,
+    from: `      ? \`\${refusal}\${ON_FOCUS_FOR_PERSON.en}\`\n`,
+    to: `      ? \`\${refusal}\${ON_FOCUS_FOR_PERSON.fr}\`\n`,
+    suites: [FOCUS_835_SUITE],
+  },
+  {
+    name: "l'interface en anglais ne relit plus un refus de la politique : la personne lit la consigne du collègue IA (#835)",
+    group: "défaut",
+    file: OUTCOMES,
+    from: "  const policy = policyRefusalForPerson(text, language);\n",
+    to: '  const policy =\n    language === "fr" ? policyRefusalForPerson(text) : undefined;\n',
+    suites: [FOCUS_835_SUITE],
+  },
+  {
+    name: "l'interface en anglais lit un refus de la politique en français (#835)",
+    group: "défaut",
+    file: OUTCOMES,
+    from: "  const policy = policyRefusalForPerson(text, language);\n",
+    to: "  const policy = policyRefusalForPerson(text);\n",
+    suites: [FOCUS_835_SUITE],
+  },
+  {
+    name: "la touche que l'ordinateur n'a pas pressée, le focus ayant bougé après la carte, se lit dans la consigne du collègue IA (#835)",
+    group: "défaut",
+    file: OUTCOMES,
+    from: "  [\n    COMPUTER_FOCUS_MOVED,\n    {\n",
+    to: `  [\n    \`\${COMPUTER_FOCUS_MOVED} \`,\n    {\n`,
+    suites: [FOCUS_835_SUITE, FOCUS_MOVED_APP_SUITE],
+  },
+  {
+    name: "Alt+Entrée sur un bouton, qui peut être un lien, ne se juge plus comme un clic : le bouton « Supprimer » au focus passe sans carte (#835)",
+    group: "défaut",
+    file: POLICY,
+    from: '        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),\n',
+    to: '        (role === "link" && held.toLowerCase() === "alt"),\n',
+    suites: [FOCUS_SEND_SUITE, FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Ctrl+Entrée sur un bouton, qui peut être un lien, ne se juge plus avec lui : le bouton « Supprimer » passe sous la carte d'un envoi seul (#835)",
+    group: "défaut",
+    file: POLICY,
+    from: '    typeof role !== "string" ||\n    !LINK_ROLES.has(role)\n',
+    to: '    role !== "link"\n',
+    suites: [FOCUS_SEND_SUITE, FOCUS_SUITE],
+  },
+  {
+    name: "un bouton ne peut plus être un lien : Alt+Entrée et Ctrl+Entrée sur le bouton « Supprimer » passent sans sa catégorie (#835)",
+    group: "défaut",
+    file: POLICY,
+    from: 'const LINK_ROLES = new Set(["link", "button"]);\n',
+    to: 'const LINK_ROLES = new Set(["link"]);\n',
+    suites: [FOCUS_SEND_SUITE, FOCUS_SUITE, CONSEQUENTIAL_SUITE],
+  },
+  {
+    name: "Entrée sous un autre nom (`\\n`, `\\r`, `NumpadEnter`) valide l'option surlignée de la liste ouverte : le choix tapé revient à l'ancienne valeur (#835)",
+    group: "défaut",
+    file: DROPDOWN_LIST,
+    from: 'const ENTER = new Set(["Enter", "NumpadEnter", "\\n", "\\r"]);\n',
+    to: 'const ENTER = new Set(["Enter"]);\n',
+    suites: [OPEN_LIST_SUITE],
+  },
+  {
+    name: "Maj+Entrée sur une liste ouverte devient Échap : la touche tenue est perdue (#835)",
+    group: "défaut",
+    file: DROPDOWN_LIST,
+    from: "  if (!ENTER.has(key)) return key;\n",
+    to: '  if (!ENTER.has(key.replace(/^Shift\\+/, ""))) return key;\n',
+    suites: [OPEN_LIST_SUITE],
+  },
+];
+
+await jouerLesMutants([...MUTANTS, ...MUTANTS_835], {
+  needsDatabase: NEEDS_DATABASE,
+});
