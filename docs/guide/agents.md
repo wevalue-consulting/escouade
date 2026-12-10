@@ -873,6 +873,13 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
+Après **Refuser**, la même action, ou une action équivalente, est refusée dans la conversation tant
+que vous n'avez pas écrit de nouveau au collègue IA. Une action qui attend déjà votre réponse
+n'ouvre pas de seconde carte. Pour une action de son ordinateur, l'étape est alors marquée
+**Bloqué** dans la conversation, avec « Vous l'avez refusé. » ou « Cette demande attend déjà
+votre réponse. » L'activité de l'ordinateur dit la même phrase, et y marque **Refusé** une action
+que vous aviez déjà refusée (#722).
+
 Une demande qui attend apparaît aussi sur l'écran **Collègues IA**, dans **Vous attendent**, avec
 **Refuser** et **Autoriser**. Sur un écran étroit (un téléphone), ces boutons passent sous la
 description de la demande, qui se lit sur toute la largeur (#530).
@@ -1043,21 +1050,19 @@ l'enverrait là où elle va. L'une et l'autre sont refusées d'avance, sans cart
 vos règles, même quand le collègue IA ouvre l'adresse en cliquant sur un lien. Rien n'est ouvert ni
 lancé. Le collègue IA vous dit pourquoi dans sa réponse : il peut ouvrir l'adresse sans ce
 paramètre, ou vous laisser ouvrir le lien ou lancer la commande vous-même. Dans la conversation,
-juste avant sa réponse, la ligne de l'action dépend du chemin qu'elle a pris :
+juste avant sa réponse, l'action est marquée **Bloqué**, avec la phrase « Refusé sans carte de
+validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été
+envoyé. » (#722) :
 
-- une adresse ouverte : d'ordinaire **Bloqué : Ouvrir**, suivie du site seul ; après une page d'un
-  tiers, ou dans une conversation qui vous demande avant chaque étape, **A ouvert, sans succès**,
-  suivie du site seul ;
-- une commande : son bloc, marqué **Non exécuté**, qui dit « Refusé sans carte de validation : elle
-  aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé. » ;
-- un lien sur lequel il clique : **A cliqué, sans succès**, sans la raison ;
-- hors d'une conversation, quand le navigateur n'en a aucune à joindre : **Bloqué : Cliquer**, ou le
-  bloc de la commande marqué **Bloqué**, avec la même phrase ;
-- dans une tâche qui tourne sans Escouade ouvert : **sans succès** ou **Non exécuté**, sans la
-  phrase.
+- une adresse ouverte, un champ rempli ou un lien cliqué : la ligne **Utilisé le navigateur** compte
+  un problème ; dépliée, elle montre l'étape (**A ouvert la page**, **A rempli un champ**, **A
+  cliqué sur la page**) marquée **Bloqué**, et la phrase en dessous ;
+- une commande : son bloc, marqué **Bloqué**, qui dit la même phrase ;
+- dans une tâche qui tourne sans Escouade ouvert : **Sans succès** ou **Non exécuté**, sans la
+  phrase. Ces mots sont ceux d'un échec : c'est pourtant ce refus, et la réponse du collègue IA le
+  dit.
 
-Ces mots, « sans succès » et « Non exécuté », sont ceux d'un échec : pour une commande ou un lien,
-c'est pourtant ce refus, et la réponse du collègue IA le dit. Le registre garde le refus, avec
+L'activité de l'ordinateur, à côté de son écran, dit la même phrase. Le registre garde le refus, avec
 l'adresse ou la commande où le secret est remplacé par `[private value]`, jamais le secret.
 
 Ce qui n'a que la forme d'un secret passe, sur sa carte si une règle demande, et le registre le

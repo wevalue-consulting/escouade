@@ -292,3 +292,37 @@ test("Escouade (#485) : un envoi refusé avant sa carte, qui n'en aurait pas tou
     "Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle montre au plus 20 éléments par liste, 20 destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.",
   );
 });
+
+test("Escouade (#722) : un refus de la porte des validations se reconnaît à sa phrase, et rien d'autre", () => {
+  const { refusedByGate } = outcomes;
+  // Les refus de la porte, tels que la route des validations les rend (la phrase entière, espaces autour compris).
+  for (const refusal of [
+    DECLINED_BY_PERSON,
+    ALREADY_WAITING,
+    outcomes.SECRET_HIDDEN_ON_CARD,
+    outcomes.CUT_ON_CARD,
+  ]) {
+    expect(refusedByGate(refusal)).toBe(true);
+    expect(refusedByGate(` ${refusal}\n`)).toBe(true);
+    // Chacun a sa phrase pour la personne : c'est elle qu'elle lit.
+    expect(outcomeForPerson(refusal)).not.toBe(refusal);
+  }
+  // Une étape non faite, faite par la personne ou peut-être faite n'est pas un refus de la porte.
+  for (const other of [
+    HANDLED_BY_PERSON,
+    OUTCOME_UNKNOWN,
+    WITHDRAWN_APPROVALS_OFF,
+    outcomes.NOT_RUN_WHILE_WAITING,
+    outcomes.NOT_DONE,
+    outcomes.COMPUTER_MAYBE_RUN,
+    "That did not work.",
+    "The action does not match an unanswered tool call in this conversation.",
+    // Une phrase qui ne fait que commencer comme un refus de la porte n'en est pas un.
+    outcomes.SECRET_HIDDEN_ON_CARD.slice(0, 60),
+    // Ni un texte qui cite une phrase de la porte, au milieu ou au début : l'action a pu avoir lieu.
+    `Error: ${DECLINED_BY_PERSON}`,
+    `${outcomes.SECRET_HIDDEN_ON_CARD} From the page.`,
+    "",
+  ])
+    expect(refusedByGate(other)).toBe(false);
+});

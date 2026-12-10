@@ -573,6 +573,30 @@ export function declinedByPerson(text: string): boolean {
   return text.trim() === DECLINED_BY_PERSON;
 }
 
+/**
+ * Escouade (#722) : les refus de la porte des validations, pour une action de l'ordinateur des
+ * collègues IA, qu'une personne lit dans ses mots (`FOR_PERSON`). La personne a déjà refusé une
+ * action équivalente, la même attend déjà sa réponse, ou la carte en masquerait un secret ou n'en
+ * montrerait pas tout. Rien n'a été fait. Seulement des phrases fixes : une raison qui citerait
+ * l'action ne s'y trouve jamais.
+ */
+const GATE_REFUSALS: ReadonlySet<string> = new Set([
+  DECLINED_BY_PERSON,
+  ALREADY_WAITING,
+  SECRET_HIDDEN_ON_CARD,
+  CUT_ON_CARD,
+]);
+
+/**
+ * Escouade (#722) : vrai pour la réponse d'un refus de la porte des validations
+ * ({@link GATE_REFUSALS}), reconnue à sa phrase entière. La route des validations de l'ordinateur
+ * (`/api/approvals/computer/:botId`) la rend en 400, la route directe de l'ordinateur en 403 :
+ * l'application la dessine comme un refus quel que soit le code (`failedComputerCall`).
+ */
+export function refusedByGate(text: string): boolean {
+  return GATE_REFUSALS.has(text.trim());
+}
+
 /** Where the first sentence ends: a full stop followed by a space, outside any parentheses. */
 function firstSentenceEnd(text: string): number {
   let depth = 0;
