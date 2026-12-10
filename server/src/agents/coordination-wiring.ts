@@ -247,7 +247,19 @@ export function wireCoordination(deps: {
         delegationFor: (claim) => readCoordinationHandoffClaim(database, claim),
       }),
     route: async (question) => {
-      const source = await sourceForCoordinationRun(question);
+      /*
+       * Escouade (#698) : la conversation de la question, cherchée comme l'autorisation du run l'a
+       * trouvée. Un collègue IA appelé en relais demande depuis le fil du collègue qui lui a passé
+       * le relais : dans un groupe, le fil de groupe de ce collègue, qui n'est pas le sien. Sans le
+       * bail du relais, la recherche ne reconnaissait que le fil du collègue qui demande, et
+       * refusait la question que l'autorisation venait d'accepter. Le bail sert à la recherche, pas
+       * à la question enregistrée : il ne vaut que le temps du relais.
+       */
+      const { sourceThreadId, handoff, ...saved } = question;
+      const source = await sourceForCoordinationRun({
+        ...saved,
+        ...(handoff ? { handoff } : {}),
+      });
       if (!source)
         return {
           refusal: "That question could not reach its source conversation.",
@@ -262,7 +274,6 @@ export function wireCoordination(deps: {
           ]),
         )
         .digest("hex");
-      const { sourceThreadId, ...saved } = question;
       const queued = await personQuestions.offer({
         kind: "person.question",
         key,
