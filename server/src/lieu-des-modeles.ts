@@ -19,16 +19,23 @@ import { isLoopbackHost } from "@openbot/shared/this-machine";
  *    européenne de Mistral dans l'Union européenne ; OpenAI, Anthropic, Google, xAI et OpenRouter
  *    hors d'elle ;
  * 2. dans l'adresse elle-même, quand elle est locale ou privée (boucle locale, adresse privée, nom
- *    sans point ou d'un domaine réservé au réseau interne) : le modèle est servi sur l'instance, donc
- *    dans l'Union européenne si l'instance l'est. C'est l'exploitant qui le sait ; le guide le dit ;
+ *    sans point ou d'un domaine réservé au réseau interne) : le modèle est servi sur l'instance ;
  * 3. dans la déclaration de l'exploitant, `MODELES_HOTES_UE` : les hôtes qu'il sait servis dans
  *    l'Union européenne. Un hôte que le produit sait servi hors d'elle ne s'y déclare pas ;
  * 4. sinon, le lieu est inconnu. **Un lieu inconnu ne compte jamais comme l'Union européenne.**
  *
  * L'EXIGENCE. `MODELES_EN_UE=exige` refuse au démarrage toute adresse de modèle écrite dont le lieu
- * n'est ni l'Union européenne ni l'instance ({@link refusDesModelesHorsUe}, appelée par
- * `loadConfig`), et Administration > Fournisseurs refuse d'autoriser un tel modèle
- * ({@link refusDeLaListeHorsUe}). Sans la variable, rien ne change : le lieu est seulement dit.
+ * n'est pas l'Union européenne ({@link refusDesModelesHorsUe}, appelée par `loadConfig`), et
+ * Administration > Fournisseurs refuse d'autoriser un tel modèle ({@link refusDeLaListeHorsUe}). Sans
+ * la variable, rien ne change : le lieu est seulement dit.
+ *
+ * UNE ADRESSE LOCALE OU PRIVÉE NE DIT PAS OÙ VA CE QU'ELLE REÇOIT. Une passerelle sur l'hôte
+ * (`host.docker.internal:4000`, qui relaie vers `api.openai.com`), un nom sans point résolu par les
+ * domaines de recherche du DNS, un service Kubernetes `ExternalName` ou un `.local` qui pointe
+ * ailleurs envoient plus loin, et rien dans l'adresse ne le montre. Avec l'exigence, une telle
+ * adresse n'est donc admise que si l'exploitant la déclare dans `MODELES_HOTES_UE` : par cette
+ * déclaration, il atteste que rien n'en sort hors de l'Union européenne. Le produit ne le vérifie
+ * pas, et ne le peut pas sans appel. Sans l'exigence, elle est seulement dite « sur ce déploiement ».
  *
  * Les textes citent le nom du produit : ils sont construits à l'appel (`shared/product-name.ts`).
  */
@@ -50,7 +57,8 @@ export type LieuDeService = {
   fournisseur?: string;
   /**
    * Admis sur cette instance : toujours sans `MODELES_EN_UE=exige` ; avec elle, seulement dans
-   * l'Union européenne ou sur l'instance.
+   * l'Union européenne, ou à une adresse locale ou privée que l'exploitant déclare dans
+   * `MODELES_HOTES_UE`.
    */
   admis: boolean;
 };
@@ -133,6 +141,22 @@ const DOMAINES_INTERNES = [
 const NOM_D_HOTE =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
+/**
+ * Une entrée de `MODELES_HOTES_UE`, telle que l'URL écrit l'hôte, ou `null` : un nom d'hôte, ou une
+ * adresse IPv6 avec ou sans crochets (`fd12::1`), celle d'un service du réseau privé, que l'URL écrit
+ * entre crochets.
+ */
+function hoteDeclare(entree: string): string | null {
+  if (NOM_D_HOTE.test(entree)) return entree;
+  const v6 = entree.replace(/^\[|\]$/g, "");
+  if (!v6.includes(":") || !/^[0-9a-f:.]+$/.test(v6)) return null;
+  try {
+    return new URL(`http://[${v6}]/`).hostname;
+  } catch {
+    return null;
+  }
+}
+
 /** `MODELES_EN_UE` : vrai pour `exige`, faux absente ou vide ; toute autre valeur refuse le démarrage. */
 export function exigeUe(environment: Environment): boolean {
   const valeur = environment[VARIABLE_EXIGENCE]?.trim();
@@ -153,11 +177,12 @@ export function exigeUe(environment: Environment): boolean {
 export function hotesDeclaresUe(environment: Environment): ReadonlySet<string> {
   const hotes = new Set<string>();
   for (const brute of (environment[VARIABLE_HOTES_UE] ?? "").split(/[\s,]+/)) {
-    const entree = brute.trim().toLowerCase().replace(/\.+$/, "");
-    if (!entree) continue;
-    if (!NOM_D_HOTE.test(entree))
+    const lue = brute.trim().toLowerCase().replace(/\.+$/, "");
+    if (!lue) continue;
+    const entree = hoteDeclare(lue);
+    if (!entree)
       throw new Error(
-        `${VARIABLE_HOTES_UE} contient « ${brute.trim()} », qui n'est pas un nom d'hôte. Écrivez chaque hôte seul, sans https://, sans port ni chemin, par exemple modeles.exemple.fr, séparés par des virgules.`,
+        `${VARIABLE_HOTES_UE} contient « ${brute.trim()} », qui n'est pas un nom d'hôte. Écrivez chaque hôte seul, sans https://, sans port ni chemin, par exemple modeles.exemple.fr ou 10.0.0.5, séparés par des virgules.`,
       );
     const connu = HOTES_CONNUS[entree];
     if (connu?.lieu === "hors-ue")
@@ -182,8 +207,9 @@ export function hoteDe(adresse: string): string | null {
 /**
  * Un hôte servi sur l'instance elle-même, ou sur son réseau privé : la boucle locale, une adresse
  * privée (10/8, 172.16/12, 192.168/16, fc00::/7), un nom sans point (un service de la composition)
- * ou d'un domaine réservé au réseau interne. Une adresse de lien local (169.254/16, celle des
- * identifiants du cloud) n'en est pas : elle reste inconnue.
+ * ou d'un domaine réservé au réseau interne, comparé sur une frontière d'étiquette (`.local`, pas
+ * `local` : `api.local.exemple.com` et `modeles.exemplelocal` n'en sont pas). Une adresse de lien
+ * local (169.254/16, celle des identifiants du cloud) n'en est pas : elle reste inconnue.
  */
 export function surLInstance(hote: string): boolean {
   if (isLoopbackHost(hote)) return true;
@@ -207,8 +233,12 @@ function contexteDe(environment: Environment): Contexte {
   return { exige: exigeUe(environment), hotesUe: hotesDeclaresUe(environment) };
 }
 
+/**
+ * Avec l'exigence, seule l'Union européenne est admise. Une adresse locale ou privée l'est à part
+ * ({@link lieuDeLHote}) : déclarée, seulement.
+ */
 function admisDans(lieu: Lieu, contexte: Contexte): boolean {
-  return !contexte.exige || lieu === "ue" || lieu === "instance";
+  return !contexte.exige || lieu === "ue";
 }
 
 /** Le lieu d'un hôte, ou d'aucun : inconnu. */
@@ -229,13 +259,16 @@ function lieuDeLHote(hote: string | null, contexte: Contexte): LieuDeService {
       fournisseur: connu.fournisseur,
       admis: admisDans(connu.lieu, contexte),
     };
-  if (surLInstance(hote))
+  if (surLInstance(hote)) {
+    // Servie sur l'instance, mais elle peut relayer plus loin : l'exploitant atteste que non.
+    const declaree = contexte.hotesUe.has(hote);
     return {
       lieu: "instance",
       hote,
-      origine: "adresse-locale",
-      admis: true,
+      origine: declaree ? "exploitant" : "adresse-locale",
+      admis: !contexte.exige || declaree,
     };
+  }
   if (contexte.hotesUe.has(hote))
     return { lieu: "ue", hote, origine: "exploitant", admis: true };
   return {
@@ -378,6 +411,8 @@ function phraseDuRefus(usage: LieuDUnUsage): string {
   const quoiFaire = AUTREMENT[usage.usage](usage.variable);
   if (usage.lieu === "hors-ue")
     return `- ${quoi}, servi hors de l'Union européenne (${usage.fournisseur}) : ${quoiFaire}.`;
+  if (usage.lieu === "instance")
+    return `- ${quoi}, une adresse locale ou privée : ${produit} ne voit pas si elle relaie plus loin, vers une passerelle ou un fournisseur. Si rien n'en sort hors de l'Union européenne, ajoutez ${usage.hote} à ${VARIABLE_HOTES_UE} ; sinon, ${quoiFaire}.`;
   if (usage.hote)
     return `- ${quoi}, dont ${produit} ne connaît pas le lieu de service. S'il est dans l'Union européenne, ajoutez ${usage.hote} à ${VARIABLE_HOTES_UE} ; sinon, ${quoiFaire}.`;
   return `- ${quoi}, dont ${produit} ne connaît pas le lieu de service : ${quoiFaire}.`;
@@ -385,8 +420,8 @@ function phraseDuRefus(usage: LieuDUnUsage): string {
 
 /**
  * Le refus du démarrage, ou `null` : avec `MODELES_EN_UE=exige`, chaque adresse de modèle écrite
- * dont le lieu n'est ni l'Union européenne ni l'instance, une ligne chacune, avec ce qu'il faut
- * faire. Toutes les adresses sont lues, quel que soit le fournisseur des collègues IA : une adresse
+ * qui n'est pas admise (hors de l'Union européenne, de lieu inconnu, ou locale ou privée sans être
+ * déclarée), une ligne chacune, avec ce qu'il faut faire. Toutes les adresses sont lues, quel que soit le fournisseur des collègues IA : une adresse
  * écrite sert à un appel ou à un autre (un harnais, la mémoire, la voix), et rien ne doit partir hors
  * de l'Union européenne. Lève aussi pour une valeur de `MODELES_EN_UE` ou de `MODELES_HOTES_UE`
  * qu'on ne comprend pas.
@@ -401,7 +436,7 @@ export function refusDesModelesHorsUe(environment: Environment): string | null {
   if (refuses.length === 0) return null;
   const produit = productName();
   return [
-    `${VARIABLE_EXIGENCE}=${VALEUR_EXIGE} : ${produit} n'envoie rien à un modèle servi hors de l'Union européenne, ni à un modèle dont il ne connaît pas le lieu de service.`,
+    `${VARIABLE_EXIGENCE}=${VALEUR_EXIGE} : ${produit} n'envoie rien à un modèle servi hors de l'Union européenne, ni à un modèle dont il ne connaît pas le lieu de service, ni à une adresse locale ou privée que ${VARIABLE_HOTES_UE} ne déclare pas.`,
     ...refuses.map(phraseDuRefus),
     `Puis redémarrez ${produit}.`,
   ].join("\n");
@@ -422,7 +457,7 @@ export function lieuDUneEntree(
 
 /**
  * Les entrées de la liste des modèles autorisés que cette instance refuse : avec
- * `MODELES_EN_UE=exige`, celles dont le lieu n'est ni l'Union européenne ni l'instance. Une entrée
+ * `MODELES_EN_UE=exige`, celles dont l'adresse n'est pas admise. Une entrée
  * sans fournisseur (le modèle d'un collègue IA distant) a un lieu inconnu : elle est refusée.
  */
 export function entreesHorsUe(

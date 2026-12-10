@@ -142,8 +142,8 @@ export function LieuDesModelesSection() {
               <ItemDescription className="line-clamp-none">
                 {lieux.data.exigeUe
                   ? t(
-                      "La configuration (MODELES_EN_UE=exige) refuse tout modèle servi hors de l'Union européenne, ou dont le lieu n'est pas connu.",
-                      "The configuration (MODELES_EN_UE=exige) refuses any model served outside the European Union, or whose location isn't known.",
+                      "La configuration (MODELES_EN_UE=exige) refuse tout modèle servi hors de l'Union européenne ou dont le lieu n'est pas connu, et toute adresse locale ou privée que MODELES_HOTES_UE ne déclare pas.",
+                      "The configuration (MODELES_EN_UE=exige) refuses any model served outside the European Union or whose location isn't known, and any local or private address that MODELES_HOTES_UE doesn't declare.",
                     )
                   : t(
                       "Un modèle peut être servi hors de l'Union européenne. Pour le refuser, l'exploitant écrit MODELES_EN_UE=exige dans la configuration.",

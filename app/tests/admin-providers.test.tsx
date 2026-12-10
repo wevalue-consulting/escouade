@@ -853,6 +853,15 @@ test("en français, l'écran dit l'exigence et le lieu de chaque modèle", async
           origine: "exploitant",
           admis: true,
         },
+        // Avec l'exigence, une adresse locale n'est admise que déclarée.
+        {
+          usage: "conteneurs",
+          variable: "OPENAI_CONTAINER_BASE_URL",
+          lieu: "instance",
+          hote: "host.docker.internal",
+          origine: "exploitant",
+          admis: true,
+        },
       ],
     };
     const view = await draw(ProvidersPage);
@@ -860,15 +869,16 @@ test("en français, l'écran dit l'exigence et le lieu de chaque modèle", async
     expect(view.getByText("Union européenne exigée")).toBeTruthy();
     expect(
       view.getByText(
-        "La configuration (MODELES_EN_UE=exige) refuse tout modèle servi hors de l'Union européenne, ou dont le lieu n'est pas connu.",
+        "La configuration (MODELES_EN_UE=exige) refuse tout modèle servi hors de l'Union européenne ou dont le lieu n'est pas connu, et toute adresse locale ou privée que MODELES_HOTES_UE ne déclare pas.",
       ),
     ).toBeTruthy();
-    expect(
-      view
-        .getByText("Conversations des collègues IA")
-        .closest("[data-slot=item]")?.textContent,
-    ).toBe(
+    const ligne = (titre: string) =>
+      view.getByText(titre).closest("[data-slot=item]")?.textContent;
+    expect(ligne("Conversations des collègues IA")).toBe(
       "Conversations des collègues IAmodeles.exemple.fr · OPENAI_BASE_URL · Déclaré dans MODELES_HOTES_UEUnion européenne",
+    );
+    expect(ligne("Collègues IA en conteneur")).toBe(
+      "Collègues IA en conteneurhost.docker.internal · OPENAI_CONTAINER_BASE_URL · Déclaré dans MODELES_HOTES_UESur ce déploiement",
     );
   } finally {
     setLocale("en");

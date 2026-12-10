@@ -16,8 +16,10 @@ import {
  *
  * - une instance qui tourne déjà, avec une adresse de modèle servie hors de l'Union européenne, ne
  *   redémarre pas sans le dire : elle écrit pourquoi, et quoi changer ;
- * - sur la boucle locale, l'exigence est tenue : le serveur démarre, et Administration >
- *   Fournisseurs lit où chaque modèle est servi (`GET /api/models/lieux`) ;
+ * - une adresse de la boucle locale non déclarée refuse aussi le démarrage : une passerelle peut
+ *   y relayer ailleurs, et seul l'exploitant peut attester que non ;
+ * - déclarée dans `MODELES_HOTES_UE`, l'exigence est tenue : le serveur démarre, et
+ *   Administration > Fournisseurs lit où chaque modèle est servi (`GET /api/models/lieux`) ;
  * - une liste des modèles autorisés enregistrée avant l'exigence est signalée au démarrage, sans
  *   empêcher l'administrateur d'ouvrir l'écran qui la corrige.
  */
@@ -44,6 +46,7 @@ describe("Escouade : MODELES_EN_UE=exige sur le serveur complet", () => {
         modelPort: model.port as number,
         extraEnv: {
           MODELES_EN_UE: "exige",
+          MODELES_HOTES_UE: "127.0.0.1",
           TRANSCRIPTION_PROVIDER: "openai-compatible",
           TRANSCRIPTION_BASE_URL: "https://api.openai.com/v1",
           TRANSCRIPTION_MODEL: "whisper-1",
@@ -62,15 +65,33 @@ describe("Escouade : MODELES_EN_UE=exige sur le serveur complet", () => {
       "- TRANSCRIPTION_BASE_URL nomme api.openai.com, servi hors de l'Union européenne (OpenAI)",
     );
     expect(refus).toContain("Puis redémarrez Escouade.");
-    // Le modèle de la boucle locale, servi sur l'instance, n'est pas nommé.
+    // Le modèle de la boucle locale, déclaré, n'est pas nommé.
     expect(refus).not.toContain("- OPENAI_BASE_URL");
   }, 120_000);
 
-  test("sur la boucle locale, le serveur démarre, et l'écran lit où chaque modèle est servi", async () => {
+  test("une adresse de la boucle locale non déclarée refuse le démarrage, et dit comment l'attester", async () => {
+    let refus = "";
+    try {
+      const server = await startServer({
+        databaseUrl: database.url,
+        modelPort: model.port as number,
+        extraEnv: { MODELES_EN_UE: "exige" },
+      });
+      await server.stop();
+    } catch (error) {
+      refus = String(error);
+    }
+    expect(refus).toContain("Le serveur n'a pas démarré");
+    expect(refus).toContain(
+      "- OPENAI_BASE_URL nomme 127.0.0.1, une adresse locale ou privée : Escouade ne voit pas si elle relaie plus loin, vers une passerelle ou un fournisseur. Si rien n'en sort hors de l'Union européenne, ajoutez 127.0.0.1 à MODELES_HOTES_UE",
+    );
+  }, 120_000);
+
+  test("sur la boucle locale déclarée, le serveur démarre, et l'écran lit où chaque modèle est servi", async () => {
     const server = await startServer({
       databaseUrl: database.url,
       modelPort: model.port as number,
-      extraEnv: { MODELES_EN_UE: "exige" },
+      extraEnv: { MODELES_EN_UE: "exige", MODELES_HOTES_UE: "127.0.0.1" },
     });
     try {
       const response = await fetch(
@@ -85,7 +106,7 @@ describe("Escouade : MODELES_EN_UE=exige sur le serveur complet", () => {
             variable: "OPENAI_BASE_URL",
             lieu: "instance",
             hote: "127.0.0.1",
-            origine: "adresse-locale",
+            origine: "exploitant",
             admis: true,
           },
         ],
@@ -93,7 +114,7 @@ describe("Escouade : MODELES_EN_UE=exige sur le serveur complet", () => {
           openai: {
             lieu: "instance",
             hote: "127.0.0.1",
-            origine: "adresse-locale",
+            origine: "exploitant",
             admis: true,
           },
           anthropic: {
@@ -130,6 +151,7 @@ describe("Escouade : MODELES_EN_UE=exige sur le serveur complet", () => {
       modelPort: model.port as number,
       extraEnv: {
         MODELES_EN_UE: "exige",
+        MODELES_HOTES_UE: "127.0.0.1",
         OPENBOT_SINGLE_USER: "false",
         OPENBOT_SERVICES: "instance",
         OPENBOT_ORGANIZATION_AUTH_URL: `http://127.0.0.1:${authority.port}`,

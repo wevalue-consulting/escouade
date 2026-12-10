@@ -80,24 +80,27 @@ describe("le lieu d'une adresse, lu sans aucun appel", () => {
       ]);
   });
 
+  const LOCALES = [
+    "http://localhost:11434/v1",
+    "http://127.0.0.1:8000/v1",
+    "http://[::1]:8000/v1",
+    "http://10.2.3.4/v1",
+    "http://172.16.0.1/v1",
+    "http://172.31.255.255/v1",
+    "http://192.168.1.20:8080/v1",
+    "http://[fd12:3456::1]/v1",
+    "http://ollama:11434/v1",
+    "http://host.docker.internal:4000/v1",
+    "http://modeles.internal/v1",
+    "http://vllm.local/v1",
+    "http://llm.home.arpa/v1",
+    "http://llm.lan/v1",
+    "http://modeles.localhost/v1",
+  ];
+
   test("une adresse locale ou privée est servie sur l'instance", () => {
-    for (const adresse of [
-      "http://localhost:11434/v1",
-      "http://127.0.0.1:8000/v1",
-      "http://[::1]:8000/v1",
-      "http://10.2.3.4/v1",
-      "http://172.16.0.1/v1",
-      "http://172.31.255.255/v1",
-      "http://192.168.1.20:8080/v1",
-      "http://[fd12:3456::1]/v1",
-      "http://ollama:11434/v1",
-      "http://modeles.internal/v1",
-      "http://vllm.local/v1",
-      "http://llm.home.arpa/v1",
-      "http://llm.lan/v1",
-      "http://modeles.localhost/v1",
-    ])
-      expect([adresse, lieuDeLAdresse(adresse, EXIGE)]).toEqual([
+    for (const adresse of LOCALES)
+      expect([adresse, lieuDeLAdresse(adresse, {})]).toEqual([
         adresse,
         {
           lieu: "instance",
@@ -106,6 +109,64 @@ describe("le lieu d'une adresse, lu sans aucun appel", () => {
           admis: true,
         },
       ]);
+  });
+
+  /*
+   * Une passerelle sur l'hôte (LiteLLM sur `host.docker.internal:4000`, qui relaie vers
+   * `api.openai.com`), un nom sans point résolu par le DNS du déploiement, un service Kubernetes
+   * `ExternalName` : rien dans l'adresse ne dit où va ce qu'elle reçoit. Avec l'exigence, seul
+   * l'exploitant peut l'attester, en la déclarant.
+   */
+  test("avec l'exigence, une adresse locale ou privée n'est admise que déclarée", () => {
+    for (const adresse of LOCALES)
+      expect([adresse, lieuDeLAdresse(adresse, EXIGE)]).toEqual([
+        adresse,
+        {
+          lieu: "instance",
+          hote: expect.any(String),
+          origine: "adresse-locale",
+          admis: false,
+        },
+      ]);
+    const hotes = LOCALES.map((adresse) => new URL(adresse).hostname);
+    for (const adresse of LOCALES)
+      expect([
+        adresse,
+        lieuDeLAdresse(adresse, {
+          ...EXIGE,
+          MODELES_HOTES_UE: hotes.join(","),
+        }),
+      ]).toEqual([
+        adresse,
+        {
+          lieu: "instance",
+          hote: expect.any(String),
+          origine: "exploitant",
+          admis: true,
+        },
+      ]);
+    // Déclarer un autre hôte ne suffit pas.
+    expect(
+      lieuDeLAdresse("http://host.docker.internal:4000/v1", {
+        ...EXIGE,
+        MODELES_HOTES_UE: "ollama",
+      }).admis,
+    ).toBe(false);
+  });
+
+  test("une adresse IPv6 se déclare avec ou sans crochets", () => {
+    for (const declaration of ["fd12:3456::1", "[FD12:3456:0::1]"])
+      expect(
+        lieuDeLAdresse("http://[fd12:3456::1]:8000/v1", {
+          ...EXIGE,
+          MODELES_HOTES_UE: declaration,
+        }),
+      ).toEqual({
+        lieu: "instance",
+        hote: "[fd12:3456::1]",
+        origine: "exploitant",
+        admis: true,
+      });
   });
 
   test("une adresse de lien local, une adresse publique ou hors des plages privées : lieu inconnu", () => {
@@ -118,8 +179,47 @@ describe("le lieu d'une adresse, lu sans aucun appel", () => {
       "[2001:db8::1]",
       "[fe80::1]",
       "modeles.exemple.fr",
+      // Un domaine interne au milieu du nom n'en est pas la fin.
+      "api.local.exemple.com",
+      "modeles.internal.exemple.fr",
+      "llm.lan.exemple.org",
+      "modeles.localhost.exemple.fr",
+      "llm.home.arpa.exemple.net",
     ])
       expect([hote, surLInstance(hote)]).toEqual([hote, false]);
+    for (const adresse of [
+      "https://api.local.exemple.com/v1",
+      "https://modeles.internal.exemple.fr/v1",
+    ])
+      expect([adresse, lieuDeLAdresse(adresse, EXIGE)]).toEqual([
+        adresse,
+        {
+          lieu: "inconnu",
+          hote: new URL(adresse).hostname,
+          origine: null,
+          admis: false,
+        },
+      ]);
+  });
+
+  test("un domaine interne se compare sur une frontière d'étiquette : .local, pas local", () => {
+    for (const domaine of [
+      "internal",
+      "local",
+      "localhost",
+      "home.arpa",
+      "lan",
+    ]) {
+      expect([domaine, surLInstance(`modeles.${domaine}`)]).toEqual([
+        domaine,
+        true,
+      ]);
+      // Le même suffixe, collé à l'étiquette qui le précède : un nom public quelconque.
+      expect([domaine, surLInstance(`modeles.exemple${domaine}`)]).toEqual([
+        domaine,
+        false,
+      ]);
+    }
   });
 
   test("un lieu inconnu ne compte jamais comme l'Union européenne", () => {
@@ -166,6 +266,8 @@ describe("le lieu d'une adresse, lu sans aucun appel", () => {
       "modeles.exemple.fr:443",
       "modeles.exemple.fr/v1",
       "*.exemple.fr",
+      "[fd12::1]:8000",
+      "fd12::1::2",
     ])
       expect(() =>
         lieuDeLAdresse(ALBERT, { MODELES_HOTES_UE: entree }),
@@ -267,16 +369,31 @@ describe("le refus au démarrage", () => {
     ).toThrow("n'est pas un nom d'hôte");
   });
 
-  test("avec l'exigence, Albert, Mistral en Europe et une adresse locale passent", () => {
+  test("avec l'exigence, Albert, Mistral en Europe et une adresse locale déclarée passent", () => {
     expect(
       refusDesModelesHorsUe({
         ...EXIGE,
+        MODELES_HOTES_UE: "host.docker.internal",
         OPENAI_BASE_URL: ALBERT,
         OPENAI_CONTAINER_BASE_URL: "http://host.docker.internal:4000/v1",
         TRANSCRIPTION_BASE_URL: ALBERT,
         OCR_BASE_URL: MISTRAL_UE,
       }),
     ).toBeNull();
+  });
+
+  test("avec l'exigence, une adresse locale ou privée non déclarée refuse, et dit comment l'attester", () => {
+    expect(
+      refusDesModelesHorsUe({
+        ...EXIGE,
+        OPENAI_BASE_URL: "http://host.docker.internal:4000/v1",
+        OCR_BASE_URL: MISTRAL_UE,
+      })?.split("\n"),
+    ).toEqual([
+      "MODELES_EN_UE=exige : Escouade n'envoie rien à un modèle servi hors de l'Union européenne, ni à un modèle dont il ne connaît pas le lieu de service, ni à une adresse locale ou privée que MODELES_HOTES_UE ne déclare pas.",
+      "- OPENAI_BASE_URL nomme host.docker.internal, une adresse locale ou privée : Escouade ne voit pas si elle relaie plus loin, vers une passerelle ou un fournisseur. Si rien n'en sort hors de l'Union européenne, ajoutez host.docker.internal à MODELES_HOTES_UE ; sinon, écrivez-y l'adresse d'un fournisseur servi dans l'Union européenne (Albert : https://albert.api.etalab.gouv.fr/v1), ou retirez OPENAI_BASE_URL avec sa clé.",
+      "Puis redémarrez Escouade.",
+    ]);
   });
 
   test("avec l'exigence, chaque adresse refusée est nommée, avec ce qu'il faut faire", () => {
@@ -290,7 +407,7 @@ describe("le refus au démarrage", () => {
       OPENBOT_MODEL_OAUTH_FILE: "/run/secrets/oauth.json",
     });
     expect(refus?.split("\n")).toEqual([
-      "MODELES_EN_UE=exige : Escouade n'envoie rien à un modèle servi hors de l'Union européenne, ni à un modèle dont il ne connaît pas le lieu de service.",
+      "MODELES_EN_UE=exige : Escouade n'envoie rien à un modèle servi hors de l'Union européenne, ni à un modèle dont il ne connaît pas le lieu de service, ni à une adresse locale ou privée que MODELES_HOTES_UE ne déclare pas.",
       "- OPENAI_BASE_URL nomme api.openai.com, servi hors de l'Union européenne (OpenAI) : écrivez-y l'adresse d'un fournisseur servi dans l'Union européenne (Albert : https://albert.api.etalab.gouv.fr/v1), ou retirez OPENAI_BASE_URL avec sa clé.",
       "- ANTHROPIC_BASE_URL nomme modeles.exemple.fr, dont Escouade ne connaît pas le lieu de service. S'il est dans l'Union européenne, ajoutez modeles.exemple.fr à MODELES_HOTES_UE ; sinon, écrivez-y l'adresse d'un fournisseur servi dans l'Union européenne (Albert : https://albert.api.etalab.gouv.fr/v1), ou retirez ANTHROPIC_BASE_URL avec sa clé.",
       "- TRANSCRIPTION_BASE_URL nomme api.openai.com, servi hors de l'Union européenne (OpenAI) : écrivez dans TRANSCRIPTION_BASE_URL l'adresse d'un service de dictée servi dans l'Union européenne (Albert : https://albert.api.etalab.gouv.fr/v1), ou retirez les quatre variables TRANSCRIPTION_*.",
@@ -464,17 +581,31 @@ describe("loadConfig", () => {
     ).not.toThrow();
   });
 
-  test("avec l'exigence, Albert et une adresse locale démarrent", () => {
+  test("avec l'exigence, Albert et une adresse locale déclarée démarrent", () => {
     expect(() =>
       loadConfig({
         ...deploiement,
         ...EXIGE,
+        MODELES_HOTES_UE: "127.0.0.1",
         OPENAI_BASE_URL: ALBERT,
         OPENAI_API_KEY: "cle",
         ANTHROPIC_BASE_URL: "http://127.0.0.1:9000",
         ...dictee(ALBERT),
       }),
     ).not.toThrow();
+  });
+
+  test("avec l'exigence, une adresse privée non déclarée refuse le démarrage", () => {
+    expect(() =>
+      loadConfig({
+        ...deploiement,
+        ...EXIGE,
+        OPENAI_BASE_URL: "http://10.0.0.5:4000/v1",
+        OPENAI_API_KEY: "cle",
+      }),
+    ).toThrow(
+      "- OPENAI_BASE_URL nomme 10.0.0.5, une adresse locale ou privée : Escouade ne voit pas si elle relaie plus loin",
+    );
   });
 
   test("une valeur de MODELES_EN_UE qu'on ne comprend pas refuse le démarrage", () => {
@@ -577,5 +708,112 @@ describe("GET /api/models/lieux", () => {
       "/lieux",
     );
     expect(response.status).toBe(403);
+  });
+});
+
+/*
+ * Escouade (#589, revue) : l'inventaire des adresses que le serveur lit. Chaque variable `*_URL` (donc
+ * `*_BASE_URL`) nommée dans `server/src` ou `shared` est soit lue par la règle du lieu de service,
+ * soit listée ici hors de son champ, avec la raison. Un point d'accès de modèle ajouté plus tard
+ * (`OPENBOT_MODELES_<X>_BASE_URL` de la spec 24, par exemple) fait échouer ce test tant qu'il ne passe
+ * pas par `usagesDesModeles` : il ne contourne pas l'exigence en silence.
+ */
+describe("l'inventaire des adresses que lit le serveur", () => {
+  const HORS_DU_CHAMP: Readonly<Record<string, string>> = {
+    // Escouade elle-même et sa base.
+    DATABASE_URL: "la base du déploiement",
+    OPENBOT_PUBLIC_URL: "l'adresse publique d'Escouade",
+    OPENBOT_APP_URL: "l'adresse de l'application",
+    BETTER_AUTH_URL: "l'adresse de la connexion d'Escouade",
+    DELIVERY_PUBLIC_URL: "l'adresse publique des livraisons",
+    // Des services qui ne sont pas des modèles.
+    SEARXNG_URL:
+      "la recherche web, pas un modèle (ligne SearXNG du guide RSSI)",
+    OPENTAG_URL: "la livraison par OpenTag, pas un modèle",
+    AGENT_URL: "OpenTag, cité en commentaire",
+    MESSAGERIE_SMTP_URL: "la messagerie, pas un modèle",
+    MESSAGERIE_IMAP_URL: "la messagerie, pas un modèle",
+    OPENBOT_ORGANIZATION_AUTH_URL:
+      "l'autorité de l'organisation, pas un modèle",
+    LASUITE_DOCS_URL: "La Suite, pas un modèle",
+    LASUITE_DRIVE_URL: "La Suite, pas un modèle",
+    LASUITE_DRIVE_STORAGE_URL: "La Suite, pas un modèle",
+    LASUITE_GRIST_URL: "La Suite, pas un modèle",
+    LASUITE_OIDC_AUTHORIZATION_URL: "La Suite, pas un modèle",
+    LASUITE_OIDC_TOKEN_URL: "La Suite, pas un modèle",
+    LASUITE_OIDC_REVOCATION_URL: "La Suite, pas un modèle",
+    MEDIA_BASE_URL: "La Suite Drive, cité en commentaire",
+    GITHUB_SERVER_URL: "un secret d'Arcade, cité dans un texte",
+    // Les ordinateurs.
+    AGENT_COMPUTER_URL: "l'ordinateur des collègues IA, pas un modèle",
+    COMPUTER_SUPERVISOR_URL: "le superviseur des ordinateurs, pas un modèle",
+    OPENBOT_BROWSER_URL: "le navigateur de la personne, pas un modèle",
+    // Les harnais : ils appellent le modèle par les adresses que la règle lit, dans le même
+    // environnement ; un harnais publié qui ne le lit pas est hors du champ, et le guide le dit.
+    MANAGED_AGENT_AG_UI_URL: "l'adresse d'un harnais, pas d'un modèle",
+    PICKED_HARNESS_URL: "l'adresse d'un harnais, pas d'un modèle",
+    // Ni conversation ni donnée : les fiches des modèles (models.dev), fermées par défaut.
+    OPENBOT_MODEL_CAPABILITIES_URL:
+      "les fiches des modèles, aucune donnée de conversation, fermées par défaut",
+    // Retirées : les poser refuse le démarrage.
+    INTELLIGENCE_API_URL: "retirée, refuse le démarrage",
+    INTELLIGENCE_GATEWAY_WS_URL: "retirée, refuse le démarrage",
+    // Des constantes du code, pas des variables.
+    AUTHORIZE_URL: "une constante de la connexion GitHub",
+    TOKEN_URL: "une constante de la connexion GitHub",
+    USER_URL: "une constante de la connexion GitHub",
+  };
+
+  const lues = (() => {
+    const racine = new URL("../..", import.meta.url).pathname;
+    const noms = new Set<string>();
+    for (const dossier of ["server/src", "shared"])
+      for (const chemin of new Bun.Glob("**/*.ts").scanSync({
+        cwd: `${racine}${dossier}`,
+      }))
+        if (!chemin.endsWith(".test.ts"))
+          for (const [nom] of readFileSync(
+            `${racine}${dossier}/${chemin}`,
+            "utf8",
+          ).matchAll(/\b[A-Z][A-Z0-9_]*_URL\b/g))
+            noms.add(nom);
+    return noms;
+  })();
+
+  /** Ce que la règle lit, d'après la règle elle-même : chaque variable posée, ce qu'elle en fait. */
+  const luesParLaRegle = new Set(
+    usagesDesModeles(
+      Object.fromEntries(
+        [...lues].map((nom) => [nom, "https://modeles.exemple.fr/v1"]),
+      ),
+    ).map((usage) => usage.variable),
+  );
+
+  test("chaque adresse est lue par la règle, ou dite hors de son champ", () => {
+    expect(
+      [...lues]
+        .filter((nom) => !luesParLaRegle.has(nom) && !(nom in HORS_DU_CHAMP))
+        .sort(),
+    ).toEqual([]);
+  });
+
+  test("la règle lit chaque adresse de modèle", () => {
+    expect([...luesParLaRegle].sort()).toEqual([
+      "ANTHROPIC_BASE_URL",
+      "GOOGLE_GENERATIVE_AI_BASE_URL",
+      "OCR_BASE_URL",
+      "OPENAI_BASE_URL",
+      "OPENAI_CONTAINER_BASE_URL",
+      "TRANSCRIPTION_BASE_URL",
+      "VOICE_BASE_URL",
+    ]);
+  });
+
+  test("la liste hors du champ ne garde ni un nom disparu, ni un nom que la règle lit", () => {
+    expect(
+      Object.keys(HORS_DU_CHAMP)
+        .filter((nom) => !lues.has(nom) || luesParLaRegle.has(nom))
+        .sort(),
+    ).toEqual([]);
   });
 });

@@ -1152,6 +1152,52 @@ describe("models", () => {
       }
     });
 
+    test("une seule entrée refusée suffit au refus", async () => {
+      env().MODELES_EN_UE = "exige";
+      env().OPENAI_BASE_URL = "https://albert.api.etalab.gouv.fr/v1";
+      env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+      try {
+        const refus = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          { value: { enabled: true, models: ["anthropic/claude-test"] } },
+        );
+        expect(refus.status).toBe(409);
+        expect(await refus.json()).toMatchObject({
+          code: "models.outside_eu",
+          params: { models: "anthropic/claude-test", count: 1 },
+        });
+        expect(await enregistree()).toEqual({
+          enabled: true,
+          models: ["openai/gpt-test"],
+        });
+      } finally {
+        delete env().MODELES_EN_UE;
+        delete env().OPENAI_BASE_URL;
+        delete env().ANTHROPIC_BASE_URL;
+      }
+    });
+
+    test("seul un administrateur enregistre la liste, même admise", async () => {
+      env().MODELES_EN_UE = "exige";
+      env().OPENAI_BASE_URL = "https://albert.api.etalab.gouv.fr/v1";
+      try {
+        const refus = await put(
+          asMember,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          { value: { enabled: false, models: ["openai/gpt-test"] } },
+        );
+        expect(refus.status).toBe(403);
+        expect(await enregistree()).toEqual({
+          enabled: true,
+          models: ["openai/gpt-test"],
+        });
+      } finally {
+        delete env().MODELES_EN_UE;
+        delete env().OPENAI_BASE_URL;
+      }
+    });
+
     test("sans l'exigence, la même liste s'enregistre", async () => {
       env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
       try {
