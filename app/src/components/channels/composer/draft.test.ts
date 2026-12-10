@@ -109,6 +109,26 @@ describe("enforceSingleAgent", () => {
     expect(toDraft(result).text).toBe("and @Computer check this");
   });
 
+  /*
+   * Escouade (#739) : la dernière puce du texte, pas la plus récente. Le guide des agents le dit
+   * (`docs/guide/agents.md`, « Qui répond ») : une puce choisie avant une autre, dans le texte,
+   * disparaît, même si elle vient d'être choisie.
+   */
+  test("keeps the last mention in the text, even when an earlier one was picked last", () => {
+    // "hello @Budget Buddy done", then Errand Helper picked with the caret back at the start.
+    const segments: Segment[] = [
+      agent("new", "Errand Helper"),
+      text("hello "),
+      agent("old", "Budget Buddy"),
+      text(" done"),
+    ];
+
+    const result = enforceSingleAgent(segments);
+
+    expect(toDraft(result).agentId).toBe("old");
+    expect(toDraft(result).text).toBe("hello @Budget Buddy done");
+  });
+
   test("returns the same array when there is nothing to collapse", () => {
     const segments: Segment[] = [agent("knowledge", "Knowledge"), text(" hi")];
     expect(enforceSingleAgent(segments)).toBe(segments);
