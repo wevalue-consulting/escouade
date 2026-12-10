@@ -588,6 +588,18 @@ function guillemetsDesSubstitutions(
 }
 
 /**
+ * Escouade (#898, revue de la PR 910) : les signes ASCII qu'une valeur lue par {@link finDuJeton}
+ * passe sans rien changer, hors d'une chaîne : ni guillemet, ni parenthèse, crochet ou accolade, ni
+ * blanc, ni `;`. La valeur les saute sans les comparer un à un à chaque cas : une valeur relue au
+ * fond d'un mot imbriqué (`curl -u$(-u$(…x)x)`) prenait deux fois plus de temps.
+ */
+const SIGNES_ORDINAIRES = (() => {
+  const ordinaires = new Uint8Array(128).fill(1);
+  for (const car of "\"'`([{)]};\t\n\v\f\r ") ordinaires[car.charCodeAt(0)] = 0;
+  return ordinaires;
+})();
+
+/**
  * Escouade (#844) : la fin d'une valeur masquée, depuis `debut`. Comme avant, le prochain espace ou
  * `;` ; mais une chaîne ou une parenthèse ouverte dans la valeur va jusqu'à sa fin, sur plusieurs
  * lignes au besoin : `os.getenv("TOKEN", "abc")`, `"correct horse battery staple"`, `"""` puis le
@@ -631,6 +643,7 @@ function finDuJeton(
   let finDeSaSubstitution = -1;
   let i = debut;
   for (; i < texte.length; i++) {
+    if (chaine === "" && SIGNES_ORDINAIRES[texte.charCodeAt(i)] === 1) continue;
     const car = texte.charAt(i);
     if (chaine !== "") {
       if (car === "\\") i++;
@@ -1051,10 +1064,92 @@ function finsDeValeur(texte: string): (debut: number) => number {
  * sans retour en arrière : chaque séparateur commence par un signe qui n'est pas une espace, et le
  * type d'une déclaration en Go suit une espace ou une tabulation (`(?<=[ \t])`). L'expression
  * relisait les espaces à chaque essai du type : `"password"` suivi de 200 000 espaces prenait 45 s.
- * Le séparateur est le groupe 4.
+ * Le séparateur est le groupe 4. Le nom se lit à part ({@link nomsPuisSeparateurs}) : cette
+ * expression lit, depuis sa fin, ses guillemets (groupe 1 ici), ses espaces (2) et son séparateur (3).
  */
 const NOM_PUIS_SEPARATEUR =
-  /((?:pass|pw|token|secret|key|mdp|jeton)[\w-]{0,100}?)(["'\]]{0,2})(?=(\s*))\3((?::=|=>|===?)(?=\s*[^\s;])|,|(?<=[ \t])(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/gi;
+  /(["'\]]{0,2})(?=(\s*))\2((?::=|=>|===?)(?=\s*[^\s;])|,|(?<=[ \t])(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/iy;
+/** Un mot de secret, au début d'un nom ({@link nomsPuisSeparateurs}). */
+const DEBUT_D_UN_NOM = /pass|pw|token|secret|key|mdp|jeton/gi;
+/** Le plus long mot de secret : `secret`. */
+const LONGUEUR_D_UN_MOT_DE_SECRET = 6;
+/** La suite de `[\w-]` qui continue un mot de secret : la fin du nom. */
+const SUITE_D_UN_NOM = /[\w-]*/y;
+/** Ce qu'un nom de secret prend après son mot de secret, au plus. */
+const SUITE_D_UN_NOM_AU_PLUS = 100;
+
+/** Un nom de secret suivi de son séparateur, avec les groupes d'une expression ({@link nomsPuisSeparateurs}). */
+type NomTrouve = [string, string, string, string, string] & { index: number };
+
+/**
+ * Escouade (#898) : les noms de secret suivis d'un séparateur, tels que `texte.matchAll` les donnait
+ * avec `((?:pass|pw|token|secret|key|mdp|jeton)[\w-]{0,100}?)` suivi de {@link NOM_PUIS_SEPARATEUR} :
+ * le nom, depuis son mot de secret (groupe 1), ses guillemets (2), ses espaces (3) et son séparateur
+ * (4). Le nom finit où finit sa suite de `[\w-]`, s'il n'y a pas plus de cent signes après le mot de
+ * secret ; ou juste avant le `-` d'un `-=` qui la finit, essayé d'abord : aucun autre séparateur ne
+ * commence par un `[\w-]`. La fin de la suite se lit une fois, et chaque mot de secret de la suite
+ * la reprend ; ce qui suit le nom ne se lit qu'une fois par suite. L'expression d'avant essayait
+ * jusqu'à cent fins de nom à chaque mot de secret : `pw` répété prenait 47 ms par passage sur
+ * 200 000 caractères.
+ */
+function* nomsPuisSeparateurs(texte: string): Generator<NomTrouve> {
+  const motDeSecret = new RegExp(DEBUT_D_UN_NOM);
+  let debutDeLaSuite = -1;
+  let finDeLaSuite = -1;
+  for (
+    let mot = motDeSecret.exec(texte);
+    mot !== null;
+    mot = motDeSecret.exec(texte)
+  ) {
+    const debut = mot.index;
+    const finDuMot = debut + mot[0].length;
+    if (debut < debutDeLaSuite || debut >= finDeLaSuite) {
+      SUITE_D_UN_NOM.lastIndex = finDuMot;
+      SUITE_D_UN_NOM.test(texte);
+      debutDeLaSuite = debut;
+      finDeLaSuite = SUITE_D_UN_NOM.lastIndex;
+    }
+    const fin = finDeLaSuite;
+    const fins: number[] = [];
+    if (
+      texte.charAt(fin - 1) === "-" &&
+      texte.charAt(fin) === "=" &&
+      fin - 1 >= finDuMot &&
+      fin - 1 - finDuMot <= SUITE_D_UN_NOM_AU_PLUS
+    )
+      fins.push(fin - 1);
+    if (fin - finDuMot <= SUITE_D_UN_NOM_AU_PLUS) fins.push(fin);
+    let trouve: NomTrouve | undefined;
+    for (const finDuNom of fins) {
+      NOM_PUIS_SEPARATEUR.lastIndex = finDuNom;
+      const apres = NOM_PUIS_SEPARATEUR.exec(texte);
+      if (apres === null) continue;
+      trouve = Object.assign(
+        [
+          texte.slice(debut, finDuNom + apres[0].length),
+          texte.slice(debut, finDuNom),
+          apres[1] ?? "",
+          apres[2] ?? "",
+          apres[3] ?? "",
+        ] as [string, string, string, string, string],
+        { index: debut },
+      );
+      break;
+    }
+    if (trouve !== undefined) {
+      yield trouve;
+      motDeSecret.lastIndex = debut + trouve[0].length;
+    } else if (fin - finDuMot <= SUITE_D_UN_NOM_AU_PLUS)
+      // Chaque mot de secret de la suite échouerait de même : la lecture reprend après elle.
+      motDeSecret.lastIndex = fin;
+    // Trop loin de la fin de la suite : seul un mot de secret plus proche d'elle peut la prendre.
+    else
+      motDeSecret.lastIndex = Math.max(
+        debut + 1,
+        fin - 1 - SUITE_D_UN_NOM_AU_PLUS - LONGUEUR_D_UN_MOT_DE_SECRET,
+      );
+  }
+}
 /** Ce qui fait partie du nom entier devant le mot de secret : `X-Amz-Security-`, `$skip`, `page`. */
 const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
 /**
@@ -1106,7 +1201,7 @@ export function masquerApresUnNom(
   const ligneSuivante = lignesQuiSuivent(texte);
   const lignes = lignesDuTexte(texte);
   let debutDuMasque = -1;
-  for (const trouve of texte.matchAll(NOM_PUIS_SEPARATEUR)) {
+  for (const trouve of nomsPuisSeparateurs(texte)) {
     const debutDuMot = trouve.index;
     // Escouade (#844) : un nom que le masque a pris, sans sa valeur, qui suit le masque
     // (`token = a || password = "…"`, `--password :…`, `TOKEN=` puis `password: …` à la ligne). Le
@@ -1688,27 +1783,47 @@ function attenteDeLOptionCourte(
 /** Une substitution de commande du shell : `$(…)`, ou entre `` ` ``. */
 const SUBSTITUTION = /\$\(|`/;
 /**
- * Le mot qui commence à une position, jusqu'à la substitution `$(` qu'il porte (#869). Pas `` ` `` :
- * dans une substitution relue, il la ferme plus souvent qu'il n'en ouvre une autre.
- */
-const SUBSTITUTION_DANS_LE_MOT = /\S*?\$\(/y;
-/**
  * Escouade (#891, revue de la PR 896) : un `` ` `` en tête du mot, après un guillemet, ouvre une
  * substitution, même dans une substitution relue (`` -u `sshpass -p … ssh h cat u` ``) : un `` ` ``
  * qui la ferme finit un mot.
  */
 const ACCENT_GRAVE_EN_TETE = /["']?`/y;
+/** Une suite de signes qui ne sont pas des blancs : un mot, ou rien. */
+const SUITE_SANS_BLANC = /\S*/y;
 
 /**
- * Dans une substitution relue : la position qui suit la substitution que porte le mot à `debut`
- * (`$(` dans le mot, ou `` ` `` en tête), ou -1.
+ * Pour un texte : dans une substitution relue, la position qui suit la substitution que porte le
+ * mot à `debut`, ou -1. C'est le premier `$(` du mot depuis `debut` (#869 ; pas `` ` `` : dans une
+ * substitution relue, il la ferme plus souvent qu'il n'en ouvre une autre), ou un `` ` `` en tête.
+ *
+ * Escouade (#898) : la fin du mot et le premier `$(` qui suit une position se gardent d'un appel à
+ * l'autre. `\S*?\$\(` relisait le mot jusqu'à sa fin à chaque niveau d'un mot imbriqué sans `$(`
+ * (`` curl -u`-u`…`` ``) : suivi d'une ligne que le masque relit, il prenait 7 s sur 200 000
+ * caractères.
  */
-function substitutionImbriquee(texte: string, debut: number): number {
-  SUBSTITUTION_DANS_LE_MOT.lastIndex = debut;
-  if (SUBSTITUTION_DANS_LE_MOT.test(texte))
-    return SUBSTITUTION_DANS_LE_MOT.lastIndex;
-  ACCENT_GRAVE_EN_TETE.lastIndex = debut;
-  return ACCENT_GRAVE_EN_TETE.test(texte) ? ACCENT_GRAVE_EN_TETE.lastIndex : -1;
+function substitutionsImbriquees(texte: string): (debut: number) => number {
+  let debutDuMot = 0;
+  let finDuMot = 0;
+  // Le premier `$(` du texte depuis `depuis`, ou -1.
+  let depuis = -1;
+  let dollar = -1;
+  return (debut) => {
+    if (debut < debutDuMot || debut >= finDuMot) {
+      SUITE_SANS_BLANC.lastIndex = debut;
+      SUITE_SANS_BLANC.test(texte);
+      debutDuMot = debut;
+      finDuMot = SUITE_SANS_BLANC.lastIndex;
+    }
+    if (depuis === -1 || debut < depuis || (dollar !== -1 && debut > dollar)) {
+      depuis = debut;
+      dollar = texte.indexOf("$(", debut);
+    }
+    if (dollar !== -1 && dollar < finDuMot) return dollar + 2;
+    ACCENT_GRAVE_EN_TETE.lastIndex = debut;
+    return ACCENT_GRAVE_EN_TETE.test(texte)
+      ? ACCENT_GRAVE_EN_TETE.lastIndex
+      : -1;
+  };
 }
 
 /**
@@ -1797,6 +1912,7 @@ export function masquerLesOptions(
   let copie = 0;
   const permise = valeursPermises(texte, formesPermises);
   let commandes = new Set<string>();
+  const substitutionImbriquee = substitutionsImbriquees(texte);
   let login = false;
   let attente: Attente | undefined;
   let nomDeLOption = "";
@@ -1868,7 +1984,7 @@ export function masquerLesOptions(
     // Escouade (#869) : dans une substitution que le masque relit, une valeur qui en porte une
     // autre se relit depuis elle : ses mots se lisent à leur tour.
     if (debutDuMot < relecture) {
-      const substitution = substitutionImbriquee(texte, debutDuMot);
+      const substitution = substitutionImbriquee(debutDuMot);
       if (substitution !== -1) {
         // Escouade (#891) : elle est d'abord jugée en entier, comme hors d'une substitution. Un
         // secret collé à la substitution qu'elle porte (`sshpass -p "$(cat pfx)…"`,
@@ -2603,15 +2719,36 @@ function stable(
  * port près, avec ceux de #844, qui se stabilise dès le passage d'après. S'il change encore, ce que seul un défaut du
  * repérage peut faire, le texte entier est remplacé par `[private value]`, qui se relit tel quel.
  * Le masque s'arrête donc toujours, reste linéaire, et masque plus, jamais moins.
+ *
+ * Escouade (#898) : un long texte a moins de passages ({@link LECTURE_DU_MASQUE}). Un texte qui ne
+ * se stabilise pas (`` -u`") `` répété, dont chaque passage ne referme qu'une valeur) faisait huit
+ * passages entiers : vingt de ces valeurs derrière 200 000 caractères multipliaient par huit le coût
+ * du reste.
  */
 export function masquerLesSecrets(
   texte: string,
   passages = PASSAGES,
   passagesDuRepli = PASSAGES,
 ): string {
+  const permis = passagesPermis(texte.length);
+  const premiers = Math.min(passages, permis);
   return (
-    stable(texte, true, passages) ??
-    stable(texte, false, passagesDuRepli) ??
+    stable(texte, true, premiers) ??
+    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??
     MASQUE
   );
+}
+
+/**
+ * Escouade (#898) : ce que le masque lit en tout, passages et repli compris, en caractères. Jusqu'à
+ * 50 000 caractères, il a ses quatre passages et ses quatre de repli ; au-delà, ses passages se
+ * partagent cette lecture, deux au moins (un qui masque, un qui le confirme) et le repli d'abord
+ * retiré : à 200 000 caractères, deux passages sans repli. Un texte qui ne s'y stabilise pas est
+ * masqué en entier, comme un texte qui ne se stabilise jamais : dans le doute, on masque.
+ */
+const LECTURE_DU_MASQUE = 400_000;
+
+/** Le nombre de passages, repli compris, qu'un texte de cette longueur peut avoir. */
+function passagesPermis(longueur: number): number {
+  return Math.max(2, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));
 }

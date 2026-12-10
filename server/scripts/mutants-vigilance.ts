@@ -116,7 +116,10 @@
  * plus sauter les lignes suivantes (mutants 667 et suivants) ; enfin, un masque qui reste linéaire
  * sur les textes qui le rendaient quadratique : les espaces entre un nom et son séparateur, une
  * valeur d'option imbriquée dans un seul mot, un JWT, un bloc YAML et la ponctuation de fin d'une
- * phrase, chacun lu une fois (#898, mutants 680 et suivants).
+ * phrase, chacun lu une fois (#898, mutants 680 et suivants), puis, après la revue de la PR 910,
+ * les noms lus sans essayer cent fins à chaque mot de secret, un long texte qui n'a plus huit
+ * passages, et les lignes d'un bloc YAML lues depuis leur début, une ligne vide en `\r\n` comprise
+ * (mutants 689 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -4674,7 +4677,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le masque n'a plus de repli après son dernier passage : le texte entier est remplacé sans essayer le masque sans forme permise",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, passagesDuRepli) ??\n",
+    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
     to: "",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4730,7 +4733,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le repli ne se borne plus : un défaut du repérage qui empêche le texte de se stabiliser ferait tourner le masque sans fin",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, passagesDuRepli) ??\n",
+    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
     to: "    stable(texte, false, Number.POSITIVE_INFINITY) ??\n",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4820,16 +4823,16 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "pw, mdp et jeton ne commencent plus un nom de secret : pwd=… et mdp=… passent en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "(?:pass|pw|token|secret|key|mdp|jeton)[\\w-]{0,100}?)",
-    to: "(?:pass|token|secret|key)[\\w-]{0,100}?)",
+    from: "const DEBUT_D_UN_NOM = /pass|pw|token|secret|key|mdp|jeton/gi;",
+    to: "const DEBUT_D_UN_NOM = /pass|token|secret|key/gi;",
     suites: [SECRETS_844_SUITE],
   },
   {
     name: 'un nom fermé par un guillemet ne se lit plus : {"password": "…"} passe en clair',
     group: "refus",
     file: REPERE_SECRET,
-    from: "([\"'\\]]{0,2})(?=(\\s*))\\3((?::=",
-    to: "()(?=(\\s*))\\3((?::=",
+    from: "/([\"'\\]]{0,2})(?=(\\s*))\\2((?::=",
+    to: "/()(?=(\\s*))\\2((?::=",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -5607,8 +5610,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un accent grave en tête d'une valeur imbriquée ne se relit plus : curl -u `sshpass -p … ssh h` passe en clair dans une substitution relue (revue de la PR 896)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return ACCENT_GRAVE_EN_TETE.test(texte) ? ACCENT_GRAVE_EN_TETE.lastIndex : -1;\n",
-    to: "  return -1;\n",
+    from: "    return ACCENT_GRAVE_EN_TETE.test(texte)\n      ? ACCENT_GRAVE_EN_TETE.lastIndex\n      : -1;\n",
+    to: "    return -1;\n",
     suites: [SECRETS_891_SUITE],
   },
   {
@@ -5815,7 +5818,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'les espaces entre un nom et son séparateur se relisent à chaque essai du type d\'une déclaration en Go : "password" suivi de 200 000 espaces prend 45 s (#898)',
     group: "refus",
     file: REPERE_SECRET,
-    from: "(?=(\\s*))\\3((?::=|=>|===?)(?=\\s*[^\\s;])|,|(?<=[ \\t])",
+    from: "(?=(\\s*))\\2((?::=|=>|===?)(?=\\s*[^\\s;])|,|(?<=[ \\t])",
     to: "(\\s*)((?::=|=>|===?)(?=\\s*[^\\s;])|,|[ \\t]+",
     suites: [SECRETS_898_SUITE],
   },
@@ -5881,6 +5884,54 @@ const MUTANTS: MutantDeVigilance[] = [
     file: REPERE_SECRET,
     from: "    const mot = texte.slice(debut, finDuMot).toLowerCase();",
     to: '    const mot = texte\n      .slice(debut, fin)\n      .toLowerCase()\n      .replace(/[.,;:!?»”’"\')\\]]+$/u, "");',
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "les noms se cherchent de nouveau par une expression qui essaie cent fins de nom à chaque mot de secret : pw répété, suivi d'un secret ou d'une queue instable, dépasse 150 ms (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  for (const trouve of nomsPuisSeparateurs(texte)) {",
+    to: '  for (const trouve of texte.matchAll(new RegExp("((?:pass|pw|token|secret|key|mdp|jeton)[\\\\w-]{0,100}?)" + NOM_PUIS_SEPARATEUR.source.replace("\\\\2", "\\\\3"), "gi"))) {',
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "un long texte a de nouveau ses huit passages : vingt valeurs -u`\") qui ne se referment qu'une par passage font dépasser 150 ms à 200 000 caractères (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  const permis = passagesPermis(texte.length);",
+    to: "  const permis = 2 * PASSAGES;",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "la ligne qui porte une position commence sur son \\n : un bloc YAML dont le nom n'est pas en première ligne laisse son secret lisible (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '          texte.lastIndexOf("\\n", position - 1) + 1,\n        );\n      return ligne;',
+    to: '          texte.lastIndexOf("\\n", position - 1),\n        );\n      return ligne;',
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "une ligne qui n'a qu'un retour chariot n'est plus vide : un bloc YAML coupé d'une ligne vide en \\r\\n laisse lisible sa fin (revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '            lue.debut + lue.retrait < lue.fin &&\n            texte.charAt(lue.debut + lue.retrait) !== "\\r"\n',
+    to: "            lue.debut + lue.retrait < lue.fin\n",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "dans une substitution relue, le mot se relit jusqu'à sa fin à chaque niveau : curl -u`-u`…`` suivi d'une ligne relue dépasse 150 ms (#898, revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (debut < debutDuMot || debut >= finDuMot) {\n      SUITE_SANS_BLANC.lastIndex = debut;",
+    to: "    if (true) {\n      SUITE_SANS_BLANC.lastIndex = debut;",
+    suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: "dans une substitution relue, le premier $( qui suit se cherche jusqu'à la fin du texte à chaque niveau : curl -u`-u`…`` suivi d'une ligne relue dépasse 150 ms (#898, revue de la PR 910)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (depuis === -1 || debut < depuis || (dollar !== -1 && debut > dollar)) {",
+    to: "    if (true) {",
     suites: [SECRETS_898_SUITE],
   },
 ];
