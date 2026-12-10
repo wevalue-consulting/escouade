@@ -241,6 +241,44 @@ test("the company-account form gets the resume URL as its callbackURL", async ()
 });
 
 /*
+ * Escouade (#720) : le champ d'adresse du compte professionnel a un nom accessible, et ce nom vient
+ * d'une étiquette visible. Le texte d'exemple seul ne nomme pas le champ pour tous les lecteurs
+ * d'écran, et il s'efface à la première lettre tapée.
+ */
+test("le champ d'adresse du compte professionnel est nommé par son étiquette, pas par son exemple", async () => {
+  const { view, user } = renderSignScreen({
+    providers: [],
+    sso: true,
+    ssoRequired: false,
+  });
+  const field = (await view.findByRole("textbox", {
+    name: "Work email",
+  })) as HTMLInputElement;
+  expect(view.getByLabelText("Work email")).toBe(field);
+
+  // Le nom vient d'un <label> lié au champ, ni d'un aria-label ni du texte d'exemple.
+  expect(field.getAttribute("aria-label")).toBeNull();
+  expect(field.getAttribute("aria-labelledby")).toBeNull();
+  const labels = Array.from(field.labels ?? []);
+  expect(labels.map((label) => label.textContent)).toEqual(["Work email"]);
+  const [label] = labels;
+  expect(label?.htmlFor).toBe(field.id);
+  expect(field.placeholder).toBe("you@company.com");
+  expect(field.placeholder).not.toBe(label?.textContent);
+
+  // Visible, et au-dessus du champ : pas une étiquette cachée aux yeux.
+  expect(label?.className).not.toMatch(/\bsr-only\b/);
+  expect(label?.hidden).toBe(false);
+  expect(
+    label!.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  // Le nom tient une fois le champ rempli, quand le texte d'exemple n'est plus affiché.
+  await user.type(field, "someone@company.com");
+  expect(view.getByRole("textbox", { name: "Work email" })).toBe(field);
+});
+
+/*
  * THE RETURN LEG HAS TO ACTUALLY ARRIVE.
  *
  * The verifier is an API path, not a route in this app's tree. A redirect the router is left to

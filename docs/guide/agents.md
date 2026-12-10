@@ -12,6 +12,11 @@ vous connectez avec votre identité professionnelle habituelle, sans nouveau com
 passe. La page de connexion porte le logo d'Escouade au-dessus de **Se connecter à** et du nom du
 produit.
 
+Si votre administration a enregistré son propre fournisseur d'identité, la page porte aussi le champ
+**Adresse de courriel professionnelle**. Saisissez votre adresse, puis cliquez sur **Continuer avec
+votre compte professionnel** : Escouade vous envoie vers le fournisseur qui couvre cette adresse. Le
+nom du champ reste affiché au-dessus pendant la saisie, et un lecteur d'écran l'annonce (#720).
+
 Se déconnecter d'Escouade vous déconnecte aussi de ProConnect : le navigateur passe par ProConnect,
 qui vous ramène sur la page de connexion d'Escouade. Sur un poste partagé, la personne suivante ne
 reprend donc pas votre session ProConnect. Le navigateur oublie aussi ce qu'Escouade y gardait, par
