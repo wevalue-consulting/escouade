@@ -802,7 +802,13 @@ outils. Ce poste n'est pas à lui seul :
   son propriétaire. L'exploitant peut également choisir un seul ordinateur pour toute l'instance
   (`OPENBOT_SHARED_COMPUTER=true`).
 
-Le guide du RSSI en donne le détail (« Isolation »). À côté de la conversation :
+Le guide du RSSI en donne le détail (« Isolation »).
+
+Si la case « Isolé » n'a pas pu être enregistrée, l'erreur s'affiche sous son explication et un
+lecteur d'écran l'annonce. Quand vous revenez sur la case au clavier, il lit l'explication, puis
+l'erreur. L'erreur disparaît quand vous réessayez.
+
+À côté de la conversation :
 
 - l'**écran** montre ce qu'il regarde ;
 - la liste **Activité** montre ce qu'il a lancé, lu et enregistré dans cette conversation.
