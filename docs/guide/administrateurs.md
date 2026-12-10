@@ -4189,11 +4189,18 @@ puis configurez le superviseur si les collègues IA doivent disposer d'un ordina
 `COMPUTER_SANDBOX=on`, le bac à sable de Chromium, n'est pas concernée.
 
 **Image tout-en-un en mode historique.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
-fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son
-propre dossier (`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit
-les fichiers d'un autre avec ses outils de fichiers. Seule une personne seule sur son poste
-(`OPENBOT_SINGLE_USER=true` sans fournisseur) garde un dossier unique. `COMPUTER_SEPARATE_WORKSPACES`
+fournisseur d'identité ou une autorité d'organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) est configuré,
+chaque collègue IA d'une personne range ses fichiers dans son propre dossier
+(`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit les fichiers d'un
+autre avec ses outils de fichiers. Seule une personne seule sur son poste (`OPENBOT_SINGLE_USER=true`,
+sans fournisseur ni autorité d'organisation) garde un dossier unique. `COMPUTER_SEPARATE_WORKSPACES`
 posé à `on` ou `off` l'emporte.
+
+L'image ne décide pas seule : avant de démarrer l'ordinateur, elle demande au serveur s'il se
+considère à une personne ou à plusieurs, par la règle qu'il suit lui-même au démarrage
+([#496](https://github.com/wevalue-consulting/escouade/issues/496)). Si la réponse ne se lit pas, par
+exemple parce que le serveur refuserait de démarrer avec cette configuration, les dossiers sont
+séparés, et le journal de l'ordinateur le dit.
 
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).

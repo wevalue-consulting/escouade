@@ -397,6 +397,22 @@ jobs:
             docker logs openbot-ci
             exit 1
           }
+      # Escouade (#496) : avant de démarrer l'ordinateur, separate-workspaces.sh demande au serveur
+      # s'il est à une personne ou à plusieurs (server/scripts/mode-une-personne.ts, sous apiuser). Les
+      # tests le lancent hors de l'image, chemins remplacés ; ici, les vrais. Une personne seule : la
+      # réponse se lit, et l'ordinateur reçoit COMPUTER_SEPARATE_WORKSPACES=off. Illisible, il
+      # recevrait `on`, et le journal le dirait.
+      - name: The computer reads the server's one-person decision
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016 # `$e` is the container's shell's to expand, not this one's.
+          # Un processus qui sort pendant la lecture ne compte pas : `exit 0`.
+          environ=$(docker exec openbot-ci sh -c 'for e in /proc/[0-9]*/environ; do tr "\0" "\n" 2>/dev/null < "$e"; done; exit 0')
+          if ! grep -qx 'COMPUTER_SEPARATE_WORKSPACES=off' <<<"$environ"; then
+            echo "::error::The computer did not receive COMPUTER_SEPARATE_WORKSPACES=off for a one-person deployment."
+            docker logs openbot-ci 2>&1 | tail -50
+            exit 1
+          fi
       # Reading a secret is one way to reach it, and the checks below the first two are the others.
       # Root reads /run/s6/container_environment, so anything that runs a command as root through
       # sudo is a read of every secret in it; and owning /app is rewriting the code the API runs and
