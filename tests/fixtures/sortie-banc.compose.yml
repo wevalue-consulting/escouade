@@ -9,6 +9,8 @@
 # Bun dont l'image de l'ordinateur prend la sienne : construire Chromium n'apprendrait rien de plus
 # sur le réseau. « dehors » et « ailleurs » tiennent lieu d'Internet, sur un réseau qui sort : le banc
 # ne dépend pas de l'Internet du poste de CI, et un témoin montre qu'ils répondent hors de la fermeture.
+# Seule exception, le DNS de `sortie` (#982) : un faux DNS tient lieu des résolveurs de l'hôte, pour
+# compter les noms qui partent au-delà de la composition.
 services:
   sortie:
     image: oven/bun:1.4.3-slim
@@ -16,6 +18,32 @@ services:
     working_dir: /depot/agent-computer
     volumes:
       - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+    # Le DNS de Docker répond lui-même pour les services de la composition, et passe tout autre nom à
+    # ce serveur, comme il le passerait aux résolveurs de l'hôte, puis au domaine que le nom désigne.
+    dns:
+      - ${BANC_FAUX_DNS_IP:?BANC_FAUX_DNS_IP}
+
+  # Escouade (#982) : il écrit chaque question reçue et répond NXDOMAIN
+  # (`tests/fixtures/sortie-banc-faux-dns.ts`). Adresse fixe : `dns:` ne prend pas de nom.
+  faux-dns:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot
+    command: ["bun", "tests/fixtures/sortie-banc-faux-dns.ts"]
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+    networks:
+      default:
+        ipv4_address: ${BANC_FAUX_DNS_IP:?BANC_FAUX_DNS_IP}
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "process.exit(require('node:fs').existsSync('/tmp/faux-dns-pret') ? 0 : 1)"
+      interval: 1s
+      timeout: 3s
+      retries: 20
 
   agent-computer:
     image: oven/bun:1.4.3-slim
