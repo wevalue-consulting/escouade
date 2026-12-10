@@ -62,10 +62,14 @@ const ICONS: Record<ActivityKind, typeof IconBell> = {
   follow_up: IconClockPlay,
 };
 
+/*
+ * Escouade (#740) : `handoff` est un passage de relais entre collègues IA. « Tâche confiée » est la
+ * tâche démarrée depuis un point de suivi (`server/src/tasks/`), que **Sujets** marque ainsi.
+ */
 const KIND_LABEL: Record<ActivityKind, string> = {
   routine: t("Tâche programmée", "Routine"),
   responsibility: t("Objectif", "Goal"),
-  handoff: t("Tâche confiée", "Delegated task"),
+  handoff: t("Passage de relais", "Delegated task"),
   approval: t("Validation", "Approval"),
   question: t("Question", "Question"),
   follow_up: t("Relance", "Follow-up"),

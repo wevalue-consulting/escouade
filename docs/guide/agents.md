@@ -837,6 +837,11 @@ rien ne bouge sous vos yeux ; l'écran **Collègues IA** de même, avec **Vous a
 qu'il n'a rien fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton
 pour lui écrire et lui confier une première tâche (#530).
 
+Dans cette liste, un relais entre collègues IA porte « Passage de relais », puis « Confié à » suivi
+du collègue IA à qui il l'a passé, ou « Demandé par » suivi de celui qui le lui a passé. **Arrêter**
+l'interrompt tant qu'il est en attente ou en cours. « Tâche confiée » désigne autre chose : la tâche
+que vous démarrez depuis un point de suivi (#740, voir [Notifications](#notifications)).
+
 ## Valider ou refuser une action
 
 **Disponible.** Avant une action sensible, le collègue IA s'arrête et vous montre une carte. Sont
@@ -1413,8 +1418,8 @@ conversation à son premier message (#540).
 - **Sujets** ouvre la liste de vos sujets avec ce collègue IA, du plus récent au plus ancien, les
   épinglés à leur place : titre, date et point des non-lus. Un sujet qui n'a encore aucun message
   s'appelle « Sujet sans message ». Le sujet en cours porte « Sujet en cours », la conversation
-  d'une tâche confiée « Tâche confiée ». Un clic ouvre un sujet ; le menu **…** de sa ligne le
-  renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
+  d'une tâche confiée, démarrée depuis un point de suivi, « Tâche confiée ». Un clic ouvre un
+  sujet ; le menu **…** de sa ligne le renomme ou le supprime. Le bouton porte un point quand un autre sujet que celui à l'écran a un
   message non lu, parmi ceux que la liste a déjà chargés : les 50 plus récents, et ceux
   qu'**Afficher plus** a ajoutés. Un sujet que vous ouvrez est lu, que vous l'ayez ouvert
   depuis **Sujets** ou depuis la barre de gauche, et une réponse que vous lisez à l'écran aussi :
@@ -2070,6 +2075,11 @@ s'affiche sur l'écran **Collègues IA**, dans **Vous attendent**, sous « Issus
 L'interrupteur **Tous vos collègues IA** les active ou les coupe pour tous ; la fréquence de chacun
 se règle sur sa page, ligne **Mémoire**. Si votre administrateur les a coupés, la ligne dit
 « Désactivés par l'administrateur. »
+
+**S'en occuper**, sur ce qu'un point de suivi a signalé, en fait une **tâche confiée** : le
+collègue IA la fait dans une conversation à part, que **Sujets** marque « Tâche confiée ». Un relais
+entre collègues IA n'en est pas une : il porte « Passage de relais » dans l'activité du collègue IA
+(#740).
 
 Escouade ne vous écrit nulle part ailleurs tant que votre administration n'a configuré aucun canal
 (Slack, Teams, SMS, téléphone) : la section **Où vont les nouvelles** n'apparaît qu'avec un canal.
