@@ -8,6 +8,11 @@
  * écrites, même marquées `ownerOnly`, pour l'API, l'export CSV et l'écran, qui la lit ; les outils de
  * coordination tiennent l'instance à services de la configuration. Sans services, rien ne change.
  *
+ * Et une écriture Grist reprise par la personne (#696, suite de la revue croisée de #693) : au premier
+ * retour comme à la relecture de sa carte, elle est dite faite par la personne, à la conversation
+ * comme au registre, sans refus de service ni écriture rejouée ; une écriture validée part une fois,
+ * et son résultat n'est rendu que si ses organisations restent ouvertes à la personne.
+ *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-registre-services.ts 1 3   # seulement ces numéros
  *
@@ -37,11 +42,25 @@ const REGLE = "server/src/agents/meme-personne.ts";
 const LECTEUR = "server/src/audit-partage-prive.ts";
 const COORDINATION = "server/src/agents/handoff-tool.ts";
 const BRANCHEMENT = "server/src/agents/coordination-wiring.ts";
+/** #696 : le magasin des connecteurs, la réponse du collègue IA, et la porte des validations. */
+const MAGASIN = "server/src/plugins/plugin-store/calls.ts";
+const REPONSE = "server/src/plugins/tools.ts";
+const PORTE = "server/src/approvals/service.ts";
+/** #696 : la ligne d'une étape dans la conversation, et l'étape dans une suite repliée. */
+const LIGNE = "app/src/components/channels/chat-transcript.tsx";
+const ETAPES = "app/src/components/channels/tool-activity.tsx";
+const FRANCAIS = "app/tests/interface-en-francais.test.tsx";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
   name: string;
-  group: "écriture" | "lecture" | "règle" | "branchement";
+  group:
+    | "écriture"
+    | "lecture"
+    | "règle"
+    | "branchement"
+    | "reprise"
+    | "restitution";
   file: string;
   from: string;
   to: string;
@@ -108,6 +127,63 @@ const MUTANTS: Mutant[] = [
     file: BRANCHEMENT,
     from: "    servicesEnabled: Boolean(config.services?.length),\n",
     to: "",
+    suites: [ESSAI],
+  },
+  // #696 : une écriture Grist reprise par la personne.
+  {
+    name: "une reprise par la personne est lue comme un résultat de Grist, et refusée pour son organisation",
+    group: "reprise",
+    file: MAGASIN,
+    from: '        typeof approval.replay === "string" &&\n        doneByPerson(approval.replay)\n',
+    to: "        false\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "le magasin ne marque pas la reprise par la personne",
+    group: "reprise",
+    file: MAGASIN,
+    from: "          isError: false,\n          handledByPerson: true,\n",
+    to: "          isError: false,\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "la phrase de la reprise arrive au collègue IA dans l'enveloppe du contenu tiers",
+    group: "reprise",
+    file: REPONSE,
+    from: "  if (result.handledByPerson) return HANDLED_BY_PERSON;\n",
+    to: "",
+    suites: [ESSAI],
+  },
+  {
+    name: "la conversation montre la phrase de la reprise écrite pour le collègue IA",
+    group: "reprise",
+    file: LIGNE,
+    from: "              doneByYou(answer)\n",
+    to: "              false\n",
+    suites: [FRANCAIS],
+  },
+  {
+    name: "une suite d'étapes repliée montre la phrase de la reprise écrite pour le collègue IA",
+    group: "reprise",
+    file: ETAPES,
+    from: "          doneByYou(answer)\n",
+    to: "          false\n",
+    suites: [FRANCAIS],
+  },
+  {
+    name: "la porte laisse partir une écriture que la personne a reprise",
+    group: "reprise",
+    file: PORTE,
+    from: "        return { replay: HANDLED_BY_PERSON, complete: async () => undefined };",
+    to: "        return { complete: async () => undefined };",
+    suites: [ESSAI],
+  },
+  {
+    name: "un résultat d'écriture Grist est rendu sans relire les organisations de la personne",
+    group: "restitution",
+    file: MAGASIN,
+    from: "        if (gristByService) {\n          const current = await gristOrganizationsOf(",
+    to: "        if (false) {\n          const current = await gristOrganizationsOf(",
     suites: [ESSAI],
   },
 ];

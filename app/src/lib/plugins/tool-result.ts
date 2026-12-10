@@ -1,5 +1,6 @@
 import {
   declinedByPerson,
+  doneByPerson,
   isMaybeRun,
   notSentAgain,
 } from "@openbot/shared/approval-outcomes";
@@ -255,4 +256,14 @@ export function unfinishedOf(
    */
   if (notSentAgain(answer)) return "not-run";
   return answer.trimStart().startsWith("Not run:") ? "not-run" : undefined;
+}
+
+/**
+ * Escouade (#696) : une étape que la personne a faite elle-même, après l'avoir reprise sur sa carte.
+ * Sa réponse est la phrase de la reprise, écrite pour le collègue IA, en anglais, et rendue hors de
+ * l'enveloppe du contenu tiers (`vendorAnswer`, `server/src/plugins/tools.ts`) : l'étape la dit à
+ * la personne dans sa langue (`outcomeForPerson`) au lieu de la montrer telle quelle.
+ */
+export function doneByYou(answer: string | undefined): answer is string {
+  return answer !== undefined && doneByPerson(answer);
 }

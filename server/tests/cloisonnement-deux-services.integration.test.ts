@@ -25,7 +25,10 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
+import {
+  HANDLED_BY_PERSON,
+  OUTCOME_UNKNOWN,
+} from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
@@ -2546,13 +2549,20 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
   });
   const outils = ["list_documents", "read_records"];
+  /**
+   * #696 : les écritures arrivées au faux Grist, avec le compte qui les a faites. Un appel ne les
+   * remet pas à zéro, contrairement à `requetes` : un essai les compte sur toute une carte.
+   */
+  const ecritures: { compte: string; chemin: string }[] = [];
   // Le transport de production appelle cette fonction en mémoire. Un mauvais compte obtient un
   // refus du faux et sa requête reste comptée. La trace désigne le compte sans garder de clé.
   const gristFictif: typeof fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const requete = new Request(input, init);
       const url = new URL(requete.url);
-      if (url.origin !== origine || requete.method !== "GET")
+      // #696 : une écriture d'enregistrements est la seule autre requête admise.
+      const ecriture = requete.method === "POST";
+      if (url.origin !== origine || (requete.method !== "GET" && !ecriture))
         throw new Error("Requête inattendue du faux Grist.");
       const compte = espaces.find(
         (espace) =>
@@ -2562,6 +2572,17 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       requetes.push({ compte: compte?.org ?? "inconnu", chemin: url.pathname });
       if (!compte) return new Response(null, { status: 403 });
       const { org, numero, document, titre, ligne } = compte;
+      if (ecriture) {
+        if (url.pathname !== `/api/docs/${document}/tables/Tableau/records`)
+          throw new Error("Écriture inattendue du faux Grist.");
+        const { records = [] } = (await requete.json()) as {
+          records?: unknown[];
+        };
+        ecritures.push({ compte: org, chemin: url.pathname });
+        return Response.json({
+          records: records.map((_, rang) => ({ id: 2 + rang })),
+        });
+      }
       if (url.pathname === `/api/orgs/${org}/workspaces`)
         return Response.json([
           {
@@ -3070,6 +3091,207 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         );
       }
     } finally {
+      await affecter(financesA, [finances.service]);
+    }
+  });
+  /*
+   * #696 (suite de la revue croisée de #693) : la vraie porte des validations, le vrai magasin et
+   * les vrais outils du tour (`grantedTools`), sur le faux Grist, qui compte les écritures. La porte
+   * est enveloppée pour que A puisse quitter les finances après le précontrôle, juste avant la
+   * reprise, comme dans l'essai précédent.
+   */
+  test("#696 : une écriture que A reprend est dite faite par elle, jamais refusée ni rejouée ; une écriture validée part une fois et n'est rendue qu'à ses organisations", async () => {
+    const outil = "add_records";
+    const ref = `grist/${outil}`;
+    await database
+      .insert(mcpTools)
+      .values({
+        serverId: "grist",
+        name: outil,
+        vendorName: outil,
+        inputSchema: {},
+        effect: "write",
+      })
+      .onConflictDoNothing();
+    await magasin.grant("mcp", ref, collegue, financesA);
+    const args = {
+      docId: finances.document,
+      tableId: "Tableau",
+      columns: ["Libelle"],
+      rows: [["Essai"]],
+    };
+    const chemin = `/api/docs/${finances.document}/tables/Tableau/records`;
+    /** Entre la porte et la reprise : le changement de service que la carte a pu voir passer. */
+    let apresLaPorte: (() => Promise<unknown>) | undefined;
+    const avecCartes = createPluginStore({
+      ...optionsGrist,
+      approvalGate: async (candidat) => {
+        const permis = await approvalService.gate(candidat);
+        await apresLaPorte?.();
+        return permis;
+      },
+    });
+    /** Un tour de la conversation : l'outil tel que le collègue IA l'appelle, et ce qu'il en lit. */
+    async function tour(
+      continuation: ApprovalContinuation,
+      quitteLesFinances = false,
+    ) {
+      const ajout = (
+        await grantedTools({
+          store: avecCartes,
+          botId: collegue,
+          actorId: financesA,
+        })
+      ).find((candidat) => candidat.ref === ref);
+      if (!ajout) throw new Error(`${ref} n'est pas dans les outils du tour`);
+      if (quitteLesFinances)
+        apresLaPorte = () => affecter(financesA, [rh.service]);
+      try {
+        return await avecGristFictif(() =>
+          withApprovalContext(continuation, () =>
+            ajout.execute(continuation.args),
+          ),
+        );
+      } finally {
+        apresLaPorte = undefined;
+        await affecter(financesA, [finances.service]);
+      }
+    }
+    const demandes: string[] = [];
+    /** La carte de l'écriture : le tour s'arrête sur elle, rien n'est écrit. */
+    async function carte(continuation: ApprovalContinuation) {
+      const arret = await tour(continuation).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      if (!(arret instanceof HeadlessToolSuspension))
+        throw new Error("l'écriture ne s'est pas arrêtée sur sa carte");
+      const [demande] = (await approvals.list(financesA)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      if (!demande) throw new Error("l'écriture n'a pas été soumise à A");
+      demandes.push(demande.id);
+      return { demande, attente: arret.waiting };
+    }
+    const lignesDeA = () =>
+      database
+        .select({
+          id: auditEvents.id,
+          eventType: auditEvents.eventType,
+          payload: auditEvents.payload,
+        })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.targetId, ref),
+            sql`${auditEvents.payload} ->> 'actor' = ${financesA}`,
+          ),
+        );
+    const avant = new Set((await lignesDeA()).map((row) => row.id));
+    /** Ce que le registre a écrit de ces appels depuis le début de l'essai. */
+    const registre = async () =>
+      (await lignesDeA())
+        .filter((row) => !avant.has(row.id))
+        .map((row) =>
+          `${row.eventType} ${(row.payload as { refusal?: string }).refusal ?? ""}`.trim(),
+        )
+        .sort();
+    ecritures.length = 0;
+    const regle = await approvalService.createRule(financesA, {
+      botId: collegue,
+      toolRef: ref,
+      effect: "write",
+      scope: "*",
+      behaviour: "hand_off",
+    });
+    let regleEnPlace = true;
+    try {
+      // 1. A reprend l'écriture et la fait elle-même : en restant aux finances, puis en les quittant.
+      for (const quitteLesFinances of [false, true]) {
+        const continuation = inConversation(`mcp__grist__${outil}`, args);
+        const { demande, attente } = await carte(continuation);
+        expect(attente.handoff).toBe(true);
+        expect(demande.action.policy?.behaviour).toBe("hand_off");
+        await approvalService.decide(financesA, demande.id, "handled");
+        // Au premier retour de la carte : la conversation lit la phrase de la reprise, sans enveloppe.
+        expect(await tour(continuation, quitteLesFinances)).toBe(
+          HANDLED_BY_PERSON,
+        );
+        // La reprise de la carte donne la même phrase à la conversation, sans rien exécuter.
+        const suites: unknown[] = [];
+        await approvalService.resume(financesA, demande.id, {
+          validate: async () => {
+            throw new Error("une reprise par la personne n'est pas revalidée");
+          },
+          execute: async () => {
+            throw new Error("une reprise par la personne n'est pas exécutée");
+          },
+          continue: async ({ result }) => {
+            suites.push(result);
+          },
+        });
+        expect(suites).toEqual([{ content: HANDLED_BY_PERSON }]);
+        // À la relecture de la carte, une fois sa reprise enregistrée.
+        expect(await tour(continuation, quitteLesFinances)).toBe(
+          HANDLED_BY_PERSON,
+        );
+        // Le registre garde la décision de A : « Fait par l'agent ».
+        const decisions = await database
+          .select({ payload: auditEvents.payload })
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.eventType, "approval.person_decided"),
+              eq(auditEvents.targetId, demande.id),
+            ),
+          );
+        expect(
+          decisions.map(
+            (row) => (row.payload as { decision?: string }).decision,
+          ),
+        ).toEqual(["handled"]);
+      }
+      // Rien n'est parti vers Grist, et le registre n'écrit ni refus de service ni écriture.
+      expect(ecritures).toEqual([]);
+      expect(await registre()).toEqual([]);
+
+      // 2. Une écriture validée : elle part une fois, et n'est rendue qu'aux organisations de A.
+      await approvalService.revoke(financesA, regle.id);
+      regleEnPlace = false;
+      const continuation = inConversation(`mcp__grist__${outil}`, args);
+      const { demande, attente } = await carte(continuation);
+      expect(attente.handoff).toBeUndefined();
+      expect(ecritures).toEqual([]);
+      await approvalService.decide(financesA, demande.id, "allow_once");
+      const resultat = await tour(continuation);
+      expect(resultat).toContain(
+        `Added 1 record to table Tableau of document ${finances.document}: id 2.`,
+      );
+      expect(ecritures).toEqual([{ compte: finances.org, chemin }]);
+      // Relue avec l'organisation toujours ouverte à A : rendue telle quelle, sans être refaite.
+      expect(await tour(continuation)).toBe(resultat);
+      // Relue après le départ de A des finances : refusée, toujours sans être refaite.
+      const refus = await tour(continuation, true);
+      expect(refus).toStartWith(REFUSAL_MARKER);
+      expect(refus).toContain(
+        "Les organisations Grist de ce résultat ne sont plus autorisées.",
+      );
+      expect(refus).not.toContain("Added 1 record");
+      expect(ecritures).toEqual([{ compte: finances.org, chemin }]);
+      expect(await registre()).toEqual([
+        "mcp.call_rejected other_service",
+        "mcp.call_succeeded",
+      ]);
+    } finally {
+      if (regleEnPlace) await approvalService.revoke(financesA, regle.id);
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            inArray(workItems.key, demandes.length ? demandes : [""]),
+          ),
+        );
       await affecter(financesA, [finances.service]);
     }
   });

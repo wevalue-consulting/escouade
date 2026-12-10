@@ -203,6 +203,34 @@ describe("ce que la conversation montre", () => {
     };
     expect(stepDetails(item).output).toBe("Vous l'avez refusé.");
   });
+
+  // Escouade (#696) : une écriture Grist que la personne a reprise et faite elle-même.
+  test("une étape que la personne a faite elle-même, seule ou dans une suite d'étapes repliée", () => {
+    const name = "mcp__grist__add_records";
+    const args = JSON.stringify({ docId: "BudgetFictif", tableId: "Tableau" });
+    const done = line(name, args, outcomes.HANDLED_BY_PERSON);
+    expect(done.container.textContent).toContain("Vous l'avez fait vous-même.");
+    expect(done.container.textContent).not.toContain(
+      outcomes.HANDLED_BY_PERSON,
+    );
+    expectFrench(done.container.textContent);
+    done.unmount();
+
+    const item: Extract<VisibleChatItem, { kind: "tool" }> = {
+      kind: "tool",
+      id: "g",
+      toolCall: {
+        id: "g",
+        type: "function",
+        function: { name, arguments: args },
+      },
+      result: outcomes.HANDLED_BY_PERSON,
+    };
+    const details = stepDetails(item);
+    expect(details.output).toBe("Vous l'avez fait vous-même.");
+    expect(details.refused).toBe(false);
+    expect(details.failed).toBe(false);
+  });
 });
 
 describe("la page Tâches programmées", () => {

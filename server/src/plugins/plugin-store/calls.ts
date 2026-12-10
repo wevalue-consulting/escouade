@@ -1,5 +1,9 @@
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  DECLINED_BY_PERSON,
+  doneByPerson,
+  HANDLED_BY_PERSON,
+} from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
@@ -248,6 +252,11 @@ export function callMethods(context: StoreContext) {
       note?: string;
       recheckSourceService?: true;
       gristOrganizations?: readonly string[];
+      /**
+       * Escouade (#696) : la personne a fait l'action elle-même. `text` est alors la phrase de la
+       * reprise (`HANDLED_BY_PERSON`), écrite par le produit et non par l'application.
+       */
+      handledByPerson?: true;
     }> {
       const [serverId, ...rest] = input.ref.split("/");
       const toolName = rest.join("/");
@@ -1229,6 +1238,27 @@ export function callMethods(context: StoreContext) {
             );
           throw error;
         });
+      /*
+       * Escouade (#696) : la personne a repris l'action et l'a faite elle-même (« Vous laisser la
+       * main »). La porte rend alors la phrase de la reprise, au premier retour comme à la relecture
+       * de la carte : une chaîne du produit, pas un résultat de l'application. Rien n'en vient, donc
+       * rien n'est à revérifier, ni le service de la source ni les organisations Grist, et rien ne
+       * part : l'action n'est pas rejouée. Lue comme un résultat, elle n'avait pas d'organisations,
+       * et le registre écrivait un refus de service (`other_service`) pour un geste de la personne.
+       * Le registre garde sa décision (`approval.person_decided`, `handled`), et la conversation
+       * reçoit la phrase telle quelle (`grantedTools`, `tools.ts`).
+       */
+      if (
+        approval &&
+        "replay" in approval &&
+        typeof approval.replay === "string" &&
+        doneByPerson(approval.replay)
+      )
+        return {
+          text: HANDLED_BY_PERSON,
+          isError: false,
+          handledByPerson: true,
+        };
       // La carte a pu rester ouverte pendant un changement de service. Un résultat
       // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
       if (approval && sourceService) await verifyService();
