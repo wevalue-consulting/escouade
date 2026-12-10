@@ -2,17 +2,27 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   rm,
   symlink,
   truncate,
   writeFile,
 } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
 import { DEFAULT_WORKSPACE_LIMITS } from "../src/workspace";
 
-const asked = process.env.OPENBOT_FILE_DOWNLOAD_HTTP === "1";
+/*
+ * Escouade (#682) : ces tests tournent à chaque passage de la CI, dans la suite principale. Depuis
+ * OpenBot, ils étaient sur demande (`OPENBOT_FILE_DOWNLOAD_HTTP=1`), comme ceux qui lancent
+ * l'ordinateur quand la suite principale n'installait pas ses dépendances (voir
+ * `control-http.test.ts`). Elle les installe depuis (`.github/workflows/ci.yml`, job `suite`), et
+ * l'ordinateur démarre ici sans navigateur. Aucun autre test ne passe par la route du dépôt binaire
+ * du poste (#652) : son type `application/octet-stream`, la taille qu'elle exige, et le refus d'un
+ * envoi incomplet.
+ */
 const TOKEN = "file-download-http-test-token";
 const BOT = "file-download-http";
 
@@ -32,7 +42,6 @@ function api(path: string, authenticated = true) {
 }
 
 beforeAll(async () => {
-  if (!asked) return;
   root = await mkdtemp(join(tmpdir(), "file-download-http-"));
   const workspace = join(root, "workspace");
   await mkdir(join(workspace, "folder"), { recursive: true });
@@ -52,7 +61,8 @@ beforeAll(async () => {
     stdout: "ignore",
     stderr: "inherit",
   });
-  const end = Date.now() + 10_000;
+  // Escouade (#682) : vingt secondes, pour un runner de CI chargé.
+  const end = Date.now() + 20_000;
   for (;;) {
     if (child.exitCode !== null)
       throw new Error(`Computer fixture exited with ${child.exitCode}.`);
@@ -63,16 +73,63 @@ beforeAll(async () => {
       throw new Error("Timed out waiting for the computer fixture.");
     await Bun.sleep(10);
   }
-});
+}, 30_000);
 
 afterAll(async () => {
-  if (!asked) return;
   child?.kill();
   if (child) await child.exited;
   await rm(root, { recursive: true, force: true });
 });
 
-describe.skipIf(!asked)("the computer file download endpoint", () => {
+/**
+ * Escouade (#682) : un dépôt binaire envoyé à la main, qui annonce `declared` octets et en envoie
+ * `sent`. `fetch` recalcule toujours `Content-Length` d'après le corps : seul un envoi à la main
+ * peut mentir sur la taille. Envoi incomplet (`sent < declared`) : l'envoyeur se tait et ferme sa
+ * moitié de la connexion, comme un transfert coupé ; la fonction rend ce que le poste a répondu
+ * avant la fermeture, peut-être rien. Envoi complet : elle rend la réponse entière.
+ */
+function depotALaMain(path: string, declared: number, sent: number) {
+  const port = new URL(base).port;
+  return new Promise<string>((resolve, reject) => {
+    let answer = "";
+    const done = () => {
+      clearTimeout(late);
+      socket.destroy();
+      resolve(answer);
+    };
+    const socket = connect(Number(port), "127.0.0.1", () => {
+      socket.write(
+        [
+          `POST /files/write?path=${path} HTTP/1.1`,
+          `Host: 127.0.0.1:${port}`,
+          `x-openbot-bot-id: ${BOT}`,
+          `x-openbot-computer-token: ${TOKEN}`,
+          "content-type: application/octet-stream",
+          `content-length: ${declared}`,
+          "",
+          "",
+        ].join("\r\n"),
+      );
+      socket.write(new Uint8Array(sent).fill(0x41), () => {
+        if (sent < declared) socket.end();
+      });
+    });
+    const late = setTimeout(() => {
+      socket.destroy();
+      reject(new Error("The computer kept the upload open."));
+    }, 10_000);
+    socket.on("data", (chunk) => {
+      answer += chunk.toString("latin1");
+      const [head, body] = answer.split("\r\n\r\n", 2);
+      const length = /\r\ncontent-length: (\d+)/i.exec(head ?? "")?.[1];
+      if (body !== undefined && length && body.length >= Number(length)) done();
+    });
+    socket.on("error", () => {});
+    socket.on("close", done);
+  });
+}
+
+describe("the computer file download endpoint", () => {
   test("le dépôt interne publie les octets que le téléchargement restitue", async () => {
     const path = `import-${crypto.randomUUID()}.csv`;
     const bytes = Uint8Array.of(0, 255, 13, 10, 128);
@@ -107,6 +164,47 @@ describe.skipIf(!asked)("the computer file download endpoint", () => {
       body: new Uint8Array(DEFAULT_WORKSPACE_LIMITS.writeBytes + 1),
     });
     expect(response.status).toBe(413);
+    expect((await api(`/files/download?path=${path}`)).status).toBe(404);
+  });
+
+  test("un envoi incomplet ne publie rien et ne laisse aucun fichier temporaire (#682)", async () => {
+    const workspace = join(root, "workspace");
+    const avant = (await readdir(workspace)).sort();
+    const path = `import-${crypto.randomUUID()}.csv`;
+    const answer = await depotALaMain(path, 10, 5);
+    expect(answer).not.toMatch(/^HTTP\/1\.1 2\d\d/);
+    // La route a pu finir après la fermeture : elle a le temps d'écrire, si elle le faisait.
+    await Bun.sleep(500);
+    expect((await api(`/files/download?path=${path}`)).status).toBe(404);
+    expect((await readdir(workspace)).sort()).toEqual(avant);
+
+    // Le même dépôt, envoyé en entier, passe : c'est bien la coupure qui l'arrêtait.
+    const complet = await depotALaMain(path, 5, 5);
+    expect(complet).toMatch(/^HTTP\/1\.1 200 /);
+    expect((await api(`/files/download?path=${path}`)).status).toBe(200);
+  });
+
+  test("un dépôt binaire sans taille annoncée est refusé en 411, sans fichier (#682)", async () => {
+    const path = `import-${crypto.randomUUID()}.csv`;
+    // Un corps en flux part par morceaux (`transfer-encoding: chunked`), sans `content-length`.
+    const response = await fetch(`${base}/files/write?path=${path}`, {
+      method: "POST",
+      headers: {
+        "x-openbot-bot-id": BOT,
+        "x-openbot-computer-token": TOKEN,
+        "content-type": "application/octet-stream",
+      },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(Uint8Array.of(1, 2, 3));
+          controller.close();
+        },
+      }),
+    });
+    expect(response.status).toBe(411);
+    expect(await response.json()).toEqual({
+      error: "La taille du fichier est requise.",
+    });
     expect((await api(`/files/download?path=${path}`)).status).toBe(404);
   });
 
