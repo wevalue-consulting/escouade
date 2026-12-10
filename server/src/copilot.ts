@@ -102,6 +102,7 @@ import type { AuditInitiator } from "./audit";
 import { consignesAjoutees } from "./catalogue/consignes";
 import {
   attachmentIdsIn,
+  aucunTelechargement,
   newInlineBudget,
   resolveAttachmentParts,
   type StoredAttachment,
@@ -981,6 +982,12 @@ export function builtInAgentConfiguration(
       ...promptSection("picked_skill", pickedSkill),
     ].join("\n\n"),
     ...(planModel ? {} : { apiKey: apiKey ?? undefined }),
+    /*
+     * Escouade (#1008) : aucun fichier désigné par une adresse n'est téléchargé, ni confié au
+     * fournisseur. Le téléchargeur par défaut du runtime téléchargeait toute adresse publique. Le
+     * deuxième verrou, derrière `resolveAttachmentParts` : voir `aucunTelechargement`.
+     */
+    urlDownload: aucunTelechargement,
     // The run's thinking effort, when the person picked one the model takes. A plan's harness is
     // told through its own run instead (`planChoice`).
     ...(!planModel && effortProviderOptions(model)

@@ -549,19 +549,35 @@ function GroupSpeaker({
     select: (agents) =>
       agents.find((agent) => agent.id === agentId)?.avatarSeed,
   });
-  // Lue dans le cache, que le groupe relit lui-même.
+  /*
+   * Quand sa ligne est passée à `waiting` sous les yeux de la personne, tant que la boîte n'a pas été
+   * relue depuis ; null sinon.
+   */
+  const [statusSeen, setStatusSeen] = useState(status);
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  /*
+   * Lue dans le cache, que le groupe relit lui-même, toutes les 10 secondes et dès qu'une ligne passe
+   * à `waiting`. Escouade (#795) : la tête ne suit l'heure de ces lectures (`dataUpdatedAt`) que
+   * pour une ligne passée à `waiting` sous les yeux, jusqu'à la première relecture qui suit. Sinon,
+   * elle ne se redessine que si ce que la boîte dit d'elle change : un groupe au repos ne redessine
+   * pas l'en-tête de ses lignes à chaque lecture de la boîte.
+   */
   const boite = useQuery({
     ...approvalInboxOptions(),
     enabled: false,
     select: (inbox) => attendSaReponse(inbox, channelId, [agentId]),
+    notifyOnChangeProps:
+      waitingSince === null ? ["data"] : ["data", "dataUpdatedAt"],
   });
   const asks = boite.data === true;
-  // Quand sa ligne est passée à `waiting` sous les yeux de la personne ; null sinon.
-  const [statusSeen, setStatusSeen] = useState(status);
-  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  const relueDepuis =
+    waitingSince !== null && boite.dataUpdatedAt > waitingSince;
   if (status !== statusSeen) {
     setStatusSeen(status);
     setWaitingSince(status === "waiting" ? Date.now() : null);
+  } else if (relueDepuis) {
+    // La boîte relue après le passage : la ligne la lit désormais telle qu'elle est.
+    setWaitingSince(null);
   }
   /*
    * La boîte lue, et après le passage à `waiting` s'il a eu lieu sous les yeux. Pas lue du tout (un
@@ -569,8 +585,7 @@ function GroupSpeaker({
    * le temps d'un aller-retour, sa question passerait pour une validation.
    */
   const inboxRead =
-    boite.data !== undefined &&
-    (waitingSince === null || boite.dataUpdatedAt > waitingSince);
+    boite.data !== undefined && (waitingSince === null || relueDepuis);
   const state = useColleagueState(
     {
       waiting: status === "waiting" && inboxRead && !asks,

@@ -53,7 +53,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * The attachment id a part points at, or null if this part is not one of
  * ours — already-inline content (`source.type === "data"`), a plain text
  * part with no `source` at all, or a URL that does not name an attachment.
- * Any of those pass through untouched.
+ * The first two pass through untouched. The last does not: see
+ * {@link designeUneAdresse}.
  *
  * THE SOURCE URL IS THE ONLY GATE, AND `part.type` IS DELIBERATELY NOT READ.
  * AG-UI's part union is `text | image | audio | video | document | binary`,
@@ -96,6 +97,80 @@ export function attachmentIdsIn(content: unknown): string[] {
     if (id !== null) ids.add(id);
   }
   return [...ids];
+}
+
+/**
+ * Escouade (#1008) : vrai pour une partie qui désigne un fichier par une adresse, là où CopilotKit ou
+ * l'AI SDK la lisent. Une pièce jointe du déploiement est reconnue avant (`attachmentIdFor`).
+ *
+ * POURQUOI. Le `BuiltInAgent` de CopilotKit fait d'une source `url` (parties `image`, `audio`,
+ * `video`, `document`) une image ou un fichier de l'AI SDK qui porte l'adresse, et de même pour
+ * l'ancienne partie `binary` et son champ `url` (`convertUserMessageContent`). L'AI SDK lit aussi
+ * comme une adresse une valeur de source `data`, ou le `data` d'une partie `binary`, qui en est une
+ * (`convertToLanguageModelV3DataContent`). Avant d'appeler le modèle (`downloadAssets`), il confie
+ * l'adresse au fournisseur quand celui-ci la prend, une image `http(s)` en Chat Completions par
+ * exemple, et la fait télécharger par le serveur sinon. Mesuré sur le serveur complet avant #1008
+ * (`egress-fichiers-par-adresse.integration.test.ts`) : pour six formes sur dix, le serveur
+ * demandait au DNS le nom d'une adresse publique pour la télécharger ; pour les quatre autres, des
+ * images, l'adresse partait au fournisseur, adresse interne (`127.0.0.1`, `169.254.169.254`)
+ * comprise. Le téléchargeur par défaut refusait déjà, lui, les adresses non publiques.
+ *
+ * La règle tient à la forme, comme `attachmentIdFor` : `part.type` n'est lu que pour `binary`, qui
+ * n'a pas de `source`. Une valeur en base64 ne se lit jamais comme une adresse : elle n'a pas de `:`.
+ * Une source `file` (un fichier chez le fournisseur) n'est pas une adresse : CopilotKit la laisse de
+ * côté avec un avertissement.
+ */
+function designeUneAdresse(part: unknown): boolean {
+  if (!isRecord(part)) return false;
+  if (isRecord(part.source)) {
+    const { type, value } = part.source;
+    if (type === "url") return true;
+    return type === "data" && typeof value === "string" && URL.canParse(value);
+  }
+  if (part.type !== "binary") return false;
+  return (
+    typeof part.url === "string" ||
+    (typeof part.data === "string" && URL.canParse(part.data))
+  );
+}
+
+/**
+ * Escouade (#1008) : ce que le modèle lit à la place d'un fichier désigné par une adresse. L'adresse
+ * n'y est pas : elle ne part pas non plus au fournisseur.
+ */
+export const NOTE_FICHIER_PAR_ADRESSE =
+  "[Un fichier désigné par une adresse web n'a pas été joint : ce déploiement ne va chercher aucun fichier à une adresse. Dites-le plutôt que de répondre sur son contenu.]";
+
+/**
+ * Escouade (#1008) : le refus que porte {@link aucunTelechargement}, lu par la personne dans l'erreur
+ * du tour.
+ */
+export const TELECHARGEMENT_REFUSE =
+  "Ce message désigne un fichier par une adresse web, et ce déploiement ne va chercher aucun fichier à une adresse. Joignez le fichier au message.";
+
+/**
+ * Escouade (#1008) : le téléchargeur (`urlDownload`) de chaque collègue IA intégré, qui ne télécharge
+ * rien et ne confie aucune adresse au fournisseur.
+ *
+ * LE DEUXIÈME VERROU. Le premier est {@link resolveAttachmentParts}, qui remplace chaque partie qui
+ * désigne un fichier par une adresse avant le modèle, et laisse le tour se faire. Celui-ci est le
+ * dernier point où l'AI SDK demande quoi faire d'une adresse (`downloadAssets`, à chaque pas) : il
+ * tient même pour un tour que le premier ne voit pas, un collègue IA construit sans chargeur de
+ * pièces jointes, ou une forme de partie qu'une version future lirait. Il fait alors échouer le tour.
+ *
+ * Le téléchargeur par défaut du `BuiltInAgent` téléchargeait toute adresse publique. Ni
+ * `"disabled"` ni des `allowedHosts` ne suffisent : une adresse que le fournisseur prend
+ * (`isUrlSupportedByModel`) lui est confiée telle quelle, et c'est lui qui va la chercher, peut-être
+ * dans le réseau du déploiement quand le modèle y est hébergé. Ici, toute adresse est refusée. Une
+ * adresse `data:` n'arrive jamais ici : l'AI SDK la décode avant.
+ *
+ * L'AI SDK l'appelle à chaque pas, même sans adresse : une liste vide rend une liste vide.
+ */
+export async function aucunTelechargement(
+  demandes: readonly { url: URL; isUrlSupportedByModel: boolean }[],
+): Promise<null[]> {
+  if (demandes.length > 0) throw new Error(TELECHARGEMENT_REFUSE);
+  return [];
 }
 
 /**
@@ -803,6 +878,11 @@ async function officePart(
  * See `attachmentIdFor` for why the declared type is not a gate, and
  * `resolvePart` for why it does not choose the modality either.
  *
+ * Escouade (#1008) : une partie qui désigne un fichier par une autre adresse
+ * ({@link designeUneAdresse}) devient {@link NOTE_FICHIER_PAR_ADRESSE}, sans
+ * rien lire ni rien débiter. Le tour se fait, et le modèle sait qu'un fichier
+ * manque.
+ *
  * Returns `content` BY IDENTITY when no part needs resolving. Every message
  * in a thread passes through here on every turn and almost none carry an
  * attachment, so that early return is load-bearing, not an optimization:
@@ -876,7 +956,12 @@ export async function resolveAttachmentParts(
   if (!Array.isArray(content)) return content;
 
   const ids = content.map((part) => attachmentIdFor(part));
-  if (ids.every((id) => id === null)) return content;
+  // Escouade (#1008) : une partie qui désigne un fichier par une adresse est remplacée elle aussi.
+  const parAdresse = content.map(
+    (part, index) => ids[index] === null && designeUneAdresse(part),
+  );
+  if (ids.every((id) => id === null) && !parAdresse.includes(true))
+    return content;
 
   const reads = new Map<string, Promise<StoredAttachment | null>>();
   const loadOnce = (id: string): Promise<StoredAttachment | null> => {
@@ -890,6 +975,10 @@ export async function resolveAttachmentParts(
   const resolved: unknown[] = [];
   for (const [index, part] of content.entries()) {
     const id = ids[index];
+    if (parAdresse[index]) {
+      resolved.push({ type: "text", text: NOTE_FICHIER_PAR_ADRESSE });
+      continue;
+    }
     resolved.push(
       id === null
         ? part

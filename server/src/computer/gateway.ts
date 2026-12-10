@@ -34,6 +34,12 @@ import type {
 import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { policyRefusalOnFocus } from "@openbot/shared/policy-refusal";
+import {
+  ENTER_NAMES,
+  keyParts,
+  readKey,
+  SPACE_NAMES,
+} from "@openbot/shared/touches";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   judgedKinds,
@@ -884,8 +890,16 @@ export function createComputerGateway(
      * une touche par ref en échec : la touche ne se juge pas sur la marque d'avant, elle est
      * refusée plus bas, avant la porte.
      */
+    /*
+     * Escouade (#978) : et une touche dont la porte ne sait pas lire la combinaison (`readKey`,
+     * `shared/touches.ts`), quelle que soit sa dernière partie : `Enter+a` presse l'élément au focus
+     * avant de taper « a ». Elle se juge sur lui au plus strict (`unreadableKey`, approvals/policy.ts).
+     */
     const readsFocus =
-      !ref && toolName === "computer_key" && intent === "activate";
+      !ref &&
+      toolName === "computer_key" &&
+      (intent === "activate" ||
+        (subject.key !== undefined && readKey(subject.key).unreadable));
     const focusUnknown = readsFocus && focusLost.has(seatText(seat));
     const focusedRef =
       readsFocus && !focusUnknown ? focusedIn(stored) : undefined;
@@ -2217,14 +2231,14 @@ export function describeFile(path: string): {
  *
  * `\n` and `\r` are Enter too. `key` is free text, and Playwright's keyboard layout names both as
  * aliases of Enter, so a press of either submits the form exactly as Enter does.
+ *
+ * Escouade (#978) : les noms d'Entrée et d'Espace de `shared/touches.ts`, les mêmes que lisent la
+ * porte des validations et la liste déroulante ouverte de l'ordinateur. `activatingKey`
+ * (audit-filters.ts) les recopie en SQL.
  */
-const ACTIVATING_KEYS = new Set([
-  "Enter",
-  "NumpadEnter",
-  "\n",
-  "\r",
-  "Space",
-  " ",
+const ACTIVATING_KEYS: ReadonlySet<string> = new Set([
+  ...ENTER_NAMES,
+  ...SPACE_NAMES,
 ]);
 
 /**
@@ -2236,17 +2250,13 @@ const ACTIVATING_KEYS = new Set([
  * message. Matched as written, all of them were `type`, and a rule on `intent == "activate"` let them
  * through. Split the way Playwright splits it: on `+`, except that a `+` with nothing before it is the
  * plus key itself (`Shift++`).
+ *
+ * Escouade (#978) : coupée par `keyParts` (`shared/touches.ts`), comme la porte des validations la
+ * coupe. Une touche qui finit sur « + » (`Shift+`) garde sa partie d'avant, comme avant.
  */
 function mainKey(key: string): string {
-  let building = "";
-  let last = "";
-  for (const char of key) {
-    if (char === "+" && building) {
-      last = building;
-      building = "";
-    } else building += char;
-  }
-  return building || last;
+  const parts = keyParts(key);
+  return parts.at(-1) || (parts.at(-2) ?? "");
 }
 
 /**
