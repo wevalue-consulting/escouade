@@ -220,6 +220,7 @@ describe("l'image tout-en-un (#994)", () => {
       "docker/s6/s6-rc.d/api/run",
       "docker/s6/s6-rc.d/computer/run",
       "docker/s6/scripts/migrate.sh",
+      "docker/s6/scripts/separate-workspaces.sh",
     ]);
   });
 

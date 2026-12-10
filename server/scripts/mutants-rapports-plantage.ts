@@ -20,6 +20,7 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 // Les suites.
 const DO_NOT_TRACK = "tests/do-not-track.test.ts";
 const SOUVERAIN = "server/tests/sovereign-defaults.test.ts";
+const SEPARATION = "server/tests/separate-workspaces.test.ts";
 
 const ENV = "ENV DO_NOT_TRACK=1\n";
 
@@ -130,6 +131,14 @@ const MUTANTS: Mutant[] = [
     from: "export DO_NOT_TRACK=1\n",
     to: "",
     suites: [DO_NOT_TRACK],
+  },
+  {
+    name: "tout-en-un : la décision « une personne » lancée sans reposer DO_NOT_TRACK (#496)",
+    group: "lancement",
+    file: "docker/s6/scripts/separate-workspaces.sh",
+    from: "  export DO_NOT_TRACK=1\n",
+    to: "",
+    suites: [DO_NOT_TRACK, SEPARATION],
   },
   {
     name: "scripts/start.sh n'exporte plus DO_NOT_TRACK (macOS et Windows envoient le rapport)",
