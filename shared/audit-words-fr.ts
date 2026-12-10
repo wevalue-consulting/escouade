@@ -228,6 +228,7 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "person.provisioned": "Ajouter une personne",
   "person.deprovisioned": "Retirer une personne",
   "person.reprovisioned": "Réintégrer une personne",
+  "audit.export_started": "Commencer un export d'événements",
   "audit.exported": "Exporter des événements",
   "audit.asked": "Interroger le registre",
   "what_if.asked": "Demander ce qui se passerait",

@@ -482,7 +482,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
       base, comme le lecteur retire depuis #587 et #620 la raison du relecteur des lignes d'avant
       (`sansSecretEnClair`, `audit-secrets-masques.ts`, appelé par `createAuditReader` dans
       `audit.ts`). Cela vaut pour l'écran du registre, son API (`GET /api/admin/audit-events`), son
-      export CSV (`readAuditExportRows`), et les rejeux qui le lisent : l'essai d'une règle, « Ce qui
+      export CSV (`auditExportStream`), et les rejeux qui le lisent : l'essai d'une règle, « Ce qui
       se passerait » sur l'historique (`computer/policy-dry-run.ts`), et la lecture d'une seule
       ligne par « Ce qui se passerait » (`readAuditEvent`, `what-if.ts`), qui recopie l'action
       qu'il en tire dans sa propre ligne (`what_if.checked`). Le rapport des refus d'un composant

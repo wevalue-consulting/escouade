@@ -16,6 +16,12 @@
  * rows about the incident" is still impossible and an UPDATE still is under every condition. See
  * migration 0007.
  *
+ * Escouade (#549) : la suppression passe par `escouade_purger_registre` (migration 0108). Sur un
+ * registre protégé, cette fonction appartient au rôle propriétaire du registre, et le compte de
+ * l'application n'a plus aucun autre moyen de supprimer une ligne : il demande une durée, et la
+ * fonction garde la plus longue entre celle-ci et celle que le rôle propriétaire a écrite
+ * (`registre_conservation`). Voir `server/sql/registre/proteger.sql`.
+ *
  * One server sweeps, not all of them, decided by a Postgres advisory lock. Without it, N servers run
  * the same delete over the same rows every hour: N times the work for one outcome, on the one table
  * every action writes to.
@@ -76,32 +82,23 @@ export async function sweepAuditTrail(
 
     let deleted = 0;
     for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
-      const removed = await connection.begin(async (tx) => {
-        /*
-         * Declared to the trigger, transaction-locally.
-         *
-         * Retention is the one narrow exception to an append-only table and it has to say so. `true`
-         * makes the setting local to this transaction, so the permission cannot outlive the
-         * statement that asked for it.
-         */
-        await tx`select set_config('openbot.audit_retention_days', ${String(retentionDays)}, true)`;
+      /*
+       * Escouade (#549) : par la fonction de la migration 0108, plus par un DELETE de ce compte.
+       *
+       * Sur un registre protégé (docs/guide/rssi.md, « Protéger le registre »), le compte de
+       * l'application n'a plus le droit de supprimer une ligne, et ne déclare plus la durée au
+       * déclencheur : la fonction appartient au rôle propriétaire, déclare elle-même la durée, et
+       * garde la plus longue entre celle-ci et celle que ce rôle a écrite. Sur un registre qui n'est
+       * pas protégé, elle appartient au compte de l'application et fait ce que faisait ce code : la
+       * durée déclarée pour la transaction seulement, puis une suppression bornée choisie par
+       * `ctid` sur l'index de `created_at`, pour que la table reste ouverte à l'écriture entre deux
+       * lots.
+       */
+      const [row] = await connection<{ supprimees: number }[]>`
+        select public.escouade_purger_registre(${retentionDays}::integer, ${BATCH}::integer) as supprimees
+      `;
 
-        /*
-         * `ctid` rather than a plain `delete ... where created_at <`.
-         *
-         * The subquery picks a bounded set using the `created_at` index and the delete removes
-         * exactly those, so each statement is short and the table stays writable between them.
-         */
-        return await tx`
-          delete from audit_events where ctid in (
-            select ctid from audit_events
-            where created_at < now() - (${retentionDays} || ' days')::interval
-            limit ${BATCH}
-          )
-        `;
-      });
-
-      const count = removed.count ?? 0;
+      const count = Number(row?.supprimees ?? 0);
       deleted += count;
       if (count < BATCH) break;
     }

@@ -79,7 +79,7 @@ et poser un budget ».
 | `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot ; le filtre de son poste refuse aussi ces noms et l'adresse de SearXNG, sur tout port, quel que soit le nom qui s'y résout (#112) : donnez à SearXNG un nom, une adresse et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
 | `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
-| `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. |
+| `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. Sur un registre protégé, la purge garde au moins la durée écrite à la protection ([Protéger le registre](guide/rssi.md#protéger-le-registre)). |
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
 | `AGENT_TOOL_TOKEN` | généré par `start.sh` | Secret qu'un collègue IA présente pour rappeler un outil accordé. Sans lui, aucun collègue IA ne peut utiliser d'outil. |
 | `OPENBOT_TOOL_URL` | `http://127.0.0.1:3001/api/agent-tools/call` | Adresse où les collègues IA à framework rappellent les outils. |
@@ -1078,7 +1078,9 @@ Web Bot Auth, proxy résidentiel) ne sont pas retenus dans Escouade.
 | PostgreSQL | 5432 | `POSTGRES_PORT` |
 
 Un service déplacé exige aussi la mise à jour de l'adresse correspondante : `DATABASE_URL`,
-`AGENT_COMPUTER_URL`, `MANAGED_AGENT_AG_UI_URL`. Pour deux déploiements sur le même hôte Docker,
+`AGENT_COMPUTER_URL`, `MANAGED_AGENT_AG_UI_URL`. Dans la composition, `migrate`, `server` et `worker`
+se connectent à `postgres` sous `openbot` ; `DATABASE_CONTAINER_URL` leur donne un autre compte, celui
+du registre protégé ([Protéger le registre](guide/rssi.md#protéger-le-registre), #549). Pour deux déploiements sur le même hôte Docker,
 donner au second ses propres `COMPOSE_PROJECT_NAME`, `COMPUTER_NAMESPACE`, `COMPUTER_IMAGE` et
 `DEPLOYMENT_ID`.
 

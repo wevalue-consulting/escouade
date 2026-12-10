@@ -57,10 +57,9 @@ import {
   AuditQueryError,
   type AuditReader,
   type AuditStore,
-  auditEventsToCsv,
+  auditExportStream,
   auditQueryFromUrl,
   DEPLOYMENT_INITIATOR,
-  readAuditExportRows,
   recordAuditEvent,
 } from "./audit";
 import { type AuditVocabulary, createAuditAskRoutes } from "./audit-ask";
@@ -174,6 +173,7 @@ import {
 } from "./recorder/guard";
 import { createRecorderRoutes } from "./recorder/routes";
 import type { RecorderExtensionDeps } from "./recorder/wiring";
+import type { ProtectionDuRegistre } from "./registre-protection";
 import { createReleaseStatusRoutes } from "./release-status";
 import { createOriginGuard, createSingleUserGate } from "./request-trust";
 import type { ResponsibilityBindingStore } from "./responsibilities/bindings";
@@ -651,6 +651,12 @@ export function createApp(
      * are not mounted.
      */
     approvalRules?: { vocabulary: () => Promise<RuleVocabulary> };
+    /**
+     * Escouade (#549) : le registre d'audit tient-il contre le compte de base de données de
+     * l'application (registre-protection.ts) ? Absent, `/api/admin/registre/protection` n'est pas
+     * montée.
+     */
+    registre?: { protection: () => Promise<ProtectionDuRegistre> };
     /**
      * Questions about the audit trail in plain English (audit-ask.ts): the deployment's own model,
      * and what a filter may name. Absent, `/api/admin/audit-events/ask` is not mounted.
@@ -1187,35 +1193,44 @@ export function createApp(
        * The export answers the same filtered query as the list — `eventType`,
        * `actorUserId`, `initiatorKind`, `targetType`, `targetId`, `bot`, `app`, `tool`, `effect`,
        * `intent`, `rule`, `chaine` (Escouade, #83), `from`, `to` — so the downloaded file and the table agree. Paging (`cursor`, `limit`) belongs to the
-       * JSON list and is ignored here; the export walks every matching page up to the
-       * cap in `readAuditExportRows` and names the file after the day it was pulled.
+       * JSON list and is ignored here; the export walks every matching page
+       * (`auditExportStream`) and names the file after the day it was pulled.
+       *
+       * Escouade (#549) : sans plafond, en flux. Deux lignes au registre : `audit.export_started`
+       * avant le premier octet, et un export dont elle ne peut pas être écrite ne commence pas
+       * (comme avant) ; `audit.exported` à la fin, avec le nombre de lignes et l'empreinte SHA-256
+       * du fichier, pour qu'un RSSI vérifie un fichier reçu (`sha256sum`).
        */
       if (format === "csv") {
         const query = auditQueryFromUrl(url);
-        const { events, truncated } = await readAuditExportRows(
-          auditReader,
-          query,
-        );
+        const { cursor: _cursor, limit: _limit, ...filters } = query;
+        const actorUserId = context.var.actor.id;
         if (auditStore) {
-          const { cursor: _cursor, limit: _limit, ...filters } = query;
           await recordAuditEvent(auditStore, {
-            eventType: "audit.exported",
+            eventType: "audit.export_started",
             targetType: "audit_trail",
-            actorUserId: context.var.actor.id,
-            payload: { format: "csv", rows: events.length, truncated, filters },
+            actorUserId,
+            payload: { format: "csv", filters },
           });
         }
+        const body = auditExportStream(auditReader, query, {
+          onEnd: async (summary) => {
+            if (!auditStore) return;
+            await recordAuditEvent(auditStore, {
+              eventType: "audit.exported",
+              targetType: "audit_trail",
+              actorUserId,
+              payload: { format: "csv", ...summary, filters },
+            });
+          },
+        });
         const day = new Date().toISOString().slice(0, 10);
         context.header("Content-Type", "text/csv; charset=utf-8");
         context.header(
           "Content-Disposition",
           `attachment; filename="audit-events-${day}.csv"`,
         );
-        // The row count it stopped at, so the page can say how much the file holds.
-        if (truncated) {
-          context.header("X-Audit-Export-Truncated", String(events.length));
-        }
-        return context.body(auditEventsToCsv(events));
+        return context.body(body);
       }
       return context.json(await auditReader.list(auditQueryFromUrl(url)));
     } catch (error) {
@@ -1225,6 +1240,23 @@ export function createApp(
       throw error;
     }
   });
+  const registre = coworker?.registre;
+  if (registre)
+    app.get("/api/admin/registre/protection", requireUser, async (context) => {
+      const denied = requireAdmin(context);
+      if (denied) return denied;
+      try {
+        return context.json(await registre.protection());
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "registre-protection-illisible",
+            error: String(error),
+          }),
+        );
+        return context.json(personError("audit.protection_unreadable"), 503);
+      }
+    });
   if (coworker?.auditQuestions)
     app.route(
       "/api/admin/audit-events",

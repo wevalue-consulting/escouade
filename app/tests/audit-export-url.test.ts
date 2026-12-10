@@ -6,7 +6,7 @@ import { auditExportUrl } from "../src/lib/audit/queries";
  *
  * The file must carry the page's current filter, or the download and the table disagree
  * about what was reviewed. Paging belongs to the JSON list and is dropped: the server
- * walks every matching page up to its cap.
+ * walks every matching page, with no cap since Escouade #549.
  */
 
 describe("auditExportUrl", () => {

@@ -2706,11 +2706,233 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   aussi.
 - La base refuse toute modification d'une ligne du registre, et toute suppression, sauf celle des
   lignes plus anciennes que la durée de conservation que déclare la purge (`AUDIT_RETENTION_DAYS` ;
-  non posée, conservation illimitée). Cette garantie ne tient pas contre le compte de base de données
-  de l'application, qui possède la table : il peut déclarer une autre durée dans sa session, ou
-  retirer le déclencheur (`server/drizzle/0007_audit_retention_window.sql`). La séparation des rôles
-  de base de données qui fermerait ce point est suivie dans #12.
-- Export JSON ou CSV depuis **Administration → Registre**, avec les filtres de la liste.
+  non posée, conservation illimitée).
+- **Contre le compte de l'application, une fois le registre protégé** (#549). Tant qu'il ne l'est
+  pas, cette garantie ne tient pas contre le compte de base de données de l'application (celui de
+  `DATABASE_URL`) : il possède la table, et peut retirer ou désactiver son déclencheur, ou déclarer
+  une autre durée de conservation. Le serveur le dit au démarrage (ligne `registre-non-protege` du
+  journal, niveau avertissement, avec la raison) et **Administration → Registre**, section
+  « Intégrité du registre », le montre. La protection est un geste de l'exploitant :
+  [Protéger le registre](#protéger-le-registre). Une instance qui ne le fait pas fonctionne comme
+  avant.
+- **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
+  liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
+  tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
+  l'eau. L'export écrit deux lignes au registre :
+  - `audit.export_started` avant le premier octet, avec les filtres. Si elle ne peut pas être
+    écrite, rien ne part (erreur 500) ;
+  - `audit.exported` à la fin, avec `rows` (les lignes d'événements, sans l'en-tête), `bytes`,
+    `sha256` (l'empreinte du fichier entier) et `complete: true`. Un export interrompu (la page
+    fermée, la base qui répond une erreur) s'inscrit `complete: false`, sans empreinte, avec ce que
+    le serveur avait envoyé jusque-là, qui peut dépasser ce que le navigateur a reçu. Si cette
+    ligne ne peut pas être écrite, le fichier finit en erreur, et le journal du serveur porte
+    `audit-export-non-inscrit` avec l'empreinte.
+
+  Pour vérifier un fichier reçu, comparer son empreinte à celle de la ligne `audit.exported` de cet
+  export (même administrateur, même heure, mêmes filtres) :
+
+  ```sh
+  sha256sum audit-events-2026-12-10.csv     # Linux
+  shasum -a 256 audit-events-2026-12-10.csv # macOS
+  ```
+
+  ```powershell
+  Get-FileHash audit-events-2026-12-10.csv -Algorithm SHA256   # Windows, en majuscules
+  ```
+
+  Le nombre de lignes se compare aussi : `rows` + 1 pour l'en-tête, si aucun champ ne contient de
+  retour à la ligne (un champ entre guillemets peut en porter). L'empreinte dit que le fichier n'a
+  pas changé depuis l'export. Elle ne dit pas que le registre était complet : c'est la protection
+  qui le garantit.
+- L'API rend aussi la liste en JSON (`GET /api/admin/audit-events`), page par page.
+
+### Protéger le registre
+
+Après cette procédure, le compte de l'application ajoute des lignes au registre et les lit, rien
+d'autre. Sous ce compte, `UPDATE`, `DELETE` (même d'une ligne ancienne), `TRUNCATE`,
+`ALTER TABLE … DISABLE TRIGGER`, `DROP TRIGGER`, `DROP TABLE`, la réécriture de la fonction des
+déclencheurs et `SET session_replication_role` sont refusés. Un test d'intégration le vérifie sous
+un vrai compte (`server/tests/registre-protege.integration.test.ts`).
+
+- **Le registre change de propriétaire.** La table `audit_events`, ses deux fonctions et la table
+  `registre_conservation` passent à un rôle sans connexion, `escouade_registre`. Si le compte de
+  l'application possédait le schéma `public` ou la base (leur propriétaire pourrait supprimer la
+  table entière), ils passent aussi à ce rôle. Le compte de l'application garde le droit de créer
+  ses tables dans `public` : les mises à jour d'Escouade continuent sous ce compte.
+- **La purge garde la plus longue des deux durées.** Elle passe par une seule fonction
+  (`escouade_purger_registre`, migration 0108), qui appartient au rôle propriétaire. Elle garde la
+  plus longue entre `AUDIT_RETENTION_DAYS` et la durée écrite à la protection. Vide, cette durée
+  est illimitée : la purge ne supprime rien. Le compte de l'application ne peut ni changer cette
+  durée, ni supprimer une ligne autrement. Pour la changer, relancer `proteger.sql`. Les migrations
+  et le serveur se connectent sous le même compte (`DATABASE_URL`) dans la composition, l'image et
+  les guides. Un déploiement qui les sépare donne au compte du serveur, avant la protection,
+  `GRANT EXECUTE ON FUNCTION public.escouade_purger_registre(integer, integer) TO <compte du serveur>` :
+  sinon la purge échoue, et le journal du serveur le dit.
+- **Ce que la protection ne change pas.** Un superutilisateur de PostgreSQL passe outre : la
+  protection vise le compte de l'application (une application compromise, une injection SQL),
+  pas l'exploitant de la base. Elle ne protège pas non plus une sauvegarde.
+- **Avant de commencer.** Escouade à jour (la migration 0108 appliquée), une sauvegarde de la base,
+  et la durée de conservation décidée. Le compte de l'application ne doit être ni superutilisateur,
+  ni `CREATEROLE` : sinon, il lui faut d'abord un compte ordinaire (`compte-application.sql`).
+- **Les deux scripts.** `server/sql/registre/compte-application.sql` donne à un compte ordinaire
+  tout ce que possède l'ancien compte de l'application dans la base. `server/sql/registre/proteger.sql`
+  protège le registre. Chacun s'ouvre sur ses réglages (`SET LOCAL escouade.…`), à écrire avant de
+  le lancer, et tourne dans une transaction : au moindre refus, rien n'a changé. Les deux peuvent
+  être relancés.
+- **Ce que `proteger.sql` refuse.** Il verrouille d'abord la table, puis refuse ce que le compte de
+  l'application a pu poser quand il la possédait. Chaque refus dit quoi retirer ; le lire, le
+  retirer, puis relancer. Il refuse :
+  - ce qui s'exécuterait avec les droits du rôle propriétaire, pendant la purge, un `ANALYZE` ou un
+    `VACUUM` : un déclencheur qu'il ne connaît pas (de contrainte compris), une règle, une politique
+    de lignes ou la sécurité des lignes activée, un index sur expression ou partiel, une statistique
+    étendue (`CREATE STATISTICS`) ;
+  - ce par quoi le compte pourrait encore supprimer des lignes ou une colonne : une clé étrangère de
+    ou vers `audit_events`, une table héritée ou parente, une séquence liée à une colonne, une
+    colonne d'un type ou d'une collation hors du système, et plus largement tout ce dont dépendent
+    la table, ses index, ses contraintes et ses valeurs par défaut hors du système (une fonction
+    appelée par une valeur par défaut, une colonne générée ou une contrainte, par exemple). Un
+    `DROP … CASCADE` de cet objet emporterait la colonne ;
+  - une table dont la définition n'est plus celle d'Escouade, même changée avec les seules fonctions
+    du système. Le script compare :
+    - les colonnes : nom, type, collation, `NOT NULL`, texte exact de la valeur par défaut,
+      stockage (`SET STORAGE`), aucune en plus ni en moins ;
+    - les contraintes : la clé primaire sur `id` et les `NOT NULL`, rien d'autre ;
+    - les index : la liste exacte des six index d'Escouade, au texte de `pg_get_indexdef`. Tout
+      autre index est refusé, même un `BRIN` ou un index ordinaire sur une colonne courte, pour que
+      la règle reste simple.
+
+    Il refuse aussi une identité de réplique changée, tout réglage de stockage
+    (`ALTER TABLE … SET (…)`), sur la table ou sur sa table TOAST, et toute publication qui contient
+    la table (`FOR TABLE`, `FOR TABLES IN SCHEMA public` ou `FOR ALL TABLES`). Une valeur par défaut
+    de `created_at` dans le passé ferait naître chaque ligne sous le plancher. Un `CHECK` ou un
+    index unique refuserait une famille de lignes, et leur trace avec. Un index B-tree qui porte
+    `payload` refuserait toute ligne de plus de 2,7 Ko environ, et `payload` en `STORAGE PLAIN`
+    toute ligne de plus de 8 Ko. Une publication restée au compte pourrait recevoir une liste de
+    colonnes sans `id` et publier les suppressions : la purge échouerait. Un index, un réglage ou
+    une publication voulus par l'exploitant se posent après la protection, sous un autre compte que
+    celui de l'application, et se retirent avant de relancer le script ;
+  - une table non journalisée (`UNLOGGED`) : PostgreSQL la vide après un arrêt brutal, et elle
+    manque aux répliques et aux sauvegardes physiques. Le script ne la rend pas journalisée
+    lui-même, parce que `ALTER TABLE public.audit_events SET LOGGED` réécrit la table entière sous
+    verrou et bloquerait l'application tout ce temps : à lancer à un moment calme, avant de relancer
+    le script ;
+  - un déclencheur d'événement (`CREATE EVENT TRIGGER`) sur une fonction du compte de l'application :
+    il exécuterait son code sous le compte qui lance une commande de définition, ce script compris.
+    Seul un superutilisateur pose un déclencheur d'événement ; ceux dont la fonction appartient à un
+    autre rôle sont à relire par l'exploitant (`SELECT evtname, evtfoid::regprocedure FROM
+    pg_event_trigger`).
+
+  Les deux scripts ne cherchent les fonctions et les opérateurs que dans le système
+  (`search_path = pg_catalog, pg_temp`) : une fonction du compte dans `public` ne s'exécute pas sous
+  le compte qui les lance. Les droits sur une colonne (`GRANT UPDATE (payload)`), donnés avant, sont
+  retirés avec ceux sur la table. Restent, parce qu'ils n'exécutent rien et ne refusent aucune
+  ligne : les commentaires, les statistiques d'une colonne (`SET STATISTICS`, `n_distinct`), sa
+  compression (`SET COMPRESSION`), l'index choisi par `CLUSTER`. La définition attendue est celle
+  des migrations jusqu'à 0108 : une migration qui change la table met le script à jour (un test
+  l'exige). Les textes comparés (`format_type`, `pg_get_expr`, `pg_get_indexdef`) sont vérifiés
+  par les tests sous PostgreSQL 17 et 18. Sous PostgreSQL 16, celui de l'image tout-en-un, aucun
+  test ne les vérifie encore : un refus d'une colonne ou d'un index que personne n'a changé est à
+  signaler. L'application continue alors sous `openbot`, registre non protégé.
+
+**Base gérée** (hébergeur, base externe). Sous le compte d'administration que donne l'hébergeur,
+dans la base d'Escouade, avec `psql` :
+
+1. Si l'application se connecte sous un compte ordinaire (ni superutilisateur, ni `CREATEROLE`) :
+
+   ```sql
+   CREATE ROLE escouade_registre NOLOGIN;
+   GRANT escouade_registre TO CURRENT_USER;
+   GRANT <compte de l'application> TO CURRENT_USER;
+   ```
+
+   Puis, `escouade.compte_application` écrit dans `proteger.sql` (et
+   `escouade.conservation_jours`) :
+
+   ```sh
+   psql "<adresse du compte d'administration>" -v ON_ERROR_STOP=1 -f server/sql/registre/proteger.sql
+   ```
+
+2. Si l'application se connecte sous le compte d'administration lui-même (le cas le plus courant
+   chez un hébergeur, ce compte a `CREATEROLE`) : lui créer un compte ordinaire, puis protéger.
+
+   ```sql
+   CREATE ROLE escouade_app LOGIN;
+   \password escouade_app
+   GRANT escouade_app TO CURRENT_USER;
+   CREATE ROLE escouade_registre NOLOGIN;
+   GRANT escouade_registre TO CURRENT_USER;
+   ```
+
+   `\password` demande le mot de passe sans l'écho, et ne le laisse ni dans l'historique de `psql`
+   ni dans le journal de la base.
+
+   ```sh
+   # escouade.ancien_compte : le compte d'administration ; escouade.compte_application : escouade_app.
+   psql "<adresse du compte d'administration>" -v ON_ERROR_STOP=1 -f server/sql/registre/compte-application.sql
+   psql "<adresse du compte d'administration>" -v ON_ERROR_STOP=1 -f server/sql/registre/proteger.sql
+   ```
+
+   Puis `DATABASE_URL` avec `escouade_app` et son mot de passe, et redémarrer Escouade.
+
+Le compte d'administration reste membre des deux rôles : c'est le compte de l'exploitant, pas celui
+de l'application. Le guide de l'hébergeur dit comment le retirer, s'il le faut.
+
+**Composition Docker** (`docker-compose.yml`). L'application s'y connecte sous `openbot`, le
+superutilisateur créé avec la base :
+
+```sh
+docker compose exec postgres psql -U openbot -d openbot -c "CREATE ROLE escouade_app LOGIN" -c "CREATE ROLE escouade_registre NOLOGIN"
+# Le mot de passe se tape à l'invite : il ne reste ni dans l'historique du shell, ni dans `ps`.
+docker compose exec postgres psql -U openbot -d openbot -c "\password escouade_app"
+# Les réglages d'exemple conviennent (escouade_app, openbot, escouade_registre) ; écrire la durée
+# dans proteger.sql.
+docker compose exec -T postgres psql -U openbot -d openbot -v ON_ERROR_STOP=1 < server/sql/registre/compte-application.sql
+docker compose exec -T postgres psql -U openbot -d openbot -v ON_ERROR_STOP=1 < server/sql/registre/proteger.sql
+```
+
+Puis, dans le `.env` à côté de `docker-compose.yml`,
+`DATABASE_CONTAINER_URL=postgres://escouade_app:<mot de passe>@postgres:5432/openbot` (lu par
+`migrate`, `server` et `worker`), et `docker compose up -d`. Limite connue : la mise à jour locale
+(`scripts/update.ts`) refuse ensuite sa sauvegarde intégrée, qui ne sait sauvegarder que sous le
+compte de `POSTGRES_USER` ; faire la sauvegarde soi-même avant une mise à jour.
+
+**Image tout-en-un** (`EMBEDDED_POSTGRES=on`). Un script livré dans l'image fait les deux étapes, et
+garde le mot de passe du nouveau compte à côté de celui du superutilisateur, lisible par root seul :
+
+```sh
+docker exec -u root <conteneur> /etc/s6-overlay/scripts/registre-proteger.sh <jours|illimitee>
+docker restart <conteneur>
+```
+
+Au redémarrage, l'application se connecte sous `escouade_app`. Relancer le script avec une autre
+durée la change.
+
+Le script lance `compte-application.sql` puis `proteger.sql`, chacun dans sa transaction, et n'écrit
+le mot de passe de `escouade_app` qu'après les deux. Si le premier échoue, rien n'a changé. Si le
+second échoue (un refus de `proteger.sql`, par exemple), les tables, fonctions et types sont déjà à
+`escouade_app`, mais l'application reste sous `openbot`, le superutilisateur, qui passe outre : elle
+marche comme avant, et le registre n'est pas protégé. Lire le refus, corriger, puis relancer le
+script, qui reprend là où il s'était arrêté.
+
+**Vérifier soi-même.** L'écran et le journal du démarrage disent ce que lit le serveur, sous le
+compte de l'application : une application compromise pourrait mentir. Pour le vérifier sans elle,
+se connecter avec `psql` sous le compte de l'application, et lancer :
+
+```sql
+BEGIN;
+UPDATE audit_events SET payload = '{}' WHERE false;               -- permission denied
+ROLLBACK;
+BEGIN;
+ALTER TABLE audit_events DISABLE TRIGGER audit_events_append_only; -- must be owner
+ROLLBACK;
+BEGIN;
+DROP TRIGGER audit_events_append_only ON audit_events;              -- must be owner
+ROLLBACK;
+SELECT pg_get_userbyid(relowner), relpersistence FROM pg_class WHERE oid = 'public.audit_events'::regclass;  -- escouade_registre, p
+SELECT jours FROM registre_conservation;                            -- la durée écrite
+```
+
+Chacune des trois premières doit être refusée.
 
 ## Cloisonnement entre services
 
@@ -3263,7 +3485,15 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   sont partagés entre leurs utilisateurs. Sur une instance à services, chacun travaille sur son poste.
 - `AUDIT_RETENTION_DAYS` : la durée de conservation du registre, fixée selon la politique d'archivage
   de l'organisation. Non posée, le registre est conservé sans limite ; posée, la purge supprime les
-  lignes plus anciennes.
+  lignes plus anciennes. Sur un registre protégé, la purge garde au moins la durée écrite à la
+  protection, que l'application ne peut pas raccourcir.
+- Le registre protégé contre le compte de l'application (#549) : **Administration → Registre**,
+  section « Intégrité du registre », dit « Protégé contre le compte de l'application », et le
+  journal du démarrage ne porte pas `registre-non-protege`. Puis le vérifier sans l'application,
+  sous son compte, avec les commandes de [Protéger le registre](#protéger-le-registre). Un
+  superutilisateur passe outre toute protection : `DATABASE_URL` ne doit pas en nommer un.
+- Un export du registre remis à un tiers : son empreinte (`sha256sum`) est celle de la ligne
+  `audit.exported` de cet export, avec `complete: true`.
 - `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
   (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme

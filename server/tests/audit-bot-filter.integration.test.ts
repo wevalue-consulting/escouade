@@ -1,13 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import {
-  auditEventsToCsv,
   auditQueryFromUrl,
   createAuditReader,
   createAuditStore,
-  readAuditExportRows,
 } from "../src/audit";
 import { createDatabase } from "../src/db/client";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { exporterLeRegistre } from "./support/export-du-registre";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const store = createAuditStore(database);
@@ -84,7 +83,7 @@ test("the trail narrowed to one Bot holds its actions and what was done to it, a
   ]);
 
   // And the file a person downloads from that view is the same rows.
-  const exported = await readAuditExportRows(reader, query);
-  expect(exported.events).toHaveLength(4);
-  expect(auditEventsToCsv(exported.events)).not.toContain(other);
+  const exported = await exporterLeRegistre(reader, query);
+  expect(exported.rows).toBe(4);
+  expect(exported.csv).not.toContain(other);
 });

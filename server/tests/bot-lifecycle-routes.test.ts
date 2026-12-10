@@ -7,7 +7,7 @@ import type { AuditEventInput } from "../src/audit";
 
 const ACTOR = { id: "u1", email: "person@openbot.test", role: "user" } as const;
 
-function app() {
+function app(options: { auditFails?: boolean } = {}) {
   const rows: AuditEventInput[] = [];
   const calls: string[] = [];
   const state = { paused: false, notify: "all" as string };
@@ -88,7 +88,10 @@ function app() {
         id === "bot-1" ? { id: "bot-1", name: "Sales" } : null,
     },
     auditStore: {
-      insert: async (event: AuditEventInput) => void rows.push(event),
+      insert: async (event: AuditEventInput) => {
+        if (options.auditFails) throw new Error("registre indisponible");
+        rows.push(event);
+      },
     },
   } as never;
   const requireUser = async (
@@ -112,6 +115,30 @@ const post = (body?: unknown) => ({
 });
 
 describe("Bot lifecycle routes", () => {
+  /*
+   * Escouade (#549) : le comportement d'aujourd'hui, fixé tant que les mainteneurs n'ont pas tranché
+   * la question « au mieux » de l'issue 549. Une ligne `bot.*` que le registre refuse n'empêche pas
+   * le geste : la pause est faite, la réponse le dit, et l'échec part au journal du serveur.
+   */
+  test("a pause the trail cannot record is still made, and the failure goes to the server log", async () => {
+    const { hono, state, calls } = app({ auditFails: true });
+    const errors: string[] = [];
+    const realError = console.error;
+    console.error = (line: string) => errors.push(line);
+    try {
+      const paused = await hono.request(
+        "http://t/api/bots/bot-1/pause",
+        post(),
+      );
+      expect(paused.status).toBe(200);
+    } finally {
+      console.error = realError;
+    }
+    expect(state.paused).toBe(true);
+    expect(calls).toContain("pause:u1");
+    expect(errors.join("\n")).toContain("bot-audit-write-failed");
+  });
+
   test("pause and resume act for the caller and are audited", async () => {
     const { rows, calls, hono } = app();
     const paused = await hono.request("http://t/api/bots/bot-1/pause", post());

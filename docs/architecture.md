@@ -160,11 +160,13 @@ un collègue IA ne peut pas requalifier sa propre exécution.
 
 ### Export du registre
 
-**Exporter en CSV** télécharge le filtre en cours (`GET /api/admin/audit-events?format=csv`), page par
-page jusqu'à 5 000 lignes, au format CSV RFC 4180, avec la charge utile expurgée en colonne JSON. Un
-export plafonné renvoie `X-Audit-Export-Truncated`, et l'écran le signale. Une cellule commençant par
-`=`, `+`, `-` ou `@` est préfixée par `'` pour ne jamais être interprétée comme une formule. Chaque
-export est lui-même consigné (`audit.exported`).
+**Exporter en CSV** télécharge le filtre en cours (`GET /api/admin/audit-events?format=csv`) au format
+CSV RFC 4180, avec la charge utile expurgée en colonne JSON. Depuis #549, l'export n'a plus de
+plafond : il part en flux, page par page, une page n'étant lue que quand le client a pris la
+précédente (`auditExportStream`), et le navigateur suit un simple lien de téléchargement. Une cellule
+commençant par `=`, `+`, `-` ou `@` est préfixée par `'` pour ne jamais être interprétée comme une
+formule. Chaque export est lui-même consigné : `audit.export_started` avant le premier octet, puis
+`audit.exported` avec le nombre de lignes et l'empreinte SHA-256 du fichier.
 
 ## Contrôle humain et secrets
 

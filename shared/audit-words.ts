@@ -224,6 +224,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "person.provisioned": "Add a person",
   "person.deprovisioned": "Remove a person",
   "person.reprovisioned": "Add a person back",
+  "audit.export_started": "Start an export of events",
   "audit.exported": "Export events",
   "audit.asked": "Ask the audit trail",
   "what_if.asked": "Ask what would happen",

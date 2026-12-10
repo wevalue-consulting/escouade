@@ -316,6 +316,10 @@ import { checkInToolsFor, createCheckInScope } from "./proactive/scope";
 import { createProactiveStore } from "./proactive/store";
 import { createProviderOAuthProxy } from "./provider-oauth";
 import { createRecorderExtension } from "./recorder/wiring";
+import {
+  ligneDuJournal,
+  lireProtectionDuRegistre,
+} from "./registre-protection";
 import { createRequestActor } from "./request-actor";
 import { createResponsibilityBindingStore } from "./responsibilities/bindings";
 import {
@@ -1024,6 +1028,28 @@ const retentionSweeps = startRetentionSweeps(
   pageFrameStore,
   { proactive: proactiveStore, chainesDesRuns },
 );
+/*
+ * Escouade (#549) : au démarrage, dire au journal si le registre d'audit tient contre le compte de
+ * base de données de l'application. Un avertissement tant qu'il ne tient pas, avec la marche à
+ * suivre ; le démarrage, lui, continue comme avant : la protection est un geste de l'exploitant.
+ */
+void lireProtectionDuRegistre(database)
+  .then((protection) => {
+    const { niveau, ligne } = ligneDuJournal(
+      protection,
+      config.auditRetentionDays,
+    );
+    (niveau === "warn" ? console.warn : console.info)(JSON.stringify(ligne));
+  })
+  .catch((error: unknown) => {
+    console.warn(
+      JSON.stringify({
+        type: "registre-protection-illisible",
+        note: "La protection du registre d'audit n'a pas pu être lue au démarrage. Voir docs/guide/rssi.md, « Protéger le registre ».",
+        error: String(error),
+      }),
+    );
+  });
 /**
  * Le résolveur commun aux tours et aux essais à deux comptes choisit le poste pour
  * la personne qui agit. Il tient compte du fournisseur, de la publication et du mode services.
@@ -3538,6 +3564,7 @@ const app = createApp(
       : {}),
     boundaryWriter: writeBoundaries,
     approvalRules: { vocabulary: () => loadRuleVocabulary(database) },
+    registre: { protection: () => lireProtectionDuRegistre(database) },
     auditQuestions: {
       complete: askTheAuditTrail,
       vocabulary: () => readAuditVocabulary(database, () => policyStore.get()),
