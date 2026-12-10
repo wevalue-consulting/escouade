@@ -1136,8 +1136,9 @@ Trois règles valent pour la carte d'un envoi reconnu :
     masque rend exactement le texte de `main` : aucun refus perdu, aucun texte non idempotent, aucun
     désaccord avec `hidesSecret`, aucun secret que `main` masquait devenu lisible. Vérifié par
     `server/tests/repere-secret-898.test.ts` : chaque texte piège masqué et refusé en moins de
-    150 ms, à 50 000 puis à 200 000 caractères (400 000 pour `pw` répété), et les blocs YAML dont le nom n'est pas en première
-    ligne, en retrait ou coupé d'une ligne vide en `\n` ou en `\r\n` ; banc
+    150 ms, à 50 000 puis à 200 000 caractères (300 000 pour un mot imbriqué, 400 000 pour `pw`
+    répété), et les blocs YAML dont le nom n'est pas en première ligne, en retrait ou coupé d'une
+    ligne vide en `\n` ou en `\r\n` ; banc
     `server/scripts/mutants-vigilance.ts`, mutants 680 à 695, chacun rendant une règle quadratique,
     rendant au masque ses huit passages ou ses deux au-delà de 150 000 caractères, ou laissant
     lisible un bloc YAML.

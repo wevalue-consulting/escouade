@@ -109,22 +109,36 @@ describe("le masque reste linéaire sur les textes pièges de #898", () => {
     },
   );
 
-  // Au-delà de 300 000 caractères, le masque ne fait qu'un passage : `pw` répété y garde le coût
-  // d'un passage de l'expression des noms, que les passages bornés ne cachent plus (48 ms par
-  // passage sur 200 000 caractères avec l'expression d'avant).
+  // Un long texte n'a qu'un passage : une règle qui relit son texte n'y coûte plus que ce passage,
+  // et 200 000 caractères ne suffisent plus à la trahir. `pw` répété (l'expression qui essayait cent
+  // fins de nom : 48 ms par passage sur 200 000 caractères) et un mot imbriqué (la commande relue à
+  // chaque niveau : 73 ms sur 200 000) se mesurent donc aussi plus long, où le coût d'une relecture
+  // passe 150 ms.
   test.each([
     [
       "pw répété puis une queue instable",
+      400_000,
       (n: number) => repete("pw", n - QUEUE_INSTABLE.length) + QUEUE_INSTABLE,
     ],
     [
       "pw répété puis password=hunter2",
+      400_000,
       (n: number) => `${repete("pw", n - 17)}\npassword=hunter2`,
     ],
+    [
+      "curl -u$(-u$(…x)x)",
+      300_000,
+      (n: number) => `curl ${imbrique("-u$(", "x)", n)}`,
+    ],
+    [
+      'curl -u"$(-u"$(…)")"',
+      300_000,
+      (n: number) => `curl ${imbrique('-u"$(', ')"', n)}`,
+    ],
   ])(
-    "%s : 400 000 caractères masqués et refusés en moins de 150 ms",
-    (_piege, fabrique) => {
-      const texte = fabrique(400_000);
+    "%s : %d caractères masqués et refusés en moins de 150 ms",
+    (_piege, taille, fabrique) => {
+      const texte = fabrique(taille);
       const { une, refus, ms } = masqueEtRefus(texte);
       expect(Math.min(ms, masqueEtRefus(texte).ms)).toBeLessThan(150);
       expect(refus).toBe(une !== texte);
