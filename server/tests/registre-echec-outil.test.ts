@@ -59,6 +59,10 @@ const GARDES_AU_REGISTRE = [
   `Unable to connect to ${ADRESSE_RETIREE}`,
   `Unable to connect to ${ADRESSE_RETIREE}`,
   `fetch failed: ${ADRESSE_RETIREE}`,
+  // #558 : un VT ou un FF entre l'hôte et son port ou son chemin. Ils ne coupent pas le morceau :
+  // l'hôte part avec l'adresse.
+  `Unable to connect to ${ADRESSE_RETIREE}`,
+  `fetch failed: ${ADRESSE_RETIREE}`,
 ];
 
 /**

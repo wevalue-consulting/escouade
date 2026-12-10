@@ -742,7 +742,12 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         ou sans le port et le chemin qui la précèdent (`/depot/x?X-Amz-Signature=…`, `?code=…`,
         `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`) : la requête d'un hôte
         passé à la ligne n'est plus recopiée, que la fin de ligne tombe avant le chemin, avant le
-        deux-points du port ou juste après.
+        deux-points du port ou juste après. Une fin de ligne est LF, CR, CRLF, NEL (U+0085), LS
+        (U+2028) ou PS (U+2029) : le nettoyage en fait une espace (`surUneLigne`). Depuis #558, un
+        autre caractère de contrôle à cet endroit (VT, FF, NUL, les autres contrôles C0 et C1, DEL),
+        que le nettoyage change en U+FFFD, compte comme une fin de ligne : la requête qui le suit
+        n'est plus recopiée. Avant, `minio`, un VT, puis `:9000/x?X-Amz-Signature=…` passait, au
+        modèle comme au registre.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -760,6 +765,53 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       (`10.0.0.0/8`) non plus.
     - Une heure (`10:30:00`), un compte (`retry:1/3`), un `chemin:ligne:colonne` de pile d'appels
       (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
+    - Depuis #558, une position `line:12/col:5` (ou `column:`) : après la barre, un mot fixé, son
+      deux-points et des chiffres seuls, qui ne portent rien qu'un chemin fait de chiffres seuls ne
+      porte déjà. Sans `?` après eux : `minio:9000/col:5?`, puis une fin de ligne et la requête, est
+      une adresse coupée après son `?`. `minio:9000/col:5/x`, `minio:9000/col:5?`,
+      `minio:9000/col5` et `minio:9000/jeton:5` restent des adresses.
+    - Depuis #558, une requête SQL qui ne met à jour que deux colonnes sans blanc
+      (`UPDATE t SET a=?,b=? WHERE id=?`) : la clé `,b` commence par une virgule, ce qu'aucune clé
+      de requête réelle ne fait, et sa valeur n'est qu'un `?`, suivi d'un blanc ou de la fin du
+      texte : elle ne porte rien. Sans hôte, la clé seule n'est déjà pas lue comme une requête.
+      Sans la virgule (`/x?sig=?`, une fin de ligne, puis un jeton : le jeton continue la valeur),
+      après un hôte (`hôte.fr?,b=?`), ou suivie d'autre chose qu'un blanc (`?,code=?jeton`, un
+      caractère de contrôle compris), elle reste une adresse.
+    - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse
+      ou la continuer après une fin de ligne (revues de la PR 995) : ni `#`, `@`, `&` ou barre
+      inverse, ni leurs sosies pleine chasse ou petits (`？`, `＃`, `＠`, `﹖`…), ni `=` qui ne
+      précède pas un `?`, ni chemin (toute barre, sauf, au milieu d'un mot, devant une colonne), ni
+      `%`, même sans ses deux chiffres (`%3F`, `%40`, `%5C`, `%2` puis `F…` à la ligne), ni `?` qui
+      ouvre une requête. Une barre devant des chiffres seuls ouvre aussi : `minio:9000/1234`,
+      `depot/1234` ou `10.0.0.5/12`, une fin de ligne, puis la suite du segment, est un chemin coupé
+      à la ligne (quatrième revue de la PR 995). Avec une exception, `retry:1/3`, `retry:10/20` et
+      `(1/2 done)` restent donc tus, comme avant #558 ; sans exception, ils sont recopiés. Un `?`
+      n'est seul qu'à la fin du texte (`did you mean config.json?`, `WHERE id=?`) ou dans des
+      paramètres de SQL (`?,b=?`) :
+      `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la requête, en ouvre une, et la valeur
+      `?` d'une autre clé, suivie d'un mot, aussi (`X-Amz-Signature=?`, une fin de ligne, puis le
+      jeton). Avec une exception, `UPDATE t SET a=?,b=? WHERE id=? AND c=?` reste donc tu, comme
+      avant #558 : un blanc ne se distingue pas d'une fin de ligne. Avant #558, un message qui
+      portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit pas seul (plus
+      bas) ; il le reste, au modèle comme au registre : `minio:9000/col:5`, une fin de ligne, puis
+      `?=jeton`, `/1234` ou `depot/1234` et la suite du segment à la ligne d'après, ou `hôte.fr%2`
+      et `F…` à la ligne d'après, n'est pas recopié. Au registre, qui lit chaque mot seul, le mot
+      d'une exception coupe comme avant #558, et, si le message en porte une, le premier mot qui
+      peut porter une adresse aussi : le registre coupe au moins là où il coupait avant
+      (`fetch failed: minio:9000/col:5`, une fin de ligne,
+      `nom:secret@hôte.fr then https://…` y devient `fetch failed: (address removed)`).
+    - Ce que la règle taisait avant #558 et qu'une exception laisse encore passer, au modèle comme
+      au registre, faute d'aucun de ces signes (troisième et quatrième revues de la PR 995) :
+      - un mot autour de l'exception, devant ou derrière elle, collé ou non (`minio:9000/col:5`,
+        une fin de ligne, puis `abcdef`). Il ne se lit ni comme un chemin ni comme une requête, et
+        ne continuerait une adresse que dans le nom du segment `col:5`, où aucun secret ne vit : un
+        jeton dans un chemin a son propre segment, après une barre, et toute autre barre ouvre ;
+      - la valeur de la clé qui commence par une virgule, continuée à la ligne
+        (`UPDATE t SET a=?,b=?`, une fin de ligne, puis un mot). Aucune clé de requête réelle ne
+        commence par une virgule ;
+      - les sosies que NFKC ne ramène pas à leur forme simple (U+2215 `∕`, U+2044 `⁄`, U+2047
+        `⁇`, U+266F `♯`, U+2550 `═`…) : la liste des sosies ne couvre que les formes pleine chasse
+        et petites. Aucune adresse réelle ne les porte, et la règle ne les voit nulle part.
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de
@@ -785,14 +837,18 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     nombre et une barre, comme un nom sans point avec son port et son chemin),
     `ERROR:chef@ministere.test:25` (comme un compte, son secret, un hôte et son port), et la
     requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`, ou
-    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). La
-    cause qui précède reste au registre.
+    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). Depuis #558,
+    `page 2?x=1`, `retry 10/20?x=1` et `Error 42?code=1` sont tus pour la même raison : rien ne les
+    distingue de la seconde ligne d'un hôte passé à la ligne juste après son deux-points
+    (`hôte:`, une fin de ligne, `42?code=…`), et le registre lit chaque mot seul. De même,
+    `UPDATE t SET a=?,b=?,c=? WHERE id=?` : avec trois colonnes ou plus sans blanc, la valeur de
+    `,b` est `?,c=?`, qui pourrait porter un jeton. La cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
-    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne
-      (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu seul, et un chemin absolu
-      seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`). Le
-      secret vit dans la requête, reconnue seule, port compris ;
+    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne ou un
+      caractère de contrôle (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu
+      seul, et un chemin absolu seul ne se distingue pas d'un chemin de fichier qu'un message cite
+      (`/app/src/x.ts`). Le secret vit dans la requête, reconnue seule, port compris ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
       qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
@@ -804,6 +860,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     textes qui suivent la règle n'en recopient que le début, 400 caractères au plus, sauf le nom et
     le type d'un fichier Google Drive dans un refus, recopiés entiers : plus longs que ce que la
     règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
+
+    Vérifié par `server/tests/porte-une-adresse.test.ts` et `server/tests/registre-echec-outil.test.ts` ;
+    banc de mutants des cas de #558 : `server/scripts/mutants-regle-adresses.ts`.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
@@ -818,7 +877,8 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     invisible ou une fin de ligne ; depuis #476, les deux barres ou le schéma encodés en
     pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin ; depuis
     #514, un nom sans point avec son port et son chemin, une adresse IPv6, un compte et son secret
-    devant un hôte et son port, une requête seule, une suite encodée), il n'est pas recopié : le message s'arrête à `could not be
+    devant un hôte et son port, une requête seule, une suite encodée ; depuis #558, une requête
+    séparée de son hôte par un caractère de contrôle), il n'est pas recopié : le message s'arrête à `could not be
     reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
     signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
     (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
@@ -2736,8 +2796,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     schéma, `www.`, même coupés par un invisible ou une fin de ligne ; depuis #476, les deux barres
     ou le schéma encodés en pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis
     d'un chemin ; depuis #514, un nom sans point avec son port et son chemin, une adresse IPv6, un
-    compte et son secret devant un hôte et son port, une requête seule, une suite encodée). Le
-    registre garde la cause :
+    compte et son secret devant un hôte et son port, une requête seule, une suite encodée ; depuis
+    #558, une requête séparée de son hôte par un caractère de contrôle). Le registre garde la
+    cause :
     ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
     qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
     `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.
