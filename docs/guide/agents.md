@@ -1540,9 +1540,15 @@ d'autres personnes de votre administration.
   Le motif d'un refus s'affiche sous le champ. La personne ajoutée lit **toute** la conversation, y compris
   ce qui a été écrit avant son arrivée, et la retrouve dans sa liste.
 - **Retirer une personne.** Seule la personne qui a créé le groupe (« A créé ce groupe ») voit
-  **Retirer** en face des autres. La conversation quitte alors la liste de la personne retirée.
-- **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne. La personne qui a
-  créé le groupe ne peut pas le quitter tant que d'autres y sont.
+  **Retirer** en face des autres, tant que le groupe n'est pas en lecture seule pour elle. La
+  conversation quitte alors la liste de la personne retirée. Elle peut ainsi retirer une personne
+  qui a quitté le service du groupe.
+- **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne, tant que le groupe
+  n'est pas en lecture seule pour elles. La personne qui a créé le groupe ne voit pas **Quitter** :
+  pour en sortir, elle ne peut que le supprimer, pour tous.
+
+Un groupe en lecture seule pour vous n'a ni **Ajouter**, ni **Retirer**, ni **Quitter** (voir
+[Groupe en lecture seule](#groupe-en-lecture-seule)).
 
 Dans un groupe de service, un collègue IA consulte les sources du service du groupe, les sources
 communes et les applications connectées au nom de la personne qui écrit. Si vous appartenez aux
@@ -1556,7 +1562,8 @@ vos messages.
 Si vous quittez le service, le groupe reste consultable en lecture seule. Vous pouvez relire son
 historique. Lors du passage à plusieurs services, un groupe existant prend le premier service dans
 l'ordre déclaré auquel appartiennent tous ses membres. Si aucun service ne leur est commun, le
-groupe reste en lecture seule.
+groupe reste en lecture seule. Ces deux cas sont détaillés plus bas (voir
+[Groupe en lecture seule](#groupe-en-lecture-seule)).
 
 Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au groupe sans votre
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
@@ -1569,6 +1576,28 @@ L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne qui peut écrire dans le groupe peut supprimer la conversation. Elle disparaît pour tous (voir
 [Supprimer une conversation](#supprimer-une-conversation)).
+
+### Groupe en lecture seule
+
+**Disponible.** Sur une instance à services, un groupe passe en lecture seule dans les deux cas
+ci-dessous. Il reste dans votre liste, sous **Groupes**, et vous pouvez relire son historique. En
+haut de la conversation, une ligne dit pourquoi il est en lecture seule et pourquoi il reste dans
+votre liste. La zone de saisie disparaît. **Personnes dans ce groupe** montre ses membres et redit
+pourquoi, sans **Ajouter**, **Retirer** ni **Quitter**. Le clic droit sur sa ligne ne propose plus
+que d'épingler ou de désépingler la conversation.
+
+- **Vous avez quitté le service du groupe.** Le groupe n'est en lecture seule que pour les membres
+  sortis du service. Vous ne pouvez plus y écrire, y ajouter ou en retirer une personne, le quitter
+  ni le supprimer. Les membres qui font encore partie du service continuent d'y écrire. La personne
+  qui l'a créé peut vous en retirer si elle fait encore partie du service : le groupe quitte alors
+  votre liste. Si c'est elle qui a quitté le service, personne ne peut plus retirer quelqu'un du
+  groupe, mais les autres membres encore dans le service peuvent toujours le quitter. Si vous
+  faites de nouveau partie du service, le groupe repasse en écriture pour vous.
+- **Ses membres n'avaient aucun service en commun.** Au passage à plusieurs services, si aucun
+  service n'est commun à tous ses membres, le groupe passe en lecture seule pour tous. Il le reste,
+  même si ses membres partagent un service plus tard. Personne ne peut plus y écrire, y ajouter ou
+  en retirer une personne, le quitter ni le supprimer : il reste dans la liste de chacun de ses
+  membres.
 
 ### Écrire pendant qu'un collègue IA travaille
 
