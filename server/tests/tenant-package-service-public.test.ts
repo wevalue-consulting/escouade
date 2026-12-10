@@ -197,6 +197,43 @@ function destinations(section: string, noms: string[]): string[] {
   });
 }
 
+/**
+ * Ce qu'un collègue dit être son seul travail, en morceaux : « A et B est ton seul travail » donne
+ * A et B. Vide quand la section ne le dit pas : l'Assistant général garde « le reste ».
+ */
+function perimetre(section: string): string[] {
+  const dit = /^Ce que tu ne fais pas : (.+?) est ton seul travail/.exec(
+    section,
+  );
+  return dit?.[1] ? dit[1].split(/, | et /) : [];
+}
+
+/** Chaque renvoi « vers X pour Y » de la section, Y jusqu'à la première virgule ou au point. */
+function renvois(
+  section: string,
+  noms: string[],
+): { vers: string; pour: string }[] {
+  return destinations(section, noms).flatMap((vers, rang) => {
+    const debut = [...section.matchAll(/(?<!\p{L})vers (?:l')?/gu)][rang];
+    const suite = section.slice(
+      (debut?.index ?? 0) + (debut?.[0].length ?? 0) + vers.length,
+    );
+    const pour = /^ pour ([^,.]+)/.exec(suite)?.[1];
+    return pour ? [{ vers, pour }] : [];
+  });
+}
+
+/**
+ * Ce que demande chaque proposition de première tâche, tel que le périmètre de son collègue le dit.
+ * Une proposition qui n'est pas ici fait échouer le test : on l'ajoute en relisant la section.
+ */
+const PROPOSITIONS: Record<string, string> = {
+  "Découvrir l'équipe": "présenter l'équipe",
+  "Retrouver un dossier dans Docs": "retrouver où en est un dossier",
+  "Lire le tableau de suivi": "le suivi des dossiers de subvention",
+  "Synthétiser un texte publié": "leur synthèse",
+};
+
 describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", () => {
   test("chaque collègue a sa section, en paragraphe à part, à la fin de ses consignes", async () => {
     const { agents } = await paquetAvecSesDistants();
@@ -278,6 +315,107 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
     expect(consignesDe(assistant)).toContain(
       "Pour créer un collègue IA ou une compétence, renvoie vers Dr Éclosion.",
     );
+  });
+
+  /*
+   * Un renvoi plus large que ce que le collègue visé accepte revient d'où il part : « un courrier »
+   * envoyé à Courrier, qui ne fait que « répondre à un courrier reçu », lui revient. Le domaine d'un
+   * renvoi est donc, mot pour mot, l'un des morceaux du périmètre que le collègue visé se donne.
+   */
+  test("chaque domaine renvoyé est dans le périmètre du collègue visé", async () => {
+    const { agents } = await paquetAvecSesDistants();
+    const integres = agents
+      .filter(({ type }) => type === "built_in")
+      .map(({ name }) => name);
+    const avecSection = agents.filter(({ id }) => !SANS_SECTION.includes(id));
+    const perimetreDe = new Map(
+      avecSection.map((agent) => [agent.name, perimetre(sectionDe(agent))]),
+    );
+    // Chacun dit son seul travail, sauf l'Assistant général, qui garde le reste.
+    expect(
+      [...perimetreDe]
+        .filter(([, morceaux]) => morceaux.length === 0)
+        .map(([nom]) => nom),
+    ).toEqual(["Assistant général"]);
+    for (const agent of avecSection) {
+      for (const { vers, pour } of renvois(sectionDe(agent), integres)) {
+        const sien = perimetreDe.get(vers) ?? [];
+        // Dr Éclosion n'a pas de section, et l'Assistant général prend le reste.
+        if (sien.length === 0) continue;
+        expect({ de: agent.name, vers, pour, sien }).toEqual({
+          de: agent.name,
+          vers,
+          pour,
+          sien: expect.arrayContaining([pour]),
+        });
+      }
+    }
+    // Chaque renvoi de l'Assistant général est mesuré : aucun ne vise un collègue sans périmètre.
+    const assistant = avecSection.find(({ id }) => id === "general-assistant");
+    if (!assistant) throw new Error("l'Assistant général manque au paquet");
+    const siens = renvois(sectionDe(assistant), integres);
+    expect(siens.map(({ vers }) => vers).sort()).toEqual(
+      ["Chef d'équipe", "Courrier", "Subventions", "Veille"].sort(),
+    );
+    for (const { vers } of siens)
+      expect(perimetreDe.get(vers)?.length).toBeGreaterThan(0);
+  });
+
+  test("aucune proposition de première tâche n'est refusée par la section de son propre collègue", async () => {
+    const { agents } = await paquetAvecSesDistants();
+    const integres = agents
+      .filter(({ type }) => type === "built_in")
+      .map(({ name }) => name);
+    let relues = 0;
+    for (const agent of agents.filter(({ id }) => !SANS_SECTION.includes(id))) {
+      const section = sectionDe(agent);
+      const renvoyes = renvois(section, integres).map(({ pour }) => pour);
+      for (const { title, message } of agent.starterSuggestions ?? []) {
+        relues++;
+        // Ce que la proposition demande est dans le périmètre que le collègue se donne…
+        expect({ collegue: agent.id, title, sien: perimetre(section) }).toEqual(
+          {
+            collegue: agent.id,
+            title,
+            sien: expect.arrayContaining([PROPOSITIONS[title] ?? title]),
+          },
+        );
+        // …et pas dans un domaine qu'il renvoie à un autre.
+        for (const domaine of renvoyes) expect(message).not.toContain(domaine);
+      }
+    }
+    expect(relues).toBe(Object.keys(PROPOSITIONS).length);
+  });
+
+  test("aucune section ne dit « à moitié » sans « sans commencer le travail »", async () => {
+    const { agents } = await paquetAvecSesDistants();
+    for (const agent of agents.filter(({ id }) => !SANS_SECTION.includes(id))) {
+      const section = sectionDe(agent);
+      if (!section.includes("à moitié")) continue;
+      // « Sans le faire à moitié » se lit « fais-le jusqu'au bout » : la section dit de ne pas
+      // commencer.
+      expect({ collegue: agent.id, section }).toEqual({
+        collegue: agent.id,
+        section: expect.stringContaining("sans commencer le travail"),
+      });
+    }
+  });
+
+  test("aucune consigne ne nomme un collègue distant, qu'un déploiement peut ne pas avoir", async () => {
+    const { agents } = await paquetAvecSesDistants();
+    const distants = agents.filter(({ type }) => type !== "built_in");
+    expect(distants.map(({ id }) => id).sort()).toEqual([
+      "picked-harness",
+      "risk-analyst",
+    ]);
+    for (const agent of agents) {
+      const consignes = consignesDe(agent);
+      for (const distant of distants.filter(({ id }) => id !== agent.id))
+        expect({
+          collegue: agent.id,
+          nomme: consignes.includes(distant.name),
+        }).toEqual({ collegue: agent.id, nomme: false });
+    }
   });
 
   test("aucune ligne de consignes n'est écrite en capitales", async () => {
