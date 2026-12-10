@@ -3,6 +3,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sql";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import postgres from "postgres";
@@ -21,6 +22,7 @@ import {
 import { currentSubject } from "../src/channels/sujet-en-cours";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
+import * as schema from "../src/db/schema";
 import {
   agentPreferences,
   agentProfiles,
@@ -806,8 +808,120 @@ describe("la recherche, sur le serveur", () => {
   });
 });
 
+/*
+ * Escouade (#809) : la route reste rapide sur mille conversations, mesuré sans montre. Le plafond de
+ * 200 ms d'avant dépendait de la charge de la machine (306 ms en CI, sur une PR sans rapport), et
+ * sur un poste au repos il laissait passer les deux régressions qu'il devait arrêter (130 ms). Ce qui
+ * rendrait la route lente sur mille conversations se lit sans montre : une requête par conversation
+ * ou par collègue IA (N+1), ou une lecture refaite pour chaque conversation sans index pour la
+ * trouver, qui parcourt alors toute la table mille fois. Le test compte donc les requêtes que la
+ * route envoie, et lit le plan de chacune. Ni l'un ni l'autre ne dépend de la machine.
+ */
 describe("la mesure", () => {
-  test("la route par collègue IA répond en moins de 200 ms avec un millier de conversations", async () => {
+  type Sent = { query: string; params: unknown[] };
+
+  /**
+   * La même route, sur une base qui note chaque requête envoyée. Même client, donc même base et
+   * mêmes connexions : seul le relevé change.
+   */
+  function countedRoute() {
+    const sent: Sent[] = [];
+    const counted = drizzle({
+      client: database.$client,
+      schema,
+      logger: {
+        logQuery: (query, params) => void sent.push({ query, params }),
+      },
+    });
+    const route = new Hono<{ Variables: AppVariables }>();
+    route.route(
+      "/api/channels",
+      createChannelRoutes(
+        createChannelStore(
+          counted,
+          createAgentProfileStore(
+            counted,
+            new URL("https://managed.example.test/ag-ui"),
+          ),
+          createThreadIdentity("test-deployment"),
+        ),
+        requireUser,
+      ),
+    );
+    return async (owner: AgentActor) => {
+      sent.length = 0;
+      signedIn = owner;
+      const started = performance.now();
+      const response = await route.request("/api/channels/colleagues");
+      const ms = performance.now() - started;
+      expect(response.status).toBe(200);
+      const { colleagues } = (await response.json()) as { colleagues: Row[] };
+      return { rows: colleagues, statements: sent.splice(0), ms };
+    };
+  }
+
+  /**
+   * Les lectures que le plan de ces requêtes refait au moins `times` fois sans index pour les
+   * guider : une lecture séquentielle, ou un parcours d'index sans condition, c'est-à-dire de tout
+   * l'index. Vide quand chaque lecture refaite pour une conversation va droit à sa ligne.
+   *
+   * Le plan se lit avec `enable_seqscan` coupé. Sur un millier de lignes, Postgres choisit à bon
+   * droit une lecture séquentielle ou un index selon ses statistiques du moment, et le test
+   * suivrait ce choix. Coupée, la lecture séquentielle ne reste que là où aucun index ne peut
+   * servir : le plan dit alors si l'index existe et si la requête peut s'en servir, quel que soit
+   * l'état de la base. `explain analyze` exécute la requête : la transaction est annulée.
+   */
+  async function unindexedRepeatedScans(statements: Sent[], times: number) {
+    type Node = {
+      "Node Type": string;
+      "Relation Name"?: string;
+      "Index Name"?: string;
+      "Index Cond"?: string;
+      "Actual Loops": number;
+      Plans?: Node[];
+    };
+    const found: string[] = [];
+    const visit = (node: Node, query: string) => {
+      const type = node["Node Type"];
+      const unguided =
+        type === "Seq Scan" ||
+        (["Index Scan", "Index Only Scan", "Bitmap Index Scan"].includes(
+          type,
+        ) &&
+          node["Index Cond"] === undefined);
+      if (unguided && node["Actual Loops"] >= times)
+        found.push(
+          `${type} ${node["Relation Name"] ?? node["Index Name"]} × ${node["Actual Loops"]} : ${query.slice(0, 120)}`,
+        );
+      for (const child of node.Plans ?? []) visit(child, query);
+    };
+    const connection = await database.$client.reserve();
+    try {
+      await connection.unsafe("begin");
+      await connection.unsafe("set local enable_seqscan = off");
+      for (const { query, params } of statements) {
+        const [row] = await connection.unsafe(
+          `explain (analyze, format json) ${query}`,
+          params,
+        );
+        visit(
+          (row as { "QUERY PLAN": [{ Plan: Node }] })["QUERY PLAN"][0].Plan,
+          query,
+        );
+      }
+    } finally {
+      await connection.unsafe("rollback");
+      connection.release();
+    }
+    return found;
+  }
+
+  test("la route par collègue IA lit mille conversations en autant de requêtes qu'une seule, et par un index pour chacune", async () => {
+    const read = countedRoute();
+    // La référence : une seule conversation, avec un seul collègue IA.
+    const single = await createUser();
+    await manySubjects(single, await createAgent(single), 1, new Date());
+    // Mille conversations : cent avec chacun de dix collègues IA.
     const owner = await createUser();
     const bots = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
@@ -817,26 +931,23 @@ describe("la mesure", () => {
     for (const agentId of bots)
       await manySubjects(owner, agentId, 100, new Date());
 
-    await bar(owner); // à froid : la première lecture prépare les plans
-    const times: number[] = [];
-    let rows: Row[] = [];
-    for (let run = 0; run < 7; run++) {
-      const started = performance.now();
-      rows = await bar(owner);
-      times.push(performance.now() - started);
-    }
-    times.sort((a, b) => a - b);
-    const median = times[Math.floor(times.length / 2)] ?? Infinity;
+    const one = await read(single);
+    const thousand = await read(owner);
+    // Le temps se consigne pour qui suit la route ; il ne décide de rien.
     console.log(
       JSON.stringify({
         type: "mesure-ligne-par-collegue",
         conversations: 1000,
-        medianMs: Math.round(median),
-        maxMs: Math.round(times.at(-1) ?? 0),
+        requetes: thousand.statements.length,
+        ms: Math.round(thousand.ms),
       }),
     );
-    expect(rows).toHaveLength(10);
-    expect(rows.every((row) => row.unread.length === 100)).toBe(true);
-    expect(median).toBeLessThan(200);
+    expect(one.rows).toHaveLength(1);
+    expect(thousand.rows).toHaveLength(10);
+    expect(thousand.rows.every((row) => row.unread.length === 100)).toBe(true);
+    // Pas une requête de plus par conversation ni par collègue IA.
+    expect(thousand.statements.length).toBe(one.statements.length);
+    // Rien de ce qui se relit pour chaque conversation ne parcourt une table ou un index entier.
+    expect(await unindexedRepeatedScans(thousand.statements, 1000)).toEqual([]);
   }, 60_000);
 });
