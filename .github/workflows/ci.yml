@@ -406,10 +406,11 @@ jobs:
         run: |
           set -uo pipefail
           # /command, où sont s6-setuidgid et ce qu'appelle with-contenv : /init le met dans le PATH
-          # des services, pas dans celui de `docker exec`.
+          # des services, pas dans celui de `docker exec`. GitHub lance l'étape sous `bash -e` :
+          # `|| status=$?` garde le diagnostic quand `docker exec` échoue.
+          status=0
           decision=$(docker exec -e PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-            openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1)
-          status=$?
+            openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1) || status=$?
           if [ "$status" -ne 0 ] || [ "$decision" != "off" ]; then
             echo "::error::separate-workspaces.sh answered \"$decision\" (exit $status) for a one-person deployment, not off."
             docker logs openbot-ci 2>&1 | tail -50

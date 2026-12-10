@@ -36,6 +36,9 @@ const apiRun = readFileSync(`${root}/docker/s6/s6-rc.d/api/run`, "utf8");
 const DANS_L_IMAGE = {
   serveur: "cd /app/server ",
   home: "export HOME=/home/apiuser\n",
+  // #994 : reposé avant Bun, comme pour l'API (`tests/do-not-track.test.ts`).
+  rapports: "export DO_NOT_TRACK=1\n",
+  delai: "timeout -k 5 60 s6-setuidgid",
   commande:
     "s6-setuidgid apiuser /usr/local/bin/bun scripts/mode-une-personne.ts",
 };
@@ -44,16 +47,28 @@ let dossier = "";
 /** Le script, prêt à tourner hors de l'image. */
 let prepare = "";
 
-/** Le script dont la commande est remplacée par `bun`, pour les cas où elle échoue. */
-function preparer(nom: string, bun: string): string {
+/**
+ * Le script dont la commande est remplacée par `bun`, pour les cas où elle échoue, et dont le délai
+ * peut être raccourci, pour le cas où elle pend.
+ */
+function preparer(nom: string, bun: string, delai = "timeout -k 5 60"): string {
   const chemin = join(dossier, nom);
   writeFileSync(
     chemin,
     texte
       .replace(DANS_L_IMAGE.serveur, `cd ${SERVEUR} `)
       .replace(DANS_L_IMAGE.home, `export HOME=${dossier}\n`)
+      .replace(DANS_L_IMAGE.delai, `${delai} s6-setuidgid`)
       .replace("/usr/local/bin/bun", bun),
   );
+  return chemin;
+}
+
+/** Un faux bun : un script shell exécutable. */
+function fauxBun(nom: string, corps: string): string {
+  const chemin = join(dossier, nom);
+  writeFileSync(chemin, `#!/bin/sh\n${corps}`);
+  chmodSync(chemin, 0o755);
   return chemin;
 }
 
@@ -199,7 +214,7 @@ function decisionDuServeur(
 describe("dossiers séparés par défaut dans l'image tout-en-un", () => {
   test("le script appelle la commande du serveur comme l'image lance l'API", () => {
     for (const passage of Object.values(DANS_L_IMAGE))
-      expect(texte.split(passage).length - 1).toBe(1);
+      expect(texte.split(passage).length - 1, passage).toBe(1);
     expect(existsSync(`${SERVEUR}/scripts/mode-une-personne.ts`)).toBe(true);
     // Le même dossier, le même utilisateur et le même bun que l'API.
     expect(apiRun).toContain("cd /app/server\n");
@@ -295,15 +310,28 @@ describe("dossiers séparés par défaut dans l'image tout-en-un", () => {
     });
 
     test("une commande absente, en échec ou qui répond autre chose : séparés", () => {
-      // Une commande qui répond « une personne » mais sort en erreur ne compte pas non plus.
-      const menteuse = join(dossier, "bun-qui-echoue");
-      writeFileSync(menteuse, "#!/bin/sh\necho une-personne\nexit 1\n");
-      chmodSync(menteuse, 0o755);
       for (const [nom, bun] of [
         ["absente", join(dossier, "pas-de-bun")],
         ["en échec", "/usr/bin/false"],
         ["autre réponse", "/bin/echo"],
-        ["réponse puis échec", menteuse],
+        // Une commande qui répond « une personne » mais sort en erreur ne compte pas non plus.
+        [
+          "réponse puis échec",
+          fauxBun("bun-qui-echoue", "echo une-personne\nexit 1\n"),
+        ],
+        // Ni une réponse sur plusieurs lignes, même en sortie 0, même si l'une vaut « une-personne » :
+        // un module qui écrirait sur la sortie standard ne doit pas couper la séparation.
+        [
+          "plusieurs lignes",
+          fauxBun("bun-bavard", "printf 'bruit\\nune-personne\\n'\nexit 0\n"),
+        ],
+        [
+          "plusieurs lignes, la réponse d'abord",
+          fauxBun(
+            "bun-bavard-avant",
+            "printf 'une-personne\\nbruit\\n'\nexit 0\n",
+          ),
+        ],
       ] as const) {
         const chemin = preparer(`separate-workspaces-${nom}.sh`, bun);
         const { sortie, erreurs } = lancer(
@@ -313,6 +341,40 @@ describe("dossiers séparés par défaut dans l'image tout-en-un", () => {
         expect(sortie, nom).toBe("on\n");
         expect(erreurs, nom).toContain(DOUTE);
       }
+    });
+
+    test("une commande qui pend : séparés à la fin du délai, et le journal le dit", () => {
+      // Sans délai, elle répondrait « une personne » au bout de 20 s : le test dépasserait le sien.
+      const lente = fauxBun("bun-lent", "sleep 20\necho une-personne\n");
+      const chemin = preparer(
+        "separate-workspaces-lent.sh",
+        lente,
+        "timeout -k 1 1",
+      );
+      const debut = performance.now();
+      const { sortie, erreurs } = lancer(
+        { OPENBOT_SINGLE_USER: "true" },
+        chemin,
+      );
+      expect(sortie).toBe("on\n");
+      expect(erreurs).toContain(DOUTE);
+      expect(performance.now() - debut).toBeLessThan(10_000);
+    }, 15_000);
+
+    test("la commande reçoit DO_NOT_TRACK=1, même si le conteneur pose autre chose (#994)", () => {
+      const chemin = preparer(
+        "separate-workspaces-rapports.sh",
+        fauxBun(
+          "bun-rapports",
+          'if [ "$DO_NOT_TRACK" = 1 ]; then echo une-personne; else echo "DO_NOT_TRACK=$DO_NOT_TRACK"; fi\n',
+        ),
+      );
+      for (const valeur of ["0", "", "1"])
+        expect(
+          decide({ OPENBOT_SINGLE_USER: "true", DO_NOT_TRACK: valeur }, chemin),
+          valeur,
+        ).toBe("off");
+      expect(decide({ OPENBOT_SINGLE_USER: "true" }, chemin)).toBe("off");
     });
 
     test("une réponse lue ne laisse rien dans le journal", () => {

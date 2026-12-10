@@ -17,9 +17,10 @@
 # plusieurs personnes. La commande tourne comme l'API : depuis /app/server, sous `apiuser`, avec le
 # même bun et le même environnement.
 #
-# Dans le doute, séparer. Seule la réponse `une-personne` coupe la séparation. Une commande qui
-# échoue (le serveur refuserait de démarrer), qui ne répond pas ou qui répond autre chose la laisse
-# allumée.
+# Dans le doute, séparer. Seule la réponse `une-personne`, seule sur sa ligne, coupe la séparation.
+# Une commande qui échoue (le serveur refuserait de démarrer), qui ne répond pas, qui répond autre
+# chose ou qui dépasse son délai la laisse allumée. Le délai : une commande qui pendrait ne retient
+# pas l'ordinateur au démarrage.
 #
 # Une valeur posée par l'exploitant (`on` ou `off`) n'est jamais remplacée : ce script n'est appelé
 # que si la variable est absente ou vide. Il écrit `on` ou `off` sur la sortie standard.
@@ -28,7 +29,10 @@ set -eu
 decision=$(
   cd /app/server || exit 1
   export HOME=/home/apiuser
-  s6-setuidgid apiuser /usr/local/bin/bun scripts/mode-une-personne.ts 2>/dev/null
+  # Escouade (#994) : reposé ici, après l'environnement du conteneur, si bien qu'aucun `-e` ne le
+  # rouvre. Bun le lit au lancement, pas dans le `process.env` qu'écrit sovereign-defaults.ts.
+  export DO_NOT_TRACK=1
+  timeout -k 5 60 s6-setuidgid apiuser /usr/local/bin/bun scripts/mode-une-personne.ts 2>/dev/null
 ) || decision=
 
 case "$decision" in

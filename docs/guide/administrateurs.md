@@ -4216,8 +4216,8 @@ posé à `on` ou `off` l'emporte.
 L'image ne décide pas seule : avant de démarrer l'ordinateur, elle demande au serveur s'il se
 considère à une personne ou à plusieurs, par la règle qu'il suit lui-même au démarrage
 ([#496](https://github.com/wevalue-consulting/escouade/issues/496)). Si la réponse ne se lit pas, par
-exemple parce que le serveur refuserait de démarrer avec cette configuration, les dossiers sont
-séparés, et le journal de l'ordinateur le dit.
+exemple parce que le serveur refuserait de démarrer avec cette configuration, ou si elle ne vient pas
+dans la minute, les dossiers sont séparés, et le journal de l'ordinateur le dit.
 
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).

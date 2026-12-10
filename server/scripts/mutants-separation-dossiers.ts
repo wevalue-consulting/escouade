@@ -5,7 +5,9 @@
  * `docker/s6/scripts/separate-workspaces.sh` ne coupe la séparation que si le serveur se dit en
  * mode une personne. Une seule règle, `modeUnePersonne` (`server/src/config.ts`), que le serveur suit
  * pour `config.singleUser` et que le script lit par `server/scripts/mode-une-personne.ts` ; une
- * autorité d'organisation y compte pour plusieurs personnes. Dans le doute, le script sépare.
+ * autorité d'organisation y compte pour plusieurs personnes. Dans le doute, le script sépare : une
+ * commande en échec, qui pend au-delà de son délai, ou dont la réponse n'est pas exactement la ligne
+ * `une-personne`. Le DO_NOT_TRACK de ce lancement est tenu par `mutants-rapports-plantage.ts`.
  *
  *   bun server/scripts/mutants-separation-dossiers.ts         # depuis la racine
  *   bun server/scripts/mutants-separation-dossiers.ts 1 3     # seulement ces numéros
@@ -66,6 +68,30 @@ const MUTANTS: Mutant[] = [
     file: SCRIPT,
     from: ") || decision=\n",
     to: ")\n",
+    suites: [SEPARATION],
+  },
+  {
+    name: "doute : une commande qui pend retient l'ordinateur au démarrage, sans délai",
+    group: "doute",
+    file: SCRIPT,
+    from: "  timeout -k 5 60 s6-setuidgid",
+    to: "  s6-setuidgid",
+    suites: [SEPARATION],
+  },
+  {
+    name: "doute : seule la dernière ligne de la réponse est lue",
+    group: "doute",
+    file: SCRIPT,
+    from: 'case "$decision" in',
+    to: `case "$(printf '%s\\n' "$decision" | tail -n 1)" in`,
+    suites: [SEPARATION],
+  },
+  {
+    name: "doute : une ligne « une-personne » parmi d'autres suffit à couper la séparation",
+    group: "doute",
+    file: SCRIPT,
+    from: 'case "$decision" in',
+    to: `printf '%s\\n' "$decision" | grep -qx une-personne && decision=une-personne\ncase "$decision" in`,
     suites: [SEPARATION],
   },
   {
