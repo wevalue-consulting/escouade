@@ -216,19 +216,23 @@ paragraphe « Ce que tu ne fais pas : ». Ce sont des consignes pour le modèle 
 Une demande hors de son travail, le collègue le dit en une phrase et renvoie vers le collègue qui
 convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courrier :
 
-> Ce que tu ne fais pas : répondre aux courriers est ton seul travail, parce que les autres
-> collègues IA ont les outils et les consignes du reste. Renvoie vers Subventions pour tenir le
-> tableau de suivi des subventions, vers Veille pour la veille sur les textes publiés, vers
-> Dr Éclosion pour créer un collègue IA ou une compétence, et vers l'Assistant général pour un
-> autre travail courant. Dis-le en une phrase et nomme ce collègue, sans commencer le travail : une
-> réponse faite à moitié serait à reprendre.
+> Ce que tu ne fais pas : répondre aux courriers est ton seul travail, parce que chacun des autres
+> a son collègue IA, avec ses outils. Renvoie vers Subventions pour le suivi des subventions, vers
+> Veille pour les textes publiés, vers Dr Éclosion pour créer un collègue IA, et vers l'Assistant
+> général pour le reste. Dis-le en une phrase, sans commencer le travail : fait à moitié, il serait
+> à reprendre.
 
 - **Chef d'équipe consulte au lieu de renvoyer.** Seul collègue du paquet à avoir des droits `bot`,
   il consulte Courrier, Subventions, Veille et Documentation, et ne renvoie que vers Dr Éclosion et
   l'Assistant général.
 - **L'Assistant général reste le collègue des demandes générales.** Il ne renvoie que ce qui revient
   clairement à un spécialiste (Courrier, Subventions, Veille, ou Chef d'équipe pour une demande qui
-  en touche plusieurs), ou la création d'un collègue IA, à Dr Éclosion.
+  en touche plusieurs), ou la création d'un collègue IA, à Dr Éclosion. Pour faire la place sous
+  les 1 000 caractères, ses consignes ne répètent plus en entier deux règles qu'Escouade donne déjà
+  à chaque collègue IA : chercher dans ce qu'il a avant de demander, et ne demander que s'il ne
+  peut pas avancer sans la personne. Une phrase les résume.
+- **1 000 caractères au plus.** Les consignes d'un collègue livré tiennent dans la limite du
+  formulaire d'un collègue IA, avec leur section : celle de Documentation est la plus courte.
 - **Personne ne renvoie vers Contrôle interne.** Collègue distant, il n'existe pas sur un déploiement
   qui ne lui donne pas d'adresse (`MANAGED_AGENT_AG_UI_URL`).
 - **Contrôle interne reçoit ses consignes du paquet.** Un collègue distant (`remote-ag-ui`,

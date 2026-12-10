@@ -270,13 +270,14 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
     const assistant = agents.find(({ id }) => id === "general-assistant");
     if (!assistant) throw new Error("l'Assistant général manque au paquet");
     const section = sectionDe(assistant);
-    expect(section).toContain("tu restes le collègue des demandes générales");
     expect(section).toContain(
-      "tu ne refuses que ce qui revient clairement à un spécialiste ou à Dr Éclosion",
+      "tu ne refuses que ce qui revient clairement à un spécialiste.",
     );
-    expect(section).toContain("Tout le reste du travail courant est le tien.");
+    expect(section).toContain("Le reste est à toi.");
     // La création d'un collègue, dite avant la section (#851), reste.
-    expect(consignesDe(assistant)).toContain("renvoie vers Dr Éclosion");
+    expect(consignesDe(assistant)).toContain(
+      "Pour créer un collègue IA ou une compétence, renvoie vers Dr Éclosion.",
+    );
   });
 
   test("aucune ligne de consignes n'est écrite en capitales", async () => {
