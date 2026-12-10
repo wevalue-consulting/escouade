@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stringify } from "yaml";
+import { createAccueil } from "../src/accueil/propositions";
 import {
   CATALOGUE_LIVRE,
   type Catalogue,
@@ -18,6 +19,7 @@ import {
   FicheEcarteeError,
   validerFiche,
 } from "../src/catalogue/fiches";
+import { CATALOGUE, WEB_RESEARCH_VENDORS } from "../src/plugins/catalogue";
 
 /*
  * Escouade (#96, spec 02 §1 et §5) : les fiches du catalogue de collègues IA. Le format (identifiant
@@ -222,6 +224,13 @@ describe("le format d'une fiche", () => {
     expect(ecartee(fiche)).toBe(
       "Fiche écartée : l'application 1 de « Essai » nomme l'outil delete_records, que Grist n'a pas.",
     );
+    // Un outil écrit en liste est montré en liste : la raison ne le fait pas passer pour un nom.
+    premier(fiche).applications = [
+      { type: "grist", tools: [["read_records"]] },
+    ];
+    expect(ecartee(fiche)).toBe(
+      "Fiche écartée : l'application 1 de « Essai » (Grist) nomme l'outil « [\"read_records\"] », qui n'est pas un nom d'outil.",
+    );
     premier(fiche).applications = [
       {
         type: "grist",
@@ -230,6 +239,73 @@ describe("le format d'une fiche", () => {
       },
     ];
     expect(ecartee(fiche)).toContain("porte le champ « url »");
+  });
+
+  test("une fiche ne demande que des applications que l'administration ou le déploiement font tourner", () => {
+    const admises = [
+      "grist",
+      "lasuite-docs",
+      "lasuite-drive",
+      "messagerie",
+      "albert",
+      "searxng",
+      "routines",
+    ];
+    const SEULES =
+      "Une fiche ne demande que des applications que l'administration ou le déploiement font tourner : La Suite numérique, la messagerie de l'organisation, Albert, la recherche du déploiement et les Routines.";
+    // Chaque entrée du catalogue des applications, y compris une entrée ajoutée plus tard : admise
+    // seulement si elle est nommée ici.
+    for (const entree of CATALOGUE) {
+      const fiche = base();
+      premier(fiche).applications = [
+        {
+          type: entree.key,
+          tools: [entree.readTools?.[0] ?? entree.writeTools[0] ?? "outil"],
+        },
+      ];
+      premier(fiche).action_rules = [];
+      premier(fiche).starter_suggestions = [];
+      if (admises.includes(entree.key)) {
+        expect(lire(fiche).applications).toEqual([entree.key]);
+        continue;
+      }
+      const raison = ecartee(fiche);
+      // Les fournisseurs que le serveur n'ouvre que si l'exploitant les nomme : sa propre décision.
+      if (WEB_RESEARCH_VENDORS.includes(entree.vendor.toLowerCase()))
+        expect(raison).toBe(
+          `Fiche écartée : l'application 1 de « Essai » est ${entree.title}, un fournisseur hors de l'Union européenne que les réglages souverains n'ouvrent pas. ${SEULES}`,
+        );
+      else
+        expect(raison).toBe(
+          `Fiche écartée : l'application 1 de « Essai » est ${entree.title}, de ${entree.vendor}, qu'une fiche ne demande pas. ${SEULES}`,
+        );
+    }
+    // Les trois fournisseurs de recherche, avec ou sans clé, et les trois applications d'éditeurs
+    // américains qu'ouvre un administrateur, sont tous écartés.
+    const ecartees = CATALOGUE.filter(
+      (entree) => !admises.includes(entree.key),
+    ).map(({ key }) => key);
+    expect(ecartees).toEqual(
+      expect.arrayContaining([
+        "parallel",
+        "parallel-authenticated",
+        "exa",
+        "exa-authenticated",
+        "firecrawl",
+        "firecrawl-authenticated",
+        "google-drive",
+        "notion",
+        "microsoft-365",
+      ]),
+    );
+    for (const key of admises)
+      expect(
+        WEB_RESEARCH_VENDORS.includes(
+          String(
+            CATALOGUE.find((entree) => entree.key === key)?.vendor,
+          ).toLowerCase(),
+        ),
+      ).toBe(false);
   });
 
   test("un collègue externe écarte la fiche : une fiche ne porte pas d'adresse, ni de variable lue", () => {
@@ -262,6 +338,47 @@ describe("le format d'une fiche", () => {
     expect(ecartee(description)).toContain(
       "description porte le champ « icon »",
     );
+  });
+
+  test("un champ inconnu dans une compétence ou dans une proposition écarte la fiche aussi", () => {
+    const competence = {
+      slug: "suivi-hebdomadaire",
+      title: "Suivi hebdomadaire",
+      summary: "Fait le point de la semaine.",
+      instructions: "List what changed this week.",
+      tools: ["grist/read_records"],
+    };
+    // Une règle glissée dans une compétence : le lecteur du paquet l'ignorerait sans rien dire.
+    const avecRegle = base();
+    avecRegle.skills = [
+      { ...competence, action_rules: [{ behaviour: "allow" }] },
+    ];
+    expect(ecartee(avecRegle)).toBe(
+      "Fiche écartée : la compétence « suivi-hebdomadaire » porte le champ « action_rules », que le format des fiches n'a pas.",
+    );
+    const sansSlug = base();
+    sansSlug.skills = [competence, { kind: "skill" }];
+    expect(ecartee(sansSlug)).toBe(
+      "Fiche écartée : la compétence 2 porte le champ « kind », que le format des fiches n'a pas.",
+    );
+    const proposition = base();
+    premier(proposition).starter_suggestions = [
+      {
+        title: "Ajouter un dossier",
+        message: "Ajoutez.",
+        tools: [],
+        behaviour: "allow",
+      },
+    ];
+    expect(ecartee(proposition)).toBe(
+      "Fiche écartée : la proposition 1 du collègue « essai » porte le champ « behaviour », que le format des fiches n'a pas.",
+    );
+    // Les champs du format passent, compétences comprises.
+    const juste = base();
+    juste.skills = [competence];
+    expect(lire(juste).skills.map(({ slug }) => slug)).toEqual([
+      "suivi-hebdomadaire",
+    ]);
   });
 
   test("l'identifiant est le nom du fichier, la version un entier, la description dit trois lignes au plus", () => {
@@ -439,7 +556,48 @@ describe("les propositions de première tâche d'une fiche", () => {
     const lue = lire(fiche);
     expect(lue.agents[0]?.starterSuggestions).toEqual([]);
     expect(lue.propositionsEcartees.map(({ raison }) => raison)).toEqual([
-      "Proposition « Lister » écartée : elle demande grist/list_documents, que la fiche ne donne pas à « Essai ».",
+      "Proposition “Lister” écartée : elle demande grist/list_documents, que la fiche ne donne ni à “Essai” ni à un collègue qu'il peut solliciter.",
+    ]);
+  });
+
+  test("une proposition peut demander un outil du collègue qu'elle consulte, pas celui d'un autre", () => {
+    const consultee = base();
+    const suivi = premier(consultee);
+    const coordination = {
+      id: "coordination",
+      name: "Coordination",
+      title: "Coordination",
+      role_description: "Répartit.",
+      type: "built-in",
+      system_prompt: "Tu coordonnes.",
+      can_ask: ["essai"],
+      starter_suggestions: [
+        {
+          title: "Faire le point",
+          message: "Demandez au suivi où en sont les dossiers.",
+          tools: ["grist/read_records"],
+        },
+      ],
+    };
+    consultee.agents = [coordination, suivi];
+    const lue = lire(consultee);
+    expect(lue.propositionsEcartees).toEqual([]);
+    expect(lue.agents[0]?.starterSuggestions.map(({ tools }) => tools)).toEqual(
+      [["grist/read_records"]],
+    );
+    // Sans le droit de le consulter, l'outil du suivi n'est pas à sa portée.
+    const sansDroit = base();
+    sansDroit.agents = [{ ...coordination, can_ask: [] }, premier(base())];
+    const sansDroitLue = lire(sansDroit);
+    expect(sansDroitLue.agents[0]?.starterSuggestions).toEqual([]);
+    expect(sansDroitLue.propositionsEcartees).toEqual([
+      {
+        agent: "coordination",
+        title: "Faire le point",
+        tool: "grist/read_records",
+        raison:
+          "Proposition “Faire le point” écartée : elle demande grist/read_records, que la fiche ne donne ni à “Coordination” ni à un collègue qu'il peut solliciter.",
+      },
     ]);
   });
 });
@@ -480,6 +638,46 @@ describe("le catalogue livré", () => {
       ["coordination", ["suivi-subventions"]],
       ["suivi-subventions", []],
     ]);
+  });
+
+  test("la proposition de la coordination déclare les lectures de Grist du suivi : sans Grist branché, l'accueil ne la montre pas", async () => {
+    const { catalogue } = await charger(CATALOGUE_LIVRE);
+    const coordination = catalogue.fiches
+      .find(({ id }) => id === "equipe-subventions")
+      ?.agents.find(({ key }) => key === "coordination");
+    expect(coordination?.applications).toEqual([]);
+    const [proposition] = coordination?.starterSuggestions ?? [];
+    expect(proposition?.title).toBe("Faire le point sur les dossiers");
+    expect(proposition?.tools).toEqual([
+      "grist/list_documents",
+      "grist/list_tables",
+      "grist/read_records",
+    ]);
+    // L'accueil d'une personne, sans Grist parmi les applications du déploiement : la proposition
+    // n'est pas retenue, et la personne voit les tâches générales. Avec `tools: []`, elle l'était.
+    const accueil = await createAccueil({
+      paquet: [
+        {
+          id: "coordination",
+          starterSuggestions: coordination?.starterSuggestions ?? [],
+        },
+      ],
+      collegues: async () => [
+        {
+          id: "coordination",
+          name: "Coordination des subventions",
+          roleDescription: "Répartit.",
+          avatarSeed: "tete-19",
+          systemOwned: false,
+        },
+      ],
+      serveurs: async () => [],
+      connexions: async () => new Set(),
+    }).pour({ id: "personne", role: "user" });
+    expect(accueil.generales).toBe(true);
+    expect(accueil.propositions.map(({ title }) => title)).not.toContain(
+      "Faire le point sur les dossiers",
+    );
   });
 
   test("chaque fiche livrée est sous EUPL, ne fait que resserrer, et ses collègues répondent en français", async () => {

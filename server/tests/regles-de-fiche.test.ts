@@ -129,6 +129,29 @@ describe("ce qu'une règle de fiche peut faire", () => {
       `la règle 1 ne dit pas ce qu'elle fait (behaviour : ask ou hand_off). ${SEULS_ADMIS}`,
     );
   });
+
+  test("la raison montre la valeur telle que la fiche l'écrit : une liste reste une liste", () => {
+    const raison = (behaviour: unknown) =>
+      refus(() =>
+        regleDeFiche(
+          { tool_ref: "grist/add_records", behaviour },
+          "la règle 1",
+        ),
+      );
+    // `[ask]` en YAML : String(["ask"]) dirait « ask », la valeur admise, et la raison se contredirait.
+    expect(raison(["ask"])).toBe(
+      `la règle 1 a le comportement « ["ask"] », que le format des fiches n'a pas (ask ou hand_off). ${SEULS_ADMIS}`,
+    );
+    expect(raison({ ask: true })).toBe(
+      `la règle 1 a le comportement « {"ask":true} », que le format des fiches n'a pas (ask ou hand_off). ${SEULS_ADMIS}`,
+    );
+    expect(raison("Hand_off")).toBe(
+      `la règle 1 a le comportement « Hand_off », que le format des fiches n'a pas (ask ou hand_off). ${SEULS_ADMIS}`,
+    );
+    expect(raison(1)).toBe(
+      `la règle 1 a le comportement « 1 », que le format des fiches n'a pas (ask ou hand_off). ${SEULS_ADMIS}`,
+    );
+  });
 });
 
 describe("la forme d'une règle de fiche", () => {

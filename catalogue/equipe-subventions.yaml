@@ -4,6 +4,8 @@
 # Fiche du catalogue de collègues IA (spec 02, #96) : une équipe de deux collègues IA. La
 # coordination peut solliciter le suivi des subventions (son droit `bot`, `can_ask`) ; elle n'a
 # aucune application. Le suivi tient le tableau dans Grist, comme la fiche « Suivi des subventions ».
+# La proposition de la coordination déclare les lectures de Grist que fait le suivi qu'elle consulte :
+# sans Grist branché, elle n'est pas montrée.
 # Le format des fiches est décrit dans le guide des administrateurs (docs/guide/administrateurs.md,
 # « Le catalogue de collègues IA »).
 id: equipe-subventions
@@ -38,7 +40,7 @@ agents:
         message: >-
           Faites le point sur les dossiers de subvention : demandez au suivi lesquels sont en attente
           et lesquels dépassent leur plafond, puis faites-m'en une synthèse. Ne modifiez rien.
-        tools: []
+        tools: [grist/list_documents, grist/list_tables, grist/read_records]
   - id: suivi-subventions
     name: Suivi des subventions
     title: Suivi des dossiers de subvention

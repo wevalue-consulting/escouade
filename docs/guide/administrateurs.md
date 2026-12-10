@@ -1770,6 +1770,12 @@ EUPL ; l'image le copie à côté du serveur.
 | `suivi-subventions` (Suivi des subventions) | Un collègue IA qui tient le tableau de suivi des dossiers de subvention | Grist |
 | `veille` (Veille) | Un collègue IA qui cherche les textes publiés et en fait une synthèse | SearXNG (recherche sur le web) |
 
+Veille lit les pages avec le navigateur de son ordinateur : seulement les sites admis dans
+**Administration → Ordinateurs → Réseau** (aucun par défaut). Les résultats d'une recherche sont un
+contenu extérieur : ensuite, ouvrir un site pas encore ouvert dans la conversation, ou une adresse à
+longue chaîne de requête, est soumis à la personne, sur une carte fermée, quelles que soient les
+règles. Sa description le dit.
+
 Les fiches « Rédaction administrative » (Docs) et « Courrier entrant » (messagerie) sont à venir :
 elles n'entrent pas au catalogue livré tant que leur application n'a pas été essayée sur une
 instance réelle. Un test vérifie qu'aucune fiche livrée ne demande Docs ni la messagerie.
@@ -1812,18 +1818,26 @@ agents:
         tools: [grist/list_documents, grist/list_tables, grist/read_records]
 ```
 
-- **Les applications** se désignent par leur type dans le catalogue des applications (`grist`,
-  `searxng`, `lasuite-docs`, `messagerie`…), jamais par une adresse ni par une variable du
-  déploiement : une fiche ne lit pas `${NOM}`, qui y reste tel quel. Quand le catalogue des
-  applications connaît la liste complète des outils d'une application (Grist), un outil qu'elle
-  n'a pas écarte la fiche.
+- **Les applications** se désignent par leur type dans le catalogue des applications, jamais par
+  une adresse ni par une variable du déploiement : une fiche ne lit pas `${NOM}`, qui y reste tel
+  quel. Quand le catalogue des applications connaît la liste complète des outils d'une application
+  (Grist), un outil qu'elle n'a pas écarte la fiche.
+- **Seules les applications que l'administration ou le déploiement font tourner** : `grist`,
+  `lasuite-docs`, `lasuite-drive`, `messagerie`, `albert`, `searxng` et `routines`. Une autre
+  écarte la fiche. Parallel, Exa et Firecrawl, hors de l'Union européenne, que le serveur n'ouvre
+  que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`, sont refusés avec cette raison.
+  Google Drive, Notion et Microsoft 365, d'éditeurs américains, le sont aussi, même ouverts par un
+  administrateur. Une application ajoutée plus tard au catalogue des applications n'entre dans une
+  fiche que par une décision écrite dans `server/src/catalogue/fiches.ts`.
 - **Un collègue de fiche est intégré** (`type: built-in`) : une fiche ne porte pas l'adresse d'un
   collègue externe.
 - **Une équipe** : `can_ask` ne nomme que des collègues de la même fiche, comme dans le paquet.
 - **Les compétences** : `skills:` livre celles de la fiche, au format de `skills.yaml`, et un
   collègue ne reçoit que celles de sa fiche.
-- **Un champ que le format n'a pas écarte la fiche**, et la raison le nomme. Il n'y a ni champ pour
-  « Vigilance renforcée », ni pour les réglages d'équipe des validations, ni `team_lead`.
+- **Un champ que le format n'a pas écarte la fiche**, et la raison le nomme, jusque dans une
+  compétence (`skills:`) ou une proposition (`starter_suggestions`) : une règle glissée dans une
+  compétence n'est pas ignorée, elle écarte la fiche. Il n'y a ni champ pour « Vigilance
+  renforcée », ni pour les réglages d'équipe des validations, ni `team_lead`.
 
 ### Les règles d'action d'une fiche
 
@@ -1856,8 +1870,16 @@ phrase en anglais, entre parenthèses. Un dossier `catalogue/` absent donne un c
 
 **Une proposition de première tâche qui ne fait pas que lire** est écartée seule, comme dans le
 paquet de l'instance : la fiche reste installable. Une proposition qui demande un outil que la fiche
-ne donne pas à son collègue l'est aussi, puisqu'elle ne serait jamais montrée. Le journal le dit
-par une ligne `starter-suggestion-skipped`, qui porte l'identifiant de la fiche (`entry`).
+ne donne ni à son collègue ni à un collègue qu'il peut solliciter l'est aussi : personne ne
+pourrait la faire. Le journal le dit par une ligne `starter-suggestion-skipped`, qui porte
+l'identifiant de la fiche (`entry`).
+
+Une proposition déclare tous les outils dont elle dépend, même ceux d'un collègue qu'elle consulte.
+Celle de Coordination des subventions demande au suivi de lire le tableau : elle déclare les
+lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`), et sans Grist
+branché l'accueil ne la montre pas. L'accueil ne retient aujourd'hui une proposition que si chacun de
+ses outils est accordé au collègue qui la porte : une fois la fiche installée (#97), il devra
+compter aussi les outils du collègue consulté, sans quoi cette proposition n'est jamais montrée.
 
 Le catalogue livré est vérifié par la suite de tests : chaque fiche livrée se charge sans être
 écartée, et aucune de ses propositions ne l'est. Une fiche fautive est donc arrêtée avant d'être

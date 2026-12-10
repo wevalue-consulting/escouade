@@ -24,10 +24,16 @@
  *
  * UNE PROPOSITION QUI NE FAIT PAS QUE LIRE EST ÉCARTÉE SEULE, comme dans le paquet de l'instance
  * (`trierPropositions`) : la fiche reste installable, et la raison est dans `propositionsEcartees`.
- * Une proposition qui demande un outil que la fiche ne donne pas à son collègue l'est aussi : elle ne
- * serait jamais montrée.
+ * Une proposition qui demande un outil que la fiche ne donne ni à son collègue ni à un collègue qu'il
+ * peut solliciter l'est aussi : personne ne pourrait la faire.
  *
- * STRICT SUR LES CHAMPS. Un champ que le format des fiches n'a pas écarte la fiche, avec son nom.
+ * UNE FICHE NE DEMANDE QUE DES APPLICATIONS QUE L'ADMINISTRATION OU LE DÉPLOIEMENT FONT TOURNER
+ * (`APPLICATIONS_DE_FICHE`). Une application d'un fournisseur hors de l'Union européenne écarte la
+ * fiche : celles que le serveur n'ouvre que si l'exploitant les nomme (`WEB_RESEARCH_VENDORS`), et
+ * Google Drive, Notion et Microsoft 365, qu'un administrateur ouvre.
+ *
+ * STRICT SUR LES CHAMPS. Un champ que le format des fiches n'a pas écarte la fiche, avec son nom,
+ * jusque dans une compétence (`skills:`) et une proposition (`starter_suggestions`).
  * Ignoré, il ferait croire à son auteur qu'il agit : `approval_team_settings` ou un réglage de
  * « Vigilance renforcée », par exemple, qu'une fiche ne peut pas toucher (spec 02, « Élargir »).
  *
@@ -44,7 +50,7 @@ import {
   RegleDeFicheRefusee,
   reglesDeFiche,
 } from "../approvals/regles-de-fiche";
-import { catalogueEntry } from "../plugins/catalogue";
+import { catalogueEntry, WEB_RESEARCH_VENDORS } from "../plugins/catalogue";
 import {
   parseAgents,
   parseTenantSkills,
@@ -168,6 +174,16 @@ const CHAMPS_DE_COLLEGUE = [
   "action_rules",
 ] as const;
 const CHAMPS_D_APPLICATION = ["type", "tools"] as const;
+/** Ceux d'une compétence de `skills.yaml`. */
+const CHAMPS_DE_COMPETENCE = [
+  "slug",
+  "title",
+  "summary",
+  "instructions",
+  "tools",
+] as const;
+/** Ceux d'une proposition de première tâche (`starter_suggestions`, spec 03 §3). */
+const CHAMPS_DE_PROPOSITION = ["title", "message", "tools"] as const;
 
 /** Le nombre de lignes de `summary`, et la longueur d'une ligne de la description. */
 export const LIGNES_MAX = 3;
@@ -194,6 +210,72 @@ function champEnTrop(
   admis: readonly string[],
 ): string | undefined {
   return Object.keys(value).find((cle) => !admis.includes(cle));
+}
+
+/**
+ * Une valeur telle que la fiche l'écrit, pour la raison d'un refus : un texte tel quel, une liste ou
+ * un objet en JSON. `String(["ask"])` donnerait « ask », et la raison dirait le contraire de la faute.
+ */
+function montre(value: unknown): string {
+  return typeof value === "string"
+    ? value
+    : (JSON.stringify(value) ?? String(value));
+}
+
+/**
+ * Le premier champ en trop d'un élément d'une liste que le lecteur du paquet lit sans regarder ses
+ * champs (`skills:`, `starter_suggestions`). Ignoré, un tel champ ferait croire à son auteur qu'il
+ * agit : `action_rules: [{ behaviour: allow }]` dans une compétence, par exemple.
+ */
+function champEnTropDansLaListe(
+  value: unknown,
+  admis: readonly string[],
+  nomme: (element: Record<string, unknown>, rang: number) => string,
+): void {
+  if (!Array.isArray(value)) return;
+  value.forEach((element, rang) => {
+    if (!objet(element)) return;
+    const autre = champEnTrop(element, admis);
+    if (autre !== undefined)
+      throw new Faute(
+        `${nomme(element, rang)} porte le champ « ${autre} », que le format des fiches n'a pas.`,
+      );
+  });
+}
+
+/**
+ * Les applications qu'une fiche peut demander, par leur type : celles que l'administration ou le
+ * déploiement font tourner. Une liste d'admission, pas de refus : une application ajoutée plus tard
+ * au catalogue des applications n'entre dans une fiche que par une décision écrite ici.
+ */
+const APPLICATIONS_DE_FICHE: readonly string[] = Object.freeze([
+  "grist",
+  "lasuite-docs",
+  "lasuite-drive",
+  "messagerie",
+  "albert",
+  "searxng",
+  "routines",
+]);
+const SEULES_APPLICATIONS =
+  "Une fiche ne demande que des applications que l'administration ou le déploiement font tourner : La Suite numérique, la messagerie de l'organisation, Albert, la recherche du déploiement et les Routines.";
+
+/**
+ * Pourquoi une fiche ne peut pas demander cette application, ou null. D'abord la décision du
+ * serveur : les fournisseurs hors de l'Union européenne qu'il n'ouvre que si l'exploitant les nomme
+ * (`WEB_RESEARCH_VENDORS`, lus par `catalogueOffered` de `plugins/catalogue.ts`), que les réglages
+ * souverains laissent fermés. Puis la liste d'admission, qui écarte aussi Google Drive, Notion et
+ * Microsoft 365, ouverts sur décision d'un administrateur.
+ */
+function fournisseurRefuse(
+  type: string,
+  entree: { title: string; vendor: string },
+): string | null {
+  if (WEB_RESEARCH_VENDORS.includes(entree.vendor.toLowerCase()))
+    return `${entree.title}, un fournisseur hors de l'Union européenne que les réglages souverains n'ouvrent pas`;
+  if (!APPLICATIONS_DE_FICHE.includes(type))
+    return `${entree.title}, de ${entree.vendor}, qu'une fiche ne demande pas`;
+  return null;
 }
 
 function texte(value: unknown, quoi: string, max: number): string {
@@ -267,6 +349,9 @@ function applicationsDe(value: unknown, nom: string): ApplicationDeFiche[] {
       throw new Faute(
         `${lieu} a le type « ${type} », qui n'est pas dans le catalogue des applications.`,
       );
+    const refus = fournisseurRefuse(type, entree);
+    if (refus !== null)
+      throw new Faute(`${lieu} est ${refus}. ${SEULES_APPLICATIONS}`);
     if (types.has(type))
       throw new Faute(
         `« ${nom} » demande deux fois l'application ${entree.title}.`,
@@ -280,7 +365,7 @@ function applicationsDe(value: unknown, nom: string): ApplicationDeFiche[] {
     for (const outil of item.tools) {
       if (typeof outil !== "string" || !/^[^/\s]+$/.test(outil))
         throw new Faute(
-          `${lieu} (${entree.title}) nomme l'outil « ${String(outil)} », qui n'est pas un nom d'outil.`,
+          `${lieu} (${entree.title}) nomme l'outil « ${montre(outil)} », qui n'est pas un nom d'outil.`,
         );
       if (outils.has(outil))
         throw new Faute(
@@ -369,6 +454,14 @@ function fiche(document: unknown, file: string): Fiche {
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1)
     throw new Faute("version doit être un entier, 1 ou plus.");
   const description = descriptionDe(document.description);
+  champEnTropDansLaListe(
+    document.skills,
+    CHAMPS_DE_COMPETENCE,
+    (competence, rang) =>
+      typeof competence.slug === "string"
+        ? `la compétence « ${competence.slug} »`
+        : `la compétence ${rang + 1}`,
+  );
   const skills = parseTenantSkills(document.skills);
   const slugs = new Set(skills.map((skill) => skill.slug));
   if (!Array.isArray(document.agents) || document.agents.length === 0)
@@ -391,6 +484,11 @@ function fiche(document: unknown, file: string): Fiche {
       throw new Faute(
         `le collègue ${designation} doit être intégré (type: built-in). Une fiche ne porte pas l'adresse d'un collègue externe.`,
       );
+    champEnTropDansLaListe(
+      value.starter_suggestions,
+      CHAMPS_DE_PROPOSITION,
+      (_, rang) => `la proposition ${rang + 1} du collègue ${designation}`,
+    );
     const [lu] = parseAgents([value], file, new Set());
     if (!lu) throw new Faute(`le collègue ${designation} manque.`);
     if (!IDENTIFIANT.test(lu.id))
@@ -446,24 +544,36 @@ function fiche(document: unknown, file: string): Fiche {
     }
   }
 
+  /*
+   * Ce qu'une proposition peut demander : un outil que la fiche donne à son collègue, ou à un
+   * collègue qu'il peut solliciter, puisque la consultation l'atteint. La proposition de la
+   * coordination d'une équipe déclare ainsi les lectures de Grist que fait le suivi qu'elle consulte :
+   * sans Grist branché, l'accueil ne la montre pas.
+   */
+  const outilsDe = new Map(
+    agents.map((agent) => [
+      agent.key,
+      agent.applications.flatMap(({ type, tools }) =>
+        tools.map((tool) => `${type}/${tool}`),
+      ),
+    ]),
+  );
   const propositionsEcartees: PropositionEcarteeDeFiche[] = [];
   for (const agent of agents) {
     const { retenues, ecartees } = trierPropositions(agent.starterSuggestions);
     for (const ecartee of ecartees)
       propositionsEcartees.push({ agent: agent.key, ...ecartee });
-    const donnes = new Set(
-      agent.applications.flatMap(({ type, tools }) =>
-        tools.map((tool) => `${type}/${tool}`),
-      ),
+    const atteints = new Set(
+      [agent.key, ...agent.canAsk].flatMap((cle) => outilsDe.get(cle) ?? []),
     );
     agent.starterSuggestions = retenues.filter((proposition) => {
-      const manquant = proposition.tools.find((ref) => !donnes.has(ref));
+      const manquant = proposition.tools.find((ref) => !atteints.has(ref));
       if (manquant === undefined) return true;
       propositionsEcartees.push({
         agent: agent.key,
         title: proposition.title,
         tool: manquant,
-        raison: `Proposition « ${proposition.title} » écartée : elle demande ${manquant}, que la fiche ne donne pas à « ${agent.name} ».`,
+        raison: `Proposition “${proposition.title}” écartée : elle demande ${manquant}, que la fiche ne donne ni à “${agent.name}” ni à un collègue qu'il peut solliciter.`,
       });
       return false;
     });

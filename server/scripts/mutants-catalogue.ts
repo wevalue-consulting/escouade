@@ -5,8 +5,10 @@
  * élargissement (`approvals/regles-de-fiche.ts`, zone sensible), qui n'admet que `ask` et
  * `hand_off`, telles qu'elles sont écrites, et refuse tout autre champ ; la fiche qui la porte,
  * écartée en entier, avec la raison que montre l'écran ; un champ que le format n'a pas, qui écarte
- * la fiche ; une proposition qui ne fait pas que lire, écartée seule ; le chargement, qui ne lève
- * jamais, et le serveur qui lit le catalogue au démarrage.
+ * la fiche, jusque dans une compétence ou une proposition ; une application d'un fournisseur hors de
+ * l'Union européenne, qui écarte la fiche ; une proposition qui ne fait pas que lire, ou qui demande
+ * un outil hors de portée de son collègue, écartée seule ; le chargement, qui ne lève jamais, et le
+ * serveur qui lit le catalogue au démarrage.
  *
  *   bun server/scripts/mutants-catalogue.ts         # depuis la racine
  *   bun server/scripts/mutants-catalogue.ts 1 4     # seulement ces numéros
@@ -99,6 +101,70 @@ const MUTANTS: Mutant[] = [
     file: FICHES,
     from: '    if (value.type !== "built-in")',
     to: "    if (value.type === undefined)",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "fiche : un champ de compétence que le format n'a pas (une règle allow glissée dans skills) est ignoré",
+    group: "fiche",
+    file: FICHES,
+    from: "  champEnTropDansLaListe(\n    document.skills,\n",
+    to: "  champEnTropDansLaListe(\n    undefined,\n",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "fiche : un champ de proposition que le format n'a pas est ignoré",
+    group: "fiche",
+    file: FICHES,
+    from: "    champEnTropDansLaListe(\n      value.starter_suggestions,\n",
+    to: "    champEnTropDansLaListe(\n      undefined,\n",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "souveraineté : une fiche demande Parallel, Exa ou Firecrawl, hors de l'Union européenne",
+    group: "souveraineté",
+    file: FICHES,
+    from: "    const refus = fournisseurRefuse(type, entree);\n",
+    to: "    const refus = null;\n",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "souveraineté : la décision du serveur (WEB_RESEARCH_VENDORS) n'est plus lue",
+    group: "souveraineté",
+    file: FICHES,
+    from: "  if (WEB_RESEARCH_VENDORS.includes(entree.vendor.toLowerCase()))\n",
+    to: "  if (false)\n",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "souveraineté : Google Drive, Notion ou Microsoft 365 entrent dans une fiche",
+    group: "souveraineté",
+    file: FICHES,
+    from: "  if (!APPLICATIONS_DE_FICHE.includes(type))\n",
+    to: "  if (false)\n",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "forme : la raison d'un comportement écrit en liste ([ask]) dit « ask »",
+    group: "forme",
+    file: REGLES,
+    from: 'typeof behaviour === "string" ? behaviour : JSON.stringify(behaviour)',
+    to: "String(behaviour)",
+    suites: [REGLES_TESTS],
+  },
+  {
+    name: "propositions : l'outil du collègue consulté n'est plus à portée, la coordination perd sa proposition",
+    group: "propositions",
+    file: FICHES,
+    from: "[agent.key, ...agent.canAsk]",
+    to: "[agent.key]",
+    suites: [FICHES_TESTS],
+  },
+  {
+    name: "propositions : l'outil d'un collègue qu'il ne peut pas solliciter est à portée",
+    group: "propositions",
+    file: FICHES,
+    from: "[agent.key, ...agent.canAsk]",
+    to: "[...outilsDe.keys()]",
     suites: [FICHES_TESTS],
   },
   {

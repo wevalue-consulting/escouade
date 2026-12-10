@@ -111,7 +111,7 @@ export function regleDeFiche(value: unknown, lieu: string): RegleDeFiche {
       `${lieu} ne dit pas ce qu'elle fait (behaviour : ask ou hand_off). ${SEULS_ADMIS}`,
     );
   throw new RegleDeFicheRefusee(
-    `${lieu} a le comportement « ${String(behaviour)} », que le format des fiches n'a pas (ask ou hand_off). ${SEULS_ADMIS}`,
+    `${lieu} a le comportement « ${typeof behaviour === "string" ? behaviour : JSON.stringify(behaviour)} », que le format des fiches n'a pas (ask ou hand_off). ${SEULS_ADMIS}`,
   );
 }
 
