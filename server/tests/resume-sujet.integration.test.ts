@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { Message } from "@ag-ui/client";
 import {
@@ -679,16 +679,39 @@ describe("le résumé porté au sujet suivant", () => {
       database,
       transcript: {
         getThreadMessages: async () => {
-          throw Object.assign(new Error("connexion à la base perdue"), {
-            status: 500,
-          });
+          // Une erreur de base peut porter sa connexion dans son texte.
+          throw Object.assign(
+            new Error(
+              "connexion à la base perdue : postgres://openbot:motdepasse@db:5432",
+            ),
+            { status: 500, name: "DatabaseError" },
+          );
         },
       },
       ecrire,
     });
-    expect(
-      await service.porter(alice, apres.channelId, avant.channelId),
-    ).toMatchObject({ state: "absent", reason: "error", message: null });
+    const journal = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(
+        await service.porter(alice, apres.channelId, avant.channelId),
+      ).toMatchObject({ state: "absent", reason: "error", message: null });
+      const lignes = journal.mock.calls.map((call) => call.join(" "));
+      const ligne = lignes.find((each) =>
+        each.includes("subject-summary-source-unreadable"),
+      );
+      // Le nom de l'erreur seul, jamais son texte.
+      expect(JSON.parse(ligne ?? "{}")).toEqual({
+        type: "subject-summary-source-unreadable",
+        channelId: apres.channelId,
+        error: "DatabaseError",
+      });
+      for (const each of lignes) {
+        expect(each).not.toContain("connexion à la base perdue");
+        expect(each).not.toContain("motdepasse");
+      }
+    } finally {
+      journal.mockRestore();
+    }
     expect(await service.lire(alice, apres.channelId)).toMatchObject({
       state: "absent",
       reason: "error",

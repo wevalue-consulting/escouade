@@ -110,9 +110,10 @@ export function createSubjectSummaryWriter(
  * Le texte d'un fichier joint est retiré ici ; `construireExtrait` laisse de côté le reste, comme
  * pour l'apprentissage.
  *
- * Les secrets masqués avant l'extrait, comme la carte les masquerait (`maskSecretsInText`) : un mot
- * de passe ou une clé écrit dans le sujet précédent ne part pas au modèle, et une coupe au milieu de
- * l'extrait ne laisse pas un bout de secret que le masque ne reconnaîtrait plus.
+ * Les secrets masqués avant l'extrait, comme la carte les masquerait (`maskSecretsInText`) : un secret
+ * d'une forme que le masque reconnaît ne part pas au modèle, et une coupe au milieu de l'extrait ne
+ * laisse pas un bout de secret qu'il ne reconnaîtrait plus. Un secret sans forme reconnaissable passe,
+ * comme sur une carte (`docs/approvals.md`, « Reste ouvert »).
  */
 export function extraitDuSujet(messages: readonly unknown[]): string {
   const lus = messages.flatMap((message) => {

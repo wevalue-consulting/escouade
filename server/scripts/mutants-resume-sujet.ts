@@ -243,6 +243,14 @@ const MUTANTS: Mutant[] = [
     suites: [BASE],
   },
   {
+    name: "le journal d'un fil illisible garde le texte de l'erreur",
+    group: "sans résumé",
+    file: SERVICE,
+    from: "                  error: error instanceof Error ? error.name : typeof error,",
+    to: "                  error: error instanceof Error ? error.message : typeof error,",
+    suites: [BASE],
+  },
+  {
     name: "l'appel du résumé qui échoue n'est pas gardé par l'onglet",
     group: "sans résumé",
     file: MUTATIONS,
