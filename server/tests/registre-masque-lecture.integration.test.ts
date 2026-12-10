@@ -4,6 +4,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import {
+  replayNetworkPolicy,
+  VISIT_EVENT_TYPES,
+  VISIT_TARGET_TYPE,
+} from "../src/admin/network-replay";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { backtestApprovalRules } from "../src/approvals/rule-backtest";
 import { createApprovalService } from "../src/approvals/service";
@@ -47,6 +52,10 @@ import { exporterLeRegistre } from "./support/export-du-registre";
  *   la portée masquée en base, comme le retrait d'un accord donné pour la conversation ; la demande et
  *   l'accord gardent la portée entière, qui est leur clé. L'essai d'une règle sur ces lignes et ces
  *   demandes les rapproche et nomme la portée masquée.
+ * - Escouade (#827) : l'aperçu d'une liste réseau, qui lit les visites par le lecteur, rejoue
+ *   `http://vault-token:8200/ui/` et saute une page dont le masque a pris l'hôte, d'avant #794 comme
+ *   d'après ; le rapport des refus d'un composant masque la raison des quatre types de ligne qu'il
+ *   lit, quand le lecteur ne masque que celle des lignes `computer.action_*`.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -474,5 +483,201 @@ describe("une écriture dans un dossier dont le nom porte une clé, devant la vr
       DOSSIER_MASQUE,
     ]);
     expect(JSON.stringify(report)).not.toContain("zz818");
+  });
+});
+
+describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page masquée (#827)", () => {
+  const bot = `${prefix}-reseau`;
+  /** L'exemple de l'issue : depuis #483, le masque ne prend plus le port d'une adresse. */
+  const EXEMPLE = "http://vault-token:8200/ui/";
+  /** L'identifiant d'avant le nom du site : le masque prend l'hôte et le port. */
+  const IDENTIFIANT = "https://token:zz827jeton@vault-token:8200/ui/";
+  const IDENTIFIANT_MASQUE = "https://token:[private value]";
+  /** La même forme, ouverte depuis #794 par la vraie passerelle. */
+  const DEPOT = "https://x-access-token:zz827depot@git.example.org/depot";
+  const DEPOT_MASQUE = "https://x-access-token:[private value]";
+
+  /** Une visite telle qu'une version d'avant #794 l'écrivait : la page en clair. */
+  const visiteDAvant = (marque: string, page: string) =>
+    ligneDAvant({
+      eventType: "computer.action_allowed",
+      targetType: "computer",
+      targetId: bot,
+      actorUserId: owner,
+      payload: {
+        marque,
+        action: "computer_navigate",
+        bot,
+        page,
+        ref: null,
+        decision: { allowed: true, mode: "enforce", source: "policy" },
+      },
+    });
+
+  beforeAll(async () => {
+    await visiteDAvant("visite-exemple", EXEMPLE);
+    await visiteDAvant("visite-identifiant", IDENTIFIANT);
+    // Depuis #794, une adresse dont la carte masquerait un secret est refusée avant l'ordinateur.
+    await expect(
+      gateway.navigate(
+        botSeat(bot),
+        { id: owner, userId: owner, initiator: { kind: "person" } },
+        DEPOT,
+      ),
+    ).rejects.toThrow();
+  });
+
+  test("en base, la visite d'avant #794 garde l'adresse en clair ; celle d'après, refusée, n'a plus l'hôte", async () => {
+    const pages = (await enBase(bot)).map((row) => [
+      row.eventType,
+      row.payload.page,
+      row.payload.refusal,
+    ]);
+    expect(pages).toEqual([
+      ["computer.action_allowed", EXEMPLE, undefined],
+      ["computer.action_allowed", IDENTIFIANT, undefined],
+      ["computer.action_refused", DEPOT_MASQUE, "secret_hidden_on_card"],
+    ]);
+  });
+
+  test("le rejeu lit les pages par le lecteur : l'exemple se rejoue, une page dont le masque a pris l'hôte est sautée, et rien du secret n'en sort", async () => {
+    // Comme la route de l'aperçu (`POST /api/admin/enterprise/network/replay`), pour ce seul
+    // collègue IA.
+    const { events } = await reader.list({
+      limit: 50,
+      eventType: VISIT_EVENT_TYPES.join(","),
+      targetType: VISIT_TARGET_TYPE,
+      intent: "navigate",
+      bot,
+    });
+    expect(events.map((event) => String(event.payload.page)).sort()).toEqual(
+      [DEPOT_MASQUE, EXEMPLE, IDENTIFIANT_MASQUE].sort(),
+    );
+
+    const report = replayNetworkPolicy({
+      candidate: {
+        scopeKind: "organization",
+        scopeId: "",
+        mode: "allowlist_only",
+        rules: [{ type: "domain", value: "vault-token" }],
+        locked: false,
+      },
+      // Aujourd'hui, rien n'est joignable.
+      rows: [
+        {
+          scopeKind: "organization",
+          scopeId: "",
+          mode: "allowlist_only",
+          rules: [],
+          locked: false,
+          updatedBy: null,
+          updatedAt: new Date(0).toISOString(),
+        },
+      ],
+      events,
+      owners: new Map([
+        [bot, { member: { role: "user", groups: [] }, cloudNetwork: true }],
+      ]),
+    });
+
+    // Une seule visite se lit, celle de l'exemple : les deux autres ne sont ni comptées, ni
+    // nommées sous un autre site.
+    expect(report).toEqual({
+      scanned: 1,
+      covered: 1,
+      wouldBlock: 0,
+      wouldAllow: 1,
+      undecided: 0,
+      unchanged: 0,
+      hosts: [
+        {
+          host: "vault-token",
+          change: "allow",
+          visits: 1,
+          bots: [bot],
+          lastVisit: expect.any(String),
+        },
+      ],
+      sites: 1,
+    });
+    expect(JSON.stringify(report)).not.toContain("zz827");
+    expect(JSON.stringify(report)).not.toContain("git.example.org");
+  });
+});
+
+describe("le rapport des refus d'un composant : la raison masquée pour les quatre types de ligne (#827)", () => {
+  const bot = `${prefix}-refus`;
+  const refus: {
+    eventType: AuditEventInput["eventType"];
+    targetType: string;
+    reason: string;
+    masquee: string;
+  }[] = [
+    {
+      eventType: "computer.action_refused",
+      targetType: "computer",
+      reason: "Refusé : token=zz827ordinateur",
+      masquee: "Refusé : token=[private value]",
+    },
+    {
+      eventType: "component.refused",
+      targetType: "component",
+      reason: "Refusé : api_key=zz827composant",
+      masquee: "Refusé : api_key=[private value]",
+    },
+    {
+      eventType: "component.function_refused",
+      targetType: "component",
+      reason: "Refusé : secret=zz827fonction",
+      masquee: "Refusé : secret=[private value]",
+    },
+    {
+      eventType: "bot.declined",
+      targetType: "agent",
+      reason: "Je ne peux pas : password=zz827decline",
+      masquee: "Je ne peux pas : password=[private value]",
+    },
+  ];
+
+  beforeAll(async () => {
+    for (const [index, ligne] of refus.entries())
+      await ligneDAvant({
+        eventType: ligne.eventType,
+        targetType: ligne.targetType,
+        targetId: bot,
+        actorUserId: owner,
+        payload: { marque: `refus-${index}`, bot, reason: ligne.reason },
+      });
+  });
+
+  test("le rapport masque la raison de chacun des quatre types", async () => {
+    const refusals = dataFunction("recentRefusals");
+    if (!refusals) throw new Error("recentRefusals n'existe plus");
+    const report = (await refusals.run(
+      database,
+      { limit: 50 },
+      { language: "fr", bots: [bot] },
+    )) as { rows: { what: string; reason: string | null }[] };
+
+    expect(report.rows.map((row) => [row.what, row.reason]).sort()).toEqual(
+      refus.map((ligne) => [ligne.eventType, ligne.masquee]).sort(),
+    );
+    expect(JSON.stringify(report)).not.toContain("zz827");
+  });
+
+  test("le lecteur du registre ne masque que la ligne computer.action_* : les trois autres passent telles quelles", async () => {
+    const { events } = await reader.list({ bot, limit: 50 });
+    expect(
+      events.map((event) => [event.eventType, event.payload.reason]).sort(),
+    ).toEqual(
+      refus
+        .map((ligne) => [
+          ligne.eventType,
+          ligne.eventType.startsWith("computer.action_")
+            ? ligne.masquee
+            : ligne.reason,
+        ])
+        .sort(),
+    );
   });
 });

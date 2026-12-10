@@ -18,6 +18,24 @@
  * Page visits only. A connection a Bot's computer makes in any other way, from its shell or from a
  * page's own requests, is decided on the computer and never recorded, so it cannot be replayed. The
  * screen says so beside the answer.
+ *
+ * Escouade (#827, revue de la PR 825) : UNE VISITE DONT LE MASQUE A PRIS L'HÔTE OU LE PORT EST
+ * SAUTÉE, et pas comptée (`scanned`). Le rejeu lit le registre par son lecteur, qui rend la page
+ * masquée comme la carte la montre (#794, #818, `audit-secrets-masques.ts`). Le masque prend ce qui
+ * suit le nom d'un secret jusqu'à un espace ou un `;`. Pour un identifiant écrit avant le nom du
+ * site (`https://x-access-token:…@git.example.org/`), il prend aussi l'hôte, et la page ne se lit
+ * plus. Il ne la fait jamais lire sur un autre site : `[private value]` porte une espace et des
+ * crochets, qu'aucun nom d'hôte ni port n'admet. Depuis #483, le port d'une adresse n'est plus pris
+ * (`http://vault-token:8200/ui/` se rejoue).
+ *
+ * Retrouver l'hôte n'est pas possible sans lire le secret :
+ * - depuis #794, une telle navigation est refusée avant l'ordinateur (`secret_hidden_on_card`), ou
+ *   par la politique réseau avant, et sa ligne n'a en base que l'adresse masquée : l'hôte n'y est
+ *   plus. La page ne s'ouvrirait sous aucune liste, et la sauter ne change pas la réponse ;
+ * - une ligne d'avant #794 garde l'hôte en clair, mais dans ce que le masque cache : il ne sait pas
+ *   où le secret s'arrête. L'en tirer reviendrait à contourner le lecteur, et à montrer à
+ *   l'administrateur une part de ce que la carte et le registre cachent ; dans
+ *   `http://password=48300/`, l'hôte est le secret lui-même.
  */
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import type { AuditEvent } from "../audit";
@@ -183,6 +201,8 @@ export function replayNetworkPolicy(input: {
     const page = event.payload.page;
     // A person's own browser is under its own policy (browser/egress.ts), never this one.
     if (typeof bot !== "string" || !bot || isPersonBrowserId(bot)) continue;
+    // Escouade (#827) : une page dont le masque a pris l'hôte ou le port ne se lit plus, et la
+    // visite est sautée (voir l'en-tête).
     const destination =
       typeof page === "string" && page ? destinationOf(page) : null;
     if (!destination) continue;

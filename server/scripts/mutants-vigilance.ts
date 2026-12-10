@@ -128,7 +128,11 @@
  * mutants 710 à 712) ; enfin, un refus de la porte des validations pour une action de l'ordinateur
  * des collègues IA, rendu en 400 par la route des validations, reconnu à sa phrase entière dans
  * l'application et dessiné comme un refus, avec la phrase pour la personne, dans la conversation et
- * dans l'activité de l'ordinateur (#722, mutants 718 et suivants).
+ * dans l'activité de l'ordinateur (#722, mutants 718 et suivants) ; enfin, l'essai d'une règle qui
+ * masque aussi le sujet d'une ligne passée telle qu'en base, le rapport des refus d'un composant qui
+ * masque la raison des quatre types de ligne qu'il lit, et l'aperçu d'une liste réseau qui rejoue
+ * `http://vault-token:8200/ui/` et saute une page dont le masque a pris l'hôte (#827, mutants 733 à
+ * 735 ; le mutant 298, sans effet sur le produit, y est remplacé).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -2722,12 +2726,16 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "    if (phrase === trimmed) return true;",
     suites: [MASQUE_SUITE],
   },
+  // Escouade (#827, revue de la PR 825) : le mutant 298 retirait la garde du texte vide de
+  // `isFixedOutcome`. Il ne changeait rien au produit : `messageAuRegistre`, son seul appelant, rend
+  // le même texte vide ou blanc avec ou sans elle. Remplacé, à la même place, par un mutant qui
+  // laisse un secret en clair au registre.
   {
-    name: "un texte vide passe pour une phrase du produit",
+    name: "une erreur qui commence par une phrase du produit passe pour elle : SECRET_HIDDEN_ON_CARD suivi de token=… garde le jeton en clair au registre (#827)",
     group: "refus",
     file: OUTCOMES,
-    from: "  if (!trimmed) return false;\n",
-    to: "",
+    from: "    if (phrase.startsWith(trimmed)) return true;",
+    to: "    if (phrase.startsWith(trimmed) || trimmed.startsWith(phrase)) return true;",
     suites: [MASQUE_SUITE],
   },
   {
@@ -6264,6 +6272,32 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "  return GATE_REFUSALS.has(text.trim());\n",
     to: "  return [...GATE_REFUSALS].some((refusal) => text.trim().startsWith(refusal));\n",
     suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
+  },
+  // Le registre masqué : sujet du rejeu des règles, rapport des refus et aperçu d'une liste réseau
+  // (#827, revue de la PR 825).
+  {
+    name: "l'essai d'une règle nomme en clair le sujet d'une ligne d'avant #803 passée telle qu'en base (#827)",
+    group: "refus",
+    file: RULE_BACKTEST,
+    from: "      maskSecretsInText(value),\n",
+    to: "      value,\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le rapport des refus d'un composant ne masque plus que comme le lecteur : la raison d'un refus d'un composant ou d'un collègue IA qui décline reste en clair (#827)",
+    group: "refus",
+    file: DATA_FUNCTIONS,
+    from: "              ? messageAuRegistre(row.reason)\n",
+    to: '              ? row.what.startsWith("computer.action_")\n                ? messageAuRegistre(row.reason)\n                : row.reason\n',
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'aperçu d'une liste réseau saute de nouveau la visite de http://vault-token:8200/ui/ : le masque reprend le port d'une adresse (#827)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      /^\\d{1,5}(?:[/?#]|$)/.test(valeur)\n",
+    to: "      false\n",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
   },
 ];
 

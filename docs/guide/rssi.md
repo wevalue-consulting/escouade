@@ -2112,11 +2112,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en
     base. Depuis #818, le lecteur du registre les rend masquées, comme la raison du relecteur depuis
     #587 : à l'écran, à l'API, à l'export CSV, dans l'essai d'une règle et « Ce qui se passerait »
-    (sur l'historique, et sur une ligne choisie, dont il recopie l'action dans sa propre ligne). Le
-    rapport des refus qu'un composant peut afficher, qui lit la table lui-même, masque de même.
-    Seuls changent, sur les lignes d'une action, les champs que la carte montre ; une ligne d'un
-    autre type passe telle quelle. Le masque est idempotent : une ligne déjà masquée se lit telle
-    quelle.
+    (sur l'historique, et sur une ligne choisie, dont il recopie l'action dans sa propre ligne), et
+    dans l'aperçu d'une liste réseau sur les pages récemment visitées. Seuls changent, sur les
+    lignes d'une action, les champs que la carte montre ; une ligne d'un autre type passe telle
+    quelle. Le rapport des refus qu'un composant peut afficher lit la table lui-même, et masque
+    plus large (#827) : la raison de chacun des refus qu'il lit, ceux d'un composant et d'un
+    collègue IA qui décline compris, que le registre rend tels quels. Le masque est idempotent :
+    une ligne déjà masquée se lit telle quelle.
+  - **L'aperçu d'une liste réseau** (#827). Il lit les visites masquées. Quand le masque a pris
+    l'hôte d'une page, comme pour un identifiant écrit avant le nom du site
+    (`https://x-access-token:…@git.example.org/`), la visite est sautée et pas comptée : retrouver
+    l'hôte demanderait de lire le secret. Depuis #794, une telle page est de toute façon refusée
+    avant de s'ouvrir, et sa ligne n'a plus que l'adresse masquée. Une page masquée ne se lit
+    jamais sous un autre site que le sien.
   - **La portée** (#818). Pour un fichier, la portée d'une action est le dossier de son chemin, qui
     gardait en clair une clé dans un nom de dossier (`exports/api_key=…`). Elle est masquée au
     registre seulement : dans les lignes de la porte, et dans celle du retrait d'un accord donné

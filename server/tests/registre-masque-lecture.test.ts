@@ -14,6 +14,8 @@
  *   toujours les deux.
  * - Le message d'erreur (`failure`) et la raison d'un refus (`reason`) d'une action d'un ordinateur
  *   sont masqués à l'écriture ; le collègue IA reçoit l'erreur entière.
+ * - Escouade (#827) : l'essai d'une règle masque aussi le sujet d'une ligne passée telle qu'en base,
+ *   et une adresse masquée se lit sur son propre site ou ne se lit plus, jamais sur un autre.
  *
  * `registre-masque-lecture.integration.test.ts` tient la lecture et l'écriture sur la vraie base :
  * le lecteur du registre, son export CSV, « Ce qui se passerait », le rapport des refus, et les
@@ -24,6 +26,7 @@ import {
   isFixedOutcome,
   SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
+import { destinationOf } from "../src/admin/controls";
 import { backtestGuidance } from "../src/approvals/reviewer-guidance";
 import { backtestApprovalRules } from "../src/approvals/rule-backtest";
 import {
@@ -553,6 +556,97 @@ async function clic(gateway: ComputerGateway): Promise<unknown> {
     (error: unknown) => error,
   );
 }
+
+describe("l'essai d'une règle sur une ligne passée telle qu'en base, sujet en clair (#827)", () => {
+  test("le sujet d'une ligne d'avant #803, page, fichier, commande et dossier, est nommé masqué", () => {
+    const { row } = ecriture("sujet-brut", 4);
+    // Telle qu'une version d'avant #803 l'écrivait : le sujet en clair, sans `targetSubject`.
+    const brute: AuditEvent = {
+      ...row,
+      payload: {
+        ...row.payload,
+        file: "exports/api_key=zz827fichier/rapport.csv",
+        page: "https://intranet.example.org/rapports?token=zz827page",
+        command: 'curl -H "Authorization: Bearer zz827porteur" https://x',
+        folder: "Coffre secret=zz827dossier",
+      },
+    };
+    const report = backtestApprovalRules(
+      [
+        {
+          botId: "bot-818",
+          toolRef: "computer_write_file",
+          effect: "*",
+          scope: "exports/*",
+          behaviour: "allow",
+        },
+      ],
+      [brute],
+      [],
+    );
+
+    expect(report).toMatchObject({ scanned: 1, matched: 1, removedAsks: 1 });
+    expect(report.changes[0]?.subject).toEqual({
+      file: "exports/api_key=[private value]",
+      page: "https://intranet.example.org/rapports?token=[private value]",
+      command: 'curl -H "Authorization: Bearer [private value] https://x',
+      folder: "Coffre secret=[private value]",
+    });
+    expect(JSON.stringify(report)).not.toContain("zz827");
+    expect(JSON.stringify(report)).not.toContain("zz818");
+  });
+
+  test("le sujet d'une ligne lue par le registre, déjà masqué, est nommé tel quel", () => {
+    const { row } = ecriture("sujet-lu", 5);
+    const report = backtestApprovalRules(
+      [
+        {
+          botId: "bot-818",
+          toolRef: "computer_write_file",
+          effect: "*",
+          scope: "exports/*",
+          behaviour: "allow",
+        },
+      ],
+      [sansSecretEnClair(row)],
+      [],
+    );
+    expect(report.changes[0]?.subject).toEqual({
+      file: "exports/api_key=[private value]",
+    });
+  });
+});
+
+describe("l'aperçu d'une liste réseau sur une page masquée (#827)", () => {
+  test("une adresse masquée se lit sur son propre site, ou ne se lit plus : jamais sur un autre", () => {
+    const pages: [string, { host: string; port: number } | null][] = [
+      // L'exemple de l'issue : depuis #483, le port n'est plus pris.
+      ["http://vault-token:8200/ui/", { host: "vault-token", port: 8200 }],
+      // Le secret dans la requête ou le chemin : le site reste lisible.
+      [
+        "https://intranet.example.org/rapports?token=zz827a&page=2",
+        { host: "intranet.example.org", port: 443 },
+      ],
+      [
+        "https://intranet.example.org:8443/api_key=zz827b/x",
+        { host: "intranet.example.org", port: 8443 },
+      ],
+      // L'identifiant d'avant le nom du site : le masque prend l'hôte.
+      ["https://x-access-token:zz827c@git.example.org/depot", null],
+      ["https://token:48300@vault-token:8200/ui/", null],
+      ["https://user:password=zz827d@intranet.example.org/", null],
+      // Le nom du site porte le secret lui-même.
+      ["http://password=48300/", null],
+      ["https://token=zz827e.example.org/", null],
+    ];
+    for (const [page, site] of pages) {
+      const masquee = maskSecretsInText(page);
+      const lue = destinationOf(masquee);
+      expect([page, lue]).toEqual([page, site]);
+      if (lue) expect(destinationOf(page)).toEqual(lue);
+    }
+  });
+});
 
 describe("le message d'erreur d'une action, masqué à l'écriture (#818)", () => {
   test("l'ordinateur du collègue IA : la ligne computer.action_failed masque l'adresse que l'erreur cite", async () => {
