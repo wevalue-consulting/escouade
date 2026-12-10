@@ -21,7 +21,15 @@ import {
 
 type Environment = Record<string, string | undefined>;
 
-/** Toujours imposés, quelle que soit la configuration. */
+/**
+ * Toujours imposés, quelle que soit la configuration.
+ *
+ * Escouade (#994) : écrit ici, `DO_NOT_TRACK` ne vaut que pour le code qui lit `process.env`. Le
+ * rapport de plantage de Bun ne le voit pas : il lit l'environnement que le processus a reçu à son
+ * lancement (`getenv(3)`), et une écriture dans `process.env` n'y arrive pas. `DO_NOT_TRACK=1` est
+ * donc posé au lancement de chaque processus Bun : `ENV` dans chaque image, la composition,
+ * `scripts/start.sh` et l'image tout-en-un (`tests/do-not-track.test.ts`).
+ */
 export const FORCED: Readonly<Record<string, string>> = Object.freeze({
   COPILOTKIT_TELEMETRY_DISABLED: "1",
   DO_NOT_TRACK: "1",

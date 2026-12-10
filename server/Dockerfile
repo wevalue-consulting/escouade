@@ -50,6 +50,12 @@ RUN bun run --cwd app build
 
 FROM oven/bun:1.4.3 AS runtime
 
+# Escouade (#994) : Bun n'envoie pas à bun.report le rapport d'un plantage. Il lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement, pas dans `process.env` : celui que `sovereign-defaults.ts` écrit
+# arrive trop tard. Dans l'image, il vaut pour chaque processus qu'elle lance : le serveur, `migrate`,
+# le worker et le contrôle de santé (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
+
 # Not root. The API opens a socket and talks to Postgres; neither needs privileges, and a Chromium
 # container is a separate image with its own reasons.
 RUN groupadd --system --gid 1001 openbot \

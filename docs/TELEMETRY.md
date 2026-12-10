@@ -54,9 +54,13 @@ aucune variable : chaque personne l'active pour elle-même, et il est désactiv�
 `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Voir le
 [guide du RSSI](guide/rssi.md#lapprentissage-automatique).
 
-Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
-`docker/s6/s6-rc.d/computer/run`. Aucun workflow ne publie l'image : l'exploitant la construit
-depuis ce dépôt et la pousse dans son registre.
+Les rapports de plantage de Bun (`bun.report`) sont coupés au lancement de chaque processus Bun :
+`DO_NOT_TRACK=1` est dans chaque image (`ENV`), dans chaque service Bun de la composition, dans les
+scripts de lancement de l'image tout-en-un et dans `scripts/start.sh`. Bun le lit dans
+l'environnement que le processus reçoit à son lancement, pas dans le `process.env` qu'écrit
+`sovereign-defaults.ts` (#994 ; voir le [guide du RSSI](guide/rssi.md#ce-qui-sort-du-déploiement)).
+Aucun workflow ne publie l'image : l'exploitant la construit depuis ce dépôt et la pousse dans son
+registre.
 
 Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec sa
 base à côté, avec un seul serveur. Le chart Kubernetes d'OpenBot, qui installait CopilotKit

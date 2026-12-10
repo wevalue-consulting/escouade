@@ -2,6 +2,10 @@
 # container so either side can be replaced independently.
 FROM oven/bun:1.4-alpine
 
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
+
 WORKDIR /app
 RUN chown bun:bun /app
 USER bun
