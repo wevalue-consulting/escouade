@@ -505,6 +505,39 @@ const MUTANTS: Mutant[] = [
     to: "    ...(agent.catalogue\n",
     suites: [ROUTES_DES_COLLEGUES_TESTS],
   },
+  // Revue de la PR 897 : trois garanties que rien ne gardait (R6, R7 et son pendant, R8).
+  {
+    name: "consignes : la propriétaire d'un collègue créé à la main écrit des « consignes ajoutées par l'administration » (R7)",
+    group: "consignes",
+    file: PROFILS,
+    from: "            ...(fromCatalogue && input.addedInstructions !== undefined\n",
+    to: "            ...(input.addedInstructions !== undefined\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "consignes : la propriétaire d'un collègue créé à la main réécrit ses consignes par la couche de la fiche",
+    group: "consignes",
+    file: PROFILS,
+    from: "            ...(fromCatalogue && input.ficheInstructions !== undefined\n",
+    to: "            ...(input.ficheInstructions !== undefined\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : l'édition personnelle met à jour des règles qu'elle ne lit pas (R6)",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: '      if (currentEdition() === "personal")\n        throw new CatalogueRefus("catalogue.team_edition_only", 409);\n',
+    to: "",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : plus aucun verrou, deux mises à jour concurrentes passent toutes les deux (R8)",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "        if (ids.length > 0) {\n",
+    to: "        if (ids.length < 0) {\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
 ];
 
 /**

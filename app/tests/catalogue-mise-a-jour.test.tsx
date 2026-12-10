@@ -156,6 +156,14 @@ const DIFFERENTIEL: Differentiel = {
         }),
       ],
     },
+    {
+      key: "controle",
+      agentId: null,
+      name: "Contrôle",
+      avatarSeed: "tete-07",
+      statut: "absent",
+      parties: [],
+    },
   ],
 };
 
@@ -224,9 +232,10 @@ function bouton(view: Awaited<ReturnType<typeof draw>>) {
 test("the page shows, Bot by Bot, each part the new version changes, with the installed and the new version", async () => {
   const view = await draw();
   await view.findByRole("heading", { name: 'Update "Veille"' });
+  // Une compétence déjà écrite n'est jamais réécrite : la page le dit, avant toute confirmation.
   expect(
     view.getByText(
-      "Version 1 installed, version 2 offered. Nothing changes until you confirm.",
+      "Version 1 installed, version 2 offered. Nothing changes until you confirm. A skill already written keeps its content: the update doesn't rewrite it, even if the new version corrects it.",
     ),
   ).toBeTruthy();
   expect(view.getByText("Veille v1")).toBeTruthy();
@@ -243,6 +252,13 @@ test("the page shows, Bot by Bot, each part the new version changes, with the in
   // Un collègue que la nouvelle version retire de l'équipe reste installé : la page le dit.
   expect(view.getByRole("heading", { name: "Archive" })).toBeTruthy();
   expect(view.getByText(/It stays installed, on its own/)).toBeTruthy();
+  // Une place que personne n'occupe, ajoutée par la fiche ou d'un collègue supprimé : pas créée.
+  expect(view.getByRole("heading", { name: "Contrôle" })).toBeTruthy();
+  expect(
+    view.getByText(
+      "The new version has this Bot in the team, but it isn't installed: the version adds it, or it was deleted. The update doesn't create it.",
+    ),
+  ).toBeTruthy();
 });
 
 test("a conflict shows the version here beside both, and keeps the administrator's by default", async () => {

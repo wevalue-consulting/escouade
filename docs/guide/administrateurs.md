@@ -1864,8 +1864,8 @@ montre ses consignes en deux rangées :
   et le collègue les lit après elles, annoncées comme l'emportant en cas de désaccord. **Aucune mise
   à jour ne les touche.** Les vider les retire.
 
-Les deux couches sont stockées à part (`configuration.systemPrompt` et
-`configuration.addedInstructions` du profil). Seule une personne qui gère le collègue les voit sur sa
+Les deux couches sont stockées à part, dans la configuration du collègue (`agents.configuration` :
+`systemPrompt` et `addedInstructions`), pas dans son profil. Seule une personne qui gère le collègue les voit sur sa
 page. Une copie du collègue (**Dupliquer**) n'est plus un collègue du catalogue : elle reçoit les deux
 couches réunies en une seule consigne.
 
@@ -1911,7 +1911,8 @@ La mise à jour écrit, ensemble ou pas du tout :
   `approval.rule_changed` au registre qui nomment la fiche et les deux versions (`via: "catalogue"`).
   Une règle que vous avez posée vous-même sur ce collègue n'est pas touchée ;
 - une compétence que la nouvelle version ajoute, si son nom est libre. Le contenu d'une compétence
-  déjà écrite n'est jamais réécrit : vous avez pu la modifier dans **Administration → Compétences** ;
+  déjà écrite n'est jamais réécrit, même si la nouvelle version le corrige : vous avez pu la modifier
+  dans **Administration → Compétences**. La page de la mise à jour le dit ;
 - la nouvelle version dans `catalogue_installs` ;
 - une ligne `bot.updated` au registre par collègue, avec `via: "catalogue"`, les deux versions, les
   parties appliquées, celles gardées telles quelles, les droits accordés et retirés, les règles
@@ -1922,8 +1923,12 @@ réglage, ni version.
 
 **Les collègues d'une équipe se mettent à jour ensemble.** Un collègue que la nouvelle version retire
 de l'équipe reste installé, sans équipe : il ne sollicite plus ses anciens collègues, eux ne le
-sollicitent plus, et il garde le reste. Un collègue que la nouvelle version ajoute à l'équipe n'est
-pas créé par la mise à jour : la page le dit. Il s'installe avec sa propre confirmation.
+sollicitent plus, et il garde le reste. Une place de l'équipe qu'aucun collègue installé n'occupe
+n'est pas remplie par la mise à jour : un collègue que la nouvelle version ajoute n'est pas créé, et un
+collègue de l'équipe que vous avez supprimé n'est pas recréé. La page le dit, et les autres ne
+reçoivent pas le droit de le solliciter (« Pas accordé »). Réinstaller la fiche ne l'ajoute pas non
+plus à cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
+Aucun chemin n'ajoute aujourd'hui un collègue à une équipe déjà installée.
 
 ### Avec le paquet de l'instance
 

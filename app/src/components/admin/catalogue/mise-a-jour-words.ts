@@ -201,10 +201,15 @@ export function confirmationDePartie(partie: PartieDuDifferentiel): string {
 
 /** Ce qui arrive à un collègue de l'installation, sous son nom. */
 export function phraseDuMembre(membre: MembreDuDifferentiel): string {
+  /*
+   * Une place de la fiche qu'aucun collègue de l'installation n'occupe : la nouvelle version l'ajoute,
+   * ou l'administrateur a supprimé ce collègue. Le différentiel ne distingue pas les deux : la phrase
+   * dit les deux.
+   */
   if (membre.statut === "absent")
     return t(
-      "La nouvelle version ajoute ce collègue IA à l'équipe. La mise à jour ne le crée pas.",
-      "The new version adds this Bot to the team. The update doesn't create it.",
+      "La nouvelle version a ce collègue IA dans l'équipe, mais il n'est pas installé : elle l'ajoute, ou il a été supprimé. La mise à jour ne le crée pas.",
+      "The new version has this Bot in the team, but it isn't installed: the version adds it, or it was deleted. The update doesn't create it.",
     );
   if (membre.statut === "retire")
     return t(

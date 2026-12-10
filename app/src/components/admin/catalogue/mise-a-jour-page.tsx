@@ -119,8 +119,8 @@ export function MiseAJourPage({ installId }: { installId: string }) {
       description={
         lu && !faite
           ? t(
-              `Version ${lu.depuis} installée, version ${lu.vers} proposée. Rien ne change avant que vous confirmiez.`,
-              `Version ${lu.depuis} installed, version ${lu.vers} offered. Nothing changes until you confirm.`,
+              `Version ${lu.depuis} installée, version ${lu.vers} proposée. Rien ne change avant que vous confirmiez. Une compétence déjà écrite garde son contenu : la mise à jour ne la réécrit pas, même si la nouvelle version la corrige.`,
+              `Version ${lu.depuis} installed, version ${lu.vers} offered. Nothing changes until you confirm. A skill already written keeps its content: the update doesn't rewrite it, even if the new version corrects it.`,
             )
           : undefined
       }
