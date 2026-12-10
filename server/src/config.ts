@@ -35,6 +35,10 @@ import {
 } from "./dictation/config";
 import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
+import {
+  type CleDeFonctionNonRetenue,
+  clesRouvertes,
+} from "./fonctions-non-retenues";
 import { declareServices } from "./identity/service-declaration";
 import {
   refusDeLaListeHorsUe,
@@ -467,6 +471,12 @@ export type DeploymentConfig = {
    * l'amont, mais `sovereign-defaults.ts` écrit `false` quand rien n'est écrit.
    */
   browserDictation: boolean;
+  /**
+   * Escouade (#206) : les fonctions d'OpenBot non retenues que l'exploitant a rouvertes, par leur
+   * clé, lues de OPENBOT_UPSTREAM_FEATURES (`fonctions-non-retenues.ts`). Projeté sur
+   * /api/capabilities. Une clé inconnue refuse le démarrage.
+   */
+  upstreamFeatures: CleDeFonctionNonRetenue[];
   /**
    * Escouade (#132) : la valeur de « Vigilance renforcée » (`approval_preferences.enabled`) pour une
    * personne qui n'a pas de ligne, dans les deux éditions. Lue de OPENBOT_ASK_BEFORE_CHANGES_DEFAULT
@@ -1987,6 +1997,7 @@ export function loadConfig(
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
     browserDictation: browserDictationEnabled(environment),
+    upstreamFeatures: clesRouvertes(environment),
     askBeforeChangesDefault: askBeforeChangesDefault(environment),
     ...(optional(environment, "APP_DIST_DIR")
       ? { appDistDir: optional(environment, "APP_DIST_DIR") as string }

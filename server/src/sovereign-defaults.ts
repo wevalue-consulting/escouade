@@ -14,6 +14,11 @@
  * Chaque flux qui reste est listé dans docs/guide/rssi.md, avec la variable qui l'ouvre.
  */
 
+import {
+  avertissementsDeLaFermeture,
+  fermerLesFonctionsNonRetenues,
+} from "./fonctions-non-retenues";
+
 type Environment = Record<string, string | undefined>;
 
 /** Toujours imposés, quelle que soit la configuration. */
@@ -47,5 +52,17 @@ export function applySovereignDefaults(environment: Environment): void {
 }
 
 applySovereignDefaults(process.env);
+
+/*
+ * Escouade (#206, spec 09 §1) : les fonctions d'OpenBot non retenues, derrière une seule porte.
+ * Sans leur clé dans OPENBOT_UPSTREAM_FEATURES, leurs variables sont retirées de l'environnement
+ * ici, avant que tout autre module ne les lise ; celles du bureau et du mobile le sont toujours. Une
+ * clé inconnue refuse le démarrage. Le démarrage nomme ce qui est retiré, par le nom seul. Voir
+ * `fonctions-non-retenues.ts`.
+ */
+for (const avertissement of avertissementsDeLaFermeture(
+  fermerLesFonctionsNonRetenues(process.env),
+))
+  console.warn(JSON.stringify(avertissement));
 
 export const SOVEREIGN_FORK = true;
