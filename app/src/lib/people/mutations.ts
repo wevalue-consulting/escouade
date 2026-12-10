@@ -1,5 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { client } from "@/lib/client";
+import { client, failureOf, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { type Person, peopleKeys } from "./queries";
 
@@ -34,6 +34,45 @@ export function setPersonRoleMutationOptions(queryClient: QueryClient) {
 export type PersonAccessChange = { person: Person; notRecorded?: number };
 
 /**
+ * Escouade (#559) : un retrait en échec. L'accès est retiré, mais pas tout ce que la personne avait
+ * connecté. L'erreur garde la phrase du serveur et, quand la réponse le compte, ce que le registre
+ * n'a pas pu inscrire du retrait de ses applications, allé au bout : la page dit les deux.
+ */
+export class PersonAccessError extends Error {
+  readonly notRecorded?: number;
+
+  constructor(message: string, notRecorded?: number) {
+    super(message);
+    this.name = "PersonAccessError";
+    if (notRecorded) this.notRecorded = notRecorded;
+  }
+}
+
+/** Le nombre `notRecorded` d'un corps de réponse, s'il en porte un. */
+function notRecordedIn(body: unknown): number | undefined {
+  const value = (body as { notRecorded?: unknown } | null)?.notRecorded;
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
+/**
+ * Escouade (#559) : ce que le registre n'a pas pu inscrire du dernier retrait, qu'il ait réussi
+ * (`data`) ou échoué (`error`).
+ */
+export function notRecordedOf(change: {
+  data?: PersonAccessChange;
+  error: Error | null;
+}): number | undefined {
+  return (
+    change.data?.notRecorded ??
+    (change.error instanceof PersonAccessError
+      ? change.error.notRecorded
+      : undefined)
+  );
+}
+
+/**
  * Remove somebody's access, or give it back.
  *
  * One mutation rather than two, because the row is a single decision with two directions and the
@@ -48,14 +87,22 @@ export function setPersonAccessMutationOptions(queryClient: QueryClient) {
       userId: string;
       revoked: boolean;
     }): Promise<PersonAccessChange> => {
-      const response = await client(
+      const response = await tryClient(
         `/api/admin/people/${variables.userId}/access`,
         {
           method: "POST",
           body: { revoked: variables.revoked },
-          fallback: FALLBACK,
         },
       );
+      if (!response.ok) {
+        // Escouade (#559) : la phrase du serveur, comme `client` la dit, et le nombre à côté.
+        const said = (await response
+          .clone()
+          .json()
+          .catch(() => null)) as unknown;
+        const failure = await failureOf(response, FALLBACK);
+        throw new PersonAccessError(failure.message, notRecordedIn(said));
+      }
       const body = (await response.json().catch(() => null)) as unknown;
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         throw new Error(FALLBACK);

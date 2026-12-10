@@ -1,10 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { revokedAccess, sessions, users } from "../src/db/schema";
+import { retireOwnedAccounts } from "../src/identity/retire";
 import { createPeopleStore } from "../src/people/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
@@ -18,6 +19,9 @@ const memberEmail = `${memberId}@openbot.test`;
 /** #522 : une seconde personne, pour que son test tienne seul. */
 const unrecordedId = `offboarding-unrecorded-${suite}`;
 const unrecordedEmail = `${unrecordedId}@openbot.test`;
+/** #559 : une troisième, dont le retrait échoue en partie. */
+const failingId = `offboarding-failing-${suite}`;
+const failingEmail = `${failingId}@openbot.test`;
 
 const ADMIN = {
   id: adminId,
@@ -29,11 +33,17 @@ const ADMIN = {
 afterAll(async () => {
   await database
     .delete(revokedAccess)
-    .where(inArray(revokedAccess.email, [memberEmail, unrecordedEmail]));
+    .where(
+      inArray(revokedAccess.email, [
+        memberEmail,
+        unrecordedEmail,
+        failingEmail,
+      ]),
+    );
   await database.delete(sessions).where(eq(sessions.userId, memberId));
   await database
     .delete(users)
-    .where(inArray(users.id, [adminId, memberId, unrecordedId]));
+    .where(inArray(users.id, [adminId, memberId, unrecordedId, failingId]));
 });
 
 function appFor(
@@ -161,6 +171,70 @@ test("a retirement the audit log could not fully record answers 200, and counts 
     person: { id: unrecordedId, revoked: true },
     notRecorded: 1,
   });
+  expect(events).toEqual(["person.access_revoked"]);
+});
+
+/*
+ * Escouade (#559) : le même retrait des connecteurs, allé au bout avec une ligne manquée au
+ * registre, mais les comptes reliés échouent. Par le vrai `retireOwnedAccounts` et le vrai magasin
+ * des personnes, comme `index.ts` les branche : la personne est retirée, la réponse dit l'échec
+ * (500), et compte quand même ce que le registre a manqué. Avant, ce nombre se perdait.
+ */
+test("a retirement that fails in another part still counts what the audit log missed", async () => {
+  await database
+    .insert(users)
+    .values([
+      {
+        id: adminId,
+        email: ADMIN.email,
+        name: "An Administrator",
+        emailVerified: true,
+      },
+      {
+        id: failingId,
+        email: failingEmail,
+        name: "A Third Member",
+        emailVerified: true,
+      },
+    ])
+    .onConflictDoNothing();
+
+  const ran: string[] = [];
+  const { events, remove } = appFor(
+    () =>
+      retireOwnedAccounts({
+        plugins: async () => {
+          ran.push("plugins");
+          return { retired: 2, notRecorded: 1 };
+        },
+        identities: async () => {
+          ran.push("identities");
+          throw new Error("vault down");
+        },
+      }),
+    failingId,
+  );
+  const spy = spyOn(console, "error").mockImplementation(() => {});
+  let response: Response;
+  try {
+    response = await remove();
+  } finally {
+    spy.mockRestore();
+  }
+
+  expect(ran).toEqual(["plugins", "identities"]);
+  expect(response.status).toBe(500);
+  expect(await response.json()).toMatchObject({
+    code: "people.retire_failed",
+    notRecorded: 1,
+  });
+  // L'accès est bien retiré : la personne ne revient pas.
+  expect(
+    await database
+      .select({ email: revokedAccess.email })
+      .from(revokedAccess)
+      .where(eq(revokedAccess.email, failingEmail)),
+  ).toHaveLength(1);
   expect(events).toEqual(["person.access_revoked"]);
 });
 

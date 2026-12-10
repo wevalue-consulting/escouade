@@ -129,6 +129,7 @@ import { createDictationRoutes } from "./dictation/routes";
 import { createEditionGate } from "./edition-routes";
 import type { HostAccessBroker } from "./host-access/broker";
 import { createHostAccessRoutes } from "./host-access/routes";
+import { RetirementNotRecordedError } from "./identity/retire";
 import { identityRoutes } from "./identity/routes";
 import type { IdentityStore } from "./identity/store";
 import type { MemoryIngestion } from "./memory/ingestion";
@@ -1509,9 +1510,40 @@ export function createApp(
      * aussi, et l'administrateur sait que le registre en a manqué. Le journal du serveur garde
      * chacun (`connector-retire-not-recorded`).
      */
-    const retirement = revoked
-      ? await peopleStore.retireOwned(userId, context.var.actor.id)
-      : undefined;
+    let retirement: { notRecorded?: number } | undefined;
+    if (revoked) {
+      try {
+        retirement = await peopleStore.retireOwned(
+          userId,
+          context.var.actor.id,
+        );
+      } catch (error) {
+        /*
+         * Escouade (#559) : une partie du retrait a échoué. L'accès est retiré (plus haut), mais pas
+         * tout ce que la personne avait connecté : la réponse dit l'échec (500), et compte à part
+         * ce que le registre n'a pas pu inscrire du retrait de ses connecteurs, allé au bout
+         * (`RetirementNotRecordedError`). Avant, ce nombre se perdait. Le journal du serveur garde
+         * l'échec, sans la requête ni ses valeurs.
+         */
+        const missed =
+          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;
+        console.error(
+          JSON.stringify({
+            type: "person-retire-failed",
+            userId,
+            error: reasonWithoutStatement(error),
+            ...(missed ? { notRecorded: missed } : {}),
+          }),
+        );
+        return context.json(
+          {
+            ...personError("people.retire_failed"),
+            ...(missed ? { notRecorded: missed } : {}),
+          },
+          500,
+        );
+      }
+    }
     const notRecorded = retirement?.notRecorded;
 
     return context.json({
