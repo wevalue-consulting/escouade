@@ -126,6 +126,7 @@ import {
   withPersonBrowsers,
 } from "./browser/host";
 import { personBrowserId, personBrowserInstallId } from "./browser/person";
+import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
 import {
   loadAttachmentForTurn,
   markAttachmentsSent,
@@ -583,6 +584,12 @@ const loadAgentsForActor = createRuntimeAgentLoader(
   { singleUser: config.singleUser },
 );
 await synchronizeTenantPackage(database, tenantPackage);
+/*
+ * Escouade (#96, spec 02 §1) : le catalogue de collègues IA livré avec Escouade. Une fiche fautive
+ * est écartée, et le journal le dit (`catalogue-entry-skipped`) ; le serveur démarre quand même.
+ * L'écran Catalogue (#97) en lira les fiches et les raisons.
+ */
+await chargerCatalogue(CATALOGUE_LIVRE);
 /*
  * Built before `auth`, because the deny list is consulted during sign-in and the store is what
  * holds it. It needs the administrator list too, so it can tell the screen which people the

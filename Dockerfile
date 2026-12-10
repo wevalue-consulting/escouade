@@ -189,6 +189,9 @@ COPY server server
 COPY shared shared
 COPY toolkit toolkit
 COPY examples examples
+# Escouade (#96) : le catalogue de collègues IA, que le serveur lit au démarrage
+# (`server/src/catalogue/fiches.ts`). Absent, le catalogue serait vide, sans rien dire.
+COPY catalogue catalogue
 COPY agent-computer/src agent-computer/src
 COPY agent-computer/package.json agent-computer/package.json
 

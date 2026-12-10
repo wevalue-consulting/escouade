@@ -1752,6 +1752,117 @@ une validation. Sa page le rappelle, pour tout collègue qui a une application e
 contenu piégé, sa réponse peut pousser ce collègue à agir avec ses applications. Gardez-lui des
 règles d'action qui demandent votre validation. »
 
+## Le catalogue de collègues IA
+
+**En préparation** (spec 02, pilote administration). Le format des fiches et les premières fiches
+sont livrés (#96). L'écran **Catalogue** d'Administration, qui les montrera et les installera,
+viendra avec #97, et la mise à jour d'un collègue installé avec #98. D'ici là, rien n'est installé
+ni écrit en base : le serveur lit le catalogue au démarrage, et le journal dit ce qu'il écarte.
+
+Une fiche décrit un collègue IA prêt à l'emploi, ou une équipe : ses consignes, ses applications,
+ses règles d'action et ses propositions de première tâche, avec une description pour l'écran. Le
+catalogue livré avec Escouade est le dossier `catalogue/` du dépôt, un fichier par fiche, sous
+EUPL ; l'image le copie à côté du serveur.
+
+| Fiche | Ce qu'elle installe | Applications |
+|---|---|---|
+| `equipe-subventions` (Équipe des subventions) | Coordination des subventions, qui peut solliciter Suivi des subventions, et Suivi des subventions | Grist |
+| `suivi-subventions` (Suivi des subventions) | Un collègue IA qui tient le tableau de suivi des dossiers de subvention | Grist |
+| `veille` (Veille) | Un collègue IA qui cherche les textes publiés et en fait une synthèse | SearXNG (recherche sur le web) |
+
+Les fiches « Rédaction administrative » (Docs) et « Courrier entrant » (messagerie) sont à venir :
+elles n'entrent pas au catalogue livré tant que leur application n'a pas été essayée sur une
+instance réelle. Un test vérifie qu'aucune fiche livrée ne demande Docs ni la messagerie.
+
+### Le format d'une fiche
+
+Une fiche reprend le format des collègues du paquet de l'instance (`agents:`, `skills:`), et ajoute
+un identifiant, une version, une description, les applications et les règles d'action :
+
+```yaml
+id: suivi-subventions          # le nom du fichier, sans .yaml
+version: 1                     # un entier, qui augmente à chaque changement de la fiche
+description:
+  name: Suivi des subventions
+  avatar_seed: tete-02
+  summary:                     # ce que fait le collègue, en trois lignes au plus
+    - Tient à jour le tableau de suivi des dossiers de subvention, dans Grist.
+  reads:                       # ce qu'il lit sans demander
+    - Les tableaux Grist des organisations accessibles à la personne.
+  after_approval:              # ce qu'il ne fait qu'après validation (liste vide s'il n'écrit rien)
+    - Ajouter un dossier au tableau de suivi.
+agents:
+  - id: suivi-subventions      # sa place dans la fiche, pas son identifiant une fois installé
+    name: Suivi des subventions
+    title: Suivi des dossiers de subvention
+    role_description: Tient le tableau de suivi des dossiers de subvention.
+    avatar_seed: tete-02
+    type: built-in
+    system_prompt: >-
+      Tu es le collègue IA qui tient le suivi des dossiers de subvention…
+    applications:
+      - type: grist            # le type de l'application dans le catalogue des applications
+        tools: [list_documents, list_tables, read_records, add_records, update_records]
+    action_rules:
+      - tool_ref: grist/add_records
+        behaviour: ask
+    starter_suggestions:
+      - title: Lire le tableau de suivi
+        message: Ouvrez le tableau de suivi des subventions dans Grist… Ne modifiez rien.
+        tools: [grist/list_documents, grist/list_tables, grist/read_records]
+```
+
+- **Les applications** se désignent par leur type dans le catalogue des applications (`grist`,
+  `searxng`, `lasuite-docs`, `messagerie`…), jamais par une adresse ni par une variable du
+  déploiement : une fiche ne lit pas `${NOM}`, qui y reste tel quel. Quand le catalogue des
+  applications connaît la liste complète des outils d'une application (Grist), un outil qu'elle
+  n'a pas écarte la fiche.
+- **Un collègue de fiche est intégré** (`type: built-in`) : une fiche ne porte pas l'adresse d'un
+  collègue externe.
+- **Une équipe** : `can_ask` ne nomme que des collègues de la même fiche, comme dans le paquet.
+- **Les compétences** : `skills:` livre celles de la fiche, au format de `skills.yaml`, et un
+  collègue ne reçoit que celles de sa fiche.
+- **Un champ que le format n'a pas écarte la fiche**, et la raison le nomme. Il n'y a ni champ pour
+  « Vigilance renforcée », ni pour les réglages d'équipe des validations, ni `team_lead`.
+
+### Les règles d'action d'une fiche
+
+Chaque collègue peut porter une liste `action_rules`. Une règle a la forme d'une règle de l'équipe
+sans collègue : l'outil (`tool_ref`, par exemple `grist/add_records`, ou un motif avec `*`), l'effet
+(`effect`) et la portée (`scope`), `*` par défaut, et ce qu'elle fait (`behaviour`). L'installation
+(#97) l'écrira dans les [règles de l'équipe](#règles-de-léquipe), pour le collègue installé : elle
+vaudra pour toutes les personnes.
+
+**Une fiche ne peut que resserrer.** `behaviour` vaut `ask` (demander une validation) ou `hand_off`
+(la personne le fait elle-même), écrit tel quel. `allow` et `pre_approved` élargiraient : une règle
+de l'équipe qui autorise fait passer sans carte une écriture ordinaire, même pour une personne qui a
+activé « Vigilance renforcée ». Une règle qui porte un autre champ (`bot_id`, `account`…) est
+refusée aussi.
+
+### Une fiche écartée
+
+Une fiche qui ne suit pas le format, ou dont une règle élargit, est **écartée en entier au
+démarrage**. Le serveur démarre quand même : une fiche fautive ne prive pas l'instance de son
+serveur. L'écran Catalogue la montrera écartée, avec sa raison, sans proposer de l'installer. Le
+journal la dit dès maintenant, par une ligne JSON de type `catalogue-entry-skipped` :
+
+```json
+{"type":"catalogue-entry-skipped","file":"suivi-subventions.yaml","entry":"suivi-subventions","reason":"Fiche écartée : la règle 2 autorise grist/add_records sans validation. Une fiche ne peut que demander une validation ou laisser la personne le faire elle-même."}
+```
+
+Dans une équipe, la raison nomme le collègue : « la règle 1 de « Coordination des subventions » ».
+Une faute que relève le lecteur du paquet (un champ obligatoire manquant, par exemple) garde sa
+phrase en anglais, entre parenthèses. Un dossier `catalogue/` absent donne un catalogue vide.
+
+**Une proposition de première tâche qui ne fait pas que lire** est écartée seule, comme dans le
+paquet de l'instance : la fiche reste installable. Une proposition qui demande un outil que la fiche
+ne donne pas à son collègue l'est aussi, puisqu'elle ne serait jamais montrée. Le journal le dit
+par une ligne `starter-suggestion-skipped`, qui porte l'identifiant de la fiche (`entry`).
+
+Le catalogue livré est vérifié par la suite de tests : chaque fiche livrée se charge sans être
+écartée, et aucune de ses propositions ne l'est. Une fiche fautive est donc arrêtée avant d'être
+livrée.
+
 ## Écrans masqués
 
 **Disponible.** Escouade ne montre pas les écrans d'OpenBot qui proposent une fonction qu'il ne retient
