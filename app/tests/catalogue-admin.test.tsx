@@ -106,6 +106,12 @@ const ECRAN: EcranCatalogue = {
                 scope: "*",
                 behaviour: "ask",
               },
+              {
+                toolRef: "lasuite-drive/*",
+                effect: "destructive",
+                scope: "lasuite-drive",
+                behaviour: "hand_off",
+              },
             ],
             proches: [{ id: "veille-du-paquet", name: "Veille du paquet" }],
           },
@@ -139,6 +145,7 @@ const ECRAN: EcranCatalogue = {
 };
 
 const requests: { request: string; body: unknown }[] = [];
+let edition: "team" | "personal" = "team";
 
 function serving() {
   requests.length = 0;
@@ -152,6 +159,8 @@ function serving() {
       });
     if (method === "GET" && path === "/api/admin/catalogue")
       return Response.json(ECRAN);
+    if (method === "GET" && path === "/api/capabilities")
+      return Response.json({ edition });
     if (method === "POST" && path === "/api/admin/catalogue/veille/install")
       return Response.json(
         {
@@ -173,6 +182,7 @@ function serving() {
 }
 
 beforeEach(() => {
+  edition = "team";
   queryClient.clear();
   serving();
 });
@@ -278,6 +288,30 @@ test("Install sends back the version and every grant the dialog showed, and the 
     ]),
   );
   await view.findByText(/Veille was installed\./);
+});
+
+test("a rule limited to one effect or one scope says so, on the page and in the dialog", async () => {
+  const view = await draw(() => <FichePage ficheId="veille" />);
+  const limitee =
+    'lasuite-drive/* (only: effect "destructive", scope "lasuite-drive"): the person does it themselves.';
+  await view.findByText(limitee);
+  // A rule on every effect and every scope names none.
+  expect(
+    view.getByText(
+      "messagerie/create_draft: asks for approval, on a closed card (Allow once or Deny).",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Install…" }));
+  expect((await view.findByRole("dialog")).textContent).toContain(limitee);
+});
+
+test("the personal edition offers no Install button, and says why", async () => {
+  edition = "personal";
+  const view = await draw(() => <FichePage ficheId="veille" />);
+  await view.findByText(/The personal edition doesn't install entries/);
+  expect(view.queryByRole("button", { name: "Install…" })).toBeNull();
+  // The entry itself is still shown.
+  expect(view.getByText("Uses web_search (SearXNG).")).toBeTruthy();
 });
 
 test("an entry the server doesn't offer says so", async () => {

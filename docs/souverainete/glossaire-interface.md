@@ -88,6 +88,11 @@ en dur.
 | Queued (a message written while a Bot works, read on a later turn) | En attente : sous le message, en conversation avec un collègue IA comme en groupe (#427, #425) | En attente du réseau, pour ce message |
 | Waiting for the network (a message written offline, not sent yet) | En attente du réseau : jamais « En attente » seul, qui dit que le message est parti (#527, #556) | En attente |
 | Reaction (a Bot's mark under a person's message) | réaction : 👀 « Lu par » suivi du nom, 👍 « D'accord », ✅ « Fait », 🙏 « Merci », ⏳ « Je m'en occupe » ; un lecteur d'écran lit « D'accord, réaction de » suivi du nom (#428, #429) | Terminé, pour ✅ |
+| Catalogue (the Admin screen) | Catalogue : l'écran **Administration → Catalogue**, qui propose des collègues IA préparés pour l'administration (spec 02, #97) | magasin, marketplace, store |
+| catalogue entry | fiche : ce que le catalogue décrit d'un collègue IA ou d'une équipe ; « Fiches », « Fiche « Veille », version 1 » (#96, #97) | modèle, template, recette |
+| rejected entry, rejected starter task | fiche écartée, proposition écartée : toujours avec sa raison, qui commence par « Fiche écartée : » (#96, #97) | rejetée, invalide |
+| install (an entry) ; installed Bot | installer, « Installer… » ; collègue IA installé : un collègue IA créé depuis une fiche (#97) | déployer ; ajouter, pour une fiche |
+| set up (an app, on this deployment) | branchée : une application ajoutée dans **Administration → Applications** et que la configuration du déploiement ouvre ; « Branchée sur ce déploiement », « Pas encore branchée sur ce déploiement » (#97) | connectée (une connexion est le compte d'une personne), installée |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |
 

@@ -43,7 +43,11 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { HANDOFF_GRANT } from "../agents/handoff";
-import { COMPORTEMENTS_DE_FICHE } from "../approvals/regles-de-fiche";
+import {
+  COMPORTEMENTS_DE_FICHE,
+  RegleDeFicheRefusee,
+  regleDeFiche,
+} from "../approvals/regles-de-fiche";
 import type {
   ApprovalPolicyStore,
   ApprovalTransaction,
@@ -229,6 +233,42 @@ export function reglesQuiResserrent(membre: MembreDeFiche) {
 }
 
 /**
+ * La raison d'écarter à l'écran une fiche dont une règle élargirait, ou `null` si chacune resserre.
+ * Le chargement (`reglesDeFiche`) refuse déjà une telle fiche ; une fiche qui passerait quand même
+ * est écartée seule, avec la phrase du chargement, sans faire échouer l'écran entier ni s'installer.
+ * Le contrôle est celui de l'installation ({@link reglesQuiResserrent}), règle par règle.
+ */
+export function raisonDEcarter(fiche: Fiche): string | null {
+  const equipe = fiche.agents.length > 1;
+  for (const membre of fiche.agents)
+    for (const [rang, regle] of membre.actionRules.entries()) {
+      try {
+        reglesQuiResserrent({ ...membre, actionRules: [regle] });
+      } catch {
+        const lieu = equipe
+          ? `la règle ${rang + 1} de « ${membre.name} »`
+          : `la règle ${rang + 1}`;
+        try {
+          regleDeFiche(
+            {
+              tool_ref: regle.toolRef,
+              effect: regle.effect,
+              scope: regle.scope,
+              behaviour: regle.behaviour,
+            },
+            lieu,
+          );
+        } catch (error) {
+          if (error instanceof RegleDeFicheRefusee)
+            return `Fiche écartée : ${error.raison}`;
+        }
+        return `Fiche écartée : ${lieu} élargirait ce que les personnes ont validé.`;
+      }
+    }
+  return null;
+}
+
+/**
  * Ce que l'installation de cette fiche accorderait et écrirait, lu sur ce déploiement maintenant. Ne
  * lève pas pour une application absente : elle est dans le plan, non branchée, ses outils manquants.
  */
@@ -374,7 +414,19 @@ export type Installateur = { id: string; email: string };
 export function createCatalogueService(deps: CatalogueDeps) {
   const { database, catalogue, paquet, reglesDEquipe } = deps;
   const proposees = () =>
-    catalogue.fiches.filter((fiche) => ficheProposee(fiche.id));
+    catalogue.fiches.filter(
+      (fiche) => ficheProposee(fiche.id) && raisonDEcarter(fiche) === null,
+    );
+  // Une fiche lue sans faute dont une règle élargirait : écartée seule, à l'écran, avec sa raison.
+  const ecarteesALInstallation = (): FicheEcartee[] =>
+    catalogue.fiches
+      .filter((fiche) => ficheProposee(fiche.id))
+      .flatMap((fiche) => {
+        const raison = raisonDEcarter(fiche);
+        return raison === null
+          ? []
+          : [{ file: fiche.file, id: fiche.id, raison }];
+      });
 
   async function installations(): Promise<CollegueInstalle[]> {
     const lignes = await database
@@ -468,10 +520,13 @@ export function createCatalogueService(deps: CatalogueDeps) {
       );
       return {
         fiches,
-        // Une fiche écartée est montrée avec sa raison, même une fiche en attente de ses cas.
-        ecartees: catalogue.ecartees.filter(
-          ({ id }) => id === null || ficheProposee(id),
-        ),
+        // Une fiche écartée est montrée avec sa raison, sauf une fiche en attente de ses cas.
+        ecartees: [
+          ...catalogue.ecartees.filter(
+            ({ id }) => id === null || ficheProposee(id),
+          ),
+          ...ecarteesALInstallation(),
+        ],
         installations: await installations(),
       };
     },

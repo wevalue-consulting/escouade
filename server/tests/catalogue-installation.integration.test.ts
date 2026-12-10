@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { and, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { createApp } from "../src/app";
 import { createApprovalService } from "../src/approvals/service";
@@ -261,6 +261,10 @@ afterAll(async () => {
   for (const [cle, valeur] of Object.entries(environnement))
     if (valeur === undefined) delete process.env[cle];
     else process.env[cle] = valeur;
+  // Une règle que l'administratrice d'essai aurait laissée sans collègue (sous un mutant du banc).
+  await database
+    .delete(approvalTeamRules)
+    .where(eq(approvalTeamRules.createdBy, ADMIN.id));
   // Les lignes du registre restent : elles ne nomment que les identifiants jetables de cet essai.
   await database.delete(users).where(inArray(users.id, [ADMIN.id, PERSONNE]));
   await rm(dossier, { recursive: true, force: true });
@@ -322,6 +326,66 @@ const installationsDe = (entryId: string) =>
     .select()
     .from(catalogueInstalls)
     .where(eq(catalogueInstalls.entryId, entryId));
+
+/** Ce qu'une installation de la fiche d'essai écrit, compté : rien tant qu'aucune n'a réussi. */
+async function rienDEcrit() {
+  const [regles, collegues, origines, competences, registre] =
+    await Promise.all([
+      database
+        .select({ id: approvalTeamRules.id })
+        .from(approvalTeamRules)
+        .where(
+          and(
+            eq(approvalTeamRules.createdBy, ADMIN.id),
+            isNull(approvalTeamRules.revokedAt),
+          ),
+        ),
+      database
+        .select({ id: agents.id })
+        .from(agents)
+        .where(like(agents.name, `%d'essai ${suite}`)),
+      installationsDe(FICHE),
+      database
+        .select({ slug: skills.slug })
+        .from(skills)
+        .where(eq(skills.slug, COMPETENCE)),
+      database
+        .select({ type: auditEvents.eventType })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.actorUserId, ADMIN.id),
+            inArray(auditEvents.eventType, [
+              "approval.rule_changed",
+              "bot.created",
+            ]),
+          ),
+        ),
+    ]);
+  return {
+    regles: regles.length,
+    collegues: collegues.length,
+    origines: origines.length,
+    competences: competences.length,
+    registre: registre.length,
+  };
+}
+const RIEN = {
+  regles: 0,
+  collegues: 0,
+  origines: 0,
+  competences: 0,
+  registre: 0,
+};
+
+/** Les droits marqués du catalogue, sur tout le déploiement d'essai. */
+const accordesDuCatalogue = async () =>
+  (
+    await database
+      .select({ agentId: pluginGrants.agentId })
+      .from(pluginGrants)
+      .where(eq(pluginGrants.grantedBy, CATALOGUE_GRANT))
+  ).length;
 
 async function plan() {
   const fiche = (await service.ecran()).fiches.find(({ id }) => id === FICHE);
@@ -487,20 +551,105 @@ describe("l'écran et le plan", () => {
       "hand_off",
     ]);
   });
+
+  test("une application qui ne vient pas du catalogue des applications n'est pas branchée : ses outils ne sont pas accordés", async () => {
+    // La même ligne, mais ajoutée comme un serveur tapé à la main, et non depuis le catalogue.
+    await database
+      .update(mcpServers)
+      .set({ provenance: "custom" })
+      .where(eq(mcpServers.id, "searxng"));
+    try {
+      const { membres, droits } = await plan();
+      expect(
+        membres.find(({ key }) => key === "redaction")?.applications[0],
+      ).toEqual({
+        type: "searxng",
+        title: "SearXNG",
+        branchee: false,
+        accordes: [],
+        manquants: ["searxng/web_search"],
+      });
+      expect(droits.filter((d) => d.includes(" mcp "))).toEqual([]);
+    } finally {
+      await database
+        .update(mcpServers)
+        .set({ provenance: "first-party" })
+        .where(eq(mcpServers.id, "searxng"));
+    }
+  });
+
+  test("une fiche dont une règle élargirait est écartée seule : l'écran s'affiche, elle ne s'installe pas", async () => {
+    const modele = catalogue.fiches.find(({ id }) => id === FICHE);
+    if (!modele) throw new Error("La fiche d'essai manque.");
+    // Construite à la main : le chargement l'aurait écartée, l'écran le fait aussi.
+    const fautive = {
+      ...modele,
+      id: "essai-fautive",
+      file: "essai-fautive.yaml",
+      agents: modele.agents.map((membre) =>
+        membre.key === "redaction"
+          ? {
+              ...membre,
+              actionRules: membre.actionRules.map((regle) => ({
+                ...regle,
+                behaviour: "allow" as unknown as "ask",
+              })),
+            }
+          : membre,
+      ),
+    };
+    const avecFautive = createCatalogueService({
+      database,
+      catalogue: { ...catalogue, fiches: [...catalogue.fiches, fautive] },
+      paquet: [],
+      reglesDEquipe: { createTeamRules: createTeamRules.bind(store.policy) },
+    });
+    const reponse = await lire(["admin"], avecFautive);
+    expect(reponse.status).toBe(200);
+    const ecran = (await reponse.json()) as {
+      fiches: { id: string }[];
+      ecartees: { file: string; id: string | null; raison: string }[];
+    };
+    expect(ecran.fiches.map(({ id }) => id)).toEqual([FICHE]);
+    expect(ecran.ecartees).toContainEqual({
+      file: "essai-fautive.yaml",
+      id: "essai-fautive",
+      raison: `Fiche écartée : la règle 1 de « Rédaction d'essai ${suite} » autorise messagerie/create_draft sans validation. Une fiche ne peut que demander une validation ou laisser la personne le faire elle-même.`,
+    });
+    const { droits } = await plan();
+    const refus = await installer(
+      ["admin"],
+      "essai-fautive",
+      { version: fautive.version, droits },
+      avecFautive,
+    );
+    expect(refus.status).toBe(404);
+    expect(await refus.json()).toMatchObject({
+      code: "catalogue.entry_unknown",
+    });
+    expect(await installationsDe("essai-fautive")).toEqual([]);
+  });
 });
 
 describe("l'installation", () => {
   test("une confirmation qui ne couvre pas un droit, ou d'une autre version, n'écrit rien", async () => {
     const { version, droits } = await plan();
-    const sansRecherche = droits.filter((d) => !d.includes(" mcp "));
-    const refus = await installer(["admin"], FICHE, {
-      version,
-      droits: sansRecherche,
-    });
-    expect(refus.status).toBe(409);
-    expect(await refus.json()).toMatchObject({
-      code: "catalogue.grants_changed",
-    });
+    // Chaque genre de droit compte : un outil, un collègue à solliciter, une compétence.
+    for (const [genre, retire] of [
+      ["mcp", "redaction mcp searxng/web_search"],
+      ["bot", "coordination bot redaction"],
+      ["skill", `redaction skill ${COMPETENCE}`],
+    ] as const) {
+      expect(droits).toContain(retire);
+      const refus = await installer(["admin"], FICHE, {
+        version,
+        droits: droits.filter((d) => d !== retire),
+      });
+      expect({ genre, status: refus.status }).toEqual({ genre, status: 409 });
+      expect(await refus.json()).toMatchObject({
+        code: "catalogue.grants_changed",
+      });
+    }
     const ancienne = await installer(["admin"], FICHE, {
       version: version - 1,
       droits,
@@ -512,13 +661,39 @@ describe("l'installation", () => {
     expect(
       (await installer(["admin"], FICHE, { version, droits: "tous" })).status,
     ).toBe(400);
-    expect(await installationsDe(FICHE)).toEqual([]);
-    expect(
-      await database
-        .select({ id: agents.id })
-        .from(agents)
-        .where(like(agents.name, `%d'essai ${suite}`)),
-    ).toEqual([]);
+    expect(await rienDEcrit()).toEqual(RIEN);
+  });
+
+  test("un échec juste après les règles ne laisse ni règle, ni collègue, ni droit, ni origine, ni ligne au registre", async () => {
+    const accordesAvant = await accordesDuCatalogue();
+    let ecrites = 0;
+    // Le vrai magasin écrit les règles, dans la transaction qu'on lui passe, puis l'installation échoue.
+    const echoue = createCatalogueService({
+      database,
+      catalogue,
+      paquet: [],
+      reglesDEquipe: {
+        async createTeamRules(by, inputs, authoring, within) {
+          const regles = await createTeamRules.call(
+            store.policy,
+            by,
+            inputs,
+            authoring,
+            within,
+          );
+          ecrites = regles.length;
+          throw new Error("échec d'essai, juste après les règles");
+        },
+      },
+    });
+    const { version, droits } = await plan();
+    await expect(
+      echoue.installer(FICHE, ADMIN, { version, droits }),
+    ).rejects.toThrow("échec d'essai, juste après les règles");
+    // Les deux règles ont bien été écrites avant l'échec, et l'échec les a emportées.
+    expect(ecrites).toBe(2);
+    expect(await rienDEcrit()).toEqual(RIEN);
+    expect(await accordesDuCatalogue()).toBe(accordesAvant);
   });
 
   test("elle crée des collègues neufs, leurs droits marqués du catalogue, leur origine et leurs règles d'équipe, d'un seul geste", async () => {
@@ -874,6 +1049,49 @@ describe("la suppression d'un collègue installé", () => {
       .from(approvalTeamRules)
       .where(eq(approvalTeamRules.botId, premiere.redaction));
     expect(encore).toEqual([{ revokedAt: null }]);
+  });
+
+  test("une suppression qui échoue à sa validation laisse l'origine et les règles : le retrait est dans sa transaction", async () => {
+    /*
+     * Un déclencheur différé fait échouer la validation de la suppression, après le retrait. Fait
+     * dans la transaction de la suppression, le retrait est annulé avec elle ; fait à côté, il
+     * resterait, sur un collègue qui n'est pas supprimé.
+     */
+    const faute = `catalogue_97_${suite}`;
+    await database.execute(
+      sql.raw(
+        `CREATE FUNCTION ${faute}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.agent_id = '${premiere.redaction}' AND NEW.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'suppression annulée pour l''essai'; END IF; RETURN NEW; END $$`,
+      ),
+    );
+    await database.execute(
+      sql.raw(
+        `CREATE CONSTRAINT TRIGGER ${faute} AFTER UPDATE ON agent_profiles DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ${faute}()`,
+      ),
+    );
+    try {
+      await expect(
+        profils.softDelete({ id: ADMIN.id, role: "admin" }, premiere.redaction),
+      ).rejects.toThrow();
+    } finally {
+      await database.execute(
+        sql.raw(`DROP TRIGGER ${faute} ON agent_profiles`),
+      );
+      await database.execute(sql.raw(`DROP FUNCTION ${faute}()`));
+    }
+    const [profil] = await database
+      .select({ deletedAt: agentProfiles.deletedAt })
+      .from(agentProfiles)
+      .where(eq(agentProfiles.agentId, premiere.redaction));
+    expect(profil).toEqual({ deletedAt: null });
+    expect(
+      (await installationsDe(FICHE)).map(({ agentId }) => agentId),
+    ).toContain(premiere.redaction);
+    expect(
+      await database
+        .select({ revokedAt: approvalTeamRules.revokedAt })
+        .from(approvalTeamRules)
+        .where(eq(approvalTeamRules.botId, premiere.redaction)),
+    ).toEqual([{ revokedAt: null }]);
   });
 
   test("elle retire son origine et révoque ses règles, avec la suppression, et laisse les autres", async () => {

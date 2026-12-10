@@ -40,6 +40,7 @@ import {
   catalogueQueryOptions,
   type FicheDuCatalogue,
 } from "@/lib/catalogue/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { locale, t } from "@/lib/i18n";
 
 const RETOUR = {
@@ -60,6 +61,12 @@ export function FichePage({ ficheId }: { ficheId: string }) {
   const fiche = catalogue.data?.fiches.find(({ id }) => id === ficheId);
   const [ouvert, setOuvert] = useState(false);
   const [faite, setFaite] = useState<InstallationFaite | null>(null);
+  /*
+   * L'édition personnelle n'installe pas (`catalogue.team_edition_only`) : pas de bouton. La route
+   * d'Administration y renvoie déjà vers Paramètres ; ceci tient si l'édition n'a pu être lue qu'ici.
+   */
+  const capacites = useQuery(deploymentCapabilitiesQueryOptions());
+  const personnelle = capacites.data?.edition === "personal";
 
   if (catalogue.isPending) return null;
   if (catalogue.error || !fiche)
@@ -82,9 +89,11 @@ export function FichePage({ ficheId }: { ficheId: string }) {
   return (
     <PageShell
       action={
-        <Button onClick={() => setOuvert(true)} size="sm" type="button">
-          {t("Installer…", "Install…")}
-        </Button>
+        personnelle ? undefined : (
+          <Button onClick={() => setOuvert(true)} size="sm" type="button">
+            {t("Installer…", "Install…")}
+          </Button>
+        )
       }
       backButton={RETOUR}
       description={fiche.description.summary.join(" ")}
@@ -120,11 +129,16 @@ export function FichePage({ ficheId }: { ficheId: string }) {
               {t("Voir les collègues installés", "See installed Bots")}
             </Link>
           </>
+        ) : personnelle ? (
+          t(
+            "L'édition personnelle n'installe pas de fiche : elle ne lit pas les règles d'action d'une équipe, et le collègue agirait sans elles.",
+            "The personal edition doesn't install entries: it doesn't read team approval rules, so the Bot would act without them.",
+          )
         ) : null}
       </p>
 
       <Lignes
-        className={faite ? undefined : "mt-0"}
+        className={faite || personnelle ? undefined : "mt-0"}
         icon={IconEye}
         lignes={fiche.description.reads}
         title={t("Ce qu'il lit sans demander", "What it reads without asking")}

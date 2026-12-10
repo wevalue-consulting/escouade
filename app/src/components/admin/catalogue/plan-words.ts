@@ -29,19 +29,37 @@ export function droitsDuMembre(membre: MembreDuPlan): string[] {
   ];
 }
 
-/** Les règles d'action, valables pour toutes les personnes. */
+/**
+ * Les règles d'action, valables pour toutes les personnes. Une règle limitée à un effet ou à une
+ * portée le dit : montrée sans sa limite, elle paraîtrait protéger plus qu'elle ne le fait.
+ */
 export function reglesDuMembre(membre: MembreDuPlan): string[] {
-  return membre.regles.map(({ toolRef, behaviour }) =>
-    behaviour === "hand_off"
+  return membre.regles.map(({ toolRef, effect, scope, behaviour }) => {
+    const cible = `${toolRef}${limite(effect, scope)}`;
+    return behaviour === "hand_off"
       ? t(
-          `${toolRef} : la personne le fait elle-même.`,
-          `${toolRef}: the person does it themselves.`,
+          `${cible} : la personne le fait elle-même.`,
+          `${cible}: the person does it themselves.`,
         )
       : t(
-          `${toolRef} : demande une validation, sur une carte fermée (Autoriser une fois ou Refuser).`,
-          `${toolRef}: asks for approval, on a closed card (Allow once or Deny).`,
-        ),
-  );
+          `${cible} : demande une validation, sur une carte fermée (Autoriser une fois ou Refuser).`,
+          `${cible}: asks for approval, on a closed card (Allow once or Deny).`,
+        );
+  });
+}
+
+/** « (effet « write », portée « messagerie ») », ou rien pour une règle sur tout effet et toute portée. */
+function limite(effect: string, scope: string): string {
+  const parties = [
+    effect === "*" ? null : t(`effet « ${effect} »`, `effect "${effect}"`),
+    scope === "*" ? null : t(`portée « ${scope} »`, `scope "${scope}"`),
+  ].filter((partie): partie is string => partie !== null);
+  return parties.length === 0
+    ? ""
+    : t(
+        ` (seulement : ${parties.join(", ")})`,
+        ` (only: ${parties.join(", ")})`,
+      );
 }
 
 /** Ce que l'installation ne donnera pas, et pourquoi. */

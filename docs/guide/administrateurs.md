@@ -1800,13 +1800,15 @@ collègue par collègue :
 - dans une équipe, chaque collègue qu'un autre peut solliciter (droit `bot`) ;
 - chaque compétence de la fiche qu'il reçoit ;
 - chaque règle d'action, qui vaut pour toutes les personnes : `ask` ouvre une carte fermée
-  (« Autoriser une fois » ou « Refuser »), `hand_off` demande à la personne de le faire elle-même ;
+  (« Autoriser une fois » ou « Refuser »), `hand_off` demande à la personne de le faire elle-même.
+  Une règle limitée à un effet ou à une portée les nomme, après « seulement » ;
 - ce qu'il ne recevra pas : les outils d'une application qui n'est pas branchée, une compétence dont
   le nom est déjà pris, et un collègue du paquet de l'instance au rôle proche.
 
 **Une application absente n'empêche pas l'installation.** Une application est branchée quand elle a
-été ajoutée dans **Administration → Applications** et que sa configuration l'ouvre sur ce
-déploiement. Sinon la fiche s'installe sans les outils de cette application, la page dit lesquels
+été ajoutée depuis le catalogue de **Administration → Applications** et que sa configuration l'ouvre
+sur ce déploiement. Un serveur ajouté à la main par son adresse ne compte pas, même sous le même nom.
+Sinon la fiche s'installe sans les outils de cette application, la page dit lesquels
 manquent et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
 collègue dans Applications.
 
@@ -1831,12 +1833,16 @@ L'installation écrit, ensemble ou pas du tout :
 - une ligne `bot.created` au registre pour chaque collègue, avec `via: "catalogue"`, la fiche et sa
   version.
 
+Un échec en cours de route, même juste après l'écriture des règles, n'en laisse rien : ni collègue,
+ni droit, ni règle en vigueur, ni origine, ni ligne au registre.
+
 Une compétence de la fiche devient une compétence du déploiement, comme si un administrateur
 l'avait écrite. Si une compétence porte déjà son nom, elle n'est ni remplacée ni accordée : une
 seconde installation de la même fiche ne reçoit donc pas ses compétences.
 
 **L'édition personnelle refuse l'installation** : elle ne lit aucune règle d'équipe, et le collègue
-agirait sans les règles de sa fiche.
+agirait sans les règles de sa fiche. Elle n'a pas d'Administration, et la page d'une fiche n'y
+propose pas **Installer…**.
 
 ### Supprimer un collègue installé
 
@@ -1944,6 +1950,10 @@ n'existe qu'en français. Le journal la dit aussi, par une ligne JSON de type
 Dans une équipe, la raison nomme le collègue : « la règle 1 de « Coordination des subventions » ».
 Une faute que relève le lecteur du paquet (un champ obligatoire manquant, par exemple) garde sa
 phrase en anglais, entre parenthèses. Un dossier `catalogue/` absent donne un catalogue vide.
+
+L'écran revérifie chaque règle : une fiche dont une règle élargirait et qui passerait quand même le
+chargement est écartée seule, avec la même raison. Elle ne s'installe pas, et le reste de l'écran
+s'affiche.
 
 **Une proposition de première tâche qui ne fait pas que lire** est écartée seule, comme dans le
 paquet de l'instance : la fiche reste installable. Une proposition qui demande un outil que la fiche

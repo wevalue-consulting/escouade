@@ -15,7 +15,10 @@
  * seulement ; la confirmation, qui couvre chaque droit accordé ; la marque du catalogue sur les
  * droits ; une application absente, dont rien n'est accordé ; un identifiant neuf ; l'édition
  * personnelle, où l'installation est refusée ; la suppression, qui retire l'origine et révoque les
- * règles.
+ * règles. Puis ce que la revue de la PR 893 a demandé de tenir : les règles écrites dans la
+ * transaction de l'installation (`approvals/store.ts`, zone sensible), la confirmation de chaque
+ * genre de droit, le retrait dans la transaction de la suppression, la provenance d'une application
+ * branchée, et une fiche qui élargirait, écartée seule de l'écran.
  *
  *   bun server/scripts/mutants-catalogue.ts         # depuis la racine
  *   bun server/scripts/mutants-catalogue.ts 1 4     # seulement ces numéros
@@ -42,6 +45,7 @@ const INSTALLATION = "server/src/catalogue/installation.ts";
 const ROUTES = "server/src/catalogue/routes.ts";
 const RETRAIT = "server/src/catalogue/retrait.ts";
 const PROFILS = "server/src/agents/profile-store.ts";
+const VALIDATIONS = "server/src/approvals/store.ts";
 
 const ADMIS = '  if (behaviour === "ask" || behaviour === "hand_off")\n';
 
@@ -293,6 +297,55 @@ const MUTANTS: Mutant[] = [
     file: RETRAIT,
     from: "  return revokeTeamRulesWithin(transaction, by, ligne.ruleIds, {\n",
     to: "  return revokeTeamRulesWithin(transaction, by, [], {\n",
+    suites: [INSTALLATION_BASE],
+  },
+  // Revue de la PR 893 : ce que la confirmation et la transaction garantissent.
+  {
+    name: "tout ou rien : l'installation ne passe plus sa transaction aux règles (H1)",
+    group: "tout ou rien",
+    file: INSTALLATION,
+    from: "            undefined,\n            transaction,\n",
+    to: "            undefined,\n            undefined,\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "tout ou rien : le magasin des validations ignore la transaction qu'on lui passe (H2)",
+    group: "tout ou rien",
+    file: VALIDATIONS,
+    from: "      if (within) return writeTeamRules(within, by, inputs, authoring);\n",
+    to: "      if (within) return database.transaction((tx) => writeTeamRules(tx, by, inputs, authoring));\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : la confirmation ne compte que les outils, pas les collègues ni les compétences (H3)",
+    group: "installation",
+    file: INSTALLATION,
+    from: "    if (plan.droits.some((d) => !vus.has(d)))\n",
+    to: '    if (plan.droits.some((d) => d.includes(" mcp ") && !vus.has(d)))\n',
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "suppression : le retrait se fait à côté de la transaction de la suppression (H5)",
+    group: "suppression",
+    file: PROFILS,
+    from: "          await retirerInstallation(transaction, id, actor.id);\n",
+    to: "          await retirerInstallation(database, id, actor.id);\n",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "installation : une application d'une autre provenance passe pour branchée (H6)",
+    group: "installation",
+    file: INSTALLATION,
+    from: '      .filter(({ provenance }) => provenance === "first-party")\n',
+    to: "",
+    suites: [INSTALLATION_BASE],
+  },
+  {
+    name: "écran : une fiche dont une règle élargirait fait échouer tout l'écran",
+    group: "écran",
+    file: INSTALLATION,
+    from: "      (fiche) => ficheProposee(fiche.id) && raisonDEcarter(fiche) === null,\n",
+    to: "      (fiche) => ficheProposee(fiche.id),\n",
     suites: [INSTALLATION_BASE],
   },
 ];

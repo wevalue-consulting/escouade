@@ -10,6 +10,7 @@ import {
   collegueLivre,
   FICHES_EN_ATTENTE,
   ficheProposee,
+  raisonDEcarter,
   reglesQuiResserrent,
 } from "../src/catalogue/installation";
 import { loadConfig } from "../src/config";
@@ -91,6 +92,36 @@ describe("l'installation ne fait que resserrer", () => {
       ).toThrow("would widen what people approved");
     },
   );
+
+  test("une fiche dont une règle élargirait reçoit la raison du chargement, qui nomme la règle", () => {
+    const regle = (behaviour: string) => ({
+      toolRef: "messagerie/create_draft",
+      effect: "*",
+      scope: "*",
+      behaviour: behaviour as "ask",
+    });
+    const fiche = (agents: MembreDeFiche[]) =>
+      ({ agents }) as unknown as Parameters<typeof raisonDEcarter>[0];
+    expect(
+      raisonDEcarter(fiche([membre({ actionRules: [regle("ask")] })])),
+    ).toBeNull();
+    expect(
+      raisonDEcarter(
+        fiche([membre({ actionRules: [regle("ask"), regle("pre_approved")] })]),
+      ),
+    ).toBe(
+      "Fiche écartée : la règle 2 autorise messagerie/create_draft sans validation quand la personne l'a demandé dans la conversation. Une fiche ne peut que demander une validation ou laisser la personne le faire elle-même.",
+    );
+    // Dans une équipe, la raison nomme le collègue.
+    expect(
+      raisonDEcarter(
+        fiche([
+          membre({ key: "a", name: "Accueil" }),
+          membre({ actionRules: [regle("allow")] }),
+        ]),
+      ),
+    ).toStartWith("Fiche écartée : la règle 1 de « Rédaction » autorise");
+  });
 });
 
 describe("le collègue tel que la fiche le livre", () => {
