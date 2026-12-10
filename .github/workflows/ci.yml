@@ -277,10 +277,11 @@ jobs:
       # Le Google Chrome du runner vient avec son image : rien ne l'a lu sur cette machine avant que
       # `person-browser.test.ts` le lance (la fenêtre de Desktop, « headless here »). Ce premier
       # lancement lisait donc ses fichiers à froid, page par page, à mesure que Chrome en avait
-      # besoin, et le disque du runner les rendait lentement : de 7 à 28 s sur les passages verts,
-      # plus que les 60 s du test sur les rouges, quand les lancements suivants prennent 2 s (#755).
-      # Lus ici d'un trait, ils sont en mémoire quand le test lance Chrome. Le Chromium de
-      # Playwright n'en a pas besoin : `playwright install` vient de l'écrire.
+      # besoin, et le disque du runner les rendait lentement : jusqu'à 29 s pour la première
+      # ouverture du test, et parfois plus que ses 60 s. Lus ici d'un trait (460 Mo, de 4 à 37 s),
+      # ils sont en mémoire quand le test lance Chrome, et la même ouverture prend moins d'une
+      # seconde (#755, mesuré sur 25 runners neufs). Le Chromium de Playwright n'en a pas besoin :
+      # `playwright install` vient de l'écrire.
       - name: Google Chrome du runner lu une fois, avant son premier lancement
         run: |
           debut=$(date +%s)
@@ -314,48 +315,6 @@ jobs:
         env:
           OPENBOT_COMPUTER_BROWSER: '1'
           COMPUTER_BROWSER_MODE: headed
-
-  # TEMPORAIRE (#755), retiré avant la fin de la PR : 20 runners neufs lancent person-browser.test.ts
-  # après la lecture de Chrome, 5 sans, pour comparer le premier lancement.
-  essai-755:
-    name: essai 755 (${{ matrix.lecture }} ${{ matrix.essai }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        lecture: [avec]
-        essai: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-        include:
-          - { lecture: sans, essai: 21 }
-          - { lecture: sans, essai: 22 }
-          - { lecture: sans, essai: 23 }
-          - { lecture: sans, essai: 24 }
-          - { lecture: sans, essai: 25 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-      - run: bun install --frozen-lockfile
-      - run: bun install --frozen-lockfile
-        working-directory: agent-computer
-      - run: bunx playwright install --with-deps --no-shell chromium
-        working-directory: agent-computer
-      - name: Google Chrome du runner lu une fois, avant son premier lancement
-        if: matrix.lecture == 'avec'
-        run: |
-          debut=$(date +%s)
-          find /opt/google/chrome -type f -exec cat {} + > /dev/null
-          echo "$(du -sh /opt/google/chrome | cut -f1) lus en $(( $(date +%s) - debut )) s"
-      - run: bun test tests/person-browser.test.ts
-        working-directory: agent-computer
-        env:
-          OPENBOT_COMPUTER_BROWSER: '1'
-          COMPUTER_BROWSER_MODE: headless
 
   # L'image est ce qu'on déploie, et presque rien de ce qui la casse (lien symbolique pendant, service
   # supervisé qui s'arrête, binaire manquant, sudo plus large qu'apt-restreint) ne se voit dans les
