@@ -741,6 +741,245 @@ describe("le registre protégé, sous le compte de l'application", () => {
             ],
           ],
         },
+        // La définition de la table elle-même, changée avec les seules fonctions du système.
+        {
+          nom: "table non journalisée",
+          poser: [
+            ["application", "alter table public.audit_events set unlogged"],
+          ],
+          refus: /n'est pas journalisée/,
+          retirer: [
+            ["application", "alter table public.audit_events set logged"],
+          ],
+        },
+        {
+          nom: "identité de réplique",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events replica identity nothing",
+            ],
+          ],
+          refus: /identité de réplique/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events replica identity default",
+            ],
+          ],
+        },
+        {
+          nom: "réglage de stockage",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events set (autovacuum_enabled = false)",
+            ],
+          ],
+          refus: /Réglages de stockage inattendus sur audit_events \(/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events reset (autovacuum_enabled)",
+            ],
+          ],
+        },
+        {
+          nom: "réglage de stockage de la table TOAST",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events set (toast.autovacuum_enabled = false)",
+            ],
+          ],
+          refus: /Réglages de stockage inattendus sur la table TOAST/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events reset (toast.autovacuum_enabled)",
+            ],
+          ],
+        },
+        {
+          nom: "valeur par défaut de created_at",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events alter column created_at set default now() - interval '3650 days'",
+            ],
+          ],
+          refus:
+            /La colonne « created_at » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column created_at set default now()",
+            ],
+          ],
+        },
+        {
+          nom: "valeur par défaut constante de id",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events alter column id set default '00000000-0000-0000-0000-000000000000'::uuid",
+            ],
+          ],
+          refus: /La colonne « id » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column id set default gen_random_uuid()",
+            ],
+          ],
+        },
+        {
+          nom: "type de created_at",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events alter column created_at type timestamp without time zone",
+            ],
+          ],
+          refus:
+            /La colonne « created_at » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column created_at type timestamp with time zone",
+            ],
+          ],
+        },
+        {
+          nom: "NOT NULL ajouté",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events alter column target_id set not null",
+            ],
+          ],
+          refus:
+            /La colonne « target_id » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column target_id drop not null",
+            ],
+          ],
+        },
+        {
+          nom: "collation du système",
+          poser: [
+            [
+              "application",
+              `alter table public.audit_events alter column target_type type text collate "C"`,
+            ],
+          ],
+          refus:
+            /La colonne « target_type » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              `alter table public.audit_events alter column target_type type text collate "default"`,
+            ],
+          ],
+        },
+        {
+          nom: "colonne en plus",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events add column trace_derobee integer",
+            ],
+          ],
+          refus:
+            /La colonne « trace_derobee » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events drop column trace_derobee",
+            ],
+          ],
+        },
+        {
+          nom: "colonne en moins",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events drop column initiator_id",
+            ],
+          ],
+          refus:
+            /La colonne « initiator_id » de audit_events n'est pas celle d'Escouade/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events add column initiator_id text",
+            ],
+          ],
+        },
+        {
+          nom: "contrainte de vérification du système",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events add constraint ck_trace check (event_type not like 'bot.%')",
+            ],
+          ],
+          refus: /Contrainte inattendue sur audit_events : « ck_trace »/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events drop constraint ck_trace",
+            ],
+          ],
+        },
+        {
+          nom: "contrainte d'unicité",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events add constraint uq_trace unique (event_type)",
+            ],
+          ],
+          refus: /Contrainte inattendue sur audit_events : « uq_trace »/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events drop constraint uq_trace",
+            ],
+          ],
+        },
+        {
+          nom: "clé primaire",
+          poser: [
+            [
+              "application",
+              `alter table public.audit_events drop constraint audit_events_pkey;
+               alter table public.audit_events add constraint audit_events_pkey primary key (event_type);`,
+            ],
+          ],
+          refus:
+            /La clé primaire de audit_events n'est plus la colonne id seule/,
+          retirer: [
+            [
+              "application",
+              `alter table public.audit_events drop constraint audit_events_pkey;
+               alter table public.audit_events add constraint audit_events_pkey primary key (id);`,
+            ],
+          ],
+        },
+        {
+          nom: "index unique",
+          poser: [
+            [
+              "application",
+              "create unique index index_unique_derobe on public.audit_events (event_type)",
+            ],
+          ],
+          refus: /Index unique inattendu/,
+          retirer: [["application", "drop index public.index_unique_derobe"]],
+        },
         {
           nom: "déclencheur d'événement",
           poser: [
@@ -802,6 +1041,9 @@ describe("le registre protégé, sous le compte de l'application", () => {
           .simple();
         expect(await scriptRefuse(site.base.url, protection)).toBeNull();
         expect(await proprietaireDuRegistre()).toBe(site.proprietaire);
+        // Relancée sur le registre protégé, elle passe encore : rien de ce qu'elle a posé ne la
+        // fait refuser.
+        expect(await scriptRefuse(site.base.url, protection)).toBeNull();
 
         const droits = await site.superutilisateur<
           { role: string; droit: string; garde: boolean }[]

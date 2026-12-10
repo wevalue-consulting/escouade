@@ -24,8 +24,9 @@
 -- Il ne fait confiance à rien de ce que le compte de l'application a pu poser quand il possédait la
 -- table : il réécrit les deux fonctions et les deux déclencheurs, et refuse (étape 2) ce qui
 -- s'exécuterait avec les droits du rôle propriétaire (pendant la purge, un ANALYZE ou un VACUUM), ce
--- par quoi le compte pourrait encore supprimer une colonne ou des lignes, et ce qui exécuterait son
--- code sous le compte qui lance ce script.
+-- par quoi le compte pourrait encore supprimer une colonne ou des lignes, une table dont la
+-- définition n'est plus celle d'Escouade, et ce qui exécuterait son code sous le compte qui lance
+-- ce script.
 
 BEGIN;
 
@@ -199,6 +200,104 @@ BEGIN
   LOOP
     RAISE EXCEPTION 'Sur audit_events, « % » dépend de « % », hors du système : son propriétaire pourrait le réécrire, ou le supprimer et la colonne avec. Lisez-le, retirez ce lien, puis relancez.', objet.partie, objet.cible;
   END LOOP;
+
+  -- La définition de la table elle-même, comparée à celle que posent les migrations d'Escouade
+  -- (jusqu'à 0108). Le compte a pu la changer avec les seules fonctions du système, et ne pourrait
+  -- plus revenir dessus : une valeur par défaut qui date chaque ligne sous le plancher, une
+  -- contrainte ou un index unique qui refuse une famille de lignes (leur trace avec), une table non
+  -- journalisée. Une migration qui la change met cette définition à jour (registre-protege.test.ts
+  -- le rappelle).
+  --
+  -- Non journalisée : refusée, pas rendue journalisée ici. `SET LOGGED` réécrit la table entière
+  -- sous ce verrou, et un registre de plusieurs millions de lignes bloquerait l'application tout ce
+  -- temps : l'exploitant le fait à un moment calme.
+  IF (SELECT relpersistence FROM pg_catalog.pg_class WHERE oid = registre) <> 'p' THEN
+    RAISE EXCEPTION 'La table audit_events n''est pas journalisée (UNLOGGED) : PostgreSQL la vide après un arrêt brutal, et elle manque aux répliques et aux sauvegardes physiques. Rendez-la journalisée (ALTER TABLE public.audit_events SET LOGGED, qui réécrit la table sous verrou : à un moment calme), puis relancez.';
+  END IF;
+  -- Sans identité de réplique, une publication de la table ferait échouer la purge.
+  IF (SELECT relreplident FROM pg_catalog.pg_class WHERE oid = registre) <> 'd' THEN
+    RAISE EXCEPTION 'L''identité de réplique de audit_events a été changée (REPLICA IDENTITY). Rendez-la (ALTER TABLE public.audit_events REPLICA IDENTITY DEFAULT), puis relancez.';
+  END IF;
+  -- Les réglages de stockage : Escouade n'en pose aucun. Un réglage posé par le compte resterait
+  -- hors de sa portée ; un exploitant qui veut en poser le fait après, sous le rôle propriétaire,
+  -- et les retire avant de relancer ce script.
+  IF (SELECT reloptions FROM pg_catalog.pg_class WHERE oid = registre) IS NOT NULL THEN
+    RAISE EXCEPTION 'Réglages de stockage inattendus sur audit_events (%). Retirez-les (ALTER TABLE public.audit_events RESET (…)), puis relancez.',
+      (SELECT reloptions FROM pg_catalog.pg_class WHERE oid = registre);
+  END IF;
+  IF (
+    SELECT toast.reloptions
+    FROM pg_catalog.pg_class AS classe
+    JOIN pg_catalog.pg_class AS toast ON toast.oid = classe.reltoastrelid
+    WHERE classe.oid = registre
+  ) IS NOT NULL THEN
+    RAISE EXCEPTION 'Réglages de stockage inattendus sur la table TOAST de audit_events. Retirez-les (ALTER TABLE public.audit_events RESET (toast.…)), puis relancez.';
+  END IF;
+  -- Les colonnes : nom, type, collation, NOT NULL, valeur par défaut (son texte exact), identité,
+  -- colonne générée. Aucune en plus, aucune en moins.
+  FOR objet IN
+    WITH attendues (nom, definition) AS (
+      VALUES
+        ('id', 'uuid not null default gen_random_uuid()'),
+        ('actor_user_id', 'text'),
+        ('event_type', 'text not null'),
+        ('target_type', 'text not null'),
+        ('target_id', 'text'),
+        ('payload', 'jsonb not null'),
+        ('created_at', 'timestamp with time zone not null default now()'),
+        ('initiator_kind', 'text not null default ''person''::text'),
+        ('initiator_id', 'text')
+    ),
+    presentes (nom, definition) AS (
+      SELECT attribut.attname::text,
+             pg_catalog.format_type(attribut.atttypid, attribut.atttypmod)
+               || CASE WHEN attribut.attcollation <> genre.typcollation
+                    THEN ' collate ' || attribut.attcollation::regcollation::text ELSE '' END
+               || CASE WHEN attribut.attnotnull THEN ' not null' ELSE '' END
+               || coalesce(' default ' || pg_catalog.pg_get_expr(defaut.adbin, defaut.adrelid), '')
+               || CASE WHEN attribut.attidentity <> '' THEN ' identity' ELSE '' END
+               || CASE WHEN attribut.attgenerated <> '' THEN ' generated' ELSE '' END
+      FROM pg_catalog.pg_attribute AS attribut
+      JOIN pg_catalog.pg_type AS genre ON genre.oid = attribut.atttypid
+      LEFT JOIN pg_catalog.pg_attrdef AS defaut
+        ON defaut.adrelid = attribut.attrelid AND defaut.adnum = attribut.attnum
+      WHERE attribut.attrelid = registre AND attribut.attnum > 0 AND NOT attribut.attisdropped
+    )
+    SELECT coalesce(presentes.nom, attendues.nom) AS nom,
+           coalesce(presentes.definition, 'absente') AS trouvee,
+           coalesce(attendues.definition, 'aucune colonne de ce nom') AS attendue
+    FROM presentes
+    FULL JOIN attendues ON attendues.nom = presentes.nom
+    WHERE presentes.definition IS DISTINCT FROM attendues.definition
+    ORDER BY 1
+  LOOP
+    RAISE EXCEPTION 'La colonne « % » de audit_events n''est pas celle d''Escouade : « % », au lieu de « % ». Rendez-lui sa définition, puis relancez.', objet.nom, objet.trouvee, objet.attendue;
+  END LOOP;
+  -- Les contraintes : la clé primaire et les NOT NULL, rien d'autre. Un CHECK ou une contrainte
+  -- d'unicité refuserait des lignes, et leur trace avec. (Les clés étrangères et les déclencheurs
+  -- de contrainte sont refusés plus haut.)
+  FOR objet IN
+    SELECT conname, pg_catalog.pg_get_constraintdef(oid) AS definition
+    FROM pg_catalog.pg_constraint
+    WHERE conrelid = registre AND contype NOT IN ('p', 'n')
+  LOOP
+    RAISE EXCEPTION 'Contrainte inattendue sur audit_events : « % » (%). Elle refuserait des lignes, et leur trace avec. Retirez-la (ALTER TABLE public.audit_events DROP CONSTRAINT), puis relancez.', objet.conname, objet.definition;
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT FROM pg_catalog.pg_constraint
+    WHERE conrelid = registre AND contype = 'p'
+      AND conkey = ARRAY[(
+        SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = registre AND attname = 'id'
+      )]::smallint[]
+  ) THEN
+    RAISE EXCEPTION 'La clé primaire de audit_events n''est plus la colonne id seule. Rendez-la (PRIMARY KEY (id)), puis relancez.';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_catalog.pg_index
+    WHERE indrelid = registre AND indisunique AND NOT indisprimary
+  ) THEN
+    RAISE EXCEPTION 'Index unique inattendu sur audit_events : il refuserait des lignes, et leur trace avec. Lisez-le, retirez-le (DROP INDEX), puis relancez.';
+  END IF;
 
   -- Ce qui exécuterait le code du compte sous le compte qui lance une commande de définition, ce
   -- script compris : un déclencheur d'événement sur une fonction à lui. Seul un superutilisateur

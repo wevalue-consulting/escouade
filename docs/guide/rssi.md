@@ -2746,6 +2746,20 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
     la table, ses index, ses contraintes et ses valeurs par défaut hors du système (une fonction
     appelée par une valeur par défaut, une colonne générée ou une contrainte, par exemple). Un
     `DROP … CASCADE` de cet objet emporterait la colonne ;
+  - une table dont la définition n'est plus celle d'Escouade, même changée avec les seules fonctions
+    du système. Le script compare les colonnes (nom, type, collation, `NOT NULL`, texte exact de la
+    valeur par défaut, aucune en plus ni en moins) et les contraintes (la clé primaire sur `id` et
+    les `NOT NULL`, rien d'autre). Il refuse aussi un index unique, une identité de réplique changée
+    et tout réglage de stockage (`ALTER TABLE … SET (…)`), sur la table ou sur sa table TOAST. Une
+    valeur par défaut de `created_at` dans le passé ferait naître chaque ligne sous le plancher, et
+    un `CHECK` ou un index unique refuserait des lignes, et leur trace avec. Un réglage de stockage
+    voulu par l'exploitant se pose après la protection, sous le rôle propriétaire, et se retire
+    avant de relancer le script ;
+  - une table non journalisée (`UNLOGGED`) : PostgreSQL la vide après un arrêt brutal, et elle
+    manque aux répliques et aux sauvegardes physiques. Le script ne la rend pas journalisée
+    lui-même, parce que `ALTER TABLE public.audit_events SET LOGGED` réécrit la table entière sous
+    verrou et bloquerait l'application tout ce temps : à lancer à un moment calme, avant de relancer
+    le script ;
   - un déclencheur d'événement (`CREATE EVENT TRIGGER`) sur une fonction du compte de l'application :
     il exécuterait son code sous le compte qui lance une commande de définition, ce script compris.
     Seul un superutilisateur pose un déclencheur d'événement ; ceux dont la fonction appartient à un
@@ -2756,8 +2770,9 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
   (`search_path = pg_catalog, pg_temp`) : une fonction du compte dans `public` ne s'exécute pas sous
   le compte qui les lance. Les droits sur une colonne (`GRANT UPDATE (payload)`), donnés avant, sont
   retirés avec ceux sur la table. Restent, parce qu'ils n'exécutent rien et ne suppriment rien : une
-  publication de la table (le compte la lit déjà), ses réglages de stockage (`ALTER TABLE … SET`),
-  ses commentaires.
+  publication de la table (le compte la lit déjà), un index ordinaire sur des colonnes, ses
+  commentaires. La définition attendue est celle des migrations jusqu'à 0108 : une migration qui
+  change la table met le script à jour (un test l'exige).
 
 **Base gérée** (hébergeur, base externe). Sous le compte d'administration que donne l'hébergeur,
 dans la base d'Escouade, avec `psql` :
@@ -2853,7 +2868,7 @@ ROLLBACK;
 BEGIN;
 DROP TRIGGER audit_events_append_only ON audit_events;              -- must be owner
 ROLLBACK;
-SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.audit_events'::regclass;  -- escouade_registre
+SELECT pg_get_userbyid(relowner), relpersistence FROM pg_class WHERE oid = 'public.audit_events'::regclass;  -- escouade_registre, p
 SELECT jours FROM registre_conservation;                            -- la durée écrite
 ```
 

@@ -64,6 +64,23 @@ describe("les deux fonctions du registre", () => {
     );
   });
 
+  /*
+   * Tant que la table est au compte de l'application, il pourrait y poser un déclencheur, une règle
+   * ou un index entre les vérifications de la procédure et sa fin. Le verrou se prend donc avant
+   * toute autre instruction de la transaction, et aucune course ne se rejoue dans un test : c'est le
+   * texte qui le dit.
+   */
+  test("la procédure verrouille la table avant toute autre instruction", async () => {
+    const instructions = (await readFile(PROTEGER, "utf8"))
+      .split("\n")
+      .map((ligne) => ligne.trim())
+      .filter((ligne) => ligne !== "" && !ligne.startsWith("--"));
+    expect(instructions.slice(0, 2)).toEqual([
+      "BEGIN;",
+      "LOCK TABLE public.audit_events IN ACCESS EXCLUSIVE MODE;",
+    ]);
+  });
+
   test("la procédure réécrit le déclencheur avec le corps exact de la migration 0012", async () => {
     const migration = await readFile(
       join(MIGRATIONS, "0012_truncate_is_not_a_way_around_append_only.sql"),
@@ -82,8 +99,8 @@ describe("les deux fonctions du registre", () => {
  * Sur un registre protégé, le compte de l'application ne possède plus `audit_events`, sa fonction,
  * ni la purge : une migration qui les modifie échouerait sous ce compte, et la mise à jour d'une
  * instance protégée s'arrêterait là. Une telle migration doit être pensée avec la procédure
- * (`server/sql/registre/proteger.sql`) et le guide (docs/guide/rssi.md, « Protéger le registre »),
- * puis inscrite ici.
+ * (`server/sql/registre/proteger.sql`, dont la définition attendue de la table, à l'étape 2) et le
+ * guide (docs/guide/rssi.md, « Protéger le registre »), puis inscrite ici.
  */
 test("aucune migration après 0108 ne touche au registre, que le compte de l'application ne possède plus", async () => {
   const journal = JSON.parse(
