@@ -1,3 +1,4 @@
+import { refusedByGate } from "@openbot/shared/approval-outcomes";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   invalidToolCallForPerson,
@@ -96,6 +97,15 @@ export function browserStepDetails(step: BrowserStep) {
     result.refused === true ||
     step.result?.startsWith("Error:") === true ||
     sentence?.ok === false;
+  /*
+   * Escouade (#722) : un refus, dit comme un refus (« Bloqué »), et non comme un échec. Le résultat
+   * du navigateur le marque (`refused`, `failedComputerCall`) : une règle d'action, ou la porte des
+   * validations reconnue à sa phrase. La réponse que le serveur écrit pour une étape se reconnaît à
+   * sa phrase aussi (`refusedByGate`), et elle seule : un « Not done: » n'est pas un refus.
+   */
+  const refused =
+    result.refused === true ||
+    (typeof sentence?.reason === "string" && refusedByGate(sentence.reason));
   return {
     label: ownToolLabel(step.toolCall.function.name) ?? undefined,
     href: url?.href,
@@ -103,11 +113,17 @@ export function browserStepDetails(step: BrowserStep) {
       navigation && typeof result.title === "string" && result.title.trim()
         ? result.title
         : url?.hostname,
+    /** Not done: it failed, or it was refused. `refused` says which. */
     failed,
-    // Escouade (#251) : last, the sentence for arguments refused by the runtime's input validation.
+    refused,
+    /*
+     * Last, the sentence for arguments refused by the runtime's input validation (#251). Escouade
+     * (#722) : la raison du résultat, dans les mots de la personne (`outcomeForPerson`). Celle d'un
+     * refus de la porte est écrite pour le collègue IA (« Leave such values out and try again »).
+     */
     reason:
       typeof result.reason === "string"
-        ? result.reason
+        ? outcomeForPerson(result.reason)
         : sentence?.ok === false && typeof sentence.reason === "string"
           ? outcomeForPerson(sentence.reason)
           : step.result === undefined

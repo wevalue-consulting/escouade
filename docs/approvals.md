@@ -310,27 +310,24 @@ Trois règles valent pour la carte d'un envoi reconnu :
     entier.
 
     Ce que la personne voit dans la conversation dépend du chemin de l'action. Le refus répond 403
-    par les routes directes de l'ordinateur (`/navigate`, `/exec`, `/click`), mais 400 par la route
-    des validations (`/api/approvals/computer/:botId`), et le navigateur ne lit un refus qu'à 403
-    (`failedComputerCall`, `app/src/lib/computers/call.ts`) : à 400, il lit un échec. La réponse du
-    collègue IA suit dans tous les cas.
-    - **Une navigation, d'ordinaire** : le navigateur l'envoie par la route directe, conversation
-      jointe. La ligne dit « Bloqué : Ouvrir », suivie du site seul (`NavigationStep`).
-    - **Une navigation qui repasse par la route des validations** : après un contenu tiers lu
-      (`directNavigationNeedsConversation`), ou dans une conversation qui demande avant chaque
-      étape. La ligne dit « A ouvert, sans succès », suivie du site seul.
-    - **Une commande, dans une conversation** : elle passe toujours par la route des validations
-      (`writes`, `app/src/lib/copilot/approval-tools.tsx`). Le bloc de la commande est marqué
-      « Non exécuté » (`TerminalBlock`, `commandStatus`), et dit la phrase de `outcomeForPerson` :
-      « Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à
-      une clé. Rien n'a été envoyé. »
-    - **Un lien suivi, dans une conversation** : c'est un `computer_click`, qui passe lui aussi par
-      la route des validations. La ligne dit « A cliqué, sans succès », suivie de la référence de
-      l'élément, sans la raison.
-    - **Sans conversation**, par les routes directes : le bloc de la commande est marqué
-      « Bloqué », avec la même phrase ; un lien suivi donne « Bloqué : Cliquer » et la phrase.
+    par les routes directes de l'ordinateur (`/navigate`, `/exec`, `/click`), et 400 par la route
+    des validations (`/api/approvals/computer/:botId`), que prend tout changement (`writes`,
+    `app/src/lib/copilot/approval-tools.tsx`), une navigation après un contenu tiers lu
+    (`directNavigationNeedsConversation`) ou dans une conversation qui demande avant chaque étape.
+    Depuis #722, le navigateur reconnaît un refus de la porte à sa phrase entière, quel que soit le
+    code (`refusedByGate`, `shared/approval-outcomes.ts`, lu par `failedComputerCall`,
+    `app/src/lib/computers/call.ts`). Avant, il ne lisait un refus qu'à 403, et un 400 se dessinait
+    comme un échec, sans la raison. La réponse du collègue IA suit dans tous les cas.
+    - **Dans une conversation, ou sans conversation par les routes directes** : l'étape est marquée
+      « Bloqué », avec la phrase de `outcomeForPerson` : « Refusé sans carte de validation : elle
+      aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé. » Une
+      navigation, une frappe ou un lien suivi est une étape du navigateur, dans la ligne « Utilisé
+      le navigateur » (`browserStepDetails`, `app/src/components/channels/browser-activity.tsx`) ;
+      une commande, son bloc (`TerminalBlock`, `commandStatus`). L'activité de l'ordinateur dit la
+      même phrase.
     - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
-      comme une erreur. La ligne dit « sans succès », le bloc « Non exécuté », sans la phrase.
+      comme une erreur (`{ ok: false, error }`). La ligne dit « Sans succès », le bloc « Non
+      exécuté », sans la phrase.
 
     Contreparties, qui sont celles du repérage d'un secret, resserré par #483 (voir « Ce qui n'a
     que la forme d'un secret », plus bas) :

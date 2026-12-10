@@ -125,7 +125,10 @@
  * autres, masqué au registre et refusé avant la carte sans devenir quadratique (#907, mutants 696
  * et suivants ; après la revue de la PR 919, le dernier masque ne lit qu'un texte que le masque
  * d'avant laisse tel quel, et une valeur d'en-tête déjà masquée se passe sans être lue, #924,
- * mutants 710 à 712).
+ * mutants 710 à 712) ; enfin, un refus de la porte des validations pour une action de l'ordinateur
+ * des collègues IA, rendu en 400 par la route des validations, reconnu à sa phrase entière dans
+ * l'application et dessiné comme un refus, avec la phrase pour la personne, dans la conversation et
+ * dans l'activité de l'ordinateur (#722, mutants 718 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -219,6 +222,10 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
+const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
+const GATE_REFUSAL_CONVERSATION_SUITE =
+  "app/tests/computer-activity-conversation.test.tsx";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -276,6 +283,9 @@ const POLICY_REFUSAL = "shared/policy-refusal.ts";
 const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
 const SEAT_TURNS = "server/src/computer/seat-turns.ts";
 const REPERE_SECRET = "server/src/approvals/repere-secret.ts";
+const COMPUTER_CALL = "app/src/lib/computers/call.ts";
+const BROWSER_STEP = "app/src/components/channels/browser-activity.tsx";
+const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -6124,6 +6134,119 @@ const MUTANTS: MutantDeVigilance[] = [
     from: '  if (texte.charAt(i) === "`") i++;',
     to: "  if (false) i++;",
     suites: [SECRETS_907_SUITE],
+  },
+  // Un refus de la porte pour une action de l'ordinateur, dessiné comme un refus (#722).
+  {
+    name: "un refus de la porte que la route des validations rend en 400 se dessine de nouveau « sans succès », sans sa raison (#722)",
+    group: "refus",
+    file: COMPUTER_CALL,
+    from: "    ...(status === 403 || byGate\n",
+    to: "    ...(status === 403\n",
+    suites: [GATE_REFUSAL_APP_SUITE, GATE_REFUSAL_CONVERSATION_SUITE],
+  },
+  {
+    name: "tout 400 de la route des validations devient un refus : une action qui ne correspond à aucune étape en attente se dit refusée (#722)",
+    group: "refus",
+    file: COMPUTER_CALL,
+    from: "  const byGate = refusedByGate(reason);\n",
+    to: "  const byGate = status === 400;\n",
+    suites: [GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "une action équivalente que la personne a refusée, renvoyée par la porte, ne se dit plus « Refusé » mais « Bloqué » (#722)",
+    group: "refus",
+    file: COMPUTER_CALL,
+    from: "    ...(byGate && declinedByPerson(reason) ? { declined: true } : {}),\n",
+    to: "",
+    suites: [GATE_REFUSAL_APP_SUITE, GATE_REFUSAL_CONVERSATION_SUITE],
+  },
+  {
+    name: "une frappe dont la carte masquerait un secret, refusée par la porte, ne se reconnaît plus comme un refus (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  ALREADY_WAITING,\n  SECRET_HIDDEN_ON_CARD,\n  CUT_ON_CARD,\n]);",
+    to: "  ALREADY_WAITING,\n  CUT_ON_CARD,\n]);",
+    suites: [
+      OUTCOMES_SUITE,
+      GATE_REFUSAL_APP_SUITE,
+      GATE_REFUSAL_CONVERSATION_SUITE,
+    ],
+  },
+  {
+    name: "un envoi que la carte couperait, refusé par la porte, ne se reconnaît plus comme un refus (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  SECRET_HIDDEN_ON_CARD,\n  CUT_ON_CARD,\n]);",
+    to: "  SECRET_HIDDEN_ON_CARD,\n]);",
+    suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "une action déjà en attente, renvoyée par la porte, ne se reconnaît plus comme un refus (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  DECLINED_BY_PERSON,\n  ALREADY_WAITING,\n  SECRET_HIDDEN_ON_CARD,\n",
+    to: "  DECLINED_BY_PERSON,\n  SECRET_HIDDEN_ON_CARD,\n",
+    suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "une action équivalente que la personne a refusée, renvoyée par la porte, ne se reconnaît plus comme un refus (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "new Set([\n  DECLINED_BY_PERSON,\n",
+    to: "new Set([\n",
+    suites: [
+      OUTCOMES_SUITE,
+      GATE_REFUSAL_APP_SUITE,
+      GATE_REFUSAL_CONVERSATION_SUITE,
+    ],
+  },
+  {
+    name: "le début d'une phrase de refus suffit : une raison coupée, ou vide, se dit refusée par la porte (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  return GATE_REFUSALS.has(text.trim());\n",
+    to: "  return [...GATE_REFUSALS].some((refusal) => refusal.startsWith(text.trim()));\n",
+    suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "une étape du navigateur refusée se dessine de nouveau « Sans succès » dans la conversation (#722)",
+    group: "refus",
+    file: BROWSER_STEP,
+    from: "    result.refused === true ||\n    (typeof sentence?.reason",
+    to: "    (typeof sentence?.reason",
+    suites: [GATE_REFUSAL_APP_SUITE, GATE_REFUSAL_CONVERSATION_SUITE],
+  },
+  {
+    name: "toute étape du navigateur que le serveur n'a pas faite se dit bloquée, une étape non exécutée comprise (#722)",
+    group: "refus",
+    file: BROWSER_STEP,
+    from: '    (typeof sentence?.reason === "string" && refusedByGate(sentence.reason));\n',
+    to: "    sentence?.refused === true;\n",
+    suites: [GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "un refus de la porte, renvoyé par le serveur après une décision, ne se dit plus bloqué sur une étape du navigateur (#722)",
+    group: "refus",
+    file: BROWSER_STEP,
+    from: '    (typeof sentence?.reason === "string" && refusedByGate(sentence.reason));\n',
+    to: "    false;\n",
+    suites: [GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "la raison d'une étape du navigateur se montre de nouveau dans les mots écrits pour le collègue IA (#722)",
+    group: "refus",
+    file: BROWSER_STEP,
+    from: "        ? outcomeForPerson(result.reason)\n",
+    to: "        ? result.reason\n",
+    suites: [GATE_REFUSAL_APP_SUITE, GATE_REFUSAL_CONVERSATION_SUITE],
+  },
+  {
+    name: "la conversation ne lit plus le refus d'une étape du navigateur : elle se dessine « Sans succès » (#722)",
+    group: "refus",
+    file: TOOL_ACTIVITY,
+    from: "      refused: browser.refused,\n",
+    to: "      refused: false,\n",
+    suites: [GATE_REFUSAL_CONVERSATION_SUITE],
   },
 ];
 

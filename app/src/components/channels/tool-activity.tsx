@@ -439,7 +439,8 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ...(browser.href ? { href: browser.href } : {}),
       pending: browser.pending,
       failed: browser.failed,
-      refused: false,
+      // Escouade (#722) : refusée, elle le dit (« Bloqué »), et non « Sans succès », avec sa raison.
+      refused: browser.refused,
       ...(browser.reason ? { reason: browser.reason } : {}),
       pages: browser.visited ? 1 : 0,
       inputs,

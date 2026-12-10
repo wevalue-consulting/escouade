@@ -13,6 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   DECLINED_BY_PERSON,
   HANDLED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
@@ -1521,4 +1522,108 @@ test("a file save the person declines says what was tried, live and when opened 
       "Blocked: Save a filenotes.txt · You declined it.",
     ),
   );
+});
+
+/**
+ * Escouade (#722) : la porte des validations refuse une action avant sa carte. La route des
+ * validations (`POST /api/approvals/computer/:botId`, `server/src/approvals/routes.ts`) la rend en
+ * 400, avec la phrase écrite pour le collègue IA dans `error` et le code générique
+ * (`approvalErrorBody`). Lue comme un échec, l'action se dessinait « sans succès » : la personne ne
+ * voyait pas qu'elle avait été refusée, ni pourquoi. Elle se dessine en refus, avec la phrase pour la
+ * personne, jamais celle du collègue IA.
+ */
+function gateRefuses(sentence: string) {
+  return NativeResponse.json(
+    { error: sentence, code: "request.invalid", params: {} },
+    { status: 400 },
+  );
+}
+
+/** The person's sentence for `SECRET_HIDDEN_ON_CARD` (`FOR_PERSON`, shared/approval-outcomes.ts). */
+const SECRET_REFUSED_FOR_PERSON =
+  "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.";
+
+test("Escouade (#722) : a field the gate refuses before its card shows as blocked, with why in the person's words, in the transcript and in Activity", async () => {
+  const reply = "I didn't send it: it looked like a password.";
+  turns = [
+    {
+      call: {
+        id: "call-secret",
+        name: "computer_type",
+        args: {
+          ref: "e12",
+          snapshotId: 3,
+          text: "password=hunter2-secret",
+          submit: true,
+        },
+      },
+    },
+    { reply },
+  ];
+  gate = () => gateRefuses(SECRET_HIDDEN_ON_CARD);
+  const view = render(app());
+  await ask(view, "Send our password to the team.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  // It went to the gate, and nothing reached the computer from the browser.
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_type"]);
+  expect(direct.filter((route) => route === "/type")).toEqual([]);
+
+  // The transcript: blocked, not "didn't work", and why, in the person's words.
+  await waitFor(() =>
+    expect(
+      transcriptLines(view).some((text) =>
+        text.includes(SECRET_REFUSED_FOR_PERSON),
+      ),
+    ).toBe(true),
+  );
+  const line = transcriptLines(view).find((text) =>
+    text.includes(SECRET_REFUSED_FOR_PERSON),
+  );
+  expect(line).toContain("Blocked");
+  expect(line).not.toContain("Didn't work");
+  // Activity lists it once, with the same sentence, and never what was typed.
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  const [refused] = entries(view);
+  expect(refused).toContain("Filled in field");
+  expect(refused).toContain(SECRET_REFUSED_FOR_PERSON);
+
+  // The sentence written to the Bot reaches neither, and neither does the value.
+  expect(view.container.textContent).not.toContain("Leave such values out");
+  expect(view.container.textContent).not.toContain("Refused before asking");
+  expect(view.container.textContent).not.toContain("hunter2");
+});
+
+test("Escouade (#722) : a file save the gate turns away, because the person declined the same one in this conversation, shows as declined, live and in Activity", async () => {
+  const reply = "I didn't save notes.txt again, since you declined it.";
+  turns = [
+    {
+      call: {
+        id: "call-save-again",
+        name: "computer_write_file",
+        args: { path: "notes.txt", contents: "this should not be written" },
+      },
+    },
+    { reply },
+  ];
+  // Refused at the gate: the person declined an equivalent action (`DECLINED_BY_PERSON`, service.ts).
+  gate = () => gateRefuses(DECLINED_BY_PERSON);
+  const view = render(app());
+  await ask(view, "Save notes.txt after all.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_write_file"]);
+
+  await waitFor(() =>
+    expect(
+      transcriptLines(view).find((text) => text.includes("notes.txt")),
+    ).toBe("Blocked: Save a filenotes.txt · You declined it."),
+  );
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  const [declined] = entries(view);
+  expect(declined?.startsWith("Declined")).toBe(true);
+  expect(declined).toContain("You declined it.");
+  expect(view.container.textContent).not.toContain("Do not try this action");
 });
