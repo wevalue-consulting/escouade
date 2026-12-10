@@ -305,6 +305,13 @@ const CONSEQUENTIAL = {
         "Alt+Enter",
       ),
       press("https://mail.example.com/inbox", "link", "Delete", "Alt+\n"),
+      // Escouade (#835) : sur un bouton aussi, qui peut être un lien (`<a href role="button">`).
+      press(
+        "https://messagerie.example/boite",
+        "button",
+        "Supprimer",
+        "Alt+Enter",
+      ),
     ],
   },
   sending: {
@@ -663,15 +670,15 @@ const ORDINARY = {
     "Space",
   ),
   // Escouade (#828) : Maj+`\n` passe à la ligne dans une zone de message, comme Maj+Entrée ;
-  // Alt+Entrée n'active pas un bouton.
+  // Alt+Entrée n'active pas une entrée de menu (depuis #835, un bouton, qui peut être un lien, si).
   "starting a new line with Shift and a newline": enter(
     "https://messagerie.example/boite",
     "Message",
     "Shift+\n",
   ),
-  "pressing Alt+Enter on a Delete button": press(
+  "pressing Alt+Enter on a Delete menu item": press(
     "https://messagerie.example/boite",
-    "button",
+    "menuitem",
     "Supprimer",
     "Alt+Enter",
   ),

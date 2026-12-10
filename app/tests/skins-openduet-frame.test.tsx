@@ -421,7 +421,12 @@ describe("the frame reaches every OpenBot surface", () => {
       ),
     );
     const title = document.querySelector('[data-slot="page-title"]');
-    expect(title?.getAttributeNames().sort()).toEqual(["class", "data-slot"]);
+    // Ceux de `PageHeader` seuls ; `tabindex`, le sien depuis #832 (le focus y vient à un changement d'écran).
+    expect(title?.getAttributeNames().sort()).toEqual([
+      "class",
+      "data-slot",
+      "tabindex",
+    ]);
     /*
      * The skin hides the page's own bar by its place beside the page-header hook
      * (`div:has(+ div > div > [data-slot="page-header"])`, which this DOM cannot evaluate): the

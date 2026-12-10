@@ -1,4 +1,5 @@
 import { createRouter } from "@tanstack/react-router";
+import { followScreenChanges } from "./lib/screen-focus";
 import { screenPassage } from "./lib/screen-passage";
 import { parseSearchText } from "./lib/search-text";
 import type { RouterContext } from "./router-context";
@@ -19,6 +20,12 @@ export const router = createRouter({
    */
   defaultViewTransition: screenPassage(),
 });
+
+/*
+ * Escouade (#832) : d'un écran à l'autre, le focus va au titre du nouvel écran, qu'un lecteur d'écran
+ * annonce. Voir `followScreenChanges`.
+ */
+followScreenChanges(router);
 
 declare module "@tanstack/react-router" {
   interface Register {

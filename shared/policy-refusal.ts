@@ -35,13 +35,24 @@ export const POLICY_PERMITTED = "Permitted by policy.";
  * pressé l'élément que le refus nomme. Le collègue IA reprend alors un instantané, comme quand
  * l'ordinateur refuse une touche dont le focus a bougé (`FOCUS_MOVED`,
  * `agent-computer/src/focused-key.ts`).
+ *
+ * Escouade (#835, revue de la PR 833) : seulement quand l'élément fait le refus, la touche sans lui
+ * passant (`govern`) : un refus qui ne lit pas l'élément ne la porte pas.
  */
 export const POLICY_REFUSAL_ON_FOCUS =
   " This key named no element, so it was judged on the one that had the focus in the last snapshot. If the focus has moved since, take a new snapshot and press it again, or pass the ref of the element to press.";
 
-/** Escouade (#828) : la même précision, pour la personne. */
-const ON_FOCUS_FR =
-  " La touche ne nommait pas d'élément : elle a été jugée sur celui qui avait le focus quand le collègue IA a lu la page pour la dernière fois.";
+/**
+ * Escouade (#828) : la même précision, pour la personne, sans la consigne donnée au collègue IA.
+ *
+ * Escouade (#835, revue de la PR 833) : en deux phrases simples, dans les mots de la personne (« ne
+ * nommait pas d'élément » parlait comme le code), et en anglais aussi : la personne qui lit
+ * l'interface en anglais lisait la consigne du collègue IA (« take a new snapshot … »).
+ */
+const ON_FOCUS_FOR_PERSON = {
+  fr: " La touche ne visait aucun élément. Elle a été jugée sur celui qui avait le focus quand le collègue IA a lu la page pour la dernière fois.",
+  en: " The key named no element. It was judged on the one that had the focus when the Bot last read the page.",
+} as const;
 
 /** Escouade (#828) : le refus d'une touche jugée sur l'élément qui avait le focus. */
 export function policyRefusalOnFocus(reason: string): string {
@@ -169,11 +180,24 @@ export function readPolicyRefusal(
  *
  * Escouade (#828) : suivie de sa précision en français quand le refus porte sur l'élément qui avait
  * le focus ({@link POLICY_REFUSAL_ON_FOCUS}).
+ *
+ * Escouade (#835) : en anglais (`language: "en"`), la phrase reste celle du serveur, déjà écrite
+ * pour être lue, et seule la précision change : celle de la personne remplace la consigne du
+ * collègue IA. `undefined` pour un refus sans précision, que l'anglais montre tel quel.
  */
-export function policyRefusalForPerson(text: string): string | undefined {
+export function policyRefusalForPerson(
+  text: string,
+  language: "fr" | "en" = "fr",
+): string | undefined {
   const { text: refusal, onFocus } = withoutFocusNote(text);
+  if (language === "en")
+    return onFocus && refusalForPerson(refusal)
+      ? `${refusal}${ON_FOCUS_FOR_PERSON.en}`
+      : undefined;
   const forPerson = refusalForPerson(refusal);
-  return forPerson && onFocus ? `${forPerson}${ON_FOCUS_FR}` : forPerson;
+  return forPerson && onFocus
+    ? `${forPerson}${ON_FOCUS_FOR_PERSON.fr}`
+    : forPerson;
 }
 
 function refusalForPerson(text: string): string | undefined {
