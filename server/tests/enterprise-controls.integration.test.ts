@@ -2406,6 +2406,29 @@ describe("offboarding", () => {
 });
 
 describe("action recording", () => {
+  /*
+   * Escouade (#594) : un enregistrement s'écrit sans que personne l'attende (`void
+   * store.recordAction`, dans le crochet du registre de `installEnterpriseControls` comme dans
+   * `guardHostAccess`). Les tests gardent la promesse de chaque écriture et l'attendent avant de
+   * lire, au lieu d'un délai fixe. L'un et l'autre appellent `controls.store.recordAction` au
+   * moment d'écrire : l'enveloppe les voit tous les deux.
+   */
+  const keepRecordWrites = () => {
+    const recordAction = controls.store.recordAction;
+    const writes: Promise<void>[] = [];
+    controls.store.recordAction = (input) => {
+      const written = recordAction(input);
+      writes.push(written);
+      return written;
+    };
+    return {
+      writes,
+      restore: () => {
+        controls.store.recordAction = recordAction;
+      },
+    };
+  };
+
   test("off records nothing; on records the command scrubbed", async () => {
     const write = (command: string) =>
       recordAuditEvent(auditStore, {
@@ -2415,12 +2438,24 @@ describe("action recording", () => {
         actorUserId: member.id,
         payload: { bot, action: "computer_run_command", command },
       });
-    await write("echo off");
-    await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
-      value: true,
-    });
-    await write("curl -H 'Authorization: Bearer s3cr3t' https://x.test");
-    await Bun.sleep(100);
+    /*
+     * Le crochet décide pendant l'écriture de la ligne du registre, avant que `recordAuditEvent`
+     * rende la main : une fois `write` revenu, ce qu'il aurait écrit est déjà dans `writes`.
+     * « Coupé » se lit sur cette décision prise, et l'écriture « allumé » qui suit en est le témoin.
+     */
+    const { writes, restore } = keepRecordWrites();
+    try {
+      await write("echo off");
+      expect(writes).toEqual([]);
+      await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
+        value: true,
+      });
+      await write("curl -H 'Authorization: Bearer s3cr3t' https://x.test");
+      expect(writes).toHaveLength(1);
+      await Promise.all(writes);
+    } finally {
+      restore();
+    }
     const rows = await database
       .select()
       .from(actionRecords)
@@ -2455,21 +2490,34 @@ describe("action recording", () => {
       actorId: admin.id,
       auditStore,
     }).find((candidate) => candidate.name === "host_run_command");
-    const answer = tool?.execute({ grantId, command: "ls -la" });
-    for (let attempt = 0; attempt < 50; attempt++) {
-      const operation = broker.nextDesktopOperation()?.operations[0];
-      if (operation) {
-        broker.resolveDesktopOperation({
-          operationId: operation.operationId,
-          ok: true,
-          result: { stdout: "" },
-        });
-        break;
+    /*
+     * Escouade (#594) : la porte attend la ligne d'Activité avec la réponse du bureau
+     * (`Promise.all([queued, dispatched])` dans `callHost`), et la garde enregistre dès que la
+     * porte a répondu. Une fois `answer` revenu, le crochet du registre a donc décidé, et la garde
+     * a lancé son écriture. Celle-ci est le témoin : l'enveloppe la voit, elle verrait de même
+     * celle du crochet. Une seule écriture : le crochet n'en a lancé aucune.
+     */
+    const { writes, restore } = keepRecordWrites();
+    try {
+      const answer = tool?.execute({ grantId, command: "ls -la" });
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const operation = broker.nextDesktopOperation()?.operations[0];
+        if (operation) {
+          broker.resolveDesktopOperation({
+            operationId: operation.operationId,
+            ok: true,
+            result: { stdout: "" },
+          });
+          break;
+        }
+        await Bun.sleep(5);
       }
-      await Bun.sleep(5);
+      await answer;
+      expect(writes).toHaveLength(1);
+      await Promise.all(writes);
+    } finally {
+      restore();
     }
-    await answer;
-    await Bun.sleep(100);
     const rows = await database
       .select()
       .from(actionRecords)
