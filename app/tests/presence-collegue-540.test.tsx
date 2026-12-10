@@ -26,7 +26,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { type ReactNode, useState } from "react";
+import { Profiler, type ReactNode, useState } from "react";
+import { colleagueLook } from "@/components/agents/colleague-face";
 import {
   BotProfilePage,
   PROFILE_FACE,
@@ -43,8 +44,9 @@ import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { approvalInboxOptions } from "@/lib/approvals";
 import { authKeys } from "@/lib/auth/queries";
-import type { ChannelWork } from "@/lib/channels/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { attachmentUrl } from "@/lib/channels/attachments";
+import type { ChannelWork } from "@/lib/channels/queries";
 import {
   ActiveBotProvider,
   channelAgentId,
@@ -314,6 +316,17 @@ function tete(dans: Element) {
   };
 }
 
+/** Escouade (#795) : l'allure d'une tête (`<teinte>-<forme>`), telle que sa graine la donne. */
+function allure(graine: string): string {
+  const { hue, shape } = colleagueLook(graine);
+  return `${hue}-${shape}`;
+}
+
+/** L'allure de la tête dessinée dans cet en-tête. */
+function allureDe(enTete: Element): string | null {
+  return enTete.querySelector("[data-look]")?.getAttribute("data-look") ?? null;
+}
+
 /** La boîte des validations relue, sans carte : la fin d'un tour la fait relire. */
 async function boiteRelue(queryClient: QueryClient) {
   // Relue après la fin du tour, pas dans la même milliseconde.
@@ -447,6 +460,86 @@ describe("en tête-à-tête, chaque réponse dit qui répond", () => {
     expect(
       view.container.querySelectorAll('[data-slot="speaker"]'),
     ).toHaveLength(2);
+  });
+
+  /*
+   * Escouade (#795) : un message fait d'un fichier seul (une capture collée sans texte) est la
+   * personne qui parle, comme un message écrit. La réponse qui le suit redit qui répond.
+   */
+  test("après un message fait d'un fichier seul, sa réponse redit qui répond", async () => {
+    const capture: Message = {
+      id: "u2",
+      role: "user",
+      content: [
+        {
+          type: "image" as const,
+          source: { type: "url" as const, value: attachmentUrl("capture-795") },
+          metadata: { attachmentId: "capture-795", filename: "capture.png" },
+        },
+      ],
+    };
+    const REPONSE = "Sur la capture, le montant voté est de 12 000 €.";
+    const view = dessiner(client(), () => (
+      <Fil
+        depart={{
+          busy: false,
+          messages: [
+            user("u1", "Résume la délibération du 3 mars."),
+            assistant("a1", "Le conseil a voté le budget."),
+            capture,
+            assistant("a2", REPONSE),
+          ],
+        }}
+      />
+    ));
+    await view.findByText(REPONSE);
+    // Le fichier est bien dans le fil, seul, sans texte de la personne.
+    expect(
+      view.container.querySelector('[data-message-id="u2:attachments"]'),
+    ).not.toBeNull();
+    expect(view.container.querySelector('[data-message-id="u2"]')).toBeNull();
+    expect(enTeteDe(view, REPONSE)?.textContent).toBe(REDACTION.name);
+    expect(
+      view.container.querySelectorAll('[data-slot="speaker"]'),
+    ).toHaveLength(2);
+  });
+
+  /*
+   * Escouade (#795) : la tête d'un autre collègue IA, sur sa réponse relayée, est celle de sa graine,
+   * comme dans la barre de gauche ; son identifiant ne sert qu'à défaut de graine.
+   */
+  test("la tête d'un autre collègue IA est la sienne : celle de sa graine, pas de son identifiant", async () => {
+    // Sa graine et son identifiant donnent deux têtes différentes : sinon le test ne prouverait rien.
+    expect(allure(VEILLE.avatarSeed)).not.toBe(allure(VEILLE.id));
+    expect(allure(REDACTION.avatarSeed)).not.toBe(allure(REDACTION.id));
+    const queryClient = client();
+    queryClient.setQueryData(agentKeys.list(false), [
+      REDACTION,
+      VEILLE,
+    ] as AgentProfile[]);
+    const DECRET = "Un décret de 2025 a changé les seuils.";
+    const view = dessiner(queryClient, () => (
+      <Fil
+        depart={{
+          busy: false,
+          messages: [
+            user("u1", "Demande à Veille ce qui a changé."),
+            assistant("a1", "Je pose la question à Veille."),
+            assistant(answerMessageId(VEILLE.id, "run-1"), DECRET),
+          ],
+        }}
+      />
+    ));
+    const veille = await waitFor(() => {
+      const enTete = enTeteDe(view, DECRET);
+      expect(enTete?.textContent).toBe(VEILLE.name);
+      return enTete as HTMLElement;
+    });
+    expect(allureDe(veille)).toBe(allure(VEILLE.avatarSeed));
+    // Celle du collègue IA de la conversation aussi.
+    expect(
+      allureDe(enTeteDe(view, "Je pose la question à Veille.") as HTMLElement),
+    ).toBe(allure(REDACTION.avatarSeed));
   });
 
   test("une nouvelle demande : la réponse d'avant au repos, et la tête passe à « Réflexion… »", async () => {
@@ -885,6 +978,151 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     await waitFor(() =>
       expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle"),
     );
+  });
+
+  /*
+   * Escouade (#795) : la tête de chaque collègue IA, dans un groupe, est celle de sa graine (sa liste
+   * de collègues IA, comme la barre de gauche) ; son identifiant ne sert qu'à défaut de graine.
+   */
+  test("la tête de chaque collègue IA est la sienne : celle de sa graine, pas de son identifiant", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:redaction", REDACTION.id, "L'ordre du jour est prêt."),
+      ligne("m-1:veille", VEILLE.id, "Rien de neuf cette semaine."),
+    ];
+    const view = dessiner(client(), () => <GroupChat channelId={GROUPE} />);
+    await view.findByText("Rien de neuf cette semaine.");
+    for (const { id, avatarSeed } of [REDACTION, VEILLE]) {
+      // Sa graine et son identifiant donnent deux têtes différentes : sinon le test ne prouverait rien.
+      expect(allure(avatarSeed)).not.toBe(allure(id));
+      await waitFor(() =>
+        expect(allureDe(enTeteDeGroupe(view, id))).toBe(allure(avatarSeed)),
+      );
+    }
+  });
+
+  /*
+   * Escouade (#795) : le groupe relit la boîte des validations toutes les 10 secondes. Une ligne
+   * passée à `waiting` sous les yeux de la personne la suit jusqu'à la première relecture, pour
+   * savoir ce qu'elle attend ; ensuite, ni elle ni une autre ne se redessine à chaque lecture. Les
+   * rendus sont comptés par un `Profiler` autour du groupe : une boîte relue sans rien de neuf ne
+   * touche que l'en-tête des lignes, rien d'autre du groupe.
+   */
+  test("une boîte relue sans rien de neuf ne redessine aucun en-tête, ni celui d'une ligne qui a attendu sous les yeux", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:subventions", SUBVENTIONS.id, "", "running"),
+      ligne("m-1:redaction", REDACTION.id, "", "running"),
+    ];
+    const queryClient = client();
+    let rendus = 0;
+    const view = dessiner(queryClient, () => (
+      <Profiler
+        id="groupe"
+        onRender={() => {
+          rendus += 1;
+        }}
+      >
+        <GroupChat channelId={GROUPE} />
+      </Profiler>
+    ));
+    // Tout est lu : le groupe, la liste des collègues IA (la graine de chaque tête), la boîte.
+    for (const { id, avatarSeed } of [SUBVENTIONS, REDACTION])
+      await waitFor(() =>
+        expect(allureDe(enTeteDeGroupe(view, id))).toBe(allure(avatarSeed)),
+      );
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(approvalInboxOptions().queryKey),
+      ).toBeDefined(),
+    );
+    // Le `Profiler` compte bien les rendus du groupe.
+    expect(rendus).toBeGreaterThan(0);
+
+    /** Le temps que React Query prévienne les têtes (après la tâche en cours), et qu'elles se dessinent. */
+    const laisserDessiner = () =>
+      act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    /** Rendus du groupe pendant trois lectures de la boîte, comme le minuteur du groupe les fait. */
+    const rendusSurTroisLectures = async () => {
+      await laisserDessiner();
+      rendus = 0;
+      for (let fois = 0; fois < 3; fois++) {
+        const avant = queryClient.getQueryState(
+          approvalInboxOptions().queryKey,
+        )?.dataUpdatedAt;
+        await act(() =>
+          queryClient.refetchQueries({
+            queryKey: approvalInboxOptions().queryKey,
+          }),
+        );
+        // Relue pour de vrai, la même boîte.
+        expect(
+          queryClient.getQueryState(approvalInboxOptions().queryKey)
+            ?.dataUpdatedAt,
+        ).toBeGreaterThan(avant ?? 0);
+        await laisserDessiner();
+      }
+      return rendus;
+    };
+
+    // Subventions pose une question, Rédaction attend une validation : les deux lignes passent à
+    // `waiting` sous les yeux. La relecture qui suit leur dit ce qu'elles attendent.
+    boite = {
+      ...boiteVide(),
+      questions: [
+        {
+          id: "q-1",
+          botId: SUBVENTIONS.id,
+          threadId: "fil-q-1",
+          channelId: GROUPE,
+          question: "Quel montant pour l'école ?",
+          createdAt: "2026-12-08T09:00:00.000Z",
+        },
+      ],
+    };
+    groupe = groupe.map((one) =>
+      one.agentId ? { ...one, status: "waiting" as const } : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await view.findByText("Quel montant pour l'école ?");
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("waiting"),
+    );
+    // Subventions attend votre réponse : sa tête est au repos, et le reste tant qu'elle attend.
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
+    expect(await rendusSurTroisLectures()).toBe(0);
+
+    // La validation donnée, Rédaction reprend, puis finit : sa ligne n'attend plus, la boîte ne la
+    // redessine pas.
+    groupe = groupe.map((one) =>
+      one.agentId === REDACTION.id
+        ? { ...one, status: "running" as const }
+        : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("thinking"),
+    );
+    groupe = groupe.map((one) =>
+      one.agentId === REDACTION.id
+        ? {
+            ...one,
+            status: "completed" as const,
+            text: "Le courrier est parti.",
+          }
+        : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await view.findByText("Le courrier est parti.");
+    expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("done");
+    expect(await rendusSurTroisLectures()).toBe(0);
+    expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("idle");
   });
 });
 
