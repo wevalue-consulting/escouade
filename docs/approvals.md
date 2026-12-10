@@ -1766,9 +1766,10 @@ carte :
   que « Commande » dit en français. Il reste ordinaire quand le mot qui suit dit le nom : ce qu'on
   lit d'une commande (« Order details », « Order history », « Order confirmed », « Order
   complete », « Order shipment »), son numéro (« Order #1042 », « Order №1042 », « Order 1042 »,
-  « Order - 1042 », « Order (3) », « Order 1042 details »), « Order by », « Order of », et les
-  outils `order_status`, `order_get`, `order_retrieve`, `order_find`, `order_count`, `order_query`,
-  `order_export`, `order_sync`, `order_cancel`. Ce mot est lu dans une liste (`ORDER_NOUN_AFTER`) :
+  « Order - 1042 », « Order (3) », « Order 1042 details » ; un prix ou une quantité après « - » ou
+  « ( » reste un achat : « Order - $12.99 », « Order ($12.99) », « Order (2 items) »), « Order
+  by », « Order of », et les outils `order_status`, `order_get`, `order_retrieve`, `order_find`,
+  `order_count`, `order_query`, `order_export`, `order_sync`, `order_cancel`. Ce mot est lu dans une liste (`ORDER_NOUN_AFTER`) :
   un nom « Order » suivi d'un mot qu'elle n'a pas se lit encore comme le verbe, et demande comme
   un paiement. Le partage de `order_create`, ordinaire, et de `create_order`, qui paie, est celui de
   `commande_creer` et `creer_commande`, d'avant #811 ;

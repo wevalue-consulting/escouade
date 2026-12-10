@@ -698,6 +698,11 @@ describe("« Commander » et « Order », « achat » et « purchase » : la mê
     ["Commander 2 exemplaires", "Order 2 copies"],
     ["Commander 2 articles", "Order 2 items"],
     ["Oui, commander", "Yes, order"],
+    // Deuxième revue de la PR 971 : un prix ou une quantité après « - » ou « ( » reste un achat.
+    ["Commander - 12,99 €", "Order - $12.99"],
+    ["Commander (12,99 €)", "Order ($12.99)"],
+    ["Oui, commander - 12,99 €", "Yes, order - $12.99"],
+    ["Commander (2 articles)", "Order (2 items)"],
   ];
 
   test.each(COMMANDER)(

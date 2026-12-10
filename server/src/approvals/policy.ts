@@ -238,7 +238,10 @@ const AMOUNT = "([$€£¥₹]\\s?\\d|\\d\\s?([$€£¥₹]|eur\\b|euros?\\b))";
  * (`order_status`, `order_get`, `order_retrieve`, `order_find`, `order_count`, `order_query`,
  * `order_cancel`). Aligné dans ce sens, l'anglais gagne des cartes et le français n'en perd aucune.
  * Revue de la PR 971 : `order_create` reste ordinaire et `create_order` paie, comme
- * `commande_creer` et `creer_commande` ; ce partage est d'avant #811.
+ * `commande_creer` et `creer_commande` ; ce partage est d'avant #811. Deuxième revue : « - » et
+ * « ( » n'écartent que le numéro seul (« Order - 1042 », « Order (3) ») ; un prix ou une quantité
+ * qui les suit reste un achat (« Order - $12.99 », « Order ($12.99) », « Order (2 items) »), comme
+ * « Commander - 12,99 € ».
  */
 const ORDER_NOUN_AFTER = [
   "by|of|details?|histor(y|ies)|summar(y|ies)|status(es)?|numbers?|no|ids?|dates?|totals?",
@@ -253,7 +256,7 @@ const ORDER_NOUN_AFTER = [
 // (« Order 2 copies », « Order 2 items » restent des verbes).
 const ORDER_NOUN_AFTER_ITS_NUMBER =
   "details?|status(es)?|summar(y|ies)|histor(y|ies)|track(ing)?|info(rmation)?|confirm(ed|ations?)|complete(d)?|placed|received|pending|shipped|delivered|cancell?ed";
-const ORDER_AS_A_VERB = `order(?=$| )(?! (${ORDER_NOUN_AFTER})\\b)(?! [\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})\\b)(?! ?(#|n[°º]|№|-|\\()| [\\d-]+$)`;
+const ORDER_AS_A_VERB = `order(?=$| )(?! (${ORDER_NOUN_AFTER})\\b)(?! [\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})\\b)(?! ?(#|n[°º]|№)| (- ?|\\()?[\\d-]+\\)?$)`;
 
 /**
  * Escouade (#798) : une règle lue en anglais et en français, sur les mots de l'action tels que

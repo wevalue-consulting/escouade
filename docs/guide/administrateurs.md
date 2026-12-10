@@ -1398,8 +1398,8 @@ pas **Order details** ni **Order confirmed**), un outil dont le nom commence par
 **Commander**, `commander_produit`, « achats » et « rachat ». Une autorisation durable donnée pour
 eux comme action ordinaire ne vaut plus.
 
-Sur une instance en anglais, un courriel qui parle de « purchasing » ou d'un « buyback » (un
-message au service des achats, par exemple) devient ainsi un paiement **et** un envoi. Sa carte est
+Un courriel en anglais qui parle de « purchasing » ou d'un « buyback » (un message au service des
+achats, par exemple) devient ainsi un paiement **et** un envoi. Sa carte est
 fermée, avec **Autoriser une fois** et **Refuser** seulement, et un **Toujours ici** enregistré
 avant #811 sur la carte d'un envoi ne le couvre plus : il n'atteint que l'envoi, pas le paiement.
 Ces courriels demandent désormais à chaque fois, comme ceux qui parlent d'« achats » en français.
