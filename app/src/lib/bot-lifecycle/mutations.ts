@@ -78,7 +78,7 @@ export function stopHandoffMutationOptions(queryClient: QueryClient) {
         method: "POST",
         body: { id: variables.id },
         fallback: t(
-          "Impossible d'arrêter la tâche confiée",
+          "Impossible d'arrêter le passage de relais",
           "Could not stop the delegated task",
         ),
       });

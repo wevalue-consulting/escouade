@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { join } from "node:path";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render } from "@testing-library/react";
+import type { BotActivitySections as Sections } from "@/components/bot-profile/activity";
+import { authKeys } from "@/lib/auth/queries";
+import { stopHandoffMutationOptions } from "@/lib/bot-lifecycle/mutations";
+import {
+  type ActivityItem,
+  botLifecycleKeys,
+} from "@/lib/bot-lifecycle/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { setLocale } from "@/lib/i18n";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * Escouade (#740) : dans l'activité d'un collègue IA, interface en français, un relais entre
+ * collègues IA (`handoff`, `server/src/activity/activity.ts`) s'appelait « Tâche confiée ». C'est le
+ * mot que **Sujets** donne à la tâche démarrée depuis un point de suivi (`server/src/tasks/`) : une
+ * personne ne savait pas de laquelle il s'agissait. Le relais s'appelle « Passage de relais », comme
+ * dans le glossaire, son détail s'accorde (« Confié à », « Demandé par »), et l'échec de son arrêt le
+ * nomme de même.
+ *
+ * Le libellé de la ligne est écrit au chargement du module, par `t()`, et les tests de composants
+ * tournent en anglais (`tests/preload.ts`) : le module de l'activité est chargé à neuf, en français,
+ * sous une autre adresse (`?fr-740`), comme `galerie-en-francais.test.ts`.
+ */
+
+const realFetch = globalThis.fetch;
+let BotActivitySections: typeof Sections;
+
+beforeAll(async () => {
+  GlobalRegistrator.register();
+  setLocale("fr");
+  const activity = join(
+    import.meta.dir,
+    "..",
+    "src",
+    "components",
+    "bot-profile",
+    "activity.tsx",
+  );
+  ({ BotActivitySections } = (await import(`${activity}?fr-740`)) as {
+    BotActivitySections: typeof Sections;
+  });
+});
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = realFetch;
+});
+afterAll(async () => {
+  setLocale("en");
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const BOT = "assistant";
+
+/** Un relais, tel que `GET /api/bots/:id/activity` le rend. */
+const relais = (overrides: Partial<ActivityItem> = {}): ActivityItem => ({
+  id: "hop-1",
+  kind: "handoff",
+  title: "Delegated task",
+  detail: "Delegated to Analyste",
+  status: "running",
+  at: new Date().toISOString(),
+  channelId: null,
+  needsYou: false,
+  stoppable: true,
+  cancellable: false,
+  ...overrides,
+});
+
+async function drawn(inProgress: ActivityItem[], completed: ActivityItem[]) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  queryClient.setQueryData(botLifecycleKeys.activity(BOT), {
+    inProgress,
+    scheduled: [],
+    completed,
+  });
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    edition: "personal",
+  });
+  queryClient.setQueryData(authKeys.currentUser(), {
+    id: "personne",
+    email: "personne@example.test",
+    role: "user",
+  });
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => <BotActivitySections agentId={BOT} />,
+    }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await view.findByText("En cours");
+  return view;
+}
+
+test("un relais se lit « Passage de relais », jamais « Tâche confiée »", async () => {
+  const view = await drawn(
+    [relais()],
+    [
+      relais({
+        id: "hop-2",
+        title: "Relire la note de cadrage",
+        detail: "Asked by Analyste",
+        status: "stopped",
+        stoppable: false,
+      }),
+    ],
+  );
+  const text = view.container.textContent ?? "";
+  // Le titre de repli du serveur et le libellé de la ligne.
+  expect(view.getByTitle("Passage de relais").textContent).toBe(
+    "Passage de relais",
+  );
+  expect(text).toContain("Passage de relais · en cours");
+  expect(text).toContain("Confié à Analyste");
+  expect(text).toContain("Passage de relais · arrêté");
+  expect(text).toContain("Demandé par Analyste");
+  expect(view.getByRole("button", { name: "Arrêter" })).toBeTruthy();
+  for (const ancien of [
+    "Tâche confiée",
+    "Confiée à",
+    "Demandée par",
+    "Delegated",
+    "Asked by",
+  ])
+    expect(text).not.toContain(ancien);
+});
+
+test("l'échec de l'arrêt d'un relais le nomme « passage de relais »", async () => {
+  // Une réponse sans phrase du serveur : la personne lit le repli de l'appel.
+  globalThis.fetch = Object.assign(
+    async () => new Response("indisponible", { status: 502 }),
+    { preconnect: () => undefined },
+  );
+  const queryClient = new QueryClient();
+  const options = stopHandoffMutationOptions(queryClient);
+  await expect(
+    options.mutationFn?.(
+      { agentId: BOT, id: "hop-1" },
+      { client: queryClient, meta: undefined },
+    ),
+  ).rejects.toThrow("Impossible d'arrêter le passage de relais");
+});

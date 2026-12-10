@@ -54,7 +54,7 @@ en dur.
 | Conversations / Groups (sidebar sections) | Conversations / Groupes : les deux sections de la barre de gauche, une ligne par collègue IA, puis les conversations de groupe (spec 15 §3, #506). « Collègues IA » reste l'entrée du pied de barre vers `/bots` | Collègues IA pour la section |
 | New message (the sidebar's + button) | Nouveau message : un seul collègue IA choisi fait un nouveau sujet, plusieurs font un groupe (#506) | Nouvelle conversation pour ce bouton |
 | View profile | Voir le profil : le menu de la ligne d'un collègue IA, vers sa page | Ouvrir le profil, Profil |
-| Delegated task | Tâche confiée : une tâche confiée à un collègue IA, et la conversation où il la fait. Le même mot dans l'activité du collègue IA et dans **Sujets** ; en anglais, toujours « Delegated task » | tâche assignée ; Assigned task en anglais |
+| Delegated task (a task started from a check-in, `server/src/tasks/`) | Tâche confiée : la tâche que la personne démarre depuis un point de suivi, et la conversation à part où le collègue IA la fait ; **Sujets** marque cette conversation « Tâche confiée ». Jamais pour un passage de relais (#740). « Tâche » seul reste le mot courant du travail qu'on demande à un collègue IA (« Confiez une tâche ») | tâche assignée ; Assigned task en anglais ; « Tâche confiée » pour un passage de relais |
 | channel | canal, canaux | |
 | Settings | Paramètres | Réglages |
 | Sign in / Sign out / Sign up | Se connecter / Se déconnecter / Créer un compte ; bouton « S'identifier avec ProConnect » | |
@@ -70,7 +70,7 @@ en dur.
 | routine, Routines | tâche programmée, Tâches programmées | routine |
 | check-in | point de suivi | |
 | responsibility | responsabilité | |
-| handoff, bring in a Bot | passage de relais, faire intervenir un collègue IA | |
+| handoff, bring in a Bot ; Delegated task (in a Bot's Activity) | passage de relais, faire intervenir un collègue IA, passer le relais. Dans l'activité du collègue IA, sa ligne porte « Passage de relais », puis « Confié à <nom> » ou « Demandé par <nom> » ; « Impossible d'arrêter le passage de relais » (#740). L'anglais d'origine de l'activité reste « Delegated task » | tâche confiée, qui est la tâche d'un point de suivi |
 | Recorder | Enregistreur | |
 | Bot computer, the computers Bots work on | ordinateur du collègue IA | bac à sable, conteneur |
 | browser (of a Bot) | navigateur du collègue IA | |

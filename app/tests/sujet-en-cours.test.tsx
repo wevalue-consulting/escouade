@@ -540,7 +540,8 @@ describe("l'en-tête d'un sujet", () => {
       ),
     ).toEqual(["s1", "s2", "s3"]);
     expect(rowOf(body, "s2").textContent).not.toContain("Current topic");
-    // « Tâche confiée » se dit « Delegated task » partout (`bot-profile/activity.tsx`).
+    // La conversation d'une tâche démarrée depuis un point de suivi : « Delegated task » en anglais,
+    // « Tâche confiée » en français (test suivant). Un relais n'y est jamais (#740).
     expect(rowOf(body, "s3").textContent).toContain("Delegated task");
     expect(rowOf(body, "s1").textContent).not.toContain("Delegated task");
     // Le sujet à l'écran est dit comme tel.
@@ -550,6 +551,31 @@ describe("l'en-tête d'un sujet", () => {
     expect(
       within(rowOf(body, "s1")).getByRole("link").getAttribute("href"),
     ).toBe("/channel/s1");
+  });
+
+  /*
+   * Escouade (#740) : « Tâche confiée » ne nomme que la tâche démarrée depuis un point de suivi.
+   * L'activité d'un collègue IA appelle un relais « Passage de relais »
+   * (`activite-passage-de-relais.test.tsx`) ; **Sujets** garde « Tâche confiée ».
+   */
+  test("en français, Sujets marque la conversation d'une tâche confiée « Tâche confiée »", async () => {
+    setLocale("fr");
+    try {
+      servingSubjects(SUBJECTS, "s1");
+      const view = openHeader("s2");
+      await view.user.click(
+        await view.findByRole("button", { name: /^Sujets/ }),
+      );
+      await view.findByText("Budget 2027");
+      const body = view.container.ownerDocument.body;
+      await waitFor(() =>
+        expect(rowOf(body, "s3").textContent).toContain("Tâche confiée"),
+      );
+      expect(rowOf(body, "s1").textContent).not.toContain("Tâche confiée");
+      expect(body.textContent).not.toContain("Passage de relais");
+    } finally {
+      setLocale("en");
+    }
   });
 
   test("a topic opens from the list", async () => {
