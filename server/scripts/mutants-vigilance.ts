@@ -6248,6 +6248,23 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "      refused: false,\n",
     suites: [GATE_REFUSAL_CONVERSATION_SUITE],
   },
+  // Après la revue de la PR 947 : la phrase entière, jamais un texte qui la cite (#722).
+  {
+    name: "un texte qui cite une phrase de refus suffit : « Error: » suivi du refus de la personne se dit refusé par la porte (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  return GATE_REFUSALS.has(text.trim());\n",
+    to: "  return [...GATE_REFUSALS].some((refusal) => text.includes(refusal));\n",
+    suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
+  },
+  {
+    name: "un texte qui commence par une phrase de refus suffit : la phrase d'un secret masqué suivie d'un texte de la page se dit refusée par la porte (#722)",
+    group: "refus",
+    file: OUTCOMES,
+    from: "  return GATE_REFUSALS.has(text.trim());\n",
+    to: "  return [...GATE_REFUSALS].some((refusal) => text.trim().startsWith(refusal));\n",
+    suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

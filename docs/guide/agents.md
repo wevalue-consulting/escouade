@@ -857,9 +857,10 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 
 Après **Refuser**, la même action, ou une action équivalente, est refusée dans la conversation tant
 que vous n'avez pas écrit de nouveau au collègue IA. Une action qui attend déjà votre réponse
-n'ouvre pas de seconde carte. Pour une action de son ordinateur, l'étape se marque alors
-comme refusée, dans la conversation et dans l'activité de l'ordinateur, avec « Vous l'avez
-refusé. » ou « Cette demande attend déjà votre réponse. » (#722).
+n'ouvre pas de seconde carte. Pour une action de son ordinateur, l'étape est alors marquée
+**Bloqué** dans la conversation, avec « Vous l'avez refusé. » ou « Cette demande attend déjà
+votre réponse. » L'activité de l'ordinateur dit la même phrase, et y marque **Refusé** une action
+que vous aviez déjà refusée (#722).
 
 Une demande qui attend apparaît aussi sur l'écran **Collègues IA**, dans **Vous attendent**, avec
 **Refuser** et **Autoriser**. Sur un écran étroit (un téléphone), ces boutons passent sous la

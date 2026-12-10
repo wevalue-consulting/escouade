@@ -319,6 +319,9 @@ test("Escouade (#722) : un refus de la porte des validations se reconnaît à sa
     "The action does not match an unanswered tool call in this conversation.",
     // Une phrase qui ne fait que commencer comme un refus de la porte n'en est pas un.
     outcomes.SECRET_HIDDEN_ON_CARD.slice(0, 60),
+    // Ni un texte qui cite une phrase de la porte, au milieu ou au début : l'action a pu avoir lieu.
+    `Error: ${DECLINED_BY_PERSON}`,
+    `${outcomes.SECRET_HIDDEN_ON_CARD} From the page.`,
     "",
   ])
     expect(refusedByGate(other)).toBe(false);

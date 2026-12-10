@@ -63,7 +63,7 @@ test("an equivalent action the person declined reads as their refusal, and only 
     );
 });
 
-test("any other answer of the approval route stays a failure: a request that does not match, a sentence that only starts like a refusal, no sentence at all", () => {
+test("any other answer of the approval route stays a failure: a request that does not match, a sentence that only starts like a refusal, a text that quotes one, no sentence at all", () => {
   for (const body of [
     refusedWith(
       "The action does not match an unanswered tool call in this conversation.",
@@ -82,6 +82,20 @@ test("any other answer of the approval route stays a failure: a request that doe
     expect(outcome).not.toHaveProperty("declined");
     expect(failedComputerCall(500, body)).not.toHaveProperty("refused");
   }
+  /*
+   * A text that only quotes a gate sentence, in its middle or at its start, is not the gate's refusal:
+   * the action may have taken place. Neither refused, nor the person's refusal, whatever the status.
+   */
+  for (const quoting of [
+    `Error: ${DECLINED_BY_PERSON}`,
+    `${SECRET_HIDDEN_ON_CARD} From the page.`,
+  ])
+    for (const status of [400, 500]) {
+      const outcome = failedComputerCall(status, refusedWith(quoting));
+      expect(outcome).toMatchObject({ ok: false, reason: quoting });
+      expect(outcome).not.toHaveProperty("refused");
+      expect(outcome).not.toHaveProperty("declined");
+    }
   // A boundary's 403 is still a refusal, with its rule.
   expect(
     failedComputerCall(403, { error: "Site blocked", rule: "no-shops" }),
