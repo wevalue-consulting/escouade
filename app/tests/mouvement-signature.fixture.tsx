@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Toaster, toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { followScreenChanges } from "@/lib/screen-focus";
 import { screenPassage } from "@/lib/screen-passage";
 
 /**
@@ -57,7 +58,11 @@ import { screenPassage } from "@/lib/screen-passage";
  * reçoive une réponse dans Chromium. Le routeur reçoit l'option de l'application (`screenPassage`).
  *
  * Écrans : une liste (`/`), une conversation (`/conversation`), une autre liste (`/reglages`), et,
- * hors du cadre, un accueil en trois étapes (`/accueil`).
+ * hors du cadre, un accueil en trois étapes (`/accueil`). Chaque liste a un filtre, un paramètre de
+ * l'adresse, dans son en-tête.
+ *
+ * Escouade (#832) : le routeur suit aussi les changements d'écran comme celui de l'application
+ * (`followScreenChanges`), pour que le test y suive le focus d'un écran à l'autre.
  */
 declare global {
   interface Window {
@@ -132,7 +137,20 @@ function Liste({ title, prefix }: { title: string; prefix: string }) {
   window.reordonner = () => setOrder((before) => [...before].reverse());
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <PageShell description="A list of rows." title={title}>
+      <PageShell
+        action={
+          <Button
+            onClick={() => void window.parametre("week")}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            This week
+          </Button>
+        }
+        description="A list of rows."
+        title={title}
+      >
         <PageRows>
           {order.map((number, at) => (
             <StaggerItem index={at} key={`${prefix}${number}`}>
@@ -264,6 +282,7 @@ const router = createRouter({
   routeTree,
   defaultViewTransition: screenPassage(),
 });
+followScreenChanges(router);
 window.parametre = (value) =>
   router.navigate({ to: ".", search: { filtre: value } } as never);
 window.relire = () => router.invalidate();
