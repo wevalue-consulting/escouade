@@ -28,7 +28,9 @@ import { settleReactWork } from "./settle-react-work";
  * - pendant un relais ou une routine (le `work` de la conversation), elles disent « au travail »,
  *   comme la ligne sous le fil, alors qu'aucun tour ne tourne dans ce navigateur ;
  * - un tour arrêté sans réponse, sur une panne ou par la personne (« Arrêter le collègue IA »), n'a
- *   rien fini : elles reviennent au repos, sans « a fini ».
+ *   rien fini : elles reviennent au repos, sans « a fini » ;
+ * - Escouade (#787) : un tour qui finit sur une question n'a rien fini non plus : elles sont au repos
+ *   pendant qu'il attend la réponse de la personne, comme la tête d'un groupe.
  *
  * La vraie conversation (`ChannelChat`) et la tête de l'en-tête nourrie par `onTurn`, comme la route
  * les monte ; seul `fetch` est simulé, comme le serveur y répond.
@@ -73,6 +75,13 @@ let arrets: string[] = [];
  * arrêt donnés plus tôt ne trouveraient pas de tour à finir, et le tour resterait ouvert.
  */
 let ouvert = false;
+
+/** Escouade (#787) : la question que Rédaction pose à la personne, au tour qui demande. */
+const QUESTION = "Quel montant pour l'école de Saint-Martin ?";
+/** Le prochain tour pose la question (`ask_person`) au lieu de rester ouvert après son étape. */
+let prochainTourDemande = false;
+/** Le serveur a enregistré la question : la boîte la sert, jusqu'à la réponse de la personne. */
+let questionOuverte = false;
 
 /**
  * Le temps d'un aller-retour au serveur. La tête ne dit « a fini » qu'après une relecture de la boîte
@@ -162,6 +171,83 @@ function tourOuvert(input: RunAgentInput): Response {
   );
 }
 
+/**
+ * Escouade (#787) : le tour que le serveur déroule quand Rédaction pose une question. L'appel arrive
+ * d'abord ; le serveur enregistre la question en l'exécutant, un instant plus tard, puis le tour finit
+ * sur son résultat, comme `ask_person` le fait.
+ */
+function tourQuiDemande(input: RunAgentInput): Response {
+  const toolCallId = `question-${input.runId}`;
+  const appel = {
+    id: `demande-${input.runId}`,
+    role: "assistant" as const,
+    content: "",
+    toolCalls: [
+      {
+        id: toolCallId,
+        type: "function" as const,
+        function: {
+          name: "ask_person",
+          arguments: JSON.stringify({ question: QUESTION }),
+        },
+      },
+    ],
+  };
+  const posee = {
+    id: `posee-${input.runId}`,
+    role: "tool" as const,
+    toolCallId,
+    content:
+      "Put to the person in the source conversation; the question is saved awaiting their reply",
+  };
+  const frame = (event: unknown) =>
+    new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
+  return new NativeResponse(
+    new ReadableStream({
+      start(controller) {
+        for (const event of [
+          { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+          {
+            type: "TOOL_CALL_START",
+            toolCallId,
+            toolCallName: "ask_person",
+            parentMessageId: appel.id,
+          },
+          {
+            type: "TOOL_CALL_ARGS",
+            toolCallId,
+            delta: JSON.stringify({ question: QUESTION }),
+          },
+          { type: "TOOL_CALL_END", toolCallId },
+        ])
+          controller.enqueue(frame(event));
+        ouvert = true;
+        setTimeout(() => {
+          questionOuverte = true;
+          stored = [...input.messages, appel, posee];
+          for (const event of [
+            {
+              type: "TOOL_CALL_RESULT",
+              messageId: posee.id,
+              toolCallId,
+              content: posee.content,
+              role: "tool",
+            },
+            {
+              type: "RUN_FINISHED",
+              threadId: input.threadId,
+              runId: input.runId,
+            },
+          ])
+            controller.enqueue(frame(event));
+          controller.close();
+        }, 100);
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   setLocale("fr");
@@ -186,7 +272,19 @@ beforeAll(() => {
           requests: [],
           rules: [],
           teamRules: [],
-          questions: [],
+          questions: questionOuverte
+            ? [
+                {
+                  id: "q-787",
+                  botId: "redaction",
+                  conversationBotId: "redaction",
+                  threadId: channel.threadId,
+                  channelId: channel.id,
+                  question: QUESTION,
+                  createdAt: "2026-12-08T09:00:00.000Z",
+                },
+              ]
+            : [],
         });
       }
       if (url.pathname === "/api/agents")
@@ -230,10 +328,16 @@ beforeAll(() => {
               headers: { "content-type": "text/event-stream" },
             })
           : new NativeResponse(null, { status: 204 });
-      if (url.pathname.endsWith("/run"))
-        return tourOuvert(
-          RunAgentInputSchema.parse(await request().json()) as RunAgentInput,
-        );
+      if (url.pathname.endsWith("/run")) {
+        const input = RunAgentInputSchema.parse(
+          await request().json(),
+        ) as RunAgentInput;
+        if (prochainTourDemande) {
+          prochainTourDemande = false;
+          return tourQuiDemande(input);
+        }
+        return tourOuvert(input);
+      }
       const arret = url.pathname.match(/\/agent\/[^/]+\/stop\/([^/]+)$/);
       if (arret) {
         arrets.push(decodeURIComponent(arret[1] ?? ""));
@@ -264,6 +368,8 @@ afterEach(() => {
   arreterLeTour = () => {};
   arrets = [];
   ouvert = false;
+  prochainTourDemande = false;
+  questionOuverte = false;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -447,4 +553,46 @@ test("deux tours arrêtés de suite : ni l'un ni l'autre n'a fini", async () => 
     expect(enTete()).toBe("idle");
   }
   expect(arrets).toEqual([channel.threadId, channel.threadId]);
+});
+
+test("un tour qui finit sur une question n'a rien fini : la tête de la réponse et celle de l'en-tête sont au repos pendant qu'il attend votre réponse", async () => {
+  mode = "sse";
+  prochainTourDemande = true;
+  const { view, enTete, reponse } = ouvrir();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "Prépare la délibération sur l'école.",
+  );
+  await user.click(view.getByRole("button", { name: "Envoyer le message" }));
+  await waitFor(() => expect(ouvert).toBe(true));
+
+  // Chaque état que prennent les deux têtes, jusqu'à ce que la question soit sous les yeux.
+  const vus = { reponse: [] as string[], enTete: [] as string[] };
+  const noter = (liste: string[], etat: string | null | undefined) => {
+    if (etat && liste.at(-1) !== etat) liste.push(etat);
+  };
+  const guet = setInterval(() => {
+    const speaker = view.container.querySelector('[data-slot="speaker"]');
+    noter(vus.reponse, speaker?.getAttribute("data-speaker-state"));
+    noter(vus.enTete, enTete());
+  }, 5);
+  try {
+    // Le tour finit sur la question ; la boîte relue l'a, et la conversation l'affiche.
+    await view.findByRole("region", { name: /attend votre réponse/ });
+    await waitFor(() =>
+      expect(
+        view.queryByRole("button", { name: "Arrêter le collègue IA" }),
+      ).toBeNull(),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  } finally {
+    clearInterval(guet);
+  }
+  // Rédaction a travaillé à sa question, puis attend votre réponse : jamais « a fini ».
+  expect(vus.reponse).toContain("working");
+  expect(vus.reponse).not.toContain("done");
+  expect(vus.enTete).not.toContain("done");
+  expect(reponse()).toBe("idle");
+  expect(enTete()).toBe("idle");
 });

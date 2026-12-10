@@ -823,6 +823,69 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     );
     expect(tete(enTeteDeGroupe(view, SUBVENTIONS.id)).etat).toBe("thinking");
   });
+
+  /*
+   * Escouade (#787) : la même règle qu'en tête-à-tête. Une question qui attend la réponse de la
+   * personne n'est pas une fin, même quand elle arrive après la réponse : celle du collègue IA à qui
+   * il a passé le relais vient dans le groupe à son nom (#698), et sa ligne, elle, est terminée.
+   */
+  test("une question qui arrive par un relais après sa réponse : sa tête quitte « a fini » pour le repos", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le conseil de jeudi."),
+      ligne("m-1:veille", VEILLE.id, "", "running"),
+    ];
+    const queryClient = client();
+    const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("thinking"),
+    );
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(approvalInboxOptions().queryKey),
+      ).toBeDefined(),
+    );
+
+    // Veille répond qu'elle a passé le relais à Budget : sa ligne est terminée, elle a fini.
+    const RELAIS = "J'ai demandé à Budget le montant voté pour l'école.";
+    groupe = groupe.map((one) =>
+      one.agentId === VEILLE.id
+        ? { ...one, status: "completed" as const, text: RELAIS }
+        : one,
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: groupKeys.detail(GROUPE) }),
+    );
+    await view.findByText(RELAIS);
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("done"),
+    );
+
+    // Budget a besoin de la personne : sa question arrive dans le groupe, au nom de Veille.
+    boite = {
+      ...boiteVide(),
+      questions: [
+        {
+          id: "q-1",
+          botId: "budget",
+          conversationBotId: VEILLE.id,
+          threadId: "fil-veille-groupe-540",
+          channelId: GROUPE,
+          question: "Quel montant pour l'école ?",
+          createdAt: "2026-12-08T09:00:00.000Z",
+        },
+      ],
+    };
+    await act(() =>
+      queryClient.invalidateQueries({
+        queryKey: approvalInboxOptions().queryKey,
+      }),
+    );
+    await view.findByText("Quel montant pour l'école ?");
+    // Veille attend votre réponse : sa tête est au repos, comme en tête-à-tête.
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, VEILLE.id)).etat).toBe("idle"),
+    );
+  });
 });
 
 /** Le résultat JSON d'une consultation, encodé une fois de plus, comme le magasin le garde. */

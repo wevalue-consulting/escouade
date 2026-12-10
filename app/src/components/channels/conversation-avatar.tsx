@@ -5,7 +5,9 @@ import { useState } from "react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
+  attendSaReponse,
   type ConversationTurn,
+  etatDevantSaQuestion,
   useColleagueState,
   waitingIn,
   waitingKeys,
@@ -37,7 +39,8 @@ const NO_ROW: RowSignals = { working: false };
  *   tant qu'elle garde son `busy` ; une relecture de la liste le lui fait perdre, celle que fait
  *   l'ouverture de la conversation comprise (`useMarkOpenChannelRead`). La jonction du fil le dit
  *   alors, une fois qu'elle sait qu'elle porte un tour en cours (`turn`, `joinCarries`) ;
- * - a fini : 30 secondes après la fin du travail, une fois la boîte relue sans carte pour lui.
+ * - a fini : 30 secondes après la fin du travail, une fois la boîte relue sans carte pour lui ; pas
+ *   s'il attend votre réponse à sa question (#787) : il est alors au repos, comme en groupe.
  *
  * L'appelant la remonte quand la conversation change (`key`), pour qu'un collègue n'hérite pas du
  * « a fini » d'un autre. Le tour d'une autre conversation est ignoré pour la même raison.
@@ -87,6 +90,10 @@ export type ConversationColleague = {
  * Un tour arrêté sans réponse (`turn.stopped`) n'a rien fini : au repos plutôt que « a fini ».
  * L'arrêt ne vaut que pour la fin de ce tour : un relais ou une tâche programmée qui commence
  * ensuite, puis finit, dit « a fini » (`suiteDeLArret`).
+ *
+ * Escouade (#787) : un tour qui finit sur une question n'a rien fini non plus. Tant que la question
+ * attend la personne dans cette conversation (`attendSaReponse`, lue dans la boîte que la fin du tour
+ * fait relire), la tête est au repos plutôt que « a fini », comme celle d'une ligne de groupe.
  */
 export function useConversationColleague({
   channelId,
@@ -100,6 +107,12 @@ export function useConversationColleague({
     refetchInterval: false,
     select: waitingKeys,
   }).data;
+  const attend =
+    useQuery({
+      ...approvalInboxOptions(),
+      refetchInterval: false,
+      select: (inbox) => attendSaReponse(inbox, channelId, agentIds),
+    }).data ?? false;
   const row =
     useInfiniteQuery({
       ...channelListQueryOptions(),
@@ -131,7 +144,10 @@ export function useConversationColleague({
   const suivant = suiteDeLArret(arret, ours?.stopped ?? false, working);
   if (suivant !== arret) setArret(suivant);
   const arrete = suivant === "tour" || suivant === "fini";
-  return arrete && state === "done" ? "idle" : state;
+  return etatDevantSaQuestion(
+    arrete && state === "done" ? "idle" : state,
+    attend,
+  );
 }
 
 /**
