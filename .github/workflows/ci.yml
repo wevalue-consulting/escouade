@@ -274,6 +274,18 @@ jobs:
       # `--no-shell` as the image does, so the headless run below proves nothing needs the shell.
       - run: bunx playwright install --with-deps --no-shell chromium
         working-directory: agent-computer
+      # Le Google Chrome du runner vient avec son image : rien ne l'a lu sur cette machine avant que
+      # `person-browser.test.ts` le lance (la fenêtre de Desktop, « headless here »). Ce premier
+      # lancement lisait donc ses fichiers à froid, page par page, à mesure que Chrome en avait
+      # besoin, et le disque du runner les rendait lentement : de 7 à 28 s sur les passages verts,
+      # plus que les 60 s du test sur les rouges, quand les lancements suivants prennent 2 s (#755).
+      # Lus ici d'un trait, ils sont en mémoire quand le test lance Chrome. Le Chromium de
+      # Playwright n'en a pas besoin : `playwright install` vient de l'écrire.
+      - name: Google Chrome du runner lu une fois, avant son premier lancement
+        run: |
+          debut=$(date +%s)
+          find /opt/google/chrome -type f -exec cat {} + > /dev/null
+          echo "$(du -sh /opt/google/chrome | cut -f1) lus en $(( $(date +%s) - debut )) s"
       - run: >-
           bun test tests/sign-in.test.ts tests/session-cookies.test.ts tests/follows-popup.test.ts
           tests/webrtc-proxy.test.ts tests/egress-private-browser.test.ts tests/web-bot-auth-browser.test.ts
