@@ -826,6 +826,14 @@ l'application : après l'avoir fait, prévenez les personnes qui ont signalé la
 document, et le cite dans sa réponse. Une recherche est une lecture : comme les autres lectures, elle
 ne passe pas par une carte de validation.
 
+**Quand Albert échoue pendant une recherche**, Escouade ne la relance pas. Après un 429 (Albert
+limite les requêtes), un délai dépassé ou une panne d'Albert, l'échec est passager : c'est le
+collègue IA qui peut relancer sa recherche un peu plus tard. Une clé refusée (401, 403), une
+collection ou un document introuvables (404) donnent un échec définitif, qu'une nouvelle recherche
+ne changerait pas. Quand plusieurs documents cités ne se lisent pas, l'échec rendu suit une règle
+fixe, quel que soit l'ordre dans lequel Albert répond : passager si au moins une lecture a échoué de
+façon passagère, définitif sinon.
+
 **Ce qu'il ne fait pas.**
 
 - Chercher dans une collection qui ne lui est pas accordée : l'appel est refusé avant de partir, et le
@@ -837,9 +845,11 @@ ne passe pas par une carte de validation.
   avant chaque recherche, que la collection est celle du compte du déploiement.
 - Recevoir un passage dont le document n'est pas confirmé dans la collection. Escouade lit chaque
   document cité (`GET /v1/documents/{id}`) : un passage dont Albert range le document dans une autre
-  collection, ou dont le document ne se lit pas, n'est pas rendu, ni son nom. Si aucun passage ne
-  reste parce qu'une lecture a échoué, la recherche échoue et le dit, plutôt que de répondre
-  qu'aucun passage ne correspond.
+  collection, ou dont le document ne se lit pas, n'est pas rendu, ni son nom. Quand une partie
+  seulement des documents se lit, le collègue IA reçoit les passages confirmés et une ligne fixe qui
+  dit que d'autres ont été écartés, sans nommer ni document ni passage. Si aucun passage ne reste
+  parce qu'une lecture a échoué, la recherche échoue et le dit, plutôt que de répondre qu'aucun
+  passage ne correspond.
 - Créer, modifier ou supprimer une collection ou un document : ces outils n'existent pas.
 
 **Ce qui part chez Albert.** La question, le nombre de passages voulus et l'identifiant de la

@@ -5,6 +5,7 @@ import {
   ALBERT_TOOL_PREFIX,
   callTool,
   collectionIdOf,
+  LEFT_OUT_NOTE,
   listTools,
   MAX_PASSAGES,
   MAX_QUERY_CHARS,
@@ -351,6 +352,8 @@ describe("la recherche dans la collection de l'outil", () => {
     });
     expect(body.results[0].passage).toContain("trois jours par semaine");
     expect(body.note).toContain("Cite the document name");
+    // Tous les documents se sont lus : rien d'écarté à signaler (#340).
+    expect(body.omitted).toBeUndefined();
     // Rien de l'autre compte, alors que sa collection publique parle aussi de télétravail.
     expect(result.text).not.toContain("cinq jours");
     expect(result.identifiers).toEqual({ collection: "1", documents: ["11"] });
@@ -655,8 +658,8 @@ describe("la recherche dans la collection de l'outil", () => {
           CONNECTION,
           stray.environment(),
         );
-        // Pas « aucun passage » : la recherche en a trouvé un, que rien n'a pu confirmer. Un 429 se
-        // relance (pas définitif).
+        // Pas « aucun passage » : la recherche en a trouvé un, que rien n'a pu confirmer. Un 429 est
+        // passager (pas définitif) : le serveur ne relance pas, le modèle peut relancer.
         expect(limited.isError).toBe(true);
         expect(limited.definitive).toBeUndefined();
         expect(limited.text).toContain("could not be read");
@@ -682,8 +685,9 @@ describe("la recherche dans la collection de l'outil", () => {
       }
     });
 
-    test("un document lisible et un autre non : seul le passage confirmé est rendu, sans erreur", async () => {
-      const mixed = startFakeAlbert({
+    /** Deux documents de la collection 1, la note 11 et la note 14, que la même question trouve. */
+    const twoNotesAlbert = () =>
+      startFakeAlbert({
         collections: COLLECTIONS,
         documents: [
           {
@@ -712,6 +716,9 @@ describe("la recherche dans la collection de l'outil", () => {
           },
         ],
       });
+
+    test("un document lisible et un autre non : seul le passage confirmé est rendu, sans erreur, et une ligne fixe dit l'écart (#340)", async () => {
+      const mixed = twoNotesAlbert();
       try {
         mixed.failOn({ documents: 429, documentIds: [14] });
         const result = await search(
@@ -732,6 +739,12 @@ describe("la recherche dans la collection de l'outil", () => {
           collection: "1",
           documents: ["11"],
         });
+        // Le modèle sait que des passages manquent, par une ligne fixe qui ne nomme rien : ni le
+        // document écarté, ni son passage, ni son identifiant, ni leur nombre.
+        expect(body.omitted).toBe(LEFT_OUT_NOTE);
+        expect(LEFT_OUT_NOTE).not.toMatch(/\d/);
+        expect(result.text).not.toContain("Note 2026-15");
+        expect(result.text).not.toContain('"document_id":14');
         // Les deux documents ont bien été demandés : le 14 a échoué, pas été oublié.
         for (const path of ["/v1/documents/11", "/v1/documents/14"])
           expect(mixed.requests.some((request) => request.path === path)).toBe(
@@ -741,6 +754,71 @@ describe("la recherche dans la collection de l'outil", () => {
         mixed.stop();
       }
     });
+
+    test("plusieurs documents qui ne se lisent pas : la même erreur, quel que soit l'ordre des réponses d'Albert (#340)", async () => {
+      const albert = twoNotesAlbert();
+      /** L'attente de la réponse tardive : assez pour que l'autre arrive d'abord. */
+      const LATE_MS = 200;
+      /**
+       * L'erreur rendue quand la note 11 répond `status11` et la note 14 `status14`, deux fois : la
+       * note 11 d'abord, puis la note 14 d'abord. La note 11 vient en premier dans les passages.
+       */
+      const inBothOrders = async (status11: number, status14: number) => {
+        const rendered: {
+          isError: boolean;
+          definitive?: true;
+          text: string;
+        }[] = [];
+        for (const late of [14, 11]) {
+          albert.failOn({
+            perDocument: {
+              11: { status: status11, delayMs: late === 11 ? LATE_MS : 0 },
+              14: { status: status14, delayMs: late === 14 ? LATE_MS : 0 },
+            },
+          });
+          const result = await search(
+            "search_collection_1",
+            { query: QUERY },
+            CONNECTION,
+            albert.environment(),
+          );
+          rendered.push({
+            isError: result.isError,
+            ...(result.definitive ? { definitive: result.definitive } : {}),
+            text: result.text,
+          });
+        }
+        return rendered;
+      };
+      try {
+        // Un 404 et un 429 : passager, quel que soit celui qui répond le premier, et quel que soit
+        // le document qui a le 429. Le modèle peut relancer ; le serveur ne relance pas.
+        for (const [status11, status14] of [
+          [404, 429],
+          [429, 404],
+        ] as const) {
+          const [firstOrder, otherOrder] = await inBothOrders(
+            status11,
+            status14,
+          );
+          expect(firstOrder).toEqual(otherOrder);
+          expect(firstOrder?.isError).toBe(true);
+          expect(firstOrder?.definitive).toBeUndefined();
+          expect(firstOrder?.text).toContain("(429)");
+          expect(firstOrder?.text).not.toContain("trois jours par semaine");
+        }
+        // Deux refus : définitif, et le premier dans l'ordre des passages (la note 11), jamais le
+        // premier arrivé.
+        const [firstOrder, otherOrder] = await inBothOrders(403, 404);
+        expect(firstOrder).toEqual(otherOrder);
+        expect(firstOrder?.definitive).toBe(true);
+        expect(firstOrder?.text).toContain(
+          "Albert refused this deployment's key (403).",
+        );
+      } finally {
+        albert.stop();
+      }
+    }, 20_000);
   });
 
   test("un document de la collection dont le nom ne se lit pas : son passage est rendu, sans nom", async () => {
