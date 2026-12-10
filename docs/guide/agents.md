@@ -1553,6 +1553,16 @@ Les validations sont demandées à la personne qui a écrit le message. Chez ell
 dit « En attente de votre réponse. » Un collègue IA que vous ne pouvez pas utiliser ne répond pas à
 vos messages.
 
+Un collègue IA du groupe peut passer le relais à un autre collègue IA, du groupe ou non. Si ce
+dernier a besoin de vous, sa question arrive dans le groupe, au nom du collègue du groupe qui lui a
+passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Votre réponse entre
+dans le groupe, et ce collègue du groupe la reprend à son tour suivant, avec les sources du service
+du groupe. Si vous avez quitté entre-temps le service du groupe, ou le groupe lui-même, votre réponse
+est refusée : la question reste dans **Vous attendent**, où vous pouvez l'écarter. Dans une
+conversation avec un seul collègue IA, la question d'un collègue appelé en relais arrive de même
+dans cette conversation, et votre réponse y est traitée comme celle d'une question qu'il vous pose
+lui-même.
+
 Si vous quittez le service, le groupe reste consultable en lecture seule. Vous pouvez relire son
 historique. Lors du passage à plusieurs services, un groupe existant prend le premier service dans
 l'ordre déclaré auquel appartiennent tous ses membres. Si aucun service ne leur est commun, le
