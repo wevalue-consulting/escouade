@@ -1069,6 +1069,31 @@ voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises : to
 refuse le démarrage. Ce qui sort, et ce que
 le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
+## Vérifier l'isolement de la lecture des documents
+
+**Disponible, sans réglage** (#609). Sous Linux, le processus qui lit un PDF, un document Word ou
+OpenDocument ou un classeur joint s'isole lui-même par le noyau, avant de lire : ni réseau, ni
+programme lancé, ni lecture des fichiers et de l'environnement du serveur, ni écriture. Il le fait
+sans droit ajouté au conteneur, ni `CAP_SYS_ADMIN`, ni `--privileged`, ni profil seccomp relâché.
+Le détail est dans le [guide du RSSI](rssi.md#les-pdf-joints), « Isolé par le noyau ».
+
+Il lui faut un noyau Linux 5.13 ou plus récent, avec Landlock actif : `cat /sys/kernel/security/lsm`
+sur l'hôte doit nommer `landlock`. Sinon, le processus s'arrête sans lire : chaque document joint
+« n'a pas pu être lu », et rien n'est lu sans isolement. La CI le vérifie à chaque passage, dans les
+deux images, sur le noyau des machines de GitHub. Pour savoir où en est votre instance, lancez la
+vérification dans le conteneur, sous l'utilisateur du serveur :
+
+```bash
+# Image tout-en-un
+docker exec -u apiuser -w /app/server <conteneur> bun scripts/verifier-lecture-isolee.ts
+# Composition
+docker compose exec -w /app/server server bun scripts/verifier-lecture-isolee.ts
+```
+
+Elle essaie chaque voie depuis le processus qui lit (connexion, programme, environnement du
+serveur, écriture), lit un PDF de 20 pages et un document Word, et dit, voie par voie, ce qui est
+fermé. Elle sort en erreur si une voie est ouverte ou si une lecture échoue.
+
 ## Lire les PDF scannés (OCR)
 
 **Disponible, coupé par défaut.** Un PDF qui ne contient que des images (un document scanné) est
@@ -3897,7 +3922,8 @@ texte, une à la fois. Lire est une lecture, sans carte de validation : il peut 
 pas seulement quand l'agent le demande, et un courriel peut l'y inviter. Un PDF passe par le lecteur
 des PDF joints, dans le conteneur, sous ses limites (8 Mo, 300 pages, 20 secondes, 512 Mo de
 mémoire), dans un processus à part, sans secret dans son environnement et dont les voies réseau de
-pdf.js sont fermées. Ce n'est pas un isolement par le noyau : voir « La frontière réelle » dans le
+pdf.js sont fermées. Sous Linux, ce processus est aussi isolé par le noyau (#609) : ni réseau, ni
+programme lancé, ni lecture de l'environnement du serveur ; voir « Isolé par le noyau » dans le
 [guide du RSSI](rssi.md#les-pdf-joints). Un fichier texte se lit s'il pèse 1 Mo au plus et se décode
 dans le jeu de caractères qu'il annonce. Le texte rendu tient dans 19 000 caractères, coupure dite. Les images, les
 documents Office et les archives ne sont pas lus. **Rien ne part vers un service externe, l'OCR

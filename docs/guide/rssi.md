@@ -1249,8 +1249,8 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   de ces voies (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker` et `Bun.connect`)
   vers un serveur local, depuis un processus de test qui ferme le réseau par la même fonction que le
   vrai, et vérifie que rien n'y arrive ; un autre vérifie que le vrai processus l'appelle avant de lire
-  le PDF. Ce n'est pas une coupure du réseau par
-  le système : voir « La frontière réelle » plus bas.
+  le PDF. Sous Linux, le noyau coupe aussi le réseau à ce processus, par toutes les voies : voir
+  « Isolé par le noyau » plus bas.
 - **Un processus à part, sans secret dans son environnement.** Chaque lecture lance un processus Bun
   distinct, sans aucune variable du serveur (ni adresse de la base, ni clé) : sa seule variable est
   `DO_NOT_TRACK=1`, qui empêche Bun d'envoyer à bun.report le rapport d'un plantage, comme pour le
@@ -1292,16 +1292,48 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   (le chemin de CVE-2024-4367, corrigé en 4.2.67) ; un test vérifie que le paquet livré n'appelle ni
   la fonction `eval` ni le constructeur `Function`. Les formulaires XFA, WebAssembly et les décodeurs
   d'images ne sont pas appelés : seul le texte est demandé, jamais le rendu des pages.
-- **La frontière réelle.** Le processus de lecture tourne sous le même utilisateur que le serveur,
-  dans le même conteneur. Si le code qui lit le PDF était détourné (une faille de pdf.js donnant
-  l'exécution de JavaScript ; aucune n'est connue dans pdf.js 6), il pourrait encore ouvrir une
-  connexion par `Bun.fetch` (en lecture seule, il ne se remplace pas) ou par les modules de Bun
-  (`node:net`, `node:http`), lancer un programme (`node:child_process`), lire les fichiers que le
-  serveur lit, et lire les variables d'environnement du serveur dans `/proc/<pid du serveur>/environ`.
-  Ce qui tient : les limites de ressources ci-dessus, l'environnement sans secret, aucune adresse donnée à
-  pdf.js, les voies réseau qu'il pourrait prendre fermées, pdf.js 6 sans chemin `eval`, et les règles
-  réseau du déploiement (pare-feu, NetworkPolicy), qui s'appliquent à ce processus comme au serveur.
-  L'isolement par le noyau est « À venir ».
+- **Isolé par le noyau, sous Linux (#609).** Le processus de lecture tourne sous le même
+  utilisateur que le serveur, dans le même conteneur. Mais avant de lire le moindre octet du PDF, il
+  s'isole lui-même : il se relance une fois sous Landlock, le contrôle d'accès que le noyau Linux
+  laisse un processus se poser (depuis Linux 5.13), puis pose un filtre seccomp sur tous ses fils
+  d'exécution (`server/src/documents/kernel-sandbox.ts`). Si le code qui lit le PDF était détourné
+  (une faille de pdf.js donnant l'exécution de JavaScript ; aucune n'est connue dans pdf.js 6), il ne
+  pourrait plus :
+  - ouvrir une connexion, par aucune voie : ni `Bun.fetch`, ni `node:net`, ni `node:http`, ni une
+    requête DNS. seccomp refuse la création d'une socket, et Landlock, depuis Linux 6.7, toute
+    connexion TCP ;
+  - lancer un programme ni créer un processus (`node:child_process`, `Bun.spawn`) ;
+  - lire les variables d'environnement du serveur dans `/proc/<pid du serveur>/environ`, ni la
+    mémoire ou les fichiers ouverts d'aucun autre processus ;
+  - lire un fichier hors de Bun, de ses bibliothèques système et du code du serveur (`server/src`,
+    `node_modules`) : ni `.env`, ni les secrets montés (`/run`, `/openbot`), ni les espaces de
+    travail des ordinateurs ;
+  - écrire, créer, renommer ou supprimer un fichier, où que ce soit, ni en changer les droits ;
+  - envoyer un signal à un autre processus, ni changer ses limites, sa priorité ou ses processeurs.
+
+  Le conteneur ne reçoit pour cela aucun droit : ni `CAP_SYS_ADMIN`, ni `--privileged`, ni profil
+  seccomp relâché. Landlock et seccomp se posent sans privilège, et le profil seccomp par défaut de
+  Docker laisse passer leurs appels. Écartés, parce qu'ils demandaient un droit de plus : les espaces
+  de noms (`unshare`, bubblewrap), que ce profil refuse sans `CAP_SYS_ADMIN` ; un utilisateur
+  distinct, qui demande `CAP_SETUID` ; un conteneur lecteur à part, que l'image tout-en-un n'a pas.
+
+  La preuve est faite dans l'enfant, voie par voie : une sonde lancée comme le vrai lecteur essaie
+  chaque voie, et le serveur compte ce qui lui arrive (`server/tests/lecture-isolee.test.ts`). La CI
+  la refait dans les deux images livrées, sans droit ajouté : l'image tout-en-un sous l'utilisateur
+  de l'API, celle de la composition sous 1001. L'exploitant peut la relancer sur son instance
+  (`bun scripts/verifier-lecture-isolee.ts`, voir le guide des administrateurs).
+
+  **Refuser plutôt que lire sans isolement.** Sur un noyau sans Landlock (antérieur à Linux 5.13, ou
+  Landlock absent de sa liste `lsm=`), ou derrière un profil seccomp qui refuserait ses appels, le
+  processus s'arrête sans lire, et le PDF « n'a pas pu être lu ».
+
+  **Ce qui reste ouvert.** Le processus peut encore lister les dossiers (leurs noms, pas le contenu
+  des fichiers) et lire les fichiers lisibles par tous sous `/usr` et dans quelques fichiers de
+  `/etc` sans secret (`passwd`, `group`, `localtime`) ; consommer du processeur et de la mémoire dans
+  les limites ci-dessus ; écrire sur sa sortie, que le serveur revérifie. Hors de Linux (poste de
+  développement sous macOS), rien de cela ne tient : seules les voies que pdf.js pourrait prendre
+  sont fermées, et le test le dit. Les règles réseau du déploiement (pare-feu, NetworkPolicy)
+  s'appliquent toujours en plus.
 - **Le type se lit dans les octets.** Un fichier est un PDF s'il commence par `%PDF-`, quoi qu'en
   disent son nom et le navigateur. Un fichier annoncé PDF sans cette signature est refusé.
 - **Injection.** Le texte d'un PDF est remis au modèle dans la même enveloppe que les pages web
@@ -1588,9 +1620,10 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
   fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut
   faire lire un PDF par pdf.js, sans geste de la personne** : `read_attachment` est une lecture,
-  sans carte, et le modèle peut l'appeler de lui-même, au besoin sur la demande du courriel. « La
-  frontière réelle », plus haut, vaut donc pour ce chemin : le processus qui lit n'est pas isolé par
-  le noyau.
+  sans carte, et le modèle peut l'appeler de lui-même, au besoin sur la demande du courriel. C'est
+  le même processus de lecture, « Isolé par le noyau, sous Linux » (plus haut, #609) : un code
+  détourné par un PDF reçu n'y trouve ni réseau, ni programme à lancer, ni l'environnement du
+  serveur.
 
 Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par pdf.js, JBIG2 (BSD-3,
 issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans
@@ -1620,8 +1653,9 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   source du vrai processus ; un autre vérifie que le lecteur n'importe ni API réseau ni accès aux
   fichiers ; un troisième fait lire des documents qui désignent un serveur local (modèle distant,
   image et objet liés, sous-document, morceau HTML, champ `INCLUDEPICTURE`, entité externe, section
-  liée d'un `.odt`) et vérifie qu'aucune requête n'y arrive. « La frontière réelle » du PDF vaut ici :
-  ce processus n'est pas isolé par le noyau.
+  liée d'un `.odt`) et vérifie qu'aucune requête n'y arrive. Sous Linux, ce processus est isolé par
+  le noyau comme celui du PDF, par la même fonction (#609, « Isolé par le noyau » du PDF) : la sonde
+  de la CI observe aussi ce vrai processus sous seccomp et Landlock.
 - **Des limites tenues par le serveur** : 8 Mo par fichier (vérifié avant de lancer le processus),
   20 secondes, 512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué),
   une sortie bornée (au-delà, tué aussitôt), 120 000 caractères, et une file distincte de celle du
@@ -3868,8 +3902,6 @@ le serveur complet, n'est pas rejoué par mutant.
 - Lecture des présentations (PowerPoint, OpenDocument), jointes ou depuis OneDrive, SharePoint,
   Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis #571, les documents
   et les classeurs Word, Excel et OpenDocument sont lus.
-- Lecture des PDF isolée par le noyau (espace de noms, utilisateur distinct ou conteneur à part), au
-  lieu d'un processus du même utilisateur dans le même conteneur.
 - Dossier d'homologation type, avec la matrice des flux (#551). Registre d'audit protégé contre le
   compte de l'application, et export d'une période entière avec son empreinte (#549).
 - Sortie réseau de l'image tout-en-un fermée sans règle de la plateforme : aujourd'hui, seule la

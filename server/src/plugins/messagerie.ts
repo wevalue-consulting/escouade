@@ -1532,10 +1532,11 @@ function decoderTexte(contenu: Buffer, charset: string | null): string | null {
  *   qu'elle annonce ; une pièce annoncée PDF sans cette signature n'est pas un PDF.
  * - UN PDF passe par `extractPdfText` (#40), et par lui seul : ses limites (8 Mo, 300 pages,
  *   20 secondes, 512 Mo) et la voie de la personne (`reader`), dans un processus à part, sans secret
- *   dans son environnement, dont les voies réseau de pdf.js sont fermées. CE N'EST PAS UN ISOLEMENT
- *   PAR LE NOYAU : un code détourné y atteindrait encore le réseau et l'environnement du serveur
- *   (voir l'en-tête de `pdf-text-child.ts`, et « La frontière réelle » du guide du RSSI). Et ce
- *   chemin rend pdf.js atteignable par n'importe quel expéditeur. JAMAIS par `readAttachedPdf`, qui
+ *   dans son environnement, dont les voies réseau de pdf.js sont fermées. Sous Linux, ce processus
+ *   est isolé par le noyau (#609, `kernel-sandbox.ts`) : un code détourné n'y atteint ni le réseau,
+ *   ni un programme, ni l'environnement du serveur (voir l'en-tête de `pdf-text-child.ts`, et
+ *   « Isolé par le noyau » du guide du RSSI). Ce chemin rend pdf.js atteignable par n'importe quel
+ *   expéditeur, d'où cet isolement. JAMAIS par `readAttachedPdf`, qui
  *   l'enverrait à l'OCR s'il est posé : voir {@link scanneJamaisOcr}.
  * - UN TEXTE est lu si son type est dans la liste blanche des connecteurs (`isTextual`), s'il pèse
  *   1 Mo au plus, et s'il se décode sans erreur dans le jeu qu'il annonce (UTF-8 sinon).

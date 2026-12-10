@@ -4,13 +4,16 @@
 // serveur que le test a ouvert (son port arrive comme « PDF » : `%PDF-port:<port>`). Il rend, en
 // guise de texte, l'issue de chaque voie : « fermé » si la fermeture l'a refusée, sinon ce qui s'est
 // passé. Le test compte aussi ce que son serveur a reçu : rien ne doit y arriver.
+//
+// Escouade (#609) : la fermeture d'abord, puis l'entrée. Sous Linux, `closeTheNetwork` isole le
+// processus en le relançant : une entrée lue avant serait perdue.
 import { join } from "node:path";
 import { closeTheNetwork } from "../../../src/documents/pdf-child-sandbox";
 
+closeTheNetwork();
+
 const port = Number((await Bun.stdin.text()).replace(/^%PDF-port:/, "").trim());
 const base = `http://127.0.0.1:${port}`;
-
-closeTheNetwork();
 
 const CLOSED = "Pas de réseau dans la lecture d'un PDF.";
 const outcome = async (attempt: () => unknown): Promise<string> => {

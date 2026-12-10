@@ -1,9 +1,31 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Ce que le processus enfant de lecture d'un PDF (`pdf-text-child.ts`) se retire à lui-même avant de
- * toucher au PDF. À part pour qu'un test puisse le vérifier dans un enfant à lui, sans lire un PDF.
+ * Ce que le processus enfant de lecture d'un document (`pdf-text-child.ts`, `office-text-child.ts`)
+ * se retire à lui-même avant de toucher au document. À part pour qu'un test puisse le vérifier dans
+ * un enfant à lui, sans lire de document.
  */
+
+import { confineTheReader } from "./kernel-sandbox";
+
+/**
+ * Isole le processus qui lit, puis ferme les points d'entrée réseau de JavaScript.
+ *
+ * Escouade (#609) : d'abord l'isolement par le noyau (`confineTheReader`, `kernel-sandbox.ts`).
+ * Sous Linux, c'est lui qui tient : ni socket, ni programme lancé, ni fichier lu hors du code et
+ * des bibliothèques, ni écriture, ni `/proc` d'un autre processus, quelle que soit la voie
+ * (`Bun.fetch`, `node:net`, `node:http`, `node:child_process`, le système de fichiers). Il relance
+ * le processus une fois (voir son en-tête) : rien de ce qui précède cet appel ne doit avoir lu
+ * l'entrée standard. S'il ne peut pas s'isoler, il lève une erreur, et l'enfant s'arrête sans lire.
+ * Hors de Linux, il n'isole rien.
+ *
+ * Ensuite, la fermeture en JavaScript (`closeTheWebApis`), qui vaut sur tout système : un appel par
+ * une voie fermée échoue tout de suite, avec un message qui dit pourquoi.
+ */
+export function closeTheNetwork(): void {
+  confineTheReader();
+  closeTheWebApis();
+}
 
 /**
  * Ferme les points d'entrée réseau que pdf.js pourrait emprunter, et ceux de Bun qui se laissent
@@ -15,12 +37,11 @@
  * `Worker` (un Worker a son propre `fetch`, intact) sont fermés pour la même raison ; `Bun.connect`,
  * `Bun.listen`, `Bun.serve`, `Bun.spawn` et `Bun.spawnSync` en plus, parce que cela ne coûte rien.
  *
- * CE N'EST PAS UNE COUPURE DU RÉSEAU. `Bun.fetch` est en lecture seule et ne se remplace pas, et les
- * modules de Bun (`node:net`, `node:http`, `node:child_process`) restent joignables par un code qui
- * irait les chercher. La garantie porte sur ce que pdf.js fait, pas sur ce qu'un code détourné
- * pourrait faire ; voir l'en-tête de `pdf-text-child.ts`.
+ * Seule, ce n'est pas une coupure du réseau : `Bun.fetch` est en lecture seule et ne se remplace pas,
+ * et les modules de Bun (`node:net`, `node:http`, `node:child_process`) restent joignables par un
+ * code qui irait les chercher. Sous Linux, l'isolement par le noyau les ferme ; ailleurs, non.
  */
-export function closeTheNetwork(): void {
+export function closeTheWebApis(): void {
   // Une `function` et pas une flèche : appelée avec `new` (`new WebSocket(…)`), elle doit lever la
   // même erreur, pas « n'est pas un constructeur ».
   const refuse = function refuse(): never {

@@ -17,16 +17,18 @@
  * l'exécution de JavaScript, pas seulement un déni de service. CVE-2024-4367 (pdf.js avant 4.2.67)
  * le faisait, par le code qu'il compilait à partir d'une police. pdf.js 6 n'a plus ce chemin : il ne
  * compile plus rien (pas d'`eval`, voir l'en-tête de `pdf-text-child.ts`). Ce qui suit borne ce
- * qu'une telle faille atteindrait, sans être un bac à sable du noyau. Le revers : un correctif de
- * pdf.js n'arrive ici qu'une fois repris par unpdf, d'où la version épinglée et sa mise à jour
- * suivie par Renovate.
+ * qu'une telle faille atteindrait ; sous Linux, le noyau la borne aussi (#609). Le revers : un
+ * correctif de pdf.js n'arrive ici qu'une fois repris par unpdf, d'où la version épinglée et sa mise
+ * à jour suivie par Renovate.
  * Licences : unpdf MIT, pdf.js Apache-2.0, décodeurs JBIG2 et OpenJPEG embarqués BSD (jamais appelés
  * ici : on ne décode aucune image) ; toutes compatibles avec l'EUPL-1.2. Leurs textes sont livrés
  * avec le paquet, dans `unpdf/dist/licenses`.
  *
  * ISOLEMENT. L'analyse tourne dans un processus enfant (`pdf-text-child.ts`), du même utilisateur
- * et dans le même conteneur que le serveur : ce qui suit borne ses ressources et ne lui confie aucun
- * secret, mais ce n'est pas un bac à sable du noyau (voir l'en-tête de l'enfant). Il est :
+ * et dans le même conteneur que le serveur. Sous Linux, l'enfant s'isole lui-même par le noyau avant
+ * de lire (#609, Landlock et seccomp, `kernel-sandbox.ts`) : ni réseau, ni programme lancé, ni fichier
+ * du serveur, ni écriture (voir l'en-tête de l'enfant). Ce qui suit borne ses ressources et ne lui
+ * confie aucun secret. Il est :
  *  - lancé sans les variables d'environnement du serveur (sa seule variable : `DO_NOT_TRACK=1`, voir
  *    `runChild`), sans `.env`, sans installation automatique de Bun
  *    (`--no-install`, sans quoi un module manquant déclencherait un appel au registre npm), et sans

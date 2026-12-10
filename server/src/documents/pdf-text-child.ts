@@ -12,24 +12,31 @@
  * ni la mémoire du serveur, ni ses connexions à la base, ni ses variables d'environnement (il est
  * lancé avec la seule variable `DO_NOT_TRACK`).
  *
- * CE N'EST PAS UN BAC À SABLE DU NOYAU. Ce processus a le même utilisateur que le serveur, dans le
- * même conteneur. Un code détourné ici (une faille de pdf.js qui donnerait l'exécution de
- * JavaScript ; aucune n'est connue dans pdf.js 6, qui ne compile plus rien) atteindrait encore
- * `node:net`, `Bun.spawn`, le système de fichiers, et `/proc/<pid du parent>/environ`, qui contient
- * les variables du serveur. La frontière réelle : les limites tenues par le parent, l'environnement
- * sans secret, les API réseau du web fermées, aucune adresse donnée à pdf.js, et pdf.js 6 sans chemin
- * `eval`. L'isolement par le noyau (espace de noms, utilisateur distinct, conteneur à part) est « À
- * venir » dans `docs/guide/rssi.md`.
+ * ISOLÉ PAR LE NOYAU, SOUS LINUX (Escouade, #609). Avant de lire un octet du PDF, ce processus
+ * appelle `closeTheNetwork`, qui l'isole (`kernel-sandbox.ts`) : il se relance une fois sous
+ * Landlock, puis pose un filtre seccomp sur tous ses fils. Un code détourné ici (une faille de
+ * pdf.js qui donnerait l'exécution de JavaScript ; aucune n'est connue dans pdf.js 6, qui ne compile
+ * plus rien) ne peut plus :
+ *  - ouvrir une socket, par aucune voie : `node:net`, `node:http`, `Bun.fetch`, `Bun.connect` ;
+ *  - lancer un programme ni créer un processus (`node:child_process`, `Bun.spawn`) ;
+ *  - lire `/proc/<pid du serveur>/environ`, ni le `/proc` d'aucun autre processus, ni un fichier
+ *    hors de Bun, de ses bibliothèques et du code du serveur (`server/src`, `node_modules`) ;
+ *  - écrire un fichier, nulle part : il n'a aucun dossier où écrire, pas même temporaire ;
+ *  - signaler un autre processus, lire sa mémoire, changer ses limites.
+ * Ce qui lui reste : le PDF sur son entrée, une ligne JSON sur sa sortie, que le parent revérifie,
+ * et le temps et la mémoire que le parent lui accorde. `server/tests/lecture-isolee.test.ts` le
+ * prouve dans l'enfant, voie par voie ; la CI le refait dans les deux images Linux livrées. S'il ne
+ * peut pas s'isoler (noyau sans Landlock, antérieur à Linux 5.13), il s'arrête sans lire, et le PDF
+ * « n'a pas pu être lu ». Hors de Linux (macOS, poste de développement), rien n'est isolé : seule
+ * tient la fermeture en JavaScript des voies que pdf.js pourrait prendre, comme avant #609.
  *
  * Ce que ce fichier fait de lui-même, avant de toucher au PDF :
- *  - il ferme les voies réseau que pdf.js pourrait prendre (fetch, WebSocket, XMLHttpRequest,
- *    EventSource, Worker) et celles de Bun qui se laissent remplacer (voir `closeTheNetwork`).
- *    pdf.js ne s'en sert que si on lui donne une adresse, et on ne lui en donne aucune ; la
- *    fermeture le garantit pour pdf.js, pas pour un code qui irait chercher `Bun.fetch` (en lecture
- *    seule) ou les modules réseau de Bun ;
- *  - il fait taire la console, pour que rien d'autre que le résultat n'arrive sur la sortie ;
- *  - sous Linux, il se désigne au noyau comme le premier processus à tuer en cas de manque de
- *    mémoire (`oom_score_adj` à 1000), pour que ce soit lui qui tombe, pas le serveur.
+ *  - il s'isole et ferme les voies réseau de JavaScript (`closeTheNetwork`). Sous Linux, l'isolement
+ *    le désigne d'abord au noyau comme le premier processus à tuer en cas de manque de mémoire
+ *    (`oom_score_adj` à 1000) : ce sera lui qui tombe, pas le serveur ;
+ *  - il fait taire la console, pour que rien d'autre que le résultat n'arrive sur la sortie.
+ * La frontière tient aussi aux limites du parent, à l'environnement sans secret, à aucune adresse
+ * donnée à pdf.js, et à pdf.js 6 sans chemin `eval`.
  *
  * Réglages de pdf.js, chacun pour une raison :
  *  - aucun réglage `isEvalSupported` : pdf.js 6 n'en a plus, parce qu'il ne compile plus jamais de
@@ -61,16 +68,6 @@ type ChildResult =
    * seulement si chaque page a été lue, sans erreur : c'est lui qui ouvre l'OCR.
    */
   | { ok: false; reason: "scanned"; pages?: number };
-
-async function volunteerForTheOomKiller(): Promise<void> {
-  if (process.platform !== "linux") return;
-  try {
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile("/proc/self/oom_score_adj", "1000");
-  } catch {
-    // Un noyau qui refuse ne change rien au reste : le plafond du parent s'applique quand même.
-  }
-}
 
 function readLimits(): Limits {
   const parsed = JSON.parse(process.argv[2] ?? "{}") as Partial<Limits>;
@@ -198,7 +195,6 @@ async function extract(
 
 closeTheNetwork();
 silenceTheConsole();
-await volunteerForTheOomKiller();
 
 let result: ChildResult;
 try {

@@ -16,7 +16,8 @@
  * et ce qui ne l'est jamais : en-tête de `office-markdown.ts`.
  *
  * L'ENVELOPPE EST CELLE DU PDF (`pdf-text.ts`), et ses raisons aussi. L'analyse tourne dans un
- * processus enfant (`office-text-child.ts`) qui n'est pas un bac à sable du noyau. Il est :
+ * processus enfant (`office-text-child.ts`), isolé par le noyau sous Linux (#609, voir son en-tête et
+ * `kernel-sandbox.ts`). Il est :
  *  - lancé sans les variables d'environnement du serveur (sa seule variable : `DO_NOT_TRACK=1`),
  *    sans `.env`, sans installation automatique de Bun (`--no-install`), sans shell : la commande
  *    est une liste d'arguments, le document passe par l'entrée standard ;

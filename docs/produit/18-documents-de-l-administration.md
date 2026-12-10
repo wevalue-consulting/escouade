@@ -135,7 +135,8 @@ mode XML (`server/src/documents/office-xml.ts:7`, `:27`). Le texte est rendu en 
 page (`office-markdown.ts:21`). **Il n'évalue jamais une formule** : il rend la valeur que le fichier
 a enregistrée, ou « valeur non enregistrée » (`office-markdown.ts:1914-1915`, `:3194`). La lecture
 tourne dans un processus enfant (`server/src/documents/office-text.ts:170`, `:274`), que #609
-propose d'isoler par le noyau. Une pièce jointe Office fait 8 Mo au plus
+isole par le noyau sous Linux (Landlock et seccomp, `server/src/documents/kernel-sandbox.ts`). Une
+pièce jointe Office fait 8 Mo au plus
 (`shared/attachments.ts:191`).
 
 ### L'ordinateur du collègue IA
