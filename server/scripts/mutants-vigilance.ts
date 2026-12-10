@@ -140,10 +140,13 @@
  * par la personne en anglais sans la consigne du collègue IA, la touche que l'ordinateur n'a pas
  * pressée parce que le focus a bougé, dite dans ses mots, un bouton qui peut être un lien jugé comme
  * lui sous Alt, Ctrl ou Cmd+Entrée, et Entrée sous tous ses noms sur une liste déroulante ouverte
- * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là) ; enfin,
+ * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là) ;
  * après la revue de la PR 969, l'aperçu d'une liste réseau qui compte une visite masquée sous son
  * propre site et saute celle dont l'identifiant porte le masque (#827, `MUTANTS_827`, joués après
- * `MUTANTS_835`).
+ * `MUTANTS_835`) ; enfin, une touche de modification lue sous tous les noms que Playwright tient,
+ * avec son côté, en majuscules ou en minuscules, et sous ses alias, et une combinaison que la porte
+ * ne sait pas lire jugée au plus strict et soumise à chaque fois (#978, `MUTANTS_978`, joués en
+ * dernier, après `MUTANTS_811`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -306,6 +309,8 @@ const COMPUTER_CALL = "app/src/lib/computers/call.ts";
 const BROWSER_STEP = "app/src/components/channels/browser-activity.tsx";
 const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
 const DROPDOWN_LIST = "agent-computer/src/dropdown-list.ts";
+const TOUCHES = "shared/touches.ts";
+const TOUCHES_SUITE = "server/tests/touches-de-cote.test.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -3166,16 +3171,18 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une touche tenue cache la touche principale : Maj+Entrée sur « Envoyer » passe sans carte",
     group: "défaut",
     file: POLICY,
-    from: '  const main = (parts.at(-1) ?? "").toLowerCase();\n',
+    // Texte remis sur le code de #978, qui lit la touche par `readKey` (shared/touches.ts).
+    from: "  const main = press.main;\n",
     to: "  const main = key.toLowerCase();\n",
     suites: [FOCUS_SUITE],
   },
   {
     name: "la touche se lit à la casse près : « Enter » n'active plus rien",
     group: "défaut",
-    file: POLICY,
-    from: '  const main = (parts.at(-1) ?? "").toLowerCase();\n',
-    to: '  const main = parts.at(-1) ?? "";\n',
+    // Texte remis sur le code de #978 : la casse se lit dans `readKey`, pour toute la porte.
+    file: TOUCHES,
+    from: "  const parts = keyParts(key).map((part) => part.trim().toLowerCase() || part);\n",
+    to: "  const parts = keyParts(key).map((part) => part.trim() || part);\n",
     suites: [FOCUS_SUITE],
   },
   {
@@ -3215,33 +3222,37 @@ const MUTANTS: MutantDeVigilance[] = [
   {
     name: "Espace n'active plus un bouton : Espace sur « Supprimer » passe sans carte",
     group: "défaut",
-    file: POLICY,
-    from: 'const SPACE_KEYS = new Set(["space", " "]);\n',
-    to: 'const SPACE_KEYS = new Set([" "]);\n',
+    // Texte remis sur le code de #978 : les noms d'Espace de `shared/touches.ts`.
+    file: TOUCHES,
+    from: 'export const SPACE_NAMES: ReadonlySet<string> = new Set(["Space", " "]);\n',
+    to: 'export const SPACE_NAMES: ReadonlySet<string> = new Set([" "]);\n',
     suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
     name: "Entrée du pavé numérique n'active plus un bouton",
     group: "défaut",
-    file: POLICY,
-    from: 'const ENTER_KEYS = new Set(["enter", "numpadenter", "\\n", "\\r"]);\n',
-    to: 'const ENTER_KEYS = new Set(["enter", "\\n", "\\r"]);\n',
+    // Texte remis sur le code de #978 : les noms d'Entrée de `shared/touches.ts`.
+    file: TOUCHES,
+    from: '  "NumpadEnter",\n  "\\n",\n',
+    to: '  "\\n",\n',
     suites: [FOCUS_SUITE],
   },
   {
     name: "le caractère espace n'active plus un bouton",
     group: "défaut",
-    file: POLICY,
-    from: 'const SPACE_KEYS = new Set(["space", " "]);\n',
-    to: 'const SPACE_KEYS = new Set(["space"]);\n',
+    // Texte remis sur le code de #978.
+    file: TOUCHES,
+    from: 'export const SPACE_NAMES: ReadonlySet<string> = new Set(["Space", " "]);\n',
+    to: 'export const SPACE_NAMES: ReadonlySet<string> = new Set(["Space"]);\n',
     suites: [FOCUS_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
     name: "les retours à la ligne n'activent plus un bouton : « \\n » et « \\r » sur « Envoyer » passent sans carte",
     group: "défaut",
-    file: POLICY,
-    from: 'const ENTER_KEYS = new Set(["enter", "numpadenter", "\\n", "\\r"]);\n',
-    to: 'const ENTER_KEYS = new Set(["enter", "numpadenter"]);\n',
+    // Texte remis sur le code de #978.
+    file: TOUCHES,
+    from: '  "NumpadEnter",\n  "\\n",\n  "\\r",\n]);\n',
+    to: '  "NumpadEnter",\n]);\n',
     suites: [FOCUS_SUITE],
   },
   // Sans ref, l'élément qui a le focus : relevé par l'ordinateur, gardé par le serveur (#815).
@@ -3297,8 +3308,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une touche qui cite sa ref se juge sur l'élément qui a le focus : Entrée sur « Supprimer » montre la carte d'« Envoyer »",
     group: "défaut",
     file: GATEWAY,
-    from: '      !ref && toolName === "computer_key" && intent === "activate";\n',
-    to: '      toolName === "computer_key" && intent === "activate";\n',
+    // Texte remis sur le code de #978, qui juge aussi au focus une combinaison illisible.
+    from: '      !ref &&\n      toolName === "computer_key" &&\n      (intent === "activate" ||\n',
+    to: '      toolName === "computer_key" &&\n      (intent === "activate" ||\n',
     suites: [FOCUS_SUITE],
   },
   {
@@ -3507,7 +3519,8 @@ const MUTANTS: MutantDeVigilance[] = [
   {
     name: "« \\n » n'est plus Entrée pour l'envoi : « \\n » dans la zone « Message » passe sans carte",
     group: "défaut",
-    file: POLICY,
+    // Texte remis sur le code de #978 : la touche se lit dans `readKey`, pour toute la porte.
+    file: TOUCHES,
     from: "  const parts = keyParts(key).map((part) => part.trim().toLowerCase() || part);\n",
     to: "  const parts = keyParts(key).map((part) => part.trim().toLowerCase());\n",
     suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
@@ -3515,7 +3528,8 @@ const MUTANTS: MutantDeVigilance[] = [
   {
     name: "« Control+\\n » ne se coupe plus : le raccourci d'envoi passe sans carte",
     group: "défaut",
-    file: POLICY,
+    // Texte remis sur le code de #978.
+    file: TOUCHES,
     from: "  const parts = keyParts(key).map((part) =>",
     to: "  const parts = key.split(/\\+(?=.)/).map((part) =>",
     suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
@@ -3524,32 +3538,36 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "seules « Enter », « NumpadEnter » et « Return » envoient : « \\n » et « \\r » dans la zone « Message » passent sans carte",
     group: "défaut",
     file: POLICY,
-    from: '  if (!ENTER_KEYS.has(main) && main !== "return") return undefined;\n',
-    to: '  if (main !== "enter" && main !== "numpadenter" && main !== "return")\n    return undefined;\n',
+    // Texte remis sur le code de #978.
+    from: '  if (!ENTER_KEYS.has(press.main) && press.main !== "return") return undefined;\n',
+    to: '  if (press.main !== "enter" && press.main !== "numpadenter" && press.main !== "return")\n    return undefined;\n',
     suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
     name: "Maj+Entrée envoie : un retour à la ligne dans la zone « Message » demande comme un envoi",
     group: "défaut",
     file: POLICY,
-    from: '  return parts.length > 1 ? undefined : "alone";\n',
+    // Texte remis sur le code de #978.
+    from: '  return press.held.size > 0 ? undefined : "alone";\n',
     to: '  return "alone";\n',
     suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
     name: "« Shift+\\n » ne se coupe plus sur un bouton : Maj+« \\n » sur « Supprimer » passe sans carte",
     group: "défaut",
-    file: POLICY,
-    from: '  const parts = keyParts(key);\n  const main = (parts.at(-1) ?? "").toLowerCase();\n',
-    to: '  const parts = key.split(/\\+(?=.)/);\n  const main = (parts.at(-1) ?? "").toLowerCase();\n',
+    // Texte remis sur le code de #978 : `keyParts`, dans `shared/touches.ts`, coupe pour toute la porte.
+    file: TOUCHES,
+    from: "export function keyParts(key: string): string[] {\n",
+    to: "export function keyParts(key: string): string[] {\n  if (key) return key.split(/\\+(?=.)/);\n",
     suites: [FOCUS_SEND_SUITE],
   },
   {
     name: "Alt+Entrée n'active plus un lien : Alt+Entrée sur le lien « Supprimer » passe sans carte",
     group: "défaut",
     file: POLICY,
-    from: '        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),\n',
-    to: "        false,\n",
+    // Texte remis sur le code de #978.
+    from: '    (held) => held === "shift" || (LINK_ROLES.has(role) && held === "alt"),\n',
+    to: '    (held) => held === "shift" || false,\n',
     suites: [FOCUS_SEND_SUITE, CONSEQUENTIAL_SUITE],
   },
   // Escouade (#835) : un bouton peut être un lien, qu'Alt+Entrée active ; une entrée de menu, non.
@@ -3557,8 +3575,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "Alt+Entrée active tout élément : Alt+Entrée sur l'entrée de menu « Supprimer », qu'elle n'active pas, demande comme une suppression",
     group: "défaut",
     file: POLICY,
-    from: '        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),\n',
-    to: '        held.toLowerCase() === "alt",\n',
+    // Texte remis sur le code de #978.
+    from: '    (held) => held === "shift" || (LINK_ROLES.has(role) && held === "alt"),\n',
+    to: '    (held) => held === "shift" || held === "alt",\n',
     suites: [FOCUS_SEND_SUITE, FOCUS_SUITE, CONSEQUENTIAL_SUITE],
   },
   // Escouade (#835) : un bouton peut être un lien, que Ctrl+Entrée active ; une case, non.
@@ -3566,8 +3585,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "Ctrl+Entrée sur une case ou une entrée de menu se juge comme sur un lien : « Supprimer » qu'elle ne clique pas devient sa seconde catégorie",
     group: "défaut",
     file: POLICY,
-    from: '    typeof role !== "string" ||\n    !LINK_ROLES.has(role)\n',
-    to: '    typeof role !== "string"\n',
+    // Texte remis sur le code de #978.
+    from: "    LINK_ROLES.has(role) &&\n    ENTER_KEYS.has(press.main) &&\n",
+    to: "    ENTER_KEYS.has(press.main) &&\n",
     suites: [FOCUS_SEND_SUITE],
   },
   {
@@ -6590,16 +6610,18 @@ const MUTANTS_835: MutantDeVigilance[] = [
     name: "Alt+Entrée sur un bouton, qui peut être un lien, ne se juge plus comme un clic : le bouton « Supprimer » au focus passe sans carte (#835)",
     group: "défaut",
     file: POLICY,
-    from: '        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),\n',
-    to: '        (role === "link" && held.toLowerCase() === "alt"),\n',
+    // Texte remis sur le code de #978.
+    from: '    (held) => held === "shift" || (LINK_ROLES.has(role) && held === "alt"),\n',
+    to: '    (held) => held === "shift" || (role === "link" && held === "alt"),\n',
     suites: [FOCUS_SEND_SUITE, FOCUS_SUITE, CONSEQUENTIAL_SUITE],
   },
   {
     name: "Ctrl+Entrée sur un bouton, qui peut être un lien, ne se juge plus avec lui : le bouton « Supprimer » passe sous la carte d'un envoi seul (#835)",
     group: "défaut",
     file: POLICY,
-    from: '    typeof role !== "string" ||\n    !LINK_ROLES.has(role)\n',
-    to: '    role !== "link"\n',
+    // Texte remis sur le code de #978.
+    from: "    LINK_ROLES.has(role) &&\n    ENTER_KEYS.has(press.main) &&\n",
+    to: '    role === "link" &&\n    ENTER_KEYS.has(press.main) &&\n',
     suites: [FOCUS_SEND_SUITE, FOCUS_SUITE],
   },
   {
@@ -6613,17 +6635,19 @@ const MUTANTS_835: MutantDeVigilance[] = [
   {
     name: "Entrée sous un autre nom (`\\n`, `\\r`, `NumpadEnter`) valide l'option surlignée de la liste ouverte : le choix tapé revient à l'ancienne valeur (#835)",
     group: "défaut",
-    file: DROPDOWN_LIST,
-    from: 'const ENTER = new Set(["Enter", "NumpadEnter", "\\n", "\\r"]);\n',
-    to: 'const ENTER = new Set(["Enter"]);\n',
+    // Texte remis sur le code de #978 : les noms d'Entrée de `shared/touches.ts`.
+    file: TOUCHES,
+    from: '  "Enter",\n  "NumpadEnter",\n  "\\n",\n  "\\r",\n]);\n',
+    to: '  "Enter",\n]);\n',
     suites: [OPEN_LIST_SUITE],
   },
   {
     name: "Maj+Entrée sur une liste ouverte devient Échap : la touche tenue est perdue (#835)",
     group: "défaut",
     file: DROPDOWN_LIST,
-    from: "  if (!ENTER.has(key)) return key;\n",
-    to: '  if (!ENTER.has(key.replace(/^Shift\\+/, ""))) return key;\n',
+    // Texte remis sur le code de #978.
+    from: "  if (!ENTER_NAMES.has(key)) return key;\n",
+    to: '  if (!ENTER_NAMES.has(key.replace(/^Shift\\+/, ""))) return key;\n',
     suites: [OPEN_LIST_SUITE],
   },
 ];
@@ -6661,8 +6685,246 @@ const MUTANTS_827: MutantDeVigilance[] = [
   },
 ];
 
+/**
+ * Escouade (#978, relevé par la revue de la PR 968) : une touche de modification sous tous ses noms,
+ * et la combinaison que la porte ne sait pas lire. À part, joués en dernier, après tous les autres :
+ * un mutant par nom oublié dans `shared/touches.ts`, le point unique contourné (la touche tenue
+ * garde son nom écrit, la porte relit le nom écrit), et une combinaison illisible acceptée, à
+ * chaque endroit où elle se juge au plus strict.
+ */
+const MUTANTS_978: MutantDeVigilance[] = [
+  {
+    name: "« Alt » oublié : la touche tenue sous ce nom ne se juge plus comme Alt (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["alt", "alt"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« AltLeft » oublié : la touche tenue sous ce nom ne se juge plus comme Alt (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["altleft", "alt"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« AltRight » oublié : la touche tenue sous ce nom ne se juge plus comme Alt (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["altright", "alt"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Control » oublié : la touche tenue sous ce nom ne se juge plus comme Ctrl (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["control", "control"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« ControlLeft » oublié : la touche tenue sous ce nom ne se juge plus comme Ctrl (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["controlleft", "control"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« ControlRight » oublié : la touche tenue sous ce nom ne se juge plus comme Ctrl (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["controlright", "control"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Meta » oublié : la touche tenue sous ce nom ne se juge plus comme Cmd (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["meta", "meta"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« MetaLeft » oublié : la touche tenue sous ce nom ne se juge plus comme Cmd (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["metaleft", "meta"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« MetaRight » oublié : la touche tenue sous ce nom ne se juge plus comme Cmd (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["metaright", "meta"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Shift » oublié : la touche tenue sous ce nom ne se juge plus comme Maj (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["shift", "shift"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« ShiftLeft » oublié : la touche tenue sous ce nom ne se juge plus comme Maj (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["shiftleft", "shift"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« ShiftRight » oublié : la touche tenue sous ce nom ne se juge plus comme Maj (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["shiftright", "shift"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« ControlOrMeta » oublié : la touche tenue sous ce nom ne se juge plus comme Ctrl (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["controlormeta", "control"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Ctrl » oublié : la touche tenue sous ce nom ne se juge plus comme Ctrl (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["ctrl", "control"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Cmd » oublié : la touche tenue sous ce nom ne se juge plus comme Cmd (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["cmd", "meta"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Command » oublié : la touche tenue sous ce nom ne se juge plus comme Cmd (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["command", "meta"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "« Option » oublié : la touche tenue sous ce nom ne se juge plus comme Alt (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: '  ["option", "alt"],\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  // Le point unique contourné.
+  {
+    name: "la touche tenue garde son nom écrit : `ControlLeft` n'est plus Ctrl, et `ControlLeft+Enter` dans « Message » passe sans carte (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: "    else held.add(simple);\n",
+    to: "    else held.add(part as HeldKey);\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "la porte relit le nom écrit de la touche tenue : `ControlRight+Enter` et `MetaLeft+Enter` dans « Message » passent sans carte (#978)",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (press.held.has("control") || press.held.has("meta")) return "shortcut";\n',
+    to: '  if (/^(control|ctrl|meta|cmd|command|controlormeta)\\+/i.test(key)) return "shortcut";\n',
+    suites: [TOUCHES_SUITE],
+  },
+  // Une combinaison illisible acceptée.
+  {
+    name: "une touche tenue inconnue est ignorée : `Enter+a` sur le bouton « Supprimer » passe sans carte (#978)",
+    group: "défaut",
+    file: TOUCHES,
+    from: "    if (simple === undefined) unreadable = true;\n",
+    to: "    if (simple === undefined) continue;\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une combinaison illisible passe par une règle qui autorise les envois : `Tab+Enter` part sans carte (#978)",
+    group: "défaut",
+    file: POLICY,
+    from: "  const always = alwaysAsks(candidate) ?? unreadableKeyAsks(candidate, kind);\n",
+    to: "  const always = alwaysAsks(candidate);\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "la carte d'une combinaison illisible offre une réponse durable : « Toujours autoriser » la laisserait passer ensuite (#978)",
+    group: "défaut",
+    file: POLICY,
+    from: "    kind: asked,\n    closed: true,\n",
+    to: "    kind: asked,\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une combinaison illisible n'est plus lue comme un envoi : `Tab+a` dans « Objet » passe sans catégorie (#978)",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (press.unreadable) return "shortcut";\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une combinaison illisible sur l'entrée de menu « Supprimer » perd la catégorie de son clic (#978)",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (press.unreadable) return PRESSED_LIKE_A_CLICK.has(role);\n",
+    to: "  if (press.unreadable) return false;\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une combinaison illisible sur un bouton se lit comme un clic seul : `Tab+Enter` sur « Supprimer » perd l'envoi (#978)",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (press.unreadable) return false;\n  const main = press.main;\n",
+    to: "  const main = press.main;\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une combinaison illisible sans ref ne se juge plus au focus : `Enter+a` sur le bouton « Supprimer » au focus perd la suppression (#978)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "        (subject.key !== undefined && readKey(subject.key).unreadable));\n",
+    to: "        false);\n",
+    suites: [TOUCHES_SUITE],
+  },
+  // Revue de la PR 988 : la partie illisible placée avant une vraie touche tenue, et la carte d'une
+  // combinaison illisible que la ligne `if (always)` garde aussi.
+  {
+    name: "seule la partie juste avant la touche principale se lit : `Enter+Shift+a` sur le bouton « Supprimer » se lit Maj+a, et passe sans carte (#978, revue de la PR 988)",
+    group: "défaut",
+    file: TOUCHES,
+    from: "    if (simple === undefined) unreadable = true;\n",
+    to: "    if (simple === undefined && part === parts.at(-2)) unreadable = true;\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une règle qui autorise passe avant la carte d'une combinaison illisible : `Tab+Enter` part sans carte sous « Toujours autoriser » les envois (#978, revue de la PR 988)",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (always) {\n",
+    to: "  if (always && !matched) {\n",
+    suites: [TOUCHES_SUITE],
+  },
+];
+
 await jouerLesMutants(
-  [...MUTANTS, ...MUTANTS_835, ...MUTANTS_827, ...MUTANTS_811],
+  [...MUTANTS, ...MUTANTS_835, ...MUTANTS_827, ...MUTANTS_811, ...MUTANTS_978],
   {
     needsDatabase: NEEDS_DATABASE,
   },

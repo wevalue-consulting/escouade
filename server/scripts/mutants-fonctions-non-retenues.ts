@@ -9,6 +9,9 @@
  * `/api/capabilities` annonce les clés rouvertes ; et le relevé des lectures voit une variable que la
  * porte ne couvre pas, lue directement, par un nom calculé ou hors des fichiers de la fonction.
  *
+ * Escouade (#983), joués en dernier : une image rendue par un outil ne se télécharge du stockage de
+ * Composio que si un courtier Composio est construit, la clé `composio` de la porte comprise.
+ *
  *   bun server/scripts/mutants-fonctions-non-retenues.ts         # depuis la racine
  *   bun server/scripts/mutants-fonctions-non-retenues.ts 1 4     # seulement ces numéros
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-fonctions-non-retenues.ts   # avec le serveur complet
@@ -24,6 +27,7 @@ const SOUVERAIN = "server/tests/sovereign-defaults.test.ts";
 const LECTURES = "server/tests/fonctions-non-retenues-lectures.test.ts";
 const SANTE = "server/tests/health.test.ts";
 const SERVEUR = "server/tests/egress-non-retenu.integration.test.ts";
+const COURTIER = "server/tests/images-d-outils-courtier.test.ts";
 
 // Les fichiers mutés.
 const PORTE = "server/src/fonctions-non-retenues.ts";
@@ -33,6 +37,7 @@ const CONFIG = "server/src/config.ts";
 const VOIX = "server/src/voice/config.ts";
 const LIVRAISONS = "server/src/delivery/routes.ts";
 const INDEX = "server/src/index.ts";
+const IMAGES = "server/src/tool-images.ts";
 
 const LA_PORTE_AU_DEMARRAGE =
   "for (const avertissement of avertissementsDeLaFermeture(\n  fermerLesFonctionsNonRetenues(process.env),\n))\n  console.warn(JSON.stringify(avertissement));\n";
@@ -241,7 +246,60 @@ const MUTANTS: Mutant[] = [
 ];
 
 /**
+ * Escouade (#983) : les images d'outils, après les mutants de la porte, dont les numéros ne changent
+ * pas. Le téléchargeur par défaut ne se mute que sous le serveur complet, dont le relevé refuse la
+ * sortie : sous la suite sans base, il partirait vraiment vers Composio.
+ */
+const POSE_SOUS_GARDE =
+  "  telechargeurPose = courtierComposioConstruit(config) ? download : null;";
+
+const MUTANTS_IMAGES_D_OUTILS: Mutant[] = [
+  {
+    name: "images d'outils : garde retirée, le téléchargeur est posé sans courtier (chemin de copilot.ts)",
+    group: "images d'outils",
+    file: IMAGES,
+    from: POSE_SOUS_GARDE,
+    to: "  telechargeurPose = download;",
+    suites: [COURTIER],
+  },
+  {
+    name: "images d'outils : garde retirée, le téléchargeur est posé sans courtier (serveur complet)",
+    group: "images d'outils",
+    file: IMAGES,
+    from: POSE_SOUS_GARDE,
+    to: "  telechargeurPose = download;",
+    suites: [SERVEUR],
+  },
+  {
+    name: "images d'outils : garde retirée, sans téléchargeur posé le téléchargeur par défaut part (serveur complet)",
+    group: "images d'outils",
+    file: IMAGES,
+    from: "  const fetcher = download ?? telechargeurPose;",
+    to: "  const fetcher = download ?? telechargeurPose ?? defaultDownload;",
+    suites: [SERVEUR],
+  },
+  {
+    name: "images d'outils : la garde lit le courtier actif quel qu'il soit, et un courtier Arcade ouvre les téléchargements",
+    group: "images d'outils",
+    file: IMAGES,
+    from: 'activeProvider(config) === "composio"',
+    to: "activeProvider(config) !== null",
+    suites: [COURTIER],
+  },
+  {
+    name: "images d'outils : la garde lit la clé arcade de la porte au lieu de la clé composio",
+    group: "images d'outils",
+    file: IMAGES,
+    from: 'config.upstreamFeatures.includes("composio")',
+    to: 'config.upstreamFeatures.includes("arcade")',
+    suites: [COURTIER],
+  },
+];
+
+/**
  * Le passage entier par le banc commun (`support/mutants.ts`). `BANC_A_SEC=1` ne fait que le
  * contrôle des textes (`server/tests/bancs-mutants-a-sec.test.ts`).
  */
-await jouerLesMutants(MUTANTS, { needsDatabase: new Set([SERVEUR]) });
+await jouerLesMutants([...MUTANTS, ...MUTANTS_IMAGES_D_OUTILS], {
+  needsDatabase: new Set([SERVEUR]),
+});

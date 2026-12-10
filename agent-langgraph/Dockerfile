@@ -4,6 +4,10 @@
 # two implementations that share nothing but the protocol.
 FROM oven/bun:1.4-alpine
 
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
+
 WORKDIR /app
 # The lockfile as well as the manifest: `--frozen-lockfile` with no lockfile present resolves afresh
 # and exits 0, so the file has to be here for the flag to mean anything.

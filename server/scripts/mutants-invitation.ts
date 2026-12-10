@@ -135,8 +135,9 @@ const MUTANTS: Mutant[] = [
   {
     name: "un outil déclaré en lecture échappe à la règle",
     file: POLICY,
-    from: "const always = alwaysAsks(candidate);",
-    to: 'const always = candidate.effect === "read" ? undefined : alwaysAsks(candidate);',
+    // Texte remis sur le code de #978, qui soumet aussi une touche illisible (`unreadableKeyAsks`).
+    from: "const always = alwaysAsks(candidate) ??",
+    to: 'const always = (candidate.effect === "read" ? undefined : alwaysAsks(candidate)) ??',
   },
   {
     name: "la règle ne vaut qu'avec des invités",

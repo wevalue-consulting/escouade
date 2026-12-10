@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
+import { ENTER_NAMES } from "../../shared/touches";
 import { keyForOpenList } from "../src/dropdown-list";
 
 /** Une page dont la liste déroulante est ouverte ou non, et ce qu'on lui a demandé. */
@@ -74,5 +75,33 @@ describe("Entrée sur une liste déroulante ouverte (#835)", () => {
       expect(await keyForOpenList(target, key, element)).toBe(key);
       expect(asked).toEqual({ frames: 0, element: 0 });
     }
+  });
+
+  // Escouade (#978) : les noms d'Entrée sont ceux que lit la porte des validations
+  // (`shared/touches.ts`), et une touche tenue sous un autre nom passe telle quelle, comme sous son
+  // nom simple.
+  test("une touche tenue sous un autre nom passe telle quelle, comme sous son nom simple (#978)", async () => {
+    for (const key of [
+      "ShiftLeft+Enter",
+      "ShiftRight+\n",
+      "ControlLeft+Enter",
+      "ControlOrMeta+NumpadEnter",
+      "MetaRight+\r",
+      "AltLeft+Enter",
+      "Enter+a",
+    ]) {
+      const { target, element, asked } = page(true);
+      expect(await keyForOpenList(target, key)).toBe(key);
+      expect(await keyForOpenList(target, key, element)).toBe(key);
+      expect(asked).toEqual({ frames: 0, element: 0 });
+    }
+  });
+
+  test("Entrée se lit sous les noms de `shared/touches.ts`, ceux de la porte des validations (#978)", async () => {
+    for (const key of ENTER_NAMES) {
+      const { target } = page(true);
+      expect(await keyForOpenList(target, key)).toBe("Escape");
+    }
+    expect([...ENTER_NAMES].sort()).toEqual([...ENTREES].sort());
   });
 });

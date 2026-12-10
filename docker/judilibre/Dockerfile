@@ -18,6 +18,9 @@ RUN bun install --frozen-lockfile --production
 COPY src ./src
 
 USER bun
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
 ENV JUDILIBRE_MCP_PORT=8080
 # Le conteneur tourne en lecture seule (`compose.yaml`) : pas de cache de transpilation à écrire.
 ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0

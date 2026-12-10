@@ -3,7 +3,9 @@ import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 
-// `POST /api/plugins/call` et ses tests sont retirés (#330) : reste l'appel d'un composant.
+// L'appel d'un composant refuse des arguments qui ne sont pas un objet. Ce fichier s'appelait
+// `plugin-call-args-validation.test.ts` : `POST /api/plugins/call` et ses tests sont retirés (#330),
+// il ne reste que l'appel d'un composant, d'où son nom (#340).
 
 const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
   context,
