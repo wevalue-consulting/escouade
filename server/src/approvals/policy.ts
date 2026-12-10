@@ -229,19 +229,31 @@ const AMOUNT = "([$€£¥₹]\\s?\\d|\\d\\s?([$€£¥₹]|eur\\b|euros?\\b))";
 /**
  * Escouade (#811, troisième revue de la PR 807) : « Order » en verbe, en tête d'un bouton ou du nom
  * d'un outil, comme « Commander » : seul, ou devant ce qu'il commande (« Order », « Order a copy »,
- * « Order flowers », `order_product`). « Commander » est toujours un verbe ; « Order » est aussi le
- * nom, que « Commande » dit en français et qui n'est pas lu : ni « Order details », « Order
- * history », « Order #1042 » ou « Order 1042 », ni « Order by » ou « Order of », ni un outil dont le
- * nom continue par ce qu'on lit de la commande ou par son verbe (`order_status`, `order_get`,
+ * « Order flowers », « Order 2 copies », `order_product`). « Commander » est toujours un verbe ;
+ * « Order » est aussi le nom, que « Commande » dit en français et qui n'est pas lu. Il ne l'est pas
+ * non plus en anglais quand ce qui suit le dit : ce qu'on lit d'une commande (« Order details »,
+ * « Order history », « Order confirmed », « Order complete »), son numéro (« Order #1042 »,
+ * « Order №1042 », « Order 1042 », « Order - 1042 », « Order (3) », « Order 1042 details »),
+ * « Order by », « Order of », ou un outil dont le nom continue par ce qu'il fait de la commande
+ * (`order_status`, `order_get`, `order_retrieve`, `order_find`, `order_count`, `order_query`,
  * `order_cancel`). Aligné dans ce sens, l'anglais gagne des cartes et le français n'en perd aucune.
+ * Revue de la PR 971 : `order_create` reste ordinaire et `create_order` paie, comme
+ * `commande_creer` et `creer_commande` ; ce partage est d'avant #811.
  */
-const ORDER_AS_A_VERB = `order(?=$| )(?! (${[
+const ORDER_NOUN_AFTER = [
   "by|of|details?|histor(y|ies)|summar(y|ies)|status(es)?|numbers?|no|ids?|dates?|totals?",
   "notes?|track(ing)?|confirmations?|info(rmation)?|lines?|items?|lists?|types?|forms?",
   "reviews?|placed|received|pending|shipped|delivered|cancell?ed|returns?|refunds?",
-  "management|overview|settings?|pages?|references?|lookup|search|get|fetch|read",
+  "confirmed|complete(d)?|accepted|processing|processed|ready|failed|successful|sent",
+  "shipments?|management|overview|settings?|pages?|references?|lookup|search|get|fetch|read",
+  "retrieve|find|count|query|export|sync|v\\d+",
   "update|edit|cancel|delete|remove|create",
-].join("|")})\\b)(?! ?(#|n[°º])| [\\d-]+$)`;
+].join("|");
+// Ce qu'on lit d'une commande après son numéro (« Order 1042 details ») ; pas une quantité
+// (« Order 2 copies », « Order 2 items » restent des verbes).
+const ORDER_NOUN_AFTER_ITS_NUMBER =
+  "details?|status(es)?|summar(y|ies)|histor(y|ies)|track(ing)?|info(rmation)?|confirm(ed|ations?)|complete(d)?|placed|received|pending|shipped|delivered|cancell?ed";
+const ORDER_AS_A_VERB = `order(?=$| )(?! (${ORDER_NOUN_AFTER})\\b)(?! [\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})\\b)(?! ?(#|n[°º]|№|-|\\()| [\\d-]+$)`;
 
 /**
  * Escouade (#798) : une règle lue en anglais et en français, sur les mots de l'action tels que
@@ -1777,9 +1789,10 @@ export function bothReached(
 /**
  * Escouade (#808) : le plus strict de deux réglages de l'administrateur ({@link closedKind}) :
  * « Les membres le font eux-mêmes », puis « Demander à chaque fois », puis une catégorie rouverte.
- * À égalité, celui de la première catégorie, celle de la carte.
+ * À égalité, celui de la première catégorie, celle de la carte. Exportée pour « Ce qui se passerait »,
+ * qui nomme le réglage qui décide comme la porte le choisit (#811).
  */
-function stricterSetting(
+export function stricterSetting(
   first: ApprovalPolicyOutcome | undefined,
   second: ApprovalPolicyOutcome | undefined,
 ): ApprovalPolicyOutcome | undefined {

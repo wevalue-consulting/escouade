@@ -696,6 +696,7 @@ describe("« Commander » et « Order », « achat » et « purchase » : la mê
     ["Commander à nouveau", "Order again"],
     ["Commander des fleurs", "Order flowers"],
     ["Commander 2 exemplaires", "Order 2 copies"],
+    ["Commander 2 articles", "Order 2 items"],
     ["Oui, commander", "Yes, order"],
   ];
 
@@ -722,6 +723,15 @@ describe("« Commander » et « Order », « achat » et « purchase » : la mê
     ["Commande 112-3456789", "Order 112-3456789"],
     ["Trier par date", "Order by date"],
     ["Ordre du jour", "Order of business"],
+    // Revue de la PR 971 : ce qu'on lit d'une commande, et son numéro écrit autrement.
+    ["Commande confirmée", "Order confirmed"],
+    ["Commande terminée", "Order complete"],
+    ["Expédition de la commande", "Order shipment"],
+    ["Détails de la commande 1042", "Order 1042 details"],
+    ["Commande - 1042", "Order - 1042"],
+    ["Commande (3)", "Order (3)"],
+    ["Commande №1042", "Order №1042"],
+    ["Commande N°1042", "Order N°1042"],
   ];
 
   test.each(LA_COMMANDE)(
@@ -746,6 +756,15 @@ describe("« Commander » et « Order », « achat » et « purchase » : la mê
       ["commandes_lister", "order_list"],
       ["annuler_commande", "order_cancel"],
       ["lister_commandes", "orders_list"],
+      // Revue de la PR 971.
+      ["recuperer_commande", "order_retrieve"],
+      ["trouver_commande", "order_find"],
+      ["compter_commandes", "order_count"],
+      ["chercher_commandes", "order_query"],
+      ["exporter_commandes", "order_export"],
+      ["synchroniser_commandes", "order_sync"],
+      ["lire_commande_v2", "order_v2_get"],
+      ["lire_expedition_commande", "order_shipment_get"],
     ]) {
       expect(categorie(outil(anglais, { id: "1" }))).toBeUndefined();
       expect(categorie(outil(francais, { id: "1" }))).toBeUndefined();

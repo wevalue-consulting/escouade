@@ -60,6 +60,7 @@ import {
   reviewable,
   safetyRequirement,
   strictestRule,
+  stricterSetting,
 } from "./approvals/policy";
 import type {
   ActionKind,
@@ -437,8 +438,19 @@ async function approvalLayers(
     /*
      * Escouade (#808) : une action de deux catégories (un courriel qui parle de remboursement) suit
      * le réglage le plus strict des deux ; la porte dit lequel par la catégorie de sa carte.
+     * Escouade (#811, revue de la PR 971) : sauf quand une règle « Vous laisser la main » passe avant
+     * ce « Demander » : la porte rend alors la catégorie de la carte, même si le « Demander » vient de
+     * la seconde. Le réglage qui décide se lit donc comme la porte le choisit (`stricterSetting`).
      */
-    const id = (outcome.kind ?? safety?.id) as Parameters<typeof closedKind>[0];
+    const setting = safety
+      ? stricterSetting(
+          closedKind(safety.id, actionKinds),
+          also ? closedKind(also, actionKinds) : undefined,
+        )
+      : undefined;
+    const id = (setting?.kind ?? outcome.kind ?? safety?.id) as Parameters<
+      typeof closedKind
+    >[0];
     const words = SAFETY_WORDS[id] ?? "this";
     /*
      * Escouade (#811) : l'autre catégorie d'une action de deux catégories, celle que la carte ne

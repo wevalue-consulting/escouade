@@ -746,6 +746,61 @@ describe("checking an action the admin set", () => {
       });
     });
 
+    /*
+     * Escouade (#811, revue de la PR 971) : paiements rouverts, envois au défaut, et une règle
+     * « Vous laisser la main ». La porte rend la main par la règle, avec la catégorie de la carte
+     * (paiements), mais le « Demander » qu'elle passe vient des envois. Une autorisation des deux
+     * côtés n'y déciderait rien : la couche le dit, au lieu de « Here one does ».
+     */
+    test("une règle « Vous laisser la main » passe avant le « Demander » de la seconde catégorie, et la couche nomme ce réglage", async () => {
+      const { app } = appFor({});
+      await approvals.policy?.setTeamSettings(ADMIN.id, {
+        actionKinds: { payments: "open" },
+      });
+      const [rule] = await database
+        .insert(approvalRules)
+        .values({
+          id: crypto.randomUUID(),
+          ownerUserId: SAM.id,
+          botId: SALES_BOT.id,
+          toolRef: "computer_click",
+          effect: "write",
+          scope: "*",
+          behaviour: "hand_off",
+        })
+        .returning();
+      if (!rule) throw new Error("no rule");
+      const both = [await alwaysHere("payments"), await alwaysHere("sending")];
+      let revoked = false;
+      try {
+        const { body } = await checkOf(app, reminder);
+        expect(body.result.outcome).toBe("hands_off");
+        expect(body.result.decidedBy).toBe("approvals");
+        expect(layerOf(body.result, "safety")).toMatchObject({
+          verdict: "allows",
+          summary:
+            "By default, sending something to other people asks every time, with Allow once and Deny only. It's also paying or moving money, and the stricter of the team's two settings applies. Here a rule that leaves it to the person comes first.",
+        });
+        expect(layerOf(body.result, "approvals").verdict).toBe("hands_off");
+        // Sans la règle, les deux autorisations ne décident rien : le « Demander » des envois reste.
+        await approvals.revoke(SAM.id, rule.id);
+        revoked = true;
+        const { body: without } = await checkOf(app, reminder);
+        expect(without.result.outcome).toBe("asks");
+        expect(without.result.decidedBy).toBe("safety");
+        expect(layerOf(without.result, "safety")).toMatchObject({
+          verdict: "asks",
+          summary:
+            "By default, sending something to other people asks every time, with Allow once and Deny only. It's also paying or moving money, and the stricter of the team's two settings applies.",
+        });
+      } finally {
+        await cleanUp([
+          ...(revoked ? [] : [rule.id]),
+          ...both.map((saved) => saved.id),
+        ]);
+      }
+    });
+
     test("une action d'une seule catégorie garde son explication d'avant", async () => {
       const { app } = appFor({});
       await database

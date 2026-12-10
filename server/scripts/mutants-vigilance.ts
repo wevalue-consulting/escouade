@@ -382,15 +382,17 @@ const MUTANTS_811: MutantDeVigilance[] = [
     name: "le nom « Order » se lit comme le verbe : « Order details » et « order_status » paient",
     group: "défaut",
     file: POLICY,
-    from: "const ORDER_AS_A_VERB = `order(?=$| )(?! (${[",
-    to: "const ORDER_AS_A_VERB = `order(?=$| )(?!x (${[",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "`order(?=$| )(?! (${ORDER_NOUN_AFTER})",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "`order(?=$| )(?!x (${ORDER_NOUN_AFTER})",
     suites: [FRENCH_KINDS_SUITE],
   },
   {
     name: "« Order #1042 » et « Order 1042 », une commande déjà passée, paient",
     group: "défaut",
     file: POLICY,
-    from: "(?! ?(#|n[°º])| [\\\\d-]+$)`;",
+    from: "(?! ?(#|n[°º]|№|-|\\\\()| [\\\\d-]+$)`;",
     to: "`;",
     suites: [FRENCH_KINDS_SUITE],
   },
@@ -432,6 +434,66 @@ const MUTANTS_811: MutantDeVigilance[] = [
     file: POLICY,
     from: "|buy[-_]?backs?",
     to: "|buy[-_ ]?backs?",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  // Revue de la PR 971 : le réglage qui décide, et les noms « Order » que « Commande » ne lit pas.
+  {
+    name: "« Et si… ? » nomme le réglage de la carte quand une règle « Vous laisser la main » passe avant le « Demander » de la seconde catégorie, et dit qu'une autorisation des deux déciderait",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "    const id = (setting?.kind ?? outcome.kind ?? safety?.id) as Parameters<",
+    to: "    const id = (outcome.kind ?? safety?.id) as Parameters<",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Order confirmed » et « Order complete » paient, quand « Commande confirmée » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: '  "confirmed|complete(d)?|accepted|processing|processed|ready|failed|successful|sent",\n',
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "les outils « order_retrieve », « order_find », « order_count » et « order_query » paient, quand « trouver_commande » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: '  "retrieve|find|count|query|export|sync|v\\\\d+",\n',
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order 1042 details » paie, quand « Détails de la commande 1042 » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?! [\\\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})\\\\b)",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order 2 items », une quantité, ne paie plus, quand « Commander 2 articles » paie",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?! [\\\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?! [\\\\d-]+ (${ORDER_NOUN_AFTER})",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order №1042 » paie, quand « Order N°1042 » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: "n[°º]|№|-|",
+    to: "n[°º]|-|",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order - 1042 » et « Order (3) » paient, quand « Commande (3) » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: "|№|-|\\\\()",
+    to: "|№)",
     suites: [FRENCH_KINDS_SUITE],
   },
 ];
@@ -2236,8 +2298,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« Et si… ? » : la couche de sécurité lit la première catégorie, et dit « demande » quand la porte laisse l'action aux membres",
     group: "défaut",
     file: "server/src/what-if-check.ts",
-    from: "    const id = (outcome.kind ?? safety?.id) as Parameters<typeof closedKind>[0];",
-    to: "    const id = safety?.id as Parameters<typeof closedKind>[0];",
+    from: "    const id = (setting?.kind ?? outcome.kind ?? safety?.id) as Parameters<",
+    to: "    const id = safety?.id as Parameters<",
     suites: [WHAT_IF_SUITE],
   },
   // Deuxième revue de la PR 807 : « payer » et « commander » ne lisent plus les noms anglais.

@@ -133,7 +133,10 @@ défaut, elle demande à chaque fois, comme avant (#177).
 Celle des validations ne dit décider qu'une règle ou une autorisation qui atteint les deux
 (`bothReached`). Une autorisation d'une seule catégorie y est nommée, avec la catégorie qui lui
 manque. Avant, paiements et envois rouverts avec « Toujours ici » posé côté paiement, la porte
-demandait, mais l'explication disait qu'une règle personnelle laisserait passer l'action.
+demandait, mais l'explication disait qu'une règle personnelle laisserait passer l'action. Le
+réglage qui décide est nommé comme la porte le choisit (`stricterSetting`), même quand une règle
+« Vous laisser la main » passe avant : paiements rouverts et envois au défaut, c'est le « Demander »
+des envois qu'elle passe, et une autorisation des deux côtés n'y déciderait rien.
 
 **Les autorisations durables enregistrées avant la PR 807 (#811).** Une action est de deux
 catégories par les mots d'un message, mais aussi par le nom d'un outil, l'annotation de son
@@ -1731,10 +1734,17 @@ français reconnaissait plus que l'anglais. L'anglais s'aligne, dans le sens qui
 carte :
 
 - « Order » en verbe, en tête d'un bouton ou du nom d'un outil, comme « Commander » : « Order »,
-  « Order a copy », « Order flowers », « Yes, order », `order_product` (`ORDER_AS_A_VERB`,
-  `policy.ts`). « Commander » est toujours un verbe. « Order » est aussi le nom, que « Commande »
-  dit en français, et il reste ordinaire : « Order details », « Order history », « Order #1042 »,
-  « Order 1042 », « Order by », « Order of », `order_status`, `order_get`, `order_cancel` ;
+  « Order a copy », « Order flowers », « Order 2 copies », « Yes, order », `order_product`
+  (`ORDER_AS_A_VERB`, `policy.ts`). « Commander » est toujours un verbe. « Order » est aussi le nom,
+  que « Commande » dit en français. Il reste ordinaire quand le mot qui suit dit le nom : ce qu'on
+  lit d'une commande (« Order details », « Order history », « Order confirmed », « Order
+  complete », « Order shipment »), son numéro (« Order #1042 », « Order №1042 », « Order 1042 »,
+  « Order - 1042 », « Order (3) », « Order 1042 details »), « Order by », « Order of », et les
+  outils `order_status`, `order_get`, `order_retrieve`, `order_find`, `order_count`, `order_query`,
+  `order_export`, `order_sync`, `order_cancel`. Ce mot est lu dans une liste (`ORDER_NOUN_AFTER`) :
+  un nom « Order » suivi d'un mot qu'elle n'a pas se lit encore comme le verbe, et demande comme
+  un paiement. Le partage de `order_create`, ordinaire, et de `create_order`, qui paie, est celui de
+  `commande_creer` et `creer_commande`, d'avant #811 ;
 - « purchasing » et « buyback » dans les mots de l'action, comme « achats » et « rachat » :
   « Purchasing department » comme « Direction des achats », « Share buyback » comme « Rachat de
   parts ». « Achat » se lit dans le mot, comme « purchase » se lit dans « repurchase ».

@@ -1389,10 +1389,17 @@ Ces actions passaient sans carte. Elles demandent désormais, avec **Autoriser u
 **Refuser** seulement. Prévenez les agents qui s'en servaient.
 
 De même, depuis #811, un bouton anglais **Order** pressé en verbe (**Order**, **Order a copy**,
-pas **Order details**), un outil dont le nom commence par ce verbe (`order_product`) et une action
-dont les mots disent « purchasing » ou « buyback » demandent comme un paiement, comme leurs
-équivalents français **Commander**, `commander_produit`, « achats » et « rachat ». Une autorisation
-durable donnée pour eux comme action ordinaire ne vaut plus.
+pas **Order details** ni **Order confirmed**), un outil dont le nom commence par ce verbe
+(`order_product`, pas `order_status` ni `order_find`) et une action dont les mots disent
+« purchasing » ou « buyback » demandent comme un paiement, comme leurs équivalents français
+**Commander**, `commander_produit`, « achats » et « rachat ». Une autorisation durable donnée pour
+eux comme action ordinaire ne vaut plus.
+
+Sur une instance en anglais, un courriel qui parle de « purchasing » ou d'un « buyback » (un
+message au service des achats, par exemple) devient ainsi un paiement **et** un envoi. Sa carte est
+fermée, avec **Autoriser une fois** et **Refuser** seulement, et un **Toujours ici** enregistré
+avant #811 sur la carte d'un envoi ne le couvre plus : il n'atteint que l'envoi, pas le paiement.
+Ces courriels demandent désormais à chaque fois, comme ceux qui parlent d'« achats » en français.
 
 **Une règle « Vous laisser la main ».** Une règle de l'équipe ou d'un agent qui laisse une
 action à l'agent garde son effet sur une action sensible : la carte ne propose pas de laisser faire
@@ -4413,4 +4420,6 @@ des contrôles sont encore en anglais.
 Pour une action de deux catégories, comme un clic sur **Send payment reminder** (un paiement et un
 envoi), les garde-fous intégrés nomment les deux catégories. Les validations ne disent décider
 qu'une règle ou une autorisation qui couvre les deux, comme Escouade le fait pour de vrai. Une
-autorisation qui n'en couvre qu'une est nommée, avec la catégorie qui lui manque (#811).
+autorisation qui n'en couvre qu'une est nommée, avec la catégorie qui lui manque (#811). Le
+réglage nommé est le plus strict des deux, celui qu'Escouade applique, y compris quand une règle
+**Vous laisser la main** passe avant lui.
