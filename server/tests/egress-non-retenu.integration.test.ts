@@ -44,6 +44,10 @@ import {
  * ou OpenTag construits), `/api/delivery` (Slack, Teams, SMS, téléphone), et les routes qui ne sont
  * montées qu'avec leur client : le rappel d'OpenTag, celui de Twilio, l'entrée de SES, l'annuaire de
  * Web Bot Auth et le relais OAuth des modèles.
+ *
+ * Escouade (#983) : la conversation porte aussi un résultat d'outil à la forme d'un fichier de
+ * Composio, `{ "s3url": …, "mimetype": "image/png" }`, sur le stockage de Composio. Sans courtier
+ * construit, le serveur ne le télécharge pas : rien ne sort non plus de ce côté.
  */
 
 const RELEVE = mkdtempSync(join(tmpdir(), "escouade-egress-non-retenu-"));
@@ -67,6 +71,38 @@ afterAll(async () => {
   await database?.drop();
   rmSync(RELEVE, { recursive: true, force: true });
 });
+
+/**
+ * Escouade (#983) : un appel d'outil et son résultat, qui porte la forme d'un fichier de Composio sur
+ * son stockage, comme le navigateur renvoie la conversation.
+ */
+const RESULTAT_D_OUTIL_AVEC_IMAGE = [
+  {
+    id: "collegue-image",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: "appel_courriel",
+        type: "function",
+        function: { name: "lire_courriel", arguments: "{}" },
+      },
+    ],
+  },
+  {
+    id: "resultat-image",
+    role: "tool",
+    toolCallId: "appel_courriel",
+    content: JSON.stringify({
+      file: {
+        name: "facture.png",
+        mimetype: "image/png",
+        s3url:
+          "https://storage.composio.dev/projects/pr_test/requests/gmail/facture.png?X-Amz-Signature=s",
+      },
+    }),
+  },
+];
 
 /** Une connexion (`host`) ou un processus lancé (`command`). */
 type Entry = { api: string; host?: string; command?: string };
@@ -117,7 +153,7 @@ function warning(
 }
 
 describe("fonctions non retenues : le serveur complet, sans OPENBOT_UPSTREAM_FEATURES", () => {
-  test("il démarre, nomme chaque variable, ne construit aucun client, et rien ne sort de la boucle locale", async () => {
+  test("il démarre, nomme chaque variable, ne construit aucun client, et rien ne sort de la boucle locale, image rendue par un outil comprise", async () => {
     const nonRetenues = toutesLesVariablesNonRetenues();
     const log = join(RELEVE, `${randomUUID()}.jsonl`);
     const from = proxy.attempts.length;
@@ -153,6 +189,7 @@ describe("fonctions non retenues : le serveur complet, sans OPENBOT_UPSTREAM_FEA
     let routes: { chemin: string; statut: number }[] = [];
     let asked = { status: 0, body: "" };
     let read = { status: 0, body: "" };
+    let image = { status: 0, body: "" };
     let interrupted: string | null = null;
     try {
       // Les tâches lancées après le démarrage (vérifications, balayages) ont le temps de partir.
@@ -184,6 +221,12 @@ describe("fonctions non retenues : le serveur complet, sans OPENBOT_UPSTREAM_FEA
       const threadId = randomUUID();
       asked = await say(server.port, threadId, "Bonjour Escouade");
       read = await messages(server.port, threadId);
+      image = await say(
+        server.port,
+        randomUUID(),
+        "Que montre l'image ?",
+        RESULTAT_D_OUTIL_AVEC_IMAGE,
+      );
     } catch (error) {
       interrupted = `${error}\n--- sortie du serveur ---\n${server.output().slice(-3_000)}`;
     } finally {
@@ -218,6 +261,9 @@ describe("fonctions non retenues : le serveur complet, sans OPENBOT_UPSTREAM_FEA
     expect(asked.status).toBe(200);
     expect(asked.body).toContain("Reçu : Bonjour Escouade");
     expect(read.status).toBe(200);
+    // Le tour qui suit le résultat d'outil passe aussi, sans image téléchargée (#983).
+    expect(image.status).toBe(200);
+    expect(image.body).toContain("Reçu : Que montre l'image ?");
 
     // Chaque variable nommée au démarrage, en français, par son nom seul.
     const output = server.output();

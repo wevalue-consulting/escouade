@@ -377,6 +377,7 @@ import {
   loadTenantPackage,
   synchronizeTenantPackage,
 } from "./tenant-package";
+import { reglerLesImagesDOutils } from "./tool-images";
 import type { Inscription } from "./trace-obligatoire";
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
@@ -1151,6 +1152,11 @@ const providerWiring = selectProviderWiring(config, {
 });
 useComposioClient(providerWiring.install.composio);
 useArcadeClient(providerWiring.install.arcade);
+/*
+ * Escouade (#983) : une image rendue par un outil ne se télécharge du stockage de Composio que si un
+ * courtier Composio est construit. Sans lui, aucun résultat d'outil ne fait sortir de requête.
+ */
+reglerLesImagesDOutils(config);
 const wiredProvider = providerWiring.provider;
 const composio =
   wiredProvider && providerWiring.broker
