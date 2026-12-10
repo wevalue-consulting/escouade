@@ -10,8 +10,11 @@
  * SharePoint (le transport `microsoft-graph`).
  *
  * Restent le consentement et son retour, qui parlent au fournisseur sans passer par ces deux
- * chemins. Ils n'ont pas de porte `closedEntryRefusal` parce qu'aucune entrée que #34 ferme ne passe
- * par OAuth : le premier test le vérifie, et échouera le jour où ce ne sera plus vrai.
+ * chemins. Aucune entrée que #34 fermait ne passait par OAuth. Depuis #205, Google Drive et Notion,
+ * qui y passent, sont fermés tant que l'exploitant ne les nomme pas dans `OPENBOT_CATALOGUE_APPS` :
+ * le consentement et son retour ont alors leur propre porte (`catalogueAppRefusal`), tenue par
+ * `applications-ouvertes-par-l-exploitant.test.ts`. Le premier test vérifie qu'aucune autre entrée
+ * fermée ne passe par OAuth, et échouera le jour où ce ne sera plus vrai.
  *
  * Microsoft 365, lui, est fermé par l'annuaire : tant que l'exploitant n'en nomme aucun, aucune
  * adresse Entra n'existe, et se connecter est refusé avant tout appel.
@@ -23,6 +26,7 @@ import type { AppVariables } from "../src/auth/guards";
 import {
   CATALOGUE,
   type CatalogueEntry,
+  catalogueAppRefusal,
   catalogueEntry,
   catalogueOffered,
   closedEntryRefusal,
@@ -61,30 +65,39 @@ const microsoft365 = () => {
 };
 
 describe("Microsoft 365 et Notion, par les portes de #34", () => {
-  test("aucune entrée fermée par défaut ne passe par OAuth : le consentement et son retour n'ont rien à fermer", () => {
+  test("les seules entrées fermées par défaut qui passent par OAuth sont Google Drive et Notion, et leur consentement est fermé avec elles (#205)", () => {
     const environment = deployment();
     const closed = CATALOGUE.filter(
       (entry) => !catalogueOffered(entry, environment),
     );
     // Sans entrée fermée, ce test ne vérifierait rien.
     expect(closed.length).toBeGreaterThan(0);
-    expect(
-      closed
-        .filter((entry) => entry.auth.kind === "user-oauth")
-        .map((entry) => entry.key),
-    ).toEqual([]);
+    const closedOAuth = closed.filter(
+      (entry) => entry.auth.kind === "user-oauth",
+    );
+    expect(closedOAuth.map((entry) => entry.key).sort()).toEqual([
+      "google-drive",
+      "notion",
+    ]);
+    // La porte du consentement et de son retour : une phrase, donc un refus.
+    for (const entry of closedOAuth)
+      expect(catalogueAppRefusal(entry, environment)).toContain(
+        "OPENBOT_CATALOGUE_APPS",
+      );
   });
 
-  test("Microsoft 365 et Notion restent sur décision d'un administrateur : offerts, jamais refusés comme fermés", () => {
+  test("Microsoft 365 reste sur décision d'un administrateur : offert, jamais refusé comme fermé", () => {
     const environment = deployment();
-    for (const key of ["microsoft-365", "notion"]) {
-      const entry = entryOf(key);
-      expect({ key, offered: catalogueOffered(entry, environment) }).toEqual({
-        key,
-        offered: true,
-      });
-      expect(closedEntryRefusal(entry, environment)).toBeNull();
-    }
+    const entry = entryOf("microsoft-365");
+    expect(catalogueOffered(entry, environment)).toBe(true);
+    expect(closedEntryRefusal(entry, environment)).toBeNull();
+  });
+
+  test("Notion, nommé par l'exploitant, reste ensuite sur décision d'un administrateur (#205)", () => {
+    const environment = deployment({ OPENBOT_CATALOGUE_APPS: "notion" });
+    const entry = entryOf("notion");
+    expect(catalogueOffered(entry, environment)).toBe(true);
+    expect(closedEntryRefusal(entry, environment)).toBeNull();
   });
 
   test("les défauts souverains n'écrivent aucun annuaire Microsoft à la place de l'exploitant", () => {

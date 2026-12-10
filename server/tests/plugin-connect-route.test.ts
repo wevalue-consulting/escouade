@@ -7,6 +7,10 @@ import {
   CatalogueEntryUnknownError,
   type OAuthClient,
 } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * `POST /servers/:id/connect`, for a dynamically registered vendor.

@@ -16,6 +16,10 @@ import {
   reviewedRead,
   serverCredentialKind,
 } from "../src/plugins/catalogue";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /** Escouade : une configuration La Suite en https, pour juger l'entrée Docs comme les autres. */
 const LASUITE_HTTPS = {

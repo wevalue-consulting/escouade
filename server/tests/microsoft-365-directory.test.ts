@@ -12,6 +12,10 @@ import {
   resolveServerUrl,
 } from "../src/plugins/catalogue";
 import { effectiveUrl } from "../src/plugins/plugin-store/model";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * L'annuaire Entra du connecteur Microsoft 365, et le chemin d'accès des deux connecteurs
