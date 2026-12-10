@@ -7,8 +7,9 @@ Statut : **confirmée par Félix le 10 décembre 2026**. Écrite le 8 décembre 
 ([#764](https://github.com/wevalue-consulting/escouade/issues/764)). Proposée par Yacine,
 mainteneur, le même jour, après un relevé de ce qui distinguerait Escouade parmi les produits
 souverains : des collègues IA qui lisent le droit et les démarches à la source, et le citent de
-façon vérifiable. Félix a retenu ses propositions telles qu'écrites, le palier, l'étape et le
-lot ci-dessous compris. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`, et les numéros de ligne
+façon vérifiable. Félix a retenu ses propositions telles qu'écrites, le palier et l'étape
+ci-dessous compris (question 14) ; le lot reste une proposition. Les faits sur le code sont
+relevés sur `main` au commit `e82c4e0`, et les numéros de ligne
 renvoient à ce commit. Sur `main` au commit `925cd50`, seul `docs/guide/administrateurs.md` a bougé
 dans les passages cités : ses lignes 2994-3011, 3008-3010 et 3291-3303 y sont 3001-3018, 3015-3017
 et 3298-3310. Les faits sur les sources publiques ont été lus sur leurs pages publiques le
@@ -16,10 +17,11 @@ et 3298-3310. Les faits sur les sources publiques ont été lus sur leurs pages 
 pu l'être est marqué « non vérifié ». Trois revues d'agent « à corriger », puis une quatrième
 « OK » avec des corrections, toutes sur la PR 766, ont été prises en compte le même jour.
 
-Palier : C, ce que les agents voient chaque jour ou chaque semaine (proposé) ; B si le premier
+Palier : C, ce que les agents voient chaque jour ou chaque semaine (retenu) ; B si le premier
 client retient un cas d'usage qui cite des textes, comme le projet de délibération
 ([#577](https://github.com/wevalue-consulting/escouade/issues/577)). Étape : pilote
-administration (proposée). Lot : briques publiques (proposé).
+administration, plus tard pour les issues 4 et 5 (retenue, question 14). Lot : briques
+publiques (proposé).
 
 Mots de cette spec :
 
