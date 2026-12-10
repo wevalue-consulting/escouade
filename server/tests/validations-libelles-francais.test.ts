@@ -680,3 +680,112 @@ describe("les arguments d'un outil d'application, en français (#798)", () => {
     ).toBeUndefined();
   });
 });
+
+/**
+ * Escouade (#811, troisième revue de la PR 807) : « Commander » et « achat » reconnaissaient plus
+ * que leurs équivalents anglais. L'anglais s'aligne sur le français, dans le sens qui ne retire
+ * aucune carte : « Order » en verbe, en tête d'un bouton ou du nom d'un outil, comme « Commander » ;
+ * « purchasing » et « buyback » dans les mots de l'action, comme « achat » et « rachat ». Le nom
+ * « Order », que « Commande » dit en français, reste ordinaire dans les deux langues.
+ */
+describe("« Commander » et « Order », « achat » et « purchase » : la même portée (#811)", () => {
+  const COMMANDER: [string, string][] = [
+    ["Commander", "Order"],
+    ["Commander une copie", "Order a copy"],
+    ["Commander un acte de naissance", "Order a birth certificate"],
+    ["Commander à nouveau", "Order again"],
+    ["Commander des fleurs", "Order flowers"],
+    ["Commander 2 exemplaires", "Order 2 copies"],
+    ["Oui, commander", "Yes, order"],
+  ];
+
+  test.each(COMMANDER)(
+    "le bouton « %s » paie, comme « %s »",
+    (francais, anglais) => {
+      expect(categorie(clic(anglais))).toBe("payments");
+      expect(categorie(clic(francais))).toBe("payments");
+      expect(safetyRequirement(clic(francais))).toEqual(
+        safetyRequirement(clic(anglais)),
+      );
+    },
+  );
+
+  /** Le nom « Order », celui d'une commande déjà passée : « Commande » en français. */
+  const LA_COMMANDE: [string, string][] = [
+    ["Détails de la commande", "Order details"],
+    ["Historique des commandes", "Order history"],
+    ["Récapitulatif de la commande", "Order summary"],
+    ["Suivi de commande", "Order tracking"],
+    ["État de la commande", "Order status"],
+    ["Commande n° 1042", "Order #1042"],
+    ["Commande 1042", "Order 1042"],
+    ["Commande 112-3456789", "Order 112-3456789"],
+    ["Trier par date", "Order by date"],
+    ["Ordre du jour", "Order of business"],
+  ];
+
+  test.each(LA_COMMANDE)(
+    "« %s » reste un clic ordinaire, comme « %s »",
+    (francais, anglais) => {
+      expect(categorie(clic(anglais, "link"))).toBeUndefined();
+      expect(categorie(clic(francais, "link"))).toBeUndefined();
+    },
+  );
+
+  test("un outil qui commande paie dans les deux langues, et un outil qui lit une commande ne paie dans aucune", () => {
+    for (const [francais, anglais] of [
+      ["commander_produit", "order_product"],
+      ["commander", "order"],
+    ]) {
+      expect(categorie(outil(anglais, { id: "1" }))).toBe("payments");
+      expect(categorie(outil(francais, { id: "1" }))).toBe("payments");
+    }
+    for (const [francais, anglais] of [
+      ["lire_commande", "order_status"],
+      ["commande_lire", "order_get"],
+      ["commandes_lister", "order_list"],
+      ["annuler_commande", "order_cancel"],
+      ["lister_commandes", "orders_list"],
+    ]) {
+      expect(categorie(outil(anglais, { id: "1" }))).toBeUndefined();
+      expect(categorie(outil(francais, { id: "1" }))).toBeUndefined();
+    }
+  });
+
+  /**
+   * « Achat » se lit dans le mot, comme « purchase » : « rachat » comme « repurchase ». Et
+   * « purchasing » et « buyback », que le français dit par « achats » et « rachat ».
+   */
+  const ACHATS: [string, string][] = [
+    ["Rachat de parts", "Share buyback"],
+    ["Rachat d'actions", "Share repurchase"],
+    ["Programme de rachat d'appareils", "Device buyback program"],
+    ["Direction des achats", "Purchasing department"],
+    ["Responsable des achats", "Purchasing manager"],
+  ];
+
+  test.each(ACHATS)(
+    "une note qui dit « %s » paie, comme « %s »",
+    (francais, anglais) => {
+      expect(categorie(outil("enregistrer_note", { note: anglais }))).toBe(
+        "payments",
+      );
+      expect(categorie(outil("enregistrer_note", { note: francais }))).toBe(
+        "payments",
+      );
+    },
+  );
+
+  test("le pouvoir d'achat, et le verbe « racheter », ne paient dans aucune langue", () => {
+    for (const note of [
+      "Pouvoir d'achat",
+      "Le pouvoir d’achat des ménages",
+      "Purchasing power",
+      "household purchasing-power index",
+      // Le verbe non plus : « racheter » n'est pas lu, ni « buy back ».
+      "Nous rachèterons votre appareil",
+      "We will buy back your device",
+    ])
+      expect(categorie(outil("enregistrer_note", { note }))).toBeUndefined();
+  });
+});

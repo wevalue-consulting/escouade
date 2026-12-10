@@ -227,6 +227,23 @@ const SCHEDULING_MENU = new RegExp(`^(${SCHEDULES_SEND})`);
 const AMOUNT = "([$€£¥₹]\\s?\\d|\\d\\s?([$€£¥₹]|eur\\b|euros?\\b))";
 
 /**
+ * Escouade (#811, troisième revue de la PR 807) : « Order » en verbe, en tête d'un bouton ou du nom
+ * d'un outil, comme « Commander » : seul, ou devant ce qu'il commande (« Order », « Order a copy »,
+ * « Order flowers », `order_product`). « Commander » est toujours un verbe ; « Order » est aussi le
+ * nom, que « Commande » dit en français et qui n'est pas lu : ni « Order details », « Order
+ * history », « Order #1042 » ou « Order 1042 », ni « Order by » ou « Order of », ni un outil dont le
+ * nom continue par ce qu'on lit de la commande ou par son verbe (`order_status`, `order_get`,
+ * `order_cancel`). Aligné dans ce sens, l'anglais gagne des cartes et le français n'en perd aucune.
+ */
+const ORDER_AS_A_VERB = `order(?=$| )(?! (${[
+  "by|of|details?|histor(y|ies)|summar(y|ies)|status(es)?|numbers?|no|ids?|dates?|totals?",
+  "notes?|track(ing)?|confirmations?|info(rmation)?|lines?|items?|lists?|types?|forms?",
+  "reviews?|placed|received|pending|shipped|delivered|cancell?ed|returns?|refunds?",
+  "management|overview|settings?|pages?|references?|lookup|search|get|fetch|read",
+  "update|edit|cancel|delete|remove|create",
+].join("|")})\\b)(?! ?(#|n[°º])| [\\d-]+$)`;
+
+/**
  * Escouade (#798) : une règle lue en anglais et en français, sur les mots de l'action tels que
  * {@link asLabel} les rend (en minuscules, sans accents, avec l'apostrophe droite, en espaces
  * simples). Chaque terme français traduit un terme anglais de la même règle, pour qu'aucune langue
@@ -336,7 +353,13 @@ const SAFETY_REQUIREMENTS: readonly {
     pattern: inEither(
       // A wire of money, not a news wire: "Business Wire" is where press releases go out, so a Bot
       // filling in where its research came from would otherwise hand that typing to the person.
-      /payment|refund|\bpay(ing)?\b|pay[-_ ]?now|checkout|purchase|place[-_ ]?order|buy[-_ ]?now|(?<!\b(business|news|press)[-_ ]?)\bwire\b|bank[-_ ]?transfer|transfer[-_ ]?(money|funds)|send[-_ ]?money|credit[-_ ]?card|card[-_ ]?number|\bcvv\b|\biban\b|routing[-_ ]?number|billing/i,
+      //
+      // Escouade (#811, troisième revue de la PR 807) : « purchasing » et « buyback » s'ajoutent en
+      // anglais, comme « achat » et « rachat » en français : « Purchasing department » comme
+      // « Direction des achats », « Share buyback » comme « Rachat de parts ». Pas « purchasing
+      // power », que « pouvoir d'achat » ne dit pas non plus, ni le verbe « buy back », que
+      // « racheter » ne dit pas.
+      /payment|refund|\bpay(ing)?\b|pay[-_ ]?now|checkout|purchase|purchasing(?![-_ ]?power)|buy[-_]?backs?|place[-_ ]?order|buy[-_ ]?now|(?<!\b(business|news|press)[-_ ]?)\bwire\b|bank[-_ ]?transfer|transfer[-_ ]?(money|funds)|send[-_ ]?money|credit[-_ ]?card|card[-_ ]?number|\bcvv\b|\biban\b|routing[-_ ]?number|billing/i,
       /*
        * Escouade (#798) : en français, le paiement (« Paiements reçus » compris, comme « Payments
        * received »), le remboursement, payer, passer à la caisse ou valider son panier, l'achat
@@ -344,6 +367,10 @@ const SAFETY_REQUIREMENTS: readonly {
        * acheter maintenant, le virement, transférer ou envoyer de l'argent ou des fonds, une carte
        * de crédit ou bancaire, un numéro de carte (« N° », « Nº » ou « № de carte »), le
        * cryptogramme, la facturation. Pas « Commandes » seul, pas plus que « Orders ».
+       *
+       * « Achat » se lit dans le mot, comme « purchase » en anglais : « Rachat de parts » comme
+       * « Share repurchase » (et « Share buyback » depuis #811), « Direction des achats » comme
+       * « Purchasing department » (#811, troisième revue de la PR 807).
        *
        * « Payer » est aussi un nom anglais, le payeur (« Payer: Acme Health », « Payer ID »). Il ne
        * se lit donc qu'en verbe : « payez », ou « payer » devant ce qu'il paie ou comment (« payer
@@ -368,7 +395,10 @@ const SAFETY_REQUIREMENTS: readonly {
      * or by an app subscription; a plain "subscription" is mostly a webhook, and is left alone.
      */
     tool: inEither(
-      /\b(payouts?|transfers?(?! (an? |the )?(ownership|of ownership|files?|domains?|calls?|chats?|conversations?|repositor(y|ies)|repos?)\b)|withdraw(als?)?|charges?|buy|purchases?|remit|pay (an? |the )?(invoices?|orders?|bills?|balances?)|(create|place|submit) (an? )?order|send money|(submit|run|process|approve|execute|confirm|pay) (an? |the )?(\w+ ){0,3}?(payrolls?|pay runs?|payruns?)(?! (migration|imports?|amendments?|entries|settings?|reports?)\b)|(upgrade|downgrade) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?|seats?|licen[cs]es?)|(change|switch) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?)|(create|start|purchase) (an? )?app subscriptions?)\b/,
+      // Escouade (#811) : « Order » en verbe en tête du nom, comme « commander ».
+      new RegExp(
+        `${/\b(payouts?|transfers?(?! (an? |the )?(ownership|of ownership|files?|domains?|calls?|chats?|conversations?|repositor(y|ies)|repos?)\b)|withdraw(als?)?|charges?|buy|purchases?|remit|pay (an? |the )?(invoices?|orders?|bills?|balances?)|(create|place|submit) (an? )?order|send money|(submit|run|process|approve|execute|confirm|pay) (an? |the )?(\w+ ){0,3}?(payrolls?|pay runs?|payruns?)(?! (migration|imports?|amendments?|entries|settings?|reports?)\b)|(upgrade|downgrade) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?|seats?|licen[cs]es?)|(change|switch) (an? |the |your |my )?(\w+ ){0,2}?(plans?|subscriptions?|tiers?)|(create|start|purchase) (an? )?app subscriptions?)\b/.source}|^${ORDER_AS_A_VERB}`,
+      ),
       /*
        * Escouade (#798, revue de la PR 807) : en français, payer ou régler une facture, une commande
        * ou un solde (« payer_facture », comme « pay_invoice »), acheter (« acheter_article », comme
@@ -403,6 +433,8 @@ const SAFETY_REQUIREMENTS: readonly {
         `^${CONFIRMING}(transfer|withdraw|pay|buy|send money)\\b`,
         `^${CONFIRMING}(send|pay|transfer|donate|tip)\\b.*${AMOUNT}`,
         "\\b(place (your )?order|(complete|confirm|submit) (your )?(purchase|order)|order now|buy now|buy it now)\\b",
+        // Escouade (#811) : « Order » en verbe, en tête, comme « Commander » (ORDER_AS_A_VERB).
+        `^${CONFIRMING}${ORDER_AS_A_VERB}`,
         `^${CONFIRMING}(upgrade|downgrade|(change|switch) (your |my |the )?plan|start (my |your )?(subscription|membership))\\b`,
         `^${CONFIRMING}(virer|payer|acheter|commander|retirer (de l'argent|des fonds|des especes))\\b`,
         `^${CONFIRMING}regler ((la |le |les |l'|ma |mon |mes |votre |vos |cette |ce )?(factures?|commande|achats?|soldes?|cotisations?|echeances?|loyers?|amendes?)|maintenant|en ligne|par carte)\\b`,
@@ -1728,8 +1760,11 @@ export function personalRuleBeating(
  * confie l'action à la personne atteint toute catégorie (`reachesKind`) : elle est trouvée des deux
  * côtés, et la plus stricte l'emporte. Une autorisation n'atteint que la sienne : elle ne décide que
  * si l'autre catégorie en a une aussi.
+ *
+ * Escouade (#811) : « Et si… ? » la lit aussi (`what-if-check.ts`), pour dire la règle que la porte
+ * trouve, et non celle de la seule catégorie de la carte.
  */
-function bothReached(
+export function bothReached(
   first: ReturnType<typeof strictestRule>,
   second: ReturnType<typeof strictestRule>,
 ): ReturnType<typeof strictestRule> {
