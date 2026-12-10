@@ -5,7 +5,8 @@
  * instance à services, la compétence qu'une personne a écrite n'est donnée qu'aux tours de chacun de
  * ses services, relus à chaque appel (ceux du groupe dans un groupe) ; l'autrice reçoit toujours la
  * sienne, une compétence de l'instance va à tous ; une lecture qui casse retient la compétence. Le
- * menu `/` (`GET /api/plugins/for/:agentId`) lit le même tri. Sans services, rien ne change.
+ * menu `/` (`GET /api/plugins/for/:agentId`) lit le même tri, et le routage de l'accueil
+ * (`POST /api/route`) aussi (#922). Sans services, rien ne change.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-competence-service.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-competence-service.ts 1 3   # seulement ces numéros
@@ -34,6 +35,8 @@ const NEEDS_DATABASE = new Set([ESSAI]);
 const MAGASIN = "server/src/plugins/plugin-store/grants.ts";
 const REGLE = "server/src/plugins/competence-service.ts";
 const OUTILS = "server/src/plugins/tools.ts";
+const APP = "server/src/app.ts";
+const ROUTAGE = "server/src/apprentissage/livraison.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -137,6 +140,35 @@ const MUTANTS: Mutant[] = [
     from: "      ).catch(() => []);\n      parAutrice.set(autrice, services);\n",
     to: "      ).catch(() => duTour ?? []);\n      parAutrice.set(autrice, services);\n",
     suites: [REGLE_TESTS],
+  },
+  /*
+   * #922 : le fil de groupe, dans le magasin lui-même. `sourceThreadId` est lu par un import
+   * dynamique, que le mutant porte : un seul texte change, et le module se charge.
+   */
+  {
+    name: "dans un fil de groupe, le magasin saute le filtre : le tour de groupe reçoit la compétence de B",
+    group: "tour",
+    file: MAGASIN,
+    from: '        typeof reader === "string"\n          ? await competencesRetenuesAuTour(',
+    to: '        typeof reader === "string" &&\n        !(await import("../group-source")).sourceThreadId()\n          ? await competencesRetenuesAuTour(',
+    suites: [ESSAI],
+  },
+  // #922 : le routage de l'accueil lit les commandes pour la personne qui écrit.
+  {
+    name: "le routage de l'accueil lit les compétences du collègue IA sans dire pour qui",
+    group: "branchement",
+    file: APP,
+    from: "                    (await pluginStore.listForAgent(agentId, qui)).skills.map(\n",
+    to: "                    (await pluginStore.listForAgent(agentId)).skills.map(\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "le routage de l'accueil ne passe pas la personne à la lecture des commandes tenues",
+    group: "branchement",
+    file: ROUTAGE,
+    from: "    ...(await tenues(agentId, personneId)),\n",
+    to: "    ...(await tenues(agentId)),\n",
+    suites: [ESSAI],
   },
 ];
 
