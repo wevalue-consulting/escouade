@@ -72,6 +72,12 @@ Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` d�
 qui la crée : ne pas l'activer à l'avance en administrateur, sinon les migrations échouent (`must be
 owner of extension vector`, quand `0010` la retire).
 
+**Le registre d'audit, protégé après la première migration** (#549). Une fois la base migrée, le
+registre se protège contre le compte de `DATABASE_URL` par les scripts de `server/sql/registre/`,
+avec la même marche pour une base gérée, la composition et `EMBEDDED_POSTGRES=on` : voir
+[Protéger le registre](guide/rssi.md#protéger-le-registre). Tant que ce n'est pas fait, le serveur
+l'écrit au démarrage (`registre-non-protege`).
+
 **pgvector 0.8 ou plus est requis** (#8). La migration `0105_rappel_par_sens` recrée l'extension
 `vector`, retirée par `0010`, pour le rappel par sens des mémoires : une colonne de vecteurs sur
 `personal_memories` et un index HNSW, dont la recherche filtrée par personne

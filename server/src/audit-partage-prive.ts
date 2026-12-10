@@ -14,7 +14,7 @@
  *
  * Le texte est donc retiré à la lecture, par le lecteur du registre (`createAuditReader` dans
  * ./audit.ts), qui sert la liste de l'API (`GET /api/admin/audit-events`), son export CSV
- * (`readAuditExportRows`) et l'écran, qui la lit. La règle, ligne par ligne :
+ * (`auditExportStream`) et l'écran, qui la lit. La règle, ligne par ligne :
  *
  * - **un relais par le bureau** (`agent.handoff_offered` sans `group`) : la tâche reste quand le
  *   collègue IA qui l'a reçue (`to`) est, aujourd'hui, privé et à la personne de la ligne

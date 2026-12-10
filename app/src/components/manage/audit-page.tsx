@@ -25,7 +25,7 @@ import {
 } from "@/components/audit/audit-filters";
 import { AuditTable } from "@/components/audit/audit-table";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { explainable, WhyButton } from "@/components/what-if/why-button";
 import { useBotNames } from "@/lib/agents/bot-names";
@@ -43,9 +43,8 @@ import {
   auditExportUrl,
   auditVocabularyQueryOptions,
 } from "@/lib/audit/queries";
-import { client } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { intlLocale, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
@@ -274,53 +273,6 @@ export function AuditPage({
     skills,
   );
   const nameFor = useBotNames();
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
-  const [exportCapped, setExportCapped] = useState<number | null>(null);
-
-  /*
-   * The same filtered query as the table, downloaded as a file. The server walks every
-   * matching page up to its cap, so this stays a single request no matter how many pages
-   * the filter matches; the filename carries the day it was pulled.
-   */
-  async function exportCsv() {
-    if (exporting) return;
-    setExporting(true);
-    setExportError(null);
-    setExportCapped(null);
-    try {
-      const response = await client(auditExportUrl(search), {
-        fallback: t(
-          "Impossible d'exporter ces événements. Réessayez.",
-          "Couldn't export these events. Try again.",
-        ),
-      });
-      // A file that stopped early must say so, or it reads as the whole trail.
-      const capped = Number(response.headers.get("x-audit-export-truncated"));
-      if (Number.isInteger(capped) && capped > 0) setExportCapped(capped);
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `audit-events-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      setExportError(
-        error instanceof Error
-          ? error.message
-          : t(
-              "Impossible d'exporter ces événements. Réessayez.",
-              "Couldn't export these events. Try again.",
-            ),
-      );
-    } finally {
-      setExporting(false);
-    }
-  }
-
   return (
     /*
      * THE ONE FULL-WIDTH PAGE IN ADMIN, and the one that keeps a table. The page is the window's
@@ -506,32 +458,25 @@ export function AuditPage({
                         <IconRefresh />
                         {t("Actualiser", "Refresh")}
                       </Button>
-                      <Button
-                        disabled={exporting}
-                        onClick={exportCsv}
-                        size="sm"
-                        variant="outline"
+                      {/*
+                       * Escouade (#549) : un lien de téléchargement, plus un appel qui gardait le
+                       * fichier entier en mémoire avant de le donner. Le navigateur écrit le flux
+                       * sur le disque au fil de l'eau, quelle que soit la période : l'export n'a
+                       * plus de plafond. Même origine, donc la session part avec la requête.
+                       */}
+                      <a
+                        className={buttonVariants({
+                          size: "sm",
+                          variant: "outline",
+                        })}
+                        download
+                        href={auditExportUrl(search)}
                       >
                         <IconDownload />
-                        {exporting
-                          ? t("Export…", "Exporting…")
-                          : t("Exporter en CSV", "Export CSV")}
-                      </Button>
+                        {t("Exporter en CSV", "Export CSV")}
+                      </a>
                     </div>
                   </div>
-                  {exportError ? (
-                    <p className="text-destructive text-sm" role="alert">
-                      {exportError}
-                    </p>
-                  ) : null}
-                  {exportCapped ? (
-                    <p className="text-muted-foreground text-sm" role="status">
-                      {t(
-                        `Le fichier contient les ${exportCapped.toLocaleString(intlLocale())} événements les plus récents, pas tous. Resserrez le filtre ou les dates pour exporter le reste.`,
-                        `The file has the newest ${exportCapped.toLocaleString(intlLocale())} events, not all of them. Narrow the filter or dates to export the rest.`,
-                      )}
-                    </p>
-                  ) : null}
                   {rows.length === 0 ? (
                     <PageEmpty
                       icon={IconSearch}

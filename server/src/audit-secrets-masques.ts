@@ -12,7 +12,7 @@
  * ajout seul : rien n'est réécrit ni effacé, comme pour les partages privés de #587
  * (`audit-partage-prive.ts`). Elles sont donc masquées à la lecture, par le lecteur du registre
  * (`createAuditReader` dans ./audit.ts), qui sert l'écran, l'API (`GET /api/admin/audit-events`),
- * son export CSV (`readAuditExportRows`) et les rejeux qui le lisent (l'essai d'une règle d'équipe,
+ * son export CSV (`auditExportStream`) et les rejeux qui le lisent (l'essai d'une règle d'équipe,
  * « Ce qui se passerait » sur l'historique), et par la lecture d'une seule ligne que fait « Ce qui se
  * passerait » (`readAuditEvent`, what-if.ts).
  *

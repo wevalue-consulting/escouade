@@ -15,10 +15,8 @@ import {
 } from "../src/approvals/types";
 import {
   type AuditEventInput,
-  auditEventsToCsv,
   createAuditReader,
   createAuditStore,
-  readAuditExportRows,
 } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { dataFunction } from "../src/components/functions";
@@ -34,6 +32,7 @@ import { auditEvents, users } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
 import { readAuditEvent } from "../src/what-if";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { exporterLeRegistre } from "./support/export-du-registre";
 
 /**
  * Escouade (#818, suite de #803) : sur la vraie base, aucune ligne du registre, ancienne ou nouvelle,
@@ -335,12 +334,12 @@ describe("les lignes écrites avant, lues par le registre (#818)", () => {
   });
 
   test("l'export CSV aussi", async () => {
-    const { events } = await readAuditExportRows(reader, {
+    const { csv, rows } = await exporterLeRegistre(reader, {
       actorUserId: owner,
       limit: 50,
     });
-    expect(events.length).toBeGreaterThanOrEqual(4);
-    expect(auditEventsToCsv(events)).not.toContain("zz818");
+    expect(rows).toBeGreaterThanOrEqual(4);
+    expect(csv).not.toContain("zz818");
   });
 
   test("« Ce qui se passerait » sur une ligne d'avant la lit masquée", async () => {

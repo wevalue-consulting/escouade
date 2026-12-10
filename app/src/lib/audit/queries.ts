@@ -82,7 +82,8 @@ export function auditEventsQueryOptions(search = "") {
  * Carries the page's current filter (`search`, e.g. `?eventType=...`) into
  * `GET /api/admin/audit-events?format=csv`, so the file and the table agree. A `format`
  * already on the search is replaced rather than doubled, and paging params are dropped:
- * the export walks every matching page server-side up to its cap.
+ * the export walks every matching page server-side. Escouade (#549) : sans plafond, en flux, et
+ * le lien est suivi par le navigateur lui-même, qui écrit le fichier sur le disque au fil de l'eau.
  */
 export function auditExportUrl(search = ""): string {
   const params = new URLSearchParams(
@@ -93,4 +94,33 @@ export function auditExportUrl(search = ""): string {
   params.set("format", "csv");
   const query = params.toString();
   return `/api/admin/audit-events${query ? `?${query}` : "?format=csv"}`;
+}
+
+/**
+ * Escouade (#549) : le registre tient-il contre le compte de base de données de l'application ?
+ * Ce que lit `server/src/registre-protection.ts`, sous ce compte.
+ */
+export type RegistreProtection = {
+  protege: boolean;
+  compte: string;
+  proprietaire: string | null;
+  failles: string[];
+  purgeParLeProprietaire: boolean;
+  /** La durée écrite par le rôle propriétaire ; absente sur un registre jamais protégé. */
+  conservation?: { jours: number | null };
+};
+
+export function registreProtectionQueryOptions() {
+  return queryOptions({
+    queryKey: [...auditKeys.all, "protection"] as const,
+    queryFn: async (): Promise<RegistreProtection> =>
+      (
+        await client("/api/admin/registre/protection", {
+          fallback: t(
+            "La protection du registre n'a pas pu être lue. Rechargez la page.",
+            "Couldn't read whether the audit trail is protected. Reload the page.",
+          ),
+        })
+      ).json(),
+  });
 }

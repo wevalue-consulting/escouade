@@ -67,7 +67,16 @@ fi
 # environment is fresh each boot, so this has to run outside the first-init guard above. The file is
 # root-written here into s6's own environment directory, which pwuser cannot write and the Bot's shell
 # does not read.
-if [ -s "$PW_FILE" ]; then
+#
+# Escouade (#549) : une fois le registre protégé (registre-proteger.sh), l'application se connecte
+# sous `escouade_app`, un compte ordinaire, et plus sous le superutilisateur, contre lequel aucune
+# protection ne tient. Le mot de passe de ce compte n'existe qu'après une protection réussie.
+APP_PW_FILE=/var/lib/postgresql/pgpassword-application
+if [ -s "$APP_PW_FILE" ]; then
+  APW="$(cat "$APP_PW_FILE")"
+  printf 'postgres://escouade_app:%s@127.0.0.1:5432/openbot' "$APW" \
+    > /run/s6/container_environment/DATABASE_URL
+elif [ -s "$PW_FILE" ]; then
   PW="$(cat "$PW_FILE")"
   printf 'postgres://openbot:%s@127.0.0.1:5432/openbot' "$PW" \
     > /run/s6/container_environment/DATABASE_URL

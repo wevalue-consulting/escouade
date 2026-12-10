@@ -72,7 +72,10 @@ services:
     # therefore one of the places that happens.
     command: ["bun", "scripts/migrate.ts"]
     environment:
-      DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      # Escouade (#549) : `DATABASE_CONTAINER_URL`, la même adresse pour `migrate`, `server` et
+      # `worker`, une fois le registre protégé : un compte ordinaire à la place du superutilisateur
+      # `openbot` (docs/guide/rssi.md, « Protéger le registre »).
+      DATABASE_URL: ${DATABASE_CONTAINER_URL:-postgres://openbot:openbot@postgres:5432/openbot}
     depends_on:
       postgres:
         condition: service_healthy
@@ -122,7 +125,7 @@ services:
       NODE_ENV: ""
       # Every address below names a service on this network rather than the loopback port the host
       # server reaches it on.
-      DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      DATABASE_URL: ${DATABASE_CONTAINER_URL:-postgres://openbot:openbot@postgres:5432/openbot}
       AGENT_COMPUTER_URL: http://agent-computer:4100
       # Per-Bot computers too: the supervisor puts each on `COMPUTER_NETWORK`, which is the computers'
       # network below unless the deployment says otherwise (Escouade, #550), and this container joins
@@ -233,7 +236,7 @@ services:
     # Its three settings and nothing else. It is handed no `.env`: it does not read the deployment's
     # configuration, and the less this process holds, the less a mistake in it can spend.
     environment:
-      DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      DATABASE_URL: ${DATABASE_CONTAINER_URL:-postgres://openbot:openbot@postgres:5432/openbot}
       SERVER_INTERNAL_URL: http://server:3001
       WORKER_SHARED_SECRET: ${WORKER_SHARED_SECRET:-openbot-dev-worker-secret}
     depends_on:

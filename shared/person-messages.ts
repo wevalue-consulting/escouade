@@ -1069,6 +1069,15 @@ const CATALOGUE = {
         ? `This deployment only admits models served in the European Union. ${models} isn't served there, or where it's served isn't known: remove it from the list, then save.`
         : `This deployment only admits models served in the European Union. ${models} aren't served there, or where they're served isn't known: remove them from the list, then save.`,
   } satisfies Entry<{ models: string; count: number }>,
+
+  // Escouade (#549) : la protection du registre d'audit, lue dans la base (`server/src/app.ts`).
+  "audit.protection_unreadable": {
+    params: {},
+    fr: () =>
+      "La protection du registre n'a pas pu être lue. Rechargez la page, ou consultez le journal du serveur.",
+    en: () =>
+      "Couldn't read whether the audit trail is protected. Reload the page, or check the server log.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

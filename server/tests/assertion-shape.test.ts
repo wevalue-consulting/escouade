@@ -815,16 +815,6 @@ const ALLOW: Allowed[] = [
     finding: "NEW (round 2 did not find this)",
   },
   {
-    file: "server/tests/audit-export.test.ts",
-    shape: "b",
-    context: [
-      '"readAuditExportRows"',
-      '"walks every matching page and drops the list\'s own paging"',
-    ],
-    expression: "expect(seen[0]?.cursor).toBeUndefined()",
-    finding: "NEW (round 2 did not find this)",
-  },
-  {
     file: "server/tests/computer-gateway.test.ts",
     shape: "b",
     context: [

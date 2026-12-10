@@ -2200,11 +2200,24 @@ Les pages d'apprentissage ne sont pas concernées.
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
 
+**Disponible.** **Exporter en CSV** prend toute la période du filtre, sans plafond (#549) : le
+navigateur télécharge le fichier au fil de l'eau, quelle que soit sa taille. Le registre inscrit
+qui a lancé l'export et avec quels filtres (`audit.export_started`), puis, à la fin, le nombre de
+lignes et l'empreinte SHA-256 du fichier (`audit.exported`). Pour vérifier un fichier reçu, comparer
+`sha256sum <fichier>` à cette empreinte (voir le [guide du RSSI](rssi.md#le-registre-daudit)). Un
+export interrompu s'inscrit `complete: false`, sans empreinte.
+
 **Conservation.** `AUDIT_RETENTION_DAYS` fixe la durée de conservation du registre, en jours (au
 moins `1`) ; la purge supprime les lignes plus anciennes. Non posée, le registre est conservé sans
-limite. La base refuse toute autre modification ou suppression d'une ligne, sauf de la part du compte
-de base de données de l'application, qui possède la table (voir le
-[guide du RSSI](rssi.md#le-registre-daudit)).
+limite. La base refuse toute autre modification ou suppression d'une ligne.
+
+**Disponible.** **Protection du registre** (#549). Tant que le registre n'est pas protégé, le compte
+de base de données de l'application, qui possède la table, peut passer outre. La section
+« Intégrité du registre », en bas de **Administration → Registre**, dit s'il l'est, et sinon pourquoi.
+Le serveur l'écrit aussi au démarrage (`registre-non-protege`). La protection se pose hors de
+l'application, par les scripts de `server/sql/registre/` : voir
+[Protéger le registre](rssi.md#protéger-le-registre). Protégé, le registre garde au moins la durée
+écrite à la protection, quelle que soit `AUDIT_RETENTION_DAYS`.
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. D'une

@@ -16,12 +16,7 @@ import {
   type ApprovalContinuation,
   parseApprovalContinuation,
 } from "../src/approvals/types";
-import {
-  auditEventsToCsv,
-  createAuditReader,
-  createAuditStore,
-  readAuditExportRows,
-} from "../src/audit";
+import { createAuditReader, createAuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { botSeat } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
@@ -31,6 +26,7 @@ import { createDatabase } from "../src/db/client";
 import { auditEvents, users } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { exporterLeRegistre } from "./support/export-du-registre";
 
 /**
  * Escouade (#803, suite de #794) : un clic sur une page dont l'adresse porte un jeton, devant la
@@ -229,10 +225,12 @@ describe("un clic sur une page dont l'adresse porte un jeton, devant la vraie po
     expect(JSON.stringify(rows)).not.toContain("zz803");
 
     // L'export du registre, par le lecteur que lit la route, avec le filtre du collègue IA.
-    const { events } = await readAuditExportRows(reader, { bot, limit: 50 });
-    expect(events).toHaveLength(3);
-    expect(auditEventsToCsv(events)).not.toContain("zz803");
-    expect(JSON.stringify(events)).not.toContain("zz803");
+    const { csv, rows: exportees } = await exporterLeRegistre(reader, {
+      bot,
+      limit: 50,
+    });
+    expect(exportees).toBe(3);
+    expect(csv).not.toContain("zz803");
   });
 
   test("refusé : la décision et le refus ne gardent pas le jeton non plus", async () => {
