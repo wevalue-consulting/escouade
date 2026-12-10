@@ -145,8 +145,13 @@ const PORT_A_DEUX_CHIFFRES = String.raw`:\d{2,5}`;
 /**
  * Un compte ou une fraction après la barre (`retry:10/20`) : rien que des chiffres jusqu'à la fin du
  * mot, au plus suivis d'une ponctuation de fin. Ce n'est pas un chemin.
+ *
+ * De même pour une colonne (#558) : `col:` ou `column:`, puis ces mêmes chiffres (`line:12/col:5`,
+ * la position d'une erreur d'analyse). Rien de plus ne sort : le mot est fixé, et un chemin fait de
+ * chiffres seuls passait déjà. `minio:9000/col:5/x`, `minio:9000/col:5?sig=…` et
+ * `minio:9000/jeton:5` restent des adresses.
  */
-const FRACTION = String.raw`\d+[.,;:!?)\]}'"]*(?:\s|$)`;
+const FRACTION = String.raw`(?:col(?:umn)?:)?\d+[.,;:!?)\]}'"]*(?:\s|$)`;
 
 /**
  * Une clé suivie de `=` après un `?` ou un `#` : la requête ou l'ancre qui porte une valeur (#514).
@@ -155,6 +160,16 @@ const FRACTION = String.raw`\d+[.,;:!?)\]}'"]*(?:\s|$)`;
  * (`(?<=a)`) n'en sont pas. Aucune clé de requête réelle n'a ces caractères.
  */
 const CLE_ET_VALEUR = String.raw`[?#][^\s=<>!]{1,64}=(?!=)`;
+
+/**
+ * Le paramètre d'une requête SQL (#558) : un `?` seul, suivi d'un blanc ou de la fin du texte. Sans
+ * hôte, une clé dont la valeur n'est que ce `?` ne montre rien de plus que la clé seule
+ * (`/x?cle`), que la requête seule (#514, point 4) ne reconnaît pas : la valeur ne porte rien.
+ * `UPDATE t SET a=?,b=? WHERE id=?` est donc recopié. Un `?` suivi d'autre chose qu'un blanc n'est
+ * pas un paramètre : `?,code=?,jeton` porte `jeton` dans la valeur de `,code`, et `SET a=?,b=?,c=?`
+ * reste tu. Après un hôte, rien ne change : `hote.fr?,b=?` reste une adresse ({@link OUVERTURE}).
+ */
+const PARAMETRE_SQL = String.raw`\?(?:\s|$)`;
 
 /**
  * Un `?` ou un `#` qui ouvre une requête ou une ancre.
@@ -208,8 +223,15 @@ const IPV6 = String.raw`\[(?=[0-9a-f.]{0,45}:[0-9a-f.]{0,45}:)[0-9a-f:.]{2,45}(?
  * Le début d'un mot : le début du texte, un blanc, ou un guillemet, une parenthèse, un crochet ou
  * une accolade ouvrants, une virgule, un point-virgule, `=`. Une forme qui n'a ni schéma ni hôte
  * pour la marquer ne se lit qu'à partir de là : chaque caractère n'ouvre pas une lecture.
+ *
+ * Et U+FFFD (#558) : `cleanText` y change chaque caractère de contrôle qui n'est ni une tabulation
+ * ni une fin de ligne (VT, FF, NUL, les autres contrôles C0 et C1, DEL), comme une demi-paire
+ * isolée. Une fin de ligne (LF, CR, CRLF, NEL, LS, PS) devient une espace (`surUneLigne`) ; un VT
+ * ou un FF, qu'un terminal lit aussi comme un saut, laissait passer la requête d'un hôte qu'il
+ * séparait de son port ou de son chemin (`minio`, VT, `:9000/x?sig=…`). Il compte désormais comme
+ * elle.
  */
-const DEBUT_DE_MOT = String.raw`(?<![^\s"'(<\[{,;=])`;
+const DEBUT_DE_MOT = String.raw`(?<![^\s"'(<\[{,;=\uFFFD])`;
 
 /**
  * Un compte et son secret devant un hôte (#514, point 3) : `nom:secret@`. Le nom n'a pas de
@@ -264,7 +286,8 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   et un mot ({@link DEBUT_D_HOTE}) ; un chemin fait de chiffres seuls n'en est pas un
  *   ({@link FRACTION}). Restent recopiés : le nom seul avec son port (`connect ECONNREFUSED
  *   minio:9000`), une heure (`10:30:00`), `retry:1/3`, `retry:10/20`, un `chemin:ligne:colonne` de
- *   pile d'appels (`at foo (/app/src/x.ts:12:5)`, `node:internal/process/task_queues:95:5`) ;
+ *   pile d'appels (`at foo (/app/src/x.ts:12:5)`, `node:internal/process/task_queues:95:5`), et
+ *   depuis #558 une position `line:12/col:5` ;
  * - une adresse IPv6 entre crochets, suivie d'un chemin, d'une requête ou d'une ancre, avec ou sans
  *   port (#514, point 2) : `[fd00::1]:8443/chemin`, `[fe80::1%eth0]/x` ({@link IPV6}). L'adresse
  *   seule ou avec son port reste recopiée (`connect ECONNREFUSED [fd00::1]:8443`), comme un indice
@@ -285,7 +308,13 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   port ou juste après (revue de la PR 525). Le `?` ou le `#` est lu d'abord, puis ce qui le
  *   précède jusqu'au début du mot, 2 048 caractères au plus : chaque `?` ne relit que son propre
  *   chemin. Un nombre au début d'un mot, suivi d'une requête, se lit donc comme un port
- *   (`2026/12/x?ref=main`, `n=1?k=2`) : le message est tu à tort.
+ *   (`2026/12/x?ref=main`, `n=1?k=2`, `page 2?x=1`, `retry 10/20?x=1`, `Error 42?code=1`) : le
+ *   message est tu à tort (#558). Rien ne le distingue de la seconde ligne de `hote:`, une fin de
+ *   ligne, `42?code=…`, et le registre lit chaque morceau seul ({@link messageDuReseau}) : il ne
+ *   peut pas demander au mot d'avant de finir par un deux-points. Un caractère de contrôle (VT, FF,
+ *   NUL…) compte comme une fin de ligne : la requête qui le suit est reconnue (#558,
+ *   {@link DEBUT_DE_MOT}). Une clé dont la valeur n'est qu'un paramètre de SQL n'en est pas une
+ *   ({@link PARAMETRE_SQL}).
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -296,7 +325,9 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  * compte, d'un secret, d'un hôte et d'un port un mot suivi de deux-points, d'un courriel et d'un
  * nombre (`ERROR:chef@ministere.test:25`) ; ni d'une requête qui suit son chemin la requête qu'un
  * message cite (`GET /v1.0/me/messages?$top=10 failed`, `invalid option ?limit=10`,
- * `Error #42=fatal`). La cause qui précède reste au registre.
+ * `Error #42=fatal`). Depuis #558, de même : un nombre au début d'un mot suivi d'une requête (voir
+ * plus haut), et une requête SQL qui met à jour trois colonnes ou plus sans blanc
+ * (`SET a=?,b=?,c=?`), où la valeur de `,b` est `?,c=?`. La cause qui précède reste au registre.
  *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
@@ -336,7 +367,7 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     `${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
     String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,
     String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):\d{1,5}(?!\w)`,
-    String.raw`(?=${CLE_ET_VALEUR})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
+    String.raw`(?=${CLE_ET_VALEUR}(?!${PARAMETRE_SQL}))(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
   ].join("|"),
   "i",
 );
