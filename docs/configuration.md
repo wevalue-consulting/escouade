@@ -76,6 +76,7 @@ et poser un budget ».
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. L'interface prend son nom du paquet donné à la construction de l'image (`docker build --build-arg TENANT_PACKAGE_DIR=...`, même défaut) ; celui monté au démarrage ne change que ce que dit le serveur. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
+| `OPENBOT_CATALOGUE_APPS` | non défini (fermé) | Applications du catalogue que l'exploitant ouvre, par leur clé : `notion`, `google-drive`, séparées par des virgules. Non défini : aucune. Fermées, elles ne sont ni proposées dans Administration → Applications, ni ajoutables ; une ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont refusés avant tout envoi. Ouvertes, c'est encore un administrateur qui les ajoute. Voir [Notion](#notion) et [Google Drive](#google-drive). |
 | `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot ; le filtre de son poste refuse aussi ces noms et l'adresse de SearXNG, sur tout port, quel que soit le nom qui s'y résout (#112) : donnez à SearXNG un nom, une adresse et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
 | `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
@@ -401,7 +402,15 @@ confirmation lui dit de retirer son consentement dans « Mes applications » de 
 
 ### Notion
 
-Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
+Fermé par défaut (#205) : l'exploitant pose `OPENBOT_CATALOGUE_APPS=notion` dans `.env` (avec
+`google-drive` s'il ouvre aussi Google Drive, séparés par une virgule), puis un administrateur
+l'ajoute dans **Administration → Applications**. Sans la variable, Notion n'y est pas proposé ; une
+ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un
+compte sont refusés avant tout appel à `mcp.notion.com`. Seule la révocation du jeton d'une personne
+(déconnexion, retrait) y part encore. Une instance qui se sert de Notion pose la variable avant la
+version qui le ferme.
+
+Rien d'autre à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
 (`mcp.notion.com`) et s'y enregistre lui-même (enregistrement dynamique du client, PKCE), avec la même
 URI de redirection. Chaque personne connecte son propre espace et choisit, sur l'écran de Notion, les
 pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
@@ -435,8 +444,9 @@ l'autre, 10 secondes au plus chacune.
 
 Le collègue IA cherche et lit les fichiers du Drive de la personne qui demande, avec son compte
 Google, par l'API REST de Drive (`server/src/plugins/google-drive-rest.ts`), en lecture seule
-(`drive.readonly`). L'administrateur pose le client OAuth dans **Administration → Applications → Google
-Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
+(`drive.readonly`). Fermé par défaut (#205) : l'exploitant le nomme dans `OPENBOT_CATALOGUE_APPS`
+(`google-drive`), comme Notion. Puis l'administrateur pose le client OAuth dans **Administration →
+Applications → Google Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
 
 Flux sortants du serveur, tous par le même `fetch` du processus serveur, et vers les seules adresses
 épinglées dans `server/src/plugins/catalogue.ts` :
@@ -1204,7 +1214,8 @@ sources:
 ```
 
 Le fichier est validé au démarrage, mais rien ne lit encore les sources. Pour Escouade, les sources
-documentaires viendront de La Suite numérique (Docs, Fichiers), exposée en serveurs MCP (lot 4).
+documentaires viendront de La Suite numérique (Docs, Fichiers), exposée en serveurs MCP (lot 4). Le
+paquet par défaut (`examples/service-public`) le livre vide, `sources: []` (#205).
 
 ### `skills.yaml` (facultatif)
 

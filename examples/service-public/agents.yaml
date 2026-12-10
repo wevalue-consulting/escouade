@@ -187,7 +187,6 @@ agents:
       - find-a-document
       - check-a-claim
       - whats-changed
-      - who-owns-this
   # Le collègue IA externe livré avec le déploiement, adressé comme celui d'un client : un point
   # AG-UI. Sans adresse dans l'environnement, il n'est pas chargé.
   - id: risk-analyst

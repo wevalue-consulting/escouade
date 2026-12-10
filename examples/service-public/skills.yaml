@@ -7,6 +7,13 @@
 # n'appelle que les outils qui lui ont été accordés, et chaque appel reste décidé, contrôlé par les
 # règles d'action et inscrit au registre. Les consignes (`instructions`) sont lues par le modèle et
 # restent celles d'OpenBot, le nom du produit mis à part (#24) ; titres et résumés sont traduits.
+# Exception (#205) : « Ce qui a changé récemment » ne demande plus qui a fait la modification, que
+# Docs ne rend pas, sauf si la source le dit.
+#
+# Escouade (#205) : aucune compétence accordée par ce paquet ne nomme un outil de Google Drive ni de
+# Notion, que seul l'exploitant ouvre (OPENBOT_CATALOGUE_APPS). Les compétences documentaires passent
+# par Docs et Microsoft 365, fermés eux aussi tant que l'exploitant ne les configure pas.
+# `server/tests/paquet-par-defaut-sans-google-ni-notion.test.ts` le vérifie.
 skills:
   - slug: research-public-web
     title: Rechercher sur le web public
@@ -31,10 +38,13 @@ skills:
       returns nothing, say so and say what you searched for, rather than guessing at what the
       document might contain. Name the document you used.
     tools:
-      - google-drive/search_files
-      - google-drive/read_file_content
-      - google-drive/get_file_metadata
+      - lasuite-docs/search_documents
+      - lasuite-docs/read_document
+      - microsoft-365/search_files
+      - microsoft-365/read_file
 
+  # Escouade (#205) : accordée à aucun collègue IA du paquet. Notion n'est offert que si l'exploitant
+  # le nomme dans OPENBOT_CATALOGUE_APPS ; une instance qui l'ouvre peut alors la donner à un collègue.
   - slug: find-a-notion-page
     title: Trouver une page Notion
     summary: Cherche une page dans Notion et lit ce qu'elle contient.
@@ -47,28 +57,21 @@ skills:
       - notion/notion-search
       - notion/notion-fetch
 
+  # Escouade (#205) : sur Docs, dont la liste des documents récents rend le titre et la date de la
+  # modification, pas qui l'a faite. Microsoft 365 n'a pas de liste des fichiers récents.
   - slug: whats-changed
     title: Ce qui a changé récemment
-    summary: Liste les documents modifiés récemment, avec l'auteur et la date de la modification.
+    summary: Liste les documents modifiés récemment, avec la date de la modification.
     instructions: >-
       List what has changed recently in the sources you can reach, newest first. Give the document
-      name, who last changed it and when, and keep it to the ones that actually moved in the period
-      asked about. Do not summarise contents unless you are asked to; this is a list of what moved.
+      name and when it last changed, and who changed it only where the source says so, and keep it
+      to the ones that actually moved in the period asked about. Do not summarise contents unless
+      you are asked to; this is a list of what moved.
     tools:
-      - google-drive/list_recent_files
-      - google-drive/get_file_metadata
+      - lasuite-docs/list_recent_documents
 
-  - slug: who-owns-this
-    title: À qui appartient ce document
-    summary: Trouve le propriétaire d'un document et la date de sa dernière modification.
-    instructions: >-
-      Identify the owner of the document being asked about, and say when it was last changed. Search
-      for the document first if you were given a name rather than a link. If more than one document
-      matches, say so and list them rather than picking one.
-    tools:
-      - google-drive/search_files
-      - google-drive/get_file_metadata
-
+  # Escouade (#205) : « À qui appartient ce document » est retirée du paquet. Elle reposait sur
+  # Google Drive, et ni Docs ni Microsoft 365 ne rendent le propriétaire d'un document.
   - slug: check-a-claim
     title: Vérifier une affirmation dans une source
     summary: Confronte une affirmation à ce que disent réellement les documents.
@@ -78,8 +81,10 @@ skills:
       the source does not address it. Quote the sentence you are relying on. Do not fill a gap in the
       source with your own knowledge — "the source does not say" is a complete answer.
     tools:
-      - google-drive/search_files
-      - google-drive/read_file_content
+      - lasuite-docs/search_documents
+      - lasuite-docs/read_document
+      - microsoft-365/search_files
+      - microsoft-365/read_file
 
   # The skill that writes skills. Its instruction is the whole feature: `save_skill` and the three
   # reads beside it are offered to a Bot only while it holds this slug, so granting this is what turns

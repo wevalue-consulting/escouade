@@ -128,6 +128,7 @@ import {
   TEAM_BOT_CONSENT_MARKER,
 } from "../src/team-bots/team-bots";
 import { createWorkQueue } from "../src/work/queue";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SESSION_LIFETIME_MS, testEnvironment } from "./support/environment";
 import {
@@ -136,6 +137,9 @@ import {
   startFakeProConnect,
 } from "./support/fake-proconnect";
 import { createBootDatabase, startServer } from "./support/serveur-complet";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const suite = randomUUID().slice(0, 8);
