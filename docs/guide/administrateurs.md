@@ -1428,6 +1428,35 @@ n'est pas effacé : il reprend effet si vous rouvrez la catégorie. Prévenez le
 servent avant de passer une catégorie sur **Demander à chaque fois**, ou avant de déployer une
 version d'Escouade qui en fait le défaut.
 
+Une action de deux catégories ne vient pas seulement des mots d'un message. Le nom d'un outil,
+l'application qui marque un outil comme destructif ou le bouton pressé en font aussi. Sur les
+actions suivantes, une autorisation durable donnée avant le 9 décembre 2026 (PR 807), quand vous
+aviez rouvert leur catégorie, ne vaut plus, et l'agent ne peut pas en donner une autre (#811) :
+
+- un remboursement que l'application marque destructif (`stripe/create_refund`) : un paiement et une
+  suppression ;
+- un versement adressé à une adresse de courriel (`paypal/create_payout`) : un paiement et un envoi ;
+- un outil de réglages de partage, comme celui de Google Drive : un réglage de sécurité et un
+  partage ;
+- une suppression de compte (`X_DELETE_ACCOUNT`) : un réglage de sécurité et une suppression ;
+- un clic sur **Send** sur une page `/settings/security` : un réglage de sécurité et un envoi.
+
+Ces actions passaient sans carte. Elles demandent désormais, avec **Autoriser une fois** et
+**Refuser** seulement. Prévenez les agents qui s'en servaient.
+
+De même, depuis #811, un bouton anglais **Order** pressé en verbe (**Order**, **Order a copy**,
+pas **Order details** ni **Order confirmed**), un outil dont le nom commence par ce verbe
+(`order_product`, pas `order_status` ni `order_find`) et une action dont les mots disent
+« purchasing » ou « buyback » demandent comme un paiement, comme leurs équivalents français
+**Commander**, `commander_produit`, « achats » et « rachat ». Une autorisation durable donnée pour
+eux comme action ordinaire ne vaut plus.
+
+Un courriel en anglais qui parle de « purchasing » ou d'un « buyback » (un message au service des
+achats, par exemple) devient ainsi un paiement **et** un envoi. Sa carte est
+fermée, avec **Autoriser une fois** et **Refuser** seulement, et un **Toujours ici** enregistré
+avant #811 sur la carte d'un envoi ne le couvre plus : il n'atteint que l'envoi, pas le paiement.
+Ces courriels demandent désormais à chaque fois, comme ceux qui parlent d'« achats » en français.
+
 **Une règle « Vous laisser la main ».** Une règle de l'équipe ou d'un agent qui laisse une
 action à l'agent garde son effet sur une action sensible : la carte ne propose pas de laisser faire
 le collègue IA, l'agent fait l'action lui-même. C'est vrai sous le défaut **et** quand vous avez
@@ -4470,3 +4499,10 @@ se passe** donne chaque contrôle dans l'ordre où Escouade les vérifie (accès
 l'application, liste des applications admises, autorisations, réseau, règles d'action, garde-fous
 intégrés, validations ; `shared/what-if.ts`) et dit lequel décide. Les titres et les explications
 des contrôles sont encore en anglais.
+
+Pour une action de deux catégories, comme un clic sur **Send payment reminder** (un paiement et un
+envoi), les garde-fous intégrés nomment les deux catégories. Les validations ne disent décider
+qu'une règle ou une autorisation qui couvre les deux, comme Escouade le fait pour de vrai. Une
+autorisation qui n'en couvre qu'une est nommée, avec la catégorie qui lui manque (#811). Le
+réglage nommé est le plus strict des deux, celui qu'Escouade applique, y compris quand une règle
+**Vous laisser la main** passe avant lui.

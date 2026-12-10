@@ -53,13 +53,17 @@ import {
   refusedOnlyByTheList,
 } from "./admin/controls";
 import {
+  bothReached,
   closedKind,
   decideAction,
+  judgedKinds,
   reviewable,
   safetyRequirement,
   strictestRule,
+  stricterSetting,
 } from "./approvals/policy";
 import type {
+  ActionKind,
   ApprovalCandidate,
   ApprovalPolicyStore,
   ApprovalRule,
@@ -395,6 +399,15 @@ async function approvalLayers(
 ): Promise<{ safety: Layer; approvals: Layer }> {
   const safety = safetyRequirement(candidate);
   const words = safety ? (SAFETY_WORDS[safety.id] ?? "this") : "";
+  /*
+   * Escouade (#811) : la seconde catégorie d'une action, comme la porte la lit (`judgedKinds`) : un
+   * clic sur « Send payment reminder » est un paiement et un envoi. La porte suit le plus strict
+   * des deux réglages, et une autorisation seulement si elle atteint les deux (`decideLayers`).
+   */
+  const also =
+    safety && safety.behaviour !== "hand_off"
+      ? judgedKinds(candidate).also
+      : undefined;
   // Before the approvals are read: a kind OpenBot always hands to the person, or none at all.
   const fixedSafety: Layer | undefined = !safety
     ? layer(
@@ -425,22 +438,47 @@ async function approvalLayers(
     /*
      * Escouade (#808) : une action de deux catégories (un courriel qui parle de remboursement) suit
      * le réglage le plus strict des deux ; la porte dit lequel par la catégorie de sa carte.
+     * Escouade (#811, revue de la PR 971) : sauf quand une règle « Vous laisser la main » passe avant
+     * ce « Demander » : la porte rend alors la catégorie de la carte, même si le « Demander » vient de
+     * la seconde. Le réglage qui décide se lit donc comme la porte le choisit (`stricterSetting`).
      */
-    const id = (outcome.kind ?? safety?.id) as Parameters<typeof closedKind>[0];
+    const setting = safety
+      ? stricterSetting(
+          closedKind(safety.id, actionKinds),
+          also ? closedKind(also, actionKinds) : undefined,
+        )
+      : undefined;
+    const id = (setting?.kind ?? outcome.kind ?? safety?.id) as Parameters<
+      typeof closedKind
+    >[0];
     const words = SAFETY_WORDS[id] ?? "this";
+    /*
+     * Escouade (#811) : l'autre catégorie d'une action de deux catégories, celle que la carte ne
+     * nomme pas : la seconde, ou celle de la carte quand le réglage de la seconde a décidé.
+     */
+    const other = also === undefined || id !== also ? also : safety?.id;
+    const otherWords = other ? (SAFETY_WORDS[other] ?? "something else") : "";
+    const stricterOfTwo = other
+      ? ` It's also ${otherWords}, and the stricter of the team's two settings applies.`
+      : "";
     const closed = closedKind(id, actionKinds);
     if (closed?.behaviour === "hand_off")
       return layer(
         "safety",
         "hands_off",
-        `The team set ${words} to be left to the person.`,
+        `The team set ${words} to be left to the person.${stricterOfTwo}`,
         { page: "/admin/approvals", basis: "Actions that ask first" },
       );
     if (closed) {
-      const asksEveryTime =
+      /*
+       * Escouade (#811) : rouvrir la catégorie ne rendrait pas les autres réponses à une action de
+       * deux catégories, dont la carte reste fermée (`decideAction`). Ne pas le promettre.
+       */
+      const asksEveryTime = `${
         actionKinds?.[id] === undefined
-          ? `By default, ${words} asks every time, with Allow once and Deny only. The team can open it.`
-          : `The team set ${words} to ask every time, with Allow once and Deny only.`;
+          ? `By default, ${words} asks every time, with Allow once and Deny only.${other ? "" : " The team can open it."}`
+          : `The team set ${words} to ask every time, with Allow once and Deny only.`
+      }${stricterOfTwo}`;
       /*
        * Escouade (#177) : une règle qui laisse l'action à la personne passe avant ce « Demander » ;
        * la couche des validations la nomme. Cette couche-ci ne décide alors de rien.
@@ -461,6 +499,14 @@ async function approvalLayers(
       ? "the app marks this tool as deleting or overwriting something, so it asks the person first"
       : `${words} asks the person first`;
     /*
+     * Escouade (#811) : une action de deux catégories ne passe que par une autorisation qui atteint
+     * les deux (`bothReached`), et sa carte n'en enregistre qu'une : elle est fermée. Le dire, en
+     * nommant la seconde catégorie.
+     */
+    const onlyOneOfTwo = other
+      ? ` It's also ${otherWords}, and an allow saved for only one of the two doesn't cover it.`
+      : "";
+    /*
      * Escouade (#169) : une carte fermée (règles personnelles désactivées, par exemple) n'offre que
      * Allow once et Deny. Le dire, au lieu des trois réponses d'une carte ordinaire.
      */
@@ -469,14 +515,16 @@ async function approvalLayers(
         "safety",
         "asks",
         outcome.closed
-          ? `Built in: ${asksFirst}. Here they can only allow it once or deny it: no standing answer would take effect.`
+          ? `Built in: ${asksFirst}.${onlyOneOfTwo} Here they can only allow it once or deny it: no standing answer would take effect.`
           : `Built in: ${asksFirst}. They can allow it once, for the conversation, or always.`,
       );
     // A rule, or an allow the person saved for this kind, decides it: the approvals layer says which.
     return layer(
       "safety",
       "allows",
-      `Built in: ${asksFirst}, unless a rule or an allow saved for it decides. Here one does.`,
+      other
+        ? `Built in: ${asksFirst}. It's also ${otherWords}, so only a rule, or an allow saved for both, decides it instead. Here one does.`
+        : `Built in: ${asksFirst}, unless a rule or an allow saved for it decides. Here one does.`,
     );
   };
 
@@ -518,20 +566,43 @@ async function approvalLayers(
     (preferences.autoReview || team.enforceAutoReview) && reviewable(candidate)
       ? "The AI reviewer also looks at this when it runs, and can ask the person first."
       : undefined;
-  const matched = strictestRule(
-    candidate,
-    teamRules,
-    team.customRulesEnabled ? personal : [],
-    safety && safety.behaviour !== "hand_off" ? { kind: safety.id } : {},
-  );
-  const whose =
-    matched?.layer === "team_rule" ? "A team rule" : "A personal rule";
-  const ruleText = matched ? ruleWords(matched.rule, appName) : undefined;
-  const ruleExtra = {
-    page: "/admin/approvals" as const,
-    ...(ruleText ? { basis: ruleText } : {}),
-    ...(reviewer ? { caveat: reviewer } : {}),
+  const ruleFor = (kind: ActionKind | undefined) =>
+    strictestRule(
+      candidate,
+      teamRules,
+      team.customRulesEnabled ? personal : [],
+      kind ? { kind } : {},
+    );
+  const kind =
+    safety && safety.behaviour !== "hand_off" ? safety.id : undefined;
+  const first = ruleFor(kind);
+  const second = also ? ruleFor(also) : undefined;
+  /*
+   * Escouade (#811) : la règle que la porte trouve (`decideLayers`). Pour une action de deux
+   * catégories, une autorisation ne décide que si elle atteint les deux (`bothReached`) : celle
+   * d'une seule (`oneSided`) est nommée, avec la catégorie qui lui manque, sans être dite décider.
+   */
+  const matched = also ? bothReached(first, second) : first;
+  const oneSided =
+    also && !matched
+      ? first
+        ? { found: first, covers: kind, misses: also }
+        : second
+          ? { found: second, covers: also, misses: kind }
+          : undefined
+      : undefined;
+  const whoseIs = (found: NonNullable<typeof matched>) =>
+    found.layer === "team_rule" ? "A team rule" : "A personal rule";
+  const whose = matched ? whoseIs(matched) : "A personal rule";
+  const extraFor = (found: typeof matched) => {
+    const ruleText = found ? ruleWords(found.rule, appName) : undefined;
+    return {
+      page: "/admin/approvals" as const,
+      ...(ruleText ? { basis: ruleText } : {}),
+      ...(reviewer ? { caveat: reviewer } : {}),
+    };
   };
+  const ruleExtra = extraFor(matched);
 
   let approvals: Layer;
   if (outcome.source === "safety") {
@@ -546,7 +617,14 @@ async function approvalLayers(
           `${whose} would ${behaviourWords(matched.rule.behaviour)}.`,
           ruleExtra,
         )
-      : layer("approvals", "allows", "No rule asks about this.", ruleExtra);
+      : oneSided
+        ? layer(
+            "approvals",
+            "allows",
+            `${whoseIs(oneSided.found)} allows ${SAFETY_WORDS[oneSided.covers ?? ""] ?? "this"} without asking, but not ${SAFETY_WORDS[oneSided.misses ?? ""] ?? "the rest"}, which this also is. So it doesn't apply here.`,
+            extraFor(oneSided.found),
+          )
+        : layer("approvals", "allows", "No rule asks about this.", ruleExtra);
   } else if (
     outcome.ruleId &&
     matched?.rule.behaviour === "pre_approved" &&
