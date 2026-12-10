@@ -443,6 +443,14 @@ function IsolatedRow({
           ? ISOLATION_NOT_ALLOWED
           : sharedSummary(isPublic);
 
+  /*
+   * Escouade (#705) : l'alerte annonce l'échec à son apparition ; la description de la case la cite
+   * tant qu'elle est là, pour qu'une personne qui revient sur la case au clavier retrouve
+   * l'explication puis l'erreur. La tentative suivante l'efface, et la description avec.
+   */
+  const effectId = `isolation-effect-${agent.id}`;
+  const errorId = `isolation-error-${agent.id}`;
+
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -452,15 +460,12 @@ function IsolatedRow({
         <ItemTitle id={`isolated-${agent.id}`}>
           {t("Isolé", "Isolated")}
         </ItemTitle>
-        <ItemDescription
-          className="line-clamp-none"
-          id={`isolation-effect-${agent.id}`}
-        >
+        <ItemDescription className="line-clamp-none" id={effectId}>
           {summary}
           {effect ? ` ${effect}` : ""}
         </ItemDescription>
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-sm text-destructive" id={errorId} role="alert">
             {error}
           </p>
         ) : null}
@@ -469,7 +474,7 @@ function IsolatedRow({
         {agent.canManage && !agent.systemOwned ? (
           <Switch
             aria-labelledby={`isolated-${agent.id}`}
-            aria-describedby={`isolation-effect-${agent.id}`}
+            aria-describedby={error ? `${effectId} ${errorId}` : effectId}
             checked={agent.isolated}
             disabled={saving || !editable}
             onCheckedChange={async (next) => {

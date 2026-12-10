@@ -4,6 +4,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -36,6 +37,7 @@ import { PRODUCT } from "@/lib/product-name";
 import type { AgentProfileStore } from "../../server/src/agents/profile-store";
 import type { AgentProfile } from "../../server/src/agents/profile-types";
 import { createAgentRoutes } from "../../server/src/agents/routes";
+import { TraceRefuseeError } from "../../server/src/trace-obligatoire";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -109,6 +111,8 @@ function serve(
     instructions?: string;
     title?: string;
     catalogue?: AgentProfile["catalogue"];
+    /** Combien d'écritures le registre d'audit refuse d'abord, comme un registre en panne. */
+    refusals?: number;
   } = {},
 ) {
   let profile: AgentProfile = {
@@ -134,9 +138,17 @@ function serve(
       : { instructions: options.instructions }),
     ...(options.catalogue ? { catalogue: options.catalogue } : {}),
   };
+  let refusals = options.refusals ?? 0;
   const store = {
     get: async () => profile,
     update: async (_actor: unknown, _id: string, value: object) => {
+      if (refusals > 0) {
+        refusals -= 1;
+        throw new TraceRefuseeError(
+          "agent.updated",
+          new Error("registre indisponible"),
+        );
+      }
       updates.push({ ...value });
       const { endpoint: moved, ...rest } = value as { endpoint?: string };
       profile = { ...profile, ...rest, endpoint: moved ?? profile.endpoint };
@@ -520,6 +532,93 @@ test("#690 : une publication en chargement ou en erreur garde une explication co
       ?.textContent,
   ).toMatch(condition);
   expect(updates).toEqual([]);
+});
+
+/*
+ * Escouade (#705) : le registre d'audit refuse la première écriture, par la vraie route (503
+ * `audit.write_failed`). L'alerte annonce l'échec à son apparition ; la personne quitte la case au
+ * clavier, y revient, et sa description accessible dit l'explication puis l'erreur. La nouvelle
+ * tentative, réussie, garde l'explication et efface l'erreur.
+ */
+test("#705 : au retour au clavier, la case dit l'explication et l'échec, puis l'explication seule après la réussite", async () => {
+  const refus =
+    "This change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.";
+  // `journaliserLeRefus` écrit le refus au journal du serveur : rien à lire ici.
+  const journal = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    serve(MANAGED, actor.id, {
+      published: true,
+      servicesEnabled: true,
+      isolated: true,
+      refusals: 1,
+    });
+    const view = draw();
+    const user = userEvent.setup({ document });
+    const toggle = await isolatedSwitch(view);
+    const explanation = () =>
+      document.getElementById("isolation-effect-expenses")?.textContent ?? "";
+    await waitFor(() =>
+      expect(explanation()).toContain(
+        "If you turn this off, people this Bot is published to will still be able to chat with it.",
+      ),
+    );
+    const before = explanation();
+    expect(
+      view.getByRole("switch", { name: "Isolated", description: before }),
+    ).toBe(toggle);
+
+    act(() => toggle.focus());
+    await user.keyboard(" ");
+
+    // L'échec : l'alerte, la case inchangée, et l'explication toujours affichée.
+    expect((await view.findByRole("alert")).textContent).toBe(refus);
+    await waitFor(() =>
+      expect(toggle.hasAttribute("data-disabled")).toBe(false),
+    );
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(updates).toEqual([]);
+    expect(explanation()).toBe(before);
+    expect(view.getByText(refus)).toBeTruthy();
+
+    // La personne quitte la case au clavier, puis y revient.
+    await user.tab({ shift: true });
+    expect(document.activeElement).not.toBe(toggle);
+    await user.tab();
+    expect(document.activeElement).toBe(toggle);
+    expect(
+      view.getByRole("switch", {
+        name: "Isolated",
+        description: `${before} ${refus}`,
+      }),
+    ).toBe(toggle);
+
+    // La nouvelle tentative réussit : l'explication reste, l'erreur s'en va.
+    await user.keyboard(" ");
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ isolated: false });
+    await waitFor(() =>
+      expect(explanation()).toContain(
+        "Members of the publication can chat with this Bot.",
+      ),
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByText(refus)).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(
+      view.getByRole("switch", {
+        name: "Isolated",
+        description: explanation(),
+      }),
+    ).toBe(toggle);
+    expect(toggle.getAttribute("aria-describedby")).toBe(
+      "isolation-effect-expenses",
+    );
+  } finally {
+    journal.mockRestore();
+  }
 });
 
 test("l'écran de visibilité annonce le poste de chacun avant de rendre public un collègue IA isolé", async () => {
