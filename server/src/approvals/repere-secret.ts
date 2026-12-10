@@ -82,8 +82,9 @@
  * guillemets doublés `""Authorization"":""…""` de PowerShell) et un attribut XML
  * (`<add key=\"DbPassword\" value=\"…\"/>`). Le guillemet échappé cachait la fin du nom. La valeur
  * entre guillemets échappés va jusqu'au même guillemet, échappé de même ({@link fermantEchappe}).
- * Ce masque passe le dernier ({@link masquerLesGuillemetsEchappes}) : les autres lisent le texte
- * comme avant, et il ne fait qu'ajouter des masques à ce qu'ils rendent.
+ * Ce masque passe le dernier ({@link masquerLesGuillemetsEchappes}), et seulement sur un texte que
+ * les autres, qui le lisent comme avant, laissent tel quel ({@link stable}) : il ne fait qu'ajouter
+ * des masques au texte qu'ils rendaient.
  *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
@@ -1509,19 +1510,11 @@ export function masquerApresBearer(
       continue;
     }
     // `"Bearer " + "…"`, `'Bearer ' . env('API_TOKEN', '…')`, `"Bearer " .. "…"` : le jeton suit
-    // la concaténation, qui le laissait lisible. Depuis #907, entre guillemets échappés aussi :
-    // `\"Bearer \" + \"…\"` d'un `node -e "…"`.
+    // la concaténation, qui le laissait lisible.
     CONCATENATION.lastIndex = finDeLaValeur;
-    if (GUILLEMET_SEUL.test(valeur) && CONCATENATION.test(texte)) {
+    if (/^["'`]$/.test(valeur) && CONCATENATION.test(texte)) {
       rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
-      // L'opérande d'une chaîne échappée se lit jusqu'à son guillemet, échappé de même (#907).
-      copie = finDuJeton(
-        texte,
-        CONCATENATION.lastIndex,
-        "",
-        false,
-        valeur.length > 1,
-      );
+      copie = finDuJeton(texte, CONCATENATION.lastIndex, "");
       continue;
     }
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
@@ -1535,8 +1528,6 @@ export function masquerApresBearer(
 }
 /** Le mot qui suit, sur la même ligne, après des espaces. */
 const MOT_SUIVANT = /[ \t]+(?=\S)/y;
-/** Un guillemet seul, échappé ou non (#907) : `"`, `'`, `` ` ``, `\"`, `` `" ``. */
-const GUILLEMET_SEUL = /^(?:["'`]|(?:\\{1,15}|`)["'])$/;
 /** Une concaténation, puis l'opérande qui la suit : `+`, `.` de PHP, `..` de Lua. */
 const CONCATENATION = /[ \t]*(?:\+|\.\.?)\s*(?=\S)/y;
 
@@ -1648,9 +1639,10 @@ function finDesParametres(
  * Escouade (#907) : avec `echappes`, seulement un en-tête dont un guillemet est échappé
  * ({@link EN_TETE_ECHAPPE}) : `\"Authorization\":\"Basic …\"`, `\"Cookie\":\"session=…\"`. Sa
  * valeur entre guillemets échappés va jusqu'au même guillemet, échappé de même
- * ({@link fermantEchappe}). Sans `echappes`, le masque d'avant #907, qui prend en plus le mot qui
- * suit `\"Basic` quand seule la valeur est entre guillemets échappés
- * (`Authorization: \"Basic …\"`).
+ * ({@link fermantEchappe}). Sans `echappes`, le masque d'avant #907, signe pour signe.
+ *
+ * Escouade (#924) : une valeur déjà masquée se passe avant d'être lue, et le masque reste
+ * linéaire.
  */
 export function masquerUnEnTete(
   texte: string,
@@ -1711,6 +1703,12 @@ export function masquerUnEnTete(
       while (fin > debut && /[ \t\r]/.test(texte.charAt(fin - 1))) fin--;
       if (!texte.slice(debut, fin).includes("=")) continue;
     } else {
+      // Escouade (#924, revue de la PR 919) : une valeur déjà masquée se passe avant d'être lue.
+      // Lue jusqu'au premier blanc, que `[private value]` ne finit pas, puis passée, elle se
+      // relisait jusqu'à la fin du texte à chaque en-tête : `Authorization:[private value]` répété
+      // prenait 6,7 s sur 200 000 caractères, et `\"Authorization\":\"[private value]\\` répété
+      // autant. Le masque est le même : une telle valeur était passée après sa lecture.
+      if (texte.startsWith(MASQUE, debut)) continue;
       // Escouade (#907) : une valeur entre guillemets échappés va jusqu'au même guillemet, échappé
       // de même, avant l'en-tête suivant ({@link fermantEchappe}) : espaces compris
       // (`\"Authorization\": \"correct horse …\"`), et sans prendre l'en-tête qui la suit dans le
@@ -1737,25 +1735,7 @@ export function masquerUnEnTete(
           ? finDesParametres(texte, debut, enTeteSuivant, ouvrant.slice(-1))
           : finDuMot(texte, debut, borne);
       } else if (/^bearer$/i.test(texte.slice(debut, fin))) continue;
-      else {
-        fin = finDuMot(texte, debut, borne);
-        // Escouade (#907) : `Authorization: \"Basic …\"` d'un `node -e "…"` : un guillemet échappé,
-        // que l'en-tête ne lit pas comme le sien, ouvre la valeur (`` `" `` de PowerShell : l'en-tête
-        // a pris l'accent grave). Le masque prenait `\"Basic`, et laissait lisible le secret qui le
-        // suit : il prend aussi le mot d'après.
-        const echappe = echappes
-          ? ""
-          : ouvrant === "`" && /["']/.test(texte.charAt(debut))
-            ? texte.charAt(debut)
-            : guillemetEchappe(texte, debut);
-        APRES_LE_SCHEMA.lastIndex = fin;
-        if (
-          echappe !== "" &&
-          SCHEMAS.test(texte.slice(debut + echappe.length, fin)) &&
-          APRES_LE_SCHEMA.test(texte)
-        )
-          fin = finDuMot(texte, APRES_LE_SCHEMA.lastIndex);
-      }
+      else fin = finDuMot(texte, debut, borne);
       if (fermant !== -1) fin = fermant;
       // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
       // (`Authorization: Basic $(echo -n admin:… | base64)`) va jusqu'à sa fin : le masque prenait
@@ -2961,15 +2941,13 @@ const GUILLEMET_ECHAPPE = /[\\`]["']/;
 const GUILLEMET_ECHAPPE_OU_DOUBLE = /[\\`]["']|""/;
 
 /**
- * Escouade (#907) : le dernier masque d'un passage, pour ce que les guillemets échappés cachaient
- * aux autres : un nom de secret ({@link masquerApresUnNom}), un en-tête ({@link masquerUnEnTete})
- * ou un attribut XML ({@link masquerLesBalises}) entre guillemets échappés, dans la chaîne d'un
- * argument de n'importe quelle commande. Il passe après tous les autres, qui lisent le texte comme
- * avant #907 (deux d'entre eux masquent un peu plus : le mot qui suit `Authorization: \"Basic`, et
- * l'opérande échappé de `\"Bearer \" + …`) : il ne fait qu'ajouter des `[private value]` à ce
- * qu'ils rendent, et ne peut pas leur cacher ce qu'ils masquaient (un nom échappé dont la valeur
- * serait la commande `curl` de la ligne suivante cachait l'option `-u` de cette commande au masque
- * des options). Un texte sans guillemet échappé ni doublé est rendu tel quel, sans être relu.
+ * Escouade (#907) : le dernier masque, pour ce que les guillemets échappés cachaient aux autres :
+ * un nom de secret ({@link masquerApresUnNom}), un en-tête ({@link masquerUnEnTete}) ou un attribut
+ * XML ({@link masquerLesBalises}) entre guillemets échappés, dans la chaîne d'un argument de
+ * n'importe quelle commande. Il ne lit qu'un texte que {@link unPassage}, le masque d'avant #907
+ * signe pour signe, laisse tel quel ({@link stable}) : il ne fait qu'ajouter des `[private value]`
+ * au texte que celui-ci rendait. Un texte sans guillemet échappé ni doublé est rendu tel quel,
+ * sans être relu.
  */
 function masquerLesGuillemetsEchappes(
   texte: string,
@@ -2990,10 +2968,10 @@ function masquerLesGuillemetsEchappes(
 /**
  * Un passage du masque : {@link masquerApresUnNom} puis {@link masquerApresBearer}, puis, depuis
  * #844, {@link masquerUnEnTete}, {@link masquerLesOptions}, {@link masquerLesAdresses},
- * {@link masquerLesPhrases}, {@link masquerLesBalises} (#869), {@link masquerLesJetons}, et enfin,
- * depuis #907, {@link masquerLesGuillemetsEchappes}. `Bearer` passe avant les masques
- * de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le jeton qui le suit. Sans
- * `formesPermises`, aucun reste n'est permis.
+ * {@link masquerLesPhrases}, {@link masquerLesBalises} (#869) et {@link masquerLesJetons}. `Bearer`
+ * passe avant les masques de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le
+ * jeton qui le suit. Sans `formesPermises`, aucun reste n'est permis. Le dernier masque de #907
+ * ({@link masquerLesGuillemetsEchappes}) n'en fait pas partie : il passe après ({@link stable}).
  */
 function unPassage(texte: string, formesPermises: boolean): string {
   let rendu = masquerApresBearer(
@@ -3008,25 +2986,49 @@ function unPassage(texte: string, formesPermises: boolean): string {
     masquerLesBalises,
   ])
     rendu = masquer(rendu, formesPermises);
-  return masquerLesGuillemetsEchappes(masquerLesJetons(rendu), formesPermises);
+  return masquerLesJetons(rendu);
 }
 
 /**
  * Repasse le masque, `passages` fois au plus, jusqu'à ce que le texte ne change plus : le texte
  * stable, ou `undefined` s'il change encore au dernier passage.
+ *
+ * Escouade (#907, revue de la PR 919) : un passage lit d'abord {@link unPassage}, et le dernier
+ * masque ({@link masquerLesGuillemetsEchappes}) seulement quand celui-ci laisse le texte tel quel.
+ * Le masque d'avant #907 suit donc son chemin, passage pour passage, jusqu'au texte qu'il rendait,
+ * au même passage ; le dernier masque n'y ajoute que des `[private value]`, puis le masque d'avant
+ * relit ce qu'il a changé. Lu à chaque passage, le dernier masque retirait des guillemets au texte
+ * que lisait le passage suivant, qui ne prolongeait plus un masque que `main` prolongeait :
+ * `curl -d "{\"password\":\"hun\\\"ter2\"}" https://a && PGPASSWORD="correct horse battery staple"`
+ * laissait lisible `horse battery staple`.
+ *
+ * Le masque d'avant doit se stabiliser dans ses `passages`, comme avant. Une fois stable, `main`
+ * aurait rendu ce texte : le repli, qui ne suit pas son chemin, ne le remplacera pas, et ses
+ * passages (`passagesDuRepli`) s'ajoutent à ceux du dernier masque et de ce qu'il fait relire. Si
+ * le texte change encore au dernier, il devient `[private value]` en entier.
  */
 function stable(
   texte: string,
   formesPermises: boolean,
   passages: number,
+  passagesDuRepli = 0,
 ): string | undefined {
   let rendu = texte;
-  for (let passage = 0; passage < passages; passage++) {
-    const suivant = unPassage(rendu, formesPermises);
-    if (suivant === rendu) return rendu;
+  let stableAvant907 = false;
+  for (
+    let passage = 0;
+    passage < passages + (stableAvant907 ? passagesDuRepli : 0);
+    passage++
+  ) {
+    let suivant = unPassage(rendu, formesPermises);
+    if (suivant === rendu) {
+      stableAvant907 = true;
+      suivant = masquerLesGuillemetsEchappes(rendu, formesPermises);
+      if (suivant === rendu) return rendu;
+    }
     rendu = suivant;
   }
-  return undefined;
+  return stableAvant907 ? MASQUE : undefined;
 }
 
 /**
@@ -3045,7 +3047,9 @@ function stable(
  * permise, `passagesDuRepli` fois au plus : c'est le masque d'avant #483, aux noms connus et au
  * port près, avec ceux de #844, qui se stabilise dès le passage d'après. S'il change encore, ce que seul un défaut du
  * repérage peut faire, le texte entier est remplacé par `[private value]`, qui se relit tel quel.
- * Le masque s'arrête donc toujours, reste linéaire, et masque plus, jamais moins.
+ * Le masque s'arrête donc toujours, reste linéaire, et masque plus, jamais moins. Depuis #907, un
+ * texte que seul le dernier masque change encore au dernier passage n'a pas de repli : il est
+ * remplacé en entier ({@link stable}).
  *
  * Escouade (#898) : un long texte a moins de passages ({@link LECTURE_DU_MASQUE}). Un texte qui ne
  * se stabilise pas (`` -u`") `` répété, dont chaque passage ne referme que les dernières valeurs)
@@ -3059,9 +3063,10 @@ export function masquerLesSecrets(
 ): string {
   const permis = passagesPermis(texte.length);
   const premiers = Math.min(passages, permis);
+  const duRepli = Math.min(passagesDuRepli, permis - premiers);
   return (
-    stable(texte, true, premiers) ??
-    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??
+    stable(texte, true, premiers, duRepli) ??
+    stable(texte, false, duRepli) ??
     MASQUE
   );
 }

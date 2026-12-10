@@ -123,7 +123,9 @@
  * échappés, dans la chaîne d'un argument de n'importe quelle commande (`curl -d "{\"password\":…}"`,
  * PowerShell, un JSON échappé deux fois), lu par le dernier masque d'un passage sans rien cacher aux
  * autres, masqué au registre et refusé avant la carte sans devenir quadratique (#907, mutants 696
- * et suivants).
+ * et suivants ; après la revue de la PR 919, le dernier masque ne lit qu'un texte que le masque
+ * d'avant laisse tel quel, et une valeur d'en-tête déjà masquée se passe sans être lue, #924,
+ * mutants 710 à 712).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -4674,15 +4676,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'le masque ne se repasse plus : `echo "token=abc" && export GH_TOKEN="$API_TOKEN"` se masque une seconde fois autrement (quatrième revue de la PR 842)',
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (suivant === rendu) return rendu;\n    rendu = suivant;\n",
-    to: "    return suivant;\n",
+    from: "    rendu = suivant;\n  }\n  return stableAvant907",
+    to: "    return suivant;\n  }\n  return stableAvant907",
     suites: [FAUX_POSITIFS_SUITE, DIFFERENTIEL_SUITE],
   },
   {
     name: "le masque n'a plus de repli après son dernier passage : le texte entier est remplacé sans essayer le masque sans forme permise",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
+    from: "    stable(texte, false, duRepli) ??\n",
     to: "",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4738,7 +4740,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le repli ne se borne plus : un défaut du repérage qui empêche le texte de se stabiliser ferait tourner le masque sans fin",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
+    from: "    stable(texte, false, duRepli) ??\n",
     to: "    stable(texte, false, Number.POSITIVE_INFINITY) ??\n",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -5020,7 +5022,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'la concaténation après Bearer ne se lit plus : "Bearer " + "…" passe en clair',
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (GUILLEMET_SEUL.test(valeur) && CONCATENATION.test(texte)) {",
+    from: "    if (/^[\"'`]$/.test(valeur) && CONCATENATION.test(texte)) {",
     to: "    if (false) {",
     suites: [SECRETS_844_SUITE],
   },
@@ -5164,8 +5166,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "les jetons d'une forme connue ne se masquent plus : un JWT ou une clé d'AWS dans une phrase passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return masquerLesGuillemetsEchappes(masquerLesJetons(rendu), formesPermises);",
-    to: "  return masquerLesGuillemetsEchappes(rendu, formesPermises);",
+    from: "  return masquerLesJetons(rendu);",
+    to: "  return rendu;",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -6007,8 +6009,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le dernier masque d'un passage ne passe plus : les guillemets échappés cachent de nouveau le secret (#907)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return masquerLesGuillemetsEchappes(masquerLesJetons(rendu), formesPermises);",
-    to: "  return masquerLesJetons(rendu);",
+    from: "      suivant = masquerLesGuillemetsEchappes(rendu, formesPermises);",
+    to: "      suivant = rendu;",
     suites: [SECRETS_907_SUITE],
   },
   {
@@ -6060,27 +6062,27 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [SECRETS_907_SUITE],
   },
   {
-    name: 'le mot qui suit Authorization: \\"Basic n\'est plus masqué : node -e "fetch(u, { headers: { Authorization: \\"Basic …\\" } })" le laisse lisible (#907)',
+    name: 'le dernier masque passe à chaque passage, avant que le masque d\'avant soit stable : derrière \\"hun\\\\\\"ter2\\", PGPASSWORD="correct horse battery staple" laisse lisible horse battery staple (#907, revue de la PR 919)',
     group: "refus",
     file: REPERE_SECRET,
-    from: '          echappe !== "" &&',
-    to: "          false &&",
+    from: "    let suivant = unPassage(rendu, formesPermises);",
+    to: "    let suivant = masquerLesGuillemetsEchappes(\n      unPassage(rendu, formesPermises),\n      formesPermises,\n    );",
     suites: [SECRETS_907_SUITE],
   },
   {
-    name: 'la concaténation échappée après Bearer ne se lit plus : \\"Bearer \\" + \\"…\\" laisse le jeton lisible (#907)',
+    name: "une valeur d'en-tête déjà masquée se lit avant d'être passée : Authorization:[private value] répété dépasse 150 ms (#924)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (GUILLEMET_SEUL.test(valeur) && CONCATENATION.test(texte)) {",
-    to: "    if (/^[\"'`]$/.test(valeur) && CONCATENATION.test(texte)) {",
+    from: "      if (texte.startsWith(MASQUE, debut)) continue;\n",
+    to: "",
     suites: [SECRETS_907_SUITE],
   },
   {
-    name: 'l\'opérande échappé après Bearer se lit jusqu\'à la fin du texte : \\"Bearer \\" + \\"…\\" } })" est masqué en entier (#907)',
+    name: 'le dernier masque n\'a plus les passages du repli : PGPASSWORD="correct horse battery staple" derrière un corps échappé est masqué en entier (#907, revue de la PR 919)',
     group: "refus",
     file: REPERE_SECRET,
-    from: "        valeur.length > 1,",
-    to: "        false,",
+    from: "    passage < passages + (stableAvant907 ? passagesDuRepli : 0);",
+    to: "    passage < passages;",
     suites: [SECRETS_907_SUITE],
   },
   {

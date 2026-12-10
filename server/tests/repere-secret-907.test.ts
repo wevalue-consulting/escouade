@@ -5,9 +5,11 @@
  * n'importe quelle commande. `curl -d "{\"password\":\"hunter2\"}" https://a` n'était ni masqué ni
  * refusé : le `\"` qui suit le nom le cachait au masque, qui reconnaît pourtant `"password":` dans
  * un JSON. Chaque forme se masque, se refuse, et son masque est idempotent ; ce qui n'est pas un
- * secret reste lisible. Le dernier masque d'un passage, qui lit ces formes, reste linéaire sur les
- * textes pièges construits pour lui. Les mutants 696 et suivants de `mutants-vigilance.ts` font
- * échouer au moins un de ces tests chacun.
+ * secret reste lisible. Le dernier masque, qui lit ces formes, ne lit qu'un texte que le masque
+ * d'avant #907 laisse tel quel : il ne lui fait rien perdre (revue de la PR 919). Il reste linéaire
+ * sur les textes pièges construits pour lui, à chaque taille, celles qui font plusieurs passages
+ * comprises ; une valeur d'en-tête déjà masquée se passe sans être lue (#924). Les mutants 696 et
+ * suivants de `mutants-vigilance.ts` font échouer au moins un de ces tests chacun.
  */
 import { describe, expect, test } from "bun:test";
 import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
@@ -176,16 +178,6 @@ describe("#907 : un secret entre guillemets échappés est masqué, et le texte 
       'Invoke-RestMethod -Uri https://a -Method Post -Body "{""Set-Cookie"":""session=hunter2""}"',
       'Invoke-RestMethod -Uri https://a -Method Post -Body "{""Set-Cookie"":""[private value]""}"',
     ],
-    // Un en-tête dont seule la valeur est entre guillemets échappés, et `Bearer` suivi d'une
-    // concaténation échappée.
-    [
-      r`node -e "fetch(u, { headers: { Authorization: \"Basic hunter2\" } })"`,
-      r`node -e "fetch(u, { headers: { Authorization: [private value] } })"`,
-    ],
-    [
-      r`node -e "fetch(u, { headers: { Authorization: \"Bearer \" + \"correcthorsebatterystaple\" } })"`,
-      r`node -e "fetch(u, { headers: { Authorization: [private value] [private value] } })"`,
-    ],
     // Un attribut XML, un appel.
     [
       r`ssh hote "echo \"<add key=\\\"DbPassword\\\" value=\\\"hunter2\\\" />\" >> web.config"`,
@@ -233,6 +225,45 @@ describe("#907 : un nom échappé ne cache rien aux autres masques", () => {
   });
 });
 
+describe("#907 : le dernier masque ne fait rien perdre au masque d'avant (revue de la PR 919)", () => {
+  // Les exemples de la revue. Lu à chaque passage, le dernier masque retirait au texte les
+  // guillemets de `\"hun\\\"ter2\"`, ou un nom : le passage suivant ne prolongeait plus jusqu'à son
+  // guillemet le masque de `main`, et `horse battery staple` restait lisible. Il ne lit plus qu'un
+  // texte que le masque d'avant laisse tel quel : chaque mot que `main` masquait reste masqué.
+  test.each<[string, string, string[]]>([
+    [
+      r`curl -d "{\"password\":\"hun\\\"ter2\"}" https://a && PGPASSWORD="correct horse battery staple" psql -h db`,
+      r`curl -d "{\"password\":[private value]}" https://a && PGPASSWORD=[private value]`,
+      ["hun", "ter2", "correct", "horse", "battery", "staple"],
+    ],
+    [
+      `${r`curl -d "{\"password\":\"hun\\\"ter2\"}" https://a`}\nPGPASSWORD="correct horse battery staple" psql -h db`,
+      `${r`curl -d "{\"password\":[private value]}" https://a`}\nPGPASSWORD=[private value] psql -h db`,
+      ["hun", "ter2", "correct", "horse", "battery", "staple"],
+    ],
+    [
+      r`curl -d "{\"password\":\"hun\\\"ter2\"}" https://a; export DB_PASSWORD="correct horse battery staple"`,
+      r`curl -d "{\"password\":[private value]}" https://a; export DB_PASSWORD=[private value]`,
+      ["hun", "ter2", "correct", "horse", "battery", "staple"],
+    ],
+    [
+      r`curl -d "{\"secret\" :hunter2,\"user\":\"bob\"}" https://a | curl -d "{ "new_password":"np1","db_password": "correct horse battery"}" https://a`,
+      r`curl -d "{\"secret\" :[private value] https://a | curl -d "{ "new_password":[private value] https://a`,
+      ["hunter2", "np1", "correct", "horse", "battery"],
+    ],
+    // L'exemple réduit : le dernier masque prenait `` `"`"TOKEN=" `` pour la valeur de `pw`, et le
+    // passage suivant ne voyait plus `TOKEN=`.
+    [
+      '"pw`":`"`"TOKEN=" Q391qz4YTj471',
+      '"pw`":[private value]',
+      ["Q391qz4YTj471"],
+    ],
+  ])("%s", (texte, masque, mots) => {
+    masqueEtRefuse(texte, masque);
+    for (const mot of mots) expect(masque).not.toContain(mot);
+  });
+});
+
 /** `morceau` répété sur `taille` caractères environ. */
 const repete = (morceau: string, taille: number) =>
   morceau.repeat(Math.ceil(taille / morceau.length));
@@ -251,6 +282,66 @@ const masqueEtRefus = (texte: string) => {
   const refus = hidesSecret({ command: texte });
   return { une, refus, ms: performance.now() - debut };
 };
+
+/**
+ * Masqué et refusé en moins de 150 ms, d'accord, et idempotent, à chaque taille : 50 000 caractères
+ * (six passages), 100 000 (trois), 150 000 (deux) et 200 000 (un). Un piège qui ne pèse qu'à
+ * plusieurs passages ne se voit pas à 200 000 (revue de la PR 919). Chaque taille se mesure deux
+ * fois, et compte la meilleure.
+ */
+const lineaire = (fabrique: (taille: number) => string) => {
+  for (const taille of [50_000, 100_000, 150_000, 200_000]) {
+    const texte = fabrique(taille);
+    expect(texte.length).toBeGreaterThanOrEqual(taille - 100);
+    const { une, refus, ms } = masqueEtRefus(texte);
+    expect(Math.min(ms, masqueEtRefus(texte).ms)).toBeLessThan(150);
+    expect(refus).toBe(une !== texte);
+    expect(maskSecretsInText(une)).toBe(une);
+  }
+};
+
+describe("#924 : une valeur d'en-tête déjà masquée se passe sans être lue", () => {
+  // Lue jusqu'au premier blanc, que `[private value]` ne finit pas, puis passée, elle se relisait
+  // jusqu'à la fin du texte à chaque en-tête : 6,7 s sur 200 000 caractères, sur `main` aussi. Le
+  // `[private value]` peut venir du texte, ou d'un masque d'avant (une clé d'AWS).
+  test.each<[string, (taille: number) => string]>([
+    [
+      "Authorization:[private value] répété",
+      (n) => repete("Authorization:[private value]", n),
+    ],
+    [
+      "Proxy-Authorization=[private value] répété",
+      (n) => repete("Proxy-Authorization=[private value]", n),
+    ],
+    [
+      r`\"Authorization\":[private value]\\ répété`,
+      (n) => repete(r`\"Authorization\":[private value]\\`, n),
+    ],
+    [
+      r`\"Authorization\":\"[private value]\\ répété`,
+      (n) => repete(r`\"Authorization\":\"[private value]\\`, n),
+    ],
+    [
+      r`\"Authorization\":\"AKIAIOSFODNN7EXAMPLE\\ répété`,
+      (n) => repete(r`\"Authorization\":\"AKIAIOSFODNN7EXAMPLE\\`, n),
+    ],
+    [
+      r`""Authorization"":""[private value]\\ répété`,
+      (n) => repete(r`""Authorization"":""[private value]\\`, n),
+    ],
+    [
+      '`"Authorization`":`"[private value]\\\\ répété',
+      (n) => repete('`"Authorization`":`"[private value]\\\\', n),
+    ],
+    [
+      r`\'Authorization\'=\"[private value] répété`,
+      (n) => repete(r`\'Authorization\'=\"[private value]`, n),
+    ],
+  ])(
+    "%s : masqué et refusé en moins de 150 ms à chaque taille",
+    (_piege, fabrique) => lineaire(fabrique),
+  );
+});
 
 describe("#907 : le masque reste linéaire sur les textes pièges des guillemets échappés", () => {
   test.each<[string, (taille: number) => string]>([
@@ -321,6 +412,13 @@ describe("#907 : le masque reste linéaire sur les textes pièges des guillemets
       (n) => repete(r`Authorization: \"Basic `, n),
     ],
     [r`\"Bearer \" + \" répété`, (n) => repete(r`\"Bearer \" + \"`, n)],
+    // Revue de la PR 919 : le masque du mot qui suivait `\"Basic` prenait l'en-tête suivant, dont
+    // la valeur, relue, commençait par `[private value]` : 1,4 s à 150 000 caractères (deux
+    // passages), mais 8 ms à 200 000 (un seul).
+    [
+      'Authorization:\\"Basic \\` répété',
+      (n) => repete('Authorization:\\"Basic \\`', n),
+    ],
     // Un attribut XML échappé jamais fermé, une substitution imbriquée dans un JSON échappé.
     [
       r`<add key=\"DbPassword\" value=\" répété`,
@@ -331,20 +429,7 @@ describe("#907 : le masque reste linéaire sur les textes pièges des guillemets
       (n) => `curl -d ${imbrique(r`\"{\\\"password\\\":$(`, r`)\"}`, n)}`,
     ],
   ])(
-    "%s : 200 000 caractères masqués et refusés en moins de 150 ms",
-    (_piege, fabrique) => {
-      // Comme les gardes de #898 : 50 000 caractères d'abord, puis 200 000 ; chaque taille se
-      // mesure deux fois, et compte la meilleure.
-      const court = fabrique(50_000);
-      expect(
-        Math.min(masqueEtRefus(court).ms, masqueEtRefus(court).ms),
-      ).toBeLessThan(150);
-      const texte = fabrique(200_000);
-      expect(texte.length).toBeGreaterThanOrEqual(199_900);
-      const { une, refus, ms } = masqueEtRefus(texte);
-      expect(Math.min(ms, masqueEtRefus(texte).ms)).toBeLessThan(150);
-      expect(refus).toBe(une !== texte);
-      expect(maskSecretsInText(une)).toBe(une);
-    },
+    "%s : masqué et refusé en moins de 150 ms à chaque taille",
+    (_piege, fabrique) => lineaire(fabrique),
   );
 });
