@@ -2415,12 +2415,33 @@ describe("action recording", () => {
         actorUserId: member.id,
         payload: { bot, action: "computer_run_command", command },
       });
-    await write("echo off");
-    await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
-      value: true,
-    });
-    await write("curl -H 'Authorization: Bearer s3cr3t' https://x.test");
-    await Bun.sleep(100);
+    /*
+     * Escouade (#594) : l'enregistrement s'écrit sans que la ligne du registre l'attende
+     * (`void store.recordAction` dans le crochet de `installEnterpriseControls`). Le test garde la
+     * promesse de chaque écriture et l'attend avant de lire, au lieu d'un délai fixe. Le crochet
+     * décide pendant l'écriture de la ligne du registre, avant que `recordAuditEvent` rende la
+     * main : une fois `write` revenu, ce qu'il aurait écrit est déjà dans `writes`. « Coupé »
+     * se lit sur cette décision prise, et l'écriture « allumé » qui suit en est le témoin.
+     */
+    const recordAction = controls.store.recordAction;
+    const writes: Promise<void>[] = [];
+    controls.store.recordAction = (input) => {
+      const written = recordAction(input);
+      writes.push(written);
+      return written;
+    };
+    try {
+      await write("echo off");
+      expect(writes).toEqual([]);
+      await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
+        value: true,
+      });
+      await write("curl -H 'Authorization: Bearer s3cr3t' https://x.test");
+      expect(writes).toHaveLength(1);
+      await Promise.all(writes);
+    } finally {
+      controls.store.recordAction = recordAction;
+    }
     const rows = await database
       .select()
       .from(actionRecords)
