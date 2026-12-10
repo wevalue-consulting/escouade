@@ -2,6 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomInt, randomUUID } from "node:crypto";
+import {
+  personError,
+  personMessageText,
+} from "@openbot/shared/person-messages";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { withSourceThread } from "../src/agents/source-thread";
@@ -432,6 +436,88 @@ test("le membre voit ses références Albert dans les retraits, les outils écar
       .update(mcpServers)
       .set({ skippedTools: ancien.skipped })
       .where(eq(mcpServers.id, "albert"));
+  }
+});
+
+test("une panne de la liste des collections est dite au membre sans le diagnostic, que l'administrateur garde (#692)", async () => {
+  const bleue = fiches[0];
+  if (!bleue) throw new Error("Fiche Finances absente.");
+  // Un diagnostic synthétique qui reprend le nom et la description d'une collection des Finances,
+  // hors du service du membre.
+  const diagnostic = `This app answered with an action whose schema could not be stored as it arrived, so the actions already recorded for it were kept rather than replaced. Search the documents of the Albert collection "${bleue.titre}", described as: ${bleue.description}.`;
+  const indisponible = personError("albert.inventory_unavailable");
+  type Serveur = {
+    id: string;
+    lastError: string | null;
+    lastErrorCode?: string;
+  };
+  const lire = async (role: "admin" | "user") => {
+    const reponse = await application(role).request("/api/plugins");
+    expect(reponse.status).toBe(200);
+    const corps: { servers: Serveur[] } = await reponse.json();
+    return {
+      complet: JSON.stringify(corps),
+      albert: corps.servers.find((serveur) => serveur.id === "albert"),
+    };
+  };
+  const ecrire = (lastError: string | null) =>
+    database
+      .update(mcpServers)
+      .set({ lastError })
+      .where(eq(mcpServers.id, "albert"));
+  const [ancien] = await database
+    .select({ lastError: mcpServers.lastError })
+    .from(mcpServers)
+    .where(eq(mcpServers.id, "albert"));
+  if (!ancien) throw new Error("Catalogue Albert absent.");
+  try {
+    // Une liste lue sans panne ne porte aucun code : la panne se distingue d'une liste vide.
+    await ecrire(null);
+    const sain = await lire("user");
+    expect(sain.albert?.lastError).toBeNull();
+    expect(sain.albert?.lastErrorCode).toBeUndefined();
+
+    await ecrire(diagnostic);
+    const membre = await lire("user");
+    expect(membre.albert?.lastErrorCode).toBe("albert.inventory_unavailable");
+    expect(membre.albert?.lastError).toBe(indisponible.error);
+    for (const mention of [
+      bleue.titre,
+      bleue.description,
+      bleue.outil,
+      "schema could not be stored",
+    ])
+      expect(membre.complet.includes(mention)).toBe(false);
+    // Le texte que l'interface montre au membre, en français : la panne, et quand réessayer.
+    expect(personMessageText("albert.inventory_unavailable", {}, "fr")).toBe(
+      "La liste des collections Albert n'a pas pu être lue. Prévenez l'administrateur, puis réessayez quand il l'aura actualisée.",
+    );
+
+    const administrateur = await lire("admin");
+    expect(administrateur.albert?.lastError).toBe(diagnostic);
+    expect(administrateur.albert?.lastErrorCode).toBeUndefined();
+
+    // Sur une instance sans services déclarés, le membre ne lit pas non plus le diagnostic.
+    const sansServices = createPluginStore({
+      database,
+      auditStore: createAuditStore(database),
+      credentials: createCredentialStore(database),
+      brokerProvider: "composio",
+      encryptionKey: "x".repeat(44),
+      policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    });
+    const seul = (await sansServices.listServers("user")).find(
+      (serveur) => serveur.id === "albert",
+    );
+    expect(seul?.lastErrorCode).toBe("albert.inventory_unavailable");
+    expect(seul?.lastError).toBe(indisponible.error);
+    const pourAdministrateur = (await sansServices.listServers()).find(
+      (serveur) => serveur.id === "albert",
+    );
+    expect(pourAdministrateur?.lastError).toBe(diagnostic);
+    expect(pourAdministrateur?.lastErrorCode).toBeUndefined();
+  } finally {
+    await ecrire(ancien.lastError);
   }
 });
 

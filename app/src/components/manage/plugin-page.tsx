@@ -1629,7 +1629,11 @@ export function PluginPage({
               icon={IconTool}
               title={t("Aucun outil listé", "No tools listed")}
             >
-              {toolsListError(server.lastError, { title, personal }) ??
+              {toolsListError(
+                server.lastError,
+                { title, personal },
+                server.lastErrorCode,
+              ) ??
                 t(
                   "Actualisez les outils pour vérifier à nouveau.",
                   "Refresh tools to check again.",

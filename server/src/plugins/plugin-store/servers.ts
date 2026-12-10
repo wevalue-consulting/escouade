@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
@@ -2284,7 +2285,7 @@ export function serverMethods(context: StoreContext) {
         ).map((held) => held.app),
       );
 
-      const servers = rows.map((row) => {
+      const servers: ServerRecord[] = rows.map((row) => {
         const entry = catalogueEntry(row.id);
         const toolkit = toolkitOfFor(brokerProvider, row.url);
         /*
@@ -2392,9 +2393,29 @@ export function serverMethods(context: StoreContext) {
             })),
         };
       });
-      if (actorId === undefined || !options.declaredSourceServices?.length)
-        return servers;
+      if (actorId === undefined) return servers;
       const albert = servers.find((server) => server.id === "albert");
+      /*
+       * Escouade (#692) : une panne de la dernière lecture des collections, dite à la personne sans
+       * son diagnostic.
+       *
+       * CRITÈRE. Une personne qui n'administre pas distingue une liste qui n'a pas pu être lue d'une
+       * liste vide, et ne reçoit ni le diagnostic ni un nom de collection. L'administrateur
+       * (`actorId` absent) garde le diagnostic tel quel.
+       *
+       * RAISON. Le diagnostic est écrit pour l'exploitation, en anglais, et une partie vient de
+       * l'extérieur : un refus d'Albert, ou une action que la liste n'a pas pu ranger, dont le texte
+       * peut reprendre la description d'une collection d'un autre service. Le remettre à `null`
+       * (#689) cachait aussi la panne : la personne voyait une liste vide sans savoir pourquoi. La
+       * règle vaut aussi sur une instance sans services : le diagnostic reste écrit pour
+       * l'administrateur.
+       */
+      if (albert?.lastError) {
+        const indisponible = personError("albert.inventory_unavailable");
+        albert.lastError = indisponible.error;
+        albert.lastErrorCode = indisponible.code;
+      }
+      if (!options.declaredSourceServices?.length) return servers;
       if (albert) {
         const hidden = await hiddenAlbertRefs(context, actorId, [
           ...albert.tools.map((tool) => tool.ref),
@@ -2408,8 +2429,6 @@ export function serverMethods(context: StoreContext) {
         albert.skippedTools = albert.skippedTools.filter(
           (name) => !hidden.has(`albert/${name}`),
         );
-        // Le diagnostic du dernier inventaire peut nommer des outils écartés.
-        albert.lastError = null;
       }
       const hiddenServers = await hiddenSourceServers(
         context,

@@ -1100,6 +1100,22 @@ const CATALOGUE = {
     en: () =>
       "The Bot is now private. The rest of the change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
   } satisfies Entry<Record<never, never>>,
+
+  /*
+   * Escouade (#692) : la dernière lecture de la liste des collections Albert a échoué. Pas une
+   * réponse d'erreur : le code accompagne l'application Albert dans `GET /api/plugins` pour une
+   * personne qui n'administre pas (`lastErrorCode`, `listServers` de
+   * `server/src/plugins/plugin-store/servers.ts`), à la place du diagnostic, qui peut nommer une
+   * collection d'un autre service. La liste n'est relue que par un administrateur : la phrase dit
+   * donc de le prévenir, et de réessayer après sa relecture.
+   */
+  "albert.inventory_unavailable": {
+    params: {},
+    fr: () =>
+      "La liste des collections Albert n'a pas pu être lue. Prévenez l'administrateur, puis réessayez quand il l'aura actualisée.",
+    en: () =>
+      "Albert's list of collections couldn't be read. Let an admin know, then try again once they have refreshed it.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

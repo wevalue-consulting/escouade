@@ -1611,6 +1611,19 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
+## Collections Albert
+
+**Disponible, pas encore essayé sur un vrai compte Albert.** Un collègue IA à qui l'administrateur
+a accordé une collection de documents Albert y cherche des passages, et cite le document d'où vient
+chacun. Si votre instance déclare des services, il ne cherche que dans les collections de vos
+services et dans les collections communes.
+
+**Quand la liste des collections n'a pas pu être lue**, le choix des outils d'une compétence
+(**Capacités > Compétences**) montre une ligne **Collections Albert** marquée **Indisponible** : « La
+liste des collections Albert n'a pas pu être lue. Prévenez l'administrateur, puis réessayez quand il
+l'aura actualisée. » Seul un administrateur relit cette liste. Une liste lue sans panne, mais sans
+collection pour vous, ne montre aucune ligne.
+
 ## Judilibre
 
 **Disponible en test**, quand l'administrateur a branché Judilibre et accordé ses outils au
