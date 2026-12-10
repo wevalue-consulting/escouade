@@ -1644,7 +1644,8 @@ l'adresse emporte ce qu'il a lu, et l'ouvrir n'est qu'une lecture. Escouade la s
 **Quand.** La conversation a lu un contenu tiers : un résultat que le serveur a enveloppé comme donnée
 non fiable (réponse d'un connecteur, page lue par le poste, fichier, sortie de commande), un fichier
 joint à un message, quel qu'il soit, image comprise, un message de responsabilité, la réponse d'un
-sous-agent, un travail transmis par un autre collègue IA, ou, dans
+sous-agent, un travail transmis par un autre collègue IA, la réponse qu'il rapporte par un relais
+(voir plus bas), ou, dans
 un groupe, la transcription partagée qui cite les autres participants : tout tour de groupe qui a
 déjà un historique compte donc comme ayant lu un contenu tiers. Un sous-agent lancé après une telle
 lecture en hérite. Sans contenu tiers lu, rien ne change.
@@ -1669,6 +1670,22 @@ texte est celui du document principal, sans les iframes), que son enveloppe est 
 cette origine, que son adresse est de cette origine, et que rien d'autre dans la réponse ne porte la
 phrase d'une enveloppe : une enveloppe glissée dans le texte d'une page, d'un courriel ou d'un
 fichier, même nommant l'origine de l'accord, fait compter le contenu.
+
+**La réponse d'un relais** (#926). Quand un collègue IA passe un travail à un autre (`message_bot`),
+le tour de l'autre collègue IA compte comme ayant lu un contenu tiers, et la réponse qu'il rapporte
+aussi, pour toute la suite de la conversation qui l'a demandée, comme une page lue : elle y reste, et
+chaque tour suivant l'a sous les yeux. Avant #926, seul le tour du relais était marqué : le tour
+suivant de la personne, dans le même sujet, passait pour un tour sans contenu tiers, et une consigne
+reprise dans la réponse pouvait faire ouvrir sans carte un site pas encore ouvert. Le serveur écrit
+la réponse lui-même, sans modèle, sous un identifiant qui nomme le collègue IA qui a répondu
+(`bot-answer:`, `answerMessageId` dans `shared/handoff-markers.ts`) ; la règle la reconnaît à cet
+identifiant, quel que soit son rôle, dans la conversation du serveur comme dans celle que le
+navigateur joint à une navigation du poste. Un sous-agent lancé après elle en hérite, et
+`hasOutsideContentBesidesPagesOf` la compte aussi. Les sites qu'elle cite ne sont pas ouverts pour
+autant. Vérifié par `server/tests/outside-content-web-read.test.ts` et, par le vrai relais, par
+`server/tests/agent-handoff-answer.integration.test.ts` ; le banc
+`server/scripts/mutants-lecture-web.ts` retire la reconnaissance, change l'identifiant cherché, ou ne
+la garde que sous la forme que lit le modèle, et chaque mutant est tué.
 
 **Ce qui est soumis.** Toute action dont les arguments portent une adresse web, qu'elle soit une
 lecture ou non : navigation du poste, lien suivi, outil d'application dont un argument contient une
