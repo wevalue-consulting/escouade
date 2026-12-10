@@ -4,7 +4,9 @@
 # Guide du RSSI
 
 Cette page dit ce qu'Escouade garantit, comment le vérifier, et ce qui reste à livrer. Elle sert de
-base au dossier d'homologation.
+base au [dossier de sécurité type](../securite/dossier-securite-type.md), que l'exploitant recopie
+et complète pour l'homologation de son instance : architecture, matrice des flux, données, mesures,
+risques résiduels et maintien en condition de sécurité.
 
 ## Ce qui sort du déploiement
 
@@ -3902,8 +3904,6 @@ le serveur complet, n'est pas rejoué par mutant.
 - Lecture des présentations (PowerPoint, OpenDocument), jointes ou depuis OneDrive, SharePoint,
   Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis #571, les documents
   et les classeurs Word, Excel et OpenDocument sont lus.
-- Dossier d'homologation type, avec la matrice des flux (#551). Registre d'audit protégé contre le
-  compte de l'application, et export d'une période entière avec son empreinte (#549).
 - Sortie réseau de l'image tout-en-un fermée sans règle de la plateforme : aujourd'hui, seule la
   composition avec le serveur dedans ferme celle des ordinateurs (#550).
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
