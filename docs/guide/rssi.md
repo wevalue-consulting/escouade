@@ -2151,7 +2151,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
       `twine upload -p …` ;
     - un élément XML : `<password>…</password>`, CDATA compris, sauf une variable
       (`${env.MAVEN_PASSWORD}`) ;
-    - un nom en capitales en `_KEY` : `STRIPE_KEY=…`, pas `PRIMARY_KEY` ni `PUBLIC_KEY` ;
+    - un nom en capitales en `_KEY` : `STRIPE_KEY=…`, `AZURE_STORAGE_KEY=…`, pas `PRIMARY_KEY`,
+      `PUBLIC_KEY`, ni une constante d'interface (`SKIN_STORAGE_KEY`, `QUERY_KEY`) ;
     - une phrase dont le nom a un complément : « le mot de passe de admin est … »,
       `the password for admin is …` ;
     - un repli après un commentaire sur sa ligne (`/* repli */`, puis `|| "…"`) ;
@@ -2163,7 +2164,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     Contreparties assumées : `S3_KEY=…` et `GPG_KEY=…`, « The token for each request is signed. »,
     « Le mot de passe de votre compte : 12 caractères au moins. », `-Password $SecurePassword` de
     PowerShell, `openssl enc -pass env:…` et un en-tête `Digest` dont les paramètres sont des
-    variables sont refusés. Le masque reste idempotent et linéaire (200 000 caractères en moins de
+    variables sont refusés. Une variable de PowerShell (`-Token $env:API_TOKEN`) passe, comme
+    `$API_TOKEN`. Le masque reste idempotent et linéaire (200 000 caractères en moins de
     100 ms par nouvelle règle, refus compris), et le refus d'accord avec lui. Le détail est dans
     `docs/approvals.md`, « Les formes encore lisibles après #844 ». Vérifié par
     `server/tests/repere-secret-869.test.ts`, chaque forme de l'issue masquée et refusée.

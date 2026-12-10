@@ -857,13 +857,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
       (`<password>${env.MAVEN_PASSWORD}</password>`, `<password>$DB_PASSWORD</password>`) ;
     - **un nom en capitales qui finit par `_KEY`** : `STRIPE_KEY`, `MAILGUN_KEY`, `SENDGRID_KEY`,
       sauf après un mot qui en fait une clé de données (`PRIMARY_KEY`, `PUBLIC_KEY`, `CACHE_KEY`,
-      `SORT_KEY`, `PARTITION_KEY`, `IDEMPOTENCY_KEY`…) ;
+      `SORT_KEY`, `PARTITION_KEY`, `IDEMPOTENCY_KEY`…) ou une constante du code d'une interface
+      (`SKIN_STORAGE_KEY = "openbot-skin"`, `NOTIFY_PROMPT_KEY`, `QUERY_KEY = ["bots"]`, revue de
+      la PR 889). Un mot d'un service en refait une clé secrète : `AZURE_STORAGE_KEY`,
+      `COSMOS_PRIMARY_KEY`, `AZURE_SEARCH_QUERY_KEY` ;
     - **une phrase dont le nom a un complément** avant le verbe ou le `:` : « le mot de passe de
       admin est … », « d'admin », « du compte root », « le mot de passe Wi-Fi est … », « Mot de
       passe provisoire : … », `the password for admin is …`, `the API key for production is …`. Le
       complément tient en quatre mots au plus, après une préposition, ou en un mot après un nom
-      français, sauf un état (« Mot de passe oublié : cliquez ici » passe). `secret` seul ne prend
-      plus de complément (« The secret to success is persistence. » passe) ;
+      français, sauf un état (« Mot de passe oublié : cliquez ici » passe) ou un verbe (dans « Le
+      mot de passe est Sera », `Sera` est le secret). `secret` seul ne prend plus de complément
+      (« The secret to success is persistence. » passe) ;
     - **un commentaire `/* … */` sur sa ligne, avant le repli** : `process.env.TOKEN`, puis
       `/* repli */`, puis `|| "…"` ; l'opérateur qui suit le commentaire est passé, et le repli
       masqué avec la valeur ;
@@ -879,6 +883,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
       ``curl -u `mysql -p…` ``). Dans la substitution, la commande qui la porte reste lue après un
       `;` (`curl -u$(cat f; echo) -b session=…`), et une valeur imbriquée n'y est pas jugée en
       entier : ses mots se lisent à leur tour.
+
+    Une variable d'environnement de PowerShell (`$env:API_TOKEN`, `$Env:Path`) est désormais une
+    forme permise, comme `$API_TOKEN` : `Connect-Service -Token $env:API_TOKEN` et
+    `$password = $env:DB_PASSWORD` passent (revue de la PR 889 ; le second était refusé avant
+    #869).
 
     **Contreparties, assumées** (règle du pilote). S'ajoutent des refus : `S3_KEY=uploads/a.png`
     et `GPG_KEY=ABCDEF12` (un nom en `_KEY` qu'on ne distingue pas d'une clé d'éditeur),
@@ -906,13 +915,23 @@ Trois règles valent pour la carte d'un envoi reconnu :
     relue n'y est pas jugée en entier. Un élément dans une section CDATA jamais fermée, ou dont la
     balise fermante ne correspond pas, se lit à son tour. Comparé à
     `main` et au masque d'avant #483 sur un corpus de régression (les corpus de #483 et #844, et
-    123 formes réalistes avec cinq secrets chacune, 1 690 textes) et sur 360 000 textes tirés au
-    hasard, aucun secret que l'un d'eux masquait et refusait ne passe, hors des faux positifs que
-    #483 a retirés (`next_page_token=…`). Vérifié par
+    123 formes réalistes avec cinq secrets chacune, 1 690 textes), aucun secret que l'un d'eux
+    masquait et refusait ne passe, hors des faux positifs que #483 a retirés
+    (`next_page_token=…`). Sur 570 000 textes tirés au hasard, faits de morceaux de toutes ces
+    formes : aucun texte non idempotent, aucun désaccord avec `hidesSecret` ; passent, de ce que
+    `main` refusait, une variable de PowerShell (voulu) et trois textes de bruit, qu'aucune forme
+    réaliste ne reproduit (un verbe collé à la valeur, `mdp iszz869abc =`, ou
+    `Authorization: Digest Cookie: …`) ; une trentaine restent refusés mais lisibles là où `main` les
+    masquait, quand une nouvelle règle prend pour valeur le mot dont une autre dépend
+    (`SEARCH_QUERY_KEY := Authorization: …`). Vérifié par
     `server/tests/repere-secret-869.test.ts` (corpus `fixtures/corpus-secrets-869.ts` : chaque
     forme de l'issue et ses variantes, famille par famille, masquée, illisible, refusée et masquée
     de même une seconde fois ; les textes sans secret qui passent ; ce que la carte montre) ; banc
-    `server/scripts/mutants-vigilance.ts`, mutants 616 à 636.
+    `server/scripts/mutants-vigilance.ts`, mutants 616 à 640. Le mutant 605, qui laisse la valeur
+    d'un cookie aller jusqu'au bout de sa ligne, ne rend plus le masque quadratique depuis que les
+    noms de cookie lus ne se relisent pas : il fait maintenant passer en clair l'en-tête
+    `Authorization` qui suit un cookie sans `=` sur sa ligne
+    (`Cookie: theme Authorization: Basic …`), que le corpus de #869 garde (revue de la PR 889).
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
@@ -921,8 +940,11 @@ Trois règles valent pour la carte d'un envoi reconnu :
       carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Restent
       aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
       (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`) et une phrase
-      sans nom de secret (« voici … »). À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
-      refusé, comme avant #869.
+      sans nom de secret (« voici … »), comme sur `main` : une valeur collée à une autre
+      substitution dans une substitution relue (`curl -u "$(cat f)$(mysql -p…)"`), un élément XML
+      dont le nom est un attribut (`<property name="…password">…</property>`,
+      `<add key="DbPassword" value="…" />`, une `plist`), un en-tête `Digest` replié sur deux
+      lignes. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste refusé, comme avant #869.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

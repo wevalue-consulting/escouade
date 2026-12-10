@@ -67,11 +67,17 @@ export const CORPUS_SECRETS_869: Record<string, readonly SecretDansUnTexte[]> =
       ["STRIPE_KEY=zz869abcdef", "zz869abcdef"],
       ["export MAILGUN_KEY=zz869abc", "zz869abc"],
       ['SENDGRID_KEY: "zz869abc"', "zz869abc"],
+      // Une clé de stockage, primaire ou de requête, mais d'un service (revue de la PR 889).
+      ["AZURE_STORAGE_KEY=Zz869abcDEF==", "Zz869abcDEF=="],
+      ["COSMOS_PRIMARY_KEY=Zz869abcDEF==", "Zz869abcDEF=="],
+      ["AZURE_SEARCH_QUERY_KEY=zz869abc", "zz869abc"],
     ],
     // Des mots entre le nom et le verbe, ou le `:`.
     phrases: [
       ["le mot de passe de admin est hunter2", "hunter2"],
       ["le mot de passe d'admin est hunter2", "hunter2"],
+      // Un secret qui s'écrit comme un verbe : `est` n'est pas un complément.
+      ["Le mot de passe est Sera", "Sera"],
       ["Le mot de passe du compte root est hunter2.", "hunter2"],
       ["le mot de passe de l'utilisateur admin est hunter2", "hunter2"],
       ["Le mot de passe Wi-Fi est hunter2", "hunter2"],
@@ -116,6 +122,19 @@ export const CORPUS_SECRETS_869: Record<string, readonly SecretDansUnTexte[]> =
       ["Cookie: _ga=1; auth-cookie=hunter2", "hunter2"],
       ["Cookie: a=$A; set-cookie=hunter2", "hunter2"],
     ],
+    // Un `cookie` sans `=`, puis l'en-tête `Authorization` sur la même ligne : la valeur du cookie
+    // s'arrête à l'en-tête suivant, qui se lit à son tour (revue de la PR 889).
+    apresUnCookie: [
+      ["Cookie: theme Authorization: Basic hunter2", "hunter2"],
+      [
+        "app.use(session({ cookie: { secure: true }, headers: { Authorization: 'Basic hunter2' } }))",
+        "hunter2",
+      ],
+      [
+        'fetch(u, { credentials: "include", cookie: jar, headers: { Authorization: "Basic hunter2" } })',
+        "hunter2",
+      ],
+    ],
     // Une valeur faite d'une commande, collée ou non à son option.
     substitutions: [
       [
@@ -153,6 +172,14 @@ export const SANS_SECRET_869 = [
   "PRIMARY_KEY=id",
   "PUBLIC_KEY=ssh-ed25519",
   "CACHE_KEY=user",
+  'export const SKIN_STORAGE_KEY = "openbot-skin";',
+  'const TASKS_VIEW_STORAGE_KEY = "openbot-tasks-view";',
+  'export const NOTIFY_PROMPT_KEY = "openbot-notify-prompt";',
+  'const QUERY_KEY = ["bots"];',
+  "STORAGE_KEY=app-state",
+  "Connect-Service -Token $env:API_TOKEN",
+  "New-LocalUser -Name bob -Password $Env:UserPass -Verbose",
+  "$password = $env:DB_PASSWORD",
   "AWS_KMS_KEY_ID=arn:aws:kms:x",
   "The password policy is strict.",
   "The password for your account is incorrect.",

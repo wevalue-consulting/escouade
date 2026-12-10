@@ -151,7 +151,9 @@ const MOTS_SUR_UN_SECRET = new Set(
 
 /**
  * Escouade (#869) : les mots qui font d'un nom en capitales fini par `_KEY` une clé de données, pas
- * une clé secrète : `PRIMARY_KEY`, `PUBLIC_KEY`, `CACHE_KEY`, `PARTITION_KEY`.
+ * une clé secrète : `PRIMARY_KEY`, `PUBLIC_KEY`, `CACHE_KEY`, `PARTITION_KEY`, et les constantes
+ * du code d'une interface (`SKIN_STORAGE_KEY = "openbot-skin"`, `NOTIFY_PROMPT_KEY`,
+ * `QUERY_KEY = ["bots"]`, revue de la PR 889).
  */
 const AVANT_UNE_CLE_DE_DONNEES = new Set([
   "public",
@@ -165,7 +167,24 @@ const AVANT_UNE_CLE_DE_DONNEES = new Set([
   "range",
   "routing",
   "idempotency",
+  "storage",
+  "query",
+  "prompt",
 ]);
+/**
+ * Les mots d'un service dont ces clés-là sont secrètes : la clé d'un compte de stockage d'Azure
+ * (`AZURE_STORAGE_KEY`), la clé primaire de Cosmos DB (`COSMOS_PRIMARY_KEY`), la clé de requête
+ * d'Azure AI Search (`SEARCH_QUERY_KEY`). Dans un nom, ils en refont une clé secrète.
+ */
+const MOTS_D_UN_SERVICE = new Set(["azure", "cosmos", "search"]);
+
+/** Vrai quand le mot avant `key`, le `i`-ième, en fait une clé de données ({@link AVANT_UNE_CLE_DE_DONNEES}). */
+function cleDeDonnees(mots: readonly string[], i: number): boolean {
+  return (
+    AVANT_UNE_CLE_DE_DONNEES.has(mots[i - 1] ?? "") &&
+    !mots.some((mot) => MOTS_D_UN_SERVICE.has(mot))
+  );
+}
 
 /**
  * Escouade (#844) : vrai quand ce nom, lu mot par mot ({@link motsDuNom}), porte un mot de secret,
@@ -197,7 +216,7 @@ export function nomDeSecret(nom: string): boolean {
           (capitales &&
             i > 0 &&
             i === mots.length - 1 &&
-            !AVANT_UNE_CLE_DE_DONNEES.has(mots[i - 1] ?? "")))),
+            !cleDeDonnees(mots, i)))),
   );
 }
 
@@ -279,6 +298,8 @@ const NOM_EN_CAPITALES = `(?:"[A-Z_]+"|'[A-Z_]+')`;
 const FORMES_PERMISES = [
   // Une variable d'environnement, toujours en capitales : `$API_TOKEN`.
   "\\$[A-Z_]+",
+  // Escouade (#869) : une variable d'environnement de PowerShell, `$env:API_TOKEN`, `$Env:Path`.
+  "\\$[Ee][Nn][Vv]:[A-Za-z_]+",
   // Une variable du shell, vide si elle n'est pas définie : `${DB_PASSWORD:-}`.
   "\\$\\{[A-Z_]+:-\\}",
   // Une variable entre accolades, sans valeur par défaut : `${DB_PASSWORD}`, `${this.token}`, `{token}`.
@@ -1239,10 +1260,11 @@ function valeursPermises(
 
 /**
  * Une variable seule dans un mot, entre guillemets ou suivie de fermants : `$GITHUB_TOKEN`,
- * `"${PASS}"`. La même forme que {@link VARIABLE_SEULE}, en capitales sans chiffre.
+ * `"${PASS}"`. La même forme que {@link VARIABLE_SEULE}, en capitales sans chiffre, ou une variable
+ * d'environnement de PowerShell (`-Token $env:API_TOKEN`, #869).
  */
 const VARIABLE_DANS_UN_MOT =
-  /^["'`]?\$(?:[A-Z_]+|\{[A-Za-z_.]+\})["'`;,)\]}]*$/;
+  /^["'`]?\$(?:[A-Z_]+|\{[A-Za-z_.]+\}|[Ee][Nn][Vv]:[A-Za-z_]+)["'`;,)\]}]*$/;
 
 /**
  * Escouade (#844) : vrai quand la valeur d'une option, d'un en-tête ou d'un cookie ne porte que
@@ -1620,8 +1642,9 @@ const VERBES = "est|[ée]tait|sera|reste|c['’]est|is|was|will be|remains";
 /**
  * Escouade (#869) : un mot entre le nom et le verbe : ni espace, ni ponctuation qui finit une
  * phrase (un point n'y entre que suivi d'un autre signe : `admin@example.org`), ni guillemet double.
+ * Ni un verbe : dans « le mot de passe is … », `is` est le verbe, et ce qui le suit le secret.
  */
-const MOT_D_UN_COMPLEMENT = `(?:[^\\s:=,.;!?«»“”"]|\\.(?=[^\\s.])){1,40}`;
+const MOT_D_UN_COMPLEMENT = `(?!(?:${VERBES})(?![\\p{L}\\p{N}_]))(?:[^\\s:=,.;!?«»“”"]|\\.(?=[^\\s.])){1,40}`;
 /** Les mots qui ouvrent un complément du nom : « de admin », « du compte root », `for admin`. */
 const PREPOSITIONS = "de|du|des|pour|sur|chez|of|for|on|at|to";
 /**

@@ -98,7 +98,8 @@
  * `curl.exe`, l'option de mot de passe de LDAP, `sqlcmd`, `keytool`, `twine` et `zip`, un élément
  * XML, un nom en `_KEY`, une phrase dont le nom a un complément, un commentaire avant un repli, un
  * en-tête Digest, un cookie nommé `cookie` et une valeur faite d'une commande, masqués au registre
- * et refusés avant la carte sans devenir quadratiques (#869, mutants 616 et suivants).
+ * et refusés avant la carte sans devenir quadratiques, sans faire refuser une clé de stockage ou
+ * une variable de PowerShell (#869, mutants 616 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -5189,12 +5190,12 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [SECRETS_844_SUITE],
   },
   {
-    name: "la valeur d'un cookie va jusqu'à la fin de la ligne, par-dessus les en-têtes suivants : chaque Cookie: d'une ligne la relit, et le masque devient quadratique",
+    name: "la valeur d'un cookie va jusqu'à la fin de la ligne, par-dessus les en-têtes suivants : un cookie sans = emporte l'en-tête Authorization qui le suit sur sa ligne, et Cookie: theme Authorization: Basic … passe en clair (revue de la PR 889)",
     group: "refus",
     file: REPERE_SECRET,
     from: "        fin < enTeteSuivant &&",
     to: "        fin < texte.length &&",
-    suites: [SECRETS_844_SUITE],
+    suites: [SECRETS_844_SUITE, SECRETS_869_SUITE],
   },
   {
     name: "une valeur collée à son option ne se saute plus : chaque curl -u( relit le texte jusqu'au bout, et le masque devient quadratique",
@@ -5371,7 +5372,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une clé de données en capitales compte comme un secret : PRIMARY_KEY=id fait refuser",
     group: "refus",
     file: REPERE_SECRET,
-    from: '            !AVANT_UNE_CLE_DE_DONNEES.has(mots[i - 1] ?? "")))),\n',
+    from: "            !cleDeDonnees(mots, i)))),\n",
     to: "            true))),\n",
     suites: [SECRETS_869_SUITE],
   },
@@ -5445,6 +5446,38 @@ const MUTANTS: MutantDeVigilance[] = [
     file: REPERE_SECRET,
     from: "    const dedans = position < relecture;\n",
     to: "    const dedans = false;\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une clé de stockage d'un service passe pour une clé de données : AZURE_STORAGE_KEY=… passe en clair (revue de la PR 889)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    !mots.some((mot) => MOTS_D_UN_SERVICE.has(mot))\n",
+    to: "    true\n",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une variable de PowerShell n'est plus une forme permise : $password = $env:DB_PASSWORD fait refuser (revue de la PR 889)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  "\\\\$[Ee][Nn][Vv]:[A-Za-z_]+",\n',
+    to: "",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "une variable de PowerShell n'est plus une valeur d'option permise : -Password $Env:UserPass -Verbose fait refuser (revue de la PR 889)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "\\}|[Ee][Nn][Vv]:[A-Za-z_]+)",
+    to: "\\})",
+    suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: "un verbe se lit comme un complément : « Le mot de passe est Sera » passe en clair (revue de la PR 889)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: `const MOT_D_UN_COMPLEMENT = \`(?!(?:\${VERBES})(?![\\\\p{L}\\\\p{N}_]))`,
+    to: "const MOT_D_UN_COMPLEMENT = `",
     suites: [SECRETS_869_SUITE],
   },
 ];
