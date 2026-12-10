@@ -1750,8 +1750,10 @@ fichiers, avec vos droits.
 
 Pour calculer sur un fichier OneDrive, demandez au collègue de déposer l'original sur son
 ordinateur. Le même outil existe pour Fichiers et Google Drive. Il rend le chemin, la taille et
-l'empreinte SHA-256 du fichier (1 000 000 octets au maximum). Sur une instance à plusieurs
-personnes, le poste du collègue doit vous être réservé. Les règles de validation peuvent
+l'empreinte SHA-256 du fichier (1 000 000 octets au maximum). Un téléchargement interrompu en
+route ne dépose rien, pas même le début du fichier : le collègue IA reçoit « Le téléchargement est
+incomplet. Aucun fichier n'a été déposé. », et le registre garde ce même message. Sur une instance
+à plusieurs personnes, le poste du collègue doit vous être réservé. Les règles de validation peuvent
 demander votre accord, y compris dans une tâche programmée. Voir le
 [calcul sur deux exports budgétaires](execution-budget.md).
 

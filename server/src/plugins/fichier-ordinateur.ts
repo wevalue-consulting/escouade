@@ -102,7 +102,17 @@ export async function saveDownloadedFile(
     return refuserAvantLecture(incomplet);
   if (Number(longueur) > MAX_COMPUTER_FILE_BYTES)
     return refuserAvantLecture(tropLong);
-  const bytes = await readBytesAtMost(response, MAX_COMPUTER_FILE_BYTES);
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await readBytesAtMost(response, MAX_COMPUTER_FILE_BYTES);
+  } catch {
+    // Escouade (#682) : un flux coupé en route (connexion tombée, délai du téléchargement) est un
+    // téléchargement incomplet, dit comme tel au modèle et au registre, et non par l'erreur du
+    // runtime. Le poste n'a rien reçu : les octets ne partent qu'une fois tous lus. Un arrêt du tour
+    // reste un arrêt, comme après la lecture.
+    connection.signal?.throwIfAborted();
+    return refus(incomplet);
+  }
   if (!bytes) return refus(tropLong);
   // fetch décompresse le corps. Dans ce cas, Content-Length décrit la version compressée.
   if (

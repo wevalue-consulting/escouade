@@ -118,3 +118,67 @@ test("une réponse partielle ne produit ni fichier ni empreinte", async () => {
   ).toBe(false);
   expect(depots).toBe(1);
 });
+
+/**
+ * Escouade (#682) : un corps qui commence, puis dont la connexion tombe. L'erreur porte la phrase
+ * du runtime, que ni le modèle ni le registre ne doivent recevoir.
+ */
+const ERREUR_DU_FLUX = "socket hang up (connexion coupée par le faux service)";
+function fluxCoupe(avantLaCoupure?: () => void) {
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode("Section;Chapitre\n"));
+      await Bun.sleep(5);
+      avantLaCoupure?.();
+      controller.error(new Error(ERREUR_DU_FLUX));
+    },
+  });
+}
+
+test("un téléchargement coupé en route donne le message prévu, sans aucun octet sur le poste ni réussite", async () => {
+  let octetsRecus = 0;
+  let depots = 0;
+  const connexion = {
+    saveFileToComputer: async (_name: string, bytes: Uint8Array) => {
+      depots++;
+      octetsRecus += bytes.byteLength;
+      return recu;
+    },
+  };
+  const enTetes: Record<string, string>[] = [{}, { "content-length": "4096" }];
+  for (const headers of enTetes) {
+    const resultat = await saveDownloadedFile(
+      connexion,
+      "budget.csv",
+      new Response(fluxCoupe(), { headers }),
+    );
+    expect(resultat).toEqual({
+      text: "Le téléchargement est incomplet. Aucun fichier n'a été déposé.",
+      isError: true,
+      truncated: false,
+      definitive: true,
+    });
+  }
+  expect(depots).toBe(0);
+  expect(octetsRecus).toBe(0);
+});
+
+test("un arrêt du tour pendant le téléchargement reste un arrêt, sans dépôt", async () => {
+  let depots = 0;
+  const arret = new AbortController();
+  const connexion = {
+    signal: arret.signal,
+    saveFileToComputer: async () => {
+      depots++;
+      return recu;
+    },
+  };
+  await expect(
+    saveDownloadedFile(
+      connexion,
+      "budget.csv",
+      new Response(fluxCoupe(() => arret.abort())),
+    ),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(depots).toBe(0);
+});

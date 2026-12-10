@@ -2,7 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_COMPUTER_FILE_BYTES } from "../src/plugins/fichier-ordinateur";
@@ -57,6 +63,16 @@ const graph = startFakeMicrosoft({
           ...fichiers[0],
           itemId: "01GRAND",
           size: MAX_COMPUTER_FILE_BYTES + 1,
+        },
+        // Escouade (#682) : le téléchargement commence, puis la connexion tombe.
+        {
+          driveId,
+          itemId: "01COUPE",
+          name: "execution-chapitres-coupe.csv",
+          mimeType: "text/csv",
+          content: "",
+          size: 4096,
+          broken: true,
         },
       ],
     },
@@ -138,6 +154,34 @@ test("un dossier et un fichier annoncé au-delà du plafond sont refusés dès l
     ]);
     expect(graph.downloads.length).toBe(telechargements);
   }
+});
+
+test("un téléchargement coupé en route est dit incomplet, et rien n'arrive sur l'ordinateur", async () => {
+  const telechargements = graph.downloads.length;
+  const avant = readdirSync(ordinateur).sort();
+  let depots = 0;
+  const resultat = await callTool(
+    {
+      ...connexion,
+      async saveFileToComputer(name: string, bytes: Uint8Array) {
+        depots++;
+        return connexion.saveFileToComputer(name, bytes);
+      },
+    },
+    outil,
+    { driveId, itemId: "01COUPE" },
+  );
+  // La coupure vient pendant la lecture du corps : le téléchargement est bien parti.
+  expect(graph.downloads.length).toBe(telechargements + 1);
+  expect(resultat).toEqual({
+    text: "Le téléchargement est incomplet. Aucun fichier n'a été déposé.",
+    isError: true,
+    truncated: false,
+    definitive: true,
+    identifiers: { file: `${driveId}/01COUPE` },
+  });
+  expect(depots).toBe(0);
+  expect(readdirSync(ordinateur).sort()).toEqual(avant);
 });
 
 test("la copie refuse une adresse de téléchargement hors de SharePoint", async () => {
