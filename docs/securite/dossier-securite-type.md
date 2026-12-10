@@ -10,7 +10,7 @@ configuration d'une instance n'ont leur place que dans la copie de l'exploitant.
 
 Le [guide du RSSI](../guide/rssi.md) reste la référence détaillée. Ce dossier ne le recopie pas :
 chaque partie y renvoie. Ce qu'il affirme a été lu dans le code et la documentation de `main` au
-commit `58122dbf` (10 décembre 2026). Les numéros de ligne cités sont ceux de ce commit. Ils
+commit `241b3e11` (10 décembre 2026). Les numéros de ligne cités sont ceux de ce commit. Ils
 dérivent avec le code : le fichier et la fonction font foi. Pour une version plus récente, relire le
 [journal des versions](../../CHANGELOG.md) depuis ce commit.
 
