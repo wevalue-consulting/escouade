@@ -99,3 +99,27 @@ export function isCarriedSummary(message: unknown): boolean {
   const { role, content } = message as { role?: unknown; content?: unknown };
   return role === "user" && readCarriedSummary(contentText(content)) !== null;
 }
+
+/** Pourquoi le sujet a commencé sans résumé, tel que le serveur le garde (`subject_summaries.reason`). */
+export type CarriedSummaryReason =
+  | "no-key"
+  | "timeout"
+  | "error"
+  | "empty"
+  | "budget";
+
+/**
+ * Le résumé d'un sujet tel que l'écran le lit (`GET /api/channels/:id/summary`). `state` dit s'il a
+ * été porté ou si le sujet a commencé sans lui ; `message` est le message que le collègue IA reçoit,
+ * dans sa version gardée, absent quand le sujet a commencé sans résumé. `source` nomme le sujet
+ * d'où il vient : `deleted` quand il est supprimé ou introuvable, et alors sans titre.
+ */
+export type CarriedSummaryWire = {
+  state: "carried" | "absent";
+  reason: CarriedSummaryReason | null;
+  outside: boolean;
+  removed: boolean;
+  source: { id: string | null; title: string | null; deleted: boolean };
+  message: { id: string; role: "user"; content: string } | null;
+  createdAt: string;
+};

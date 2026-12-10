@@ -1,3 +1,4 @@
+import { readCarriedSummary } from "@/lib/channels/resume-sujet";
 import { readFiring } from "@/lib/channels/routine-firing";
 import { plural } from "@/lib/i18n";
 import type { TranscriptItem } from "./tool-activity";
@@ -17,7 +18,12 @@ export function isPersonSentMessage(
   role: "user" | "assistant",
   text: string,
 ): boolean {
-  return role === "user" && readFiring(text) === null;
+  return (
+    role === "user" &&
+    readFiring(text) === null &&
+    // Escouade (#507) : le résumé porté au sujet est écrit par le serveur, pas envoyé par la personne.
+    readCarriedSummary(text) === null
+  );
 }
 
 /** One mark on the rail: the row it jumps to, and what its preview says. */

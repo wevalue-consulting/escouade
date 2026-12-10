@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  check,
-  pgTable,
-  text,
-  timestamp,
-} from "drizzle-orm/pg-core";
+import { boolean, check, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { channels, channelThreads, users } from "./core";
 
 /** Ce qui est arrivé au résumé : porté en tête du sujet, ou le sujet a commencé sans lui. */

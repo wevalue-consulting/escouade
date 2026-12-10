@@ -5,8 +5,20 @@ import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { TAB_TURN_HEARTBEAT_MS } from "@openbot/shared/file-d-attente";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  type CarriedSummaryWire,
+  carriedSummaryId,
+  carriedSummaryText,
+} from "@openbot/shared/resume-sujet";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
   type AgentChannel,
@@ -59,6 +71,9 @@ type RunPlan =
 
 let originalFetch: typeof fetch;
 let plans: RunPlan[] = [];
+/** Escouade (#507) : le résumé que le serveur garde pour un sujet, et ce que chaque tour a envoyé. */
+let summaries = new Map<string, CarriedSummaryWire>();
+let runInputs: RunAgentInput[] = [];
 /** Every event the runtime has streamed for a thread, run after run: what `/connect` replays. */
 let recorded = new Map<string, unknown[]>();
 /** The thread's stored messages: what was said, and nothing about how a run ended. */
@@ -97,6 +112,7 @@ function remember(threadId: string, messages: Message[]) {
 
 /** One run, as the runtime streams it and records it. */
 function run(input: RunAgentInput): Response {
+  runInputs.push(input);
   const plan = plans.shift();
   if (!plan) throw new Error("A run nobody planned for");
   // Refused before it starts, as the runtime's hook refuses it: nothing streamed, nothing stored.
@@ -282,6 +298,10 @@ beforeAll(() => {
       }
       if (url.pathname === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
+      // Escouade (#507) : sans résumé gardé, la lecture échoue, et rien n'en dépend.
+      const summary = url.pathname.match(/^\/api\/channels\/([^/]+)\/summary$/);
+      const kept = summaries.get(decodeURIComponent(summary?.[1] ?? ""));
+      if (summary && kept) return NativeResponse.json({ summary: kept });
       const thread = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
       if (thread)
         return NativeResponse.json({
@@ -307,6 +327,8 @@ afterEach(() => {
   turnSignalsHeard = [];
   stalled = null;
   stepsRun = 0;
+  summaries = new Map();
+  runInputs = [];
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -345,6 +367,10 @@ function conversation(selected: AgentChannel) {
 }
 /** A page load: a fresh provider, so nothing is carried over from the last one but the server. */
 function open(selected = channel) {
+  listChannels();
+  return render(conversation(selected));
+}
+function listChannels() {
   queryClient.setQueryData<ChannelCache>(channelKeys.list(), {
     pages: [
       {
@@ -362,7 +388,6 @@ function open(selected = channel) {
     ],
     pageParams: [""],
   });
-  return render(conversation(selected));
 }
 async function send(view: ReturnType<typeof open>, text: string) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -597,4 +622,105 @@ test("Escouade (#505) : the last topic with a deleted Bot opens to be read, and 
     (view.getByRole("button", { name: "Send message" }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
+});
+
+/** Escouade (#507, spec 15 §4) : le résumé du sujet précédent, tel que le serveur le garde. */
+function keptSummary(
+  overrides: Partial<CarriedSummaryWire> = {},
+): CarriedSummaryWire {
+  return {
+    state: "carried",
+    reason: null,
+    outside: false,
+    removed: false,
+    source: { id: other.id, title: "Budget note", deleted: false },
+    message: {
+      id: carriedSummaryId(channel.id),
+      role: "user",
+      content: carriedSummaryText({
+        text: "The person was drafting the 2027 budget note.",
+        outside: false,
+        removed: false,
+      }),
+    },
+    createdAt: "2026-12-10T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** In a router, as the channel route draws it: the summary links to the topic it came from. */
+function openRouted() {
+  listChannels();
+  const root = createRootRoute({ component: () => conversation(channel) });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/channel/$channelId",
+        component: () => null,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(<RouterProvider router={router} />);
+}
+
+test("Escouade (#507) : a topic that begins with the previous topic's summary shows it at its head, and its first turn carries it first", async () => {
+  summaries.set(channel.id, keptSummary());
+  plans = [{ kind: "answers", text: "Back to the budget note." }];
+  const view = openRouted();
+
+  expect(
+    await view.findByText("Picked up from the previous topic"),
+  ).toBeTruthy();
+  await send(view, "Where were we?");
+  await view.findByText("Back to the budget note.");
+  const [first] = runInputs;
+  expect(first?.messages[0]).toMatchObject({
+    id: carriedSummaryId(channel.id),
+    role: "user",
+    content: keptSummary().message?.content,
+  });
+  expect(first?.messages[1]).toMatchObject({
+    role: "user",
+    content: "Where were we?",
+  });
+  // Once: the summary is not added again in front of a topic that already has it.
+  expect(
+    first?.messages.filter(
+      (message) => message.id === carriedSummaryId(channel.id),
+    ),
+  ).toHaveLength(1);
+});
+
+test("Escouade (#507) : a topic that began without the summary says so until the Bot first answers", async () => {
+  summaries.set(
+    channel.id,
+    keptSummary({ state: "absent", reason: "timeout", message: null }),
+  );
+  plans = [{ kind: "answers", text: "Where were we, then?" }];
+  const view = open();
+  const said =
+    "This topic started without a summary of the previous one: it couldn't be written.";
+
+  expect(await view.findByText(said)).toBeTruthy();
+  expect(view.queryByText("Picked up from the previous topic")).toBeNull();
+  await send(view, "Hello again");
+  await view.findByText("Where were we, then?");
+  await waitFor(() => expect(view.queryByText(said)).toBeNull());
+  expect(runInputs[0]?.messages[0]).toMatchObject({ content: "Hello again" });
+});
+
+test("Escouade (#507) : an assigned task's conversation never reads a summary", async () => {
+  summaries.set(channel.id, keptSummary());
+  plans = [{ kind: "answers", text: "On it." }];
+  const view = open({ ...channel, task: true });
+  await send(view, "Hello task");
+  await view.findByText("On it.");
+  expect(view.queryByText("Picked up from the previous topic")).toBeNull();
+  expect(
+    runInputs[0]?.messages.some(
+      (message) => message.id === carriedSummaryId(channel.id),
+    ),
+  ).toBe(false);
 });

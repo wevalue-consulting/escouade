@@ -5,7 +5,8 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
-import { client } from "@/lib/client";
+import type { CarriedSummaryWire } from "@/lib/channels/resume-sujet";
+import { client, failureOf, tryClient } from "@/lib/client";
 import {
   readThreadMessages,
   type StoredThread,
@@ -143,6 +144,8 @@ export const channelKeys = {
     ["channels", "reactions", channelId] as const,
   /** Toutes les réactions, à relire ensemble au retour de la WebSocket. */
   allReactions: () => ["channels", "reactions"] as const,
+  /** Escouade (#507) : le résumé du sujet précédent, porté en tête de ce sujet. */
+  summary: (channelId: string) => ["channels", "summary", channelId] as const,
   /**
    * Escouade (#505) : les listes de sujets, une par collègue IA. Sous `list()`, pour que ce qui relit
    * la barre (un renommage, une suppression, le retour de la WebSocket) les relise aussi.
@@ -403,6 +406,37 @@ export function channelReactionsQueryOptions(channelId: string) {
           ),
         },
       ),
+  });
+}
+
+/**
+ * Escouade (#507, spec 15 §4) : le résumé du sujet précédent porté en tête de ce sujet, ou null quand
+ * il n'en a pas. Une conversation qui n'est pas un sujet (un groupe, une tâche confiée) répond 404 :
+ * pas de résumé non plus.
+ */
+export function carriedSummaryQueryOptions(channelId: string) {
+  return queryOptions({
+    queryKey: channelKeys.summary(channelId),
+    queryFn: async (): Promise<CarriedSummaryWire | null> => {
+      const response = await tryClient(
+        `/api/channels/${encodeURIComponent(channelId)}/summary`,
+      );
+      if (response.status === 404) return null;
+      if (!response.ok)
+        throw await failureOf(
+          response,
+          t(
+            "Le résumé du sujet précédent n'a pas pu être chargé.",
+            "Couldn't load the summary of the previous topic.",
+          ),
+        );
+      const body = (await response.json()) as {
+        summary?: CarriedSummaryWire | null;
+      };
+      return body.summary ?? null;
+    },
+    // Escouade (#507) : le premier message l'attend ; le serveur remet le résumé de toute façon.
+    retry: false,
   });
 }
 

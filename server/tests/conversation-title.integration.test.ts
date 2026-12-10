@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { untitledLine } from "@openbot/shared/conversation-title";
+import { CARRIED_SUMMARY_HEADER } from "@openbot/shared/resume-sujet";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -423,5 +424,42 @@ describe("what the namer answers", () => {
     expect((await browser.row(channel.id)).summary).toBe(
       "Latest kubectl release",
     );
+  });
+
+  // Escouade (#507) : le résumé porté en tête d'un sujet est écrit par le serveur, pas demandé.
+  test("a topic that begins with a carried summary is named by what the person asked", async () => {
+    const { person, channel } = await personWithBot();
+    const browser = browserFor(person);
+    await browser.report(channel.id, {
+      text: KUBECTL.asked,
+      agentId: null,
+      at: new Date(Date.now() - 1_000),
+    });
+    const asked: string[] = [];
+    const withSummary: ThreadTranscript = {
+      getThreadMessages: async () => ({
+        messages: [
+          {
+            role: "user",
+            content: `${CARRIED_SUMMARY_HEADER}\n\nLa personne comparait des versions de kubectl.`,
+          },
+          ...(
+            await threadOf(channel.threadId, KUBECTL).getThreadMessages({
+              threadId: channel.threadId,
+              userId: person.id,
+            })
+          ).messages,
+        ],
+      }),
+    };
+
+    await nameIt(channel.id, withSummary, async (excerpt) => {
+      asked.push(excerpt);
+      return "Latest kubectl release";
+    });
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toStartWith(`Asked: ${KUBECTL.asked}`);
+    expect(asked[0]).not.toContain(CARRIED_SUMMARY_HEADER);
   });
 });

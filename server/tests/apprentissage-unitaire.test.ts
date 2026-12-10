@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import {
+  CARRIED_SUMMARY_HEADER,
+  carriedSummaryId,
+} from "@openbot/shared/resume-sujet";
 import { FIRING_FRAME } from "@openbot/shared/routine-firing";
 import {
   DEFAUTS,
@@ -104,6 +108,20 @@ describe("l'extrait envoyé au modèle", () => {
     ]);
     expect(extrait.messagesPersonne).toBe(1);
     expect(extrait.texte).not.toContain("Fais le point du matin.");
+  });
+
+  test("le résumé porté au sujet n'est pas un message de la personne (#507)", () => {
+    const extrait = construireExtrait([
+      {
+        id: carriedSummaryId("sujet-2"),
+        role: "user",
+        content: `${CARRIED_SUMMARY_HEADER}\n\nRESUME-PORTE`,
+      },
+      { role: "user", content: "Et ajoute la météo." },
+    ]);
+    expect(extrait.messagesPersonne).toBe(1);
+    expect(extrait.texte).not.toContain("RESUME-PORTE");
+    expect(extrait.texte).toContain("Et ajoute la météo.");
   });
 
   test("un extrait trop long garde le début et la fin", () => {

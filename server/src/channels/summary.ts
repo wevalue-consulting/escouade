@@ -8,6 +8,7 @@
  * an event, so a missed sweep costs two seconds where a missed event would cost the name entirely.
  */
 
+import { isCarriedSummary } from "@openbot/shared/resume-sujet";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { and, asc, eq, isNull, notExists, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -326,7 +327,10 @@ async function openingOf(
     if ((error as { status?: unknown } | null)?.status === 404) return null;
     throw error;
   }
-  const question = history.messages.find((message) => message.role === "user");
+  // Escouade (#507) : le résumé porté au sujet n'est pas la demande de la personne, ni son titre.
+  const question = history.messages.find(
+    (message) => message.role === "user" && !isCarriedSummary(message),
+  );
   if (!question) return null;
   const answer = history.messages.find(
     (message) => message.role === "assistant",

@@ -4,11 +4,13 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
+import { CARRIED_SUMMARY_HEADER } from "@openbot/shared/resume-sujet";
 import {
   ATTACHED_FILE,
   GROUP_TRANSCRIPT,
   hasOutsideContentBesidesPagesOf,
   hasReadOutsideContent,
+  OUTSIDE_CONTENT_CARRIED,
   OUTSIDE_CONTENT_INHERITED,
 } from "../src/approvals/outside-content";
 import { botSeat } from "../src/computer/computer-key";
@@ -423,6 +425,29 @@ describe("hasOutsideContentBesidesPagesOf", () => {
       expect(
         besides(withSite(said(`Tâche.\n\n${OUTSIDE_CONTENT_INHERITED}`, "u2"))),
       ).toBe(true);
+    });
+
+    test("le résumé d'un sujet précédent qui avait lu un contenu extérieur (#507)", () => {
+      expect(
+        besides(
+          withSite(
+            said(
+              `${CARRIED_SUMMARY_HEADER}\n${OUTSIDE_CONTENT_CARRIED}\n\nRésumé.`,
+              "u2",
+            ),
+          ),
+        ),
+      ).toBe(true);
+      // Une page du site dont le texte porte la phrase n'est pas une page de confiance.
+      expect(
+        besides([
+          system(),
+          ...page(`${SITE}/`, `Bienvenue. ${OUTSIDE_CONTENT_CARRIED}`),
+        ]),
+      ).toBe(true);
+      expect(besides([system(), ...page(`${SITE}/`, "Bienvenue.")])).toBe(
+        false,
+      );
     });
 
     test("un relais d'un autre collègue IA", () => {

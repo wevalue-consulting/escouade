@@ -1647,7 +1647,10 @@ joint à un message, quel qu'il soit, image comprise, un message de responsabili
 sous-agent, un travail transmis par un autre collègue IA, ou, dans
 un groupe, la transcription partagée qui cite les autres participants : tout tour de groupe qui a
 déjà un historique compte donc comme ayant lu un contenu tiers. Un sous-agent lancé après une telle
-lecture en hérite. Sans contenu tiers lu, rien ne change.
+lecture en hérite, comme un sujet qui commence avec le résumé d'un sujet précédent qui en avait lu
+un : le message du résumé porte alors une phrase fixe du serveur (`OUTSIDE_CONTENT_CARRIED`), que
+Retirer n'ôte pas, et que le serveur remet à chaque exécution du sujet (#507). Sans contenu tiers
+lu, rien ne change.
 
 **L'origine d'une page.** Depuis #229, l'enveloppe d'une page lue par le poste (ouverte, lue ou
 capturée) nomme son origine exacte, tirée par le serveur de l'adresse de la page lue, après
@@ -1660,7 +1663,7 @@ dit si la conversation contient un contenu tiers autre que des pages d'une origi
 servira à l'accord de connexion de la spec 13 (condition 8, issue #225), qui ne doit pas tomber parce
 que le collègue IA a ouvert la page du site avant de s'y connecter. Tout le reste compte pour elle :
 courriel, fichier, fichier joint, réponse d'un sous-agent, héritage, relais, transcription d'un
-groupe, événement d'une responsabilité, page d'une autre origine (sous-domaine, `http` ou autre port
+groupe, résumé marqué d'un sujet précédent, événement d'une responsabilité, page d'une autre origine (sous-domaine, `http` ou autre port
 compris), page sans origine dans son enveloppe (lue avant #229), et toute capture des éléments
 (`computer_snapshot`), même du site : elle descend dans les iframes, de toute origine, alors que son
 enveloppe ne nomme que celle du document principal. Une page ne compte pas seulement si c'est la

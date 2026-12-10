@@ -13,6 +13,7 @@ import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModel } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
 import {
+  carrySummaryMutationOptions,
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
@@ -91,6 +92,11 @@ export async function startWithModel(input: {
   save: (channelId: string, pick: ConversationModel) => Promise<unknown>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
+  /**
+   * Escouade (#507) : le résumé du sujet précédent, porté en tête de celui-ci avant que son premier
+   * message parte. Un échec n'arrête pas le sujet : il commence sans résumé.
+   */
+  carry?: (channelId: string) => Promise<unknown>;
 }): Promise<void> {
   const channel = await input.create();
   const { pick } = input;
@@ -102,6 +108,7 @@ export async function startWithModel(input: {
       throw error;
     }
   }
+  if (input.carry) await input.carry(channel.id).catch(() => undefined);
   await input.open(channel.id);
 }
 
@@ -127,6 +134,8 @@ export function useStartChannel() {
   const discardFailedStart = useMutation(
     deleteChannelMutationOptions(queryClient, true),
   );
+  // Escouade (#507) : « Reprise du sujet précédent… » tant qu'il dure.
+  const carrySummary = useMutation(carrySummaryMutationOptions(queryClient));
 
   const start = (
     agentId: string,
@@ -135,9 +144,20 @@ export function useStartChannel() {
     pick?: ConversationModel | null,
     /** The placeholder this was started behind, if any; see the hook's own comment. */
     pendingId?: string,
+    /**
+     * Escouade (#507) : le sujet dont le résumé est porté en tête de celui-ci. La coupe automatique
+     * (#508) le donne ; Nouveau sujet, jamais : il part d'une page blanche.
+     */
+    carryFrom?: string,
   ) =>
     startWithModel({
       pick: pick ?? null,
+      ...(carryFrom
+        ? {
+            carry: (channelId: string) =>
+              carrySummary.mutateAsync({ channelId, from: carryFrom }),
+          }
+        : {}),
       create: async () => {
         const channel = await createChannel.mutateAsync([agentId]);
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
@@ -200,7 +220,12 @@ export function useStartChannel() {
     });
 
   return {
-    pending: createChannel.isPending || createGroup.isPending,
+    pending:
+      createChannel.isPending ||
+      createGroup.isPending ||
+      carrySummary.isPending,
+    /** Escouade (#507) : le résumé du sujet précédent est demandé au modèle. */
+    carrying: carrySummary.isPending,
     /** Two or more Bots: a group, answering in the order given. */
     startGroup,
     start,
@@ -210,12 +235,13 @@ export function useStartChannel() {
       text: string,
       pick?: ConversationModel | null,
       pendingId?: string,
+      carryFrom?: string,
     ) =>
       startWithChosen({
         agentId,
         text,
         record: routeMessage,
-        start: (id, message) => start(id, message, pick, pendingId),
+        start: (id, message) => start(id, message, pick, pendingId, carryFrom),
       }),
   };
 }

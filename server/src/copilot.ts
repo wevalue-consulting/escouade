@@ -149,6 +149,7 @@ import {
 import type { ProductTelemetry } from "./telemetry/product";
 import { productRuntimeHook } from "./telemetry/product-boundaries";
 import { inlineToolImages } from "./tool-images";
+import { avecLeResumeGarde } from "./channels/resume-garde";
 import { UNTRUSTED_GUIDANCE } from "./untrusted-content";
 
 /**
@@ -1901,17 +1902,24 @@ async function buildAgent(
        */
       // Another Bot's answer, as that Bot's words rather than this one's. See `bot-answers.ts`.
       attribute: (messages) => attributeBotAnswers(messages, botNames),
-      inline: async (messages: AgentRunInput["messages"], threadId: string) =>
-        inlineToolImages(
+      inline: async (messages: AgentRunInput["messages"], threadId: string) => {
+        /*
+         * Escouade (#507) : le résumé porté au sujet, dans sa version gardée, retirée ou non, et
+         * remis s'il manque : le serveur ne se fie pas à l'onglet. Avant la porte des validations,
+         * qui lit ces messages, et avant le modèle.
+         */
+        const kept = await avecLeResumeGarde(messages, threadId);
+        return inlineToolImages(
           loadAttachment
             ? await inlineAttachments(
-                messages,
+                kept,
                 loadAttachment,
                 threadId,
                 markAttachmentsSent,
               )
-            : messages,
-        ),
+            : kept,
+        );
+      },
     });
   };
 
