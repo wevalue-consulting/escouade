@@ -21,11 +21,11 @@ import {
   withApprovalContext,
 } from "@openbot/toolkit/continuation";
 import { z } from "zod";
-import { sourceThreadId } from "../agents/source-thread";
 import { chaineCourante, chaineDesProps } from "../agents/chaine";
+import { sourceThreadId } from "../agents/source-thread";
 import type { AuditEventInput, AuditInitiator } from "../audit";
-import type { Database } from "../db/client";
 import { cutAtCodeUnits } from "../channels/text";
+import type { Database } from "../db/client";
 import {
   masquerLesSecrets,
   nommeUnSecret,
@@ -412,12 +412,17 @@ export type ApprovalPolicyStore = {
    * ces règles. L'installation d'une fiche du catalogue écrit le collègue, son origine et ses règles
    * ensemble ou pas du tout : les règles s'écrivent alors dans sa transaction, avec la même ligne
    * unique au registre, au lieu d'en ouvrir une à part qui validerait seule.
+   *
+   * Escouade (#98) : `context`, ce que la ligne du registre dit en plus de d'où viennent ces règles
+   * (`via: "catalogue"`, la fiche, sa version, l'installation), comme le fait déjà la révocation
+   * (`revokeTeamRulesWithin`). Il ne change rien à ce qui est écrit dans les règles.
    */
   createTeamRules?(
     by: string,
     input: readonly ApprovalRuleInput[],
     authoring?: ApprovalRuleAuthoring,
     within?: ApprovalTransaction,
+    context?: Record<string, unknown>,
   ): Promise<ApprovalTeamRule[]>;
   /**
    * The newest requests across every person, for replaying candidate rules over what people were

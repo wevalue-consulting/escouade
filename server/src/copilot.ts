@@ -99,6 +99,7 @@ import {
   watchDecisionWaits,
 } from "./approvals/decision-waits";
 import type { AuditInitiator } from "./audit";
+import { consignesAjoutees } from "./catalogue/consignes";
 import {
   attachmentIdsIn,
   newInlineBudget,
@@ -180,7 +181,30 @@ type RegisteredBuiltInAgent = {
   title?: string;
   /** What runs it, which for a Bot here is OpenBot (`frameworkOf`). Told with its name too. */
   framework?: string;
+  /**
+   * Escouade (#98, spec 02 §4) : la seconde couche des consignes d'un collègue installé depuis le
+   * catalogue, celle de l'administration (`configuration.addedInstructions`). La première est
+   * `systemPrompt`, la couche de la fiche. Absente pour tout autre collègue.
+   */
+  addedInstructions?: string;
 };
+
+/**
+ * Escouade (#98, spec 02 §4) : la section « rôle » d'un collègue qui tourne ici. Ses consignes (pour
+ * un collègue installé depuis le catalogue, celles de la fiche), puis, s'il y en a, les consignes
+ * ajoutées par l'administration avec leur phrase d'introduction (`catalogue/consignes.ts`), puis la
+ * portée du rôle. Un collègue sans seconde couche garde exactement la section d'avant.
+ */
+export function roleSection(
+  systemPrompt: string,
+  addedInstructions?: string,
+): string {
+  return [
+    systemPrompt,
+    ...(addedInstructions ? [consignesAjoutees(addedInstructions)] : []),
+    ROLE_SCOPE_GUIDANCE,
+  ].join("\n\n");
+}
 
 type RegisteredRemoteAgentFacts = {
   id: string;
@@ -571,12 +595,16 @@ export function registeredAgentFromRow(
     const systemPrompt = configuration?.systemPrompt;
     const trimmedSystemPrompt =
       typeof systemPrompt === "string" ? systemPrompt.trim() : "";
+    // Escouade (#98) : la couche de l'administration, pour un collègue installé depuis le catalogue.
+    const added = configuration?.addedInstructions;
+    const addedInstructions = typeof added === "string" ? added.trim() : "";
     return trimmedSystemPrompt.length > 0
       ? {
           id: row.id,
           name: row.name,
           type: "built_in",
           systemPrompt: trimmedSystemPrompt,
+          ...(addedInstructions ? { addedInstructions } : {}),
           ...(row.title.trim() ? { title: row.title.trim() } : {}),
           framework: frameworkOf(row),
         }
@@ -895,7 +923,7 @@ export function builtInAgentConfiguration(
                 )),
             ...promptSection(
               "role",
-              `${agent.systemPrompt}\n\n${ROLE_SCOPE_GUIDANCE}`,
+              roleSection(agent.systemPrompt, agent.addedInstructions),
             ),
           ]),
       /*

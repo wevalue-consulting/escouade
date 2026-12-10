@@ -20,6 +20,14 @@
  * genre de droit, le retrait dans la transaction de la suppression, la provenance d'une application
  * branchée, et une fiche qui élargirait, écartée seule de l'écran.
  *
+ * Et la mise à jour (#98, spec 02 §4) : jamais une version égale ni une fiche que l'écran tait ;
+ * chaque droit nouveau ou plus large confirmé ; un réglage changé à la main, vu comme un conflit et
+ * gardé faute de choix ; un droit accordé à la main, jamais retiré sans conflit ; une compétence au
+ * nom pris, jamais donnée à sa place ; l'empreinte du différentiel vu ; les consignes ajoutées,
+ * gardées ; un spécialiste retiré, sans équipe ; tout ou rien, dans une transaction ; et les deux
+ * couches des consignes : ce qu'il fait ne touche pas la fiche, la couche ajoutée arrive au modèle et
+ * à la copie, la fiche n'est montrée qu'à qui gère le collègue.
+ *
  *   bun server/scripts/mutants-catalogue.ts         # depuis la racine
  *   bun server/scripts/mutants-catalogue.ts 1 4     # seulement ces numéros
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-catalogue.ts   # avec la suite d'intégration
@@ -36,6 +44,12 @@ const FICHES_TESTS = "server/tests/catalogue-fiches.test.ts";
 const INSTALLATION_TESTS = "server/tests/catalogue-installation.test.ts";
 const INSTALLATION_BASE =
   "server/tests/catalogue-installation.integration.test.ts";
+const MISE_A_JOUR_TESTS = "server/tests/catalogue-mise-a-jour.test.ts";
+const MISE_A_JOUR_BASE =
+  "server/tests/catalogue-mise-a-jour.integration.test.ts";
+const COPILOT_TESTS = "server/tests/copilot.test.ts";
+const ROUTES_DES_COLLEGUES_TESTS = "server/tests/agent-routes.test.ts";
+const COPIE_TESTS = "server/tests/duplicate-run.test.ts";
 
 // Les fichiers mutés.
 const REGLES = "server/src/approvals/regles-de-fiche.ts";
@@ -46,6 +60,9 @@ const ROUTES = "server/src/catalogue/routes.ts";
 const RETRAIT = "server/src/catalogue/retrait.ts";
 const PROFILS = "server/src/agents/profile-store.ts";
 const VALIDATIONS = "server/src/approvals/store.ts";
+const MISE_A_JOUR = "server/src/catalogue/mise-a-jour.ts";
+const COPILOT = "server/src/copilot.ts";
+const ROUTES_DES_COLLEGUES = "server/src/agents/routes.ts";
 
 const ADMIS = '  if (behaviour === "ask" || behaviour === "hand_off")\n';
 
@@ -224,7 +241,12 @@ const MUTANTS: Mutant[] = [
     file: INSTALLATION,
     from: '    "equipe-subventions": "#93",\n    "suivi-subventions": "#93",\n',
     to: "",
-    suites: [INSTALLATION_TESTS, INSTALLATION_BASE],
+    suites: [
+      INSTALLATION_TESTS,
+      INSTALLATION_BASE,
+      MISE_A_JOUR_TESTS,
+      MISE_A_JOUR_BASE,
+    ],
   },
   {
     name: "installation : une fiche que l'écran tait s'installe quand même",
@@ -240,7 +262,13 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: "    const denied = requireAdmin(context);\n    if (denied) return denied;\n",
     to: "",
-    suites: [INSTALLATION_TESTS, INSTALLATION_BASE],
+    // Escouade (#98) : la même garde tient les routes de la mise à jour.
+    suites: [
+      INSTALLATION_TESTS,
+      INSTALLATION_BASE,
+      MISE_A_JOUR_TESTS,
+      MISE_A_JOUR_BASE,
+    ],
   },
   {
     name: "installation : un droit que l'administrateur n'a pas vu est accordé",
@@ -312,8 +340,8 @@ const MUTANTS: Mutant[] = [
     name: "tout ou rien : le magasin des validations ignore la transaction qu'on lui passe (H2)",
     group: "tout ou rien",
     file: VALIDATIONS,
-    from: "      if (within) return writeTeamRules(within, by, inputs, authoring);\n",
-    to: "      if (within) return database.transaction((tx) => writeTeamRules(tx, by, inputs, authoring));\n",
+    from: "      if (within) return writeTeamRules(within, by, inputs, authoring, context);\n",
+    to: "      if (within) return database.transaction((tx) => writeTeamRules(tx, by, inputs, authoring, context));\n",
     suites: [INSTALLATION_BASE],
   },
   {
@@ -348,10 +376,174 @@ const MUTANTS: Mutant[] = [
     to: "      (fiche) => ficheProposee(fiche.id),\n",
     suites: [INSTALLATION_BASE],
   },
+  {
+    name: "mise à jour : une version égale est proposée",
+    group: "mise à jour",
+    file: INSTALLATION,
+    from: "  if (!fiche || fiche.version <= version) return null;\n",
+    to: "  if (!fiche || fiche.version < version) return null;\n",
+    suites: [MISE_A_JOUR_TESTS, MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : une fiche que l'écran tait (Grist, #93) est proposée",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "  return { ...service, ...createMiseAJour(deps, service.proposees) };\n",
+    to: "  return { ...service, ...createMiseAJour(deps, () => deps.catalogue.fiches) };\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : un droit nouveau ou plus large passe sans être confirmé",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "              (partie.droit === null || !confirmes.has(partie.droit)),\n",
+    to: "              partie.droit === null,\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : faute de choix, la fiche l'emporte sur un réglage de l'administrateur",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: '          (partie.etat === "conflit" && choisies.has(partie.id));\n',
+    to: '          partie.etat === "conflit";\n',
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : un réglage changé à la main n'est pas vu, il est écrasé",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: '        etat: lo === av ? "reportee" : lo === ap ? "deja" : "conflit",\n',
+    to: '        etat: "reportee",\n',
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : un droit accordé à la main est retiré sans conflit",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: '          local === "catalogue"\n',
+    to: "          local !== null\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : une compétence au nom pris est donnée à la place de celle de la fiche",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "    competencesAEcrire.has(slug) ||\n",
+    to: "    true ||\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : l'empreinte du différentiel vu n'est pas vérifiée",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "          confirmation.version !== differentiel.vers ||\n          confirmation.empreinte !== differentiel.empreinte\n",
+    to: "          confirmation.version !== differentiel.vers\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : les consignes ajoutées par l'administration sont écrasées",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "              ...installe.configuration,\n",
+    to: "",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : un spécialiste retiré de l'équipe garde son installation",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "        .set({ installId: randomUUID(), updatedAt: now })\n",
+    to: "        .set({ updatedAt: now })\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "tout ou rien : la mise à jour ne passe plus sa transaction aux nouvelles règles",
+    group: "tout ou rien",
+    file: MISE_A_JOUR,
+    from: "            undefined,\n            transaction,\n            contexte,\n",
+    to: "            undefined,\n            undefined,\n            contexte,\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "tout ou rien : la mise à jour révoque les anciennes règles à côté de sa transaction",
+    group: "tout ou rien",
+    file: MISE_A_JOUR,
+    from: "    const revoquees = await revokeTeamRulesWithin(\n      transaction,\n",
+    to: "    const revoquees = await revokeTeamRulesWithin(\n      database,\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "consignes : changer ce que fait un collègue du catalogue écrase les consignes de la fiche",
+    group: "consignes",
+    file: PROFILS,
+    from: "            !fromCatalogue &&\n",
+    to: "",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "consignes : les consignes ajoutées n'arrivent pas au modèle",
+    group: "consignes",
+    file: COPILOT,
+    from: "    ...(addedInstructions ? [consignesAjoutees(addedInstructions)] : []),\n",
+    to: "",
+    suites: [COPILOT_TESTS],
+  },
+  {
+    name: "consignes : la copie d'un collègue du catalogue perd les consignes ajoutées",
+    group: "consignes",
+    file: PROFILS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "        systemPrompt: added\n          ? `${systemPrompt}\\n\\n${consignesAjoutees(added)}`\n          : systemPrompt,\n",
+    to: "        systemPrompt,\n",
+    suites: [COPIE_TESTS],
+  },
+  {
+    name: "consignes : la fiche et ses consignes sont montrées à qui ne gère pas le collègue",
+    group: "consignes",
+    file: ROUTES_DES_COLLEGUES,
+    from: "    ...(agent.catalogue && canManageAgent(actor, agent)\n",
+    to: "    ...(agent.catalogue\n",
+    suites: [ROUTES_DES_COLLEGUES_TESTS],
+  },
+  // Revue de la PR 897 : trois garanties que rien ne gardait (R6, R7 et son pendant, R8).
+  {
+    name: "consignes : la propriétaire d'un collègue créé à la main écrit des « consignes ajoutées par l'administration » (R7)",
+    group: "consignes",
+    file: PROFILS,
+    from: "            ...(fromCatalogue && input.addedInstructions !== undefined\n",
+    to: "            ...(input.addedInstructions !== undefined\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "consignes : la propriétaire d'un collègue créé à la main réécrit ses consignes par la couche de la fiche",
+    group: "consignes",
+    file: PROFILS,
+    from: "            ...(fromCatalogue && input.ficheInstructions !== undefined\n",
+    to: "            ...(input.ficheInstructions !== undefined\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : l'édition personnelle met à jour des règles qu'elle ne lit pas (R6)",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: '      if (currentEdition() === "personal")\n        throw new CatalogueRefus("catalogue.team_edition_only", 409);\n',
+    to: "",
+    suites: [MISE_A_JOUR_BASE],
+  },
+  {
+    name: "mise à jour : plus aucun verrou, deux mises à jour concurrentes passent toutes les deux (R8)",
+    group: "mise à jour",
+    file: MISE_A_JOUR,
+    from: "        if (ids.length > 0) {\n",
+    to: "        if (ids.length < 0) {\n",
+    suites: [MISE_A_JOUR_BASE],
+  },
 ];
 
 /**
  * Le passage entier par le banc commun (`support/mutants.ts`). `BANC_A_SEC=1` ne fait que le
  * contrôle des textes (`server/tests/bancs-mutants-a-sec.test.ts`).
  */
-await jouerLesMutants(MUTANTS, { needsDatabase: new Set([INSTALLATION_BASE]) });
+await jouerLesMutants(MUTANTS, {
+  needsDatabase: new Set([INSTALLATION_BASE, MISE_A_JOUR_BASE]),
+});

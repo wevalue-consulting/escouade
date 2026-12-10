@@ -6,6 +6,7 @@ import {
   IconNotes,
   IconPlugConnected,
   IconShieldCheck,
+  IconBook,
   IconTag,
   IconTextCaption,
 } from "@tabler/icons-react";
@@ -71,7 +72,13 @@ import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import { teamBotsQueryOptions } from "@/lib/team-bots";
 
-type TextField = "name" | "title" | "roleDescription" | "instructions";
+type TextField =
+  | "name"
+  | "title"
+  | "roleDescription"
+  | "instructions"
+  | "ficheInstructions"
+  | "addedInstructions";
 
 const TEXT_FIELDS: {
   field: TextField;
@@ -98,6 +105,23 @@ const TEXT_FIELDS: {
     icon: IconNotes,
     multiline: true,
   },
+  /*
+   * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue a ses consignes en deux
+   * couches. Celles de la fiche, qu'une mise à jour de la fiche peut remplacer (l'écran de la mise à
+   * jour montre alors le conflit) ; celles de l'administration, qu'aucune mise à jour ne touche.
+   */
+  {
+    field: "ficheInstructions",
+    label: t("Consignes de la fiche", "Entry instructions"),
+    icon: IconBook,
+    multiline: true,
+  },
+  {
+    field: "addedInstructions",
+    label: t("Consignes ajoutées", "Added instructions"),
+    icon: IconNotes,
+    multiline: true,
+  },
 ];
 
 const TEXT_SCHEMAS: Record<TextField, ZodType<string>> = {
@@ -105,6 +129,8 @@ const TEXT_SCHEMAS: Record<TextField, ZodType<string>> = {
   title: agentFormSchema.shape.title,
   roleDescription: agentFormSchema.shape.roleDescription,
   instructions: agentFormSchema.shape.instructions.unwrap(),
+  ficheInstructions: agentFormSchema.shape.ficheInstructions.unwrap(),
+  addedInstructions: agentFormSchema.shape.addedInstructions.unwrap(),
 };
 
 /** Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else. */
@@ -126,7 +152,11 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
    * change that.
    */
   const shown = (field: TextField) =>
-    field === "title" ? shownSubtitle(agent.title) : agent[field];
+    field === "title"
+      ? shownSubtitle(agent.title)
+      : field === "ficheInstructions" || field === "addedInstructions"
+        ? (agent.catalogue?.[field] ?? "")
+        : agent[field];
   const saveText = (field: TextField, value: string) =>
     save({
       [field]:
@@ -134,9 +164,12 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
           ? agent.title
           : value,
     });
-  const fields = TEXT_FIELDS.filter(
-    ({ field }) =>
-      field !== "instructions" || typeof agent.instructions === "string",
+  const fields = TEXT_FIELDS.filter(({ field }) =>
+    field === "instructions"
+      ? typeof agent.instructions === "string"
+      : field === "ficheInstructions" || field === "addedInstructions"
+        ? agent.catalogue !== undefined
+        : true,
   );
 
   return (
@@ -159,7 +192,14 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{label}</ItemTitle>
-                  <ItemDescription>{shown(field)}</ItemDescription>
+                  <ItemDescription>
+                    {field === "addedInstructions" && !shown(field)
+                      ? t(
+                          "Aucune. Elles s'ajoutent à celles de la fiche et l'emportent sur elles.",
+                          "None. They add to the entry's and take precedence over them.",
+                        )
+                      : shown(field)}
+                  </ItemDescription>
                 </ItemContent>
                 {agent.canManage ? (
                   <ItemActions>

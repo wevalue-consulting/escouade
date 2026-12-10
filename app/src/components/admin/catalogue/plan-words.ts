@@ -49,7 +49,7 @@ export function reglesDuMembre(membre: MembreDuPlan): string[] {
 }
 
 /** « (effet « write », portée « messagerie ») », ou rien pour une règle sur tout effet et toute portée. */
-function limite(effect: string, scope: string): string {
+export function limite(effect: string, scope: string): string {
   const parties = [
     effect === "*" ? null : t(`effet « ${effect} »`, `effect "${effect}"`),
     scope === "*" ? null : t(`portée « ${scope} »`, `scope "${scope}"`),
@@ -96,6 +96,6 @@ export function manquesDuMembre(membre: MembreDuPlan): string[] {
 }
 
 /** `searxng/web_search` se lit `web_search` : l'application est nommée à côté. */
-function outil(ref: string): string {
+export function outil(ref: string): string {
   return ref.slice(ref.indexOf("/") + 1);
 }

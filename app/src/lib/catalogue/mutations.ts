@@ -57,6 +57,62 @@ export function installerFicheMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** Escouade (#98) : ce que l'administrateur confirme pour une mise à jour. */
+export type ConfirmationDeMiseAJour = {
+  installId: string;
+  version: number;
+  empreinte: string;
+  /** Les parties en conflit qu'il prend de la fiche ; les autres restent telles qu'il les a. */
+  choix: string[];
+  /** Chaque droit nouveau ou plus large qu'il accorde. */
+  droits: string[];
+};
+
+/** Ce que la mise à jour a écrit. */
+export type MiseAJourFaite = {
+  installId: string;
+  entryId: string;
+  depuis: number;
+  vers: number;
+  collegues: { agentId: string; key: string; name: string }[];
+  appliquees: string[];
+  gardees: string[];
+};
+
+/**
+ * Escouade (#98, spec 02 §4) : applique la mise à jour. Le serveur recalcule le différentiel dans sa
+ * transaction et refuse s'il a changé, ou si un droit montré n'est pas confirmé : rien n'est écrit.
+ */
+export function mettreAJourMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: ({
+      installId,
+      ...confirmation
+    }: ConfirmationDeMiseAJour): Promise<MiseAJourFaite> =>
+      client(
+        `/api/admin/catalogue/installations/${encodeURIComponent(installId)}/mise-a-jour`,
+        "miseAJour",
+        {
+          method: "POST",
+          body: confirmation,
+          fallback: t(
+            "La mise à jour n'a pas été appliquée. Rechargez la page et réessayez.",
+            "The update wasn't applied. Reload the page and try again.",
+          ),
+        },
+      ),
+    /*
+     * Pas le différentiel lui-même : relu tant que sa page est ouverte, il dirait aussitôt qu'il n'y a
+     * plus de mise à jour. La page le retire du cache en partant (`mise-a-jour-page.tsx`).
+     */
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: catalogueKeys.ecran() }),
+        queryClient.invalidateQueries({ queryKey: agentKeys.all }),
+      ]),
+  });
+}
+
 /**
  * Supprime un collègue installé depuis le catalogue : la suppression douce de tout collègue IA, que le
  * serveur fait suivre du retrait de son origine et de la révocation de ses règles.

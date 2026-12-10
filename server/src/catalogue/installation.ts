@@ -94,6 +94,24 @@ export function ficheProposee(id: string): boolean {
   return !Object.hasOwn(FICHES_EN_ATTENTE, id);
 }
 
+/**
+ * Escouade (#98, spec 02 §4) : la version de la fiche qu'une mise à jour appliquerait à des collègues
+ * installés depuis `entryId` à la version `version`, ou `null`. Seulement une fiche que l'écran
+ * propose (`proposees`, ni en attente ni écartée), seulement une version plus récente, et seulement
+ * si l'une de leurs places (`member_key`) y est encore : un spécialiste retiré de l'équipe, resté
+ * installé sans équipe, n'a plus de mise à jour.
+ */
+export function ficheDeLaMiseAJour(
+  proposees: readonly Fiche[],
+  entryId: string,
+  version: number,
+  places: readonly string[],
+): Fiche | null {
+  const fiche = proposees.find(({ id }) => id === entryId);
+  if (!fiche || fiche.version <= version) return null;
+  return fiche.agents.some(({ key }) => places.includes(key)) ? fiche : null;
+}
+
 /** Une installation refusée, avec le code que l'écran dit dans sa langue. */
 export class CatalogueRefus extends Error {
   constructor(
@@ -101,7 +119,11 @@ export class CatalogueRefus extends Error {
       | "catalogue.entry_unknown"
       | "catalogue.team_edition_only"
       | "catalogue.entry_changed"
-      | "catalogue.grants_changed",
+      | "catalogue.grants_changed"
+      // Escouade (#98) : la mise à jour d'un collègue installé (`mise-a-jour.ts`).
+      | "catalogue.update_unknown"
+      | "catalogue.update_changed"
+      | "catalogue.update_unconfirmed",
     readonly status: 404 | 409,
   ) {
     super(code);
@@ -182,6 +204,11 @@ export type CollegueInstalle = {
   installedAt: string;
   /** Les règles d'équipe de l'installation encore en vigueur. */
   regles: number;
+  /**
+   * Escouade (#98) : la version plus récente de sa fiche que l'écran propose d'appliquer, ou `null`.
+   * Jamais une version plus ancienne ou égale, ni celle d'une fiche écartée ou que l'écran tait.
+   */
+  miseAJour: { version: number } | null;
 };
 
 export type EcranCatalogue = {
@@ -453,12 +480,21 @@ export function createCatalogueService(deps: CatalogueDeps) {
       catalogue.fiches.map((fiche) => [fiche.id, fiche.description.name]),
     );
     const regles = await enVigueur(lignes.flatMap(({ ruleIds }) => ruleIds));
-    return lignes.map(({ ruleIds, installedAt, ...ligne }) => ({
-      ...ligne,
-      entryName: nomDeFiche.get(ligne.entryId) ?? ligne.entryId,
-      installedAt: installedAt.toISOString(),
-      regles: ruleIds.filter((id) => regles.has(id)).length,
-    }));
+    return lignes.map(({ ruleIds, installedAt, ...ligne }) => {
+      const nouvelle = ficheDeLaMiseAJour(
+        proposees(),
+        ligne.entryId,
+        ligne.version,
+        [ligne.memberKey],
+      );
+      return {
+        ...ligne,
+        entryName: nomDeFiche.get(ligne.entryId) ?? ligne.entryId,
+        installedAt: installedAt.toISOString(),
+        regles: ruleIds.filter((id) => regles.has(id)).length,
+        miseAJour: nouvelle ? { version: nouvelle.version } : null,
+      };
+    });
   }
 
   async function enVigueur(ids: string[]): Promise<Set<string>> {
@@ -532,6 +568,12 @@ export function createCatalogueService(deps: CatalogueDeps) {
     },
 
     installations,
+
+    /**
+     * Escouade (#98) : les fiches que l'écran propose, celles que la mise à jour lit aussi
+     * (`mise-a-jour.ts`) : ni une fiche que l'écran tait, ni une fiche dont une règle élargirait.
+     */
+    proposees,
 
     /**
      * Installe la fiche `id` au nom de `par`, si la confirmation porte sa version et couvre chaque

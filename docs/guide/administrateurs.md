@@ -1755,9 +1755,9 @@ règles d'action qui demandent votre validation. »
 ## Le catalogue de collègues IA
 
 **Disponible** dans l'édition d'équipe (spec 02, pilote administration) : le format des fiches et
-les premières fiches (#96), l'écran **Administration → Catalogue** et l'installation (#97). La mise à
-jour d'un collègue installé vers une nouvelle version de sa fiche viendra avec #98. Le serveur lit le
-catalogue au démarrage, et le journal dit ce qu'il écarte.
+les premières fiches (#96), l'écran **Administration → Catalogue** et l'installation (#97), la mise
+à jour d'un collègue installé vers une nouvelle version de sa fiche et son écran de conflit (#98). Le
+serveur lit le catalogue au démarrage, et le journal dit ce qu'il écarte.
 
 Une fiche décrit un collègue IA prêt à l'emploi, ou une équipe : ses consignes, ses applications,
 ses règles d'action et ses propositions de première tâche, avec une description pour l'écran. Le
@@ -1852,6 +1852,83 @@ transaction, elle retire son origine et révoque les règles d'action que sa fic
 lui, avec une ligne `approval.rule_changed` au registre. Une règle que vous avez révoquée avant à la
 main n'est pas comptée, et une règle que vous avez ajoutée vous-même sur ce collègue n'est pas
 touchée. Supprimer le collègue depuis sa propre page fait de même.
+
+### Les consignes d'un collègue installé : deux couches
+
+La page d'un collègue installé depuis le catalogue (**Collègues IA → le collègue → Configuration**)
+montre ses consignes en deux rangées :
+
+- **Consignes de la fiche** : celles que la fiche livre. Vous pouvez les modifier ; une mise à jour
+  de la fiche qui les change vous montre alors un conflit (plus bas) ;
+- **Consignes ajoutées** : les vôtres, vides à l'installation. Elles s'ajoutent à celles de la fiche,
+  et le collègue les lit après elles, annoncées comme l'emportant en cas de désaccord. **Aucune mise
+  à jour ne les touche.** Les vider les retire.
+
+Les deux couches sont stockées à part, dans la configuration du collègue (`agents.configuration` :
+`systemPrompt` et `addedInstructions`), pas dans son profil. Seule une personne qui gère le collègue les voit sur sa
+page. Une copie du collègue (**Dupliquer**) n'est plus un collègue du catalogue : elle reçoit les deux
+couches réunies en une seule consigne.
+
+### Mettre à jour un collègue installé
+
+Quand une nouvelle version d'une fiche est livrée (un numéro `version` plus grand, au redémarrage du
+serveur), l'écran Catalogue ajoute une section **Mises à jour**, une ligne par installation. Une
+version égale ou plus ancienne n'est jamais proposée, ni celle d'une fiche écartée ou que l'écran
+tait (les fiches de Grist, #93). Seul un administrateur ouvre la mise à jour et l'applique ;
+l'édition personnelle n'en a pas.
+
+La page de la mise à jour montre, collègue par collègue, **ce que la nouvelle version change**,
+partie par partie : nom, titre, ce qu'il fait, tête, consignes de la fiche, chaque outil, chaque
+compétence, chaque collègue qu'il peut solliciter, chaque règle d'action. Une partie que la fiche ne
+change pas n'est pas montrée et reste telle quelle, même si vous l'avez modifiée. Chaque partie
+changée est dans l'un de ces états :
+
+| État | Ce que la mise à jour en fait |
+|---|---|
+| Reportée | Vous ne l'avez pas modifiée depuis l'installation : la nouvelle version la remplace. |
+| Déjà ainsi | Le collègue a déjà la nouvelle valeur : rien ne change. |
+| Conflit | Vous l'avez modifiée autrement : la page montre la version installée, la vôtre et la nouvelle, et vous choisissez. **La vôtre est cochée d'avance : sans choix, elle reste.** |
+| Pas accordée | La fiche ajoute ce que ce déploiement ne peut pas donner (une application pas branchée, une compétence dont le nom est pris, un collègue de l'équipe pas installé) : rien n'est accordé, comme à l'installation. |
+
+**Une mise à jour n'élargit rien en silence.** Un outil, une compétence ou un collègue à solliciter
+de plus, une règle retirée ou moins stricte (`hand_off` devenu `ask`, `ask` retiré) élargit ce que
+le collègue fait sans demander. Chacune de ces parties porte sa propre case à cocher, requise : la
+page ne part pas sans elle. Pour une partie en conflit, la case n'apparaît que si vous prenez la
+version de la fiche. À la confirmation, le serveur recalcule tout et refuse la mise à jour entière
+s'il manque un seul droit (« Chaque droit nouveau ou plus large doit être confirmé ») : rien n'est
+appliqué, la version installée reste.
+
+**Rien n'est écrasé sans être montré.** Le serveur refuse aussi si la fiche ou le collègue ont
+changé depuis l'affichage, par exemple un réglage modifié dans un autre onglet (« La fiche ou ces
+collègues IA ont changé depuis l'affichage ») : rechargez la page et relisez.
+
+La mise à jour écrit, ensemble ou pas du tout :
+
+- les parties reportées et les conflits que vous avez pris de la fiche ;
+- les droits : ceux que la fiche ajoute, marqués `catalogue` ; ceux qu'elle retire, s'ils viennent
+  du catalogue. Un droit que vous avez accordé à la main et que la fiche retire est un conflit ;
+- les règles d'action : celles de la fiche sont révoquées et réécrites, avec des lignes
+  `approval.rule_changed` au registre qui nomment la fiche et les deux versions (`via: "catalogue"`).
+  Une règle que vous avez posée vous-même sur ce collègue n'est pas touchée ;
+- une compétence que la nouvelle version ajoute, si son nom est libre. Le contenu d'une compétence
+  déjà écrite n'est jamais réécrit, même si la nouvelle version le corrige : vous avez pu la modifier
+  dans **Administration → Compétences**. La page de la mise à jour le dit ;
+- la nouvelle version dans `catalogue_installs` ;
+- une ligne `bot.updated` au registre par collègue, avec `via: "catalogue"`, les deux versions, les
+  parties appliquées, celles gardées telles quelles, les droits accordés et retirés, les règles
+  révoquées et écrites.
+
+Un échec en cours de route n'en laisse rien : ni règle révoquée, ni règle nouvelle, ni droit, ni
+réglage, ni version.
+
+**Les collègues d'une équipe se mettent à jour ensemble.** Un collègue que la nouvelle version retire
+de l'équipe reste installé, sans équipe : il ne sollicite plus ses anciens collègues, eux ne le
+sollicitent plus, et il garde le reste. Une place de l'équipe qu'aucun collègue installé n'occupe
+n'est pas remplie par la mise à jour : un collègue que la nouvelle version ajoute n'est pas créé, et un
+collègue de l'équipe que vous avez supprimé n'est pas recréé. La page le dit, et les autres ne
+reçoivent pas le droit de le solliciter (« Pas accordé »). Réinstaller la fiche ne l'ajoute pas non
+plus à cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
+Aucun chemin n'ajoute aujourd'hui un collègue à une équipe déjà installée.
 
 ### Avec le paquet de l'instance
 
