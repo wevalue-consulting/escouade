@@ -1529,10 +1529,24 @@ d'autres personnes de votre administration.
   choisissez au moins deux collègues IA dans le champ **À :**, vingt au plus, et envoyez votre
   message. Sur une instance à plusieurs services, choisissez aussi le service du groupe parmi les
   vôtres. Il faut appartenir à un service pour y créer un groupe.
-  Chaque collègue IA répond à son tour, dans l'ordre où vous les avez choisis. Commencez
-  votre message par `@Nom` pour ne vous adresser qu'à l'un d'eux. Un collègue IA peut passer la
-  parole à un autre en le nommant de même, dans les limites des passages de relais que fixe votre
-  administration.
+- **Qui répond.** Si votre message ne nomme aucun collègue IA, chacun répond à son tour, dans
+  l'ordre où vous les avez choisis, et lit ce que les précédents ont dit. Pour ne vous adresser qu'à
+  certains, dès le premier message :
+  - **`@Nom`**, n'importe où dans le message : seul ce collègue IA répond. Écrivez son nom en
+    entier, en majuscules ou non. Un `@` collé à un mot, comme dans une adresse électronique, ne
+    nomme personne.
+  - **Plusieurs `@Nom`** : ces collègues IA répondent l'un après l'autre, dans l'ordre où vous les
+    avez écrits. Nommé deux fois, un collègue IA ne répond qu'une fois.
+  - **Une puce** : tapez `@`, puis choisissez un collègue IA dans la liste. Son nom s'inscrit dans le
+    message, et seul ce collègue IA répond, même si vous en nommez d'autres par un `@Nom` tapé. Un
+    message ne garde qu'une puce : en choisir une deuxième remplace la première.
+
+  Un `@Nom` qui ne désigne aucun collègue IA du groupe que vous pouvez utiliser ne compte pas : si
+  votre message n'en nomme pas d'autre, chacun répond. Tant qu'un collègue IA attend votre réponse à
+  sa question, au-dessus de la zone de saisie, ce que vous envoyez lui répond, à lui seul, même avec
+  un `@Nom` tapé. La puce d'un autre collègue IA en fait un nouveau message, pour ce seul collègue
+  IA, et la question attend toujours. Un collègue IA peut passer la parole à un autre en écrivant
+  `@Nom` dans sa réponse, dans les limites des passages de relais que fixe votre administration.
 - **Ajouter une personne.** Le bouton en haut de la conversation dit combien de personnes y sont
   (« 1 personne ») et ouvre **Personnes dans ce groupe**. Écrivez l'adresse électronique de la
   personne, puis **Ajouter**. Seule une personne qui s'est déjà connectée à Escouade peut être
