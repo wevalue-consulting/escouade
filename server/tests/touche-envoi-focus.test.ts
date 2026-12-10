@@ -583,8 +583,11 @@ describe("par l'ordinateur : une touche d'envoi sans ref dans la zone de message
       // Un envoi, et la catégorie d'un clic sur le bouton : la plus stricte des deux d'abord.
       const { kind, also, send } = judgedKinds(candidate);
       expect(send).toBe("sending");
-      expect([kind, also].sort()).toEqual(
-        ["sending", categorie(clic(bouton?.name ?? "", "button"))].sort(),
+      expect([String(kind), String(also)].sort()).toEqual(
+        [
+          "sending",
+          String(categorie(clic(bouton?.name ?? "", "button"))),
+        ].sort(),
       );
       expect(calls[0]?.body).toEqual({
         key: "Control+Enter",

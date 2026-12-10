@@ -133,7 +133,7 @@
  * par la personne en anglais sans la consigne du collègue IA, la touche que l'ordinateur n'a pas
  * pressée parce que le focus a bougé, dite dans ses mots, un bouton qui peut être un lien jugé comme
  * lui sous Alt, Ctrl ou Cmd+Entrée, et Entrée sous tous ses noms sur une liste déroulante ouverte
- * (#835, mutants 733 et suivants).
+ * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -6276,7 +6276,15 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "  return [...GATE_REFUSALS].some((refusal) => text.trim().startsWith(refusal));\n",
     suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
   },
-  // Les suites de la revue de la PR 833 (#835).
+];
+
+/**
+ * Escouade (#835) : les suites de la revue de la PR 833. À part, joués après tous les autres, comme
+ * ceux de #811 (`MUTANTS_811`, PR 971) : deux PR qui ajoutent des mutants au banc en même temps ne
+ * se touchent pas. Quand les deux tableaux sont là, ceux-ci passent après `MUTANTS_811` et prennent
+ * leur numéro à sa suite.
+ */
+const MUTANTS_835: MutantDeVigilance[] = [
   {
     name: 'un refus qui ne lit pas l\'élément dit de reprendre un instantané : `tool.name == "computer_key"` pousse le collègue IA à un second essai refusé de même (#835)',
     group: "défaut",
@@ -6367,4 +6375,6 @@ const MUTANTS: MutantDeVigilance[] = [
   },
 ];
 
-await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });
+await jouerLesMutants([...MUTANTS, ...MUTANTS_835], {
+  needsDatabase: NEEDS_DATABASE,
+});
