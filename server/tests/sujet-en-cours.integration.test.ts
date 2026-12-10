@@ -40,7 +40,8 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * créé pour y écrire. Jamais par un tour du serveur ni par la conversation qu'un formulaire de tâche
  * programmée crée, jamais sur une tâche confiée ni sur un groupe. Un pointeur vers
  * un sujet supprimé est ignoré ; sans pointeur, le plus récent sujet répond, sans qu'un sujet épinglé
- * passe devant. L'adresse (`GET /current`) et `direct()` lisent la même fonction.
+ * passe devant. L'adresse (`GET /current`) et `direct()` lisent la même fonction. Un sujet défait
+ * avant son premier envoi rend le pointeur d'avant (#781).
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -162,6 +163,41 @@ async function personCreates(owner: AgentActor, agentIds: string[]) {
   };
   createdChannelIds.push(channel.id);
   return channel;
+}
+
+/**
+ * Escouade (#781) : la personne commence un sujet avec un modèle choisi, comme `useStartChannel`.
+ * La création rend le pointeur qu'elle remplace ; le modèle ne s'enregistre pas, et l'application
+ * défait le sujet en le rapportant (`discardFailedStart`).
+ */
+async function personStarts(owner: AgentActor, agentId: string) {
+  signedIn = owner;
+  const response = await app.request("/api/channels", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentIds: [agentId], writing: true }),
+  });
+  expect(response.status).toBe(201);
+  const started = (await response.json()) as {
+    channel: { id: string };
+    replacedSubject?: string | null;
+  };
+  createdChannelIds.push(started.channel.id);
+  return { id: started.channel.id, replacedSubject: started.replacedSubject };
+}
+
+async function personDiscards(
+  owner: AgentActor,
+  channelId: string,
+  replacedSubject?: string | null,
+) {
+  signedIn = owner;
+  const search = new URLSearchParams({ discardFailedStart: "true" });
+  if (replacedSubject) search.set("replacedSubject", replacedSubject);
+  const response = await app.request(`/api/channels/${channelId}?${search}`, {
+    method: "DELETE",
+  });
+  expect(response.status).toBe(204);
 }
 
 /** La personne écrit dans une conversation : son navigateur rapporte le message, `at` compris. */
@@ -557,6 +593,116 @@ describe("un pointeur vers un sujet supprimé est ignoré", () => {
     await store.softDelete(owner, current.id);
 
     expect(await address(owner, agentId)).toBeNull();
+  });
+});
+
+describe("un sujet défait avant son premier envoi rend le pointeur d'avant (#781)", () => {
+  test("le sujet en cours redevient celui où la personne écrivait, pas le plus récent", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const writing = await personCreates(owner, [agentId]);
+    await personWrites(owner, writing.id);
+    // Plus récent, par un message du serveur : c'est lui que le repli prendrait.
+    const recent = await serverMade(owner, [agentId]);
+    await serverWrites(owner, recent.id, agentId);
+
+    const started = await personStarts(owner, agentId);
+    expect(started.replacedSubject).toBe(writing.id);
+    expect(await address(owner, agentId)).toBe(started.id);
+    const taken = await pointerOf(owner, agentId);
+
+    await personDiscards(owner, started.id, started.replacedSubject);
+
+    expect(await sameAnswer(owner, agentId)).toBe(writing.id);
+    // Rendu, à l'heure de la création : un message plus ancien ne le déplace pas davantage.
+    expect(await pointerOf(owner, agentId)).toEqual({
+      channelId: writing.id,
+      at: taken?.at ?? null,
+    });
+  });
+
+  test("sans pointeur d'avant, ou s'il ne désigne pas un sujet de la personne, le repli répond", async () => {
+    const owner = await createUser();
+    const stranger = await createUser();
+    const agentId = await createAgent(owner, "Albertine", "public");
+    const recent = await serverMade(owner, [agentId]);
+    await serverWrites(owner, recent.id, agentId);
+    const theirs = await personCreates(stranger, [agentId]);
+
+    // Aucun pointeur avant : la création le dit, et le défaire le vide.
+    const first = await personStarts(owner, agentId);
+    expect(first.replacedSubject).toBeNull();
+    await personDiscards(owner, first.id, first.replacedSubject);
+    expect((await pointerOf(owner, agentId))?.channelId).toBeNull();
+    expect(await address(owner, agentId)).toBe(recent.id);
+
+    // Un pointeur rapporté qui désigne le sujet d'une autre personne n'est jamais repris.
+    const second = await personStarts(owner, agentId);
+    await personDiscards(owner, second.id, theirs.id);
+    expect((await pointerOf(owner, agentId))?.channelId).toBeNull();
+    expect(await sameAnswer(owner, agentId)).toBe(recent.id);
+
+    // Ni le sien avec un autre collègue IA.
+    const otherAgent = await createAgent(owner, "Bertille");
+    const withOther = await personCreates(owner, [otherAgent]);
+    const third = await personStarts(owner, agentId);
+    await personDiscards(owner, third.id, withOther.id);
+    expect((await pointerOf(owner, agentId))?.channelId).toBeNull();
+    expect(await address(owner, agentId)).toBe(recent.id);
+  });
+
+  test("un sujet supprimé depuis n'est pas repris", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const fallback = await personCreates(owner, [agentId]);
+    const writing = await personCreates(owner, [agentId]);
+    await personWrites(owner, writing.id);
+
+    const started = await personStarts(owner, agentId);
+    await store.softDelete(owner, writing.id);
+    await personDiscards(owner, started.id, started.replacedSubject);
+
+    expect((await pointerOf(owner, agentId))?.channelId).toBeNull();
+    expect(await address(owner, agentId)).toBe(fallback.id);
+  });
+
+  test("un message écrit entre-temps dans un autre sujet garde le sien", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const writing = await personCreates(owner, [agentId]);
+    const elsewhere = await personCreates(owner, [agentId]);
+    await personWrites(owner, writing.id);
+
+    const started = await personStarts(owner, agentId);
+    // Depuis un autre onglet, pendant que le modèle choisi s'enregistrait.
+    await personWrites(owner, elsewhere.id);
+    await personDiscards(owner, started.id, started.replacedSubject);
+
+    expect(await address(owner, agentId)).toBe(elsewhere.id);
+  });
+
+  test("une suppression ordinaire, ou celle d'un sujet qui a déjà un message, ne rend rien", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const writing = await personCreates(owner, [agentId]);
+    await personWrites(owner, writing.id);
+
+    const deleted = await personStarts(owner, agentId);
+    signedIn = owner;
+    expect(
+      (
+        await app.request(
+          `/api/channels/${deleted.id}?replacedSubject=${writing.id}`,
+          { method: "DELETE" },
+        )
+      ).status,
+    ).toBe(204);
+    expect((await pointerOf(owner, agentId))?.channelId).toBe(deleted.id);
+
+    const answered = await personStarts(owner, agentId);
+    await personWrites(owner, answered.id);
+    await personDiscards(owner, answered.id, answered.replacedSubject);
+    expect((await pointerOf(owner, agentId))?.channelId).toBe(answered.id);
   });
 });
 

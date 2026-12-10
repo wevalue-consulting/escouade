@@ -15,6 +15,7 @@ import { newId } from "@/lib/new-id";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
+  discardFailedStartMutationOptions,
 } from "./mutations";
 import { pendingStartPath, settlePendingStart } from "./pending-start";
 import { channelKeys } from "./queries";
@@ -84,12 +85,16 @@ export async function startGroupWith(input: {
  * save's own error is what the caller sees, so the composer keeps the draft. Pure so the order can
  * be tested.
  */
-export async function startWithModel(input: {
+export async function startWithModel<Created extends { id: string }>(input: {
   /** Null, or both halves null, when everything is the default and nothing needs saving. */
   pick: ConversationModel | null;
-  create: () => Promise<{ id: string }>;
+  create: () => Promise<Created>;
   save: (channelId: string, pick: ConversationModel) => Promise<unknown>;
-  discard: (channelId: string) => Promise<void>;
+  /**
+   * Given what `create` returned, so the discard undoes all the creation did. Escouade (#781) : a
+   * topic created to write in took the current topic, which goes back to the one it replaced.
+   */
+  discard: (created: Created) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const channel = await input.create();
@@ -98,7 +103,7 @@ export async function startWithModel(input: {
     try {
       await input.save(channel.id, pick);
     } catch (error) {
-      await input.discard(channel.id).catch(() => undefined);
+      await input.discard(channel).catch(() => undefined);
       throw error;
     }
   }
@@ -125,7 +130,7 @@ export function useStartChannel() {
   const createGroup = useMutation(createGroupMutationOptions(queryClient));
   const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));
   const discardFailedStart = useMutation(
-    deleteChannelMutationOptions(queryClient, true),
+    discardFailedStartMutationOptions(queryClient),
   );
 
   const start = (
@@ -139,13 +144,18 @@ export function useStartChannel() {
     startWithModel({
       pick: pick ?? null,
       create: async () => {
-        const channel = await createChannel.mutateAsync([agentId]);
+        const { channel, replacedSubject } = await createChannel.mutateAsync([
+          agentId,
+        ]);
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
-        return channel;
+        return { id: channel.id, replacedSubject };
       },
       save: saveConversationModel,
-      discard: async (channelId) => {
-        await discardFailedStart.mutateAsync(channelId);
+      discard: async ({ id, replacedSubject }) => {
+        await discardFailedStart.mutateAsync({
+          channelId: id,
+          replacedSubject,
+        });
       },
       open: async (channelId) => {
         stashFirstMessage(channelId, text);

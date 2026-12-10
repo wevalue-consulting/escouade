@@ -74,6 +74,8 @@ import {
   currentSubject,
   currentSubjects,
   markCurrentSubject,
+  restoreCurrentSubject,
+  subjectPointer,
 } from "./sujet-en-cours";
 import {
   firstPlainLine,
@@ -353,6 +355,21 @@ export type ChannelStore = {
    * conversation supprimée. Seules les routes d'un geste de la personne l'appellent.
    */
   markCurrentSubject(actor: AgentActor, channelId: string): Promise<boolean>;
+  /**
+   * Escouade (#781) : ce que désigne le pointeur de cette personne avec ce collègue IA, tel qu'il est
+   * en base, ou null. Lu avant qu'un sujet créé pour y écrire le prenne (`subjectPointer`).
+   */
+  subjectPointer(actor: AgentActor, agentId: string): Promise<string | null>;
+  /**
+   * Escouade (#781) : un sujet créé pour y écrire, défait avant son premier envoi, rend le pointeur
+   * qu'il avait pris, `previous`, s'il désigne encore un sujet de la personne, ou le vide
+   * (`restoreCurrentSubject`). Seule la route d'une suppression `discardFailedStart` l'appelle.
+   */
+  restoreCurrentSubject(
+    actor: AgentActor,
+    discardedChannelId: string,
+    previous: string | null,
+  ): Promise<boolean>;
   get(actor: AgentActor, channelId: string): Promise<AgentChannel | null>;
   list(actor: AgentActor, query?: ChannelQuery): Promise<ChannelPage>;
   /**
@@ -806,6 +823,12 @@ export function createChannelStore(
 
     markCurrentSubject: (actor, channelId) =>
       markCurrentSubject(database, actor.id, channelId),
+
+    subjectPointer: (actor, agentId) =>
+      subjectPointer(database, actor.id, agentId),
+
+    restoreCurrentSubject: (actor, discardedChannelId, previous) =>
+      restoreCurrentSubject(database, actor.id, discardedChannelId, previous),
 
     async colleagues(actor, { includeHidden = false } = {}) {
       /*
@@ -2012,6 +2035,53 @@ export function createChannelRoutes(
     }
   };
 
+  /**
+   * Escouade (#781) : le pointeur qu'un sujet créé pour y écrire va remplacer, rendu à l'application
+   * pour qu'elle le rapporte si elle défait ce sujet avant son premier envoi. Comme le pointeur, jamais
+   * au prix de la création : une lecture qui échoue ne rend rien, et défaire ce sujet laissera alors
+   * le repli répondre.
+   */
+  const pointerBefore = async (
+    context: Context<{ Variables: AppVariables }>,
+    agentId: string,
+  ): Promise<string | null | undefined> => {
+    try {
+      return await store.subjectPointer(context.var.actor, agentId);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "current-subject-read-failed",
+          agentId,
+          error: String(error),
+        }),
+      );
+      return undefined;
+    }
+  };
+
+  /**
+   * Escouade (#781) : rendre le pointeur d'avant quand un sujet est défait avant son premier envoi,
+   * sans faire échouer la suppression, déjà faite. Un pointeur qui ne se rend pas désigne un sujet
+   * supprimé, et le repli répond.
+   */
+  const restoreSubject = async (
+    context: Context<{ Variables: AppVariables }>,
+    channelId: string,
+    previous: string | null,
+  ): Promise<void> => {
+    try {
+      await store.restoreCurrentSubject(context.var.actor, channelId, previous);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "current-subject-restore-failed",
+          channelId,
+          error: String(error),
+        }),
+      );
+    }
+  };
+
   /*
    * Escouade (#505, spec 15 §1 et §2) : le sujet en cours de la personne avec ce collègue IA, que lit
    * son adresse (`/bots/$agentId/conversation`). Null quand elle n'en a pas : l'adresse ouvre alors un
@@ -2157,9 +2227,15 @@ export function createChannelRoutes(
        * (`stashFirstMessage`). Une conversation créée sans ce geste, comme celle d'une tâche
        * programmée, ne le déplace pas. La création a déjà réussi : un pointeur qui ne s'écrit pas
        * ne la fait pas recommencer.
+       *
+       * Escouade (#781) : le pointeur qu'il remplace part avec la réponse (`replacedSubject`).
+       * L'application le rapporte si elle défait ce sujet avant son premier envoi, et il revient.
        */
-      if (channel.agentIds.length === 1 && openedToWrite(body))
-        await markSubject(context, channel.id, "channel-create");
+      const writing = channel.agentIds.length === 1 && openedToWrite(body);
+      const replaced = writing
+        ? await pointerBefore(context, channel.agentIds[0] ?? "")
+        : undefined;
+      if (writing) await markSubject(context, channel.id, "channel-create");
       if (preferences && channel.agentIds.length === 1) {
         try {
           const { id, role } = context.var.actor;
@@ -2181,7 +2257,13 @@ export function createChannelRoutes(
           );
         }
       }
-      return context.json({ channel: channelDto(channel) }, 201);
+      return context.json(
+        {
+          channel: channelDto(channel),
+          ...(replaced === undefined ? {} : { replacedSubject: replaced }),
+        },
+        201,
+      );
     } catch (error) {
       return mapStoreError(context, error);
     }
@@ -2365,14 +2447,27 @@ export function createChannelRoutes(
 
   routes.delete("/:channelId", requireUser, async (context) => {
     const channelId = context.req.param("channelId");
+    const discardFailedStart =
+      context.req.query("discardFailedStart") === "true";
     try {
       // A repeat is still 204, but it deleted nothing, and the trail records acts, not attempts.
-      await store.softDelete(
+      const deleted = await store.softDelete(
         context.var.actor,
         channelId,
-        context.req.query("discardFailedStart") === "true",
+        discardFailedStart,
         inscrireLaSuppression(context, channelId),
       );
+      /*
+       * Escouade (#781) : un sujet défait avant son premier envoi rend le pointeur qu'il avait pris,
+       * celui que sa création a rendu à l'application (`replacedSubject`). Sans lui, le pointeur est
+       * vidé, et le repli répond, comme avant. Une répétition ne rend rien : elle n'a rien supprimé.
+       */
+      if (deleted && discardFailedStart)
+        await restoreSubject(
+          context,
+          channelId,
+          context.req.query("replacedSubject")?.trim() || null,
+        );
       return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);

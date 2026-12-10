@@ -19,6 +19,14 @@
  * jusque dans l'écran de la conversation (`$channelId.tsx`) ; supprimer un sujet le nomme par son
  * titre et ne parle pas de participants.
  *
+ * Escouade (#781) : la WebSocket tient le point de Sujets et le titre de l'en-tête, par la vraie
+ * socket ; la conversation d'une tâche confiée garde ses mots jusque dans la boîte de suppression de
+ * Sujets ; un refus qui fait échouer la demande du tour parle de sujet dans un sujet. Un sujet défait
+ * avant son premier envoi (le modèle choisi ne s'enregistre pas) rend le pointeur que sa création
+ * avait remplacé, s'il désigne encore un sujet de la personne avec ce collègue IA, sinon le vide ;
+ * jamais pour une suppression ordinaire, une répétition, un sujet qui a déjà un message, ni un
+ * pointeur déplacé entre-temps.
+ *
  *   bun server/scripts/mutants-sujet-en-cours.ts         # depuis la racine
  *   bun server/scripts/mutants-sujet-en-cours.ts 1 4     # seulement ces numéros
  *
@@ -30,7 +38,12 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 // Les suites.
 const BASE = "server/tests/sujet-en-cours.integration.test.ts";
-const ROUTES_SANS_BASE = "server/tests/channel-routes.test.ts";
+/*
+ * Escouade (#781) : ses routes tournent sur un faux magasin, mais le fichier ouvre une base dès son
+ * chargement (`testDatabaseUrl()`, pour ses tests de magasin) : sans `TEST_DATABASE_URL`, il ne se
+ * charge pas, et ses mutants sont annoncés non mesurés, comme ceux de `BASE`.
+ */
+const ROUTES_SUITE = "server/tests/channel-routes.test.ts";
 const GARDE = "server/tests/sujet-en-cours.test.ts";
 const FILE_ROUTES = "server/tests/file-d-attente.test.ts";
 const APP_SUJET = "app/tests/sujet-en-cours.test.tsx";
@@ -38,7 +51,8 @@ const APP_ACCUEIL = "app/tests/onboarding-route.test.tsx";
 const APP_ACTIVITE = "app/tests/bot-activity-empty.test.tsx";
 const APP_REFUS = "app/tests/channel-failed-run-restore.test.tsx";
 const APP_ECRAN = "app/tests/sujet-en-cours-ecran.test.tsx";
-const NEEDS_DATABASE = new Set([BASE]);
+const APP_DEPART = "app/tests/start-model.test.ts";
+const NEEDS_DATABASE = new Set([BASE, ROUTES_SUITE]);
 
 // Les fichiers mutés.
 const SUJET = "server/src/channels/sujet-en-cours.ts";
@@ -61,6 +75,7 @@ const MUTATIONS = "app/src/lib/channels/mutations.ts";
 const ROUTINES = "app/src/lib/routines/mutations.ts";
 const LU = "app/src/lib/channels/mark-read.ts";
 const ECRAN = "app/src/routes/_authed/_app/channel/$channelId.tsx";
+const DEPART = "app/src/lib/channels/start.ts";
 
 const MUTANTS: Mutant[] = [
   // Le pointeur ne se pose que par un geste de la personne.
@@ -70,7 +85,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: '    if (parsed.value.agentId === null && !sentFromQueue(body))\n      await markSubject(context, channelId, "channel-activity");',
     to: '    if (!sentFromQueue(body))\n      await markSubject(context, channelId, "channel-activity");',
-    suites: [ROUTES_SANS_BASE, BASE],
+    suites: [ROUTES_SUITE, BASE],
   },
   {
     name: "un message de la personne ne pose pas le sujet en cours",
@@ -78,7 +93,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: '    if (parsed.value.agentId === null && !sentFromQueue(body))\n      await markSubject(context, channelId, "channel-activity");',
     to: "",
-    suites: [ROUTES_SANS_BASE, BASE],
+    suites: [ROUTES_SUITE, BASE],
   },
   {
     name: "un message pris dans la file reprend le sujet en cours quand l'onglet l'envoie",
@@ -86,7 +101,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: "    if (parsed.value.agentId === null && !sentFromQueue(body))",
     to: "    if (parsed.value.agentId === null)",
-    suites: [ROUTES_SANS_BASE, BASE],
+    suites: [ROUTES_SUITE, BASE],
   },
   {
     name: "l'onglet rapporte un message pris dans la file comme écrit à l'instant",
@@ -108,25 +123,25 @@ const MUTANTS: Mutant[] = [
     name: "créer un sujet ne le pose pas",
     group: "geste de la personne",
     file: ROUTES,
-    from: '      if (channel.agentIds.length === 1 && openedToWrite(body))\n        await markSubject(context, channel.id, "channel-create");',
+    from: '      if (writing) await markSubject(context, channel.id, "channel-create");',
     to: "",
-    suites: [ROUTES_SANS_BASE, BASE],
+    suites: [ROUTES_SUITE, BASE],
   },
   {
     name: "créer un groupe pose un pointeur",
     group: "geste de la personne",
     file: ROUTES,
-    from: "      if (channel.agentIds.length === 1 && openedToWrite(body))\n        await markSubject(",
-    to: "      if (channel.agentIds.length >= 1 && openedToWrite(body))\n        await markSubject(",
-    suites: [ROUTES_SANS_BASE],
+    from: "      const writing = channel.agentIds.length === 1 && openedToWrite(body);",
+    to: "      const writing = channel.agentIds.length >= 1 && openedToWrite(body);",
+    suites: [ROUTES_SUITE],
   },
   {
     name: "la conversation d'une tâche programmée, créée sans y écrire, devient le sujet en cours",
     group: "geste de la personne",
     file: ROUTES,
-    from: "      if (channel.agentIds.length === 1 && openedToWrite(body))",
-    to: "      if (channel.agentIds.length === 1)",
-    suites: [ROUTES_SANS_BASE, BASE],
+    from: "      const writing = channel.agentIds.length === 1 && openedToWrite(body);",
+    to: "      const writing = channel.agentIds.length === 1;",
+    suites: [ROUTES_SUITE, BASE],
   },
   {
     name: "toute valeur de `writing` dit que la personne écrit",
@@ -134,7 +149,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: "    (body as { writing?: unknown }).writing === true",
     to: "    Boolean((body as { writing?: unknown }).writing)",
-    suites: [ROUTES_SANS_BASE],
+    suites: [ROUTES_SUITE],
   },
   {
     name: "le premier envoi ne dit pas au serveur que la personne écrit dans le sujet qu'il crée",
@@ -198,7 +213,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: '      console.error(\n        JSON.stringify({\n          type: "current-subject-write-failed",\n          after,',
     to: '      throw error;\n      console.error(\n        JSON.stringify({\n          type: "current-subject-write-failed",\n          after,',
-    suites: [ROUTES_SANS_BASE],
+    suites: [ROUTES_SUITE],
   },
   // À l'heure du serveur, et seul un message plus récent le déplace.
   {
@@ -264,6 +279,119 @@ const MUTANTS: Mutant[] = [
     to: "    .where(IS_SUBJECT)",
     suites: [BASE],
   },
+  // Escouade (#781) : un sujet défait avant son premier envoi rend le pointeur d'avant.
+  {
+    name: "la création ne rend pas le pointeur qu'elle remplace",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: "          ...(replaced === undefined ? {} : { replacedSubject: replaced }),\n",
+    to: "",
+    suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "la création lit le pointeur après l'avoir pris, et rend le sien",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: '      const replaced = writing\n        ? await pointerBefore(context, channel.agentIds[0] ?? "")\n        : undefined;\n      if (writing) await markSubject(context, channel.id, "channel-create");',
+    to: '      if (writing) await markSubject(context, channel.id, "channel-create");\n      const replaced = writing\n        ? await pointerBefore(context, channel.agentIds[0] ?? "")\n        : undefined;',
+    suites: [BASE],
+  },
+  {
+    name: "défaire un sujet avant son premier envoi ne rend pas le pointeur",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: "      if (deleted && discardFailedStart)\n        await restoreSubject(",
+    to: "      if (false)\n        await restoreSubject(",
+    suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "une suppression ordinaire rend le pointeur",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: "      if (deleted && discardFailedStart)\n        await restoreSubject(",
+    to: "      if (deleted)\n        await restoreSubject(",
+    suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "une suppression répétée, qui n'a rien supprimé, rend le pointeur",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: "      if (deleted && discardFailedStart)\n        await restoreSubject(",
+    to: "      if (discardFailedStart)\n        await restoreSubject(",
+    suites: [ROUTES_SUITE],
+  },
+  {
+    name: "le pointeur rapporté est ignoré : défaire un sujet vide toujours le pointeur",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: '          context.req.query("replacedSubject")?.trim() || null,',
+    to: "          null,",
+    suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "un pointeur rapporté est repris sans vérifier qu'il est un sujet de la personne",
+    group: "pointeur rendu",
+    file: SUJET,
+    from: "      : await stillASubject(connection, userId, discarded.agentId, previous);",
+    to: "      : previous;",
+    suites: [BASE],
+  },
+  {
+    name: "un pointeur rapporté vers un sujet supprimé depuis est repris",
+    group: "pointeur rendu",
+    file: SUJET,
+    from: "        eq(channels.id, channelId),\n        isNull(channels.deletedAt),\n        IS_SUBJECT,\n",
+    to: "        eq(channels.id, channelId),\n        IS_SUBJECT,\n",
+    suites: [BASE],
+  },
+  {
+    name: "un pointeur rapporté vers un sujet d'un autre collègue IA est repris",
+    group: "pointeur rendu",
+    file: SUJET,
+    from: "        eq(channelAgents.agentId, agentId),\n      ),\n    )\n    .where(",
+    to: "      ),\n    )\n    .where(",
+    suites: [BASE],
+  },
+  {
+    name: "un sujet qui a déjà un message rend le pointeur quand il est supprimé",
+    group: "pointeur rendu",
+    file: SUJET,
+    from: "        isNotNull(channels.deletedAt),\n        isNull(channels.lastMessageAt),\n",
+    to: "        isNotNull(channels.deletedAt),\n",
+    suites: [BASE],
+  },
+  {
+    name: "rendu, le pointeur prend une heure nouvelle",
+    group: "pointeur rendu",
+    file: SUJET,
+    from: "    .set({ currentChannelId: kept ?? null })",
+    to: "    .set({ currentChannelId: kept ?? null, currentChannelAt: sql`clock_timestamp()` })",
+    suites: [BASE],
+  },
+  {
+    name: "l'application défait un sujet sans rapporter le pointeur qu'il a remplacé",
+    group: "pointeur rendu",
+    file: MUTATIONS,
+    from: '      if (replacedSubject) search.set("replacedSubject", replacedSubject);\n',
+    to: "",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "le premier envoi oublie le pointeur que la création a rendu",
+    group: "pointeur rendu",
+    file: DEPART,
+    from: "        return { id: channel.id, replacedSubject };",
+    to: "        return { id: channel.id };",
+    suites: [APP_SUJET],
+  },
+  {
+    name: "défaire un départ ne reçoit que l'identifiant de la conversation créée",
+    group: "pointeur rendu",
+    file: DEPART,
+    from: "      await input.discard(channel).catch(() => undefined);",
+    to: "      await input.discard({ id: channel.id } as Created).catch(() => undefined);",
+    suites: [APP_DEPART],
+  },
   // Le repli.
   {
     name: "le pointeur est ignoré : le plus récent répond toujours",
@@ -310,7 +438,7 @@ const MUTANTS: Mutant[] = [
     from: "        channelId: await store.currentSubject(context.var.actor, agentId),",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage muté, tel qu'il sera écrit.
     to: "        channelId: await store.currentSubject(context.var.actor, `${agentId} `),",
-    suites: [ROUTES_SANS_BASE, BASE],
+    suites: [ROUTES_SUITE, BASE],
   },
   // La liste des sujets et l'en-tête.
   {
@@ -337,7 +465,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: '      if ((agentId || alone !== null) && !(agentId && alone === "true"))',
     to: "      if (false)",
-    suites: [ROUTES_SANS_BASE, BASE],
+    suites: [ROUTES_SUITE, BASE],
   },
   {
     name: "l'en-tête ne sait pas qu'une conversation est celle d'une tâche confiée",
@@ -353,7 +481,7 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     from: "    ...(channel.title !== undefined ? { title: channel.title } : {}),\n",
     to: "",
-    suites: [ROUTES_SANS_BASE],
+    suites: [ROUTES_SUITE],
   },
 
   /*
@@ -504,6 +632,15 @@ const MUTANTS: Mutant[] = [
     suites: [APP_SUJET],
   },
   {
+    // Escouade (#781) : par la vraie socket, plus seulement en appelant `followSubjects`.
+    name: "la WebSocket ne tient ni le point de Sujets ni le titre de l'en-tête à jour",
+    group: "en-tête",
+    file: EVENEMENTS,
+    from: "        followSubjects(queryClient, activity);\n",
+    to: "",
+    suites: [APP_ECRAN],
+  },
+  {
     name: "un sujet encore vide s'écrit « Nouveau sujet » dans la liste, comme le bouton",
     group: "en-tête",
     file: MENU,
@@ -517,6 +654,15 @@ const MUTANTS: Mutant[] = [
     file: MENU,
     from: "        subject={deleting ? isSubject(deleting) : false}",
     to: "        subject={false}",
+    suites: [APP_SUJET],
+  },
+  {
+    // Escouade (#781) : contre le choix 11 de la PR 761.
+    name: "supprimer depuis Sujets la conversation d'une tâche confiée prend les mots d'un sujet",
+    group: "en-tête",
+    file: MENU,
+    from: "        subject={deleting ? isSubject(deleting) : false}",
+    to: "        subject={deleting !== null}",
     suites: [APP_SUJET],
   },
 
@@ -625,6 +771,15 @@ const MUTANTS: Mutant[] = [
     file: CHAT,
     from: '  refusalPlace.current = channel.task ? "conversation" : "subject";',
     to: '  refusalPlace.current = "subject";',
+    suites: [APP_REFUS],
+  },
+  {
+    // Escouade (#781) : le troisième chemin d'un refus, après `onRunErrorEvent` et `followLastRun`.
+    name: "un refus qui fait échouer la demande du tour parle de conversation dans un sujet",
+    group: "mots",
+    file: CHAT,
+    from: "        fail(stoppedReason(error, refusalPlace.current));",
+    to: "        fail(stoppedReason(error));",
     suites: [APP_REFUS],
   },
 ];

@@ -55,7 +55,9 @@ type RunPlan =
   | { kind: "calls"; tool: string }
   | { kind: "answers"; text: string }
   | { kind: "stalls"; text: string }
-  | { kind: "refused"; status: number; body: unknown };
+  | { kind: "refused"; status: number; body: unknown }
+  /** Escouade (#781) : la demande elle-même échoue, sans flux : le tour finit par `onRunFailed`. */
+  | { kind: "throws"; message: string };
 
 let originalFetch: typeof fetch;
 let plans: RunPlan[] = [];
@@ -99,6 +101,7 @@ function remember(threadId: string, messages: Message[]) {
 function run(input: RunAgentInput): Response {
   const plan = plans.shift();
   if (!plan) throw new Error("A run nobody planned for");
+  if (plan.kind === "throws") throw new Error(plan.message);
   // Refused before it starts, as the runtime's hook refuses it: nothing streamed, nothing stored.
   if (plan.kind === "refused")
     return new NativeResponse(JSON.stringify(plan.body), {
@@ -567,6 +570,29 @@ test.each([
     const back = open(selected);
     await settled(back, "Summarise the whole year");
     expect((await back.findByTestId("transcript-stopped")).textContent).toBe(
+      said,
+    );
+  },
+);
+
+/*
+ * Escouade (#781) : le même refus, arrivé autrement. La demande du tour échoue avant tout flux, et
+ * l'agent le dit par `onRunFailed`, pas par un RUN_ERROR : l'écran le redit pour un sujet de même.
+ */
+test.each([
+  [
+    "a topic",
+    channel,
+    "Albert turned down the request because this topic is too long for the model. Start a new topic, then try again.",
+  ],
+  ["an assigned task's conversation", { ...channel, task: true }, TOO_LONG],
+] as const)(
+  "Escouade (#781) : in %s, a too-long refusal that fails the run itself says what to start",
+  async (_label, selected, said) => {
+    plans = [{ kind: "throws", message: TOO_LONG }];
+    const live = open(selected);
+    await send(live, "Summarise the whole year");
+    expect((await live.findByTestId("transcript-stopped")).textContent).toBe(
       said,
     );
   },

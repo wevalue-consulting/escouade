@@ -30,7 +30,11 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
-import { followSubjects } from "@/lib/channels/use-channel-events";
+import {
+  type ChannelActivityEvent,
+  followSubjects,
+  useChannelEvents,
+} from "@/lib/channels/use-channel-events";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
@@ -45,11 +49,13 @@ import { settleReactWork } from "./settle-react-work";
  *   comme le « Non lu » de sa ligne s'éteignent sans relire la liste (le parcours de la revue de la
  *   PR 761 : s1 non lu, ouvert depuis s2, puis retour à s2) ;
  * - une réponse lue à l'écran n'allume pas le point quand la personne passe à un autre sujet ;
+ * - par la WebSocket, une réponse arrivée dans un autre sujet allume le point, et un nom donné au
+ *   sujet à l'écran fait relire son titre dans l'en-tête (#781) ;
  * - les cartes de validation disent « Pour ce sujet » dans un sujet, et jamais dans la conversation
  *   d'une tâche confiée ; le panneau dit « Ce sujet » ou « Cette conversation » de même.
  *
- * Seul `fetch` est simulé : la route, le fournisseur de la conversation, les composants et le cache
- * sont les vrais.
+ * Seuls `fetch` et la WebSocket sont simulés : la route, le fournisseur de la conversation, les
+ * composants et le cache sont les vrais.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost:3010" }));
@@ -329,10 +335,19 @@ function serving(subjects: ChannelSummary[], waitingIn: string | null = null) {
   );
 }
 
+/**
+ * La racine de l'application tient la WebSocket des conversations (`useChannelEvents`, monté par
+ * la barre de gauche) : `events` la branche ici aussi, sur la socket simulée du test.
+ */
+function WithEvents() {
+  useChannelEvents();
+  return <Outlet />;
+}
+
 /** La vraie route d'une conversation, sous une racine qui sait l'accueil et `/channel/new`. */
-function openScreen(at: string) {
+function openScreen(at: string, { events = false } = {}) {
   const root = createRootRouteWithContext<RouterContext>()({
-    component: Outlet,
+    component: events ? WithEvents : Outlet,
   });
   const home = createRoute({
     path: "/",
@@ -490,6 +505,110 @@ describe("un sujet ouvert est marqué lu, où qu'il ait été ouvert", () => {
   });
 });
 
+/*
+ * LA WEBSOCKET. Les tests plus haut appellent `followSubjects` eux-mêmes ; ici, l'évènement passe par la
+ * socket des conversations, que `useChannelEvents` écoute, comme dans l'application. Sans ce
+ * branchement, le point de Sujets ne s'allumait qu'au chargement de la liste, et l'en-tête ne relisait
+ * pas le titre du sujet (revue de la PR 761, #781).
+ */
+describe("ce que la WebSocket fait à l'écran d'un sujet", () => {
+  /** La socket des conversations, côté navigateur : le serveur y dit ce qui arrive. */
+  class ServerSocket {
+    static opened: ServerSocket[] = [];
+    readyState = 1;
+    onopen: ((event: Event) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor(readonly url: string | URL) {
+      ServerSocket.opened.push(this);
+    }
+    close() {}
+    send() {}
+    says(event: ChannelActivityEvent & { memberIds: string[] }) {
+      this.onmessage?.(
+        new MessageEvent("message", { data: JSON.stringify(event) }),
+      );
+    }
+  }
+  const NativeSocket = globalThis.WebSocket;
+  beforeAll(() => {
+    globalThis.WebSocket = ServerSocket as unknown as typeof WebSocket;
+  });
+  afterEach(() => {
+    ServerSocket.opened = [];
+  });
+  afterAll(() => {
+    globalThis.WebSocket = NativeSocket;
+  });
+
+  /** L'écran de s1, la socket ouverte et la liste des sujets lue : ce qui arrive ensuite vient d'elle. */
+  async function openWithSocket(subjects: ChannelSummary[]) {
+    serving(subjects);
+    const view = openScreen("/channel/s1", { events: true });
+    await topicsSays(view, "Topics");
+    await waitFor(() => expect(ServerSocket.opened).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        queryClient.isFetching({ queryKey: channelKeys.subjectLists() }),
+      ).toBe(0),
+    );
+    await settleReactWork();
+    return { view, socket: ServerSocket.opened[0] as ServerSocket };
+  }
+
+  test("a reply that arrives in another topic lights the Topics dot, with no reload", async () => {
+    const { view, socket } = await openWithSocket([
+      subject("s1", { summary: "Budget 2027" }),
+      subject("s2", {
+        summary: "Receipts",
+        lastMessageAt: "2026-12-07T09:00:00.000Z",
+      }),
+    ]);
+    const reads = requests.filter((request) => request === SUBJECT_LIST).length;
+
+    // Le collègue IA répond dans s2, pendant que la personne lit s1.
+    act(() =>
+      socket.says({
+        channelId: "s2",
+        memberIds: ["me"],
+        lastMessage: "Here are the receipts.",
+        lastMessageAt: new Date(Date.now() + 60_000).toISOString(),
+        lastMessageAgentId: "expenses",
+      }),
+    );
+
+    await topicsSays(view, DOT);
+    // Allumé par l'évènement lui-même : la liste n'a pas été relue, et le serveur la dit toujours lue.
+    expect(requests.filter((request) => request === SUBJECT_LIST)).toHaveLength(
+      reads,
+    );
+  });
+
+  test("a name given to the topic on screen is read again into the header", async () => {
+    const shown = subject("s1", { summary: "Budget 2027" });
+    const { view, socket } = await openWithSocket([shown]);
+    const title = () =>
+      view.container.querySelector('[data-slot="subject-title"]')?.textContent;
+    await waitFor(() => expect(title()).toContain("Budget 2027"));
+
+    // Renommé dans un autre onglet : le serveur le garde, et le dit par la socket.
+    shown.summary = "Budget 2028";
+    act(() =>
+      socket.says({
+        channelId: "s1",
+        memberIds: ["me"],
+        lastMessage: null,
+        lastMessageAt: null,
+        lastMessageAgentId: null,
+        summary: "Budget 2028",
+      }),
+    );
+
+    await waitFor(() => expect(title()).toContain("Budget 2028"));
+  });
+});
+
 describe("les mots de l'écran : un sujet, ou la conversation d'une tâche confiée", () => {
   const choices = (view: ReturnType<typeof openScreen>) =>
     within(view.container.ownerDocument.body)
@@ -561,105 +680,143 @@ describe("les mots de l'écran : un sujet, ou la conversation d'une tâche confi
  * (`server/tests/sujet-en-cours.integration.test.ts`).
  */
 describe("un message pris dans la file", () => {
-  test("is reported as queued when the tab sends it; a message typed now is not", async () => {
-    waiting = [
-      {
-        id: "q1",
-        text: "Where is the invoice?",
-        commandIds: [],
-        attachments: [],
-        state: "pending",
-        createdAt: "2026-12-08T10:00:00.000Z",
-      },
-    ];
-    serving([subject("s1", { summary: "Budget 2027" })]);
-    const view = openScreen("/channel/s1");
+  /*
+   * Escouade (#781) : chaque attente de ces deux tests court jusqu'au bout d'un tour, de la prise de
+   * la file à la fin de la réponse. Sous la charge de toute la suite de l'application, la seconde par
+   * défaut de `waitFor` a été dépassée ; cinq secondes, et vingt pour le test entier, qui en enchaîne
+   * plusieurs, comme dans `starter-tour-route.test.tsx`.
+   */
+  const TURN = { timeout: 5000 };
+  const WHOLE_TEST = 20_000;
 
-    await waitFor(() =>
-      expect(reported.map((report) => report.body.text)).toContain(
-        "Where is the invoice?",
-      ),
-    );
-    expect(
-      reported.find((report) => report.body.text === "Where is the invoice?"),
-    ).toMatchObject({
-      channelId: "s1",
-      body: { agentId: null, queued: true },
-    });
-    await waitFor(() =>
-      expect(requests).toContain("POST /api/channels/s1/queue/settle"),
-    );
-    await waitFor(() =>
-      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
-    );
-    // La file a changé : le serveur le dit par la WebSocket, et l'écran la relit, vide.
-    await act(() =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.queue("s1") }),
-    );
+  test(
+    "is reported as queued when the tab sends it; a message typed now is not",
+    async () => {
+      waiting = [
+        {
+          id: "q1",
+          text: "Where is the invoice?",
+          commandIds: [],
+          attachments: [],
+          state: "pending",
+          createdAt: "2026-12-08T10:00:00.000Z",
+        },
+      ];
+      serving([subject("s1", { summary: "Budget 2027" })]);
+      const view = openScreen("/channel/s1");
 
-    const box = await view.findByRole("textbox", { name: "Message" });
-    await view.user.type(box, "And the receipts?");
-    await view.user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(
+        () =>
+          expect(reported.map((report) => report.body.text)).toContain(
+            "Where is the invoice?",
+          ),
+        TURN,
+      );
+      expect(
+        reported.find((report) => report.body.text === "Where is the invoice?"),
+      ).toMatchObject({
+        channelId: "s1",
+        body: { agentId: null, queued: true },
+      });
+      await waitFor(
+        () => expect(requests).toContain("POST /api/channels/s1/queue/settle"),
+        TURN,
+      );
+      await waitFor(
+        () =>
+          expect(
+            view.queryByRole("button", { name: "Stop the Bot" }),
+          ).toBeNull(),
+        TURN,
+      );
+      // La file a changé : le serveur le dit par la WebSocket, et l'écran la relit, vide.
+      await act(() =>
+        queryClient.invalidateQueries({ queryKey: channelKeys.queue("s1") }),
+      );
 
-    await waitFor(() =>
-      expect(reported.map((report) => report.body.text)).toContain(
-        "And the receipts?",
-      ),
-    );
-    const typed = reported.find(
-      (report) => report.body.text === "And the receipts?",
-    );
-    expect(typed?.body.agentId).toBeNull();
-    expect(typed?.body).not.toHaveProperty("queued");
-    await waitFor(() =>
-      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
-    );
-    await settleReactWork();
-  });
+      const box = await view.findByRole("textbox", { name: "Message" }, TURN);
+      await view.user.type(box, "And the receipts?");
+      await view.user.click(view.getByRole("button", { name: "Send message" }));
 
-  test("an answer to the Bot's question, taken from the queue, is reported as queued too", async () => {
-    asking = { channelId: "s1", threadId: "thread-s1" };
-    serving([subject("s1", { summary: "Budget 2027" })]);
-    const view = openScreen("/channel/s1");
-    // La question est à l'écran : ce qui part maintenant y répond.
-    await view.findByText(QUESTION);
+      await waitFor(
+        () =>
+          expect(reported.map((report) => report.body.text)).toContain(
+            "And the receipts?",
+          ),
+        TURN,
+      );
+      const typed = reported.find(
+        (report) => report.body.text === "And the receipts?",
+      );
+      expect(typed?.body.agentId).toBeNull();
+      expect(typed?.body).not.toHaveProperty("queued");
+      await waitFor(
+        () =>
+          expect(
+            view.queryByRole("button", { name: "Stop the Bot" }),
+          ).toBeNull(),
+        TURN,
+      );
+      await settleReactWork();
+    },
+    WHOLE_TEST,
+  );
 
-    // Écrite pendant un tour, la réponse attendait sur le serveur ; l'onglet la prend.
-    waiting = [
-      {
-        id: "q1",
-        text: "2027, please.",
-        commandIds: [],
-        attachments: [],
-        state: "pending",
-        createdAt: "2026-12-08T10:00:00.000Z",
-      },
-    ];
-    await act(() =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.queue("s1") }),
-    );
+  test(
+    "an answer to the Bot's question, taken from the queue, is reported as queued too",
+    async () => {
+      asking = { channelId: "s1", threadId: "thread-s1" };
+      serving([subject("s1", { summary: "Budget 2027" })]);
+      const view = openScreen("/channel/s1");
+      // La question est à l'écran : ce qui part maintenant y répond.
+      await view.findByText(QUESTION, {}, TURN);
 
-    await waitFor(() =>
-      expect(responses).toEqual([
-        { response: "2027, please.", inConversation: true },
-      ]),
-    );
-    await waitFor(() =>
-      expect(reported.map((report) => report.body.text)).toContain(
-        "2027, please.",
-      ),
-    );
-    expect(
-      reported.find((report) => report.body.text === "2027, please."),
-    ).toMatchObject({
-      channelId: "s1",
-      body: { agentId: null, queued: true },
-    });
-    await waitFor(() =>
-      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
-    );
-    await settleReactWork();
-  });
+      // Écrite pendant un tour, la réponse attendait sur le serveur ; l'onglet la prend.
+      waiting = [
+        {
+          id: "q1",
+          text: "2027, please.",
+          commandIds: [],
+          attachments: [],
+          state: "pending",
+          createdAt: "2026-12-08T10:00:00.000Z",
+        },
+      ];
+      await act(() =>
+        queryClient.invalidateQueries({ queryKey: channelKeys.queue("s1") }),
+      );
+
+      await waitFor(
+        () =>
+          expect(responses).toEqual([
+            { response: "2027, please.", inConversation: true },
+          ]),
+        TURN,
+      );
+      await waitFor(
+        () =>
+          expect(reported.map((report) => report.body.text)).toContain(
+            "2027, please.",
+          ),
+        TURN,
+      );
+      expect(
+        reported.find((report) => report.body.text === "2027, please."),
+      ).toMatchObject({
+        channelId: "s1",
+        body: { agentId: null, queued: true },
+      });
+      await waitFor(
+        () =>
+          expect(
+            view.queryByRole("button", { name: "Stop the Bot" }),
+          ).toBeNull(),
+        TURN,
+      );
+      await settleReactWork();
+    },
+    WHOLE_TEST,
+  );
 });
 
 /*
