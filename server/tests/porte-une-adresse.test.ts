@@ -540,14 +540,33 @@ describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#
   });
 });
 
+/**
+ * Un message qu'une exception de #558 recopierait, si un autre morceau ne pouvait pas porter une
+ * adresse : le modèle n'en lit rien. Aucun morceau seul n'en porte une : le registre n'écrit que la
+ * marque (revue de la PR 995).
+ */
+function tuParUnAutreMorceau(message: string) {
+  expect({ message, porte: porte(message) }).toEqual({ message, porte: true });
+  expect({ message, modele: messageDuReseau(new TypeError(message)) }).toEqual({
+    message,
+    modele: "",
+  });
+  expect({
+    message,
+    registre: failureForTheTrail(new TypeError(message)),
+  }).toEqual({ message, registre: ADRESSE_RETIREE });
+}
+
 /*
  * Escouade (#558) : les faux positifs relevés par les revues de la PR 525. Un message n'est recopié
  * que si aucune adresse de la même forme ne passe avec lui : chacun a son voisin, qui porte une
- * adresse et reste tu.
+ * adresse et reste tu. Et la règle ne tait pas moins qu'avant (revue de la PR 995) : un message qui
+ * porte aussi ce qu'elle ne voit pas seul reste tu.
  */
-describe("une clé dont la valeur n'est qu'un paramètre de SQL, sans hôte : recopiée (#558)", () => {
+describe("des paramètres de SQL après une clé qui commence par une virgule, sans hôte : recopiés (#558)", () => {
   test("`UPDATE t SET a=?,b=? WHERE id=?` : la valeur de `,b` n'est qu'un `?`, suivi d'un blanc ou de la fin du texte", () => {
     recopie("UPDATE t SET a=?,b=? WHERE id=?");
+    recopie("UPDATE t SET a=?,b=? WHERE id=?;");
     recopie("near WHERE: UPDATE t SET a=?,b=?");
   });
 
@@ -556,8 +575,41 @@ describe("une clé dont la valeur n'est qu'un paramètre de SQL, sans hôte : re
     nonRecopie("redirected to", "?,code=?code-de-la-redirection");
     // Un `?` suivi d'une virgule : ce qui le suit est encore la valeur de la clé.
     nonRecopie("fetch failed:", "/depot/x?sig=?,signature-de-l-adresse");
+    nonRecopie("fetch failed:", "/depot/x?,sig=?,signature-de-l-adresse");
+    nonRecopie("redirected to", "?,code=?,code-de-la-redirection");
+    // Un contrôle n'est pas un blanc : `?jeton` est encore la valeur de la clé (revue de la PR 995).
+    nonRecopie("fetch failed:", "/depot/x?,sig=?\u000Bsignature-de-l-adresse");
+    nonRecopie("redirected to", "?,code=?\u000Bcode-de-la-redirection");
     // Après un hôte, la règle ne change pas.
     nonRecopie("redirected to", `${HOTE}?,code=?`);
+  });
+
+  test("sans virgule devant la clé, une valeur `?` passée à la ligne reste tue, comme sur `main` (revue de la PR 995)", () => {
+    for (const [avant, apres] of [
+      ["fetch failed: /x?sig=?", "signature-de-l-adresse"],
+      ["fetch failed: minio\n:9000/x?sig=?", "signature-de-l-adresse"],
+      ["redirected to ?sig=?", "signature-de-l-adresse"],
+    ]) {
+      const message = `${avant}\n${apres}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: true,
+      });
+      expect({
+        message,
+        modele: messageDuReseau(new TypeError(message)),
+      }).toEqual({ message, modele: "" });
+      const registre = failureForTheTrail(new TypeError(message));
+      expect(registre).toEndWith(ADRESSE_RETIREE);
+      expect(registre).not.toContain("signature-de-l-adresse");
+    }
+  });
+
+  test("un autre morceau qui peut porter une adresse : tu, comme sur `main` (revue de la PR 995)", () => {
+    tuParUnAutreMorceau("UPDATE t SET a=?,b=?\n?=signature-de-l-adresse");
+    tuParUnAutreMorceau("#jeton-nu UPDATE t SET a=?,b=?");
+    tuParUnAutreMorceau("UPDATE t SET a=?,b=? WHERE x=y\n/f?jeton-nu");
+    tuParUnAutreMorceau("UPDATE t SET a=?,b=?\nnom:secret@hote.fr");
   });
 
   test("tu à tort, limite acceptée : trois colonnes ou plus sans blanc, où la valeur de `,b` est `?,c=?`", () => {
@@ -570,13 +622,41 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
     recopie("parse error at line:12/col:5");
     recopie("parse error at line:120/column:42.");
     recopie("YAMLException at line:12/col:5 (bad indentation)");
+    // Un `?` seul, une fraction ou un paramètre de SQL ailleurs n'ouvrent rien.
+    recopie("parse error at line:12/col:5, did you mean config.json?");
+    recopie("retry:1/3 at line:12/col:5");
+    recopie("UPDATE t SET a=?,b=? at line:12/col:5");
   });
 
   test("le voisin dont le chemin continue, porte une requête ou un autre mot, reste une adresse", () => {
     nonRecopie("fetch failed:", `minio:9000/col:5/bucket/x?${SIGNATURE}`);
+    nonRecopie("fetch failed:", "minio:9000/col:5/bucket/item");
+    nonRecopie("fetch failed:", "minio:9000/col:5jeton-nu");
     nonRecopie("fetch failed:", `minio:9000/col:5?${SIGNATURE}`);
     nonRecopie("fetch failed:", "minio:9000/jeton:5");
     nonRecopie("fetch failed:", "minio:9000/col:jeton");
+    // Sans le deux-points, ce n'est plus le mot fixé (revue de la PR 995).
+    nonRecopie("fetch failed:", "minio:9000/col123");
+  });
+
+  test("un autre morceau qui peut porter une adresse : tu, comme sur `main` (revue de la PR 995)", () => {
+    tuParUnAutreMorceau(
+      "fetch failed: minio:9000/col:5\n?=signature-de-l-adresse",
+    );
+    tuParUnAutreMorceau("fetch failed: minio:9000/col:5\n#jeton-nu");
+    tuParUnAutreMorceau("?=signature-de-l-adresse\nat minio:9000/col:5");
+    tuParUnAutreMorceau(
+      "fetch failed: minio:9000/col:5 (evaluating 'res.data?.items')",
+    );
+    // Ce que la règle ne voit pas seul : un compte et son mot de passe devant un hôte sans port, un
+    // chemin passé à la ligne, une requête encodée.
+    tuParUnAutreMorceau("fetch failed: minio:9000/col:5\nnom:secret@hote.fr");
+    tuParUnAutreMorceau(
+      "fetch failed: minio:9000/col:5\nhote.fr\n/depot/jeton-nu",
+    );
+    tuParUnAutreMorceau(
+      "fetch failed: minio:9000/col:5\ndepot%2Fx%3Fsig%3Djeton-nu",
+    );
   });
 });
 
@@ -614,7 +694,7 @@ describe("un nombre au début d'un mot, suivi d'une requête : tu à tort, limit
 });
 
 /** Les fins de ligne que `surUneLigne` change en espace. */
-const FINS_DE_LIGNE = ["\n", "\r", "\r\n", "\u0085", " ", " "];
+const FINS_DE_LIGNE = ["\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029"];
 
 /**
  * Les caractères de contrôle que `cleanText` change en U+FFFD : C0, DEL et C1, sauf la tabulation
@@ -759,6 +839,7 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       // #558 : des paramètres de SQL, des colonnes, des contrôles devant un chemin et un `?`.
       "a=?,b=? ".repeat(2_500),
       " a:99/col:1".repeat(2_000),
+      " a:99/col:1 a=?,b=? 1/2 x?".repeat(700),
       "\uFFFD/?".repeat(7_000),
       "\u000B:99/?".repeat(4_000),
       // Plus long que la coupe : seul le début est lu.

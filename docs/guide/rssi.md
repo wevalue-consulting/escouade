@@ -761,14 +761,24 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       (`10.0.0.0/8`) non plus.
     - Une heure (`10:30:00`), un compte (`retry:1/3`), un `chemin:ligne:colonne` de pile d'appels
       (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
-    - Depuis #558, une position `line:12/col:5` (ou `column:`) : après la barre, un mot fixé et des
-      chiffres seuls, qui ne portent rien qu'un chemin fait de chiffres seuls ne porte déjà.
-      `minio:9000/col:5/x` et `minio:9000/jeton:5` restent des adresses.
+    - Depuis #558, une position `line:12/col:5` (ou `column:`) : après la barre, un mot fixé, son
+      deux-points et des chiffres seuls, qui ne portent rien qu'un chemin fait de chiffres seuls ne
+      porte déjà. `minio:9000/col:5/x`, `minio:9000/col5` et `minio:9000/jeton:5` restent des
+      adresses.
     - Depuis #558, une requête SQL qui ne met à jour que deux colonnes sans blanc
-      (`UPDATE t SET a=?,b=? WHERE id=?`) : la valeur de `,b` n'est qu'un `?`, suivi d'un blanc ou
-      de la fin du texte, et ne porte rien. Sans hôte, la clé seule n'est déjà pas lue comme une
-      requête. Après un hôte (`hôte.fr?,b=?`), ou suivie d'autre chose qu'un blanc
-      (`?,code=?jeton`), elle reste une adresse.
+      (`UPDATE t SET a=?,b=? WHERE id=?`) : la clé `,b` commence par une virgule, ce qu'aucune clé
+      de requête réelle ne fait, et sa valeur n'est qu'un `?`, suivi d'un blanc ou de la fin du
+      texte : elle ne porte rien. Sans hôte, la clé seule n'est déjà pas lue comme une requête.
+      Sans la virgule (`/x?sig=?`, une fin de ligne, puis un jeton : le jeton continue la valeur),
+      après un hôte (`hôte.fr?,b=?`), ou suivie d'autre chose qu'un blanc (`?,code=?jeton`, un
+      caractère de contrôle compris), elle reste une adresse.
+    - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse :
+      ni `#`, ni `@`, ni chemin (une barre qui ne précède pas des chiffres ou une colonne), ni suite
+      encodée (`%2F`, `%3F`, `%23`), ni `?` qui ouvre une requête (revue de la PR 995). Avant #558,
+      un message qui portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit
+      pas seul (plus bas) ; il le reste : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, n'est
+      pas recopié. Le registre lit chaque mot seul : quand aucun n'en porte une, il ne garde que la
+      mention de l'adresse retirée, sans la cause.
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de

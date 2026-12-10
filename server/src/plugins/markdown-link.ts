@@ -142,16 +142,23 @@ const NOM_SANS_POINT = "[a-z][a-z0-9_-]*";
  */
 const PORT_A_DEUX_CHIFFRES = String.raw`:\d{2,5}`;
 
+/** Des chiffres jusqu'à la fin du mot, au plus suivis d'une ponctuation de fin. */
+const NOMBRE_FINAL = String.raw`\d+[.,;:!?)\]}'"]*(?:\s|$)`;
+
+/** Une colonne (#558) : `col:` ou `column:`, puis des chiffres jusqu'à la fin du mot. */
+const COLONNE = `col(?:umn)?:${NOMBRE_FINAL}`;
+
 /**
  * Un compte ou une fraction après la barre (`retry:10/20`) : rien que des chiffres jusqu'à la fin du
  * mot, au plus suivis d'une ponctuation de fin. Ce n'est pas un chemin.
  *
- * De même pour une colonne (#558) : `col:` ou `column:`, puis ces mêmes chiffres (`line:12/col:5`,
- * la position d'une erreur d'analyse). Rien de plus ne sort : le mot est fixé, et un chemin fait de
- * chiffres seuls passait déjà. `minio:9000/col:5/x`, `minio:9000/col:5?sig=…` et
- * `minio:9000/jeton:5` restent des adresses.
+ * De même pour une colonne (#558, {@link COLONNE}) : `line:12/col:5`, la position d'une erreur
+ * d'analyse. Dans le mot, rien de plus ne sort : le mot est fixé, et un chemin fait de chiffres
+ * seuls passait déjà. `minio:9000/col:5/x`, `minio:9000/col:5?sig=…`, `minio:9000/col5` et
+ * `minio:9000/jeton:5` restent des adresses. Hors du mot, l'exception ne vaut que si rien d'autre
+ * n'ouvre une requête ou une ancre dans le texte ({@link EXCEPTION_ET_OUVERTURE}).
  */
-const FRACTION = String.raw`(?:col(?:umn)?:)?\d+[.,;:!?)\]}'"]*(?:\s|$)`;
+const FRACTION = `(?:${COLONNE}|${NOMBRE_FINAL})`;
 
 /**
  * Une clé suivie de `=` après un `?` ou un `#` : la requête ou l'ancre qui porte une valeur (#514).
@@ -162,14 +169,27 @@ const FRACTION = String.raw`(?:col(?:umn)?:)?\d+[.,;:!?)\]}'"]*(?:\s|$)`;
 const CLE_ET_VALEUR = String.raw`[?#][^\s=<>!]{1,64}=(?!=)`;
 
 /**
- * Le paramètre d'une requête SQL (#558) : un `?` seul, suivi d'un blanc ou de la fin du texte. Sans
- * hôte, une clé dont la valeur n'est que ce `?` ne montre rien de plus que la clé seule
- * (`/x?cle`), que la requête seule (#514, point 4) ne reconnaît pas : la valeur ne porte rien.
- * `UPDATE t SET a=?,b=? WHERE id=?` est donc recopié. Un `?` suivi d'autre chose qu'un blanc n'est
- * pas un paramètre : `?,code=?,jeton` porte `jeton` dans la valeur de `,code`, et `SET a=?,b=?,c=?`
- * reste tu. Après un hôte, rien ne change : `hote.fr?,b=?` reste une adresse ({@link OUVERTURE}).
+ * Un `?` seul (#558) : suivi de ponctuations de fin, puis d'un blanc ou de la fin du texte (`id=?`,
+ * `id=?;`, `config.json?)`). Il ne porte rien. Un caractère de contrôle n'est pas un blanc (U+FFFD,
+ * {@link DEBUT_DE_MOT}) : `?`, VT, `jeton` n'est pas un `?` seul.
  */
-const PARAMETRE_SQL = String.raw`\?(?:\s|$)`;
+const QUESTION_FINALE = String.raw`\?[.,;:)\]}'"]*(?:\s|$)`;
+
+/**
+ * Les paramètres d'une requête SQL écrite sans blanc (#558) : `?,b=?`, une clé qui commence par une
+ * virgule, puis `=` et un `?` seul ({@link QUESTION_FINALE}). Lu depuis le premier `?` de
+ * `UPDATE t SET a=?,b=? WHERE id=?`, qui est donc recopié.
+ *
+ * Sans hôte, une clé dont la valeur n'est qu'un `?` ne montre rien de plus que la clé seule
+ * (`/x?cle`), que la requête seule (#514, point 4) ne reconnaît pas. La virgule est exigée (revue de
+ * la PR 995) : `/x?sig=?`, une fin de ligne, puis `jeton`, porte `?jeton` dans la valeur de `sig`, et
+ * reste tu. Aucune clé de requête réelle ne commence par une virgule. Un `?` suivi d'autre chose
+ * qu'un blanc n'est pas un paramètre : `?,code=?,jeton` porte `jeton` dans la valeur de `,code`, et
+ * `SET a=?,b=?,c=?` reste tu. Le reste du texte ne doit rien ouvrir
+ * ({@link EXCEPTION_ET_OUVERTURE}). Après un hôte, rien ne change : `hote.fr?,b=?` reste une
+ * adresse ({@link OUVERTURE}).
+ */
+const PARAMETRE_SQL = String.raw`\?,[^\s=<>!]{0,63}=${QUESTION_FINALE}`;
 
 /**
  * Un `?` ou un `#` qui ouvre une requête ou une ancre.
@@ -238,6 +258,40 @@ const DEBUT_DE_MOT = String.raw`(?<![^\s"'(<\[{,;=\uFFFD])`;
  * deux-points, le secret peut en avoir ; 64 et 128 caractères au plus.
  */
 const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
+
+/**
+ * Un `?` qui n'ouvre rien, où qu'il soit dans le texte (#558) : un `?` seul
+ * ({@link QUESTION_FINALE}), ou le premier de paramètres de SQL ({@link PARAMETRE_SQL}).
+ */
+const QUESTION_SEULE = `(?:${PARAMETRE_SQL}|${QUESTION_FINALE})`;
+
+/**
+ * Ce qui peut porter une adresse, où qu'il soit dans le texte (#558) : un `#`, un `@`, une barre
+ * qui ne précède pas une fraction ou une colonne ({@link FRACTION}), une suite encodée
+ * ({@link SUITE_ENCODEE}), un `?` qui n'est pas seul ({@link QUESTION_SEULE}).
+ */
+const OUVRE = String.raw`(?:[#@]|/(?!${FRACTION})|${SUITE_ENCODEE}|(?!${QUESTION_SEULE})\?)`;
+
+/**
+ * Escouade (#558, revue de la PR 995) : une exception de #558 et, ailleurs dans le texte, ce qui
+ * peut porter une adresse ({@link OUVRE}). Les deux exceptions (une colonne après le port d'un nom
+ * sans point, {@link COLONNE} ; des paramètres de SQL, {@link PARAMETRE_SQL}) recopient un message
+ * que la règle taisait avant. Elles ne valent que si le reste du texte n'a ni `#`, ni `@`, ni
+ * chemin, ni suite encodée, ni `?` qui ouvre une requête.
+ *
+ * Pourquoi : la règle a des trous connus, qu'une fin de ligne laisse voir ou qu'elle laisse passer
+ * seuls (« Ce qu'elle ne voit pas », `docs/guide/rssi.md`) : une clé vide (`?=jeton`), une clé
+ * seule (`/x?jeton`), une ancre sans clé (`#jeton`), un chemin seul, une requête encodée, un compte
+ * et son mot de passe devant un hôte sans port (`nom:secret@hote.fr`). Avant #558, un message qui
+ * portait aussi `minio:9000/col:5` ou `?,b=?` était tu par ce faux positif, et le trou ne se voyait
+ * pas. Une exception ne doit pas le montrer : la règle ne tait pas moins qu'avant.
+ * `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, reste tu.
+ *
+ * Lue une fois, depuis le début du texte : deux lectures, chacune en un passage. Le registre lit
+ * chaque morceau seul ({@link messageDuReseau}) : quand aucun autre morceau ne porte d'adresse, il
+ * n'écrit que la marque, sans la cause. Rien ne sort.
+ */
+const EXCEPTION_ET_OUVERTURE = String.raw`^(?=[\s\S]*?(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL}))(?=[\s\S]*?${OUVRE})`;
 
 /**
  * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
@@ -313,8 +367,11 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   ligne, `42?code=…`, et le registre lit chaque morceau seul ({@link messageDuReseau}) : il ne
  *   peut pas demander au mot d'avant de finir par un deux-points. Un caractère de contrôle (VT, FF,
  *   NUL…) compte comme une fin de ligne : la requête qui le suit est reconnue (#558,
- *   {@link DEBUT_DE_MOT}). Une clé dont la valeur n'est qu'un paramètre de SQL n'en est pas une
- *   ({@link PARAMETRE_SQL}).
+ *   {@link DEBUT_DE_MOT}). Des paramètres de SQL (`?,b=?`) n'en sont pas une
+ *   ({@link PARAMETRE_SQL}) ;
+ * - une exception de #558 (une colonne, des paramètres de SQL), quand un `#`, un `@`, un chemin,
+ *   une suite encodée ou un autre `?` ouvre quelque chose ailleurs dans le texte (revue de la
+ *   PR 995, {@link EXCEPTION_ET_OUVERTURE}) : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`.
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -355,7 +412,8 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   distingue pas de `mot:mot/mot`. GFM ne fait d'un `mailto:` à paramètres que des liens vers ses
  *   courriels, jamais vers ses paramètres.
  *
- * Aucune forme ne passe un blanc : {@link messageDuReseau} en lit chaque morceau seul.
+ * Aucune forme ne passe un blanc, sauf la dernière (#558) : {@link messageDuReseau} en lit chaque
+ * morceau seul.
  */
 export const PORTE_UNE_ADRESSE = new RegExp(
   [
@@ -367,7 +425,8 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     `${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
     String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,
     String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):\d{1,5}(?!\w)`,
-    String.raw`(?=${CLE_ET_VALEUR}(?!${PARAMETRE_SQL}))(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
+    String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
+    EXCEPTION_ET_OUVERTURE,
   ].join("|"),
   "i",
 );
@@ -481,6 +540,10 @@ export function messageDuReseau(
    * final), et un invisible n'en
    * est pas un (`cleanText` a retiré ceux que `\s` reconnaît). Le premier morceau qui en porte une
    * est donc trouvé.
+   *
+   * Sauf quand une exception de #558 (une colonne, des paramètres de SQL) ne tombe que parce qu'un
+   * autre morceau peut porter une adresse ({@link EXCEPTION_ET_OUVERTURE}) : si aucun morceau seul
+   * n'en porte, seule la marque reste.
    */
   const morceaux = dit.split(/(\s+)/);
   const premier = morceaux.findIndex((morceau) =>
