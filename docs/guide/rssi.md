@@ -2747,14 +2747,24 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
     appelée par une valeur par défaut, une colonne générée ou une contrainte, par exemple). Un
     `DROP … CASCADE` de cet objet emporterait la colonne ;
   - une table dont la définition n'est plus celle d'Escouade, même changée avec les seules fonctions
-    du système. Le script compare les colonnes (nom, type, collation, `NOT NULL`, texte exact de la
-    valeur par défaut, aucune en plus ni en moins) et les contraintes (la clé primaire sur `id` et
-    les `NOT NULL`, rien d'autre). Il refuse aussi un index unique, une identité de réplique changée
-    et tout réglage de stockage (`ALTER TABLE … SET (…)`), sur la table ou sur sa table TOAST. Une
-    valeur par défaut de `created_at` dans le passé ferait naître chaque ligne sous le plancher, et
-    un `CHECK` ou un index unique refuserait des lignes, et leur trace avec. Un réglage de stockage
-    voulu par l'exploitant se pose après la protection, sous le rôle propriétaire, et se retire
-    avant de relancer le script ;
+    du système. Le script compare :
+    - les colonnes : nom, type, collation, `NOT NULL`, texte exact de la valeur par défaut,
+      stockage (`SET STORAGE`), aucune en plus ni en moins ;
+    - les contraintes : la clé primaire sur `id` et les `NOT NULL`, rien d'autre ;
+    - les index : la liste exacte des six index d'Escouade, au texte de `pg_get_indexdef`. Tout
+      autre index est refusé, même un `BRIN` ou un index ordinaire sur une colonne courte, pour que
+      la règle reste simple.
+
+    Il refuse aussi une identité de réplique changée, tout réglage de stockage
+    (`ALTER TABLE … SET (…)`), sur la table ou sur sa table TOAST, et toute publication qui contient
+    la table (`FOR TABLE`, `FOR TABLES IN SCHEMA public` ou `FOR ALL TABLES`). Une valeur par défaut
+    de `created_at` dans le passé ferait naître chaque ligne sous le plancher. Un `CHECK` ou un
+    index unique refuserait une famille de lignes, et leur trace avec. Un index B-tree qui porte
+    `payload` refuserait toute ligne de plus de 2,7 Ko environ, et `payload` en `STORAGE PLAIN`
+    toute ligne de plus de 8 Ko. Une publication restée au compte pourrait recevoir une liste de
+    colonnes sans `id` et publier les suppressions : la purge échouerait. Un index, un réglage ou
+    une publication voulus par l'exploitant se posent après la protection, sous un autre compte que
+    celui de l'application, et se retirent avant de relancer le script ;
   - une table non journalisée (`UNLOGGED`) : PostgreSQL la vide après un arrêt brutal, et elle
     manque aux répliques et aux sauvegardes physiques. Le script ne la rend pas journalisée
     lui-même, parce que `ALTER TABLE public.audit_events SET LOGGED` réécrit la table entière sous
@@ -2769,10 +2779,14 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
   Les deux scripts ne cherchent les fonctions et les opérateurs que dans le système
   (`search_path = pg_catalog, pg_temp`) : une fonction du compte dans `public` ne s'exécute pas sous
   le compte qui les lance. Les droits sur une colonne (`GRANT UPDATE (payload)`), donnés avant, sont
-  retirés avec ceux sur la table. Restent, parce qu'ils n'exécutent rien et ne suppriment rien : une
-  publication de la table (le compte la lit déjà), un index ordinaire sur des colonnes, ses
-  commentaires. La définition attendue est celle des migrations jusqu'à 0108 : une migration qui
-  change la table met le script à jour (un test l'exige).
+  retirés avec ceux sur la table. Restent, parce qu'ils n'exécutent rien et ne refusent aucune
+  ligne : les commentaires, les statistiques d'une colonne (`SET STATISTICS`, `n_distinct`), sa
+  compression (`SET COMPRESSION`), l'index choisi par `CLUSTER`. La définition attendue est celle
+  des migrations jusqu'à 0108 : une migration qui change la table met le script à jour (un test
+  l'exige). Les textes comparés (`format_type`, `pg_get_expr`, `pg_get_indexdef`) sont vérifiés
+  par les tests sous PostgreSQL 17 et 18. Sous PostgreSQL 16, celui de l'image tout-en-un, aucun
+  test ne les vérifie encore : un refus d'une colonne ou d'un index que personne n'a changé est à
+  signaler. L'application continue alors sous `openbot`, registre non protégé.
 
 **Base gérée** (hébergeur, base externe). Sous le compte d'administration que donne l'hébergeur,
 dans la base d'Escouade, avec `psql` :

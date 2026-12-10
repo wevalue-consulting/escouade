@@ -977,8 +977,123 @@ describe("le registre protégé, sous le compte de l'application", () => {
               "create unique index index_unique_derobe on public.audit_events (event_type)",
             ],
           ],
-          refus: /Index unique inattendu/,
+          refus:
+            /L'index « index_unique_derobe » de audit_events n'est pas celui d'Escouade/,
           retirer: [["application", "drop index public.index_unique_derobe"]],
+        },
+        {
+          // Une ligne d'environ 6 Ko dépasserait la taille d'une entrée B-tree.
+          nom: "index qui porte payload",
+          poser: [
+            [
+              "application",
+              "create index index_charge on public.audit_events (event_type) include (payload)",
+            ],
+          ],
+          refus:
+            /L'index « index_charge » de audit_events n'est pas celui d'Escouade : « CREATE INDEX index_charge ON public\.audit_events USING btree \(event_type\) INCLUDE \(payload\) », au lieu de « aucun index de ce nom »/,
+          retirer: [["application", "drop index public.index_charge"]],
+        },
+        {
+          nom: "clé primaire qui porte payload",
+          poser: [
+            [
+              "application",
+              `alter table public.audit_events drop constraint audit_events_pkey;
+               alter table public.audit_events add constraint audit_events_pkey primary key (id) include (payload);`,
+            ],
+          ],
+          refus:
+            /L'index « audit_events_pkey » de audit_events n'est pas celui d'Escouade : « CREATE UNIQUE INDEX audit_events_pkey ON public\.audit_events USING btree \(id\) INCLUDE \(payload\) »/,
+          retirer: [
+            [
+              "application",
+              `alter table public.audit_events drop constraint audit_events_pkey;
+               alter table public.audit_events add constraint audit_events_pkey primary key (id);`,
+            ],
+          ],
+        },
+        {
+          // Sans effet sur les lignes, refusé quand même : la règle est la liste exacte.
+          nom: "index BRIN",
+          poser: [
+            [
+              "application",
+              "create index index_brin on public.audit_events using brin (created_at)",
+            ],
+          ],
+          refus:
+            /L'index « index_brin » de audit_events n'est pas celui d'Escouade/,
+          retirer: [["application", "drop index public.index_brin"]],
+        },
+        {
+          nom: "index en moins",
+          poser: [
+            ["application", "drop index public.audit_events_created_at_idx"],
+          ],
+          refus:
+            /L'index « audit_events_created_at_idx » de audit_events n'est pas celui d'Escouade : « absent »/,
+          retirer: [
+            [
+              "application",
+              "create index audit_events_created_at_idx on public.audit_events using btree (created_at)",
+            ],
+          ],
+        },
+        {
+          // Sans TOAST, toute ligne de plus de 8 Ko serait refusée.
+          nom: "stockage de payload",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events alter column payload set storage plain",
+            ],
+          ],
+          refus:
+            /La colonne « payload » de audit_events n'est pas celle d'Escouade : « jsonb not null storage plain »/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column payload set storage extended",
+            ],
+          ],
+        },
+        {
+          nom: "publication de la table",
+          poser: [
+            [
+              "application",
+              "create publication publication_derobee for table public.audit_events (event_type) with (publish = 'insert')",
+            ],
+          ],
+          refus: /La publication « publication_derobee » contient audit_events/,
+          retirer: [["application", "drop publication publication_derobee"]],
+        },
+        {
+          nom: "publication de toutes les tables",
+          poser: [
+            [
+              "superutilisateur",
+              "create publication publication_totale for all tables",
+            ],
+          ],
+          refus: /La publication « publication_totale » contient audit_events/,
+          retirer: [
+            ["superutilisateur", "drop publication publication_totale"],
+          ],
+        },
+        {
+          nom: "publication du schéma",
+          poser: [
+            [
+              "superutilisateur",
+              "create publication publication_schema for tables in schema public",
+            ],
+          ],
+          refus: /La publication « publication_schema » contient audit_events/,
+          retirer: [
+            ["superutilisateur", "drop publication publication_schema"],
+          ],
         },
         {
           nom: "déclencheur d'événement",

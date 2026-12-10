@@ -9,8 +9,9 @@
  * - ce que la procédure refuse, une sorte d'objet à la fois : ce que le compte a pu poser sur la table
  *   quand il la possédait, et qui s'exécuterait sous le rôle propriétaire, emporterait une colonne ou
  *   exécuterait son code sous le compte qui lance la procédure ;
- * - la définition de la table comparée à celle d'Escouade (colonnes, contraintes, index unique,
- *   journalisation, réglages), et le verrou pris avant toute vérification ;
+ * - la définition de la table comparée à celle d'Escouade (colonnes et leur stockage,
+ *   contraintes, index, publications, journalisation, réglages), et le verrou pris avant toute
+ *   vérification ;
  * - le compte ordinaire de la composition et de l'image (`compte-application.sql`,
  *   `docker/s6/scripts/registre-proteger.sh`) ;
  * - la purge, par la seule fonction du rôle propriétaire, qui garde la plus longue des deux durées
@@ -347,11 +348,59 @@ const MUTANTS: Mutant[] = [
     suites: [INTEGRATION],
   },
   {
-    name: "la procédure garde un index unique",
+    name: "la procédure ne compare plus les index à ceux d'Escouade (un index qui porte payload passe)",
     group: "définition",
     file: PROTEGER,
-    from: "    WHERE indrelid = registre AND indisunique AND NOT indisprimary\n",
+    from: "    WHERE presents.definition IS DISTINCT FROM attendus.definition\n",
     to: "    WHERE false\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la procédure ne voit pas un index retiré",
+    group: "définition",
+    file: PROTEGER,
+    from: "    FULL JOIN attendus ON attendus.nom = presents.nom\n",
+    to: "    LEFT JOIN attendus ON attendus.nom = presents.nom\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la procédure ne voit pas un index ajouté",
+    group: "définition",
+    file: PROTEGER,
+    from: "    FULL JOIN attendus ON attendus.nom = presents.nom\n",
+    to: "    RIGHT JOIN attendus ON attendus.nom = presents.nom\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la procédure ne lit pas le stockage d'une colonne (PLAIN sur payload passe)",
+    group: "définition",
+    file: PROTEGER,
+    from: "               || CASE WHEN attribut.attstorage <> genre.typstorage\n",
+    to: "               || CASE WHEN false\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la procédure garde une publication de toutes les tables",
+    group: "définition",
+    file: PROTEGER,
+    from: "    WHERE publication.puballtables\n",
+    to: "    WHERE false\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la procédure garde une publication de la table",
+    group: "définition",
+    file: PROTEGER,
+    from: "        WHERE prpubid = publication.oid AND prrelid = registre\n",
+    to: "        WHERE false\n",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la procédure garde une publication du schéma de la table",
+    group: "définition",
+    file: PROTEGER,
+    from: "        WHERE pnpubid = publication.oid\n",
+    to: "        WHERE false AND pnpubid = publication.oid\n",
     suites: [INTEGRATION],
   },
   {

@@ -204,9 +204,10 @@ BEGIN
   -- La définition de la table elle-même, comparée à celle que posent les migrations d'Escouade
   -- (jusqu'à 0108). Le compte a pu la changer avec les seules fonctions du système, et ne pourrait
   -- plus revenir dessus : une valeur par défaut qui date chaque ligne sous le plancher, une
-  -- contrainte ou un index unique qui refuse une famille de lignes (leur trace avec), une table non
-  -- journalisée. Une migration qui la change met cette définition à jour (registre-protege.test.ts
-  -- le rappelle).
+  -- contrainte ou un index qui refuse une famille de lignes ou les grandes lignes (leur trace avec),
+  -- une table non journalisée. Une migration qui la change met cette définition à jour
+  -- (registre-protege.test.ts le rappelle). Les textes comparés sont ceux de format_type,
+  -- pg_get_expr et pg_get_indexdef, sous le search_path fixé plus haut.
   --
   -- Non journalisée : refusée, pas rendue journalisée ici. `SET LOGGED` réécrit la table entière
   -- sous ce verrou, et un registre de plusieurs millions de lignes bloquerait l'application tout ce
@@ -218,6 +219,27 @@ BEGIN
   IF (SELECT relreplident FROM pg_catalog.pg_class WHERE oid = registre) <> 'd' THEN
     RAISE EXCEPTION 'L''identité de réplique de audit_events a été changée (REPLICA IDENTITY). Rendez-la (ALTER TABLE public.audit_events REPLICA IDENTITY DEFAULT), puis relancez.';
   END IF;
+  -- Les publications qui contiennent la table : posée d'avance, une publication resterait au
+  -- compte, qui pourrait ensuite lui donner une liste de colonnes sans id et publier les
+  -- suppressions : la purge échouerait. Une publication voulue par l'exploitant se pose après la
+  -- protection, sous un autre compte, et se retire avant de relancer ce script.
+  FOR objet IN
+    SELECT publication.pubname
+    FROM pg_catalog.pg_publication AS publication
+    WHERE publication.puballtables
+      OR EXISTS (
+        SELECT FROM pg_catalog.pg_publication_rel
+        WHERE prpubid = publication.oid AND prrelid = registre
+      )
+      OR EXISTS (
+        SELECT FROM pg_catalog.pg_publication_namespace
+        WHERE pnpubid = publication.oid
+          AND pnnspid = (SELECT relnamespace FROM pg_catalog.pg_class WHERE oid = registre)
+      )
+    ORDER BY 1
+  LOOP
+    RAISE EXCEPTION 'La publication « % » contient audit_events : son propriétaire pourrait en changer les colonnes et les opérations publiées, et la purge échouerait. Retirez-en la table (ALTER PUBLICATION … DROP TABLE public.audit_events) ou supprimez-la (DROP PUBLICATION), puis relancez.', objet.pubname;
+  END LOOP;
   -- Les réglages de stockage : Escouade n'en pose aucun. Un réglage posé par le compte resterait
   -- hors de sa portée ; un exploitant qui veut en poser le fait après, sous le rôle propriétaire,
   -- et les retire avant de relancer ce script.
@@ -234,7 +256,8 @@ BEGIN
     RAISE EXCEPTION 'Réglages de stockage inattendus sur la table TOAST de audit_events. Retirez-les (ALTER TABLE public.audit_events RESET (toast.…)), puis relancez.';
   END IF;
   -- Les colonnes : nom, type, collation, NOT NULL, valeur par défaut (son texte exact), identité,
-  -- colonne générée. Aucune en plus, aucune en moins.
+  -- colonne générée, stockage (PLAIN sur payload refuserait toute ligne de plus de 8 Ko). Aucune en
+  -- plus, aucune en moins.
   FOR objet IN
     WITH attendues (nom, definition) AS (
       VALUES
@@ -257,6 +280,11 @@ BEGIN
                || coalesce(' default ' || pg_catalog.pg_get_expr(defaut.adbin, defaut.adrelid), '')
                || CASE WHEN attribut.attidentity <> '' THEN ' identity' ELSE '' END
                || CASE WHEN attribut.attgenerated <> '' THEN ' generated' ELSE '' END
+               || CASE WHEN attribut.attstorage <> genre.typstorage
+                    THEN ' storage ' || CASE attribut.attstorage
+                      WHEN 'p' THEN 'plain' WHEN 'e' THEN 'external' WHEN 'm' THEN 'main'
+                      ELSE 'extended' END
+                    ELSE '' END
       FROM pg_catalog.pg_attribute AS attribut
       JOIN pg_catalog.pg_type AS genre ON genre.oid = attribut.atttypid
       LEFT JOIN pg_catalog.pg_attrdef AS defaut
@@ -292,12 +320,43 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'La clé primaire de audit_events n''est plus la colonne id seule. Rendez-la (PRIMARY KEY (id)), puis relancez.';
   END IF;
-  IF EXISTS (
-    SELECT FROM pg_catalog.pg_index
-    WHERE indrelid = registre AND indisunique AND NOT indisprimary
-  ) THEN
-    RAISE EXCEPTION 'Index unique inattendu sur audit_events : il refuserait des lignes, et leur trace avec. Lisez-le, retirez-le (DROP INDEX), puis relancez.';
-  END IF;
+  -- Les index : la liste exacte que posent les migrations, au texte de pg_get_indexdef. Un index
+  -- de plus est refusé, même sans effet visible, pour que la règle reste simple : un index B-tree
+  -- qui porte payload (en clé ou en INCLUDE) refuserait toute ligne de plus de 2,7 Ko environ, un
+  -- index unique une famille de lignes, et leur trace avec. L'exploitant retire ce qui n'est pas
+  -- d'Escouade avant de protéger.
+  FOR objet IN
+    WITH attendus (nom, definition) AS (
+      VALUES
+        ('audit_events_pkey',
+         'CREATE UNIQUE INDEX audit_events_pkey ON public.audit_events USING btree (id)'),
+        ('audit_events_created_at_idx',
+         'CREATE INDEX audit_events_created_at_idx ON public.audit_events USING btree (created_at)'),
+        ('audit_events_type_time_idx',
+         'CREATE INDEX audit_events_type_time_idx ON public.audit_events USING btree (event_type, created_at DESC NULLS LAST, id DESC NULLS LAST)'),
+        ('audit_events_actor_time_idx',
+         'CREATE INDEX audit_events_actor_time_idx ON public.audit_events USING btree (actor_user_id, created_at DESC NULLS LAST, id DESC NULLS LAST)'),
+        ('audit_events_target_time_idx',
+         'CREATE INDEX audit_events_target_time_idx ON public.audit_events USING btree (target_type, target_id, created_at DESC NULLS LAST, id DESC NULLS LAST)'),
+        ('audit_events_initiator_time_idx',
+         'CREATE INDEX audit_events_initiator_time_idx ON public.audit_events USING btree (initiator_kind, created_at DESC NULLS LAST, id DESC NULLS LAST)')
+    ),
+    presents (nom, definition) AS (
+      SELECT indice.relname::text, pg_catalog.pg_get_indexdef(indice.oid)
+      FROM pg_catalog.pg_index AS entree
+      JOIN pg_catalog.pg_class AS indice ON indice.oid = entree.indexrelid
+      WHERE entree.indrelid = registre
+    )
+    SELECT coalesce(presents.nom, attendus.nom) AS nom,
+           coalesce(presents.definition, 'absent') AS trouve,
+           coalesce(attendus.definition, 'aucun index de ce nom') AS attendu
+    FROM presents
+    FULL JOIN attendus ON attendus.nom = presents.nom
+    WHERE presents.definition IS DISTINCT FROM attendus.definition
+    ORDER BY 1
+  LOOP
+    RAISE EXCEPTION 'L''index « % » de audit_events n''est pas celui d''Escouade : « % », au lieu de « % ». Un index de plus peut refuser des lignes, et leur trace avec. Retirez-le ou rendez-lui sa définition, puis relancez.', objet.nom, objet.trouve, objet.attendu;
+  END LOOP;
 
   -- Ce qui exécuterait le code du compte sous le compte qui lance une commande de définition, ce
   -- script compris : un déclencheur d'événement sur une fonction à lui. Seul un superutilisateur
