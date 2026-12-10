@@ -315,6 +315,48 @@ jobs:
           OPENBOT_COMPUTER_BROWSER: '1'
           COMPUTER_BROWSER_MODE: headed
 
+  # TEMPORAIRE (#755), retiré avant la fin de la PR : 20 runners neufs lancent person-browser.test.ts
+  # après la lecture de Chrome, 5 sans, pour comparer le premier lancement.
+  essai-755:
+    name: essai 755 (${{ matrix.lecture }} ${{ matrix.essai }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        lecture: [avec]
+        essai: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        include:
+          - { lecture: sans, essai: 21 }
+          - { lecture: sans, essai: 22 }
+          - { lecture: sans, essai: 23 }
+          - { lecture: sans, essai: 24 }
+          - { lecture: sans, essai: 25 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: agent-computer
+      - run: bunx playwright install --with-deps --no-shell chromium
+        working-directory: agent-computer
+      - name: Google Chrome du runner lu une fois, avant son premier lancement
+        if: matrix.lecture == 'avec'
+        run: |
+          debut=$(date +%s)
+          find /opt/google/chrome -type f -exec cat {} + > /dev/null
+          echo "$(du -sh /opt/google/chrome | cut -f1) lus en $(( $(date +%s) - debut )) s"
+      - run: bun test tests/person-browser.test.ts
+        working-directory: agent-computer
+        env:
+          OPENBOT_COMPUTER_BROWSER: '1'
+          COMPUTER_BROWSER_MODE: headless
+
   # L'image est ce qu'on déploie, et presque rien de ce qui la casse (lien symbolique pendant, service
   # supervisé qui s'arrête, binaire manquant, sudo plus large qu'apt-restreint) ne se voit dans les
   # contrôles ci-dessus. À chaque passage, PR comprises : vue seulement la nuit, une casse se
