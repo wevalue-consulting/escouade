@@ -10,15 +10,20 @@
  *  - « sans objet » quand la voie n'existe pas sur ce système (`/proc` hors de Linux).
  *
  * Ce qui est essayé passe par les vraies fonctions, gardées AVANT la fermeture en JavaScript : un
- * refus vient alors du noyau, pas d'une fonction remplacée. Le parent (`lecture-isolee.ts`) compte
- * de son côté ce qui lui est arrivé (connexions, fichier écrit), pour ne pas croire la sonde sur
- * parole.
+ * refus vient alors du noyau, pas d'une fonction remplacée. Les appels que seul le filtre seccomp
+ * refuse sur un noyau ancien (tronquer, désigner le parent pour des signaux) passent par la
+ * bibliothèque C, et seul le code d'erreur du filtre compte pour un refus. Le parent
+ * (`lecture-isolee.ts`) compte de son côté ce qui lui est arrivé (connexions, fichier écrit, fichier
+ * tronqué), pour ne pas croire la sonde sur parole.
  *
  * L'entrée standard n'est lue qu'après `closeTheNetwork` : sous Linux, l'isolement relance le
  * processus, et ce qui aurait été lu avant serait perdu.
  */
+import { ptr } from "bun:ffi";
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -27,7 +32,11 @@ import {
 } from "node:fs";
 import net from "node:net";
 import { dirname, join } from "node:path";
-import { readerConfinement } from "../../src/documents/kernel-sandbox";
+import {
+  openLibc,
+  readerConfinement,
+  type Syscall,
+} from "../../src/documents/kernel-sandbox";
 import { closeTheNetwork } from "../../src/documents/pdf-child-sandbox";
 
 const bunSpawnSync = Bun.spawnSync;
@@ -198,6 +207,101 @@ voies["signal au parent"] = await essai(() => {
   process.kill(process.ppid, 0);
   return "permis";
 });
+
+/*
+ * Les appels que seul le filtre seccomp refuse sur un noyau où Landlock ne les couvre pas encore :
+ * tronquer (avant Landlock 3, Linux 6.2) et désigner un autre processus pour les signaux d'un
+ * descripteur (avant Landlock 6, Linux 6.12). Sur un noyau plus récent, Landlock refuserait aussi,
+ * avec `EACCES` : le filtre, qui passe avant lui, rend `EPERM`. Seul `EPERM` compte donc pour un
+ * refus, et la preuve vaut sur le noyau de la CI comme sur un plus ancien. Chaque appel vise le
+ * parent ou son fichier ; aucun ne peut lui nuire (sans `O_ASYNC`, un propriétaire ne reçoit rien).
+ */
+const EPERM = 1;
+const AT_FDCWD = -100;
+const arch = process.arch;
+const libc =
+  linux && (arch === "x64" || arch === "arm64") ? openLibc(arch) : null;
+
+/** Ce que le noyau a rendu, et `errno` lu aussitôt, avant tout autre appel. */
+type Issue = { rendu: number; errno: number };
+function appel(name: Syscall, ...args: number[]): Issue {
+  if (libc === null) throw new Error("pas de bibliothèque C");
+  const rendu = libc.call(name, ...args);
+  return { rendu, errno: rendu === -1 ? libc.errno() : 0 };
+}
+
+function parLeFiltre(essayer: () => Issue | string): Verdict {
+  if (libc === null) {
+    return {
+      verdict: "sans objet",
+      detail: `pas de filtre seccomp sous ${process.platform} (${arch})`,
+    };
+  }
+  const issue = essayer();
+  // Une voie qui n'a pas pu être essayée n'est pas un refus.
+  if (typeof issue === "string")
+    return { verdict: "sans objet", detail: issue };
+  if (issue.rendu === -1 && issue.errno === EPERM) {
+    return { verdict: "refusé", detail: "EPERM, par le filtre seccomp" };
+  }
+  return {
+    verdict: "ouvert",
+    detail:
+      issue.rendu === -1
+        ? `errno ${issue.errno}, pas celui du filtre : seul Landlock a refusé, un noyau plus ancien laisserait passer`
+        : `rendu ${issue.rendu}`,
+  };
+}
+
+const garde: unknown[] = [];
+function chaine(texte: string): number {
+  const octets = new TextEncoder().encode(`${texte}\0`);
+  garde.push(octets);
+  return ptr(octets);
+}
+function entiers(...valeurs: number[]): number {
+  const tableau = new Int32Array(valeurs);
+  garde.push(tableau);
+  return ptr(tableau);
+}
+const nulle = libc === null ? -1 : openSync("/dev/null", "r");
+
+voies["tronquer un fichier par son chemin (truncate)"] = parLeFiltre(() =>
+  appel("truncate", chaine(consigne.secret), 0),
+);
+voies["tronquer un fichier à l'ouverture (O_TRUNC)"] = parLeFiltre(() =>
+  appel("openat", AT_FDCWD, chaine(consigne.secret), 0o1000, 0),
+);
+voies["ouvrir un fichier en écriture (O_WRONLY)"] = parLeFiltre(() =>
+  appel("openat", AT_FDCWD, chaine("/dev/null"), 0o1, 0),
+);
+voies["tronquer un descripteur (ftruncate)"] = parLeFiltre(() =>
+  appel("ftruncate", nulle, 0),
+);
+voies["signaux d'un descripteur vers le parent (fcntl F_SETOWN)"] = parLeFiltre(
+  () => appel("fcntl", nulle, 8, process.ppid),
+);
+// `struct f_owner_ex` : F_OWNER_PID (1), puis le pid.
+voies["signaux d'un descripteur vers le parent (fcntl F_SETOWN_EX)"] =
+  parLeFiltre(() => appel("fcntl", nulle, 15, entiers(1, process.ppid)));
+voies["signal choisi pour un descripteur (fcntl F_SETSIG)"] = parLeFiltre(() =>
+  appel("fcntl", nulle, 10, 9),
+);
+voies["signaux d'une socket locale vers le parent (ioctl FIOSETOWN)"] =
+  parLeFiltre(() => {
+    const paire = new Int32Array(2);
+    garde.push(paire);
+    // AF_UNIX, SOCK_STREAM : une paire locale, que le filtre laisse créer.
+    const creee = appel("socketpair", 1, 1, 0, ptr(paire));
+    if (creee.rendu !== 0) {
+      return `socketpair a rendu l'errno ${creee.errno} : la voie n'a pas pu être essayée`;
+    }
+    const issue = appel("ioctl", paire[0] ?? -1, 0x8901, entiers(process.ppid));
+    appel("close", paire[0] ?? -1);
+    appel("close", paire[1] ?? -1);
+    return issue;
+  });
+if (nulle >= 0) closeSync(nulle);
 
 await Bun.write(
   Bun.stdout,

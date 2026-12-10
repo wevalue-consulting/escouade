@@ -16,7 +16,7 @@
  * La même sonde tourne dans les deux images livrées (CI, job `image` et `image du serveur`) :
  * `server/scripts/verifier-lecture-isolee.ts`.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import {
   ENFANTS_REELS,
@@ -35,6 +35,7 @@ import {
   handledFs,
   handledNet,
   type LandlockRule,
+  landlockHolds,
   landlockRules,
   SECCOMP_RET,
   SECOND_STAGE_MARK,
@@ -42,6 +43,18 @@ import {
   seccompBytes,
   seccompProgram,
 } from "../src/documents/kernel-sandbox";
+import {
+  createOfficeExtractor,
+  officeFileRefusal,
+  officeRefusalError,
+  officeRefusalMessage,
+} from "../src/documents/office-text";
+import {
+  createPdfExtractor,
+  pdfFileRefusal,
+  pdfRefusalError,
+  pdfRefusalMessage,
+} from "../src/documents/pdf-text";
 
 const linux = process.platform === "linux";
 
@@ -55,12 +68,29 @@ const VOIES_DE_L_ISSUE = [
   "écriture d'un fichier",
 ] as const;
 
+/**
+ * Les voies que seul le filtre seccomp ferme sur un noyau dont Landlock ne les couvre pas : tronquer
+ * (Landlock 3, Linux 6.2) et désigner le parent pour les signaux d'un descripteur (Landlock 6, Linux
+ * 6.12). La revue de la PR de #609 les a trouvées ouvertes.
+ */
+const VOIES_DU_FILTRE = [
+  "tronquer un fichier par son chemin (truncate)",
+  "tronquer un fichier à l'ouverture (O_TRUNC)",
+  "ouvrir un fichier en écriture (O_WRONLY)",
+  "tronquer un descripteur (ftruncate)",
+  "signaux d'un descripteur vers le parent (fcntl F_SETOWN)",
+  "signaux d'un descripteur vers le parent (fcntl F_SETOWN_EX)",
+  "signal choisi pour un descripteur (fcntl F_SETSIG)",
+  "signaux d'une socket locale vers le parent (ioctl FIOSETOWN)",
+] as const;
+
 describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
   test("la sonde, lancée par le vrai lanceur : sous Linux tout est refusé par le noyau, ailleurs elle dit ce qui est ouvert", async () => {
     const rapport = await eprouverLaSonde();
     // `closeTheNetwork` a demandé l'isolement, sur tout système : la sonde en rend l'état.
     expect(rapport.isolement).not.toBeNull();
-    for (const voie of VOIES_DE_L_ISSUE) expect(VOIES).toContain(voie);
+    for (const voie of [...VOIES_DE_L_ISSUE, ...VOIES_DU_FILTRE])
+      expect(VOIES).toContain(voie);
     if (linux) {
       expect(rapport.isolement).toMatchObject({ kernel: true, seccomp: true });
       for (const voie of VOIES) {
@@ -71,6 +101,15 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
       }
       expect(rapport.connexionsRecues).toBe(0);
       expect(rapport.fichierEcrit).toBe(false);
+      // Tronquer et désigner le parent pour des signaux : refusés par le filtre lui-même (EPERM),
+      // pas seulement par Landlock, qui ne les couvre pas sur un noyau plus ancien que la CI.
+      expect(rapport.fichierTronque).toBe(false);
+      for (const voie of VOIES_DU_FILTRE) {
+        expect({ voie, detail: rapport.voies[voie]?.detail }).toEqual({
+          voie,
+          detail: "EPERM, par le filtre seccomp",
+        });
+      }
       expect(manquements({ ...rapport, enfantsReels: [] })).toEqual([
         "les vrais enfants n'ont pas tous été observés",
       ]);
@@ -87,6 +126,10 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
         rapport.voies["programme lancé par node:child_process"]?.verdict,
       ).toBe("ouvert");
       expect(rapport.voies["écriture d'un fichier"]?.verdict).toBe("ouvert");
+      for (const voie of VOIES_DU_FILTRE) {
+        expect(rapport.voies[voie]?.verdict).toBe("sans objet");
+      }
+      expect(rapport.fichierTronque).toBe(false);
       expect(rapport.connexionsRecues).toBeGreaterThan(0);
       expect(
         manquements({ ...rapport, enfantsReels: [] }).length,
@@ -131,10 +174,18 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
     expect(enfantIsole({ ...isole, relanceSousLandlock: false })).toBe(false);
   });
 
-  test("une marque de relance posée sans Landlock ne fait pas lire : l'enfant s'arrête", async () => {
+  test("une marque de relance posée sans Landlock ne fait pas lire : l'enfant s'arrête et le dit", async () => {
     const script = ENFANTS_REELS[0].script;
+    // Sous Linux, `no_new_privs` est posé AVANT l'enfant (`setpriv`, d'util-linux) : seccomp se
+    // poserait alors sans privilège, et seule la vérification de Landlock au second temps
+    // (`landlockHolds`) peut encore l'arrêter. Sans elle, l'enfant lirait le document.
+    const setpriv = linux ? Bun.which("setpriv") : null;
+    if (linux) {
+      expect({ setpriv }).not.toEqual({ setpriv: null });
+    }
     const child = Bun.spawn(
       [
+        ...(setpriv === null ? [] : [setpriv, "--no-new-privs"]),
         process.execPath,
         "--smol",
         "--no-env-file",
@@ -153,14 +204,107 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
     const sortie = await new Response(child.stdout).text();
     await child.exited;
     if (linux) {
-      expect(child.exitCode).not.toBe(0);
-      expect(sortie).toBe("");
+      // Arrêté avant de lire, et il le dit : ni « endommagé », ni une sortie vide.
+      expect(child.exitCode).toBe(0);
+      expect(JSON.parse(sortie)).toEqual({ ok: false, reason: "unconfined" });
     } else {
       // Hors de Linux, la marque ne veut rien dire : l'enfant lit, sans isolement.
       expect(child.exitCode).toBe(0);
       expect(JSON.parse(sortie)).toEqual({ ok: false, reason: "malformed" });
     }
   }, 30_000);
+
+  test("Landlock ne compte pour en place que si le /proc du parent répond EACCES", () => {
+    const issue = (code?: string) => (_path: string) => {
+      if (code === undefined) return;
+      throw Object.assign(new Error(code), { code });
+    };
+    expect(landlockHolds(4242, issue("EACCES"))).toBe(true);
+    // Lisible : hors du domaine. Toute autre erreur : rien ne prouve le domaine.
+    expect(landlockHolds(4242, issue())).toBe(false);
+    expect(landlockHolds(4242, issue("ENOENT"))).toBe(false);
+    expect(landlockHolds(4242, issue("EPERM"))).toBe(false);
+    const vus: string[] = [];
+    landlockHolds(4242, (path) => {
+      vus.push(path);
+    });
+    expect(vus).toEqual(["/proc/4242/status"]);
+  });
+});
+
+/** Ce que rend `faire`, et les lignes que `console.warn` a écrites pendant. */
+async function journalPendant(
+  faire: () => Promise<unknown>,
+): Promise<{ resultat: unknown; lignes: string[] }> {
+  const lignes: string[] = [];
+  const espion = spyOn(console, "warn").mockImplementation((ligne) => {
+    lignes.push(String(ligne));
+  });
+  try {
+    return { resultat: await faire(), lignes };
+  } finally {
+    espion.mockRestore();
+  }
+}
+
+describe("sans isolement, l'enfant ne lit pas, et personne n'accuse le document (#609)", () => {
+  const SANS_ISOLEMENT = join(
+    import.meta.dir,
+    "fixtures",
+    "pdf-children",
+    "unconfined.ts",
+  );
+
+  for (const lecteur of ["pdf", "office"] as const) {
+    test(`${lecteur} : un refus à part, « unconfined », et une ligne au journal qui nomme Landlock et la vérification`, async () => {
+      const { resultat, lignes } = await journalPendant(() =>
+        lecteur === "pdf"
+          ? createPdfExtractor(
+              { timeoutMs: 15_000 },
+              SANS_ISOLEMENT,
+            )(new TextEncoder().encode("%PDF-1.4 document sain"))
+          : createOfficeExtractor(
+              { timeoutMs: 15_000 },
+              SANS_ISOLEMENT,
+            )(new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new Uint8Array(60)])),
+      );
+      expect(resultat).toEqual({ ok: false, reason: "unconfined" });
+      expect(lignes).toHaveLength(1);
+      const ligne = JSON.parse(lignes[0] ?? "{}");
+      expect(ligne).toMatchObject({
+        type: "document-reader-unconfined",
+        reader: lecteur,
+      });
+      expect(ligne.message).toContain("Landlock");
+      expect(ligne.message).toContain("bun scripts/verifier-lecture-isolee.ts");
+    }, 30_000);
+  }
+
+  test("la personne est envoyée vers un administrateur, sans que le fichier soit mis en cause", () => {
+    for (const erreur of [
+      pdfRefusalError("unconfined", "rapport.pdf"),
+      officeRefusalError("unconfined", "rapport.docx"),
+    ]) {
+      expect(erreur.code).toBe("attachment.reader_unconfined");
+    }
+    const phrase = pdfRefusalMessage("unconfined", "rapport.pdf");
+    expect(phrase).toContain("Prévenez un administrateur");
+    expect(phrase).not.toMatch(/endommagé|Réessayez/);
+    expect(officeRefusalMessage("unconfined", "rapport.docx")).toBe(
+      phrase.replace("rapport.pdf", "rapport.docx"),
+    );
+  });
+
+  test("le collègue IA lit que le déploiement ne lit aucun document, pas que celui-ci est endommagé", () => {
+    for (const texte of [
+      pdfFileRefusal("unconfined", "rapport.pdf"),
+      officeFileRefusal("unconfined", "rapport.docx"),
+    ]) {
+      expect(texte).toContain("ne peut lire aucun document");
+      expect(texte).toContain("Le fichier n'y est pour rien");
+      expect(texte).not.toMatch(/endommagé|a échoué/);
+    }
+  });
 });
 
 /** `struct seccomp_data`, petit-boutiste : le numéro, l'architecture, puis six arguments. */
@@ -212,6 +356,13 @@ const errno = SECCOMP_RET.errno;
 const EPERM = 1;
 const EACCES = 13;
 const ENOSYS = 38;
+/** Les drapeaux d'`open`, d'après `include/uapi/asm-generic/fcntl.h` (x86-64 et arm64). */
+const O_RDONLY = 0;
+const O_WRONLY = 0o1;
+const O_RDWR = 0o2;
+const O_CREAT = 0o100;
+const O_TRUNC = 0o1000;
+const O_CLOEXEC = 0o2000000;
 
 /**
  * Les numéros, écrits ici d'après `arch/x86/entry/syscalls/syscall_64.tbl` et
@@ -354,10 +505,143 @@ const ATTENDUS: Array<{
   { nom: "setxattr", x64: 188, arm64: 5, rend: errno(EPERM) },
   { nom: "utimensat", x64: 280, arm64: 88, rend: errno(EPERM) },
   { nom: "io_uring_setup", x64: 425, arm64: 425, rend: errno(ENOSYS) },
+  // Tronquer, ou ouvrir en écriture : Landlock ne le refuse pas en entier avant sa version 3.
+  // `EPERM`, quand Landlock rend `EACCES` : la sonde voit qui a refusé.
+  { nom: "truncate", x64: 76, arm64: 45, rend: errno(EPERM) },
+  { nom: "ftruncate", x64: 77, arm64: 46, rend: errno(EPERM) },
+  { nom: "creat", x64: 85, arm64: null, rend: errno(EPERM) },
+  {
+    nom: "openat en lecture seule, O_TRUNC",
+    x64: 257,
+    arm64: 56,
+    args: [-100 >>> 0, 0x1000, O_RDONLY | O_TRUNC],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "openat en écriture (O_WRONLY)",
+    x64: 257,
+    arm64: 56,
+    args: [-100 >>> 0, 0x1000, O_WRONLY],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "openat en lecture et écriture (O_RDWR | O_CREAT)",
+    x64: 257,
+    arm64: 56,
+    args: [-100 >>> 0, 0x1000, O_RDWR | O_CREAT],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "open en lecture seule, O_TRUNC",
+    x64: 2,
+    arm64: null,
+    args: [0x1000, O_RDONLY | O_TRUNC],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "open en écriture (O_WRONLY)",
+    x64: 2,
+    arm64: null,
+    args: [0x1000, O_WRONLY],
+    rend: errno(EPERM),
+  },
+  { nom: "openat2", x64: 437, arm64: 437, rend: errno(ENOSYS) },
+  // Désigner le parent pour les signaux d'un descripteur : Landlock ne le refuse qu'à sa version 6.
+  {
+    nom: "fcntl F_SETOWN",
+    x64: 72,
+    arm64: 25,
+    args: [3, 8, PID - 1],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "fcntl F_SETSIG",
+    x64: 72,
+    arm64: 25,
+    args: [3, 10, 9],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "fcntl F_SETOWN_EX",
+    x64: 72,
+    arm64: 25,
+    args: [3, 15, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FIOSETOWN",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x8901, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl SIOCSPGRP",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x8902, 0x2000],
+    rend: errno(EPERM),
+  },
   // Ce que la lecture fait, et qui passe.
   { nom: "read", x64: 0, arm64: 63, rend: ALLOW },
   { nom: "write", x64: 1, arm64: 64, rend: ALLOW },
   { nom: "openat", x64: 257, arm64: 56, rend: ALLOW },
+  {
+    nom: "openat en lecture seule (O_RDONLY | O_CLOEXEC)",
+    x64: 257,
+    arm64: 56,
+    args: [-100 >>> 0, 0x1000, O_RDONLY | O_CLOEXEC],
+    rend: ALLOW,
+  },
+  {
+    nom: "openat d'un chemin seul (O_PATH | O_CLOEXEC)",
+    x64: 257,
+    arm64: 56,
+    args: [-100 >>> 0, 0x1000, 0o10000000 | O_CLOEXEC],
+    rend: ALLOW,
+  },
+  {
+    nom: "open en lecture seule",
+    x64: 2,
+    arm64: null,
+    args: [0x1000, O_RDONLY],
+    rend: ALLOW,
+  },
+  {
+    nom: "fcntl F_SETFL (O_NONBLOCK)",
+    x64: 72,
+    arm64: 25,
+    args: [3, 4, 0o4000],
+    rend: ALLOW,
+  },
+  {
+    nom: "fcntl F_DUPFD_CLOEXEC",
+    x64: 72,
+    arm64: 25,
+    args: [3, 1030, 0],
+    rend: ALLOW,
+  },
+  {
+    nom: "fcntl F_GETOWN",
+    x64: 72,
+    arm64: 25,
+    args: [3, 9],
+    rend: ALLOW,
+  },
+  {
+    nom: "ioctl FIONREAD",
+    x64: 16,
+    arm64: 29,
+    args: [0, 0x541b, 0x2000],
+    rend: ALLOW,
+  },
+  {
+    nom: "ioctl FIOASYNC (sans propriétaire, rien n'est envoyé)",
+    x64: 16,
+    arm64: 29,
+    args: [0, 0x5452, 0x2000],
+    rend: ALLOW,
+  },
   { nom: "mmap", x64: 9, arm64: 222, rend: ALLOW },
   { nom: "futex", x64: 202, arm64: 98, rend: ALLOW },
   { nom: "socketpair", x64: 53, arm64: 199, rend: ALLOW },

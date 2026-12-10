@@ -5,19 +5,29 @@
  * (`server/src/documents/kernel-sandbox.ts`). Un mutant par voie qu'un oubli rouvrirait :
  *  - l'oubli : la fermeture n'isole plus, l'enfant des PDF lit sans s'être isolé (celui des documents
  *    bureautiques a le sien dans `mutants-lecture-bureautique.ts`) ;
+ *  - sans isolement : l'enfant sort en erreur ou lit quand même, au lieu de rendre `unconfined` ; un
+ *    lanceur prend ce refus pour un échec, ou n'écrit rien au journal ; la personne n'est pas envoyée
+ *    vers un administrateur ; la vérification que Landlock est en place au second temps
+ *    (`landlockHolds`) se contente d'une marque ;
  *  - seccomp : une socket, un programme lancé, un processus créé par `clone`, la mémoire ou un signal
  *    d'un autre processus, un appel de l'ABI x32 ou d'une autre architecture, `io_uring`, un
  *    changement de droits ;
+ *  - seccomp, pour un noyau où Landlock ne couvre pas tout : tronquer (`truncate`, `ftruncate`,
+ *    `creat`, `O_TRUNC` par `open` et `openat`, `openat2`), désigner le serveur pour les signaux d'un
+ *    descripteur (`fcntl` `F_SETOWN`, `F_SETSIG`, `F_SETOWN_EX`, `ioctl` `FIOSETOWN`) ;
  *  - Landlock : un droit d'écrire, la racine lisible, tout `/proc` lisible, la racine du dépôt lisible
  *    par le dossier du script, TCP ou les renommages hors de sa prise en charge.
  *
  *   cd server && bun scripts/mutants-lecture-isolee.ts        # tous
  *   cd server && bun scripts/mutants-lecture-isolee.ts 2 5    # les numéros donnés
  *
- * Tous sont tués sur tout système, macOS compris : le filtre est rejoué par un interprète BPF et les
- * règles lues chemin par chemin dans `lecture-isolee.test.ts`. Un seul garde n'a pas de mutant ici :
- * la vérification, au second temps, que Landlock est en place (`parentReadable`). Seul un noyau Linux
- * la met à l'épreuve (le test « une marque de relance posée sans Landlock ») : sous macOS, le mutant
+ * Tous sont tués sur tout système, macOS compris : le filtre est rejoué par un interprète BPF, les
+ * règles lues chemin par chemin, `landlockHolds` joué avec chaque issue, et un enfant dont
+ * l'isolement échoue (`tests/fixtures/pdf-children/unconfined.ts`) lancé par les deux lanceurs, dans
+ * `lecture-isolee.test.ts`. Une seule ligne n'a pas de mutant ici : l'appel de `landlockHolds` au
+ * second temps, dans `kernel-sandbox.ts`. Seul un noyau Linux le met à l'épreuve, par le test « une
+ * marque de relance posée sans Landlock », qui lance l'enfant avec `no_new_privs` déjà posé
+ * (`setpriv`) : sans l'appel, seccomp s'y poserait, et l'enfant lirait. Sous macOS, le mutant
  * survivrait sans rien dire du code.
  */
 import { jouerLesMutants, type Mutant } from "./support/mutants";
@@ -25,6 +35,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const KERNEL = "server/src/documents/kernel-sandbox.ts";
 const SANDBOX = "server/src/documents/pdf-child-sandbox.ts";
 const PDF_CHILD = "server/src/documents/pdf-text-child.ts";
+const PDF_TEXT = "server/src/documents/pdf-text.ts";
+const OFFICE_TEXT = "server/src/documents/office-text.ts";
 
 const SUITE = "server/tests/lecture-isolee.test.ts";
 const PDF_TEXT_SUITE = "server/tests/pdf-text.test.ts";
@@ -34,8 +46,80 @@ const MUTANTS: Mutant[] = [
     name: "la fermeture du réseau n'isole plus le lecteur par le noyau",
     group: "oubli",
     file: SANDBOX,
-    from: "  confineTheReader();\n  closeTheWebApis();\n",
+    from: "  try {\n    confine();\n  } catch {\n    refuseUnconfined();\n  }\n  closeTheWebApis();\n",
     to: "  closeTheWebApis();\n",
+    suites: [SUITE],
+  },
+  {
+    name: "un isolement impossible fait sortir l'enfant en erreur, et la personne lit « sans doute endommagé »",
+    group: "sans isolement",
+    file: SANDBOX,
+    from: "  try {\n    confine();\n  } catch {\n    refuseUnconfined();\n  }\n",
+    to: "  confine();\n",
+    suites: [SUITE],
+  },
+  {
+    name: "un isolement impossible est passé sous silence, et l'enfant lit quand même",
+    group: "sans isolement",
+    file: SANDBOX,
+    from: "  } catch {\n    refuseUnconfined();\n  }\n",
+    to: "  } catch {}\n",
+    suites: [SUITE],
+  },
+  {
+    name: "le lanceur des PDF prend « unconfined » pour un échec de lecture",
+    group: "sans isolement",
+    file: PDF_TEXT,
+    from: '  "scanned",\n  "unconfined",\n]);',
+    to: '  "scanned",\n]);',
+    suites: [SUITE],
+  },
+  {
+    name: "le lanceur des documents prend « unconfined » pour un échec de lecture",
+    group: "sans isolement",
+    file: OFFICE_TEXT,
+    from: '  "malformed",\n  "unconfined",\n]);',
+    to: '  "malformed",\n]);',
+    suites: [SUITE],
+  },
+  {
+    name: "le lanceur des PDF n'écrit rien au journal quand l'enfant n'a pas pu s'isoler",
+    group: "sans isolement",
+    file: PDF_TEXT,
+    from: '    if (reply.reason === "unconfined") logUnconfinedReader("pdf");\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lanceur des documents n'écrit rien au journal quand l'enfant n'a pas pu s'isoler",
+    group: "sans isolement",
+    file: OFFICE_TEXT,
+    from: '    if (reply.reason === "unconfined") logUnconfinedReader("office");\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "la personne lit que le PDF n'a pas pu être lu, sans être envoyée vers un administrateur",
+    group: "sans isolement",
+    file: PDF_TEXT,
+    from: '  unconfined: "attachment.reader_unconfined",',
+    to: '  unconfined: "attachment.pdf_failed",',
+    suites: [SUITE],
+  },
+  {
+    name: "une marque de relance suffit : Landlock compte pour en place sur toute erreur",
+    group: "sans isolement",
+    file: KERNEL,
+    from: '    return (error as { code?: unknown }).code === "EACCES";',
+    to: "    return true;",
+    suites: [SUITE],
+  },
+  {
+    name: "une marque de relance suffit : Landlock compte pour en place quand le parent se lit",
+    group: "sans isolement",
+    file: KERNEL,
+    from: '    return (error as { code?: unknown }).code === "EACCES";\n  }\n  return false;\n}',
+    to: '    return (error as { code?: unknown }).code === "EACCES";\n  }\n  return true;\n}',
     suites: [SUITE],
   },
   {
@@ -124,6 +208,118 @@ const MUTANTS: Mutant[] = [
     file: KERNEL,
     from: '  { syscall: "fchmodat", refuse: EPERM },\n',
     to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur tronque un fichier par son chemin (avant Landlock 3)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  { syscall: "truncate", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur tronque un descripteur",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  { syscall: "ftruncate", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur crée ou vide un fichier par creat (x86-64)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  { syscall: "creat", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur ouvre avec O_TRUNC, même en lecture seule",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: "const O_WRITE_OR_TRUNCATE = 0o1 | 0o2 | 0o1000;",
+    to: "const O_WRITE_OR_TRUNCATE = 0o1 | 0o2;",
+    suites: [SUITE],
+  },
+  {
+    name: "openat n'est plus lu : O_TRUNC passe",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  {\n    syscall: "openat",\n    refuse: EPERM,\n    whenArg: 2,\n    hasAnyBit: O_WRITE_OR_TRUNCATE,\n  },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "open n'est plus lu : O_TRUNC passe (x86-64)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  {\n    syscall: "open",\n    refuse: EPERM,\n    whenArg: 1,\n    hasAnyBit: O_WRITE_OR_TRUNCATE,\n  },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "openat lit l'argument du chemin au lieu des drapeaux",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '    syscall: "openat",\n    refuse: EPERM,\n    whenArg: 2,',
+    to: '    syscall: "openat",\n    refuse: EPERM,\n    whenArg: 1,',
+    suites: [SUITE],
+  },
+  {
+    name: "un drapeau d'écriture ou O_TRUNC laisse passer au lieu de refuser",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: "        [JSET_K, 0, 1, rule.hasAnyBit],",
+    to: "        [JSET_K, 1, 0, rule.hasAnyBit],",
+    suites: [SUITE],
+  },
+  {
+    name: "openat2 passe, ses drapeaux hors de portée du filtre",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  { syscall: "openat2", refuse: ENOSYS },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur désigne le serveur pour SIGIO (fcntl F_SETOWN, avant Landlock 6)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: "const F_SIGNAL_OWNER = [8, 10, 15] as const;",
+    to: "const F_SIGNAL_OWNER = [10, 15] as const;",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur choisit le signal envoyé au serveur (fcntl F_SETSIG)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: "const F_SIGNAL_OWNER = [8, 10, 15] as const;",
+    to: "const F_SIGNAL_OWNER = [8, 15] as const;",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur désigne le serveur pour SIGIO (fcntl F_SETOWN_EX)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: "const F_SIGNAL_OWNER = [8, 10, 15] as const;",
+    to: "const F_SIGNAL_OWNER = [8, 10] as const;",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur désigne le serveur pour SIGIO sur une socket locale (ioctl FIOSETOWN)",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: '  { syscall: "ioctl", refuse: EPERM, whenArg: 1, isOneOf: IOCTL_SIGNAL_OWNER },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "une commande nommée par le filtre est permise au lieu d'être refusée",
+    group: "seccomp, noyau ancien",
+    file: KERNEL,
+    from: "      rule.isOneOf.forEach((value, index) => {\n        program.push([JEQ_K, count - index, 0, value]);",
+    to: "      rule.isOneOf.forEach((value, index) => {\n        program.push([JEQ_K, count - index - 1, 0, value]);",
     suites: [SUITE],
   },
   {

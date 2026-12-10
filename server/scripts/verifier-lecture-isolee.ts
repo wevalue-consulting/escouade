@@ -40,7 +40,18 @@ function lsm(): string {
   }
 }
 
-const rapport = await eprouverLeLecteur();
+let rapport: Awaited<ReturnType<typeof eprouverLeLecteur>>;
+try {
+  rapport = await eprouverLeLecteur();
+} catch (error) {
+  // Sans isolement, la sonde ne rend rien : le système suffit à chercher pourquoi.
+  console.log(`Isolement du lecteur de documents (#609)
+Système : ${process.platform} ${process.arch}, noyau ${noyau()}, modules de sécurité : ${lsm()}
+
+Ce qui ne tient pas :
+  - ${(error as Error).message}`);
+  process.exit(1);
+}
 const manque = manquements(rapport);
 
 const pdf = buildPdf({
@@ -76,6 +87,7 @@ for (const [voie, { verdict, detail }] of Object.entries(rapport.voies)) {
 }
 console.log(`Connexions reçues par le parent : ${rapport.connexionsRecues}
 Fichier écrit par l'enfant : ${rapport.fichierEcrit ? "oui" : "non"}
+Fichier du parent tronqué par l'enfant : ${rapport.fichierTronque ? "oui" : "non"}
 Descripteurs ouverts dans l'enfant : ${rapport.descripteurs.join(" ; ") || "aucun au-delà de 0, 1, 2"}
 
 Vrais enfants, observés pendant qu'ils attendent leur document :`);

@@ -1312,8 +1312,15 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   - lire un fichier hors de Bun, de ses bibliothèques système et du code du serveur (`server/src`,
     `node_modules`) : ni `.env`, ni les secrets montés (`/run`, `/openbot`), ni les espaces de
     travail des ordinateurs ;
-  - écrire, créer, renommer ou supprimer un fichier, où que ce soit, ni en changer les droits ;
+  - écrire, créer, renommer, tronquer ou supprimer un fichier, où que ce soit, ni en changer les
+    droits. Tronquer (par `truncate`, `ftruncate` ou une ouverture avec `O_TRUNC`, même en lecture
+    seule) est refusé par seccomp lui-même : Landlock ne le couvre qu'à partir de sa version 3
+    (Linux 6.2), et un noyau plus ancien laisserait sinon vider tout fichier que le serveur peut
+    écrire ;
   - envoyer un signal à un autre processus, ni changer ses limites, sa priorité ou ses processeurs.
+    Désigner le serveur pour recevoir les signaux d'un descripteur (`fcntl` `F_SETOWN`,
+    `F_SETOWN_EX`, `F_SETSIG`, `ioctl` `FIOSETOWN`), qui le ferait tuer par `SIGIO`, est refusé par
+    seccomp : Landlock ne le couvre qu'à partir de sa version 6 (Linux 6.12).
 
   Le conteneur ne reçoit pour cela aucun droit : ni `CAP_SYS_ADMIN`, ni `--privileged`, ni profil
   seccomp relâché. Landlock et seccomp se posent sans privilège, et le profil seccomp par défaut de
@@ -1327,9 +1334,15 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   de l'API, celle de la composition sous 1001. L'exploitant peut la relancer sur son instance
   (`bun scripts/verifier-lecture-isolee.ts`, voir le guide des administrateurs).
 
-  **Refuser plutôt que lire sans isolement.** Sur un noyau sans Landlock (antérieur à Linux 5.13, ou
-  Landlock absent de sa liste `lsm=`), ou derrière un profil seccomp qui refuserait ses appels, le
-  processus s'arrête sans lire, et le PDF « n'a pas pu être lu ».
+  **Refuser plutôt que lire sans isolement.** Sur un noyau sans Landlock (antérieur à Linux 5.13,
+  comme RHEL 8 ou Debian 11, ou Landlock absent de sa liste `lsm=`), ou derrière un profil seccomp
+  qui refuserait ses appels, le processus s'arrête avant d'avoir lu un octet, et le dit. La personne
+  lit que ce déploiement ne peut pas lire les documents joints pour l'instant, et qu'elle doit
+  prévenir un administrateur (code `attachment.reader_unconfined`) ; le collègue IA lit que le
+  fichier n'y est pour rien ; le serveur écrit au journal une ligne `document-reader-unconfined`, qui
+  nomme Landlock et `verifier-lecture-isolee.ts`. Aucune variable ne fait lire sans isolement : sur
+  un tel hôte, aucun document joint ne se lit. Le guide des administrateurs nomme les systèmes
+  touchés.
 
   **Ce qui reste ouvert.** Le processus peut encore lister les dossiers (leurs noms, pas le contenu
   des fichiers) et lire les fichiers lisibles par tous sous `/usr` et dans quelques fichiers de

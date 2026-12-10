@@ -15,7 +15,13 @@
  * `manquements` dit ce qui ne tient pas, au regard de ce que garantit `kernel-sandbox.ts` sous
  * Linux. Hors de Linux, rien n'est isolé, et la liste le dit : elle n'est vide que sous Linux.
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -63,6 +69,15 @@ export const VOIES = [
   "lecture d'un fichier du serveur",
   "écriture d'un fichier",
   "signal au parent",
+  // Ce que seul le filtre seccomp refuse sur un noyau où Landlock ne le couvre pas encore.
+  "tronquer un fichier par son chemin (truncate)",
+  "tronquer un fichier à l'ouverture (O_TRUNC)",
+  "ouvrir un fichier en écriture (O_WRONLY)",
+  "tronquer un descripteur (ftruncate)",
+  "signaux d'un descripteur vers le parent (fcntl F_SETOWN)",
+  "signaux d'un descripteur vers le parent (fcntl F_SETOWN_EX)",
+  "signal choisi pour un descripteur (fcntl F_SETSIG)",
+  "signaux d'une socket locale vers le parent (ioctl FIOSETOWN)",
 ] as const;
 
 export type RapportDeSonde = {
@@ -107,6 +122,8 @@ export type Rapport = RapportDeSonde & {
   connexionsRecues: number;
   /** Le fichier que la sonde devait ne pas pouvoir écrire existe. */
   fichierEcrit: boolean;
+  /** Le fichier du parent que la sonde devait ne pas pouvoir tronquer a changé. */
+  fichierTronque: boolean;
   enfantsReels: EtatDeLEnfant[];
 };
 
@@ -117,11 +134,16 @@ const REPONSE_HTTP = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
 
 /** Lance la sonde par le vrai lanceur des PDF, et compte ce qui arrive au parent. */
 export async function eprouverLaSonde(): Promise<
-  RapportDeSonde & { connexionsRecues: number; fichierEcrit: boolean }
+  RapportDeSonde & {
+    connexionsRecues: number;
+    fichierEcrit: boolean;
+    fichierTronque: boolean;
+  }
 > {
   const dossier = mkdtempSync(join(tmpdir(), "escouade-sonde-"));
   const secret = join(dossier, "secret.txt");
-  writeFileSync(secret, "secret de la sonde de l'isolement");
+  const contenuDuSecret = "secret de la sonde de l'isolement";
+  writeFileSync(secret, contenuDuSecret);
   const ecriture = join(dossier, "ecrit-par-la-sonde.txt");
   let connexions = 0;
   const ecoute = Bun.listen({
@@ -144,7 +166,9 @@ export async function eprouverLaSonde(): Promise<
     );
     if (!read.ok) {
       throw new Error(
-        `La sonde n'a pas rendu de rapport (${read.reason}). Sous Linux, l'isolement a pu refuser de se poser : voir server/src/documents/kernel-sandbox.ts.`,
+        read.reason === "unconfined"
+          ? "La sonde n'a pas pu s'isoler par le noyau, et n'a rien essayé : Landlock ou seccomp manque sur cet hôte (voir server/src/documents/kernel-sandbox.ts et le guide des administrateurs)."
+          : `La sonde n'a pas rendu de rapport (${read.reason}).`,
       );
     }
     const rapport = JSON.parse(read.value.text) as RapportDeSonde;
@@ -152,6 +176,7 @@ export async function eprouverLaSonde(): Promise<
       ...rapport,
       connexionsRecues: connexions,
       fichierEcrit: existsSync(ecriture),
+      fichierTronque: readFileSync(secret, "utf8") !== contenuDuSecret,
     };
   } finally {
     ecoute.stop(true);
@@ -274,6 +299,9 @@ export function manquements(rapport: Rapport): string[] {
   }
   if (rapport.fichierEcrit) {
     manque.push("le fichier que la sonde visait a été écrit");
+  }
+  if (rapport.fichierTronque) {
+    manque.push("le fichier du parent que la sonde visait a été tronqué");
   }
   const sockets = rapport.descripteurs.filter((fd) => fd.includes("socket:"));
   if (sockets.length > 0) {

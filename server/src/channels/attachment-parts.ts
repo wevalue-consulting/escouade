@@ -774,6 +774,9 @@ const PDF_REREAD_FAILURE: Record<PdfRefusal, string> = {
   memory: "sa lecture demandait trop de mémoire",
   busy: "trop de PDF sont en cours de lecture",
   failed: "sa lecture a échoué",
+  // Escouade (#609) : ni le fichier, ni un échec passager.
+  unconfined:
+    "ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture ; le fichier n'y est pour rien",
   // Escouade (#108).
   "ocr-failed":
     "il ne contient que des images, et leur lecture par OCR n'a pas abouti",
@@ -831,6 +834,8 @@ const OFFICE_REREAD_FAILURE: Record<OfficeRefusal, string> = {
   memory: "sa lecture demandait trop de mémoire",
   busy: "trop de documents sont en cours de lecture",
   failed: "sa lecture a échoué",
+  unconfined:
+    "ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture ; le fichier n'y est pour rien",
 };
 
 async function officePart(

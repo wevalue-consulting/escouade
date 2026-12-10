@@ -17,15 +17,19 @@
  *    le code du serveur (`server/src`, les `node_modules`), son propre `/proc/<pid>` et quelques
  *    fichiers du système sans secret (`landlockRules`). Ni `/proc/<pid du serveur>/environ`, ni
  *    les fichiers du serveur (`.env`, secrets montés, jetons), ni ceux des ordinateurs des Bots ;
- *  - écrire, créer, renommer ou supprimer un fichier, où que ce soit : il n'a aucun dossier où
- *    écrire, pas même temporaire, et n'en a pas besoin. Les changements de droits, de propriétaire,
- *    d'attributs étendus et de dates, que Landlock ne sait pas refuser, le sont par seccomp ;
+ *  - écrire, créer, renommer, tronquer ou supprimer un fichier, où que ce soit : il n'a aucun
+ *    dossier où écrire, pas même temporaire, et n'en a pas besoin. Les changements de droits, de
+ *    propriétaire, d'attributs étendus et de dates, que Landlock ne sait pas refuser, le sont par
+ *    seccomp, comme tronquer (`truncate`, `ftruncate`, `O_TRUNC`) et ouvrir en écriture, que
+ *    Landlock ne couvre pas en entier avant sa version 3 (Linux 6.2) ;
  *  - lire la mémoire ou l'environnement d'un autre processus (`ptrace`, `process_vm_readv`,
  *    `/proc/<pid>/environ`, `/proc/<pid>/mem`) : le domaine Landlock l'interdit pour tout processus
  *    hors de lui, et seccomp refuse ces appels ;
  *  - envoyer un signal à un autre processus, ni changer ses limites, sa priorité ou ses processeurs
  *    (`kill`, `tgkill`, `prlimit64`, `sched_setaffinity` ne visent que lui-même ; `setpriority` est
- *    refusé) : le serveur, qui a le même utilisateur, ne peut pas être ralenti par lui ;
+ *    refusé) : le serveur, qui a le même utilisateur, ne peut pas être ralenti par lui. Ni le
+ *    désigner pour recevoir les signaux d'un descripteur (`fcntl` `F_SETOWN`, `F_SETOWN_EX`,
+ *    `F_SETSIG`, `ioctl` `FIOSETOWN`), que Landlock ne refuse qu'à partir de sa version 6 ;
  *  - entrer dans un autre espace de noms, ni passer par `io_uring`, qui contournerait seccomp.
  *
  * SANS DROIT AJOUTÉ AU CONTENEUR. Ni `CAP_SYS_ADMIN`, ni `--privileged`, ni seccomp relâché :
@@ -37,9 +41,12 @@
  * part, qui n'existe pas dans l'image tout-en-un.
  *
  * DEUX TEMPS, PARCE QUE BUN A PLUSIEURS FILS. Landlock ne s'applique qu'au fil qui le pose et à ce
- * qu'il crée ensuite (sauf Landlock 8, `LANDLOCK_RESTRICT_SELF_TSYNC`, que les noyaux d'aujourd'hui
- * n'ont pas). Or Bun a déjà ses fils (ramasse-miettes, compilateur, réserve de tâches) quand le code
- * de l'enfant tourne, et une lecture asynchrone (`Bun.file().text()`) passe par l'un d'eux. Donc :
+ * qu'il crée ensuite. Or Bun a déjà ses fils (ramasse-miettes, compilateur, réserve de tâches) quand
+ * le code de l'enfant tourne, et une lecture asynchrone (`Bun.file().text()`) passe par l'un d'eux.
+ * Landlock 8 (`LANDLOCK_RESTRICT_SELF_TSYNC`) poserait le domaine sur tous les fils d'un coup, et
+ * dispenserait de la relance, qui fait l'essentiel du coût mesuré (#609). Les noyaux de la CI l'ont
+ * (`landlockAbi: 8` dans les deux images), mais pas ceux d'Ubuntu 22.04 et 24.04 ni de Debian 12 : la
+ * relance reste la seule voie, sur tout noyau. Donc :
  *  1. Premier temps, avant toute lecture : l'enfant se désigne au noyau comme le premier à tuer en
  *     cas de manque de mémoire (`oom_score_adj`), pose `no_new_privs` et Landlock sur son fil, puis
  *     se relance lui-même (`execve`), avec la même commande et le même environnement, plus
@@ -51,9 +58,11 @@
  * L'entrée standard n'est pas lue avant la relance : le document arrive intact au second temps.
  *
  * REFUSER PLUTÔT QUE LIRE SANS ISOLEMENT. Sous Linux, si Landlock manque (noyau antérieur à 5.13,
- * ou Landlock absent de la liste `lsm=` du noyau), si seccomp ne se pose pas ou si l'architecture
- * n'est ni x86-64 ni arm64, la fonction lève une erreur : l'enfant s'arrête sans avoir lu le
- * document, et le serveur répond « n'a pas pu être lu ». Hors de Linux (macOS, poste de
+ * Landlock absent de la liste `lsm=` du noyau, profil seccomp du conteneur qui refuse `landlock_*`),
+ * si seccomp ne se pose pas ou si l'architecture n'est ni x86-64 ni arm64, la fonction lève une
+ * erreur. `closeTheNetwork` (`pdf-child-sandbox.ts`) la change en une réponse, `unconfined`, avant
+ * d'avoir lu le document ; le serveur la rend comme un refus à part, qui n'accuse pas le fichier, et
+ * l'écrit à son journal. Aucune variable ne fait lire sans isolement. Hors de Linux (macOS, poste de
  * développement), il n'y a ni Landlock ni seccomp : rien n'est isolé, et `readerConfinement` le dit.
  * `server/scripts/verifier-lecture-isolee.ts` dit, sur une instance, ce qui est fermé.
  *
@@ -88,8 +97,11 @@ const ENOSYS = 38;
  * architecture (arm64 n'a que les formes `…at`, et ni `fork` ni `vfork`).
  */
 const SYSCALLS = {
-  // Ce qui pose l'isolement.
+  // Ce qui pose l'isolement, et ouvre un fichier.
   openat: [257, 56],
+  open: [2, null],
+  creat: [85, null],
+  openat2: [437, 437],
   close: [3, 57],
   execve: [59, 221],
   prctl: [157, 167],
@@ -104,6 +116,8 @@ const SYSCALLS = {
   bind: [49, 200],
   listen: [50, 201],
   accept4: [288, 242],
+  /** Permis : seule la sonde de l'isolement l'appelle par ce module. */
+  socketpair: [53, 199],
   // Les processus.
   execveat: [322, 281],
   fork: [57, null],
@@ -155,6 +169,12 @@ const SYSCALLS = {
   utimes: [235, null],
   futimesat: [261, null],
   utimensat: [280, 88],
+  // Ce que Landlock ne couvre qu'à partir d'une version récente : tronquer (Landlock 3), désigner un
+  // autre processus pour recevoir les signaux d'un descripteur (Landlock 6).
+  truncate: [76, 45],
+  ftruncate: [77, 46],
+  fcntl: [72, 25],
+  ioctl: [16, 29],
   // Ce qui contournerait le filtre, ou ouvrirait le noyau plus que la lecture ne le demande.
   io_uring_setup: [425, 425],
   io_uring_enter: [426, 426],
@@ -178,14 +198,34 @@ export function syscallNumber(name: Syscall, arch: Arch): number | null {
  *  - `refuse` : l'appel est refusé avec ce code d'erreur ;
  *  - `self` : l'appel n'est permis que s'il vise le processus lui-même (son premier argument est
  *    son pid, ou 0 quand `orZero` le dit) ;
- *  - `threadsOnly` : `clone` n'est permis que pour créer un fil d'exécution (`CLONE_THREAD`).
+ *  - `threadsOnly` : `clone` n'est permis que pour créer un fil d'exécution (`CLONE_THREAD`) ;
+ *  - `refuse` avec `whenArg` : l'appel n'est refusé que si son argument `whenArg` (ses 32 bits de
+ *    poids faible : un `int` ou un `unsigned int` pour le noyau) vaut l'une des valeurs `isOneOf`,
+ *    ou porte l'un des bits `hasAnyBit`. Sinon il est permis.
  * Tout appel que le filtre ne nomme pas est permis : la lecture se fait par `read`, `mmap`, `futex`
  * et le reste, que Landlock borne pour les fichiers.
  */
 export type SeccompRule =
   | { syscall: Syscall; refuse: number }
+  | {
+      syscall: Syscall;
+      refuse: number;
+      whenArg: number;
+      isOneOf: readonly number[];
+    }
+  | { syscall: Syscall; refuse: number; whenArg: number; hasAnyBit: number }
   | { syscall: Syscall; self: true; orZero?: true }
   | { syscall: "clone"; threadsOnly: true };
+
+/** Les drapeaux d'`open` qui écrivent ou tronquent (`O_WRONLY`, `O_RDWR`, `O_TRUNC`, x86-64 et arm64). */
+const O_WRITE_OR_TRUNCATE = 0o1 | 0o2 | 0o1000;
+/**
+ * Les commandes de `fcntl` qui désignent qui reçoit les signaux d'un descripteur : `F_SETOWN`,
+ * `F_SETSIG` et `F_SETOWN_EX` (x86-64 et arm64).
+ */
+const F_SIGNAL_OWNER = [8, 10, 15] as const;
+/** Les mêmes par `ioctl`, sur une socket (une paire locale, que `socketpair` laisse créer). */
+const IOCTL_SIGNAL_OWNER = [0x8901, 0x8902] as const; // FIOSETOWN, SIOCSPGRP
 
 export const SECCOMP_RULES: readonly SeccompRule[] = [
   // Le réseau : aucune socket ne se crée, et une socket héritée ne se connecte, ne s'attache ni
@@ -250,6 +290,34 @@ export const SECCOMP_RULES: readonly SeccompRule[] = [
   { syscall: "utimes", refuse: EPERM },
   { syscall: "futimesat", refuse: EPERM },
   { syscall: "utimensat", refuse: EPERM },
+  // Tronquer un fichier : Landlock ne le refuse qu'à partir de sa version 3 (Linux 6.2). Avant, un
+  // lecteur détourné viderait tout fichier que l'utilisateur du serveur peut écrire, par son chemin
+  // (`truncate`) ou en l'ouvrant avec `O_TRUNC`, même en lecture seule. Ouvrir en écriture est
+  // refusé du même coup : Landlock le refuse déjà, ceci ne coûte rien. `openat2` passe ses drapeaux
+  // dans une structure que le filtre ne lit pas : « absent », et la bibliothèque C n'en dépend pas.
+  // `EPERM`, quand Landlock rend `EACCES` : la sonde voit ainsi que le filtre a refusé, même sur un
+  // noyau où Landlock aurait refusé aussi.
+  { syscall: "truncate", refuse: EPERM },
+  { syscall: "ftruncate", refuse: EPERM },
+  { syscall: "creat", refuse: EPERM },
+  {
+    syscall: "open",
+    refuse: EPERM,
+    whenArg: 1,
+    hasAnyBit: O_WRITE_OR_TRUNCATE,
+  },
+  {
+    syscall: "openat",
+    refuse: EPERM,
+    whenArg: 2,
+    hasAnyBit: O_WRITE_OR_TRUNCATE,
+  },
+  { syscall: "openat2", refuse: ENOSYS },
+  // Désigner le serveur pour recevoir les signaux d'un descripteur (`SIGIO` le tuerait, `F_SETSIG`
+  // choisirait le signal) : Landlock ne le refuse qu'à partir de sa version 6 (Linux 6.12), et le
+  // noyau ne vérifie que l'utilisateur, le même.
+  { syscall: "fcntl", refuse: EPERM, whenArg: 1, isOneOf: F_SIGNAL_OWNER },
+  { syscall: "ioctl", refuse: EPERM, whenArg: 1, isOneOf: IOCTL_SIGNAL_OWNER },
   // `io_uring` ouvrirait des sockets et des fichiers sans passer par ce filtre.
   { syscall: "io_uring_setup", refuse: ENOSYS },
   { syscall: "io_uring_enter", refuse: ENOSYS },
@@ -324,7 +392,29 @@ export function seccompProgram(arch: Arch, pid: number): BpfInstruction[] {
   for (const rule of SECCOMP_RULES) {
     const nr = syscallNumber(rule.syscall, arch);
     if (nr === null) continue;
-    if ("refuse" in rule) {
+    if ("isOneOf" in rule) {
+      // Une valeur trouvée saute au refus, qui suit le « permis » ; aucune : le « permis ».
+      const count = rule.isOneOf.length;
+      program.push(
+        [JEQ_K, 0, count + 3, nr],
+        [LD_W_ABS, 0, 0, SECCOMP_DATA.argLow(rule.whenArg)],
+      );
+      rule.isOneOf.forEach((value, index) => {
+        program.push([JEQ_K, count - index, 0, value]);
+      });
+      program.push(
+        [RET_K, 0, 0, SECCOMP_RET.ALLOW],
+        [RET_K, 0, 0, SECCOMP_RET.errno(rule.refuse)],
+      );
+    } else if ("hasAnyBit" in rule) {
+      program.push(
+        [JEQ_K, 0, 4, nr],
+        [LD_W_ABS, 0, 0, SECCOMP_DATA.argLow(rule.whenArg)],
+        [JSET_K, 0, 1, rule.hasAnyBit],
+        [RET_K, 0, 0, SECCOMP_RET.errno(rule.refuse)],
+        [RET_K, 0, 0, SECCOMP_RET.ALLOW],
+      );
+    } else if ("refuse" in rule) {
       program.push(
         [JEQ_K, 0, 1, nr],
         [RET_K, 0, 0, SECCOMP_RET.errno(rule.refuse)],
@@ -526,13 +616,17 @@ const SECCOMP_FILTER_FLAG_TSYNC = 1;
 const LANDLOCK_CREATE_RULESET_VERSION = 1;
 const LANDLOCK_RULE_PATH_BENEATH = 1;
 
-type Libc = {
+export type Libc = {
   call: (name: Syscall, ...args: Array<number | bigint>) => number;
-  /** Le dernier `errno`, pour un message seulement : rien n'en dépend. */
+  /**
+   * Le dernier `errno`. Ici, pour un message seulement ; la sonde de l'isolement
+   * (`server/scripts/support/sonde-lecteur.ts`) le lit pour savoir qui a refusé un appel.
+   */
   errno: () => number;
 };
 
-function openLibc(arch: Arch): Libc {
+/** Les appels au noyau par la bibliothèque C, sous Linux seulement. Exportée pour la sonde. */
+export function openLibc(arch: Arch): Libc {
   const { symbols } = dlopen("libc.so.6", {
     syscall: {
       args: [
@@ -696,19 +790,29 @@ function seccompFilterCount(): number {
   return Number(count);
 }
 
+/**
+ * Le domaine Landlock est-il là ? Hors de lui, le `/proc` du parent s'ouvre ; dedans, l'ouvrir rend
+ * `EACCES`, et seulement `EACCES`. Toute autre issue compte pour « absent ». `open` n'est un paramètre
+ * que pour les tests, qui jouent chaque issue sur tout système.
+ */
+export function landlockHolds(
+  parentPid: number,
+  open: (path: string) => void = (path) => closeSync(openSync(path, O_RDONLY)),
+): boolean {
+  try {
+    open(`/proc/${parentPid}/status`);
+  } catch (error) {
+    return (error as { code?: unknown }).code === "EACCES";
+  }
+  return false;
+}
+
 /** Second temps : Landlock vérifié, puis seccomp sur tous les fils. */
 function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
   delete process.env[SECOND_STAGE_MARK];
 
-  // Le domaine Landlock est-il là ? Hors de lui, le `/proc` du parent se lit ; dedans, non. Une
-  // marque posée sans Landlock (par qui que ce soit) s'arrête ici.
-  let parentReadable = true;
-  try {
-    closeSync(openSync(`/proc/${process.ppid}/status`, O_RDONLY));
-  } catch (error) {
-    parentReadable = (error as { code?: unknown }).code !== "EACCES";
-  }
-  if (parentReadable) {
+  // Une marque posée sans Landlock (par qui que ce soit) s'arrête ici.
+  if (!landlockHolds(process.ppid)) {
     throw new Error(
       "Isolement de la lecture impossible : Landlock n'est pas en place au second temps.",
     );

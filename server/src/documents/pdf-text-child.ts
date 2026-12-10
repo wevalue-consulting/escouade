@@ -26,9 +26,10 @@
  * Ce qui lui reste : le PDF sur son entrée, une ligne JSON sur sa sortie, que le parent revérifie,
  * et le temps et la mémoire que le parent lui accorde. `server/tests/lecture-isolee.test.ts` le
  * prouve dans l'enfant, voie par voie ; la CI le refait dans les deux images Linux livrées. S'il ne
- * peut pas s'isoler (noyau sans Landlock, antérieur à Linux 5.13), il s'arrête sans lire, et le PDF
- * « n'a pas pu être lu ». Hors de Linux (macOS, poste de développement), rien n'est isolé : seule
- * tient la fermeture en JavaScript des voies que pdf.js pourrait prendre, comme avant #609.
+ * peut pas s'isoler (noyau sans Landlock, antérieur à Linux 5.13), il s'arrête sans lire et le dit
+ * (`unconfined`) : la personne lit que ce déploiement ne peut pas lire les documents joints, et le
+ * serveur l'écrit à son journal. Hors de Linux (macOS, poste de développement), rien n'est isolé :
+ * seule tient la fermeture en JavaScript des voies que pdf.js pourrait prendre, comme avant #609.
  *
  * Ce que ce fichier fait de lui-même, avant de toucher au PDF :
  *  - il s'isole et ferme les voies réseau de JavaScript (`closeTheNetwork`). Sous Linux, l'isolement
