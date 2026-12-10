@@ -513,6 +513,11 @@ démarrer. Dans l'écran, le champ « Autre modèle » suit la même règle, et 
 plus : un nom qui n'en est pas un, ou trop long, est signalé quand vous quittez le champ ou tentez
 de l'ajouter, et il n'est pas ajouté.
 
+Avec `MODELES_EN_UE=exige` (voir [Garder les modèles dans l'Union
+européenne](#garder-les-modèles-dans-lunion-européenne)), la liste ne peut nommer aucun modèle servi
+hors de l'Union européenne ou de lieu inconnu, le modèle sans fournisseur d'un collègue IA distant
+compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
+
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
 dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
@@ -631,6 +636,81 @@ la relecture automatique des validations et le choix des outils proposés. Ce so
 qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analyses de l'apprentissage
 n'y comptent pas non plus : elles ont leurs propres plafonds et leur propre compteur (voir
 « Apprentissage automatique »).
+
+## Garder les modèles dans l'Union européenne
+
+**Disponible** (#589). **Administration → Fournisseurs**, section « Lieu de service », dit où part ce
+que vos collègues IA envoient à chaque modèle : une ligne par adresse de modèle écrite dans la
+configuration (conversations, autre adresse de modèles, collègues IA en conteneur, dictée, PDF
+scannés, voix en direct, relais de connexion aux modèles), avec son hôte, sa variable, d'où vient
+le lieu, et le lieu lui-même : « Union européenne », « Hors Union européenne », « Sur ce
+déploiement » ou « Lieu inconnu ». Le dialogue « Modèles autorisés » dit aussi le lieu de chaque
+modèle. Ces lignes se lisent seulement : une adresse se change dans la configuration.
+
+![Administration → Fournisseurs, section « Lieu de service », sur un déploiement qui exige l'Union européenne](../captures/589-lieu-des-modeles/lieu-ordinateur-clair.png)
+
+Le lieu se lit de l'adresse écrite, sans aucun appel. Albert (`albert.api.etalab.gouv.fr`) et Mistral
+à son adresse européenne (`api.eu.mistral.ai`) sont dans l'Union européenne. OpenAI, Anthropic,
+Google, xAI et OpenRouter, à leur adresse publique, sont hors d'elle. **Une adresse locale ou
+privée** (`localhost`, une adresse en 10/8, 172.16/12 ou 192.168/16, un service de la composition
+comme `http://ollama:11434`, un nom qui finit en `.internal` ou `.local`) **est dite « Sur ce
+déploiement »**. Toute autre adresse est de lieu inconnu, et un lieu inconnu ne compte jamais comme
+l'Union européenne. Si vous savez qu'un hôte est servi dans l'Union européenne, déclarez-le :
+
+```bash
+MODELES_HOTES_UE=modeles.exemple.fr,llm.exemple.eu
+```
+
+Un nom d'hôte ou une adresse seuls, sans `https://`, port ni chemin, séparés par des virgules. C'est
+votre déclaration : Escouade ne la vérifie pas. Un hôte qu'Escouade sait servi hors de l'Union
+européenne (`api.openai.com`) ne s'y déclare pas : le démarrage refuse.
+
+**Une adresse locale ou privée ne dit pas où va ce qu'elle reçoit.** Une passerelle sur l'hôte
+(LiteLLM sur `http://host.docker.internal:4000`) peut relayer vers `api.openai.com` ; un nom sans
+point, un service Kubernetes `ExternalName` ou un nom en `.local` peuvent désigner une machine
+ailleurs. Escouade ne le voit pas. Ce qui sort d'un hôte que vous déclarez reste sous votre
+responsabilité : vérifiez la configuration de la passerelle, et ce que le DNS du déploiement résout.
+
+**Pour refuser tout modèle servi hors de l'Union européenne**, posez :
+
+```bash
+MODELES_EN_UE=exige
+```
+
+Le profil souverain (`.env.souverain.example`) la pose. Avec elle :
+
+- au démarrage, chaque adresse de modèle écrite doit être dans l'Union européenne :
+  `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL`,
+  `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`, `OCR_BASE_URL`, `VOICE_BASE_URL`. La voix
+  de xAI (`VOICE_PROVIDER=xai-realtime`) et le relais `OPENBOT_MODEL_OAUTH_FILE`, qui appellent
+  Google ou xAI, sont refusés. **Une adresse locale ou privée n'est admise que si vous la déclarez
+  dans `MODELES_HOTES_UE`** : vous attestez ainsi que rien n'en sort hors de l'Union européenne.
+  Par exemple, pour Ollama dans la composition et une passerelle sur l'hôte :
+
+  ```bash
+  MODELES_HOTES_UE=ollama,host.docker.internal
+  ```
+
+  Sinon le serveur s'arrête sur un message qui nomme chaque variable et dit quoi écrire, puis
+  redémarrer. Une instance qui tourne déjà s'arrête donc au prochain démarrage, avec ce message :
+  lisez le journal du serveur ;
+- la liste des modèles autorisés ne peut nommer qu'un modèle dont l'adresse est admise. Une entrée
+  `openai/…` prend le lieu de `OPENAI_BASE_URL`, une entrée `anthropic/…` celui de
+  `ANTHROPIC_BASE_URL`. Un nom sans fournisseur, celui d'un collègue IA distant, est de
+  lieu inconnu : il est refusé. Dans le dialogue, un modèle refusé ne se coche pas, et le champ
+  « Autre modèle » ne l'ajoute pas ; le serveur refuse aussi l'enregistrement. `MODEL_ALLOWLIST`
+  suit la même règle et refuse le démarrage. Une liste enregistrée avant l'exigence reste en place
+  et ne refuse pas le démarrage : le journal l'avertit (`model-allowlist-outside-eu`), et l'écran
+  refuse de l'enregistrer tant que ces modèles y sont. Décochez-les, puis enregistrez.
+
+Une autre valeur que `exige` refuse le démarrage. Sans la variable, rien ne change : le lieu est
+seulement montré.
+
+Hors de cette règle : le modèle qu'un collègue IA à une adresse externe appelle lui-même, un harnais
+publié qui ne lit pas le même environnement que le serveur, et la dictée du navigateur. L'exigence
+ne ferme pas non plus la recherche web par Parallel, Exa ou Firecrawl, qui ne sont pas des modèles :
+elle reste fermée tant que `OPENBOT_WEB_RESEARCH_VENDORS` ne les nomme pas. Le guide du RSSI
+détaille ce qui est lu ([Le lieu de service des modèles](rssi.md#le-lieu-de-service-des-modèles)).
 
 ## Brancher les collections Albert
 
@@ -825,7 +905,9 @@ le retour arrière ne garde pas celui de son ancien texte.
 
 ## Brancher Mistral en direct
 
-**Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne :
+**Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne, la seule
+qu'Escouade sait servie dans l'Union européenne (`api.mistral.ai` est de lieu inconnu, voir
+[Garder les modèles dans l'Union européenne](#garder-les-modèles-dans-lunion-européenne)) :
 
 ```bash
 OPENAI_BASE_URL=https://api.eu.mistral.ai/v1

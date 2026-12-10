@@ -226,6 +226,7 @@ import { retireIdentityLinks, retireOwnedAccounts } from "./identity/retire";
 import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
+import { avertissementDeLaListeHorsUe } from "./lieu-des-modeles";
 import { createMemoryDefaults } from "./memory/defaults";
 import { createMemoryIngestion } from "./memory/ingestion";
 import {
@@ -3284,6 +3285,18 @@ guardDeliveryStore(
   (message) => new DeliveryRefusedError(message),
 );
 auditRoutineStore(routineStore, bootAuditStore);
+/*
+ * Escouade (#589) : une liste des modèles autorisés enregistrée à l'écran avant `MODELES_EN_UE=exige`
+ * peut nommer un modèle que l'instance refuse désormais. Le démarrage l'avertit sans refuser : un
+ * refus à cause d'une ligne en base empêcherait l'administrateur d'ouvrir l'écran qui la corrige.
+ */
+{
+  const avertissement = avertissementDeLaListeHorsUe(
+    enterpriseControls()?.snapshot()?.settings.modelAllowlist?.models ?? [],
+    process.env,
+  );
+  if (avertissement) console.warn(avertissement);
+}
 
 const identityGithubCallback =
   config.githubApp && config.publicUrl

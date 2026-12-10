@@ -96,6 +96,8 @@ en dur.
 | conflict (an update) | conflit : une partie qu'une mise à jour change et que l'administrateur a modifiée depuis l'installation ; « La vôtre » ou « Celle de la fiche », la sienne cochée d'avance (#98) | collision, divergence |
 | Entry instructions ; Added instructions | Consignes de la fiche : celles qu'une fiche livre, qu'une mise à jour peut remplacer ; Consignes ajoutées : celles de l'administration, qu'aucune mise à jour ne touche (#98) | prompt, consignes personnalisées, surcharge |
 | set up (an app, on this deployment) | branchée : une application ajoutée dans **Administration → Applications** et que la configuration du déploiement ouvre ; « Branchée sur ce déploiement », « Pas encore branchée sur ce déploiement » (#97) | connectée (une connexion est le compte d'une personne), installée |
+| Where models are served ; European Union / Outside the European Union / On this deployment / Unknown location | Lieu de service : où un fournisseur sert un modèle, lu de l'adresse écrite dans la configuration ; « Union européenne », « Hors Union européenne », « Sur ce déploiement » (une adresse locale ou privée), « Lieu inconnu » (#589) | localisation, région, hébergement, souverain |
+| European Union required / not required | Union européenne exigée / non exigée : `MODELES_EN_UE=exige` dans la configuration ; un modèle refusé l'est « : ce déploiement exige l'Union européenne » (#589) | UE seul, Europe pour l'Union européenne |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |
 

@@ -71,6 +71,53 @@ export type AvailableModels = {
 };
 
 /**
+ * Escouade (#589) : où un modèle est servi, lu par le serveur de l'adresse écrite dans la
+ * configuration, sans aucun appel (`server/src/lieu-des-modeles.ts`). `instance` : une adresse locale
+ * ou privée, servie sur ce déploiement. Un lieu inconnu ne compte jamais comme l'Union européenne.
+ */
+export type Lieu = "ue" | "instance" | "hors-ue" | "inconnu";
+
+export type LieuDeService = {
+  lieu: Lieu;
+  /** L'hôte de l'adresse ; null quand aucune adresse ne le dit. */
+  hote: string | null;
+  /** D'où vient le lieu : la table du produit, la déclaration de l'exploitant, ou l'adresse locale. */
+  origine: "produit" | "exploitant" | "adresse-locale" | null;
+  /** Le fournisseur que le produit reconnaît à cet hôte. */
+  fournisseur?: string;
+  /** Le verdict du serveur : faux seulement quand ce déploiement exige l'Union européenne. */
+  admis: boolean;
+};
+
+/** Ce qui part à une adresse de modèle : la ligne de l'écran qui la montre. */
+export type UsageDuModele =
+  | "conversations"
+  | "autre"
+  | "conteneurs"
+  | "dictee"
+  | "ocr"
+  | "voix"
+  | "relais";
+
+export type LieuDUnUsage = LieuDeService & {
+  usage: UsageDuModele;
+  /** La variable de configuration qui porte l'adresse. */
+  variable: string;
+};
+
+/** Admin only: where each model is served, and whether this deployment requires the European Union. */
+export type LieuxDesModeles = {
+  /** `MODELES_EN_UE=exige`. */
+  exigeUe: boolean;
+  /** Each model address the configuration writes. */
+  usages: LieuDUnUsage[];
+  /** Where a model of the allowlist is served, by its `provider/` prefix. */
+  parFournisseur: { openai: LieuDeService; anthropic: LieuDeService };
+  /** Where a model with no known provider is served: a remote Bot's, say. */
+  inconnu: LieuDeService;
+};
+
+/**
  * One person's pick for one conversation, as the server holds it. A null model is the default
  * model; a null effort is the model's own default, so none is sent.
  */
@@ -83,6 +130,7 @@ export const modelKeys = {
   all: ["models"] as const,
   catalogue: ["models", "catalogue"] as const,
   available: ["models", "available"] as const,
+  lieux: ["models", "lieux"] as const,
   conversation: (channelId: string) =>
     ["models", "conversation", channelId] as const,
 };
@@ -119,6 +167,41 @@ export function availableModelsQueryOptions() {
       ).json(),
     staleTime: 5 * 60_000,
   });
+}
+
+/**
+ * Escouade (#589) : administrateur seul : où chaque modèle est servi. La configuration ne change
+ * qu'au redémarrage du serveur : rien à relire pendant la vie de la page.
+ */
+export function lieuxDesModelesQueryOptions() {
+  return queryOptions({
+    queryKey: modelKeys.lieux,
+    queryFn: async (): Promise<LieuxDesModeles> =>
+      (
+        await client("/api/models/lieux", {
+          fallback: t(
+            "Le lieu de service des modèles n'a pas pu être chargé",
+            "Couldn't load where the models are served",
+          ),
+        })
+      ).json(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/**
+ * Where a model of the allowlist is served, by its `provider/` prefix as the server reads it
+ * (`lieuDUneEntree`, `server/src/lieu-des-modeles.ts`): the address of `openai` or `anthropic`,
+ * otherwise unknown, as for a remote Bot's model named without a provider.
+ */
+export function lieuDUneEntree(
+  name: string,
+  lieux: Pick<LieuxDesModeles, "parFournisseur" | "inconnu">,
+): LieuDeService {
+  const prefix = name.includes("/") ? name.slice(0, name.indexOf("/")) : "";
+  return prefix === "openai" || prefix === "anthropic"
+    ? lieux.parFournisseur[prefix]
+    : lieux.inconnu;
 }
 
 /**
