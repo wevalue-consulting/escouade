@@ -128,12 +128,19 @@
  * mutants 710 à 712) ; enfin, un refus de la porte des validations pour une action de l'ordinateur
  * des collègues IA, rendu en 400 par la route des validations, reconnu à sa phrase entière dans
  * l'application et dessiné comme un refus, avec la phrase pour la personne, dans la conversation et
- * dans l'activité de l'ordinateur (#722, mutants 718 et suivants) ; enfin, les suites de la revue
+ * dans l'activité de l'ordinateur (#722, mutants 718 et suivants) ; enfin, l'essai d'une règle qui
+ * masque aussi le sujet d'une ligne passée telle qu'en base, le rapport des refus d'un composant qui
+ * masque la raison des quatre types de ligne qu'il lit, et l'aperçu d'une liste réseau qui rejoue
+ * `http://vault-token:8200/ui/` et saute une page dont le masque a pris l'hôte (#827, mutants 733 à
+ * 735 ; le mutant 298, sans effet sur le produit, y est remplacé) ; enfin, les suites de la revue
  * de la PR 833 : la précision d'un refus jugé au focus seulement quand l'élément fait le refus, lue
  * par la personne en anglais sans la consigne du collègue IA, la touche que l'ordinateur n'a pas
  * pressée parce que le focus a bougé, dite dans ses mots, un bouton qui peut être un lien jugé comme
  * lui sous Alt, Ctrl ou Cmd+Entrée, et Entrée sous tous ses noms sur une liste déroulante ouverte
- * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là).
+ * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là) ; enfin,
+ * après la revue de la PR 969, l'aperçu d'une liste réseau qui compte une visite masquée sous son
+ * propre site et saute celle dont l'identifiant porte le masque (#827, `MUTANTS_827`, joués après
+ * `MUTANTS_835`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -291,6 +298,7 @@ const POLICY_REFUSAL = "shared/policy-refusal.ts";
 const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
 const SEAT_TURNS = "server/src/computer/seat-turns.ts";
 const REPERE_SECRET = "server/src/approvals/repere-secret.ts";
+const NETWORK_REPLAY = "server/src/admin/network-replay.ts";
 const COMPUTER_CALL = "app/src/lib/computers/call.ts";
 const BROWSER_STEP = "app/src/components/channels/browser-activity.tsx";
 const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
@@ -2731,12 +2739,16 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "    if (phrase === trimmed) return true;",
     suites: [MASQUE_SUITE],
   },
+  // Escouade (#827, revue de la PR 825) : le mutant 298 retirait la garde du texte vide de
+  // `isFixedOutcome`. Il ne changeait rien au produit : `messageAuRegistre`, son seul appelant, rend
+  // le même texte vide ou blanc avec ou sans elle. Remplacé, à la même place, par un mutant qui
+  // laisse un secret en clair au registre.
   {
-    name: "un texte vide passe pour une phrase du produit",
+    name: "une erreur qui commence par une phrase du produit passe pour elle : SECRET_HIDDEN_ON_CARD suivi de token=… garde le jeton en clair au registre (#827)",
     group: "refus",
     file: OUTCOMES,
-    from: "  if (!trimmed) return false;\n",
-    to: "",
+    from: "    if (phrase.startsWith(trimmed)) return true;",
+    to: "    if (phrase.startsWith(trimmed) || trimmed.startsWith(phrase)) return true;",
     suites: [MASQUE_SUITE],
   },
   {
@@ -6276,6 +6288,32 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "  return [...GATE_REFUSALS].some((refusal) => text.trim().startsWith(refusal));\n",
     suites: [OUTCOMES_SUITE, GATE_REFUSAL_APP_SUITE],
   },
+  // Le registre masqué : sujet du rejeu des règles, rapport des refus et aperçu d'une liste réseau
+  // (#827, revue de la PR 825).
+  {
+    name: "l'essai d'une règle nomme en clair le sujet d'une ligne d'avant #803 passée telle qu'en base (#827)",
+    group: "refus",
+    file: RULE_BACKTEST,
+    from: "      maskSecretsInText(value),\n",
+    to: "      value,\n",
+    suites: [MASQUE_SUITE],
+  },
+  {
+    name: "le rapport des refus d'un composant ne masque plus que comme le lecteur : la raison d'un refus d'un composant ou d'un collègue IA qui décline reste en clair (#827)",
+    group: "refus",
+    file: DATA_FUNCTIONS,
+    from: "              ? messageAuRegistre(row.reason)\n",
+    to: '              ? row.what.startsWith("computer.action_")\n                ? messageAuRegistre(row.reason)\n                : row.reason\n',
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'aperçu d'une liste réseau saute de nouveau la visite de http://vault-token:8200/ui/ : le masque reprend le port d'une adresse (#827)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      /^\\d{1,5}(?:[/?#]|$)/.test(valeur)\n",
+    to: "      false\n",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
+  },
 ];
 
 /**
@@ -6375,6 +6413,39 @@ const MUTANTS_835: MutantDeVigilance[] = [
   },
 ];
 
-await jouerLesMutants([...MUTANTS, ...MUTANTS_835], {
+/**
+ * Escouade (#827, revue de la PR 969) : l'aperçu d'une liste réseau compte une visite masquée sous
+ * son propre site, et saute celle dont on ne peut pas savoir à quel site elle appartient. À part,
+ * joués après tous les autres, comme `MUTANTS_835`, pour ne déplacer le numéro d'aucun mutant
+ * d'une autre PR.
+ */
+const MUTANTS_827: MutantDeVigilance[] = [
+  {
+    name: "l'aperçu d'une liste réseau saute toute page masquée : une visite dont le secret est dans la requête n'est plus comptée sous son site (#827, revue de la PR 969)",
+    group: "refus",
+    file: NETWORK_REPLAY,
+    from: "    if (!destination) continue;\n",
+    to: '    if (!destination || (page as string).includes("[private value]")) continue;\n',
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'aperçu d'une liste réseau lit le site d'une page dont l'identifiant porte le masque : https://token=…/;@evil.example.com/ est comptée sous evil.example.com (#827, revue de la PR 969)",
+    group: "refus",
+    file: NETWORK_REPLAY,
+    from: "  if (identifiant.includes(MASQUE_DANS_L_IDENTIFIANT)) return null;\n",
+    to: "",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'aperçu d'une liste réseau ne reconnaît plus le masque que l'URL encode en majuscules (%5B) : la page masquée dans son identifiant est comptée sous un autre site (#827, revue de la PR 969)",
+    group: "refus",
+    file: NETWORK_REPLAY,
+    from: "`.toLowerCase();\n  if (identifiant.includes(",
+    to: "`;\n  if (identifiant.includes(",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
+  },
+];
+
+await jouerLesMutants([...MUTANTS, ...MUTANTS_835, ...MUTANTS_827], {
   needsDatabase: NEEDS_DATABASE,
 });

@@ -2300,8 +2300,10 @@ banc des consignes de la relecture automatique nomment l'action de même, et dé
 d'erreur sont masqués aussi (#818) :
 
 - **Les lignes d'avant.** Elles ne sont pas réécrites : elles gardent le secret en base. Le registre
-  les rend masquées, à l'écran, à l'API, à l'export CSV, dans « Ce qui se passerait » et l'essai
-  d'une règle, et dans le rapport des refus qu'un composant peut afficher.
+  les rend masquées, à l'écran, à l'API, à l'export CSV, dans « Ce qui se passerait », l'essai
+  d'une règle et l'aperçu d'une liste réseau, et dans le rapport des refus qu'un composant peut
+  afficher. Ce rapport masque aussi la raison d'un refus d'un composant ou d'un collègue IA qui
+  décline, que l'écran du registre montre telle quelle (#827).
 - **La portée.** Pour un fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv`
   se lit `exports/api_key=[private value]` dans les lignes de la porte, et dans la ligne qui dit
   qu'une personne a retiré un accord donné pour la conversation. Les règles et les accords gardent
@@ -4212,6 +4214,16 @@ Une page charge aussi ses images ou ses scripts depuis d'autres sites, jugés de
 les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque page ouverte :
 il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la barre d'adresse du
 navigateur d'un collègue IA doit pouvoir chercher.
+
+L'aperçu lit les adresses telles que le registre les garde, un secret masqué (#827). Une page dont
+l'adresse portait un identifiant avant le nom du site (`https://x-access-token:…@git.example.org/`)
+se lit `https://x-access-token:[private value]` : le site n'y est plus, et la visite est sautée,
+sans être comptée. Une page dont l'identifiant porte le masque est sautée de même, car le masque a
+pu y prendre ce qui fermait le nom du site : `https://token=…/;@evil.example.com/` n'appartient pas
+à `evil.example.com`. Retrouver le site demanderait de lire le secret. Depuis #794, une telle page
+est de toute façon refusée avant de s'ouvrir, quelle que soit la liste. Un secret dans la requête ou
+le chemin laisse le site lisible, et la visite est comptée sous lui. Un port n'est pas masqué :
+`http://vault-token:8200/ui/` se rejoue. L'aperçu lit par défaut les 500 dernières visites.
 
 **À la mise à jour.** Une instance déjà installée sans politique en base passe, à la mise à jour qui
 porte #176, à « rien n'est joignable » : ses collègues IA ne lisent plus aucune page (Veille, lecture
