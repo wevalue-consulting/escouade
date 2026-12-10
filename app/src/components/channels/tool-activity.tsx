@@ -505,7 +505,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ? { output: invalid.sentence, technical: invalid.detail }
       : unfinished && answer
         ? { output: outcomeForPerson(answer) }
-        : // Escouade (#696) : faite par la personne, dit dans sa langue (`doneByYou`).
+        : // #696 : une étape faite par la personne, dite dans sa langue (`doneByYou`).
           doneByYou(answer)
           ? { output: outcomeForPerson(answer) }
           : body && !own && folderStepBody(name, body)

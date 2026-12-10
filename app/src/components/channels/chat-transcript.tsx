@@ -2017,7 +2017,7 @@ export function ServerToolLine({
           ? outcomeForPerson(body)
           : unfinished && answer
             ? outcomeForPerson(answer)
-            : // Escouade (#696) : faite par la personne, dit dans sa langue (`doneByYou`).
+            : // #696 : une étape faite par la personne, dite dans sa langue (`doneByYou`).
               doneByYou(answer)
               ? outcomeForPerson(answer)
               : answersTheModel(name)
