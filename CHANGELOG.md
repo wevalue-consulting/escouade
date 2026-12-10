@@ -3918,6 +3918,118 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   (`postgres://user:password@localhost`, « Le mot de passe : 12 caractères au moins »), et la
   carte masque une expression enchaînée jusqu'au bout. Le masque reste idempotent et linéaire,
   et le refus d'accord avec lui.
+- **Catalogue de collègues IA : le format des fiches et les premières fiches** (#96, spec 02 §1 et
+  §5) : le dossier `catalogue/`, sous EUPL, livre trois fiches, « Équipe des subventions » et
+  « Suivi des subventions » (Grist) et « Veille » (SearXNG). Une fiche reprend le format des
+  collègues du paquet et y ajoute un identifiant et une version, une description pour l'écran
+  (trois lignes, ce qu'il lit sans demander, ce qu'il ne fait qu'après validation), les applications
+  par leur type au catalogue des applications et leurs outils, et des règles d'action
+  (`action_rules` : `tool_ref`, `effect`, `scope`, `behaviour`), `ask` et `hand_off` seulement. Une
+  règle `allow` ou `pre_approved`, un champ que le format n'a pas (jusque dans une compétence ou une
+  proposition), ou une application que l'administration ou le déploiement ne font pas tourner
+  (Parallel, Exa, Firecrawl, hors de l'Union européenne ; Google Drive, Notion, Microsoft 365)
+  écarte la fiche entière au démarrage, avec sa raison (« Fiche écartée : la règle 2 autorise
+  grist/add_records sans validation… »), dite au journal (`catalogue-entry-skipped`) ; le serveur
+  démarre quand même. Une proposition de première tâche qui ne fait pas que lire, ou qui demande un
+  outil que la fiche ne donne ni à son collègue ni à un collègue qu'il peut solliciter, est écartée
+  seule. Un test charge chaque fiche livrée et échoue si l'une, ou l'une de ses propositions, est
+  écartée. Banc de mutants `mutants-catalogue.ts`. L'écran Catalogue et l'installation viennent
+  avec #97.
+- **Catalogue : l'écran et l'installation** (#97, spec 02 §2 et §3) : un écran Administration →
+  Catalogue liste les fiches proposées, les fiches écartées avec leur raison et les collègues IA
+  installés. La page d'une fiche montre sa description, ses applications branchées ou non, puis,
+  collègue par collègue, chaque outil accordé, chaque sollicitation, chaque compétence et chaque
+  règle d'action avec sa limite, avant la confirmation. Une fiche dont une règle élargirait est
+  écartée seule. L'installation crée un collègue IA neuf par collègue de la
+  fiche (`agent_…`, visible de tous, sans propriétaire), ses droits marqués `catalogue`, ses règles
+  d'équipe (`ask` ou `hand_off` seulement, revérifiées avant l'écriture) et son origine
+  (`catalogue_installs`, migration 0107), ensemble ou pas du tout, avec une seule ligne
+  `approval.rule_changed` au registre. Le serveur refait le calcul à la confirmation et refuse un
+  droit qui n'a pas été montré. Une application absente n'empêche pas l'installation : la fiche
+  s'installe sans ses outils. Supprimer un collègue installé retire son origine et révoque ses
+  règles dans la transaction de la suppression. Un redémarrage ne le touche pas. Seul un
+  administrateur installe, et l'édition personnelle refuse l'installation. Les deux fiches de Grist ne
+  sont ni montrées ni installables tant que leurs cas d'évaluation (#93) manquent : seule Veille
+  est proposée.
+- **Catalogue : la mise à jour et son écran de conflit** (#98, spec 02 §4) : quand une version plus
+  récente d'une fiche installée est livrée, l'écran Catalogue ajoute une section Mises à jour. Une
+  version égale ou plus ancienne n'est jamais proposée, ni une fiche écartée ou tue (Grist, #93). La
+  page de la mise à jour montre, collègue par collègue, chaque partie que la nouvelle version change
+  (nom, titre, ce qu'il fait, tête, consignes de la fiche, outils, compétences, sollicitations,
+  règles d'action), avec la version installée et la nouvelle. Une partie modifiée à la main depuis
+  l'installation est un conflit : l'administrateur choisit, et sans choix sa version reste. Chaque
+  droit nouveau ou plus large, règle retirée ou moins stricte comprise, a sa case requise ; il en
+  manque une, et le serveur refuse tout (`catalogue.update_unconfirmed`). Il refuse aussi un
+  différentiel qui a changé depuis l'affichage (`catalogue.update_changed`). Révocation des
+  anciennes règles, écriture des nouvelles, droits, réglages et nouvelle version dans
+  `catalogue_installs` s'écrivent dans une seule transaction, ou pas du tout. Un spécialiste retiré
+  de l'équipe reste installé, sans équipe ; un collègue que la fiche ajoute, ou que l'administrateur
+  a supprimé, n'est pas créé, et rien ne l'ajoute encore à une équipe installée. Le contenu d'une
+  compétence déjà écrite n'est jamais réécrit, et la page le dit. Deux mises à jour lancées ensemble
+  s'attendent : une seule passe. Les consignes d'un collègue du catalogue sont en deux
+  couches, chacune sa rangée sur sa page : celles de la fiche, qu'une mise à jour peut remplacer, et
+  les consignes ajoutées par l'administration, qu'elle ne touche jamais ; un collègue créé à la main
+  n'a ni l'une ni l'autre. Seul un administrateur met à jour, et l'édition personnelle ne met pas à
+  jour.
+- **Lui parler pendant qu'il travaille : les réactions du collègue IA** (#429, spec 14 §4) : un
+  collègue IA intégré peut poser une réaction sous un message de la personne, par son outil
+  `react_to_message`, dans une liste fixe : 👍 « D'accord », ✅ « Fait », 🙏 « Merci », ⏳ « Je m'en
+  occupe ». 👀 reste posé par Escouade seule. Le modèle ne choisit pas le message : la réaction vise
+  le dernier message remis pendant l'exécution, ou, dans un tour de la personne, celui qui l'a
+  lancé. Une par collègue IA et par message, la nouvelle remplace l'ancienne, gardée en base
+  (`message_reactions`, migration 0106) avec la conversation. Aucune carte ne la demande, et elle
+  n'en décide aucune. Seulement dans une conversation avec ce collègue IA seul, jamais de la part
+  d'un sous-agent ou d'un spécialiste consulté. Elle s'affiche sous la bulle, à côté de 👀, lue par
+  un lecteur d'écran « D'accord, réaction de » suivi du nom du collègue IA, et paraît sans recharger
+  la page. La ligne qui précède un message remis invite à réagir en même temps que l'action
+  suivante.
+- **Modèles : où chacun est servi, et le refus d'un modèle servi hors d'Europe** (#589) :
+  Administration > Fournisseurs a une section « Lieu de service », une ligne par adresse de modèle
+  écrite dans la configuration (conversations, dictée, PDF scannés, voix, conteneurs…), avec son
+  hôte, sa variable et son lieu : Union européenne, hors Union européenne, sur ce déploiement (une
+  adresse locale ou privée) ou lieu inconnu. Le lieu se lit de l'adresse, sans aucun appel : Albert
+  et l'adresse européenne de Mistral sont dans l'Union européenne, OpenAI, Anthropic, Google, xAI et
+  OpenRouter hors d'elle, et l'exploitant déclare les siens dans `MODELES_HOTES_UE`. Un lieu inconnu
+  ne compte jamais comme l'Union européenne. `MODELES_EN_UE=exige`, que le profil souverain pose,
+  refuse au démarrage toute adresse de modèle servie ailleurs, avec un message qui nomme chaque
+  variable et dit quoi changer, et refuse qu'une liste des modèles autorisés en nomme un, à l'écran
+  (`models.outside_eu`) comme dans `MODEL_ALLOWLIST`. Une adresse locale ou privée, qui peut relayer
+  ailleurs, n'est admise avec l'exigence que si l'exploitant la déclare dans `MODELES_HOTES_UE`.
+  Sans la variable, rien ne change.
+- **Questions de groupe : une question trop longue se repose plus courte, et le collègue IA en
+  connaît la limite** (#610, suite de #585). Une question posée dans une conversation de groupe
+  passe, avec son pourquoi et ses décisions (`parts`), par la carte du partage privé, qui en montre
+  2 000 caractères ensemble.
+  - **Un refus propre à la question** : au-delà de cette limite, le refus que lit le collègue IA
+    donne la limite et lui demande de reposer la question plus courte, en une fois. Il l'invitait
+    jusqu'ici à l'envoyer en plusieurs messages, phrase écrite pour une réponse de groupe : la
+    même question reposée dans le même run avec d'autres décisions ne les aurait pas fait partir,
+    alors que le collègue IA la croyait posée. Le contrôle, la carte et le registre ne changent
+    pas.
+  - **La limite dite au modèle** : la description de l'outil `ask_person` la donne. Le schéma des
+    décisions, lui, n'est pas borné : le contrôle ne lit pas les décisions d'arguments que le
+    schéma refuse, et ouvrirait une carte pour la question seule ; et le schéma bornerait aussi une
+    question posée à la seule personne de la conversation, qu'aucune carte ne montre.
+  - **Correction du journal de la v0.2.15** (#585) : une question posée dans un canal partagé, dont
+    tous les membres lisent déjà la conversation, ne passe par aucun contrôle ni aucune carte, et
+    c'est voulu. Un secret dans sa question, son pourquoi ou ses décisions n'y est donc pas refusé,
+    contrairement à ce que laissait croire l'entrée de #585. Le guide du RSSI le dit désormais.
+- **Masque des secrets : les formes encore lisibles après #844** (#869). Elles sont masquées au
+  registre et refusées avant la carte : une option à un seul tiret (`-password …`, `-Password …`
+  de PowerShell, `keytool -storepass …`), `curl.exe`, `ldapsearch -w`, `sqlcmd -P`, `zip -P`,
+  `twine -p`, un élément XML `<password>…</password>`, un nom en `_KEY` (`STRIPE_KEY`), une phrase
+  dont le nom a un complément (« le mot de passe de admin est … »), un repli après un commentaire
+  `/* … */`, les paramètres d'un en-tête `Digest`, un cookie nommé `cookie` et une valeur faite
+  d'une commande (`curl --user="$(op read x --password …)"`). Le masque reste idempotent et
+  linéaire ; quelques textes sans secret sont refusés en contrepartie (`S3_KEY=…`,
+  `-Password $SecurePassword`), listés dans `docs/approvals.md`. Une variable de PowerShell
+  (`$env:API_TOKEN`) passe désormais, comme `$API_TOKEN`.
+- Judilibre : un serveur MCP en lecture seule (`docker/judilibre/`) donne à un collègue IA les
+  décisions de la justice judiciaire, par PISTE. Trois outils, `rechercher_decisions` (10 décisions
+  au plus par appel), `lire_decision` (texte par tranches, avec reprise) et `lister_valeurs`. Il
+  n'appelle que les deux hôtes PISTE de l'environnement choisi. Un administrateur l'ajoute par
+  adresse, avec une clé d'accès ; guides des administrateurs (« Brancher Judilibre ») et des agents
+  (« Judilibre ») (#884).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
