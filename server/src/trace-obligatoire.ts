@@ -50,6 +50,22 @@ export class TraceRefuseeError extends Error {
 }
 
 /**
+ * Escouade (#549) : un geste d'arrêt fait au milieu d'une modification, puis le reste refusé faute
+ * de trace. Le message dit les deux : ce qui est fait (`fait`, une phrase), et que le reste ne l'est
+ * pas. Un refus ordinaire dirait « rien n'a été fait », ce qui serait faux.
+ */
+export class ResteRefuseError extends TraceRefuseeError {
+  readonly fait: string;
+
+  constructor(fait: string, refus: TraceRefuseeError) {
+    super(refus.eventType, refus.cause);
+    this.name = "ResteRefuseError";
+    this.fait = fait;
+    this.message = `${fait} The rest of the change wasn't made, because the audit trail couldn't record it.`;
+  }
+}
+
+/**
  * Ce qu'un changement écrit au registre, sur sa propre transaction, après ses autres écritures et
  * avant de la valider. `resultat` est ce que le changement a produit (le collègue IA créé, la
  * routine), pour que la ligne le nomme.

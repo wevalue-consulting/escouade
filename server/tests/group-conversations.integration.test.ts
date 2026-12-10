@@ -16,6 +16,7 @@ import {
   GROUP_TURN_KIND,
   GroupNotFoundError,
   GroupRefusedError,
+  groupRelayNotSent,
   groupSourceForRun,
 } from "../src/channels/group";
 import { initializeGroupServices } from "../src/channels/group-service";
@@ -865,6 +866,16 @@ describe("group conversations in PostgreSQL", () => {
       );
     expect(relais).toEqual([]);
     expect(lignes.join("\n")).toContain("changement-refuse-sans-trace");
+    // Une ligne de la conversation le dit : les membres la lisent, et Ada la relit à son tour suivant.
+    const { messages } = await conversations.list(owner.id, channel.id);
+    expect(
+      messages
+        .filter((row) => row.agentId === ada)
+        .map((row) => [row.status, row.text]),
+    ).toEqual([
+      ["completed", "@Grace over to you"],
+      ["failed", groupRelayNotSent("Grace")],
+    ]);
   });
   test("Bots answer in the order chosen, or in the order a message names them", async () => {
     const owner = await person();

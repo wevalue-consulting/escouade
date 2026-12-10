@@ -1091,6 +1091,15 @@ const CATALOGUE = {
     en: () =>
       "This change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
   } satisfies Entry<Record<never, never>>,
+  // Escouade (#549) : rendre privé un collègue IA est fait même registre en panne ; seul le reste de
+  // la modification est refusé.
+  "audit.private_rest_refused": {
+    params: {},
+    fr: () =>
+      "Le collègue IA est maintenant privé. Le reste du changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
+    en: () =>
+      "The Bot is now private. The rest of the change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

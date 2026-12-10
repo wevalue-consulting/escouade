@@ -30,6 +30,9 @@ const AUSSI = [
   "scim-offboard-failed",
   "changement-refuse-sans-trace",
   "opentag-slack-trigger-error",
+  // Le journal des actions (`action_records`) : le même défaut, hors de `audit_events`.
+  "action-record-failed",
+  "action-record-purge-failed",
 ];
 
 /** Ce que le nom attrape et qui n'écrit pas au registre. */
@@ -56,7 +59,77 @@ const ATTENDUES = [
   "bot-audit-write-failed",
   "follow-up-audit-write-failed",
   "enterprise-audit-failed",
+  "action-record-failed",
+  "action-record-purge-failed",
 ];
+
+/** Une écriture au registre, ou au journal des actions. */
+const ECRITURE =
+  /recordAuditEvent\(|recordWithoutStopping\(|auMieux\(|\.insert\(auditEvents\)|\.recordAction\(|\.purgeActions\(|recordModelUsage\(/;
+/** Les lignes qui suivent une écriture, où se trouve ce qui la rattrape quand elle échoue. */
+const FENETRE = 45;
+
+/** Celles que la lecture doit voir, sans quoi elle ne lirait rien. */
+const APPELS_ATTENDUS = [
+  "Could not record a refused agent dial.",
+  "Could not record a refused external Bot run.",
+  "action-record-failed",
+  "turn-stopped-audit-error",
+];
+
+/** Chaque `console.error`, `console.warn` ou `console.log` qui suit une écriture, l'appel entier. */
+function appelsAuJournal(): { ou: string; appel: string }[] {
+  const trouves: { ou: string; appel: string }[] = [];
+  for (const chemin of fichiers(SOURCES)) {
+    const lignes = readFileSync(chemin, "utf8").split("\n");
+    const vus = new Set<number>();
+    lignes.forEach((ligne, index) => {
+      if (!ECRITURE.test(ligne)) return;
+      for (let n = index; n < Math.min(index + FENETRE, lignes.length); n++) {
+        if (vus.has(n)) continue;
+        const debut = lignes[n]?.search(/console\.(?:error|warn|log)\(/) ?? -1;
+        if (debut === -1) continue;
+        vus.add(n);
+        const texte = lignes
+          .slice(n, n + 20)
+          .join("\n")
+          .slice(debut);
+        let profondeur = 0;
+        let fin = texte.length;
+        for (let k = 0; k < texte.length; k++) {
+          if (texte[k] === "(") profondeur++;
+          if (texte[k] === ")" && --profondeur === 0) {
+            fin = k + 1;
+            break;
+          }
+        }
+        trouves.push({
+          ou: `${relative(SOURCES, chemin)}:${n + 1}`,
+          appel: texte
+            .slice(0, fin)
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/\/\/.*$/gm, ""),
+        });
+      }
+    });
+  }
+  return trouves;
+}
+
+/**
+ * Une erreur brute : passée telle quelle (Bun l'imprime, requête et valeurs comprises), en
+ * propriété d'un objet (`JSON.stringify` en garde `query` et `params`), ou recopiée par
+ * `String(…)`, `.message` ou `.stack`.
+ */
+const ERREUR = "(?:error|err|e|failure|cause)";
+function brute(appel: string): boolean {
+  if (/reasonWithoutStatement\(|withoutStatement\(/.test(appel)) return false;
+  return (
+    new RegExp(`[(,{]\\s*${ERREUR}\\s*[,)}]`).test(appel) ||
+    new RegExp(`String\\(${ERREUR}\\)`).test(appel) ||
+    new RegExp(`\\b${ERREUR}\\.(?:message|stack)\\b`).test(appel)
+  );
+}
 
 function fichiers(dossier: string): string[] {
   return readdirSync(dossier, { withFileTypes: true }).flatMap((entree) => {
@@ -98,6 +171,41 @@ function lignesDeJournal(): Ligne[] {
   }
   return trouvees;
 }
+
+describe("les appels au journal qui suivent une écriture au registre", () => {
+  const appels = appelsAuJournal();
+
+  test("sont tous lus", () => {
+    for (const attendu of APPELS_ATTENDUS)
+      expect(appels.some(({ appel }) => appel.includes(attendu))).toBe(true);
+  });
+
+  test("ne reçoivent aucune erreur brute", () => {
+    expect(
+      appels.filter(({ appel }) => brute(appel)).map(({ ou }) => ou),
+    ).toEqual([]);
+  });
+
+  test("la lecture reconnaît une erreur brute, sous chacune de ses formes", () => {
+    expect(brute('console.error("x", error)')).toBe(true);
+    expect(brute('console.warn(\n  "x",\n  failure,\n)')).toBe(true);
+    expect(brute('console.error(JSON.stringify({ type: "x", error }))')).toBe(
+      true,
+    );
+    expect(
+      brute("console.error(JSON.stringify({ error: String(error) }))"),
+    ).toBe(true);
+    expect(brute("console.error(JSON.stringify({ error: e.message }))")).toBe(
+      true,
+    );
+    expect(brute('console.error("x", reasonWithoutStatement(error))')).toBe(
+      false,
+    );
+    expect(brute("console.error(JSON.stringify({ error: error.name }))")).toBe(
+      false,
+    );
+  });
+});
 
 describe("les lignes d'échec d'écriture au registre", () => {
   const toutes = lignesDeJournal();

@@ -391,6 +391,7 @@ import { createVoiceSummarizer } from "./voice/summary";
 import { readAuditEvent, readWhatIfVocabulary } from "./what-if";
 import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
+import { reasonWithoutStatement } from "./db/query-failure";
 
 const config = loadServerConfig();
 const servicesEnabled = Boolean(config.services?.length);
@@ -1050,7 +1051,7 @@ void lireProtectionDuRegistre(database)
       JSON.stringify({
         type: "registre-protection-illisible",
         note: "La protection du registre d'audit n'a pas pu être lue au démarrage. Voir docs/guide/rssi.md, « Protéger le registre ».",
-        error: String(error),
+        error: reasonWithoutStatement(error),
       }),
     );
   });
@@ -2304,7 +2305,11 @@ const agentFetch = createAgentFetch({
       // A trail that cannot be written must not take a refusal down with it: the request is
       // already refused by the time this runs, and the alternative to a logged failure here is
       // an unhandled rejection.
-      console.error("Could not record a refused agent dial.", error);
+      // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse refusée).
+      console.error(
+        "Could not record a refused agent dial.",
+        reasonWithoutStatement(error),
+      );
     });
   },
 });

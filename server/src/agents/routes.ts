@@ -1,5 +1,6 @@
 import { canUseComputer } from "./computer-access";
 import { declaredHarness } from "@openbot/shared/harnesses";
+import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import type { Context, MiddlewareHandler } from "hono";
@@ -10,7 +11,12 @@ import type { AppVariables } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { afterExposureChange } from "../plugins/exposure-change";
 import type { SharedUseStore } from "../plugins/shared-use-store";
-import { inscription, refusSansTrace } from "../trace-obligatoire";
+import {
+  inscription,
+  journaliserLeRefus,
+  refusSansTrace,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import { testAgentConnection } from "./connection-test";
 import { checkAgentEndpoint } from "./endpoint";
 import {
@@ -1004,6 +1010,8 @@ export function createAgentRoutes(
       );
     }
 
+    // Escouade (#549) : le collègue IA public a été rendu privé avant le reste de la modification.
+    let renduPrive = false;
     try {
       /*
        * Repointer vers une adresse externe, et seulement repointer. Le formulaire renvoie l'adresse
@@ -1053,6 +1061,7 @@ export function createAgentRoutes(
             roleDescription: before.roleDescription,
             visibility: "private",
           });
+          renduPrive = true;
           await record(context, "bot.updated", agentId, {
             name: before.name,
             visibility: "private",
@@ -1143,6 +1152,14 @@ export function createAgentRoutes(
           context.req.param("agentId"),
           parsed.value.name,
         );
+      }
+      /*
+       * Escouade (#549) : le collègue IA est devenu privé, seul le reste a été refusé faute de
+       * trace. La réponse le dit, pour que personne ne le croie encore public.
+       */
+      if (renduPrive && error instanceof TraceRefuseeError) {
+        journaliserLeRefus(error);
+        return context.json(personError("audit.private_rest_refused"), 503);
       }
       return mapStoreError(context, error);
     }

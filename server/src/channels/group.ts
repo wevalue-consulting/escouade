@@ -152,6 +152,15 @@ function memberLine(gate: {
   return GROUP_REPLY_NOT_ALLOWED;
 }
 
+/**
+ * Escouade (#549) : ce que lisent les membres d'un groupe, et le collègue IA qui a parlé, quand le
+ * registre n'a pas pu inscrire le relais de sa réponse vers un autre collègue IA : le relais n'est
+ * pas parti. En français pour les membres, comme les autres lignes du groupe.
+ */
+export function groupRelayNotSent(peer: string): string {
+  return `${peer} n'a pas reçu ce message : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant.`;
+}
+
 export type GroupMessage = typeof groupMessages.$inferSelect;
 export type GroupBot = {
   id: string;
@@ -1008,7 +1017,8 @@ export function createGroupConversations(deps: {
        * Escouade (#549, question 6 tranchée par Yacine le 10 décembre 2026) : le relais et sa ligne
        * `agent.handoff_offered` s'écrivent dans la même transaction. Si le registre refuse la ligne,
        * ce relais n'est pas mis en file, le refus part au journal, et les autres relais de la réponse
-       * suivent leur cours.
+       * suivent leur cours. Une ligne de la conversation le dit : les membres la lisent, et le
+       * collègue IA qui a parlé la relit à son tour suivant, comme un résultat d'outil.
        */
       try {
         await deps.queue.offer({
@@ -1035,6 +1045,22 @@ export function createGroupConversations(deps: {
       } catch (error) {
         if (!(error instanceof TraceRefuseeError)) throw error;
         journaliserLeRefus(error);
+        const threadId = await deps.store
+          .thread(turn.ownerUserId, turn.channelId, speaker.id)
+          .catch(() => null);
+        if (threadId)
+          await deps.store
+            .append({
+              id: `${next.messageId}:non-transmis`,
+              ownerUserId: turn.ownerUserId,
+              channelId: turn.channelId,
+              agentId: speaker.id,
+              threadId,
+              text: groupRelayNotSent(peer.name),
+              status: "failed",
+              details: { relayNotSent: { to: peer.id } },
+            })
+            .catch(() => false);
       }
     }
   }

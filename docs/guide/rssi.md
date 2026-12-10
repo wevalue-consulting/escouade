@@ -2680,8 +2680,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - une routine : la créer, la modifier, la réactiver, la lancer maintenant ;
   - un suivi qu'un collègue IA planifie (`bot.follow_up_scheduled`) ;
   - le passage du travail d'un collègue IA à un autre (`agent.handoff_offered`), par l'outil de
-    relais comme dans un groupe : refusé, il n'est pas mis en file, et le collègue IA lit que rien
-    n'est parti (décision de Yacine du 10 décembre 2026) ;
+    relais comme dans un groupe : refusé, il n'est pas mis en file (décision de Yacine du
+    10 décembre 2026). Par l'outil, le collègue IA lit dans sa réponse que rien n'est parti. Dans
+    un groupe, une ligne de la conversation dit que l'autre collègue IA n'a pas reçu le message :
+    les membres la lisent, et le collègue IA qui a parlé la relit à son tour suivant ;
   - relier un compte GitHub ou Slack (`identity.linked`), ou une messagerie Slack, Teams ou SMS
     (`delivery.linked`) ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
@@ -2705,12 +2707,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`), ou
   une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
   d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne
-  défait que ce reste. Sa ligne s'écrit après lui, au mieux ; une ligne
+  défait que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant
+  privé. Le reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran
+  le montre privé ; le collègue IA lit que la routine est désactivée et que le reste ne l'est pas.
+  Sa ligne s'écrit après lui, au mieux ; une ligne
   manquée part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
   `enterprise-audit-failed`, entre autres), sans la requête ni aucune de ses valeurs : toutes les
-  lignes d'échec d'écriture au registre ne gardent que la plainte de la base, et un test le
-  vérifie. Un registre en panne n'empêche
+  lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la plainte de
+  la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne n'empêche
   jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur ligne au
   mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique chargée,
   le travail d'une remise en cours) : un refus reste un refus quand le registre est en panne.

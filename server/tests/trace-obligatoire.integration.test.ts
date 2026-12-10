@@ -421,7 +421,7 @@ describe("un collègue IA : les gestes d'arrêt se font même quand le registre 
     expect((await enregistre(agent.id))?.visibility).toBe("private");
   });
 
-  test("rendre privé et changer autre chose dans le même envoi : privé d'abord, le reste refusé (503)", async () => {
+  test("rendre privé et changer autre chose dans le même envoi : privé d'abord, le reste refusé, et la réponse dit les deux", async () => {
     const agent = await public_("Ouvert");
     const { resultat, lignes } = await journal(() =>
       routesDesCollegues(panne).request(
@@ -434,8 +434,15 @@ describe("un collègue IA : les gestes d'arrêt se font même quand le registre 
         }),
       ),
     );
-    await refuse(resultat);
+    expect(resultat.status).toBe(503);
+    expect(await resultat.json()).toEqual({
+      error:
+        "The Bot is now private. The rest of the change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+      code: "audit.private_rest_refused",
+      params: {},
+    });
     expect(lignes).toContain("bot-audit-write-failed");
+    expect(lignes).toContain("changement-refuse-sans-trace");
     expect(await enregistre(agent.id)).toEqual({
       visibility: "private",
       title: "Collègue de test",
@@ -765,7 +772,7 @@ describe("les routines (#549)", () => {
     expect((await enregistree(routine.id))?.enabled).toBe(false);
   });
 
-  test("désactiver et modifier dans le même appel : désactivée d'abord, le reste refusé", async () => {
+  test("désactiver et modifier dans le même appel : désactivée d'abord, le reste refusé, et la réponse dit les deux", async () => {
     const { agent, routine } = await prete();
     const { resultat, lignes } = await journal(() =>
       outil(agent.id, {
@@ -775,8 +782,8 @@ describe("les routines (#549)", () => {
       }),
     );
     expect(resultat.isError).toBe(true);
-    expect(resultat.text).toContain(
-      "audit trail could not record routine.updated",
+    expect(resultat.text).toBe(
+      "The routine is switched off, as asked. The rest of the change wasn't made, because the audit trail couldn't record it.",
     );
     expect(lignes).toContain("routine-audit-write-failed");
     expect(lignes).toContain("changement-refuse-sans-trace");

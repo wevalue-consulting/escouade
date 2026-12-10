@@ -52,7 +52,12 @@ import { searxngEndpoint } from "../plugins/searxng-address";
 import type { ProactiveAdmin } from "../proactive/contracts";
 import { createOtelEventExporter, type EventExporter } from "../telemetry/otel";
 import { scrubCommand } from "../telemetry/scrub";
-import { type Inscription, inscription } from "../trace-obligatoire";
+import {
+  type Inscription,
+  inscription,
+  ResteRefuseError,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import type { WebBotAuth } from "../web-bot-auth";
 import { lastUsedByComputer, runningComputers } from "../work/culler";
 import {
@@ -517,7 +522,7 @@ export async function installEnterpriseControls(
           console.error(
             JSON.stringify({
               type: "action-record-failed",
-              error: String(error),
+              error: reasonWithoutStatement(error),
             }),
           ),
         );
@@ -787,7 +792,7 @@ export async function installEnterpriseControls(
           console.error(
             JSON.stringify({
               type: "action-record-purge-failed",
-              error: String(error),
+              error: reasonWithoutStatement(error),
             }),
           ),
         );
@@ -1119,7 +1124,17 @@ export function auditRoutineStore<T extends RoutineLike>(
       payload: { enabled: false },
     });
     if (Object.keys(reste).length === 0) return desactivee;
-    return modifier(ownerUserId, id, reste);
+    try {
+      return await modifier(ownerUserId, id, reste);
+    } catch (error) {
+      // La réponse dit ce qui est fait : la routine est désactivée, seul le reste ne l'est pas.
+      if (error instanceof TraceRefuseeError)
+        throw new ResteRefuseError(
+          "The routine is switched off, as asked.",
+          error,
+        );
+      throw error;
+    }
   }) as T["update"];
   store.remove = (async (ownerUserId: string, id: string) => {
     await remove(ownerUserId, id);

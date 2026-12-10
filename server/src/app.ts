@@ -1251,7 +1251,7 @@ export function createApp(
         console.error(
           JSON.stringify({
             type: "registre-protection-illisible",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
         return context.json(personError("audit.protection_unreadable"), 503);

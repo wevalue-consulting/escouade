@@ -16,7 +16,9 @@
  *   trace, ou pas du tout ;
  * - **relais** : le passage du travail d'un collègue IA à un autre (`agent.handoff_offered`, question
  *   6 tranchée par Yacine) est mis en file avec sa trace, ou pas du tout ;
- * - **journal** : une ligne d'échec d'écriture au registre ne recopie ni la requête ni ses valeurs.
+ * - **journal** : une ligne d'échec d'écriture au registre ne recopie ni la requête ni ses valeurs,
+ *   ni par son texte, ni en recevant l'erreur brute ;
+ * - **refus partiel** : un arrêt fait puis le reste refusé se dit tel quel, et l'écran le montre.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -36,6 +38,7 @@ const CYCLE = "server/tests/bot-lifecycle-routes.test.ts";
 const DECLENCHEURS = "server/tests/responsibility-triggers.test.ts";
 const JOURNAL = "server/tests/journal-sans-requete.test.ts";
 const GROUPES = "server/tests/group-conversations.integration.test.ts";
+const ECRAN_DU_COLLEGUE = "app/tests/bot-rename-conversations.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([INTEGRATION, GROUPES]);
@@ -58,6 +61,9 @@ const GROUPE = "server/src/channels/group.ts";
 const CONNEXION = "server/src/auth/index.ts";
 const TOUR_ARRETE = "server/src/agents/tour-arrete.ts";
 const OPENTAG = "server/src/delivery/opentag-agent.ts";
+const DEMARRAGE = "server/src/index.ts";
+const COLLEGUES_EXTERNES = "server/src/agents/runtime-agents.ts";
+const MUTATIONS_DU_COLLEGUE = "app/src/lib/agents/mutations.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -162,8 +168,8 @@ const MUTANTS: Mutant[] = [
     name: "désactiver et modifier dans le même appel : le reste est perdu sans rien dire",
     group: "changement",
     file: CONTROLES,
-    from: "    if (Object.keys(reste).length === 0) return desactivee;\n    return modifier(ownerUserId, id, reste);",
-    to: "    void reste;\n    return desactivee;",
+    from: "    if (Object.keys(reste).length === 0) return desactivee;\n    try {",
+    to: "    if (Object.keys(reste).length >= 0) return desactivee;\n    try {",
     suites: [INTEGRATION],
   },
   {
@@ -273,6 +279,63 @@ const MUTANTS: Mutant[] = [
     from: "            ? reasonWithoutStatement(error).slice(0, 200)",
     to: "            ? error.message.slice(0, 200)",
     suites: [JOURNAL],
+  },
+  {
+    name: "un appel refusé vers un agent externe passe l'erreur brute au journal",
+    group: "journal",
+    file: DEMARRAGE,
+    from: '        "Could not record a refused agent dial.",\n        reasonWithoutStatement(error),',
+    to: '        "Could not record a refused agent dial.",\n        error,',
+    suites: [JOURNAL],
+  },
+  {
+    name: "un collègue IA externe refusé passe l'erreur brute au journal",
+    group: "journal",
+    file: COLLEGUES_EXTERNES,
+    from: '        "Could not record a refused external Bot run.",\n        reasonWithoutStatement(error),',
+    to: '        "Could not record a refused external Bot run.",\n        error,',
+    suites: [JOURNAL],
+  },
+  {
+    name: "le journal des actions recopie la requête au journal",
+    group: "journal",
+    file: CONTROLES,
+    from: '              type: "action-record-failed",\n              error: reasonWithoutStatement(error),',
+    to: '              type: "action-record-failed",\n              error: String(error),',
+    suites: [JOURNAL],
+  },
+  // Refus partiel : ce qui est fait, et ce qui ne l'est pas.
+  {
+    name: "une routine désactivée, le reste refusé, répond que rien n'a été fait",
+    group: "refus partiel",
+    file: CONTROLES,
+    from: "      if (error instanceof TraceRefuseeError)\n        throw new ResteRefuseError(",
+    to: "      if (error instanceof TraceRefuseeError && !error)\n        throw new ResteRefuseError(",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "un collègue IA rendu privé, le reste refusé, répond que rien n'a été fait",
+    group: "refus partiel",
+    file: ROUTES_COLLEGUES,
+    from: "      if (renduPrive && error instanceof TraceRefuseeError) {",
+    to: "      if (!renduPrive && error instanceof TraceRefuseeError) {",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "après un refus, l'écran garde le collègue IA tel qu'il était",
+    group: "refus partiel",
+    file: MUTATIONS_DU_COLLEGUE,
+    from: "    onError: () => invalidateAgents(queryClient),\n",
+    to: "",
+    suites: [ECRAN_DU_COLLEGUE],
+  },
+  {
+    name: "un relais de groupe refusé n'est dit à personne",
+    group: "relais",
+    file: GROUPE,
+    from: "        if (threadId)\n          await deps.store",
+    to: "        if (threadId && !threadId)\n          await deps.store",
+    suites: [GROUPES],
   },
 ];
 
