@@ -1695,6 +1695,17 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
+Si une règle « Vous laisser la main » vise ces écritures, la carte vous les laisse : vous les faites
+vous-même dans Grist, puis vous choisissez **Je l'ai fait moi-même** (#696). Le collègue IA n'écrit
+rien et reprend à partir de là. La conversation indique « Vous l'avez fait vous-même. », et le
+registre garde votre décision, « Fait par l'agent », sans refus, au retour de la carte comme à sa
+relecture, tant que le document reste dans votre espace Grist. Une limite : si vous changez de
+service entre-temps et que le document n'y est plus, le collègue IA reçoit un refus en revenant à
+sa carte, comme pour toute écriture dans ce document. Rien n'est écrit, et votre décision reste au
+registre. Une écriture que vous avez autorisée part une fois. Si le collègue IA relit
+ensuite sa carte, rien n'est réécrit, et sur une instance à services son résultat ne vous est
+rendu que si son organisation vous reste ouverte.
+
 ## Collections Albert
 
 **Disponible, pas encore essayé sur un vrai compte Albert.** Un collègue IA à qui l'administrateur
@@ -2274,6 +2285,15 @@ compétences et des fournisseurs d'identité, et pour le nom d'une colonne Grist
 (« La valeur d'Adresse »). Le nom garde son orthographe, accents et guillemets compris. Devant un
 h, qu'on ne peut pas savoir muet ou aspiré, l'interface garde « de » (« de Hugo ») ; devant un y
 suivi d'une voyelle aussi (« de Yahoo »). L'interface en anglais ne change pas.
+
+« Que » suit la même règle (#760) : « Cela supprime ce qu'Anne a en commun avec vous », « Décrire ce
+qu'Élodie peut faire », « Connecté en tant qu'anne@exemple.fr », « Ce qu'Anne a fait » sur la carte
+d'une consultation. « De » s'élide aussi dans le libellé d'une réaction (« D'accord, réaction
+d'Anne »), et sur la carte de validation d'un document Docs ou d'un fichier déposé dans Fichiers,
+quand La Suite ne donne pas le nombre des accès : « Visible d'accès nommés dont Docs n'a pas donné le
+nombre ». Le nom du produit suit la même règle partout, dans l'espace Grist (« l'espace Grist
+d'Escouade ») comme dans les messages du serveur ; un nom de produit qui commence par un h garde
+« de » (« de Hublot »).
 
 Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
 s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou

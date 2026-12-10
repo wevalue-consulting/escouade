@@ -3011,3 +3011,38 @@ test("#557 : le lien vers la clé dit « Obtenir une clé d'Outlook »", () =>
       view.getByRole("link", { name: /Obtenir une clé d'Outlook/ }),
     ).toBeTruthy();
   }));
+
+// #760 : « en tant que » s'élide devant le compte connecté, et reste devant une consonne.
+test("#760 : un compte connecté se lit « en tant qu'anne@… », « en tant que dana@… »", () =>
+  dansLaLangue("fr", async () => {
+    for (const [identity, attendu] of [
+      [
+        "anne@work.example",
+        "Connecté avec Gmail en tant qu'anne@work.example.",
+      ],
+      [
+        "dana@work.example",
+        "Connecté avec Gmail en tant que dana@work.example.",
+      ],
+    ] as const) {
+      answerAccounts({
+        accounts: [
+          {
+            id: "a1",
+            identity,
+            label: identity,
+            isDefault: true,
+            connectedAt: null,
+          },
+        ],
+        canAddAnother: true,
+      });
+      const view = renderRow(
+        accountState({ connected: true, kind: "consent" }),
+      );
+      expect(
+        await view.findByText(new RegExp(`^${attendu.replaceAll(".", "\\.")}`)),
+      ).toBeTruthy();
+      cleanup();
+    }
+  }));

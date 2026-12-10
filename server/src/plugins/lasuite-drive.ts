@@ -7,6 +7,7 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { de } from "@openbot/shared/elision";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
@@ -665,8 +666,9 @@ const UPLOAD_KEYS = ["filename", "content", "folderId"] as const;
  * Qui verrait le fichier déposé dans ce dossier, dit sur la carte, comme le parent d'un document Docs
  * (#73). `computed_link_reach` : celui du dossier et de ses ancêtres. `nb_accesses` : les accès
  * nommés du dossier et de ses ancêtres (`effective_accesses`, Drive v1.1.1), dont un fichier hérite.
+ * « de » suit la règle commune (#760) : « Visible d'accès nommés… », « Visible de 3 accès… ».
  */
-function folderAccessLine(folder: {
+export function folderAccessLine(folder: {
   computed_link_reach?: unknown;
   nb_accesses?: unknown;
 }): string {
@@ -674,18 +676,19 @@ function folderAccessLine(folder: {
   const known =
     typeof count === "number" && Number.isInteger(count) && count >= 0;
   const named = !known
-    ? "des accès nommés dont Fichiers n'a pas donné le nombre"
+    ? "accès nommés dont Fichiers n'a pas donné le nombre"
     : count === 1
       ? "1 accès nommé (une personne ou une équipe)"
       : `${count} accès nommés (personnes ou équipes)`;
+  const visible = `Visible ${de(named)}`;
   const reach = folder.computed_link_reach;
   if (reach === "restricted")
-    return `Visible de ${named}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
+    return `${visible}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
   if (reach === "authenticated")
-    return `Visible de ${named}, et de toute personne connectée qui a le lien.`;
+    return `${visible}, et de toute personne connectée qui a le lien.`;
   if (reach === "public")
-    return `Visible de ${named}, et de toute personne qui a le lien, même sans compte.`;
-  return `Visible de ${named} ; Fichiers n'a pas dit qui d'autre a accès par le lien.`;
+    return `${visible}, et de toute personne qui a le lien, même sans compte.`;
+  return `${visible} ; Fichiers n'a pas dit qui d'autre a accès par le lien.`;
 }
 
 /**

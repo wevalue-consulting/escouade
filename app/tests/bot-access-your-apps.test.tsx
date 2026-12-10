@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { AccessSections } from "@/components/bot-profile/access";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { AppAccess } from "@/lib/app-access/queries";
-import { appAccess } from "./app-access-fixture";
+import { appAccess, dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -163,6 +163,18 @@ test("an app an admin gave this Bot is on, and not yours to switch off", async (
   ).toBe(true);
   expect(view.getByText("An admin gave it to this Bot.")).toBeTruthy();
 });
+
+// #760 : en français, « que » s'élide devant le nom du collègue IA (règle de #557).
+test("#760 : Vos applications dit « pour qu'Anne puisse l'utiliser »", () =>
+  dansLaLangue("fr", async () => {
+    serving([]);
+    const view = draw({ ...BOT, name: "Anne" });
+    expect(
+      await view.findByText(
+        "Activez une application pour qu'Anne puisse l'utiliser. Il utilise toujours le compte de la personne qui le sollicite.",
+      ),
+    ).toBeTruthy();
+  }));
 
 test("somebody else's Bot has no Your apps section", async () => {
   serving([]);

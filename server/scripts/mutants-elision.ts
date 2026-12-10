@@ -10,7 +10,15 @@
  *
  * Aucune suite d'intégration : le banc n'a pas besoin de `TEST_DATABASE_URL`. L'élision devant le
  * nom de la personne, dans la confirmation de « Révoquer », a déjà son mutant dans
- * `mutants-compte-oauth.ts` (revue de la PR 541).
+ * `mutants-compte-oauth.ts` (revue de la PR 541) ; celle de `horsDu`, dans `mutants-consultation.ts`.
+ *
+ * Escouade (#760) : « que » devant un nom (`elide("que", nom)`) ; un mutant de site remet
+ * « que ${nom} ». Puis les dernières copies de la règle (`ofProduct`), « de » dans les textes du
+ * serveur (le refus hors de l'équipe, le catalogue, le lieu des modèles, la visibilité de La Suite),
+ * et le retrait des accents d'un y, dans la règle. Deux textes de `catalogue/fiches.ts` (le
+ * fournisseur et le titre d'une application) n'ont pas de mutant : aucune entrée du catalogue des
+ * applications qu'une fiche peut demander ne commence par une voyelle, et aucun test ne verrait la
+ * différence.
  *
  * Sur le modèle de `mutants-chef-equipe.ts`.
  */
@@ -39,6 +47,14 @@ const CONNEXION = "app/tests/refus-de-connexion-suites.test.tsx";
 const MESSAGES = "app/tests/person-messages.test.ts";
 const REFUS_DE_POLITIQUE = "server/tests/policy-refusal-french.test.ts";
 const GRIST = "server/tests/grist.test.ts";
+// Escouade (#760)
+const VOS_APPLICATIONS = "app/tests/bot-access-your-apps.test.tsx";
+const GERER = "app/tests/bot-manage.test.tsx";
+const REACTIONS = "app/tests/reactions.test.tsx";
+const EQUIPE = "server/tests/equipe.test.ts";
+const CATALOGUE = "server/tests/catalogue-fiches.test.ts";
+const LIEU_DES_MODELES = "server/tests/lieu-des-modeles.test.ts";
+const VISIBILITE = "server/tests/visibilite-la-suite.test.ts";
 
 /**
  * Le même texte, « de ${nom} » à la place de `${de(nom)}` : l'élision retirée de ce seul site. Le
@@ -61,6 +77,30 @@ function site(
   suites: string[],
 ): Mutant {
   return { name, group: "écran", file, from, to: sansElision(from), suites };
+}
+
+/**
+ * Escouade (#760) : le même texte, « que ${nom} » à la place de `${elide("que", nom)}`. Le nom peut
+ * contenir un niveau de parenthèses.
+ */
+function sansElisionQue(texte: string): string {
+  const mute = texte.replace(
+    /\$\{elide\("que", ((?:[^()]|\([^()]*\))*)\)\}/,
+    (_, nom: string) => `que \${${nom}}`,
+  );
+  if (mute === texte)
+    throw new Error(`Aucun \${elide("que", …)} dans : ${texte}`);
+  return mute;
+}
+
+/** Un mutant de site pour « que » : le texte donné perd son élision, et `suites` doit rougir. */
+function siteQue(
+  name: string,
+  file: string,
+  from: string,
+  suites: string[],
+): Mutant {
+  return { name, group: "écran", file, from, to: sansElisionQue(from), suites };
 }
 
 const ELISION = "shared/elision.ts";
@@ -105,6 +145,15 @@ const MUTANTS: Mutant[] = [
     file: ELISION,
     from: '    .normalize("NFD")\n',
     to: "",
+    suites: [REGLE],
+  },
+  // Escouade (#760, revue de la PR 752) : les accents retirés, un « Ÿ » se lit comme un « Y ».
+  {
+    name: "un y accentué suivi d'une voyelle élide",
+    group: "règle",
+    file: ELISION,
+    from: '    .replace(/\\p{M}/gu, "");\n',
+    to: ";\n",
     suites: [REGLE],
   },
   {
@@ -258,7 +307,13 @@ const MUTANTS: Mutant[] = [
   site(
     "la page d'une application pour un collègue IA n'élide plus sa description",
     "app/src/components/manage/plugin-bot-page.tsx",
-    `\`Les actions \${de(appTitle)} que \${botName} peut appeler.`,
+    `\`Les actions \${de(appTitle)} \${elide("que", botName)} peut appeler.`,
+    [PAGE_APPLICATION],
+  ),
+  siteQue(
+    "la page d'une application pour un collègue IA n'élide plus « que » devant son nom",
+    "app/src/components/manage/plugin-bot-page.tsx",
+    `\`Les actions \${de(appTitle)} \${elide("que", botName)} peut appeler.`,
     [PAGE_APPLICATION],
   ),
   site(
@@ -384,6 +439,118 @@ const MUTANTS: Mutant[] = [
     "server/src/plugins/grist.ts",
     `\`La valeur \${de(column)} doit être un texte,`,
     [GRIST],
+  ),
+
+  // Escouade (#760) : « que » devant un nom, dans les écrans.
+  siteQue(
+    "Vos applications n'élide plus « que » devant le nom du collègue IA",
+    "app/src/components/bot-profile/access.tsx",
+    `\`Activez une application pour \${elide("que", agent.name)} puisse l'utiliser.`,
+    [VOS_APPLICATIONS],
+  ),
+  siteQue(
+    "la réinitialisation, dans l'édition personnelle, n'élide plus « que »",
+    "app/src/components/bot-profile/manage.tsx",
+    `\`Cela supprime ce \${elide("que", agent.name)} a en commun avec vous. Cette action`,
+    [GERER],
+  ),
+  siteQue(
+    "la réinitialisation, dans l'édition d'équipe, n'élide plus « que »",
+    "app/src/components/bot-profile/manage.tsx",
+    `\`Cela supprime ce \${elide("que", agent.name)} a en commun avec vous. Les conversations`,
+    [GERER],
+  ),
+  siteQue(
+    "les étapes d'une consultation n'élident plus « que » devant le collègue consulté",
+    "app/src/components/channels/subtask-step.tsx",
+    `\`Ce \${elide("que", consultation.nom ?? consultation.id)} a fait\``,
+    [SOUS_TACHE],
+  ),
+  siteQue(
+    "l'aide de la description des droits n'élide plus « que »",
+    "app/src/components/manage/describe-grants.tsx",
+    `\`Dites en une phrase ce \${elide("que", botName)} peut faire dans`,
+    [GESTION],
+  ),
+  siteQue(
+    "le libellé de la description des droits n'élide plus « que »",
+    "app/src/components/manage/describe-grants.tsx",
+    `\`Décrire ce \${elide("que", botName)} peut faire\``,
+    [GESTION],
+  ),
+  siteQue(
+    "le compte d'équipe n'élide plus « en tant que »",
+    "app/src/components/manage/plugin-page.tsx",
+    `\` en tant \${elide("que", sharedConnection.displayName)}\``,
+    [PAGE_APPLICATION],
+  ),
+  siteQue(
+    "le compte connecté n'élide plus « en tant que »",
+    "app/src/components/plugins/brokered-account-row.tsx",
+    `\` en tant \${elide("que", identity)}\``,
+    [COMPTE_PAR_CLE],
+  ),
+  siteQue(
+    "une réponse illisible de l'organisation n'élide plus « que » devant le nom du produit",
+    "shared/person-messages.ts",
+    `une réponse \${elide("que", p.product)} ne sait pas lire`,
+    [MESSAGES],
+  ),
+
+  // Escouade (#760) : « de » devant un nom, dans les écrans.
+  site(
+    "le libellé d'une réaction n'élide plus le nom du collègue IA",
+    "app/src/components/channels/message-reactions.tsx",
+    `\`\${words}, réaction \${de(by)}\``,
+    [REACTIONS],
+  ),
+  {
+    name: "le navigateur d'une personne au nom vide ne prend plus son adresse",
+    group: "écran",
+    file: "app/src/components/manage/computers-page.tsx",
+    from: "computer.person?.name?.trim() || computer.person?.email?.trim();",
+    to: "computer.person?.name ?? computer.person?.email;",
+    suites: [ORDINATEURS],
+  },
+
+  // Escouade (#760) : les textes du serveur, et la dernière copie de la règle.
+  siteQue(
+    "le refus hors de l'équipe n'élide plus « que » devant le collègue qui consulte",
+    "server/src/agents/equipe.ts",
+    `ceux \${elide("que", chef)} peut consulter.`,
+    [EQUIPE],
+  ),
+  {
+    name: "l'espace Grist garde sa propre règle d'élision devant le nom du produit",
+    group: "serveur",
+    file: "server/src/plugins/grist-config.ts",
+    from: "  return de(productName());",
+    to: `  return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(productName()) ? \`d'\${productName()}\` : \`de \${productName()}\`;`,
+    suites: [GRIST],
+  },
+  site(
+    "une fiche écartée n'élide plus le fichier qui a déjà l'identifiant",
+    "server/src/catalogue/fiches.ts",
+    `est déjà celui \${de(deja)}.`,
+    [CATALOGUE],
+  ),
+  siteQue(
+    "le lieu des modèles n'élide plus « que » devant le nom du produit",
+    "server/src/lieu-des-modeles.ts",
+    `\${elide("que", productName())} sait servi hors`,
+    [LIEU_DES_MODELES],
+  ),
+  site(
+    "la visibilité d'un parent dans Docs n'élide plus « de » devant « accès »",
+    "server/src/plugins/lasuite-docs.ts",
+    `const visible = \`Visible \${de(named)}\`;`,
+    [VISIBILITE],
+  ),
+  site(
+    "la visibilité d'un dossier dans Fichiers n'élide plus « de » devant « accès »",
+    "server/src/plugins/lasuite-drive.ts",
+    `const visible = \`Visible \${de(named)}\`;`,
+    [VISIBILITE],
   ),
 ];
 

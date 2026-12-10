@@ -1,4 +1,4 @@
-import { de } from "@openbot/shared/elision";
+import { de, elide } from "@openbot/shared/elision";
 import {
   IconCircleMinus,
   IconCirclePlus,
@@ -362,12 +362,12 @@ export function DescribeGrants({
         <DescribeField
           action={t("Choisir les actions", "Choose actions")}
           description={t(
-            `Dites en une phrase ce que ${botName} peut faire dans ${appTitle}, et votre modèle choisit les actions. Une seconde lecture, qui ne voit jamais vos mots, dit ce qu'elles permettent.`,
+            `Dites en une phrase ce ${elide("que", botName)} peut faire dans ${appTitle}, et votre modèle choisit les actions. Une seconde lecture, qui ne voit jamais vos mots, dit ce qu'elles permettent.`,
             `Say in a sentence what ${botName} may do in ${appTitle}, and your model picks the actions. A second reading that never sees your words says what they allow.`,
           )}
           id="app-grants-english"
           label={t(
-            `Décrire ce que ${botName} peut faire`,
+            `Décrire ce ${elide("que", botName)} peut faire`,
             `Describe what ${botName} can do`,
           )}
           placeholder={t(

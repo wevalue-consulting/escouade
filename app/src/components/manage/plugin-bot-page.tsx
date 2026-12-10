@@ -1,4 +1,4 @@
-import { de } from "@openbot/shared/elision";
+import { de, elide } from "@openbot/shared/elision";
 import {
   IconBolt,
   IconListDetails,
@@ -467,7 +467,7 @@ export function PluginBotPage({
     <PageShell
       backButton={back}
       description={t(
-        `Les actions ${de(appTitle)} que ${botName} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
+        `Les actions ${de(appTitle)} ${elide("que", botName)} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
         `Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`,
       )}
       title={t(`${botName} et ${appTitle}`, `${botName} and ${appTitle}`)}

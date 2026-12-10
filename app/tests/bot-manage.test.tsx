@@ -6,6 +6,7 @@ import { ManageSection } from "@/components/bot-profile/manage";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { ResetPlan } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { locale, setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -269,4 +270,31 @@ test("a team deployment keeps saying whose list changes and who a delete reaches
       "This deletes what Expenses has with you. Other people's conversations and data stay. You can't undo this.",
     ),
   ).toBeTruthy();
+});
+
+// #760 : en français, « que » s'élide devant le nom du collègue IA (règle de #557), dans les deux éditions.
+test("#760 : la réinitialisation dit « ce qu'Anne a en commun avec vous »", async () => {
+  const langue = locale();
+  setLocale("fr");
+  try {
+    for (const [edition, suite] of [
+      ["personal", "Cette action est définitive."],
+      [
+        "team",
+        "Les conversations et les données des autres personnes restent. Cette action est définitive.",
+      ],
+    ] as const) {
+      servingResetPlan();
+      const view = draw({ ...BOT, name: "Anne" }, {}, edition);
+      fireEvent.click(view.getByRole("button", { name: /^Réinitialiser/ }));
+      expect(
+        await view.findByText(
+          `Cela supprime ce qu'Anne a en commun avec vous. ${suite}`,
+        ),
+      ).toBeTruthy();
+      cleanup();
+    }
+  } finally {
+    setLocale(langue);
+  }
 });

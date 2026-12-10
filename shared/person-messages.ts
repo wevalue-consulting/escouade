@@ -362,7 +362,7 @@ const CATALOGUE = {
   "auth.organization_unreadable": {
     params: { product: "string" },
     fr: (p: { product: string }) =>
-      `Votre organisation a donné une réponse que ${p.product} ne sait pas lire. Réessayez.`,
+      `Votre organisation a donné une réponse ${elide("que", p.product)} ne sait pas lire. Réessayez.`,
     en: (p: { product: string }) =>
       `The organization gave an answer ${p.product} could not read. Try again.`,
   } satisfies Entry<{ product: string }>,

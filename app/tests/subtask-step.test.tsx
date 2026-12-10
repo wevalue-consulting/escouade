@@ -380,3 +380,24 @@ test("#557 : la consultation affiche la réponse d'Anne", async () => {
     setLocale(avant);
   }
 });
+
+// #760 : « que » s'élide aussi devant le nom du collègue consulté (règle de #557).
+test("#760 : les étapes de la consultation se lisent « Ce qu'Anne a fait »", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const view = await draw(
+      consultation({
+        colleague: { id: "subventions", name: "Anne" },
+        answer: enveloppe("Anne", "Le dossier est prêt."),
+      }),
+      { settled: true, busy: false },
+    );
+    const row = await subtaskRow(view, "Anne");
+    expect(
+      await row.findByRole("list", { name: "Ce qu'Anne a fait" }),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
+});

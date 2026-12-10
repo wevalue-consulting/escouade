@@ -155,7 +155,9 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
     if (isOwnBrowser(computer)) {
       if (personal)
         return t(`Votre navigateur ${PRODUCT}`, `Your ${PRODUCT} browser`);
-      const owner = computer.person?.name ?? computer.person?.email;
+      // #760 : le nom nettoyé comme celui du poste personnel, plus bas : vide, on prend l'adresse.
+      const owner =
+        computer.person?.name?.trim() || computer.person?.email?.trim();
       return owner
         ? t(
             `Le navigateur ${PRODUCT} ${de(owner)}`,

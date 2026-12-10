@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { elide } from "@openbot/shared/elision";
 import { productName } from "@openbot/shared/product-name";
 import { isLoopbackHost } from "@openbot/shared/this-machine";
 
@@ -187,7 +188,7 @@ export function hotesDeclaresUe(environment: Environment): ReadonlySet<string> {
     const connu = HOTES_CONNUS[entree];
     if (connu?.lieu === "hors-ue")
       throw new Error(
-        `${VARIABLE_HOTES_UE} contient ${entree}, que ${productName()} sait servi hors de l'Union européenne (${connu.fournisseur}) : il ne peut pas y être déclaré. Retirez-le de ${VARIABLE_HOTES_UE}.`,
+        `${VARIABLE_HOTES_UE} contient ${entree}, ${elide("que", productName())} sait servi hors de l'Union européenne (${connu.fournisseur}) : il ne peut pas y être déclaré. Retirez-le de ${VARIABLE_HOTES_UE}.`,
       );
     hotes.add(entree);
   }

@@ -1,4 +1,4 @@
-import { de } from "@openbot/shared/elision";
+import { de, elide } from "@openbot/shared/elision";
 import { IconArrowUpRight, IconUser } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -976,7 +976,7 @@ function accountSentence(input: {
    */
   return account.connected
     ? t(
-        `Connecté avec ${title}${identity ? ` en tant que ${identity}` : ""}. ${connectedDescription}`,
+        `Connecté avec ${title}${identity ? ` en tant ${elide("que", identity)}` : ""}. ${connectedDescription}`,
         `Signed in with ${title}${identity ? ` as ${identity}` : ""}. ${connectedDescription}`,
       )
     : disconnectedDescription;
