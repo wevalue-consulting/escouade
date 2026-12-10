@@ -6,6 +6,9 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { sniffMimeType } from "./channels/attachment-mime";
+import type { CleDeFonctionNonRetenue } from "./fonctions-non-retenues";
+import type { BrokerProvider } from "./plugins/access";
+import { activeProvider } from "./plugins/broker";
 
 /**
  * The images a tool handed back, put in front of the model as images.
@@ -32,6 +35,13 @@ import { sniffMimeType } from "./channels/attachment-mime";
  * list matters because the link is found by its shape alone: an email body or a web page a tool
  * returns as text can carry the same `{ "s3url": … }`, and without the list that text would choose
  * what this server fetches.
+ *
+ * Escouade (#983) : RIEN SANS COURTIER COMPOSIO. La liste des hôtes choisit où le serveur peut aller,
+ * pas s'il y va : avant, le texte d'un courriel, d'une page ou d'une commande, rendu par un outil,
+ * faisait appeler le stockage de Composio par le serveur sur une instance où personne n'avait ouvert
+ * Composio. Le téléchargeur n'est posé qu'au démarrage, et seulement quand un courtier Composio est
+ * construit ({@link reglerLesImagesDOutils}) ; sans lui, l'historique revient tel quel, la forme
+ * `s3url` reste le texte de l'outil, et aucune requête ne part.
  */
 
 const IMAGE_TYPES: ReadonlySet<string> = new Set(ACCEPTED_IMAGE_MIME);
@@ -206,6 +216,54 @@ async function fetchImage(
 const defaultDownload = safeDownload();
 
 /**
+ * Escouade (#983) : ce que la configuration chargée dit des courtiers, la seule chose que lit
+ * {@link courtierComposioConstruit}.
+ */
+export type ConfigDesCourtiers = {
+  upstreamFeatures: readonly CleDeFonctionNonRetenue[];
+  composioApiKey?: string;
+  arcadeApiKey?: string;
+  brokerProvider?: BrokerProvider;
+};
+
+/**
+ * Escouade (#983) : vrai quand le démarrage construit un courtier Composio, seule source d'une image
+ * d'outil. Il y faut la clé `composio` dans `OPENBOT_UPSTREAM_FEATURES`, et Composio comme courtier
+ * actif, celui que `selectProviderWiring` construit (`plugins/provider-wiring.ts`) : une
+ * `COMPOSIO_API_KEY` posée, sans Arcade nommé à sa place. Sans la clé de la porte,
+ * `sovereign-defaults.ts` a déjà retiré `COMPOSIO_API_KEY` ; la garde lit la clé quand même, pour une
+ * configuration chargée sans passer par la porte.
+ */
+export function courtierComposioConstruit(config: ConfigDesCourtiers): boolean {
+  return (
+    config.upstreamFeatures.includes("composio") &&
+    activeProvider(config) === "composio"
+  );
+}
+
+/**
+ * Escouade (#983) : le téléchargeur posé au démarrage par {@link reglerLesImagesDOutils}. Nul tant
+ * qu'aucun courtier Composio n'est construit, et pour un processus qui ne l'a jamais réglé.
+ */
+let telechargeurPose: ToolImageDownload | null = null;
+
+/**
+ * Escouade (#983) : pose le téléchargeur des images d'outils d'après la configuration chargée,
+ * une fois, au démarrage (`index.ts`, juste après les courtiers). Sans courtier Composio construit,
+ * aucun n'est posé : {@link inlineToolImages} rend l'historique tel quel et rien ne part.
+ *
+ * `download` est pour les tests ; sans lui, {@link safeDownload}. Rend vrai quand un téléchargeur
+ * est posé.
+ */
+export function reglerLesImagesDOutils(
+  config: ConfigDesCourtiers,
+  download: ToolImageDownload = defaultDownload,
+): boolean {
+  telechargeurPose = courtierComposioConstruit(config) ? download : null;
+  return telechargeurPose !== null;
+}
+
+/**
  * The history with a picture message after each batch of tool results that named an image, newest
  * {@link MAX_IMAGES_PER_RUN} only. The same array comes back when there is nothing to add.
  *
@@ -214,7 +272,8 @@ const defaultDownload = safeDownload();
  * made the download.
  *
  * `allowedHosts` and `download` are for tests. Without them, the links are held to
- * {@link TOOL_IMAGE_HOSTS} and fetched by {@link safeDownload}.
+ * {@link TOOL_IMAGE_HOSTS} and fetched by the downloader {@link reglerLesImagesDOutils} posed at
+ * startup. Escouade (#983) : sans téléchargeur, ni posé ni donné, l'historique revient tel quel.
  */
 export async function inlineToolImages(
   messages: Message[],
@@ -223,6 +282,8 @@ export async function inlineToolImages(
     download,
   }: { allowedHosts?: readonly string[]; download?: ToolImageDownload } = {},
 ): Promise<Message[]> {
+  const fetcher = download ?? telechargeurPose;
+  if (fetcher === null) return messages;
   const wanted: { index: number; links: ToolImageLink[] }[] = [];
   let left = MAX_IMAGES_PER_RUN;
   for (let index = messages.length - 1; index >= 0 && left > 0; index--) {
@@ -235,11 +296,6 @@ export async function inlineToolImages(
     left -= links.length;
   }
   if (wanted.length === 0) return messages;
-  const fetcher =
-    download ??
-    (allowedHosts === TOOL_IMAGE_HOSTS
-      ? defaultDownload
-      : safeDownload(allowedHosts));
 
   const added = new Map<number, { after: number; message: Message }>();
   await Promise.all(

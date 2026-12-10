@@ -1585,12 +1585,39 @@ Alt+Entrée sur le bouton « Supprimer » demande donc comme un clic sur lui, et
 envoi et une suppression. C'est une carte de plus sur un vrai bouton, que ces touches ne cliquent
 pas, quand son libellé a une catégorie. Une entrée de menu, une case, un interrupteur ou un bouton
 radio faits d'un lien restent jugés comme avant (« Ce qui n'est pas reconnu »). `\n` et
-`\r` sont Entrée partout où la porte lit Entrée (`keyParts`, `policy.ts`, coupe la touche comme
-Playwright : `Control+\n` est Ctrl et `\n`). Un envoi, un envoi programmé et le choix de son heure,
+`\r` sont Entrée partout où la porte lit Entrée (`keyParts`, `shared/touches.ts` depuis #978, coupe
+la touche comme Playwright : `Control+\n` est Ctrl et `\n`). Un envoi, un envoi programmé et le choix de son heure,
 une suppression, un paiement, un identifiant (confié à la personne) ou un réglage de sécurité
 demandent comme par un clic, et ce qui reste un clic ordinaire (« Messages envoyés », « Invité »)
 reste une touche ordinaire. Une touche qui n'active rien (Tab, Échap, une flèche, une lettre), ou
 Entrée sur un champ, un onglet ou une option, ne se juge pas comme un clic.
+
+**Une touche tenue, sous tous ses noms** (#978, relevé par la revue de la PR 968). Playwright
+(1.62.1) tient Alt, Control, Meta et Shift sous leur nom, sous le nom de chacun de leurs côtés
+(`AltLeft`, `AltRight`, `ControlLeft`, `ControlRight`, `MetaLeft`, `MetaRight`, `ShiftLeft`,
+`ShiftRight`) et sous `ControlOrMeta` (Control sous Linux, Meta sous macOS). La porte ne lisait que
+le nom simple : `ControlLeft+Enter` dans la zone « Message », `AltLeft+Enter` sur le lien
+« Supprimer » ou `ShiftRight+Enter` sur « Envoyer » passaient sans carte. La touche se lit
+désormais en un seul point, avant tout jugement (`readKey`, `shared/touches.ts`) : chaque nom tenu
+y devient sa touche simple, sans tenir compte de la casse, avec les alias que le collègue IA peut
+écrire (`Ctrl`, `Cmd`, `Command`, `Option`). `ControlOrMeta` y vaut Control, que la porte juge comme
+Meta. La porte lit par lui (`enterPress`, `pressedLikeAClick`, `followsLink`), et la passerelle
+aussi pour juger au focus une combinaison illisible (`govern`). L'intention que voient les règles
+(`intentOf`) ne lit pas les touches tenues : elle prend la dernière partie de la touche, coupée par
+`keyParts` du même fichier, avec ses noms d'Entrée et d'Espace, si bien que `Enter+a` y garde
+l'intention `type` (#998). L'ordinateur reprend les noms d'Entrée du même fichier pour une liste
+déroulante ouverte (`keyForOpenList`).
+
+Au doute, la carte. Playwright presse sans la tenir une partie qui n'est pas une touche de
+modification : `Enter+a` presse Entrée, qui clique le bouton qui a le focus, puis tape `a` ;
+`Tab+Enter` passe à l'élément suivant et l'active. Une combinaison dont une partie tenue n'est pas
+l'un de ces noms est donc illisible (`unreadableKey`, `policy.ts`), et la porte la juge au plus
+strict : comme un envoi partout, et en plus comme un clic sur un bouton, un lien, une entrée de
+menu, une case, un interrupteur ou un bouton radio ; sans ref, sur l'élément qui a le focus. Elle
+demande à chaque fois, sur une carte fermée (Autoriser une fois et Refuser), même sous une règle ou
+un réglage qui autorise ses catégories ; « Confier à l'agent », réglage ou règle d'équipe, l'emporte
+encore. Une touche que Playwright refuse (`Foo+Enter`, ou `control+Enter` en minuscules) ne presse
+rien : la carte ne coûte alors qu'une réponse.
 
 Une case à cocher, un interrupteur ou un bouton radio aussi (#826, relevé par la revue de la PR
 824) : Espace sur « Rendre public » ou « Double authentification » demande comme un clic sur eux

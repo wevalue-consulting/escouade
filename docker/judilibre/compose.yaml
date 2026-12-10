@@ -25,6 +25,9 @@ services:
     env_file: .env
     environment:
       JUDILIBRE_MCP_PORT: "8080"
+      # Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Écrit en dur, il l'emporte
+      # sur `.env` (`tests/do-not-track.test.ts`).
+      DO_NOT_TRACK: "1"
     ports:
       - "127.0.0.1:8110:8080"
     read_only: true

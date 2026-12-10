@@ -11,6 +11,8 @@ set -eu
 "$(dirname "$0")/wait-for-postgres.sh"
 cd /app/server
 export HOME=/home/apiuser
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report, comme pour le serveur (api/run).
+export DO_NOT_TRACK=1
 # `scripts/migrate.ts`, not `drizzle-kit`. The CLI is a development dependency and needs esbuild to
 # read its TypeScript config, which `bun install --production` leaves out of this image: asked to
 # migrate here it exits 1 without printing why, and the container comes up against an empty database.

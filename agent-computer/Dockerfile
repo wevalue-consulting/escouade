@@ -34,6 +34,10 @@ ENV BUN_INSTALL=/usr/local
 ENV PATH="/usr/local/bin:${PATH}"
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report, que Bun lit dans l'environnement
+# reçu au lancement. Il vaut pour chaque processus de l'image : l'ordinateur, `sortie`, et chaque
+# ordinateur que le superviseur crée depuis elle (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
 # Ubuntu's primary mirror can serve a package index that disagrees with its own release file for
 # hours ("File has unexpected size ... Mirror sync in progress?"), and then every build here fails.
 # The Azure mirror is public and kept in step, so apt reads from it unless UBUNTU_MIRROR says
@@ -75,6 +79,9 @@ COPY shared/product-name.ts /shared/product-name.ts
 # Escouade (#550) : l'internet public en plages, que le mandataire de sortie (`src/sortie.ts`, même
 # image) admet sous `SORTIE_HOTES=*`.
 COPY shared/internet-public.ts /shared/internet-public.ts
+# Escouade (#978) : les noms d'une touche, que la liste déroulante ouverte (`src/dropdown-list.ts`)
+# lit comme la porte des validations du serveur.
+COPY shared/touches.ts /shared/touches.ts
 RUN ln -s /app/node_modules /shared/node_modules
 
 # The built Recorder, put into every person's browser this computer opens. Without it the computer

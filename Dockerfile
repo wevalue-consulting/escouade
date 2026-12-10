@@ -113,6 +113,12 @@ RUN TENANT_PACKAGE_DIR="$TENANT_PACKAGE_DIR" bun run --cwd app build
 
 FROM base AS runtime
 
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement, pas dans `process.env`. s6 le passe au serveur et à `migrate`
+# (`with-contenv`), qui le reposent aussi avant de lancer Bun, comme l'ordinateur, lancé sous
+# `env -i` ; et il vaut pour le contrôle de santé (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
+
 # s6 rather than supervisord. The deciding difference is that s6 brings the container down when a
 # supervised process exits, which is what makes the platform restart it. supervisord stays alive and
 # the container keeps reporting healthy while the API inside it is dead.
