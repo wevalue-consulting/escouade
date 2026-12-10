@@ -22,6 +22,7 @@ export * from "./plugins";
 export * from "./proactive";
 export * from "./reactions";
 export * from "./recorder";
+export * from "./resume-sujet";
 export * from "./responsibilities";
 export * from "./scim";
 export * from "./shared-use";

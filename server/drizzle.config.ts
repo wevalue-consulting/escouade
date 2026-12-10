@@ -48,6 +48,7 @@ export default defineConfig({
     "./src/db/schema/file-d-attente.ts",
     "./src/db/schema/reactions.ts",
     "./src/db/schema/catalogue.ts",
+    "./src/db/schema/resume-sujet.ts",
   ],
   out: "./drizzle",
   dbCredentials: {
