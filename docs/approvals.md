@@ -932,6 +932,138 @@ Trois règles valent pour la carte d'un envoi reconnu :
     noms de cookie lus ne se relisent pas : il fait maintenant passer en clair l'en-tête
     `Authorization` qui suit un cookie sans `=` sur sa ligne
     (`Cookie: theme Authorization: Basic …`), que le corpus de #869 garde (revue de la PR 889).
+  - **Les formes encore lisibles après #869** (#891). Relevées par la revue de la PR 889, elles
+    passaient en clair. Elles sont masquées au registre et refusées avant la carte, avec la même
+    règle du pilote :
+    - **une valeur imbriquée dans une substitution relue** se juge d'abord en entier, comme hors
+      d'une substitution, avant que ses mots se relisent : un secret collé à la substitution qu'elle
+      porte n'est plus lisible (`curl -u "$(sshpass -p "$(cat pfx)…" ssh h cat u)"`,
+      `curl -u "$(mysql -p…$(date) -e x)"`). Une valeur jugée et laissée en clair ne fait plus juger
+      celles qu'elle porte que par leurs mots : aucune ne relit le texte qu'une autre a lu ;
+    - **une seconde substitution collée dans le même mot** : le nom d'une commande se lit après la
+      dernière substitution du mot (`curl -u "$(cat f)$(mysql -p…)"`, ``curl -u `cat f``mysql -p…` ``) ;
+    - **une valeur d'option faite du nom d'une commande** se masque, et cette commande se lit
+      aussi : ses options gardent leur secret (`plink -pw curl -u admin:…`,
+      `keytool -storepass mysql -p…`), même après un `\` en fin de ligne ;
+    - **un élément XML nommé par un attribut** `name` ou `key` d'un seul mot (Hibernate, Spring,
+      `App.config` de .NET) : la valeur de son attribut `value`
+      (`<add key="DbPassword" value="…"/>`, `<property name="password" value="…"/>`), son élément
+      `<value>` (`<setting name="Password"><value>…</value></setting>`), ou son contenu
+      (`<property name="hibernate.connection.password">…</property>`, CDATA comprise) ;
+    - **un élément XML nommé par l'élément qui le précède** : `<key>Password</key><string>…</string>`
+      d'une plist (`<string>` ou `<data>`), `<name>fs.s3a.secret.key</name><value>…</value>` de
+      Hadoop ou de Hive (`<value>`) ;
+    - **des substitutions imbriquées que `main` masquait** (revue de la PR 896) : un compte qui
+      porte une commande avant son `:` se masque en entier, le `:` pouvant être celui d'une adresse
+      ou d'un argument (`R=$(curl -s -u "$(curl -s -b session=… https://vault/creds)" …)`,
+      `-u "$(redis-cli -a … get creds:api)"`) ; un accent grave se relit comme `$(` dans une
+      substitution relue (``-b "$(curl -u `sshpass -p … ssh h cat u` …)"``) ; une valeur que ses
+      guillemets ou ses espaces coupent dans une substitution va jusqu'à la fin de celle-ci, dans
+      une option (`sshpass -p "$(bash -c "redis-cli -a … get k")"`), un en-tête
+      (`Authorization: Basic $(echo -n admin:… | base64)`) ou après un nom
+      (`DB_PASSWORD="$(bash -c "echo …")"`) ; une valeur imbriquée se juge en entier à chaque
+      niveau, tant que le masque n'a pas relu deux fois la longueur du texte ; une valeur qui colle
+      du texte à sa substitution (`-b "$(…):…"`, `--user="$(…)…"`) se masque en entier dès qu'un
+      secret y est masqué, puisqu'aucune règle ne juge ce texte collé ;
+    - **une balise dont les attributs vont à la ligne** (revue de la PR 896), comme une
+      transformation de `Web.config` (`<add key="DbPassword" value="…"`, puis
+      `xdt:Transform="SetAttributes"/>` à la ligne), `<property name="…password"` puis `value="…"/>`,
+      `<setting name="Password"` puis `serializeAs="String"><value>…</value>`. Les attributs restent
+      bornés à 500 signes ;
+    - **un élément XML écrit après une substitution ouverte dans une chaîne** (seconde revue de la
+      PR 896) : comme en shell, une substitution ouverte dans une chaîne entre `"` ouvre ses propres
+      chaînes, et la valeur d'un nom qui s'y ouvre sur un guillemet s'arrête à son guillemet fermant
+      (`curl -s -u "$(VAULT_TOKEN="$VT" vault read -field=user secret/app)"`,
+      `--user="$(PGPASSWORD="$PW" psql …)"`, `mysql -p"$(…)"`, `sshpass -p "$(…)"`) ; une valeur
+      dans une telle substitution, qui colle du texte à sa `)`, s'arrête à cette `)`
+      (`-u "$(docker login --password=… r)"x`). Le masque lisait le guillemet de la substitution
+      comme la fin de la chaîne de l'option, et la chaîne restée ouverte mangeait les lignes
+      suivantes : un élément XML écrit après (`<property name="hibernate.connection.password"` puis
+      `value="…"/>` à la ligne, `<setting name="Password"` puis `<value>…</value>`), que `main`
+      masquait, passait en clair au registre. Fermés du même coup, lisibles sur `main` : un jeton
+      `Bearer` qui ouvre une substitution va jusqu'à sa fin
+      (`-u "$(curl -H "Authorization: Bearer $(cat t)" …):…"` laissait le compte lisible), et une
+      valeur d'option jamais fermée mais permise sur sa ligne (`` U=`op read x --password $PASS` ``)
+      ne fait plus sauter la suite du texte : la lecture reprend à la ligne suivante, tant que le
+      masque n'a pas lu deux fois la longueur du texte. Une valeur d'en-tête déjà masquée ne se
+      relit plus jusqu'à la fin de sa substitution : relue à chaque en-tête, elle rendait le masque
+      quadratique (`Authorization: [private value]$(` répété).
+
+    Passent : un élément vide, fermé sur lui-même ou fait d'une forme permise, un nom qui n'en est
+    pas un (`PasswordPolicy`, `CFBundleName`, un titre avec des espaces comme
+    `<key>Forgot password</key>`), un autre élément qu'un élément de valeur
+    (`<name>password</name><type>java.lang.String</type>`,
+    `<parameter name="password"><description>…</description></parameter>`), une référence
+    (`<property name="password"><ref bean="…"/></property>`), une variable de Xcode ou de MSBuild
+    (`<string>$(API_KEY)</string>`, `value="$(DbPassword)"`) et une expression de gabarit
+    (`value="{{ password }}"`, `value="{{ csrf_token() }}"`), un champ de formulaire sans valeur, une
+    substitution collée sans secret (`echo "$(date)$(hostname)"`), du texte collé à une
+    substitution sans secret (`curl -u "$(whoami)@corp"`, `curl -b "$(cat jar).txt"`), et les faux
+    positifs de #483.
+
+    **Contreparties, assumées** (règle du pilote). S'ajoutent des refus : une ressource dont le
+    nom est celui d'un secret et la valeur un libellé, `<string name="password">Mot de passe</string>`
+    d'Android et `<data name="Password"><value>Mot de passe</value></data>` d'un `.resx` de .NET, et
+    un champ de formulaire prérempli (`<input type="password" name="password" value="…">`).
+    Restent aussi refusés, relevés par la revue de la PR 896 : un texte d'interface d'Android
+    (`prompt_password`, `invalid_password`, `password_hint`, `forgot_password`, `label_api_key`
+    d'Android Studio) ou d'un `.resx` (`<data name="ForgotPassword">`), un jeton de remplacement
+    d'un déploiement (`#{DbPassword}#`, `__DbPassword__`, `%DB_PASSWORD%`), une expression de
+    Spring (`#{systemProperties['db.password']}`) et un réglage dont le nom porte `Token` ou
+    `password` (`<add key="TokenExpiryMinutes" value="60"/>`,
+    `<param name="passwordEncoder" value="bcrypt"/>`). Dans le doute, on masque : ils ne se
+    distinguent d'un mot de passe que par leur sens, et le test les garde. Un compte dont la
+    commande porte une adresse (`curl -u "$(curl -s https://…)"`), refusé sur `main`, l'est aussi
+    quand des guillemets intérieurs la cachaient (`-u "$(bash -c "curl … https://…")"`).
+
+    **Ce que #891 ne ferme pas** (dernier commentaire de l'issue 891). La valeur d'un seul mot
+    d'un nom est le mot-clé d'une autre règle : un en-tête (`SEARCH_QUERY_KEY := Authorization: …`,
+    `AZURE_STORAGE_KEY=Cookie: …`, `API_KEY: Authorization: Basic …`) ou une commande
+    (`API_KEY=curl -u admin:…`). Le masque du nom prend le mot-clé, l'autre règle ne le voit plus,
+    et le secret qui suit reste lisible au registre, comme sur `main` ; le texte reste refusé avant
+    la carte, et le test le garde. Masquer la valeur jusqu'au bout de sa ligne a été essayé : sur
+    240 000 textes tirés au hasard faits de formes réalistes, 33 laissaient lisible un secret que
+    `main` masquait (un bloc YAML, une chaîne ouverte, un élément XML ou une clé privée qui
+    continuent la ligne), et laisser l'autre règle lire le mot-clé demande de savoir si elle masquera
+    quelque chose, donc de relire la ligne pour chaque nom : le masque deviendrait quadratique.
+
+    Le masque reste idempotent, le refus d'accord avec lui, et le repérage linéaire : 200 000
+    caractères écrits pour pousser à bout chaque nouvelle règle (valeurs imbriquées, jugées à
+    chaque niveau ou coupées par leurs guillemets, substitutions collées, accents graves, comptes
+    qui portent une commande, texte collé à une substitution, en-têtes et noms qui ouvrent une
+    substitution, mots faits de substitutions, commandes en valeur d'option, attributs jamais
+    fermés, qui portent `>` ou vont à la ligne, éléments de valeur, clés de plist, noms de Hadoop,
+    noms et valeurs dans une substitution ouverte dans une chaîne, jetons `Bearer` et valeurs
+    d'option ouvertes à la ligne) se masquent et se refusent en 61 ms au plus ; le test en garde
+    chacun sous 2 s, et les trois valeurs d'en-tête déjà masquées qui ouvrent une substitution
+    (`Authorization: [private value]$(`, suivi d'un espace ou d'une ligne, et `Basic`) sous
+    150 ms, au lieu de 3,7 s avant la seconde revue de la PR 896. Les quatre
+    textes déjà quadratiques sur `main` (issue 898) ne sont pas plus lents : `"password"` suivi
+    d'espaces, au même temps ; `curl -u$(-u$(…x)x)`, `--user=$(` et `-u"$(` imbriqués en un seul
+    mot, plus rapides d'un tiers, le nom d'une commande se lisant sans expression régulière.
+
+    Comparé à `main` et au masque d'avant #483 sur le corpus de régression (1 693 textes), aucun
+    secret que l'un d'eux masquait et refusait ne passe, aucun ne redevient lisible. Sur 2 758 815
+    textes distincts tirés au hasard (faits de morceaux, de formes réalistes, de substitutions
+    imbriquées : `VAR=$(cmd … "$(cmd …)")`, accents graves dans `$(`, jusqu'à quatre niveaux, en-têtes
+    et noms qui en ouvrent une, texte collé, ou de lignes shell imbriquées mêlées à du XML sur
+    plusieurs lignes dans un même texte) : aucun texte non idempotent, aucun désaccord avec
+    `hidesSecret`, aucun refus perdu. Avec des formes réalistes séparées par des blancs, `;`, `&&`
+    ou `|` (573 241 textes), aucun secret que `main` masquait ne redevient lisible. Avec des lignes
+    shell imbriquées et du XML (356 658 textes), aucun secret d'une forme que `main` masque seule :
+    928 textes laissent lisible un mot que `main` ne masquait que parce qu'une ligne voisine
+    emportait la suite du texte, 924 sans forme de secret, 3 collés derrière une substitution dans
+    l'argument d'`echo`, 1 nom de compte sans `:` (`curl -u "…$(mysql …)"`). Ailleurs, 127 textes
+    laissent lisible un secret que `main` masquait par accident, tous refusés et sans forme
+    réaliste : un secret collé derrière une substitution, le plus souvent dans l'argument
+    d'`echo` (`echo "$(…):…"`), qu'aucune règle ne lit et que `main` laisse lisible seul
+    (`echo "$(cat f)…"`, 38) ; un mot nu ou collé à un autre après une valeur masquée, que `main`
+    emportait avec une chaîne restée ouverte jusqu'à la fin du texte (66) ; une clé privée ou une
+    phrase collée à la valeur d'une commande que `main` ne reconnaissait pas
+    (`plink -pw curl -u admin:…-----BEGIN PRIVATE KEY-----`, `{$(sshpass -p token is …`, 23), où le
+    masque donne la sortie de `main` pour la commande seule. La PR 896 les liste par classe.
+    Vérifié par `server/tests/repere-secret-891.test.ts` (corpus `fixtures/corpus-secrets-891.ts`) ;
+    banc `server/scripts/mutants-vigilance.ts`, mutants 641 à 679.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
@@ -940,11 +1072,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
       carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Restent
       aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
       (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`) et une phrase
-      sans nom de secret (« voici … »), comme sur `main` : une valeur collée à une autre
-      substitution dans une substitution relue (`curl -u "$(cat f)$(mysql -p…)"`), un élément XML
-      dont le nom est un attribut (`<property name="…password">…</property>`,
-      `<add key="DbPassword" value="…" />`, une `plist`), un en-tête `Digest` replié sur deux
-      lignes. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste refusé, comme avant #869.
+      sans nom de secret (« voici … »), comme sur `main`, et un en-tête `Digest` replié sur deux
+      lignes. Après #891, la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+      (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
+      qui la suit, refusé avant la carte. Un secret collé derrière une substitution dans
+      l'argument d'une commande qui ne lit aucune option de secret (`echo "$(cat f)…"`) reste
+      lisible, comme sur `main`. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
+      refusé, comme avant #869.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

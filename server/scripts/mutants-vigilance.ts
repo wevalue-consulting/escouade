@@ -99,7 +99,21 @@
  * XML, un nom en `_KEY`, une phrase dont le nom a un complément, un commentaire avant un repli, un
  * en-tête Digest, un cookie nommé `cookie` et une valeur faite d'une commande, masqués au registre
  * et refusés avant la carte sans devenir quadratiques, sans faire refuser une clé de stockage ou
- * une variable de PowerShell (#869, mutants 616 et suivants).
+ * une variable de PowerShell (#869, mutants 616 et suivants) ; enfin, les formes que le masque
+ * laissait lisibles après #869 : une valeur imbriquée dans une substitution relue, une seconde
+ * substitution collée dans le même mot, une valeur d'option faite d'une commande dont les options
+ * se lisent, un élément XML nommé par un attribut ou par l'élément `<key>` ou `<name>` qui le
+ * précède, masqués au registre et refusés avant la carte sans devenir quadratiques, sans faire
+ * refuser un titre, un autre élément qu'un élément de valeur, une variable de Xcode ou un gabarit
+ * (#891, mutants 641 et suivants), puis, après la revue de la PR 896, un compte qui porte une
+ * commande avant son `:`, un accent grave dans une substitution relue, une valeur que ses
+ * guillemets coupent dans une substitution, une valeur imbriquée sous deux autres, du texte collé
+ * à une substitution qui porte un secret, la valeur d'un en-tête ou d'un nom qui ouvre une
+ * substitution et une balise dont les attributs vont à la ligne (mutants 653 et suivants), puis,
+ * après la seconde revue, une valeur d'en-tête déjà masquée qui ne se relit plus, la valeur d'un nom
+ * dans une substitution ouverte dans une chaîne, qui s'arrête à son guillemet ou à sa `)`, un jeton
+ * Bearer qui ouvre une substitution et une valeur d'option jamais fermée mais permise, qui ne fait
+ * plus sauter les lignes suivantes (mutants 667 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -190,6 +204,7 @@ const DIFFERENTIEL_SUITE = "server/tests/repere-secret-differentiel.test.ts";
 const SECRETS_844_SUITE = "server/tests/repere-secret-844.test.ts";
 const QUESTION_610_SUITE = "server/tests/question-trop-longue.test.ts";
 const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
+const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -4865,8 +4880,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la valeur emporte le guillemet qui ferme la chaîne ouverte avant elle : la ligne relue ne ferme plus ses chaînes",
     group: "refus",
     file: REPERE_SECRET,
-    from: '      if (i > debut && finitLeMot(i)) break;\n      exterieure = "";',
-    to: '      exterieure = "";',
+    from: "      if (i > debut && finitLeMot(i)) break;\n      // Escouade (#891, seconde revue",
+    to: "      // Escouade (#891, seconde revue",
     suites: [SECRETS_844_SUITE, FAUX_POSITIFS_SUITE],
   },
   {
@@ -4961,7 +4976,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'la chaîne ouverte avant la valeur ne compte plus : curl -d "password=correct horse" laisse lisible la fin',
     group: "refus",
     file: REPERE_SECRET,
-    from: "      fermant: guillemetOuvert(debutDeLaValeur),\n",
+    from: "      ...guillemetOuvert(debutDeLaValeur),\n",
     to: '      fermant: "",\n',
     suites: [SECRETS_844_SUITE],
   },
@@ -5292,16 +5307,16 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "curl.exe n'est plus reconnu comme curl : curl.exe -u admin:… passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return /\\.exe$/i.test(nom) ? nom.slice(0, -4).toLowerCase() : nom;",
-    to: "  return nom;",
+    from: "  return /\\.exe$/i.test(commande)\n    ? commande.slice(0, -4).toLowerCase()\n    : commande;",
+    to: "  return commande;",
     suites: [SECRETS_869_SUITE],
   },
   {
     name: "un dossier Windows ne se retire plus du nom de la commande : C:\\…\\curl.exe -u admin:… passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: '.replace(/^.*[\\\\/]/, "");',
-    to: '.replace(/^.*\\//, "");',
+    from: '  const dossier = Math.max(nom.lastIndexOf("/"), nom.lastIndexOf("\\\\"));',
+    to: '  const dossier = nom.lastIndexOf("/");',
     suites: [SECRETS_869_SUITE],
   },
   {
@@ -5479,6 +5494,318 @@ const MUTANTS: MutantDeVigilance[] = [
     from: `const MOT_D_UN_COMPLEMENT = \`(?!(?:\${VERBES})(?![\\\\p{L}\\\\p{N}_]))`,
     to: "const MOT_D_UN_COMPLEMENT = `",
     suites: [SECRETS_869_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée dans une substitution relue n\'est plus jugée en entier : curl -u "$(sshpass -p "$(cat pfx)…" ssh h)" passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        if (debutDuMot >= jugeeJusqua || relectureRestante > 0) {\n",
+    to: "        if (false) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une valeur imbriquée se juge à chaque substitution qui la relit : le masque devient quadratique (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          jugeeJusqua = Math.max(jugeeJusqua, fin);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une seconde substitution collée cache sa commande : curl -u "$(cat f)$(mysql -p…)" passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    dollar === -1 ? 0 : dollar + 2,\n",
+    to: "    0,\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une commande en valeur d'option ne se lit plus : plink -pw curl -u admin:… passe en clair (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        if (COMMANDES.test(commandeEnValeur)) commandes.add(commandeEnValeur);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'l\'attribut value d\'un élément nommé ne se lit plus : <add key="DbPassword" value="…"/> passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (attributs.nomme && attributs.valeur) {\n",
+    to: "      if (false) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'l\'attribut key ne nomme plus un élément : <add key="DbPassword" value="…"/> passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: 'const ATTRIBUTS_DE_NOM = new Set(["name", "key"]);',
+    to: 'const ATTRIBUTS_DE_NOM = new Set(["name"]);',
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'le contenu d\'un élément nommé par un attribut ne se lit plus : <property name="hibernate.connection.password">…</property> passe en clair (#891)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      const element = attributs.nomme\n",
+    to: "      const element = false\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "l'élément de valeur d'un élément nommé ne se lit plus : <setting name=\"Password\"><value>…</value></setting> passe en clair (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          : (elementQuiSuit(texte, debut) ?? { nom, debut })\n",
+    to: "          : { nom, debut }\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "l'élément qui suit une clé ne se lit plus : <key>Password</key><string>…</string> passe en clair (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return elementQuiSuit(texte, fermeture + nom.length + 3);\n",
+    to: "  return undefined;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "tout élément qui suit un nom porte sa valeur : <name>password</name><type>java.lang.String</type> fait refuser (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (!ELEMENTS_DE_VALEUR.has(nom.toLowerCase())) return undefined;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "un titre nomme un secret : <key>Forgot password</key><string>Mot de passe oublié ?</string> fait refuser (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    NOM_D_UNE_CLE.test(texte) && nommeUnSecret(texte, SECRET_DEVANT_UNE_VALEUR)\n",
+    to: "    nommeUnSecret(texte, SECRET_DEVANT_UNE_VALEUR)\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une variable de Xcode ou un gabarit n'est plus permis dans un élément nommé : <key>APIKey</key><string>$(API_KEY)</string> fait refuser (#891)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      permis = CONTENU_PERMIS_891;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'un compte qui porte une commande avant son ":" se masque après lui : curl -u "$(curl -b session=… https://…)" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (debut > debutDuMot && SUBSTITUTION.test(texte.slice(debutDuMot, debut)))\n      debut = Math.max(debutDuMot, copie);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "un accent grave en tête d'une valeur imbriquée ne se relit plus : curl -u `sshpass -p … ssh h` passe en clair dans une substitution relue (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return ACCENT_GRAVE_EN_TETE.test(texte) ? ACCENT_GRAVE_EN_TETE.lastIndex : -1;\n",
+    to: "  return -1;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée coupée par ses guillemets n\'est plus lue jusqu\'à la fin de sa substitution : sshpass -p "$(bash -c "redis-cli -a …")" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur coupée par ses guillemets n\'est plus lue jusqu\'à la fin de sa substitution : mysql -p"`bash -c "ldapsearch -w …"`" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    let fin = finDuJeton(texte, debutDuMot, "");\n    if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);\n',
+    to: '    let fin = finDuJeton(texte, debutDuMot, "");\n',
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée sous deux autres n\'est plus jugée en entier : mysql -p"$(cat f)"… passe en clair (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        if (debutDuMot >= jugeeJusqua || relectureRestante > 0) {\n",
+    to: "        if (debutDuMot >= jugeeJusqua) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "le masque relit sans compter les valeurs imbriquées : il devient quadratique (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          if (debutDuMot < jugeeJusqua) relectureRestante -= fin - debutDuMot;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur relue collée qui porte un secret masqué ne se masque plus en entier : curl -b "$(mysql -p…):…" laisse lisible ce qui est collé (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (masquerSiCollee(debutDuMot, fin)) return fin;\n    relecture = fin;\n",
+    to: "    relecture = fin;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée collée qui porte un secret masqué ne se masque plus en entier : curl -b "$(redis-cli -a …)…" dans une substitution relue laisse lisible ce qui est collé (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          if (masquerSiCollee(debutDuMot, fin)) return fin;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'aucune valeur ne colle plus de texte à sa substitution : curl -b "$(mysql -p…):…" laisse lisible ce qui est collé (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    else if (ouvertes === 0 && !accent && car !== '\"' && car !== \"'\")\n",
+    to: "    else if (false)\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur relue collée se masque sans porter de secret masqué : curl -u "$(whoami)@corp" fait refuser (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      !texte.slice(debutDuMot, fin).includes(MASQUE)\n",
+    to: "      false\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un en-tête qui ouvre une substitution s'arrête à son premier mot : Authorization: Basic $(echo -n admin:… | base64) laisse le secret lisible (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (!texte.startsWith(MASQUE, debut))\n        fin = finDeLaSubstitution(texte, debut, fin, false);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'la valeur d\'un nom qui ouvre une substitution s\'arrête à son guillemet : DB_PASSWORD="$(bash -c "echo …")" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (!valeurOuverte) fin = finDeLaSubstitution(texte, debut, fin, false);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une balise dont les attributs vont à la ligne ne se lit plus : <add key="DbPassword" value="…" puis xdt:Transform à la ligne passe en clair (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const BALISE = /<([A-Za-z_][\\w.:-]{0,100})(?:\\s[^<>]{0,500})?>/g;",
+    to: "const BALISE = /<([A-Za-z_][\\w.:-]{0,100})(?:[ \\t][^<>\\n]{0,500})?>/g;",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "un élément de valeur dont la balise va à la ligne ne se lit plus : <value, puis xml:space=… à la ligne, passe en clair (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const BALISE_QUI_SUIT = /\\s*<([A-Za-z_][\\w.:-]{0,100})(?:\\s[^<>]{0,500})?>/y;",
+    to: "const BALISE_QUI_SUIT = /\\s*<([A-Za-z_][\\w.:-]{0,100})(?:[ \\t][^<>\\n]{0,500})?>/y;",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un en-tête déjà masquée se relit jusqu'à la fin de sa substitution : Authorization: [private value]$( répété rend le masque quadratique (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (!texte.startsWith(MASQUE, debut))\n",
+    to: "      if (true)\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom qui s'ouvre sur un guillemet dans une substitution ferme la chaîne d'avant : -u \"$(VAULT_TOKEN=\"$VT\" vault …)\" laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          ? dedans.guillemet\n",
+    to: "          ? dehors\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom dans une substitution ne s'arrête plus à sa `)` : -u \"$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '        dehors !== "" && dedans.guillemet === "" && dedans.substitutions > 0,\n',
+    to: "        false,\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une substitution ouverte dans une chaîne n\'ouvre plus ses propres chaînes : -u "$(VAULT_TOKEN="$VT" vault …)" laisse lisible l\'élément XML qui suit (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        guillemet === '\"' &&\n",
+    to: "        false &&\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la `)` d'une substitution ne rouvre plus la chaîne qui la porte : -u \"$(cat f)$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "            if (portee) ({ guillemet, parentheses } = portee);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une parenthèse dans une substitution n\'est plus comptée : -u "$(echo $(cat f) VAULT_TOKEN="$VT" …)" laisse lisible l\'élément XML qui suit (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '        else if (car === "(") parentheses++;\n',
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une ligne ne ferme plus les substitutions et les chaînes de la précédente : echo "a, puis -u "$(docker login --password=… r)"x, laisse lisible l\'élément XML qui suit (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      if (car === "\\n") toutFermer();\n',
+    to: "      if (false) toutFermer();\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom ne s'arrête plus à la `)` de sa substitution : -u \"$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (finDeSaSubstitution !== -1) {\n",
+    to: "      if (false) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un nom s'arrête à une `)` hors de toute substitution : -d \"password=abc)…\"x laisse lisible la fin du mot de passe (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      else if (car === ")" && dansUneSubstitution) finDeSaSubstitution = i;\n',
+    to: '      else if (car === ")") finDeSaSubstitution = i;\n',
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "le masque d'un nom oublie que sa valeur est dans une substitution : -u \"$(docker login --password=… r)\"x laisse lisible l'élément XML qui suit (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    lecture.dansUneSubstitution,\n",
+    to: "    false,\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'un jeton Bearer qui ouvre une substitution s\'arrête à son premier mot : -u "$(curl -H "Authorization: Bearer $(cat t)" …):…" laisse le compte lisible (seconde revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    copie = finDeLaSubstitution(texte, debutDeLaValeur, finDeLaValeur, false);\n",
+    to: "    copie = finDeLaValeur;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "une valeur d'option jamais fermée et permise saute la suite du texte : U=`op read x --password $PASS`, puis curl -u admin:… à la ligne, laisse le secret lisible (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      valeurOuverte &&\n      debutDuMot >= copie &&\n      debutDuMot >= relecture &&\n      ouverteRestante > 0\n",
+    to: "      false\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "le masque relit sans compter les valeurs d'option ouvertes et permises : --password [private value]$( répété à la ligne le rend quadratique (seconde revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      ouverteRestante -= fin - debutDuMot;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
   },
 ];
 

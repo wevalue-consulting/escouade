@@ -59,6 +59,22 @@
  * paramètres d'un en-tête `Digest` ({@link finDesParametres}) et un cookie nommé `cookie`
  * ({@link nomDUnCookie}). Chaque règle avance son curseur sans relire ce qu'elle a lu.
  *
+ * Escouade (#891) : les formes que #869 laissait lisibles. Une valeur imbriquée dans une
+ * substitution relue, jugée en entier avant que ses mots se relisent (`sshpass -p "$(cat pfx)…"`),
+ * une seconde substitution collée dans le même mot (`"$(cat f)$(mysql -p…)"`,
+ * {@link nomDeCommande}), une valeur d'option faite du nom d'une commande, dont les options se
+ * lisent (`plink -pw curl -u admin:…`), et un élément XML nommé ailleurs que par sa balise : par un
+ * attribut (`<property name="hibernate.connection.password">`, `<add key="DbPassword" value="…"/>`)
+ * ou par l'élément qui le précède (`<key>Password</key><string>…</string>` d'une plist,
+ * {@link lireLesAttributs}, {@link elementApresUnNom}).
+ *
+ * Escouade (#891, revue de la PR 896) : des substitutions imbriquées que `main` masquait. Une valeur
+ * que ses guillemets ou ses espaces coupent dans une substitution va jusqu'à la fin de celle-ci,
+ * dans une option, un en-tête ou après un nom ({@link finDeLaSubstitution}) ; un compte qui porte
+ * une commande avant son `:` se masque en entier ; un accent grave se relit comme `$(` ; une valeur
+ * qui colle du texte à sa substitution se masque en entier quand un secret y est masqué
+ * ({@link colleASaSubstitution}) ; une balise peut aller à la ligne entre ses attributs.
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
@@ -520,6 +536,58 @@ function guillemetsOuverts(texte: string): (position: number) => string {
 }
 
 /**
+ * Escouade (#891, seconde revue de la PR 896) : comme {@link guillemetsOuverts}, mais une
+ * substitution ouverte dans une chaîne entre `"` ouvre ses propres chaînes, comme en shell :
+ * dans `-u "$(VAULT_TOKEN="$VT" vault …)"`, le `"` qui ouvre `"$VT"` ouvre une chaîne, il ne ferme
+ * pas celle de `-u`. Pour chaque substitution ouverte : ses parenthèses ouvertes, et la chaîne qui
+ * la porte, que sa `)` rouvre. Les positions demandées croissent : le texte se lit une fois.
+ */
+function guillemetsDesSubstitutions(
+  texte: string,
+): (position: number) => { guillemet: string; substitutions: number } {
+  let lu = 0;
+  let guillemet = "";
+  let parentheses = 0;
+  const portees: { guillemet: string; parentheses: number }[] = [];
+  const toutFermer = () => {
+    guillemet = "";
+    parentheses = 0;
+    portees.length = 0;
+  };
+  return (position) => {
+    if (position < lu) {
+      lu = texte.lastIndexOf("\n", position - 1) + 1;
+      toutFermer();
+    }
+    for (; lu < position; lu++) {
+      const car = texte.charAt(lu);
+      if (car === "\n") toutFermer();
+      else if (guillemet === "") {
+        if (ouvreUneChaine(texte, lu)) guillemet = car;
+        else if (car === "(") parentheses++;
+        else if (car === ")") {
+          if (parentheses > 0) parentheses--;
+          else {
+            const portee = portees.pop();
+            if (portee) ({ guillemet, parentheses } = portee);
+          }
+        }
+      } else if (
+        guillemet === '"' &&
+        car === "$" &&
+        texte.charAt(lu + 1) === "("
+      ) {
+        portees.push({ guillemet, parentheses });
+        guillemet = "";
+        parentheses = 0;
+        lu++;
+      } else if (car === guillemet && ouvreUneChaine(texte, lu)) guillemet = "";
+    }
+    return { guillemet, substitutions: portees.length };
+  };
+}
+
+/**
  * Escouade (#844) : la fin d'une valeur masquée, depuis `debut`. Comme avant, le prochain espace ou
  * `;` ; mais une chaîne ou une parenthèse ouverte dans la valeur va jusqu'à sa fin, sur plusieurs
  * lignes au besoin : `os.getenv("TOKEN", "abc")`, `"correct horse battery staple"`, `"""` puis le
@@ -527,7 +595,12 @@ function guillemetsOuverts(texte: string): (position: number) => string {
  * Dans une chaîne ouverte avant la valeur (`fermant`, son guillemet de fin), un espace ne finit pas la
  * valeur, seuls la fin de cette chaîne ou de la ligne : `-d "password=correct horse"`.
  */
-function finDuJeton(texte: string, debut: number, fermant: string): number {
+function finDuJeton(
+  texte: string,
+  debut: number,
+  fermant: string,
+  dansUneSubstitution = false,
+): number {
   valeurOuverte = false;
   let chaine = "";
   let profondeur = 0;
@@ -553,6 +626,9 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
   // Une chaîne ne passe à la ligne qu'ouverte en tête de la valeur, triple (`"""`, `'''`) ou entre
   // `` ` `` : ailleurs, c'est un guillemet que le texte ne ferme pas, et la valeur finit à la ligne.
   let multiligne = false;
+  // Escouade (#891, seconde revue de la PR 896) : dans une substitution ouverte dans la chaîne
+  // d'avant (`dansUneSubstitution`), la dernière `)` qui n'ouvre rien dans la valeur, ou -1.
+  let finDeSaSubstitution = -1;
   let i = debut;
   for (; i < texte.length; i++) {
     const car = texte.charAt(i);
@@ -573,6 +649,14 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
       (car !== "'" || ouvreUneChaine(texte, i))
     ) {
       if (i > debut && finitLeMot(i)) break;
+      // Escouade (#891, seconde revue de la PR 896) : la valeur, lue jusqu'au-delà de la `)` qui
+      // ferme sa substitution (`-u "$(docker login --password=… r)"x`), s'arrête à cette `)` plutôt
+      // que de prendre le guillemet qui ferme la chaîne, suivi d'autre chose : la chaîne de l'option
+      // restait ouverte, et son masque mangeait les lignes suivantes, un élément XML compris.
+      if (finDeSaSubstitution !== -1) {
+        i = finDeSaSubstitution;
+        break;
+      }
       exterieure = "";
     } else if (ouvreUneChaine(texte, i)) {
       chaine =
@@ -586,6 +670,7 @@ function finDuJeton(texte: string, debut: number, fermant: string): number {
     else if (")]}".includes(car)) {
       if (profondeur > 0) profondeur--;
       else if (i > debut && finitLeMot(i)) break;
+      else if (car === ")" && dansUneSubstitution) finDeSaSubstitution = i;
     } else if (
       profondeur === 0 &&
       (/\s/.test(car) || car === ";") &&
@@ -761,6 +846,8 @@ function finDuBlocYaml(texte: string, debut: number, fin: number): number {
 type Lecture = {
   /** Le guillemet de fin de la chaîne ouverte avant la valeur, ou `""`. */
   fermant: string;
+  /** Vrai quand la valeur est dans une substitution ouverte dans cette chaîne (#891). */
+  dansUneSubstitution?: boolean;
   /** Un `=` ou un `:` entouré d'espaces, comme dans du code : un opérateur continue la valeur. */
   enchaine: boolean;
 };
@@ -783,7 +870,15 @@ function finDuMasque(
   lecture: Lecture,
   ligneSuivante: (fin: number) => number,
 ): number {
-  let fin = finDuJeton(texte, debut, lecture.fermant);
+  let fin = finDuJeton(
+    texte,
+    debut,
+    lecture.fermant,
+    lecture.dansUneSubstitution,
+  );
+  // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
+  // (`--password="$(curl -H "Authorization: …" …)"`) va jusqu'à sa fin, comme dans une option.
+  if (!valeurOuverte) fin = finDeLaSubstitution(texte, debut, fin, false);
   // `password: |` en YAML : la valeur est le bloc des lignes plus en retrait qui suivent.
   if (BLOC_YAML.test(texte.slice(debut, fin)))
     fin = finDuBlocYaml(texte, debut, fin);
@@ -920,7 +1015,26 @@ export function masquerApresUnNom(
   let permis = 0;
   const finDeValeur = finsDeValeur(texte);
   const finDuReste = restesSansSecret(texte);
-  const guillemetOuvert = guillemetsOuverts(texte);
+  const guillemetsDuTexte = guillemetsOuverts(texte);
+  const guillemetsDansLesSubstitutions = guillemetsDesSubstitutions(texte);
+  // Le guillemet de la chaîne ouverte avant la valeur. Escouade (#891, seconde revue de la PR 896) :
+  // une valeur qui s'ouvre sur ce guillemet, dans une substitution ouverte dans cette chaîne
+  // (`-u "$(VAULT_TOKEN="$VT" vault read …)"`), ouvre sa propre chaîne et s'arrête à son guillemet
+  // fermant. Le masque lisait ce guillemet comme la fin de la chaîne de `-u`, prenait la suite de
+  // la commande jusqu'au guillemet d'après, et la chaîne de `-u`, restée ouverte, mangeait les
+  // lignes suivantes : un élément XML qui les suivait passait en clair.
+  const guillemetOuvert = (position: number) => {
+    const dehors = guillemetsDuTexte(position);
+    const dedans = guillemetsDansLesSubstitutions(position);
+    return {
+      fermant:
+        dehors !== "" && texte.charAt(position) === dehors
+          ? dedans.guillemet
+          : dehors,
+      dansUneSubstitution:
+        dehors !== "" && dedans.guillemet === "" && dedans.substitutions > 0,
+    };
+  };
   const ligneSuivante = lignesQuiSuivent(texte);
   let debutDuMasque = -1;
   for (const trouve of texte.matchAll(NOM_PUIS_SEPARATEUR)) {
@@ -940,7 +1054,7 @@ export function masquerApresUnNom(
         texte,
         debutDeSaValeur,
         {
-          fermant: guillemetOuvert(debutDeSaValeur),
+          ...guillemetOuvert(debutDeSaValeur),
           enchaine: /\s/.test(
             trouve[0].slice(trouve[1].length + trouve[2].length),
           ),
@@ -988,7 +1102,7 @@ export function masquerApresUnNom(
     rendu += `${texte.slice(copie, debutDeLaValeur)}${MASQUE}`;
     debutDuMasque = debutDeLaValeur;
     const lecture: Lecture = {
-      fermant: guillemetOuvert(debutDeLaValeur),
+      ...guillemetOuvert(debutDeLaValeur),
       enchaine: /\s/.test(trouve[0].slice(trouve[1].length + trouve[2].length)),
     };
     // Une valeur qui n'est qu'un fermant (`password=)`) se masque jusqu'à l'espace, comme avant.
@@ -1083,7 +1197,11 @@ export function masquerApresBearer(
       continue;
     }
     rendu += `${texte.slice(copie, debut)}Bearer ${MASQUE}`;
-    copie = finDeLaValeur;
+    // Escouade (#891, seconde revue de la PR 896) : un jeton qui ouvre une substitution
+    // (`Bearer $(cat t)`) va jusqu'à sa fin. Le masque prenait `$(cat`, et la `)` restée seule
+    // fermait la substitution qui porte l'en-tête : `-u "$(curl -H "…Bearer $(cat t)" …):…"`
+    // laissait lisible ce qui suit le compte.
+    copie = finDeLaSubstitution(texte, debutDeLaValeur, finDeLaValeur, false);
   }
   return rendu + texte.slice(copie);
 }
@@ -1233,6 +1351,14 @@ export function masquerUnEnTete(texte: string, formesPermises = true): string {
           : finDuMot(texte, debut);
       } else if (/^bearer$/i.test(texte.slice(debut, fin))) continue;
       else fin = finDuMot(texte, debut);
+      // Escouade (#891, revue de la PR 896) : une valeur qui ouvre une substitution
+      // (`Authorization: Basic $(echo -n admin:… | base64)`) va jusqu'à sa fin : le masque prenait
+      // `$(echo`, laissait lisible le secret de la commande, et la valeur qui porte l'en-tête
+      // perdait sa parenthèse. Pas une valeur déjà masquée, qui se saute : lue jusqu'au bout du
+      // texte, puis sautée, elle se relisait à chaque en-tête, et le masque devenait quadratique
+      // (`Authorization: [private value]$(` répété, seconde revue de la PR 896).
+      if (!texte.startsWith(MASQUE, debut))
+        fin = finDeLaSubstitution(texte, debut, fin, false);
     }
     if (fin === debut || texte.startsWith(MASQUE, debut)) continue;
     if (permise(debut, fin)) continue;
@@ -1298,10 +1424,25 @@ const AUCUNE_COMMANDE: ReadonlySet<string> = new Set();
  * Escouade (#869) : le nom d'une commande tel que le masque la reconnaît, depuis le mot qui la
  * porte : sans ce qui l'ouvre (`(`, un guillemet, `$`, `\`), ni son dossier (`/usr/bin/`,
  * `C:\Windows\System32\`), et, sous Windows, sans `.exe`, en minuscules (`curl.exe`, `MySQL.exe`).
+ *
+ * Escouade (#891) : ni ce qui précède la dernière substitution du mot. Une substitution collée à
+ * une autre (`"$(cat f)$(mysql -p…)"`) donne le mot `f)$(mysql`, dont la commande est `mysql` : le
+ * masque ne la reconnaissait pas, et son mot de passe passait en clair. La dernière substitution et
+ * le dossier se cherchent depuis la fin du mot, sans expression régulière qui le relise : un mot
+ * long (`-u$(-u$(…`) ne coûte pas plus qu'avant #891 (revue de la PR 896, issue 898).
  */
 function nomDeCommande(mot: string): string {
-  const nom = mot.replace(/^[("'`$\\]+/, "").replace(/^.*[\\/]/, "");
-  return /\.exe$/i.test(nom) ? nom.slice(0, -4).toLowerCase() : nom;
+  const dollar = mot.lastIndexOf("$(");
+  const substitution = Math.max(
+    dollar === -1 ? 0 : dollar + 2,
+    mot.lastIndexOf("`") + 1,
+  );
+  const nom = mot.slice(substitution).replace(/^[("'`$\\]+/, "");
+  const dossier = Math.max(nom.lastIndexOf("/"), nom.lastIndexOf("\\"));
+  const commande = nom.slice(dossier + 1);
+  return /\.exe$/i.test(commande)
+    ? commande.slice(0, -4).toLowerCase()
+    : commande;
 }
 /** Les premiers mots d'une option qui ne prend pas de secret : `--ask-pass`, `--no-password`, `--with-token`. */
 const DRAPEAUX = new Set([
@@ -1407,6 +1548,88 @@ const SUBSTITUTION = /\$\(|`/;
  * dans une substitution relue, il la ferme plus souvent qu'il n'en ouvre une autre.
  */
 const SUBSTITUTION_DANS_LE_MOT = /\S*?\$\(/y;
+/**
+ * Escouade (#891, revue de la PR 896) : un `` ` `` en tête du mot, après un guillemet, ouvre une
+ * substitution, même dans une substitution relue (`` -u `sshpass -p … ssh h cat u` ``) : un `` ` ``
+ * qui la ferme finit un mot.
+ */
+const ACCENT_GRAVE_EN_TETE = /["']?`/y;
+
+/**
+ * Dans une substitution relue : la position qui suit la substitution que porte le mot à `debut`
+ * (`$(` dans le mot, ou `` ` `` en tête), ou -1.
+ */
+function substitutionImbriquee(texte: string, debut: number): number {
+  SUBSTITUTION_DANS_LE_MOT.lastIndex = debut;
+  if (SUBSTITUTION_DANS_LE_MOT.test(texte))
+    return SUBSTITUTION_DANS_LE_MOT.lastIndex;
+  ACCENT_GRAVE_EN_TETE.lastIndex = debut;
+  return ACCENT_GRAVE_EN_TETE.test(texte) ? ACCENT_GRAVE_EN_TETE.lastIndex : -1;
+}
+
+/**
+ * Escouade (#891, revue de la PR 896) : la fin d'une valeur lue de `debut` à `fin`, qui ferme
+ * chaque substitution qu'elle ouvre. Une valeur dont la lecture s'arrête dans une substitution
+ * (`"$(bash -c "redis-cli`, le guillemet intérieur ferme la chaîne) va jusqu'à la `)` ou au `` ` ``
+ * qui la ferme, puis jusqu'à la fin de son mot : le masque prenait la commande, et le secret de ses
+ * options passait en clair. Sans fermeture, elle va jusqu'à la fin du texte, ouverte
+ * ({@link valeurOuverte}). Chaque signe se lit une fois.
+ */
+function finDeLaSubstitution(
+  texte: string,
+  debut: number,
+  fin: number,
+  jusquALaFinDuMot = true,
+): number {
+  let ouvertes = 0;
+  let accent = false;
+  let i = debut;
+  for (; i < texte.length && (i < fin || ouvertes > 0 || accent); i++) {
+    const car = texte.charAt(i);
+    if (car === "$" && texte.charAt(i + 1) === "(") {
+      ouvertes++;
+      i++;
+    } else if (car === ")" && ouvertes > 0) ouvertes--;
+    else if (car === "`") accent = !accent;
+  }
+  if (i <= fin) return fin;
+  if (i >= texte.length) {
+    valeurOuverte = true;
+    return texte.length;
+  }
+  while (
+    jusquALaFinDuMot &&
+    i < texte.length &&
+    !/[\s);]/.test(texte.charAt(i))
+  )
+    i++;
+  return i;
+}
+
+/**
+ * Escouade (#891, revue de la PR 896) : vrai quand la valeur entre `debut` et `fin` porte, hors de
+ * ses substitutions et de ses guillemets, du texte collé à elles : `"$(…):P@ss"`, `"P@ss$(…)"`,
+ * `"$(…)"x`. Chaque signe se lit une fois.
+ */
+function colleASaSubstitution(
+  texte: string,
+  debut: number,
+  fin: number,
+): boolean {
+  let ouvertes = 0;
+  let accent = false;
+  for (let i = debut; i < fin; i++) {
+    const car = texte.charAt(i);
+    if (car === "$" && texte.charAt(i + 1) === "(") {
+      ouvertes++;
+      i++;
+    } else if (car === ")" && ouvertes > 0) ouvertes--;
+    else if (car === "`") accent = !accent;
+    else if (ouvertes === 0 && !accent && car !== '"' && car !== "'")
+      return true;
+  }
+  return false;
+}
 
 /**
  * Escouade (#844) : la valeur d'une option séparée de son nom par une espace, que le masque laissait
@@ -1441,6 +1664,30 @@ export function masquerLesOptions(
   let relecture = -1;
   let commandesDeLaValeur: ReadonlySet<string> = new Set();
   let loginDeLaValeur = false;
+  // Escouade (#891) : la fin de la dernière valeur imbriquée jugée puis relue. Une valeur
+  // imbriquée qui commence avant elle relit un texte déjà lu : elle n'est jugée en entier que tant
+  // que le masque n'a pas relu deux fois la longueur du texte (revue de la PR 896). Au-delà, ses
+  // mots seuls sont jugés, et le masque reste linéaire.
+  let jugeeJusqua = -1;
+  let relectureRestante = 2 * texte.length + 1_000;
+  // Escouade (#891, seconde revue de la PR 896) : ce que le masque peut encore lire de valeurs
+  // jamais fermées et permises, avant qu'elles emportent la suite du texte comme avant.
+  let ouverteRestante = 2 * texte.length + 1_000;
+  // Escouade (#891, revue de la PR 896) : vrai quand la valeur, lue de `debutDuMot` à `fin`, colle
+  // du texte à sa substitution (`-b "$(…):…"`, `--user="…$(…)"`) et qu'un secret y est déjà masqué,
+  // dans sa substitution, par une règle ou un passage d'avant : elle est alors masquée en entier.
+  // Le texte collé n'est jugé par aucune règle, et le secret masqué dit qu'il peut en être un.
+  const masquerSiCollee = (debutDuMot: number, fin: number) => {
+    if (
+      debutDuMot < copie ||
+      !colleASaSubstitution(texte, debutDuMot, fin) ||
+      !texte.slice(debutDuMot, fin).includes(MASQUE)
+    )
+      return false;
+    rendu += `${texte.slice(copie, debutDuMot)}${MASQUE}`;
+    copie = fin;
+    return true;
+  };
   // Où reprendre la lecture quand une valeur se relit, ou -1.
   let reprise = -1;
   // Vrai quand la valeur, lue de `debutDuMot` à `fin`, est masquée.
@@ -1461,6 +1708,12 @@ export function masquerLesOptions(
     if (debut >= fin || debut < copie || texte.startsWith(MASQUE, debut))
       return false;
     if (permise(debut, fin)) return false;
+    // Escouade (#891, revue de la PR 896) : un compte qui porte une commande avant son `:`
+    // (`-u "$(curl -b session=… https://…)"`, `-u "$(redis-cli -a … get a:b)"`) se masque depuis
+    // son début. Le `:` peut être celui d'une adresse ou d'un argument de la commande : masquer
+    // après lui laissait lisible le secret de la commande, que le masque ne relit pas.
+    if (debut > debutDuMot && SUBSTITUTION.test(texte.slice(debutDuMot, debut)))
+      debut = Math.max(debutDuMot, copie);
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = fin;
     return true;
@@ -1470,28 +1723,62 @@ export function masquerLesOptions(
   const masquer = (debutDuMot: number, genre: Attente) => {
     reprise = -1;
     // Escouade (#869) : dans une substitution que le masque relit, une valeur qui en porte une
-    // autre n'est pas jugée : ses mots se lisent à leur tour. Une valeur imbriquée ne relit pas le
-    // texte jusqu'à sa fin, et le masque reste linéaire.
+    // autre se relit depuis elle : ses mots se lisent à leur tour.
     if (debutDuMot < relecture) {
-      SUBSTITUTION_DANS_LE_MOT.lastIndex = debutDuMot;
-      if (SUBSTITUTION_DANS_LE_MOT.test(texte)) {
-        reprise = SUBSTITUTION_DANS_LE_MOT.lastIndex;
+      const substitution = substitutionImbriquee(texte, debutDuMot);
+      if (substitution !== -1) {
+        // Escouade (#891) : elle est d'abord jugée en entier, comme hors d'une substitution. Un
+        // secret collé à la substitution qu'elle porte (`sshpass -p "$(cat pfx)…"`,
+        // `mysql -p…$(date)`) passait en clair. Une fois jugée et laissée en clair, les valeurs
+        // imbriquées en elle ne sont plus jugées que par leurs mots : aucune ne relit le texte
+        // qu'une autre a lu, et le masque reste linéaire. Une valeur dont la lecture coupe une
+        // substitution (`"$(bash -c "redis-cli`) va jusqu'à sa fin ({@link finDeLaSubstitution}) :
+        // le masque prenait la commande, et le secret de ses options passait en clair (revue de la
+        // PR 896).
+        if (debutDuMot >= jugeeJusqua || relectureRestante > 0) {
+          let fin = finDuJeton(texte, debutDuMot, "");
+          if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);
+          if (debutDuMot < jugeeJusqua) relectureRestante -= fin - debutDuMot;
+          jugeeJusqua = Math.max(jugeeJusqua, fin);
+          if (
+            juger(debutDuMot, fin, genre) ||
+            valeurOuverte ||
+            debutDuMot < copie
+          )
+            return fin;
+          if (masquerSiCollee(debutDuMot, fin)) return fin;
+        }
+        reprise = substitution;
         return reprise;
       }
     }
-    const fin = finDuJeton(texte, debutDuMot, "");
+    let fin = finDuJeton(texte, debutDuMot, "");
+    if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);
+    if (juger(debutDuMot, fin, genre)) return fin;
+    // Escouade (#891, seconde revue de la PR 896) : une valeur jamais fermée et laissée en clair,
+    // parce que permise sur sa ligne (`` U=`op read x --password $PASS` ``, l'accent grave lu comme
+    // une chaîne), ne fait plus sauter la suite du texte : la lecture reprend à la ligne suivante.
+    // Le masque ne lisait plus les options des lignes suivantes, et leur secret passait en clair.
+    // Tant que le masque n'a pas lu deux fois la longueur du texte : au-delà, la valeur emporte la
+    // suite comme avant, et le masque reste linéaire.
     if (
-      juger(debutDuMot, fin, genre) ||
-      valeurOuverte ||
-      debutDuMot < copie ||
-      debutDuMot < relecture
-    )
+      valeurOuverte &&
+      debutDuMot >= copie &&
+      debutDuMot >= relecture &&
+      ouverteRestante > 0
+    ) {
+      ouverteRestante -= fin - debutDuMot;
+      const finDeLigne = texte.indexOf("\n", debutDuMot);
+      return finDeLigne === -1 ? fin : finDeLigne;
+    }
+    if (valeurOuverte || debutDuMot < copie || debutDuMot < relecture)
       return fin;
     // Escouade (#869) : une valeur fermée et laissée en clair qui porte une commande
     // (`--user="$(op read x --password …)"`, `-u$(cat f; mysql -p…)`) se relit depuis cette
     // commande : le masque la sautait, et le secret de la commande passait en clair.
     const substitution = SUBSTITUTION.exec(texte.slice(debutDuMot, fin));
     if (!substitution) return fin;
+    if (masquerSiCollee(debutDuMot, fin)) return fin;
     relecture = fin;
     commandesDeLaValeur = new Set(commandes);
     loginDeLaValeur = login;
@@ -1529,6 +1816,10 @@ export function masquerLesOptions(
       const genre = attente;
       attente = undefined;
       if (!PAS_UNE_VALEUR.test(mot)) {
+        // Escouade (#891) : une valeur qui est le nom d'une commande (`plink -pw curl -u …`) se
+        // masque, et sa commande se lit aussi : ses options gardent leur secret.
+        const commandeEnValeur = nomDeCommande(mot);
+        if (COMMANDES.test(commandeEnValeur)) commandes.add(commandeEnValeur);
         mots.lastIndex = masquer(debut, genre);
         finPrecedente = mots.lastIndex;
         continue;
@@ -1786,13 +2077,122 @@ export function masquerLesPhrases(
 
 /**
  * Une balise ouvrante : son nom (groupe 1), ses attributs, puis `>`. Les attributs sont bornés :
- * chaque balise se lit en un temps borné, et le masque reste linéaire.
+ * chaque balise se lit en un temps borné, et le masque reste linéaire. Escouade (#891, revue de la
+ * PR 896) : les attributs peuvent aller à la ligne, comme dans une transformation de `Web.config`
+ * (`<add key="DbPassword" value="…"` puis `xdt:Transform="…"/>` à la ligne suivante).
  */
-const BALISE = /<([A-Za-z_][\w.:-]{0,100})(?:[ \t][^<>\n]{0,500})?>/g;
+const BALISE = /<([A-Za-z_][\w.:-]{0,100})(?:\s[^<>]{0,500})?>/g;
 /** Le contenu d'une balise qui n'est qu'une forme permise : `${env.MAVEN_PASSWORD}`, `$DB_PASSWORD`. */
 const CONTENU_PERMIS = new RegExp(`^(?:${FORMES_PERMISES.join("|")})$`);
 /** Une section CDATA, qui peut porter le contenu d'une balise : `<password><![CDATA[…]]></password>`. */
 const DEBUT_CDATA = "<![CDATA[";
+
+/**
+ * Escouade (#891) : un attribut entre guillemets, lu depuis une position dans une balise : son nom
+ * (groupe 1), sa valeur (groupe 2 ou 3). La valeur peut porter `>` (`value="a>b"`), que la balise
+ * ({@link BALISE}) ne lit pas. Bornée, comme la balise : chacune se lit en un temps borné.
+ */
+const ATTRIBUT =
+  /\s+([A-Za-z_][\w.:-]{0,100})\s*=\s*(?:"([^"]{0,500})"|'([^']{0,500})')/y;
+/** Ce que les attributs d'une balise se lisent au plus, depuis son nom. */
+const LONGUEUR_DES_ATTRIBUTS = 1_000;
+/** Les attributs qui nomment un élément : `name="…password"`, `key="DbPassword"`. */
+const ATTRIBUTS_DE_NOM = new Set(["name", "key"]);
+/**
+ * Un nom d'un seul mot, comme une clé de configuration (`hibernate.connection.password`,
+ * `fs.s3a.secret.key`, `DbPassword`) : pas un titre (`<name>Token Service</name>`).
+ */
+const NOM_D_UNE_CLE = /^[\w.:$-]{1,200}$/;
+
+/** Vrai quand ce texte, la valeur d'un attribut ou le contenu d'un élément, nomme un secret. */
+function nomDUneCle(texte: string): boolean {
+  return (
+    NOM_D_UNE_CLE.test(texte) && nommeUnSecret(texte, SECRET_DEVANT_UNE_VALEUR)
+  );
+}
+
+/**
+ * Escouade (#891) : les attributs d'une balise, lus depuis la fin de son nom (`depuis`). `nomme`
+ * dit qu'un attribut `name` ou `key` nomme un secret : `<property name="…password">`,
+ * `<add key="DbPassword" …/>`. `valeur` donne alors les bornes de la valeur de l'attribut `value`,
+ * s'il y en a un, dans le texte.
+ */
+function lireLesAttributs(
+  texte: string,
+  depuis: number,
+): { nomme: boolean; valeur: [number, number] | undefined } {
+  let nomme = false;
+  let valeur: [number, number] | undefined;
+  ATTRIBUT.lastIndex = depuis;
+  for (
+    let trouve = ATTRIBUT.exec(texte);
+    trouve !== null && trouve.index < depuis + LONGUEUR_DES_ATTRIBUTS;
+    trouve = ATTRIBUT.exec(texte)
+  ) {
+    const attribut = (trouve[1] ?? "").toLowerCase();
+    const contenu = trouve[2] ?? trouve[3] ?? "";
+    const fin = ATTRIBUT.lastIndex - 1;
+    if (ATTRIBUTS_DE_NOM.has(attribut) && nomDUneCle(contenu)) nomme = true;
+    else if (attribut === "value") valeur = [fin - contenu.length, fin];
+  }
+  return { nomme, valeur: nomme ? valeur : undefined };
+}
+
+/**
+ * Escouade (#891) : ce que le contenu d'un élément nommé par un attribut ou par l'élément qui le
+ * précède peut être sans porter de secret, en plus des formes permises ({@link CONTENU_PERMIS}) :
+ * une variable de Xcode ou de MSBuild (`$(API_KEY)`, `$(DbPassword)`), une expression de gabarit
+ * (`{{ password }}`, `{{ csrf_token() }}`).
+ */
+const CONTENU_PERMIS_891 = new RegExp(
+  `^(?:${FORMES_PERMISES.join("|")}|\\$\\([A-Za-z_][\\w.]{0,100}\\)|\\{\\{[^{}]{0,200}\\}\\})$`,
+);
+
+/** Une balise ouvrante, après des blancs, lue depuis une position. */
+const BALISE_QUI_SUIT = /\s*<([A-Za-z_][\w.:-]{0,100})(?:\s[^<>]{0,500})?>/y;
+/**
+ * Les éléments qui portent la valeur d'un nom donné ailleurs : `<value>` de Spring, de .NET et de
+ * Hadoop, `<string>` et `<data>` d'une plist. Un autre élément (`<description>`, `<type>`) n'en
+ * porte pas.
+ */
+const ELEMENTS_DE_VALEUR = new Set(["value", "string", "data"]);
+
+/**
+ * Escouade (#891) : l'élément de valeur ({@link ELEMENTS_DE_VALEUR}) dont la balise ouvrante suit
+ * `debut`, blancs passés : son nom et le début de son contenu. Pas un élément vide (`<true/>`).
+ */
+function elementQuiSuit(
+  texte: string,
+  debut: number,
+): { nom: string; debut: number } | undefined {
+  BALISE_QUI_SUIT.lastIndex = debut;
+  const trouve = BALISE_QUI_SUIT.exec(texte);
+  if (trouve === null || trouve[0].endsWith("/>")) return undefined;
+  const nom = trouve[1] ?? "";
+  if (!ELEMENTS_DE_VALEUR.has(nom.toLowerCase())) return undefined;
+  return { nom, debut: BALISE_QUI_SUIT.lastIndex };
+}
+
+/** Les éléments dont le contenu nomme l'élément qui les suit : `<key>` d'une plist, `<name>` de Hadoop. */
+const ELEMENTS_DE_NOM = new Set(["key", "name"]);
+
+/**
+ * Escouade (#891) : pour un élément `<key>` ou `<name>` dont le contenu, depuis `debut`, nomme un
+ * secret, l'élément qui le suit : `<key>Password</key><string>…</string>` d'une plist,
+ * `<name>javax.jdo.option.ConnectionPassword</name><value>…</value>` de Hadoop ou de Hive.
+ */
+function elementApresUnNom(
+  texte: string,
+  nom: string,
+  debut: number,
+): { nom: string; debut: number } | undefined {
+  if (!ELEMENTS_DE_NOM.has(nom.toLowerCase())) return undefined;
+  const fermeture = texte.indexOf("<", debut);
+  if (fermeture === -1 || !texte.startsWith(`</${nom}>`, fermeture))
+    return undefined;
+  if (!nomDUneCle(texte.slice(debut, fermeture).trim())) return undefined;
+  return elementQuiSuit(texte, fermeture + nom.length + 3);
+}
 
 /**
  * Escouade (#869) : le contenu d'un élément XML nommé comme un secret, que le masque laissait
@@ -1801,6 +2201,12 @@ const DEBUT_CDATA = "<![CDATA[";
  * balise : `<password>` seul est un exemple à remplir (`curl -u user:<password>`), pas une valeur.
  * Un contenu vide ou qui n'est qu'une forme permise passe (`<password>${env.MAVEN_PASSWORD}</password>`).
  * Sans `formesPermises`, aucune ne passe.
+ *
+ * Escouade (#891) : aussi un élément nommé par un attribut `name` ou `key` d'un seul mot
+ * (Hibernate, Spring, `App.config` de .NET) ou par l'élément `<key>` ou `<name>` qui le précède
+ * (plist, Hadoop) : la valeur de son attribut `value`, son élément de valeur, ou son contenu. Une
+ * variable de Xcode ou de MSBuild, une expression de gabarit y passent aussi
+ * ({@link CONTENU_PERMIS_891}).
  */
 export function masquerLesBalises(
   texte: string,
@@ -1815,9 +2221,36 @@ export function masquerLesBalises(
   let apresCdata = 0;
   for (const trouve of texte.matchAll(BALISE)) {
     if (trouve.index < copie) continue;
-    const nom = trouve[1] ?? "";
-    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) continue;
+    let nom = trouve[1] ?? "";
     let debut = trouve.index + trouve[0].length;
+    let permis = CONTENU_PERMIS;
+    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) {
+      // Escouade (#891) : un élément dont le nom est dans un attribut (`name`, `key`), ou dans
+      // l'élément `<key>` ou `<name>` qui le précède. Sa valeur est dans l'attribut `value`, dans
+      // un élément de valeur ({@link ELEMENTS_DE_VALEUR}), ou dans son contenu.
+      permis = CONTENU_PERMIS_891;
+      const attributs = lireLesAttributs(texte, trouve.index + 1 + nom.length);
+      if (attributs.nomme && attributs.valeur) {
+        const [debutDeLaValeur, finDeLaValeur] = attributs.valeur;
+        const contenu = texte.slice(debutDeLaValeur, finDeLaValeur);
+        if (
+          contenu !== "" &&
+          contenu !== MASQUE &&
+          !(formesPermises && permis.test(contenu))
+        ) {
+          rendu += `${texte.slice(copie, debutDeLaValeur)}${MASQUE}`;
+          copie = finDeLaValeur;
+        }
+        continue;
+      }
+      const element = attributs.nomme
+        ? trouve[0].endsWith("/>")
+          ? undefined
+          : (elementQuiSuit(texte, debut) ?? { nom, debut })
+        : elementApresUnNom(texte, nom, debut);
+      if (element === undefined) continue;
+      ({ nom, debut } = element);
+    }
     while (/\s/.test(texte.charAt(debut))) debut++;
     let fin: number;
     let fermeture: number;
@@ -1845,7 +2278,7 @@ export function masquerLesBalises(
       continue;
     const contenu = texte.slice(debut, fin);
     if (contenu === "" || contenu === MASQUE) continue;
-    if (formesPermises && CONTENU_PERMIS.test(contenu)) continue;
+    if (formesPermises && permis.test(contenu)) continue;
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = fin;
   }
