@@ -4,6 +4,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import {
+  replayNetworkPolicy,
+  VISIT_EVENT_TYPES,
+  VISIT_TARGET_TYPE,
+} from "../src/admin/network-replay";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { backtestApprovalRules } from "../src/approvals/rule-backtest";
 import { createApprovalService } from "../src/approvals/service";
@@ -47,6 +52,11 @@ import { exporterLeRegistre } from "./support/export-du-registre";
  *   la portée masquée en base, comme le retrait d'un accord donné pour la conversation ; la demande et
  *   l'accord gardent la portée entière, qui est leur clé. L'essai d'une règle sur ces lignes et ces
  *   demandes les rapproche et nomme la portée masquée.
+ * - Escouade (#827) : l'aperçu d'une liste réseau, qui lit les visites par le lecteur, rejoue
+ *   `http://vault-token:8200/ui/` et une page masquée dont le site se lit encore, et saute une page
+ *   dont on ne peut pas savoir à quel site elle appartient, d'avant #794 comme d'après ; le rapport
+ *   des refus d'un composant masque la raison des quatre types de ligne qu'il lit, quand le lecteur
+ *   ne masque que celle des lignes `computer.action_*`.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -474,5 +484,235 @@ describe("une écriture dans un dossier dont le nom porte une clé, devant la vr
       DOSSIER_MASQUE,
     ]);
     expect(JSON.stringify(report)).not.toContain("zz818");
+  });
+});
+
+describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page masquée (#827)", () => {
+  const bot = `${prefix}-reseau`;
+  /** L'exemple de l'issue : depuis #483, le masque ne prend plus le port d'une adresse. */
+  const EXEMPLE = "http://vault-token:8200/ui/";
+  /** L'identifiant d'avant le nom du site : le masque prend l'hôte et le port. */
+  const IDENTIFIANT = "https://token:zz827jeton@vault-token:8200/ui/";
+  const IDENTIFIANT_MASQUE = "https://token:[private value]";
+  /** La même forme, ouverte depuis #794 par la vraie passerelle. */
+  const DEPOT = "https://x-access-token:zz827depot@git.example.org/depot";
+  const DEPOT_MASQUE = "https://x-access-token:[private value]";
+  /** Le secret dans la requête : masquée, la page se lit encore sur son site, et se rejoue. */
+  const INTRANET = "https://intranet.example.org/rapports?token=zz827intranet";
+  const INTRANET_MASQUE =
+    "https://intranet.example.org/rapports?token=[private value]";
+  /**
+   * Revue de la PR 969 : en clair, l'hôte est `token=zz827evil`. Le masque prend le `/` qui fermait
+   * le nom du site, et la page masquée se lirait sous `evil.example.com`, qui n'est pas le sien.
+   */
+  const AILLEURS = "https://token=zz827evil/;@evil.example.com/";
+  const AILLEURS_MASQUE = "https://token=[private value];@evil.example.com/";
+
+  /** Une visite telle qu'une version d'avant #794 l'écrivait : la page en clair. */
+  const visiteDAvant = (marque: string, page: string) =>
+    ligneDAvant({
+      eventType: "computer.action_allowed",
+      targetType: "computer",
+      targetId: bot,
+      actorUserId: owner,
+      payload: {
+        marque,
+        action: "computer_navigate",
+        bot,
+        page,
+        ref: null,
+        decision: { allowed: true, mode: "enforce", source: "policy" },
+      },
+    });
+
+  /** Une navigation par la vraie passerelle : depuis #794, refusée avant l'ordinateur. */
+  const navigation = (page: string) =>
+    expect(
+      gateway.navigate(
+        botSeat(bot),
+        { id: owner, userId: owner, initiator: { kind: "person" } },
+        page,
+      ),
+    ).rejects.toThrow();
+
+  beforeAll(async () => {
+    await visiteDAvant("visite-exemple", EXEMPLE);
+    await visiteDAvant("visite-identifiant", IDENTIFIANT);
+    await visiteDAvant("visite-intranet", INTRANET);
+    await navigation(DEPOT);
+    await navigation(AILLEURS);
+  });
+
+  test("en base, les visites d'avant #794 gardent l'adresse en clair ; celles d'après, refusées, l'ont masquée", async () => {
+    const pages = (await enBase(bot)).map((row) => [
+      row.eventType,
+      row.payload.page,
+      row.payload.refusal,
+    ]);
+    expect(pages).toEqual([
+      ["computer.action_allowed", EXEMPLE, undefined],
+      ["computer.action_allowed", IDENTIFIANT, undefined],
+      ["computer.action_allowed", INTRANET, undefined],
+      ["computer.action_refused", DEPOT_MASQUE, "secret_hidden_on_card"],
+      ["computer.action_refused", AILLEURS_MASQUE, "secret_hidden_on_card"],
+    ]);
+  });
+
+  test("le rejeu lit les pages par le lecteur : une page masquée qui se lit sur son site est comptée, une autre est sautée, et rien du secret n'en sort", async () => {
+    // Comme la route de l'aperçu (`POST /api/admin/enterprise/network/replay`), pour ce seul
+    // collègue IA.
+    const { events } = await reader.list({
+      limit: 50,
+      eventType: VISIT_EVENT_TYPES.join(","),
+      targetType: VISIT_TARGET_TYPE,
+      intent: "navigate",
+      bot,
+    });
+    expect(events.map((event) => String(event.payload.page)).sort()).toEqual(
+      [
+        AILLEURS_MASQUE,
+        DEPOT_MASQUE,
+        EXEMPLE,
+        IDENTIFIANT_MASQUE,
+        INTRANET_MASQUE,
+      ].sort(),
+    );
+
+    const report = replayNetworkPolicy({
+      // La liste nomme aussi `evil.example.com` : comptée sous lui, la visite d'`AILLEURS` s'y
+      // verrait.
+      candidate: {
+        scopeKind: "organization",
+        scopeId: "",
+        mode: "allowlist_only",
+        rules: [
+          { type: "domain", value: "vault-token" },
+          { type: "domain", value: "intranet.example.org" },
+          { type: "domain", value: "evil.example.com" },
+          { type: "domain", value: "git.example.org" },
+        ],
+        locked: false,
+      },
+      // Aujourd'hui, rien n'est joignable.
+      rows: [
+        {
+          scopeKind: "organization",
+          scopeId: "",
+          mode: "allowlist_only",
+          rules: [],
+          locked: false,
+          updatedBy: null,
+          updatedAt: new Date(0).toISOString(),
+        },
+      ],
+      events,
+      owners: new Map([
+        [bot, { member: { role: "user", groups: [] }, cloudNetwork: true }],
+      ]),
+    });
+
+    // Deux visites se lisent : l'exemple, et la page masquée dont le site se lit encore. Les trois
+    // autres ne sont ni comptées, ni nommées sous un autre site.
+    expect({ ...report, hosts: [] }).toEqual({
+      scanned: 2,
+      covered: 2,
+      wouldBlock: 0,
+      wouldAllow: 2,
+      undecided: 0,
+      unchanged: 0,
+      hosts: [],
+      sites: 2,
+    });
+    expect(
+      [...report.hosts].sort((a, b) => a.host.localeCompare(b.host)),
+    ).toEqual(
+      ["intranet.example.org", "vault-token"].map((host) => ({
+        host,
+        change: "allow",
+        visits: 1,
+        bots: [bot],
+        lastVisit: expect.any(String),
+      })),
+    );
+    expect(JSON.stringify(report)).not.toContain("zz827");
+    expect(JSON.stringify(report)).not.toContain("git.example.org");
+    expect(JSON.stringify(report)).not.toContain("evil.example.com");
+  });
+});
+
+describe("le rapport des refus d'un composant : la raison masquée pour les quatre types de ligne (#827)", () => {
+  const bot = `${prefix}-refus`;
+  const refus: {
+    eventType: AuditEventInput["eventType"];
+    targetType: string;
+    reason: string;
+    masquee: string;
+  }[] = [
+    {
+      eventType: "computer.action_refused",
+      targetType: "computer",
+      reason: "Refusé : token=zz827ordinateur",
+      masquee: "Refusé : token=[private value]",
+    },
+    {
+      eventType: "component.refused",
+      targetType: "component",
+      reason: "Refusé : api_key=zz827composant",
+      masquee: "Refusé : api_key=[private value]",
+    },
+    {
+      eventType: "component.function_refused",
+      targetType: "component",
+      reason: "Refusé : secret=zz827fonction",
+      masquee: "Refusé : secret=[private value]",
+    },
+    {
+      eventType: "bot.declined",
+      targetType: "agent",
+      reason: "Je ne peux pas : password=zz827decline",
+      masquee: "Je ne peux pas : password=[private value]",
+    },
+  ];
+
+  beforeAll(async () => {
+    for (const [index, ligne] of refus.entries())
+      await ligneDAvant({
+        eventType: ligne.eventType,
+        targetType: ligne.targetType,
+        targetId: bot,
+        actorUserId: owner,
+        payload: { marque: `refus-${index}`, bot, reason: ligne.reason },
+      });
+  });
+
+  test("le rapport masque la raison de chacun des quatre types", async () => {
+    const refusals = dataFunction("recentRefusals");
+    if (!refusals) throw new Error("recentRefusals n'existe plus");
+    const report = (await refusals.run(
+      database,
+      { limit: 50 },
+      { language: "fr", bots: [bot] },
+    )) as { rows: { what: string; reason: string | null }[] };
+
+    expect(report.rows.map((row) => [row.what, row.reason]).sort()).toEqual(
+      refus.map((ligne) => [ligne.eventType, ligne.masquee]).sort(),
+    );
+    expect(JSON.stringify(report)).not.toContain("zz827");
+  });
+
+  test("le lecteur du registre ne masque que la ligne computer.action_* : les trois autres passent telles quelles", async () => {
+    const { events } = await reader.list({ bot, limit: 50 });
+    expect(
+      events.map((event) => [event.eventType, event.payload.reason]).sort(),
+    ).toEqual(
+      refus
+        .map((ligne) => [
+          ligne.eventType,
+          ligne.eventType.startsWith("computer.action_")
+            ? ligne.masquee
+            : ligne.reason,
+        ])
+        .sort(),
+    );
   });
 });

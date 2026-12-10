@@ -219,11 +219,17 @@ export const DATA_FUNCTIONS: DataFunction[] = [
       return {
         rows: [...rows].map(({ rule, ...row }) => {
           /*
-           * Escouade (#818) : la raison d'un refus, masquée comme le lecteur du registre la rend
-           * (`audit-secrets-masques.ts`) : celle d'un dossier de l'ordinateur de l'agent est le
-           * message du bureau, qui peut citer la commande ou le chemin, et une ligne d'avant #818 le
-           * garde en base. La règle qui a refusé, à défaut, est l'expression de l'administrateur,
-           * rendue telle quelle.
+           * Escouade (#818) : la raison d'un refus, masquée par le masque du registre
+           * (`messageAuRegistre`) : celle d'un dossier de l'ordinateur de l'agent est le message du
+           * bureau, qui peut citer la commande ou le chemin, et une ligne d'avant #818 le garde en
+           * base. La règle qui a refusé, à défaut, est l'expression de l'administrateur, rendue telle
+           * quelle.
+           *
+           * Escouade (#827, revue de la PR 825) : pour les quatre types de ligne lus ici, plus que le
+           * lecteur du registre (`audit-secrets-masques.ts`), qui ne masque que les lignes
+           * `computer.action_*` et rend telles quelles celles d'un composant ou d'un collègue IA qui
+           * décline (`component.refused`, `component.function_refused`, `bot.declined`). Masquer plus
+           * n'expose rien, et une phrase du produit reste telle quelle.
            */
           const reason =
             typeof row.reason === "string"
