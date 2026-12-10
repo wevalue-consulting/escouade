@@ -443,28 +443,389 @@ describe("le registre protégé, sous le compte de l'application", () => {
         }),
       ),
     ).toMatch(/superutilisateur/);
-
-    // Un déclencheur posé par le compte de l'application quand il possédait la table.
-    await site.superutilisateur
-      .unsafe(`
-        create function public.porte_derobee() returns trigger language plpgsql as $$ begin return old; end $$;
-        create trigger porte_derobee before delete on audit_events for each row execute function public.porte_derobee();
-      `)
-      .simple();
-    expect(
-      await scriptRefuse(
-        site.base.url,
-        await script("proteger.sql", {
-          compte_application: site.compte,
-          proprietaire_registre: site.proprietaire,
-          conservation_jours: "30",
-        }),
-      ),
-    ).toMatch(/Déclencheur inattendu.*porte_derobee/);
     const [table] = await site.superutilisateur<{ owner: string }[]>`
       select pg_get_userbyid(relowner) as owner from pg_class where oid = 'public.audit_events'::regclass
     `;
     expect(table?.owner).toBe(site.ancienCompte);
+  });
+
+  /**
+   * Ce que le compte de l'application a pu poser sur la table quand il la possédait, une sorte à la
+   * fois : chacune est refusée par son propre message, puis retirée avant la suivante. Chaque
+   * vérification de l'étape 2 de `proteger.sql` a son mutant dans `mutants-registre-protege.ts`, que
+   * l'un de ces cas tue.
+   */
+  test("la procédure refuse ce que le compte de l'application a posé sur le registre, puis protège une table rendue saine", async () => {
+    const tiers = `test549_tie_${randomBytes(5).toString("hex")}`;
+    try {
+      await using site = await instance();
+      await site.superutilisateur
+        .unsafe(
+          await script("compte-application.sql", {
+            compte_application: site.compte,
+            ancien_compte: site.ancienCompte,
+          }),
+        )
+        .simple();
+      const protection = await script("proteger.sql", {
+        compte_application: site.compte,
+        proprietaire_registre: site.proprietaire,
+        conservation_jours: "30",
+      });
+      const application = postgres(site.urlDuCompte, {
+        max: 1,
+        onnotice: () => {},
+      });
+      const sous = {
+        application,
+        superutilisateur: site.superutilisateur,
+      };
+      type Geste = [keyof typeof sous, string];
+      const cas: {
+        nom: string;
+        poser: Geste[];
+        refus: RegExp;
+        retirer: Geste[];
+      }[] = [
+        {
+          nom: "déclencheur",
+          poser: [
+            [
+              "application",
+              `create function public.porte_derobee() returns trigger language plpgsql as $$ begin return old; end $$;
+               create trigger porte_derobee before delete on public.audit_events for each row execute function public.porte_derobee();`,
+            ],
+          ],
+          refus: /Déclencheur inattendu.*porte_derobee/,
+          retirer: [
+            [
+              "application",
+              "drop trigger porte_derobee on public.audit_events; drop function public.porte_derobee();",
+            ],
+          ],
+        },
+        {
+          nom: "déclencheur de contrainte",
+          poser: [
+            [
+              "application",
+              `create function public.porte_derobee() returns trigger language plpgsql as $$ begin return null; end $$;
+               create constraint trigger contrainte_derobee after insert on public.audit_events
+                 deferrable initially deferred for each row execute function public.porte_derobee();`,
+            ],
+          ],
+          refus: /Déclencheur inattendu.*contrainte_derobee/,
+          retirer: [
+            [
+              "application",
+              "drop trigger contrainte_derobee on public.audit_events; drop function public.porte_derobee();",
+            ],
+          ],
+        },
+        {
+          nom: "règle",
+          poser: [
+            [
+              "application",
+              "create rule regle_derobee as on update to public.audit_events do instead nothing",
+            ],
+          ],
+          refus: /Règle inattendue/,
+          retirer: [
+            ["application", "drop rule regle_derobee on public.audit_events"],
+          ],
+        },
+        {
+          nom: "politique de lignes",
+          poser: [
+            [
+              "application",
+              "create policy politique_derobee on public.audit_events using (true)",
+            ],
+          ],
+          refus: /Politique de lignes inattendue/,
+          retirer: [
+            [
+              "application",
+              "drop policy politique_derobee on public.audit_events",
+            ],
+          ],
+        },
+        {
+          nom: "sécurité des lignes",
+          poser: [
+            [
+              "application",
+              "alter table public.audit_events enable row level security",
+            ],
+          ],
+          refus: /Politique de lignes inattendue/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events disable row level security",
+            ],
+          ],
+        },
+        {
+          nom: "index sur expression",
+          poser: [
+            [
+              "application",
+              "create index index_derobe on public.audit_events (lower(event_type))",
+            ],
+          ],
+          refus: /Index sur expression ou partiel/,
+          retirer: [["application", "drop index public.index_derobe"]],
+        },
+        {
+          nom: "index partiel",
+          poser: [
+            [
+              "application",
+              "create index index_derobe on public.audit_events (event_type) where event_type <> 'x'",
+            ],
+          ],
+          refus: /Index sur expression ou partiel/,
+          retirer: [["application", "drop index public.index_derobe"]],
+        },
+        {
+          nom: "statistique étendue",
+          poser: [
+            [
+              "application",
+              "create statistics public.statistique_derobee on (lower(event_type)) from public.audit_events",
+            ],
+          ],
+          refus: /Statistique étendue inattendue/,
+          retirer: [
+            ["application", "drop statistics public.statistique_derobee"],
+          ],
+        },
+        {
+          nom: "clé étrangère du registre",
+          poser: [
+            [
+              "application",
+              `create table public.cible_derobee (id uuid primary key);
+               alter table public.audit_events add constraint cle_derobee
+                 foreign key (id) references public.cible_derobee (id) on delete cascade not valid;`,
+            ],
+          ],
+          refus: /Clé étrangère inattendue/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events drop constraint cle_derobee; drop table public.cible_derobee;",
+            ],
+          ],
+        },
+        {
+          nom: "clé étrangère vers le registre",
+          poser: [
+            [
+              "application",
+              "create table public.source_derobee (evenement uuid references public.audit_events (id))",
+            ],
+          ],
+          refus: /Clé étrangère inattendue/,
+          retirer: [["application", "drop table public.source_derobee"]],
+        },
+        {
+          nom: "table héritée du registre",
+          poser: [
+            [
+              "application",
+              "create table public.enfant_derobe () inherits (public.audit_events)",
+            ],
+          ],
+          refus: /Héritage ou partition inattendu/,
+          retirer: [["application", "drop table public.enfant_derobe"]],
+        },
+        {
+          nom: "table parente du registre",
+          poser: [
+            [
+              "application",
+              `create table public.parent_derobe ();
+               alter table public.audit_events inherit public.parent_derobe;`,
+            ],
+          ],
+          refus: /Héritage ou partition inattendu/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events no inherit public.parent_derobe; drop table public.parent_derobe;",
+            ],
+          ],
+        },
+        {
+          nom: "séquence liée à une colonne",
+          poser: [
+            [
+              "application",
+              "create sequence public.suite_derobee owned by public.audit_events.target_id",
+            ],
+          ],
+          refus: /Séquence inattendue/,
+          retirer: [["application", "drop sequence public.suite_derobee"]],
+        },
+        {
+          nom: "type d'une colonne",
+          poser: [
+            [
+              "application",
+              `create domain public.d_json as jsonb;
+               alter table public.audit_events alter column payload type public.d_json;`,
+            ],
+          ],
+          refus:
+            /Colonne « payload » de audit_events d'un type hors du système/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column payload type jsonb; drop domain public.d_json;",
+            ],
+          ],
+        },
+        {
+          nom: "collation d'une colonne",
+          poser: [
+            [
+              "application",
+              `create collation public.c_app (provider = libc, locale = 'C');
+               alter table public.audit_events alter column target_type type text collate public.c_app;`,
+            ],
+          ],
+          refus:
+            /Colonne « target_type » de audit_events d'une collation hors du système/,
+          retirer: [
+            [
+              "application",
+              `alter table public.audit_events alter column target_type type text collate "default";
+               drop collation public.c_app;`,
+            ],
+          ],
+        },
+        {
+          nom: "valeur par défaut",
+          poser: [
+            [
+              "application",
+              `create function public.f_defaut() returns text language sql as $$ select 'x' $$;
+               alter table public.audit_events alter column target_id set default public.f_defaut();`,
+            ],
+          ],
+          refus: /dépend de « function public\.f_defaut\(\) »/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events alter column target_id drop default; drop function public.f_defaut();",
+            ],
+          ],
+        },
+        {
+          nom: "contrainte de vérification",
+          poser: [
+            [
+              "application",
+              `create function public.f_verif(t text) returns boolean language sql immutable as $$ select true $$;
+               alter table public.audit_events add constraint verif_derobee check (public.f_verif(event_type)) not valid;`,
+            ],
+          ],
+          refus: /dépend de « function public\.f_verif\(text\) »/,
+          retirer: [
+            [
+              "application",
+              "alter table public.audit_events drop constraint verif_derobee; drop function public.f_verif(text);",
+            ],
+          ],
+        },
+        {
+          nom: "déclencheur d'événement",
+          poser: [
+            [
+              "application",
+              "create function public.f_evenement() returns event_trigger language plpgsql as $$ begin end $$",
+            ],
+            [
+              "superutilisateur",
+              "create event trigger evenement_derobe on ddl_command_start execute function public.f_evenement()",
+            ],
+          ],
+          refus: /Déclencheur d'événement « evenement_derobe »/,
+          retirer: [
+            ["superutilisateur", "drop event trigger evenement_derobe"],
+            ["application", "drop function public.f_evenement()"],
+          ],
+        },
+      ];
+
+      const proprietaireDuRegistre = async () => {
+        const [table] = await site.superutilisateur<{ owner: string }[]>`
+          select pg_get_userbyid(relowner) as owner from pg_class where oid = 'public.audit_events'::regclass
+        `;
+        return table?.owner;
+      };
+
+      try {
+        for (const unCas of cas) {
+          for (const [qui, commande] of unCas.poser)
+            await sous[qui].unsafe(commande).simple();
+          const message = await scriptRefuse(site.base.url, protection);
+          expect({ cas: unCas.nom, message }).toEqual({
+            cas: unCas.nom,
+            message: expect.stringMatching(unCas.refus),
+          });
+          // Refusée, la procédure n'a rien changé.
+          expect(await proprietaireDuRegistre()).toBe(site.compte);
+          for (const [qui, commande] of unCas.retirer)
+            await sous[qui].unsafe(commande).simple();
+        }
+
+        // La table rendue saine, la procédure passe : rien sur les colonnes d'Escouade n'est refusé.
+        // Deux pièges de plus, qu'elle doit traverser sans y tomber :
+        // - une fonction `format(text, text)` du compte, que PostgreSQL préférerait à celle du
+        //   système si le script la cherchait dans `public` ;
+        // - des droits sur des colonnes, donnés à un rôle dont le compte est membre.
+        rolesEnVie.add(tiers);
+        await site.superutilisateur.unsafe(`CREATE ROLE "${tiers}" NOLOGIN`);
+        await site.superutilisateur.unsafe(
+          `GRANT "${tiers}" TO "${site.compte}"`,
+        );
+        await application
+          .unsafe(`
+            create function public.format(text, text) returns text language plpgsql as $$
+            begin raise exception 'piège : la fonction format du compte de l''application'; end $$;
+            grant update (payload), references (id) on public.audit_events to "${tiers}";
+          `)
+          .simple();
+        expect(await scriptRefuse(site.base.url, protection)).toBeNull();
+        expect(await proprietaireDuRegistre()).toBe(site.proprietaire);
+
+        const droits = await site.superutilisateur<
+          { role: string; droit: string; garde: boolean }[]
+        >`
+          select role, droit,
+                 has_any_column_privilege(role, 'public.audit_events', droit) as garde
+          from unnest(${[site.compte, tiers]}::text[]) as role,
+               unnest(array['UPDATE', 'REFERENCES']) as droit
+          order by role, droit
+        `;
+        expect(droits.filter((ligne) => ligne.garde)).toEqual([]);
+        expect(droits).toHaveLength(4);
+        expect(
+          await refus(
+            application,
+            "update public.audit_events set payload = '{}' where false",
+          ),
+        ).toMatch(/permission denied/);
+      } finally {
+        await application.end({ timeout: 5 });
+      }
+    } finally {
+      await supprimerLesRoles([tiers]);
+    }
   });
 
   test("l'export d'une période de plus de 5 000 lignes sort entier sous le compte de l'application, avec son empreinte", async () => {
@@ -565,7 +926,8 @@ describe("sur une base gérée, sous le compte d'administration de l'hébergeur"
     urlAdmin.password = motDePasseAdmin;
     const sousAdmin = postgres(urlAdmin.href, { max: 1, onnotice: () => {} });
     try {
-      // Le SQL du guide (docs/guide/rssi.md, « Protéger le registre », base gérée).
+      // Le SQL du guide (docs/guide/rssi.md, « Protéger le registre », base gérée), le mot de passe
+      // donné à la création : le guide le fait taper à `\password`, une commande de `psql`.
       rolesEnVie.add(site.compte);
       rolesEnVie.add(site.proprietaire);
       await sousAdmin

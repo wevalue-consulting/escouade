@@ -672,7 +672,8 @@ export const auditEventTypes = [
    * `rows` (lignes du fichier, en-tête non comprise), `bytes`, `sha256` (l'empreinte du fichier
    * entier, en hexadécimal, comme l'écrit `sha256sum`) et `complete`. Un export interrompu (la
    * personne ferme la page, la base répond une erreur) s'écrit `complete: false`, sans empreinte,
-   * avec les lignes envoyées jusque-là.
+   * avec les lignes envoyées jusque-là. Ses `rows` et `bytes` comptent ce que le serveur a mis en
+   * file pour le client, pas ce que le client a reçu : le réseau en garde une part en route.
    */
   "audit.exported",
   /**

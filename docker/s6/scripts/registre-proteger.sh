@@ -15,8 +15,10 @@
 # `escouade_registre`. Au redémarrage suivant, postgres-init.sh écrit DATABASE_URL avec
 # `escouade_app`. Le script peut être relancé, par exemple pour changer la durée.
 #
-# Le mot de passe du compte n'est écrit qu'une fois la protection posée : un échec laisse
-# l'instance telle qu'elle était, sous `openbot`.
+# Les deux scripts passent chacun dans sa transaction, et le mot de passe du compte n'est écrit
+# qu'après les deux : jusque-là, l'application reste sous `openbot`. Si proteger.sql refuse, les
+# objets de la base sont déjà à `escouade_app`, sans effet sur l'application (`openbot` passe
+# outre) ; relancer ce script, une fois la cause retirée, reprend là où il s'était arrêté.
 #
 # Les variables REGISTRE_* ne servent qu'aux tests (server/tests/registre-protege.integration.test.ts).
 set -eu

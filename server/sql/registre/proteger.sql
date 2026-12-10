@@ -22,11 +22,20 @@
 -- Le script peut être relancé, par exemple pour changer la durée de conservation.
 --
 -- Il ne fait confiance à rien de ce que le compte de l'application a pu poser quand il possédait la
--- table : il réécrit les deux fonctions et les deux déclencheurs, et refuse une table qui porte un
--- déclencheur, une règle, une politique de lignes ou un index sur expression qu'il ne connaît pas.
--- Ceux-là s'exécuteraient avec les droits du rôle propriétaire (pendant la purge, ou un ANALYZE).
+-- table : il réécrit les deux fonctions et les deux déclencheurs, et refuse (étape 2) ce qui
+-- s'exécuterait avec les droits du rôle propriétaire (pendant la purge, un ANALYZE ou un VACUUM), ce
+-- par quoi le compte pourrait encore supprimer une colonne ou des lignes, et ce qui exécuterait son
+-- code sous le compte qui lance ce script.
 
 BEGIN;
+
+-- Le verrou d'abord : tant que la table est au compte de l'application, il pourrait y poser un
+-- déclencheur, une règle ou un index entre les vérifications et la fin du script.
+LOCK TABLE public.audit_events IN ACCESS EXCLUSIVE MODE;
+-- Une fonction ou un opérateur nommé sans schéma ne se cherche que dans le système : une fonction du
+-- compte de l'application dans `public` (un `format(text, text)`, par exemple, préféré à celui du
+-- système) s'exécuterait sinon sous le compte qui lance ce script.
+SET LOCAL search_path = pg_catalog, pg_temp;
 
 -- Les trois valeurs à écrire avant de lancer.
 -- Le compte de l'application : l'utilisateur de DATABASE_URL.
@@ -73,15 +82,17 @@ BEGIN
     END IF;
     duree := duree_texte::integer;
   END IF;
-  registre := pg_catalog.to_regclass('public.audit_events');
-  IF registre IS NULL THEN
-    RAISE EXCEPTION 'La table public.audit_events manque : lancez d''abord les migrations.';
-  END IF;
+  -- La table existe : le verrou l'a trouvée.
+  registre := 'public.audit_events'::regclass;
   IF pg_catalog.to_regprocedure('public.escouade_purger_registre(integer,integer)') IS NULL THEN
     RAISE EXCEPTION 'Mettez d''abord Escouade à jour : la migration 0108 (la purge par une fonction) manque.';
   END IF;
 
-  -- 2. Ce que le compte de l'application a pu poser sur la table quand il la possédait.
+  -- 2. Ce que le compte de l'application a pu poser sur la table quand il la possédait. Chaque
+  -- sorte a son cas dans server/tests/registre-protege.integration.test.ts.
+  --
+  -- Ce qui s'exécuterait sous le rôle propriétaire : un déclencheur (de contrainte compris), une
+  -- règle, une politique de lignes, un index ou une statistique étendue que calcule un ANALYZE.
   FOR objet IN
     SELECT tgname FROM pg_catalog.pg_trigger
     WHERE tgrelid = registre AND NOT tgisinternal
@@ -102,16 +113,104 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Index sur expression ou partiel inattendu sur audit_events. Lisez-le, retirez-le (DROP INDEX), puis relancez.';
   END IF;
+  IF EXISTS (SELECT FROM pg_catalog.pg_statistic_ext WHERE stxrelid = registre) THEN
+    RAISE EXCEPTION 'Statistique étendue inattendue sur audit_events (CREATE STATISTICS) : ANALYZE l''évaluerait sous le rôle propriétaire. Lisez-la, retirez-la (DROP STATISTICS), puis relancez.';
+  END IF;
   -- Une clé étrangère de audit_events vers une table du compte de l'application : supprimer une
   -- ligne de cette table supprimerait (ON DELETE CASCADE) des lignes du registre, sous le rôle
-  -- propriétaire.
-  IF EXISTS (SELECT FROM pg_catalog.pg_constraint WHERE conrelid = registre AND contype = 'f') THEN
-    RAISE EXCEPTION 'Clé étrangère inattendue sur audit_events. Lisez-la, retirez-la (ALTER TABLE audit_events DROP CONSTRAINT), puis relancez.';
+  -- propriétaire. Une clé d'une autre table vers audit_events pourrait bloquer la purge.
+  IF EXISTS (
+    SELECT FROM pg_catalog.pg_constraint
+    WHERE contype = 'f' AND (conrelid = registre OR confrelid = registre)
+  ) THEN
+    RAISE EXCEPTION 'Clé étrangère inattendue sur ou vers audit_events. Lisez-la, retirez-la (ALTER TABLE … DROP CONSTRAINT), puis relancez.';
   END IF;
-  -- Une table héritée ou une partition : ses lignes se liraient comme celles du registre.
-  IF EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent = registre OR inhrelid = registre) THEN
+  -- Une table héritée : ses lignes se liraient comme celles du registre. Une table parente : son
+  -- propriétaire pourrait supprimer ses colonnes, ou la table, et le registre avec.
+  IF EXISTS (
+    SELECT FROM pg_catalog.pg_inherits
+    WHERE inhparent = registre OR inhrelid = registre
+  ) THEN
     RAISE EXCEPTION 'Héritage ou partition inattendu sur audit_events (pg_inherits). Lisez-le, retirez-le, puis relancez.';
   END IF;
+  -- Une séquence liée à une colonne de la table (OWNED BY) changerait de propriétaire avec elle.
+  IF EXISTS (
+    SELECT FROM pg_catalog.pg_depend AS dependance
+    JOIN pg_catalog.pg_class AS suite ON suite.oid = dependance.objid
+    WHERE dependance.classid = 'pg_catalog.pg_class'::regclass
+      AND dependance.refclassid = 'pg_catalog.pg_class'::regclass
+      AND dependance.refobjid = registre
+      AND suite.relkind = 'S'
+  ) THEN
+    RAISE EXCEPTION 'Séquence inattendue liée à une colonne de audit_events (OWNED BY). Lisez-la, détachez-la (ALTER SEQUENCE … OWNED BY NONE), puis relancez.';
+  END IF;
+
+  -- Ce par quoi le compte pourrait encore supprimer une colonne : un type ou une collation à lui.
+  -- `DROP DOMAIN … CASCADE` ou `DROP COLLATION … CASCADE` emporterait la colonne. Les colonnes
+  -- d'Escouade sont en uuid, text, jsonb et timestamptz, collation par défaut : tout est au système.
+  FOR objet IN
+    SELECT attribut.attname, pg_catalog.format_type(attribut.atttypid, attribut.atttypmod) AS nom
+    FROM pg_catalog.pg_attribute AS attribut
+    JOIN pg_catalog.pg_type AS genre ON genre.oid = attribut.atttypid
+    WHERE attribut.attrelid = registre AND attribut.attnum > 0 AND NOT attribut.attisdropped
+      AND genre.typnamespace <> 'pg_catalog'::regnamespace
+  LOOP
+    RAISE EXCEPTION 'Colonne « % » de audit_events d''un type hors du système (%) : son propriétaire pourrait le supprimer, et la colonne avec. Rendez-lui son type d''origine, puis relancez.', objet.attname, objet.nom;
+  END LOOP;
+  FOR objet IN
+    SELECT attribut.attname, pg_catalog.quote_ident(espace.nspname) || '.' || pg_catalog.quote_ident(tri.collname) AS nom
+    FROM pg_catalog.pg_attribute AS attribut
+    JOIN pg_catalog.pg_collation AS tri ON tri.oid = attribut.attcollation
+    JOIN pg_catalog.pg_namespace AS espace ON espace.oid = tri.collnamespace
+    WHERE attribut.attrelid = registre AND attribut.attnum > 0 AND NOT attribut.attisdropped
+      AND tri.collnamespace <> 'pg_catalog'::regnamespace
+  LOOP
+    RAISE EXCEPTION 'Colonne « % » de audit_events d''une collation hors du système (%) : son propriétaire pourrait la supprimer, et la colonne avec. Rendez-lui la collation par défaut, puis relancez.', objet.attname, objet.nom;
+  END LOOP;
+  -- Plus largement, tout ce dont dépendent la table, ses colonnes, ses index, ses contraintes et
+  -- ses valeurs par défaut (colonnes générées comprises), hors du système et hors de la table
+  -- elle-même : une fonction appelée par une valeur par défaut ou une contrainte, une classe
+  -- d'opérateurs d'index, un type de table (OF), une extension. Leur propriétaire pourrait les
+  -- réécrire, ou les supprimer et emporter la colonne.
+  FOR objet IN
+    WITH parties (classid, objid) AS (
+      SELECT 'pg_catalog.pg_class'::regclass::oid, registre::oid
+      UNION ALL
+      SELECT 'pg_catalog.pg_class'::regclass::oid, indexrelid FROM pg_catalog.pg_index WHERE indrelid = registre
+      UNION ALL
+      SELECT 'pg_catalog.pg_constraint'::regclass::oid, oid FROM pg_catalog.pg_constraint WHERE conrelid = registre
+      UNION ALL
+      SELECT 'pg_catalog.pg_attrdef'::regclass::oid, oid FROM pg_catalog.pg_attrdef WHERE adrelid = registre
+    )
+    SELECT pg_catalog.pg_describe_object(dependance.classid, dependance.objid, dependance.objsubid) AS partie,
+           pg_catalog.pg_describe_object(dependance.refclassid, dependance.refobjid, dependance.refobjsubid) AS cible
+    FROM pg_catalog.pg_depend AS dependance
+    JOIN parties ON parties.classid = dependance.classid AND parties.objid = dependance.objid
+    WHERE NOT EXISTS (
+        SELECT FROM parties AS meme
+        WHERE meme.classid = dependance.refclassid AND meme.objid = dependance.refobjid
+      )
+      AND NOT (
+        dependance.refclassid = 'pg_catalog.pg_namespace'::regclass
+        AND dependance.refobjid = (SELECT relnamespace FROM pg_catalog.pg_class WHERE oid = registre)
+      )
+      AND (pg_catalog.pg_identify_object(dependance.refclassid, dependance.refobjid, 0)).schema
+        IS DISTINCT FROM 'pg_catalog'
+  LOOP
+    RAISE EXCEPTION 'Sur audit_events, « % » dépend de « % », hors du système : son propriétaire pourrait le réécrire, ou le supprimer et la colonne avec. Lisez-le, retirez ce lien, puis relancez.', objet.partie, objet.cible;
+  END LOOP;
+
+  -- Ce qui exécuterait le code du compte sous le compte qui lance une commande de définition, ce
+  -- script compris : un déclencheur d'événement sur une fonction à lui. Seul un superutilisateur
+  -- pose un déclencheur d'événement ; les autres sont l'affaire de l'exploitant.
+  FOR objet IN
+    SELECT evenement.evtname, fonction.oid::regprocedure AS fonction
+    FROM pg_catalog.pg_event_trigger AS evenement
+    JOIN pg_catalog.pg_proc AS fonction ON fonction.oid = evenement.evtfoid
+    WHERE pg_catalog.pg_has_role(application, fonction.proowner, 'MEMBER')
+  LOOP
+    RAISE EXCEPTION 'Déclencheur d''événement « % » sur une fonction du compte de l''application (%) : il exécuterait son code sous le compte qui lance une commande de définition. Retirez-le (DROP EVENT TRIGGER), ou donnez sa fonction à un autre rôle, puis relancez.', objet.evtname, objet.fonction;
+  END LOOP;
 
   -- 3. Le schéma public et la base. Leur propriétaire peut supprimer la table entière, ou la
   -- fonction de ses déclencheurs, et eux avec : ils passent au rôle propriétaire quand ils sont au
@@ -237,9 +336,16 @@ $purge$;
   -- 8. Les droits : le compte de l'application ajoute et lit ; personne d'autre ne modifie ni ne
   -- supprime. Les droits de lecture donnés à d'autres rôles (un SIEM, par exemple) restent.
   REVOKE ALL ON public.audit_events FROM PUBLIC;
+  -- Ceux d'une colonne aussi (`GRANT UPDATE (payload)`) : un REVOKE sur la table les retire.
   FOR objet IN
-    SELECT DISTINCT droit.grantee
+    SELECT droit.grantee
     FROM pg_catalog.pg_class AS classe, pg_catalog.aclexplode(classe.relacl) AS droit
+    WHERE classe.oid = registre AND droit.grantee <> classe.relowner AND droit.grantee <> 0
+    UNION
+    SELECT droit.grantee
+    FROM pg_catalog.pg_class AS classe
+    JOIN pg_catalog.pg_attribute AS attribut ON attribut.attrelid = classe.oid,
+    pg_catalog.aclexplode(attribut.attacl) AS droit
     WHERE classe.oid = registre AND droit.grantee <> classe.relowner AND droit.grantee <> 0
   LOOP
     EXECUTE format(

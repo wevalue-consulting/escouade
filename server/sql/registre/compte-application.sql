@@ -21,6 +21,10 @@
 
 BEGIN;
 
+-- Une fonction ou un opérateur nommé sans schéma ne se cherche que dans le système, comme dans
+-- proteger.sql : rien de ce qu'un compte a mis dans `public` ne s'exécute sous celui qui lance.
+SET LOCAL search_path = pg_catalog, pg_temp;
+
 -- Les deux valeurs à écrire avant de lancer.
 -- Le nouveau compte de l'application, créé juste avant (LOGIN, ni superutilisateur ni CREATEROLE).
 SET LOCAL escouade.compte_application = 'escouade_app';

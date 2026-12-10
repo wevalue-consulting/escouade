@@ -2677,7 +2677,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     écrite, rien ne part (erreur 500) ;
   - `audit.exported` à la fin, avec `rows` (les lignes d'événements, sans l'en-tête), `bytes`,
     `sha256` (l'empreinte du fichier entier) et `complete: true`. Un export interrompu (la page
-    fermée, la base qui répond une erreur) s'inscrit `complete: false`, sans empreinte. Si cette
+    fermée, la base qui répond une erreur) s'inscrit `complete: false`, sans empreinte, avec ce que
+    le serveur avait envoyé jusque-là, qui peut dépasser ce que le navigateur a reçu. Si cette
     ligne ne peut pas être écrite, le fichier finit en erreur, et le journal du serveur porte
     `audit-export-non-inscrit` avec l'empreinte.
 
@@ -2716,7 +2717,11 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
   (`escouade_purger_registre`, migration 0108), qui appartient au rôle propriétaire. Elle garde la
   plus longue entre `AUDIT_RETENTION_DAYS` et la durée écrite à la protection. Vide, cette durée
   est illimitée : la purge ne supprime rien. Le compte de l'application ne peut ni changer cette
-  durée, ni supprimer une ligne autrement. Pour la changer, relancer `proteger.sql`.
+  durée, ni supprimer une ligne autrement. Pour la changer, relancer `proteger.sql`. Les migrations
+  et le serveur se connectent sous le même compte (`DATABASE_URL`) dans la composition, l'image et
+  les guides. Un déploiement qui les sépare donne au compte du serveur, avant la protection,
+  `GRANT EXECUTE ON FUNCTION public.escouade_purger_registre(integer, integer) TO <compte du serveur>` :
+  sinon la purge échoue, et le journal du serveur le dit.
 - **Ce que la protection ne change pas.** Un superutilisateur de PostgreSQL passe outre : la
   protection vise le compte de l'application (une application compromise, une injection SQL),
   pas l'exploitant de la base. Elle ne protège pas non plus une sauvegarde.
@@ -2727,9 +2732,32 @@ un vrai compte (`server/tests/registre-protege.integration.test.ts`).
   tout ce que possède l'ancien compte de l'application dans la base. `server/sql/registre/proteger.sql`
   protège le registre. Chacun s'ouvre sur ses réglages (`SET LOCAL escouade.…`), à écrire avant de
   le lancer, et tourne dans une transaction : au moindre refus, rien n'a changé. Les deux peuvent
-  être relancés. `proteger.sql` refuse une table qui porte un déclencheur, une règle, une politique
-  de lignes, un index sur expression, une clé étrangère ou une table héritée qu'il ne connaît pas :
-  ils s'exécuteraient avec les droits du rôle propriétaire. Les lire, les retirer, puis relancer.
+  être relancés.
+- **Ce que `proteger.sql` refuse.** Il verrouille d'abord la table, puis refuse ce que le compte de
+  l'application a pu poser quand il la possédait. Chaque refus dit quoi retirer ; le lire, le
+  retirer, puis relancer. Il refuse :
+  - ce qui s'exécuterait avec les droits du rôle propriétaire, pendant la purge, un `ANALYZE` ou un
+    `VACUUM` : un déclencheur qu'il ne connaît pas (de contrainte compris), une règle, une politique
+    de lignes ou la sécurité des lignes activée, un index sur expression ou partiel, une statistique
+    étendue (`CREATE STATISTICS`) ;
+  - ce par quoi le compte pourrait encore supprimer des lignes ou une colonne : une clé étrangère de
+    ou vers `audit_events`, une table héritée ou parente, une séquence liée à une colonne, une
+    colonne d'un type ou d'une collation hors du système, et plus largement tout ce dont dépendent
+    la table, ses index, ses contraintes et ses valeurs par défaut hors du système (une fonction
+    appelée par une valeur par défaut, une colonne générée ou une contrainte, par exemple). Un
+    `DROP … CASCADE` de cet objet emporterait la colonne ;
+  - un déclencheur d'événement (`CREATE EVENT TRIGGER`) sur une fonction du compte de l'application :
+    il exécuterait son code sous le compte qui lance une commande de définition, ce script compris.
+    Seul un superutilisateur pose un déclencheur d'événement ; ceux dont la fonction appartient à un
+    autre rôle sont à relire par l'exploitant (`SELECT evtname, evtfoid::regprocedure FROM
+    pg_event_trigger`).
+
+  Les deux scripts ne cherchent les fonctions et les opérateurs que dans le système
+  (`search_path = pg_catalog, pg_temp`) : une fonction du compte dans `public` ne s'exécute pas sous
+  le compte qui les lance. Les droits sur une colonne (`GRANT UPDATE (payload)`), donnés avant, sont
+  retirés avec ceux sur la table. Restent, parce qu'ils n'exécutent rien et ne suppriment rien : une
+  publication de la table (le compte la lit déjà), ses réglages de stockage (`ALTER TABLE … SET`),
+  ses commentaires.
 
 **Base gérée** (hébergeur, base externe). Sous le compte d'administration que donne l'hébergeur,
 dans la base d'Escouade, avec `psql` :
@@ -2753,11 +2781,15 @@ dans la base d'Escouade, avec `psql` :
    chez un hébergeur, ce compte a `CREATEROLE`) : lui créer un compte ordinaire, puis protéger.
 
    ```sql
-   CREATE ROLE escouade_app LOGIN PASSWORD '<mot de passe généré>';
+   CREATE ROLE escouade_app LOGIN;
+   \password escouade_app
    GRANT escouade_app TO CURRENT_USER;
    CREATE ROLE escouade_registre NOLOGIN;
    GRANT escouade_registre TO CURRENT_USER;
    ```
+
+   `\password` demande le mot de passe sans l'écho, et ne le laisse ni dans l'historique de `psql`
+   ni dans le journal de la base.
 
    ```sh
    # escouade.ancien_compte : le compte d'administration ; escouade.compte_application : escouade_app.
@@ -2774,7 +2806,9 @@ de l'application. Le guide de l'hébergeur dit comment le retirer, s'il le faut.
 superutilisateur créé avec la base :
 
 ```sh
-docker compose exec postgres psql -U openbot -d openbot -c "CREATE ROLE escouade_app LOGIN PASSWORD '<mot de passe généré>'" -c "CREATE ROLE escouade_registre NOLOGIN"
+docker compose exec postgres psql -U openbot -d openbot -c "CREATE ROLE escouade_app LOGIN" -c "CREATE ROLE escouade_registre NOLOGIN"
+# Le mot de passe se tape à l'invite : il ne reste ni dans l'historique du shell, ni dans `ps`.
+docker compose exec postgres psql -U openbot -d openbot -c "\password escouade_app"
 # Les réglages d'exemple conviennent (escouade_app, openbot, escouade_registre) ; écrire la durée
 # dans proteger.sql.
 docker compose exec -T postgres psql -U openbot -d openbot -v ON_ERROR_STOP=1 < server/sql/registre/compte-application.sql
@@ -2795,9 +2829,15 @@ docker exec -u root <conteneur> /etc/s6-overlay/scripts/registre-proteger.sh <jo
 docker restart <conteneur>
 ```
 
-Au redémarrage, l'application se connecte sous `escouade_app`. Le mot de passe n'est écrit qu'une
-fois la protection posée : un échec laisse l'instance telle qu'elle était. Relancer le script avec
-une autre durée la change.
+Au redémarrage, l'application se connecte sous `escouade_app`. Relancer le script avec une autre
+durée la change.
+
+Le script lance `compte-application.sql` puis `proteger.sql`, chacun dans sa transaction, et n'écrit
+le mot de passe de `escouade_app` qu'après les deux. Si le premier échoue, rien n'a changé. Si le
+second échoue (un refus de `proteger.sql`, par exemple), les tables, fonctions et types sont déjà à
+`escouade_app`, mais l'application reste sous `openbot`, le superutilisateur, qui passe outre : elle
+marche comme avant, et le registre n'est pas protégé. Lire le refus, corriger, puis relancer le
+script, qui reprend là où il s'était arrêté.
 
 **Vérifier soi-même.** L'écran et le journal du démarrage disent ce que lit le serveur, sous le
 compte de l'application : une application compromise pourrait mentir. Pour le vérifier sans elle,

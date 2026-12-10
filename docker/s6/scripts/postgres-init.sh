@@ -13,6 +13,9 @@ set -eu
 
 DATA=/var/lib/postgresql/data
 PW_FILE=/var/lib/postgresql/pgpassword
+# Escouade (#549) : le mot de passe du compte de l'application, une fois le registre protégé
+# (registre-proteger.sh).
+APP_PW_FILE=/var/lib/postgresql/pgpassword-application
 BIN=/usr/lib/postgresql/16/bin
 
 if [ ! -s "$DATA/PG_VERSION" ]; then
@@ -46,6 +49,9 @@ if [ ! -s "$DATA/PG_VERSION" ]; then
   PW="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
   ( umask 077; printf '%s' "$PW" > "$PW_FILE" )
   chown postgres:postgres "$PW_FILE"
+  # Escouade (#549) : une base neuve n'a pas de compte `escouade_app`. Le mot de passe d'une
+  # protection d'avant, resté sur le volume, ferait nommer à DATABASE_URL un rôle qui n'existe plus.
+  rm -f "$APP_PW_FILE"
 
   # initdb reads the superuser password from a file (never an argument, which would show in `ps`), and
   # sets scram for both local and TCP connections. The temp file is removed the moment initdb returns.
@@ -71,7 +77,6 @@ fi
 # Escouade (#549) : une fois le registre protégé (registre-proteger.sh), l'application se connecte
 # sous `escouade_app`, un compte ordinaire, et plus sous le superutilisateur, contre lequel aucune
 # protection ne tient. Le mot de passe de ce compte n'existe qu'après une protection réussie.
-APP_PW_FILE=/var/lib/postgresql/pgpassword-application
 if [ -s "$APP_PW_FILE" ]; then
   APW="$(cat "$APP_PW_FILE")"
   printf 'postgres://escouade_app:%s@127.0.0.1:5432/openbot' "$APW" \
