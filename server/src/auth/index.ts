@@ -13,6 +13,7 @@ import type { AuditEventInput, AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   accounts,
   auditEvents,
@@ -139,7 +140,8 @@ async function record(
       JSON.stringify({
         type: "sign-in-audit-write-failed",
         eventType: event.eventType,
-        error: String(error),
+        // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse de la personne).
+        error: reasonWithoutStatement(error),
       }),
     );
   }

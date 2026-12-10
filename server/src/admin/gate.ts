@@ -14,6 +14,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { poursuitUnTour, refusDeConsommation } from "../consommation/budget";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { isDecisionTool } from "@openbot/shared/decision-tools";
 import {
   CHAINE_PROP,
@@ -618,7 +619,7 @@ async function governRun(
         console.error(
           JSON.stringify({
             type: "model-usage-write-failed",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         ),
       );

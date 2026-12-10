@@ -3,6 +3,7 @@ import {
   DEPLOYMENT_INITIATOR,
   recordAuditEvent,
 } from "../audit";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type { RecorderRefusalSink } from "./guard";
 
 /** One row per (token digest, reason) in this window: a browser retrying a dead token must not flood the trail. */
@@ -42,7 +43,7 @@ export function createRecorderRefusalAudit(
       console.error(
         JSON.stringify({
           type: "recorder-refusal-audit-write-failed",
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     });

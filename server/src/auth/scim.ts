@@ -116,7 +116,8 @@ export async function reconcileDirectoryState(
         console.error(
           JSON.stringify({
             type: "scim-offboard-failed",
-            error: String(error),
+            // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse retirée).
+            error: reasonWithoutStatement(error),
           }),
         ),
       );

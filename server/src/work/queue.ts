@@ -19,6 +19,7 @@ import { and, eq, gte, isNull, like, lt, or, type SQL, sql } from "drizzle-orm";
 import postgres from "postgres";
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
+import type { Inscription } from "../trace-obligatoire";
 
 /**
  * Said aloud when work is queued, so a sweep can start now instead of at its next poll.
@@ -122,6 +123,11 @@ export type WorkQueue = {
      * looks like.
      */
     atMost?: { keyPrefix: string; max: number };
+    /**
+     * Escouade (#549) : la trace de ce travail, écrite dans la transaction qui le met en file, et
+     * seulement quand il y entre (`"queued"`). Un refus du registre défait la mise en file.
+     */
+    inscrire?: Inscription;
   }) => Promise<"queued" | "already" | "refused">;
   /** Take up to `limit` due items, leased to `owner`. */
   claim: (input: {
@@ -237,7 +243,7 @@ export function createWorkQueue(database: Database): WorkQueue {
     );
 
   return {
-    async offer({ kind, key, payload = {}, runAt, atMost }) {
+    async offer({ kind, key, payload = {}, runAt, atMost, inscrire }) {
       const write = async (transaction: Database) =>
         transaction
           .insert(workItems)
@@ -256,7 +262,7 @@ export function createWorkQueue(database: Database): WorkQueue {
           // there. Nothing is written on conflict, so this comes back empty for a duplicate.
           .returning({ key: workItems.key });
 
-      if (!atMost) {
+      if (!atMost && !inscrire) {
         const [written] = await write(database);
         if (written) await announceOffered(database, kind);
         return written ? "queued" : "already";
@@ -272,18 +278,22 @@ export function createWorkQueue(database: Database): WorkQueue {
          * the transaction and taken on the prefix, so it serialises one run's own hops and nothing
          * else on the queue waits behind them.
          */
-        await transaction.execute(
-          sql`select pg_advisory_xact_lock(hashtext(${`${kind}:${atMost.keyPrefix}`}))`,
-        );
-        const [row] = await transaction
-          .select({ total: sql<number>`count(*)::int` })
-          .from(workItems)
-          .where(
-            and(
-              eq(workItems.kind, kind),
-              like(workItems.key, `${escapeLike(atMost.keyPrefix)}%`),
-            ),
+        if (atMost) {
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtext(${`${kind}:${atMost.keyPrefix}`}))`,
           );
+        }
+        const [row] = atMost
+          ? await transaction
+              .select({ total: sql<number>`count(*)::int` })
+              .from(workItems)
+              .where(
+                and(
+                  eq(workItems.kind, kind),
+                  like(workItems.key, `${escapeLike(atMost.keyPrefix)}%`),
+                ),
+              )
+          : [];
         /*
          * The same key again is not a new one. Counted as already there rather than refused, or a
          * retried offer of work that is on the queue would report the cap as the reason it is not.
@@ -294,9 +304,13 @@ export function createWorkQueue(database: Database): WorkQueue {
           .where(and(eq(workItems.kind, kind), eq(workItems.key, key)))
           .limit(1);
         if (already.length > 0) return "already";
-        if ((row?.total ?? 0) >= atMost.max) return "refused";
+        if (atMost && (row?.total ?? 0) >= atMost.max) return "refused";
         const [written] = await write(transaction as unknown as Database);
-        if (written) await announceOffered(transaction, kind);
+        if (written) {
+          // Escouade (#549) : la trace avant l'annonce, qui ne part qu'à la validation.
+          await inscrire?.(transaction, undefined);
+          await announceOffered(transaction, kind);
+        }
         return written ? "queued" : "already";
       });
     },

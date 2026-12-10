@@ -55,6 +55,11 @@ import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import { leadingSkillCommand } from "../plugins/picked-skill";
 import type { CheckPrivateShare } from "../proactive/private-share";
+import {
+  inscription,
+  journaliserLeRefus,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
 
 import {
@@ -977,47 +982,60 @@ export function createGroupConversations(deps: {
         depth: depth + 1,
         fromAgentId: speaker.id,
       };
-      await deps.queue.offer({
-        kind: GROUP_TURN_KIND,
-        key: next.messageId,
-        payload: { ...next },
-      });
-      await recordAuditEvent(deps.auditStore, {
-        eventType: "agent.handoff_offered",
-        targetType: "agent",
-        targetId: peer.id,
-        actorUserId: turn.ownerUserId,
-        initiator,
-        payload: {
-          bot: speaker.id,
-          from: speaker.id,
-          to: peer.id,
-          run: runId,
-          depth: depth + 1,
-          /*
-           * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
-           * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
-           * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
-           * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
-           * (`agents/handoff.ts`).
-           *
-           * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
-           * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
-           * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
-           *
-           * Escouade (#631) : sur une instance à services, la longueur seule, même seul dans le
-           * groupe avec son propre collègue IA (`texteDuRelaisAuRegistre`).
-           */
-          ...(texteDuRelaisAuRegistre(
-            peer,
-            turn.ownerUserId,
-            deps.servicesEnabled === true,
-          ) && (await aloneInGroup())
-            ? { task: reply.slice(0, 500), ownerOnly: true }
-            : { characters: reply.length }),
-          group: turn.channelId,
-        },
-      });
+      /*
+       * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
+       * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
+       * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
+       * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
+       * (`agents/handoff.ts`).
+       *
+       * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
+       * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
+       * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
+       *
+       * Escouade (#631) : sur une instance à services, la longueur seule, même seul dans le
+       * groupe avec son propre collègue IA (`texteDuRelaisAuRegistre`).
+       */
+      const relayed =
+        texteDuRelaisAuRegistre(
+          peer,
+          turn.ownerUserId,
+          deps.servicesEnabled === true,
+        ) && (await aloneInGroup())
+          ? { task: reply.slice(0, 500), ownerOnly: true }
+          : { characters: reply.length };
+      /*
+       * Escouade (#549, question 6 tranchée par Yacine le 10 décembre 2026) : le relais et sa ligne
+       * `agent.handoff_offered` s'écrivent dans la même transaction. Si le registre refuse la ligne,
+       * ce relais n'est pas mis en file, le refus part au journal, et les autres relais de la réponse
+       * suivent leur cours.
+       */
+      try {
+        await deps.queue.offer({
+          kind: GROUP_TURN_KIND,
+          key: next.messageId,
+          payload: { ...next },
+          inscrire: inscription(deps.auditStore, () => ({
+            eventType: "agent.handoff_offered",
+            targetType: "agent",
+            targetId: peer.id,
+            actorUserId: turn.ownerUserId,
+            initiator,
+            payload: {
+              bot: speaker.id,
+              from: speaker.id,
+              to: peer.id,
+              run: runId,
+              depth: depth + 1,
+              ...relayed,
+              group: turn.channelId,
+            },
+          })),
+        });
+      } catch (error) {
+        if (!(error instanceof TraceRefuseeError)) throw error;
+        journaliserLeRefus(error);
+      }
     }
   }
 

@@ -8,11 +8,15 @@
  * - **changement** : l'inscription sur la transaction du changement, le refus du registre qui la
  *   défait, la réponse 503 `audit.write_failed`, et la trace d'un changement par magasin (créer un
  *   collègue IA, le reprendre, le réinitialiser, rendre l'accès par l'annuaire) ;
- * - **geste d'arrêt** : la pause, la suppression d'un collègue IA et la désactivation d'une routine
- *   se font sans attendre le registre ;
+ * - **geste d'arrêt** : la pause, la suppression d'un collègue IA, la désactivation d'une routine
+ *   (aussi par une modification, l'outil `update_routine`) et le retrait de l'accès des autres à un
+ *   collègue IA public (le rendre privé) se font sans attendre le registre ;
  * - **refus** : un refus reste un refus quand sa ligne ne s'écrit pas ;
  * - **évènement extérieur** : un évènement qui lance le travail d'un collègue IA est rangé avec sa
- *   trace, ou pas du tout.
+ *   trace, ou pas du tout ;
+ * - **relais** : le passage du travail d'un collègue IA à un autre (`agent.handoff_offered`, question
+ *   6 tranchée par Yacine) est mis en file avec sa trace, ou pas du tout ;
+ * - **journal** : une ligne d'échec d'écriture au registre ne recopie ni la requête ni ses valeurs.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -30,9 +34,11 @@ const UNITAIRE = "server/tests/trace-obligatoire.test.ts";
 const COLLEGUES = "server/tests/bot-lifecycle-audit.test.ts";
 const CYCLE = "server/tests/bot-lifecycle-routes.test.ts";
 const DECLENCHEURS = "server/tests/responsibility-triggers.test.ts";
+const JOURNAL = "server/tests/journal-sans-requete.test.ts";
+const GROUPES = "server/tests/group-conversations.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([INTEGRATION]);
+const NEEDS_DATABASE = new Set([INTEGRATION, GROUPES]);
 
 // Les fichiers mutés.
 const TRACE = "server/src/trace-obligatoire.ts";
@@ -45,6 +51,13 @@ const CONTROLES = "server/src/admin/controls.ts";
 const SCIM = "server/src/auth/scim.ts";
 const DECLENCHEMENT = "server/src/responsibilities/trigger-routes.ts";
 const EVENEMENTS = "server/src/responsibilities/store.ts";
+const BUREAU_DES_RELAIS = "server/src/agents/handoff.ts";
+const OUTIL_DE_RELAIS = "server/src/agents/handoff-tool.ts";
+const FILE = "server/src/work/queue.ts";
+const GROUPE = "server/src/channels/group.ts";
+const CONNEXION = "server/src/auth/index.ts";
+const TOUR_ARRETE = "server/src/agents/tour-arrete.ts";
+const OPENTAG = "server/src/delivery/opentag-agent.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -136,6 +149,39 @@ const MUTANTS: Mutant[] = [
     to: "    await setEnabled(\n      ownerUserId,\n      id,\n      false,\n      inscription(auditStore, () => event),\n    );",
     suites: [INTEGRATION],
   },
+  // Geste d'arrêt dans une modification générique (#549, revue de la PR 908).
+  {
+    name: "désactiver une routine par l'outil update_routine attend le registre",
+    group: "geste d'arrêt",
+    file: CONTROLES,
+    from: "    if (patch.enabled !== false) return modifier(ownerUserId, id, patch);",
+    to: "    return modifier(ownerUserId, id, patch);",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "désactiver et modifier dans le même appel : le reste est perdu sans rien dire",
+    group: "changement",
+    file: CONTROLES,
+    from: "    if (Object.keys(reste).length === 0) return desactivee;\n    return modifier(ownerUserId, id, reste);",
+    to: "    void reste;\n    return desactivee;",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "rendre privé un collègue IA public attend le registre",
+    group: "geste d'arrêt",
+    file: ROUTES_COLLEGUES,
+    from: '      if (parsed.value.visibility === "private") {',
+    to: '      if (parsed.value.visibility === ("never" as string)) {',
+    suites: [INTEGRATION],
+  },
+  {
+    name: "rendre privé et changer autre chose : le reste passe sans sa trace",
+    group: "changement",
+    file: ROUTES_COLLEGUES,
+    from: "          if (seulementRenduPrive(parsed.value, before))",
+    to: "          if (seulementRenduPrive(parsed.value, before) || before)",
+    suites: [INTEGRATION],
+  },
   // Refus.
   {
     name: "un refus dont la ligne ne s'écrit pas devient une panne du serveur",
@@ -161,6 +207,72 @@ const MUTANTS: Mutant[] = [
     from: "        await inscrire?.(transaction, result);\n",
     to: "",
     suites: [INTEGRATION],
+  },
+  // Relais (question 6).
+  {
+    name: "le relais est mis en file sans sa trace",
+    group: "relais",
+    file: BUREAU_DES_RELAIS,
+    from: "        inscrire: inscription(auditStore, offeredRow),",
+    to: "        inscrire: inscription(undefined, offeredRow),",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la file met le travail en file sans écrire sa trace",
+    group: "relais",
+    file: FILE,
+    from: "          await inscrire?.(transaction, undefined);\n",
+    to: "",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "un relais refusé faute de trace fait tomber le tour du collègue IA",
+    group: "relais",
+    file: OUTIL_DE_RELAIS,
+    from: "          if (sansTrace)\n            return",
+    to: "          if (sansTrace && !sansTrace)\n            return",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "le relais d'un groupe est mis en file sans sa trace",
+    group: "relais",
+    file: GROUPE,
+    from: "          inscrire: inscription(deps.auditStore, () => ({",
+    to: "          inscrire: inscription(undefined, () => ({",
+    suites: [GROUPES],
+  },
+  // Journal.
+  {
+    name: "le retrait par l'annuaire recopie la requête au journal (l'adresse retirée)",
+    group: "journal",
+    file: SCIM,
+    from: '            type: "scim-offboard-failed",\n            // Escouade (#549) : la raison, sans la requête ni ses valeurs (l\'adresse retirée).\n            error: reasonWithoutStatement(error),',
+    to: '            type: "scim-offboard-failed",\n            error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la connexion recopie la requête au journal",
+    group: "journal",
+    file: CONNEXION,
+    from: "        // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse de la personne).\n        error: reasonWithoutStatement(error),",
+    to: "        error: String(error),",
+    suites: [JOURNAL],
+  },
+  {
+    name: "le tour arrêté recopie le message de l'erreur au journal",
+    group: "journal",
+    file: TOUR_ARRETE,
+    from: "        error: reasonWithoutStatement(failure),",
+    to: "        error: failure instanceof Error ? failure.message : String(failure),",
+    suites: [JOURNAL],
+  },
+  {
+    name: "un évènement Slack refusé recopie la requête au journal",
+    group: "journal",
+    file: OPENTAG,
+    from: "            ? reasonWithoutStatement(error).slice(0, 200)",
+    to: "            ? error.message.slice(0, 200)",
+    suites: [JOURNAL],
   },
 ];
 

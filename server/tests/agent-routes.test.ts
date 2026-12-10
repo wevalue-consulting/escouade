@@ -395,6 +395,8 @@ describe("agent lifecycle routes", () => {
         actor,
         { ...validInput, systemPrompt: validInput.roleDescription },
       ],
+      // Escouade (#549) : rendre privé lit l'avant, pour faire d'abord le retrait d'accès s'il était public.
+      ["get", actor, "agent-1"],
       ["update", actor, "agent-1", validInput],
       // Escouade : un non-administrateur ne copie pas un collègue IA externe, la route lit l'original.
       ["get", actor, "agent-1"],
@@ -564,6 +566,8 @@ describe("agent lifecycle routes", () => {
           actor,
           { ...expected, systemPrompt: validInput.roleDescription },
         ],
+        // Escouade (#549) : rendre privé lit l'avant, pour faire d'abord le retrait d'accès s'il était public.
+        ["get", actor, "agent-1"],
         ["update", actor, "agent-1", expected],
       ]);
     },
@@ -615,6 +619,8 @@ describe("agent lifecycle routes", () => {
       // Repointer vers une adresse externe : la route lit l'adresse actuelle et le propriétaire.
       ["get", admin, "agent-1"],
       ["externalHolder", "agent-1"],
+      // Escouade (#549) : rendre privé lit l'avant, pour faire d'abord le retrait d'accès s'il était public.
+      ["get", admin, "agent-1"],
       ["update", admin, "agent-1", expected],
     ]);
   });

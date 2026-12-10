@@ -369,6 +369,33 @@ export function parseConnectionHeaders(
 }
 
 /**
+ * Escouade (#549) : une modification qui ne fait que rendre privé un collègue IA public, une fois
+ * ce geste d'arrêt fait. Tout autre champ envoyé, sauf s'il redit ce qui est déjà enregistré, est un
+ * changement qui suit en strict.
+ */
+function seulementRenduPrive(
+  input: CreateAgentInput,
+  before: AgentProfile,
+): boolean {
+  return (
+    input.name === before.name &&
+    input.title === before.title &&
+    input.roleDescription === before.roleDescription &&
+    (input.endpoint === undefined ||
+      input.endpoint === "" ||
+      sameAddress(input.endpoint, before.endpoint)) &&
+    input.auth === undefined &&
+    (input.isolated === undefined || input.isolated === before.isolated) &&
+    (input.avatarSeed === undefined ||
+      input.avatarSeed === before.avatarSeed) &&
+    input.instructions === undefined &&
+    input.harness === undefined &&
+    input.ficheInstructions === undefined &&
+    input.addedInstructions === undefined
+  );
+}
+
+/**
  * The local development actor, which is not a row in `users`.
  *
  * The audit table has a foreign key to that table, so writing this id would fail the constraint and
@@ -1008,6 +1035,32 @@ export function createAgentRoutes(
               asked,
             );
           }
+        }
+      }
+      /*
+       * Escouade (#549) : rendre privé un collègue IA public retire à toutes les autres personnes le
+       * droit de l'utiliser. C'est un geste d'arrêt (une révocation d'accès) : il se fait d'abord, même
+       * quand le registre est en panne, sa ligne écrite après lui au mieux. Le reste de la
+       * modification est un changement, qui suit en strict ; s'il est refusé faute de trace, le
+       * collègue IA reste privé.
+       */
+      if (parsed.value.visibility === "private") {
+        const before = await store.get(context.var.actor, agentId);
+        if (before?.visibility === "public") {
+          const narrowed = await store.update(context.var.actor, agentId, {
+            name: before.name,
+            title: before.title,
+            roleDescription: before.roleDescription,
+            visibility: "private",
+          });
+          await record(context, "bot.updated", agentId, {
+            name: before.name,
+            visibility: "private",
+          });
+          if (seulementRenduPrive(parsed.value, before))
+            return context.json({
+              agent: await dtoOf(context.var.actor, narrowed),
+            });
         }
       }
       /*

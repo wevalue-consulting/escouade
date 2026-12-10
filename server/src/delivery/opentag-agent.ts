@@ -21,6 +21,7 @@ import {
   offersStandingRule,
 } from "../approvals/types";
 import { withUsedBeforeWarning } from "../proactive/private-share";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import {
   ingestSlackEvent,
@@ -798,12 +799,20 @@ async function feedSlackTriggers(
         : {}),
     });
   } catch (error) {
+    /*
+     * Escouade (#549) : un évènement que le registre n'a pas pu inscrire n'est pas rangé, et il est
+     * perdu. Il arrive par OpenTag, qui a déjà répondu à Slack : rien ne le renvoie. Le refus part au
+     * journal (`changement-refuse-sans-trace`). Et ni l'un ni l'autre ne recopie une requête.
+     */
+    if (error instanceof TraceRefuseeError) journaliserLeRefus(error);
     console.error(
       JSON.stringify({
         type: "opentag-slack-trigger-error",
         errorType: error instanceof Error ? error.name : "UnknownError",
         message:
-          error instanceof Error ? error.message.slice(0, 200) : undefined,
+          error instanceof Error
+            ? reasonWithoutStatement(error).slice(0, 200)
+            : undefined,
       }),
     );
   }

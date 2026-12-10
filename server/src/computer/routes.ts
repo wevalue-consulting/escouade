@@ -21,6 +21,7 @@ import { requireAdmin } from "../auth/guards";
 import type { BotBrowser } from "../browser/bot-browser";
 import { ownsPersonBrowser } from "../browser/person";
 import { stampNarrationArrival } from "../browser/routes";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   type ComputerSeat,
   parseComputerKey,
@@ -1010,7 +1011,7 @@ export function createComputerRoutes(
         console.error(
           JSON.stringify({
             type: "policy-change-unrecorded",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
         return context.json(

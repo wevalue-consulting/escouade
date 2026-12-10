@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
-import { eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import type { AuditEventInput } from "../src/audit";
@@ -827,6 +827,44 @@ describe("group conversations in PostgreSQL", () => {
       status: "completed",
       text: "@Grace over to you",
     });
+  });
+  test("un relais que le registre refuse n'est pas mis en file, et l'autre collègue IA ne répond pas (#549)", async () => {
+    const owner = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const channel = await channelStore.create(owner, [ada, grace]);
+    createdChannels.push(channel.id);
+    const { conversations, calls } = service({
+      auditFails: true,
+      replies: { [ada]: () => "@Grace over to you", [grace]: () => "ok" },
+    });
+    const lignes: string[] = [];
+    const avant = console.error;
+    console.error = (...args: unknown[]) =>
+      void lignes.push(args.map(String).join(" "));
+    try {
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-relay-refused`,
+        text: "go",
+        agentId: ada,
+      });
+      await drain(conversations);
+    } finally {
+      console.error = avant;
+    }
+    expect(calls.map((call) => call.agentId)).toEqual([ada]);
+    const relais = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, GROUP_TURN_KIND),
+          sql`${workItems.payload}->>'channelId' = ${channel.id}`,
+          sql`${workItems.payload}->>'fromAgentId' = ${ada}`,
+        ),
+      );
+    expect(relais).toEqual([]);
+    expect(lignes.join("\n")).toContain("changement-refuse-sans-trace");
   });
   test("Bots answer in the order chosen, or in the order a message names them", async () => {
     const owner = await person();

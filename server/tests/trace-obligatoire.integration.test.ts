@@ -18,11 +18,19 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
+import type { RunAssertion } from "../src/agents/callback-token";
+import { createHandoffDesk, HANDOFF_KIND } from "../src/agents/handoff";
+import {
+  createCoordinationTools,
+  HANDED_OVER,
+  HANDOFF_TOOL,
+} from "../src/agents/handoff-tool";
 import { createBotLifecycleStore } from "../src/agents/lifecycle";
 import { createBotReset } from "../src/agents/lifecycle-reset";
 import { createBotLifecycleRoutes } from "../src/agents/lifecycle-routes";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentProfile } from "../src/agents/profile-types";
+import type { AgentProfileStore } from "../src/agents/profile-store";
 import { createAgentRoutes } from "../src/agents/routes";
 import { createWakeUpStore, WAKE_UP_KIND } from "../src/agents/wake-up";
 import { createActivityStore } from "../src/activity/activity";
@@ -60,10 +68,12 @@ import { DeliveryRefusedError } from "../src/delivery/types";
 import { GITHUB_DOTCOM_REALM, slackRealm } from "../src/identity/providers";
 import { createIdentityStore } from "../src/identity/store";
 import { createResponsibilityStore } from "../src/responsibilities/store";
+import { callTool, useRoutineTools } from "../src/plugins/builtin-routines";
 import { createRoutineRoutes } from "../src/routines/routes";
 import { createRoutineStore } from "../src/routines/store";
 import { inscription, TraceRefuseeError } from "../src/trace-obligatoire";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { createWorkQueue } from "../src/work/queue";
 import { removePeople, seedPeople } from "./support/people";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -92,6 +102,11 @@ beforeAll(async () => {
         if new.actor_user_id = '${TEMOIN}' and new.event_type = 'bot.created'
            and not exists (select 1 from public.agent_profiles where agent_id = new.target_id) then
           raise exception 'trace écrite hors de la transaction du changement (test #549)';
+        end if;
+        if new.actor_user_id = '${TEMOIN}' and new.event_type = 'agent.handoff_offered'
+           and not exists (select 1 from public.work_items
+                           where kind = '${HANDOFF_KIND}' and payload->>'runId' = new.payload->>'run') then
+          raise exception 'relais inscrit hors de la transaction de sa mise en file (test #549)';
         end if;
         return new;
       end $f$;
@@ -363,6 +378,68 @@ describe("un collègue IA : les gestes d'arrêt se font même quand le registre 
       .from(agentProfiles)
       .where(eq(agentProfiles.agentId, agent.id));
     expect(row?.deletedAt).not.toBeNull();
+  });
+
+  const public_ = async (nom: string) => {
+    const agent = await profiles.create(panne as never, {
+      name: nom,
+      title: "Collègue de test",
+      roleDescription: "Répond aux questions du test.",
+      visibility: "public",
+      systemPrompt: "Répond aux questions du test.",
+    });
+    agentIds.push(agent.id);
+    return agent;
+  };
+  const enregistre = async (id: string) =>
+    (
+      await database
+        .select({
+          visibility: agentProfiles.visibility,
+          title: agentProfiles.title,
+        })
+        .from(agentProfiles)
+        .where(eq(agentProfiles.agentId, id))
+    )[0];
+
+  test("rendre privé un collègue IA public (un accès retiré) : fait, 200, et la ligne manquée au journal", async () => {
+    const agent = await public_("Ouvert");
+    const { resultat, lignes } = await journal(() =>
+      routesDesCollegues(panne).request(
+        `http://t/api/agents/${agent.id}`,
+        json("PATCH", {
+          name: agent.name,
+          title: agent.title,
+          roleDescription: agent.roleDescription,
+          visibility: "private",
+        }),
+      ),
+    );
+    expect(resultat.status).toBe(200);
+    expect(lignes).toContain("bot-audit-write-failed");
+    expect(lignes).not.toContain("changement-refuse-sans-trace");
+    expect((await enregistre(agent.id))?.visibility).toBe("private");
+  });
+
+  test("rendre privé et changer autre chose dans le même envoi : privé d'abord, le reste refusé (503)", async () => {
+    const agent = await public_("Ouvert");
+    const { resultat, lignes } = await journal(() =>
+      routesDesCollegues(panne).request(
+        `http://t/api/agents/${agent.id}`,
+        json("PATCH", {
+          name: agent.name,
+          title: "Autre titre",
+          roleDescription: agent.roleDescription,
+          visibility: "private",
+        }),
+      ),
+    );
+    await refuse(resultat);
+    expect(lignes).toContain("bot-audit-write-failed");
+    expect(await enregistre(agent.id)).toEqual({
+      visibility: "private",
+      title: "Collègue de test",
+    });
   });
 });
 
@@ -661,6 +738,146 @@ describe("les routines (#549)", () => {
     expect(resultat.status).toBe(204);
     expect(lignes).toContain("routine-audit-write-failed");
     expect(await enregistree(routine.id)).toBeUndefined();
+  });
+
+  /** L'outil `update_routine`, tel qu'un collègue IA l'appelle, sur la routine gardée. */
+  const outil = async (agentId: string, args: Record<string, unknown>) => {
+    useRoutineTools(garde as never);
+    try {
+      return await callTool(
+        { actorId: PANNE, botId: agentId } as never,
+        "update_routine",
+        args,
+      );
+    } finally {
+      useRoutineTools(null);
+    }
+  };
+
+  test("désactiver par l'outil (update_routine, enabled: false) : fait, et la ligne manquée au journal", async () => {
+    const { agent, routine } = await prete();
+    const { resultat, lignes } = await journal(() =>
+      outil(agent.id, { id: routine.id, enabled: false }),
+    );
+    expect(resultat.isError).toBeFalsy();
+    expect(lignes).toContain("routine-audit-write-failed");
+    expect(lignes).not.toContain("changement-refuse-sans-trace");
+    expect((await enregistree(routine.id))?.enabled).toBe(false);
+  });
+
+  test("désactiver et modifier dans le même appel : désactivée d'abord, le reste refusé", async () => {
+    const { agent, routine } = await prete();
+    const { resultat, lignes } = await journal(() =>
+      outil(agent.id, {
+        id: routine.id,
+        enabled: false,
+        instruction: "Autre chose.",
+      }),
+    );
+    expect(resultat.isError).toBe(true);
+    expect(resultat.text).toContain(
+      "audit trail could not record routine.updated",
+    );
+    expect(lignes).toContain("routine-audit-write-failed");
+    expect(lignes).toContain("changement-refuse-sans-trace");
+    expect(await enregistree(routine.id)).toEqual({
+      enabled: false,
+      instruction: "Résumer la journée.",
+    });
+  });
+});
+
+describe("le relais d'un collègue IA à un autre (#549, question 6)", () => {
+  const profil = (id: string, owner: string): AgentProfile =>
+    ({
+      id,
+      name: id,
+      title: "",
+      roleDescription: "",
+      avatarSeed: id,
+      visibility: "private",
+      endpoint: null,
+      hasAuth: false,
+      hasCallbackToken: false,
+      hidden: false,
+      pinned: false,
+      systemOwned: false,
+      isolated: false,
+      ownerUserId: owner,
+      deletedAt: null,
+    }) as AgentProfile;
+
+  const relayer = async (owner: string) => {
+    const assistant = `test549b-assistant-${randomUUID()}`;
+    const destinataire = profil(`test549b-research-${randomUUID()}`, owner);
+    const caps = { maxDepth: 2, maxPerRun: 3 };
+    const desk = createHandoffDesk({
+      queue: createWorkQueue(database),
+      profiles: {
+        list: async () => [profil(assistant, owner), destinataire],
+      } as unknown as AgentProfileStore,
+      mayAddress: async () => true,
+      actorFor: async (id) => ({ id, role: "user" }),
+      auditStore,
+      caps,
+    });
+    const run: RunAssertion = {
+      actorId: owner,
+      botId: assistant,
+      runId: randomUUID(),
+      threadId: `test549b-fil-${randomUUID()}`,
+      depth: 0,
+    };
+    const tool = (
+      await createCoordinationTools({
+        desk,
+        caps,
+        botsReachableFrom: async () => [destinataire.id],
+        route: async () => ({ reached: "nobody" }),
+        auditStore,
+        authoriseRun: async () => true,
+      }).toolsForRun(run)
+    ).find((candidate) => candidate.name === HANDOFF_TOOL);
+    if (!tool) throw new Error("le relais n'est pas offert à ce run");
+    const { resultat, lignes } = await journal(() =>
+      tool.execute({ bot: destinataire.id, task: "Relire la note." }),
+    );
+    const enFile = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, HANDOFF_KIND),
+          sql`${workItems.payload}->>'runId' = ${run.runId}`,
+        ),
+      );
+    await database
+      .delete(workItems)
+      .where(
+        and(
+          eq(workItems.kind, HANDOFF_KIND),
+          sql`${workItems.payload}->>'runId' = ${run.runId}`,
+        ),
+      );
+    return { dit: String(resultat), lignes, enFile };
+  };
+
+  test("refusé : le relais n'est pas mis en file, et le collègue IA lit que rien n'est parti", async () => {
+    const { dit, lignes, enFile } = await relayer(PANNE);
+    expect(enFile).toEqual([]);
+    expect(dit.startsWith(HANDED_OVER)).toBe(false);
+    expect(dit).toContain("That handoff was not sent");
+    expect(dit).toContain("audit trail couldn't record it");
+    expect(lignes).toContain("changement-refuse-sans-trace");
+  });
+
+  test("accepté : la ligne est écrite dans la transaction de la mise en file", async () => {
+    const { dit, enFile } = await relayer(TEMOIN);
+    expect(dit.startsWith(HANDED_OVER)).toBe(true);
+    expect(enFile).toHaveLength(1);
+    expect(
+      (await lignesDe(TEMOIN, "agent.handoff_offered")).length,
+    ).toBeGreaterThan(0);
   });
 });
 

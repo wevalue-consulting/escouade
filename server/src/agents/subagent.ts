@@ -55,6 +55,7 @@ import {
 import { currentApprovalContext } from "../approvals/types";
 import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator, AuditSink } from "../audit";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { ProductSurface } from "../telemetry/product";
 import { propsAvecSousFil } from "../channels/subthreads";
@@ -477,10 +478,7 @@ export function createSubagents(options: {
                 JSON.stringify({
                   type: "consultation-audit-error",
                   to: collegue.id,
-                  error:
-                    failure instanceof Error
-                      ? failure.message
-                      : String(failure),
+                  error: reasonWithoutStatement(failure),
                 }),
               );
             }

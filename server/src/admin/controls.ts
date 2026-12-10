@@ -1056,7 +1056,9 @@ type RoutineLike = {
  *
  * Escouade (#549) : créer, modifier et réactiver une routine sont des changements, écrits dans leur
  * transaction ; un refus du registre les défait. Supprimer et désactiver une routine sont des gestes
- * d'arrêt, faits même quand le registre est en panne (`routine-audit-write-failed` au journal).
+ * d'arrêt, faits même quand le registre est en panne (`routine-audit-write-failed` au journal),
+ * y compris quand la désactivation arrive dans une modification (`enabled: false`, l'outil
+ * `update_routine`) : elle se fait d'abord, au mieux, et le reste de la modification suit, en strict.
  */
 export function auditRoutineStore<T extends RoutineLike>(
   store: T,
@@ -1085,7 +1087,7 @@ export function auditRoutineStore<T extends RoutineLike>(
         },
       })),
     )) as T["create"];
-  store.update = (async (ownerUserId: string, id: string, changes: object) =>
+  const modifier = (ownerUserId: string, id: string, changes: object) =>
     update(
       ownerUserId,
       id,
@@ -1095,12 +1097,30 @@ export function auditRoutineStore<T extends RoutineLike>(
         targetType: "routine",
         targetId: id,
         actorUserId: ownerUserId,
-        payload: {
-          changed:
-            changes && typeof changes === "object" ? Object.keys(changes) : [],
-        },
+        payload: { changed: Object.keys(changes) },
       })),
-    )) as T["update"];
+    );
+  store.update = (async (ownerUserId: string, id: string, changes: object) => {
+    const patch: Record<string, unknown> =
+      changes && typeof changes === "object" ? { ...changes } : {};
+    if (patch.enabled !== false) return modifier(ownerUserId, id, patch);
+    /*
+     * Désactiver est un geste d'arrêt, même au milieu d'une modification : fait d'abord, sans
+     * attendre le registre, sa ligne écrite après lui au mieux. Le reste du patch est un changement,
+     * qui suit en strict ; s'il est refusé faute de trace, la routine reste désactivée.
+     */
+    const { enabled: _desactiver, ...reste } = patch;
+    const desactivee = await update(ownerUserId, id, { enabled: false });
+    await stop({
+      eventType: "routine.enabled_changed",
+      targetType: "routine",
+      targetId: id,
+      actorUserId: ownerUserId,
+      payload: { enabled: false },
+    });
+    if (Object.keys(reste).length === 0) return desactivee;
+    return modifier(ownerUserId, id, reste);
+  }) as T["update"];
   store.remove = (async (ownerUserId: string, id: string) => {
     await remove(ownerUserId, id);
     await stop({
@@ -1228,7 +1248,7 @@ export async function recordHeadlessUsage(input: {
     console.error(
       JSON.stringify({
         type: "model-usage-write-failed",
-        error: String(error),
+        error: reasonWithoutStatement(error),
       }),
     );
   }
@@ -1313,7 +1333,7 @@ export async function headlessTurnRefusal(input: {
       JSON.stringify({
         type: "headless-capability-check-failed",
         agentId: input.agentId,
-        error: String(error),
+        error: reasonWithoutStatement(error),
       }),
     );
     return "This deployment's enterprise controls could not be checked, so the Bot did not run.";

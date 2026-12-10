@@ -2679,6 +2679,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - supprimer une conversation ;
   - une routine : la créer, la modifier, la réactiver, la lancer maintenant ;
   - un suivi qu'un collègue IA planifie (`bot.follow_up_scheduled`) ;
+  - le passage du travail d'un collègue IA à un autre (`agent.handoff_offered`), par l'outil de
+    relais comme dans un groupe : refusé, il n'est pas mis en file, et le collègue IA lit que rien
+    n'est parti (décision de Yacine du 10 décembre 2026) ;
   - relier un compte GitHub ou Slack (`identity.linked`), ou une messagerie Slack, Teams ou SMS
     (`delivery.linked`) ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
@@ -2687,26 +2690,40 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
-  collègue IA que rien n'a été fait. Un webhook reçoit `503` et peut renvoyer le même évènement :
-  il est reconnu à son identifiant, sans doublon. Un lien GitHub refusé révoque le jeton qu'il
-  venait de ranger. Le journal du serveur porte `changement-refuse-sans-trace`, avec le type de la
-  ligne et la raison, sans la requête ni ses valeurs.
+  collègue IA que rien n'a été fait. Un webhook reçoit `503`, et un courriel (SNS) une erreur :
+  l'un et l'autre peuvent renvoyer le même évènement, reconnu à son identifiant, sans doublon. Un
+  évènement Slack refusé, lui, est perdu : il arrive par OpenTag, qui a déjà répondu à Slack, et
+  rien ne le renvoie ; le journal le dit. Un lien GitHub refusé révoque le jeton qu'il venait de
+  ranger. Le journal du serveur porte `changement-refuse-sans-trace`, avec le type de la ligne et
+  la raison, sans la requête ni ses valeurs.
 - **Un geste d'arrêt se fait même quand le registre est en panne** (#549). Mettre en pause un
   collègue IA, arrêter une remise, annuler un suivi, supprimer un collègue IA ou retirer son jeton
-  de rappel, supprimer ou désactiver une routine, retirer un lien de messagerie, déconnecter ou
+  de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
+  personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
   révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
-  un ordinateur : le geste est fait et dit fait. Sa ligne s'écrit après lui, au mieux ; une ligne
+  un ordinateur : le geste est fait et dit fait. Il l'est aussi quand il arrive au milieu d'une
+  modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`), ou
+  une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
+  d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne
+  défait que ce reste. Sa ligne s'écrit après lui, au mieux ; une ligne
   manquée part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
-  `enterprise-audit-failed`, entre autres), sans la requête. Un registre en panne n'empêche
+  `enterprise-audit-failed`, entre autres), sans la requête ni aucune de ses valeurs : toutes les
+  lignes d'échec d'écriture au registre ne gardent que la plainte de la base, et un test le
+  vérifie. Un registre en panne n'empêche
   jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur ligne au
   mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique chargée,
   le travail d'une remise en cours) : un refus reste un refus quand le registre est en panne.
-- **Ce qui n'est pas encore dans la transaction** (#549, questions ouvertes de la PR). La
-  connexion (`session.signed_in`, `session.break_glass`) et l'arrivée d'une personne par
-  l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute transaction d'Escouade)
-  restent au mieux, avec une ligne au journal (`scim-provision-audit-write-failed` pour la
-  seconde). D'autres changements écrivent leur ligne juste après avoir été validés (rôle d'une
+- **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
+  2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
+  même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
+  l'administrateur qui vient le réparer. La ligne manquée part au journal
+  (`sign-in-audit-write-failed`), sans la requête ni aucune valeur, pas même l'adresse de la
+  personne.
+- **Ce qui n'est pas encore dans la transaction** (#549, questions ouvertes de la PR). L'arrivée
+  d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
+  transaction d'Escouade) reste au mieux, avec une ligne au journal
+  (`scim-provision-audit-write-failed`). D'autres changements écrivent leur ligne juste après avoir été validés (rôle d'une
   personne, réglages d'administration, accès d'un collègue IA à une application, identifiants) :
   un registre en panne y répond par une erreur, mais le changement est fait.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la

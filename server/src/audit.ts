@@ -32,6 +32,7 @@ import {
 import { withoutPrivateShareText } from "./audit-partage-prive";
 import { sansSecretEnClair } from "./audit-secrets-masques";
 import type { Database } from "./db/client";
+import { reasonWithoutStatement } from "./db/query-failure";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
 
@@ -1324,7 +1325,7 @@ export function notifyAuditTaps(row: AuditTapEvent) {
         JSON.stringify({
           type: "audit-tap-failed",
           eventType: row.eventType,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -1817,7 +1818,7 @@ export function auditExportStream(
             note: "Un export du registre s'est interrompu, et sa fin n'a pas pu être inscrite au registre. Sa ligne audit.export_started y est.",
             rows,
             bytes,
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
       });
@@ -1866,7 +1867,7 @@ export function auditExportStream(
               type: "audit-export-non-inscrit",
               note: "Un export du registre est allé au bout, mais sa fin n'a pas pu être inscrite au registre : le fichier est rendu en échec. Sa ligne audit.export_started y est.",
               ...summary,
-              error: String(error),
+              error: reasonWithoutStatement(error),
             }),
           );
           controller.error(error);
