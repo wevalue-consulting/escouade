@@ -1,6 +1,6 @@
 ---
 name: openbot-screen-layout
-description: The default layout for every OpenBot configuration screen — PageShell and its prose/wide widths, PageSection and PageRows, Item row composition, the settings-row pattern where a summary and a chevron open a dialog, and the size and variant vocabulary. This is what a new screen looks like unless an instruction says otherwise. Use when adding or changing a screen under app/src/routes, adding a row to an admin or settings page, choosing a Button or Item size, picking between a bordered and a filled row, laying out a dialog, or reviewing a diff that adds max-w-*, a hand-drawn card, or a new spacing scale under app/src. Don't use for where the data comes from (that is openbot-data-access), for the gallery components under components/gallery that a Bot draws, for the chat and channel surfaces, or for editing the primitives under components/ui themselves.
+description: The default layout for every OpenBot configuration screen — PageShell and its prose/full widths, PageSection and PageRows, Item row composition, the settings-row pattern where a summary and a chevron open a dialog, and the size and variant vocabulary. This is what a new screen looks like unless an instruction says otherwise. Use when adding or changing a screen under app/src/routes, adding a row to an admin or settings page, choosing a Button or Item size, picking between a bordered and a filled row, laying out a dialog, or reviewing a diff that adds max-w-*, a hand-drawn card, or a new spacing scale under app/src. Don't use for where the data comes from (that is openbot-data-access), for the gallery components under components/gallery that a Bot draws, for the chat and channel surfaces, or for editing the primitives under components/ui themselves.
 ---
 
 # OpenBot Screen Layout
@@ -54,9 +54,11 @@ PageShell        the page: header (title, description, action, backButton) then 
 `PageShell` takes a `width`: `prose` (`max-w-3xl`, 768px) is the default, and every
 configuration screen uses it so no screen is wider than another. Sentences inside it are held to
 `max-w-prose`, so the column has room for a label beside its control without stretching the text.
-`full` exists for one screen — `admin/audit.tsx`, because an audit log is a table to be scanned and
-prose width would wrap every row: the page takes the panel's height, and a table wider than the pane
-scrolls inside its own container. It is not a licence for anything else to be wide.
+`full` exists for one page — the audit log, `components/manage/audit-page.tsx`, which
+`admin/audit.tsx` and `settings/_personal/activity.tsx` render — because an audit log is a table to
+be scanned and prose width would wrap every row: the page takes the panel's height, and a table
+wider than the pane scrolls inside its own container. It is not a licence for anything else to be
+wide.
 
 ## The Rhythm
 

@@ -61,7 +61,7 @@ Not everything crossing the wire is cached state, and the shape follows from whi
 
 The third kind still lives under `lib/`. It is not licence to call the server from a component.
 
-The entity directories under `app/src/lib/` (`agents`, `credentials`, `skills` and the others) look
+The entity directories under `app/src/lib/` (`agents`, `channels`, `plugins` and the others) look
 the same on purpose. `lib/agents/queries.ts` and `lib/agents/mutations.ts` are the reference pair;
 read them before writing a new one.
 
