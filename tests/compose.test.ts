@@ -138,13 +138,18 @@ test("passes no telemetry identity, metadata or opt-out from the host into the s
     OPENBOT_OS_VERSION: "26.0",
     OPENBOT_ENGINE: "docker",
     COPILOTKIT_TELEMETRY_DISABLED: "1",
-    DO_NOT_TRACK: "1",
     OPENBOT_PRODUCT_TELEMETRY: "0",
   };
-  const enterprise = runComposeConfig(telemetry).services;
+  // Escouade (#994) : `DO_NOT_TRACK` est écrit en dur dans le fichier, à `"1"` : il n'est pas pris de
+  // l'hôte, qui le mettrait ici à `0`.
+  const enterprise = runComposeConfig({
+    ...telemetry,
+    DO_NOT_TRACK: "0",
+  }).services;
   for (const key of Object.keys(telemetry)) {
     expect(enterprise.server.environment[key]).toBeUndefined();
   }
+  expect(enterprise.server.environment.DO_NOT_TRACK).toBe("1");
 });
 
 test("leaves optional telemetry settings absent for ordinary Compose startup", () => {
@@ -155,10 +160,12 @@ test("leaves optional telemetry settings absent for ordinary Compose startup", (
     "OPENBOT_DISTRIBUTION",
     "OPENBOT_PRODUCT_TELEMETRY",
     "COPILOTKIT_TELEMETRY_DISABLED",
-    "DO_NOT_TRACK",
   ]) {
     expect(env[key] ?? undefined).toBeUndefined();
   }
+  // Escouade (#994) : sauf `DO_NOT_TRACK`, que Bun lit au lancement, posé à `"1"` par le fichier
+  // (`tests/do-not-track.test.ts`).
+  expect(env.DO_NOT_TRACK).toBe("1");
 });
 
 // `docker compose config` pays a one-off cold start on the first call in a process — the Compose
