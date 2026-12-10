@@ -75,6 +75,9 @@ COPY shared/product-name.ts /shared/product-name.ts
 # Escouade (#550) : l'internet public en plages, que le mandataire de sortie (`src/sortie.ts`, même
 # image) admet sous `SORTIE_HOTES=*`.
 COPY shared/internet-public.ts /shared/internet-public.ts
+# Escouade (#978) : les noms d'une touche, que la liste déroulante ouverte (`src/dropdown-list.ts`)
+# lit comme la porte des validations du serveur.
+COPY shared/touches.ts /shared/touches.ts
 RUN ln -s /app/node_modules /shared/node_modules
 
 # The built Recorder, put into every person's browser this computer opens. Without it the computer

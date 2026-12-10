@@ -204,15 +204,10 @@ describe("Entrée ou Espace sur un bouton, un lien ou une entrée de menu se jug
 });
 
 describe("ce qui reste ordinaire (#815)", () => {
-  test.each([
-    "Tab",
-    "Escape",
-    "ArrowDown",
-    "a",
-    "Shift",
-    "Shift+Tab",
-    "Enter+a",
-  ])(
+  // Escouade (#978) : « Enter+a » n'y est plus. Playwright n'y tient pas Entrée : il la presse, ce qui
+  // clique le bouton au focus, puis tape « a ». La porte la juge au plus strict, comme toute
+  // combinaison dont une touche tenue n'est pas une touche de modification (`touches-de-cote.test.ts`).
+  test.each(["Tab", "Escape", "ArrowDown", "a", "Shift", "Shift+Tab"])(
     "la touche « %s » sur « Envoyer », « Supprimer » ou « Partager » n'active rien : pas de carte",
     (key) => {
       for (const libelle of [

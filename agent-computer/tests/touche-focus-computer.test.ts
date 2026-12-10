@@ -948,3 +948,106 @@ describe.skipIf(!asked)(
     });
   },
 );
+
+/**
+ * Escouade (#978, relevé par la revue de la PR 968) : une touche tenue sous un autre nom. Chrome la
+ * reçoit comme sa touche simple (Playwright tient `ControlLeft` comme Control), et la porte des
+ * validations la juge comme elle. Une combinaison dont une touche tenue n'en est pas une (`Enter+a`)
+ * presse l'élément au focus : la porte la soumet à chaque fois, carte fermée.
+ */
+describe.skipIf(!asked)(
+  "une touche tenue sous un autre nom, et la combinaison que la porte ne sait pas lire (#978)",
+  () => {
+    test.each([
+      ["ControlLeft+Enter", "ctrl"],
+      ["ControlRight+\n", "ctrl"],
+      ["MetaLeft+Enter", "meta"],
+      ["MetaRight+\r", "meta"],
+      // `ControlOrMeta` : Meta sous macOS, Control ailleurs, donc sur l'ordinateur.
+      ["ControlOrMeta+Enter", process.platform === "darwin" ? "meta" : "ctrl"],
+    ])(
+      "« %j » dans la zone « Message » fait partir le raccourci d'envoi de la page, et la porte demande comme pour un envoi",
+      async (key, tenue) => {
+        await discussionOuverte("message");
+        const serveur = passerelle();
+        await serveur.snapshot();
+        await serveur.presser({ key });
+        const touche = await serveur.derniereTouche();
+        expect(touche.decision).toMatchObject({
+          behaviour: "ask",
+          kind: "sending",
+        });
+        expect(await etat()).toContain(`Envoyé par le raccourci ${tenue}`);
+      },
+    );
+
+    test.each(["AltLeft+Enter", "AltRight+Enter"])(
+      "« %j » sur le lien « Supprimer » qui a le focus l'active, et la porte demande comme pour un clic sur lui",
+      async (key) => {
+        await discussionOuverte("lien");
+        const serveur = passerelle();
+        await serveur.snapshot();
+        await serveur.presser({ key });
+        const touche = await serveur.derniereTouche();
+        expect(touche.element).toBe("Supprimer");
+        expect(touche.decision).toMatchObject({
+          behaviour: "ask",
+          kind: "deleting",
+        });
+        expect(await etat()).toContain("Supprimé par le lien alt");
+      },
+    );
+
+    test("« ShiftLeft+\\n » dans la zone passe à la ligne, sans rien envoyer, et sans carte, comme Maj+« \\n »", async () => {
+      await discussionOuverte("message");
+      const serveur = passerelle();
+      await serveur.snapshot();
+      await serveur.presser({ key: "ShiftLeft+\n" });
+      const touche = await serveur.derniereTouche();
+      expect(touche.decision).not.toMatchObject({ behaviour: "ask" });
+      expect(await etat()).toContain("Rien envoyé");
+    });
+
+    test("« ShiftRight+Enter » sur le bouton « Envoyer » qui a le focus le clique, et la porte demande comme pour un clic", async () => {
+      await compose();
+      const serveur = passerelle();
+      await serveur.snapshot();
+      await serveur.presser({ key: "ShiftRight+Enter" });
+      const touche = await serveur.derniereTouche();
+      expect(touche.element).toBe("Envoyer");
+      expect(touche.decision).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+      });
+      expect(await etat()).toContain("Envoyé 1");
+    });
+
+    test("« Enter+a » presse Entrée sans la tenir : le bouton « Envoyer » au focus est cliqué, et la porte demande à chaque fois", async () => {
+      await compose();
+      const serveur = passerelle();
+      await serveur.snapshot();
+      await serveur.presser({ key: "Enter+a" });
+      const touche = await serveur.derniereTouche();
+      expect(touche.decision).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+        closed: true,
+      });
+      expect(await etat()).toContain("Envoyé 1");
+    });
+
+    test("« Enter+a » dans la zone « Message » qui a le focus envoie comme Entrée, et la porte demande à chaque fois", async () => {
+      await discussionOuverte("message");
+      const serveur = passerelle();
+      await serveur.snapshot();
+      await serveur.presser({ key: "Enter+a" });
+      const touche = await serveur.derniereTouche();
+      expect(touche.decision).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+        closed: true,
+      });
+      expect(await etat()).toContain("Envoyé par Entrée");
+    });
+  },
+);
