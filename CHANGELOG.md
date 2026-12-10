@@ -4030,6 +4030,33 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   n'appelle que les deux hôtes PISTE de l'environnement choisi. Un administrateur l'ajoute par
   adresse, avec une clé d'accès ; guides des administrateurs (« Brancher Judilibre ») et des agents
   (« Judilibre ») (#884).
+- **Masque des secrets : les formes encore lisibles après #869** (#891). Elles sont masquées au
+  registre et refusées avant la carte : une valeur imbriquée dans une substitution, collée à celle
+  qu'elle porte (`curl -u "$(sshpass -p "$(cat pfx)…" ssh h)"`), une seconde substitution collée
+  dans le même mot (`curl -u "$(cat f)$(mysql -p…)"`), une commande en valeur d'option
+  (`plink -pw curl -u admin:…`), et un élément XML nommé par un attribut ou par l'élément qui le
+  précède (`<property name="hibernate.connection.password">…</property>`,
+  `<add key="DbPassword" value="…"/>`, `<key>Password</key><string>…</string>` d'une plist), même
+  quand la balise va à la ligne entre ses attributs. Des substitutions imbriquées, accents graves
+  et valeurs coupées par leurs guillemets compris (`R=$(curl -u "$(curl -b session=… https://…)" …)`,
+  `Authorization: Basic $(echo -n admin:… | base64)`), restent masquées et refusées, comme un
+  élément XML écrit après une commande dont la valeur entre guillemets porte une substitution
+  (`curl -u "$(VAULT_TOKEN="$VT" vault read …)"`). Le masque reste idempotent et linéaire ; une
+  ressource Android ou .NET dont le nom est celui d'un secret et la valeur un libellé, ou un jeton
+  de remplacement (`#{DbPassword}#`), est refusé en contrepartie, listé dans `docs/approvals.md`.
+  La valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+  (`SEARCH_QUERY_KEY := Authorization: …`) laisse toujours lisible le secret qui la suit, refusé
+  avant la carte.
+- **Masque des secrets : linéaire sur les textes qui le rendaient quadratique** (#898). Un texte de
+  200 000 caractères écrit pour pousser une règle à bout retenait la carte jusqu'à 45 s
+  (`"password"` suivi d'espaces, `curl -u$(-u$(…x)x)` et les autres valeurs d'option imbriquées
+  dans un seul mot, `eyJ-` répété, un bloc YAML après un long retrait ou suivi de lignes vides, une
+  phrase suivie de ponctuation, `pw` répété, un texte qui ne se stabilise pas derrière l'un d'eux).
+  Chaque règle lit désormais son texte en avançant, et le masque lit 300 000 caractères au plus,
+  ses passages compris : ces textes se masquent et se refusent en moins de 40 ms. Ce que le masque
+  cache ne change pas, sauf un texte de plus de 37 500 caractères qui ne se stabilise pas dans ses
+  passages, ou de plus de 150 000 caractères qui porte un secret : il est masqué en entier, et son
+  refus ne change pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
