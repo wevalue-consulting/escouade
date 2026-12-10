@@ -119,7 +119,13 @@
  * phrase, chacun lu une fois (#898, mutants 680 et suivants), puis, après la revue de la PR 910,
  * les noms lus sans essayer cent fins à chaque mot de secret, un long texte qui n'a plus huit
  * passages, et les lignes d'un bloc YAML lues depuis leur début, une ligne vide en `\r\n` comprise
- * (mutants 689 et suivants).
+ * (mutants 689 et suivants) ; enfin, un nom de secret, un en-tête ou un attribut XML entre guillemets
+ * échappés, dans la chaîne d'un argument de n'importe quelle commande (`curl -d "{\"password\":…}"`,
+ * PowerShell, un JSON échappé deux fois), lu par le dernier masque d'un passage sans rien cacher aux
+ * autres, masqué au registre et refusé avant la carte sans devenir quadratique (#907, mutants 696
+ * et suivants ; après la revue de la PR 919, le dernier masque ne lit qu'un texte que le masque
+ * d'avant laisse tel quel, et une valeur d'en-tête déjà masquée se passe sans être lue, #924,
+ * mutants 710 à 712).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -212,6 +218,7 @@ const QUESTION_610_SUITE = "server/tests/question-trop-longue.test.ts";
 const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
+const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
 const ESCALATION = "server/src/agents/escalation.ts";
 const HANDOFF_TOOL = "server/src/agents/handoff-tool.ts";
 
@@ -4669,15 +4676,15 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'le masque ne se repasse plus : `echo "token=abc" && export GH_TOKEN="$API_TOKEN"` se masque une seconde fois autrement (quatrième revue de la PR 842)',
     group: "refus",
     file: REPERE_SECRET,
-    from: "    if (suivant === rendu) return rendu;\n    rendu = suivant;\n",
-    to: "    return suivant;\n",
+    from: "    rendu = suivant;\n  }\n  return stableAvant907",
+    to: "    return suivant;\n  }\n  return stableAvant907",
     suites: [FAUX_POSITIFS_SUITE, DIFFERENTIEL_SUITE],
   },
   {
     name: "le masque n'a plus de repli après son dernier passage : le texte entier est remplacé sans essayer le masque sans forme permise",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
+    from: "    stable(texte, false, duRepli) ??\n",
     to: "",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4733,7 +4740,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le repli ne se borne plus : un défaut du repérage qui empêche le texte de se stabiliser ferait tourner le masque sans fin",
     group: "refus",
     file: REPERE_SECRET,
-    from: "    stable(texte, false, Math.min(passagesDuRepli, permis - premiers)) ??\n",
+    from: "    stable(texte, false, duRepli) ??\n",
     to: "    stable(texte, false, Number.POSITIVE_INFINITY) ??\n",
     suites: [FAUX_POSITIFS_SUITE],
   },
@@ -4831,7 +4838,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'un nom fermé par un guillemet ne se lit plus : {"password": "…"} passe en clair',
     group: "refus",
     file: REPERE_SECRET,
-    from: "/([\"'\\]]{0,2})(?=(\\s*))\\2((?::=",
+    from: "/((?:\\\\{1,15}[\"']|`[\"']|[\"'\\]]){0,2})(?=(\\s*))\\2((?::=",
     to: "/()(?=(\\s*))\\2((?::=",
     suites: [SECRETS_844_SUITE],
   },
@@ -5207,7 +5214,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'le guillemet qui ferme l\'en-tête ouvre le secret : {"Authorization": "Basic " + identifiants} est refusé',
     group: "refus",
     file: REPERE_SECRET,
-    from: "        if (texte.charAt(debut) === fermant) continue;",
+    from: '        if (ouvrant !== "" && texte.startsWith(ouvrant, debut)) continue;',
     to: "        if (false) continue;",
     suites: [SECRETS_844_SUITE],
   },
@@ -5941,6 +5948,182 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "  return Math.max(1, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));",
     to: "  return Math.max(2, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));",
     suites: [SECRETS_898_SUITE],
+  },
+  {
+    name: 'un nom entre guillemets échappés ne se lit plus : curl -d "{\\"password\\":\\"…\\"}" passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "(?:\\\\{1,15}[\"']|`[\"']|[\"'\\]]){0,2}",
+    to: "(?:[\"'\\]]){0,2}",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: "les noms échappés se lisent avec les autres masques : la commande curl de la ligne suivante, prise pour leur valeur, cache -u admin:… au masque des options (#907, banc de hasard)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (nomEchappe !== echappes) continue;",
+    to: "    if (!nomEchappe && echappes) continue;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un guillemet échappé de plus ferme la valeur : \\"Basic hun\\\\\\"ter 2\\" laisse lisible ce qui suit (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    if (car === guillemet && suite === longueur && avant !== "\\\\")',
+    to: '    if (car === guillemet && suite >= longueur && avant !== "\\\\")',
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: '`" après une barre oblique ferme la valeur : `"Basic hun\\`"ter 2`" laisse lisible ce qui suit (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    if (car === guillemet && suite === longueur && avant !== "\\\\")',
+    to: "    if (car === guillemet && suite === longueur)",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'une valeur échappée ne s\'arrête plus après son guillemet : la clé qui suit (, \\"user\\": …) est masquée avec elle (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const APRES_UNE_VALEUR_ECHAPPEE = /[\\s,;)\\]}\"'`\\\\]/;",
+    to: "const APRES_UNE_VALEUR_ECHAPPEE = /$^/;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'une valeur échappée jamais fermée ne se masque plus : curl -d "{\\"password\\":\\"hunter2" passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          return finDeLigne === -1 ? texte.length : finDeLigne;",
+    to: "          return i;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'une valeur échappée déjà masquée se relit comme une autre : le masque de \\"password\\":[private value] n\'est plus idempotent (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    const ouvrant = texte.startsWith(MASQUE, debut)\n      ? MASQUE\n      : guillemetEchappe(texte, debut);",
+    to: "    const ouvrant = guillemetEchappe(texte, debut);",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: "le dernier masque d'un passage ne passe plus : les guillemets échappés cachent de nouveau le secret (#907)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      suivant = masquerLesGuillemetsEchappes(rendu, formesPermises);",
+    to: "      suivant = rendu;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un texte aux seuls guillemets doublés n\'est plus relu : ""Authorization"":""Basic …"" de PowerShell passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (!GUILLEMET_ECHAPPE_OU_DOUBLE.test(texte)) return texte;",
+    to: "  if (!GUILLEMET_ECHAPPE.test(texte)) return texte;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un en-tête entre guillemets échappés ne se lit plus : \\"Authorization\\":\\"Basic …\\" passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '(authorization|(?:set-)?cookie)(?:`["\']|""|\\\\{0,15}["\'])?',
+    to: "(authorization|(?:set-)?cookie)[\"']?",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un en-tête entre guillemets doublés est passé : ""Authorization"":""Basic …"" passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      !(ouvrant === '\"\"' ? EN_TETE_DOUBLE : GUILLEMET_ECHAPPE).test(trouve[0])",
+    to: "      !GUILLEMET_ECHAPPE.test(trouve[0])",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un cookie entre guillemets échappés va jusqu\'à la fin de la ligne : \\"Cookie\\":\\"session=…\\"}" prend la fin de la commande (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        ouvrant.length > 1\n          ? fermantEchappe(texte, debut, ouvrant, enTeteSuivant)\n          : -1;\n      fin = fermant === -1 ? debut : fermant;",
+    to: "        -1;\n      fin = fermant === -1 ? debut : fermant;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'une valeur d\'en-tête échappée se lit au-delà de son guillemet : ""Authorization"":"" répété dépasse 150 ms (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      const borne = fermant === -1 ? texte.length : fermant;",
+    to: "      const borne = texte.length;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'une valeur d\'en-tête échappée s\'arrête à l\'espace : \\"Authorization\\": \\"correct horse …\\" laisse lisible la fin (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (fermant !== -1) fin = fermant;",
+    to: "      if (false) fin = fermant;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'le dernier masque passe à chaque passage, avant que le masque d\'avant soit stable : derrière \\"hun\\\\\\"ter2\\", PGPASSWORD="correct horse battery staple" laisse lisible horse battery staple (#907, revue de la PR 919)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    let suivant = unPassage(rendu, formesPermises);",
+    to: "    let suivant = masquerLesGuillemetsEchappes(\n      unPassage(rendu, formesPermises),\n      formesPermises,\n    );",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: "une valeur d'en-tête déjà masquée se lit avant d'être passée : Authorization:[private value] répété dépasse 150 ms (#924)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (texte.startsWith(MASQUE, debut)) continue;\n",
+    to: "",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'le dernier masque n\'a plus les passages du repli : PGPASSWORD="correct horse battery staple" derrière un corps échappé est masqué en entier (#907, revue de la PR 919)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    passage < passages + (stableAvant907 ? passagesDuRepli : 0);",
+    to: "    passage < passages;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un attribut XML entre guillemets échappés ne se lit plus : <add key=\\"DbPassword\\" value=\\"…\\"/> passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "|(\\\\{1,15}|`)([\"'])((?:(?!\\5)",
+    to: "|(?!)(\\\\{1,15}|`)([\"'])((?:(?!\\5)",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'la valeur d\'un attribut XML échappé garde son échappement : value=\\"hunter2\\" laisse une barre oblique dans le masque (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    const fin = attributs.lastIndex - 1 - echappement;",
+    to: "    const fin = attributs.lastIndex - 1;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: ', après un nom échappé hors d\'un appel, le sépare de sa valeur : la clé qui suit \\"zz907mdp\\", est prise, et sa valeur reste lisible (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '      nomEchappe &&\n      trouve[4] === "," &&\n      !appelAvantUnNomEchappe(texte, debutDuMot)',
+    to: "      false",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: 'un appel échappé ne se reconnaît plus : define(\\"DB_PASSWORD\\", \\"…\\") passe en clair (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  /(?:env|default|define|fetch|get|property)\\s*\\(\\s*(?:\\\\{1,15}|`)[\"']$/i;",
+    to: "  /(?:env|default|define|fetch|get|property)\\s*\\(\\s*[\"']$/i;",
+    suites: [SECRETS_907_SUITE],
+  },
+  {
+    name: '`" de PowerShell n\'ouvre plus une valeur échappée : `"password`":`"…`" se lit comme une valeur ordinaire (#907)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '  if (texte.charAt(i) === "`") i++;',
+    to: "  if (false) i++;",
+    suites: [SECRETS_907_SUITE],
   },
 ];
 

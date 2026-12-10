@@ -1142,6 +1142,95 @@ Trois règles valent pour la carte d'un envoi reconnu :
     `server/scripts/mutants-vigilance.ts`, mutants 680 à 695, chacun rendant une règle quadratique,
     rendant au masque ses huit passages ou ses deux au-delà de 150 000 caractères, ou laissant
     lisible un bloc YAML.
+  - **Un secret entre guillemets échappés** (#907). Le corps JSON d'une commande s'écrit souvent
+    dans une chaîne shell, ses guillemets échappés : `curl -d "{\"password\":\"hunter2\"}" https://a`
+    n'était ni masqué au registre ni refusé avant la carte. Le masque reconnaît `"password":` dans
+    un JSON, mais le `\"` qui suit le nom le lui cachait. Un dernier masque lit désormais :
+    - **un nom de secret entre guillemets échappés**, dans la chaîne d'un argument de n'importe
+      quelle commande : `curl -d`, `--data`, `--data-raw`, `--data-binary`, `--json`,
+      `wget --post-data`, `http`, `kubectl patch -p`, un JSON échappé deux fois dans une commande
+      lancée par une autre (`bash -c "curl -d \"{\\\"password\\\":…}\""`, jusqu'à quinze barres
+      obliques), des apostrophes échappées (`\'password\':`), l'accent grave de PowerShell
+      (`` -Body "{`"password`":`"…`"}" ``), une clé à la casse mêlée, des espaces autour des
+      deux-points. Sa valeur entre guillemets échappés va jusqu'au même guillemet, échappé de même,
+      espaces compris. Un guillemet échappé une fois de plus (`\\\"`, ou `` \`" `` dans une chaîne
+      PowerShell) est dans la valeur ; un guillemet qui n'est pas échappé finit la chaîne shell qui
+      la porte (`"{\"password\":\"" + "…" + "\"}"` de Java). Jamais fermée sur sa ligne, elle va
+      jusqu'à la fin de la ligne. La clé qui suit (`,\"user\":\"bob\"`) reste lisible ; `,` ne
+      sépare un nom échappé de sa valeur qu'en premier argument d'un appel
+      (`define(\"DB_PASSWORD\", \"…\")`, `os.getenv(\"API_KEY\", \"…\")`) ;
+    - **un en-tête** entre guillemets échappés (`\"Authorization\":\"Basic …\"`,
+      `\"Cookie\":\"session=…\"`) ou doublés de PowerShell (`""Authorization"":""Basic …""`) : sa
+      valeur va jusqu'à son guillemet, espaces compris, et l'en-tête qui la suit dans le même objet
+      se lit à son tour ;
+    - **un attribut XML** entre guillemets échappés : `echo "<add key=\"DbPassword\" value=\"…\" />"`.
+
+    Ce masque ne lit qu'un texte que les autres laissent tel quel. Ceux-ci lisent le texte comme
+    avant #907, signe pour signe, et passage pour passage jusqu'au texte qu'ils rendaient ; le
+    dernier masque n'y ajoute que des `[private value]`, puis les autres relisent ce qu'il a changé.
+    Lu avec eux, un nom échappé dont la valeur était la commande de la ligne suivante cachait au
+    masque des options le `-u admin:…` de cette commande (trouvé par le banc de hasard). Lu à chaque
+    passage, après eux, il retirait au texte des guillemets que le passage suivant lisait : derrière
+    `curl -d "{\"password\":\"hun\\\"ter2\"}" https://a`, le masque de
+    `PGPASSWORD="correct horse battery staple"`, qui va jusqu'au guillemet au second passage, n'y
+    allait plus, et `horse battery staple` restait lisible (revue de la PR 919). Une fois le masque
+    d'avant stable, `main` aurait rendu ce texte : les passages du repli, qu'il n'atteint plus,
+    s'ajoutent à ceux du dernier masque, et un texte qui change encore au dernier est masqué en
+    entier.
+
+    Une valeur d'en-tête déjà masquée (`Authorization:[private value]`) se passe désormais sans être
+    lue (#924). Lue jusqu'au premier blanc, que `[private value]` ne finit pas, puis passée, elle se
+    relisait jusqu'à la fin du texte à chaque en-tête : `Authorization:[private value]` répété
+    prenait 6,7 s sur 200 000 caractères, sur `main` aussi, et le dernier masque en faisait autant
+    pour un en-tête échappé jamais fermé (`\"Authorization\":\"AKIAIOSFODNN7EXAMPLE\\` répété,
+    dont la clé d'AWS est masquée au premier passage : 4,9 s). Le masque est le même : une telle
+    valeur était passée après sa lecture.
+
+    | Texte | `main` | #907 |
+    |---|---|---|
+    | `curl -d "{\"password\":\"hunter2\"}" https://a` | lisible, accepté | `{\"password\":[private value]}`, refusé |
+    | `curl --data-raw "{\"password\": \"hunter2\", \"user\": \"bob\"}" https://a` | lisible, accepté | `{\"password\": [private value], \"user\": \"bob\"}`, refusé |
+    | `bash -c "curl -d \"{\\\"password\\\":\\\"hunter2\\\"}\" https://a"` | lisible, accepté | `{\\\"password\\\":[private value]}`, refusé |
+    | `` Invoke-RestMethod -Body "{`"password`":`"hunter2`"}" `` | lisible, accepté | `` {`"password`":[private value]} ``, refusé |
+    | `curl -d "{\"Authorization\": \"correct horse battery staple\"}" https://a` | lisible, accepté | `\"Authorization\": \"[private value]\"`, refusé |
+    | `echo "<add key=\"DbPassword\" value=\"hunter2\" />"` | lisible, accepté | `value=\"[private value]\"`, refusé |
+    | `curl -d "{\"password\":\"hun\\\"ter2\"}" https://a && PGPASSWORD="correct horse battery staple" psql -h db` | `{\"password\":\"hun\\\"ter2\"}`, `PGPASSWORD=[private value]" psql -h db`, refusé | `{\"password\":[private value]}`, `PGPASSWORD=[private value]`, refusé |
+    | `curl -d "{\"max_tokens\":\"1024\",\"next_page_token\":\"abc\"}" https://a` | accepté | accepté |
+
+    Temps, masque puis refus, à 25 000, 50 000, 100 000, 150 000 et 200 000 caractères : un piège
+    qui ne pèse qu'à plusieurs passages ne se voit pas à 200 000, où le masque n'en a qu'un
+    (`` Authorization:\"Basic \` `` répété prenait 1,4 s à 150 000 caractères, et 8 ms à 200 000).
+    Moins de 25 ms pour chacun des quarante-cinq pièges construits pour cette règle (valeurs
+    échappées jamais fermées, `\"` répété, suites de barres obliques après un nom,
+    `""Authorization"":""` répété, `\"Cookie\":\"a=` répété, un attribut XML jamais fermé, une
+    substitution imbriquée dans un JSON échappé…). Sur 84 672 motifs répétés (un nom d'en-tête ou de
+    secret, entre guillemets échappés, doublés ou non, un séparateur, une valeur déjà masquée,
+    permise, une clé d'AWS, un schéma, une queue d'échappements), aucun ne dépasse 70 ms, et les
+    plus lents le sont autant sur `main`. Les gardes de #898 restent sous 150 ms. Sans sa borne, la
+    valeur vide d'un en-tête faisait lire à chaque en-tête le mot qui la suit jusqu'à sa fin :
+    `""Authorization"":""` répété prenait 17 s.
+
+    Banc de hasard contre `main` (0c28550), trois graines (11, 907 et 2026), 1 400 000 textes
+    distincts chacune : les familles de #898 (morceaux, formes réalistes séparées ou collées,
+    substitutions imbriquées, shell mêlé à du XML, pièges de temps), une famille « JSON échappé »
+    (corps JSON écrits avec `\"`, `\\\"`, `\'`, `` `" ``, `""`, en heredoc ou en `<<<`, dans
+    `curl`, `wget`, `http`, `kubectl`, `Invoke-RestMethod`, `bash -c`, `ssh`, `docker exec`, clés à
+    la casse mêlée, en-têtes, listes, objets imbriqués), une famille d'attributs, d'en-têtes et
+    d'appels échappés, et une famille qui joint un corps échappé à une phrase de passe dans une
+    autre commande (`PGPASSWORD="…"`, `export DB_PASSWORD="…"`, `--password "…"`, un JSON
+    ordinaire), dont chaque mot est un secret. Pour chaque graine : aucun refus perdu, aucun texte
+    non idempotent, aucun désaccord avec `hidesSecret`, aucun secret que `main` masquait devenu
+    lisible, aucun texte masqué en entier que `main` ne masquait pas en entier ; et un passage du
+    masque d'avant rend, sur le texte et sur le masque de `main`, ce que rend celui de `main`, signe
+    pour signe. Avec la graine 11, 601 292 textes changent, dont 267 934 refusés en plus ; sur
+    2 325 866 secrets plantés, 827 247 étaient lisibles sur `main`, 99 444 le restent (des morceaux
+    tirés au hasard, et ce que `main` ne lit pas non plus, plus bas). Le banc de la revue de la
+    PR 919 (graines 11, 1, 2 et 907919, 1 500 000 textes) et son banc ciblé (29 250 textes) ne
+    trouvent plus aucun secret devenu lisible ; la version relue en trouvait 64, puis 2 200 mots.
+
+    Vérifié par `server/tests/repere-secret-907.test.ts` ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 696 à 717 (710 à 712 pour la revue de la
+    PR 919 et #924).
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
@@ -1157,6 +1246,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
       l'argument d'une commande qui ne lit aucune option de secret (`echo "$(cat f)…"`) reste
       lisible, comme sur `main`. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
       refusé, comme avant #869.
+    - Après #907 restent lisibles, comme sur `main` : la clé qui suit un jeton `Bearer` collée à
+      sa virgule (`\"Authorization\": \"Bearer …\",\"access_token\": \"…\"`), que le masque de
+      `Bearer` prend avec le jeton jusqu'à l'espace (l'arrêter au guillemet échappé rendait lisibles
+      au banc de hasard des secrets que `main` masquait) ; la valeur d'un en-tête qui est un objet ou
+      une liste (`\"Cookie\": [\"…\"]`) ; une valeur échappée qui commence à la ligne suivante, ou
+      une chaîne Python triple échappée (`password = \"\"\"` puis le secret à la ligne) ; le mot
+      qui suit `\"Basic` dans `Authorization: \"Basic …\"` d'un `node -e "fetch(…)"`, dont le masque
+      prend `\"Basic`, et l'opérande échappé de `\"Bearer \" + \"…\"`. Les prendre dans les
+      autres masques leur faisait lire un autre texte au passage suivant (revue de la PR 919) ;
+      après eux, ils ne se reconnaissent plus. Après un nom entre guillemets doublés de PowerShell
+      (`""password"":""…""`), la valeur se masque jusqu'à la fin de la ligne, comme sur `main`.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).
