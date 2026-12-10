@@ -3537,7 +3537,15 @@ Pour Microsoft 365, vous posez trois choses :
 Le pas à pas, le détail des permissions et les flux sortants sont dans
 [la configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne).
 
-Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+Pour Notion, l'exploitant pose une variable dans `.env`, puis redémarre Escouade :
+`OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` s'il ouvre aussi Google Drive). Sans elle,
+Notion est fermé : il n'apparaît pas dans **Administration → Applications**, et ne peut pas être
+ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+Une instance qui se sert déjà de Notion pose la variable avant la version qui le ferme. Sinon, sa
+ligne reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont
+refusés avant tout envoi, et vous lisez : « Notion est fermé sur ce déploiement : l'exploitant ne
+l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » La déconnexion d'une personne et
+le retrait du connecteur révoquent encore son jeton chez Notion.
 
 **Une personne qui se déconnecte, retirer une personne ou le connecteur (#75, #341).** Escouade
 révoque d'abord chez Notion le jeton de chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
@@ -3724,7 +3732,10 @@ Limites :
 **Disponible en test.** Un collègue IA cherche et lit les fichiers du Google Drive de la personne qui
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
-programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
+programme de préversion. Fermé par défaut : l'exploitant le nomme d'abord dans
+`OPENBOT_CATALOGUE_APPS` (`google-drive`, ou `google-drive,notion`), puis un administrateur l'ajoute,
+avec le compte de chaque personne. Sans la variable, Google Drive n'apparaît pas dans **Administration
+→ Applications**, et une ligne déjà en base n'appelle plus Google (#205).
 Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document ou un classeur
 Word, Excel ou OpenDocument déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce
 jointe (voir le guide du RSSI, « Les documents Word et OpenDocument joints »).

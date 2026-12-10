@@ -25,7 +25,11 @@ import {
   sealConnectState,
 } from "../src/plugins/oauth";
 import { createPluginRoutes } from "../src/plugins/routes";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { notionPerson, notionSelfServer } from "./support/notion-self";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * #74 : au retour d'un consentement, le compte que le fournisseur a rendu doit être celui de la

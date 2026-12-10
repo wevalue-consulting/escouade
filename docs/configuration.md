@@ -109,6 +109,7 @@ et poser un budget ».
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. L'interface prend son nom du paquet donné à la construction de l'image (`docker build --build-arg TENANT_PACKAGE_DIR=...`, même défaut) ; celui monté au démarrage ne change que ce que dit le serveur. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
+| `OPENBOT_CATALOGUE_APPS` | non défini (fermé) | Applications du catalogue que l'exploitant ouvre, par leur clé : `notion`, `google-drive`, séparées par des virgules. Non défini : aucune. Fermées, elles ne sont ni proposées dans Administration → Applications, ni ajoutables ; une ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont refusés avant tout envoi. Ouvertes, c'est encore un administrateur qui les ajoute. Voir [Notion](#notion) et [Google Drive](#google-drive). |
 | `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot ; le filtre de son poste refuse aussi ces noms et l'adresse de SearXNG, sur tout port, quel que soit le nom qui s'y résout (#112) : donnez à SearXNG un nom, une adresse et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
 | `OPENBOT_EXPO_PUSH` | retirée | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). L'application mobile n'est pas livrée : la variable est toujours retirée au démarrage, avec `EXPO_PROJECT_ID` et `EXPO_ACCESS_TOKEN`, même à `true` (#206, voir [Fonctions non retenues](#fonctions-non-retenues--openbot_upstream_features)). Aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
@@ -435,7 +436,15 @@ confirmation lui dit de retirer son consentement dans « Mes applications » de 
 
 ### Notion
 
-Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
+Fermé par défaut (#205) : l'exploitant pose `OPENBOT_CATALOGUE_APPS=notion` dans `.env` (avec
+`google-drive` s'il ouvre aussi Google Drive, séparés par une virgule), puis un administrateur
+l'ajoute dans **Administration → Applications**. Sans la variable, Notion n'y est pas proposé ; une
+ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un
+compte sont refusés avant tout appel à `mcp.notion.com`. Seule la révocation du jeton d'une personne
+(déconnexion, retrait) y part encore. Une instance qui se sert de Notion pose la variable avant la
+version qui le ferme.
+
+Rien d'autre à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
 (`mcp.notion.com`) et s'y enregistre lui-même (enregistrement dynamique du client, PKCE), avec la même
 URI de redirection. Chaque personne connecte son propre espace et choisit, sur l'écran de Notion, les
 pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
@@ -469,8 +478,9 @@ l'autre, 10 secondes au plus chacune.
 
 Le collègue IA cherche et lit les fichiers du Drive de la personne qui demande, avec son compte
 Google, par l'API REST de Drive (`server/src/plugins/google-drive-rest.ts`), en lecture seule
-(`drive.readonly`). L'administrateur pose le client OAuth dans **Administration → Applications → Google
-Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
+(`drive.readonly`). Fermé par défaut (#205) : l'exploitant le nomme dans `OPENBOT_CATALOGUE_APPS`
+(`google-drive`), comme Notion. Puis l'administrateur pose le client OAuth dans **Administration →
+Applications → Google Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
 
 Flux sortants du serveur, tous par le même `fetch` du processus serveur, et vers les seules adresses
 épinglées dans `server/src/plugins/catalogue.ts` :
@@ -1036,16 +1046,23 @@ compromis ne peut pas l'élever.
 
 **Ce que fait `sortie`.**
 
-- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout chaque nom lui-même,
-  refuse un nom dont une seule adresse est privée, de bouclage, de lien local ou réservée, admis ou
-  non, sauf adresse ou plage écrite dans la liste, et se connecte à l'adresse vérifiée. Un nom qui
-  répondrait une adresse publique au poste, puis une adresse interne au mandataire (*DNS rebinding*),
-  est donc refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy
-  qui résout un nom admis par son écriture et s'y connecte : sa configuration doit refuser les
-  adresses privées.
+- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout lui-même chaque nom que
+  la liste peut admettre (point suivant), refuse un nom dont une seule adresse est privée, de
+  bouclage, de lien local ou réservée, admis ou non, sauf adresse ou plage écrite dans la liste, et
+  se connecte à l'adresse vérifiée. Un nom qui répondrait une adresse publique au poste, puis une
+  adresse interne au mandataire (*DNS rebinding*), est donc refusé là. Derrière le proxy de
+  l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis par son écriture
+  et s'y connecte : sa configuration doit refuser les adresses privées.
+- Il juge un nom avant de le résoudre, sur chacune de ses voies : `CONNECT`, requête HTTP en adresse
+  absolue, derrière le proxy de l'administration compris (#982). Un nom qu'aucune entrée ne nomme,
+  sur un port qu'aucune adresse ni plage de la liste n'ouvre, est refusé sans requête DNS : une
+  commande qui vise `sortie` ne fait pas sortir une donnée dans un nom. La règle reste la même : une
+  adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports. Sur ces ports (tous,
+  pour une entrée sans port), un nom absent de la liste est donc résolu pour être jugé, et sous `*`,
+  tout nom l'est : la fuite par le DNS y reste ouverte. Une raison de plus d'écrire une adresse seule,
+  avec son port.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
-  seulement un nom admis (tous sous `*`) : un autre nom ne part pas en requête DNS, ce qui ferme la
-  fuite d'une donnée par le DNS.
+  seulement un nom qu'une entrée nomme (tous sous `*`) : un autre nom ne part pas en requête DNS.
 - Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,
   même nommé dans `SORTIE_HOTES` ou couvert par l'une de ses plages (#112).
 - Il lit `egress.env` et enchaîne vers `EGRESS_PROXY_DEFAULT`. Dans cette forme, les
@@ -1085,6 +1102,8 @@ pas éprouvé.
 - Le journal du superviseur ne porte pas `computer-network-outside-closed`.
 - `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
 - Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
+  Il donne aussi à `sortie` un faux DNS, à la place des résolveurs de l'hôte, et vérifie qu'aucun nom
+  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982).
 
 Les postes appartiennent au superviseur, pas à Compose : `docker compose down -v` ne les supprime pas.
 
@@ -1240,7 +1259,8 @@ sources:
 ```
 
 Le fichier est validé au démarrage, mais rien ne lit encore les sources. Pour Escouade, les sources
-documentaires viendront de La Suite numérique (Docs, Fichiers), exposée en serveurs MCP (lot 4).
+documentaires viendront de La Suite numérique (Docs, Fichiers), exposée en serveurs MCP (lot 4). Le
+paquet par défaut (`examples/service-public`) le livre vide, `sources: []` (#205).
 
 ### `skills.yaml` (facultatif)
 

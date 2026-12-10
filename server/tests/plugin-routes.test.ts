@@ -22,7 +22,11 @@ import {
   type PluginStore,
   type ServerRecord,
 } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { testEnvironment } from "./support/environment";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * The sentence a PERSON is shown where no broker is configured, written out rather than imported

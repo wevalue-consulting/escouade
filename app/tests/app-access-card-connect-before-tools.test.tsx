@@ -22,8 +22,12 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { AppAccessCard } from "@/components/channels/app-access-card";
 import { queryClient } from "@/query-client";
 import { setEdition } from "../../server/src/edition";
+import { ouvrirGoogleDriveEtNotion } from "../../server/tests/support/applications-ouvertes";
 import { personalPluginRoutes } from "../../server/tests/support/personal-plugin-routes";
 import { settleReactWork } from "./settle-react-work";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * CONNECT ON THE CHAT CARD, FOR AN APP THAT LISTS ITS TOOLS ONLY AFTER A SIGN-IN.

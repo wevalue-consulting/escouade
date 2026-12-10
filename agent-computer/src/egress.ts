@@ -782,6 +782,37 @@ export function egressDecision(
   };
 }
 
+/**
+ * Escouade (#982) : le refus qu'une politique oppose à un nom quelles que soient ses adresses, ou null
+ * quand ses adresses peuvent encore décider. La même règle que {@link egressDecision}, jugée sans
+ * adresse : seule une règle de plage qui couvre ce port peut admettre un nom par ses adresses, et ni
+ * sous `deny_all`, ni pour un nom qui désigne un service refusé de la politique. Rien d'autre ne
+ * dépend des adresses : l'écriture du nom, son port et le mode décident seuls. Une adresse écrite en
+ * chiffres n'a rien à résoudre : null.
+ *
+ * Le mandataire de sortie juge ainsi un nom avant de le résoudre (`judgeNamesBeforeResolving`) : un
+ * nom refusé ici ne part pas en requête DNS. Un nom qui passe est résolu, et ses adresses sont jugées
+ * comme avant.
+ */
+export function refusalBeforeResolution(
+  policy: EgressPolicy,
+  hostInput: string,
+  port: number,
+  audience: EgressAudience = "bot",
+): EgressDecision | null {
+  const host = normalizeHost(hostInput);
+  if (isIP(host) !== 0) return null;
+  const decision = egressDecision(policy, hostInput, port, [], audience);
+  if (decision.allowed) return null;
+  const admissibleByItsAddresses =
+    policy.mode !== "deny_all" &&
+    !reachesRefusedService(policy, host, [], []) &&
+    policy.rules.some(
+      (rule) => rule.type === "cidr" && portsMatch(rule.ports, port),
+    );
+  return admissibleByItsAddresses ? null : decision;
+}
+
 /** True when deciding needs the host's addresses: a name, and at least one IP-range rule. */
 export function needsResolution(policy: EgressPolicy, host: string): boolean {
   return (
@@ -922,6 +953,7 @@ async function decide(
   host: string,
   port: number,
   direct: boolean,
+  namesFirst = false,
 ): Promise<EgressDecision & { addresses?: string[] }> {
   const judging = policiesFor(botId);
   if (judging === "refuse") {
@@ -934,6 +966,19 @@ async function decide(
     botId,
     judging.map(([owner]) => owner),
   );
+  /*
+   * Escouade (#982) : le mandataire de sortie juge le nom avant toute résolution, la sienne comme
+   * celle des services refusés. Un nom qu'une politique refuse quelles que soient ses adresses est
+   * refusé ici, sans requête DNS : sinon une commande ferait partir au DNS un nom de son choix, et une
+   * donnée avec lui, quelle que soit la liste. La décision ne change pas : un nom qui passe est résolu
+   * et jugé plus bas, comme avant.
+   */
+  if (namesFirst) {
+    for (const [, policy] of judging) {
+      const refusal = refusalBeforeResolution(policy, host, port, audience);
+      if (refusal) return refusal;
+    }
+  }
   let resolved: string[] = [];
   /*
    * Resolved whenever this filter makes the connection itself, so the address checked is the
@@ -1254,6 +1299,15 @@ export type EgressFilterOptions = {
     port: number;
     addresses: readonly string[];
   }) => string | null;
+  /**
+   * Escouade (#982) : juger un nom avant de le résoudre, sur toutes les voies du filtre (CONNECT, HTTP
+   * en adresse absolue, l'un et l'autre derrière un proxy amont). Un nom que la politique refuse
+   * quelles que soient ses adresses (`refusalBeforeResolution`) est refusé sans requête DNS. Le
+   * mandataire de sortie la pose : il résout pour tous les ordinateurs, et leur seul chemin vers le DNS
+   * passe par lui. Sans elle, le filtre d'un poste résout comme avant : hors de la composition, son
+   * terminal joint le DNS sans lui.
+   */
+  judgeNamesBeforeResolving?: boolean;
 };
 
 /*
@@ -1319,7 +1373,13 @@ export async function startEgressFilter(
     port: number,
     direct: boolean,
   ): Promise<EgressDecision & { addresses?: string[] }> => {
-    const decision = await decide(botId, host, port, direct);
+    const decision = await decide(
+      botId,
+      host,
+      port,
+      direct,
+      options.judgeNamesBeforeResolving === true,
+    );
     if (!decision.allowed || !options.checkAddresses) return decision;
     if (!decision.addresses) {
       /*
