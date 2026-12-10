@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { setDefaultAutoSelectFamily } from "node:net";
 import { join } from "node:path";
 import { type ServerWebSocket, serve } from "bun";
-import type { ConsoleMessage, Page } from "playwright";
+import type { ConsoleMessage, ElementHandle, Page } from "playwright";
 import { downloadHeaders, readBytesAtMost } from "../../shared/file-download";
 import {
   isPersonBrowserId,
@@ -36,6 +36,7 @@ import {
 import { keyForOpenList } from "./dropdown-list";
 import { handleEgressPolicyRequest, startEgressFilter } from "./egress";
 import { enterText, FieldValueError } from "./enter-text";
+import { FOCUS_MOVED, focusedRefOf, holdsFocus } from "./focused-key";
 import { identity } from "./identity";
 import { createInputQueue, type InputQueue } from "./input-queue";
 import {
@@ -726,6 +727,27 @@ function sameAddress(live: string, opening: string, pageUrl: string): boolean {
     return new URL(live, pageUrl).href === new URL(opening).href;
   } catch {
     return false;
+  }
+}
+
+/** Combien de temps la page a pour dire si l'élément pressé a encore le focus. */
+const FOCUS_CHECK_MS = 1_000;
+
+/**
+ * Escouade (#837) : si l'élément pressé a encore le focus (`holdsFocus`, focused-key.ts). Faux quand la
+ * page ne répond pas tout de suite, ou qu'elle a changé : le serveur ne note alors rien.
+ */
+async function focusKeptBy(handle: ElementHandle): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      handle.evaluate(holdsFocus).catch(() => false),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), FOCUS_CHECK_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -2117,6 +2139,8 @@ type ActionBody = {
   key?: unknown;
   deltaY?: unknown;
   submit?: unknown;
+  /** Escouade (#815) : pour une touche sans ref, l'élément sur lequel le serveur l'a jugée. */
+  focused?: unknown;
 };
 
 const ACTIONS = new Set(["/click", "/type", "/key", "/scroll"]);
@@ -2282,12 +2306,48 @@ async function performAction(
     // An Enter meant for a dropdown's open list closes it, keeping the Bot's choice (dropdown-list.ts).
     if (ref) {
       const element = await resolveRef(session, target, ref, expected);
-      await element.press(
-        await keyForOpenList(target, body.key, element),
-        acting,
-      );
+      /*
+       * Escouade (#837, revue de la PR 836) : Playwright met l'élément au focus avant d'appuyer, et la
+       * touche l'y laisse ou non (Tab, une flèche dans un groupe de boutons radio, la page elle-même).
+       * Le serveur note l'élément au focus seulement s'il l'a encore après l'appui (`focusKept`) :
+       * une touche sans ref qui suit se juge alors sur lui. Lu sur l'élément saisi avant l'appui, qui
+       * répond aussitôt, faux, si la touche a changé de page.
+       */
+      const handle = await element.elementHandle({
+        timeout: ACTION_TIMEOUT_MS,
+      });
+      try {
+        await element.press(
+          await keyForOpenList(target, body.key, element),
+          acting,
+        );
+        return {
+          action: "key",
+          key: body.key,
+          ref,
+          url: target.url(),
+          focusKept: await focusKeptBy(handle),
+        };
+      } finally {
+        await handle.dispose().catch(() => undefined);
+      }
     } else {
-      await target.keyboard.press(await keyForOpenList(target, body.key));
+      // Escouade (#815) : jugée par le serveur sur l'élément qui avait le focus, la touche n'est
+      // pressée que s'il l'a toujours ; sinon elle presserait un autre élément que celui de sa carte.
+      // Elle est pressée sur lui (revue de la PR 824) : Playwright le remet au focus juste avant,
+      // et un focus déplacé entre la vérification et l'appui ne l'envoie pas ailleurs.
+      const focused = focusedRefOf(body);
+      if (focused) {
+        const element = await resolveRef(session, target, focused, expected);
+        if (!(await element.evaluate(holdsFocus)))
+          throw new StaleSnapshotError(FOCUS_MOVED);
+        await element.press(
+          await keyForOpenList(target, body.key, element),
+          acting,
+        );
+      } else {
+        await target.keyboard.press(await keyForOpenList(target, body.key));
+      }
     }
     return { action: "key", key: body.key, ref, url: target.url() };
   }

@@ -542,6 +542,22 @@ export function outcomeForPerson(
 }
 
 /**
+ * Escouade (#818) : vrai pour une phrase que le produit écrit lui-même, mot pour mot, et que la
+ * personne lit dans sa langue ({@link outcomeForPerson}), ou pour son début : la ligne d'un dossier
+ * de l'ordinateur de l'agent coupe sa raison à 240 caractères (`host-access/tools.ts`). Une telle
+ * phrase ne cite rien de l'action. Le registre la garde donc sans masque, même quand elle nomme en
+ * exemple la forme d'un secret ({@link SECRET_HIDDEN_ON_CARD} : `password=…`, `token: …`) : masquée,
+ * elle ne serait plus la phrase que l'écran traduit.
+ */
+export function isFixedOutcome(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  for (const phrase of FOR_PERSON.keys())
+    if (phrase.startsWith(trimmed)) return true;
+  return false;
+}
+
+/**
  * Whether a step's answer says the person did it themselves. That step was done, by them, and is
  * drawn as done, not as refused: nothing was turned away.
  */

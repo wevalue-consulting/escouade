@@ -39,6 +39,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { createEnterpriseStore } from "./admin/settings-store";
 import { type AuditEvent, type AuditStore, recordAuditEvent } from "./audit";
+import { sansSecretEnClair } from "./audit-secrets-masques";
 import type { AppVariables } from "./auth/guards";
 import { requireAdmin } from "./auth/guards";
 import { contextFromAuditPayload } from "./computer/policy-dry-run";
@@ -873,7 +874,15 @@ export function namesFor(
   };
 }
 
-/** One audit row by its id, as the trail's reader returns rows. */
+/**
+ * One audit row by its id, as the trail's reader returns rows.
+ *
+ * Escouade (#818) : ce que la carte de l'action masque, masqué aussi dans une ligne écrite avant
+ * #794 et #803, comme le lecteur du registre le fait (`sansSecretEnClair`). « Ce qui se passerait »
+ * rend l'action qu'il en tire à l'administrateur et la recopie dans sa propre ligne
+ * (`what_if.checked`) : sans cela, il y aurait recopié en clair la page, la commande ou le fichier
+ * d'une ligne d'avant.
+ */
 export async function readAuditEvent(
   database: Database,
   id: string,
@@ -884,7 +893,7 @@ export async function readAuditEvent(
     .where(eq(auditEvents.id, id))
     .limit(1);
   if (!row) return null;
-  return {
+  return sansSecretEnClair({
     id: row.id,
     actorUserId: row.actorUserId,
     initiatorKind: row.initiatorKind,
@@ -894,7 +903,7 @@ export async function readAuditEvent(
     targetId: row.targetId,
     payload: row.payload as Record<string, unknown>,
     createdAt: row.createdAt.toISOString(),
-  };
+  });
 }
 
 /** The model answered, but with nothing usable, or not at all. Distinct from "no model is set up". */

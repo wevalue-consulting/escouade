@@ -21,9 +21,10 @@ import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Escouade (#109) : le raisonnement du modèle dans le fil. Ouvert pendant qu'il arrive, à la place de
- * « Réflexion… », replié dès que la réponse ou un appel d'outil arrive, et toujours replié dans
- * l'historique. Le serveur le rend en message `reasoning` d'AG-UI (`server/src/agents/chat-reasoning.ts`).
+ * Escouade (#109) : le raisonnement du modèle dans le fil. Le serveur le rend en message `reasoning`
+ * d'AG-UI (`server/src/agents/chat-reasoning.ts`). Depuis #838, il est replié même pendant qu'il
+ * arrive : une ligne « Réflexion… » à la place de la ligne d'attente, puis « Raisonnement », que la
+ * personne déroule si elle veut (`raisonnement-replie-838.test.tsx`).
  */
 
 beforeAll(() => {
@@ -137,7 +138,7 @@ describe("le raisonnement, projeté dans le fil", () => {
 });
 
 describe("le raisonnement, dessiné", () => {
-  test("pendant qu'il arrive : ouvert, à la place de « Réflexion… », et il grandit", () => {
+  test("pendant qu'il arrive : replié, une ligne « Réflexion… » à la place de la ligne d'attente, et il grandit", () => {
     const question = [user("u1", "Quel devis ?")];
     const view = render(<Fil busy messages={question} />);
     // Rien n'est encore arrivé : la ligne d'attente.
@@ -150,7 +151,7 @@ describe("le raisonnement, dessiné", () => {
       />,
     );
     const details = reasoningBlock(view.container);
-    expect(details?.open).toBe(true);
+    expect(details?.open).toBe(false);
     expect(summaryText(details)).toBe("Réflexion…");
     expect(
       details
@@ -163,14 +164,15 @@ describe("le raisonnement, dessiné", () => {
     view.rerender(
       <Fil busy messages={[...question, reasoning("r1", REASONING)]} />,
     );
+    // Replié, il grandit dans la page : la personne le trouve entier si elle l'ouvre.
     expect(reasoningBlock(view.container)?.textContent).toContain(REASONING);
-    expect(reasoningBlock(view.container)?.open).toBe(true);
+    expect(reasoningBlock(view.container)?.open).toBe(false);
   });
 
-  test("la réponse arrive : replié, et la réponse en dessous", () => {
+  test("la réponse arrive : toujours replié, « Raisonnement », et la réponse en dessous", () => {
     const live = [user("u1", "Quel devis ?"), reasoning("r1", REASONING)];
     const view = render(<Fil busy messages={live} />);
-    expect(reasoningBlock(view.container)?.open).toBe(true);
+    expect(reasoningBlock(view.container)?.open).toBe(false);
 
     view.rerender(<Fil busy messages={[...live, assistant("a1", ANSWER)]} />);
     const details = reasoningBlock(view.container);
@@ -229,7 +231,7 @@ describe("le raisonnement, dessiné", () => {
     expect(reasoningBlock(view.container)?.open).toBe(true);
   });
 
-  test("deux pas, deux raisonnements : seul le dernier, en cours, est ouvert", () => {
+  test("deux pas, deux raisonnements : tous deux repliés, seul le dernier, en cours, dit « Réflexion… »", () => {
     const view = render(
       <Fil
         busy
@@ -245,6 +247,10 @@ describe("le raisonnement, dessiné", () => {
     const blocks = view.container.querySelectorAll<HTMLDetailsElement>(
       '[data-testid="transcript-reasoning"]',
     );
-    expect([...blocks].map((block) => block.open)).toEqual([false, true]);
+    expect([...blocks].map((block) => block.open)).toEqual([false, false]);
+    expect([...blocks].map((block) => summaryText(block))).toEqual([
+      "Raisonnement",
+      "Réflexion…",
+    ]);
   });
 });

@@ -3,6 +3,7 @@
 export * from "./admin";
 export * from "./apprentissage";
 export * from "./approvals";
+export * from "./catalogue";
 export * from "./components";
 export * from "./consommation";
 export * from "./computer";
@@ -19,6 +20,7 @@ export * from "./memory";
 export * from "./passwords";
 export * from "./plugins";
 export * from "./proactive";
+export * from "./reactions";
 export * from "./recorder";
 export * from "./responsibilities";
 export * from "./scim";

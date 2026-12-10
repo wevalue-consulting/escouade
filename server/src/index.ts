@@ -126,6 +126,8 @@ import {
   withPersonBrowsers,
 } from "./browser/host";
 import { personBrowserId, personBrowserInstallId } from "./browser/person";
+import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
+import { createCatalogueAdmin } from "./catalogue/mise-a-jour";
 import {
   loadAttachmentForTurn,
   markAttachmentsSent,
@@ -151,6 +153,7 @@ import {
 import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
+import { createReactions } from "./channels/reactions";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
@@ -187,6 +190,7 @@ import {
   createComputerProvider,
   describeComputerIsolation,
 } from "./computer/provider";
+import { createSeatTurns } from "./computer/seat-turns";
 import { createSnapshotStore } from "./computer/snapshot-store";
 import { intelligenceLeftovers, loadServerConfig } from "./config";
 import { installerConsommation } from "./consommation/budget";
@@ -222,8 +226,15 @@ import { retireIdentityLinks, retireOwnedAccounts } from "./identity/retire";
 import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
+import { avertissementDeLaListeHorsUe } from "./lieu-des-modeles";
 import { createMemoryDefaults } from "./memory/defaults";
 import { createMemoryIngestion } from "./memory/ingestion";
+import {
+  createRappelParSens,
+  RATTRAPAGE_PREMIER_MS,
+  RATTRAPAGE_TOUTES_LES_MS,
+  vectoriseurDuFournisseur,
+} from "./memory/rappel-par-sens";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
 import { offeredMemoryTools } from "./memory/tools";
@@ -575,6 +586,13 @@ const loadAgentsForActor = createRuntimeAgentLoader(
   { singleUser: config.singleUser },
 );
 await synchronizeTenantPackage(database, tenantPackage);
+/*
+ * Escouade (#96, spec 02 §1) : le catalogue de collègues IA livré avec Escouade. Une fiche fautive
+ * est écartée, et le journal le dit (`catalogue-entry-skipped`) ; le serveur démarre quand même.
+ * L'écran Catalogue (#97) en montre les fiches et les raisons, et installe les fiches proposées
+ * (`catalogue/installation.ts`). Lu une fois : une fiche change avec la version du serveur.
+ */
+const catalogueLivre = await chargerCatalogue(CATALOGUE_LIVRE);
 /*
  * Built before `auth`, because the deny list is consulted during sign-in and the store is what
  * holds it. It needs the administrator list too, so it can tell the screen which people the
@@ -1014,6 +1032,14 @@ const computerSeats = computerProvider
   ? deploymentComputerSeats(database, computerProvider, servicesEnabled)
   : undefined;
 
+/*
+ * Escouade (#837) : une frappe ou une touche à la fois par siège, de son jugement à la note du focus,
+ * sur tous les réplicas (computer/seat-turns.ts). Sa connexion à part est rendue à l'arrêt.
+ */
+const computerSeatTurns = computerProvider
+  ? createSeatTurns(config.databaseUrl)
+  : undefined;
+
 const computerGateway = computerProvider
   ? createComputerGateway({
       provider: computerProvider,
@@ -1056,6 +1082,7 @@ const computerGateway = computerProvider
       // when the snapshot was taken by another server. A Map here would be blank on every replica
       // but the one that snapshotted, and the boundary would decide with no element to look at.
       snapshots: createSnapshotStore(database),
+      ...(computerSeatTurns ? { turns: computerSeatTurns } : {}),
       // So wiping a profile takes the pictures of its signed-in pages with it, which is what the
       // sentence on that button already promised.
       pageFrames: pageFrameStore,
@@ -1790,6 +1817,15 @@ const fileDAttente = createFileDAttente({
       ) === true,
 });
 
+/**
+ * Escouade (#429) : les réactions des collègues IA sur les messages de la personne, servies par
+ * `/api/channels/:id/reactions`. Voir channels/reactions.ts.
+ */
+const reactions = createReactions({
+  database,
+  threadOf: fileDAttente.threadOf,
+});
+
 /*
  * Escouade (#181) : pas de courtier `host-access`. Il servait les dossiers de l'ordinateur à
  * l'application de bureau d'OpenBot, qu'Escouade ne livre pas : il n'est plus construit, ses routes
@@ -1802,8 +1838,17 @@ const fileDAttente = createFileDAttente({
 // Memory lives in OpenBot's own tables (`personal_memories`), and only there. See memory/store.ts.
 // Escouade (#629) : un fait observé porte les services du tour, et n'est rendu que tant que la
 // personne en est. Les services se relisent à chaque appel, comme à la porte des applications.
+// Escouade (#8) : le rappel par sens, par les vecteurs du fournisseur des modèles (`OPENAI_BASE_URL`,
+// `OPENAI_API_KEY`) et de lui seul. Sans lui, coupé ou en panne, le rappel par mots seul.
+const rappelParSens = createRappelParSens({
+  database,
+  vectoriseur: vectoriseurDuFournisseur({
+    reglages: config.memoireRappelParSens,
+  }),
+});
 const personalMemoryStore = createMemoryStore(database, {
   servicesOfTurn: pluginStore.servicesOfTurn,
+  rappelParSens,
 });
 const recorderExtension = createRecorderExtension({
   config,
@@ -1946,6 +1991,23 @@ const memoryRuntime = createMemoryRuntime({
   ingestion: memoryIngestion,
 });
 const memorySweep = repeatAfterEach(memoryRuntime.sweep, 60_000);
+/*
+ * Escouade (#8) : les mémoires sans vecteur, celles d'avant la migration comme celles écrites
+ * pendant une panne, reçoivent le leur en tâche de fond : un premier passage peu après le
+ * démarrage, qu'il ne retarde pas, puis un toutes les cinq minutes. Rien dans une édition sans
+ * mémoire. L'état (ouvert, ou fermé et pourquoi) est écrit au journal au démarrage.
+ */
+const rattrapageDesVecteurs = editionHasMemory(config.edition)
+  ? repeatAfterEach(
+      async () => {
+        await rappelParSens.rattraper();
+      },
+      RATTRAPAGE_TOUTES_LES_MS,
+      setTimeout,
+      RATTRAPAGE_PREMIER_MS,
+    )
+  : null;
+if (editionHasMemory(config.edition)) console.info(rappelParSens.etat());
 // Follow-ups a Bot schedules for itself, on the shared work queue. See agents/wake-up.ts.
 const wakeUpStore = createWakeUpStore(database, { auditStore: bootAuditStore });
 
@@ -2349,6 +2411,8 @@ const subagents = createSubagents({
         ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
         : {}),
     }),
+    // Escouade (#152) : chaque consultation lancée écrit sa ligne au registre quand elle finit.
+    registre: auditSink(bootAuditStore),
   },
 });
 /*
@@ -2435,6 +2499,11 @@ const actorAgentResolver = createActorAgentResolver({
   // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61), par la
   // livraison du câblage, interrupteurs relus (#143 ; `apprentissage-cablage.test.ts` le tient).
   loadPersonalSkillsForActor: apprentissage.pourLesRuns,
+  // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas, par sa file.
+  remiseForActor: (actorId) => fileDAttente.remiseEntreDeuxPas(actorId),
+  // Escouade (#429) : les réactions du collègue IA sur les messages de la personne.
+  reactionsForActor: (actorId, options) => (agentId) =>
+    reactions.pourLesRuns(actorId, agentId, options),
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -3216,6 +3285,18 @@ guardDeliveryStore(
   (message) => new DeliveryRefusedError(message),
 );
 auditRoutineStore(routineStore, bootAuditStore);
+/*
+ * Escouade (#589) : une liste des modèles autorisés enregistrée à l'écran avant `MODELES_EN_UE=exige`
+ * peut nommer un modèle que l'instance refuse désormais. Le démarrage l'avertit sans refuser : un
+ * refus à cause d'une ligne en base empêcherait l'administrateur d'ouvrir l'écran qui la corrige.
+ */
+{
+  const avertissement = avertissementDeLaListeHorsUe(
+    enterpriseControls()?.snapshot()?.settings.modelAllowlist?.models ?? [],
+    process.env,
+  );
+  if (avertissement) console.warn(avertissement);
+}
 
 const identityGithubCallback =
   config.githubApp && config.publicUrl
@@ -3361,6 +3442,23 @@ const app = createApp(
   {
     productTelemetry,
     approvals: approvalService,
+    /*
+     * Escouade (#97, #98) : l'écran Catalogue, l'installation et la mise à jour. Les règles de la
+     * fiche passent par le magasin des validations, dans la transaction de l'installation ou de la
+     * mise à jour ; le paquet de l'instance sert à signaler un collègue au rôle proche.
+     */
+    ...(storedApprovals.policy?.createTeamRules
+      ? {
+          catalogue: createCatalogueAdmin({
+            database,
+            catalogue: catalogueLivre,
+            paquet: tenantPackage.agents,
+            reglesDEquipe: {
+              createTeamRules: storedApprovals.policy.createTeamRules,
+            },
+          }),
+        }
+      : {}),
     // Escouade (#84) : l'accueil, et la conversation de départ tant que la personne n'en a pas.
     accueil: {
       service: accueil,
@@ -3519,6 +3617,7 @@ const app = createApp(
     models: modelCatalogue,
     modelChoices,
     fileDAttente,
+    reactions,
     // The checklist onboarding ends on. Facts and verdicts about this configuration, never values.
     setup: createSetupSources({
       productName: tenantPackage.productName,
@@ -3578,6 +3677,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     wakeUpSweep.stop();
     wakeUpReaper.stop();
     memorySweep.stop();
+    rattrapageDesVecteurs?.stop();
     proactiveSweep.stop();
     taskSweep.stop();
     approvalSweep.stop();
@@ -3600,6 +3700,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       // Started only where handing work between Bots is switched on, so it is often not there.
       workOfferedListener?.stop() ?? Promise.resolve(),
       Promise.resolve(retentionSweeps.stop()),
+      computerSeatTurns?.close() ?? Promise.resolve(),
     ]).finally(() => process.exit(0));
   });
 }

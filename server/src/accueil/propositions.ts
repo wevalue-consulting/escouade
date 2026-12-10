@@ -109,6 +109,36 @@ export function lectureRelue(ref: string): boolean {
   return reviewedRead(catalogueEntry(server), tool, { destructive: false });
 }
 
+/** Une proposition écartée au chargement : l'outil qui l'écarte, et la phrase qui le dit. */
+export type PropositionEcartee = {
+  title: string;
+  tool: string;
+  raison: string;
+};
+
+/**
+ * Les propositions dont chaque outil est une lecture relue, et les autres avec leur raison, dans la
+ * phrase de la spec. Escouade (#96) : la fiche du catalogue garde la raison pour l'écran Catalogue.
+ */
+export function trierPropositions(propositions: readonly StarterSuggestion[]): {
+  retenues: StarterSuggestion[];
+  ecartees: PropositionEcartee[];
+} {
+  const retenues: StarterSuggestion[] = [];
+  const ecartees: PropositionEcartee[] = [];
+  for (const proposition of propositions) {
+    const horsLecture = proposition.tools.find((ref) => !lectureRelue(ref));
+    if (horsLecture === undefined) retenues.push(proposition);
+    else
+      ecartees.push({
+        title: proposition.title,
+        tool: horsLecture,
+        raison: `Proposition “${proposition.title}” écartée : elle demande ${horsLecture}, qui n'est pas une lecture relue.`,
+      });
+  }
+  return { retenues, ecartees };
+}
+
 /**
  * Au chargement du paquet : les propositions de ce collègue dont chaque outil est une lecture relue.
  * Les autres sont écartées, chacune dite au journal, dans la phrase de la spec.
@@ -118,20 +148,18 @@ export function propositionsRelues(
   propositions: readonly StarterSuggestion[],
   journal: (line: string) => void = console.warn,
 ): StarterSuggestion[] {
-  return propositions.filter((proposition) => {
-    const horsLecture = proposition.tools.find((ref) => !lectureRelue(ref));
-    if (horsLecture === undefined) return true;
+  const { retenues, ecartees } = trierPropositions(propositions);
+  for (const ecartee of ecartees)
     journal(
       JSON.stringify({
         type: "starter-suggestion-skipped",
         agentId,
-        title: proposition.title,
-        tool: horsLecture,
-        reason: `Proposition “${proposition.title}” écartée : elle demande ${horsLecture}, qui n'est pas une lecture relue.`,
+        title: ecartee.title,
+        tool: ecartee.tool,
+        reason: ecartee.raison,
       }),
     );
-    return false;
-  });
+  return retenues;
 }
 
 /** Une application telle que `listServers` la rend, pour ce que l'accueil en lit. */

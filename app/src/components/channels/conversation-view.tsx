@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
   type ReactNode,
   useCallback,
@@ -33,6 +34,7 @@ import {
 import type { ServerQueue } from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
 import type { TranscriptSpeaker } from "@/components/channels/speaker";
+import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
@@ -69,6 +71,8 @@ export function ConversationView({
   botOnScreen,
   serverQueue,
   speaker,
+  earlier,
+  reactions,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -176,6 +180,13 @@ export function ConversationView({
    * sont devant chacune de ses réponses. Voir `ChatTranscript`.
    */
   speaker?: TranscriptSpeaker;
+  /** Escouade (#509) : les sujets précédents au-dessus de ce sujet. Voir `ChatTranscript`. */
+  earlier?: SujetsPrecedents | undefined;
+  /**
+   * Escouade (#429) : les réactions du collègue IA sur les messages de la personne, par identifiant
+   * de message (`useMessageReactions`). Voir `ChatTranscript`.
+   */
+  reactions?: ReadonlyMap<string, ReactionDuCollegue>;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -763,6 +774,9 @@ export function ConversationView({
             {...(retry ? { onRetry: retry } : {})}
             working={working}
             {...(speaker ? { speaker } : {})}
+            {...(serverQueue?.read?.length ? { read: serverQueue.read } : {})}
+            {...(reactions?.size ? { reactions } : {})}
+            {...(earlier ? { earlier } : {})}
           />
         </BotOnScreen>
       </div>

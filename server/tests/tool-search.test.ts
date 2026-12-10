@@ -8,6 +8,7 @@ import {
 } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
 import { MODEL_TOOL_LIMIT } from "@openbot/shared/model-tool-limit";
+import { REACT_TO_MESSAGE_TOOL } from "@openbot/shared/reactions";
 import { ownToolLabel } from "@openbot/shared/tool-name";
 import {
   RUNTIME_STATE_TOOLS,
@@ -38,6 +39,7 @@ import type { AuditEventInput } from "../src/audit";
 import {
   buildAgents,
   builtInAgentConfiguration,
+  type ReactionsPourLesCollegues,
   type RecordToolLimitRefusal,
   type RuntimeModel,
   type ToolSelection,
@@ -149,6 +151,8 @@ async function assistant(
   extra: {
     recorded?: Parameters<RecordToolLimitRefusal>[];
     selection?: ToolSelection;
+    /** Escouade (#429) : où il pose ses réactions, ce qui lui offre l'outil des réactions. */
+    reactions?: ReactionsPourLesCollegues;
   } = {},
 ) {
   const args: Parameters<typeof buildAgents> = [
@@ -163,6 +167,7 @@ async function assistant(
     args[16] = async (...call) => {
       recorded.push(call);
     };
+  if (extra.reactions) args[23] = extra.reactions;
   return (await buildAgents(...args))["general-assistant"];
 }
 
@@ -830,6 +835,48 @@ describe("what the Bot is told it holds", () => {
     );
     expect(guidance).not.toContain("LIST_ORDERS");
     expect(guidance).not.toContain("You hold none of their tools");
+  });
+});
+
+describe("l'outil des réactions (#429)", () => {
+  test("compte dans ce qui est envoyé : un collègue IA juste à la limite de la recherche passe au-dessus, et ses outils d'application attendent derrière elle", async () => {
+    const llm = await provider("chat", (mock) =>
+      mock.onMessage(/./, { content: "Hello." }),
+    );
+    // Avec les deux outils du runtime, juste à la limite : rien n'attend derrière une recherche.
+    const juste = [
+      remember,
+      ...(await heldTools()).slice(
+        1,
+        TOOL_SEARCH_FLOOR - RUNTIME_STATE_TOOLS.length,
+      ),
+    ];
+    const reactions: ReactionsPourLesCollegues = () => ({
+      surLeLanceur: true,
+      poser: async () => "posee",
+    });
+    const model: RuntimeModel = { provider: "openai", defaultModel: "gpt-5.5" };
+    try {
+      for (const avec of [false, true]) {
+        const seen = await events(
+          await assistant(juste, model, avec ? { reactions } : {}),
+          input([asked]),
+        );
+        expect(seen.map((event) => event.type)).not.toContain(
+          EventType.RUN_ERROR,
+        );
+      }
+      const shop = (step: number) =>
+        llm.names(step).filter((name) => name.startsWith(SHOP));
+      expect(llm.names(0)).not.toContain(SEARCH_TOOLS);
+      expect(llm.names(0)).not.toContain(REACT_TO_MESSAGE_TOOL);
+      expect(shop(0)).toHaveLength(juste.length - 1);
+      expect(llm.names(1)).toContain(REACT_TO_MESSAGE_TOOL);
+      expect(llm.names(1)).toContain(SEARCH_TOOLS);
+      expect(shop(1)).toEqual([]);
+    } finally {
+      await llm.restore();
+    }
   });
 });
 

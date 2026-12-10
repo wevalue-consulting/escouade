@@ -587,6 +587,40 @@ describe("checking an action the admin set", () => {
     }
   });
 
+  test("Escouade (#808) : une action de deux catégories suit le plus strict des deux réglages, et la couche de sécurité dit lequel", async () => {
+    const { app } = appFor({});
+    await approvals.policy?.setTeamSettings(ADMIN.id, {
+      actionKinds: { sending: "hand_off" },
+    });
+    try {
+      // Un paiement par ses mots (« payment »), un envoi par son bouton (« Send ») : la carte du
+      // paiement passe devant, mais les envois sont laissés aux membres.
+      const { body } = await checkOf(
+        app,
+        action({
+          surface: "computer",
+          app: "",
+          tool: "",
+          intent: "activate",
+          host: "mail.example.org",
+          label: "Send payment reminder",
+        }),
+      );
+      expect(body.result.outcome).toBe("hands_off");
+      expect(body.result.decidedBy).toBe("safety");
+      expect(layerOf(body.result, "safety")).toMatchObject({
+        verdict: "hands_off",
+        summary:
+          "The team set sending something to other people to be left to the person.",
+        basis: "Actions that ask first",
+      });
+    } finally {
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+    }
+  });
+
   test("an allow the person saved for the kind lets it through once the team opened it, and the approvals layer says whose", async () => {
     const { app } = appFor({});
     await approvals.policy?.setTeamSettings(ADMIN.id, {

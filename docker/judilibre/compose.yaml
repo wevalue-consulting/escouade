@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Escouade (#884) : le serveur MCP Judilibre, en lecture seule.
+#
+#   cp docker/judilibre/.env.example docker/judilibre/.env   # puis le remplir
+#   docker compose -f docker/judilibre/compose.yaml up -d --build
+#
+# Le port n'est publié que sur la boucle locale (127.0.0.1:8110) : le serveur n'est jamais joignable
+# hors de la machine. Escouade lancé sur la machine l'appelle à http://localhost:8110/mcp, avec
+# MCP_ALLOWED_HOSTS=localhost:8110.
+#
+# Escouade lancé dans sa composition (`--profile openbot`) l'appelle par son nom sur le réseau de la
+# composition : ajouter `compose.reseau.yaml` (voir ce fichier).
+#
+# Ce qui sort : seulement vers les deux hôtes PISTE de JUDILIBRE_ENVIRONNEMENT (le jeton et l'API) ;
+# le serveur refuse toute autre adresse.
+name: escouade-judilibre
+
+services:
+  judilibre:
+    build: .
+    image: escouade-judilibre:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      JUDILIBRE_MCP_PORT: "8080"
+    ports:
+      - "127.0.0.1:8110:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

@@ -10,6 +10,7 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { answeredBy } from "@openbot/shared/handoff-markers";
+import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
@@ -23,9 +24,8 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import {
-  createContext,
   memo,
   useCallback,
   useContext,
@@ -74,6 +74,7 @@ import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useEntrance } from "@/lib/entrance";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -95,7 +96,6 @@ import {
   replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
-import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { useOnline } from "@/lib/online";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -117,6 +117,7 @@ import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
+import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
 import { isBrowserStep } from "./browser-activity";
 import {
   attachmentModality,
@@ -127,6 +128,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import { ResearchResults } from "./research-results";
@@ -137,6 +139,14 @@ import {
   SpeakerHeader,
   type TranscriptSpeaker,
 } from "./speaker";
+import {
+  EarlierDrawing,
+  EarlierSteps,
+  SubjectAnnouncer,
+  SubjectHeading,
+  type SujetPrecedent,
+  type SujetsPrecedents,
+} from "./sujet-separation";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   dropRepeatedAppCards,
@@ -148,7 +158,12 @@ import {
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
 import { InvalidCallBody, ToolLine } from "./tool-line";
-import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
+import {
+  nearTheTop,
+  shouldDrawEarlier,
+  useEarlierPages,
+  useTranscriptPages,
+} from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
   AT_END_PX,
@@ -210,6 +225,22 @@ type ChatTranscriptProps = {
    * choisi).
    */
   speaker?: TranscriptSpeaker;
+  /**
+   * Escouade (#428) : les messages de la personne que le collègue IA a lus entre deux pas, par leur
+   * identifiant. Chacun porte 👀, lu « Lu par » suivi du nom du collègue IA.
+   */
+  read?: readonly string[];
+  /**
+   * Escouade (#429) : la réaction que le collègue IA a posée sur des messages de la personne, par
+   * leur identifiant (`useMessageReactions`). Chacune se dessine sous la bulle, à côté de 👀, lue
+   * par son libellé suivi du nom du collègue IA.
+   */
+  reactions?: ReadonlyMap<string, ReactionDuCollegue>;
+  /**
+   * Escouade (#509, spec 15 §6) : au-dessus de ce sujet, les sujets précédents avec le même collègue
+   * IA, lus en remontant (`useSujetsPrecedents`). Absent, le fil ne montre que ses propres messages.
+   */
+  earlier?: SujetsPrecedents;
 };
 
 /** Escouade (#540) : aucune ligne ne prend la parole, quand le fil ne connaît pas son collègue IA. */
@@ -217,6 +248,10 @@ const NO_RUNS: ReadonlySet<string> = new Set();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
+
+/** Escouade (#428) : aucun message lu entre deux pas. */
+const EMPTY_READ: readonly string[] = [];
+const EMPTY_REACTIONS: ReadonlyMap<string, ReactionDuCollegue> = new Map();
 
 /**
  * The `/` commands handed to the transcript, from each command to the skill's name.
@@ -347,42 +382,40 @@ export function Thinking({ speaker }: { speaker?: React.ReactNode }) {
 }
 
 /**
- * Escouade (#109) : le raisonnement que le modèle envoie avant d'agir ou de répondre.
+ * Escouade (#109, #838) : le raisonnement que le modèle envoie avant d'agir ou de répondre.
  *
- * OUVERT PENDANT QU'IL ARRIVE, à la place de `Thinking` : c'est le dernier élément d'un tour en cours,
- * et la personne lit ce que le modèle pèse au lieu d'attendre devant « Réflexion… ». REPLIÉ DÈS QUE
- * LA SUITE ARRIVE (une réponse, un appel d'outil) ou que le tour s'arrête, et toujours replié dans
- * l'historique : la réponse reste ce qu'on lit. La personne l'ouvre ou le ferme à son gré ; son choix
- * tient jusqu'au prochain changement d'état.
+ * REPLIÉ PAR DÉFAUT, MÊME PENDANT QU'IL ARRIVE (#838) : une seule ligne avec le chevron des lignes
+ * d'outil. Tant qu'il arrive, elle dit « Réflexion… » et respire comme une étape en cours, à la place
+ * de `Thinking` ; ensuite, « Raisonnement ». Le modèle raisonne dans sa langue, souvent l'anglais, et
+ * ce texte prenait la place de la conversation à chaque tour. La personne lit la réponse, et déroule
+ * le raisonnement si elle veut savoir comment le collègue IA y est arrivé. Avant (#109), il s'ouvrait
+ * pendant qu'il arrivait, puis se repliait dès qu'arrivait la suite.
  *
- * Un `<details>` natif, comme les lignes d'outil (`tool-line.tsx`), dont il reprend le chevron :
- * repliable au clavier, et son texte reste trouvable par la recherche du navigateur. Le texte est
- * montré tel quel, sans Markdown : il est écrit par le modèle pour lui-même, et relu à chaque morceau
- * pendant qu'il arrive. Pas de région live : lire chaque morceau à voix haute couvrirait tout le reste.
+ * SEULE LA PERSONNE L'OUVRE OU LE FERME, d'un clic ou au clavier. Rien ne le replie dans son dos :
+ * ouvert, il le reste pendant que le texte arrive, et quand la réponse arrive. Le `<details>` garde
+ * son état lui-même, comme une ligne d'outil (`tool-line.tsx`) : aucun état React à remettre à
+ * chaque changement, donc rien qui le referme sous ses yeux. Une conversation rouverte le montre
+ * replié.
+ *
+ * Un `<details>` natif : repliable au clavier, et son texte, replié, reste trouvable par la recherche
+ * du navigateur. Le texte est montré tel quel, sans Markdown : il est écrit par le modèle pour
+ * lui-même, et relu à chaque morceau pendant qu'il arrive. `children` le remplace quand l'écran le
+ * dessine autrement (la page `/bot` le passe par le rendu Markdown de l'application, #387). Pas de
+ * région live : lire chaque morceau à voix haute couvrirait tout le reste.
  */
 export function TranscriptReasoning({
   live,
   text,
+  children,
 }: {
   live: boolean;
   text: string;
+  children?: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(live);
-  /*
-   * Ouvert ou replié à chaque changement d'état, pendant le rendu plutôt que dans un effet : replié
-   * dans un effet, le raisonnement restait ouvert l'espace d'une image sous la réponse qui arrivait.
-   */
-  const [wasLive, setWasLive] = useState(live);
-  if (live !== wasLive) {
-    setWasLive(live);
-    setOpen(live);
-  }
   return (
     <details
       className="tool-line my-1.5 min-w-0 text-muted-foreground text-sm"
       data-testid="transcript-reasoning"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-      open={open}
     >
       <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
         <span
@@ -395,9 +428,13 @@ export function TranscriptReasoning({
           {live ? t("Réflexion…", "Thinking…") : t("Raisonnement", "Reasoning")}
         </span>
       </summary>
-      <p className="mt-2 whitespace-pre-wrap break-words border-l pl-3 text-xs">
-        {text}
-      </p>
+      {children ? (
+        <div className="mt-2 min-w-0 border-l pl-3">{children}</div>
+      ) : (
+        <p className="mt-2 whitespace-pre-wrap break-words border-l pl-3 text-xs">
+          {text}
+        </p>
+      )}
     </details>
   );
 }
@@ -687,19 +724,7 @@ export function openingStagger(ids: readonly string[]): Map<string, string> {
 /** Where a turn jumped to from the rail sits below the top of the view. */
 const TURN_INSET_PX = 24;
 
-/**
- * Since when a row mounting now is arriving live, rather than having been there when the
- * conversation opened: null while it is not.
- *
- * A ref, not state: it is read once, at a row's first render, and setting it must not re-render
- * anything. `ArrivalsLive` provides a fresh one with the scroller, so it is null for the commit that
- * mounts the whole history and set to the time in the effect after it; every row mounted from then
- * on is something that arrived while the person was here. The time is for a row that can say when
- * what it shows happened (see `useArrivedLive`).
- */
-const ArrivalsLiveContext = createContext<React.RefObject<
-  number | null
-> | null>(null);
+/* Escouade (#536) : `ArrivalsLiveContext` et `useArrivedLive` vivent dans arrivals-live.ts. */
 
 /*
  * For rows drawn later but older than everything on screen: an earlier page added above as the
@@ -717,25 +742,6 @@ function ArrivalsLive({ children }: { children: React.ReactNode }) {
       {children}
     </ArrivalsLiveContext.Provider>
   );
-}
-
-/**
- * Whether this row arrived while the conversation was open, decided once at its first render (see
- * `ArrivalsLiveContext`), so a reply streaming into it can never change the answer.
- *
- * `happenedAt` is for a row that is late rather than new: a voice chat from before the conversation
- * opened, when the voice service answered after the conversation was already showing. It mounts
- * among rows on screen but is history, and draws at rest.
- */
-function useArrivedLive(happenedAt?: string): boolean {
-  const liveRef = useContext(ArrivalsLiveContext);
-  const [live] = useState(() => {
-    if (liveRef === null) return true;
-    const since = liveRef.current;
-    if (since === null) return false;
-    return happenedAt === undefined || !(Date.parse(happenedAt) < since);
-  });
-  return live;
 }
 
 /**
@@ -758,36 +764,42 @@ export function messageMode(
  * nothing to follow from the composer to the transcript. This bridges that, and nothing more — it
  * is not decoration on something the reader is trying to read.
  *
- * IT RUNS ONCE, ON MOUNT. `initial`/`animate` fire when the element mounts, and the memoised parents
- * mean a streaming answer re-renders without remounting — so the fade plays when the message first
- * appears and never again while its text is still arriving. Animating per chunk would strobe.
+ * IT RUNS ONCE, ON MOUNT. Escouade (#536) : par `@starting-style` (`.signature-enter` dans
+ * styles.css), qui ne joue qu'à l'insertion de l'élément. The memoised parents mean a streaming
+ * answer re-renders without remounting — so the fade plays when the message first appears and never
+ * again while its text is still arriving. Animating per chunk would strobe.
  *
  * TRANSFORM AND OPACITY ONLY, so the scroller can still measure. `MessageScroller` sizes items and
- * places its anchor and spacer from layout; a transform is composited and changes no layout box, so
- * a message can fade in without moving the thing the scroller just measured.
- *
- * The full transform string rather than motion's `y` shorthand: the shorthand is not hardware
- * accelerated and drops frames exactly when the main thread is busy, which here is while a reply is
- * streaming.
+ * places its anchor and spacer from layout; `translate` is composited and changes no layout box, so
+ * a message can fade in without moving the thing the scroller just measured. In CSS, not in
+ * `motion`: nothing runs on the main thread while a reply is streaming.
  *
  * ONLY FOR WHAT ARRIVES WHILE THE CONVERSATION IS OPEN. A row mounted with the history draws at
  * rest here and takes the opening stagger instead (`openingStagger`); `ArrivalsLiveContext` says
  * which is which, decided once at the row's first render so a streaming answer can never replay it.
+ *
+ * Escouade (#536) : le message que la personne vient d'envoyer monte au ressort (`spring`,
+ * `.signature-spring`), l'un des trois moments en relief du mouvement « Signature ». Sous mouvement
+ * réduit, rien ne bouge, pas même le fondu : les deux classes ne font rien hors de
+ * `prefers-reduced-motion: no-preference`.
  */
 function Arriving({
   children,
   happenedAt,
+  spring = false,
 }: {
   children: React.ReactNode;
   /** When what the row shows happened, if it can say; see `useArrivedLive`. */
   happenedAt?: string;
+  /** Escouade (#536) : arrive au ressort plutôt qu'en entrée calme. */
+  spring?: boolean;
 }) {
-  const shouldReduceMotion = useReducedMotion();
   const live = useArrivedLive(happenedAt);
+  // Une ligne que le fil déplace ne rejoue pas son entrée : voir `useEntrance`.
+  const { entered, onTransitionEnd } = useEntrance();
 
   return (
-    <motion.div
-      animate={{ opacity: 1, transform: "translateY(0px)" }}
+    <div
       /*
        * `data-slot` IS LOAD-BEARING, NOT DECORATION. `MessageContent` right-aligns a person's own
        * message with `group-data-[align=end]/message:*:data-slot:self-end` — a selector that reaches
@@ -803,23 +815,14 @@ function Arriving({
        * the bubble's own width and short messages wrap for no reason, and `self-end` does nothing at
        * all outside a flex container.
        */
-      className="flex w-full flex-col"
-      initial={
-        live
-          ? {
-              opacity: 0,
-              // Reduced motion keeps the fade and drops the movement: gentler, not absent.
-              transform: shouldReduceMotion ? "none" : "translateY(8px)",
-            }
-          : false
-      }
-      transition={{
-        duration: ENTRANCE_SECONDS,
-        ease: EASE_OUT,
-      }}
+      className={cn(
+        "flex w-full flex-col",
+        live && !entered && (spring ? "signature-spring" : "signature-enter"),
+      )}
+      onTransitionEnd={onTransitionEnd}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -928,6 +931,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   text,
   threadId,
   messageId,
+  readBy,
+  reaction,
+  reactionBy,
 }: {
   commandLabels?: string;
   /**
@@ -946,8 +952,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
   streaming?: boolean;
   settled?: boolean;
   text: string;
+  /**
+   * Escouade (#428) : le nom du collègue IA qui a lu ce message entre deux pas. Une chaîne, pour que
+   * la ligne reste mémoïsée.
+   */
+  readBy?: string | undefined;
+  /** Escouade (#429) : la réaction que le collègue IA a posée sur ce message. */
+  reaction?: ReactionDuCollegue | undefined;
+  /** Escouade (#429) : le nom du collègue IA qui l'a posée, pour un lecteur d'écran. */
+  reactionBy?: string | undefined;
 }) {
   const isUser = role === "user";
+  const marked = isUser && (readBy !== undefined || reaction !== undefined);
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
   // A person's message arrives whole; only a Bot's reply is paced.
@@ -964,6 +980,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
     threadId ? { threadId, messageId } : undefined,
     !isUser && settled && revealed.trim().length > 0,
   );
+  /*
+   * Escouade (#529) : une réponse n'a ses actions qu'une fois finie, et finie à l'écran : le tour est
+   * clos et le dévoilement progressif a rattrapé le texte. Un bouton sous une phrase encore en train
+   * de s'écrire copierait une réponse à moitié montrée.
+   */
+  const finished =
+    !isUser &&
+    copyText !== undefined &&
+    settled &&
+    !streaming &&
+    revealed.length >= text.length;
+  /*
+   * Escouade (#536) : la réponse qui se termine sous les yeux de la personne, et non celle qui l'était
+   * déjà quand la conversation s'est ouverte. Ses actions arrivent alors au ressort.
+   */
+  const [finishedOnArrival] = useState(finished);
   const firing = isUser ? readFiring(text) : null;
   if (firing !== null) {
     return (
@@ -990,17 +1022,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * réponse de la conversation, et non plus dans une colonne à gauche.
    */
   const answerer = isUser ? null : answeredBy(messageId);
-  /*
-   * Escouade (#529) : une réponse n'a ses actions qu'une fois finie, et finie à l'écran : le tour est
-   * clos et le dévoilement progressif a rattrapé le texte. Un bouton sous une phrase encore en train
-   * de s'écrire copierait une réponse à moitié montrée.
-   */
-  const finished =
-    !isUser &&
-    copyText !== undefined &&
-    settled &&
-    !streaming &&
-    revealed.length >= text.length;
 
   return (
     <MessageRow
@@ -1008,7 +1029,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
       {...(answerer ? { "data-speaker": answerer } : {})}
     >
       <MessageContent className={finished ? "group/answer" : undefined}>
-        <Arriving>
+        {/* Escouade (#536) : le message envoyé monte au ressort. */}
+        <Arriving spring={isUser}>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
             Le texte du collègue IA dispose de sa largeur de lecture. La bulle de la personne
@@ -1017,7 +1039,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           <Bubble
             align={align}
             variant={isUser ? "secondary" : "ghost"}
-            className={isUser ? undefined : "w-full"}
+            className={isUser ? (marked ? "mb-3" : undefined) : "w-full"}
           >
             <BubbleContent
               className={isUser ? "conversation-person-message" : "w-full"}
@@ -1077,9 +1099,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
+            {marked ? (
+              <MessageMarks
+                readBy={readBy}
+                reaction={reaction}
+                reactionBy={reactionBy}
+              />
+            ) : null}
           </Bubble>
           {finished ? (
             <AnswerActions
+              justFinished={!finishedOnArrival}
               last={lastAnswer}
               onRetry={onRetry}
               text={copyText}
@@ -2261,6 +2291,129 @@ function TranscriptRenderersWatch({
   );
 }
 
+/**
+ * Escouade (#509) : les lignes d'un sujet précédent, et celles où le collègue IA y prend la parole.
+ * Calculées une fois par lecture du sujet : ses messages sont un instantané, qui ne change plus
+ * (`useSujetsPrecedents`), et le fil se redessine à chaque morceau d'une réponse en cours.
+ *
+ * Toutes les étapes s'y replient en lignes (`isDrawn` toujours faux) : un sujet précédent ne dessine
+ * ni graphique, ni carte, ni demande à la personne. Il se rouvre en entier depuis sa séparation.
+ */
+const earlierItems = new WeakMap<
+  readonly Message[],
+  { items: TranscriptItem[]; runs: ReadonlySet<string> }
+>();
+function earlierItemsOf(messages: readonly Message[]) {
+  let cached = earlierItems.get(messages);
+  if (cached === undefined) {
+    const items = groupToolSteps(
+      dropRepeatedAppCards(toVisibleChatItems(messages)),
+      () => false,
+    );
+    cached = { items, runs: prisesDeParole(items) };
+    earlierItems.set(messages, cached);
+  }
+  return cached;
+}
+
+/** Une ligne des sujets précédents : la séparation d'un sujet (`item` null), ou l'une de ses lignes. */
+type EarlierRow = {
+  id: string;
+  subject: SujetPrecedent;
+  item: TranscriptItem | null;
+};
+
+const NO_EARLIER_ROWS: readonly EarlierRow[] = [];
+
+/**
+ * Les lignes des sujets précédents, de haut en bas : le plus lointain d'abord, chacun sous sa
+ * séparation. Le plus proche finit juste au-dessus de la séparation du sujet en cours. Les
+ * identifiants portent celui du sujet : deux fils ne partagent pas les leurs.
+ */
+function earlierRowsOf(subjects: readonly SujetPrecedent[]): EarlierRow[] {
+  const rows: EarlierRow[] = [];
+  for (const subject of [...subjects].reverse()) {
+    rows.push({ id: `sujet:${subject.id}`, subject, item: null });
+    for (const item of earlierItemsOf(subject.messages).items) {
+      rows.push({ id: `${subject.id}:${item.id}`, subject, item });
+    }
+  }
+  return rows;
+}
+
+/**
+ * Escouade (#509) : une ligne d'un sujet précédent, telle qu'elle se lit, et rien qui agisse : ni
+ * « Copier » ni « Réessayer », ni carte de validation, ni interface dessinée. Mémoïsée sur la ligne,
+ * qui ne change plus : la réponse qui s'écrit en bas ne la redessine pas.
+ */
+const EarlierItem = memo(function EarlierItem({
+  item,
+  speaks,
+  speakerName,
+  speakerSeed,
+  commandLabels,
+}: {
+  item: TranscriptItem;
+  /** Le collègue IA prend la parole sur cette ligne : sa tête et son nom au-dessus. */
+  speaks: boolean;
+  speakerName?: string | undefined;
+  speakerSeed?: string | undefined;
+  commandLabels: string;
+}) {
+  const header =
+    speaks && speakerName !== undefined ? (
+      <div className="pb-2">
+        <SpeakerHeader name={speakerName} seed={speakerSeed ?? speakerName} />
+      </div>
+    ) : null;
+  switch (item.kind) {
+    case "text":
+      return (
+        <>
+          {header}
+          <TranscriptMessage
+            commandLabels={commandLabels}
+            messageId={item.id}
+            role={item.role}
+            text={item.text}
+          />
+        </>
+      );
+    case "attachments":
+      return <TranscriptAttachments attachments={item.attachments} />;
+    case "reasoning":
+      return (
+        <>
+          {header}
+          <TranscriptReasoning live={false} text={item.text} />
+        </>
+      );
+    case "tool":
+      return (
+        <>
+          {header}
+          <EarlierSteps steps={[item]} />
+        </>
+      );
+    case "tools":
+      return (
+        <>
+          {header}
+          <EarlierSteps steps={item.steps} />
+        </>
+      );
+    case "activity":
+      return (
+        <>
+          {header}
+          <EarlierDrawing />
+        </>
+      );
+    default:
+      return assertNever(item);
+  }
+});
+
 export function ChatTranscript({
   threadId,
   busy = false,
@@ -2274,6 +2427,9 @@ export function ChatTranscript({
   onRetry,
   working,
   speaker,
+  read = EMPTY_READ,
+  reactions = EMPTY_REACTIONS,
+  earlier,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2474,19 +2630,77 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+
+  /*
+   * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
+   * les sujets précédents avec le même collègue IA : sa séparation, puis celles des sujets d'avant et
+   * leurs lignes, dessinées 20 par 20 en remontant (`useEarlierPages`). Le sujet suivant n'est lu que
+   * quand tout ce qui est lu est dessiné et que la personne arrive en haut.
+   *
+   * TOUT S'AJOUTE AU-DESSUS DU PREMIER ENFANT, QUI RESTE. Le fil garde la place de la personne quand
+   * le premier enfant a bougé (voir le bloc `contents` plus bas) ; remplacé, ou avec des lignes
+   * insérées sous lui, il ne la garde plus. D'où les deux verrous : la présentation, une fois en
+   * haut, y reste et clôt la conversation (plus rien ne se lit au-dessus) ; la séparation du sujet
+   * en cours, une fois dessinée, ne s'efface pas. L'échec d'une lecture se dit dans la séparation du
+   * haut, sans ligne de plus.
+   */
+  const earlierRows = earlier ? earlierRowsOf(earlier.loaded) : NO_EARLIER_ROWS;
+  const earlierPages = useEarlierPages(
+    earlierRows.map((row) => row.id),
+    restoring,
+  );
+  const topRef = useRef({ intro: false, heading: false });
+  if (restoring) topRef.current = { intro: false, heading: false };
+  const currentDrawn = pagesFrom === 0;
+  const drawIntro =
+    currentDrawn &&
+    (earlier === undefined ||
+      topRef.current.intro ||
+      (earlier.more === false && earlierPages.from === 0));
+  const drawCurrentHeading =
+    earlier !== undefined &&
+    currentDrawn &&
+    (topRef.current.heading ||
+      earlier.loaded.length > 0 ||
+      earlier.more === true);
+  if (!restoring) {
+    topRef.current.intro ||= drawIntro;
+    topRef.current.heading ||= drawCurrentHeading;
+  }
+  const canLoadEarlier =
+    earlier?.more === true && earlier.state === "idle" && !drawIntro;
+  const stackRef = useRef<{
+    from: number;
+    drawEarlier: () => void;
+    canLoad: boolean;
+    loadMore: () => void;
+  } | null>(null);
+  stackRef.current = earlier
+    ? {
+        from: earlierPages.from,
+        drawEarlier: earlierPages.drawEarlier,
+        canLoad: canLoadEarlier,
+        loadMore: earlier.loadMore,
+      }
+    : null;
+
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
-      if (
-        element !== null &&
-        shouldDrawEarlier({
-          from,
-          scrollTop: element.scrollTop,
-          scrollHeight: element.scrollHeight,
-        })
-      ) {
+      if (element === null) return;
+      const view = {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+      };
+      if (shouldDrawEarlier({ from, ...view })) {
         drawEarlier();
+        return;
       }
+      // Escouade (#509) : tout le sujet en cours est là ; au-dessus, les sujets précédents.
+      const stack = stackRef.current;
+      if (from > 0 || stack === null || !nearTheTop(view)) return;
+      if (stack.from > 0) stack.drawEarlier();
+      else if (stack.canLoad) stack.loadMore();
     },
     [drawEarlier],
   );
@@ -2500,13 +2714,21 @@ export function ChatTranscript({
    * position is the restored one, and a page is only drawn if the reader really is still near the
    * top. Each extra page lands above the fold and is held in place, so the wait is never seen.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Escouade (#509) : relancé aussi après chaque page des sujets précédents, chaque sujet lu et chaque lecture finie, que `drawEarlierNearTop` lit par `stackRef`.
   useLayoutEffect(() => {
     if (restoring) return;
     const frame = window.requestAnimationFrame(() =>
       drawEarlierNearTop(pagesFrom),
     );
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, restoring, drawEarlierNearTop]);
+  }, [
+    pagesFrom,
+    restoring,
+    drawEarlierNearTop,
+    earlierPages.from,
+    earlierRows.length,
+    canLoadEarlier,
+  ]);
 
   /* Activities that may be waiting on their renderers; see `LateRenderersWatch`. */
   const [renderersVersion, setRenderersVersion] = useState(0);
@@ -2726,6 +2948,17 @@ export function ChatTranscript({
             busy && item.role === "assistant" && index === items.length - 1
           }
           text={item.text}
+          readBy={
+            item.role === "user" && read.includes(item.id)
+              ? (speaker?.name ?? "")
+              : undefined
+          }
+          {...(item.role === "user" && reactions.has(item.id)
+            ? {
+                reaction: reactions.get(item.id),
+                reactionBy: speaker?.name ?? "",
+              }
+            : {})}
         />
       </MessageScrollerItem>
     ) : item.kind === "attachments" ? (
@@ -2744,7 +2977,7 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         {speakerAt(item.id, index)}
-        {/* Ouvert tant qu'il est la dernière chose d'un tour en cours. */}
+        {/* Replié ; « Réflexion… » tant qu'il est la dernière chose d'un tour en cours. */}
         <TranscriptReasoning
           live={busy && index === items.length - 1}
           text={item.text}
@@ -2755,6 +2988,42 @@ export function ChatTranscript({
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at
       // this call instead of silently falling into this branch and rendering nothing.
       assertNever(item)
+    );
+
+  /*
+   * Escouade (#509) : une ligne d'un sujet précédent. Jamais une ancre (`scrollAnchor`) : le fil n'y
+   * aligne rien. Silencieuse (`aria-live="off"`) : le journal (`role="log"`) lirait chaque ligne
+   * ajoutée au-dessus ; une seule phrase le dit (`SubjectAnnouncer`).
+   */
+  const loadFailed = earlier?.state === "error";
+  const renderEarlierRow = (row: EarlierRow, index: number) =>
+    row.item === null ? (
+      <MessageScrollerItem aria-live="off" key={row.id} messageId={row.id}>
+        <SubjectHeading
+          at={row.subject.at}
+          error={loadFailed && index === 0}
+          id={row.subject.id}
+          onRetry={earlier?.retry}
+          reopen
+          title={row.subject.title}
+          unreadable={row.subject.unreadable}
+        />
+      </MessageScrollerItem>
+    ) : (
+      <MessageScrollerItem
+        aria-live="off"
+        data-earlier-subject={row.subject.id}
+        key={row.id}
+        messageId={row.id}
+      >
+        <EarlierItem
+          commandLabels={commandLabels}
+          item={row.item}
+          speakerName={speaker?.name}
+          speakerSeed={speaker?.avatarSeed}
+          speaks={earlierItemsOf(row.subject.messages).runs.has(row.item.id)}
+        />
+      </MessageScrollerItem>
     );
 
   return (
@@ -2800,7 +3069,36 @@ export function ChatTranscript({
                    * first child and every page drawn under it would be read as appended rows instead.
                    * Drawn in the same commit as the earliest page, it is the prepend.
                    */}
-                  {pages.from === 0 ? intro : null}
+                  {drawIntro ? intro : null}
+                  {/*
+                   * Escouade (#509) : les sujets précédents, puis la séparation du sujet en cours,
+                   * au-dessus de sa première ligne. Voir `earlierRows` plus haut.
+                   */}
+                  {earlier && currentDrawn ? (
+                    <ArrivalsLiveContext.Provider value={AT_REST}>
+                      {earlierRows
+                        .slice(earlierPages.from)
+                        .map((row, offset) =>
+                          renderEarlierRow(row, earlierPages.from + offset),
+                        )}
+                    </ArrivalsLiveContext.Provider>
+                  ) : null}
+                  {earlier && drawCurrentHeading ? (
+                    <MessageScrollerItem
+                      aria-live="off"
+                      key={`sujet:${earlier.current.id}`}
+                      messageId={`sujet:${earlier.current.id}`}
+                    >
+                      <SubjectHeading
+                        at={earlier.current.at}
+                        error={loadFailed && earlierRows.length === 0}
+                        id={earlier.current.id}
+                        onRetry={earlier.retry}
+                        reopen={false}
+                        title={earlier.current.title}
+                      />
+                    </MessageScrollerItem>
+                  ) : null}
                   {/*
                    * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
                    * at this block, worked the mechanism out from the library's bundle, and reached the
@@ -2913,6 +3211,9 @@ export function ChatTranscript({
               />
               <FollowScroll request={follow.request} />
               <TranscriptRail active={activeTurn} onJump={jump} turns={turns} />
+              {earlier ? (
+                <SubjectAnnouncer announcement={earlier.announcement} />
+              ) : null}
             </MessageScroller>
           </MessageScrollerProvider>
         </LateRenderersContext.Provider>

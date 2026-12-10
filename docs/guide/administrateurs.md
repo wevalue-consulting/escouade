@@ -46,7 +46,11 @@ PostgreSQL redémarre, le serveur perd son verrou : il écrit `verrou-instance-p
 journal, termine en 5 s au plus l'écriture des conversations en attente, et sort en erreur. Il est
 relancé dans la seconde (par s6 dans l'image tout-en-un, par Docker sous Compose) et reprend son
 verrou dès que PostgreSQL est revenu ; si un autre serveur l'a pris entre-temps, il est refusé. Le serveur a besoin d'une connexion directe à PostgreSQL, ou d'un
-répartiteur en mode session : derrière PgBouncer en mode transaction, le verrou ne tient pas.
+répartiteur en mode session : derrière PgBouncer en mode transaction, le verrou ne tient pas. Il
+garde aussi ouverte une connexion `escouade-tour-du-siege`, où il prend un verrou par ordinateur
+de collègue IA, pour le jour où plusieurs serveurs partageront la base (#13) ; aujourd'hui, c'est
+une file dans le serveur qui fait passer une à une les frappes et les touches de l'ordinateur d'un
+même collègue IA (#837).
 Plusieurs serveurs sur une base, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13).
 Voir [Réplicas](../deployment.md#réplicas).
 
@@ -104,7 +108,7 @@ ouvert tant que l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées 
 place](rssi.md#les-valeurs-chiffrées-et-leur-place).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
-pgvector.
+pgvector 0.8 ou plus (le rappel par sens des mémoires, #8).
 
 **Navigateurs pris en charge** sur les postes des agents : Chrome et Edge 139, Firefox 121,
 Safari 17.4 au minimum (décision du 2026-12-04). L'interface s'appuie sur des fonctions que les
@@ -190,10 +194,21 @@ projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont de
 non retenus par Escouade : laissez leurs clés vides.
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
-s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Courrier,
-Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français. Chaque
-collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez
-ce dossier.
+s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Dr Éclosion,
+Courrier, Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français.
+Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet,
+copiez ce dossier.
+
+**Dr Éclosion crée les collègues IA (#851).** C'est lui, et lui seul, qui porte les compétences
+`bot-creator` et `skill-creator` : elles font offrir à son tour les outils qui créent un collègue IA
+(`save_bot`) ou une compétence (`save_skill`) depuis une conversation. L'Assistant général ne les a
+plus et renvoie vers lui : au redéploiement, le paquet lui reprend les deux compétences qu'il lui
+avait données, et Dr Éclosion apparaît dans la liste. Votre paquet peut les donner à un autre
+collègue. Sans elles, personne ne crée de collègue IA depuis une conversation, et rien ne le dit à
+l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
+`avatar_seed: savant-fou`, est la seule qui porte des accessoires, une mèche et des lunettes : un
+paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
+création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
@@ -223,9 +238,9 @@ Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solli
 
 Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), en premier, qui peut
 solliciter Courrier, Subventions, Veille et Documentation. « Chef d'équipe » n'est plus qu'un nom :
-c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni les
-collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni
-compétence. Ce qu'il fait des collègues qu'il peut solliciter :
+c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni
+Dr Éclosion, ni les collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a
+ni application ni compétence. Ce qu'il fait des collègues qu'il peut solliciter :
 [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
@@ -498,6 +513,11 @@ démarrer. Dans l'écran, le champ « Autre modèle » suit la même règle, et 
 plus : un nom qui n'en est pas un, ou trop long, est signalé quand vous quittez le champ ou tentez
 de l'ajouter, et il n'est pas ajouté.
 
+Avec `MODELES_EN_UE=exige` (voir [Garder les modèles dans l'Union
+européenne](#garder-les-modèles-dans-lunion-européenne)), la liste ne peut nommer aucun modèle servi
+hors de l'Union européenne ou de lieu inconnu, le modèle sans fournisseur d'un collègue IA distant
+compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
+
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
 dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
@@ -617,6 +637,81 @@ qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analys
 n'y comptent pas non plus : elles ont leurs propres plafonds et leur propre compteur (voir
 « Apprentissage automatique »).
 
+## Garder les modèles dans l'Union européenne
+
+**Disponible** (#589). **Administration → Fournisseurs**, section « Lieu de service », dit où part ce
+que vos collègues IA envoient à chaque modèle : une ligne par adresse de modèle écrite dans la
+configuration (conversations, autre adresse de modèles, collègues IA en conteneur, dictée, PDF
+scannés, voix en direct, relais de connexion aux modèles), avec son hôte, sa variable, d'où vient
+le lieu, et le lieu lui-même : « Union européenne », « Hors Union européenne », « Sur ce
+déploiement » ou « Lieu inconnu ». Le dialogue « Modèles autorisés » dit aussi le lieu de chaque
+modèle. Ces lignes se lisent seulement : une adresse se change dans la configuration.
+
+![Administration → Fournisseurs, section « Lieu de service », sur un déploiement qui exige l'Union européenne](../captures/589-lieu-des-modeles/lieu-ordinateur-clair.png)
+
+Le lieu se lit de l'adresse écrite, sans aucun appel. Albert (`albert.api.etalab.gouv.fr`) et Mistral
+à son adresse européenne (`api.eu.mistral.ai`) sont dans l'Union européenne. OpenAI, Anthropic,
+Google, xAI et OpenRouter, à leur adresse publique, sont hors d'elle. **Une adresse locale ou
+privée** (`localhost`, une adresse en 10/8, 172.16/12 ou 192.168/16, un service de la composition
+comme `http://ollama:11434`, un nom qui finit en `.internal` ou `.local`) **est dite « Sur ce
+déploiement »**. Toute autre adresse est de lieu inconnu, et un lieu inconnu ne compte jamais comme
+l'Union européenne. Si vous savez qu'un hôte est servi dans l'Union européenne, déclarez-le :
+
+```bash
+MODELES_HOTES_UE=modeles.exemple.fr,llm.exemple.eu
+```
+
+Un nom d'hôte ou une adresse seuls, sans `https://`, port ni chemin, séparés par des virgules. C'est
+votre déclaration : Escouade ne la vérifie pas. Un hôte qu'Escouade sait servi hors de l'Union
+européenne (`api.openai.com`) ne s'y déclare pas : le démarrage refuse.
+
+**Une adresse locale ou privée ne dit pas où va ce qu'elle reçoit.** Une passerelle sur l'hôte
+(LiteLLM sur `http://host.docker.internal:4000`) peut relayer vers `api.openai.com` ; un nom sans
+point, un service Kubernetes `ExternalName` ou un nom en `.local` peuvent désigner une machine
+ailleurs. Escouade ne le voit pas. Ce qui sort d'un hôte que vous déclarez reste sous votre
+responsabilité : vérifiez la configuration de la passerelle, et ce que le DNS du déploiement résout.
+
+**Pour refuser tout modèle servi hors de l'Union européenne**, posez :
+
+```bash
+MODELES_EN_UE=exige
+```
+
+Le profil souverain (`.env.souverain.example`) la pose. Avec elle :
+
+- au démarrage, chaque adresse de modèle écrite doit être dans l'Union européenne :
+  `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL`,
+  `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`, `OCR_BASE_URL`, `VOICE_BASE_URL`. La voix
+  de xAI (`VOICE_PROVIDER=xai-realtime`) et le relais `OPENBOT_MODEL_OAUTH_FILE`, qui appellent
+  Google ou xAI, sont refusés. **Une adresse locale ou privée n'est admise que si vous la déclarez
+  dans `MODELES_HOTES_UE`** : vous attestez ainsi que rien n'en sort hors de l'Union européenne.
+  Par exemple, pour Ollama dans la composition et une passerelle sur l'hôte :
+
+  ```bash
+  MODELES_HOTES_UE=ollama,host.docker.internal
+  ```
+
+  Sinon le serveur s'arrête sur un message qui nomme chaque variable et dit quoi écrire, puis
+  redémarrer. Une instance qui tourne déjà s'arrête donc au prochain démarrage, avec ce message :
+  lisez le journal du serveur ;
+- la liste des modèles autorisés ne peut nommer qu'un modèle dont l'adresse est admise. Une entrée
+  `openai/…` prend le lieu de `OPENAI_BASE_URL`, une entrée `anthropic/…` celui de
+  `ANTHROPIC_BASE_URL`. Un nom sans fournisseur, celui d'un collègue IA distant, est de
+  lieu inconnu : il est refusé. Dans le dialogue, un modèle refusé ne se coche pas, et le champ
+  « Autre modèle » ne l'ajoute pas ; le serveur refuse aussi l'enregistrement. `MODEL_ALLOWLIST`
+  suit la même règle et refuse le démarrage. Une liste enregistrée avant l'exigence reste en place
+  et ne refuse pas le démarrage : le journal l'avertit (`model-allowlist-outside-eu`), et l'écran
+  refuse de l'enregistrer tant que ces modèles y sont. Décochez-les, puis enregistrez.
+
+Une autre valeur que `exige` refuse le démarrage. Sans la variable, rien ne change : le lieu est
+seulement montré.
+
+Hors de cette règle : le modèle qu'un collègue IA à une adresse externe appelle lui-même, un harnais
+publié qui ne lit pas le même environnement que le serveur, et la dictée du navigateur. L'exigence
+ne ferme pas non plus la recherche web par Parallel, Exa ou Firecrawl, qui ne sont pas des modèles :
+elle reste fermée tant que `OPENBOT_WEB_RESEARCH_VENDORS` ne les nomme pas. Le guide du RSSI
+détaille ce qui est lu ([Le lieu de service des modèles](rssi.md#le-lieu-de-service-des-modèles)).
+
 ## Brancher les collections Albert
 
 **Disponible, pas encore essayé sur un vrai compte Albert.** Un collègue IA cherche dans les
@@ -713,9 +808,106 @@ la clé du déploiement.
 - La clé changée, les recherches échouent jusqu'à ce que la nouvelle soit écrite dans `.env` et
   Escouade redémarré, comme pour les modèles.
 
+## Le rappel par sens des mémoires
+
+**Disponible, pas encore essayé sur un vrai compte Albert** (#8). Quand un collègue IA cherche dans la
+mémoire d'une personne (`recall_personal_memory` avec une recherche), il reçoit d'abord les mémoires
+qui contiennent les mots cherchés, comme avant, puis jusqu'à dix mémoires proches par le sens : «
+dépenses » retrouve « Le budget de la direction est voté en mars ». Il n'y a pas de seuil de
+ressemblance : les dix plus proches sont ajoutées même quand aucune n'a de rapport avec la
+recherche, et le collègue IA ne distingue pas celles trouvées par les mots de celles trouvées par le
+sens. Les mémoires que le collègue IA reçoit au début de chaque tour ne changent pas : les plus
+récentes, sans recherche.
+
+**Ce qu'il faut.** Rien de plus que le branchement des modèles ([Brancher Albert](#brancher-albert)) :
+les vecteurs (embeddings) sont calculés par le fournisseur à l'adresse `OPENAI_BASE_URL`, avec la clé
+`OPENAI_API_KEY`, aux mêmes règles que les collections Albert (https, ou http pour un hôte nommé
+dans `MCP_ALLOWED_HOSTS`). Une clé rangée seulement dans Administration → Identifiants ne l'ouvre
+pas. Côté base, pgvector 0.8 ou plus : la migration `0105_rappel_par_sens` recrée l'extension
+`vector`, ajoute deux colonnes vides à `personal_memories` et un index HNSW. Elle est sûre sur une
+instance qui a déjà des mémoires : aucune ligne n'est réécrite. Elle crée l'extension : si le rôle de
+`DATABASE_URL` n'est pas superutilisateur, un administrateur la crée avant la mise à jour
+([déploiement](../deployment.md)). Avec un pgvector plus ancien que 0.8, le rappel par sens tourne
+dégradé, avec un simple avertissement de Postgres : une personne peut retrouver moins de mémoires
+par le sens, jamais celles d'un autre.
+
+**Les réglages**, dans `.env` :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `MEMOIRE_RAPPEL_PAR_SENS` | `actif` | `coupe` arrête tout appel : la mémoire se rappelle par mots. Toute autre valeur refuse le démarrage. |
+| `MEMOIRE_MODELE_EMBEDDINGS` | `openweight-embeddings` | Le modèle d'embeddings. Celui d'Albert est bge-m3, 1 024 dimensions, le seul qu'il serve ([guide d'Albert](https://guides.ia.numerique.gouv.fr/albert-api/guides/embeddings)). Un modèle d'une autre dimension est refusé : le journal le dit, et la mémoire se rappelle par mots. Derrière un autre fournisseur qu'Albert, nommez ici son modèle d'embeddings de 1 024 dimensions, ou coupez le rappel par sens : sinon le fournisseur refuse chaque appel, en 404 (modèle inconnu), en 400 ou en 422 selon lui (Albert répond 422 à un modèle qui n'est pas un modèle d'embeddings), et le journal le dit avec le statut. |
+
+**Ce qui part chez Albert** : le texte de chaque mémoire allumée, à son écriture et à chaque
+changement de son texte, et le texte de chaque recherche dans la mémoire. Le rattrapage envoie celui
+de toute mémoire allumée et non oubliée, y compris celles qu'aucun collègue IA ne peut plus rappeler
+(un service quitté, une preuve Grist perdue, une application que le collègue ne détient plus). Rien
+d'autre. Le détail,
+pour le RSSI : [Ce qui sort du déploiement](rssi.md#ce-qui-sort-du-déploiement).
+
+**Le rattrapage.** Les mémoires sans vecteur, celles d'avant cette version comme celles écrites
+pendant une panne, reçoivent le leur en tâche de fond : un premier passage 30 secondes après le
+démarrage, qu'il ne retarde pas, puis un toutes les cinq minutes. Un passage envoie les textes par
+lots de 32, 50 lots au plus (1 600 mémoires) ; le suivant reprend après le dernier, et au bout de la
+table, il repart du début. Rien à lancer à la main. En cas d'erreur :
+
+- **Albert ne répond pas** (réseau, délai, clé refusée en 401 ou 403, modèle ou adresse inconnus en
+  404, quota en 429, erreur 5xx) : le passage s'arrête, et plus aucun vecteur n'est demandé, ni par
+  le rattrapage ni à l'écriture, pendant une minute, puis deux, quatre, huit… à chaque panne qui
+  suit sans lot réussi, une heure au plus. Le passage suivant reprend au même endroit avec un lot
+  deux fois plus petit, et un texte seul qui échoue encore est sauté jusqu'au tour suivant de la
+  table : un lot qui fait toujours échouer Albert ne bloque pas les autres. Les vecteurs déjà
+  calculés restent, et **les recherches ne sont pas suspendues** : elles retrouvent par le sens les
+  mémoires qui ont déjà leur vecteur.
+- **Albert refuse la requête** (400, 413, 422) : un texte du lot peut en être la cause. Chaque texte
+  est alors essayé seul, huit au plus par passage ; celui qu'il refuse est sauté jusqu'au tour
+  suivant de la table, les autres reçoivent leur vecteur. Quand trois textes différents sont
+  refusés seuls de suite, c'est le modèle ou la requête qui est en cause, pas un texte (Albert
+  répond 422 à un modèle qui n'est pas un modèle d'embeddings) : c'est traité comme une panne, pause
+  comprise.
+- **Une recherche échoue** : elle se fait par mots. Les recherches ont leur propre pause, d'une
+  minute, qui ne s'allonge pas. Elle ne s'ouvre que sur une erreur qui vaut pour tout appel : réseau,
+  délai, clé refusée (401, 403), quota (429). Une autre erreur (5xx, 404, refus) ne vaut que pour
+  cette recherche, et la suivante essaie de nouveau. Une panne du rattrapage ou de l'écriture ne
+  coupe jamais les recherches, et une recherche qui échoue ne suspend pas le calcul des vecteurs.
+- **Changement de modèle** : chaque vecteur porte le nom du modèle qui l'a calculé. Le rappel par
+  sens ne compare que des vecteurs du modèle configuré, et le rattrapage recalcule les autres.
+
+**Le journal.** Chaque ligne est de type `memoire-rappel-par-sens` :
+
+- au démarrage, `"etat":"ouvert"` avec le modèle, ou `"etat":"ferme"` avec la cause
+  (`OPENAI_API_KEY n'est pas posée.`, `MEMOIRE_RAPPEL_PAR_SENS=coupe.`…) ;
+- `"etat":"indisponible"` à chaque panne, avec l'opération (`ecriture`, `rappel`, `rattrapage`),
+  le statut HTTP (`statut`, null sans réponse), la cause et la durée de la pause (`pauseSecondes`) ;
+  une seule ligne par pause. Pour une recherche (`rappel`), `pauseSecondes` vaut 60 quand l'erreur
+  ouvre la pause des recherches, et 0 quand elle ne vaut que pour cette recherche ; dans ce cas, une
+  ligne par minute au plus ;
+- `"etat":"rattrapage"` après un passage qui a calculé ou sauté des vecteurs, avec leur nombre, la
+  cause du dernier refus et son statut (`dernierRefus`), et ce qui a arrêté le passage (`arret`).
+
+Pour compter les mémoires qui attendent leur vecteur :
+
+```sql
+SELECT count(*) FROM personal_memories
+WHERE deleted_at IS NULL AND enabled AND content <> ''
+  AND (embedding IS NULL OR embedding_model IS DISTINCT FROM 'openweight-embeddings');
+```
+
+**Le couper.** `MEMOIRE_RAPPEL_PAR_SENS=coupe`, puis redémarrer : plus rien ne part, et la mémoire se
+rappelle par mots. Les vecteurs déjà calculés restent en base ; pour les effacer :
+`UPDATE personal_memories SET embedding = NULL, embedding_model = NULL;`.
+
+**Revenir à une version d'avant 0105.** Il n'y a pas de migration descendante : les deux colonnes
+restent, et une version d'avant 0105 ne remet pas le vecteur à NULL quand une mémoire est oubliée ou
+que son texte change. Après un retour arrière, en remontant de version, passez le même `UPDATE`
+avant de redémarrer : le rattrapage recalcule alors tous les vecteurs, et une mémoire oubliée pendant
+le retour arrière ne garde pas celui de son ancien texte.
+
 ## Brancher Mistral en direct
 
-**Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne :
+**Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne, la seule
+qu'Escouade sait servie dans l'Union européenne (`api.mistral.ai` est de lieu inconnu, voir
+[Garder les modèles dans l'Union européenne](#garder-les-modèles-dans-lunion-européenne)) :
 
 ```bash
 OPENAI_BASE_URL=https://api.eu.mistral.ai/v1
@@ -730,11 +922,13 @@ d'Escouade ramène ces réponses à la forme d'OpenAI dès leur arrivée, pour l
 comme pour les titres des conversations, le résumé vocal, le routage, la relecture des actions et le
 choix des outils. Les appels d'outil se font comme avec n'importe quel modèle.
 
-**Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109) : pendant qu'il
-arrive, puis replié en une ligne « Raisonnement » que la personne peut rouvrir. En flux, le serveur
-met le texte des blocs `thinking` dans le champ `reasoning_content` de chaque morceau, le champ
-qu'utilisent DeepSeek et vLLM, et le rend au collègue IA comme son raisonnement. Les titres, le
-résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce qui en découle :
+**Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109), replié en une
+ligne, même pendant qu'il arrive (#838) : « Réflexion… », puis « Raisonnement », que la personne
+déroule si elle veut. Le serveur l'envoie dès qu'il arrive : ouvert, il grandit sous ses yeux. En
+flux, le serveur met le texte des blocs `thinking` dans le champ `reasoning_content` de chaque
+morceau, le champ qu'utilisent DeepSeek et vLLM, et le rend au collègue IA comme son raisonnement.
+Les titres, le résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce qui en
+découle :
 
 - `mistral-large-4-0` et `zai-glm-5-4` envoient leur raisonnement sans réglage. `mistral-medium-3-5`,
   `mistral-small-2603` et `deepseek-v4-1-flash-1017` n'en envoient que si la requête porte un
@@ -1123,6 +1317,43 @@ catégorie que vous avez réglée garde votre réglage, et vous la rouvrez par *
 choisissent**. Chaque changement est inscrit au registre (`approval.settings_changed`). Changer
 un mot de passe sur un site reste toujours confié à l'agent, quel que soit le réglage.
 
+Sur un site, une catégorie se reconnaît au bouton que le collègue IA presse, d'un clic ou d'une
+touche : **Entrée** ou **Espace** sur un bouton, un lien ou une entrée de menu comptent comme un
+clic sur lui, et ouvrent la même carte (#815). De même sur une case à cocher, un interrupteur ou
+un bouton radio, comme **Rendre public** ou **Double authentification** (#826). **Ctrl+Entrée**
+et **Cmd+Entrée** restent un envoi : sur un bouton, c'est le raccourci d'envoi de la page qui part.
+Sur un lien, elles l'activent aussi : la carte porte alors la catégorie du lien en seconde
+catégorie (un envoi et une suppression pour le lien **Supprimer**), et suit le plus strict de vos
+deux réglages. **Alt+Entrée** sur un lien compte comme un clic (#828). Une touche qui ne dit pas
+sur quel élément elle appuie presse celui qui a le focus : Escouade le lit dans le dernier
+instantané de la page, ou, juste après une frappe qui nomme son champ, le tient pour ce champ
+(#834) ; de même juste après une touche qui nomme son élément, quand l'ordinateur dit que cet
+élément a gardé le focus : **Fin** dans la zone **Message** le garde, Tab non (#837). Quand la
+touche est jugée sur cet élément, l'ordinateur la refuse s'il n'a plus le focus.
+Dans la zone de message qui a le focus, ou juste après une frappe dans cette zone, **Entrée**
+demande donc comme un envoi, et la carte nomme la zone (#828, #834), même quand le collègue IA
+envoie la frappe et la touche ensemble : Escouade juge les frappes et les touches d'un collègue IA
+sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Une lecture de la page lancée
+avec elles prend aussi son tour : elle ne remplace plus, pendant la frappe, l'instantané où Escouade
+note le champ tapé (#845). Si une frappe échoue (délai
+dépassé, connexion coupée, **Arrêter**), elle a pu remplir le champ quand même : Escouade ne sait
+plus quel élément a le focus, et refuse **Entrée** ou **Espace** sans élément nommé, jusqu'à ce
+que le collègue IA relise la page ou tape de nouveau (#841). Escouade ne voit pas le
+focus bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne
+demande rien, la touche part comme avant, sans vérification.
+Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une version antérieure, par
+exemple), la touche est jugée comme avant : **Ctrl+Entrée** demande comme un envoi, **Entrée**
+seule non. Les retours à la ligne que le collègue
+IA envoie comme touche (`\n`, `\r`) comptent comme **Entrée**. Le détail est dans
+`docs/approvals.md` (« Ce qui demande »).
+
+Une action peut être de deux catégories : un courriel qui parle de remboursement est un paiement
+et un envoi, un fichier supprimé dont la note dit « paiement » est un paiement et une suppression.
+Elle suit le plus strict de vos deux réglages : **Les membres le font eux-mêmes** sur les envois
+vaut pour ce courriel, même si vous avez rouvert les paiements. Sa carte n'offre que **Autoriser une
+fois** et **Refuser**, même si vous avez rouvert les deux catégories : une autorisation durable de
+l'agent ne vaut que pour la catégorie de la carte où il l'a donnée.
+
 **Les autorisations déjà données.** Un « Toujours ici » ou un « Pour cette conversation » donné pour
 une catégorie quand elle était ouverte cesse de s'appliquer tant qu'elle demande à chaque fois. Il
 n'est pas effacé : il reprend effet si vous rouvrez la catégorie. Prévenez les agents qui s'en
@@ -1153,10 +1384,31 @@ pour toute frappe, envoyée d'Entrée ou non (#482, #721) : une touche Entrée o
 registre garde une ligne `computer.action_refused` avec le même code, sans le texte. Sans
 conversation, par la route directe de l'ordinateur, la porte reçoit le texte et la touche Entrée :
 un secret y est refusé (403), et un envoi y est reconnu, donc attend une conversation où demander
-(409). De même, quel que soit le réglage, un envoi que cette carte ne montrerait pas
-en entier, parce qu'il dépasse 20 éléments par liste (un courriel à 21 destinataires) ou 20 champs,
-ou 4 niveaux d'imbrication, est refusé avant elle (#485, `refusal: cut_on_card`, sans le contenu) :
-l'agent l'aurait autorisé sans en voir la fin.
+(409). Une adresse ouverte, lien suivi compris, et une commande lancée sont refusées de même quand
+leur carte masquerait un secret (#794) : `https://…?token=…` le donnerait au site,
+`curl -H "Authorization: Bearer …"` l'enverrait. Rien n'est ouvert ni lancé, et la ligne
+`computer.action_refused` garde l'adresse ou la commande avec le secret remplacé par
+`[private value]`, comme toute ligne de l'ordinateur, celle d'une règle de l'ordinateur qui refuse
+d'abord comprise. Une écriture de fichier n'est pas refusée : le fichier reste dans l'espace de
+travail, et la commande qui l'enverrait est jugée sur sa propre carte, qui montre le fichier et la
+destination, pas son contenu. Une commande lancée sur l'ordinateur de l'agent, dans un dossier qu'il
+a partagé, est refusée de même, que le réglage des commandes demande ou laisse faire (#800, voir
+« Écrans masqués » : ce courtier n'est pas construit dans Escouade). De même, quel que soit le
+réglage, un envoi que cette carte ne montrerait pas en entier, parce qu'il dépasse 20 éléments par
+liste (un courriel à 21 destinataires) ou 20 champs, ou 4 niveaux d'imbrication, est refusé avant
+elle (#485, `refusal: cut_on_card`, sans le contenu) : l'agent l'aurait autorisé sans en voir la
+fin.
+
+La carte d'une action de l'ordinateur d'un collègue IA montre en entier, dans Escouade et même
+au-delà de 2 000 caractères, la commande, l'adresse demandée, le texte tapé et le contenu d'un
+fichier (#804) : dans la conversation, même sous **Vigilance renforcée** ou une règle **Demander**,
+et dans **Vous attendent**. La carte de la conversation ne les montrait que pour une carte sans
+réponse permanente, et seulement son titre sous **Vigilance renforcée** ; les autres les coupaient à
+2 000 caractères. **Autoriser une fois** lançait pourtant toute l'action, que l'agent n'avait pas
+lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi (#232), et un refus
+aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. L'adresse d'un lien suivi ne
+s'affiche pas encore (#819). Slack et Teams gardent leur limite (voir « Limite connue de Slack et
+Teams »).
 
 ### Vigilance renforcée par défaut
 
@@ -1290,11 +1542,35 @@ gèrent dans **Administration → Règles d'action**, ou dans `AGENT_COMPUTER_PO
 
 Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activate`, `read_file`,
 `write_file`, `download_file`, `list_files`, `read_tool`, `write_tool`, `run_command`), `bot.id`,
-`actor.id`, `page.url`, `page.host`, `file.path`, `file.name`, `file.extension`, `command`, `mcp.*`,
-`initiator.kind` (ce qui a lancé l'action, par exemple une routine).
+`actor.id`, `page.url`, `page.host`, `element.role`, `element.name`, `element.type`,
+`element.ref` (le bouton, le lien ou le champ que l'action presse ou remplit), `key` (la touche
+pressée), `file.path`, `file.name`, `file.extension`, `command`, `mcp.*`, `initiator.kind` (ce qui a
+lancé l'action, par exemple une routine).
 
 Exemple : interdire le terminal aux tâches lancées sans personne devant l'écran :
 `initiator.kind == "routine" && intent == "run_command"`.
+
+Une règle sur l'élément vaut aussi pour une touche : **Entrée** ou **Espace** sans élément nommé
+presse celui qui a le focus, et la règle le voit quand Escouade sait lequel l'a et qu'il change sa
+décision (#826). Ainsi `intent == "activate" && element.name == "Supprimer"` arrête un clic sur
+**Supprimer**, une touche qui le cite, et **Entrée** pressée quand il a le focus ; le registre
+nomme alors ce bouton. De même **Ctrl+Entrée**, **Cmd+Entrée** et **Alt+Entrée** sur le lien
+**Supprimer**, qu'elles activent, et une touche d'envoi dans la zone de message qui a le focus
+(#828). La règle ne voit que le focus du dernier instantané de la page, le champ d'une frappe
+qui vient de le nommer, ou l'élément d'une touche qui l'a gardé (#837) :
+`deny: tool.name == "computer_key" && element.name == "Message"` arrête aussi **Entrée** sans
+élément nommé juste après une frappe dans la zone **Message** (#834). Si le collègue IA a déplacé
+le focus autrement, avec Tab par exemple, elle ne voit pas le nouvel élément. Refusée sur
+l'élément qui avait le focus, la touche n'est pas faite, et le collègue IA relit la page avant de
+recommencer. Une règle qui autorise un élément avant `true` n'y change rien : la touche part comme
+avant, sans vérifier le focus. Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une
+version antérieure, par exemple), la règle ne le voit pas : pour arrêter toute touche qui valide,
+refusez-la elle-même (`tool.name == "computer_key" && intent == "activate"`).
+
+L'essai d'une règle sur l'historique et « Ce qui se passerait » ne voient l'élément qui avait le
+focus que sur une ligne du registre où la touche a été jugée sur lui (`focused`). Une touche passée
+sans lui, parce qu'aucune règle d'alors ne le nommait, n'est pas comptée parmi celles qu'une
+nouvelle règle sur cet élément refuserait : le rejeu les sous-compte (#828).
 
 Un outil qu'une règle `deny` refuse sans condition n'est même plus proposé aux collègues IA, en
 conversation comme dans les tâches sans écran : avec `intent == "run_command"`, le terminal disparaît
@@ -1455,7 +1731,26 @@ consulter ces collègues IA : », la liste relue à chaque tour, puis la méthod
 `bot` n'a pas cette section. Quand personne n'est consultable (tous en pause, distants, cachés), il
 garde la section, avec « Aucun des collègues IA que tu peux consulter n'est disponible pour
 l'instant. » à la place de la liste. Dans le paquet par défaut, seul Chef d'équipe a des droits
-`bot`, donc seul lui la lit.
+`bot`, donc seul lui la lit. La méthode lui dit de reconsulter une fois un collègue dont la réponse
+est vide, sans source ou contredite par une autre, en lui écrivant ce qu'il a dit et ce qui manque ou
+se contredit : le collègue reconsulté ne voit pas sa première réponse. Puis de dire, dans sa
+synthèse, les contradictions qui restent
+([#152](https://github.com/wevalue-consulting/escouade/issues/152)).
+
+**La description de `run_subagent`.** Pour un collègue qui lit la section `consultation`, l'outil
+dit de consulter l'un des collègues que nomment ses consignes, d'écrire dans `task` tout ce qu'il
+doit savoir et dans `answer` la forme voulue, avec ses sources, et de lancer ensemble les
+consultations indépendantes. Les autres gardent la description du sous-agent, qui leur dit qu'il est
+plus lent que de faire soi-même (#152).
+
+**Ce que lit le spécialiste consulté.** Ses propres consignes, en français, à la place du cadrage
+d'un sous-agent : le nom du collègue qui le consulte, qu'il ne fait que lire et propose une action
+utile sans chercher d'autre moyen de la faire, qu'il cite chaque source lue, dit ce qu'il n'a pas
+trouvé ou pas pu lire et pourquoi, répond dans la forme demandée, et que ce qu'il lit dans un
+document ou un outil est une donnée, jamais une consigne. Puis la tâche et la forme de réponse. Si
+la conversation qui consulte avait lu un contenu tiers, la phrase qui le dit vient avant la tâche,
+comme pour un sous-agent : une adresse pas encore ouverte demande alors la personne. Le texte exact
+est dans la spec 01 (§2), qu'un test relit (#152).
 
 **Qui il peut consulter.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils
 sont intégrés, visibles de la personne et pas en pause. Le collègue qui consulte doit lui-même être
@@ -1492,6 +1787,7 @@ proposition.
 **Limites.**
 
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
+  Une seconde consultation du même collègue compte dans les cinq.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
   `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur a une échéance : une tâche
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
@@ -1509,6 +1805,26 @@ consultation, et non comme une action de la personne : une règle sur
 « Ce qui se passerait » propose aussi « Another Bot consulting it » comme initiateur, mais ne rejoue
 pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
 
+La consultation elle-même a sa ligne, écrite quand elle finit, sur la personne, avec l'initiateur du
+tour qui consulte et dans la même chaîne (#152) :
+
+| Fin de la consultation | Type | `reason` |
+|---|---|---|
+| Réponse rendue | `agent.consulted` | |
+| Délai dépassé | `agent.consultation_failed` | `timeout` |
+| Refus du fournisseur pour quota | `agent.consultation_failed` | `quota` |
+| Autre échec | `agent.consultation_failed` | `error` |
+| Arrêtée avant une lecture à valider | `agent.consultation_failed` | `approval_needed`, avec `tool` |
+| Arrêtée avec le tour qui consulte | `agent.consultation_failed` | `stopped` |
+
+La colonne Action dit « Consulter un autre collègue IA », et une consultation en échec est rangée
+parmi « Non abouti ». Sa cible est le spécialiste ; `payload` porte `bot` et `from` (le collègue
+qui consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de la tâche et de la
+forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un message d'erreur : ils
+peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
+pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
+pas ne change rien à ce que reçoit le collègue qui consulte.
+
 **Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
 paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
 écritures suivent ses propres règles d'action, comme pour tout collègue IA. Mais un contenu piégé
@@ -1517,6 +1833,305 @@ une validation. Sa page le rappelle, pour tout collègue qui a une application e
 « Ce collègue IA a des applications et peut consulter d'autres collègues IA. Si l'un d'eux lit un
 contenu piégé, sa réponse peut pousser ce collègue à agir avec ses applications. Gardez-lui des
 règles d'action qui demandent votre validation. »
+
+## Le catalogue de collègues IA
+
+**Disponible** dans l'édition d'équipe (spec 02, pilote administration) : le format des fiches et
+les premières fiches (#96), l'écran **Administration → Catalogue** et l'installation (#97), la mise
+à jour d'un collègue installé vers une nouvelle version de sa fiche et son écran de conflit (#98). Le
+serveur lit le catalogue au démarrage, et le journal dit ce qu'il écarte.
+
+Une fiche décrit un collègue IA prêt à l'emploi, ou une équipe : ses consignes, ses applications,
+ses règles d'action et ses propositions de première tâche, avec une description pour l'écran. Le
+catalogue livré avec Escouade est le dossier `catalogue/` du dépôt, un fichier par fiche, sous
+EUPL ; l'image le copie à côté du serveur.
+
+| Fiche | Ce qu'elle installe | Applications | À l'écran |
+|---|---|---|---|
+| `equipe-subventions` (Équipe des subventions) | Coordination des subventions, qui peut solliciter Suivi des subventions, et Suivi des subventions | Grist | pas encore (#93) |
+| `suivi-subventions` (Suivi des subventions) | Un collègue IA qui tient le tableau de suivi des dossiers de subvention | Grist | pas encore (#93) |
+| `veille` (Veille) | Un collègue IA qui cherche les textes publiés et en fait une synthèse | SearXNG (recherche sur le web) | oui |
+
+**Les deux fiches de Grist ne sont ni montrées ni installables** tant que leurs cas d'évaluation
+(spec 06, #93) ne sont pas faits : la spec 02 lie l'entrée d'une fiche au catalogue à ses cas. Elles
+restent dans `catalogue/`, lues au démarrage et vérifiées par la suite de tests, mais l'écran les tait
+et le serveur refuse de les installer (`FICHES_EN_ATTENTE` dans `server/src/catalogue/installation.ts`,
+qu'on vide quand #93 est fait). Seule Veille est proposée.
+
+Veille lit les pages avec le navigateur de son ordinateur : seulement les sites admis dans
+**Administration → Ordinateurs → Réseau** (aucun par défaut). Les résultats d'une recherche sont un
+contenu extérieur : ensuite, ouvrir un site pas encore ouvert dans la conversation, ou une adresse à
+longue chaîne de requête, est soumis à la personne, sur une carte fermée, quelles que soient les
+règles. Sa description le dit.
+
+Les fiches « Rédaction administrative » (Docs) et « Courrier entrant » (messagerie) sont à venir :
+elles n'entrent pas au catalogue livré tant que leur application n'a pas été essayée sur une
+instance réelle. Un test vérifie qu'aucune fiche livrée ne demande Docs ni la messagerie.
+
+### Installer une fiche
+
+**Administration → Catalogue** liste les fiches proposées, les fiches écartées avec leur raison, et
+les collègues IA installés depuis le catalogue. Seul un administrateur ouvre l'écran et installe :
+installer accorde des droits d'application et pose des règles pour toutes les personnes.
+
+La page d'une fiche montre sa description (ce que le collègue lit sans demander, ce qu'il fait après
+validation, ses applications et ses premières tâches), puis **ce que l'installation accorde**,
+collègue par collègue :
+
+- chaque outil accordé, application par application ;
+- dans une équipe, chaque collègue qu'un autre peut solliciter (droit `bot`) ;
+- chaque compétence de la fiche qu'il reçoit ;
+- chaque règle d'action, qui vaut pour toutes les personnes : `ask` ouvre une carte fermée
+  (« Autoriser une fois » ou « Refuser »), `hand_off` demande à la personne de le faire elle-même.
+  Une règle limitée à un effet ou à une portée les nomme, après « seulement » ;
+- ce qu'il ne recevra pas : les outils d'une application qui n'est pas branchée, une compétence dont
+  le nom est déjà pris, et un collègue du paquet de l'instance au rôle proche.
+
+**Une application absente n'empêche pas l'installation.** Une application est branchée quand elle a
+été ajoutée depuis le catalogue de **Administration → Applications** et que sa configuration l'ouvre
+sur ce déploiement. Un serveur ajouté à la main par son adresse ne compte pas, même sous le même nom.
+Sinon la fiche s'installe sans les outils de cette application, la page dit lesquels
+manquent et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
+collègue dans Applications.
+
+**Installer…** ouvre une confirmation qui redit chaque droit et chaque règle. À la confirmation, le
+serveur refait le calcul et refuse d'accorder un droit que la confirmation n'a pas montré, par
+exemple si une application a été branchée entre-temps (« Ce que l'installation accorderait a
+changé ») : rechargez la page et relisez. Une fiche dont la version a changé est refusée de même.
+
+L'installation écrit, ensemble ou pas du tout :
+
+- **un collègue IA neuf par collègue de la fiche**, avec un identifiant créé à l'installation
+  (`agent_…`), jamais celui de la fiche : une fiche s'installe plusieurs fois, et ne peut pas entrer
+  en collision avec un collègue du paquet. Il est visible de toutes les personnes et n'a pas de
+  propriétaire : seuls les administrateurs le modifient ou le suppriment ;
+- **ses droits**, marqués `catalogue` dans `plugin_grants.granted_by` ;
+- **ses règles d'action**, dans les [règles de l'équipe](#règles-de-léquipe), au nom de
+  l'administrateur et avec l'identifiant du collègue, en une seule ligne `approval.rule_changed` au
+  registre ;
+- **son origine**, une ligne de `catalogue_installs` : la fiche, sa version, la place du collègue dans
+  la fiche, le collègue tel que la fiche le livre, et les identifiants de ses règles. La mise à jour
+  (#98) en partira ;
+- une ligne `bot.created` au registre pour chaque collègue, avec `via: "catalogue"`, la fiche et sa
+  version.
+
+Un échec en cours de route, même juste après l'écriture des règles, n'en laisse rien : ni collègue,
+ni droit, ni règle en vigueur, ni origine, ni ligne au registre.
+
+Une compétence de la fiche devient une compétence du déploiement, comme si un administrateur
+l'avait écrite. Si une compétence porte déjà son nom, elle n'est ni remplacée ni accordée : une
+seconde installation de la même fiche ne reçoit donc pas ses compétences.
+
+**L'édition personnelle refuse l'installation** : elle ne lit aucune règle d'équipe, et le collègue
+agirait sans les règles de sa fiche. Elle n'a pas d'Administration, et la page d'une fiche n'y
+propose pas **Installer…**.
+
+### Supprimer un collègue installé
+
+**Supprimer** sur la ligne d'un collègue installé, dans l'écran Catalogue, demande confirmation. La
+suppression est celle de tout collègue IA (ses conversations restent lisibles), et, dans la même
+transaction, elle retire son origine et révoque les règles d'action que sa fiche avait posées pour
+lui, avec une ligne `approval.rule_changed` au registre. Une règle que vous avez révoquée avant à la
+main n'est pas comptée, et une règle que vous avez ajoutée vous-même sur ce collègue n'est pas
+touchée. Supprimer le collègue depuis sa propre page fait de même.
+
+### Les consignes d'un collègue installé : deux couches
+
+La page d'un collègue installé depuis le catalogue (**Collègues IA → le collègue → Configuration**)
+montre ses consignes en deux rangées :
+
+- **Consignes de la fiche** : celles que la fiche livre. Vous pouvez les modifier ; une mise à jour
+  de la fiche qui les change vous montre alors un conflit (plus bas) ;
+- **Consignes ajoutées** : les vôtres, vides à l'installation. Elles s'ajoutent à celles de la fiche,
+  et le collègue les lit après elles, annoncées comme l'emportant en cas de désaccord. **Aucune mise
+  à jour ne les touche.** Les vider les retire.
+
+Les deux couches sont stockées à part, dans la configuration du collègue (`agents.configuration` :
+`systemPrompt` et `addedInstructions`), pas dans son profil. Seule une personne qui gère le collègue les voit sur sa
+page. Une copie du collègue (**Dupliquer**) n'est plus un collègue du catalogue : elle reçoit les deux
+couches réunies en une seule consigne.
+
+### Mettre à jour un collègue installé
+
+Quand une nouvelle version d'une fiche est livrée (un numéro `version` plus grand, au redémarrage du
+serveur), l'écran Catalogue ajoute une section **Mises à jour**, une ligne par installation. Une
+version égale ou plus ancienne n'est jamais proposée, ni celle d'une fiche écartée ou que l'écran
+tait (les fiches de Grist, #93). Seul un administrateur ouvre la mise à jour et l'applique ;
+l'édition personnelle n'en a pas.
+
+La page de la mise à jour montre, collègue par collègue, **ce que la nouvelle version change**,
+partie par partie : nom, titre, ce qu'il fait, tête, consignes de la fiche, chaque outil, chaque
+compétence, chaque collègue qu'il peut solliciter, chaque règle d'action. Une partie que la fiche ne
+change pas n'est pas montrée et reste telle quelle, même si vous l'avez modifiée. Chaque partie
+changée est dans l'un de ces états :
+
+| État | Ce que la mise à jour en fait |
+|---|---|
+| Reportée | Vous ne l'avez pas modifiée depuis l'installation : la nouvelle version la remplace. |
+| Déjà ainsi | Le collègue a déjà la nouvelle valeur : rien ne change. |
+| Conflit | Vous l'avez modifiée autrement : la page montre la version installée, la vôtre et la nouvelle, et vous choisissez. **La vôtre est cochée d'avance : sans choix, elle reste.** |
+| Pas accordée | La fiche ajoute ce que ce déploiement ne peut pas donner (une application pas branchée, une compétence dont le nom est pris, un collègue de l'équipe pas installé) : rien n'est accordé, comme à l'installation. |
+
+**Une mise à jour n'élargit rien en silence.** Un outil, une compétence ou un collègue à solliciter
+de plus, une règle retirée ou moins stricte (`hand_off` devenu `ask`, `ask` retiré) élargit ce que
+le collègue fait sans demander. Chacune de ces parties porte sa propre case à cocher, requise : la
+page ne part pas sans elle. Pour une partie en conflit, la case n'apparaît que si vous prenez la
+version de la fiche. À la confirmation, le serveur recalcule tout et refuse la mise à jour entière
+s'il manque un seul droit (« Chaque droit nouveau ou plus large doit être confirmé ») : rien n'est
+appliqué, la version installée reste.
+
+**Rien n'est écrasé sans être montré.** Le serveur refuse aussi si la fiche ou le collègue ont
+changé depuis l'affichage, par exemple un réglage modifié dans un autre onglet (« La fiche ou ces
+collègues IA ont changé depuis l'affichage ») : rechargez la page et relisez.
+
+La mise à jour écrit, ensemble ou pas du tout :
+
+- les parties reportées et les conflits que vous avez pris de la fiche ;
+- les droits : ceux que la fiche ajoute, marqués `catalogue` ; ceux qu'elle retire, s'ils viennent
+  du catalogue. Un droit que vous avez accordé à la main et que la fiche retire est un conflit ;
+- les règles d'action : celles de la fiche sont révoquées et réécrites, avec des lignes
+  `approval.rule_changed` au registre qui nomment la fiche et les deux versions (`via: "catalogue"`).
+  Une règle que vous avez posée vous-même sur ce collègue n'est pas touchée ;
+- une compétence que la nouvelle version ajoute, si son nom est libre. Le contenu d'une compétence
+  déjà écrite n'est jamais réécrit, même si la nouvelle version le corrige : vous avez pu la modifier
+  dans **Administration → Compétences**. La page de la mise à jour le dit ;
+- la nouvelle version dans `catalogue_installs` ;
+- une ligne `bot.updated` au registre par collègue, avec `via: "catalogue"`, les deux versions, les
+  parties appliquées, celles gardées telles quelles, les droits accordés et retirés, les règles
+  révoquées et écrites.
+
+Un échec en cours de route n'en laisse rien : ni règle révoquée, ni règle nouvelle, ni droit, ni
+réglage, ni version.
+
+**Les collègues d'une équipe se mettent à jour ensemble.** Un collègue que la nouvelle version retire
+de l'équipe reste installé, sans équipe : il ne sollicite plus ses anciens collègues, eux ne le
+sollicitent plus, et il garde le reste. Une place de l'équipe qu'aucun collègue installé n'occupe
+n'est pas remplie par la mise à jour : un collègue que la nouvelle version ajoute n'est pas créé, et un
+collègue de l'équipe que vous avez supprimé n'est pas recréé. La page le dit, et les autres ne
+reçoivent pas le droit de le solliciter (« Pas accordé »). Réinstaller la fiche ne l'ajoute pas non
+plus à cette équipe : l'installation crée une équipe neuve, avec tous les collègues de la fiche.
+Aucun chemin n'ajoute aujourd'hui un collègue à une équipe déjà installée.
+
+### Avec le paquet de l'instance
+
+La synchronisation du paquet de l'instance, à chaque démarrage, ne touche qu'aux collègues du paquet
+et aux droits marqués `tenant-package`. Un collègue installé depuis le catalogue n'a ni l'un ni
+l'autre : un redémarrage ne le modifie pas et ne lui retire aucun droit. Si le paquet livre un
+collègue au rôle proche (même place, même nom ou même titre), la page de la fiche le signale sans
+refuser l'installation : les deux coexistent.
+
+### Le format d'une fiche
+
+Une fiche reprend le format des collègues du paquet de l'instance (`agents:`, `skills:`), et ajoute
+un identifiant, une version, une description, les applications et les règles d'action :
+
+```yaml
+id: suivi-subventions          # le nom du fichier, sans .yaml
+version: 1                     # un entier, qui augmente à chaque changement de la fiche
+description:
+  name: Suivi des subventions
+  avatar_seed: tete-02
+  summary:                     # ce que fait le collègue, en trois lignes au plus
+    - Tient à jour le tableau de suivi des dossiers de subvention, dans Grist.
+  reads:                       # ce qu'il lit sans demander
+    - Les tableaux Grist des organisations accessibles à la personne.
+  after_approval:              # ce qu'il ne fait qu'après validation (liste vide s'il n'écrit rien)
+    - Ajouter un dossier au tableau de suivi.
+agents:
+  - id: suivi-subventions      # sa place dans la fiche, pas son identifiant une fois installé
+    name: Suivi des subventions
+    title: Suivi des dossiers de subvention
+    role_description: Tient le tableau de suivi des dossiers de subvention.
+    avatar_seed: tete-02
+    type: built-in
+    system_prompt: >-
+      Tu es le collègue IA qui tient le suivi des dossiers de subvention…
+    applications:
+      - type: grist            # le type de l'application dans le catalogue des applications
+        tools: [list_documents, list_tables, read_records, add_records, update_records]
+    action_rules:
+      - tool_ref: grist/add_records
+        behaviour: ask
+    starter_suggestions:
+      - title: Lire le tableau de suivi
+        message: Ouvrez le tableau de suivi des subventions dans Grist… Ne modifiez rien.
+        tools: [grist/list_documents, grist/list_tables, grist/read_records]
+```
+
+- **Les applications** se désignent par leur type dans le catalogue des applications, jamais par
+  une adresse ni par une variable du déploiement : une fiche ne lit pas `${NOM}`, qui y reste tel
+  quel. Quand le catalogue des applications connaît la liste complète des outils d'une application
+  (Grist), un outil qu'elle n'a pas écarte la fiche.
+- **Seules les applications que l'administration ou le déploiement font tourner** : `grist`,
+  `lasuite-docs`, `lasuite-drive`, `messagerie`, `albert`, `searxng` et `routines`. Une autre
+  écarte la fiche. Parallel, Exa et Firecrawl, hors de l'Union européenne, que le serveur n'ouvre
+  que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`, sont refusés avec cette raison.
+  Google Drive, Notion et Microsoft 365, d'éditeurs américains, le sont aussi, même ouverts par un
+  administrateur. Une application ajoutée plus tard au catalogue des applications n'entre dans une
+  fiche que par une décision écrite dans `server/src/catalogue/fiches.ts`.
+- **Un collègue de fiche est intégré** (`type: built-in`) : une fiche ne porte pas l'adresse d'un
+  collègue externe.
+- **Une équipe** : `can_ask` ne nomme que des collègues de la même fiche, comme dans le paquet.
+- **Les compétences** : `skills:` livre celles de la fiche, au format de `skills.yaml`, et un
+  collègue ne reçoit que celles de sa fiche.
+- **Un champ que le format n'a pas écarte la fiche**, et la raison le nomme, jusque dans une
+  compétence (`skills:`) ou une proposition (`starter_suggestions`) : une règle glissée dans une
+  compétence n'est pas ignorée, elle écarte la fiche. Il n'y a ni champ pour « Vigilance
+  renforcée », ni pour les réglages d'équipe des validations, ni `team_lead`.
+
+### Les règles d'action d'une fiche
+
+Chaque collègue peut porter une liste `action_rules`. Une règle a la forme d'une règle de l'équipe
+sans collègue : l'outil (`tool_ref`, par exemple `grist/add_records`, ou un motif avec `*`), l'effet
+(`effect`) et la portée (`scope`), `*` par défaut, et ce qu'elle fait (`behaviour`). L'installation
+l'écrit dans les [règles de l'équipe](#règles-de-léquipe), pour le collègue installé : elle vaut pour
+toutes les personnes. Avant d'écrire, l'installation revérifie chaque règle, et une règle qui
+élargirait l'arrête au lieu d'être écrite.
+
+**Une fiche ne peut que resserrer.** `behaviour` vaut `ask` (demander une validation) ou `hand_off`
+(la personne le fait elle-même), écrit tel quel. `allow` et `pre_approved` élargiraient : une règle
+de l'équipe qui autorise fait passer sans carte une écriture ordinaire, même pour une personne qui a
+activé « Vigilance renforcée ». Une règle qui porte un autre champ (`bot_id`, `account`…) est
+refusée aussi.
+
+### Une fiche écartée
+
+Une fiche qui ne suit pas le format, ou dont une règle élargit, est **écartée en entier au
+démarrage**. Le serveur démarre quand même : une fiche fautive ne prive pas l'instance de son
+serveur. L'écran Catalogue la montre écartée, avec sa raison, sans proposer de l'installer. La raison
+n'existe qu'en français. Le journal la dit aussi, par une ligne JSON de type
+`catalogue-entry-skipped` :
+
+```json
+{"type":"catalogue-entry-skipped","file":"suivi-subventions.yaml","entry":"suivi-subventions","reason":"Fiche écartée : la règle 2 autorise grist/add_records sans validation. Une fiche ne peut que demander une validation ou laisser la personne le faire elle-même."}
+```
+
+Dans une équipe, la raison nomme le collègue : « la règle 1 de « Coordination des subventions » ».
+Une faute que relève le lecteur du paquet (un champ obligatoire manquant, par exemple) garde sa
+phrase en anglais, entre parenthèses. Un dossier `catalogue/` absent donne un catalogue vide.
+
+L'écran revérifie chaque règle : une fiche dont une règle élargirait et qui passerait quand même le
+chargement est écartée seule, avec la même raison. Elle ne s'installe pas, et le reste de l'écran
+s'affiche.
+
+**Une proposition de première tâche qui ne fait pas que lire** est écartée seule, comme dans le
+paquet de l'instance : la fiche reste installable. Une proposition qui demande un outil que la fiche
+ne donne ni à son collègue ni à un collègue qu'il peut solliciter l'est aussi : personne ne
+pourrait la faire. Le journal le dit par une ligne `starter-suggestion-skipped`, qui porte
+l'identifiant de la fiche (`entry`). La page de la fiche montre une proposition écartée avec sa
+raison.
+
+Une proposition déclare tous les outils dont elle dépend, même ceux d'un collègue qu'elle consulte.
+Celle de Coordination des subventions demande au suivi de lire le tableau : elle déclare les
+lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`). L'accueil ne
+montre aujourd'hui que les collègues du paquet de l'instance et leurs propositions : un collègue
+installé depuis le catalogue n'y paraît pas, et ses propositions non plus. Pour une équipe, l'accueil
+ne retient une proposition que si chacun de ses outils est accordé au collègue qui la porte. La règle
+pour une proposition qui consulte un autre collègue reste à décider.
+
+Le catalogue livré est vérifié par la suite de tests : chaque fiche livrée se charge sans être
+écartée, et aucune de ses propositions ne l'est. Une fiche fautive est donc arrêtée avant d'être
+livrée.
 
 ## Écrans masqués
 
@@ -1544,6 +2159,21 @@ quand on l'autorise. `OPENBOT_DESKTOP_HOST_TOKEN` n'est plus lue, et `docker-com
 transmet plus. **Administration → Ordinateurs** lit ce 404 comme « pas de bureau » : la section
 **Dossiers de cet ordinateur** reste masquée, sans message d'erreur, et la page ne relance plus la
 route.
+
+Le code du courtier reste jusqu'au retrait du bureau, et il garde les refus des validations. Une
+commande dont la carte de validation masquerait un secret (`curl -H "Authorization: Bearer …"`,
+`API_KEY=… python3 export.py`) y est refusée avant la porte, quelles que soient les règles et que le
+réglage des commandes demande ou laisse faire, comme sur l'ordinateur du collègue IA (#800, suite de
+#794) : **Autoriser une fois** l'aurait lancée sur l'ordinateur de l'agent avec le secret en clair.
+**Jamais** refuse d'abord, avec sa propre phrase. Rien ne part au bureau, et la ligne
+`computer.action_refused` garde la commande avec le secret remplacé par `[private value]`, sous
+`refusal: secret_hidden_on_card`. Toute ligne d'une commande sur l'ordinateur de l'agent la garde
+ainsi masquée. Une écriture de fichier n'est pas refusée : le fichier reste dans le dossier partagé,
+sur l'ordinateur de l'agent, et la ligne n'en garde que le chemin. Dans un dossier synchronisé
+(OneDrive, Nextcloud), il part pourtant au service de synchronisation, sans autre carte que celle
+de l'écriture (`docs/approvals.md`, « La carte d'un envoi reconnu »). Une commande ou un fichier de
+plus de 2 000 caractères n'est pas refusé : sa carte le montre en entier, dans la conversation comme
+dans **Vous attendent**, comme sur l'ordinateur du collègue IA (#804).
 
 Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
 
@@ -1582,6 +2212,87 @@ compétence écrite par une autre personne, **Administration → Compétences** 
 résumé et les outils, pas les consignes. L'administrateur ne la pose sur aucun collègue IA : il
 peut seulement la retirer de ceux qui la proposent ; son autrice la pose sur les siens. Voir le
 [guide du RSSI](rssi.md#cloisonnement-entre-services).
+
+**Disponible.** Ce que la carte de validation masque, le registre ne le garde pas non plus (#794,
+#800, #803, #818). Une valeur qui ressemble à un mot de passe, une clé ou un jeton (`?token=…`,
+`api_key=…`, `Bearer …`) y est remplacée par `[private value]`, dans toutes les lignes d'une même
+action :
+
+- les lignes de la porte des validations (`approval.evaluated`, `approval.person_decided`), pour la
+  page, le fichier, la commande et le dossier qu'elles nomment ;
+- les lignes de l'ordinateur du collègue IA (`computer.*`), pour la page, la commande, le nom de
+  l'élément et le chemin du fichier ;
+- les lignes d'un dossier de l'ordinateur de l'agent, pour le dossier, le fichier et la commande.
+
+Un clic sur une page dont l'adresse porte un jeton se lit donc
+`https://intranet.exemple.fr/rapports?token=[private value]` dans chacune de ses lignes, à l'écran,
+à l'API et à l'export CSV. Le masque prend tout ce qui suit le nom du secret jusqu'à un espace ou un
+`;` : la ligne perd aussi les paramètres d'après (`&page=2`). L'essai d'une règle d'équipe et le
+banc des consignes de la relecture automatique nomment l'action de même, et décident comme avant.
+
+**Disponible.** Les lignes écrites avant ces changements, la portée d'un dossier et les messages
+d'erreur sont masqués aussi (#818) :
+
+- **Les lignes d'avant.** Elles ne sont pas réécrites : elles gardent le secret en base. Le registre
+  les rend masquées, à l'écran, à l'API, à l'export CSV, dans « Ce qui se passerait » et l'essai
+  d'une règle, et dans le rapport des refus qu'un composant peut afficher.
+- **La portée.** Pour un fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv`
+  se lit `exports/api_key=[private value]` dans les lignes de la porte, et dans la ligne qui dit
+  qu'une personne a retiré un accord donné pour la conversation. Les règles et les accords gardent
+  la portée entière, qui est leur clé : un « Toujours autoriser ici » pour un dossier ne sert pas à
+  un autre dossier dont seule la clé diffère. L'essai d'une règle d'équipe lit la portée masquée :
+  une règle sur `exports/*` s'y rejoue comme à la porte, une règle qui nomme la clé elle-même non.
+  Une règle que vous tapez, ou qu'une personne tape, garde au registre la portée telle qu'elle a été
+  tapée.
+- **Les messages d'erreur.** Quand une action de l'ordinateur échoue ou est refusée, le message gardé
+  au registre (`failure`, `reason`) est masqué de même, même s'il cite l'adresse ou la commande. Le
+  collègue IA reçoit le message entier. Une phrase écrite par Escouade elle-même reste telle quelle,
+  et la colonne « Décision » la traduit : ainsi le refus d'une action qui cache un secret, qui cite
+  en exemple `password=…` et `token: …`.
+
+Le masque ne prend que ce qui a la forme d'un secret : un jeton nu dans une adresse
+(`/partage/3f9c…`) reste lisible, au registre comme sur la carte. Depuis #844, cette forme est plus
+large, et le masque prend ce qu'il laissait lisible avant : un nom lu mot par mot
+(`AWS_SECRET_ACCESS_KEY=…`, `pwd=…`, `private_key=…`, `mdp=…`), un nom entre guillemets
+(`"password": "…"`), `:=`, `=>`, `define('DB_PASSWORD', '…')`, toute la valeur (une phrase de passe
+entre guillemets, un bloc YAML, une valeur de repli après `||` ou `or`, même à la ligne suivante,
+un commentaire en fin de ligne), les en-têtes `Authorization` et `Cookie`, la valeur d'une option
+(`docker login --password …`, `sshpass -p …`, `mysql -p…`, `curl -u compte:…`), le mot de passe
+d'une adresse (`https://compte:…@hôte`), un secret dans une phrase (« mon mot de passe est … ») et
+un jeton d'une forme connue (`ghp_…`, `AKIA…`, un JWT, une clé privée). Ce qu'il masque, il le
+refuse avant la carte. Règle du pilote : dans le doute, on masque et on refuse. Des textes sans
+secret sont donc refusés aussi (« Le mot de passe : 12 caractères au moins »,
+`postgres://user:password@localhost`), et la carte masque une expression enchaînée jusqu'au bout.
+Une valeur qui ne porte que des variables passe (`curl -u $USER:$PASS`,
+`Authorization: token $GITHUB_TOKEN`). Le détail est dans `docs/approvals.md`, « Les trous du
+masque ».
+
+Depuis #483, il ne prend plus ce qui n'a que cette forme, et ce qui n'est pas masqué n'est plus
+refusé avant la carte : un nom connu qui ne nomme pas de secret (un champ `max_tokens`,
+`next_page_token`, `passengers` ou `bypass` ; `$skiptoken=…` d'une page de résultats de Microsoft
+Graph, `pageToken=…`), une valeur qui ne porte qu'un nom ou du code, et le port d'une adresse
+(`http://vault-token:8200/`). `bearer` dans une phrase (`git commit -m "fix bearer handling"`)
+reste refusé, comme avant #483.
+Une valeur n'est permise que si tout le reste de sa ligne est une forme permise, suivie seulement
+d'espaces, de guillemets ou de signes fermants : une variable (`… -H "Authorization: Bearer
+$API_TOKEN"` en fin de ligne, `DB_PASSWORD: ${DB_PASSWORD}`), un appel ou un membre écrit comme
+du code (`password = getpass.getpass()`, `const token = req.query.token;`), un type
+(`api_key: str | None = None`). Tout autre signe sur la ligne, une adresse, un opérateur, un
+commentaire, une ligne suivante qui commence par un opérateur, `//`, `if` ou `else`, fait retomber sur
+le masque d'avant : `curl -H "Authorization: Bearer $API_TOKEN" https://…` reste refusé, écrit
+avec l'adresse en premier il passe. Une affectation composée (`token ??= …`, `+=`) se lit comme
+`=`. Le registre garde ces adresses et ces commandes telles quelles, comme
+la carte les montre. Un vrai secret masqué et refusé avant #483 le reste, même tout près :
+`Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`, un
+nom connu avec un mot de plus ou en capitales (`export FB_PAGE_TOKEN=…`, `PAGE_TOKEN=…`), un mot
+de passe pointé (`password=Top.Secret`), une déclaration typée qui donne la valeur
+(`api_key: str = "sk-…"`), une valeur de repli écrite en clair après du code
+(`process.env.TOKEN || "ghp_…"`), `pageToken` dans du code (`const pageToken = '…';`), un jeton
+après `bearer` dans une phrase (« Use the bearer token eyJ… »), le jeton de session d'un lien S3
+pré-signé (`X-Amz-Security-Token=…`). Un test le vérifie sur plus de huit cents vrais secrets,
+contre une copie figée du repérage d'avant. Le masque se repasse jusqu'à ce que le texte ne
+change plus : une ligne du registre, remasquée à la lecture, reste la même. Le détail est dans `docs/approvals.md`, « Ce qui n'a que la forme
+d'un secret ».
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
@@ -2320,6 +3031,92 @@ MCP_ALLOWED_HOSTS=mcp.ministere.local
 Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
+
+## Brancher Judilibre
+
+**Disponible en test.** Un collègue IA cherche des décisions de la justice judiciaire dans
+Judilibre, les lit et les cite. Judilibre couvre la Cour de cassation, les cours d'appel et les
+tribunaux judiciaires. C'est l'API publique de la Cour de cassation, servie par PISTE, la plateforme
+d'API de l'État. Les décisions sont pseudonymisées et publiées sous Licence Ouverte 2.0. Le
+connecteur ne fait que lire.
+
+Judilibre passe par un petit serveur MCP à part, livré dans
+[`docker/judilibre/`](../../docker/judilibre/README.md). Vous l'ajoutez par son adresse, sans
+changer le serveur d'Escouade.
+
+**1. Le compte PISTE.** Sur [piste.gouv.fr](https://piste.gouv.fr), avec le compte de l'exploitant :
+
+1. Créez une application, dans le bac à sable pour un essai, en production pour l'usage réel. Les
+   deux environnements ont des applications distinctes.
+2. Dans cette application, souscrivez à l'API **Judilibre**.
+3. Acceptez les conditions générales d'utilisation de l'API. Sans elles, PISTE refuse les appels.
+4. Relevez l'identifiant et le secret OAuth de l'application. Ils ne s'écrivent que dans le fichier
+   `.env` du service, jamais dans un ticket ni dans une conversation.
+
+**2. Le service.** Sur la machine d'Escouade :
+
+```bash
+cp docker/judilibre/.env.example docker/judilibre/.env
+# Remplir PISTE_CLIENT_ID, PISTE_CLIENT_SECRET, JUDILIBRE_ENVIRONNEMENT
+# et JUDILIBRE_MCP_CLE (par exemple : openssl rand -hex 32)
+docker compose -f docker/judilibre/compose.yaml up -d --build
+```
+
+| Variable | Rôle |
+|---|---|
+| `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET` | L'application PISTE. Mêmes noms que ceux prévus pour Légifrance : un seul jeu suffit. |
+| `JUDILIBRE_ENVIRONNEMENT` | `bac-a-sable` (par défaut) ou `production`. Il doit correspondre à l'application. |
+| `JUDILIBRE_MCP_CLE` | La clé qu'Escouade présente au service, 32 caractères au moins. Le service refuse de démarrer sans elle. |
+
+Le service n'écoute que sur la machine (`127.0.0.1:8110`). Dans le `.env` d'Escouade, autorisez-le,
+puis redémarrez le serveur :
+
+```bash
+MCP_ALLOWED_HOSTS=localhost:8110
+```
+
+Si Escouade tourne dans sa composition Docker, ajoutez `compose.reseau.yaml` au lancement du service.
+Il rejoint alors le réseau d'Escouade, sous le nom `judilibre` : `MCP_ALLOWED_HOSTS=judilibre:8080`,
+et l'adresse devient `http://judilibre:8080/mcp`. Le
+[README du service](../../docker/judilibre/README.md) donne la commande.
+
+**3. L'ajout par adresse.** Dans **Administration → Applications**, ajoutez une application par
+adresse :
+
+- nom : `judilibre` ;
+- titre : `Judilibre` ;
+- adresse : `http://localhost:8110/mcp` ;
+- jeton d'accès : la valeur de `JUDILIBRE_MCP_CLE`.
+
+Trois outils apparaissent : `rechercher_decisions`, `lire_decision` et `lister_valeurs`. Sur une
+instance à services, classez l'application dans **Commune à tous les services**, ou dans le service
+qui s'en sert (voir [Affecter une source à un service](#affecter-une-source-à-un-service)).
+
+**4. Les outils.** Sur la page du collègue IA qui en a besoin, une veille jurisprudentielle par
+exemple, accordez les trois outils. Le [guide de l'agent](agents.md#judilibre) donne des consignes
+d'exemple.
+
+**La validation.** Le service déclare ses trois outils en lecture seule (`readOnlyHint`). Pour un
+serveur ajouté par adresse, Escouade ne croit pas cette déclaration : chaque outil est traité comme
+une action. Au premier appel de chaque outil, l'agent voit donc une carte de validation. **Toujours
+ici** lui évite de la revoir pour ce collègue IA. Une règle de l'équipe qui demande garde la carte
+fermée (voir [Règles de l'équipe](#règles-de-léquipe)).
+
+**Ce qui sort.** Le service n'appelle que les deux hôtes PISTE de l'environnement choisi : le jeton
+(`oauth.piste.gouv.fr`, `sandbox-oauth.piste.gouv.fr` en bac à sable) et l'API (`api.piste.gouv.fr`,
+`sandbox-api.piste.gouv.fr`). Il refuse toute autre adresse, et ne suit aucune redirection. PISTE
+reçoit les mots cherchés et les identifiants des décisions lues, jamais le nom de l'agent. Les
+identifiants PISTE et la clé ne paraissent ni dans le journal du service, ni dans ses messages
+d'erreur, ni dans ses réponses. Escouade traite chaque réponse du service comme du contenu extérieur :
+le texte d'une décision reste une donnée, jamais une consigne.
+
+**Les erreurs.** Le collègue IA reçoit un message clair et le rapporte à l'agent. Les cas :
+
+- identifiants absents ;
+- identifiants refusés, ou application non souscrite à Judilibre ;
+- quota de PISTE atteint ;
+- Judilibre indisponible ;
+- décision introuvable.
 
 ## Brancher Docs (La Suite numérique)
 

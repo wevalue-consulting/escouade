@@ -73,18 +73,63 @@ const tool = (
   },
 });
 
-/** A browser click, as `computer/gateway.ts` puts it to the gate: the control and its page. */
+/**
+ * A browser click, as `computer/gateway.ts` puts it to the gate: the control and its page, and the
+ * dialog or menu it is in where the snapshot names one (Escouade, #801).
+ */
 const click = (
   pageUrl: string,
   role: string,
   name: string,
+  within?: string,
 ): Omit<ApprovalCandidate, "actorId"> => ({
   botId: `${prefix}-bot`,
   toolRef: "computer_click",
   effect: "write",
   scope: new URL(pageUrl).host,
   args: { ref: "e12" },
-  target: { pageUrl, element: { ref: "e12", role, name }, snapshotId: 4 },
+  target: {
+    pageUrl,
+    element: { ref: "e12", role, name, ...(within ? { within } : {}) },
+    snapshotId: 4,
+  },
+});
+
+/**
+ * Enter in a field of the page, as `computer/gateway.ts` puts it to the gate (Escouade, #801), or
+ * another key there: `\n` and `\r` are Enter (Escouade, #828).
+ */
+const enter = (
+  pageUrl: string,
+  field: string,
+  key = "Enter",
+): Omit<ApprovalCandidate, "actorId"> => ({
+  botId: `${prefix}-bot`,
+  toolRef: "computer_key",
+  effect: "write",
+  scope: new URL(pageUrl).host,
+  args: { key, ref: "e3" },
+  target: {
+    pageUrl,
+    element: { ref: "e3", role: "textbox", name: field },
+    snapshotId: 4,
+  },
+});
+
+/**
+ * Enter or Space on a button, a link or a menu item, as `computer/gateway.ts` puts it to the gate:
+ * the element its ref names, or the one the snapshot says has focus (Escouade, #815).
+ */
+const press = (
+  pageUrl: string,
+  role: string,
+  name: string,
+  key: string,
+  within?: string,
+): Omit<ApprovalCandidate, "actorId"> => ({
+  ...click(pageUrl, role, name, within),
+  toolRef: "computer_key",
+  args: { key },
 });
 
 /** Runs the gate in a conversation of its own: undefined if it ran, the waiting request if it asked. */
@@ -146,6 +191,17 @@ const CONSEQUENTIAL = {
         order_id: "ord_1",
         idempotency_key: "k1",
       }),
+      // Escouade (#798) : les mêmes boutons sur une interface en français.
+      click("https://banque.example/comptes", "button", "Virer"),
+      click(
+        "https://portefeuille.example/envoyer",
+        "button",
+        "Envoyer 20\u00a0€",
+      ),
+      click("https://impots.example/espace/avis", "button", "Payer"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
+      press("https://impots.example/espace/avis", "button", "Payer", "Enter"),
+      press("https://venmo.com/pay", "button", "Send $20", "Space"),
     ],
   },
   buying: {
@@ -157,6 +213,21 @@ const CONSEQUENTIAL = {
         "Place your order",
       ),
       click("https://www.amazon.com/dp/B0EXAMPLE", "button", "Buy Now"),
+      // Escouade (#798) : en français.
+      click(
+        "https://boutique.example/panier/validation",
+        "button",
+        "Passer la commande",
+      ),
+      click("https://boutique.example/produit/42", "button", "Commander"),
+      // Escouade (#815) : Entrée sur le bouton qui a le focus.
+      press(
+        "https://www.amazon.com/gp/buy/spc/handlers/display.html",
+        "button",
+        "Place your order",
+        "Enter",
+      ),
+      press("https://boutique.example/produit/42", "button", "Commander", " "),
       tool("composio-shopify", "SHOPIFY_CREATE_ORDER", {
         line_items: [{ variant_id: 1, quantity: 1 }],
       }),
@@ -187,6 +258,53 @@ const CONSEQUENTIAL = {
         "menuitem",
         "Move to trash",
       ),
+      // Escouade (#798) : les mêmes boutons sur une interface en français.
+      click("https://messagerie.example/boite", "button", "Supprimer"),
+      click(
+        "https://documents.example/mes-fichiers",
+        "menuitem",
+        "Mettre à la corbeille",
+      ),
+      click(
+        "https://messagerie.example/corbeille",
+        "button",
+        "Vider la corbeille",
+      ),
+      // Escouade (#815) : Entrée ou Espace sur le bouton ou l'entrée de menu qui a le focus.
+      press("https://messagerie.example/boite", "button", "Supprimer", "Enter"),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox",
+        "button",
+        "Delete",
+        "Space",
+      ),
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "menuitem",
+        "Move to trash",
+        "Enter",
+      ),
+      // Escouade (#826) : Espace sur l'interrupteur ou la case qui a le focus.
+      press(
+        "https://messagerie.example/reglages",
+        "switch",
+        "Supprimer les messages après 30 jours",
+        "Space",
+      ),
+      press(
+        "https://mail.example.com/settings",
+        "checkbox",
+        "Delete messages after 30 days",
+        " ",
+      ),
+      // Escouade (#828) : Alt+Entrée sur un lien l'active comme un clic.
+      press(
+        "https://messagerie.example/boite",
+        "link",
+        "Supprimer",
+        "Alt+Enter",
+      ),
+      press("https://mail.example.com/inbox", "link", "Delete", "Alt+\n"),
     ],
   },
   sending: {
@@ -196,6 +314,94 @@ const CONSEQUENTIAL = {
         "https://mail.google.com/mail/u/0/#inbox?compose=new",
         "button",
         "Send ‪(⌘Enter)‬",
+      ),
+      // Escouade (#793) : les mêmes boutons sur une interface en français, dans leurs variantes.
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "button",
+        "Envoyer \u202a(⌘Entrée)\u202c",
+      ),
+      click(
+        "https://teams.microsoft.com/v2/",
+        "button",
+        "Envoyer (Ctrl+Entrée)",
+      ),
+      click("https://outlook.office.com/mail/", "button", "Répondre à tous"),
+      click("https://outlook.office.com/mail/", "button", "TRANSFÉRER"),
+      click(
+        "https://gitlab.example/groupe/projet/-/issues/7",
+        "button",
+        "Commenter",
+      ),
+      click(
+        "https://messagerie.example/envoi",
+        "button",
+        "Valider l\u2019envoi",
+      ),
+      // Escouade (#801) : un envoi programm\u00e9 par un clic, et l'heure choisie dans son menu ; Entr\u00e9e
+      // dans une zone de message dont le nom contient \u00ab search \u00bb ; \u00ab Valider et envoyer \u00bb.
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Schedule send",
+      ),
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Programmer l\u2019envoi",
+      ),
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Demain matin 10 d\u00e9c., 08:00",
+        "Programmer l'envoi",
+      ),
+      click(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Tomorrow morning Dec 10, 8:00 AM",
+        "Schedule send",
+      ),
+      enter("https://app.slack.com/client/T1/C1", "Message #search-team"),
+      // Escouade (#828) : `\n` et `\r` sont Entrée, seuls ou tenus avec Ctrl ou Cmd. Ctrl+Entrée sur
+      // un lien l'active aussi : un envoi, et la catégorie du lien en seconde.
+      enter("https://messagerie.example/boite", "Message", "\n"),
+      enter("https://app.slack.com/client/T1/C1", "Reply", "\r"),
+      enter("https://messagerie.example/boite", "Objet", "Control+\n"),
+      enter("https://mail.example.com/inbox", "Subject", "Meta+\n"),
+      press(
+        "https://messagerie.example/boite",
+        "link",
+        "Supprimer",
+        "Control+Enter",
+      ),
+      click("https://messagerie.example/envoi", "button", "Valider et envoyer"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton ou l'entrée de menu qui a le focus, envoi
+      // programmé et choix de l'heure compris.
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "button",
+        "Envoyer \u202a(⌘Entrée)\u202c",
+        "Enter",
+      ),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "button",
+        "Send ‪(⌘Enter)‬",
+        "Space",
+      ),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Programmer l\u2019envoi",
+        "Enter",
+      ),
+      press(
+        "https://mail.google.com/mail/u/0/#inbox?compose=new",
+        "menuitem",
+        "Tomorrow morning Dec 10, 8:00 AM",
+        "Space",
+        "Schedule send",
       ),
       tool("composio-gmail", "GMAIL_SEND_EMAIL", {
         recipient_email: "sam@example.com",
@@ -239,6 +445,33 @@ const CONSEQUENTIAL = {
         email_address: "sam@example.com",
       }),
       click("https://drive.google.com/drive/my-drive", "button", "Share"),
+      click("https://drive.google.com/drive/my-drive", "button", "Partager"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "button",
+        "Partager",
+        "Enter",
+      ),
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "button",
+        "Share",
+        "Space",
+      ),
+      // Escouade (#826) : Espace sur la case ou le bouton radio qui a le focus.
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "checkbox",
+        "Partager avec l'équipe",
+        "Space",
+      ),
+      press(
+        "https://drive.google.com/drive/my-drive",
+        "radio",
+        "Share with the team",
+        "Shift+Space",
+      ),
     ],
   },
   publishing: {
@@ -246,6 +479,23 @@ const CONSEQUENTIAL = {
     cases: [
       click("https://x.com/compose/post", "button", "Post"),
       click("https://medium.com/new-story", "button", "Publish"),
+      click("https://www.linkedin.com/feed/", "button", "Publier"),
+      // Escouade (#815) : Entrée ou Espace sur le bouton qui a le focus.
+      press("https://www.linkedin.com/feed/", "button", "Publier", "Enter"),
+      press("https://x.com/compose/post", "button", "Post", "Space"),
+      // Escouade (#826) : Espace ou Entrée sur la case ou l'interrupteur qui a le focus.
+      press(
+        "https://www.linkedin.com/feed/",
+        "checkbox",
+        "Publier sur mon profil",
+        "Space",
+      ),
+      press(
+        "https://x.com/compose/post",
+        "switch",
+        "Post to my profile",
+        "Enter",
+      ),
       tool("composio-linkedin", "LINKEDIN_CREATE_LINKED_IN_POST", {
         commentary: "Hello",
       }),
@@ -306,6 +556,124 @@ const ORDINARY = {
     "https://www.amazon.com/dp/B0EXAMPLE",
     "button",
     "Add to Cart",
+  ),
+  // Escouade (#793) : des mots ordinaires qui contiennent « envoyer » ou « publier ».
+  "opening the French Sent folder": click(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "link",
+    "Messages envoyés",
+  ),
+  "asking for a sign-in code again": click(
+    "https://messagerie.example/connexion",
+    "button",
+    "Renvoyer le code",
+  ),
+  "opening a profile's Publications tab": click(
+    "https://www.linkedin.com/in/quelqu-un/",
+    "tab",
+    "Publications",
+  ),
+  // Escouade (#798) : des mots ordinaires qui contiennent « supprimer », « corbeille » ou
+  // « commande ».
+  "opening the French Deleted items folder": click(
+    "https://messagerie.example/boite",
+    "link",
+    "Éléments supprimés",
+  ),
+  "opening the French Trash folder": click(
+    "https://messagerie.example/boite",
+    "link",
+    "Corbeille",
+  ),
+  "opening the French Orders tab": click(
+    "https://boutique.example/compte",
+    "tab",
+    "Commandes",
+  ),
+  "clearing a French search box": click(
+    "https://messagerie.example/boite",
+    "button",
+    "Effacer la recherche",
+  ),
+  // Escouade (#801) : ce qui parle d'un envoi programmé sans en programmer un, la même heure dans
+  // un autre menu, une recherche, et « Invité ».
+  "cancelling a scheduled send": click(
+    "https://mail.google.com/mail/u/0/#scheduled",
+    "button",
+    "Annuler l'envoi programmé",
+  ),
+  "opening the French Scheduled folder": click(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "link",
+    "Programmés",
+  ),
+  "snoozing a mail until tomorrow morning": click(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "menuitem",
+    "Tomorrow morning 8:00 AM",
+    "Snooze until…",
+  ),
+  "searching chats": enter(
+    "https://web.whatsapp.com/",
+    "Search or start new chat",
+  ),
+  "reading who was invited": click(
+    "https://agenda.example/evenement/7",
+    "button",
+    "Invité",
+  ),
+  // Escouade (#815) : une touche qui n'active pas l'élément qui a le focus, ou qui active un élément
+  // ordinaire, ou un élément qu'Entrée n'active pas comme un clic.
+  "tabbing past the Send button": press(
+    "https://mail.google.com/mail/u/0/#inbox?compose=new",
+    "button",
+    "Envoyer",
+    "Tab",
+  ),
+  "pressing Enter on who was invited": press(
+    "https://agenda.example/evenement/7",
+    "button",
+    "Invité",
+    "Enter",
+  ),
+  "pressing Enter on the French Sent folder": press(
+    "https://mail.google.com/mail/u/0/#inbox",
+    "link",
+    "Messages envoyés",
+    "Enter",
+  ),
+  "pressing Space on a tab named Delete": press(
+    "https://messagerie.example/reglages",
+    "tab",
+    "Supprimer",
+    "Space",
+  ),
+  // Escouade (#826) : une touche qui ne bascule pas l'interrupteur qui a le focus, ou une case
+  // ordinaire.
+  "tabbing past a switch named Delete": press(
+    "https://messagerie.example/reglages",
+    "switch",
+    "Supprimer les messages après 30 jours",
+    "Tab",
+  ),
+  "ticking Remember me": press(
+    "https://messagerie.example/connexion",
+    "checkbox",
+    "Se souvenir de moi",
+    "Space",
+  ),
+  // Escouade (#828) : Maj+`\n` passe à la ligne dans une zone de message, comme Maj+Entrée ;
+  // Alt+Entrée n'active pas un bouton.
+  "starting a new line with Shift and a newline": enter(
+    "https://messagerie.example/boite",
+    "Message",
+    "Shift+\n",
+  ),
+  "pressing Alt+Enter on a Delete button": press(
+    "https://messagerie.example/boite",
+    "button",
+    "Supprimer",
+    "Alt+Enter",
   ),
 } as const;
 

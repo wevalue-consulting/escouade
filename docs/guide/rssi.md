@@ -27,8 +27,9 @@ ligne.
 | Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Elle part sans aucun caractère qu'un écran n'affiche pas : caractères de format, liants, sélecteurs de variante et autres ignorables par défaut d'Unicode compris (#381) ; une suite d'entre eux y porterait sinon, chez SearXNG et ses moteurs, un message que la personne ne voit pas dans la conversation. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
 | Barre d'adresse de l'écran Navigateur | Des mots qui ne sont pas une adresse deviennent une recherche dans le navigateur de la personne : sur le SearXNG du déploiement quand `SEARXNG_URL` est posée, sinon sur **Qwant** (France), jamais sur Google. Ce navigateur, sur un poste du cloud, ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG, et les noms en dessous, sur son port seulement, s'y ajoutent quand elle est posée. La requête est alors dans l'adresse de la page de résultats : le journal d'accès de SearXNG doit être coupé. La barre du navigateur d'un collègue IA cherche toujours sur Qwant : SearXNG n'est servi qu'à la barre de la personne. Cette recherche passe par la politique réseau de son poste : sous la politique par défaut, une liste vide (#176), elle est refusée tant que `qwant.com` n'est pas admis ; elle ne part chez Qwant que sous « tout autoriser », si un administrateur la choisit, ou si un administrateur a ajouté `qwant.com` à la liste. SearXNG est refusé à un collègue IA sous toute politique réseau, par deux contrôles : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), sans DNS ; le filtre réseau de son ordinateur refuse les mêmes noms et toute connexion dont une adresse résolue est celle de SearXNG, résolue par le poste à chaque connexion (`searxng.<espace>`, `*.nip.io`, *DNS rebinding* compris), même sous une règle de plage qui la contient ou sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (#112). Ce filtre voit tout ce qui sort du navigateur (redirection, image, script, formulaire, bouton, saisie compris) et les commandes du terminal qui passent par son proxy. Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) sauf si une règle de domaine de sa politique le couvre. Derrière un proxy amont, qui se connecte après sa propre résolution, la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal, sans identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`, comme le navigateur de la personne, dont la barre n'ouvre alors plus SearXNG par ce proxy ; le Recorder n'y joint plus une Escouade à une adresse privée. Laisser ces adresses ouvertes au proxy les laisse joignables par lui à un collègue IA (voir [Recherche sur le web public](../web-research.md)). Reste ouverte une connexion directe du terminal (`curl --noproxy '*'`, socket brute), que le filtre ne voit pas : elle demande d'isoler l'ordinateur des collègues IA du réseau de SearXNG ou de leur retirer le terminal (`deny: intent == "run_command"`). Dans l'image tout-en-un, où l'ordinateur tourne dans le conteneur du serveur, sur le réseau de SearXNG, la voie retenue est le retrait du terminal, à poser avant `SEARXNG_URL` ; la configuration de déploiement de l'exploitant, hors de ce dépôt, le pose déjà. Voir [Recherche sur le web public](../web-research.md). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
-| Appels aux modèles | **Seulement vers l'adresse écrite.** Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL` (`ANTHROPIC_BASE_URL` pour un paquet sur Anthropic). Aucune adresse n'est devinée : OpenAI ou Anthropic en direct demandent d'écrire leur adresse. Une clé posée par variable sans son adresse (`OPENAI_API_KEY` sans `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`) **refuse le démarrage**, avec un message qui donne l'adresse à écrire. Une clé de genre « Modèle » enregistrée dans Administration → Identifiants sans l'adresse du fournisseur du paquet ne refuse pas le démarrage, pour que l'administrateur puisse encore ouvrir l'écran qui la retire : elle est ignorée, le démarrage l'avertit (journal `model-credential-without-address`), et chaque appel au modèle est refusé avec le même texte. L'écran refuse d'en enregistrer une nouvelle tant que l'adresse n'est pas écrite. La clé de Google, que Compose passe aux harnais (`GOOGLE_API_KEY` sans `GOOGLE_GENERATIVE_AI_BASE_URL`), refuse aussi le démarrage du serveur (#438). Sans clé ni adresse, le serveur démarre et aucun appel au modèle ne part. **Les harnais livrés suivent la même règle** (#438) : `agent-bot` et `agent-langgraph` refusent de démarrer sans l'adresse du fournisseur choisi (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` selon `BOT_PROVIDER`), clé ou pas clé, avec un message qui nomme la variable ; sans elle, leur bibliothèque prenait l'adresse publique du fournisseur (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`). Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot` refusent aussi sans `OPENAI_BASE_URL`. Un harnais publié choisi dans Compose (service `agent-harness`) n'est pas construit depuis ce dépôt : sa règle est la sienne, mais il reçoit les mêmes variables, et le serveur refuse de démarrer sur une clé sans adresse. Ce refus ne le couvre que là où le serveur lit le même environnement (Compose avec le `.env` partagé) ; ailleurs (image tout-en-un, autre orchestrateur), c'est la règle du harnais publié qui décide. Vérifié par `tests/harnais-sans-adresse.test.ts` (clé seule : refus ; clé et adresse : le tour part vers l'adresse écrite, sur la boucle locale). Les conversations, les titres, le choix du destinataire, l'apprentissage, le résumé d'un appel vocal, la liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle vont tous à cette adresse. Derrière Albert ou un autre point d'accès compatible, la vérification de la ligne du modèle de Paramètres > Configuration est cette même liste, relue aussi par « Vérifier à nouveau » (au plus une lecture toutes les dix secondes) et par une ouverture de la page quand la dernière réponse manque ou a plus de cinq minutes (#192). Vérifié dans le serveur complet par `server/tests/egress-copilotkit.integration.test.ts` (« aucune clé de modèle sans adresse »). |
+| Appels aux modèles | **Seulement vers l'adresse écrite.** Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL` (`ANTHROPIC_BASE_URL` pour un paquet sur Anthropic). Aucune adresse n'est devinée : OpenAI ou Anthropic en direct demandent d'écrire leur adresse. Une clé posée par variable sans son adresse (`OPENAI_API_KEY` sans `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`) **refuse le démarrage**, avec un message qui donne l'adresse à écrire. Une clé de genre « Modèle » enregistrée dans Administration → Identifiants sans l'adresse du fournisseur du paquet ne refuse pas le démarrage, pour que l'administrateur puisse encore ouvrir l'écran qui la retire : elle est ignorée, le démarrage l'avertit (journal `model-credential-without-address`), et chaque appel au modèle est refusé avec le même texte. L'écran refuse d'en enregistrer une nouvelle tant que l'adresse n'est pas écrite. La clé de Google, que Compose passe aux harnais (`GOOGLE_API_KEY` sans `GOOGLE_GENERATIVE_AI_BASE_URL`), refuse aussi le démarrage du serveur (#438). Sans clé ni adresse, le serveur démarre et aucun appel au modèle ne part. **Les harnais livrés suivent la même règle** (#438) : `agent-bot` et `agent-langgraph` refusent de démarrer sans l'adresse du fournisseur choisi (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` selon `BOT_PROVIDER`), clé ou pas clé, avec un message qui nomme la variable ; sans elle, leur bibliothèque prenait l'adresse publique du fournisseur (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`). Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot` refusent aussi sans `OPENAI_BASE_URL`. Un harnais publié choisi dans Compose (service `agent-harness`) n'est pas construit depuis ce dépôt : sa règle est la sienne, mais il reçoit les mêmes variables, et le serveur refuse de démarrer sur une clé sans adresse. Ce refus ne le couvre que là où le serveur lit le même environnement (Compose avec le `.env` partagé) ; ailleurs (image tout-en-un, autre orchestrateur), c'est la règle du harnais publié qui décide. Vérifié par `tests/harnais-sans-adresse.test.ts` (clé seule : refus ; clé et adresse : le tour part vers l'adresse écrite, sur la boucle locale). Les conversations, les titres, le choix du destinataire, l'apprentissage, le résumé d'un appel vocal, la liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle vont tous à cette adresse. Derrière Albert ou un autre point d'accès compatible, la vérification de la ligne du modèle de Paramètres > Configuration est cette même liste, relue aussi par « Vérifier à nouveau » (au plus une lecture toutes les dix secondes) et par une ouverture de la page quand la dernière réponse manque ou a plus de cinq minutes (#192). Vérifié dans le serveur complet par `server/tests/egress-copilotkit.integration.test.ts` (« aucune clé de modèle sans adresse »). Avec `MODELES_EN_UE=exige` (profil souverain), une adresse de modèle servie hors de l'Union européenne, de lieu inconnu, ou locale ou privée sans être déclarée dans `MODELES_HOTES_UE`, refuse le démarrage : voir [Le lieu de service des modèles](#le-lieu-de-service-des-modèles) (#589). |
 | Recherche dans les collections Albert | **Fermée tant qu'un administrateur n'a pas ajouté l'application ; aucune recherche tant qu'il n'a pas accordé de collection.** Même adresse (`OPENAI_BASE_URL`) et même clé (`OPENAI_API_KEY`, celle de `.env`) que les modèles, quel que soit le fournisseur écrit là : Escouade ne vérifie pas que c'est Albert. Rien ne part avant qu'un administrateur ajoute l'application (Administration → Applications). Dès cet ajout, avant tout accord, Escouade lit `GET /v1/me` et `GET /v1/collections`, et fait un outil par collection du compte de la clé ; il les relit à chaque relecture des outils. Une recherche ne part que pour un collègue IA à qui un administrateur a accordé cette collection, avec la question, le nombre de passages et l'identifiant de cette seule collection ; Escouade vérifie avant (`GET /v1/collections/{id}`) que la collection est celle du compte, puis lit chaque document cité (`GET /v1/documents/{id}`) : un passage dont le document n'est pas rangé dans cette collection, ou ne se lit pas, n'est pas rendu. **Sur une instance à plusieurs services**, la liste des outils du collègue IA contient les seules collections qui lui sont accordées et qui sont communes ou rattachées au service de la personne. Le nom et la description des autres collections restent hors de cette liste, y compris si la personne est administratrice. La même règle vaut pour une tâche programmée et la recherche vérifie de nouveau le droit. **Sur une instance sans services déclarés**, l'accord au collègue IA suffit pour toute personne qui peut l'utiliser. Aucune redirection suivie. Le registre garde la collection et les documents, jamais la question ni les passages. Voir [Brancher les collections Albert](administrateurs.md#brancher-les-collections-albert). |
+| Rappel par sens des mémoires | **Ouvert avec les modèles, vers eux seuls** (#8). Quand `OPENAI_BASE_URL` et `OPENAI_API_KEY` sont écrites et valent quelque chose (https, ou http pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud), **le texte de chaque mémoire** d'une personne part à `<OPENAI_BASE_URL>/embeddings`, avec la clé des modèles, pour en calculer le vecteur (embedding) : à l'écriture de la mémoire, à chaque changement de son texte, quand elle est rallumée sans vecteur, et par le rattrapage pour les mémoires d'avant cette version. Le texte d'une recherche dans la mémoire (`recall_personal_memory` avec `search`) part de même. Rien d'autre ne part : ni la personne, ni le collègue IA, ni l'identifiant de la mémoire ; un appel ne porte que des textes, le nom du modèle et le format voulu. Aucune autre adresse n'est appelée, aucune redirection suivie. C'est le destinataire des conversations, pas un destinataire nouveau, mais le flux est plus large que celui des conversations : le rattrapage envoie le texte de **toute** mémoire allumée et non oubliée, y compris celles qu'aucun collègue IA ne peut plus rappeler (d'un service que la personne a quitté, #629 ; dont la preuve Grist est perdue ; issues d'une application que le collègue ne détient plus ; au-delà des 40 plus récentes qui entrent dans le contexte d'un tour). Une mémoire éteinte ne part pas ; une mémoire oubliée perd son vecteur avec son texte, et n'en reçoit plus. Le vecteur reste dans la base (`personal_memories.embedding`), à côté du nom du modèle qui l'a calculé, et n'est rendu ni à l'écran ni au modèle. `MEMOIRE_RAPPEL_PAR_SENS=coupe` arrête tout appel, et la mémoire se rappelle par mots, comme avant ; toute autre valeur que `actif` ou `coupe` refuse le démarrage. Le modèle : `MEMOIRE_MODELE_EMBEDDINGS`, par défaut `openweight-embeddings` (bge-m3, servi par Albert). Fournisseur absent ou en panne : le rappel par mots seul, et une ligne `memoire-rappel-par-sens` au journal, avec le statut et la cause. Une panne du calcul des vecteurs (écriture, rattrapage) le suspend une minute, puis deux fois plus à chaque panne de suite, une heure au plus ; elle ne coupe pas les recherches, qui ont leur propre pause, d'une minute, ouverte seulement par une erreur qui vaut pour tout appel (réseau, délai, 401, 403, 429). Vérifié par `server/tests/memoire-rappel-par-sens.test.ts` (adresse, clé, contenu de l'appel, refus sans configuration, redirection non suivie) et `server/tests/memoire-rappel-par-sens.integration.test.ts` (isolation, repli, rattrapage). Voir [Le rappel par sens des mémoires](administrateurs.md#le-rappel-par-sens-des-mémoires). |
 | Titres de conversation, choix du destinataire | Un appel au **modèle configuré** par conversation pour son titre, et un pour choisir le collègue IA d'un message non adressé (`ROUTER_MODEL`, ou le modèle des collègues IA derrière `OPENAI_BASE_URL`). Même endpoint, même clé que les conversations. |
 | Apprentissage d'Escouade (compétences proposées à chacun) | **Fermé par défaut, pour chaque personne.** Une personne qui l'active envoie le texte de ses conversations privées terminées au **modèle configuré**, même endpoint et même clé que les conversations, et à aucune autre adresse. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Vérifié dans le serveur complet par `server/tests/egress-apprentissage.integration.test.ts`. Voir [L'apprentissage automatique](#lapprentissage-automatique). |
 | Dictée par le serveur | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain), seulement avec les quatre variables `TRANSCRIPTION_*`. Posées, elles l'emportent sur la dictée du navigateur. |
@@ -36,7 +37,7 @@ ligne.
 | Dictée du navigateur (Web Speech API) | **Fermée par défaut.** Sans `TRANSCRIPTION_*`, le composeur peut dicter avec la reconnaissance vocale du navigateur ; sans précaution, Chrome envoie alors la voix au service de reconnaissance de son éditeur. `server/src/sovereign-defaults.ts` écrit `OPENBOT_BROWSER_DICTATION=false` quand la variable est absente ou vide : le serveur l'annonce au navigateur (`browserDictation` sur `/api/capabilities`), et le composeur n'affiche aucun micro, ni dans un navigateur ni dans la fenêtre OpenBot Desktop. Un serveur qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé. Seules `true` et `false` sont admises ; toute autre valeur refuse le démarrage. Ouverte par `OPENBOT_BROWSER_DICTATION=true`, la reconnaissance ne se fait que sur l'appareil : chaque reconnaissance pose `processLocally`, et le micro n'apparaît que dans un navigateur qui sait garder la parole sur l'appareil pour la langue de la personne. Escouade le demande au navigateur, pas à son nom ; aujourd'hui, cela revient à Chrome de bureau 139 ou plus sous Windows, macOS et Linux, et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox (ni Safari, ni Edge, dont le modèle local est encore en préversion derrière un drapeau). Une langue absente de l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs. Ce qui sort alors : au premier clic, le navigateur télécharge auprès de son éditeur le modèle de la langue (pour Chrome, environ 60 Mo par langue, d'après l'éditeur de la spécification sur le fil « Intent to Ship » de Chrome). La garantie « sur l'appareil » est celle que la spécification impose au navigateur ; le déploiement ne peut pas l'observer. Vérifié par `app/tests/dictee-navigateur.test.tsx`, `server/tests/sovereign-defaults.test.ts` et les mutants de `server/scripts/mutants-dictee-navigateur.ts`. **Hors de ce réglage** : la narration des enregistrements (écran Navigateur, extension Recorder) utilise la même reconnaissance du navigateur, toujours sur l'appareil seulement (`processLocally`). Au clic qui l'allume, elle fait aussi télécharger le modèle de la langue auprès de l'éditeur du navigateur. `OPENBOT_BROWSER_DICTATION` ne la coupe pas. |
 | Identité | Vers **ProConnect** (DINUM) dans le profil souverain (`PROCONNECT_*`). Les autres fournisseurs ne sortent que si leurs variables sont posées : Microsoft Entra (`MICROSOFT_OAUTH_*`) vers `login.microsoftonline.com`, et `graph.microsoft.com` pour la photo de profil à chaque connexion (bibliothèque better-auth) ; Google (`GOOGLE_OAUTH_*`) ; Okta (`OKTA_OAUTH_*`) ; GitHub (`GITHUB_APP_*`, liaison d'un compte). |
 | Voix en direct | **Fermée par défaut** : aucune variable `VOICE_*`, aucun appel. `VOICE_PROVIDER=openai-realtime` exige l'adresse écrite dans `VOICE_BASE_URL` (le serveur refuse de démarrer sans elle ; `OPENAI_BASE_URL` ne sert pas de repli). `VOICE_PROVIDER=xai-realtime` nomme xAI (`api.x.ai`) : le serveur y demande un secret éphémère avec la clé `VOICE_API_KEY`, puis le navigateur s'y connecte lui-même avec ce secret. |
-| Conversations et mémoire des collègues IA | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, seul mode ; `THREAD_STORE=intelligence` fait refuser le démarrage). Le mode CopilotKit Intelligence est **retiré du code** : aucun client, aucune clé, aucune adresse CopilotKit n'est lue, même si un ancien `.env` en contient. Un test démarre le serveur complet, avec ses réglages par défaut puis avec ces anciennes variables pointées vers CopilotKit, et vérifie qu'aucune connexion ne sort de la boucle locale (`server/tests/egress-copilotkit.integration.test.ts`). |
+| Conversations et mémoire des collègues IA | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, seul mode ; `THREAD_STORE=intelligence` fait refuser le démarrage). Pour le rappel par sens, le texte des mémoires part aussi au fournisseur des modèles, qui en calcule le vecteur et ne le garde pas chez Escouade : voir la ligne « Rappel par sens des mémoires ». Le mode CopilotKit Intelligence est **retiré du code** : aucun client, aucune clé, aucune adresse CopilotKit n'est lue, même si un ancien `.env` en contient. Un test démarre le serveur complet, avec ses réglages par défaut puis avec ces anciennes variables pointées vers CopilotKit, et vérifie qu'aucune connexion ne sort de la boucle locale (`server/tests/egress-copilotkit.integration.test.ts`). |
 | Learning (CopilotKit), retiré | **Retiré du code**, avec la vérification de licence. La bannière d'aide de l'éditeur est retirée, avec son champ de `/api/capabilities` et la préférence qui la fermait (#106) ; `OPENBOT_SELF_HOST_BANNER` ne la fait pas revenir (vérifié par `server/tests/health.test.ts`). Les entrées qui menaient à un enregistrement envoyé à Learning sont masquées, l'extension Recorder refuse d'enregistrer et ne demande plus de passe de capture, et ses tables quittent la base (migration `0093_retrait_intelligence`, #32). |
 | Polices et icônes de l'interface | **Servies par le déploiement** (DM Sans, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. L'inspecteur de CopilotKit, qui importait ses polices de Google Fonts, n'est pas livré : un alias le remplace par un module qui refuse de se charger. Le build échoue si une adresse `fonts.googleapis.com` ou `fonts.gstatic.com` entre dans un fichier texte livré : le garde lit le bundle, puis tout le dossier de sortie, dont ce que Vite copie tel quel de `app/public/` (`app/vite.config.ts`, vérifié par `app/tests/font-cdn.test.ts`, qui fait échouer un vrai build sur une adresse posée dans `public/`). |
 | Images dans le texte qu'affiche l'interface | **Aucune image ne se charge depuis le Markdown** (#387). Une image écrite en Markdown (`![x](adresse)`, par référence comprise) ou en HTML (`<img>`, `<picture>`) s'affiche en texte : « Image non affichée », son texte de remplacement et son adresse, sans lien. Cela vaut pour le résultat d'un outil (l'étape d'un groupe, la ligne seule du transcript), la réponse d'un collègue IA, une conversation de groupe, une carte de la galerie, le texte d'une interface générée, le compte rendu d'une responsabilité, et sur la page `/bot` la réponse et le raisonnement : les neuf endroits où l'interface lit du Markdown d'un collègue IA ou d'un outil (`markdownRehypePlugins`, `app/src/lib/markdown.tsx`). La page `/bot` est le chat du SDK de CopilotKit : sa réponse et son raisonnement y étaient dessinés par le rendu du SDK, qui admet toute adresse d'image, charge celles d'un raisonnement même replié, et dessine un diagramme Mermaid dont les images partaient après tout greffon. Ils passent désormais par le rendu de l'application, celui d'une conversation (`app/src/components/channels/bot-chat-view.tsx`) : un bloc `mermaid` s'y lit en code et une formule en texte, sans Mermaid ni KaTeX. Avant, le navigateur de la personne demandait l'adresse dès l'affichage, même sur une ligne de résultat fermée, avec ce qu'elle porte (un morceau de la conversation dans la requête, par exemple) : vers n'importe quel hôte, ou vers l'application elle-même, avec les cookies de la personne. Le texte d'un tiers (courriel, document, page) peut écrire une telle image, et le modèle aussi, sous son influence. Aucune image n'est gardée, celles de l'application comprises : rien n'en écrit en Markdown. Les pièces jointes, les captures de l'ordinateur des collègues IA et les têtes ont leurs propres composants, que cette règle ne touche pas : une pièce jointe envoyée et une image du composeur se chargent dans le même test. Vérifié dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` (job « navigateur réel » de la CI) : aucune requête, diagramme Mermaid et raisonnement replié de `/bot` compris, et le même montage en fait partir une par image avec les réglages de Streamdown. Vérifié aussi par `app/tests/images-markdown.test.tsx`, qui contrôle en plus que chaque rendu Markdown écrit dans `app/src` reçoit ces réglages, et chaque chat du SDK les rendus d'Escouade. Ce contrôle ne voit pas un rendu que le SDK ferait lui-même ailleurs. Les composants médias d'une interface générée s'affichent aussi en texte (#433, ligne « Interface générative » plus haut). **Politique de sécurité du contenu (CSP), en rapport seul** (#433). Chaque page de l'application part avec `Content-Security-Policy-Report-Only: img-src 'self' data: blob:; media-src 'self' data: blob:` (`shared/csp.ts`), servie par le serveur en production (`APP_DIST_DIR`), par `app/serve.ts` et par Vite (développement et prévisualisation) : une image, un son ou une vidéo ne viendrait que de l'origine de l'application, de `data:` ou de `blob:`. **Rien n'est bloqué** : le navigateur charge tout, comme avant, et écrit dans sa console chaque chargement que la règle aurait refusé (« [Report Only] Refused to load the image… »). Elle ne porte que sur les images et les médias, et n'a aucune adresse de rapport : rien ne part vers le serveur ni ailleurs, et c'est dans les outils de développement du navigateur (console, onglet « Problèmes ») que l'on relève, page par page. **Ce qu'elle relève**, mesuré dans un vrai Chromium avec les vrais composants (`app/tests/images-exterieures-navigateur.test.tsx`) : le logo d'une application venu d'un autre hôte (`img-src`, l'adresse du logo), qui se charge quand même ; rien pour les images du Markdown ni pour les composants médias d'une interface générée, qui ne sont plus demandés ; rien pour une pièce jointe (origine de l'application) ni pour une image collée dans le composeur (`data:`). Rien non plus pour un fond `url(…)` écrit par le modèle dans une interface générée, qui n'est plus demandé (#463, ligne « Interface générative ») ; avec le catalogue du SDK, elle le relève (`img-src`). Lu dans le code, sans mesure : elle relèverait aussi la photo de profil de l'appel vocal quand le fournisseur d'identité en donne une adresse (Google ; Microsoft Entra la donne en `data:` par la bibliothèque better-auth, ProConnect n'en donne pas). Elle n'est pas imposée : une politique qui bloque couperait aujourd'hui deux images légitimes, le logo d'une application et la photo de profil de l'appel vocal ; on décidera après un relevé sur une instance. Une politique posée en plus par un proxy s'applique indépendamment (`docs/deployment.md`). Vérifié par `server/tests/csp-rapport-seul.test.ts` (`/`, `/index.html` et un lien profond portent la politique en rapport seul, jamais une politique qui bloque ; ni un fichier compilé ni l'API), `app/tests/serve.test.ts` et `app/tests/vite-csp.test.ts` (le vrai Vite). **Logos et photo de profil : gardés, et pourquoi** (#433). Se chargent encore depuis une adresse extérieure, et la politique les relève : le logo d'une application ajoutée par un courtier (celui que publie Composio ; Arcade n'en donne pas, et les applications du catalogue d'Escouade n'en ont pas), et la photo de profil que donne un fournisseur d'identité, affichée seulement dans l'appel vocal. Leur adresse ne vient pas d'un tiers dans la conversation, mais d'un courtier ou d'un fournisseur d'identité que l'exploitant a ouvert lui-même, tous fermés par défaut (lignes « Connecteurs d'applications par courtier », « Identité » et « Voix en direct »). La requête ne porte rien de la conversation : le logo part sans `Referer` (`referrerPolicy="no-referrer"`), sauf dans l'annuaire du courtier, où le navigateur envoie l'origine du déploiement. Un courtier ouvert reçoit déjà les appels d'outils eux-mêmes. Les copier sur le serveur ajouterait un appel sortant du serveur vers ces hôtes, pour des fonctions dont le retrait est prévu (#200 : courtiers et voix en direct). |
@@ -60,6 +61,72 @@ ligne.
 | Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
 | Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY` et, depuis #363, liée à sa ligne et sa colonne ; une configuration plus ancienne l'est à la prochaine écriture de sa ligne (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion) et [Les valeurs chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place)). |
 | Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. **Dans la composition avec le serveur dedans (`docker compose --profile openbot`), le réseau la ferme (#550).** Les ordinateurs (le poste partagé et ceux du superviseur, navigateurs des personnes compris) sont sur un réseau Docker interne, sans passerelle IPv4 ni IPv6 (l'IPv6 y est coupée, quel que soit le défaut du démon), sans route, sans résolution des noms extérieurs ni accès à l'hôte. Ils ne sortent que par le mandataire `sortie`, qui n'admet que les hôtes de `SORTIE_HOTES` (vide : rien ; `*` : l'internet public, sans adresse privée ni réservée), ne résout que ceux-là, et refuse SearXNG par son nom et ses adresses. Un site doit donc être dans la liste de l'écran et dans `SORTIE_HOTES`. Derrière le filtre du poste, `sortie` résout de nouveau et refuse à son tour, quel que soit le nom admis, une adresse privée, de bouclage, de lien local ou réservée (les services de la composition compris), sauf adresse ou plage écrite en toutes lettres dans `SORTIE_HOTES`, avant de se connecter à l'adresse vérifiée : un nom admis ne mène qu'à l'internet public, et le *DNS rebinding* est refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis : sa configuration doit refuser les adresses privées. Chaque refus est écrit à son journal (`docker compose logs sortie`). Vérifié par le banc Docker `tests/sortie-reseau.docker.test.ts` (job « sortie réseau des ordinateurs (banc Docker) »), qui éprouve aussi que l'ordinateur ne joint pas l'hôte Docker. Détail : `docs/configuration.md`, « Sortie réseau des ordinateurs, fermée par le réseau ». L'installation d'essai (`scripts/start.sh`) et l'image tout-en-un ne sont pas fermées ainsi : y fermer le terminal demande une règle de sortie de l'hôte ou de la plateforme, ou le retrait du terminal (`deny: intent == "run_command"`). |
+
+### Le lieu de service des modèles
+
+Où un modèle est servi se lit de l'adresse écrite dans la configuration, **sans aucun appel** :
+ni géolocalisation, ni DNS, ni question au fournisseur (#589). Le serveur lit, dans cet ordre :
+
+1. les hôtes qu'Escouade connaît : `albert.api.etalab.gouv.fr` (Albert) et `api.eu.mistral.ai`
+   (Mistral, adresse européenne) dans l'Union européenne ; `api.openai.com`, `api.anthropic.com`,
+   `generativelanguage.googleapis.com`, `api.x.ai` et `openrouter.ai` hors d'elle. Une autre adresse
+   du même fournisseur n'hérite pas de son lieu : `api.mistral.ai` est de lieu inconnu ;
+2. une adresse locale ou privée (boucle locale, 10/8, 172.16/12, 192.168/16, fc00::/7, nom sans
+   point comme un service de la composition, nom qui finit en `.internal`, `.local`, `.localhost`,
+   `.home.arpa` ou `.lan`) : **servie sur ce déploiement**. Le domaine se compare à la fin du nom,
+   étiquette entière : `api.local.exemple.com` n'en est pas. Une adresse de lien local (169.254/16)
+   n'en est pas non plus ;
+3. les hôtes que l'exploitant déclare servis dans l'Union européenne, dans `MODELES_HOTES_UE`
+   (noms d'hôte ou adresses seuls, séparés par des virgules). Un hôte qu'Escouade sait servi hors de
+   l'Union européenne ne s'y déclare pas : le démarrage refuse ;
+4. sinon, le lieu est **inconnu**. Un lieu inconnu ne compte jamais comme l'Union européenne.
+
+**Une adresse locale ou privée ne dit pas où va ce qu'elle reçoit.** Une passerelle sur l'hôte
+(LiteLLM sur `http://host.docker.internal:4000`, qui relaie vers `api.openai.com`), un nom sans
+point que les domaines de recherche du DNS du déploiement résolvent ailleurs, un service Kubernetes
+`ExternalName`, ou un nom en `.local` qui désigne une machine ailleurs envoient plus loin, et rien
+dans l'adresse ne le montre. Escouade ne le voit pas, et ne le peut pas sans appel.
+
+`MODELES_EN_UE=exige`, que le profil souverain pose, refuse alors tout modèle servi hors de l'Union
+européenne ou de lieu inconnu, **et toute adresse locale ou privée que `MODELES_HOTES_UE` ne déclare
+pas**. En la déclarant, l'exploitant atteste que rien n'en sort hors de l'Union européenne : c'est
+sa déclaration, qu'Escouade ne vérifie pas. Le message du démarrage le dit pour chaque adresse
+refusée. Avec l'exigence :
+
+- **au démarrage**, pour chaque adresse de modèle écrite : `OPENAI_BASE_URL` (conversations, titres,
+  routage, apprentissage, rappel par sens des mémoires, collections Albert), `ANTHROPIC_BASE_URL`,
+  `GOOGLE_GENERATIVE_AI_BASE_URL` (harnais), `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`
+  (dictée), `OCR_BASE_URL` (PDF scannés), `VOICE_BASE_URL` et `VOICE_PROVIDER=xai-realtime` (voix
+  en direct), `OPENBOT_MODEL_OAUTH_FILE` (relais vers Google ou xAI, toujours refusé). Toutes sont
+  lues, quel que soit le fournisseur du paquet. Le message nomme chaque variable refusée et dit quoi
+  écrire. Une instance qui tourne déjà et pose la variable ne redémarre donc pas en silence : elle
+  s'arrête sur ce message. Une valeur autre que `exige` refuse aussi le démarrage ;
+- **pour la liste des modèles autorisés** : `MODEL_ALLOWLIST` (en équipe) refuse le démarrage si
+  elle nomme un modèle refusé ; **Administration → Fournisseurs** refuse de l'enregistrer (409,
+  code `models.outside_eu`). Une entrée `openai/…` prend le lieu de `OPENAI_BASE_URL`, une entrée
+  `anthropic/…` celui de `ANTHROPIC_BASE_URL` ; une entrée sans fournisseur connu, comme le modèle
+  d'un collègue IA distant, est de lieu inconnu, donc refusée. Une liste enregistrée à l'écran
+  avant l'exigence ne refuse pas le démarrage, pour que l'administrateur puisse encore la corriger :
+  le journal du démarrage l'avertit (`model-allowlist-outside-eu`).
+
+Sans `MODELES_EN_UE`, rien ne change : le lieu est seulement montré, dans **Administration →
+Fournisseurs**, section « Lieu de service », et une adresse locale ou privée y est dite « Sur ce
+déploiement ».
+
+Hors de cette règle : un collègue IA à une adresse externe et le modèle qu'il appelle lui-même (sa
+route vers le modèle n'est pas lue par Escouade), un harnais publié qui ne lit pas le même
+environnement, et la dictée du navigateur (ligne « Dictée du navigateur »). **L'exigence ne ferme pas
+non plus la recherche web par Parallel, Exa ou Firecrawl**, qui ne sont pas des modèles : elle reste
+fermée tant que `OPENBOT_WEB_RESEARCH_VENDORS` ne les nomme pas (ligne « Recherche web par Parallel,
+Exa ou Firecrawl »). Un test d'inventaire tient la règle à jour. Dans `server/src` et `shared`,
+chaque nom de variable `*_URL` (donc `*_BASE_URL`) écrit en toutes lettres, et chaque nom construit
+dont la fin `_URL` est écrite dans le code (un gabarit comme `OPENBOT_MODELES_${nom}_BASE_URL`, un
+morceau `"_BASE_URL"` à coller), est lu par la règle ou listé hors de son champ avec sa raison : un
+point d'accès de modèle ajouté plus tard sous l'une de ces formes fait échouer le test tant qu'il n'y
+passe pas. Le test ne voit pas un nom pris tout entier hors du code (lu d'un fichier ou de la base),
+ni un nom d'une autre forme (`*_ENDPOINT`). Vérifié par `server/tests/lieu-des-modeles.test.ts` et, dans le
+serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de mutants :
+`server/scripts/mutants-lieu-des-modeles.ts`.
 
 ## Ce qu'un collègue IA peut faire
 
@@ -1109,8 +1176,60 @@ ligne.
   - **Un message ne repart pas deux fois** : un tour qui a commencé (son message est dans
     l'historique) n'est pas relancé, qu'il ait fini sur une validation, une question, un arrêt ou
     une erreur. Un envoi raté depuis la page attend la personne ; le serveur ne le renvoie pas.
-  - **À venir** (#428) : qu'un message en attente ne décide jamais une validation est à vérifier et
-    à écrire avec la lecture des messages en cours de tour.
+  - **Lu entre deux étapes** (#428) : un collègue IA intégré lit les messages en attente de la
+    personne avant chacune de ses étapes, sauf les deux dernières. Seulement dans le fil de la
+    conversation, et pour les messages de la personne à qui il appartient : un sous-agent, un
+    spécialiste consulté et une conversation de groupe n'en reçoivent pas. Le message entre dans
+    le prompt comme un message de la personne, après les résultats d'outils, précédé d'une ligne
+    qui dit au modèle qu'il ne remplace jamais une carte de validation. Il ne porte que du texte :
+    une pièce jointe ou une compétence attend la fin du tour.
+  - **Un message ne décide jamais une validation** : une action qui en demande une passe par la
+    passerelle et sa carte, quoi que dise la conversation. Un « j'accepte » écrit pendant le tour
+    laisse la carte à décider (test : `toolkit/tests/remise-entre-deux-pas.test.ts`).
+  - **Rien de perdu** : la ligne passe à « lu » avant l'appel au modèle, par un passage
+    conditionnel ; un arrêt, une erreur ou une échéance la rend à la file, à sa place, et elle part
+    au tour suivant. Une ligne lue qui n'est pas entrée dans l'historique (serveur arrêté en plein
+    tour) revient en attente après 2 minutes, le fil arrêté. Un message déjà dans l'historique
+    n'est pas remis une seconde fois.
+  - **Un refus du fournisseur ne fait pas échouer le tour** : si le fournisseur refuse l'appel qui
+    porte des messages remis (certains modèles refusent un message de la personne juste après un
+    résultat d'outil), les lignes reviennent à la file, l'étape est refaite une fois sans elles, et
+    plus rien n'est remis dans ce tour : elles attendent la fin du tour. Le tour n'échoue que si
+    l'étape sans elles est refusée aussi.
+  - **Les réactions du collègue IA** (#429) : un collègue IA intégré peut poser une réaction sur un
+    message de la personne, par son outil `react_to_message`, dans une liste fixe (👍 `ok`, ✅ `done`,
+    🙏 `thanks`, ⏳ `on_it`). 👀 n'en fait pas partie : Escouade seule le pose, d'après la file. Elles
+    sont gardées en base (`message_reactions`), une par collègue IA et par message, rangées par fil
+    et effacées avec lui, donc avec la conversation ou la personne. La base refuse une réaction hors
+    de la liste.
+    - **Le modèle ne choisit pas le message** : il n'en voit pas les identifiants. L'outil vise le
+      dernier message remis dans l'exécution, ou, dans un tour de la personne seulement
+      (`initiator.kind == "person"` ou un tour du navigateur), celui qui a lancé le tour.
+    - **Dans le cercle de la remise** : le fil de l'exécution doit être celui de la personne, dans
+      une conversation qui existe encore, dont elle est membre, avec ce collègue IA et lui seul.
+      Sinon rien n'est posé. Un sous-agent et un spécialiste consulté n'ont pas l'outil.
+    - **Pas de carte** : une réaction ne sort pas d'Escouade, et l'outil ne passe pas par la
+      passerelle. Il suit la règle de tout outil d'un collègue IA intégré
+      (`executeNativeApprovalTool`) : un appel qui commence une fois une carte ouverte ne pose
+      rien. Une réaction ne décide jamais une validation, et n'exécute jamais l'action qui
+      l'attend.
+      - **Dans un même pas qu'une action qui demande une validation**, les appels partent
+        ensemble. La porte de l'action passe par la base avant d'ouvrir sa carte. La réaction est
+        donc en général posée, quel que soit l'ordre des appels.
+      - **Son résultat** arrive dans la conversation, ou l'appel reste sans réponse si la carte
+        s'est ouverte avant. Un appel resté sans réponse est dit « peut-être fait »
+        (`shared/unanswered-calls.ts`).
+      - **Dans tous les cas**, l'action attend la personne et l'exécution s'arrête sur la carte.
+        Test : `toolkit/tests/reactions.test.ts`, « à côté d'une action qui demande une
+        validation », avec une porte qui ouvre sa carte sans attendre et une qui attend.
+    - **Seule la personne à qui appartient le fil les lit**, par
+      `GET /api/channels/:id/reactions` : un autre membre ne lit que celles de son propre fil, et
+      une personne qui n'est pas membre reçoit la même réponse qu'une conversation introuvable.
+      L'avis de la WebSocket ne nomme que cette personne, et ne porte aucun contenu.
+  - **La marque interne** : le message passe dans le flux de l'exécution derrière une marque que le
+    serveur pose lui-même, sous un identifiant qu'il tire au hasard. Un modèle qui appelle l'outil
+    du même nom (`escouade_message_remis`), par exemple poussé par un document, fait un appel à un
+    outil inconnu ordinaire, refusé comme tel ; il n'arrête pas le tour.
 
 ## Les PDF joints
 
@@ -1964,6 +2083,207 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   personne garde la raison du relecteur (puce suivante). Les lignes écrites avant #620 la gardent
   en base. Le lecteur du registre la retire pour l'API, l'export CSV et l'écran, par la même
   règle, et la ligne dit ce qu'elle a perdu (`withheld`).
+- **Les secrets que la carte masque** (#794, #800, #803, #818). La carte de validation remplace
+  par `[private value]` une valeur qui ressemble à un mot de passe, une clé ou un jeton
+  (`password=…`, `token: …`, `api_key=…`, `Bearer …`). Aucune ligne d'une action ne la garde en
+  clair : ni les lignes de la porte (`approval.evaluated`, `approval.person_decided` : page,
+  fichier, commande, dossier, portée), ni celles de l'ordinateur du collègue IA (`computer.*` :
+  page, commande, nom de l'élément, chemin du fichier, message d'erreur, raison d'un refus), ni
+  celles d'un dossier de l'ordinateur de l'agent (dossier, fichier, commande, message du bureau).
+  Cela vaut pour l'écran, l'API, l'export CSV et les rejeux des règles et des consignes, qui
+  nomment l'action par ces mêmes champs. Seule la ligne change : la politique, la porte et
+  l'ordinateur reçoivent la valeur entière.
+  - La demande de validation (`approval_requests`) garde l'action entière, qu'il faut pour la
+    lancer une fois autorisée, avec deux empreintes SHA-256 calculées sur elle : celle qui vérifie
+    que l'action lancée est celle que la personne a autorisée, et celle qui retrouve une action
+    équivalente dans la conversation. Calculées sur le texte masqué, un accord donné pour un jeton
+    servirait à l'action portant un autre jeton. Elles ne vont jamais au registre.
+  - Les lignes écrites avant ces changements ne sont pas réécrites : elles gardent le secret en
+    base. Depuis #818, le lecteur du registre les rend masquées, comme la raison du relecteur depuis
+    #587 : à l'écran, à l'API, à l'export CSV, dans l'essai d'une règle et « Ce qui se passerait »
+    (sur l'historique, et sur une ligne choisie, dont il recopie l'action dans sa propre ligne). Le
+    rapport des refus qu'un composant peut afficher, qui lit la table lui-même, masque de même.
+    Seuls changent, sur les lignes d'une action, les champs que la carte montre ; une ligne d'un
+    autre type passe telle quelle. Le masque est idempotent : une ligne déjà masquée se lit telle
+    quelle.
+  - **La portée** (#818). Pour un fichier, la portée d'une action est le dossier de son chemin, qui
+    gardait en clair une clé dans un nom de dossier (`exports/api_key=…`). Elle est masquée au
+    registre seulement : dans les lignes de la porte, et dans celle du retrait d'un accord donné
+    pour la conversation. La porte, les règles, les accords et la demande gardent la portée
+    entière, qui est leur clé : masquée, un accord donné pour un dossier aurait servi à un autre
+    dont seule la clé diffère. L'essai d'une règle d'équipe rejoue sur la portée masquée, la seule
+    que le registre garde pour une action qui n'a rien demandé : une règle qui nomme la clé
+    elle-même ne s'y rejoue pas comme à la porte. Une règle tapée par une personne ou par
+    l'administrateur garde au registre la portée telle qu'elle a été tapée.
+  - **Les messages d'erreur** (#818). Le message de l'ordinateur quand une action échoue
+    (`failure`), et la raison d'un refus (`reason`, sur l'ordinateur de l'agent le message du
+    bureau), peuvent citer une adresse ou une commande. Ils sont masqués à l'écriture, et à la
+    lecture pour les lignes d'avant. Le collègue IA reçoit le message entier. Seule exception, une
+    phrase écrite par le produit lui-même, entière ou coupée, qui ne cite rien de l'action : elle
+    reste telle quelle pour que l'écran la traduise. C'est le refus d'une action qui cache un
+    secret, qui nomme en exemple `password=…` et `token: …`. Un message qui la prolonge d'autre
+    chose est masqué.
+  - **Ce qui n'a que la forme d'un secret** (#483). Le masque et le refus avant la carte lisent
+    le même repérage, qui liste ce qu'il laisse passer et garde le masque d'avant pour tout le
+    reste : un nom connu qui contient un mot de secret sans en nommer un, pris en entier et jamais
+    tout en capitales (`max_tokens`, `next_page_token`, `passengers`, `$skiptoken`), une valeur
+    qui ne porte qu'un nom ou du code, et le port d'une adresse. Dans le doute, l'exemption est
+    retirée et le texte refusé. **Une
+    valeur n'est permise que si tout le reste de sa ligne, depuis elle, est une forme permise (une
+    variable comme `$API_TOKEN` ou `${DB_PASSWORD}`, un appel comme `getpass.getpass()` ou
+    `os.environ.get("API_KEY")`, un membre comme `req.query.token`, `None` ou `null`, un type
+    après `:`) suivie seulement d'espaces, de guillemets, de `;`, `,`, `)`, `]` ou `}`, que chaque
+    chaîne de la ligne s'y ferme, et que la ligne suivante ne la continue pas par un opérateur,
+    `if` ou `else`.** Tout autre signe fait retomber sur le masque d'avant : un opérateur, un
+    littéral, un bloc, une concaténation, un commentaire, un `\`. Une affectation composée
+    (`token ??= …`, `+=`, `||=`…) se lit comme `=`. `bearer` dans une phrase
+    (`git commit -m "fix bearer handling"`) reste refusé, comme avant #483 : ce n'était pas un des
+    faux positifs de l'issue, et l'exemption laissait passer des jetons coupés par `+`, `/` ou des
+    points, courts, ou écrits à la ligne suivante (quatrième revue de la PR 842). Ce qui est permis n'est ni masqué au registre ni
+    refusé : la carte montre le nom, pas le secret qu'il désigne. Un vrai secret masqué et refusé
+    avant #483 le reste : un test différentiel le vérifie sur plus de huit cents vrais secrets
+    écrits comme dans un shell, `curl`, un `.env`, du YAML, du JSON, du JavaScript, du Python, du
+    Go, du Ruby, du Java, du PHP, du Lua, une adresse, un en-tête ou un texte libre, contre une
+    copie figée du repérage d'avant (`server/tests/repere-secret-differentiel.test.ts`). Le
+    masque se repasse jusqu'à ce que le texte ne change plus : il est idempotent par construction
+    (#818), et le registre, qui remasque à la lecture, rapproche toujours une ligne de sa demande.
+    Le nombre de passages est borné : un texte qui ne se stabiliserait pas, ce que seul un défaut
+    du repérage peut faire, est remplacé en entier par `[private value]`.
+    Restent
+    ainsi des secrets `Authorization: Bearer …`, `token=…`, `api_key=…` dans une commande `curl`,
+    `export X_TOKEN=…`, `password=Top.Secret`, `api_key: str | None = "sk-…"`, `${TOKEN:-…}`,
+    `process.env.TOKEN || "ghp_…"`, `ENV.fetch("API_KEY") { "sk-…" }`, `"Bearer " .. "sk-…"`,
+    « Use the bearer token eyJ… », `token ??= "ghp_…"` et `const pageToken = '…';` dans du code.
+
+    Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) reste masqué, et
+    l'adresse qui le porte reste refusée, comme avant #483. C'est un vrai jeton : avec la signature
+    de l'adresse, le lien ouvre le fichier jusqu'à son expiration, quelques heures, et le registre,
+    gardé un an, aurait gardé le jeton tout ce temps. Masqué, il rend la copie du registre inutilisable. Le registre
+    garde en clair un lien pré-signé sans jeton de session, comme il l'a toujours fait.
+
+    Limites assumées, par décision du pilote sur la PR 842. Passent ces formes : un `$` suivi de
+    capitales seules (`$UPERMAN`), des lettres entre accolades (`{TopSecret}`), un appel sans
+    argument écrit comme du code (`hello()`), un membre d'une racine de code qui finit par un mot
+    de secret (`config.token`), et un type après `:` (`password: str`). Un mot de passe pourrait
+    en principe s'écrire ainsi. Un vrai secret de forme réaliste, avec des chiffres, des capitales
+    mêlées ou des signes, est pris. Une ligne de commentaire Lua (`--`) entre la valeur et un
+    opérateur n'est pas passée, et l'opérateur qui la suit n'est pas lu ; une ligne suivante qui
+    commence par un autre opérateur (`==`, `!=`, `-`, `,`…) ne continue pas la valeur. Une ligne
+    `//` après la valeur la continue toujours (le « défini ou » de Perl), même un commentaire
+    JavaScript, et un caractère invisible (catégorie Cf) en tête de ligne se lit comme une
+    espace (cinquième revue de la PR 842). Les refus évités
+    sont courants chez un collègue IA qui code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`,
+    `getpass.getpass()`.
+  - **Les trous du masque** (#844). Des secrets de forme réaliste, antérieurs à #483, restaient
+    lisibles au registre et sur la carte, sans refus avant elle. Règle du pilote : dans le doute,
+    le texte est masqué et refusé. Le masque prend maintenant :
+    - un nom lu mot par mot : `AWS_SECRET_ACCESS_KEY=…`, `DB_PASSWORD_PROD=…`, `pwd=…`, `passwd=…`,
+      `DB_PASS=…`, `access_key=…`, `private_key=…`, `mdp=…`, `jeton=…`, et le champ ainsi nommé
+      d'un envoi ; pas `token_type`, `password_length`, `--password-stdin` ni `PWD` du shell ;
+    - d'autres séparateurs : `"password": "…"`, `os.environ["API_KEY"] = "…"`, `'api_key' => '…'`,
+      `token := "…"`, `var token string = "…"`, `define('DB_PASSWORD', '…')`,
+      `os.getenv("TOKEN", "…")` ;
+    - toute la valeur : une phrase de passe entre guillemets, une chaîne sur plusieurs lignes, un
+      bloc YAML (`password: |`), le type puis la valeur (`password: str = "…"`), une valeur de
+      repli (`|| "…"`, `or "…"`, `? … : "…"`, `if … else "…"`), même à la ligne suivante, et un
+      commentaire en fin de ligne ;
+    - `Bearer` après un espace échappé, deux fois, après une option, ou concaténé
+      (`"Bearer " + "…"`) ;
+    - les en-têtes `Authorization` (`Basic …`, `Basic "…"`, `token …`, tout schéma connu) et
+      `Cookie` ;
+    - la valeur d'une option : `docker login --password …`, `sshpass -p …`, `mysql -p…`,
+      `curl -u compte:…`, `http --auth …`, `redis-cli -a …` ;
+    - le mot de passe d'une adresse : `https://compte:…@hôte`, même avec un `@` non encodé
+      (`postgres://app:P@ssw0rd@db`) ;
+    - un secret dans une phrase : « mon mot de passe est … », « le jeton : … », `My password is …` ;
+    - un jeton d'une forme connue, partout : clé privée, GitHub, GitLab, Slack, OpenAI, Stripe,
+      clé d'accès d'AWS, Google, JWT, npm, Hugging Face, SendGrid.
+
+    Les faux positifs de #483 passent toujours, comme une valeur qui ne porte que des variables
+    (`curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`, `postgres://app:${DB_PASSWORD}@db`).
+    Contreparties assumées : des textes sans secret sont refusés (un mot de passe d'exemple dans une
+    adresse, « Le mot de passe : 12 caractères au moins », « Le prochain jeton : demain matin »,
+    `AWS_ACCESS_KEY_ID=…`), et la carte montre moins (une expression enchaînée, un commentaire, et
+    une chaîne jamais fermée sont masqués jusqu'au bout, comme la valeur jamais fermée d'une
+    option, `curl -u(…`). Le masque reste idempotent et linéaire (200 000 caractères en moins
+    de 120 ms, refus compris), et le refus d'accord avec lui. Le détail est dans `docs/approvals.md`, « Les trous du masque ».
+    Vérifié par `server/tests/repere-secret-844.test.ts`, chaque exemple de l'issue masqué et
+    refusé.
+  - **Les formes encore lisibles après #844** (#869), masquées et refusées à leur tour :
+    - une option à un seul tiret : `java -jar outil.jar -password …`, `-Password …` de
+      PowerShell, `keytool -storepass …`, `jarsigner -keypass …` ;
+    - une commande écrite pour Windows : `curl.exe -u admin:…`, `C:\…\curl.exe`, `mysql.exe -p…` ;
+    - l'option de mot de passe d'un outil : `ldapsearch -w …`, `sqlcmd -P …`, `zip -P …`,
+      `twine upload -p …` ;
+    - un élément XML : `<password>…</password>`, CDATA compris, sauf une variable
+      (`${env.MAVEN_PASSWORD}`) ;
+    - un nom en capitales en `_KEY` : `STRIPE_KEY=…`, `AZURE_STORAGE_KEY=…`, pas `PRIMARY_KEY`,
+      `PUBLIC_KEY`, ni une constante d'interface (`SKIN_STORAGE_KEY`, `QUERY_KEY`) ;
+    - une phrase dont le nom a un complément : « le mot de passe de admin est … »,
+      `the password for admin is …` ;
+    - un repli après un commentaire sur sa ligne (`/* repli */`, puis `|| "…"`) ;
+    - toute la liste de paramètres d'un en-tête `Digest` ou `OAuth` (`response="…"`) ;
+    - un cookie nommé `cookie` après un `;` (`Cookie: session=$SESSION; cookie=…`) ;
+    - une valeur faite d'une commande : `curl --user="$(op read x --password …)"`,
+      `curl -u$(cat f; mysql -p…)`.
+
+    Contreparties assumées : `S3_KEY=…` et `GPG_KEY=…`, « The token for each request is signed. »,
+    « Le mot de passe de votre compte : 12 caractères au moins. », `-Password $SecurePassword` de
+    PowerShell, `openssl enc -pass env:…` et un en-tête `Digest` dont les paramètres sont des
+    variables sont refusés. Une variable de PowerShell (`-Token $env:API_TOKEN`) passe, comme
+    `$API_TOKEN`. Le masque reste idempotent et linéaire (200 000 caractères en moins de
+    100 ms par nouvelle règle, refus compris), et le refus d'accord avec lui. Le détail est dans
+    `docs/approvals.md`, « Les formes encore lisibles après #844 ». Vérifié par
+    `server/tests/repere-secret-869.test.ts`, chaque forme de l'issue masquée et refusée.
+  - **Les formes encore lisibles après #869** (#891), masquées et refusées à leur tour :
+    - une valeur imbriquée dans une substitution, collée à celle qu'elle porte :
+      `curl -u "$(sshpass -p "$(cat pfx)…" ssh h cat u)"` ;
+    - une seconde substitution collée dans le même mot : `curl -u "$(cat f)$(mysql -p…)"` ;
+    - une commande en valeur d'option : `plink -pw curl -u admin:…` ;
+    - un élément XML nommé par un attribut ou par l'élément qui le précède :
+      `<property name="hibernate.connection.password">…</property>`,
+      `<add key="DbPassword" value="…"/>`, `<key>Password</key><string>…</string>` d'une plist,
+      `<name>…secret.key</name><value>…</value>` de Hadoop, même quand la balise va à la ligne entre
+      ses attributs (une transformation de `Web.config`) ;
+    - des substitutions imbriquées que la revue de la PR 896 a relevées, et que le masque d'avant
+      #891 cachait : `R=$(curl -u "$(curl -b session=… https://…)" …)`, une commande entre accents
+      graves dans une substitution, `sshpass -p "$(bash -c "redis-cli -a …")"`,
+      `Authorization: Basic $(echo -n admin:… | base64)`, et du texte collé à une substitution qui
+      porte un secret (`curl -b "$(mysql -p…):…"`), masqué avec elle ;
+    - un élément XML écrit après une commande dont la valeur entre guillemets porte une
+      substitution qui ouvre ses propres chaînes (`curl -u "$(VAULT_TOKEN="$VT" vault read …)"`) ou
+      colle du texte à sa `)`, relevé par la seconde revue de la PR 896 : `main` le masquait ; et,
+      lisibles sur `main`, un jeton `Bearer $(…)` dans un compte et un secret écrit à la ligne
+      après une option jamais fermée (`` U=`op read x --password $PASS` ``).
+
+    Contreparties assumées : une ressource Android ou .NET dont le nom est celui d'un secret et la
+    valeur un libellé (`<string name="password">Mot de passe</string>`,
+    `<string name="forgot_password">`), un jeton de remplacement d'un déploiement
+    (`#{DbPassword}#`, `__DbPassword__`, `%DB_PASSWORD%`) et un réglage dont le nom porte `Token`
+    (`TokenExpiryMinutes`) sont refusés. Une variable de Xcode ou de MSBuild (`$(API_KEY)`) et une
+    expression de gabarit (`{{ password }}`) passent.
+    Ne sont pas fermés : la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+    (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
+    qui la suit au registre, comme avant ; le texte reste refusé avant la carte. Le masque reste
+    idempotent et linéaire (200 000 caractères en moins de 60 ms par nouvelle règle, refus
+    compris). Le détail est dans `docs/approvals.md`, « Les formes encore lisibles après #869 ».
+    Vérifié par `server/tests/repere-secret-891.test.ts`.
+  - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
+    une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
+    chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
+    lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
+    d'un autre type que celles d'une action (une demande d'aide, une question tapée dans « Ce qui
+    se passerait ») garde son texte tel qu'il a été écrit.
+
+  Vérifié par `server/tests/registre-validations-secret.test.ts` et
+  `server/tests/registre-validations-secret.integration.test.ts` (un clic autorisé puis refusé sur
+  une page dont l'adresse porte un jeton, devant la vraie porte et le vrai registre : aucune ligne,
+  ni l'export CSV, ni l'essai d'une règle ne garde le jeton), et par
+  `server/tests/registre-masque-lecture.test.ts` et
+  `server/tests/registre-masque-lecture.integration.test.ts` (des lignes écrites comme avant, en
+  clair, rendues masquées par l'API, l'export CSV, « Ce qui se passerait » et le rapport des refus ;
+  une écriture dans un dossier dont le nom porte une clé, dont les lignes gardent la portée masquée
+  en base, la demande et l'accord la portée entière).
 - **Le banc des consignes de la relecture automatique** (#621, #646). Il n'écrit rien au registre,
   et ne rejoue donc jamais les demandes des autres. **Sur les décisions récentes**
   (**Administration → Validations → Consignes de la relecture automatique**) rejoue le relecteur,
@@ -2112,17 +2432,30 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'autorise pas le partage, et celui du partage ne fait partir que le relais de ce même appel, à
   l'empreinte que la personne a autorisée. Refusé à la carte du partage, il écrit
   `private_share_denied`, comme ci-dessus.
-  Une question qu'un collègue IA pose (`ask_person`) et que d'autres personnes que le propriétaire
-  liraient, dans une conversation de groupe ou un canal partagé, passe par le même partage privé.
-  Depuis #585, ce contrôle, et sa carte, portent sur tout le texte qui part : la question, son
-  pourquoi et chacune de ses décisions (`parts` : titre, question, réponses proposées). Un secret
-  dans une seule réponse proposée fait refuser la question avant la carte
-  (`private_share_not_shown_whole`), et l'accord du propriétaire ne vaut que pour les décisions
-  que sa carte montrait. Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue
-  « Refusés », avec les mêmes motifs et dans les mêmes cas qu'un relais : `private_share_denied`,
-  écrit avec la décision du propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le
-  collègue IA et le run, jamais la question, son pourquoi ni ses décisions. Un envoi par une
-  application connectée, retenu par le partage privé,
+  Une question qu'un collègue IA pose (`ask_person`) dans une conversation de groupe, que d'autres
+  personnes que le propriétaire liraient, passe par le même partage privé. Depuis #585, ce
+  contrôle, et sa carte, portent sur tout le texte qui part : la question, son pourquoi et chacune
+  de ses décisions (`parts` : titre, question, réponses proposées). Un secret dans une seule
+  réponse proposée fait refuser la question avant la carte (`private_share_not_shown_whole`), et
+  l'accord du propriétaire ne vaut que pour les décisions que sa carte montrait. Une question plus
+  longue que la carte (2 000 caractères pour la question, son pourquoi et ses décisions ensemble)
+  est refusée de même. Depuis #610, la description de l'outil donne cette limite au collègue IA,
+  et le refus lui demande de reposer la question plus courte, en une fois, et non plus de
+  l'envoyer en plusieurs messages comme une réponse de groupe : la même question reposée dans le
+  même run avec d'autres décisions ne les ferait pas partir. Retenue là, la question écrit
+  `agent.escalation_refused` (#409), dans la vue « Refusés », avec les mêmes motifs et dans les
+  mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du propriétaire, ou
+  `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais la question, son
+  pourquoi ni ses décisions.
+  Une question posée dans un canal partagé, elle, ne passe par aucun contrôle ni aucune carte, et
+  c'est voulu. Le collègue IA y travaille dans la conversation du canal elle-même, et la question
+  ne va qu'aux membres du canal, qui lisent déjà cette conversation : le partage privé ne contrôle
+  pas un contenu tiré d'une conversation que tous ses destinataires lisent déjà
+  (`shared_conversation`). Rien n'y est donc refusé avant une carte, pas même un secret dans la
+  question, son pourquoi ou ses décisions. Avant #610, ce guide et le journal de la v0.2.15 (#585)
+  laissaient croire le contraire. Sa ligne au registre ne garde pas pour autant la question (voir
+  plus haut).
+  Un envoi par une application connectée, retenu par le partage privé,
   écrit `mcp.call_rejected` avec son motif dans `refusal`. `private_share_denied` est le seul refus
   du propriétaire, à la carte du partage. Les autres motifs disent pourquoi rien n'est parti, sans
   que personne ait refusé :
@@ -2958,6 +3291,19 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   adresse où partent les conversations. Une clé posée sans elle refuse le démarrage ; une clé du
   coffre sans elle est ignorée, et le journal du démarrage le dit
   (`model-credential-without-address`).
+- `MODELES_EN_UE=exige` est posée si aucun modèle ne doit être servi hors de l'Union européenne
+  (le profil souverain la pose), et chaque hôte de `MODELES_HOTES_UE` est bien servi dans l'Union
+  européenne : Escouade croit la déclaration sans la vérifier. **Une adresse locale ou privée
+  déclarée (une passerelle, un relais, un service du réseau interne) ne relaie rien hors de l'Union
+  européenne** : ce qui sort d'un hôte déclaré reste sous la responsabilité de l'exploitant, et
+  Escouade ne peut pas le voir. Vérifiez la configuration de la passerelle et ce que le DNS du
+  déploiement résout pour un nom sans point ou un service `ExternalName`. L'instance elle-même est
+  hébergée dans l'Union européenne. **Administration → Fournisseurs**, section « Lieu de service »,
+  montre ce que le serveur a lu (#589, [Le lieu de service des
+  modèles](#le-lieu-de-service-des-modèles)).
+- `MODELES_EN_UE` ne ferme pas la recherche web par Parallel, Exa ou Firecrawl, qui ne sont pas des
+  modèles : `OPENBOT_WEB_RESEARCH_VENDORS` est vide si rien ne doit partir hors de l'Union
+  européenne.
 - Les connecteurs déjà présents (**Administration → Applications**) : un connecteur de recherche web
   dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
 - Les fournisseurs d'identité SAML ou OIDC enregistrés, et leurs mises à jour au registre

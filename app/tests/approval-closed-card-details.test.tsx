@@ -12,7 +12,8 @@ import { settleReactWork } from "./settle-react-work";
  * Une carte sans réponse permanente (fermée, celle d'une tâche : seulement « Autoriser une fois » ou
  * « Refuser ») montre dans la conversation ce qui partira : le titre, le contenu et le parent d'un
  * document Docs. Sans cela, la personne validait une création qu'elle ne voyait que dans la liste
- * d'attente. Une carte ordinaire reste comme avant.
+ * d'attente. Une carte ordinaire d'une application reste comme avant ; celle d'une action d'un
+ * ordinateur montre ce qui partira, elle aussi (#804, `ordinateur-carte-conversation.test.tsx`).
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -137,6 +138,16 @@ function serving() {
               reason: "A rule asks before this kind of action.",
             },
           ),
+          request(
+            "tableur",
+            "grist/add_records",
+            { table: "Suivi", records: "Une ligne" },
+            {
+              behaviour: "ask",
+              source: "personal_rule",
+              reason: "A rule asks before this kind of action.",
+            },
+          ),
         ],
       });
     return Response.json({ error: "not served" }, { status: 404 });
@@ -155,7 +166,7 @@ function draw(node: ReactNode) {
   );
 }
 
-test("a card with no standing answer shows what it would create; an ordinary card does not", async () => {
+test("a card with no standing answer shows what it would create; an ordinary app card does not, a computer's does", async () => {
   serving();
   const view = draw(
     <>
@@ -167,6 +178,9 @@ test("a card with no standing answer shows what it would create; an ordinary car
       </section>
       <section aria-label="file">
         <InlineApproval toolCallId="file-call" fallback={null} />
+      </section>
+      <section aria-label="tableur">
+        <InlineApproval toolCallId="tableur-call" fallback={null} />
       </section>
     </>,
   );
@@ -187,9 +201,23 @@ test("a card with no standing answer shows what it would create; an ordinary car
   expect(taskDetails.getByText("Compte rendu de la tâche")).toBeTruthy();
   expect(taskDetails.getByText("- Fait")).toBeTruthy();
 
-  // Une carte ordinaire ne change pas : pas de détail dans la conversation.
+  // Une carte ordinaire d'une application ne change pas : pas de détail dans la conversation.
+  const tableur = within(view.getByRole("region", { name: "tableur" }));
+  expect(
+    tableur
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-label")),
+  ).toContain("Always allow here");
+  expect(tableur.queryByLabelText("What it would send")).toBeNull();
+
+  // #804 : celle d'une action d'un ordinateur, même avec ses réponses permanentes, montre ce qui
+  // partira, comme la liste d'attente.
   const file = within(view.getByRole("region", { name: "file" }));
-  expect(file.queryByLabelText("What it would send")).toBeNull();
+  expect(
+    file.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
+  ).toContain("Always allow here");
+  const fileDetails = within(file.getByLabelText("What it would send"));
+  expect(fileDetails.getByText("notes.md")).toBeTruthy();
 });
 
 test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", async () => {

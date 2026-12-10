@@ -1,13 +1,17 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
+import { consignesAjoutees } from "../catalogue/consignes";
+import { retirerInstallation } from "../catalogue/retrait";
 import type { CredentialStore } from "../credentials";
 import type { Database } from "../db/client";
 import {
   agentPreferences,
   agentProfiles,
   agents,
+  catalogueInstalls,
   deploymentPackages,
   userRoles,
 } from "../db/schema";
@@ -229,6 +233,9 @@ const joinedProjection = {
   callbackTokenHash: agentProfiles.callbackTokenHash,
   configuration: agents.configuration,
   type: agents.type,
+  // Escouade (#98) : la fiche d'un collègue installé depuis le catalogue, null pour tout autre.
+  catalogueEntryId: catalogueInstalls.entryId,
+  catalogueVersion: catalogueInstalls.version,
 };
 
 function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
@@ -247,7 +254,8 @@ function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
         eq(agentPreferences.userId, actor.id),
       ),
     )
-    .leftJoin(deploymentPackages, eq(deploymentPackages.id, agents.packageId));
+    .leftJoin(deploymentPackages, eq(deploymentPackages.id, agents.packageId))
+    .leftJoin(catalogueInstalls, eq(catalogueInstalls.agentId, agents.id));
 }
 
 function accessFilter(actor: AgentActor) {
@@ -292,6 +300,29 @@ function mapProfile(
     hasAuth: authFromConfiguration(row.configuration) !== null,
     instructions: starterInstructionsOf(row),
     ...frameworkField(row),
+    ...catalogueField(row),
+  };
+}
+
+/**
+ * Escouade (#98, spec 02 §4) : la fiche d'un collègue installé depuis le catalogue et ses deux couches
+ * de consignes, celle de la fiche (`configuration.systemPrompt`) et celle de l'administration
+ * (`configuration.addedInstructions`). Rien pour un autre collègue. La route ne les montre qu'à qui
+ * peut le gérer (`agentDto`).
+ */
+function catalogueField(row: {
+  catalogueEntryId: string | null;
+  catalogueVersion: number | null;
+  configuration: unknown;
+}): Pick<AgentProfile, "catalogue"> {
+  if (row.catalogueEntryId === null || row.catalogueVersion === null) return {};
+  return {
+    catalogue: {
+      entryId: row.catalogueEntryId,
+      version: row.catalogueVersion,
+      ficheInstructions: promptOf(row.configuration, "systemPrompt") ?? "",
+      addedInstructions: promptOf(row.configuration, "addedInstructions") ?? "",
+    },
   };
 }
 
@@ -375,7 +406,7 @@ function remoteAgentIdOf(configuration: unknown): string | null {
  */
 function promptOf(
   configuration: unknown,
-  key: "systemPrompt" | "standingInstructions",
+  key: "systemPrompt" | "standingInstructions" | "addedInstructions",
 ): string | null {
   if (!configuration || typeof configuration !== "object") return null;
   const prompt = (configuration as Record<string, unknown>)[key];
@@ -427,7 +458,20 @@ export function runForDuplicate(
 ): AgentRun | null {
   const systemPrompt = promptOf(source.configuration, "systemPrompt");
   if (source.type === "built_in" && systemPrompt) {
-    return { type: "built_in", configuration: { systemPrompt } };
+    /*
+     * Escouade (#98) : la copie d'un collègue installé depuis le catalogue n'est pas du catalogue, et
+     * n'a qu'une couche de consignes. Les consignes ajoutées par l'administration y suivent celles de
+     * la fiche, avec leur phrase, comme dans le prompt de l'original : la copie se comporte pareil.
+     */
+    const added = promptOf(source.configuration, "addedInstructions");
+    return {
+      type: "built_in",
+      configuration: {
+        systemPrompt: added
+          ? `${systemPrompt}\n\n${consignesAjoutees(added)}`
+          : systemPrompt,
+      },
+    };
   }
 
   const endpoint = endpointOf(source.configuration);
@@ -742,6 +786,12 @@ export function createAgentProfileStore(
            * one sentence written for a person.
            */
           const starter = previous.personalStarter === true;
+          /*
+           * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue a ses consignes en
+           * deux couches, chacune modifiée à part. Ce qu'il fait ne va jamais dans ses consignes :
+           * sinon modifier une ligne de description effacerait la couche de la fiche.
+           */
+          const fromCatalogue = profile.catalogue !== undefined;
           const described = input.roleDescription !== profile.roleDescription;
           const instructed =
             starter &&
@@ -755,8 +805,17 @@ export function createAgentProfileStore(
             !sameAddress(input.endpoint, profile.endpoint);
           const configuration: Record<string, unknown> = {
             ...previous,
-            ...(!starter && row?.type === "built_in" && described
+            ...(!starter &&
+            !fromCatalogue &&
+            row?.type === "built_in" &&
+            described
               ? { systemPrompt: input.roleDescription }
+              : {}),
+            ...(fromCatalogue && input.ficheInstructions !== undefined
+              ? { systemPrompt: input.ficheInstructions }
+              : {}),
+            ...(fromCatalogue && input.addedInstructions !== undefined
+              ? { addedInstructions: input.addedInstructions }
               : {}),
             ...(instructed
               ? { [starterInstructionsKey(row.type)]: input.instructions }
@@ -792,6 +851,11 @@ export function createAgentProfileStore(
 
           if (!starter && row?.type !== "built_in" && described) {
             delete configuration.standingInstructions;
+          }
+
+          // Escouade (#98) : des consignes ajoutées vides sont retirées, pas gardées vides.
+          if (configuration.addedInstructions === "") {
+            delete configuration.addedInstructions;
           }
 
           /*
@@ -879,7 +943,11 @@ export function createAgentProfileStore(
           ownerUserId: actor.id,
           title: source.title,
           roleDescription: source.roleDescription,
-          avatarSeed: source.avatarSeed,
+          // Escouade (#851) : la copie de Dr Éclosion ne garde pas sa tête, qui n'est qu'à lui.
+          avatarSeed:
+            source.avatarSeed === TETE_SAVANT_FOU
+              ? duplicateId
+              : source.avatarSeed,
           visibility: "private",
           isolated: source.isolated && mayKeepIsolated,
         });
@@ -965,6 +1033,13 @@ export function createAgentProfileStore(
             .update(agentProfiles)
             .set({ deletedAt, updatedAt: deletedAt })
             .where(eq(agentProfiles.agentId, id));
+
+          /*
+           * Escouade (#97, spec 02 §2) : un collègue installé depuis le catalogue perd son origine
+           * et ses règles d'équipe ici, dans cette transaction. La ligne `agents` reste, donc aucune
+           * cascade ne le ferait, et `bot_id` d'une règle n'est pas une clé étrangère.
+           */
+          await retirerInstallation(transaction, id, actor.id);
 
           /*
            * And its key stops working.

@@ -148,6 +148,104 @@ describe("a snapshot taken on one server", () => {
   });
 });
 
+/**
+ * Escouade (#834) : la marque du focus qu'une frappe par ref déplace, notée sur la ligne de
+ * l'instantané, se lit d'un autre réplica, et seulement sur l'instantané d'où vient la ref.
+ */
+describe("noter le focus d'une frappe dans la table (#834)", () => {
+  const ELEMENTS: SnapshotElement[] = [
+    { ref: "e1", role: "textbox", name: "Message" },
+    { ref: "e7", role: "textbox", name: "Rechercher", focused: true },
+    { ref: "e9", role: "button", name: "Envoyer" },
+  ];
+  const marques = (stored: StoredSnapshot | undefined) =>
+    [...(stored?.elements.values() ?? [])]
+      .filter((element) => element.focused)
+      .map((element) => element.ref);
+
+  test("la marque passe au champ tapé, et à lui seul, vue d'un autre réplica", async () => {
+    await createSnapshotStore(database).save("default", snapshot(7, ELEMENTS));
+    await createSnapshotStore(database).moveFocus("default", {
+      snapshotId: 7,
+      ref: "e1",
+    });
+
+    const loaded = await createSnapshotStore(database).load("default");
+    expect(marques(loaded)).toEqual(["e1"]);
+    expect(loaded?.snapshotId).toBe(7);
+    expect(loaded?.url).toBe("https://example.com/order");
+    expect(loaded?.elements.get("e7")).toEqual({
+      ref: "e7",
+      role: "textbox",
+      name: "Rechercher",
+    });
+    expect(loaded?.elements.get("e9")).toEqual({
+      ref: "e9",
+      role: "button",
+      name: "Envoyer",
+    });
+    expect(loaded?.elements.get("e1")).toEqual({
+      ref: "e1",
+      role: "textbox",
+      name: "Message",
+      focused: true,
+    });
+  });
+
+  test("un instantané plus récent, gardé entre-temps par un autre réplica, garde ses marques", async () => {
+    await createSnapshotStore(database).save("default", snapshot(8, ELEMENTS));
+    await createSnapshotStore(database).moveFocus("default", {
+      snapshotId: 7,
+      ref: "e1",
+    });
+    expect(
+      marques(await createSnapshotStore(database).load("default")),
+    ).toEqual(["e7"]);
+  });
+
+  test("seulement sur l'exécution de l'ordinateur qui a pris l'instantané", async () => {
+    const store = createSnapshotStore(database);
+    await store.save("default", { ...snapshot(7, ELEMENTS), session: "run-2" });
+    await store.moveFocus("default", {
+      snapshotId: 7,
+      session: "run-1",
+      ref: "e1",
+    });
+    await store.moveFocus("default", { snapshotId: 7, ref: "e1" });
+    expect(marques(await store.load("default"))).toEqual(["e7"]);
+
+    await store.moveFocus("default", {
+      snapshotId: 7,
+      session: "run-2",
+      ref: "e1",
+    });
+    expect(marques(await store.load("default"))).toEqual(["e1"]);
+  });
+
+  test("une ligne sans exécution connue ne se note que sans exécution", async () => {
+    const store = createSnapshotStore(database);
+    await store.save("default", snapshot(7, ELEMENTS));
+    await store.moveFocus("default", {
+      snapshotId: 7,
+      session: "run-1",
+      ref: "e1",
+    });
+    expect(marques(await store.load("default"))).toEqual(["e7"]);
+    await store.moveFocus("default", { snapshotId: 7, ref: "e1" });
+    expect(marques(await store.load("default"))).toEqual(["e1"]);
+  });
+
+  test("une ref que l'instantané ne liste pas, ou un ordinateur sans instantané : rien ne change", async () => {
+    const store = createSnapshotStore(database);
+    await store.save("default", snapshot(7, ELEMENTS));
+    await store.moveFocus("default", { snapshotId: 7, ref: "e404" });
+    expect(marques(await store.load("default"))).toEqual(["e7"]);
+
+    await store.moveFocus("jamais", { snapshotId: 7, ref: "e1" });
+    expect(await store.load("jamais")).toBeUndefined();
+  });
+});
+
 afterAll(async () => {
   await database.$client.close();
 });

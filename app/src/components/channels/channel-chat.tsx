@@ -32,7 +32,9 @@ import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { useConversationColleague } from "@/components/channels/conversation-avatar";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useMessageReactions } from "@/components/channels/message-reactions";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useSujetsPrecedents } from "@/components/channels/sujets-precedents";
 import {
   seedMessage,
   takeFirstMessage,
@@ -63,6 +65,7 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { runReply } from "@/lib/channels/run-reply";
+import { isSubject } from "@/lib/channels/sujet";
 import {
   onTurnFinishedAway,
   turnFinishedAway,
@@ -1713,6 +1716,14 @@ export function ChannelChat({
     channel.agentIds.length === 1,
   );
   /*
+   * Escouade (#429) : les réactions du collègue IA sur les messages de la personne. Seulement avec un
+   * collègue IA seul : il n'en pose pas en conversation de groupe.
+   */
+  const reactions = useMessageReactions(
+    channel.id,
+    channel.agentIds.length === 1,
+  );
+  /*
    * The question a message sent now answers. The inbox above is polled, so a person who answers the
    * moment the Bot asks can be ahead of it: their answer went as a plain message, the question stayed
    * open, and its card and badge came back after the turn it should have closed. So when the
@@ -1809,6 +1820,16 @@ export function ChannelChat({
     avatarSeed: botSeed,
     state: colleagueState,
   };
+  /*
+   * Escouade (#509, spec 15 §6) : sous le sujet en cours avec ce collègue IA, ses sujets précédents,
+   * lus en remontant. Rien pour un groupe, une tâche confiée, ou un sujet plus ancien rouvert.
+   */
+  const earlier = useSujetsPrecedents({
+    channelId: channel.id,
+    agentId: runtimeAgentId,
+    enabled: isSubject(channel) && channel.agentIds[0] === runtimeAgentId,
+    fallbackTitle: channel.title ?? null,
+  });
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -1951,6 +1972,7 @@ export function ChannelChat({
               botOnScreen={runtimeAgentId}
               // Escouade (#540) : sa tête et son nom devant chacune de ses réponses.
               speaker={speaker}
+              earlier={earlier}
               // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
               routine={
                 channel.active
@@ -2166,6 +2188,7 @@ export function ChannelChat({
                */
               queueWhileBusy
               {...(serverQueue ? { serverQueue } : {})}
+              reactions={reactions}
               restoring={historyLoading}
               /*
                * The run, not the turn. Stop reaches a run through the core's abort controller, and that

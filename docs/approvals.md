@@ -99,26 +99,59 @@ est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appe
 Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée, ou par
 l'ordinateur des collègues IA (#482), que la porte des validations reconnaît (`recognizedSend`,
 `policy.ts` : envoyer, partager, publier, ou un identifiant) suit sa carte, qui demande à chaque
-fois par défaut (#177). Trois règles valent pour elle :
+fois par défaut (#177).
+
+Un envoi le reste quand ses mots parlent d'argent ou de compte (#808, revue de la PR 807). Les mots
+d'un paiement ou d'un réglage de sécurité se lisent dans tout l'appel, arguments compris, et passent
+devant l'envoi : un courriel qui parle de remboursement, un partage dont le message dit
+« virement », une publication sur la facturation, un message tapé et envoyé sur une page
+`/facturation/`, ou un courriel qui demande de « fermer le compte » de quelqu'un, ont la carte d'un
+paiement ou d'un réglage de sécurité, qui demande à chaque fois par défaut. Ils restent des envois
+reconnus, en français comme en anglais, et les trois règles ci-dessous valent pour eux :
+`recognizedSend` lit aussi leur catégorie d'envoi, comme si le paiement n'y était pas
+(`consequentialRequirement`). Un brouillon, une suppression ou un paiement seul ne deviennent pas
+des envois pour autant.
+
+Une telle action est de deux catégories : celle de sa carte (le paiement, l'identifiant ou le
+réglage de sécurité) et celle de l'envoi, du partage, de la publication ou de la suppression
+qu'elle est aussi (un fichier supprimé dont la note dit « relance de paiement »). Elle suit le
+réglage de l'administrateur le plus strict des deux (deuxième revue de la PR 807, `decideLayers`) :
+**Les membres le font eux-mêmes** sur les envois vaut pour un courriel qui parle de remboursement,
+sur les suppressions pour ce fichier, et **Demander à chaque fois** sur les envois ferme la carte
+même quand les paiements sont rouverts. Une autorisation durable (« Toujours ici », « Pour cette
+conversation », une règle « Agir sans demander ») ne la laisse passer que si elle atteint les deux
+catégories. Une carte n'enregistre une autorisation que pour sa propre catégorie : la carte d'une
+action de deux catégories est donc fermée (Autoriser une fois et Refuser), même quand
+l'administrateur a rouvert les deux. Reste ouvert : une telle action ne peut pas être autorisée
+durablement depuis sa carte. Il faudrait que « Toujours ici » enregistre les deux catégories, ce
+qui élargirait aussi l'autorisation aux envois ordinaires du même outil ; ce choix revient à une
+décision. À égalité, la carte garde la catégorie du paiement ou du réglage de sécurité : par
+défaut, elle demande à chaque fois, comme avant (#177).
+
+Trois règles valent pour la carte d'un envoi reconnu :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
   `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
-  toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie` ou
-  `credential`, à toute longueur et à toute profondeur), l'appel est refusé avant la carte
+  toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie`,
+  `credential`, `mdp` ou `jeton`, ou porte un mot de secret lu mot par mot (`api_key`,
+  `private_key`, `pwd`, `AWS_SECRET_ACCESS_KEY`, depuis #844), hors d'un nom connu qui n'en nomme
+  pas, depuis #483, à toute longueur et à toute profondeur), l'appel est refusé avant la carte
   (`plugins/plugin-store/calls.ts`), quelle que soit la règle qui s'appliquerait, sur le contrat de
   `notShownWholeRefusal` : « Autoriser une fois » enverrait en clair ce que la carte cachait. Cela
   vaut aussi pour la catégorie des identifiants. Le refus classe l'appel sur le même candidat que la
   porte et sa carte (`gateCandidate` : outil, portée, application d'un courtier, adresse du serveur,
   marque « destructive », compte) : une écriture que la porte jugerait comme un identifiant, par
-  exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : une clé comme
-  `passengers` ou `max_tokens` fait aussi refuser l'envoi, et un texte ordinaire qui a la forme d'un
-  secret aussi : « Le secret : on part vendredi » et « Mon token : demain » (l'espace avant les
-  deux-points, en français, n'y change rien), ou « the bearer of good news ». Le collègue IA peut
-  reformuler. Le registre garde une ligne `mcp.call_rejected` avec
+  exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : un texte
+  ordinaire qui a la forme d'un secret fait aussi refuser l'envoi : « Le secret : on part
+  vendredi » et « Mon token : demain » (l'espace avant les deux-points, en français, n'y change
+  rien). Le collègue IA peut reformuler. Depuis #483, une clé comme `passengers` ou `max_tokens` ne
+  le fait plus (voir « Ce qui n'a que la forme d'un secret », plus bas) ; « the bearer of good
+  news » le fait toujours. Le registre garde une ligne `mcp.call_rejected` avec
   `refusal: "secret_hidden_on_card"`, jamais la valeur.
   - **Par l'ordinateur des collègues IA, de même** (#482). La porte reconnaît un envoi à une touche
     qui envoie (`pressesSend`, `policy.ts` : Ctrl+Entrée ou Cmd+Entrée, Entrée dans une zone de
-    message, de réponse ou de commentaire, `computer_type` avec `submit` compris) et un identifiant
+    message, de réponse ou de commentaire, `\n` et `\r` comme Entrée depuis #828, `computer_type`
+    avec `submit` compris) et un identifiant
     tapé. La carte montre l'appel du modèle (`continuation.args`), texte tapé compris : s'il en
     masquait une partie, l'action est refusée avant la porte (`govern`, `computer/gateway.ts`),
     quelle que soit la règle, sur le même candidat que la porte (`gateCandidate` : outil, page,
@@ -153,20 +186,912 @@ fois par défaut (#177). Trois règles valent pour elle :
     reconnu : la porte demande, et répond qu'il lui faut la conversation (`needsConversation`, 409),
     que le navigateur rejoint s'il en a une. Rien ne part sans elle. Un refus de la porte y répond
     403, comme le refus d'une règle, et non plus 500, qui le faisait passer pour une panne.
+  - **Sur une interface en français, de même** (#793). La porte ne lisait que des libellés de bouton
+    anglais (`CONSEQUENTIAL`, `policy.ts` : « Send », « Reply », « Comment ») et des noms de champ
+    anglais (`pressesSend`) : un clic sur « Envoyer », « Répondre » ou « Publier » passait comme un
+    clic ordinaire, sans la carte d'un envoi, qui demande par défaut. Elle lit maintenant les
+    libellés français d'un envoi, d'un partage et d'une publication, et les noms de champ français
+    d'une zone de message (le tableau de « Ce qui demande »), comme leurs équivalents anglais : même
+    catégorie, même carte. Un libellé ou un nom de champ se lit tel que `asLabel` le rend : en
+    minuscules, sans accents (« Repondre », ou l'accent décomposé), sans caractères invisibles de
+    mise en forme (les marques de direction autour du raccourci de Gmail, une espace de largeur
+    nulle, un trait d'union conditionnel), avec l'apostrophe droite (« Valider l’envoi ») et en
+    espaces simples, insécables comprises. Un bouton fait d'une icône seule se lit à son nom
+    accessible, son `aria-label` (« Envoyer (Ctrl+Entrée) »), que l'ordinateur relève dans
+    l'instantané de la page. « Envoyer » se lit en tête du libellé, comme « Send » ; « Répondre »,
+    « Répondre à tous », « Commenter » et « Transférer » seulement en entier, comme « Reply all » et
+    « Forward », ajoutés en anglais pour qu'aucune langue ne reconnaisse plus que l'autre. Un mot
+    ordinaire qui contient « envoyer » ne devient pas un envoi : ni « Renvoyer » (« Renvoyer le
+    code »), ni « Envoyés » ou « Messages envoyés », ni « Envoyez-nous », ni « Boîte d'envoi »,
+    « Annuler l'envoi » ou « Envoi programmé », ni « Réponses », « Répondre plus tard »,
+    « Commentaires », « Transfert », « Publié », « Publications », « Postuler », « Posté par … » ou
+    « Partagé avec moi ». Lire sans accents corrige aussi une fausse publication : « Posté par … »
+    passait pour le bouton anglais « Post », l'accent coupant le mot. Pour une touche, Entrée envoie
+    dans un champ nommé « Répondre », « Votre réponse », « Ajouter un commentaire », « Rédiger »,
+    « Discussion », « Tchat », « Écrire à … » ou « Quoi de neuf ? » (« Message » est le même mot dans
+    les deux langues). Au singulier seul, comme l'anglais : « Commentaires (facultatif) » d'un
+    formulaire n'est pas une zone de message, pas plus que « Comments » (revue de la PR 796). Et pas
+    dans un champ de recherche, dont le nom s'ouvre sur « Rechercher », « Recherche » ou « Chercher » :
+    « Rechercher un message », qui passait pour une zone de message, n'en est plus une. Ailleurs
+    dans le nom, « recherche » nomme souvent un canal, une équipe ou une direction : Entrée dans
+    « Envoyer un message à #recherche » ou « Message to #recherche » reste un envoi, comme avant. En
+    anglais de même depuis #801 (plus bas). Contreparties, une carte de plus : « Votre réponse » d'un
+    formulaire, où Entrée n'envoie pas toujours ; « Transférer » ou « Répondre » d'une messagerie qui
+    ouvre un brouillon au lieu d'envoyer, comme « Reply » en anglais ; et Entrée dans un champ qui
+    nomme une discussion ou un tchat sans en écrire un (« Nom de la discussion », « Titre de la
+    discussion », « Discussion title », comme « Chat name » en anglais) ou un champ de recherche dont
+    le nom ne s'ouvre pas sur son verbe (« Taper pour rechercher une discussion », « Type to search
+    a chat »). « Discussion » et « chat » se lisent partout dans le nom, comme avant : une zone de
+    message les nomme rarement en tête (« Rejoindre la discussion… », « Join the discussion… »).
+  - **Un envoi programmé, et « search » dans le nom d'une zone de message, de même** (#801, relevé par
+    la revue de la PR 796). Un clic qui programme un envoi passait comme un clic ordinaire, dans les
+    deux langues, alors qu'un envoi programmé par un outil d'application était déjà un envoi : le
+    message partait plus tard sans que personne ait été consulté. Maintenant :
+    - **le bouton ou l'entrée de menu qui programme l'envoi** est un envoi, en tête du libellé comme
+      « Envoyer » (`SCHEDULES_SEND`, `policy.ts`) : « Programmer l'envoi », « Planifier l'envoi »,
+      « Programmer un envoi », « Programmer le message », « Programmer l'e-mail » ou « le
+      courriel », « Programmer pour plus tard » (« Schedule send », « Schedule a send », « Schedule
+      message », « Schedule email », « Schedule for later ») ;
+      « Envoyer plus tard » et « Send later » l'étaient déjà par leur verbe. Pas « Programmer » ou
+      « Schedule » seuls, qui programment aussi une réunion (« Programmer une réunion », « Schedule a
+      meeting »), ni « Envoi programmé », « Programmés », « Messages programmés », « Annuler l'envoi
+      programmé », « Modifier l'heure », « Reprogrammer » et leurs équivalents anglais
+      (« Scheduled send », « Scheduled », « Cancel scheduled send », « Change time »,
+      « Reschedule ») ;
+    - **le choix de l'heure** dans le dialogue ou le menu qui ne fait que programmer l'envoi est un
+      envoi (`choosesSendTime`) : dans « Programmer l'envoi » de Gmail, « Demain matin 10 déc.,
+      08:00 » envoie à cette heure sans autre clic (« Tomorrow morning Dec 10, 8:00 AM » dans
+      « Schedule send »). Le nom de ce dialogue ou de ce menu est celui que l'ordinateur relève dans
+      l'instantané de la page, pour chaque élément (`within`, le dialogue ou le menu nommé le plus
+      proche, `agent-computer/src/aria-snapshot.ts`) ; le serveur le garde avec l'instantané et ne le
+      montre pas au collègue IA, qui lit la page comme avant. Le choix se lit à une heure (« 08:00 »,
+      « 9 h », « 9:00 AM ») ou à un moment de la journée (« matin », « après-midi », « soir »,
+      « morning », « tonight ») dans le libellé d'un bouton ou d'une entrée de menu. Restent des clics
+      ordinaires : « Choisir la date et l'heure » ou « Pick date & time », qui ouvrent un calendrier,
+      une date seule du calendrier, une heure d'une liste déroulante (une `option`) ou d'un champ, que
+      confirme ensuite le bouton « Programmer l'envoi », « Annuler » ou « Modifier l'heure » même
+      suivis d'une heure, et la même heure dans un autre menu (« Mettre en attente jusqu'à… »,
+      « Snooze until… », « Me le rappeler »). Le nom du dialogue ne se lit que pour ce choix : un clic
+      sur « Fermer » dans un dialogue « Moyens de paiement » ne devient pas un paiement. Contrepartie,
+      une carte de plus : dans Gmail ou Outlook, l'entrée de menu « Programmer l'envoi » ouvre le
+      choix de l'heure, qui demande à son tour, comme « Reply » qui ouvre un brouillon. Un ordinateur
+      d'avant #801 ne relève pas ce nom : seul le bouton ou l'entrée de menu qui programme l'envoi y
+      demande ;
+    - **Entrée dans une zone de message dont le nom contient « search »** est un envoi : l'exclusion
+      des champs de recherche ne vaut plus, en anglais comme en français, que si le nom s'ouvre sur
+      son verbe (« Search messages », « Search or start new chat », « Rechercher un message »).
+      Entrée dans « Message #search-team » ou « Message to #search » envoie, comme dans « Envoyer un
+      message à #recherche » ;
+    - et deux points de la même revue : « Valider et » et « Enregistrer et » devant le verbe
+      comptent comme « Confirmer et » (« Valider et envoyer », « Enregistrer et publier »), et leurs
+      équivalents anglais « Confirm and » et « Save and » s'ajoutent (« Confirm and send », « Save and
+      send ») ; « Invité », « Invitée », « Invité(e) » ou « Invité par … », sans l'accent que la
+      porte retire, se lisaient comme le bouton anglais « Invite » et demandaient comme un partage :
+      ce participe se lit maintenant sur le libellé tel que la page le donne, et reste un clic
+      ordinaire, comme « Invited ».
+  - **Entrée ou Espace sur un bouton d'envoi, de même** (#815, relevé par la revue de la PR 814). La
+    porte ne lisait le libellé d'un bouton que pour un clic. Quand le collègue IA appuyait sur Entrée
+    ou sur Espace alors que « Envoyer », « Programmer l'envoi » ou l'heure de son menu avait le
+    focus, la page activait ce bouton, et l'envoi partait sans sa carte : aucune avec le réglage par
+    défaut, la carte générique de la vigilance renforcée avec le profil souverain, et sans le refus
+    d'un secret masqué. Une telle touche se juge maintenant comme un clic sur ce bouton (voir « Une
+    touche sur un bouton, comme un clic » dans « Ce qui demande ») : un envoi reconnu, refusé avant
+    la carte si l'appel du modèle cache un secret ou si la carte ne le montrait pas en entier, et
+    montré en entier sinon.
+  - **`\n`, `\r` ou Entrée sans ref dans la zone de message, de même** (#828, relevé par les revues
+    des PR 824 et 831). Playwright lit `\n` et `\r` comme Entrée (vérifié dans Chrome, seules ou
+    tenues avec Ctrl, Cmd ou Maj) : `\n` dans la zone « Message » envoyait, et `Control+\n` faisait
+    partir le raccourci d'envoi de la page, sans carte, car la porte ne les comptait pas comme
+    Entrée. Entrée sans ref dans la zone « Message » qui avait le focus envoyait aussi sans carte.
+    Toutes se jugent maintenant comme un envoi reconnu, avec ses protections, et la carte nomme la
+    zone quand la touche ne la citait pas.
+  - **Entrée sans ref juste après une frappe dans la zone de message, de même** (#834, relevé par
+    la revue de la PR 833). Le collègue IA tapait dans « Message » par sa ref, puis appuyait sur
+    Entrée sans ref. La frappe met la zone au focus, mais la touche se jugeait sur l'élément que
+    l'instantané, pris avant elle, marquait au focus (« Rechercher », un champ, aucun) : ni
+    catégorie ni carte, et le message partait. La passerelle note maintenant le champ d'une frappe
+    par ref au focus, et la touche qui suit se juge sur lui (voir « Une touche sur un bouton, comme
+    un clic »).
+  - **Une adresse ou une commande, de même** (#794). Ni une navigation (`computer_navigate`) ni une
+    commande (`computer_run_command`) n'est un envoi reconnu, et chacune fait sortir ce qu'elle
+    porte : une adresse part au site dès que la page s'ouvre (`https://…?token=…`), une commande
+    envoie ce qu'on lui donne (`curl -H "Authorization: Bearer …"`). Quand une règle demandait, leur
+    carte masquait le secret, et « Autoriser une fois » le faisait partir en clair. Elles sont donc
+    refusées avant la porte comme une frappe, quelle que soit la règle, sous le même code, et rien
+    n'atteint l'ordinateur. Une navigation est jugée sur son adresse où qu'elle soit : l'appel du
+    modèle la porte, mais un lien suivi (`computer_click` sur un lien vers une autre page, ouvert
+    comme une navigation) la tient de la page, et sa carte la montrait masquée dans sa cible. Le
+    collègue IA lit la même raison qu'à la frappe (`SECRET_HIDDEN_ON_CARD`), qui lui dit de retirer
+    la valeur ou de laisser la personne faire elle-même. La ligne `computer.action_refused` garde
+    l'adresse (`page`) et la commande telles que la carte les aurait montrées, le secret remplacé
+    par `[private value]` (`maskSecretsInText`, `subjectOf` dans `govern`). Cela vaut pour toute
+    ligne d'une action de l'ordinateur, celle d'une règle de l'ordinateur qui refuse d'abord
+    comprise : sans secret, le texte est le même, et la ligne d'une commande lancée la garde en
+    entier.
+
+    Ce que la personne voit dans la conversation dépend du chemin de l'action. Le refus répond 403
+    par les routes directes de l'ordinateur (`/navigate`, `/exec`, `/click`), mais 400 par la route
+    des validations (`/api/approvals/computer/:botId`), et le navigateur ne lit un refus qu'à 403
+    (`failedComputerCall`, `app/src/lib/computers/call.ts`) : à 400, il lit un échec. La réponse du
+    collègue IA suit dans tous les cas.
+    - **Une navigation, d'ordinaire** : le navigateur l'envoie par la route directe, conversation
+      jointe. La ligne dit « Bloqué : Ouvrir », suivie du site seul (`NavigationStep`).
+    - **Une navigation qui repasse par la route des validations** : après un contenu tiers lu
+      (`directNavigationNeedsConversation`), ou dans une conversation qui demande avant chaque
+      étape. La ligne dit « A ouvert, sans succès », suivie du site seul.
+    - **Une commande, dans une conversation** : elle passe toujours par la route des validations
+      (`writes`, `app/src/lib/copilot/approval-tools.tsx`). Le bloc de la commande est marqué
+      « Non exécuté » (`TerminalBlock`, `commandStatus`), et dit la phrase de `outcomeForPerson` :
+      « Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à
+      une clé. Rien n'a été envoyé. »
+    - **Un lien suivi, dans une conversation** : c'est un `computer_click`, qui passe lui aussi par
+      la route des validations. La ligne dit « A cliqué, sans succès », suivie de la référence de
+      l'élément, sans la raison.
+    - **Sans conversation**, par les routes directes : le bloc de la commande est marqué
+      « Bloqué », avec la même phrase ; un lien suivi donne « Bloqué : Cliquer » et la phrase.
+    - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
+      comme une erreur. La ligne dit « sans succès », le bloc « Non exécuté », sans la phrase.
+
+    Contreparties, qui sont celles du repérage d'un secret, resserré par #483 (voir « Ce qui n'a
+    que la forme d'un secret », plus bas) :
+    - une adresse dont un paramètre se nomme seulement comme un secret est refusée aussi, alors
+      qu'elle n'en porte pas toujours un : le `token=…` d'un lien de désinscription. Un lien suivi
+      l'est de même, alors que c'est la page qui a mis le jeton dans le lien. Le
+      `X-Amz-Security-Token=…` d'un lien S3 pré-signé l'est aussi, et c'est un vrai jeton. Depuis
+      #483, `pageToken=…` d'une pagination, `$skiptoken=…` de la pagination de Microsoft Graph et
+      de SharePoint, et le port d'un nom d'hôte qui finit par `token`
+      (`http://vault-token:8200/`) ne le sont plus ;
+    - une commande qui écrit une clé dans un fichier (`echo "API_KEY=…" > .env`) aussi. Le
+      collègue IA peut écrire ce fichier par `computer_write_file`, qui n'est pas refusé (plus
+      bas), ou laisser la personne le faire. Avant #483, une commande qui nommait un secret sans le
+      porter l'était aussi : une variable après `Bearer` en fin de ligne
+      (`curl https://… -H "Authorization: Bearer $API_TOKEN"`), la recherche d'un motif en fin de
+      ligne (`grep -rn config/ -e "password="`), et une
+      commande qui écrit du code nommant une variable de secret, le cas qui coûtait le plus à un
+      collègue IA qui code :
+      un heredoc (`cat > app.py <<'EOF'` … `password = getpass.getpass()`),
+      `const token = req.query.token;`, un type `password: string`, `DB_PASSWORD: ${DB_PASSWORD}`
+      dans un fichier compose, ou `python3 -c "…; token = os.environ['TOKEN']"`. Elles tournent de
+      nouveau, ou ouvrent leur carte. Du code qui porte la valeur elle-même
+      (`password = "hunter2"`) reste refusé ;
+    - le masque prend ce qui suit le secret. Après `password=`, `token:` et les autres noms, il
+      prend tout jusqu'à un espace ou un `;` : dans une adresse, les paramètres d'après
+      (`?token=abc&page=2` devient `?token=[private value]`), et pour `vault-token:8200/…`, le port
+      et le chemin. Après `Bearer`, il prend tout jusqu'au prochain espace seulement, `;` et
+      guillemet fermant compris : `-H "Authorization: Bearer abc" https://…` devient
+      `-H "Authorization: Bearer [private value] https://…`. La ligne du registre perd ce que le
+      masque a pris, et un rejeu des règles sur l'historique (« Ce qui se passerait », l'essai
+      d'une règle) lit cette adresse ou cette commande masquée : une règle sur ces paramètres-là ne
+      s'y rejoue pas pareil.
+
+    Les autres outils de l'ordinateur, regardés pour #794 :
+    - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
+      l'ordinateur du déploiement, et la ligne du registre n'en garde que le chemin. Ce qui le ferait
+      sortir est une autre action, jugée sur sa propre carte : une commande (refusée si elle porte
+      elle-même un secret) ou un téléchargement, qui ne va qu'à la personne.
+    - `computer_key` et `computer_click` : ils ne portent pas de texte (une touche est un nom de
+      touche, que le poste refuse s'il n'en est pas un). Le refus d'un envoi reconnu dont l'appel
+      cache un secret reste celui de #482.
+    - `computer_read_file`, `computer_list_files`, `computer_download_file`, `computer_scroll`,
+      `computer_read`, `computer_snapshot`, `computer_screenshot` : rien ne sort vers un tiers. Le
+      téléchargement va au navigateur de la personne.
+    - Les demandes d'aide, de secret et de connexion (`computer_request_help`,
+      `computer_request_secret`, `computer_request_sign_in`) ne passent pas par cette porte : le
+      secret y vient de la personne, jamais du collègue IA, qui ne le voit pas.
+
+    Reste ouvert, pour ces outils : une commande qui envoie un fichier de l'espace de travail
+    (`curl -T rapport.txt …`) envoie son contenu sans que sa carte le montre, secret ou non, comme
+    un fichier que le collègue IA a téléchargé. Sa carte montre le nom du fichier et la
+    destination.
+  - **Une commande sur l'ordinateur de l'agent, de même** (#800). Une commande que le collègue IA
+    lance dans un dossier que l'agent lui a partagé, sur son propre ordinateur (`host/run_command`,
+    `callHost` dans `host-access/broker.ts`), passe par la même porte. Le réglage des commandes de
+    l'accès à l'ordinateur y demande par défaut : `curl -H "Authorization: Bearer …"` ouvrait une
+    carte qui masquait le jeton, et « Autoriser une fois » lançait la commande avec le jeton en
+    clair, qui partait là où elle va. Elle est refusée avant la porte, sous le même code, quelles que
+    soient les règles et que ce réglage demande ou laisse faire. « Jamais » refuse d'abord, avec sa
+    propre phrase : le réglage de l'agent ou de son équipe passe avant, comme une règle de
+    l'ordinateur avant le refus de #794. Le refus lit l'appel que la carte montre, commande et
+    dossier de travail compris. Rien n'est mis en file pour le bureau, aucune carte ne s'ouvre, et
+    le collègue IA lit `Refused.` suivi de la même raison qu'à la frappe (`SECRET_HIDDEN_ON_CARD`).
+    La ligne `computer.action_refused` (`targetType: "host_access"`) porte
+    `refusal: "secret_hidden_on_card"`, que la colonne « Décision » et « Ce qui se passerait »
+    lisent comme pour l'ordinateur du collègue IA, et garde la commande telle que la carte l'aurait
+    montrée, le secret remplacé par `[private value]` (`maskSecretsInText`, `audit` dans
+    `host-access/tools.ts`). Cela vaut pour toute ligne d'une commande sur l'ordinateur de l'agent,
+    celle d'un refus par « Jamais » ou d'un dossier retiré comprise : sans secret, le texte est le
+    même, et la ligne de ce qui est parti au bureau garde la commande en entier. Les contreparties
+    sont celles de #794, resserrées par #483 : une commande qui nomme un secret sans le porter
+    (`… -H "Authorization: Bearer $API_TOKEN"` en fin de ligne), ou qui écrit du code nommant une
+    variable de secret, n'est plus refusée ; une commande qui porte la valeur elle-même l'est
+    toujours, comme tout ce qui suit le nom sur sa ligne sans entrer dans les formes permises.
+
+    Une écriture de fichier (`host/write_file`) n'est pas refusée, comme `computer_write_file`. Le
+    fichier reste dans le dossier que l'agent a partagé, sur son ordinateur. La carte en masque le
+    secret comme toute carte, et la ligne du registre n'en garde que le chemin, jamais le contenu. Ce
+    qui le ferait sortir est une autre action, jugée sur sa propre carte : une commande, refusée si
+    elle porte elle-même un secret. La refuser casserait l'écriture légitime d'un `.env`, ou d'un code
+    qui nomme un mot de passe, la voie que #794 laisse au collègue IA pour ces fichiers. Reste
+    ouvert : un dossier synchronisé (OneDrive, Nextcloud) envoie le fichier écrit à son service de
+    synchronisation, sans autre carte que celle de l'écriture ; une commande qui envoie un fichier
+    du dossier (`curl -T .env …`) en envoie le contenu, que sa carte ne montre pas, comme sur
+    l'ordinateur du collègue IA.
+
+    Le courtier de ces dossiers n'est pas construit dans Escouade (#181) : aucun outil `host_*`
+    n'est offert à un collègue IA, et ce refus ne se voit pas aujourd'hui. Il tient le code tant que
+    celui-ci reste, et le jour où le courtier reviendrait.
+  - **Les lignes `approval.*` de la même action, de même** (#803, suite de #794). La carte masque
+    toute la cible de l'action (`approvalPreview(action.target, 0, cardLimitsOf(action))`,
+    `publicApproval` dans `approvals/service.ts`). Les lignes `approval.evaluated` et
+    `approval.person_decided` nomment l'action par cette cible (`targetSubject`,
+    `approvals/types.ts`) : la page (`page`), le fichier (`file`), la commande (`command`) et le
+    dossier (`folder`). Elles gardaient ces champs en clair. Un clic ou une frappe sur une page dont
+    l'adresse porte un jeton (`?token=…`, `access_token=…`) n'est pas refusé par #794, qui ne juge
+    que l'adresse d'une navigation : sa carte s'ouvre, et le jeton de la page restait lisible dans
+    ces deux lignes, au registre et dans ses exports, quand la ligne `computer.*` de la même action
+    le masquait. Chaque champ est maintenant écrit tel que la carte le montre, le secret remplacé
+    par `[private value]` (`maskSecretsInText`), quel que soit l'outil : l'ordinateur du collègue
+    IA, un dossier de l'ordinateur de l'agent, ou un champ que `targetSubject` lirait plus tard.
+    Sans secret, le texte est le même.
+
+    Les autres lignes de la même action, que la carte masquait aussi :
+    - la ligne `computer.*` garde le nom de l'élément (`element.name`) et le chemin du fichier
+      (`file`) masqués (`subjectOf` dans `govern`, `computer/gateway.ts`), comme la page et la
+      commande depuis #794 ;
+    - la ligne `computer.*` d'un dossier de l'ordinateur de l'agent (`targetType: "host_access"`)
+      garde le dossier (`folder`) et le fichier (`file`) masqués (`audit` dans
+      `host-access/tools.ts`), comme la commande depuis #800.
+
+    Seules les lignes changent. La politique de l'ordinateur, la porte, la carte et l'ordinateur
+    reçoivent la page, l'élément, le fichier et la commande tels qu'ils sont.
+
+    Ce que relisent les outils de rejeu, regardés pour #803 :
+    - **le rejeu des règles d'équipe** (`rule-backtest.ts`, l'essai d'une règle avant de
+      l'enregistrer) nomme chaque action par le sujet de sa ligne `approval.evaluated` et de sa
+      demande, masqué l'un et l'autre. Il ne le lit pas pour décider : une règle d'équipe se rejoue
+      sur le collègue IA, l'outil, l'effet, la portée et le compte, et les lignes se rapprochent des
+      demandes par l'appel, ou par la personne, le collègue IA, l'outil, la portée, la décision et
+      l'heure. Ses comptes ne changent pas (sauf pour une portée qui porte elle-même un secret,
+      depuis #818, plus bas) ;
+    - **le rejeu des consignes du relecteur** (`reviewer-guidance.ts`) nomme de même chaque demande
+      par son sujet masqué. Le relecteur rejoué lit l'action entière gardée avec la demande, comme la
+      porte la lui a donnée (`reviewAction`) : sa réponse ne change pas. Ce banc ne rejoue que les
+      demandes de l'administrateur qui le lance (#646) ;
+    - **« Ce qui se passerait »** (`what-if.ts`, `computer/policy-dry-run.ts`) rejoue les règles de
+      l'ordinateur sur les lignes `computer.*`, qu'il lit masquées depuis #794 : de même le nom d'un
+      élément ou le chemin d'un fichier qui portait un secret. Une règle sur ce qui suit le secret ne
+      s'y rejoue pas pareil (les contreparties de #794, plus haut).
+
+    Les empreintes d'une demande restent calculées sur l'action entière : `actionDigest`
+    (`approvalAction`, `approvals/types.ts`), qui vérifie que l'action lancée est celle que la
+    personne a autorisée (`consume`), et l'empreinte des actions équivalentes (`equivalenceOf`,
+    `approvals/service.ts`), qui retrouve une demande déjà en attente ou déjà refusée dans la
+    conversation. Calculée sur la page masquée, la première aurait laissé un accord donné pour un
+    jeton servir à l'action portant un autre jeton, et la seconde aurait pris pour la même action
+    deux actions dont seul le secret diffère. Ce sont des empreintes SHA-256 de toute l'action
+    (personne, collègue IA, outil, portée, cible, arguments), gardées dans la demande
+    (`approval_requests`), jamais au registre. La demande elle-même garde l'action entière, qu'il
+    faut pour la lancer une fois autorisée ; la carte et l'écran Activité la montrent masquée.
+
+    Les lignes écrites avant #803 ne sont pas réécrites : le registre est en ajout seul. Elles
+    gardent en base la page, le fichier ou la commande en clair ; de même les lignes `computer.*`
+    écrites avant #794. Le lecteur du registre les masque à la lecture depuis #818 (puce suivante).
+  - **Les lignes d'avant, la portée et les messages d'erreur, masqués aussi** (#818, suite de #803).
+    Trois cas gardaient encore un secret que la carte masque :
+    - **les lignes écrites avant #794 et #803.** Elles sont masquées à la lecture, sans réécrire la
+      base, comme le lecteur retire depuis #587 et #620 la raison du relecteur des lignes d'avant
+      (`sansSecretEnClair`, `audit-secrets-masques.ts`, appelé par `createAuditReader` dans
+      `audit.ts`). Cela vaut pour l'écran du registre, son API (`GET /api/admin/audit-events`), son
+      export CSV (`readAuditExportRows`), et les rejeux qui le lisent : l'essai d'une règle, « Ce qui
+      se passerait » sur l'historique (`computer/policy-dry-run.ts`), et la lecture d'une seule
+      ligne par « Ce qui se passerait » (`readAuditEvent`, `what-if.ts`), qui recopie l'action
+      qu'il en tire dans sa propre ligne (`what_if.checked`). Le rapport des refus d'un composant
+      (`recentRefusals`, `components/functions.ts`), qui lit la table lui-même, masque de même la
+      raison d'un refus. Les champs masqués sont ceux que la carte montre, et seulement sur les
+      lignes d'une action : la page, le fichier, la commande, le dossier et la portée des lignes
+      `approval.evaluated` et `approval.person_decided` ; la page, le fichier, la commande, le
+      dossier, le nom de l'élément, le message d'erreur et la raison d'un refus des lignes
+      `computer.action_*`, sur l'ordinateur du collègue IA comme dans un dossier de l'ordinateur de
+      l'agent ; la portée du retrait d'un accord donné pour la conversation ; l'élément, la commande
+      et le fichier qu'une ligne `what_if.checked` sur une ligne du registre (`from: "audit_row"`)
+      a recopiés d'une ligne d'avant. Une ligne d'un autre type passe telle quelle, même avec un
+      champ du même nom, comme une question tapée par l'administrateur dans « Ce qui se passerait ».
+      Le nombre et l'ordre des lignes ne changent pas : la pagination reste juste.
+
+      Le masque est devenu idempotent (`maskSecretsInText`, `approvals/types.ts`), car le lecteur
+      relit aussi les lignes déjà masquées à l'écriture. Il prenait tout jusqu'à un espace ou un
+      `;`, et `[private value]` contient un espace : `token=[private value]` devenait
+      `token=[private value] value]`. Un masque déjà posé, `[private value]` juste après le nom du
+      secret ou après `Bearer`, suivi d'un espace, d'un `;` ou de la fin du texte, reste tel quel.
+      Toute autre valeur à cette place, même si elle commence comme lui, est masquée comme avant.
+      Seul change le texte qui porte déjà `[private value]` à cette place : il n'en reçoit pas un
+      second. Depuis #844, `[private value]` se lit comme une valeur entre crochets, jusqu'à son
+      `]`, et ce qui le suit dans du code se lit comme après une autre valeur :
+      `token = [private value] || "…"` devient `token = [private value]`. Depuis #483, le masque se repasse jusqu'à ce que le texte ne change plus : il est
+      idempotent par construction (voir « Ce qui n'a que la forme d'un secret », plus bas). Tout autre texte est masqué comme avant, sur la carte comme au registre. Un envoi
+      dont le texte porte déjà `token=[private value]` n'est donc plus refusé comme cachant un
+      secret (`hidesSecret`) : sa carte le montre tel qu'il partira ;
+    - **la portée d'une action** (`scope`). Pour un fichier, c'est le dossier de son chemin
+      (`approvalScopeOf`, `computer/gateway.ts`), écrit tel quel : `exports/api_key=…/rapport.csv`
+      laissait `scope: "exports/api_key=…"` dans les lignes `approval.*`, quand leur fichier était
+      masqué. L'écran du registre l'affiche pour une ligne qui n'a ni page ni fichier, et l'export
+      CSV la contient. **Elle est masquée au registre seulement** : à l'écriture des lignes
+      `approval.evaluated` et `approval.person_decided` (`recordDecision`, `decide` dans
+      `approvals/store.ts`), et de la ligne `approval.rule_changed` du retrait d'un accord donné
+      pour la conversation, que la personne avait donné sur la carte de l'action ; à la lecture pour
+      les lignes d'avant. La porte, les règles personnelles et d'équipe, les accords pour la
+      conversation et la demande gardent la portée entière. C'est leur clé : une règle
+      « Toujours autoriser ici » enregistrée pour `exports/api_key=A` ne doit pas servir au dossier
+      `exports/api_key=B`, ce qu'une clé masquée aurait fait. Les empreintes de la demande restent
+      calculées sur l'action entière (#803).
+
+      La contrepartie est dans l'essai d'une règle d'équipe (`rule-backtest.ts`). Pour une action
+      qui n'a rien demandé, la ligne de la porte est tout ce qu'il a, et elle ne garde que la portée
+      masquée. Il rejoue donc les règles sur la portée masquée, de la ligne comme de la demande, et
+      rapproche une ligne de sa demande sur cette portée masquée. Une règle dont la portée nomme ce
+      qui suit `api_key=` ou `token=` dans un nom de dossier ne s'y rejoue pas comme à la porte ;
+      une règle sur le dossier d'au-dessus (`exports/*`) ou sur `*` si. Le banc des consignes du
+      relecteur montre aussi la portée masquée, et son relecteur rejoué lit l'action entière.
+
+      Une règle tapée par une personne ou par l'administrateur (`approval.rule_changed` d'une règle
+      personnelle ou d'équipe) garde au registre la portée telle qu'elle a été tapée, comme l'écran
+      des règles la montre : la ligne dit quelle règle a changé. Une règle « Toujours autoriser
+      ici », enregistrée depuis une carte, n'a pas de ligne `approval.rule_changed` à sa création :
+      sa ligne est `approval.person_decided`, masquée ;
+    - **les messages d'erreur.** Le champ `failure` des lignes `computer.*` (le message de
+      l'ordinateur quand une action autorisée échoue) et `reason` (la phrase d'un refus, ou, dans un
+      dossier de l'ordinateur de l'agent, le message du bureau, coupé à 240 caractères) gardaient
+      le message tel quel. Une navigation qui échoue cite souvent son adresse, une commande son
+      texte. Ils sont masqués à l'écriture (`messageAuRegistre`, `approvals/types.ts`, appelé par
+      `auditRow` dans `computer/gateway.ts`, seul changement de ce fichier, et par
+      `auditHostAccess` dans `host-access/tools.ts`), et à la lecture pour les lignes d'avant. Le
+      collègue IA reçoit l'erreur entière, et les codes d'un refus (`person_declined`,
+      `secret_hidden_on_card`) se lisent sur le message entier. Une phrase que le produit écrit
+      lui-même, entière ou coupée à 240 caractères, reste telle quelle (`isFixedOutcome`,
+      `shared/approval-outcomes.ts`) : elle ne cite rien de l'action, et l'écran la traduit mot
+      pour mot. C'est le cas de `SECRET_HIDDEN_ON_CARD`, la raison du refus d'une action qui
+      cache un secret (#721, #794, #800), qui nomme en exemple `password=…` et `token: …` :
+      masquée, elle ne se lirait plus dans les mots de la personne. Un message qui la prolonge
+      d'autre chose est masqué comme les autres.
+
+    Vérifié par `server/tests/registre-masque-lecture.test.ts` et
+    `server/tests/registre-masque-lecture.integration.test.ts`.
+  - **Ce qui n'a que la forme d'un secret, ni masqué ni refusé** (#483, suite de #232). Depuis
+    #721, #794 et #800, ce que la carte masquerait est refusé avant elle, quelle que soit la règle :
+    un faux positif du repérage ne cachait plus un bout de la carte, il bloquait l'action sans
+    recours. Le repérage (`approvals/repere-secret.ts`, que lisent `approvalPreview`,
+    `maskSecretsInText` et `hidesSecret` dans `approvals/types.ts`) ne prend plus ce qui ne peut pas
+    porter de secret, et rien d'autre. Un vrai secret masqué et refusé avant #483 le reste (revues
+    de la PR 842) : le repérage liste ce qu'il laisse passer, et tout le reste retombe sur le masque
+    d'avant. Dans le doute, l'exemption est retirée et le texte refusé (quatrième revue de la PR
+    842). Un test différentiel le vérifie sur un corpus de plus de huit cents vrais secrets,
+    famille par famille (shell, `curl`, `export`, `.env`, YAML, JSON, JavaScript et TypeScript,
+    Python, Go, Ruby, Java et Kotlin, PHP, Lua, adresses, en-têtes, texte libre, et chaque exemple
+    des revues) : chacun, secret pour le repérage d'avant #483, figé dans
+    `server/tests/fixtures/masque-avant-483.ts`, l'est encore, et se masque de même une seconde
+    fois. Trois cas :
+    - **un nom connu qui contient un mot de secret sans en nommer un** (`NOMS_SANS_SECRET`), pour
+      le nom d'un champ comme pour le nom devant `=` ou `:` dans un texte : `passengers`, le champ
+      `bypass` seul, `compass`, `passage`, `secretary` ; un compte de jetons d'un modèle de langue
+      (`max_tokens`, `max_completion_tokens`, `prompt_tokens`, `budget_tokens`, `token_count`) ; la
+      page suivante ou précédente d'une liste (`next_page_token`, `prev_page_token`, et `pageToken`
+      des API de Google, sous cette seule écriture, en nom de champ ou dans la requête d'une
+      adresse, juste après `?` ou `&`) ; `$skiptoken` de Microsoft Graph et de SharePoint
+      (`%24skiptoken` encodé). Dans du code, `pageToken` est l'écriture en JavaScript de
+      `page_token`, qui peut nommer le jeton d'une page Facebook : `const pageToken = '…';` et
+      `pageToken: …` restent des secrets (revue de la PR 842). Le nom se lit mot par mot, quelle
+      que soit son écriture (`nextPageToken`, `--next-page-token`), et le nom connu vaut pour le nom entier : un mot de plus en fait un autre
+      nom, qui reste un secret (`fb_page_token`, `fb_next_page_token`, `page_token`, `sync_token`,
+      `x-vercel-protection-bypass`, `bypass_code`, `bypassKey`, `passage_key`, `bypass_token`,
+      `page_token_secret`). Un nom tout en capitales est celui d'une variable d'environnement, et
+      reste un secret : `PAGE_TOKEN`, `SYNC_TOKEN`, `NEXT_PAGE_TOKEN`, `MAX_TOKENS` ;
+    - **une valeur qui ne porte qu'un nom ou du code** (`restesSansSecret`), après `password=`,
+      `token:` et les autres noms comme après `Bearer` sur la même ligne. Une affectation composée
+      se lit comme `=` (`token ??= …`, `||=`, `&&=`, `+=`, `-=`, `.=`, `//=`, `?=`…). **La valeur n'est permise que si tout le
+      reste de sa ligne, depuis elle, est une forme permise suivie seulement d'espaces, de
+      guillemets, de `;`, `,`, `)`, `]` ou `}`, que chaque chaîne de la ligne s'y ferme, et que la
+      ligne suivante ne la continue pas ; sinon le masque d'avant vaut.** Les formes permises :
+      - une variable : `$API_TOKEN` (capitales, sans chiffre), `${DB_PASSWORD}`,
+        `${DB_PASSWORD:-}` (vide si elle n'est pas définie), `${this.token}`, `{token}` (des lettres,
+        sans chiffre ni valeur par défaut) ;
+      - un appel ou un indice sur un nom pointé ou qui commence par une minuscule, dont l'argument
+        est un nom en capitales entre guillemets, ou rien : `os.environ.get("API_KEY")`,
+        `os.environ['TOKEN']`, `getpass.getpass()`, `System.getenv("TOKEN")` ;
+      - un membre d'une racine de code (`req`, `request`, `process`, `os`, `self`, `this`,
+        `settings`, `config`, `env`, `options`, `args`, `params`, `props`, `ctx` et quelques
+        autres) dont le dernier nom finit par un mot de secret entier : `req.query.token`,
+        `process.env.GITHUB_TOKEN`, `settings.api_key` ;
+      - une valeur vide ou un booléen du langage : `None`, `null`, `nil`, `undefined`, `true`, `false`, `""`, `''` ;
+      - après `:` seulement, un type, seul ou en union (`password: string;`,
+        `api_key: str | None`), ou suivi de `=` et d'une valeur permise sur la même ligne
+        (`api_key: str | None = None`, `const token: string = req.query.token;`) ;
+      - un guillemet seul, la fin d'un motif cherché : `grep -rn config/ -e "password="`.
+
+      Tout autre signe sur le reste de la ligne fait retomber sur le masque d'avant : un opérateur
+      (`process.env.TOKEN || "ghp_…"`, `?? null`, `or getpass.getpass()`), un littéral, un bloc
+      Ruby (`ENV.fetch("API_KEY") { "…" }`, `do "…" end`), une concaténation PHP ou Lua (`.`,
+      `..`), un commentaire, une ligne continuée par `\`, une adresse ou un dossier après la
+      variable. De même pour une chaîne ouverte et pas fermée sur la ligne (`password="` ou `"""`
+      suivi du secret à la ligne suivante), et pour une ligne suivante qui continue l'expression :
+      lignes vides et de commentaire `#` passées, et toute espace d'Unicode ou tout caractère
+      invisible (catégorie Cf : U+200B, U+2060, U+00AD, les marques de direction…) en tête, elle
+      commence par `.` (sauf un chemin `./`, `../`), `?`, `|`, `&`, `+`, `/*`, `//`, `or`, `and`,
+      `if`, ou
+      `else` suivi d'autre chose que `:` ou un commentaire (`else "…"`, `else("…")`), comme
+      Prettier, Black ou yapf coupent une expression. Une ligne `if` après la valeur fait donc
+      refuser, même quand elle commence une autre instruction (quatrième revue de la PR 842). Une
+      ligne de commentaire qui porte une autre fin de ligne (un retour chariot seul, U+0085, U+2028
+      ou U+2029) n'est pas passée : elle continue la valeur. Une ligne `//` n'est jamais passée :
+      en Perl, c'est l'opérateur « défini ou » (`my $token = get_token()` puis
+      `// 'ghp_…';`), et elle continue la valeur, même quand c'est un commentaire JavaScript
+      (cinquième revue de la PR 842). La carte montre ce nom, jamais le secret qu'il
+      désigne : rien n'y est caché. Restent des secrets : `password=$Summer2024` et `$ABC123XYZ`,
+      `${TOKEN:-abc}` (une valeur par défaut), `{ABCDEF123}`, `getpass("abc1")`,
+      `os.getenv("TOKEN", "abc")`, `Hello()`, `Summer[Fall]`, `Summer[2024]`, `password=Top.Secret`,
+      `Choco.Cookie` ou `top.secret` (hors d'une racine de code), `self.passion` et `self.turkey`
+      (un dernier nom qui ne finit pas par un mot de secret entier), `password=string` (un type
+      après `=`), `password: changeme`, et tout littéral (`password = "hunter2"`) ;
+    - **le port d'une adresse** : juste après `://`, `http://vault-token:8200/` n'est plus lu comme
+      `token:8200`. Le port suit un `:` collé au nom, a cinq chiffres au plus, suivis de `/`, `?`,
+      `#` ou de la fin : `https://token:48300@…`, `password:48300`, `http://password=48300` et
+      `//password:1234` (un commentaire sans espace) restent des secrets.
+
+    `bearer` dans une phrase (`git commit -m "fix bearer handling"`, « the bearer of good news »)
+    reste refusé, comme avant #483 : ce n'était pas un des faux positifs de l'issue, et la forme
+    d'un jeton qui le gardait laissait passer des jetons coupés par `+`, `/` ou des points, courts,
+    ou écrits à la ligne suivante (quatrième revue de la PR 842). Tout ce qui suit `Bearer`, quelle
+    que soit son écriture, est un jeton, sauf une forme permise sur la même ligne.
+
+    Après un nom connu, la suite du texte se lit, valeur comprise :
+    `?$skiptoken=…&access_token=…` masque `access_token`. Le refus lit le même repérage. Hors de
+    ces trois cas et des affectations composées, le masque refuse tout ce que refusait celui
+    d'avant, sans rien laisser de plus lisible, ce que le test vérifie sur des textes tirés au
+    hasard ; depuis #844, il prend plus loin (« Les trous du masque », plus bas). Un texte déjà
+    masqué se relit tel quel.
+
+    Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
+    change plus (`masquerLesSecrets`). Un passage peut en appeler un autre : le masque d'une valeur
+    emporte jusqu'à l'espace, guillemet fermant compris, et la ligne relue ne ferme plus ses
+    chaînes ; la forme permise qui la suit est alors masquée au passage d'après (quatrième revue de
+    la PR 842). Depuis #844, la valeur après un nom s'arrête avant le guillemet fermant
+    (`echo "token=abc" && export GH_TOKEN="$API_TOKEN"` devient
+    `echo "token=[private value]" && export GH_TOKEN="$API_TOKEN"`) ; le jeton après `Bearer` le
+    prend encore (`echo "Bearer abc123" && export GH_TOKEN="$API_TOKEN"` devient
+    `echo "Bearer [private value] && export GH_TOKEN=[private value]`).
+    Le masque ne fait qu'ajouter des `[private value]` : un texte que le premier passage laisse tel
+    quel passe tel quel, et le refus reste d'accord avec le masque. Aucun texte essayé (le corpus et
+    300 000 textes tirés au hasard) n'a changé plus de deux fois. Au-delà de quatre passages, un
+    repli masque le texte depuis le début sans aucune forme permise, quatre fois au plus ; s'il
+    change encore, ce que seul un défaut du repérage peut faire, le texte entier devient
+    `[private value]`, qui se relit tel quel. Le masque s'arrête donc toujours, et masque plus,
+    jamais moins. Après
+    `Bearer` en fin de ligne, la forme permise ne vaut pas à la ligne suivante : le masque joindrait
+    les deux lignes. Le repérage reste linéaire : un nom sauté ne fait pas relire la suite du
+    texte, les lignes de commentaire passées ne se relisent pas à chaque nom, et un long texte de
+    `$skiptoken=…&` ou de lignes `# token=$A` mis bout à bout se lit en quelques millisecondes.
+
+    Le jeton de session d'un lien S3 pré-signé (`X-Amz-Security-Token`) n'est pas un nom connu
+    (décision du pilote sur la PR 842). C'est un vrai jeton : avec la signature de l'adresse, le
+    lien ouvre le fichier jusqu'à son expiration, quelques heures, et le registre, gardé un an,
+    garderait le jeton tout ce temps. Il reste masqué, et l'adresse qui le porte reste refusée, comme avant #483.
+
+    **Limites assumées** (décision du pilote sur la PR 842). Ces formes passent, alors qu'un mot
+    de passe pourrait, en principe, s'écrire ainsi, et que le masque d'avant les prenait :
+    - un `$` suivi de capitales seules (`$UPERMAN`), la forme d'une variable d'environnement ;
+    - des lettres entre accolades (`{TopSecret}`), la forme d'une variable d'un gabarit ;
+    - un appel sans argument ou un indice écrit comme du code (`hello()`, `top.secret()`) ;
+    - un membre d'une racine de code qui finit par un mot de secret (`config.token`) ;
+    - un type ou une valeur vide après `:` (`password: str`, `password: None`) ;
+    - une ligne de commentaire Lua (`--`) entre la valeur et un opérateur n'est pas passée : elle
+      ne continue pas la valeur, et l'opérateur qui la suit n'est pas lu (décision du pilote sur la
+      quatrième revue de la PR 842) ;
+    - une ligne suivante qui commence par un autre opérateur que ceux lus plus haut (`==`, `!=`,
+      `-`, `*`, `:`, `,`, `(`…) ne continue pas la valeur : un formateur coupe après `=`, ou
+      avant `?` et `:` ; seul un `!= null` écrit à la main en tête de ligne, en Java, passerait
+      (décision du pilote sur la cinquième revue de la PR 842).
+
+    La raison : un vrai secret de forme réaliste ne ressemble pas à cela. Un mot de passe, une
+    clé ou un jeton porte des chiffres, des capitales mêlées ou des signes, que chacune de ces
+    règles refuse. À l'inverse, les refus qu'elles évitent sont courants chez un collègue IA qui
+    code : `Bearer $API_TOKEN`, `${DB_PASSWORD}`, `getpass.getpass()`, `req.query.token`.
+
+    Restent refusés : depuis la grammaire (troisième revue de la PR 842), une forme permise suivie
+    d'autre chose sur sa ligne, même sans secret, comme avant #483 : une adresse après l'en-tête
+    (`curl -H "Authorization: Bearer $API_TOKEN" https://…`, qui passe si l'adresse vient avant),
+    un dossier après le motif (`grep -rn "password=" config/`, `grep -r "token:" .`, qui passent
+    écrits `grep -rn config/ -e "password="`), une valeur de repli même vide
+    (`process.env.TOKEN || ''`, `?? null`, `or getpass.getpass()`, `|| echo "absent"`), un
+    commentaire (`os.environ['API_KEY']  # …`), une ligne suivante qui commence par `.`, `?`, `|`,
+    `&`, `+`, `or`, `and`, ou `else` suivi d'une valeur. Depuis la quatrième revue de la PR 842 :
+    une ligne `if` après la valeur, même quand elle commence une autre instruction
+    (`api_key = os.environ.get("API_KEY")` puis `if api_key is None:`, `export API_TOKEN=$X` puis
+    `if [ -z "$API_TOKEN" ]`) ; `bearer` dans une phrase, comme avant #483
+    (`git commit -m "fix bearer handling"`, « the bearer of good news », « the bearer token is now
+    refreshed », `echo Bearer Changeme`) ; `Bearer` en fin de ligne suivi d'une variable à la ligne
+    d'après. Depuis la cinquième revue : une ligne `//` après la valeur, même un commentaire
+    JavaScript (`const token = process.env.TOKEN;` puis `// Le jeton vient de l'environnement.`).
+    Et toujours : une adresse dont le paramètre se nomme seulement `token` (le `token=…`
+    d'un lien de désinscription) ; un lien S3 pré-signé qui porte un jeton de session
+    (`X-Amz-Security-Token=…`), que la personne peut ouvrir elle-même ; une phrase qui a la forme
+    d'un secret (« Le secret : on part vendredi », « Mon token : demain »), qui commence par
+    `Bearer` (« Bearer tokens… ») ou où `Bearer` suit un nom d'option
+    (`git commit -m "Bearer handling: …"`) ; `grep password= app.log`, dont le masque prend ce
+    qui suit l'espace ; `token = sys.argv[1]` ; une valeur de repli entre guillemets, même sans
+    secret (`process.env.TOKEN || 'dev'`) ; `pageToken` hors de la requête d'une adresse ;
+    `password: Optional[str] = None` et `ENV['TOKEN']` (un appel sans point qui commence par une
+    capitale) ; `${AWS_S3_TOKEN}` (un chiffre) ; les champs `page_token`, `syncToken`,
+    `continuationToken`, `bypass_cache`, `passport`, et tout nom connu écrit en capitales
+    (`MAX_TOKENS`) ; un champ nommé comme un secret, quelle que soit sa valeur
+    (`{ "token": "$API_TOKEN" }`). Le collègue IA peut reformuler, écrire un fichier par
+    `computer_write_file`, ou laisser la personne faire.
+
+    Vérifié par `server/tests/repere-secret-faux-positifs.test.ts`,
+    `server/tests/ordinateur-secret-adresse-commande.test.ts` et
+    `server/tests/ordinateur-personne-commande-secret.test.ts`, et le test différentiel
+    `server/tests/repere-secret-differentiel.test.ts` (corpus `fixtures/corpus-secrets-483.ts`) ;
+    banc `server/scripts/mutants-vigilance.ts`, mutants 433 à 548.
+  - **Les trous du masque, antérieurs à #483** (#844). Des secrets de forme réaliste restaient
+    lisibles au registre et sur la carte, sans refus avant elle : le masque ne prenait que ce qui
+    suivait `password=`, `token:`, `secret=`, `api_key=` ou `Bearer`, jusqu'au premier espace, et
+    sous un nom dont le dernier mot était `password`, `token`, `secret` ou `api_key`. Règle du
+    pilote : dans le doute, le texte est masqué et refusé ; un faux positif de plus vaut mieux
+    qu'un secret qui passe. Un passage du masque (`unPassage`, `approvals/repere-secret.ts`) lit
+    maintenant, dans cet ordre, les noms, `Bearer`, les en-têtes, les options, les adresses, les
+    phrases et les jetons d'une forme connue, et se repasse jusqu'à ce que le texte ne change plus,
+    comme depuis #483 :
+    - **le nom** se lit mot par mot (`nomDeSecret`) : un mot de secret qui n'est pas le dernier
+      (`AWS_SECRET_ACCESS_KEY`, `DB_PASSWORD_PROD`), un mot court, français ou collé (`pwd`, `pw`,
+      `pass`, `DB_PASS`, `passwd`, `passphrase`, `mot_de_passe`, `mdp`, `jeton`), `key` après un
+      mot qui en fait une clé secrète (`access_key`, `private_key`, `secret_key`, `x-api-key`,
+      `signing_key`) ; pas quand le dernier mot dit ce qu'est le secret sans le porter
+      (`token_type`, `password_length`, `api_key_name`, `secretName`, `--password-stdin`,
+      `--token-file`), ni `PWD` et `OLDPWD` du shell. Un champ ainsi nommé fait refuser l'envoi,
+      comme un champ `password` ;
+    - **le séparateur** : un nom fermé par un guillemet ou un crochet (`"password": "…"`,
+      `os.environ["API_KEY"] = "…"`, `'api_key' => '…'`), `:=` de Go, `=>`, `==` et `===` suivis
+      d'une valeur, le type d'une déclaration en Go (`var token string = "…"`), et `,` après un nom
+      entre guillemets, premier argument d'un appel qui lit ou pose la valeur
+      (`define('DB_PASSWORD', '…')`, `os.getenv("TOKEN", "…")`) ;
+    - **la valeur** : une chaîne, une parenthèse, un crochet ou une accolade ouverts dans la
+      valeur vont jusqu'à leur fin (`"correct horse battery staple"`, `os.getenv("TOKEN", "…")`) ;
+      une chaîne ouverte en tête de la valeur, triple (`"""`) ou entre `` ` `` passe à la ligne ;
+      dans une chaîne ouverte avant la valeur, seule sa fin ou celle de la ligne finit la valeur
+      (`curl -d "password=correct horse"`). La valeur s'arrête avant les fermants qui finissent son
+      mot (`echo "token=[private value]" && …`, `{"password": [private value]}`). Suivent un bloc
+      YAML (`password: |`), le jeton après un `Bearer` (`token: Bearer …`), un `=` qui suit
+      (`password: str = "…"`, `token = api_key = "…"`) et, dans du code (un `=` ou un `:` entouré
+      d'espaces, ou une valeur continuée à la ligne), chaque morceau qu'un opérateur enchaîne, sur
+      la ligne ou en tête de la suivante : `|| "…"`, `?? "…"`, `or "…"`, `. "…"`, `? … : "…"`,
+      `if … in … else "…"`, le bloc `{ "…" }` de Ruby. Une ligne qui commence par `:`, `==`, `!=`,
+      `in`, `not` ou `is` continue aussi la valeur ; une instruction `if` qui finit par `:`, `{` ou
+      `then` ne la continue pas. Une ligne de commentaire qui continue la valeur (`//`, le « défini
+      ou » de Perl, ou un `#` qu'une autre fin de ligne coupe) est masquée jusqu'à son `\n` ; un
+      retour chariot seul, U+0085, U+2028 et U+2029 finissent aussi une ligne
+      (`process.env.TOKEN`, un retour chariot seul, puis `|| "…"`). Enfin, un commentaire sur la
+      même ligne (`export TOKEN=$VAULT_TOKEN # ou …`). Un nom de secret pris dans le masque sans sa valeur la
+      fait masquer aussi (`token = a || password = "…"`) ;
+    - **`Bearer`** : après un espace échappé (`Authorization:\ Bearer\ …`), `Bearer Bearer …`, une
+      option et le mot qui la suit (`http --auth-type Bearer --auth …`), un `\` puis le jeton à la
+      ligne, une concaténation (`"Bearer " + "…"`, `.`, `..`) ;
+    - **les en-têtes** (`masquerUnEnTete`) `Authorization`, `Proxy-Authorization`, `Cookie` et
+      `Set-Cookie`, après `:` ou `=` : le secret qui suit un schéma connu (`Basic`, `token`,
+      `Digest`, `ApiKey`, `AWS4-HMAC-SHA256`…), entre guillemets ou non, sauf quand le guillemet
+      ferme la chaîne de l'en-tête (`{"Authorization": "Basic " + identifiants}` passe), sinon le
+      premier mot ; pour un cookie, toute la valeur jusqu'à la fin de sa chaîne, de sa ligne ou
+      l'en-tête suivant, si elle porte un `=` ;
+    - **les options** (`masquerLesOptions`) : le mot qui suit une option nommée comme un secret ou
+      qui finit par `auth` (`--password …`, `--api-key …`, `--client-secret …`), et, dans une
+      commande qui les lit ainsi, `curl -u compte:…` (`--user`, `--proxy-user`), `curl -b` et
+      `--cookie` avec un `=`, `http -a` et `--auth`, `redis-cli -a`, `sshpass -p`, `-p` des
+      commandes de MongoDB et d'une commande `… login`, `mysql -p…` collé. Une ligne, `;`, `|` ou
+      `&&` commencent une autre commande. Une valeur, collée ou non, se lit une fois et se saute ;
+      jamais fermée (`curl -u(x --password …`), elle emporte la suite, et est masquée dans le
+      doute, même sans `:` ni `=` ;
+    - **les adresses** (`masquerLesAdresses`) : le mot de passe entre `://compte:` et le dernier `@`
+      de l'autorité (`postgres://app:P@ssw0rd@db/app` devient
+      `postgres://app:[private value]@db/app`) ;
+    - **les phrases** (`masquerLesPhrases`) : « mon mot de passe est … », « le jeton : … », « la
+      clé d'API : … », `My password is …`, `The API key: …`. Le mot qui suit est masqué, ou toute la
+      valeur entre guillemets ; après « est » ou « is », un mot courant (« expiré », « incorrect »)
+      passe ;
+    - **les jetons d'une forme connue** (`masquerLesJetons`), partout, même sans nom devant : un
+      bloc de clé privée, les jetons de GitHub (`ghp_…`, `github_pat_…`), `glpat-…`, `xox…-` de
+      Slack, `sk-…` avec chiffres et capitales, `sk_live_…`, `whsec_…`, `AKIA…` et `ASIA…`,
+      `AIza…`, `ya29.…`, un JWT, `npm_…`, `hf_…`, `SG.…`.
+
+    Comme après un nom, une forme permise sur le reste de la ligne passe partout, et une valeur qui
+    ne porte que des variables passe dans une option, un en-tête, un cookie ou une adresse
+    (`curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`, `Cookie: session=$SESSION`,
+    `postgres://app:${DB_PASSWORD}@db`). Passent aussi un drapeau (`--ask-pass`, `--no-password`,
+    `--password-stdin`, `--passphrase-fd 0`), une option suivie d'une autre
+    (`psql --password --host …`), `-p` d'un port (`ssh -p 2222`), `-u` d'un compte
+    (`docker run -u app:app`), `docker build --secret id=…,src=…`, un nom dans une liste
+    (`fields = ["password", "username"]`), `if token is None:`, et les faux positifs de #483
+    (`max_tokens`, `next_page_token`, `passengers`, `bypass`). Hors de ce que #483 permet, le
+    masque refuse tout ce que refusait celui d'avant, sauf une comparaison à une chaîne vide
+    (`token == ""`, `token := ''`), qui ne porte rien.
+
+    **Contreparties, assumées** (règle du pilote). Reviennent ou s'ajoutent des refus :
+    `DATABASE_URL=postgres://user:password@localhost/app` (un mot de passe d'exemple reste un mot de
+    passe), « Le mot de passe : 12 caractères au moins » (un nom de plusieurs mots suivi de `:`),
+    « Le prochain jeton : demain matin » (`jeton` se lit comme `token`),
+    `{"password": "", "user": "x"}` sur une ligne (le reste de la ligne n'est pas une forme permise,
+    et le nom entre guillemets se lit maintenant), les noms `access_key_id` et `AWS_ACCESS_KEY_ID`,
+    qui ne sont pas secrets mais qu'on ne distingue pas d'`access_key`. Et la carte montre moins :
+    une valeur prend toute l'expression qu'elle enchaîne et le commentaire qui la suit, et une
+    chaîne ou une parenthèse ouverte et jamais fermée dans la valeur la mène jusqu'à la fin de sa
+    ligne ou du texte. Le collègue IA peut reformuler, écrire un fichier par
+    `computer_write_file`, ou laisser la personne faire.
+
+    Le masque reste idempotent, le refus d'accord avec lui (`hidesSecret` lit le même masque), et
+    le repérage linéaire : 200 000 caractères écrits pour le pousser à bout, famille par famille
+    (noms, `Bearer`, en-têtes, plusieurs cookies sur une ligne, options collées à une parenthèse
+    jamais fermée, adresses, phrases, jetons), se masquent et se refusent en moins de 120 ms ; le
+    test en garde chacun sous 2 s. Un jeton déjà masqué se relit tel quel après `Bearer`, ses
+    espaces compris (`Bearer\t[private value]` ne change pas et n'est pas refusé). Vérifié par `server/tests/repere-secret-844.test.ts` (corpus
+    `fixtures/corpus-secrets-844.ts` : chaque exemple de l'issue et ses variantes, famille par
+    famille, masqué, illisible, refusé et masqué de même une seconde fois ; les textes sans secret
+    qui passent), `server/tests/repere-secret-differentiel.test.ts` (aucun secret du corpus de #483
+    ne reste lisible), `server/tests/repere-secret-faux-positifs.test.ts`,
+    `server/tests/registre-masque-lecture.test.ts` et
+    `server/tests/ordinateur-secret-adresse-commande.test.ts` ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 549 à 609 (et 285 à 287, qui suivent le masque
+    déjà posé, et 439, le port, remis sur le code). Les textes de la revue de la PR 842 qui
+    essayaient la lecture de la ligne suivante (mutants 511 et 517 à 524, 547, 548) portaient un
+    jeton d'une forme connue, que `masquerLesJetons` masque désormais de toute façon : ils portent
+    maintenant une phrase de passe, que seule cette lecture masque.
+  - **Les formes encore lisibles après #844** (#869). Relevées sur l'issue 869, ses commentaires
+    et les revues de la PR 864, elles passaient en clair, ou refusées mais lisibles. Elles sont
+    masquées au registre et refusées avant la carte, avec la même règle du pilote :
+    - **une option longue à un seul tiret** prend le mot suivant comme `--password …`, quelle que
+      soit la commande : `java -jar outil.jar -password …`, `-Password …` et `-Token …` de
+      PowerShell, `-pw …` de PuTTY, `keytool -storepass …`, `-srcstorepass`, `jarsigner -keypass`
+      (`storepass` et `keypass` nomment désormais un secret, en option comme en nom de champ) ;
+    - **le nom d'une commande** se lit sans son dossier Windows ni `.exe`, en minuscules :
+      `curl.exe -u admin:…`, `C:\Windows\System32\curl.exe`, `CURL.EXE`, `mysql.exe -p…` ;
+    - **l'option de mot de passe d'un outil** : `-w` des commandes LDAP (`ldapsearch`,
+      `ldapmodify`…), `-P` de `sqlcmd`, `bcp`, `osql`, `zip` et `unzip`, `-p` de `twine` ;
+    - **un élément XML nommé comme un secret** (`masquerLesBalises`) : `<password>…</password>`,
+      `<api-key>…</api-key>`, sur plusieurs lignes, avec des attributs, ou dans une section CDATA.
+      Son contenu est masqué s'il n'est ni vide, ni déjà masqué, ni une forme permise
+      (`<password>${env.MAVEN_PASSWORD}</password>`, `<password>$DB_PASSWORD</password>`) ;
+    - **un nom en capitales qui finit par `_KEY`** : `STRIPE_KEY`, `MAILGUN_KEY`, `SENDGRID_KEY`,
+      sauf après un mot qui en fait une clé de données (`PRIMARY_KEY`, `PUBLIC_KEY`, `CACHE_KEY`,
+      `SORT_KEY`, `PARTITION_KEY`, `IDEMPOTENCY_KEY`…) ou une constante du code d'une interface
+      (`SKIN_STORAGE_KEY = "openbot-skin"`, `NOTIFY_PROMPT_KEY`, `QUERY_KEY = ["bots"]`, revue de
+      la PR 889). Un mot d'un service en refait une clé secrète : `AZURE_STORAGE_KEY`,
+      `COSMOS_PRIMARY_KEY`, `AZURE_SEARCH_QUERY_KEY` ;
+    - **une phrase dont le nom a un complément** avant le verbe ou le `:` : « le mot de passe de
+      admin est … », « d'admin », « du compte root », « le mot de passe Wi-Fi est … », « Mot de
+      passe provisoire : … », `the password for admin is …`, `the API key for production is …`. Le
+      complément tient en quatre mots au plus, après une préposition, ou en un mot après un nom
+      français, sauf un état (« Mot de passe oublié : cliquez ici » passe) ou un verbe (dans « Le
+      mot de passe est Sera », `Sera` est le secret). `secret` seul ne prend plus de complément
+      (« The secret to success is persistence. » passe) ;
+    - **un commentaire `/* … */` sur sa ligne, avant le repli** : `process.env.TOKEN`, puis
+      `/* repli */`, puis `|| "…"` ; l'opérateur qui suit le commentaire est passé, et le repli
+      masqué avec la valeur ;
+    - **un en-tête à paramètres** (`Digest`, `OAuth`, `Signature`, `Hawk`, `MAC`,
+      `AWS4-HMAC-SHA256`) : toute la liste de paramètres jusqu'à la fin de la ligne, de sa chaîne
+      ou l'en-tête suivant (`response="…"` n'est plus lisible) ;
+    - **un cookie nommé `cookie`**, ou dont le nom finit par `-cookie`, après un `;`, ne commence
+      plus un autre en-tête : il fait partie de la valeur de `Cookie:`, masquée en entier
+      (`Cookie: session=$SESSION; cookie=…`, `Cookie: _ga=1; auth-cookie=…`) ;
+    - **une valeur faite d'une commande** : une valeur d'option fermée, laissée en clair, qui porte
+      `$(` ou `` ` `` se relit depuis cette commande, dont les options se lisent à leur tour
+      (`curl --user="$(op read x --password …)"`, `curl -u$(cat f; mysql -p…)`,
+      ``curl -u `mysql -p…` ``). Dans la substitution, la commande qui la porte reste lue après un
+      `;` (`curl -u$(cat f; echo) -b session=…`), et une valeur imbriquée n'y est pas jugée en
+      entier : ses mots se lisent à leur tour.
+
+    Une variable d'environnement de PowerShell (`$env:API_TOKEN`, `$Env:Path`) est désormais une
+    forme permise, comme `$API_TOKEN` : `Connect-Service -Token $env:API_TOKEN` et
+    `$password = $env:DB_PASSWORD` passent (revue de la PR 889 ; le second était refusé avant
+    #869).
+
+    **Contreparties, assumées** (règle du pilote). S'ajoutent des refus : `S3_KEY=uploads/a.png`
+    et `GPG_KEY=ABCDEF12` (un nom en `_KEY` qu'on ne distingue pas d'une clé d'éditeur),
+    « The token for each request is signed. » et « Le mot de passe de votre compte : 12 caractères
+    au moins. » (un complément puis un verbe ou un `:`), « Réinitialisation du mot de passe de
+    votre compte : cliquez ici », `-Password $SecurePassword` et
+    `-Password (Read-Host -AsSecureString)` de PowerShell (une option à un tiret prend le mot
+    suivant, qui n'est pas une forme permise en entier), `keytool -storepass:env STORE_PASS`,
+    `openssl enc -pass env:MYPASS` et `-pass file:pw.txt`, et
+    `Authorization: Digest username="$USER", response="$RESP"` (la liste de paramètres se lit en
+    entier, et n'est pas qu'une variable). Passent toujours : les faux positifs de #483, les formes
+    permises d'un élément XML, un élément vide, `Enter your <password> here`,
+    `<passwordPolicy>strict</passwordPolicy>`, `AWS_KMS_KEY_ID`, `KEY=…`, « The password policy is
+    strict. », « Le jeton JWT est signé avec RS256. », `ssh -p 2222`, `curl -w`, `mysql -P 3306`,
+    `zip -r`, `ldapsearch -W`, `-NoPassword`, `-passwordFile`, `curl -u "$(cat identifiants)"`,
+    `Authorization: Digest $DIGEST`.
+
+    Le masque reste idempotent, le refus d'accord avec lui, et le repérage linéaire : 200 000
+    caractères écrits pour pousser à bout chaque nouvelle règle (options à un tiret, `curl.exe`,
+    outils, substitutions imbriquées ou collées, éléments jamais fermés, sections CDATA ouvertes,
+    noms en `_KEY`, compléments sans verbe, cookies nommés `cookie`, en-têtes Digest, commentaires
+    avant un repli) se masquent et se refusent en moins de 100 ms ; le test en garde chacun sous
+    2 s. Le `]]>` d'une section CDATA se cherche une fois pour toutes les sections ouvertes avant
+    lui, un nom de cookie déjà lu ne se relit pas, et une valeur imbriquée dans une substitution
+    relue n'y est pas jugée en entier. Un élément dans une section CDATA jamais fermée, ou dont la
+    balise fermante ne correspond pas, se lit à son tour. Comparé à
+    `main` et au masque d'avant #483 sur un corpus de régression (les corpus de #483 et #844, et
+    123 formes réalistes avec cinq secrets chacune, 1 690 textes), aucun secret que l'un d'eux
+    masquait et refusait ne passe, hors des faux positifs que #483 a retirés
+    (`next_page_token=…`). Sur 570 000 textes tirés au hasard, faits de morceaux de toutes ces
+    formes : aucun texte non idempotent, aucun désaccord avec `hidesSecret` ; passent, de ce que
+    `main` refusait, une variable de PowerShell (voulu) et trois textes de bruit, qu'aucune forme
+    réaliste ne reproduit (un verbe collé à la valeur, `mdp iszz869abc =`, ou
+    `Authorization: Digest Cookie: …`) ; une trentaine restent refusés mais lisibles là où `main` les
+    masquait, quand une nouvelle règle prend pour valeur le mot dont une autre dépend
+    (`SEARCH_QUERY_KEY := Authorization: …`). Vérifié par
+    `server/tests/repere-secret-869.test.ts` (corpus `fixtures/corpus-secrets-869.ts` : chaque
+    forme de l'issue et ses variantes, famille par famille, masquée, illisible, refusée et masquée
+    de même une seconde fois ; les textes sans secret qui passent ; ce que la carte montre) ; banc
+    `server/scripts/mutants-vigilance.ts`, mutants 616 à 640. Le mutant 605, qui laisse la valeur
+    d'un cookie aller jusqu'au bout de sa ligne, ne rend plus le masque quadratique depuis que les
+    noms de cookie lus ne se relisent pas : il fait maintenant passer en clair l'en-tête
+    `Authorization` qui suit un cookie sans `=` sur sa ligne
+    (`Cookie: theme Authorization: Basic …`), que le corpus de #869 garde (revue de la PR 889).
+  - **Les formes encore lisibles après #869** (#891). Relevées par la revue de la PR 889, elles
+    passaient en clair. Elles sont masquées au registre et refusées avant la carte, avec la même
+    règle du pilote :
+    - **une valeur imbriquée dans une substitution relue** se juge d'abord en entier, comme hors
+      d'une substitution, avant que ses mots se relisent : un secret collé à la substitution qu'elle
+      porte n'est plus lisible (`curl -u "$(sshpass -p "$(cat pfx)…" ssh h cat u)"`,
+      `curl -u "$(mysql -p…$(date) -e x)"`). Une valeur jugée et laissée en clair ne fait plus juger
+      celles qu'elle porte que par leurs mots : aucune ne relit le texte qu'une autre a lu ;
+    - **une seconde substitution collée dans le même mot** : le nom d'une commande se lit après la
+      dernière substitution du mot (`curl -u "$(cat f)$(mysql -p…)"`, ``curl -u `cat f``mysql -p…` ``) ;
+    - **une valeur d'option faite du nom d'une commande** se masque, et cette commande se lit
+      aussi : ses options gardent leur secret (`plink -pw curl -u admin:…`,
+      `keytool -storepass mysql -p…`), même après un `\` en fin de ligne ;
+    - **un élément XML nommé par un attribut** `name` ou `key` d'un seul mot (Hibernate, Spring,
+      `App.config` de .NET) : la valeur de son attribut `value`
+      (`<add key="DbPassword" value="…"/>`, `<property name="password" value="…"/>`), son élément
+      `<value>` (`<setting name="Password"><value>…</value></setting>`), ou son contenu
+      (`<property name="hibernate.connection.password">…</property>`, CDATA comprise) ;
+    - **un élément XML nommé par l'élément qui le précède** : `<key>Password</key><string>…</string>`
+      d'une plist (`<string>` ou `<data>`), `<name>fs.s3a.secret.key</name><value>…</value>` de
+      Hadoop ou de Hive (`<value>`) ;
+    - **des substitutions imbriquées que `main` masquait** (revue de la PR 896) : un compte qui
+      porte une commande avant son `:` se masque en entier, le `:` pouvant être celui d'une adresse
+      ou d'un argument (`R=$(curl -s -u "$(curl -s -b session=… https://vault/creds)" …)`,
+      `-u "$(redis-cli -a … get creds:api)"`) ; un accent grave se relit comme `$(` dans une
+      substitution relue (``-b "$(curl -u `sshpass -p … ssh h cat u` …)"``) ; une valeur que ses
+      guillemets ou ses espaces coupent dans une substitution va jusqu'à la fin de celle-ci, dans
+      une option (`sshpass -p "$(bash -c "redis-cli -a … get k")"`), un en-tête
+      (`Authorization: Basic $(echo -n admin:… | base64)`) ou après un nom
+      (`DB_PASSWORD="$(bash -c "echo …")"`) ; une valeur imbriquée se juge en entier à chaque
+      niveau, tant que le masque n'a pas relu deux fois la longueur du texte ; une valeur qui colle
+      du texte à sa substitution (`-b "$(…):…"`, `--user="$(…)…"`) se masque en entier dès qu'un
+      secret y est masqué, puisqu'aucune règle ne juge ce texte collé ;
+    - **une balise dont les attributs vont à la ligne** (revue de la PR 896), comme une
+      transformation de `Web.config` (`<add key="DbPassword" value="…"`, puis
+      `xdt:Transform="SetAttributes"/>` à la ligne), `<property name="…password"` puis `value="…"/>`,
+      `<setting name="Password"` puis `serializeAs="String"><value>…</value>`. Les attributs restent
+      bornés à 500 signes ;
+    - **un élément XML écrit après une substitution ouverte dans une chaîne** (seconde revue de la
+      PR 896) : comme en shell, une substitution ouverte dans une chaîne entre `"` ouvre ses propres
+      chaînes, et la valeur d'un nom qui s'y ouvre sur un guillemet s'arrête à son guillemet fermant
+      (`curl -s -u "$(VAULT_TOKEN="$VT" vault read -field=user secret/app)"`,
+      `--user="$(PGPASSWORD="$PW" psql …)"`, `mysql -p"$(…)"`, `sshpass -p "$(…)"`) ; une valeur
+      dans une telle substitution, qui colle du texte à sa `)`, s'arrête à cette `)`
+      (`-u "$(docker login --password=… r)"x`). Le masque lisait le guillemet de la substitution
+      comme la fin de la chaîne de l'option, et la chaîne restée ouverte mangeait les lignes
+      suivantes : un élément XML écrit après (`<property name="hibernate.connection.password"` puis
+      `value="…"/>` à la ligne, `<setting name="Password"` puis `<value>…</value>`), que `main`
+      masquait, passait en clair au registre. Fermés du même coup, lisibles sur `main` : un jeton
+      `Bearer` qui ouvre une substitution va jusqu'à sa fin
+      (`-u "$(curl -H "Authorization: Bearer $(cat t)" …):…"` laissait le compte lisible), et une
+      valeur d'option jamais fermée mais permise sur sa ligne (`` U=`op read x --password $PASS` ``)
+      ne fait plus sauter la suite du texte : la lecture reprend à la ligne suivante, tant que le
+      masque n'a pas lu deux fois la longueur du texte. Une valeur d'en-tête déjà masquée ne se
+      relit plus jusqu'à la fin de sa substitution : relue à chaque en-tête, elle rendait le masque
+      quadratique (`Authorization: [private value]$(` répété).
+
+    Passent : un élément vide, fermé sur lui-même ou fait d'une forme permise, un nom qui n'en est
+    pas un (`PasswordPolicy`, `CFBundleName`, un titre avec des espaces comme
+    `<key>Forgot password</key>`), un autre élément qu'un élément de valeur
+    (`<name>password</name><type>java.lang.String</type>`,
+    `<parameter name="password"><description>…</description></parameter>`), une référence
+    (`<property name="password"><ref bean="…"/></property>`), une variable de Xcode ou de MSBuild
+    (`<string>$(API_KEY)</string>`, `value="$(DbPassword)"`) et une expression de gabarit
+    (`value="{{ password }}"`, `value="{{ csrf_token() }}"`), un champ de formulaire sans valeur, une
+    substitution collée sans secret (`echo "$(date)$(hostname)"`), du texte collé à une
+    substitution sans secret (`curl -u "$(whoami)@corp"`, `curl -b "$(cat jar).txt"`), et les faux
+    positifs de #483.
+
+    **Contreparties, assumées** (règle du pilote). S'ajoutent des refus : une ressource dont le
+    nom est celui d'un secret et la valeur un libellé, `<string name="password">Mot de passe</string>`
+    d'Android et `<data name="Password"><value>Mot de passe</value></data>` d'un `.resx` de .NET, et
+    un champ de formulaire prérempli (`<input type="password" name="password" value="…">`).
+    Restent aussi refusés, relevés par la revue de la PR 896 : un texte d'interface d'Android
+    (`prompt_password`, `invalid_password`, `password_hint`, `forgot_password`, `label_api_key`
+    d'Android Studio) ou d'un `.resx` (`<data name="ForgotPassword">`), un jeton de remplacement
+    d'un déploiement (`#{DbPassword}#`, `__DbPassword__`, `%DB_PASSWORD%`), une expression de
+    Spring (`#{systemProperties['db.password']}`) et un réglage dont le nom porte `Token` ou
+    `password` (`<add key="TokenExpiryMinutes" value="60"/>`,
+    `<param name="passwordEncoder" value="bcrypt"/>`). Dans le doute, on masque : ils ne se
+    distinguent d'un mot de passe que par leur sens, et le test les garde. Un compte dont la
+    commande porte une adresse (`curl -u "$(curl -s https://…)"`), refusé sur `main`, l'est aussi
+    quand des guillemets intérieurs la cachaient (`-u "$(bash -c "curl … https://…")"`).
+
+    **Ce que #891 ne ferme pas** (dernier commentaire de l'issue 891). La valeur d'un seul mot
+    d'un nom est le mot-clé d'une autre règle : un en-tête (`SEARCH_QUERY_KEY := Authorization: …`,
+    `AZURE_STORAGE_KEY=Cookie: …`, `API_KEY: Authorization: Basic …`) ou une commande
+    (`API_KEY=curl -u admin:…`). Le masque du nom prend le mot-clé, l'autre règle ne le voit plus,
+    et le secret qui suit reste lisible au registre, comme sur `main` ; le texte reste refusé avant
+    la carte, et le test le garde. Masquer la valeur jusqu'au bout de sa ligne a été essayé : sur
+    240 000 textes tirés au hasard faits de formes réalistes, 33 laissaient lisible un secret que
+    `main` masquait (un bloc YAML, une chaîne ouverte, un élément XML ou une clé privée qui
+    continuent la ligne), et laisser l'autre règle lire le mot-clé demande de savoir si elle masquera
+    quelque chose, donc de relire la ligne pour chaque nom : le masque deviendrait quadratique.
+
+    Le masque reste idempotent, le refus d'accord avec lui, et le repérage linéaire : 200 000
+    caractères écrits pour pousser à bout chaque nouvelle règle (valeurs imbriquées, jugées à
+    chaque niveau ou coupées par leurs guillemets, substitutions collées, accents graves, comptes
+    qui portent une commande, texte collé à une substitution, en-têtes et noms qui ouvrent une
+    substitution, mots faits de substitutions, commandes en valeur d'option, attributs jamais
+    fermés, qui portent `>` ou vont à la ligne, éléments de valeur, clés de plist, noms de Hadoop,
+    noms et valeurs dans une substitution ouverte dans une chaîne, jetons `Bearer` et valeurs
+    d'option ouvertes à la ligne) se masquent et se refusent en 61 ms au plus ; le test en garde
+    chacun sous 2 s, et les trois valeurs d'en-tête déjà masquées qui ouvrent une substitution
+    (`Authorization: [private value]$(`, suivi d'un espace ou d'une ligne, et `Basic`) sous
+    150 ms, au lieu de 3,7 s avant la seconde revue de la PR 896. Les quatre
+    textes déjà quadratiques sur `main` (issue 898) ne sont pas plus lents : `"password"` suivi
+    d'espaces, au même temps ; `curl -u$(-u$(…x)x)`, `--user=$(` et `-u"$(` imbriqués en un seul
+    mot, plus rapides d'un tiers, le nom d'une commande se lisant sans expression régulière.
+
+    Comparé à `main` et au masque d'avant #483 sur le corpus de régression (1 693 textes), aucun
+    secret que l'un d'eux masquait et refusait ne passe, aucun ne redevient lisible. Sur 2 758 815
+    textes distincts tirés au hasard (faits de morceaux, de formes réalistes, de substitutions
+    imbriquées : `VAR=$(cmd … "$(cmd …)")`, accents graves dans `$(`, jusqu'à quatre niveaux, en-têtes
+    et noms qui en ouvrent une, texte collé, ou de lignes shell imbriquées mêlées à du XML sur
+    plusieurs lignes dans un même texte) : aucun texte non idempotent, aucun désaccord avec
+    `hidesSecret`, aucun refus perdu. Avec des formes réalistes séparées par des blancs, `;`, `&&`
+    ou `|` (573 241 textes), aucun secret que `main` masquait ne redevient lisible. Avec des lignes
+    shell imbriquées et du XML (356 658 textes), aucun secret d'une forme que `main` masque seule :
+    928 textes laissent lisible un mot que `main` ne masquait que parce qu'une ligne voisine
+    emportait la suite du texte, 924 sans forme de secret, 3 collés derrière une substitution dans
+    l'argument d'`echo`, 1 nom de compte sans `:` (`curl -u "…$(mysql …)"`). Ailleurs, 127 textes
+    laissent lisible un secret que `main` masquait par accident, tous refusés et sans forme
+    réaliste : un secret collé derrière une substitution, le plus souvent dans l'argument
+    d'`echo` (`echo "$(…):…"`), qu'aucune règle ne lit et que `main` laisse lisible seul
+    (`echo "$(cat f)…"`, 38) ; un mot nu ou collé à un autre après une valeur masquée, que `main`
+    emportait avec une chaîne restée ouverte jusqu'à la fin du texte (66) ; une clé privée ou une
+    phrase collée à la valeur d'une commande que `main` ne reconnaissait pas
+    (`plink -pw curl -u admin:…-----BEGIN PRIVATE KEY-----`, `{$(sshpass -p token is …`, 23), où le
+    masque donne la sortie de `main` pour la commande seule. La PR 896 les liste par classe.
+    Vérifié par `server/tests/repere-secret-891.test.ts` (corpus `fixtures/corpus-secrets-891.ts`) ;
+    banc `server/scripts/mutants-vigilance.ts`, mutants 641 à 679.
   - **Reste ouvert.**
+    - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
+      en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
+      suite de lettres et de chiffres sans rien de tout cela, un jeton nu dans une adresse
+      (`/partage/3f9c…`) ou dans un message d'erreur, reste lisible, au registre comme sur la
+      carte : la repérer ferait refuser chaque empreinte de commit et chaque identifiant. Restent
+      aussi lisibles, après #869, un nom suivi de sa valeur sans séparateur ni option
+      (`gh secret set TOKEN --body …`, `aws configure set aws_secret_access_key …`) et une phrase
+      sans nom de secret (« voici … »), comme sur `main`, et un en-tête `Digest` replié sur deux
+      lignes. Après #891, la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+      (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
+      qui la suit, refusé avant la carte. Un secret collé derrière une substitution dans
+      l'argument d'une commande qui ne lit aucune option de secret (`echo "$(cat f)…"`) reste
+      lisible, comme sur `main`. À l'inverse, `bash -c "curl -u \"$USER\" https://x"` reste
+      refusé, comme avant #869.
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
-      et comme une carte ordinaire : coupé au-delà de 2 000 caractères.
+      en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).
     - Ce refus lit le texte que porte une frappe. Une frappe touche par touche (`computer_key`), un
       collage ou un secret coupé en deux frappes lui échappent.
-    - Un clic sur un bouton au libellé français (« Envoyer », « Répondre », « Publier ») n'est pas
-      reconnu comme un envoi (`CONSEQUENTIAL`, `policy.ts`, ne lit que « Send », « Reply » et
-      « Comment ») : sa carte n'est pas celle d'un envoi, qui demande par défaut. Le secret, lui, est
-      refusé à la frappe, avant ce clic.
+    - Les libellés français des autres catégories se lisent depuis #798 (voir « Ce qui demande »).
+      Un bouton « Envoyer 20 € » y devient un paiement, comme « Send $20 » l'était déjà : sa carte
+      est celle d'un paiement, et il reste un envoi reconnu (#808).
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
-  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`). Slack et Teams gardent leur
-  limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne s'y autorise
-  pas, et un message renvoie à Escouade.
+  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`), comme celui de toute action
+  d'un ordinateur depuis #804 (voir « La carte d'une action d'un ordinateur »). Slack et Teams
+  gardent leur limite (`shownWholeInChat`) : une carte fermée qu'ils ne montrent pas en entier ne
+  s'y autorise pas, et un message renvoie à Escouade.
 - **Rien d'autre n'y est coupé** (#485 : refuser d'avance, comme #217).
   L'aperçu de cette carte garde ses deux autres limites : vingt éléments par liste ou champs par
   objet, et quatre niveaux d'imbrication, au-delà desquels il met « … ». Un 21e destinataire n'y
@@ -201,6 +1126,78 @@ Avec le défaut de #177 : sous « Demander à chaque fois », la carte n'offre q
 et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret, ou que la
 carte couperait, ne l'atteint jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut
 partir sans carte : ces deux refus valent tout de même, puisqu'ils viennent avant la porte.
+
+## La carte d'une action d'un ordinateur
+
+Depuis #804 (suite de #794 et de #485), la carte d'une action de l'ordinateur d'un collègue IA
+(`computer_*`, `govern` dans `computer/gateway.ts`) ou d'un dossier que l'agent a partagé depuis son
+ordinateur (`host/*`, `callHost` dans `host-access/broker.ts`) montre en entier, dans Escouade et
+même au-delà de 2 000 caractères, ce que l'action enverra : la commande, l'adresse demandée, le
+texte tapé, le contenu et le chemin d'un fichier, la commande et le dossier de travail sur
+l'ordinateur de l'agent. Avant, deux choses le cachaient, et « Autoriser une fois » lançait pourtant
+l'action entière :
+- le serveur coupait chacun de ces textes à 2 000 caractères (`APPROVAL_PREVIEW_CHARS`) ;
+- la carte de la conversation (`InlineApproval`, `app/src/components/approvals/inline-approval.tsx`)
+  ne dessinait ce qui partira que pour une carte sans réponse permanente. Sous « Vigilance
+  renforcée » ou une règle « Demander », la carte la plus fréquente, elle ne montrait que son titre,
+  « Exécuter une commande sur workspace ».
+
+- **Côté serveur.** `cardLimitsOf` (`approvals/types.ts`) donne à ces actions l'aperçu sans coupe
+  des textes (`WHOLE_TEXT_LIMITS`), celui de la carte d'un envoi reconnu (#232). `publicApproval`
+  (`approvals/service.ts`) le lit pour l'appel (`args`) et pour la cible (`target`), et la ligne de
+  l'écran Activité (`activity/activity.ts`) pour sa cible. Les autres cartes ne changent pas.
+- **Ce que la personne lit.** L'appel, en lignes (`ApprovalDetails`,
+  `app/src/components/approvals/waiting.tsx`) : dans la carte de la conversation, pour toute action
+  d'un ordinateur, même quand elle offre une réponse permanente, et, comme avant, dans « Vous
+  attendent » et la liste des validations en attente. Le même prédicat, `ownApprovalTool`
+  (`shared/tool-name.ts`), décide côté serveur et dans la carte. Le cadre défile au-delà de sa
+  hauteur, et se fait défiler au clavier, Safari compris (une zone nommée dans l'ordre de
+  tabulation, Modern Web Guidance). La cible n'est dessinée nulle part : elle arrive entière, mais
+  l'adresse d'un lien suivi (`target.pageUrl`) ne s'affiche pas encore (#819), et la ligne
+  d'Activité ne dessine que la phrase de l'action.
+- **Ce qui reste borné.** Vingt éléments par liste ou champs par objet, et quatre niveaux
+  d'imbrication, comme ailleurs. Les appels de ces outils ont des champs fixes (`z.strictObject`,
+  `computer/headless-tools.ts`), sans liste ni imbrication : rien n'y est coupé. Seule la
+  description de l'élément visé, dans la cible, peut l'être : au-delà de vingt choix d'une liste
+  déroulante (`element.options`). C'est ce que la page dit du contrôle, pas ce que l'action envoie.
+- **Le masquage d'un secret vaut toujours.** Un fichier qui porte `DB_PASSWORD=…` au-delà de 2 000
+  caractères y est montré en entier, la valeur remplacée par `[private value]`. Une adresse, une
+  commande ou une frappe qui cache un secret reste refusée avant la carte (#721, #794, #800).
+- **Quel que soit ce qui ouvre la carte.** « Vigilance renforcée », une règle « Demander », une
+  catégorie fermée, une lecture du web après un contenu tiers, la carte d'une tâche ou le relecteur
+  automatique qui demande : la carte est bâtie de l'action (`publicApproval`), pas de la raison qui
+  l'ouvre. Une action qui passe sans carte (une règle « Agir sans demander », une navigation sans
+  règle, qui est une lecture) passe comme avant, quelle que soit sa longueur.
+
+**Pourquoi montrer plutôt que refuser avant la carte, comme #485.**
+- **Comme le texte d'un envoi** (#232) : un appel de l'ordinateur ne porte que des textes, que la
+  carte peut montrer en entier. #485 a refusé ce qu'une carte ne pouvait pas montrer lisiblement,
+  des listes et une imbrication sans borne ; rien de tel ici.
+- **Un refus vaudrait aussi là où aucune carte ne s'ouvre**, pour rien : une navigation, une règle
+  « Agir sans demander », ou une commande et une frappe quand « Vigilance renforcée » est désactivée.
+- **Une frappe longue n'aurait aucun recours.** `computer_type` remplace le contenu du champ : il ne
+  l'écrit pas en plusieurs fois. Un long courriel tapé dans une messagerie web, sans Entrée, aurait
+  été refusé, alors que le même texte envoyé d'Entrée dans une zone de message s'ouvre sur la carte
+  d'un envoi, qui le montre en entier.
+- **Un refus d'une commande longue n'aurait rien protégé.** Le collègue IA aurait écrit le script
+  par `computer_write_file`, puis lancé `bash script.sh`, et la carte de cette écriture devait de
+  toute façon montrer le contenu en entier.
+
+Contrepartie : une carte peut être longue. Ses détails défilent dans leur cadre (`ApprovalDetails`,
+`app/src/components/approvals/waiting.tsx`), comme ceux d'un long courriel (#232).
+
+**Reste ouvert.**
+- Slack et Teams gardent leur limite (dix lignes de 300 caractères, `shownWholeInChat`,
+  `delivery/opentag.ts`). Une action ordinaire de l'ordinateur y arrive coupée et s'y autorise
+  (choix de #104, `server/tests/delivery-routes.test.ts`) ; une action fermée qu'ils ne montrent pas
+  en entier se décide dans Escouade. Voir « Limite connue de Slack et Teams » dans le guide des
+  administrateurs.
+- La carte d'un lien suivi nomme le site, pas l'adresse : celle-ci n'est que dans sa cible, que
+  l'interface ne dessine pas (#819).
+- Rien ne signale, dans le cadre de ce qui partira, qu'il reste une suite plus bas : une barre de
+  défilement superposée (macOS) ne se voit qu'au défilement.
+- Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
+  `approvals/policy.ts`, #820).
 
 ## Répondre à une carte
 
@@ -250,12 +1247,265 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 
 | Ce que le collègue IA s'apprête à faire | Comment c'est reconnu |
 |---|---|
-| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action et sa page. Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil. Bouton intitulé Virer, Retirer, Payer, Acheter, Commander, Finaliser l'achat, Changer d'offre, ou Envoyer accompagné d'un montant. |
-| Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action et sa page. La page est lue par son adresse jusqu'au chemin : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ mot de passe, un bouton Changer le mot de passe ou une page `/security/2fa` suffisent. |
-| Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton intitulé Supprimer, Mettre à la corbeille, Vider la corbeille, Effacer, Détruire, ou exactement Retirer. |
-| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton Envoyer, ou exactement Commenter ou Répondre. Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message. |
-| Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton Partager, Inviter ou Ajouter des personnes. |
-| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton Publier, Poster ou Mettre en ligne. |
+| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout`). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
+| Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action, son champ et sa page, en français comme en anglais (« mot de passe », « double authentification », « code de vérification », « codes de récupération », « clé d'API », « jeton d'accès », « paramètres de sécurité », « réglages de partage », « Rendre public », « Supprimer (définitivement) mon compte », « Fermer le compte »). La page est lue par son adresse jusqu'au chemin, décodé : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ « Nouveau mot de passe », un bouton « Changer le mot de passe » ou une page `/security/2fa` ou `/sécurité/mot-de-passe` suffisent. |
+| Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton dont le libellé commence par « Supprimer », « Tout supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement », « Détruire », « Ignorer les modifications » ou « Confirmer la suppression » (« Delete », « Delete all », « Move to trash », « Empty trash », « Erase », « Destroy », « Discard changes », « Confirm deletion »), ou exactement « Retirer » (« Remove »). |
+| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… ») ; `\n` et `\r` comptent comme Entrée (#828). Sur un lien, Cmd+Entrée ou Ctrl+Entrée l'activent aussi : sa catégorie s'ajoute en seconde (#828). |
+| Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton « Partager », « Inviter » ou « Ajouter des personnes » (« Share », « Invite », « Add people »). |
+| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »). |
+
+Les boutons se lisent en français comme en anglais : l'envoi, le partage et la publication depuis
+#793, le paiement, les identifiants, les réglages de sécurité et la suppression depuis #798. Une
+confirmation devant le verbe compte (« Oui, supprimer », « Confirmer et envoyer », « Valider et
+envoyer », « Enregistrer et publier », « Yes, send », « Confirm and send », « Save and send », #801) ;
+la casse, les accents, les espaces insécables, l'apostrophe typographique et les caractères
+invisibles n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible
+(`aria-label`).
+
+**Une touche sur un bouton, comme un clic** (#815, relevé par la revue de la PR 814). Entrée,
+seule ou avec Maj (`NumpadEnter` compris), et Espace, avec ou sans touche tenue, activent un bouton,
+un lien ou une entrée de menu comme un clic. La porte juge donc une telle touche (`computer_key`)
+comme un clic sur cet élément, pour toutes les catégories du tableau : même catégorie, même carte, à
+son libellé (`pressedLikeAClick`, `policy.ts`). Ctrl+Entrée et Cmd+Entrée n'en sont pas (revue de la
+PR 824, vérifié dans Chromium) : elles ne cliquent pas un bouton, c'est le raccourci d'envoi de la
+page qui part, et elles restent un envoi reconnu, comme avant (`pressesSend`), avec ou sans ref.
+Alt+Entrée n'active pas un bouton. Sur un lien, en revanche (#828, relevé par la revue de la PR 831,
+vérifié dans Chrome), Alt+Entrée l'active comme un clic et se juge comme lui ; Ctrl+Entrée et
+Cmd+Entrée l'activent aussi, en plus d'être un envoi : la carte porte l'envoi, et la catégorie du
+lien en seconde catégorie (`secondKind`, `followedLinkKind`), si bien que Ctrl+Entrée sur le lien
+« Supprimer » est un envoi et une suppression, et suit le plus strict des deux réglages. `\n` et
+`\r` sont Entrée partout où la porte lit Entrée (`keyParts`, `policy.ts`, coupe la touche comme
+Playwright : `Control+\n` est Ctrl et `\n`). Un envoi, un envoi programmé et le choix de son heure,
+une suppression, un paiement, un identifiant (confié à la personne) ou un réglage de sécurité
+demandent comme par un clic, et ce qui reste un clic ordinaire (« Messages envoyés », « Invité »)
+reste une touche ordinaire. Une touche qui n'active rien (Tab, Échap, une flèche, une lettre), ou
+Entrée sur un champ, un onglet ou une option, ne se juge pas comme un clic.
+
+Une case à cocher, un interrupteur ou un bouton radio aussi (#826, relevé par la revue de la PR
+824) : Espace sur « Rendre public » ou « Double authentification » demande comme un clic sur eux
+(un réglage de sécurité, un identifiant confié à la personne), et Espace sur une case « Partager
+avec l'équipe » comme un partage. Vérifié dans Chrome : Espace les coche ou les bascule, avec ou
+sans touche tenue ; Entrée clique un interrupteur ou une case faits d'un bouton (`<button
+role="switch">`, courant dans les bibliothèques d'interface) ; sur une case ou un bouton radio
+natifs, Entrée envoie le formulaire sans les cocher. L'instantané ne distingue pas les deux, qui
+ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
+
+- celui de la ref que la touche cite : l'ordinateur le met au focus avant d'appuyer ;
+- sans ref, celui qui a le focus. L'ordinateur relève, dans l'instantané de la page, l'élément qui
+  a le focus quand l'instantané est pris (`focused`, la marque `[active]` de Playwright,
+  `agent-computer/src/aria-snapshot.ts`) ; le serveur le garde avec l'instantané et ne le montre pas
+  au collègue IA, qui lit la page comme avant. Depuis #834 (relevé par la revue de la PR 833), une
+  frappe par ref qui a eu lieu (`computer_type`) déplace cette marque sur le champ tapé : l'ordinateur
+  le remplit par `fill`, qui le met au focus (vérifié dans Chrome, pour une zone de texte, un champ
+  et un élément éditable), et la passerelle le note dans l'instantané gardé, à la place de la marque
+  relevée (`moveFocus`, `computer/snapshot-store.ts` ; `govern`), avant de rendre la frappe au
+  collègue IA. Seulement sur l'instantané d'où vient la ref : un instantané plus récent, ou d'une
+  autre exécution de l'ordinateur, garde ses marques. Une liste déroulante native se choisit sans
+  recevoir le focus (`selectOption`, vérifié dans Chrome) : la marque ne bouge pas, sauf avec
+  `submit`, dont la touche la met au focus. Un clic ne la déplace pas, parce qu'un bouton de mise en
+  forme (« Gras ») garde souvent le focus dans la zone de texte : la marque nommerait un élément qui
+  n'a peut-être pas le focus, et une touche jugée sur lui sans demander partirait sans vérification,
+  là où la marque d'avant l'aurait fait vérifier. Une touche par ref la déplace sur son élément
+  quand l'ordinateur dit qu'il a encore le focus après l'appui (#837, revue de la PR 836 :
+  `focusKept`, lu par `holdsFocus` sur l'élément pressé, `agent-computer/src/index.ts`). Playwright
+  met l'élément au focus avant d'appuyer, et `End`, `Home`, une flèche ou une lettre dans une zone
+  l'y laissent ; Tab et Maj+Tab le déplacent, une flèche dans un groupe de boutons radio aussi
+  (vérifié dans Chrome, touche par touche), et la page peut le déplacer sur n'importe quelle touche
+  (Échap qui ferme un dialogue, une flèche dans un menu). Aucune liste de touches ne le dit :
+  l'ordinateur le vérifie après chaque appui. Sinon, ou avec un ordinateur d'avant #837 qui ne le
+  dit pas, la marque reste où elle était. Le collègue IA ne lit pas `focusKept`.
+  Une touche sans ref se juge sur cet élément quand
+  elle l'active comme un clic (un bouton, un lien, une entrée de menu, une case, un interrupteur ou
+  un bouton radio), quand c'est Ctrl, Cmd ou Alt+Entrée sur un lien, ou une touche d'envoi dans une
+  zone de message (Entrée seule, `\n`, `\r`, Ctrl+Entrée : #828 ; `pressesElement`, `policy.ts`),
+  et qu'il change ce que la porte décide (`judgedKinds`, `policy.ts` ; `govern`,
+  `computer/gateway.ts`) : sa catégorie, sa seconde catégorie (#808 : « Supprimer » sur une page
+  de paiement est un paiement et une suppression, et suit le plus strict des deux réglages) ou
+  l'envoi reconnu. Ou, depuis #826, quand il change ce que décident les règles d'action de
+  l'ordinateur (la politique, `element.*`) : une règle `deny` sur `element.name == "Gras"` arrête
+  Entrée sans ref sur le bouton « Gras » qui a le focus, comme un clic sur lui ou une touche qui
+  cite sa ref. Depuis #828 (revue de la PR 831), la politique compte par ce qu'elle décide
+  (`allowed`, et `forward` en mode d'essai), non par la règle qui décide (`matched`) : une règle
+  `allow` sur `element.role == "button"` devant `true` autorisait la touche comme `true`, mais en
+  changeait la règle, si bien que le focus était vérifié et la touche refusée après une frappe
+  ailleurs. La politique voit alors l'élément, et la ligne
+  `computer.*` du registre le nomme, avec sa ref et `focused: true` pour dire que la touche ne la
+  citait pas ; « Ce qui se passerait » rejoue la règle sur le même élément. La carte le nomme dans
+  sa cible, et l'ordinateur reçoit avec la touche l'élément jugé et son instantané. Il ne la presse
+  que si cet élément a toujours le focus (l'élément actif de sa racine, document ou composant web,
+  quand le document a le focus : `agent-computer/src/focused-key.ts`), et la presse alors
+  sur lui : Playwright le remet au focus juste avant, si bien qu'un focus déplacé entre la
+  vérification et l'appui ne l'envoie pas ailleurs. Si le focus a bougé depuis l'instantané ou la
+  frappe (Tab, un clic, la page elle-même), il la refuse comme une ref périmée, et le collègue IA
+  reprend un instantané. La touche ne presse jamais un autre élément que celui de la carte. Ainsi,
+  quand le collègue IA tape dans « Message » par sa ref puis appuie sur Entrée sans ref, la personne
+  voit la carte d'un envoi qui nomme la zone, quel que soit l'élément que l'instantané marquait
+  (#834), même dans un composant web ; tapé dans « Objet », Entrée reste une touche ordinaire, sans
+  carte ni vérification. Refusée par une
+  règle d'action sur cet élément, la touche porte une phrase de plus pour le
+  collègue IA (`POLICY_REFUSAL_ON_FOCUS`, `shared/policy-refusal.ts`, #828) : elle ne nommait pas
+  d'élément, elle a été jugée sur celui qui avait le focus au dernier instantané, et si le focus a
+  bougé depuis, il reprend un instantané ou passe la ref. La personne lit cette précision en
+  français (`policyRefusalForPerson`). La règle ne voit en effet que le focus du dernier
+  instantané, le champ de la dernière frappe par ref, ou l'élément de la dernière touche par ref
+  qui l'a gardé (#837) : après Tab sans nouvel instantané, elle ne voit pas l'élément qui a pris le
+  focus (« Ce qui n'est pas reconnu »).
+
+Quand l'élément qui a le focus n'est pas connu, la règle des frappes reste celle d'avant : la touche
+se juge sans élément (Ctrl+Entrée ou Cmd+Entrée envoie, Entrée seule ne demande pas). C'est le cas
+avec un ordinateur d'avant #815, qui ne relève pas le focus ; d'un instantané où il est hors des
+éléments listés (la page elle-même, un texte), ou qui en marque deux ; et d'un instantané pris par
+une exécution précédente de l'ordinateur. Les règles d'action ne voient alors pas d'élément non
+plus, et la ligne du registre n'en nomme aucun : une règle `deny` sur `element.name` n'arrête pas
+une touche sans ref quand l'ordinateur ne dit pas quel élément a le focus. Pour l'arrêter à coup
+sûr, une règle doit refuser la touche elle-même (`intent == "activate"` avec `tool.name ==
+"computer_key"`), comme le dit l'exemple de `.env.example`. De même quand l'élément qui avait le
+focus ne donne pas de catégorie et ne change pas ce que décide la politique (« Gras » sans règle qui le
+nomme, un champ qui n'est pas une zone de message, la zone de message sous Maj+Entrée), ou donne
+les mêmes que la touche seule (« Payer » sur une page déjà de paiement par son adresse, Ctrl+Entrée
+dans la zone « Message », un envoi de toute façon, sans règle qui la nomme) : la touche part comme
+avant, sans vérification du focus, qui refuserait sinon une touche après un Tab ou un clic
+ailleurs. Voir « Ce qui n'est pas reconnu ».
+
+Les frappes et les touches d'un même siège se jugent une à une (#837, revue de la PR 836). Le modèle
+peut envoyer dans un même tour, en appels parallèles, une frappe dans « Message » et Entrée sans ref,
+et le SDK lance ensemble les outils d'une étape (`toolkit/src/native-approval.ts`). Jugées en même
+temps, la touche lisait l'instantané gardé avant que la frappe y soit notée, se jugeait sans carte
+sur la marque d'avant, et l'ordinateur, qui fait une action à la fois dans l'ordre d'arrivée, la
+pressait dans la zone remplie. La passerelle juge donc les frappes et les touches d'un même siège une à une, de la
+lecture de l'instantané gardé jusqu'à la note du focus (`govern`, `computer/gateway.ts` ;
+`computer/seat-turns.ts`). Lancée après la frappe, Entrée attend qu'elle soit faite et notée, se
+juge sur la zone, et la personne voit la carte d'un envoi qui la nomme ; lancée avant, elle se juge
+sur l'élément d'avant et part avant la frappe, quand la zone est encore vide. Dans un processus, une
+file par siège, dans l'ordre des appels ; un appel arrêté en attendant ne la vide pas, et celui
+qui arrive après lui attend toujours l'action en cours (revue de la PR 840). Entre réplicas, un
+verrou consultatif du siège dans PostgreSQL, sur une connexion à part que le serveur garde ouverte
+(`escouade-tour-du-siege` dans `pg_stat_activity`) : il se prend sans jamais attendre dans la base
+(`pg_try_advisory_lock`), se redemande toutes les 25 ms quand un autre réplica le tient, et se rend
+après la note du focus. Aujourd'hui, le verrou d'instance refuse un second serveur sur la base :
+la file du processus suffit, et le verrou par siège prépare plusieurs réplicas (#13). Aucune
+transaction ni connexion du pool n'est tenue pendant l'action, qui attend l'ordinateur et écrit
+ses lignes du registre. Une action qui attend une carte rend son tour dès que la carte est
+ouverte ; un autre siège, un clic, un défilement, une commande ou un fichier n'attendent pas, et
+Arrêter interrompt l'attente. Dans un processus, l'attente n'a pas d'autre borne que celles des
+actions qui la précèdent dans la file, qui s'additionnent : 45 s pour chaque action, et deux
+minutes pour démarrer l'ordinateur. Un réplica
+qui meurt rend ses tours avec sa connexion ; un tour gardé plus de trois minutes par un autre
+réplica fait refuser l'action, sans la faire (`SEAT_BUSY`). Une action refusée ainsi, ou arrêtée
+en attendant son tour, n'a été ni jugée ni tentée : elle n'écrit aucune ligne au registre, et le
+collègue IA lit le refus.
+
+Un instantané prend aussi son tour (#845, relevé par l'autrice de la PR 843). Il remplace
+l'instantané gardé, et la note d'une frappe ne vaut que pour l'instantané d'où vient sa ref
+(`moveFocus`). Lancé dans le même tour qu'une frappe dans « Message » et qu'Entrée sans ref, et pris
+par l'ordinateur avant le `fill`, il était gardé entre la lecture de la frappe et sa note : la note
+ne s'appliquait plus, et Entrée se jugeait sur le focus d'avant la frappe, sans carte quand
+l'instantané ne marquait aucun élément. L'ordinateur pressait pourtant Entrée dans la zone remplie.
+Dans le tour, l'instantané passe dans l'ordre des appels. Après la frappe, il attend qu'elle soit
+faite et notée : pris après le `fill`, il marque la zone, et Entrée demande. Avant elle, la ref de la
+frappe vient d'un instantané remplacé : elle est refusée sans atteindre l'ordinateur, et Entrée se
+juge sur la page telle qu'elle est. Il ne prend que la file du processus (`takeInProcess`), sans le
+verrou du siège dans PostgreSQL : seul, il n'attend rien et ne coûte aucune requête. Entre réplicas
+(#13), il ne serait donc pas rangé avec la frappe d'un autre réplica, pas plus que la perte du focus,
+gardée dans le processus (plus bas). Arrêter interrompt son attente, et un instantané demandé
+pendant une action qui tient déjà le tour y passe sans s'attendre lui-même.
+
+Une frappe ou une touche par ref en échec perd le focus du siège (#841, revue de la PR 840). En
+échec, elle ne note rien, et pourtant elle a pu atteindre l'ordinateur : après le délai de 45 s,
+une connexion coupée ou Arrêter, le `fill` a pu être fait et le focus mis dans le champ (Playwright
+met aussi l'élément d'une touche par ref au focus avant d'appuyer). La note elle-même échoue quand
+la base ne répond pas, alors que le texte est tapé. Entrée lancée dans le même tour se jugeait sur
+la marque d'avant, sans carte si elle ne demandait rien, et l'ordinateur la pressait dans la
+zone « Message » remplie. Noter le champ malgré l'échec ne suffirait pas : dans « Objet », qui ne se
+juge pas au focus, la touche partirait sans vérification, alors que l'ordinateur n'a peut-être
+rien rempli et que la marque d'avant (« Message ») l'aurait fait vérifier. Le focus du siège est
+donc perdu, quelle que soit l'erreur, avant que l'action rende son tour (`focusLost`,
+`computer/gateway.ts`). Tant qu'il l'est, une touche sans ref qui presserait l'élément au focus
+(Entrée, Espace, `\n`, `\r`, avec ou sans touche tenue) est refusée sans être faite, ni jugée sur la
+marque d'avant : 409 `stale` sur la route directe, et le collègue IA lit qu'il doit reprendre un
+instantané, ou passer la ref de l'élément (`FOCUS_UNKNOWN`). Sa ligne au registre dit l'échec, sans
+élément. Le focus redevient connu avec un instantané demandé après la perte, que l'ordinateur prend
+après l'action en échec puisqu'il les fait dans l'ordre d'arrivée, ou avec une frappe ou une touche
+par ref notée après elle ; un instantané demandé avant, même rendu après, a pu être pris avant le
+`fill`, et ne compte pas. Depuis #845, un instantané lancé avec la frappe attend son tour derrière
+elle, et part chez l'ordinateur après son échec ; il ne compte toujours pas. Le serveur renonce au
+délai de 45 s alors que l'ordinateur peut faire la frappe encore, et, passé son propre plafond, il
+prendrait l'instantané avant le `fill` (« Ce qui n'est pas reconnu »). Les autres touches sans ref
+(une lettre, Tab), les touches par ref et les autres sièges ne changent pas, et un clic en échec ne perd pas le focus, comme un clic fait ne le
+note pas. Une frappe dont la note échoue rend tout de même son résultat, puisqu'elle a eu lieu :
+une erreur ferait recommencer au collègue IA une frappe faite, deux fois un envoi avec Entrée. Le
+serveur écrit alors `computer-focus-note-failed` dans son journal. Cette perte est gardée dans le
+processus, comme la file des tours : les appels d'un même tour arrivent au processus qui le fait
+tourner, et elle doit tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
+
+Juste après une frappe par ref, l'élément qui a le focus est connu quel que soit l'ordinateur
+(#834) : la passerelle le note elle-même. Un ordinateur d'avant #815, pourtant, ne vérifie pas le
+focus : il ignore l'élément jugé et presse la touche là où est le focus. Avec lui, Entrée sans ref
+après une frappe dans « Message » ouvre bien la carte d'un envoi, mais si la page a déplacé le
+focus juste après la frappe, la touche part d'un autre élément que la zone que la carte nomme. Elle
+partait avant sans carte du tout ; la mise à jour de l'ordinateur ferme ce dernier écart.
+
+Contreparties, une carte de plus : Espace sur un lien, qui ne le suit pas dans un navigateur, se
+juge comme un clic ; Entrée sur un lien qui a une adresse se juge sur son libellé, alors qu'un clic
+l'ouvre comme une adresse tapée, une lecture ; Entrée sur un bouton nommé comme une zone de message
+(« Message », « Chat ») demande comme un envoi, comme avant (`pressesSend`), alors qu'un clic sur lui
+ne demande pas ; Entrée sur une case ou un bouton radio natifs, qui envoie le formulaire sans les
+cocher, se juge comme un clic sur eux (#826) ; Espace sur un bouton radio déjà coché, qui ne
+change rien, aussi. Alt+Entrée sur un lien qui a une adresse, que Chrome télécharge au lieu de
+l'ouvrir, se juge sur son libellé comme un clic (#828). Ctrl+Entrée sur un lien qui a une adresse,
+que Chrome ouvre dans un onglet en arrière-plan, porte sa catégorie en seconde : le lien
+« Supprimer » qui mène à une page de confirmation demande comme un envoi et une suppression.
+
+Une action n'a que deux catégories (#808). Sur une page de paiement par son adresse, Ctrl+Entrée
+sur le lien « Supprimer » est un paiement et un envoi : la suppression du lien n'y figure pas
+(#828), et la carte suit le plus strict des réglages des paiements et des envois.
+
+**Au-delà du bouton, en français aussi** (#798). Pour un paiement, un identifiant ou un réglage de
+sécurité, la porte lit les mots de l'action sous la même forme (`asLabel`, `policy.ts`) : le libellé
+du bouton, le nom du champ où le collègue IA tape (« Numéro de carte », « Cryptogramme visuel »,
+« Adresse de facturation », « Nouveau mot de passe », « Code de vérification »), le chemin de la
+page, décodé (`/paiement`, `/parametres/securite`, `/s%C3%A9curit%C3%A9/mot-de-passe`), et le nom et
+les arguments d'un outil d'application (`effectuer_virement`, `moyen_de_paiement`,
+`nouveau_mot_de_passe`). Le texte que le collègue IA tape n'est pas lu, dans aucune langue. Comme
+en anglais, une saisie dans un formulaire de carte bancaire en français demande donc avant d'être
+faite, et un changement de mot de passe revient à la personne, qui le fait elle-même.
+
+Chaque terme français traduit un terme anglais de la même règle, pour qu'aucune langue ne reconnaisse
+plus que l'autre. Quelques termes anglais s'ajoutent pour cela : « verification code »,
+« multi-factor », « Delete your account », « Close the account » et « Confirm deletion », et un
+montant se lit derrière son chiffre dans les deux langues (« Send 20 € » comme « Envoyer 20 € »).
+Aussi large que l'anglais, la règle en a les contreparties, une carte de plus : « Paiements reçus »
+ou « Achats » demandent comme « Payments received » ou « Purchases » ; « Mot de passe oublié ? »
+revient à la personne comme « Forgot password? » ; un « Numéro de carte Vitale » demande comme un
+paiement, comme « Health card number » ; « S'abonner aux actus pro » demande comme un abonnement
+payant, comme « Subscribe to pro news ». Et un courriel, un partage ou une publication dont le
+texte parle de paiement, de remboursement ou de fermer un compte a la carte d'un paiement ou d'un
+réglage de sécurité, comme en anglais, mais reste un envoi reconnu (#808, voir « La carte d'un
+envoi reconnu ») : refusé avant la carte s'il cache un secret ou si elle ne le montrait pas en
+entier, et montré en entier sinon.
+
+Un mot ordinaire reste ordinaire dans les deux langues : « Supprimé », « Éléments supprimés »,
+« Suppression », « Annuler la suppression », « Ne pas supprimer », « Effacer la recherche », « Effacer
+les filtres », « Tout effacer », « Retirer le filtre », « Commandes », « Commandé », « Payé »,
+« Payeur », le payeur anglais (« Payer: Acme Health », « Payer ID »),
+« Factures », « Ajouter au panier », « Pouvoir d'achat », « S'abonner » à une chaîne gratuite,
+« S'abonner plus tard », « Régler », « Régler le volume », « Régler les commandes », « Identifiant »
+ou « Identifiant de connexion », « Code postal », « Code promo », « Cycles de récupération »,
+« Oracle API », « Fermer le compte rendu », « Rôle administratif ». « Supprimer » se lit en tête,
+comme « Delete » : « Supprimer le filtre » demande, comme « Delete filter ». « Effacer » seul,
+« Effacer tout » ou « Effacer l'historique » traduisent le plus souvent « Clear » (la croix d'un
+champ de recherche, la remise à zéro d'un formulaire), qui ne demande pas : seul « Effacer
+définitivement » demande, comme « Erase permanently ».
+« Retirer » seul est une suppression, comme « Remove » ; « Retirer de l'argent », un paiement.
+« Payer » est aussi un nom anglais : dans les mots de l'action, il ne se lit qu'en verbe, devant ce
+qu'il paie ou comment (« Payer la facture », « Payer maintenant », « Payer en ligne », « Payer par
+carte ») ou derrière « de », « pour » ou « reste à » (« Merci de payer », « Reste à payer »), et
+« Payez » partout ; le bouton « Payer » se lit à son libellé, comme « Pay ». Dans le nom d'un outil,
+« commander » ne se lit qu'en tête (`commander_produit`) : `get_commander_profile` est le nom anglais
+(deuxième revue de la PR 807).
+« Supprimer le compte rendu » est une suppression, pas un réglage de sécurité. Seul écart, du côté
+de l'anglais : « Corbeille » reste un dossier qu'on ouvre, quand « Trash », à la fois nom et verbe,
+demande comme une suppression.
 
 **Exception : changer un mot de passe sur un site.** Le collègue IA devrait le saisir dans un
 formulaire, et seul l'agent le connaît : la carte indique que l'action lui revient et propose **Je l'ai
@@ -478,7 +1728,80 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
 - **Un bouton sans libellé**, comme une icône sans nom accessible.
 - **D'autres raccourcis d'envoi**, comme Entrée dans une zone dont le libellé ne dit pas qu'elle sert à
   écrire un message, ou un raccourci propre à une messagerie.
-- **Un bouton au libellé différent**, comme Confirmer ou Terminé seul.
+- **Une touche sans ref quand l'élément qui a le focus n'est pas connu** (#815) : avec un ordinateur
+  d'avant #815, un instantané qui ne marque aucun élément au focus, ou quand le focus a bougé
+  depuis l'instantané alors que l'élément qu'il marquait ne donnait pas de catégorie (le collègue IA
+  passe de « Gras » à « Envoyer » avec Tab, sans reprendre d'instantané, puis appuie sur Entrée).
+  La porte et les règles d'action n'y voient que la touche, comme avant. Une frappe par ref déplace
+  la marque sur le champ tapé (#834), et une touche par ref sur son élément quand il garde le focus
+  (#837) ; un clic ou la page elle-même, non : après un clic sur « Répondre » qui ouvre une zone de
+  réponse et y met le focus, Entrée sans ref se juge sur le bouton, pas sur la zone, jusqu'au
+  prochain instantané ou à une frappe dans la zone. Juste
+  après une frappe, la page peut aussi déplacer le focus (une saisie semi-automatique) : si le champ
+  tapé se juge au focus, l'ordinateur refuse la touche ; sinon, elle part sans vérification, là où
+  est le focus. De même juste après une touche par ref, si la page déplace le focus un peu après
+  que l'ordinateur l'a vérifié. Après une touche par ref qui a déplacé le focus (Tab, une flèche
+  dans un groupe de boutons radio), la marque reste où elle était : Entrée sans ref se juge sur
+  elle, et part sans vérification si elle ne demande rien. Une frappe ou une touche par ref en
+  échec (délai dépassé, connexion coupée, Arrêter, base qui ne répond pas) perd le focus du siège
+  (#841, revue de la PR 840) : Entrée ou Espace sans ref est refusée jusqu'au prochain instantané
+  ou à une frappe notée, plutôt que jugée sur la marque d'avant. Cette perte est gardée dans le
+  processus du serveur, comme la file des tours : un redémarrage du serveur l'oublie, et un autre
+  réplica ne la verrait pas (#13) ; la touche se jugerait alors sur la marque d'avant. Un
+  instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
+  une action qui dépasse le plafond de l'ordinateur (#845, revue de la PR 843) : l'ordinateur fait une
+  action à la fois, mais passé `BROWSER_TURN_LIMIT_MS` (50 s par défaut), il laisse passer la
+  suivante pendant qu'elle court encore, et l'écrit dans son journal (`browser-turn-overrun`). Le
+  serveur, lui, renonce à 45 s, et le focus est perdu. Si le collègue IA, ayant lu l'échec, demande
+  alors un instantané, l'ordinateur peut le prendre avant le `fill` de la frappe bloquée :
+  l'instantané rend le focus connu, et Entrée sans ref qui suit se juge sur le focus d'avant la
+  frappe. C'est théorique, chaque étape de Playwright étant bornée à 10 s ; seul l'ordinateur sait
+  qu'une action a dépassé son plafond, et le dire au serveur changerait ce qu'il répond à un
+  instantané. Un instantané lancé dans le même tour que la frappe, lui, ne rend pas le focus connu.
+  Une règle d'action sur
+  l'élément ne voit, elle aussi, que le focus du dernier instantané : si le collègue IA passe de
+  « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
+  n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
+  message se juge sans élément : Entrée dans « Numéro de carte » qui a le focus ne demande comme
+  un paiement que si la touche cite sa ref, ou si l'adresse de la page le dit. Seuls un bouton, un
+  lien, une entrée de menu, une case, un interrupteur ou un bouton radio (#826), et une zone de
+  message sous une touche d'envoi (#828), se lisent au focus. Une flèche dans un groupe
+  de boutons radio coche le suivant et y déplace le focus (vérifié dans Chrome) : elle ne se juge
+  pas comme un clic, ni sur le bouton qu'elle coche, que la porte ne connaît pas. L'instantané ne
+  marque jamais au focus un élément d'un composant web (une racine fantôme, *shadow DOM*) : dans
+  son document, l'élément actif est l'hôte du composant, pas l'élément (revue de la PR 824). Un
+  bouton d'un composant web qui a le focus n'est donc pas connu, et la touche sans ref se juge comme
+  avant. Un champ d'une racine fantôme ouverte que le collègue IA vient de taper par sa ref, en
+  revanche, est noté au focus comme les autres (#834) : la touche sans ref qui suit se juge sur lui,
+  et l'ordinateur vérifie le focus dans la racine du champ, celle du composant, et non dans le
+  document (`holdsFocus`, revue de la PR 836 ; vérifié dans Chrome). Une racine fermée reste hors
+  de portée : l'instantané n'y entre pas, et le collègue IA n'en cite aucun élément.
+- **L'élément qui avait le focus, au rejeu** (#828, relevé par la revue de la PR 831). L'essai d'une
+  règle sur l'historique et « Ce qui se passerait » ne voient l'élément qui avait le focus que sur
+  une ligne `computer.*` où la touche a été jugée sur lui (`focused: true`). Une touche passée sans
+  lui, parce qu'aucune règle d'alors ne le nommait et qu'il ne changeait pas la catégorie, se
+  rejoue sans élément : une nouvelle règle sur `element.name` ne la compte pas parmi celles
+  qu'elle aurait refusées. Le rejeu les sous-compte ; le corriger demanderait de garder l'élément
+  qui avait le focus sur chaque ligne d'une touche, même passée sans lui.
+- **Un bouton au libellé différent**, comme Confirmer ou Terminé seul, ou un symbole devant le verbe
+  (« ➤ Envoyer », « 🗑 Supprimer »). Le nom du dialogue où il se trouve ne se lit que pour le choix
+  de l'heure d'un envoi programmé (#801) : « Confirmer » dans un dialogue « Supprimer le compte »
+  reste un clic ordinaire.
+- **Une publication programmée par un clic**, comme « Schedule post » ou « Programmer la
+  publication », ou le bouton « Schedule » seul qui la confirme : seul un envoi programmé l'est
+  (#801). Par un outil d'application, une publication programmée est reconnue.
+- **Un outil d'application nommé en français qui supprime, envoie, partage ou publie**, comme
+  `supprimer_document` : ces catégories lisent le nom d'un outil en anglais seulement. Un outil nommé
+  en français qui touche à un identifiant ou à un réglage de sécurité est reconnu aux mêmes mots que
+  ses arguments (`changer_mot_de_passe`, `reglages_de_securite`). Un outil nommé en français qui paie
+  l'est s'il porte un de ces mots (« paiement », « remboursement », « virement », « achat »,
+  « facturation » : `effectuer_virement`, `rembourser_client`, `creer_achat`), ou s'il paie ou règle
+  une facture, une commande ou un solde, achète, commande, crée ou valide une commande, vire, retire
+  ou transfère des fonds ou de l'argent (`payer_facture`, `regler_facture`, `acheter_article`,
+  `commander_produit`, `virer_fonds`, `retirer_fonds`, #798, revue de la PR 807). « Commander » ne
+  s'y lit qu'en tête du nom, où un outil français place son verbe. Un changement
+  d'offre ou d'abonnement nommé en français (`changer_offre`) ne l'est pas : le nom d'un outil ne le
+  dit qu'en anglais (`upgrade_plan`, `change_subscription`).
 - **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque
   pas comme destructif**, comme un outil qui met des messages à la corbeille en changeant leurs
   étiquettes. Activer la relecture automatique ou la vigilance renforcée, ou ajouter une règle, pour le

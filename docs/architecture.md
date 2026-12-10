@@ -74,7 +74,17 @@ Les règles peuvent porter sur :
 - `bot.id`
 - `actor.id`
 - `page.url`, `page.host`
-- `element.ref`, `element.role`, `element.name`, `element.type`
+- `element.ref`, `element.role`, `element.name`, `element.type` : l'élément de la ref citée, ou,
+  pour Entrée ou Espace sans ref, celui que le dernier instantané dit avoir le focus, quand il
+  change la décision (#826, voir [approvals.md](approvals.md), « Une touche sur un bouton, comme un
+  clic ») ; de même pour une touche d'envoi dans la zone de message qui a le focus, et pour
+  Ctrl, Cmd ou Alt+Entrée sur le lien qui l'a (#828). Juste après une frappe par ref, l'élément qui
+  a le focus est le champ tapé (#834), et après une touche par ref, son élément, quand l'ordinateur
+  dit qu'il l'a gardé (#837) ; après une frappe ou une touche par ref en échec, aucun : la touche
+  sans ref est refusée jusqu'au prochain instantané (#841). Les frappes et les touches d'un même
+  siège se jugent une à une, même
+  lancées ensemble (`computer/seat-turns.ts`, avec un verrou par siège dans PostgreSQL pour #13),
+  et un instantané prend son tour avec elles, dans le processus seulement (#845)
 - `key`
 - `command`
 - `file.path`, `file.name`, `file.extension`
@@ -238,9 +248,10 @@ règle et l'audit décident de ce qui peut se produire.
 
 La mémoire d'une personne est conservée dans les tables du serveur, et seulement là
 (`personal_memories`, `memory_sources` ; `server/src/memory/store.ts`) : la recopie vers CopilotKit
-Intelligence est partie avec ce mode. Le rappel cherche dans les lignes de la personne ; le rappel
-vectoriel, sur les embeddings d'Albert, est à venir
-([#8](https://github.com/wevalue-consulting/escouade/issues/8)). Seule la personne accède à ses
+Intelligence est partie avec ce mode. Le rappel cherche dans les lignes de la personne, par mots,
+puis par sens sur les embeddings d'Albert, par pgvector
+([#8](https://github.com/wevalue-consulting/escouade/issues/8), `server/src/memory/rappel-par-sens.ts`).
+Seule la personne accède à ses
 propres souvenirs ; un souvenir formé par un collègue IA n'est visible que de ce collègue IA. Les
 sources automatiques (chaque application connectée lue en tâche de fond) sont fermées par défaut
 (`OPENBOT_MEMORY_SOURCE_DEFAULTS=false`, #178).

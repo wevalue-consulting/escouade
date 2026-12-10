@@ -1,6 +1,7 @@
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
+import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
@@ -428,8 +429,13 @@ const DETAIL_LABELS_FR: Record<string, string> = {
  * Escouade (#470) : un outil du produit qui demande une validation, tel que la porte le nomme :
  * l'ordinateur d'un collègue IA (`computer_type`, `server/src/computer/gateway.ts`) ou un dossier
  * partagé (`host/write_file`, `server/src/host-access/broker.ts`).
+ *
+ * Escouade (#804) : le même prédicat dit quelle carte montre ses textes en entier
+ * (`cardLimitsOf`, `server/src/approvals/types.ts`) et quelle carte de la conversation montre ce
+ * qui partira même quand elle offre une réponse permanente (`InlineApproval`,
+ * `app/src/components/approvals/inline-approval.tsx`) : les deux ne divergent pas.
  */
-function ownApprovalTool(toolRef: string): boolean {
+export function ownApprovalTool(toolRef: string): boolean {
   return toolRef.startsWith("computer_") || toolRef.startsWith("host/");
 }
 
@@ -758,6 +764,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
 
   // Bringing someone else in.
   ask_person: { running: "Asking you", done: "Asked you" },
+  // Escouade (#429) : une réaction sur le message de la personne (`reactions.ts`).
+  [REACT_TO_MESSAGE_TOOL]: {
+    running: "Reacting to your message",
+    done: "Reacted to your message",
+  },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
   // A voice conversation handing what was said to the Bot behind it.

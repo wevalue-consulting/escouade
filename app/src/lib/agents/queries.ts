@@ -55,6 +55,17 @@ export type AgentProfile = {
   assignedToMe?: boolean;
   systemOwned: boolean;
   canManage: boolean;
+  /**
+   * Escouade (#98, spec 02 §4) : la fiche d'un collègue installé depuis le catalogue, et ses deux
+   * couches de consignes, celle de la fiche et celle que l'administration ajoute. Le serveur ne
+   * l'envoie qu'à qui peut gérer le collègue.
+   */
+  catalogue?: {
+    entryId: string;
+    version: number;
+    ficheInstructions: string;
+    addedInstructions: string;
+  };
   /** Le serveur décide pour la personne connectée. Absent sur les anciennes versions. */
   canUseComputer?: boolean;
   /**

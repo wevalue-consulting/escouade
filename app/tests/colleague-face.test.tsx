@@ -434,3 +434,121 @@ test("le marqueur seul, pour un groupe : rien au repos, la forme de l'état sino
   const done = render(<ColleagueStateMarker size={12} state="done" />);
   expect(done.container.querySelector("[data-marker='done']")).not.toBeNull();
 });
+
+/*
+ * Escouade (#851) : la tête de Dr Éclosion, sous la graine `savant-fou`, porte une mèche ébouriffée
+ * et des lunettes rondes de labo. Une exception à « Regard », pour lui seul : ses yeux, ses états,
+ * ses marqueurs et son texte alternatif sont ceux de toutes les têtes.
+ */
+
+const SAVANT = "savant-fou";
+
+test("seule la tête de Dr Éclosion porte une mèche et des lunettes", () => {
+  const savant = render(<ColleagueFace name="Dr Éclosion" seed={SAVANT} />);
+  const svg = savant.container.querySelector("svg.colleague-face");
+  expect(svg?.querySelectorAll("[data-accessory='hair']")).toHaveLength(1);
+  expect(svg?.querySelectorAll("[data-accessory='glasses']")).toHaveLength(1);
+  // Deux verres, un autour de chaque œil.
+  expect(svg?.querySelectorAll(".cf-glasses circle")).toHaveLength(2);
+  savant.unmount();
+  expect(colleagueLook(SAVANT)).toMatchObject({ savant: true });
+
+  // Ni les 24 têtes à choisir, ni une tête tirée d'une graine, même voisine.
+  for (const seed of [
+    ...EVERY_FACE,
+    "general-assistant",
+    "dr-eclosion",
+    "savant",
+    "Savant-Fou",
+    "savant-fou-2",
+    "tete-25",
+  ]) {
+    expect(colleagueLook(seed).savant).toBeUndefined();
+    const view = render(<ColleagueFace name="C" seed={seed} size={20} />);
+    expect(view.container.querySelector("[data-accessory]")).toBeNull();
+    expect(view.container.querySelector(".cf-hair, .cf-glasses")).toBeNull();
+    view.unmount();
+  }
+  expect(COLLEAGUE_FACES.some((look) => look.savant)).toBe(false);
+});
+
+test.each([
+  ["idle", null],
+  ["thinking", "working"],
+  ["working", "working"],
+  ["waiting", "waiting"],
+  ["done", "done"],
+] as const)(
+  "Dr Éclosion, état %s : les mêmes yeux, le même marqueur, et ses accessoires suivent son corps",
+  (state, marker) => {
+    const view = render(
+      <ColleagueFace
+        name="Dr Éclosion"
+        seed={SAVANT}
+        size={20}
+        state={state}
+      />,
+    );
+    const svg = view.container.querySelector("svg.colleague-face");
+    expect(svg?.classList.contains(state)).toBe(true);
+    expect(svg?.querySelectorAll(".cf-eyes .cf-eye")).toHaveLength(2);
+    expect(svg?.querySelectorAll(".cf-smile path")).toHaveLength(2);
+    // La mèche derrière le corps, les lunettes devant les yeux : tout dans la figure, qui bouge.
+    const figure = svg?.querySelector(".cf-figure");
+    const parts = [...(figure?.children ?? [])].map(
+      (part) => part.getAttribute("class") ?? "",
+    );
+    expect(parts.indexOf("cf-hair")).toBe(0);
+    expect(parts.indexOf("cf-hair")).toBeLessThan(parts.indexOf("cf-body"));
+    expect(parts.indexOf("cf-glasses")).toBeGreaterThan(
+      parts.indexOf("cf-eyes"),
+    );
+    // Le marqueur hors de la figure, à la même place et de la même forme que pour toute tête.
+    const shown = view.container.querySelectorAll("[data-marker]");
+    expect([...shown].map((part) => part.getAttribute("data-marker"))).toEqual(
+      marker ? [marker] : [],
+    );
+    expect(figure?.querySelector("[data-marker]")).toBeNull();
+  },
+);
+
+test("Dr Éclosion est annoncé comme toute tête : son nom et son état", () => {
+  setLocale("fr");
+  const view = render(
+    <ColleagueFace name="Dr Éclosion" seed={SAVANT} state="waiting" />,
+  );
+  expect(view.getByRole("img").getAttribute("aria-label")).toBe(
+    "Dr Éclosion, attend votre validation",
+  );
+  expect(view.container.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+    "true",
+  );
+});
+
+test("la mèche et les lunettes passent par les jetons de sa teinte, pas par une couleur écrite", () => {
+  const { hue } = colleagueLook(SAVANT);
+  const view = render(<ColleagueFace name="Dr Éclosion" seed={SAVANT} />);
+  const svg = view.container.querySelector("svg.colleague-face");
+  const gradient = svg?.querySelector("linearGradient");
+  // La mèche prend le dégradé du corps, sur la même boîte, sans couture.
+  expect(svg?.querySelector(".cf-hair")?.getAttribute("fill")).toBe(
+    `url(#${gradient?.id})`,
+  );
+  expect(gradient?.getAttribute("gradientUnits")).toBe("userSpaceOnUse");
+  const stops = [...(gradient?.querySelectorAll("stop") ?? [])].map(
+    (stop) => (stop as SVGStopElement).style.stopColor,
+  );
+  expect(stops.at(-1)).toBe(`var(--colleague-${hue})`);
+  expect(stops[0]).toContain(`var(--colleague-${hue}-accent)`);
+  const glasses = svg?.querySelector(".cf-glasses") as SVGGElement | null;
+  expect(glasses?.style.stroke).toContain(`var(--colleague-${hue})`);
+  expect(glasses?.outerHTML).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  // Les autres têtes gardent leur dégradé sur leur propre boîte.
+  view.unmount();
+  const other = render(<ColleagueFace name="C" seed="tete-08" />);
+  expect(
+    other.container
+      .querySelector("linearGradient")
+      ?.getAttribute("gradientUnits"),
+  ).toBeNull();
+});

@@ -166,6 +166,9 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("agent.handoff_failed")).toBe("did-not-happen");
     // And a question that reached nobody, which nothing else anywhere records.
     expect(outcomeOf("agent.escalation_failed")).toBe("did-not-happen");
+    // Escouade (#152) : une consultation lancée dont le collègue consulté n'a rien rendu.
+    expect(outcomeOf("agent.consultation_failed")).toBe("did-not-happen");
+    expect(outcomeOf("agent.consulted")).toBe("allowed");
     expect(outcomeOf("computer.action_failed")).toBe("did-not-happen");
     expect(outcomeOf("agent.stream_stalled")).toBe("did-not-happen");
   });

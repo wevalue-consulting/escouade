@@ -78,6 +78,12 @@ export type ChannelActivityEvent = {
    * propriétaire du fil. Voir `file-d-attente.ts`.
    */
   queue?: true;
+  /**
+   * Escouade (#429) : un collègue IA a posé une réaction sur un message de ce membre. Absent d'un
+   * évènement ordinaire. Un signal sans contenu, comme `queue` : l'application relit les réactions
+   * de la conversation. `memberIds` ne nomme que le propriétaire du fil. Voir `reactions.ts`.
+   */
+  reactions?: true;
 };
 
 /** "The roster you hold may be wrong." Carries no delta, because what was lost is not recoverable. */

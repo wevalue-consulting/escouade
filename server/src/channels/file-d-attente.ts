@@ -15,6 +15,10 @@ import {
   type PersonError,
   personError,
 } from "@openbot/shared/person-messages";
+import type {
+  MessageARemettre,
+  RemiseEntreDeuxPas,
+} from "@openbot/toolkit/copilotkit/remise";
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -68,6 +72,11 @@ import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
  * L'état de la file passe par la notification Postgres et la WebSocket des conversations
  * (`events.ts`), au seul propriétaire du fil : l'évènement dit que la file a changé, l'application la
  * relit. Une notification Postgres ne porte pas 8 000 octets, et dix messages en portent davantage.
+ *
+ * Escouade (#428, spec 14 §2) : pendant le tour, un collègue IA intégré lit la file entre deux pas
+ * (`remiseEntreDeuxPas`, `toolkit/src/copilotkit/remise.ts`). Un message qu'il a lu passe à « lu » :
+ * il est dans la conversation, à sa place, et l'application pose 👀 dessus. Sa ligne s'efface une
+ * fois le tour fini et son texte dans l'historique (`file-d-attente-serveur.ts`, `tidy`).
  */
 
 /** Combien de temps après la fin d'un tour le serveur prend les messages que personne n'a pris. */
@@ -618,6 +627,119 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
       );
   };
 
+  /**
+   * Escouade (#428, spec 14 §2) : ce que le collègue IA de la conversation lit entre deux pas, dans le
+   * fil de cette personne, pour ses exécutions à elle (`BuiltInAgentHooks.remise`).
+   *
+   * - **Ce qui peut être remis** : les messages en attente, dans l'ordre d'arrivée, jusqu'au premier
+   *   qui doit attendre la fin du tour, exclu, et tous ceux qui le suivent avec lui. Attendent la fin
+   *   du tour : un message qui porte une pièce jointe (question 1) ou une compétence choisie avec `/`
+   *   (le choix d'une compétence se fait au début d'une exécution), un message sans mots, et un
+   *   message qui attend la personne (essais épuisés, personne écartée, conversation devenue de
+   *   groupe : `holdForPerson`).
+   * - **Rien en conversation de groupe** (question 6) : la conversation du fil ne doit pas avoir
+   *   plus d'un collègue IA, relu à chaque lecture, comme `add` le refuse.
+   * - **Seulement les messages de cette personne**, dans ce fil : le fil d'un sous-agent ou d'un relais
+   *   en brouillon n'a pas de file, et rien n'y est remis.
+   * - **« Lu »** : le passage est conditionnel, « en attente » → « lu », sous l'identifiant de la ligne,
+   *   qui est aussi celui du message dans la conversation. Un message lu ne se retire plus, et aucune
+   *   prise ne le reprend. **Rendre** le remet en attente, à sa place : l'exécution qui l'a lu s'est
+   *   arrêtée, ou le fournisseur a refusé l'appel.
+   */
+  const remiseEntreDeuxPas = (actorId: string): RemiseEntreDeuxPas => {
+    const deCettePersonne = (fil: string) =>
+      and(eq(queuedMessages.threadId, fil), eq(queuedMessages.userId, actorId));
+    /** La conversation de ce fil, pour dire à la personne que sa file a changé. */
+    const annoncer = async (fil: string) => {
+      const [found] = await database
+        .select({ channelId: channelThreads.channelId })
+        .from(channelThreads)
+        .where(
+          and(
+            eq(channelThreads.threadId, fil),
+            eq(channelThreads.userId, actorId),
+          ),
+        )
+        .limit(1);
+      if (found)
+        await announce({
+          channelId: found.channelId,
+          threadId: fil,
+          userId: actorId,
+        });
+    };
+    return {
+      async aRemettre(fil) {
+        const enAttente = await database
+          .select({
+            id: queuedMessages.id,
+            text: queuedMessages.text,
+            commandIds: queuedMessages.commandIds,
+            attachmentIds: queuedMessages.attachmentIds,
+            serverAttempts: queuedMessages.serverAttempts,
+          })
+          .from(queuedMessages)
+          .where(
+            and(
+              deCettePersonne(fil),
+              eq(queuedMessages.state, "pending"),
+              sql`(select count(*) from ${channelAgents} where ${channelAgents.channelId} = ${queuedMessages.channelId}) <= 1`,
+            ),
+          )
+          .orderBy(asc(queuedMessages.arrival));
+        const remettre: MessageARemettre[] = [];
+        for (const message of enAttente) {
+          if (
+            message.attachmentIds.length > 0 ||
+            message.commandIds.length > 0 ||
+            message.serverAttempts >= MAX_SERVER_ATTEMPTS ||
+            !message.text.trim()
+          )
+            break;
+          remettre.push({ id: message.id, text: message.text });
+        }
+        return remettre;
+      },
+      async prendre(fil, ids) {
+        if (ids.length === 0) return [];
+        const lus = await database
+          .update(queuedMessages)
+          .set({
+            state: "read",
+            messageId: sql`${queuedMessages.id}::text`,
+            claimedAt: sql`now()`,
+          })
+          .where(
+            and(
+              deCettePersonne(fil),
+              inArray(queuedMessages.id, [...ids]),
+              eq(queuedMessages.state, "pending"),
+            ),
+          )
+          .returning({ id: queuedMessages.id });
+        const passes = new Set(lus.map((message) => message.id));
+        return ids.filter((id) => passes.has(id));
+      },
+      remis: (fil) => annoncer(fil),
+      async rendre(fil, ids) {
+        if (ids.length === 0) return;
+        const rendus = await database
+          .update(queuedMessages)
+          .set({ state: "pending", messageId: null, claimedAt: null })
+          .where(
+            and(
+              deCettePersonne(fil),
+              inArray(queuedMessages.id, [...ids]),
+              eq(queuedMessages.state, "read"),
+              sql`${queuedMessages.messageId} = ${queuedMessages.id}::text`,
+            ),
+          )
+          .returning({ id: queuedMessages.id });
+        if (rendus.length > 0) await annoncer(fil);
+      },
+    };
+  };
+
   return {
     threadOf,
     working,
@@ -626,6 +748,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     delivered,
     afterFailure,
     holdForPerson,
+    remiseEntreDeuxPas,
 
     /** La file de cette personne dans cette conversation : ce qui attend encore, dans l'ordre. */
     async list(actorId: string, channelId: string): Promise<QueueWire> {

@@ -54,7 +54,9 @@ d'Escouade.
 
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
-faire la synthèse d'un document que vous joignez. Vous ne voyez que celles que vous pouvez lancer :
+faire la synthèse d'un document que vous joignez. Celle de Dr Éclosion, **Créer un collègue IA**,
+commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
+voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Choisir une tâche
 l'envoie à son collègue, dans une conversation avec lui seul. Si aucune ne vous est ouverte, trois
 tâches sans application s'affichent dans la conversation qu'ouvre le bouton de Vos collègues IA :
@@ -134,10 +136,13 @@ et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un mod
 exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
 (#530).
 
-**Son raisonnement**, quand le modèle l'envoie, s'affiche pendant qu'il arrive, sous « Réflexion… ».
-Il se replie en une ligne « Raisonnement » dès que la réponse ou une action commence, et reste replié
-quand vous rouvrez la conversation : cliquez dessus pour le relire. Un modèle qui raisonne avant
-chaque action en a un par étape. Le raisonnement est gardé avec la conversation, mais il n'est pas
+**Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
+arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
+en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
+flèche, ou atteignez-la avec Tab puis appuyez sur Entrée ou Espace. Ouvert, il le reste pendant que
+le texte arrive et quand la réponse arrive ; refermez-le de la même façon. Il est replié quand vous
+rouvrez la conversation. La page `/bot` d'un collègue IA l'affiche de la même façon. Un modèle qui
+raisonne avant chaque action en a un par étape. Le raisonnement est gardé avec la conversation, mais il n'est pas
 renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
 `mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
 
@@ -167,6 +172,10 @@ Son visage suit aussi. Sa tête est une pastille à deux yeux, et ses yeux disen
 - quand il travaille, il regarde son travail et le balaie ;
 - quand il attend votre validation, il sautille deux fois, les yeux grands ouverts ;
 - quand il a fini, ses yeux sourient.
+
+Dr Éclosion, le collègue IA qui fabrique les collègues IA, est le seul à porter des accessoires
+(#851) : une mèche ébouriffée et des lunettes rondes de labo. Ses lunettes suivent ses yeux, et sa
+mèche suit sa tête ; ses états, ses marqueurs et ce qu'en dit un lecteur d'écran sont ceux de tous.
 
 Il cligne des yeux quand vous le survolez et quand son état change. Partout, dans la liste des
 conversations comme ailleurs, ses mouvements s'arrêtent d'eux-mêmes au bout de 5 secondes au plus :
@@ -236,9 +245,54 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 ### Lui écrire pendant qu'il travaille
 
 **Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est
-gardé par le serveur et attend la fin de son tour, marqué « En attente » sous la conversation
-(#427). Cela vaut pour tout tour : celui que vous avez lancé, une tâche programmée, un relais, la
-reprise après une validation ou une réponse à une question, y compris entre deux étapes de ce tour.
+gardé par le serveur, marqué « En attente » sous la conversation (#427). Cela vaut pour tout tour :
+celui que vous avez lancé, une tâche programmée, un relais, la reprise après une validation ou une
+réponse à une question, y compris entre deux étapes de ce tour.
+
+**Il le lit pendant son tour** (#428). Un collègue IA intégré lit vos messages en attente avant
+chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du tour :
+
+- **Votre message entre dans la conversation**, à sa place : après ce que le collègue IA a fait
+  jusque-là, avant ce qu'il fait ensuite. Il quitte « En attente » et porte 👀, que votre lecteur
+  d'écran lit « Lu par » suivi du nom du collègue IA. 👀 reste affiché jusqu'à la fin du tour. Une
+  fois lu, il ne se retire plus.
+- **Le collègue IA continue.** Il peut vous répondre en une phrase, ou réagir à votre message, puis
+  reprend, en changeant de voie si votre message change la tâche. Votre message ne lui ajoute aucune
+  étape.
+- **Sa réaction** (#429). Sous votre message, le collègue IA peut poser 👍 « D'accord », ✅ « Fait »,
+  🙏 « Merci » ou ⏳ « Je m'en occupe », à côté de 👀. Votre lecteur d'écran la lit par son libellé
+  suivi du nom du collègue IA, par exemple « D'accord, réaction de Démarches ». Elle paraît sans
+  recharger la page, ici et sur vos autres onglets ou appareils. Il en pose une au plus par message :
+  une nouvelle remplace la précédente. Elle reste avec la conversation, et part avec elle quand elle
+  est supprimée.
+  - Il réagit au dernier message que vous lui avez envoyé pendant son tour. Sans message de votre
+    part pendant ce tour, il réagit à celui qui l'a lancé, si c'est vous qui l'avez lancé. Dans une
+    tâche programmée, un relais ou un point de suivi, il ne réagit qu'à un message que vous lui
+    envoyez pendant le tour.
+  - Une réaction ne demande aucune validation : elle ne sort pas de la conversation. Elle ne valide
+    rien non plus : une action qui attend votre validation l'attend toujours. Une réaction peut
+    encore arriver dans la même étape que cette action ; ensuite, il n'en pose plus avant votre
+    décision.
+  - Elle ne lui coûte pas d'étape s'il la pose en même temps que son action suivante, ce qui lui est
+    demandé. Il ne réagit pas à sa dernière étape, où il n'a plus d'outils.
+  - Seulement avec un collègue IA intégré seul : ni en conversation de groupe, ni pour un collègue
+    IA externe, ni de la part d'un sous-agent ou d'un collègue consulté.
+  - Au-dessus du sujet en cours, les sujets précédents s'affichent sans leurs réactions : rouvrez le
+    sujet pour les voir.
+- **Pas dans ses deux dernières étapes** : il n'aurait plus le temps d'en tenir compte. Votre
+  message attend alors la fin du tour, comme avant.
+- **Si le modèle n'accepte pas votre message en cours de route**, le collègue IA refait son étape
+  sans lui et continue. Votre message, et ceux qui suivent, attendent la fin du tour, comme avant.
+- **Un message avec une pièce jointe ou une compétence `/`** attend la fin du tour, et ceux que
+  vous avez écrits après lui aussi, pour garder l'ordre.
+- **Un tour arrêté ou en erreur** : un message lu repart aussi au tour suivant. Vous pouvez donc
+  arrêter le collègue IA pour qu'il reparte de votre message.
+- **Il ne valide rien.** Écrire « j'accepte » pendant qu'une action attend votre validation ne la
+  valide pas : la carte reste à décider, dans la conversation.
+- **Pendant un sous-agent ou une consultation**, c'est le collègue IA de la conversation qui lit
+  votre message, à son étape suivante, jamais le sous-agent ni le collègue consulté.
+- **Pas encore** dans une conversation de groupe, ni pour un collègue IA externe : votre message y
+  attend la fin du tour.
 
 - **Il ne se perd pas.** Recharger la page, ouvrir une autre conversation ou fermer l'onglet ne le
   perd pas. Vous le retrouvez en revenant, et il se voit aussi depuis un autre onglet ou un autre
@@ -626,6 +680,34 @@ Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent 
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
 
+### Avec Dr Éclosion
+
+**Disponible.** Dr Éclosion, à côté de l'Assistant général dans **Collègues IA**, est le collègue IA
+qui fabrique les collègues IA (#851). Un savant un peu fou, mais son seul travail est de concevoir
+avec vous un collègue IA ou une compétence. Ouvrez un sujet avec lui, ou choisissez l'une de ses
+deux premières tâches : **Créer un collègue IA** ou **Écrire une compétence**.
+
+- **Il regarde d'abord vos collègues IA**, pour ne pas en faire un deuxième qui existe déjà.
+- **Il vous pose une question à la fois** : le travail du collègue, ce qu'il ne doit jamais faire,
+  ce qu'il dit quand les preuves lui manquent. Il propose ensuite les compétences qui conviennent et
+  relit ses consignes avec vous.
+- **Il vous le présente sur une carte** : son nom, sa fonction, ses compétences et ses consignes en
+  entier. Rien n'est créé sans **Le créer** ; **Ne pas créer** l'écarte. Le collègue IA démarre en
+  privé.
+- **Il ne donne ni application, ni outil, ni adresse.** Il vous le dit, et vous dit où cela se fait
+  ensuite : sur la page du nouveau collègue IA, où vous lui donnez vos propres applications, et où
+  un administrateur accorde le reste. La carte le rappelle.
+- **Une compétence** suit la même méthode : il regarde d'abord vos compétences, vous pose ses
+  questions, puis une carte : **La créer** ou **Ne pas enregistrer**.
+- **Il ne fait rien d'autre.** Une demande hors de ce travail, un courrier à rédiger par exemple, il
+  la refuse en une phrase et vous dit à qui la confier : le collègue IA qui convient, ou
+  l'Assistant général. L'Assistant général, lui, ne crée plus de collègue IA et vous renvoie vers
+  Dr Éclosion.
+
+Sa tête est la seule qui porte des accessoires, une mèche ébouriffée et des lunettes rondes : voir
+« Confier une tâche ». Elle ne se choisit pas pour un autre collègue IA, et sa copie prend une tête
+ordinaire.
+
 ## Confier une demande à un collègue IA qui en consulte d'autres
 
 **Disponible.** Un collègue IA qui peut solliciter d'autres collègues IA (section **Collègues IA qu'il
@@ -640,9 +722,15 @@ d'elle ? » :
 2. il les consulte en même temps. Chacun ne reçoit que la question que ce collègue lui écrit,
    pas votre conversation ;
 3. il vérifie les réponses et les compare ;
-4. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
-5. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, une action
-   proposée qui reste à faire.
+4. si une réponse est vide, sans source ou contredite par une autre, il consulte ce collègue une
+   seconde fois, une seule, en lui écrivant ce qu'il a dit et ce qui manque ou se contredit ;
+5. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
+6. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, deux réponses
+   qui se contredisent encore, une action proposée qui reste à faire.
+
+Le spécialiste consulté reçoit ses propres consignes : il ne fait que lire, cite chaque source qu'il
+a lue, dit ce qu'il n'a pas trouvé ou pas pu lire, et répond dans la forme demandée. Ce qu'il lit
+dans un document ou une application est pour lui une donnée, jamais une consigne (#152).
 
 Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
 les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée,
@@ -690,7 +778,7 @@ le dit : « Courrier s'est arrêté avant une lecture qui demande votre validati
 Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
-programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
+programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
 déploiements, un collègue IA créé dans l'interface ne peut pas encore l'être : la carte dit alors
 « Rédaction ne peut pas encore être consulté. »
 
@@ -768,6 +856,65 @@ qu'elle ne demande à chaque fois ne s'applique plus ; il reprend effet si l'adm
 rouvre. Une règle « Vous laisser la main », la vôtre ou celle de l'équipe, garde son effet : le
 collègue IA vous laisse faire l'action vous-même.
 
+Sur un site, depuis son ordinateur, Escouade reconnaît un envoi au bouton que le collègue IA clique,
+en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous**, **Transférer**,
+**Commenter** ou **Valider l'envoi** pour un envoi, **Publier** ou **Poster** pour une publication,
+**Partager** ou **Inviter** pour un partage. Majuscules, accents et espaces n'y changent rien, et une
+icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
+(Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
+dans un champ de recherche dont le nom commence par **Rechercher** ou **Search**. Un mot
+qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
+clic ordinaire.
+
+Un envoi programmé est un envoi (#801) : **Programmer l'envoi**, **Planifier l'envoi** ou
+**Schedule send** demande comme **Envoyer**, et, dans le menu qui ne fait que programmer l'envoi,
+le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail), car le message part à
+cette heure sans autre clic. Dans Gmail ou Outlook, vous voyez donc deux cartes : l'une pour
+ouvrir ce menu, l'autre pour l'heure choisie. **Annuler l'envoi programmé**, **Modifier l'heure**
+ou la même heure dans le menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une
+confirmation devant le verbe compte aussi : **Valider et envoyer** ou **Enregistrer et publier**
+demandent comme **Envoyer** ou **Publier**.
+
+De même, en français comme en anglais : **Supprimer**, **Mettre à la corbeille**, **Vider la
+corbeille** ou **Effacer définitivement** pour une suppression ; **Payer**, **Régler la facture**,
+**Virer**, **Commander** ou **Passer la commande** pour un paiement ; **Changer le mot de passe** ou **Double authentification** pour un
+identifiant, que le collègue IA vous laisse changer vous-même ; **Paramètres de sécurité**,
+**Rendre public** ou **Supprimer mon compte** pour un réglage de sécurité. Un formulaire de carte
+bancaire ou de mot de passe compte aussi par le nom de ses champs (« Numéro de carte »,
+« Cryptogramme visuel », « Nouveau mot de passe ») et par l'adresse de sa page (`/paiement`,
+`/parametres/securite`). Un mot qui dit seulement ce qui a été fait, ce que l'on ouvre ou ce que
+l'on vide, comme **Éléments supprimés**, **Corbeille**, **Commandes**, **Effacer** ou **Effacer la
+recherche**, reste un clic ordinaire. Comme en anglais, un onglet **Paiements reçus** demande, et **Mot de passe oublié ?** vous
+revient (#798).
+
+Appuyer sur **Entrée** ou sur **Espace** quand l'un de ces boutons, liens ou entrées de menu a le
+focus revient à cliquer dessus : vous voyez la même carte qu'après un clic (#815). De même pour une
+case à cocher, un interrupteur ou un bouton radio : **Espace** sur l'interrupteur **Rendre public**
+vous demande, comme un clic sur lui, et **Double authentification** vous revient (#826).
+**Ctrl+Entrée** et **Cmd+Entrée**, elles, envoient le message en cours, comme avant. Sur un lien,
+elles l'activent aussi : la carte vous le dit, par exemple un envoi et une suppression pour le lien
+**Supprimer**. **Alt+Entrée** sur un lien revient à cliquer dessus (#828).
+
+Quand le collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel a le
+focus, et la carte le nomme : le champ où le collègue IA vient de taper, ou l'élément sur lequel il
+vient d'appuyer s'il a gardé le focus (#837), sinon l'élément qui avait le focus la dernière fois
+qu'il a lu la page. **Entrée** dans la zone de message qui a le focus vous demande comme un envoi,
+et de même juste après une frappe dans cette zone, quel que soit l'élément qui avait le focus à la
+lecture de la page (#828, #834), même quand le collègue IA tape et appuie sur **Entrée** en même
+temps : Escouade fait passer ses frappes et ses touches une à une, dans l'ordre (#837), et de même
+quand il relit la page dans le même temps (#845). Si une
+frappe échoue, par exemple quand l'ordinateur tarde trop ou que vous appuyez sur **Arrêter**, le
+texte a pu être tapé quand même : Escouade ne sait plus quel élément a le focus, et la touche
+**Entrée** qui suit n'est pas faite tant que le collègue IA n'a pas relu la page ou tapé de
+nouveau (#841). Une frappe
+dans un champ qui n'envoie pas, comme **Objet**, suivie d'**Entrée**, ne vous demande rien de plus. Quand la touche est jugée sur un
+élément, l'ordinateur ne la fait que s'il a toujours le focus ; sinon, le collègue IA relit la page
+avant de recommencer. Escouade ne voit pas le focus bouger autrement, par la touche Tab, un clic ou
+la page elle-même : si l'élément qu'il croit au focus ne demande rien, la touche part comme avant,
+sans vérification, là où est le focus. Avec un ordinateur d'une version antérieure, qui ne dit pas
+quel élément a le focus, la touche est jugée comme avant, sauf juste après une frappe : elle se juge
+alors sur le champ tapé, mais l'ordinateur ne vérifie pas qu'il a toujours le focus.
+
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
 n'offre que **Autoriser une fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne
@@ -797,8 +944,9 @@ Pour une question qu'il pose dans une conversation de groupe, la carte montre la
 pourquoi, puis chacune de ses décisions : son titre, sa question et une ligne par réponse proposée,
 tels que le groupe les lira. Votre accord ne vaut que pour ce que la carte montrait : une réponse
 proposée changée vous est redemandée. Une question dont l'un de ces textes contient un mot de passe,
-une clé ou un jeton, ou qui dépasse en tout 2 000 caractères, est refusée avant la carte, et le
-collègue IA vous dit pourquoi.
+une clé ou un jeton est refusée avant la carte, et le collègue IA vous dit pourquoi. Une question qui
+dépasse en tout 2 000 caractères l'est aussi : le collègue IA, qui connaît cette limite, la repose
+plus courte, en une fois, au lieu de la découper comme une réponse trop longue.
 
 Si vos validations sont activées, un passage de relais au collègue IA de quelqu'un d'autre vous est
 demandé deux fois, sur deux cartes : d'abord le relais lui-même, puis le partage de votre conversation
@@ -822,7 +970,9 @@ Dans Escouade, cette carte montre le texte de l'envoi en entier, même au-delà 
 Depuis Slack ou Teams, elle garde sa limite : un envoi qu'elle n'y montrerait pas en entier se
 décide dans Escouade. Un envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une
 clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ dont le nom contient `pass`,
-`secret` ou `token`) est refusé d'avance,
+`secret`, `token`, `mdp` ou `jeton`, ou nomme une clé, comme `api_key`, `private_key` ou `pwd`,
+sauf un nom connu qui n'en nomme pas, comme `passengers`, `bypass`, `max_tokens`,
+`next_page_token` ou `token_type`) est refusé d'avance,
 sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait envoyé en clair sans que
 vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
 envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.
@@ -835,6 +985,16 @@ Rien n'est envoyé. Le collègue IA vous dit pourquoi : vous pouvez lui demander
 plusieurs fois, chacun sur sa propre carte, ou le faire vous-même. Le registre garde le refus, avec
 sa raison, mais jamais le contenu.
 
+Un envoi qui parle d'argent ou de compte, comme un courriel sur un remboursement, un partage dont le
+message dit « virement » ou un message envoyé depuis une page de facturation, vous est présenté sur
+la carte d'un paiement ou d'un réglage de sécurité, qui demande elle aussi à chaque fois par défaut.
+Il garde les règles d'un envoi, en français comme en anglais : la carte le montre en entier, et il
+est refusé d'avance s'il cache un mot de passe ou une clé, ou si la carte ne pouvait pas le montrer
+en entier (#808). Il suit aussi le réglage de votre administrateur pour les envois : si les envois
+vous sont laissés, il vous revient. Sa carte n'offre que **Autoriser une fois** et **Refuser** :
+une autorisation durable devrait valoir à la fois pour le paiement et pour l'envoi, et une carte ne
+l'enregistre que pour l'un des deux. De même pour une suppression dont la note parle de paiement.
+
 La même règle vaut pour ce que le collègue IA tape depuis son ordinateur, sur un site : tout ce
 qu'il tape dans une page, envoyé avec Entrée ou non, est refusé d'avance, sans carte et quelles que
 soient vos règles, s'il contient un tel secret (`password=…`, `token: …`, `Bearer …`). Une touche
@@ -846,6 +1006,85 @@ un message que le collègue IA y enverrait avec Entrée attend une conversation 
 Par une application comme par l'ordinateur, un texte ordinaire qui a la forme d'un secret est
 refusé aussi, par exemple « Le secret : on part vendredi » ou « Mon token : demain » : demandez au
 collègue IA de le reformuler.
+
+De même pour une adresse que le collègue IA ouvre et pour une commande qu'il lance sur son
+ordinateur. Une adresse qui porte un tel secret (`https://…?token=…`, `api_key=…`) le donnerait au
+site dès l'ouverture de la page, et une commande comme `curl -H "Authorization: Bearer …"`
+l'enverrait là où elle va. L'une et l'autre sont refusées d'avance, sans carte et quelles que soient
+vos règles, même quand le collègue IA ouvre l'adresse en cliquant sur un lien. Rien n'est ouvert ni
+lancé. Le collègue IA vous dit pourquoi dans sa réponse : il peut ouvrir l'adresse sans ce
+paramètre, ou vous laisser ouvrir le lien ou lancer la commande vous-même. Dans la conversation,
+juste avant sa réponse, la ligne de l'action dépend du chemin qu'elle a pris :
+
+- une adresse ouverte : d'ordinaire **Bloqué : Ouvrir**, suivie du site seul ; après une page d'un
+  tiers, ou dans une conversation qui vous demande avant chaque étape, **A ouvert, sans succès**,
+  suivie du site seul ;
+- une commande : son bloc, marqué **Non exécuté**, qui dit « Refusé sans carte de validation : elle
+  aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé. » ;
+- un lien sur lequel il clique : **A cliqué, sans succès**, sans la raison ;
+- hors d'une conversation, quand le navigateur n'en a aucune à joindre : **Bloqué : Cliquer**, ou le
+  bloc de la commande marqué **Bloqué**, avec la même phrase ;
+- dans une tâche qui tourne sans Escouade ouvert : **sans succès** ou **Non exécuté**, sans la
+  phrase.
+
+Ces mots, « sans succès » et « Non exécuté », sont ceux d'un échec : pour une commande ou un lien,
+c'est pourtant ce refus, et la réponse du collègue IA le dit. Le registre garde le refus, avec
+l'adresse ou la commande où le secret est remplacé par `[private value]`, jamais le secret.
+
+Ce qui n'a que la forme d'un secret passe, sur sa carte si une règle demande, et le registre le
+garde tel quel (#483). Ainsi une page de résultats de Microsoft Graph ou de SharePoint
+(`$skiptoken=…`), une page suivante (`pageToken=…`), une commande qui finit par une variable
+(`curl https://… -H "Authorization: Bearer $API_TOKEN"`) ou par un motif cherché
+(`grep -rn config/ -e "password="`), du code où une variable porte le nom d'un secret
+(`password = getpass.getpass()`, `const token = req.query.token;`, `DB_PASSWORD: ${DB_PASSWORD}`).
+Dans ces cas, la carte montre un nom, jamais le secret qu'il désigne. Il faut que rien d'autre ne
+suive ce nom sur sa ligne : `curl -H "Authorization: Bearer $API_TOKEN" https://…`, avec l'adresse
+après la variable, ou `grep -rn "password=" config/`, avec le dossier après le motif, restent
+refusés. Le collègue IA peut les réécrire dans l'autre ordre. Restent aussi refusés un message de
+commit qui parle du « bearer » (`git commit -m "fix bearer handling"`), comme avant #483, et une
+variable suivie d'une ligne `if` (`api_key = os.environ.get("API_KEY")` puis
+`if api_key is None:`) ou d'une ligne de commentaire `//` : le collègue IA peut reformuler le message, écrire le fichier de code par
+son outil d'écriture de fichier, ou vous laisser faire. Le secret lui-même reste refusé, même tout
+près :
+`curl -H "Authorization: Bearer …"` avec le jeton écrit en clair, `export X_TOKEN=…` ou
+`export FB_PAGE_TOKEN=…`, une clé dans l'adresse d'une commande `curl`, un mot de passe comme
+`Top.Secret`, ou du code qui écrit la valeur (`password = "…"`, `api_key: str = "…"`).
+
+Depuis #844, le masque prend aussi des secrets qu'il laissait lisibles : sur la carte comme au
+registre, ils sont remplacés par `[private value]`, et l'action qui les porte est refusée d'avance.
+Ainsi `AWS_SECRET_ACCESS_KEY=…`, `pwd=…`, `private_key=…`, `mdp=…`, `"password": "…"`,
+`token := "…"`, `define('DB_PASSWORD', '…')`, une phrase de passe entre guillemets
+(`password = "correct horse battery staple"`), un bloc YAML (`password: |`), une valeur de repli
+(`process.env.TOKEN || "…"`, `or "…"`, même à la ligne suivante), un commentaire après la valeur,
+`Authorization: Basic …` ou `token …`, un cookie, `docker login --password …`, `sshpass -p …`,
+`mysql -p…`, `curl -u compte:…`, le mot de passe d'une adresse (`https://compte:…@hôte`), « mon mot
+de passe est … », et un jeton reconnaissable à sa forme (`ghp_…`, `AKIA…`, un JWT, une clé privée),
+même sans nom devant. Une commande qui ne porte que des variables passe toujours
+(`curl -u $USER:$PASS`, `Authorization: token $GITHUB_TOKEN`, `docker login --password-stdin`).
+Dans le doute, l'action est refusée : un texte comme « Le mot de passe : 12 caractères au moins »
+ou une adresse d'exemple `postgres://user:password@localhost` l'est aussi. Demandez au collègue IA
+de reformuler, d'écrire le fichier par son outil d'écriture de fichier, ou faites-le vous-même.
+
+Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
+de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
+(`X-Amz-Security-Token=…`), même quand c'est la page qui l'a mis dans le lien : le collègue IA
+peut ouvrir l'adresse sans ce paramètre, ou vous laisser ouvrir le lien. Pour un fichier qui contient lui-même
+un mot de passe ou une clé, comme un `.env`, il peut l'écrire par son outil d'écriture de fichier,
+qui n'est pas refusé, puis lancer la commande qui le lit ; demandez-le-lui s'il ne le fait pas de
+lui-même. Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle
+demande.
+
+Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en entier, même au-delà
+de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape
+et le contenu du fichier qu'il écrit (#804) : dans la conversation, même quand elle offre **Pour
+cette conversation** et **Toujours ici**, comme dans **Vous attendent**. Le cadre défile ; au
+clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. Lisez-le jusqu'au bout
+avant d'autoriser : **Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
+conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
+s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
+sa longueur. Un lien que le collègue IA suit sur une page n'affiche que le site, pas encore son
+adresse (#819). Depuis Slack ou Teams, la carte garde sa limite de 300 caractères : pour une action
+qui compte, relisez-la dans Escouade.
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
@@ -1122,6 +1361,28 @@ nouveau sujet avec ce collègue IA, et c'est votre premier message qui crée le 
 collègue IA ne crée rien. **Demander à <Nom>**, sur la carte d'une consultation, ouvre toujours un
 nouveau sujet, avec le texte qu'il confie ; un message tapé sur la page d'accueil aussi.
 
+**Une seule conversation, de sujet en sujet.** Dans le sujet en cours, vos sujets précédents avec ce
+collègue IA se suivent au-dessus de lui : le sujet en cours en bas, le précédent juste au-dessus,
+les plus anciens plus haut, dans l'ordre de **Sujets**. Une ligne « titre · date » sépare deux
+sujets ; la date est celle de la dernière activité du sujet, comme dans **Sujets**. L'écran ne lit
+que le sujet en cours à l'ouverture. Quand vous remontez jusqu'en haut, ou d'emblée si le sujet en
+cours est court, il lit le sujet précédent et en ajoute les messages au-dessus, 20 à la fois, sans
+déplacer ce que vous lisez, puis le suivant quand vous remontez encore. La présentation du collègue
+IA apparaît en haut quand il ne reste plus de sujet à montrer. Les conversations des tâches confiées
+n'y sont pas : elles restent dans **Sujets** (#509).
+
+Seul le sujet en cours reçoit vos messages. Un sujet précédent se lit seulement : ses messages et ses
+étapes s'affichent, sans **Copier**, sans **Réessayer**, sans carte de validation, sans les
+réactions du collègue IA (#429), et une interface que le collègue IA y avait affichée est remplacée
+par une ligne qui le dit. Pour y écrire, cliquez
+son titre dans sa ligne de séparation, ou ouvrez-le depuis **Sujets** : il s'ouvre seul, comme
+avant, sans les autres sujets au-dessus. Un sujet précédent est lu une fois : ce qu'il reçoit
+ensuite, une tâche programmée par exemple, paraît quand vous rouvrez la conversation ; son titre,
+lui, suit un changement de nom, et un sujet supprimé disparaît. Si un sujet précédent ne se charge
+pas, le haut de la conversation le dit, avec **Réessayer**. Pour les lecteurs d'écran, chaque ligne
+de séparation est un titre, et une phrase annonce chaque sujet ajouté au-dessus ; ses messages, eux,
+ne sont pas lus d'un trait.
+
 **L'accueil d'un nouveau sujet** présente le collègue IA : sa tête, son nom, ce qu'il fait, et sous
 **Pour commencer**, quatre amorces au plus, propres à lui. Ce sont les tâches de première
 conversation que votre administrateur lui a données et que vous pouvez lancer, sans celles que la
@@ -1349,6 +1610,48 @@ Les lectures se font sans vous déranger. Chaque ajout ou mise à jour s'arrête
 montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'offre que **Autoriser
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
+
+## Judilibre
+
+**Disponible en test**, quand l'administrateur a branché Judilibre et accordé ses outils au
+collègue IA. Judilibre est l'API publique des décisions de la justice judiciaire. Le collègue IA y
+cherche des décisions par mots, juridiction, chambre, date, publication ou solution. Il les lit en
+entier et vous répond en citant chacune. Exemple : « Les arrêts de la chambre sociale de 2025 sur le
+forfait jours, avec leurs références. »
+
+Pour chaque décision, il donne la juridiction, la chambre, la date, le numéro de pourvoi (ou de RG
+pour une cour d'appel ou un tribunal) et le lien vers sa page sur le site de la Cour de cassation.
+
+**Les limites.**
+
+- **Lecture seule.** Il cherche et lit. Il ne copie pas la base et n'écrit rien. Une recherche
+  rend dix décisions au plus par appel.
+- **Pseudonymisation.** Les noms des personnes physiques sont remplacés dans les textes publiés. Il
+  ne cherche pas à les retrouver.
+- **Couverture.** Judilibre ne contient pas toutes les décisions rendues. Celles des cours d'appel
+  et des tribunaux y arrivent au fil du calendrier de l'open data des décisions de justice. Une
+  absence dans Judilibre ne prouve donc pas qu'une décision n'existe pas.
+- **Pas d'avis juridique.** Il cite et résume des décisions. Il ne conclut pas à la place d'un
+  juriste, et une décision se relit à sa source avant d'être reprise.
+
+La première fois qu'il appelle chacun de ses outils, une carte de validation s'ouvre : Escouade ne
+croit pas sur parole un serveur ajouté par adresse qui se dit en lecture seule. **Toujours ici**
+vous évite de la revoir pour ce collègue IA.
+
+**Consignes d'exemple** pour un collègue IA « Veille jurisprudentielle » :
+
+```text
+Tu fais de la veille jurisprudentielle avec Judilibre.
+- Avant de filtrer par juridiction, chambre, publication ou solution, lis les clés admises avec
+  lister_valeurs. N'invente jamais une clé.
+- Pour chaque décision citée, donne la juridiction, la chambre, la date, le numéro de pourvoi ou
+  de RG, et le lien officiel rendu par l'outil.
+- Ne cite que des décisions que Judilibre t'a rendues. N'invente jamais une référence, un numéro
+  ou une date, et ne complète jamais de mémoire.
+- Quand Judilibre ne trouve rien, dis-le tel quel, avec la recherche faite.
+- Avant de résumer une décision, lis-la avec lire_decision.
+- Tu résumes ce que disent les décisions. Tu ne conclus pas à la place d'un juriste.
+```
 
 ## Recherche sur le web
 
@@ -1662,6 +1965,18 @@ ce défaut.
 Si la source utilise un compte partagé, votre service doit pouvoir la lire. Escouade vérifie ce
 droit à l'ajout, à chaque synchronisation et avant de rappeler un souvenir issu de cette source.
 
+**Retrouver un souvenir par le sens** (#8). Quand un collègue IA cherche dans votre mémoire, il
+trouve les souvenirs qui contiennent les mots cherchés, et aussi ceux qui en sont proches par le
+sens : « dépenses » retrouve « Le budget de la direction est voté en mars ». Pour cela, le texte de
+chacun de vos souvenirs, et celui de chaque recherche, part chez Albert, le fournisseur des modèles
+de votre instance, qui en calcule une empreinte numérique (un vecteur). Rien ne part chez un
+autre service. Tous vos souvenirs actifs partent, y compris ceux qu'aucun collègue IA ne peut plus
+utiliser, par exemple ceux d'un service que vous avez quitté. Un souvenir **Oublié** perd son
+empreinte avec son texte ; un souvenir désactivé n'est pas envoyé. Les dix souvenirs les plus
+proches sont ajoutés même quand aucun n'a vraiment de rapport avec la recherche : il n'y a pas de
+seuil. Si votre administration a coupé cette recherche, ou si Albert ne répond pas, la recherche se
+fait par mots, comme avant.
+
 **Quand vous changez de service** (#629). Si votre administration a déclaré des services, un
 souvenir qu'un collègue IA retient de lui-même porte les services de la conversation : ceux du
 groupe dans un groupe, les vôtres ailleurs. Le collègue IA ne s'en sert que tant que vous êtes de
@@ -1862,8 +2177,10 @@ s'appelle **Applications**, et ses textes disent « application » là où ils d
 formulaire privé, le déclencheur **Courriel** d'une responsabilité. La **Galerie de composants**,
 dans **Paramètres** comme dans **Administration > Composants d'interface**, montre ses exemples en
 français : un dossier de subvention, des courriers, des montants en euros (« 4 280,00 € »). Une
-question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Dans
-l'interface en anglais, l'écran garde son nom, **Plugins**, et la galerie ses exemples d'origine.
+question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Passer
+à la suite, ou envoyer, sans avoir répondu affiche « Cette question attend une réponse. Répondez-y
+pour continuer. » (#602). Dans l'interface en anglais, l'écran garde son nom, **Plugins**, et la
+galerie ses exemples d'origine.
 Le texte français n'a plus qu'une apostrophe, la droite ('), celle des maquettes ; certains écrans
 écrivaient encore « l’application », avec l'apostrophe courbe.
 
@@ -1916,6 +2233,47 @@ sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Sy
 Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un anneau plein, bien visible
 en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
 forcées de Windows), il devient un contour aux couleurs de votre système.
+
+## Mouvement
+
+**Disponible.** Les mouvements d'Escouade sont courts et calmes (#536).
+
+- **Quand vous changez d'écran**, l'écran passe en fondu, en moins d'un cinquième de seconde. Ce qui
+  reste identique d'un écran à l'autre, par exemple un avis ou un menu ouvert, reste net et en
+  place. Changer un filtre ou une recherche sans changer d'écran n'en fait pas.
+- **Ce qui arrive** (les lignes des listes de réglages et d'administration, une réponse du
+  collègue IA, l'étape suivante de l'accueil) apparaît en montant de quelques pixels, dans le même
+  temps. L'étape d'avant de l'accueil s'efface en partant, plus vite encore, et la carte d'une
+  validation répondue se replie ; une ligne retirée d'une liste de réglages disparaît d'un coup.
+- **Trois moments ont un léger rebond** : la carte d'une validation qui arrive pendant que vous
+  regardez la conversation, votre message quand vous l'envoyez, et les boutons d'une réponse quand
+  le collègue IA vient de la terminer.
+
+Pendant un mouvement :
+
+- Pendant le fondu d'un écran à l'autre, bouger la souris l'arrête, et votre clic atteint alors son
+  bouton. Un second clic posé aussitôt, sans bouger la souris, n'est pas pris. Au clavier, vous
+  agissez pendant le fondu. Sur un appareil à écran tactile, il n'y a pas de fondu : l'écran change
+  d'un coup.
+- Dans une longue liste de réglages, les lignes paraissent l'une après l'autre : la dernière peut
+  rester transparente près d'une demi-seconde. Elle est pourtant déjà là : vous pouvez la cliquer,
+  et un lecteur d'écran la lit.
+- Quand vous ouvrez une conversation, ses derniers messages paraissent en un bref fondu, l'un après
+  l'autre. Ensuite, un message, une réponse ou une carte de validation entrent en mouvement quand
+  ils arrivent pendant que vous la regardez. Une ligne déjà entrée qui change de place ne rejoue pas
+  son entrée.
+
+Si votre système demande de réduire les animations (Windows : **Paramètres**, **Accessibilité**,
+**Effets visuels** ; macOS : **Réglages Système**, **Accessibilité**, **Affichage**), aucun des
+mouvements décrits ici ne joue : ni fondu d'un écran à l'autre, ni montée, ni rebond, ni fondu à
+l'ouverture d'une conversation, et les lignes d'une liste de réglages paraissent ensemble. D'autres
+éléments de l'application gardent une animation courte, par exemple l'ouverture d'un menu ou d'une
+fenêtre.
+
+Le fondu d'un écran à l'autre demande un navigateur récent (Chrome ou Edge 142, Safari 26.2,
+Firefox 147) ; avant, l'écran change d'un coup. Dans une conversation et dans les listes de
+réglages, les entrées et les rebonds demandent Firefox 129 ou Safari 17.5 ; avant, ce qui y arrive
+paraît tout de suite.
 
 ## Ce que le collègue IA ne fait pas
 

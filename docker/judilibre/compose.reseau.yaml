@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Escouade (#884) : le serveur Judilibre sur le réseau de la composition d'Escouade, pour un serveur
+# Escouade qui tourne lui-même dans `docker-compose.yml` (`--profile openbot`).
+#
+#   docker compose -f docker/judilibre/compose.yaml -f docker/judilibre/compose.reseau.yaml up -d --build
+#
+# Escouade l'appelle alors à http://judilibre:8080/mcp, avec MCP_ALLOWED_HOSTS=judilibre:8080.
+# ESCOUADE_RESEAU nomme le réseau `default` de la composition d'Escouade : `<projet>_default`, où le
+# projet est le nom du dossier du dépôt (`docker network ls` le montre). Ni le réseau `data` (la base),
+# ni `ordinateurs` (les ordinateurs des collègues IA) : seul le serveur d'Escouade y joint Judilibre.
+services:
+  judilibre:
+    networks:
+      - default
+      - escouade
+
+networks:
+  escouade:
+    name: ${ESCOUADE_RESEAU:-escouade_default}
+    external: true

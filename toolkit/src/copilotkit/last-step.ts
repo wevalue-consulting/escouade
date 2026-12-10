@@ -84,8 +84,23 @@ export function unattendedLastStep(parts: number, maxSteps: number): number {
   );
 }
 
-function turnsIn(prompt: Prompt): number {
+/**
+ * How many model turns a prompt holds. A step adds one; a message of the person added to the prompt
+ * (a one-turn notice, or the person's words delivered between two steps, `remise.ts`) adds none.
+ */
+export function turnsIn(prompt: Prompt): number {
   return prompt.filter((message) => message.role === "assistant").length;
+}
+
+/** The step a run answers on, without tools: its `maxSteps`, or an unattended run's own. */
+export function lastStepOf(
+  steps: RunSteps,
+  maxSteps: number,
+  unattended: boolean | undefined,
+): number {
+  return unattended
+    ? unattendedLastStep(steps.parts?.length ?? 0, maxSteps)
+    : maxSteps;
 }
 
 /** A one-turn message: in this call's prompt only, never in the conversation. */
@@ -144,9 +159,7 @@ export function answersOnLastStep(
     const turns = turnsIn(options.prompt);
     steps.before ??= turns;
     const step = turns - steps.before + 1;
-    const lastStep = run.unattended
-      ? unattendedLastStep(steps.parts?.length ?? 0, maxSteps)
-      : maxSteps;
+    const lastStep = lastStepOf(steps, maxSteps, run.unattended);
     return step >= lastStep
       ? {
           last: true,

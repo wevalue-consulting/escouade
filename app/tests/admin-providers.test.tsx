@@ -18,7 +18,7 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setLocale } from "@/lib/i18n";
-import type { ModelSource } from "@/lib/models/queries";
+import type { LieuxDesModeles, ModelSource } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -64,6 +64,16 @@ let exposure: "all" | "allowed";
 const writes: { path: string; body: unknown }[] = [];
 /** Escouade (#29) : les réglages que la configuration fixe. */
 let fixedSettings: string[] = [];
+/** Escouade (#589) : où chaque modèle est servi, comme `GET /api/models/lieux` le dit. */
+let lieux: LieuxDesModeles;
+const OPENAI_HORS_UE = {
+  lieu: "hors-ue",
+  hote: "api.openai.com",
+  origine: "produit",
+  fournisseur: "OpenAI",
+  admis: true,
+} as const;
+const INCONNU = { lieu: "inconnu", hote: null, origine: null } as const;
 
 function serving() {
   writes.length = 0;
@@ -131,6 +141,7 @@ function serving() {
       });
     if (path.startsWith("/api/admin/enterprise/models/usage"))
       return Response.json({ days: 30, summary: [], recent: [] });
+    if (path === "/api/models/lieux") return Response.json(lieux);
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
 }
@@ -148,6 +159,21 @@ beforeEach(() => {
   source = "openai";
   exposure = "allowed";
   fixedSettings = [];
+  lieux = {
+    exigeUe: false,
+    usages: [
+      {
+        usage: "conversations",
+        variable: "OPENAI_BASE_URL",
+        ...OPENAI_HORS_UE,
+      },
+    ],
+    parFournisseur: {
+      openai: OPENAI_HORS_UE,
+      anthropic: { ...INCONNU, admis: true },
+    },
+    inconnu: { ...INCONNU, admis: true },
+  };
   queryClient.clear();
   serving();
 });
@@ -736,4 +762,284 @@ test("without a fixed list, the screen says nothing of the configuration", async
   expect(view.queryByText("Set by the configuration")).toBeNull();
   const row = view.getByRole("button", { name: /Allowed models/ });
   expect((row as HTMLButtonElement).disabled).toBe(false);
+});
+
+/*
+ * Escouade (#589) : Fournisseurs dit où chaque modèle est servi, d'après l'adresse écrite dans la
+ * configuration, et si ce déploiement exige l'Union européenne.
+ */
+test("Providers says where each model is served, and whether the European Union is required", async () => {
+  lieux = {
+    ...lieux,
+    usages: [
+      {
+        usage: "conversations",
+        variable: "OPENAI_BASE_URL",
+        ...OPENAI_HORS_UE,
+      },
+      {
+        usage: "dictee",
+        variable: "TRANSCRIPTION_BASE_URL",
+        lieu: "ue",
+        hote: "albert.api.etalab.gouv.fr",
+        origine: "produit",
+        fournisseur: "Albert",
+        admis: true,
+      },
+      {
+        usage: "conteneurs",
+        variable: "OPENAI_CONTAINER_BASE_URL",
+        lieu: "instance",
+        hote: "host.docker.internal",
+        origine: "adresse-locale",
+        admis: true,
+      },
+      {
+        usage: "ocr",
+        variable: "OCR_BASE_URL",
+        lieu: "inconnu",
+        hote: "ocr.exemple.fr",
+        origine: null,
+        admis: true,
+      },
+    ],
+  };
+  const view = await draw(ProvidersPage);
+  expect(await view.findByText("Where models are served")).toBeTruthy();
+  expect(view.getByText("European Union not required")).toBeTruthy();
+  const rowOf = (title: string) =>
+    view.getByText(title).closest("[data-slot=item]")?.textContent;
+  expect(rowOf("Bots' conversations")).toBe(
+    "Bots' conversationsapi.openai.com · OPENAI_BASE_URL · OpenAI, location known to EscouadeOutside the European Union",
+  );
+  expect(rowOf("Dictation")).toBe(
+    "Dictationalbert.api.etalab.gouv.fr · TRANSCRIPTION_BASE_URL · Albert, location known to EscouadeEuropean Union",
+  );
+  expect(rowOf("Bots in containers")).toBe(
+    "Bots in containershost.docker.internal · OPENAI_CONTAINER_BASE_URL · Local or private addressOn this deployment",
+  );
+  expect(rowOf("Scanned PDFs")).toBe(
+    "Scanned PDFsocr.exemple.fr · OCR_BASE_URL · Neither known nor declared in MODELES_HOTES_UEUnknown location",
+  );
+  // Des lignes à lire : rien à cliquer.
+  expect(
+    view
+      .getByText("Bots' conversations")
+      .closest("[data-slot=item]")
+      ?.querySelector("button, a, input"),
+  ).toBeNull();
+});
+
+test("with no model address written, Providers says no model is called", async () => {
+  lieux = { ...lieux, usages: [] };
+  const view = await draw(ProvidersPage);
+  expect(
+    await view.findByText("No model address is written: no model is called."),
+  ).toBeTruthy();
+});
+
+test("en français, l'écran dit l'exigence et le lieu de chaque modèle", async () => {
+  setLocale("fr");
+  try {
+    lieux = {
+      ...lieux,
+      exigeUe: true,
+      usages: [
+        {
+          usage: "conversations",
+          variable: "OPENAI_BASE_URL",
+          lieu: "ue",
+          hote: "modeles.exemple.fr",
+          origine: "exploitant",
+          admis: true,
+        },
+        // Avec l'exigence, une adresse locale n'est admise que déclarée.
+        {
+          usage: "conteneurs",
+          variable: "OPENAI_CONTAINER_BASE_URL",
+          lieu: "instance",
+          hote: "host.docker.internal",
+          origine: "exploitant",
+          admis: true,
+        },
+      ],
+    };
+    const view = await draw(ProvidersPage);
+    expect(await view.findByText("Lieu de service")).toBeTruthy();
+    expect(view.getByText("Union européenne exigée")).toBeTruthy();
+    expect(
+      view.getByText(
+        "La configuration (MODELES_EN_UE=exige) refuse tout modèle servi hors de l'Union européenne ou dont le lieu n'est pas connu, et toute adresse locale ou privée que MODELES_HOTES_UE ne déclare pas.",
+      ),
+    ).toBeTruthy();
+    const ligne = (titre: string) =>
+      view.getByText(titre).closest("[data-slot=item]")?.textContent;
+    expect(ligne("Conversations des collègues IA")).toBe(
+      "Conversations des collègues IAmodeles.exemple.fr · OPENAI_BASE_URL · Déclaré dans MODELES_HOTES_UEUnion européenne",
+    );
+    expect(ligne("Collègues IA en conteneur")).toBe(
+      "Collègues IA en conteneurhost.docker.internal · OPENAI_CONTAINER_BASE_URL · Déclaré dans MODELES_HOTES_UESur ce déploiement",
+    );
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("where the models can't be read, Providers says so and the rest of the page stays", async () => {
+  const served = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === "/api/models/lieux"
+      ? Response.json({ error: "boom" }, { status: 500 })
+      : served(input, init)) as typeof fetch;
+  const view = await draw(ProvidersPage);
+  // Après la nouvelle tentative de la requête (`retry: 1`, une seconde plus tard).
+  expect(
+    await view.findByText(
+      "Couldn't load where the models are served. Reload the page.",
+      {},
+      { timeout: 4_000 },
+    ),
+  ).toBeTruthy();
+  expect(await view.findByText("1 model allowed")).toBeTruthy();
+});
+
+/*
+ * Escouade (#589) : sur un déploiement qui exige l'Union européenne, le dialogue dit où chaque modèle
+ * est servi, ne laisse pas cocher un modèle refusé, et n'ajoute pas un nom refusé. Une entrée déjà
+ * enregistrée se décoche. Le serveur refuse aussi l'enregistrement : ceci évite seulement l'aller-retour.
+ */
+test("a deployment requiring the European Union lets no model served elsewhere be allowed", async () => {
+  const ALBERT_UE = {
+    lieu: "ue",
+    hote: "albert.api.etalab.gouv.fr",
+    origine: "produit",
+    fournisseur: "Albert",
+    admis: true,
+  } as const;
+  lieux = {
+    exigeUe: true,
+    usages: [
+      { usage: "conversations", variable: "OPENAI_BASE_URL", ...ALBERT_UE },
+    ],
+    parFournisseur: {
+      openai: ALBERT_UE,
+      anthropic: {
+        lieu: "hors-ue",
+        hote: "api.anthropic.com",
+        origine: "produit",
+        fournisseur: "Anthropic",
+        admis: false,
+      },
+    },
+    inconnu: { ...INCONNU, admis: false },
+  };
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "anthropic/claude-ancien"],
+    },
+  };
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() =>
+    expect(dialog.textContent).toContain(
+      "This deployment requires the European Union (MODELES_EN_UE=exige): a model served elsewhere, or whose location isn't known, can't be allowed.",
+    ),
+  );
+  expect(dialog.textContent).toContain(
+    "openai/gpt-6-sol · Thinking: Low, Medium, High · European Union",
+  );
+  const sol = view.getByRole("checkbox", { name: "Allow GPT-6 Sol" });
+  expect(sol.getAttribute("aria-disabled")).not.toBe("true");
+
+  // Enregistrée avant l'exigence : cochée, dite refusée, et elle se décoche.
+  const ancien = () =>
+    view.getByRole("checkbox", { name: "Allow anthropic/claude-ancien" });
+  const raison = document.getElementById(
+    ancien().getAttribute("aria-describedby") as string,
+  );
+  expect(raison?.textContent).toBe(
+    "anthropic/claude-ancien · Outside the European Union · Refused: this deployment requires the European Union",
+  );
+  expect(ancien().getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(ancien());
+  // Hors de la liste du fournisseur, sa ligne part avec elle.
+  await waitFor(() =>
+    expect(
+      view.queryByRole("checkbox", { name: "Allow anthropic/claude-ancien" }),
+    ).toBeNull(),
+  );
+
+  // Un nom refusé n'est pas ajouté, et le refus est dit, lié au champ.
+  const user = userEvent.setup({ document });
+  const other = view.getByRole("textbox", { name: "Another model" });
+  for (const refuse of ["anthropic/claude-opus-5-5", "gpt-distant-nu"]) {
+    await user.clear(other);
+    await user.type(other, refuse);
+    fireEvent.click(view.getByRole("button", { name: "Add" }));
+    const alerte = await view.findByRole("alert");
+    expect(alerte.textContent).toBe(
+      "Error: this deployment only admits models served in the European Union. This model isn't served there, or where it's served isn't known: it wasn't added.",
+    );
+    expect(other.getAttribute("aria-invalid")).toBe("true");
+    expect(other.getAttribute("aria-describedby")).toContain(alerte.id);
+    expect(view.queryByRole("checkbox", { name: `Allow ${refuse}` })).toBe(
+      null,
+    );
+  }
+  // Le refus part dès que le nom change.
+  await user.type(other, "x");
+  await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
+  expect(other.getAttribute("aria-invalid")).toBe("false");
+
+  // Un modèle d'Albert s'ajoute.
+  await user.clear(other);
+  await user.type(other, "openai/albert-large");
+  fireEvent.click(view.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(dialog.textContent).toContain("openai/albert-large"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      path: "/api/admin/enterprise/settings/modelAllowlist",
+      body: {
+        value: {
+          enabled: true,
+          models: ["openai/gpt-5.6-terra", "openai/albert-large"],
+        },
+      },
+    }),
+  );
+});
+
+test("a listed model the deployment refuses can't be ticked", async () => {
+  lieux = {
+    ...lieux,
+    exigeUe: true,
+    parFournisseur: {
+      openai: { ...INCONNU, admis: false },
+      anthropic: { ...INCONNU, admis: false },
+    },
+    inconnu: { ...INCONNU, admis: false },
+  };
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() =>
+    expect(dialog.textContent).toContain(
+      "openai/gpt-6-sol · Thinking: Low, Medium, High · Unknown location · Refused: this deployment requires the European Union",
+    ),
+  );
+  const sol = () => view.getByRole("checkbox", { name: "Allow GPT-6 Sol" });
+  expect(sol().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(sol());
+  expect(sol().getAttribute("aria-checked")).toBe("false");
+  // Déjà autorisé, il se décoche.
+  const terra = () =>
+    view.getByRole("checkbox", { name: "Allow GPT-5.6 Terra" });
+  expect(terra().getAttribute("aria-checked")).toBe("true");
+  expect(terra().getAttribute("aria-disabled")).not.toBe("true");
 });

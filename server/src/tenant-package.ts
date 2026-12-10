@@ -453,8 +453,11 @@ export function expandEnvironment(
  * A remote coworker whose endpoint interpolates to nothing is dropped rather than refused, and its
  * id is collected so a channel naming it is dropped too. That is what lets a package carry a row
  * for a Bot somebody has not picked yet.
+ *
+ * Escouade (#96) : une fiche du catalogue lit ses collègues par cette même fonction, après avoir
+ * refusé ce qu'une fiche ne porte pas (`catalogue/fiches.ts`).
  */
-function parseAgents(
+export function parseAgents(
   values: unknown[],
   source: string,
   omittedAgentIds: Set<string>,
@@ -850,8 +853,10 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
  *
  * A slug is what a person types after `/`, so the shape the API enforces is enforced here too: a
  * package shipping `Find A Document` would create a command nobody can type.
+ *
+ * Escouade (#96) : les compétences d'une fiche du catalogue se lisent de même.
  */
-function parseTenantSkills(value: unknown): TenantSkill[] {
+export function parseTenantSkills(value: unknown): TenantSkill[] {
   if (value === undefined || value === null) return [];
   // Sync upserts one skill per entry, so a repeated slug silently became the last one.
   const slugs = new Set<string>();

@@ -1145,8 +1145,17 @@ export function createTurnRunner(options: {
      */
     const before = new Set(agent.messages.map((message) => message.id));
     const chunks: string[] = [];
+    /*
+     * Escouade (#428) : les mots de la personne, remis entre deux pas (`copilotkit/remise.ts`), passent
+     * par le même flux qu'une réponse. Ils ne sont ni la réponse du tour, ni ce qu'il dit en cours.
+     */
+    const fromThePerson = new Set<string>();
     const spoken = agent.subscribe({
-      onTextMessageEndEvent: ({ textMessageBuffer }) => {
+      onTextMessageStartEvent: ({ event }) => {
+        if (event.role === "user") fromThePerson.add(event.messageId);
+      },
+      onTextMessageEndEvent: ({ event, textMessageBuffer }) => {
+        if (fromThePerson.has(event.messageId)) return;
         if (textMessageBuffer.length > 0) chunks.push(textMessageBuffer);
       },
       // The buffer is the message before this delta, so the delta is appended to report it.
@@ -1156,9 +1165,10 @@ export function createTurnRunner(options: {
               event,
               textMessageBuffer,
             }: {
-              event: { delta: string };
+              event: { delta: string; messageId: string };
               textMessageBuffer: string;
             }) => {
+              if (fromThePerson.has(event.messageId)) return;
               onText(
                 [...chunks, `${textMessageBuffer}${event.delta}`].join("\n\n"),
               );

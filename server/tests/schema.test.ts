@@ -202,12 +202,18 @@ describe("OpenBot database schema", () => {
     expect(tables.map(getTableName)).not.toContain("chunks");
     expect(tables.map(getTableName)).not.toContain("document_acls");
 
+    /*
+     * Escouade (#8) : une seule colonne de vecteurs, celle du rappel par sens des mémoires d'une
+     * personne. Une mémoire est ce que la personne a dit, confirmé ou laissé à son collègue IA, et
+     * son vecteur part avec elle quand elle l'oublie : ce n'est pas la copie d'un corpus. Toute
+     * autre colonne de vecteurs reste refusée.
+     */
     const vectorColumns = tables.flatMap((table) =>
       getTableConfig(table)
         .columns.filter((column) => column.getSQLType().startsWith("vector"))
         .map((column) => `${getTableName(table)}.${column.name}`),
     );
-    expect(vectorColumns).toEqual([]);
+    expect(vectorColumns).toEqual(["personal_memories.embedding"]);
   });
 
   test("includes Better Auth's verified Google identity records", () => {

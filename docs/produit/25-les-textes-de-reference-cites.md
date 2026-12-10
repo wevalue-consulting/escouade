@@ -3,12 +3,12 @@
 
 # Spec 25 · Les textes de référence, lus à la source et cités
 
-Statut : proposée, **à confirmer par Félix**. Écrite le 8 décembre 2026
+Statut : **confirmée par Félix le 10 décembre 2026**. Écrite le 8 décembre 2026
 ([#764](https://github.com/wevalue-consulting/escouade/issues/764)). Proposée par Yacine,
 mainteneur, le même jour, après un relevé de ce qui distinguerait Escouade parmi les produits
 souverains : des collègues IA qui lisent le droit et les démarches à la source, et le citent de
-façon vérifiable. Le palier, l'étape et le lot ci-dessous sont des propositions, comme toute la
-spec. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`, et les numéros de ligne
+façon vérifiable. Félix a retenu ses propositions telles qu'écrites, le palier, l'étape et le
+lot ci-dessous compris. Les faits sur le code sont relevés sur `main` au commit `e82c4e0`, et les numéros de ligne
 renvoient à ce commit. Sur `main` au commit `925cd50`, seul `docs/guide/administrateurs.md` a bougé
 dans les passages cités : ses lignes 2994-3011, 3008-3010 et 3291-3303 y sont 3001-3018, 3015-3017
 et 3298-3310. Les faits sur les sources publiques ont été lus sur leurs pages publiques le

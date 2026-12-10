@@ -1,6 +1,7 @@
 import { canUseComputer } from "./computer-access";
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AuditEventType, AuditStore } from "../audit";
@@ -65,6 +66,8 @@ type AgentInputObject = {
   instructions?: unknown;
   harness?: unknown;
   avatarSeed?: unknown;
+  ficheInstructions?: unknown;
+  addedInstructions?: unknown;
 };
 
 /**
@@ -206,7 +209,41 @@ export function parseAgentInput(
         error: "Avatar must be a short name of letters, digits and dashes.",
       };
     }
-    avatarSeed = input.avatarSeed;
+    /*
+     * Escouade (#851) : la tête de Dr Éclosion, la seule à porter des accessoires, ne se choisit pas.
+     * Demandée, elle est ignorée comme une graine absente : rien ne change.
+     */
+    avatarSeed =
+      input.avatarSeed === TETE_SAVANT_FOU ? undefined : input.avatarSeed;
+  }
+
+  /*
+   * Escouade (#98, spec 02 §4) : les deux couches des consignes d'un collègue installé depuis le
+   * catalogue. Absentes, rien ne change ; tout autre collègue les ignore. La couche de la fiche ne
+   * peut pas être vide (un collègue sans consignes ne tourne pas) ; vide, celle de l'administration
+   * est retirée.
+   */
+  let ficheInstructions: string | undefined;
+  if (input.ficheInstructions !== undefined) {
+    const bounded = boundedText(
+      input.ficheInstructions,
+      CONSIGNES_MAX,
+      `The entry's instructions must be text between 1 and ${CONSIGNES_MAX} characters.`,
+    );
+    if (typeof bounded !== "string") return bounded;
+    ficheInstructions = bounded;
+  }
+  let addedInstructions: string | undefined;
+  if (input.addedInstructions !== undefined) {
+    if (
+      typeof input.addedInstructions !== "string" ||
+      input.addedInstructions.trim().length > CONSIGNES_MAX
+    )
+      return {
+        ok: false,
+        error: `Added instructions must be text of ${CONSIGNES_MAX} characters or fewer.`,
+      };
+    addedInstructions = input.addedInstructions.trim();
   }
 
   return {
@@ -222,9 +259,14 @@ export function parseAgentInput(
       ...(instructions === undefined ? {} : { instructions }),
       ...(harness === undefined ? {} : { harness }),
       ...(avatarSeed === undefined ? {} : { avatarSeed }),
+      ...(ficheInstructions === undefined ? {} : { ficheInstructions }),
+      ...(addedInstructions === undefined ? {} : { addedInstructions }),
     },
   };
 }
+
+/** Escouade (#98) : la longueur d'une couche de consignes d'un collègue installé depuis le catalogue. */
+export const CONSIGNES_MAX = 20_000;
 
 function isAgentInputObject(input: unknown): input is AgentInputObject {
   return typeof input === "object" && input !== null && !Array.isArray(input);
@@ -954,6 +996,21 @@ export function createAgentRoutes(
         ...(parsed.value.isolated === undefined
           ? {}
           : { isolated: parsed.value.isolated }),
+        // Escouade (#98) : quelle couche des consignes d'un collègue du catalogue a été envoyée.
+        ...(agent.catalogue &&
+        (parsed.value.ficheInstructions !== undefined ||
+          parsed.value.addedInstructions !== undefined)
+          ? {
+              instructions: [
+                ...(parsed.value.ficheInstructions === undefined
+                  ? []
+                  : ["entry"]),
+                ...(parsed.value.addedInstructions === undefined
+                  ? []
+                  : ["added"]),
+              ],
+            }
+          : {}),
       });
       /*
        * Publishing is the owner's call, and a wider audience can outrun what an administrator
@@ -1227,6 +1284,13 @@ function agentDto(actor: AgentActor, agent: AgentProfile) {
     ...(agent.instructions ? { instructions: agent.instructions } : {}),
     // What runs it, by name, so a page can say that where it would otherwise show an address.
     ...(agent.framework ? { framework: agent.framework } : {}),
+    /*
+     * Escouade (#98) : la fiche d'un collègue installé depuis le catalogue et ses deux couches de
+     * consignes, pour les deux champs de sa page. Seulement à qui peut le gérer : un administrateur.
+     */
+    ...(agent.catalogue && canManageAgent(actor, agent)
+      ? { catalogue: agent.catalogue }
+      : {}),
     canManage: canManageAgent(actor, agent),
     // Ownership, kept separate from permission. `canManage` is also true for an administrator on
     // another user's coworker, so a roster that split "mine" on it would file other people's work

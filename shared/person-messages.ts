@@ -1003,6 +1003,72 @@ const CATALOGUE = {
     en: () =>
       "Another person wrote this skill. Only that person can offer it on a Bot.",
   } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#97) : l'installation d'une fiche du catalogue (`server/src/catalogue/routes.ts`).
+  "catalogue.entry_unknown": {
+    params: {},
+    fr: () =>
+      "Cette fiche n'est pas proposée par ce déploiement. Rechargez la page Catalogue.",
+    en: () =>
+      "This catalogue entry isn't offered on this deployment. Reload the Catalogue page.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.team_edition_only": {
+    params: {},
+    fr: () =>
+      "Le catalogue ne s'installe que sur un déploiement d'équipe : ses règles d'action n'auraient pas d'effet ici.",
+    en: () =>
+      "The catalogue installs only on a team deployment: its approval rules would have no effect here.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.entry_changed": {
+    params: {},
+    fr: () =>
+      "Cette fiche a changé depuis l'affichage. Rechargez la page et relisez-la avant d'installer.",
+    en: () =>
+      "This entry changed since the page was shown. Reload the page and read it again before installing.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.grants_changed": {
+    params: {},
+    fr: () =>
+      "Ce que l'installation accorderait a changé depuis l'affichage. Rechargez la page et relisez les droits avant d'installer.",
+    en: () =>
+      "What installing would grant changed since the page was shown. Reload the page and read the grants again before installing.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#98) : la mise à jour de collègues installés depuis le catalogue (`server/src/catalogue/routes.ts`).
+  "catalogue.update_unknown": {
+    params: {},
+    fr: () =>
+      "Ces collègues IA n'ont pas de mise à jour proposée. Rechargez la page Catalogue.",
+    en: () => "These Bots have no update on offer. Reload the Catalogue page.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.update_changed": {
+    params: {},
+    fr: () =>
+      "La fiche ou ces collègues IA ont changé depuis l'affichage. Rechargez la page et relisez la mise à jour.",
+    en: () =>
+      "The entry or these Bots changed since the page was shown. Reload the page and read the update again.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.update_unconfirmed": {
+    params: {},
+    fr: () =>
+      "Chaque droit nouveau ou plus large doit être confirmé. Rien n'a été mis à jour.",
+    en: () =>
+      "Every new or wider grant must be confirmed. Nothing was updated.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#589) : la liste des modèles autorisés, sur une instance qui exige l'Union européenne
+  // (`MODELES_EN_UE=exige`, `server/src/admin/routes.ts`).
+  "models.outside_eu": {
+    params: { models: "string", count: "number" },
+    fr: ({ models, count }) =>
+      count === 1
+        ? `Ce déploiement n'admet que des modèles servis dans l'Union européenne. ${models} n'y est pas servi, ou son lieu de service n'est pas connu : retirez-le de la liste, puis enregistrez.`
+        : `Ce déploiement n'admet que des modèles servis dans l'Union européenne. ${models} n'y sont pas servis, ou leur lieu de service n'est pas connu : retirez-les de la liste, puis enregistrez.`,
+    en: ({ models, count }) =>
+      count === 1
+        ? `This deployment only admits models served in the European Union. ${models} isn't served there, or where it's served isn't known: remove it from the list, then save.`
+        : `This deployment only admits models served in the European Union. ${models} aren't served there, or where they're served isn't known: remove them from the list, then save.`,
+  } satisfies Entry<{ models: string; count: number }>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

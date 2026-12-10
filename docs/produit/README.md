@@ -33,7 +33,9 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
-| [25](25-les-textes-de-reference-cites.md) | Les textes de référence, lus à la source et cités | pilote administration (proposé), à confirmer par Félix | briques publiques (proposé) |
+| [25](25-les-textes-de-reference-cites.md) | Les textes de référence, lus à la source et cités | pilote administration, confirmée par Félix le 10 décembre 2026 | briques publiques |
+| [28](28-des-collegues-vivants.md) | Des collègues IA vivants dans la barre de gauche | v1 (parties 1 et 2, proposées ; au repos, rien ne bouge) | hors lot |
+| [29](29-donnees-ouvertes-de-l-etat.md) | Toutes les données ouvertes de l'État, lues à la source | v1 (proposée ; tête du Project demandée par Yacine, à confirmer par Félix) | briques publiques |
 
 Prérequis communs :
 
@@ -253,6 +255,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   « OK » ; ses corrections (le Swagger cité, ancien, et la base du bac d'essai ; la raison de
   `readTools` ; les relances du magasin ; le plafond) sont prises le même jour. À confirmer par
   Félix.
+- 10 décembre 2026 : Félix confirme la spec 25, transmis par Yacine ; ses propositions, palier et
+  étape compris, sont retenues telles qu'écrites
+  ([commentaire de la PR 766](https://github.com/wevalue-consulting/escouade/pull/766#issuecomment-7584223303)).
 
 ## Gabarit
 
@@ -326,5 +331,5 @@ Les mots de l'interface suivent le
 | ProConnect | Le fournisseur d'identité des agents publics. | `PROCONNECT_*` |
 | Zone sensible | Une partie du code (authentification, validations, sortie réseau, migrations…) dont une PR attend une revue d'agent explicite, faite par une session qui n'a pas écrit le code. La liste est dans `CLAUDE.md`. | label `zone-sensible` |
 | Valuer | Un consultant de WeValue Consulting, utilisateur de la première instance. | |
-| Étape | Le jalon dans le Project : v1 (instance WeValue, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
+| Étape | Le jalon dans le Project : v1 (première instance, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
 | Lot | Le chantier technique, d'après les « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md` ; « hors lot » sinon. Les numéros des lots diffèrent entre ce plan et le `README.md` du dépôt : on les nomme. Le catalogue (spec 02) est rangé en briques publiques parce que ses fiches travaillent dans ces briques. | champ Lot |

@@ -50,6 +50,7 @@ en dur.
 | topic (a person's conversation with one Bot, not an assigned task's) | sujet : « Ce sujet », « Supprimer le sujet… », « Pour ce sujet », « ce sujet est trop long pour le modèle. Commencez un nouveau sujet » (spec 15, #505) | conversation pour un sujet ; fil, discussion, thème |
 | New topic / Topics / Current topic | Nouveau sujet / Sujets / Sujet en cours : le bouton qui ouvre l'accueil d'un nouveau sujet avec ce collègue IA, la liste de ses sujets, et celui où la personne a écrit en dernier | Nouvelle conversation pour un sujet |
 | Topic with no messages | Sujet sans message : dans **Sujets**, un sujet qui n'a ni nom ni message. Jamais « Nouveau sujet », le mot du bouton | Nouveau sujet pour un sujet existant |
+| previous topic (above the current one) | sujet précédent : dans le sujet en cours, un sujet d'avant avec le même collègue IA, affiché au-dessus sous une ligne « titre · date » ; « Le sujet précédent n'a pas pu être chargé. », « Au-dessus, le sujet précédent : <titre>. » (#509) | ancien sujet, historique, conversation précédente |
 | Conversations / Groups (sidebar sections) | Conversations / Groupes : les deux sections de la barre de gauche, une ligne par collègue IA, puis les conversations de groupe (spec 15 §3, #506). « Collègues IA » reste l'entrée du pied de barre vers `/bots` | Collègues IA pour la section |
 | New message (the sidebar's + button) | Nouveau message : un seul collègue IA choisi fait un nouveau sujet, plusieurs font un groupe (#506) | Nouvelle conversation pour ce bouton |
 | View profile | Voir le profil : le menu de la ligne d'un collègue IA, vers sa page | Ouvrir le profil, Profil |
@@ -86,6 +87,17 @@ en dur.
 | Loading… | Chargement… | |
 | Queued (a message written while a Bot works, read on a later turn) | En attente : sous le message, en conversation avec un collègue IA comme en groupe (#427, #425) | En attente du réseau, pour ce message |
 | Waiting for the network (a message written offline, not sent yet) | En attente du réseau : jamais « En attente » seul, qui dit que le message est parti (#527, #556) | En attente |
+| Reaction (a Bot's mark under a person's message) | réaction : 👀 « Lu par » suivi du nom, 👍 « D'accord », ✅ « Fait », 🙏 « Merci », ⏳ « Je m'en occupe » ; un lecteur d'écran lit « D'accord, réaction de » suivi du nom (#428, #429) | Terminé, pour ✅ |
+| Catalogue (the Admin screen) | Catalogue : l'écran **Administration → Catalogue**, qui propose des collègues IA préparés pour l'administration (spec 02, #97) | magasin, marketplace, store |
+| catalogue entry | fiche : ce que le catalogue décrit d'un collègue IA ou d'une équipe ; « Fiches », « Fiche « Veille », version 1 » (#96, #97) | modèle, template, recette |
+| rejected entry, rejected starter task | fiche écartée, proposition écartée : toujours avec sa raison, qui commence par « Fiche écartée : » (#96, #97) | rejetée, invalide |
+| install (an entry) ; installed Bot | installer, « Installer… » ; collègue IA installé : un collègue IA créé depuis une fiche (#97) | déployer ; ajouter, pour une fiche |
+| update (an installed Bot) ; Updates | mettre à jour, « Mettre à jour « Veille » », « Passer à la version 2 » ; la section « Mises à jour » de l'écran Catalogue (#98) | mise à niveau, upgrade |
+| conflict (an update) | conflit : une partie qu'une mise à jour change et que l'administrateur a modifiée depuis l'installation ; « La vôtre » ou « Celle de la fiche », la sienne cochée d'avance (#98) | collision, divergence |
+| Entry instructions ; Added instructions | Consignes de la fiche : celles qu'une fiche livre, qu'une mise à jour peut remplacer ; Consignes ajoutées : celles de l'administration, qu'aucune mise à jour ne touche (#98) | prompt, consignes personnalisées, surcharge |
+| set up (an app, on this deployment) | branchée : une application ajoutée dans **Administration → Applications** et que la configuration du déploiement ouvre ; « Branchée sur ce déploiement », « Pas encore branchée sur ce déploiement » (#97) | connectée (une connexion est le compte d'une personne), installée |
+| Where models are served ; European Union / Outside the European Union / On this deployment / Unknown location | Lieu de service : où un fournisseur sert un modèle, lu de l'adresse écrite dans la configuration ; « Union européenne », « Hors Union européenne », « Sur ce déploiement » (une adresse locale ou privée), « Lieu inconnu » (#589) | localisation, région, hébergement, souverain |
+| European Union required / not required | Union européenne exigée / non exigée : `MODELES_EN_UE=exige` dans la configuration ; un modèle refusé l'est « : ce déploiement exige l'Union européenne » (#589) | UE seul, Europe pour l'Union européenne |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |
 

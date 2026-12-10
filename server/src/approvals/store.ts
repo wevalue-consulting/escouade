@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -31,8 +32,12 @@ import {
   type ApprovalPreferences,
   type ApprovalRecord,
   ApprovalRefusedError,
+  type ApprovalRuleAuthoring,
+  type ApprovalRuleInput,
   type ApprovalStore,
   type ApprovalTeamSettings,
+  type ApprovalTransaction,
+  maskSecretsInText,
   offersStandingRule,
   SERVED_LIKE_LIMIT,
   targetSubject,
@@ -290,7 +295,12 @@ export function createApprovalStore(
             decision,
             bot: request.action.botId,
             tool: request.action.toolRef,
-            scope: request.action.scope,
+            /*
+             * Escouade (#818) : la portée masquée comme le sujet (#803), au registre seulement. Pour
+             * un fichier, c'est le dossier de son chemin, que la carte masque dans le chemin. La règle
+             * ou l'accord enregistré plus haut garde la portée entière : c'est sa clé.
+             */
+            scope: maskSecretsInText(request.action.scope),
             ...targetSubject(request.action.target),
             // Escouade (#83) : la décision reste dans la chaîne de la demande qui l'a demandée.
             ...chaineDe(request.action),
@@ -491,6 +501,98 @@ async function teamRuleRows(executor: Database) {
   return rows.map(ruleRow);
 }
 
+/**
+ * Several team rules written as one change on a transaction the caller holds, with one row on the
+ * trail: what `createTeamRules` does inside the transaction it opens, or inside the caller's.
+ */
+async function writeTeamRules(
+  tx: ApprovalTransaction,
+  by: string,
+  inputs: readonly ApprovalRuleInput[],
+  authoring?: ApprovalRuleAuthoring,
+  context: Record<string, unknown> = {},
+) {
+  const executor = tx as unknown as Database;
+  const before = await teamRuleRows(executor);
+  const rows = inputs.length
+    ? await tx
+        .insert(approvalTeamRules)
+        .values(
+          inputs.map((input) => ({
+            id: crypto.randomUUID(),
+            createdBy: by,
+            ...input,
+          })),
+        )
+        .returning()
+    : [];
+  await recordAuditEvent(createAuditStore(executor), {
+    eventType: "approval.rule_changed",
+    targetType: "approval_rule",
+    targetId: TEAM,
+    actorUserId: by,
+    payload: {
+      // Escouade (#98) : d'où viennent ces règles, quand l'appelant le dit (une fiche du catalogue).
+      // En premier : il ne remplace aucun des champs qui suivent.
+      ...context,
+      change: "created",
+      layer: "team",
+      added: rows.map(ruleRow),
+      before,
+      after: await teamRuleRows(executor),
+      ...(authoring ? { authoring } : {}),
+    },
+  });
+  return rows;
+}
+
+/**
+ * Escouade (#97, spec 02 §2) : révoquer des règles d'équipe nommées par leur identifiant, dans la
+ * transaction de l'appelant, avec une seule ligne au registre. Celles de `catalogue_installs.rule_ids`
+ * quand on supprime le collègue qu'une fiche a installé (`catalogue/retrait.ts`, dans la transaction
+ * de `softDelete`) : `bot_id` n'est pas une clé étrangère, et sans cette révocation les règles
+ * resteraient en vigueur sur un identifiant que plus rien ne montre.
+ *
+ * Une règle déjà révoquée, à la main à l'écran Validations par exemple, n'est pas touchée et ne
+ * compte pas. Rien de révoqué, rien au registre. Rend les identifiants révoqués.
+ */
+export async function revokeTeamRulesWithin(
+  tx: ApprovalTransaction,
+  by: string,
+  ids: readonly string[],
+  context: Record<string, unknown> = {},
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const executor = tx as unknown as Database;
+  const before = await teamRuleRows(executor);
+  const revoked = await tx
+    .update(approvalTeamRules)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        inArray(approvalTeamRules.id, [...ids]),
+        isNull(approvalTeamRules.revokedAt),
+      ),
+    )
+    .returning({ id: approvalTeamRules.id });
+  if (revoked.length === 0) return [];
+  await recordAuditEvent(createAuditStore(executor), {
+    eventType: "approval.rule_changed",
+    targetType: "approval_rule",
+    targetId: TEAM,
+    actorUserId: by,
+    payload: {
+      change: "revoked",
+      layer: "team",
+      revoked: revoked.map(({ id }) => id),
+      ...context,
+      before,
+      after: await teamRuleRows(executor),
+    },
+  });
+  return revoked.map(({ id }) => id);
+}
+
 function createPolicyStore(
   database: Database,
   askBeforeChanges: boolean,
@@ -623,38 +725,12 @@ function createPolicyStore(
      * One save, one row on the trail: the rules a description was written into are added together or
      * not at all, and the row says who saved them, the team rules either side, and the sentence.
      */
-    async createTeamRules(by, inputs, authoring) {
-      return database.transaction(async (tx) => {
-        const executor = tx as unknown as Database;
-        const before = await teamRuleRows(executor);
-        const rows = inputs.length
-          ? await tx
-              .insert(approvalTeamRules)
-              .values(
-                inputs.map((input) => ({
-                  id: crypto.randomUUID(),
-                  createdBy: by,
-                  ...input,
-                })),
-              )
-              .returning()
-          : [];
-        await recordAuditEvent(createAuditStore(executor), {
-          eventType: "approval.rule_changed",
-          targetType: "approval_rule",
-          targetId: TEAM,
-          actorUserId: by,
-          payload: {
-            change: "created",
-            layer: "team",
-            added: rows.map(ruleRow),
-            before,
-            after: await teamRuleRows(executor),
-            ...(authoring ? { authoring } : {}),
-          },
-        });
-        return rows;
-      });
+    async createTeamRules(by, inputs, authoring, within, context) {
+      // Escouade (#97) : dans la transaction de l'appelant, qui valide ou annule tout ensemble.
+      if (within) return writeTeamRules(within, by, inputs, authoring, context);
+      return database.transaction((tx) =>
+        writeTeamRules(tx, by, inputs, authoring, context),
+      );
     },
     async recentRequests(limit) {
       return database
@@ -927,7 +1003,9 @@ function createPolicyStore(
             botId: row.botId,
             toolRef: row.toolRef,
             effect: row.effect,
-            scope: row.scope,
+            // Escouade (#818) : celle de l'action sur la carte de laquelle l'accord a été donné,
+            // masquée au registre comme sur la carte. L'accord garde la portée entière, sa clé.
+            scope: maskSecretsInText(row.scope),
             ...(row.kind ? { kind: row.kind } : {}),
           },
           threadId: row.threadId,
@@ -946,7 +1024,12 @@ function createPolicyStore(
           bot: input.botId,
           tool: input.toolRef,
           effect: input.effect,
-          scope: input.scope,
+          /*
+           * Escouade (#818) : la portée masquée comme le sujet (#803), au registre seulement. Pour un
+           * fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv` y laissait
+           * `exports/api_key=…` en clair. La porte, les règles et les accords la lisent entière.
+           */
+          scope: maskSecretsInText(input.scope),
           ...targetSubject(input.target),
           outcome: input.outcome,
           ...(input.call ? { call: input.call } : {}),

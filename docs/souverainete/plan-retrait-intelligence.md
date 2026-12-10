@@ -211,8 +211,9 @@ Décidé par Félix le 03/12 (#9), en trois lots :
 2. **Mémoire locale seule** : faite pour le stockage. La mémoire est dans `personal_memories` et
    `memory_sources`, et nulle part ailleurs : la recopie vers Intelligence et ses colonnes sont
    parties avec le lot 3 (`server/src/memory/store.ts`). Les sources automatiques sont fermées par
-   défaut (`OPENBOT_MEMORY_SOURCE_DEFAULTS=false`, #178). Reste le rappel vectoriel, sur les
-   embeddings d'Albert (#8) : le rappel cherche aujourd'hui dans les lignes de la personne.
+   défaut (`OPENBOT_MEMORY_SOURCE_DEFAULTS=false`, #178). Le rappel vectoriel est fait (#8) : le
+   rappel par mots, plus le rappel par sens sur les embeddings d'Albert, par pgvector
+   (`server/src/memory/rappel-par-sens.ts`).
 3. ~~**Nettoyage**~~ : fait (lot 3, #30 à #32). Le code du mode Intelligence et de Learning est
    retiré, `THREAD_STORE=postgres` est le seul mode, les variables `INTELLIGENCE_*` ne sont plus
    lues, et les tables de Learning ont quitté la base. Reste, hors Intelligence, le code de

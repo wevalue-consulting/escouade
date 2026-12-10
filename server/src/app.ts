@@ -11,6 +11,8 @@ import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "hono/bun";
 import type { AccueilService } from "./accueil/propositions";
 import { accueilRoutes } from "./accueil/routes";
+import type { CatalogueAdmin } from "./catalogue/mise-a-jour";
+import { catalogueRoutes } from "./catalogue/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
 import { enterpriseControls } from "./admin/controls";
 import { createEnterpriseGate } from "./admin/gate";
@@ -94,6 +96,7 @@ import {
   createModelChoiceRoutes,
   type ModelChoices,
 } from "./channels/model-choice";
+import { createReactionRoutes, type Reactions } from "./channels/reactions";
 import { type ChannelStore, createChannelRoutes } from "./channels/routes";
 import type { ThreadIdentity } from "./channels/thread-identity";
 import { createThreadRoutes } from "./channels/thread-routes";
@@ -557,6 +560,11 @@ export function createApp(
         role: "admin" | "user";
       }) => Promise<readonly string[]>;
     };
+    /**
+     * Escouade (#97) : l'écran Catalogue d'Administration (`GET /api/admin/catalogue`) et
+     * l'installation d'une fiche. Absent, rien n'est monté.
+     */
+    catalogue?: CatalogueAdmin;
     /** The Recorder extension's routes and guards (recorder/wiring.ts). Absent, nothing about it is mounted. */
     recorder?: RecorderExtensionDeps;
     /** A person's own OpenBot browser, with the Recorder in it already connected (browser/routes.ts). Absent, nothing
@@ -622,6 +630,11 @@ export function createApp(
      * `/api/channels/:id/queue` n'est pas montée. Voir channels/file-d-attente.ts.
      */
     fileDAttente?: FileDAttente;
+    /**
+     * Escouade (#429) : les réactions des collègues IA sur les messages de la personne. Absentes,
+     * `/api/channels/:id/reactions` n'est pas montée. Voir channels/reactions.ts.
+     */
+    reactions?: Reactions;
     /**
      * The deployment's own model, for writing a boundary from an admin's description
      * (computer/policy-translate.ts), team approval rules from one (approvals/rule-translate.ts), a
@@ -903,6 +916,12 @@ export function createApp(
   app.route("/api/admin/enterprise", createEnterpriseAdminRoutes(requireUser));
   app.route("/api/admin/proactive", createProactiveAdminRoutes(requireUser));
   app.route("/api/admin/consommation", routesConsommation(requireUser));
+  // Escouade (#97) : l'écran Catalogue et l'installation d'une fiche, administrateurs seulement.
+  if (coworker?.catalogue)
+    app.route(
+      "/api/admin/catalogue",
+      catalogueRoutes(requireUser, coworker.catalogue),
+    );
   // Escouade (#84) : l'accueil de la personne qui le demande.
   if (coworker?.accueil)
     app.route(
@@ -2159,6 +2178,11 @@ export function createApp(
               channelStore.markCurrentSubject(actor, channelId)
           : undefined,
       ),
+    );
+  if (coworker?.reactions)
+    app.route(
+      "/api/channels",
+      createReactionRoutes(coworker.reactions, requireUser),
     );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));

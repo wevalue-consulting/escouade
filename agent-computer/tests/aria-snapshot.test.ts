@@ -488,3 +488,124 @@ describe("where a link goes", () => {
     ]);
   });
 });
+
+/**
+ * Escouade (#801) : le nom du dialogue ou du menu qui contient un élément (`within`), pour que la
+ * porte des validations du serveur reconnaisse le choix de l'heure d'un envoi programmé. Écrit comme
+ * `ariaSnapshot({ mode: "ai" })` écrit un dialogue et un menu nommés.
+ */
+describe("the dialog or menu an element is in (#801)", () => {
+  const DIALOGS = `- generic [ref=e1]:
+  - dialog "Nouveau message" [ref=e2]:
+    - textbox "Corps du message" [ref=e3]
+    - button "Envoyer" [ref=e4]
+    - button "Plus d'options d'envoi" [ref=e5]
+  - menu [ref=e6]:
+    - menuitem "Programmer l'envoi" [ref=e7]
+  - alertdialog "Programmer l'envoi" [ref=e8]:
+    - heading "Programmer l'envoi" [level=2] [ref=e9]
+    - menu [ref=e10]:
+      - menuitem "Demain matin 10 déc., 08:00" [ref=e11]
+      - menuitem "Choisir la date et l'heure" [ref=e12]
+    - menu "Mettre en attente jusqu'à…" [ref=e13]:
+      - menuitem "Demain matin 08:00" [ref=e14]
+    - button "Fermer" [ref=e15]
+  - dialog [ref=e16]:
+    - button "OK" [ref=e17]
+  - button "Rechercher" [ref=e18]`;
+  const withinOf = (ref: string) =>
+    parseAriaSnapshot(DIALOGS).elements.find((element) => element.ref === ref)
+      ?.within;
+
+  test("an element inside a named dialog carries its name", () => {
+    expect(withinOf("e3")).toBe("Nouveau message");
+    expect(withinOf("e4")).toBe("Nouveau message");
+    expect(withinOf("e15")).toBe("Programmer l'envoi");
+  });
+
+  test("an unnamed menu leaves its items to the named dialog around it", () => {
+    expect(withinOf("e11")).toBe("Programmer l'envoi");
+    expect(withinOf("e12")).toBe("Programmer l'envoi");
+  });
+
+  test("the nearest named dialog or menu wins", () => {
+    expect(withinOf("e14")).toBe("Mettre en attente jusqu'à…");
+  });
+
+  test("outside any named dialog or menu, an element carries none", () => {
+    expect(withinOf("e7")).toBeUndefined();
+    expect(withinOf("e17")).toBeUndefined();
+    expect(withinOf("e18")).toBeUndefined();
+    expect(
+      parseAriaSnapshot(CAPTURED).elements.some(
+        (element) => "within" in element,
+      ),
+    ).toBe(false);
+  });
+
+  test("a very long name is cut like an element's own", () => {
+    const { elements } = parseAriaSnapshot(
+      `- dialog "${"x".repeat(300)}" [ref=e1]:\n  - button "OK" [ref=e2]`,
+    );
+    expect(elements[0]?.within).toBe("x".repeat(200));
+  });
+});
+
+/**
+ * Escouade (#815) : l'élément qui a le focus (`focused`), que Playwright marque `[active]`, pour que la
+ * porte des validations du serveur juge une touche Entrée ou Espace sans ref comme un clic sur lui.
+ * Écrit comme `ariaSnapshot({ mode: "ai" })` écrit l'élément actif : `[active]` avant la ref.
+ */
+describe("the element that has focus (#815)", () => {
+  const FOCUSED = `- generic [ref=e1]:
+  - dialog "Nouveau message" [ref=e2]:
+    - textbox "Corps du message" [ref=e3]
+    - button "Envoyer" [active] [ref=e4] [cursor=pointer]
+    - button "Supprimer le brouillon" [ref=e5] [cursor=pointer]`;
+
+  test("the active element carries it, and no other", () => {
+    const { elements } = parseAriaSnapshot(FOCUSED);
+    expect(elements.find((element) => element.ref === "e4")).toEqual({
+      ref: "e4",
+      role: "button",
+      name: "Envoyer",
+      within: "Nouveau message",
+      focused: true,
+    });
+    expect(
+      elements
+        .filter((element) => element.focused)
+        .map((element) => element.ref),
+    ).toEqual(["e4"]);
+    for (const ref of ["e3", "e5"])
+      expect(
+        elements.find((element) => element.ref === ref),
+      ).not.toHaveProperty("focused");
+  });
+
+  test("in the captured output too: the ticked radio and a filled field", () => {
+    expect(
+      parseAriaSnapshot(CAPTURED).elements.find(
+        (element) => element.name === "Medium",
+      )?.focused,
+    ).toBe(true);
+    expect(
+      parseAriaSnapshot(
+        '- textbox "Notes" [active] [ref=e7]:\n  - /placeholder: Why it fits\n  - text: Strong fit',
+      ).elements[0],
+    ).toMatchObject({ name: "Notes", value: "Strong fit", focused: true });
+  });
+
+  test("focus on the page itself, or on nothing listed, marks no element", () => {
+    // The body has focus when nothing else does: Playwright marks its `generic`, which is not listed.
+    for (const yaml of [
+      DROPDOWNS,
+      `- generic [ref=e1]:\n  - button "OK" [ref=e2]`,
+    ])
+      expect(
+        parseAriaSnapshot(yaml).elements.some(
+          (element) => "focused" in element,
+        ),
+      ).toBe(false);
+  });
+});

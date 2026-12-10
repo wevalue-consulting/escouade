@@ -28,6 +28,12 @@ export type AgentInput = {
    * the Bot is told what runs it whatever its subtitle says. Only New Bot sends it.
    */
   harness?: string;
+  /**
+   * Escouade (#98) : les deux couches des consignes d'un collègue installé depuis le catalogue, que
+   * seule sa page envoie. Absentes, elles ne changent pas.
+   */
+  ficheInstructions?: string;
+  addedInstructions?: string;
 };
 
 /** The sentence for every write here, since they all fail the same way to a reader. */
