@@ -3002,9 +3002,10 @@ Sur une instance à services (`OPENBOT_SERVICES` nomme au moins un service), cha
 travaille dans le sien. L'administrateur garde la configuration de toute l'instance et le registre.
 Il lit les sources (applications, collections, documents) selon ses propres services, comme toute
 personne. Le registre ne lui rend pas ce qu'une personne confie à ses collègues IA, et les consignes
-de la compétence d'une autre personne ne lui sont montrées ni à l'écran ni par l'API. Un chemin vers
-ces consignes reste ouvert : il est dans les limites, plus bas. Une personne, elle, ne lit par les
-composants que l'activité des collègues IA qu'elle peut joindre (#631, spec 17, question 12).
+de la compétence d'une autre personne ne lui sont montrées ni à l'écran ni par l'API. Une compétence
+ne va qu'aux tours des personnes des services de son autrice, les siens compris (#775). Une
+personne, elle, ne lit par les composants que l'activité des collègues IA qu'elle peut joindre
+(#631, spec 17, question 12).
 
 - **Les relais.** La ligne `agent.handoff_offered` ne garde que la longueur du texte parti
   (`characters`), jamais la tâche ni la réponse relayée. C'est vrai aussi entre deux collègues IA
@@ -3034,7 +3035,9 @@ composants que l'activité des collègues IA qu'elle peut joindre (#631, spec 17
   Compétences** (`GET /api/plugins`), ni dans ce que tient un collègue IA
   (`GET /api/plugins/for/<collègue IA>`), où la règle vaut pour toute personne qui n'est pas
   l'autrice. La réponse le dit (`instructionsWithheld: true`). Ni la page de la compétence ni le
-  panneau de modification (**Capacités → Compétences**) ne proposent de les modifier.
+  panneau de modification (**Capacités → Compétences**) ne proposent de les modifier. Hors des
+  services de l'autrice, ce que tient le collègue IA ne montre même pas la compétence (#775, plus
+  bas).
 - **La pose d'une compétence.** L'administrateur ne pose la compétence d'une autre personne sur aucun
   collègue IA, ni public, ni celui de l'autrice : posée sur un collègue IA qu'il lance, elle lui
   rendrait les consignes par le tour. La route la refuse (`POST /api/plugins/grants`, code
@@ -3042,6 +3045,19 @@ composants que l'activité des collègues IA qu'elle peut joindre (#631, spec 17
   la compétence, seuls les interrupteurs des collègues IA qui la proposent restent actifs.
   L'autrice la pose sur les siens. Une compétence de l'instance, sans propriétaire, garde ses
   consignes et se pose comme avant.
+- **La compétence au tour d'une autre personne** (#775). La compétence qu'une personne a écrite
+  n'est donnée qu'aux tours des personnes de chacun de ses services. Au tour de toute autre
+  personne, rien ne va : ni son titre, ni ses outils, ni ses consignes. Son menu `/` ne la propose
+  pas (`GET /api/plugins/for/<collègue IA>`). Cela vaut quel que soit le chemin vers le collègue IA
+  qui la porte : rendu public par un administrateur, publié, ou lancé par un administrateur. Un
+  administrateur des finances ne reçoit donc pas, dans son tour, les consignes d'une compétence des
+  ressources humaines. Les services sont relus à chaque tour, comme pour la mémoire (#629) : dans un
+  groupe, celui du groupe, sinon ceux de la personne ; et ceux de l'autrice. Une autrice de deux
+  services ne donne sa compétence qu'aux personnes des deux. Une autrice d'aucun service ne la donne
+  qu'à elle-même. L'autrice reçoit toujours la sienne, et une compétence de l'instance, sans
+  propriétaire, va à tout le monde. Une lecture des services qui échoue retient la compétence.
+  L'administrateur garde son droit de rendre public le collègue IA d'une autre personne : seul le
+  tour change.
 - **Les fonctions de données des composants.** `botActivity` et `recentRefusals` ne comptent que
   les lignes des collègues IA que la personne qui appelle peut joindre : les publics, les siens,
   ceux qu'on lui a publiés ou attribués, masqués compris. Une ligne qui ne nomme aucun collègue IA
@@ -3052,10 +3068,16 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
 
 **Limites.**
 
-- L'administrateur voit et peut lancer tous les collègues IA. S'il parle au collègue IA d'une autre
-  personne qui propose l'une de ses compétences et la choisit, le serveur donne les consignes au
-  collègue IA, qui peut les citer. C'est le chemin qui reste vers ces consignes. Une pose faite par
-  un administrateur avant #631 reste aussi en place : il la retire depuis la page de la compétence.
+- L'administrateur voit et peut lancer tous les collègues IA. S'il est de chacun des services de
+  l'autrice, et qu'il parle à un collègue IA qui propose sa compétence et la choisit, le serveur
+  donne les consignes au tour, et le collègue IA peut les citer : il les reçoit comme toute personne
+  de ces services (#775). Une pose faite par un administrateur avant #631 reste aussi en place : il
+  la retire depuis la page de la compétence. D'ici là, elle ne sert qu'aux tours des personnes des
+  services de l'autrice.
+- **Une compétence ne garde pas le service où elle a été écrite** (#775). La règle lit les services
+  de son autrice au moment du tour. Si l'autrice change de service, sa compétence va aux personnes
+  de son nouveau service, avec des consignes écrites pour l'ancien. Fixer le service d'une
+  compétence à son écriture demanderait une colonne de plus, comme pour la mémoire (#629).
 - L'API d'écriture d'une compétence (`POST /api/plugins/skills`) accepte encore qu'un administrateur
   réécrive la compétence d'une autre personne. L'écran ne le propose plus. Il peut aussi la
   supprimer, depuis sa page comme par l'API (`DELETE /api/plugins/skills/<compétence>`) : la
@@ -3076,12 +3098,15 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
 Vérifié par `server/tests/cloisonnement-deux-services.integration.test.ts` (bloc « #631 », l'essai à
 deux comptes de deux services : les deux relais, une ligne écrite avant, la compétence de B et sa
 pose refusée, les fonctions appelées par B ; bloc « #771 » : la question du collègue IA de B, et deux
-lignes de question écrites avant, lues par un administrateur des finances),
+lignes de question écrites avant, lues par un administrateur des finances ; bloc « #775 » : le
+collègue IA de B rendu public par un administrateur, A qui le joint et choisit la compétence de B,
+le témoin sans services), `server/tests/competence-service.test.ts`,
 `server/tests/competence-autrui-pose.integration.test.ts`,
 `server/tests/registre-relais-services.test.ts`,
 `server/tests/registre-relais-services.integration.test.ts`,
 `server/tests/registre-questions-services.test.ts`, `app/tests/admin-skills-pages.test.tsx` et
-`app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`.
+`app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`
+et `server/scripts/mutants-competence-service.ts`.
 
 ## Les mots de passe des sites
 
