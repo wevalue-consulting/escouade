@@ -2200,6 +2200,15 @@ Les pages d'apprentissage ne sont pas concernées.
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
 
+**Disponible.** **Ajouter un filtre → Lancé par** choisit ce qui a lancé le tour : une personne, une
+tâche programmée, un autre collègue IA (un relais), une consultation entre collègues IA, un
+objectif, une source de mémoire ou le produit lui-même. **Une consultation entre collègues IA**
+(#711) retrouve les lignes du tour d'un spécialiste qu'un collègue IA a consulté, par exemple les
+lectures faites pour relire une note. La liste et l'export demandent alors `initiatorKind=consultation`
+au serveur. Une question au registre qui vise cette origine pose la même puce. Le filtre ne fait
+rien lire de plus que la liste sans filtre : sur une instance à services, le texte d'un relais ou
+d'une question reste retiré (#631, #771).
+
 **Disponible.** **Exporter en CSV** prend toute la période du filtre, sans plafond (#549) : le
 navigateur télécharge le fichier au fil de l'eau, quelle que soit sa taille. Le registre inscrit
 qui a lancé l'export et avec quels filtres (`audit.export_started`), puis, à la fin, le nombre de
