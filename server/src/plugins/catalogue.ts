@@ -1400,6 +1400,31 @@ export const WEB_RESEARCH_VENDORS: readonly string[] = Object.freeze([
  */
 export const SEARXNG_VENDOR = "searxng";
 
+/**
+ * Escouade (#205, spec 08 §4) : la variable où l'exploitant nomme, par leur clé, les applications du
+ * catalogue qu'il ouvre (`notion`, `google-drive`, séparées par des virgules).
+ */
+export const CATALOGUE_APPS_VARIABLE = "OPENBOT_CATALOGUE_APPS";
+
+/**
+ * Escouade (#205) : les entrées du catalogue que seul l'exploitant ouvre, par leur clé dans
+ * `OPENBOT_CATALOGUE_APPS`. Sans elle, ni l'écran des applications, ni l'ajout, ni l'édition
+ * personnelle ne les proposent, et une ligne déjà en base n'appelle plus son fournisseur
+ * ({@link catalogueAppRefusal}). Après l'exploitant, c'est encore un administrateur qui les ajoute.
+ */
+export const OPERATOR_OPENED_APPS: readonly string[] = Object.freeze([
+  "google-drive",
+  "notion",
+]);
+
+/** Si `name` est nommé dans cette liste écrite par l'exploitant (virgules, casse et espaces libres). */
+function namedIn(list: string | undefined, name: string): boolean {
+  return (list ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .includes(name);
+}
+
 /** Si cette entrée est offerte par ce déploiement. Lu à chaque appel, jamais mis en cache. */
 export function catalogueOffered(
   entry: CatalogueEntry,
@@ -1409,6 +1434,9 @@ export function catalogueOffered(
   // nom du produit, que le paquet choisit : il ne doit jamais la fermer en tombant sur un fournisseur
   // de recherche (« Exa », « SearXNG »…).
   if (entry.auth.kind === "builtin") return true;
+  // Escouade (#205) : Google Drive et Notion, fermés tant que l'exploitant ne les nomme pas.
+  if (OPERATOR_OPENED_APPS.includes(entry.key))
+    return namedIn(environment[CATALOGUE_APPS_VARIABLE], entry.key);
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;
@@ -1419,10 +1447,23 @@ export function catalogueOffered(
   const vendor = entry.vendor.toLowerCase();
   if (vendor === SEARXNG_VENDOR) return searxngEndpoint(environment) !== null;
   if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;
-  return (environment.OPENBOT_WEB_RESEARCH_VENDORS ?? "")
-    .split(",")
-    .map((name) => name.trim().toLowerCase())
-    .includes(vendor);
+  return namedIn(environment.OPENBOT_WEB_RESEARCH_VENDORS, vendor);
+}
+
+/**
+ * Escouade (#205) : la raison de ne rien envoyer au fournisseur d'une application que l'exploitant
+ * n'a pas ouverte ({@link OPERATOR_OPENED_APPS}), ou null si elle l'est ou n'en est pas une. Lue par
+ * l'appel d'un outil et la relecture des outils (par {@link closedEntryRefusal}), et par la connexion
+ * d'un compte et son retour, qui ne passent pas par là : ni enregistrement du client, ni page de
+ * consentement, ni échange du code. Le modèle et l'administrateur lisent la même phrase.
+ */
+export function catalogueAppRefusal(
+  entry: CatalogueEntry | null | undefined,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  if (!entry || !OPERATOR_OPENED_APPS.includes(entry.key)) return null;
+  if (catalogueOffered(entry, environment)) return null;
+  return `${entry.title} est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans ${CATALOGUE_APPS_VARIABLE}. Rien n'a été envoyé.`;
 }
 
 /** Le catalogue que ce déploiement offre : le catalogue figé, moins ce qui n'est pas ouvert. */
@@ -1486,6 +1527,9 @@ export function closedEntryRefusal(
       : albertClosedForModel(cause);
   }
   if (!entry || catalogueOffered(entry, environment)) return null;
+  // Escouade (#205) : Google Drive et Notion, que l'exploitant n'a pas nommés.
+  const app = catalogueAppRefusal(entry, environment);
+  if (app) return app;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;

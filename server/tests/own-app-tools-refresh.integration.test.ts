@@ -20,7 +20,11 @@ import {
   withPersonalDefaults,
 } from "../src/plugins/personal-defaults";
 import { createPluginStore } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * An upgrade brings the saved tools of OpenBot's own apps up to date with the build that starts.

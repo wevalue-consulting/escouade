@@ -213,6 +213,56 @@ l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
 paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
 création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
+**Ce que chaque collègue ne fait pas (#852).** Les consignes de Chef d'équipe, de l'Assistant
+général, de Courrier, Subventions, Veille, Documentation et Contrôle interne finissent par un
+paragraphe « Ce que tu ne fais pas : ». Ce sont des consignes pour le modèle : rien ne les affiche.
+Une demande hors de son travail, le collègue le dit en une phrase et renvoie vers le collègue qui
+convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courrier :
+
+> Ce que tu ne fais pas : répondre à un courrier reçu et retrouver où en est un dossier est ton
+> seul travail, parce que chaque autre travail a son collègue IA. Renvoie vers Subventions pour le
+> suivi des dossiers de subvention, vers Veille pour la veille sur les textes publiés, et vers
+> l'Assistant général pour le reste. Dis-le en une phrase, sans commencer le travail : fait à
+> moitié, il serait à reprendre.
+
+- **Un renvoi reprend les mots du collègue visé.** Chaque section dit le seul travail de son
+  collègue (« … est ton seul travail »), et un renvoi vers lui en reprend un morceau mot pour mot :
+  « vers Courrier pour répondre à un courrier reçu », jamais « pour un courrier ». Un renvoi plus
+  large reviendrait d'où il part : une invitation à rédiger n'est pas une réponse à un courrier, et
+  Courrier la renverrait à l'Assistant général.
+- **Les propositions de première tâche restent dans le travail de leur collègue.** « Retrouver un
+  dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Découvrir
+  l'équipe » dans celui de Chef d'équipe (« présenter l'équipe »), « Synthétiser un texte publié »
+  dans celui de Veille (« leur synthèse »).
+- **Chef d'équipe consulte au lieu de renvoyer.** Seul collègue du paquet à avoir des droits `bot`,
+  il consulte Courrier, Subventions, Veille et Documentation, et ne renvoie que vers Dr Éclosion et
+  l'Assistant général.
+- **L'Assistant général reste le collègue des demandes générales.** Il ne renvoie que ce qui revient
+  clairement à un spécialiste (Courrier, Subventions, Veille, ou Chef d'équipe pour répartir une
+  demande entre les spécialistes), ou la création d'un collègue IA, à Dr Éclosion.
+- **1 000 caractères au plus.** Les consignes d'un collègue livré tiennent dans la limite du
+  formulaire d'un collègue IA, avec leur section. Pour faire la place, les consignes de l'Assistant
+  général et de Documentation ne répètent plus les règles qu'Escouade donne déjà à chaque collègue
+  IA (`HOW_TO_WORK_GUIDANCE`, `askingGuidance`) : chercher dans ce qu'il a avant de demander, ne
+  demander que s'il ne peut pas avancer sans la personne, réessayer une fois un appel qui échoue,
+  lire quelques résultats à la fois, finir par ce qu'il n'a pas pu vérifier. L'Assistant général en
+  garde une phrase de résumé. Faute de place, Courrier ne nomme pas Dr Éclosion, et Documentation ne
+  renvoie que vers Courrier et l'Assistant général, qui renvoie lui-même vers Dr Éclosion.
+- **Personne ne renvoie vers Contrôle interne.** Collègue distant, il n'existe pas sur un déploiement
+  qui ne lui donne pas d'adresse (`MANAGED_AGENT_AG_UI_URL`).
+- **Contrôle interne reçoit ses consignes du paquet.** Un collègue distant (`remote-ag-ui`,
+  `remote-mastra`) peut maintenant porter un `system_prompt`, facultatif : il part dans le rôle
+  permanent envoyé à son adresse, après sa `role_description`. Sans lui, sa `role_description` reste
+  sa seule consigne. Comme pour un collègue intégré, le paquet le réécrit à chaque démarrage.
+- **Votre propre paquet.** Ces paragraphes nomment les autres collègues. Si vous en renommez ou en
+  retirez un, relisez-les. Pour le paquet par défaut,
+  `server/tests/tenant-package-service-public.test.ts` vérifie que chaque collègue a le sien, que
+  chaque nom cité après « vers » est celui d'un collègue intégré du paquet, que chaque domaine
+  renvoyé est un morceau du périmètre du collègue visé, qu'aucune proposition de première tâche
+  n'est hors du périmètre de son collègue, qu'une section qui dit « à moitié » dit aussi « sans
+  commencer le travail », qu'aucune consigne ne nomme un collègue distant, et qu'aucune ligne de
+  consignes n'est écrite en capitales.
+
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
 le datacenter du ministère : voir [Déploiement](../deployment.md).
@@ -1383,6 +1433,35 @@ n'est pas effacé : il reprend effet si vous rouvrez la catégorie. Prévenez le
 servent avant de passer une catégorie sur **Demander à chaque fois**, ou avant de déployer une
 version d'Escouade qui en fait le défaut.
 
+Une action de deux catégories ne vient pas seulement des mots d'un message. Le nom d'un outil,
+l'application qui marque un outil comme destructif ou le bouton pressé en font aussi. Sur les
+actions suivantes, une autorisation durable donnée avant le 9 décembre 2026 (PR 807), quand vous
+aviez rouvert leur catégorie, ne vaut plus, et l'agent ne peut pas en donner une autre (#811) :
+
+- un remboursement que l'application marque destructif (`stripe/create_refund`) : un paiement et une
+  suppression ;
+- un versement adressé à une adresse de courriel (`paypal/create_payout`) : un paiement et un envoi ;
+- un outil de réglages de partage, comme celui de Google Drive : un réglage de sécurité et un
+  partage ;
+- une suppression de compte (`X_DELETE_ACCOUNT`) : un réglage de sécurité et une suppression ;
+- un clic sur **Send** sur une page `/settings/security` : un réglage de sécurité et un envoi.
+
+Ces actions passaient sans carte. Elles demandent désormais, avec **Autoriser une fois** et
+**Refuser** seulement. Prévenez les agents qui s'en servaient.
+
+De même, depuis #811, un bouton anglais **Order** pressé en verbe (**Order**, **Order a copy**,
+pas **Order details** ni **Order confirmed**), un outil dont le nom commence par ce verbe
+(`order_product`, pas `order_status` ni `order_find`) et une action dont les mots disent
+« purchasing » ou « buyback » demandent comme un paiement, comme leurs équivalents français
+**Commander**, `commander_produit`, « achats » et « rachat ». Une autorisation durable donnée pour
+eux comme action ordinaire ne vaut plus.
+
+Un courriel en anglais qui parle de « purchasing » ou d'un « buyback » (un message au service des
+achats, par exemple) devient ainsi un paiement **et** un envoi. Sa carte est
+fermée, avec **Autoriser une fois** et **Refuser** seulement, et un **Toujours ici** enregistré
+avant #811 sur la carte d'un envoi ne le couvre plus : il n'atteint que l'envoi, pas le paiement.
+Ces courriels demandent désormais à chaque fois, comme ceux qui parlent d'« achats » en français.
+
 **Une règle « Vous laisser la main ».** Une règle de l'équipe ou d'un agent qui laisse une
 action à l'agent garde son effet sur une action sensible : la carte ne propose pas de laisser faire
 le collègue IA, l'agent fait l'action lui-même. C'est vrai sous le défaut **et** quand vous avez
@@ -2211,7 +2290,7 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
 | **Administration → Autorisations → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
-| **Administration → Fournisseurs**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Rien. Le serveur ne les annonce plus (#181) : `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne sont plus lues. Posées, elles ne font plus refuser le démarrage : le serveur démarre sur la clé de son fournisseur de modèles et les nomme dans un avertissement (`subscription-variables-ignored`) ; retirez-les de la configuration. |
+| **Administration → Fournisseurs**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Rien. Le serveur ne les annonce plus (#181) : `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne sont plus lues. Posées, elles ne font plus refuser le démarrage : le serveur les retire de l'environnement, démarre sur la clé de son fournisseur de modèles et les nomme dans un avertissement (`variables-bureau-mobile-ignorees`, #206) ; retirez-les de la configuration. |
 | **Paramètres → Apparence → Skin** (OpenDots, OpenDuet, OpenFuse) | Rien : les habillages sont masqués sans condition, puis retirés (#200). Un habillage gardé sur le compte se lit comme l'apparence standard, et une adresse `/s/…` propre à un habillage ramène à l'accueil. |
 | Écrans de l'édition personnelle (`/settings/credentials`, `/settings/computer`…) | `OPENBOT_EDITION=personal` seulement, comme avant. |
 
@@ -3463,7 +3542,15 @@ Pour Microsoft 365, vous posez trois choses :
 Le pas à pas, le détail des permissions et les flux sortants sont dans
 [la configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne).
 
-Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+Pour Notion, l'exploitant pose une variable dans `.env`, puis redémarre Escouade :
+`OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` s'il ouvre aussi Google Drive). Sans elle,
+Notion est fermé : il n'apparaît pas dans **Administration → Applications**, et ne peut pas être
+ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+Une instance qui se sert déjà de Notion pose la variable avant la version qui le ferme. Sinon, sa
+ligne reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont
+refusés avant tout envoi, et vous lisez : « Notion est fermé sur ce déploiement : l'exploitant ne
+l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » La déconnexion d'une personne et
+le retrait du connecteur révoquent encore son jeton chez Notion.
 
 **Une personne qui se déconnecte, retirer une personne ou le connecteur (#75, #341).** Escouade
 révoque d'abord chez Notion le jeton de chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
@@ -3650,7 +3737,10 @@ Limites :
 **Disponible en test.** Un collègue IA cherche et lit les fichiers du Google Drive de la personne qui
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
-programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
+programme de préversion. Fermé par défaut : l'exploitant le nomme d'abord dans
+`OPENBOT_CATALOGUE_APPS` (`google-drive`, ou `google-drive,notion`), puis un administrateur l'ajoute,
+avec le compte de chaque personne. Sans la variable, Google Drive n'apparaît pas dans **Administration
+→ Applications**, et une ligne déjà en base n'appelle plus Google (#205).
 Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document ou un classeur
 Word, Excel ou OpenDocument déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce
 jointe (voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
@@ -4425,3 +4515,10 @@ se passe** donne chaque contrôle dans l'ordre où Escouade les vérifie (accès
 l'application, liste des applications admises, autorisations, réseau, règles d'action, garde-fous
 intégrés, validations ; `shared/what-if.ts`) et dit lequel décide. Les titres et les explications
 des contrôles sont encore en anglais.
+
+Pour une action de deux catégories, comme un clic sur **Send payment reminder** (un paiement et un
+envoi), les garde-fous intégrés nomment les deux catégories. Les validations ne disent décider
+qu'une règle ou une autorisation qui couvre les deux, comme Escouade le fait pour de vrai. Une
+autorisation qui n'en couvre qu'une est nommée, avec la catégorie qui lui manque (#811). Le
+réglage nommé est le plus strict des deux, celui qu'Escouade applique, y compris quand une règle
+**Vous laisser la main** passe avant lui.

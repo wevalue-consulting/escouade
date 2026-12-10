@@ -128,6 +128,35 @@ qui élargirait aussi l'autorisation aux envois ordinaires du même outil ; ce c
 décision. À égalité, la carte garde la catégorie du paiement ou du réglage de sécurité : par
 défaut, elle demande à chaque fois, comme avant (#177).
 
+« Ce qui se passerait » (`what-if-check.ts`) explique une telle action comme la porte la décide
+(#811, troisième revue de la PR 807). La couche des garde-fous intégrés nomme les deux catégories.
+Celle des validations ne dit décider qu'une règle ou une autorisation qui atteint les deux
+(`bothReached`). Une autorisation d'une seule catégorie y est nommée, avec la catégorie qui lui
+manque. Avant, paiements et envois rouverts avec « Toujours ici » posé côté paiement, la porte
+demandait, mais l'explication disait qu'une règle personnelle laisserait passer l'action. Le
+réglage qui décide est nommé comme la porte le choisit (`stricterSetting`), même quand une règle
+« Vous laisser la main » passe avant : paiements rouverts et envois au défaut, c'est le « Demander »
+des envois qu'elle passe, et une autorisation des deux côtés n'y déciderait rien.
+
+**Les autorisations durables enregistrées avant la PR 807 (#811).** Une action est de deux
+catégories par les mots d'un message, mais aussi par le nom d'un outil, l'annotation de son
+application ou le bouton pressé, en anglais comme en français. Sur les actions suivantes, un
+« Toujours ici » ou un « Pour cette conversation » donné avant la PR 807 (9 décembre 2026), quand
+leur catégorie était rouverte, ne vaut plus, et leur carte fermée n'en enregistre pas d'autre :
+
+- un remboursement que l'application marque destructif (`stripe/create_refund`) : un paiement et
+  une suppression ;
+- un versement adressé à une adresse de courriel (`paypal/create_payout` avec `recipient_email`) :
+  un paiement et un envoi ;
+- un outil de réglages de partage (`…_UPDATE_SHARING_SETTINGS`, celui de Google Drive par exemple) :
+  un réglage de sécurité et un partage ;
+- une suppression de compte (`X_DELETE_ACCOUNT`) : un réglage de sécurité et une suppression ;
+- un clic sur « Send » sur une page `/settings/security` : un réglage de sécurité et un envoi.
+
+Elles passaient sans carte ; elles demandent désormais, avec **Autoriser une fois** et **Refuser**
+seulement. C'est plus strict, et c'est ce que veut la règle des deux catégories. Le guide des
+administrateurs le dit (« Les autorisations déjà données »).
+
 Trois règles valent pour la carte d'un envoi reconnu :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
@@ -1521,7 +1550,7 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 
 | Ce que le collègue IA s'apprête à faire | Comment c'est reconnu |
 |---|---|
-| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout`). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
+| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout` ; « purchase », « purchasing » et « buyback », comme « achat » et « rachat », #811). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais (et « order » en verbe en tête du nom, `order_product`, comme `commander_produit`, #811) ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order » en verbe (« Order », « Order a copy », pas « Order details », #811), « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
 | Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action, son champ et sa page, en français comme en anglais (« mot de passe », « double authentification », « code de vérification », « codes de récupération », « clé d'API », « jeton d'accès », « paramètres de sécurité », « réglages de partage », « Rendre public », « Supprimer (définitivement) mon compte », « Fermer le compte »). La page est lue par son adresse jusqu'au chemin, décodé : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ « Nouveau mot de passe », un bouton « Changer le mot de passe » ou une page `/security/2fa` ou `/sécurité/mot-de-passe` suffisent. |
 | Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton dont le libellé commence par « Supprimer », « Tout supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement », « Détruire », « Ignorer les modifications » ou « Confirmer la suppression » (« Delete », « Delete all », « Move to trash », « Empty trash », « Erase », « Destroy », « Discard changes », « Confirm deletion »), ou exactement « Retirer » (« Remove »). |
 | Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… ») ; `\n` et `\r` comptent comme Entrée (#828). Sur un lien, Cmd+Entrée ou Ctrl+Entrée l'activent aussi : sa catégorie s'ajoute en seconde (#828). |
@@ -1807,6 +1836,41 @@ texte parle de paiement, de remboursement ou de fermer un compte a la carte d'un
 réglage de sécurité, comme en anglais, mais reste un envoi reconnu (#808, voir « La carte d'un
 envoi reconnu ») : refusé avant la carte s'il cache un secret ou si elle ne le montrait pas en
 entier, et montré en entier sinon.
+
+**« Commander » et « achat », alignés par l'anglais** (#811, troisième revue de la PR 807). Le
+français reconnaissait plus que l'anglais. L'anglais s'aligne, dans le sens qui ne retire aucune
+carte :
+
+- « Order » en verbe, en tête d'un bouton ou du nom d'un outil, comme « Commander » : « Order »,
+  « Order a copy », « Order flowers », « Order 2 copies », « Yes, order », `order_product`
+  (`ORDER_AS_A_VERB`, `policy.ts`). « Commander » est toujours un verbe. « Order » est aussi le nom,
+  que « Commande » dit en français. Il reste ordinaire quand le mot qui suit dit le nom : ce qu'on
+  lit d'une commande (« Order details », « Order history », « Order confirmed », « Order
+  complete », « Order shipment »), son numéro (« Order #1042 », « Order №1042 », « Order 1042 »,
+  « Order - 1042 », « Order (3) », « Order 1042 details » ; un prix ou une quantité après « - » ou
+  « ( » reste un achat : « Order - $12.99 », « Order ($12.99) », « Order (2 items) »), « Order
+  by », « Order of », et les outils `order_status`, `order_get`, `order_retrieve`, `order_find`,
+  `order_count`, `order_query`, `order_export`, `order_sync`, `order_cancel`. Ce mot est lu dans une liste (`ORDER_NOUN_AFTER`) :
+  un nom « Order » suivi d'un mot qu'elle n'a pas se lit encore comme le verbe, et demande comme
+  un paiement. Le partage de `order_create`, ordinaire, et de `create_order`, qui paie, est celui de
+  `commande_creer` et `creer_commande`, d'avant #811 ;
+- « purchasing » et « buyback » dans les mots de l'action, comme « achats » et « rachat » :
+  « Purchasing department » comme « Direction des achats », « Share buyback » comme « Rachat de
+  parts ». « Achat » se lit dans le mot, comme « purchase » se lit dans « repurchase ».
+  « Purchasing power » reste ordinaire, comme « Pouvoir d'achat ».
+
+Pourquoi l'anglais : restreindre le français retirerait des cartes. « Commander » seul est le bouton
+qui passe la commande sur beaucoup de sites marchands français, et un « rachat » peut retirer de
+l'argent (celui d'une assurance vie). La porte est large à dessein : une carte de trop coûte un
+clic, une carte manquée coûte de l'argent. Contreparties, une carte de plus dans les deux langues :
+« Commander un acte de naissance », souvent gratuit sur un site public, demande comme un paiement,
+comme « Order a birth certificate » ; un en-tête de colonne « Order » aussi ; un courriel qui parle
+de « purchasing » ou d'un « buyback » a la carte d'un paiement, comme celui qui parle d'« achats ».
+Une action anglaise qui devient ainsi un paiement demande à chaque fois par défaut, et une
+autorisation durable enregistrée pour elle comme action ordinaire n'y vaut plus (`reachesKind`).
+Restreindre le français, pour ôter ces cartes sur les sites publics, reste possible : c'est une
+décision. Reste aussi un écart du côté du français : « achat » se lit dans un nom propre qui le
+contient (« Khachatryan »), ce que l'anglais n'a pas.
 
 Un mot ordinaire reste ordinaire dans les deux langues : « Supprimé », « Éléments supprimés »,
 « Suppression », « Annuler la suppression », « Ne pas supprimer », « Effacer la recherche », « Effacer
@@ -2134,7 +2198,8 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   une facture, une commande ou un solde, achète, commande, crée ou valide une commande, vire, retire
   ou transfère des fonds ou de l'argent (`payer_facture`, `regler_facture`, `acheter_article`,
   `commander_produit`, `virer_fonds`, `retirer_fonds`, #798, revue de la PR 807). « Commander » ne
-  s'y lit qu'en tête du nom, où un outil français place son verbe. Un changement
+  s'y lit qu'en tête du nom, où un outil français place son verbe, comme « order » en anglais
+  (`order_product`, pas `order_status`, #811). Un changement
   d'offre ou d'abonnement nommé en français (`changer_offre`) ne l'est pas : le nom d'un outil ne le
   dit qu'en anglais (`upgrade_plan`, `change_subscription`).
 - **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque

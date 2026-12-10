@@ -107,6 +107,15 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
+**Chaque collègue IA du paquet par défaut a son travail** (#852). Une demande qui en sort, il vous le
+dit en une phrase et vous nomme le collègue IA qui convient, sans la commencer : Courrier vous
+renvoie vers Subventions pour le tableau de suivi des subventions, par exemple. Écrivez alors à ce
+collègue. L'Assistant général prend les demandes générales : il ne vous renvoie que ce qui revient
+clairement à un spécialiste, ou la création d'un collègue IA, qui revient à Dr Éclosion. Chef
+d'équipe, lui, ne vous renvoie pas vers Courrier, Subventions, Veille ou Documentation : il les
+consulte et vous donne une seule réponse (voir
+[Confier une demande à un collègue IA qui en consulte d'autres](#confier-une-demande-à-un-collègue-ia-qui-en-consulte-dautres)).
+
 Vous retrouvez le nom d'Escouade en haut de la barre latérale. La barre au-dessus de la
 conversation donne accès à ses commandes. Vos messages apparaissent dans une bulle grise,
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne

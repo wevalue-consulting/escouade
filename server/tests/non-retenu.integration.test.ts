@@ -124,8 +124,14 @@ describe("le serveur complet, avec une variable d'abonnement posée", () => {
         await serveur.stop();
       }
       const sortie = serveur.output();
-      expect(sortie).toContain('"type":"subscription-variables-ignored"');
-      expect(sortie).toContain(variable);
+      // Escouade (#206) : la porte de `sovereign-defaults.ts` les retire et les nomme.
+      const avertissement = sortie
+        .split("\n")
+        .find((ligne) =>
+          ligne.includes('"type":"variables-bureau-mobile-ignorees"'),
+        );
+      expect(avertissement).toBeDefined();
+      expect(JSON.parse(avertissement ?? "{}").variables).toEqual([variable]);
     },
     180_000,
   );

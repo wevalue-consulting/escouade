@@ -7,9 +7,13 @@ import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { credentials, mcpServers, mcpTools } from "../src/db/schema";
 import { createPluginStore } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { legacyEnvelope } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * The whole path an administrator's request actually takes, with nothing stubbed between the request

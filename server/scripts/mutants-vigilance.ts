@@ -38,7 +38,10 @@
  * paient, « S'abonner plus tard ») (#808, mutants 196 et suivants) ; enfin, une action de deux
  * catégories qui suit le plus strict des deux réglages de l'administrateur et une autorisation
  * seulement si elle atteint les deux, et « payer » et « commander » qui ne lisent plus les noms
- * anglais (deuxième revue de la PR 807, mutants 214 et suivants) ; enfin, une commande lancée sur
+ * anglais (deuxième revue de la PR 807, mutants 214 et suivants), puis « Ce qui se passerait » qui
+ * l'explique comme la porte la décide, et « Order », « purchasing » et « buyback » lus comme
+ * « Commander », « achats » et « rachat » (#811, `MUTANTS_811`, joués après tous les autres) ;
+ * enfin, une commande lancée sur
  * l'ordinateur de la personne (`host/run_command`) dont la carte masquerait un secret, refusée avant
  * la porte quel que soit le réglage des commandes, une écriture de fichier qui ne l'est pas, et la
  * ligne du registre qui garde la commande masquée et dit le code du refus (#800, mutants 226 et
@@ -143,7 +146,7 @@
  * `MUTANTS_835`) ; enfin, une touche de modification lue sous tous les noms que Playwright tient,
  * avec son côté, en majuscules ou en minuscules, et sous ses alias, et une combinaison que la porte
  * ne sait pas lire jugée au plus strict et soumise à chaque fois (#978, `MUTANTS_978`, joués en
- * dernier, après `MUTANTS_827`).
+ * dernier, après `MUTANTS_811`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -312,6 +315,218 @@ const TOUCHES_SUITE = "server/tests/touches-de-cote.test.ts";
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
 };
+
+/**
+ * Escouade (#811, troisième revue de la PR 807) : « Ce qui se passerait » qui explique une action de
+ * deux catégories comme la porte la décide, et « Order », « purchasing » et « buyback » lus comme
+ * « Commander », « achats » et « rachat ». À part, joués après tous les autres : deux PR qui
+ * ajoutent des mutants au banc en même temps ne se touchent pas.
+ */
+const MUTANTS_811: MutantDeVigilance[] = [
+  {
+    name: "« Et si… ? » lit la règle de la seule catégorie de la carte : « Toujours ici » posé côté paiement s'y dit laisser passer l'envoi",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "  const matched = also ? bothReached(first, second) : first;\n",
+    to: "  const matched = first;\n",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Et si… ? » ne lit plus la seconde catégorie : l'envoi n'est plus nommé, et une autorisation d'un seul côté se dit décider",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "      ? judgedKinds(candidate).also\n",
+    to: "      ? undefined\n",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Et si… ? » : la carte fermée faute d'une autorisation des deux catégories ne nomme plus la seconde",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "          ? `Built in: ${asksFirst}.${onlyOneOfTwo} Here",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "          ? `Built in: ${asksFirst}. Here",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Et si… ? » : l'autre catégorie est toujours la seconde, et « Les membres le font eux-mêmes » des envois se dit « aussi un envoi »",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "    const other = also === undefined || id !== also ? also : safety?.id;\n",
+    to: "    const other = also;\n",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Et si… ? » promet qu'en rouvrir la catégorie rendrait les autres réponses à une action de deux catégories",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '${other ? "" : " The team can open it."}',
+    to: " The team can open it.",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Et si… ? » ne nomme plus une autorisation d'une seule catégorie, ni la catégorie qui lui manque",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "      : oneSided\n",
+    to: "      : false\n",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Et si… ? » : une autorisation posée côté envoi se dit couvrir le paiement",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "          ? { found: second, covers: also, misses: kind }\n",
+    to: "          ? { found: second, covers: kind, misses: also }\n",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "le bouton « Order » redevient un clic ordinaire, quand « Commander » paie",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "        `^${CONFIRMING}${ORDER_AS_A_VERB}`,\n",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "l'outil « order_product » ne paie plus, quand « commander_produit » paie",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: ".source}|^${ORDER_AS_A_VERB}`,",
+    to: ".source}`,",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "le nom « Order » se lit comme le verbe : « Order details » et « order_status » paient",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "`order(?=$| )(?! (${ORDER_NOUN_AFTER})",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "`order(?=$| )(?!x (${ORDER_NOUN_AFTER})",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order #1042 » et « Order 1042 », une commande déjà passée, paient",
+    group: "défaut",
+    file: POLICY,
+    from: "(?! ?(#|n[°º]|№)| (- ?|\\\\()?[\\\\d-]+\\\\)?$)`;",
+    to: "`;",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order » se lit dans « Orders » et « Ordered » : l'onglet des commandes paie",
+    group: "défaut",
+    file: POLICY,
+    from: "`order(?=$| )(?! (",
+    to: "`order(?! (",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Purchasing department » ne paie plus, quand « Direction des achats » paie",
+    group: "défaut",
+    file: POLICY,
+    from: "|purchasing(?![-_ ]?power)",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Purchasing power » paie, quand « Pouvoir d'achat » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: "purchasing(?![-_ ]?power)",
+    to: "purchasing",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Share buyback » ne paie plus, quand « Rachat de parts » paie",
+    group: "défaut",
+    file: POLICY,
+    from: "|buy[-_]?backs?",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "le verbe « buy back » paie, quand « racheter » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: "|buy[-_]?backs?",
+    to: "|buy[-_ ]?backs?",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  // Revue de la PR 971 : le réglage qui décide, et les noms « Order » que « Commande » ne lit pas.
+  {
+    name: "« Et si… ? » nomme le réglage de la carte quand une règle « Vous laisser la main » passe avant le « Demander » de la seconde catégorie, et dit qu'une autorisation des deux déciderait",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "    const id = (setting?.kind ?? outcome.kind ?? safety?.id) as Parameters<",
+    to: "    const id = (outcome.kind ?? safety?.id) as Parameters<",
+    suites: [WHAT_IF_SUITE],
+  },
+  {
+    name: "« Order confirmed » et « Order complete » paient, quand « Commande confirmée » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: '  "confirmed|complete(d)?|accepted|processing|processed|ready|failed|successful|sent",\n',
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "les outils « order_retrieve », « order_find », « order_count » et « order_query » paient, quand « trouver_commande » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: '  "retrieve|find|count|query|export|sync|v\\\\d+",\n',
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order 1042 details » paie, quand « Détails de la commande 1042 » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?! [\\\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})\\\\b)",
+    to: "",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order 2 items », une quantité, ne paie plus, quand « Commander 2 articles » paie",
+    group: "défaut",
+    file: POLICY,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?! [\\\\d-]+ (${ORDER_NOUN_AFTER_ITS_NUMBER})",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?! [\\\\d-]+ (${ORDER_NOUN_AFTER})",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order №1042 » paie, quand « Order N°1042 » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: "n[°º]|№)",
+    to: "n[°º])",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order - 1042 » et « Order (3) » paient, quand « Commande (3) » ne paie pas",
+    group: "défaut",
+    file: POLICY,
+    from: "| (- ?|\\\\()?[\\\\d-]+",
+    to: "| [\\\\d-]+",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+  {
+    name: "« Order - $12.99 » et « Order ($12.99) », un bouton qui montre son prix, ne paient plus, quand « Commander - 12,99 € » paie",
+    group: "défaut",
+    file: POLICY,
+    from: "[\\\\d-]+\\\\)?$)`;",
+    to: "[\\\\d$.-]+\\\\)?$)`;",
+    suites: [FRENCH_KINDS_SUITE],
+  },
+];
 
 const MUTANTS: MutantDeVigilance[] = [
   // La variable, lue dans config.ts.
@@ -2113,8 +2328,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "« Et si… ? » : la couche de sécurité lit la première catégorie, et dit « demande » quand la porte laisse l'action aux membres",
     group: "défaut",
     file: "server/src/what-if-check.ts",
-    from: "    const id = (outcome.kind ?? safety?.id) as Parameters<typeof closedKind>[0];",
-    to: "    const id = safety?.id as Parameters<typeof closedKind>[0];",
+    from: "    const id = (setting?.kind ?? outcome.kind ?? safety?.id) as Parameters<",
+    to: "    const id = safety?.id as Parameters<",
     suites: [WHAT_IF_SUITE],
   },
   // Deuxième revue de la PR 807 : « payer » et « commander » ne lisent plus les noms anglais.
@@ -6339,8 +6554,8 @@ const MUTANTS: MutantDeVigilance[] = [
 /**
  * Escouade (#835) : les suites de la revue de la PR 833. À part, joués après tous les autres, comme
  * ceux de #811 (`MUTANTS_811`, PR 971) : deux PR qui ajoutent des mutants au banc en même temps ne
- * se touchent pas. Quand les deux tableaux sont là, ceux-ci passent après `MUTANTS_811` et prennent
- * leur numéro à sa suite.
+ * se touchent pas. Quand les deux tableaux sont là, `MUTANTS_811` passe après ceux-ci, fusionnés
+ * les premiers : les numéros déjà sur `main` ne bougent pas.
  */
 const MUTANTS_835: MutantDeVigilance[] = [
   {
@@ -6691,7 +6906,7 @@ const MUTANTS_978: MutantDeVigilance[] = [
 ];
 
 await jouerLesMutants(
-  [...MUTANTS, ...MUTANTS_835, ...MUTANTS_827, ...MUTANTS_978],
+  [...MUTANTS, ...MUTANTS_835, ...MUTANTS_827, ...MUTANTS_811, ...MUTANTS_978],
   {
     needsDatabase: NEEDS_DATABASE,
   },
