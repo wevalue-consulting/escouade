@@ -104,6 +104,86 @@ export const CORPUS_SECRETS_891: Record<string, readonly SecretDansUnTexte[]> =
       ["keytool -storepass mysql -phunter2", "hunter2"],
       ["plink -pw curl \\\n  -u admin:hunter2", "hunter2"],
     ],
+    // La revue de la PR 896 : des substitutions imbriquées dans une valeur relue, dans une
+    // affectation ou entre accents graves, que `main` masquait et refusait. Les quatre premiers
+    // sont ceux de la revue.
+    imbriqueesRevue896: [
+      [
+        'R=$(curl -s -u "$(curl -s -b session=hunter2 https://vault/creds)" https://api)',
+        "hunter2",
+      ],
+      [
+        'R=$(curl -s -u "$(redis-cli -a hunter2 get creds:api)" https://api)',
+        "hunter2",
+      ],
+      [
+        'U=$(curl -b "$(curl -u `sshpass -p hunter2 ssh h cat u` https://login)" https://api)',
+        "hunter2",
+      ],
+      [
+        'curl -u "$(sshpass -p "$(bash -c "redis-cli -a hunter2 get k")" ssh h)" https://x',
+        "hunter2",
+      ],
+      // Une valeur dont la lecture coupe une substitution, hors d'une valeur relue.
+      [
+        'R=$(mysql -u root -p"`bash -c "ldapsearch -x -w hunter2 -b dc=x"`" -e q)',
+        "hunter2",
+      ],
+      // Une valeur collée à sa substitution, imbriquée sous deux autres.
+      [
+        'x="$(curl -b "admin:$(curl -u "$(mysql -u root -p"$(cat f)"hunter2 -e q)x" https://x)" https://x)"',
+        "hunter2",
+      ],
+      // Du texte collé à la substitution d'une valeur relue, quand elle porte un secret.
+      [
+        'curl -b "$(mysql -u root -phunter2 -e q):zz891abc" https://x',
+        "zz891abc",
+      ],
+      [
+        'R=$(curl -b "`curl -b "$(redis-cli -a hunter2 get k)zz891abc" https://x`" https://x)',
+        "zz891abc",
+      ],
+      [
+        'curl -b "$(curl -b "$(mysql -phunter2)y" https://x):zz891abc" https://x',
+        "zz891abc",
+      ],
+    ],
+    // La revue de la PR 896 : la valeur d'un en-tête ou d'un nom qui ouvre une substitution, coupée
+    // par ses espaces ou ses guillemets. Le masque prenait `$(echo`, et le secret de la commande
+    // restait lisible ; la valeur qui la porte perdait sa parenthèse, et ce qui la suit aussi.
+    substitutionsEnValeur: [
+      [
+        'curl -H "Authorization: Basic $(echo -n admin:hunter2 | base64)" https://x',
+        "hunter2",
+      ],
+      ['export DB_PASSWORD="$(bash -c "echo hunter2")"', "hunter2"],
+      [
+        'curl -b "$(curl -H "Authorization: Basic $(cat f)" https://x)zz891abc" https://x',
+        "zz891abc",
+      ],
+    ],
+    // La revue de la PR 896 : une balise dont les attributs vont à la ligne, comme une
+    // transformation de `Web.config`.
+    attributsALaLigne: [
+      [
+        '<add key="DbPassword" value="hunter2"\n     xdt:Transform="SetAttributes" xdt:Locator="Match(key)"/>',
+        "hunter2",
+      ],
+      [
+        '<property name="hibernate.connection.password"\n          value="hunter2"/>',
+        "hunter2",
+      ],
+      [
+        '<setting name="Password"\n         serializeAs="String"><value>hunter2</value></setting>',
+        "hunter2",
+      ],
+      ['<add\n  key="DbPassword"\n  value="hunter2" />', "hunter2"],
+      ['<add key="DbPassword"\r\n     value="hunter2" />', "hunter2"],
+      [
+        '<setting name="Password" serializeAs="String"><value\n  xml:space="preserve">hunter2</value></setting>',
+        "hunter2",
+      ],
+    ],
   };
 
 /**
@@ -122,6 +202,29 @@ export const REFUSES_LISIBLES_891: readonly SecretDansUnTexte[] = [
   ["COSMOS_PRIMARY_KEY=cookie=x hunter2", "hunter2"],
   ["API_KEY=curl -u admin:hunter2 https://x", "hunter2"],
 ];
+
+/**
+ * Les faux positifs de #891 relevés par la revue de la PR 896 : un élément nommé comme un secret
+ * dont la valeur n'en est pas un. Un texte d'interface d'Android ou d'un `.resx` (« Mot de passe
+ * oublié ? »), un jeton de remplacement d'un déploiement (`#{DbPassword}#`, `__DbPassword__`,
+ * `%DB_PASSWORD%`), une expression de Spring, un réglage dont le nom contient `Token` ou `password`.
+ * Ils restent masqués et refusés : dans le doute, on masque, et la plupart ne se distinguent d'un
+ * mot de passe que par leur sens.
+ */
+export const FAUX_POSITIFS_891 = [
+  '<string name="prompt_password">Password</string>',
+  '<string name="invalid_password">Password is too short</string>',
+  '<string name="password_hint">Password</string>',
+  '<string name="forgot_password">Forgot password?</string>',
+  '<string name="label_api_key">API key</string>',
+  '<data name="ForgotPassword" xml:space="preserve"><value>Forgot your password?</value></data>',
+  '<add key="DbPassword" value="#{DbPassword}#" />',
+  '<add key="DbPassword" value="__DbPassword__" />',
+  '<add key="DbPassword" value="%DB_PASSWORD%" />',
+  '<property name="password" value="#{systemProperties[\'db.password\']}"/>',
+  '<add key="TokenExpiryMinutes" value="60"/>',
+  '<param name="passwordEncoder" value="bcrypt"/>',
+] as const;
 
 /**
  * Ce que #891 laisse passer : ni masqué ni refusé, avant comme après. Un élément nommé comme un
@@ -159,6 +262,8 @@ export const SANS_SECRET_891 = [
   "<key>Forgot password</key><string>Mot de passe oublié ?</string>",
   '<data name="Forgot password"><value>Mot de passe oublié</value></data>',
   'curl -u "$(cat f)$(cat g)" https://api.example.org',
+  'curl -u "$(whoami)@corp" https://api.example.org',
+  'curl -b "$(cat jar).txt" https://api.example.org',
   'echo "$(date)$(hostname)"',
   "ssh -p 2222 $(cat hote)$(cat domaine)",
   "max_tokens=1024",

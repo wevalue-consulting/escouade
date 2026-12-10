@@ -105,7 +105,11 @@
  * se lisent, un élément XML nommé par un attribut ou par l'élément `<key>` ou `<name>` qui le
  * précède, masqués au registre et refusés avant la carte sans devenir quadratiques, sans faire
  * refuser un titre, un autre élément qu'un élément de valeur, une variable de Xcode ou un gabarit
- * (#891, mutants 641 et suivants).
+ * (#891, mutants 641 et suivants), puis, après la revue de la PR 896, un compte qui porte une
+ * commande avant son `:`, un accent grave dans une substitution relue, une valeur que ses
+ * guillemets coupent dans une substitution, une valeur imbriquée sous deux autres, du texte collé
+ * à une substitution qui porte un secret, la valeur d'un en-tête ou d'un nom qui ouvre une
+ * substitution et une balise dont les attributs vont à la ligne (mutants 653 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -5299,16 +5303,16 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "curl.exe n'est plus reconnu comme curl : curl.exe -u admin:… passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return /\\.exe$/i.test(nom) ? nom.slice(0, -4).toLowerCase() : nom;",
-    to: "  return nom;",
+    from: "  return /\\.exe$/i.test(commande)\n    ? commande.slice(0, -4).toLowerCase()\n    : commande;",
+    to: "  return commande;",
     suites: [SECRETS_869_SUITE],
   },
   {
     name: "un dossier Windows ne se retire plus du nom de la commande : C:\\…\\curl.exe -u admin:… passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: '.replace(/^.*[\\\\/]/, "");',
-    to: '.replace(/^.*\\//, "");',
+    from: '  const dossier = Math.max(nom.lastIndexOf("/"), nom.lastIndexOf("\\\\"));',
+    to: '  const dossier = nom.lastIndexOf("/");',
     suites: [SECRETS_869_SUITE],
   },
   {
@@ -5491,7 +5495,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'une valeur imbriquée dans une substitution relue n\'est plus jugée en entier : curl -u "$(sshpass -p "$(cat pfx)…" ssh h)" passe en clair (#891)',
     group: "refus",
     file: REPERE_SECRET,
-    from: "        if (debutDuMot >= jugeeJusqua) {\n",
+    from: "        if (debutDuMot >= jugeeJusqua || relectureRestante > 0) {\n",
     to: "        if (false) {\n",
     suites: [SECRETS_891_SUITE],
   },
@@ -5499,7 +5503,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "une valeur imbriquée se juge à chaque substitution qui la relit : le masque devient quadratique (#891)",
     group: "refus",
     file: REPERE_SECRET,
-    from: "          jugeeJusqua = fin;\n",
+    from: "          jugeeJusqua = Math.max(jugeeJusqua, fin);\n",
     to: "",
     suites: [SECRETS_891_SUITE],
   },
@@ -5507,8 +5511,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: 'une seconde substitution collée cache sa commande : curl -u "$(cat f)$(mysql -p…)" passe en clair (#891)',
     group: "refus",
     file: REPERE_SECRET,
-    from: '    .replace(/^.*(?:\\$\\(|`)/, "")\n',
-    to: "",
+    from: "    dollar === -1 ? 0 : dollar + 2,\n",
+    to: "    0,\n",
     suites: [SECRETS_891_SUITE],
   },
   {
@@ -5581,6 +5585,118 @@ const MUTANTS: MutantDeVigilance[] = [
     file: REPERE_SECRET,
     from: "      permis = CONTENU_PERMIS_891;\n",
     to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'un compte qui porte une commande avant son ":" se masque après lui : curl -u "$(curl -b session=… https://…)" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (debut > debutDuMot && SUBSTITUTION.test(texte.slice(debutDuMot, debut)))\n      debut = Math.max(debutDuMot, copie);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "un accent grave en tête d'une valeur imbriquée ne se relit plus : curl -u `sshpass -p … ssh h` passe en clair dans une substitution relue (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return ACCENT_GRAVE_EN_TETE.test(texte) ? ACCENT_GRAVE_EN_TETE.lastIndex : -1;\n",
+    to: "  return -1;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée coupée par ses guillemets n\'est plus lue jusqu\'à la fin de sa substitution : sshpass -p "$(bash -c "redis-cli -a …")" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur coupée par ses guillemets n\'est plus lue jusqu\'à la fin de sa substitution : mysql -p"`bash -c "ldapsearch -w …"`" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: '    let fin = finDuJeton(texte, debutDuMot, "");\n    if (!valeurOuverte) fin = finDeLaSubstitution(texte, debutDuMot, fin);\n',
+    to: '    let fin = finDuJeton(texte, debutDuMot, "");\n',
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée sous deux autres n\'est plus jugée en entier : mysql -p"$(cat f)"… passe en clair (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "        if (debutDuMot >= jugeeJusqua || relectureRestante > 0) {\n",
+    to: "        if (debutDuMot >= jugeeJusqua) {\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "le masque relit sans compter les valeurs imbriquées : il devient quadratique (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          if (debutDuMot < jugeeJusqua) relectureRestante -= fin - debutDuMot;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur relue collée qui porte un secret masqué ne se masque plus en entier : curl -b "$(mysql -p…):…" laisse lisible ce qui est collé (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (masquerSiCollee(debutDuMot, fin)) return fin;\n    relecture = fin;\n",
+    to: "    relecture = fin;\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur imbriquée collée qui porte un secret masqué ne se masque plus en entier : curl -b "$(redis-cli -a …)…" dans une substitution relue laisse lisible ce qui est collé (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "          if (masquerSiCollee(debutDuMot, fin)) return fin;\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'aucune valeur ne colle plus de texte à sa substitution : curl -b "$(mysql -p…):…" laisse lisible ce qui est collé (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    else if (ouvertes === 0 && !accent && car !== '\"' && car !== \"'\")\n",
+    to: "    else if (false)\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une valeur relue collée se masque sans porter de secret masqué : curl -u "$(whoami)@corp" fait refuser (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      !texte.slice(debutDuMot, fin).includes(MASQUE)\n",
+    to: "      false\n",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "la valeur d'un en-tête qui ouvre une substitution s'arrête à son premier mot : Authorization: Basic $(echo -n admin:… | base64) laisse le secret lisible (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      fin = finDeLaSubstitution(texte, debut, fin, false);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'la valeur d\'un nom qui ouvre une substitution s\'arrête à son guillemet : DB_PASSWORD="$(bash -c "echo …")" laisse le secret lisible (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (!valeurOuverte) fin = finDeLaSubstitution(texte, debut, fin, false);\n",
+    to: "",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: 'une balise dont les attributs vont à la ligne ne se lit plus : <add key="DbPassword" value="…" puis xdt:Transform à la ligne passe en clair (revue de la PR 896)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const BALISE = /<([A-Za-z_][\\w.:-]{0,100})(?:\\s[^<>]{0,500})?>/g;",
+    to: "const BALISE = /<([A-Za-z_][\\w.:-]{0,100})(?:[ \\t][^<>\\n]{0,500})?>/g;",
+    suites: [SECRETS_891_SUITE],
+  },
+  {
+    name: "un élément de valeur dont la balise va à la ligne ne se lit plus : <value, puis xml:space=… à la ligne, passe en clair (revue de la PR 896)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const BALISE_QUI_SUIT = /\\s*<([A-Za-z_][\\w.:-]{0,100})(?:\\s[^<>]{0,500})?>/y;",
+    to: "const BALISE_QUI_SUIT = /\\s*<([A-Za-z_][\\w.:-]{0,100})(?:[ \\t][^<>\\n]{0,500})?>/y;",
     suites: [SECRETS_891_SUITE],
   },
 ];

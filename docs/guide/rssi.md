@@ -2177,11 +2177,20 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     - un élément XML nommé par un attribut ou par l'élément qui le précède :
       `<property name="hibernate.connection.password">…</property>`,
       `<add key="DbPassword" value="…"/>`, `<key>Password</key><string>…</string>` d'une plist,
-      `<name>…secret.key</name><value>…</value>` de Hadoop.
+      `<name>…secret.key</name><value>…</value>` de Hadoop, même quand la balise va à la ligne entre
+      ses attributs (une transformation de `Web.config`) ;
+    - des substitutions imbriquées que la revue de la PR 896 a relevées, et que le masque d'avant
+      #891 cachait : `R=$(curl -u "$(curl -b session=… https://…)" …)`, une commande entre accents
+      graves dans une substitution, `sshpass -p "$(bash -c "redis-cli -a …")"`,
+      `Authorization: Basic $(echo -n admin:… | base64)`, et du texte collé à une substitution qui
+      porte un secret (`curl -b "$(mysql -p…):…"`), masqué avec elle.
 
     Contreparties assumées : une ressource Android ou .NET dont le nom est celui d'un secret et la
-    valeur un libellé (`<string name="password">Mot de passe</string>`) est refusée. Une variable
-    de Xcode ou de MSBuild (`$(API_KEY)`) et une expression de gabarit (`{{ password }}`) passent.
+    valeur un libellé (`<string name="password">Mot de passe</string>`,
+    `<string name="forgot_password">`), un jeton de remplacement d'un déploiement
+    (`#{DbPassword}#`, `__DbPassword__`, `%DB_PASSWORD%`) et un réglage dont le nom porte `Token`
+    (`TokenExpiryMinutes`) sont refusés. Une variable de Xcode ou de MSBuild (`$(API_KEY)`) et une
+    expression de gabarit (`{{ password }}`) passent.
     Ne sont pas fermés : la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
     (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
     qui la suit au registre, comme avant ; le texte reste refusé avant la carte. Le masque reste

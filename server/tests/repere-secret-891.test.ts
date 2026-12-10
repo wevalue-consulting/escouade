@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { hidesSecret, maskSecretsInText } from "../src/approvals/types";
 import {
   CORPUS_SECRETS_891,
+  FAUX_POSITIFS_891,
   REFUSES_LISIBLES_891,
   SANS_SECRET_891,
 } from "./fixtures/corpus-secrets-891";
@@ -72,6 +73,17 @@ describe("ce que #891 laisse passer", () => {
         args,
         refus: false,
       });
+  });
+
+  test("les faux positifs relevés par la revue de la PR 896 restent masqués et refusés", () => {
+    // Dans le doute, on masque : un texte d'interface (`prompt_password`), un jeton de
+    // remplacement (`#{DbPassword}#`) ne se distinguent d'un mot de passe que par leur sens.
+    for (const texte of FAUX_POSITIFS_891)
+      expect({
+        texte,
+        masque: maskSecretsInText(texte) !== texte,
+        refus: hidesSecret({ command: texte }),
+      }).toEqual({ texte, masque: true, refus: true });
   });
 
   test("ce que #891 ne ferme pas reste refusé avant la carte", () => {
@@ -141,6 +153,30 @@ describe("ce que la carte montre (#891)", () => {
       [
         "plink -pw curl \\\n  -u admin:hunter2",
         "plink -pw [private value] \\\n  -u admin:[private value]",
+      ],
+      // La revue de la PR 896 : le compte qui porte une commande avant son `:` est masqué en
+      // entier, comme une valeur imbriquée qui porte une commande coupée par ses guillemets ; une
+      // commande imbriquée entre accents graves garde le reste lisible.
+      [
+        'R=$(curl -s -u "$(curl -s -b session=hunter2 https://vault/creds)" https://api)',
+        "R=$(curl -s -u [private value] https://api)",
+      ],
+      [
+        'U=$(curl -b "$(curl -u `sshpass -p hunter2 ssh h cat u` https://login)" https://api)',
+        'U=$(curl -b "$(curl -u `sshpass -p [private value] ssh h cat u` https://login)" https://api)',
+      ],
+      [
+        'curl -u "$(sshpass -p "$(bash -c "redis-cli -a hunter2 get k")" ssh h)" https://x',
+        'curl -u "$(sshpass -p [private value] ssh h)" https://x',
+      ],
+      // Du texte collé à la substitution : la valeur entière.
+      [
+        'curl -b "$(mysql -u root -phunter2 -e q):zz891abc" https://x',
+        "curl -b [private value] https://x",
+      ],
+      [
+        '<add key="DbPassword" value="hunter2"\n     xdt:Transform="SetAttributes"/>',
+        '<add key="DbPassword" value="[private value]"\n     xdt:Transform="SetAttributes"/>',
       ],
     ])
       expect(maskSecretsInText(texte)).toBe(masque);
@@ -222,6 +258,64 @@ describe("chaque règle de #891 reste linéaire", () => {
     [
       "des noms de Hadoop",
       repete("<name>fs.s3a.secret.key</name><value>a</value>"),
+    ],
+    // La revue de la PR 896.
+    [
+      "des valeurs imbriquées jugées à chaque niveau",
+      imbrique("curl -u $(", ")"),
+    ],
+    [
+      "des valeurs imbriquées collées à leur substitution",
+      imbrique('curl -b "$(curl -b "$(', ')x")x"'),
+    ],
+    [
+      "des valeurs relues collées, un secret dans chacune",
+      repete('curl -b "$(mysql -pX):P" '),
+    ],
+    [
+      "une valeur relue collée, des secrets dedans",
+      `curl -b "$(${repete("mysql -pX ")}):P"`,
+    ],
+    ["des accents graves en tête", repete("curl -u `sshpass -p a ssh h` ")],
+    ["des accents graves imbriqués", imbrique('curl -u "`curl -u "$(', ')"`"')],
+    ["des comptes qui portent une commande", repete('curl -u "$(a b:c)" ')],
+    [
+      "des valeurs coupées dans une substitution",
+      imbrique('curl -u "$(bash -c "curl -u "$(', ')")"'),
+    ],
+    [
+      "des valeurs coupées jamais fermées",
+      repete('curl -u "$(bash -c "curl -u "$('),
+    ],
+    ["des balises à la ligne", repete('<add key="DbPassword"\n value="a"/>')],
+    ["des attributs à la ligne", repete('<a\n b="x"\n c="y">')],
+    ["des balises à la ligne jamais fermées", repete("<a\n")],
+    [
+      "des éléments de valeur à la ligne",
+      repete('<setting name="Password"\n><value\n>a</value></setting>'),
+    ],
+    [
+      "des en-têtes qui ouvrent une substitution",
+      imbrique(
+        '-H "Authorization: Basic $(curl -H "Authorization: Basic $(',
+        ')")',
+      ),
+    ],
+    [
+      "des en-têtes qui ouvrent une substitution jamais fermée",
+      repete('-H "Authorization: Basic $('),
+    ],
+    [
+      "des noms qui ouvrent une substitution",
+      imbrique('PASSWORD="$(bash -c "PASSWORD="$(', ')")'),
+    ],
+    [
+      "des noms qui ouvrent une substitution jamais fermée",
+      repete('PASSWORD="$('),
+    ],
+    [
+      "des valeurs collées qui portent un masque",
+      repete('curl -b "$(curl -H "Authorization: Basic $(cat f)" x)z" '),
     ],
   ])("%s : 200 000 caractères en moins de 2 s", (_genre, texte) => {
     const debut = performance.now();
