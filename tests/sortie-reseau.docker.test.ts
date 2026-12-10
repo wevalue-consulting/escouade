@@ -14,7 +14,8 @@ import { join } from "node:path";
  * sont ceux du fichier livré. Puis il regarde, depuis l'ordinateur, ce qu'une connexion directe obtient,
  * et ce que le mandataire `sortie` admet. « dehors » (nommé dans `SORTIE_HOTES`) et « ailleurs » (pas
  * nommé) tiennent lieu d'Internet, sur un réseau qui sort ; un témoin, sur ce même réseau, montre qu'ils
- * répondent hors de la fermeture.
+ * répondent hors de la fermeture. Un faux DNS (#982) tient lieu des résolveurs de l'hôte : il compte
+ * les noms que `sortie` fait partir au-delà de la composition, et aucun nom refusé ne doit y arriver.
  *
  * Le job « sortie (banc Docker) » de la CI pose `SORTIE_DOCKER_BENCH=required` : là, un Docker
  * injoignable fait échouer le banc au lieu de le sauter, car un banc sauté passerait pour vert (#392).
@@ -60,18 +61,21 @@ test.skipIf(!requis && reglage !== "on")(
     // ne rien heurter sur la machine.
     const hotePort = 20_000 + Math.floor(Math.random() * 10_000);
     // Le réseau qui sort, sur un sous-réseau tiré au sort, où « dehors » a une adresse fixe. Elle est
-    // privée : `SORTIE_HOTES` l'écrit, sans quoi la garde des adresses de `sortie` la refuserait.
-    // « interne », l'autre nom d'« ailleurs », est nommé sans son adresse : refusé par cette garde.
+    // privée : `SORTIE_HOTES` l'écrit, avec son port comme la configuration le conseille, sans quoi la
+    // garde des adresses de `sortie` la refuserait. « interne », l'autre nom d'« ailleurs », est nommé
+    // sans son adresse : refusé par cette garde. « nomme.banc.test » est nommé, et seul le faux DNS du
+    // banc (#982), à son adresse fixe, en reçoit la question.
     const base = `10.${200 + Math.floor(Math.random() * 50)}.${Math.floor(Math.random() * 256)}`;
     const dehorsIpFixe = `${base}.10`;
     const env = {
       COMPUTER_NAMESPACE: projet,
-      SORTIE_HOTES: `dehors ${dehorsIpFixe} interne`,
+      SORTIE_HOTES: `dehors ${dehorsIpFixe}:8080 interne nomme.banc.test`,
       BANC_DEPOT: DEPOT,
       BANC_HOTE_PORT: String(hotePort),
       BANC_SOUS_RESEAU: `${base}.0/24`,
       BANC_PLAGE: `${base}.128/25`,
       BANC_DEHORS_IP: dehorsIpFixe,
+      BANC_FAUX_DNS_IP: `${base}.11`,
     };
     const compose = (args: string[]) =>
       docker(
@@ -111,6 +115,7 @@ test.skipIf(!requis && reglage !== "on")(
         "ailleurs",
         "temoin",
         "hote",
+        "faux-dns",
       ]);
       if (up.status !== 0) throw new Error(`${up.stdout}\n${up.stderr}`);
 
@@ -238,9 +243,49 @@ test.skipIf(!requis && reglage !== "on")(
         "ailleurs could not be resolved.",
       );
 
+      // Escouade (#982) : un nom absent de la liste est refusé sur chaque voie du mandataire, et rien
+      // n'en part au-delà de la composition : le faux DNS, qui tient lieu des résolveurs de l'hôte, ne
+      // reçoit aucune question qui le nomme. Le témoin, admis, lui parvient : la mesure voit bien ce
+      // que `sortie` demande. Il ne se résout pas (NXDOMAIN), et il est refusé pour cela.
+      expect(poste.sortie_fuite_tunnel).toStartWith("refus:HTTP/1.1 403");
+      expect(poste.sortie_fuite_tunnel).toContain(
+        "fuite-tunnel.attaquant.test:443 is not on this deployment's network allowlist.",
+      );
+      expect(poste.sortie_fuite_http).toStartWith("403:");
+      expect(poste.sortie_fuite_resoudre).toStartWith("404:");
+      expect(poste.sortie_temoin_dns).toStartWith("refus:HTTP/1.1 403");
+      expect(poste.sortie_temoin_dns).toContain(
+        "nomme.banc.test could not be resolved.",
+      );
+      // Le journal du faux DNS, lu jusqu'à ce que la question du témoin y soit : elle est la dernière.
+      let questions: string[] = [];
+      for (let essai = 0; essai < 20; essai++) {
+        questions = compose(["logs", "--no-color", "faux-dns"])
+          .stdout.split("\n")
+          .filter((ligne) => ligne.includes("FAUX_DNS "))
+          .map((ligne) => ligne.slice(ligne.indexOf("FAUX_DNS ") + 9).trim());
+        if (questions.some((q) => q.startsWith("nomme.banc.test "))) break;
+        await Bun.sleep(250);
+      }
+      expect(questions.some((q) => q.startsWith("nomme.banc.test "))).toBe(
+        true,
+      );
+      expect(questions.filter((q) => q.includes("attaquant"))).toEqual([]);
+
       // Ce que l'exploitant voit : ce que le mandataire admet, et chaque refus.
       const journal = compose(["logs", "--no-color", "sortie"]).stdout;
-      expect(journal).toContain(`Admis : dehors, ${dehorsIpFixe}, interne.`);
+      expect(journal).toContain(
+        `Admis : dehors, ${dehorsIpFixe}:8080, interne, nomme.banc.test.`,
+      );
+      expect(journal).toContain(
+        "sortie : connexion refusée vers fuite-tunnel.attaquant.test:443.",
+      );
+      expect(journal).toContain(
+        "sortie : connexion refusée vers fuite-http.attaquant.test:80.",
+      );
+      expect(journal).toContain(
+        "sortie : résolution refusée pour fuite-resoudre.attaquant.test, absent de SORTIE_HOTES.",
+      );
       expect(journal).toContain(
         "sortie : connexion refusée vers ailleurs:8080.",
       );
