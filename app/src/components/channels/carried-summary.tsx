@@ -137,7 +137,12 @@ export function CarryingPreviousTopic() {
 }
 
 /** Pourquoi le sujet a commencé sans résumé, dit à la personne. */
-export function summaryAbsentNotice(summary: CarriedSummaryWire | null) {
+export function summaryAbsentNotice(
+  summary: CarriedSummaryWire | null,
+  /** L'appel du résumé a échoué dans cet onglet, et le serveur n'en garde rien. */
+  carryFailed = false,
+) {
+  if (summary === null && carryFailed) return COULD_NOT_BE_WRITTEN();
   if (summary?.state !== "absent") return null;
   if (summary.reason === "empty")
     return t(
@@ -149,8 +154,12 @@ export function summaryAbsentNotice(summary: CarriedSummaryWire | null) {
       "Ce sujet a commencé sans résumé : votre consommation de jetons ne permettait pas de l'écrire.",
       "This topic started without a summary: your token usage didn't allow writing it.",
     );
-  return t(
+  return COULD_NOT_BE_WRITTEN();
+}
+
+/** Sans réponse dans le délai, sans clé, en erreur, ou l'appel qui a échoué. */
+const COULD_NOT_BE_WRITTEN = () =>
+  t(
     "Ce sujet a commencé sans le résumé du sujet précédent : il n'a pas pu être écrit.",
     "This topic started without a summary of the previous one: it couldn't be written.",
   );
-}

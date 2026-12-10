@@ -35,7 +35,8 @@ import {
 } from "@/components/channels/carried-summary";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { isPersonSentMessage } from "@/components/channels/transcript-turns";
-import { channelKeys } from "@/lib/channels/queries";
+import { carrySummaryMutationOptions } from "@/lib/channels/mutations";
+import { carryFailedQueryOptions, channelKeys } from "@/lib/channels/queries";
 import { startWithModel } from "@/lib/channels/start";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
@@ -78,6 +79,8 @@ function wire(overrides: Partial<CarriedSummaryWire> = {}): CarriedSummaryWire {
 /** Ce que le serveur garde, et les retraits demandés. */
 let kept: CarriedSummaryWire | null = null;
 let removals: string[] = [];
+/** Comment répond l'appel qui porte le résumé. */
+let carrying: "ok" | "500" | "network" = "ok";
 const originalFetch = globalThis.fetch;
 
 beforeAll(() => {
@@ -99,6 +102,15 @@ beforeAll(() => {
         kept = kept ? { ...kept, removed: true } : kept;
         return Response.json({ summary: kept });
       }
+      if (
+        url.pathname === `/api/channels/${SUJET}/summary` &&
+        method === "POST"
+      ) {
+        if (carrying === "network") throw new TypeError("Failed to fetch");
+        if (carrying === "500")
+          return Response.json({ error: "Internal error" }, { status: 500 });
+        return Response.json({ summary: kept });
+      }
       if (url.pathname === `/api/channels/${SUJET}/summary`)
         return Response.json({ summary: kept });
       return Response.json({ error: "non servi" }, { status: 404 });
@@ -115,6 +127,7 @@ afterEach(() => {
   cleanup();
   kept = null;
   removals = [];
+  carrying = "ok";
 });
 
 afterAll(async () => {
@@ -239,6 +252,38 @@ describe("pendant l'appel, et sans résumé", () => {
     ).toContain("rien à reprendre");
     expect(summaryAbsentNotice(wire())).toBeNull();
     expect(summaryAbsentNotice(null)).toBeNull();
+    // L'appel a échoué dans l'onglet et le serveur n'a rien gardé : l'écran le dit aussi.
+    expect(summaryAbsentNotice(null, true)).toBe(
+      "Ce sujet a commencé sans le résumé du sujet précédent : il n'a pas pu être écrit.",
+    );
+    // Le serveur l'a quand même porté : c'est lui qui compte.
+    expect(summaryAbsentNotice(wire(), true)).toBeNull();
+  });
+
+  test("un appel du résumé qui échoue, par le réseau ou par une erreur du serveur, est gardé par l'onglet", async () => {
+    for (const how of ["network", "500"] as const) {
+      queryClient.clear();
+      carrying = how;
+      const carry = queryClient
+        .getMutationCache()
+        .build(queryClient, carrySummaryMutationOptions(queryClient));
+      await expect(
+        carry.execute({ channelId: SUJET, from: SOURCE }),
+      ).rejects.toThrow();
+      expect(await queryClient.fetchQuery(carryFailedQueryOptions(SUJET))).toBe(
+        true,
+      );
+    }
+    queryClient.clear();
+    carrying = "ok";
+    kept = wire();
+    await queryClient
+      .getMutationCache()
+      .build(queryClient, carrySummaryMutationOptions(queryClient))
+      .execute({ channelId: SUJET, from: SOURCE });
+    expect(await queryClient.fetchQuery(carryFailedQueryOptions(SUJET))).toBe(
+      false,
+    );
   });
 
   test("le résumé est demandé après la création et le modèle choisi, avant le premier message ; un échec ne l'arrête pas", async () => {

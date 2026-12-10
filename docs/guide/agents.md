@@ -1416,8 +1416,10 @@ résumé. Le résumé est écrit en un appel par le modèle qui nomme vos conver
 tour du nouveau sujet ; pendant cet appel, 20 secondes au plus, l'écran dit « Reprise du sujet
 précédent… ». Il ne lit que vos messages et les réponses écrites du collègue IA, sur 24 000
 caractères pris au début et à la fin du sujet : ni résultats d'outils, ni pièces jointes, ni cartes.
-Il tient en 1 200 caractères. L'appel compte dans votre consommation de jetons. Sans réponse dans
-le délai, sans clé de modèle ou en cas d'erreur, le sujet commence sans résumé, et une ligne le dit
+Un mot de passe ou une clé écrit dans le sujet est masqué avant l'appel, et dans le résumé. Il
+tient en 1 200 caractères. L'appel compte dans votre consommation de jetons. Sans réponse dans
+le délai, sans clé de modèle ou en cas d'erreur, même quand l'appel n'atteint pas le serveur, le
+sujet commence sans résumé, et une ligne le dit
 au-dessus de la zone de saisie jusqu'à la première réponse du collègue IA. Un collègue IA externe
 n'a pas de résumé : il partirait chez son éditeur.
 

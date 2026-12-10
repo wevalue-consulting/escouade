@@ -15,6 +15,7 @@ import {
   ATTACHED_FILE,
   hasReadOutsideContent,
 } from "../approvals/outside-content";
+import { maskSecretsInText } from "../approvals/types";
 import type { AppVariables } from "../auth/guards";
 import { refusDeConsommation } from "../consommation/budget";
 import { lignesDeLExecution } from "../consommation/enregistrement";
@@ -108,21 +109,32 @@ export function createSubjectSummaryWriter(
  * une ligne `system`, pas une consigne de tâche programmée, pas le résumé que le sujet avait reçu.
  * Le texte d'un fichier joint est retiré ici ; `construireExtrait` laisse de côté le reste, comme
  * pour l'apprentissage.
+ *
+ * Les secrets masqués avant l'extrait, comme la carte les masquerait (`maskSecretsInText`) : un mot
+ * de passe ou une clé écrit dans le sujet précédent ne part pas au modèle, et une coupe au milieu de
+ * l'extrait ne laisse pas un bout de secret que le masque ne reconnaîtrait plus.
  */
 export function extraitDuSujet(messages: readonly unknown[]): string {
   const lus = messages.flatMap((message) => {
     if (!message || typeof message !== "object") return [];
     const { role, content } = message as { role?: unknown; content?: unknown };
-    if (!Array.isArray(content)) return [{ role, content }];
+    if (!Array.isArray(content))
+      return [
+        {
+          role,
+          content:
+            typeof content === "string" ? maskSecretsInText(content) : content,
+        },
+      ];
     return [
       {
         role,
         // Le texte d'un fichier joint ; une pièce ou une image, `construireExtrait` ne la lit pas.
-        content: content.filter((part) => {
+        content: content.flatMap((part) => {
           const { text } = (part ?? {}) as { text?: unknown };
-          return !(
-            typeof text === "string" && text.startsWith(`${ATTACHED_FILE}"`)
-          );
+          if (typeof text !== "string") return [part];
+          if (text.startsWith(`${ATTACHED_FILE}"`)) return [];
+          return [{ ...(part as object), text: maskSecretsInText(text) }];
         }),
       },
     ];
@@ -132,11 +144,12 @@ export function extraitDuSujet(messages: readonly unknown[]): string {
 
 /**
  * La réponse du modèle comme texte du résumé, ou null si elle est vide : sans caractère de contrôle
- * (hors retour à la ligne), sans lignes vides en série, et au plus 1 200 caractères, coupée d'une
+ * (hors retour à la ligne), sans lignes vides en série, les secrets masqués (un modèle peut en
+ * recopier un, et le résumé reste en base après Retirer), et au plus 1 200 caractères, coupée d'une
  * ellipse au-delà. Compté en caractères, comme la base les compte.
  */
 export function texteDuResume(answer: string): string | null {
-  const plain = Array.from(answer.replace(/\r\n?/g, "\n"))
+  const cleaned = Array.from(answer.replace(/\r\n?/g, "\n"))
     .filter((character) => {
       const code = character.codePointAt(0) ?? 0;
       return character === "\n" || (code >= 0x20 && code !== 0x7f);
@@ -144,6 +157,7 @@ export function texteDuResume(answer: string): string | null {
     .join("")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  const plain = maskSecretsInText(cleaned);
   if (!plain) return null;
   const characters = Array.from(plain);
   if (characters.length <= CARRIED_SUMMARY_MAX) return plain;
@@ -450,22 +464,48 @@ export function createResumeDuSujet(deps: ResumeDuSujetDeps) {
       });
       if (refus) issue = { reason: "budget" };
       else {
-        const { messages } = await deps.transcript
+        const messages = await deps.transcript
           .getThreadMessages({ threadId: source.threadId, userId: actor.id })
-          .catch((error: unknown) => {
-            // Un sujet dont aucun tour n'a encore fini n'a pas de fil : rien à résumer.
-            if ((error as { status?: unknown } | null)?.status === 404)
-              return { messages: [] };
-            throw error;
-          });
-        // Le sujet précédent avec son propre résumé dans sa version gardée : sa phrase compte.
-        const lus = await garde(messages as Message[], source.threadId);
-        outside = hasReadOutsideContent({ messages: lus });
-        const extrait = extraitDuSujet(lus);
-        issue = extrait
-          ? await demander(actor.id, cible, extrait)
-          : { reason: "empty" };
+          .then(
+            (thread) => thread.messages as Message[],
+            (error: unknown) => {
+              // Un sujet dont aucun tour n'a encore fini n'a pas de fil : rien à résumer.
+              if ((error as { status?: unknown } | null)?.status === 404)
+                return [];
+              // Un fil illisible : le sujet commence sans résumé, et l'écran le dit. Le nom de
+              // l'erreur seul, jamais son texte : une erreur de base peut porter sa connexion.
+              console.warn(
+                JSON.stringify({
+                  type: "subject-summary-source-unreadable",
+                  channelId: cible.channelId,
+                  error: error instanceof Error ? error.name : typeof error,
+                }),
+              );
+              return null;
+            },
+          );
+        if (messages === null) issue = { reason: "error" };
+        else {
+          // Le sujet précédent avec son propre résumé dans sa version gardée : sa phrase compte.
+          const lus = await garde(messages, source.threadId);
+          outside = hasReadOutsideContent({ messages: lus });
+          const extrait = extraitDuSujet(lus);
+          issue = extrait
+            ? await demander(actor.id, cible, extrait)
+            : { reason: "empty" };
+        }
       }
+      /*
+       * Relu juste avant d'écrire : pendant l'appel au modèle, la personne a pu écrire dans le sujet
+       * (un onglet qui a renoncé à attendre), ou le supprimer. Alors rien n'est écrit : un résumé ne
+       * se glisse pas en tête d'un sujet commencé.
+       */
+      const encore = await sujetDe(actor.id, channelId);
+      if (!encore || encore.deleted) throw new SummaryNotFoundError(channelId);
+      if (!(await filVide(encore)))
+        throw new SummaryRefusedError(
+          "This topic has started: a summary goes before its first turn.",
+        );
       const texte = "text" in issue ? issue.text : null;
       const carried = texte !== null;
       const [ecrite] = await database

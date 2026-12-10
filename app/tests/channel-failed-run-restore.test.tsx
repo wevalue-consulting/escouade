@@ -711,6 +711,19 @@ test("Escouade (#507) : a topic that began without the summary says so until the
   expect(runInputs[0]?.messages[0]).toMatchObject({ content: "Hello again" });
 });
 
+test("Escouade (#507) : a topic whose summary call failed, and of which the server kept nothing, says so too", async () => {
+  // The call failed in this tab (network, server error), as `carrySummaryMutationOptions` records it.
+  queryClient.setQueryData(channelKeys.carryFailed(channel.id), true);
+  const view = open();
+
+  expect(
+    await view.findByText(
+      "This topic started without a summary of the previous one: it couldn't be written.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText("Picked up from the previous topic")).toBeNull();
+});
+
 test("Escouade (#507) : an assigned task's conversation never reads a summary", async () => {
   summaries.set(channel.id, keptSummary());
   plans = [{ kind: "answers", text: "On it." }];

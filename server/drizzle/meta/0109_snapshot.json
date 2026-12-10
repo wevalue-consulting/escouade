@@ -1,5 +1,5 @@
 {
-  "id": "b1ec1461-b9f8-4e56-ba1c-34a3db908fb9",
+  "id": "b4b2f522-c19d-4476-a923-eeb78a4f8fe7",
   "prevId": "32b8b9f6-7cfa-4db5-91b8-03007fc90e24",
   "version": "7",
   "dialect": "postgresql",
@@ -13160,7 +13160,38 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "subject_summaries_user_idx": {
+          "name": "subject_summaries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "subject_summaries_source_idx": {
+          "name": "subject_summaries_source_idx",
+          "columns": [
+            {
+              "expression": "source_channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "subject_summaries_channel_id_channels_id_fk": {
           "name": "subject_summaries_channel_id_channels_id_fk",

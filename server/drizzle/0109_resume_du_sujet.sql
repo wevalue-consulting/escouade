@@ -5,7 +5,8 @@
 -- `reason`). La version gardée du message, que le serveur remet au début de chaque exécution du
 -- sujet : le texte (1 200 caractères au plus), la phrase du contenu extérieur (`outside_content`) et
 -- Retirer (`removed_at`). Effacée avec le fil, la conversation ou la personne ; le sujet source effacé
--- de la base vide `source_channel_id`.
+-- de la base vide `source_channel_id`. Un index sur `user_id` et un sur `source_channel_id`, que
+-- l'effacement d'une personne ou d'un sujet source lit.
 CREATE TABLE "subject_summaries" (
 	"channel_id" text PRIMARY KEY NOT NULL,
 	"thread_id" text NOT NULL,
@@ -28,4 +29,6 @@ CREATE TABLE "subject_summaries" (
 ALTER TABLE "subject_summaries" ADD CONSTRAINT "subject_summaries_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "subject_summaries" ADD CONSTRAINT "subject_summaries_thread_id_channel_threads_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."channel_threads"("thread_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "subject_summaries" ADD CONSTRAINT "subject_summaries_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "subject_summaries" ADD CONSTRAINT "subject_summaries_source_channel_id_channels_id_fk" FOREIGN KEY ("source_channel_id") REFERENCES "public"."channels"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "subject_summaries" ADD CONSTRAINT "subject_summaries_source_channel_id_channels_id_fk" FOREIGN KEY ("source_channel_id") REFERENCES "public"."channels"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "subject_summaries_user_idx" ON "subject_summaries" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "subject_summaries_source_idx" ON "subject_summaries" USING btree ("source_channel_id");

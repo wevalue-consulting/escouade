@@ -444,6 +444,17 @@ export function carrySummaryMutationOptions(queryClient: QueryClient) {
       queryClient.invalidateQueries({
         queryKey: channelKeys.summary(variables.channelId),
       }),
+    /*
+     * Le sujet s'ouvre quand même, sans résumé, et l'écran doit le dire (spec 15 §4). Le serveur n'a
+     * rien gardé à relire : l'onglet garde le fait lui-même, sous une clé à lui
+     * (`carryFailedQueryOptions`).
+     */
+    onError: (_error, variables) => {
+      queryClient.setQueryData(
+        channelKeys.carryFailed(variables.channelId),
+        true,
+      );
+    },
   });
 }
 

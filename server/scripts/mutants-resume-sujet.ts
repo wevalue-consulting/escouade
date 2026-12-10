@@ -2,12 +2,14 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants du résumé porté au sujet suivant (#507, spec 15 §4) : le résumé ne lit que les mots
- * échangés, tient en 1 200 caractères sans caractère de contrôle, part en tête du nouveau sujet sous
- * un en-tête fixe, dans sa version gardée par le serveur à chaque exécution, une fois par sujet ; la
- * phrase du contenu extérieur suit le sujet source, passe d'un résumé au suivant, reste après
- * Retirer, et la règle de la lecture web la reconnaît ; sans réponse en 20 secondes, sans clé, en
- * erreur ou au bout du plafond, le sujet commence sans résumé et le dit ; l'appel compte dans la
- * consommation ; ni collègue IA externe, ni autre collègue IA, ni sujet commencé, ni autre personne ;
+ * échangés, secrets masqués, tient en 1 200 caractères sans caractère de contrôle ni secret recopié,
+ * part en tête du nouveau sujet sous un en-tête fixe, dans sa version gardée par le serveur à chaque
+ * exécution (pièces jointes chargées comme en production), une fois par sujet ; la phrase du contenu
+ * extérieur suit le sujet source, passe d'un résumé au suivant, reste après Retirer, et la règle de
+ * la lecture web la reconnaît ; sans réponse en 20 secondes, sans clé, en erreur, sur un fil source
+ * illisible, au bout du plafond ou sur un appel qui échoue dans l'onglet, le sujet commence sans
+ * résumé et le dit ; l'appel compte dans la consommation ; ni collègue IA externe, ni autre collègue
+ * IA, ni sujet commencé (avant l'appel ou pendant), ni sujet supprimé, ni autre personne ;
  * le résumé n'est ni la demande de la personne pour le titre, ni son message pour l'apprentissage, ni
  * son envoi pour le défilement. Côté application : replié, avec son lien et Retirer, le retrait
  * relu ; l'appel avant l'ouverture, son échec sans effet ; le premier tour le porte en tête, et un
@@ -80,9 +82,33 @@ const MUTANTS: Mutant[] = [
     group: "ce qu'il lit",
     file: SERVICE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: '            typeof text === "string" && text.startsWith(`${ATTACHED_FILE}"`)',
-    to: "            false",
+    from: '          if (text.startsWith(`${ATTACHED_FILE}"`)) return [];\n',
+    to: "",
     suites: [UNITE],
+  },
+  {
+    name: "masque sauté : un secret écrit dans un message part au modèle",
+    group: "ce qu'il lit",
+    file: SERVICE,
+    from: '            typeof content === "string" ? maskSecretsInText(content) : content,',
+    to: "            content,",
+    suites: [UNITE, BASE],
+  },
+  {
+    name: "masque sauté : un secret écrit dans une part de message part au modèle",
+    group: "ce qu'il lit",
+    file: SERVICE,
+    from: "          return [{ ...(part as object), text: maskSecretsInText(text) }];",
+    to: "          return [part];",
+    suites: [UNITE],
+  },
+  {
+    name: "masque sauté : un secret recopié par le modèle est gardé et porté",
+    group: "ce qu'il rend",
+    file: SERVICE,
+    from: "  const plain = maskSecretsInText(cleaned);",
+    to: "  const plain = cleaned;",
+    suites: [UNITE, BASE],
   },
   {
     name: "le résumé n'est pas borné à 1 200 caractères",
@@ -126,6 +152,15 @@ const MUTANTS: Mutant[] = [
     suites: [UNITE],
   },
   {
+    // La configuration de production : `index.ts` passe un chargeur de pièces jointes.
+    name: "avec les pièces jointes chargées, le modèle et la porte des validations lisent l'onglet",
+    group: "la version gardée",
+    file: COPILOT,
+    from: "            ? await inlineAttachments(\n                kept,",
+    to: "            ? await inlineAttachments(\n                messages,",
+    suites: [UNITE],
+  },
+  {
     name: "la garde installée n'est pas lue",
     group: "la version gardée",
     file: GARDE,
@@ -162,8 +197,8 @@ const MUTANTS: Mutant[] = [
     name: "le résumé suivant ne lit pas la version gardée du sujet source",
     group: "la phrase",
     file: SERVICE,
-    from: "        const lus = await garde(messages as Message[], source.threadId);",
-    to: "        const lus = messages as Message[];",
+    from: "          const lus = await garde(messages, source.threadId);",
+    to: "          const lus = messages;",
     suites: [BASE],
   },
   // Sans résumé.
@@ -198,6 +233,38 @@ const MUTANTS: Mutant[] = [
     from: '      if (refus) issue = { reason: "budget" };',
     to: '      if (false) issue = { reason: "budget" };',
     suites: [BASE],
+  },
+  {
+    name: "un fil source illisible fait échouer l'appel au lieu de le dire",
+    group: "sans résumé",
+    file: SERVICE,
+    from: "                }),\n              );\n              return null;",
+    to: "                }),\n              );\n              throw error;",
+    suites: [BASE],
+  },
+  {
+    name: "l'appel du résumé qui échoue n'est pas gardé par l'onglet",
+    group: "sans résumé",
+    file: MUTATIONS,
+    from: "      queryClient.setQueryData(\n        channelKeys.carryFailed(variables.channelId),\n        true,\n      );",
+    to: "      void variables;",
+    suites: [APP],
+  },
+  {
+    name: "un appel du résumé qui a échoué ne se dit pas",
+    group: "sans résumé",
+    file: AFFICHAGE,
+    from: "  if (summary === null && carryFailed) return COULD_NOT_BE_WRITTEN();\n",
+    to: "",
+    suites: [APP, APP_CONVERSATION],
+  },
+  {
+    name: "la conversation ne lit pas l'appel qui a échoué",
+    group: "sans résumé",
+    file: CONVERSATION,
+    from: "        carryFailed.data === true,",
+    to: "        false,",
+    suites: [APP_CONVERSATION],
   },
   // La consommation.
   {
@@ -263,6 +330,30 @@ const MUTANTS: Mutant[] = [
     file: SERVICE,
     from: "    if (!from)\n      return context.json(",
     to: "    if (false)\n      return context.json(",
+    suites: [BASE],
+  },
+  {
+    name: "un sujet supprimé reçoit un résumé",
+    group: "refus",
+    file: SERVICE,
+    from: "      if (!cible || cible.deleted) throw new SummaryNotFoundError(channelId);",
+    to: "      if (!cible) throw new SummaryNotFoundError(channelId);",
+    suites: [BASE],
+  },
+  {
+    name: "un sujet supprimé pendant l'appel reçoit son résumé",
+    group: "refus",
+    file: SERVICE,
+    from: "      if (!encore || encore.deleted) throw new SummaryNotFoundError(channelId);",
+    to: "      if (!encore) throw new SummaryNotFoundError(channelId);",
+    suites: [BASE],
+  },
+  {
+    name: "un sujet commencé pendant l'appel reçoit son résumé",
+    group: "refus",
+    file: SERVICE,
+    from: "      if (!(await filVide(encore)))",
+    to: "      if (false)",
     suites: [BASE],
   },
   {

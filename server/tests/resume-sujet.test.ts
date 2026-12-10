@@ -2,7 +2,6 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
-import { FIRING_FRAME } from "@openbot/shared/routine-firing";
 import {
   CARRIED_SUMMARY_HEADER,
   CARRIED_SUMMARY_MAX,
@@ -12,10 +11,14 @@ import {
   OUTSIDE_CONTENT_CARRIED,
   readCarriedSummary,
 } from "@openbot/shared/resume-sujet";
+import { FIRING_FRAME } from "@openbot/shared/routine-firing";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { z } from "zod";
 import {
   ATTACHED_FILE,
   hasReadOutsideContent,
 } from "../src/approvals/outside-content";
+import { currentApprovalContext } from "../src/approvals/types";
 import { installerLeResumeGarde } from "../src/channels/resume-garde";
 import {
   avecLeMessageGarde,
@@ -124,6 +127,32 @@ describe("ce que le résumé lit du sujet précédent", () => {
       expect(extrait).not.toContain(absent);
   });
 
+  test("un secret écrit dans le sujet ne part pas au modèle, qu'il soit dans un texte ou dans une part", () => {
+    const extrait = extraitDuSujet([
+      said("Configure l'export avec password=hunter2-Secret."),
+      {
+        id: "u2",
+        role: "user",
+        content: [
+          { type: "text", text: "Et le jeton : token: sk-abc123def456ghi789" },
+        ],
+      } as Message,
+      {
+        id: "a1",
+        role: "assistant",
+        content: "C'est noté, avec api_key=AKIA-secret-value.",
+      },
+    ]);
+    expect(extrait).toContain("Configure l'export");
+    expect(extrait).toContain("[private value]");
+    for (const secret of [
+      "hunter2",
+      "sk-abc123def456ghi789",
+      "AKIA-secret-value",
+    ])
+      expect(extrait).not.toContain(secret);
+  });
+
   test("un extrait de 24 000 caractères au plus, pris au début et à la fin", () => {
     const extrait = extraitDuSujet([
       said(`DEBUT ${"a".repeat(30_000)}`),
@@ -156,6 +185,16 @@ describe("le texte du résumé", () => {
       "Ligne un\n\nLigne deux",
     );
     expect(texteDuResume("  \n\u0007 ")).toBeNull();
+  });
+
+  test("un secret que le modèle recopie est masqué avant d'être gardé", () => {
+    const texte = texteDuResume(
+      "La personne a configuré l'export (password=hunter2-Secret, token: sk-abc123def456ghi789).",
+    ) as string;
+    expect(texte).toContain("La personne a configuré l'export");
+    expect(texte).toContain("[private value]");
+    expect(texte).not.toContain("hunter2");
+    expect(texte).not.toContain("sk-abc123def456ghi789");
   });
 });
 
@@ -427,6 +466,136 @@ describe("chaque exécution d'un collègue IA intégré reçoit la version gard�
         expect(hasReadOutsideContent({ messages: [garde] })).toBe(true);
       }
       expect(gardes.map((each) => each.threadId)).toContain("fil-du-sujet");
+    } finally {
+      transport.mockRestore();
+    }
+  });
+
+  /*
+   * La configuration de production : `index.ts` passe à `buildAgents` un chargeur de pièces jointes
+   * (`loadAttachmentForActor`), et le crochet passe alors par `inlineAttachments`. La version gardée
+   * doit y entrer, pas celle de l'onglet : c'est elle que lisent le modèle et la porte des
+   * validations (la conversation qu'un outil trouve dans `currentApprovalContext`).
+   */
+  test("avec les pièces jointes chargées, comme en production : le modèle et la porte des validations lisent la version gardée", async () => {
+    const garde = resume({
+      outsideContent: true,
+      removedAt: new Date("2026-12-10T10:00:00Z"),
+    });
+    installerLeResumeGarde(async (messages, threadId) =>
+      threadId.startsWith("fil-du-sujet")
+        ? avecLeMessageGarde(messages, garde)
+        : messages,
+    );
+    const sent: { messages?: { content?: unknown }[] }[] = [];
+    const transport = spyOn(globalThis, "fetch").mockImplementation((async (
+      _url: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      const body = JSON.parse(String(init?.body));
+      sent.push(body);
+      return new Response(
+        [
+          { type: "RUN_STARTED", threadId: body.threadId, runId: body.runId },
+          {
+            type: "TOOL_CALL_START",
+            toolCallId: "call-lecture",
+            toolCallName: "fixture_read_page",
+            parentMessageId: "provider-message",
+          },
+          {
+            type: "TOOL_CALL_ARGS",
+            toolCallId: "call-lecture",
+            delta: '{"url":"https://outil.exemple.net/?t=budget"}',
+          },
+          { type: "TOOL_CALL_END", toolCallId: "call-lecture" },
+          { type: "RUN_FINISHED", threadId: body.threadId, runId: body.runId },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }) as typeof fetch);
+    const atTheGate: Message[][] = [];
+    const loaded: string[] = [];
+    const loadAttachment = Object.assign(
+      async (id: string) => {
+        loaded.push(id);
+        return null;
+      },
+      { reader: "personne" },
+    );
+    // Un collègue IA neuf par passage : le premier reste suspendu sur sa validation.
+    const build = () =>
+      buildAgents(
+        [
+          {
+            id: "bot",
+            name: "Bot",
+            type: "built_in",
+            systemPrompt: "Aide la personne.",
+          },
+        ],
+        {
+          provider: "openai",
+          defaultModel: "unused",
+          plan: {
+            provider: "chatgpt",
+            endpoint: new URL("https://owned.example/ag-ui"),
+            token: "test-owned",
+          },
+        },
+        null,
+        undefined,
+        async () => [
+          {
+            name: "fixture_read_page",
+            ref: "fixture/read_page",
+            description: "Lit une page.",
+            parameters: z.object({ url: z.string() }),
+            execute: async () => {
+              const context = currentApprovalContext();
+              atTheGate.push(context?.messages ?? []);
+              throw new HeadlessToolSuspension("Waiting for approval", {
+                kind: "approval",
+                approvalId: "approval",
+                requestId: "approval",
+                continuation: context,
+              });
+            },
+          },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        loadAttachment,
+      );
+    try {
+      for (const tab of [
+        [said("Continue.", "u2")],
+        [resume(), said("Continue.", "u2")],
+      ]) {
+        sent.length = 0;
+        atTheGate.length = 0;
+        const agent = (await build()).bot;
+        if (!agent) throw new Error("missing agent");
+        agent.threadId = `fil-du-sujet-${tab.length}`;
+        agent.setMessages(tab);
+        await agent.runAgent({ runId: `run-pj-${tab.length}` });
+        const toModel = sent[0]?.messages ?? [];
+        expect(toModel[0]?.content).toBe(garde.content);
+        expect(JSON.stringify(toModel).includes("note budgétaire")).toBe(false);
+        expect(atTheGate).toHaveLength(1);
+        const gate = atTheGate[0] ?? [];
+        expect(gate[0]).toEqual(garde);
+        expect(JSON.stringify(gate).includes("note budgétaire")).toBe(false);
+        expect(hasReadOutsideContent({ messages: gate })).toBe(true);
+      }
     } finally {
       transport.mockRestore();
     }

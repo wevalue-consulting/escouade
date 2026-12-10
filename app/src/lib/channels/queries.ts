@@ -147,6 +147,13 @@ export const channelKeys = {
   /** Escouade (#507) : le résumé du sujet précédent, porté en tête de ce sujet. */
   summary: (channelId: string) => ["channels", "summary", channelId] as const,
   /**
+   * Escouade (#507) : l'appel du résumé a échoué dans cet onglet (réseau, erreur du serveur, sujet
+   * commencé entre-temps), et le serveur n'en garde rien. Un fait de l'onglet, pas du serveur : hors
+   * de `channels`, pour qu'une relecture de toutes les conversations ne l'efface pas.
+   */
+  carryFailed: (channelId: string) =>
+    ["channel-summary-carry-failed", channelId] as const,
+  /**
    * Escouade (#505) : les listes de sujets, une par collègue IA. Sous `list()`, pour que ce qui relit
    * la barre (un renommage, une suppression, le retour de la WebSocket) les relise aussi.
    */
@@ -437,6 +444,18 @@ export function carriedSummaryQueryOptions(channelId: string) {
     },
     // Escouade (#507) : le premier message l'attend ; le serveur remet le résumé de toute façon.
     retry: false,
+  });
+}
+
+/**
+ * Escouade (#507) : vrai quand l'appel du résumé a échoué dans cet onglet. Écrit par la mutation qui
+ * le porte (`carrySummaryMutationOptions`), jamais lu sur le serveur : sans réponse de lui, faux.
+ */
+export function carryFailedQueryOptions(channelId: string) {
+  return queryOptions({
+    queryKey: channelKeys.carryFailed(channelId),
+    queryFn: (): boolean => false,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 }
 

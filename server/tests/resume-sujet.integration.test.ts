@@ -16,6 +16,7 @@ import {
   createResumeDuSujet,
   createResumeRoutes,
   type SubjectSummaryWriter,
+  SummaryNotFoundError,
 } from "../src/channels/resume-sujet";
 import type { ThreadTranscript } from "../src/channels/summary";
 import {
@@ -594,6 +595,148 @@ describe("le résumé porté au sujet suivant", () => {
       title: null,
       deleted: true,
     });
+  });
+
+  test("un sujet supprimé ne reçoit pas de résumé, ni avant l'appel, ni pendant", async () => {
+    const alice = await person();
+    const agentId = await bot();
+    const avant = await sujet(alice.id, agentId);
+    const supprime = await sujet(alice.id, agentId);
+    await database
+      .update(channels)
+      .set({ deletedAt: new Date() })
+      .where(eq(channels.id, supprime.channelId));
+    const threads = new Map([[avant.threadId, [said("Prépare la note.")]]]);
+    const { ecrire, excerpts } = writer();
+    const service = createResumeDuSujet({
+      database,
+      transcript: transcript(threads),
+      ecrire,
+    });
+    await expect(
+      service.porter(alice, supprime.channelId, avant.channelId),
+    ).rejects.toThrow(SummaryNotFoundError);
+    expect(excerpts).toHaveLength(0);
+
+    // Supprimé pendant que le modèle écrit : rien n'est écrit.
+    const pendant = await sujet(alice.id, agentId);
+    await expect(
+      createResumeDuSujet({
+        database,
+        transcript: transcript(threads),
+        ecrire: async (excerpt, signal) => {
+          await database
+            .update(channels)
+            .set({ deletedAt: new Date() })
+            .where(eq(channels.id, pendant.channelId));
+          return ecrire(excerpt, signal);
+        },
+      }).porter(alice, pendant.channelId, avant.channelId),
+    ).rejects.toThrow(SummaryNotFoundError);
+    for (const channelId of [supprime.channelId, pendant.channelId])
+      expect(
+        await database
+          .select()
+          .from(subjectSummaries)
+          .where(eq(subjectSummaries.channelId, channelId)),
+      ).toEqual([]);
+  });
+
+  test("la personne écrit dans le sujet pendant que le modèle résume : rien n'est écrit, rien n'arrive en tête", async () => {
+    const alice = await person();
+    const agentId = await bot();
+    const avant = await sujet(alice.id, agentId);
+    const apres = await sujet(alice.id, agentId);
+    const service = createResumeDuSujet({
+      database,
+      transcript: transcript(
+        new Map([[avant.threadId, [said("Prépare la note.")]]]),
+      ),
+      ecrire: async (excerpt, signal) => {
+        // Son premier message part, d'un onglet qui a renoncé à attendre le résumé.
+        await database
+          .update(channels)
+          .set({ lastMessageAt: new Date() })
+          .where(eq(channels.id, apres.channelId));
+        return writer().ecrire(excerpt, signal);
+      },
+    });
+    await expect(
+      service.porter(alice, apres.channelId, avant.channelId),
+    ).rejects.toThrow("This topic has started");
+    expect(await service.lire(alice, apres.channelId)).toBeNull();
+    const premier = said("Bonjour.");
+    expect(await service.garde([premier], apres.threadId)).toEqual([premier]);
+  });
+
+  test("un fil source illisible (la base, le runner) : le sujet commence sans résumé, et le dit", async () => {
+    const alice = await person();
+    const agentId = await bot();
+    const avant = await sujet(alice.id, agentId);
+    const apres = await sujet(alice.id, agentId);
+    const { ecrire, excerpts } = writer();
+    const service = createResumeDuSujet({
+      database,
+      transcript: {
+        getThreadMessages: async () => {
+          throw Object.assign(new Error("connexion à la base perdue"), {
+            status: 500,
+          });
+        },
+      },
+      ecrire,
+    });
+    expect(
+      await service.porter(alice, apres.channelId, avant.channelId),
+    ).toMatchObject({ state: "absent", reason: "error", message: null });
+    expect(await service.lire(alice, apres.channelId)).toMatchObject({
+      state: "absent",
+      reason: "error",
+    });
+    expect(excerpts).toHaveLength(0);
+  });
+
+  test("un secret du sujet précédent ne part pas au modèle, et un secret recopié par le modèle n'est ni gardé ni porté", async () => {
+    const alice = await person();
+    const agentId = await bot();
+    const avant = await sujet(alice.id, agentId);
+    const apres = await sujet(alice.id, agentId);
+    const { ecrire, excerpts } = writer(
+      "La personne a configuré l'export (password=hunter2-Secret, token: sk-abc123def456ghi789).",
+    );
+    const service = createResumeDuSujet({
+      database,
+      transcript: transcript(
+        new Map([
+          [
+            avant.threadId,
+            [
+              said(
+                "Configure l'export avec password=hunter2-Secret et token: sk-abc123def456ghi789.",
+              ),
+              replied("C'est fait avec la clé fournie."),
+            ],
+          ],
+        ]),
+      ),
+      ecrire,
+    });
+    const porte = await service.porter(alice, apres.channelId, avant.channelId);
+    expect(excerpts).toHaveLength(1);
+    const [ligne] = await database
+      .select()
+      .from(subjectSummaries)
+      .where(eq(subjectSummaries.channelId, apres.channelId));
+    for (const lu of [
+      excerpts[0],
+      ligne?.text,
+      porte.message?.content,
+      JSON.stringify(await service.garde([said("Reprenons.")], apres.threadId)),
+    ]) {
+      expect(lu).toContain("[private value]");
+      expect(lu).not.toContain("hunter2");
+      expect(lu).not.toContain("sk-abc123def456ghi789");
+    }
   });
 });
 

@@ -64,6 +64,7 @@ import {
   type AgentChannel,
   type ChannelSummary,
   carriedSummaryQueryOptions,
+  carryFailedQueryOptions,
   channelKeys,
 } from "@/lib/channels/queries";
 import { runReply } from "@/lib/channels/run-reply";
@@ -1045,11 +1046,19 @@ export function ChannelChat({
     ...carriedSummaryQueryOptions(channel.id),
     enabled: subject,
   });
+  // L'appel qui a échoué (réseau, erreur du serveur) : le serveur n'a rien gardé, l'onglet le sait.
+  const carryFailed = useQuery({
+    ...carryFailedQueryOptions(channel.id),
+    enabled: subject,
+  });
   const summaryAbsent = agent.messages.some(
     (message) => message.role === "assistant",
   )
     ? null
-    : summaryAbsentNotice(carriedSummary.data ?? null);
+    : summaryAbsentNotice(
+        carriedSummary.data ?? null,
+        carryFailed.data === true,
+      );
 
   const awaitingReply = useRef(false);
   /**
