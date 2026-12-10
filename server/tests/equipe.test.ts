@@ -410,6 +410,13 @@ describe("le nom du produit dans le refus d'un collègue distant", () => {
     expect(horsDu("Mon service")).toBe("hors de Mon service");
   });
 
+  // #760 : la règle commune (#557) : ni devant un h, ni devant un y suivi d'une voyelle.
+  test("pas devant un h ni devant un y suivi d'une voyelle, comme la règle commune", () => {
+    expect(horsDu("Hublot")).toBe("hors de Hublot");
+    expect(horsDu("Yaourt")).toBe("hors de Yaourt");
+    expect(horsDu("Yser")).toBe("hors d'Yser");
+  });
+
   test("le refus suit le nom du paquet", () => {
     setProductName("Mon service");
     try {
@@ -419,6 +426,21 @@ describe("le nom du produit dans le refus d'un collègue distant", () => {
     } finally {
       setProductName(DEFAULT_PRODUCT_NAME);
     }
+  });
+});
+
+// #760 : « que » devant le nom du collègue qui consulte suit la règle commune (#557).
+describe("le nom du collègue qui consulte dans le refus hors de l'équipe", () => {
+  test("« que » s'élide devant une voyelle, pas devant un h ni une consonne", () => {
+    for (const [chef, attendu] of [
+      ["Anne", "ceux qu'Anne peut consulter."],
+      ["Élodie", "ceux qu'Élodie peut consulter."],
+      ["Hugo", "ceux que Hugo peut consulter."],
+      ["Marc", "ceux que Marc peut consulter."],
+    ] as const)
+      expect(refus.horsEquipe("inconnu", [], chef).personne).toBe(
+        `Ce collègue IA ne fait pas partie de ${attendu}`,
+      );
   });
 });
 

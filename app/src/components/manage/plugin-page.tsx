@@ -1,3 +1,4 @@
+import { elide } from "@openbot/shared/elision";
 import {
   IconArrowUpRight,
   IconChevronRight,
@@ -1293,7 +1294,7 @@ export function PluginPage({
                     account={brokeredAccount}
                     edition={paths.edition}
                     connectedDescription={t(
-                      `Connecté${sharedConnection?.displayName ? ` en tant que ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` par ${sharedConnection.connectedBy}` : ""}. Chaque collègue IA qui a ces outils agit avec ce compte.`,
+                      `Connecté${sharedConnection?.displayName ? ` en tant ${elide("que", sharedConnection.displayName)}` : ""}${sharedConnection?.connectedBy ? ` par ${sharedConnection.connectedBy}` : ""}. Chaque collègue IA qui a ces outils agit avec ce compte.`,
                       `Connected${sharedConnection?.displayName ? ` as ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` by ${sharedConnection.connectedBy}` : ""}. Every Bot with these tools acts as this account.`,
                     )}
                     disconnectedDescription={t(

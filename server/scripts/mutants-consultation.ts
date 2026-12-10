@@ -680,11 +680,12 @@ const MUTANTS: Mutant[] = [
     suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
   },
   {
+    // Escouade (#760) : `horsDu` suit la règle commune (`de`, #557).
     name: "le nom du produit est élidé devant une consonne",
     group: "retour",
     file: EQUIPE,
-    from: "/^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(produit)",
-    to: "true",
+    from: `return \`hors \${de(produit)}\`;`,
+    to: `return \`hors d'\${produit}\`;`,
     suites: [EQUIPE_TESTS],
   },
   {

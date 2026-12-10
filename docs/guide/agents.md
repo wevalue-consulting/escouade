@@ -2236,6 +2236,15 @@ compétences et des fournisseurs d'identité, et pour le nom d'une colonne Grist
 h, qu'on ne peut pas savoir muet ou aspiré, l'interface garde « de » (« de Hugo ») ; devant un y
 suivi d'une voyelle aussi (« de Yahoo »). L'interface en anglais ne change pas.
 
+« Que » suit la même règle (#760) : « Cela supprime ce qu'Anne a en commun avec vous », « Décrire ce
+qu'Élodie peut faire », « Connecté en tant qu'anne@exemple.fr », « Ce qu'Anne a fait » sur la carte
+d'une consultation. « De » s'élide aussi dans le libellé d'une réaction (« D'accord, réaction
+d'Anne »), et sur la carte de validation d'un document Docs ou d'un fichier déposé dans Fichiers,
+quand La Suite ne donne pas le nombre des accès : « Visible d'accès nommés dont Docs n'a pas donné le
+nombre ». Le nom du produit suit la même règle partout, dans l'espace Grist (« l'espace Grist
+d'Escouade ») comme dans les messages du serveur ; un nom de produit qui commence par un h garde
+« de » (« de Hublot »).
+
 Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
 s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou
 « connecteur ». « Courriel » remplace « e-mail » : **Identifiant ou adresse de courriel** dans le

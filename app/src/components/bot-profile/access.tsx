@@ -1,3 +1,4 @@
+import { elide } from "@openbot/shared/elision";
 import {
   IconApps,
   IconBox,
@@ -156,7 +157,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   return (
     <PageSection
       description={t(
-        `Activez une application pour que ${agent.name} puisse l'utiliser. Il utilise toujours le compte de la personne qui le sollicite.`,
+        `Activez une application pour ${elide("que", agent.name)} puisse l'utiliser. Il utilise toujours le compte de la personne qui le sollicite.`,
         `Turn on an app to let ${agent.name} use it. It always uses the account of whoever is asking.`,
       )}
       title={t("Vos applications", "Your apps")}

@@ -21,6 +21,10 @@ test("« de » suit la prononciation du nom et préserve son écriture", () => {
     // Le y : voyelle devant une consonne, consonne devant une voyelle.
     ["Yves", "d'Yves"],
     ["Yahoo", "de Yahoo"],
+    // #760 : un y accentué se lit sans son accent, composé ou décomposé : « Ÿaourt » comme « Yaourt ».
+    ["Ÿaourt", "de Ÿaourt"],
+    ["Ÿaourt", "de Ÿaourt"],
+    ["Ýves", "d'Ýves"],
     // Un nom entre guillemets se lit comme le nom seul.
     ["« Anne »", "d'« Anne »"],
     ["“Outlook”", "d'“Outlook”"],
@@ -39,4 +43,11 @@ test("« que » suit la même règle", () => {
   expect(elide("que", "Marc")).toBe("que Marc");
   expect(elide("que", "Hugo")).toBe("que Hugo");
   expect(elide("que", "")).toBe("que");
+  // #760 : voyelle accentuée, ligature, y, guillemets, comme pour « de ».
+  expect(elide("que", "Élodie")).toBe("qu'Élodie");
+  expect(elide("que", "Œdipe")).toBe("qu'Œdipe");
+  expect(elide("que", "Yves")).toBe("qu'Yves");
+  expect(elide("que", "Yahoo")).toBe("que Yahoo");
+  expect(elide("que", "« Outlook »")).toBe("qu'« Outlook »");
+  expect(elide("que", "hôtel de ville")).toBe("que hôtel de ville");
 });

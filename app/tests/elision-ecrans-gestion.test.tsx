@@ -179,6 +179,13 @@ test("la relecture des droits nomme le collègue dont elle affiche l'activité",
         />
       </QueryClientProvider>,
     );
+    // #760 : « que » s'élide devant le nom du collègue IA, dans le libellé et l'aide du champ.
+    expect(page.getByText("Décrire ce qu'Anne peut faire")).toBeTruthy();
+    expect(
+      page.getByText(
+        /^Dites en une phrase ce qu'Anne peut faire dans Documents,/,
+      ),
+    ).toBeTruthy();
     const user = userEvent.setup({ document: page.container.ownerDocument });
     await user.type(page.getByRole("textbox"), "Lire");
     await user.click(page.getByRole("button", { name: "Choisir les actions" }));

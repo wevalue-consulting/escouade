@@ -43,6 +43,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { de, elide } from "@openbot/shared/elision";
 import { parse } from "yaml";
 import { trierPropositions } from "../accueil/propositions";
 import {
@@ -274,7 +275,7 @@ function fournisseurRefuse(
   if (WEB_RESEARCH_VENDORS.includes(entree.vendor.toLowerCase()))
     return `${entree.title}, un fournisseur hors de l'Union européenne que les réglages souverains n'ouvrent pas`;
   if (!APPLICATIONS_DE_FICHE.includes(type))
-    return `${entree.title}, de ${entree.vendor}, qu'une fiche ne demande pas`;
+    return `${entree.title}, ${de(entree.vendor)}, qu'une fiche ne demande pas`;
   return null;
 }
 
@@ -382,7 +383,7 @@ function applicationsDe(value: unknown, nom: string): ApplicationDeFiche[] {
         !entree.writeTools.includes(outil)
       )
         throw new Faute(
-          `${lieu} nomme l'outil ${outil}, que ${entree.title} n'a pas.`,
+          `${lieu} nomme l'outil ${outil}, ${elide("que", entree.title)} n'a pas.`,
         );
       outils.add(outil);
     }
@@ -639,7 +640,7 @@ export async function chargerCatalogue(
       const deja = prises.get(lue.id);
       if (deja !== undefined)
         throw new FicheEcarteeError(
-          preambule(`l'identifiant « ${lue.id} » est déjà celui de ${deja}.`),
+          preambule(`l'identifiant « ${lue.id} » est déjà celui ${de(deja)}.`),
           lue.id,
         );
       prises.set(lue.id, file);

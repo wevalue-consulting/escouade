@@ -1,5 +1,5 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { de } from "@openbot/shared/elision";
+import { de, elide } from "@openbot/shared/elision";
 import { humanise } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -180,7 +180,7 @@ export function SubtaskStep({
               aria-label={
                 consultation
                   ? t(
-                      `Ce que ${consultation.nom ?? consultation.id} a fait`,
+                      `Ce ${elide("que", consultation.nom ?? consultation.id)} a fait`,
                       `What ${consultation.nom ?? consultation.id} did`,
                     )
                   : undefined

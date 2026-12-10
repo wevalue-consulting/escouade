@@ -22,6 +22,7 @@
  *
  * Les textes lus par le modèle et par la personne sont ceux de la spec, au mot près.
  */
+import { de, elide } from "@openbot/shared/elision";
 import { productName } from "@openbot/shared/product-name";
 import { SUBAGENT_TOOL, SUBAGENTS_PER_ANSWER } from "@openbot/shared/subagent";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
@@ -336,12 +337,10 @@ function nommee(equipe: readonly Coequipier[]): string {
 
 /**
  * « hors d'Escouade », mais « hors de Mon service » : le nom du produit vient du paquet
- * (`product_name`), et l'élision ne vaut que devant une voyelle.
+ * (`product_name`), élidé par la règle commune (`de`, #557, #760).
  */
 export function horsDu(produit: string): string {
-  return /^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(produit)
-    ? `hors d'${produit}`
-    : `hors de ${produit}`;
+  return `hors ${de(produit)}`;
 }
 
 /** Les minutes du délai, pour les textes. */
@@ -359,7 +358,7 @@ export const refus = {
     chef: string,
   ): DeuxTextes => ({
     modele: `Consultation refusée : « ${identifiant} » ne fait pas partie des collègues IA que tu peux consulter. ${nommee(equipe)}`,
-    personne: `Ce collègue IA ne fait pas partie de ceux que ${chef} peut consulter.`,
+    personne: `Ce collègue IA ne fait pas partie de ceux ${elide("que", chef)} peut consulter.`,
   }),
   enPause: (nom: string): DeuxTextes => ({
     modele: `Consultation refusée : ${nom} est en pause. Réponds sans lui et dis-le.`,

@@ -176,3 +176,37 @@ test("un poste personnel sans identité reste lisible dans l'administration", as
     setLocale(avant);
   }
 });
+
+/*
+ * #760 (revue de la PR 752) : le navigateur d'une personne nettoie son nom comme le poste personnel.
+ * Un nom fait d'espaces laisse la place à l'adresse ; sans nom ni adresse, « d'une personne ».
+ */
+test("#760 : le navigateur d'une personne au nom vide prend son adresse", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    const navigateur = {
+      computer: "navigation",
+      kind: "person" as const,
+      running: false,
+      startedAt: null,
+      botId: "person-0123456789abcdef0123456789abcdef",
+    };
+    const view = await renderPage([
+      { ...navigateur, person: { name: " ", email: " anne@example.test " } },
+      {
+        ...navigateur,
+        computer: "navigation-sans-nom",
+        person: { name: "", email: "" },
+      },
+    ]);
+    expect(
+      view.getByText(`Le navigateur ${PRODUCT} d'anne@example.test`),
+    ).toBeTruthy();
+    expect(
+      view.getByText(`Le navigateur ${PRODUCT} d'une personne`),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
+});
