@@ -2,13 +2,14 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
   type Clavier,
   type ElementAPresser,
   NOMS_DE_TOUCHE,
   partiesDeTouche,
   presserTouche,
+  RELACHEMENT_MS,
   TOUCHES_DE_MODIFICATION,
   ToucheInconnueError,
 } from "../src/pression-touche";
@@ -17,11 +18,16 @@ import {
  * Escouade (#997) : une pression de touches qui échoue ne laisse rien d'enfoncé, sans navigateur.
  *
  * Un clavier simulé tient, comme celui de Playwright, les touches que la pression a enfoncées avant
- * d'échouer, et note chaque appel. La faille et sa preuve dans Chromium, par le vrai processus de
- * l'ordinateur : `touches-relachees-computer.test.ts`, au job « navigateur réel ».
+ * d'échouer, et note chaque appel. La faille et sa preuve dans Chromium, au job « navigateur réel » :
+ * par Playwright seul (`touches-relachees-navigateur.test.ts`), et par le vrai processus de
+ * l'ordinateur (`touches-relachees-computer.test.ts`).
  */
 
-/** Un clavier et un élément simulés : ce qui a été pressé, enfoncé et relâché, dans l'ordre. */
+/**
+ * Un clavier et un élément simulés : ce qui a été pressé (avec les options passées à l'élément),
+ * enfoncé et relâché, dans l'ordre. Un relâchement de `upEchoue` échoue ; un de `upSansFin`, comme
+ * sur une page occupée qui ne se libère pas, ne répond jamais.
+ */
 function simule(
   echec?: {
     /** Les touches que la pression enfonce avant d'échouer. */
@@ -29,6 +35,7 @@ function simule(
     erreur: Error;
   },
   upEchoue: ReadonlySet<string> = new Set(),
+  upSansFin: ReadonlySet<string> = new Set(),
 ) {
   const appels: string[] = [];
   const presser = async (par: string, touche: string): Promise<void> => {
@@ -42,12 +49,29 @@ function simule(
     up: async (touche: string) => {
       appels.push(`up ${touche}`);
       if (upEchoue.has(touche)) throw new Error(`up ${touche} a échoué`);
+      if (upSansFin.has(touche)) await new Promise<void>(() => {});
     },
   };
   const element: ElementAPresser = {
-    press: (touche: string) => presser("element", touche),
+    press: (touche: string, options?: unknown) =>
+      presser(
+        options === undefined
+          ? "element"
+          : `element ${JSON.stringify(options)}`,
+        touche,
+      ),
   };
   return { appels, clavier, element };
+}
+
+/** `travail`, ou l'échec du test passé `ms` : un relâchement sans borne ne répond jamais. */
+function avant<T>(travail: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    travail,
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+    }),
+  ]);
 }
 
 describe("la touche coupée comme Playwright la coupe (#997)", () => {
@@ -189,9 +213,23 @@ describe("une pression qui réussit passe telle quelle (#997)", () => {
     await presserTouche(clavier, "Shift++");
     await presserTouche(clavier, "ControlOrMeta+\n");
     expect(appels).toEqual([
-      "element Control+Enter",
+      'element {"timeout":5} Control+Enter',
       "clavier Shift++",
       "clavier ControlOrMeta+\n",
+    ]);
+  });
+
+  test("les options vont à l'élément telles quelles : son délai, et Arrêter", async () => {
+    const { appels, clavier, element } = simule();
+    const arret = new AbortController();
+    await presserTouche(clavier, "Enter", element, {
+      timeout: 45_000,
+      signal: arret.signal,
+    });
+    await presserTouche(clavier, "Tab", element);
+    expect(appels).toEqual([
+      'element {"timeout":45000,"signal":{}} Enter',
+      "element Tab",
     ]);
   });
 });
@@ -251,6 +289,38 @@ describe("une pression qui échoue relâche ses touches de modification, dans l'
     expect(rendue).toBe(panne);
     expect(appels.slice(-2)).toEqual(["up Shift", "up Control"]);
   });
+
+  test("un relâchement qui attend une page occupée est borné : le suivant part, et l'erreur d'origine est rendue à temps", async () => {
+    for (const surElement of [false, true]) {
+      const { appels, clavier, element } = simule(
+        { enfonce: ["Control", "Shift"], erreur: panne },
+        new Set(),
+        new Set(["Shift", "Control"]),
+      );
+      const debut = Date.now();
+      let rendue: unknown;
+      await avant(
+        presserTouche(
+          clavier,
+          "Control+Shift+Enter",
+          surElement ? element : undefined,
+          undefined,
+          50,
+        ).catch((erreur) => {
+          rendue = erreur;
+        }),
+        2_000,
+      );
+      expect(rendue).toBe(panne);
+      expect(appels.slice(-2)).toEqual(["up Shift", "up Control"]);
+      // Deux relâchements de 50 ms au plus chacun, loin des 2 s du test.
+      expect(Date.now() - debut).toBeLessThan(1_000);
+    }
+  });
+
+  test("la borne par défaut est d'une seconde par touche", () => {
+    expect(RELACHEMENT_MS).toBe(1_000);
+  });
 });
 
 /**
@@ -264,11 +334,16 @@ describe("une seule fonction de pression dans l'ordinateur (#997)", () => {
   const PRESSION_DIRECTE =
     /\.(press|pressSequentially)\(|keyboard\s*\.\s*(down|up|type)\(/;
 
-  test("aucune pression directe hors de `pression-touche.ts`", () => {
+  test("aucune pression directe hors de `pression-touche.ts`, dans tout `src/`, sous-dossiers compris", () => {
+    const fichiers = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .map((fichier) => fichier.split(sep).join("/"))
+      .filter((fichier) => /\.(ts|tsx|js|mjs)$/.test(fichier));
+    // Le fichier de la fonction, et au moins un chemin qui l'appelle : la liste lit bien `src/`.
+    expect(fichiers).toContain("pression-touche.ts");
+    expect(fichiers).toContain("index.ts");
     const directes: string[] = [];
-    for (const fichier of readdirSync(SRC)) {
-      if (!fichier.endsWith(".ts") || fichier === "pression-touche.ts")
-        continue;
+    for (const fichier of fichiers) {
+      if (fichier === "pression-touche.ts") continue;
       readFileSync(join(SRC, fichier), "utf8")
         .split("\n")
         .forEach((ligne, rang) => {

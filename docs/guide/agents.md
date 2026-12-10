@@ -965,9 +965,10 @@ la page elle-même : si l'élément qu'il croit au focus ne demande rien, la tou
 sans vérification, là où est le focus. Avec un ordinateur d'une version antérieure, qui ne dit pas
 quel élément a le focus, la touche est jugée comme avant, sauf juste après une frappe : elle se juge
 alors sur le champ tapé, mais l'ordinateur ne vérifie pas qu'il a toujours le focus.
-Une touche que l'ordinateur n'a pas pu presser ne laisse rien d'appuyé, qu'elle vienne du collègue
-IA ou de vous quand vous avez la main : la touche suivante part telle que la carte vous la montre,
-jamais avec un **Ctrl** resté appuyé qui ferait d'une **Entrée** un **Ctrl+Entrée** (#997).
+Une touche que l'ordinateur n'a pas pu presser ne laisse aucune touche de modification appuyée
+(**Ctrl**, **Maj**, **Alt**, **Cmd**), qu'elle vienne du collègue IA ou de vous quand vous avez la
+main : la touche suivante part telle que la carte vous la montre, jamais avec un **Ctrl** resté
+appuyé qui ferait d'une **Entrée** un **Ctrl+Entrée** (#997).
 
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte

@@ -1534,6 +1534,10 @@ serve<StreamData & TerminalSocketData>({
           );
           return json(done);
         } catch (error) {
+          // Escouade (#997, revue de la PR 1007) : une touche que Playwright ne connaît pas est la
+          // demande à corriger, pas l'ordinateur en panne. Rien n'a été enfoncé.
+          if (error instanceof ToucheInconnueError)
+            return json({ error: error.message }, 400);
           return json({ error: describe(error, "That did not work.") }, 502);
         }
       }

@@ -5,7 +5,8 @@
  * collègues IA, et toutes ses pressions passent par une seule fonction.
  *
  * - la fonction (`agent-computer/src/pression-touche.ts`) : la vérification des noms avant toute
- *   pression, le relâchement après un échec, son ordre, ce qu'il relâche, et la coupe de la touche ;
+ *   pression, les options passées à l'élément, le relâchement après un échec, son ordre, ce qu'il
+ *   relâche, sa borne, et la coupe de la touche ;
  * - chaque chemin qui presse une touche (`agent-computer/src/index.ts`, `sign-in.ts`) : la touche
  *   du collègue IA sans ref, par ref et sur l'élément au focus, celle d'une frappe envoyée, celle de la
  *   personne qui a pris la main, et l'envoi d'une connexion.
@@ -15,9 +16,10 @@
  *
  * Chaque mutant modifie un passage, lance la suite, puis remet le fichier octet pour octet. Un mutant
  * est tué quand au moins un test de la suite échoue. Sans base de données ni navigateur : la suite
- * simule le clavier. La preuve dans Chromium, par le vrai processus de l'ordinateur
- * (`agent-computer/tests/touches-relachees-computer.test.ts`), tourne au job « navigateur réel » de
- * la CI.
+ * simule le clavier. La preuve dans Chromium, par Playwright seul
+ * (`agent-computer/tests/touches-relachees-navigateur.test.ts`) et par le vrai processus de
+ * l'ordinateur (`agent-computer/tests/touches-relachees-computer.test.ts`), tourne au job
+ * « navigateur réel » de la CI.
  */
 import { jouerLesMutants } from "./support/mutants";
 
@@ -58,7 +60,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "relâchement oublié : une pression qui échoue laisse Control enfoncée",
     file: PRESSION,
-    from: "    await relacher(clavier, parties);\n    throw erreur;\n",
+    from: "    await relacher(clavier, parties, relachementMs);\n    throw erreur;\n",
     to: "    throw erreur;\n",
   },
   {
@@ -82,8 +84,34 @@ const MUTANTS: Mutant[] = [
   {
     name: "un relâchement qui échoue masque l'erreur de la pression et arrête les suivants",
     file: PRESSION,
-    from: "    await clavier.up(partie).catch(() => undefined);\n",
-    to: "    await clavier.up(partie);\n",
+    from: "    await borne(clavier.up(partie), relachementMs).catch(() => undefined);\n",
+    to: "    await borne(clavier.up(partie), relachementMs);\n",
+  },
+  // Revue de la PR 1007 : la borne de chaque relâchement.
+  {
+    name: "relâchement sans borne : une page occupée retient la route, Arrêter et la prise en main",
+    file: PRESSION,
+    from: "    await borne(clavier.up(partie), relachementMs).catch(() => undefined);\n",
+    to: "    await clavier.up(partie).catch(() => undefined);\n",
+  },
+  {
+    name: "relâchement à la borne par défaut, quelle que soit celle demandée",
+    file: PRESSION,
+    from: "    await relacher(clavier, parties, relachementMs);\n",
+    to: "    await relacher(clavier, parties, RELACHEMENT_MS);\n",
+  },
+  {
+    name: "la borne ne laisse plus partir le relâchement suivant : elle attend la page sans fin",
+    file: PRESSION,
+    from: "        minuterie = setTimeout(resolve, ms);\n",
+    to: "        minuterie = setTimeout(() => undefined, ms);\n",
+  },
+  // Revue de la PR 1007 : les options de la pression.
+  {
+    name: "les options ne vont plus à l'élément : ni son délai, ni Arrêter",
+    file: PRESSION,
+    from: "    if (sur) await sur.press(touche, options);\n",
+    to: "    if (sur) await sur.press(touche);\n",
   },
   {
     name: "la touche ne presse plus l'élément jugé : elle part là où est le focus",

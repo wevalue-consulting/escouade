@@ -31,7 +31,19 @@ import type { Keyboard, Locator } from "playwright";
  * relâcher, pendant qu'elle attendait la page qu'elle avait lancée : une page qui agit au `keyup`
  * d'Entrée agirait sans que la porte en ait jugé. Le `keyup` d'une touche de modification seule
  * n'active rien.
+ *
+ * Revue de la PR 1007 : chaque relâchement est borné ({@link RELACHEMENT_MS}). `keyboard.up` attend
+ * que la page ait reçu le `keyup`, et une page occupée (une boucle de script) le fait attendre aussi
+ * longtemps qu'elle l'est : la route, Arrêter et la prise en main attendaient avec lui. Playwright
+ * retire la touche de ses touches tenues avant d'envoyer le `keyup` : passé la borne, elle n'est plus
+ * posée sur les touches suivantes, et le `keyup` arrive à la page quand elle se libère.
  */
+
+/**
+ * Combien de temps chaque relâchement attend la page, après une pression qui échoue. Passé ce délai,
+ * le suivant part, et l'erreur d'origine est rendue.
+ */
+export const RELACHEMENT_MS = 1_000;
 
 /**
  * Les touches de modification, sous chacun des noms que Playwright tient comme elles
@@ -174,13 +186,15 @@ export type ElementAPresser = Pick<Locator, "press">;
  *
  * Refuse sans rien enfoncer une touche dont une partie n'est pas un nom de Playwright, et relâche
  * après un échec les touches de modification que la pression a pu enfoncer, dans l'ordre inverse,
- * avant de rendre l'erreur d'origine (voir le haut du fichier).
+ * avant de rendre l'erreur d'origine (voir le haut du fichier). Chaque relâchement attend la page
+ * `relachementMs` au plus.
  */
 export async function presserTouche(
   clavier: Clavier,
   touche: string,
   sur?: ElementAPresser,
   options?: Parameters<Locator["press"]>[1],
+  relachementMs: number = RELACHEMENT_MS,
 ): Promise<void> {
   const parties = partiesDeTouche(touche);
   const inconnue = parties.find((partie) => !NOMS_DE_TOUCHE.has(partie));
@@ -189,19 +203,39 @@ export async function presserTouche(
     if (sur) await sur.press(touche, options);
     else await clavier.press(touche);
   } catch (erreur) {
-    await relacher(clavier, parties);
+    await relacher(clavier, parties, relachementMs);
     throw erreur;
   }
 }
 
 /**
  * Relâche chaque touche de modification de `parties`, de la dernière à la première, comme Playwright
- * le fait après une pression réussie. Un relâchement qui échoue (la page fermée) ne masque pas
- * l'erreur de la pression, et n'empêche pas les suivants.
+ * le fait après une pression réussie. Un relâchement qui échoue (la page fermée) ou qui attend une
+ * page occupée au-delà de `relachementMs` ne masque pas l'erreur de la pression, et n'empêche pas
+ * les suivants.
  */
-async function relacher(clavier: Clavier, parties: string[]): Promise<void> {
+async function relacher(
+  clavier: Clavier,
+  parties: string[],
+  relachementMs: number,
+): Promise<void> {
   for (const partie of [...parties].reverse()) {
     if (!TOUCHES_DE_MODIFICATION.has(partie)) continue;
-    await clavier.up(partie).catch(() => undefined);
+    await borne(clavier.up(partie), relachementMs).catch(() => undefined);
+  }
+}
+
+/** `travail`, ou rien passé `ms` : il continue alors sans qu'on l'attende. */
+async function borne(travail: Promise<void>, ms: number): Promise<void> {
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      travail,
+      new Promise<void>((resolve) => {
+        minuterie = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(minuterie);
   }
 }
