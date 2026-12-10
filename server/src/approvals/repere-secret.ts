@@ -1648,11 +1648,34 @@ function commandesDesMots(
     );
     if (substitution !== depuis) {
       depuis = substitution;
-      const commande = nomDeCommande(texte.slice(substitution, fin));
-      lue = { commande, connue: COMMANDES.test(commande) };
+      lue = commandeLue(texte.slice(substitution, fin));
     }
     return lue;
   };
+}
+
+/**
+ * Escouade (#898, revue de la PR 910) : les commandes des mots courts déjà lus, gardées d'un texte à
+ * l'autre, au plus {@link COMMANDES_GARDEES} : un mot répété (`` -u`") `` répété) ne repasse plus
+ * par {@link nomDeCommande} et {@link COMMANDES} à chaque fois. Un mot long n'y entre pas : le
+ * retrouver coûterait sa longueur.
+ */
+const COMMANDES_LUES = new Map<string, CommandeDuMot>();
+const COMMANDES_GARDEES = 4_096;
+const MOT_COURT = 64;
+
+/** La commande que nomme ce qui suit la dernière substitution d'un mot. */
+function commandeLue(apresLaSubstitution: string): CommandeDuMot {
+  const court = apresLaSubstitution.length <= MOT_COURT;
+  const gardee = court ? COMMANDES_LUES.get(apresLaSubstitution) : undefined;
+  if (gardee !== undefined) return gardee;
+  const commande = nomDeCommande(apresLaSubstitution);
+  const lue = { commande, connue: COMMANDES.test(commande) };
+  if (court) {
+    if (COMMANDES_LUES.size >= COMMANDES_GARDEES) COMMANDES_LUES.clear();
+    COMMANDES_LUES.set(apresLaSubstitution, lue);
+  }
+  return lue;
 }
 
 /** Des espaces, puis un mot : ce que le masque des options lit, depuis une position. */
@@ -2725,9 +2748,9 @@ function stable(
  * Le masque s'arrête donc toujours, reste linéaire, et masque plus, jamais moins.
  *
  * Escouade (#898) : un long texte a moins de passages ({@link LECTURE_DU_MASQUE}). Un texte qui ne
- * se stabilise pas (`` -u`") `` répété, dont chaque passage ne referme qu'une valeur) faisait huit
- * passages entiers : vingt de ces valeurs derrière 200 000 caractères multipliaient par huit le coût
- * du reste.
+ * se stabilise pas (`` -u`") `` répété, dont chaque passage ne referme que les dernières valeurs)
+ * faisait huit passages entiers : vingt de ces valeurs derrière 200 000 caractères multipliaient
+ * par huit le coût du reste.
  */
 export function masquerLesSecrets(
   texte: string,
@@ -2745,14 +2768,16 @@ export function masquerLesSecrets(
 
 /**
  * Escouade (#898) : ce que le masque lit en tout, passages et repli compris, en caractères. Jusqu'à
- * 50 000 caractères, il a ses quatre passages et ses quatre de repli ; au-delà, ses passages se
- * partagent cette lecture, deux au moins (un qui masque, un qui le confirme) et le repli d'abord
- * retiré : à 200 000 caractères, deux passages sans repli. Un texte qui ne s'y stabilise pas est
- * masqué en entier, comme un texte qui ne se stabilise jamais : dans le doute, on masque.
+ * 37 500 caractères, il a ses quatre passages et ses quatre de repli ; au-delà, ses passages se
+ * partagent cette lecture, le repli retiré d'abord : six à 50 000 caractères, trois à 100 000, deux
+ * jusqu'à 150 000. Au-delà, un seul : le texte qu'il laisse tel quel est rendu tel quel, celui qu'il
+ * change est masqué en entier, faute d'un passage qui confirme ce masque. Un texte qui ne se
+ * stabilise pas dans ses passages est masqué en entier, comme un texte qui ne se stabilise jamais :
+ * dans le doute, on masque. Le refus ne change pas : il suit le premier passage.
  */
-const LECTURE_DU_MASQUE = 400_000;
+const LECTURE_DU_MASQUE = 300_000;
 
 /** Le nombre de passages, repli compris, qu'un texte de cette longueur peut avoir. */
 function passagesPermis(longueur: number): number {
-  return Math.max(2, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));
+  return Math.max(1, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));
 }

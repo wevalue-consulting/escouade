@@ -5934,6 +5934,14 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "    if (true) {",
     suites: [SECRETS_898_SUITE],
   },
+  {
+    name: 'un texte de plus de 150 000 caractères a de nouveau deux passages : -u`") répété sur 150 000 à 200 000 caractères en coûte le double (revue de la PR 910)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return Math.max(1, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));",
+    to: "  return Math.max(2, Math.floor(LECTURE_DU_MASQUE / Math.max(longueur, 1)));",
+    suites: [SECRETS_898_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

@@ -109,15 +109,46 @@ describe("le masque reste linéaire sur les textes pièges de #898", () => {
     },
   );
 
-  test("un long texte qui ne se stabilise pas en deux passages est masqué en entier, et refusé", () => {
-    const instable = `curl ${repete('-u`") ', 199_995)}`;
+  // Au-delà de 300 000 caractères, le masque ne fait qu'un passage : `pw` répété y garde le coût
+  // d'un passage de l'expression des noms, que les passages bornés ne cachent plus (48 ms par
+  // passage sur 200 000 caractères avec l'expression d'avant).
+  test.each([
+    [
+      "pw répété puis une queue instable",
+      (n: number) => repete("pw", n - QUEUE_INSTABLE.length) + QUEUE_INSTABLE,
+    ],
+    [
+      "pw répété puis password=hunter2",
+      (n: number) => `${repete("pw", n - 17)}\npassword=hunter2`,
+    ],
+  ])(
+    "%s : 400 000 caractères masqués et refusés en moins de 150 ms",
+    (_piege, fabrique) => {
+      const texte = fabrique(400_000);
+      const { une, refus, ms } = masqueEtRefus(texte);
+      expect(Math.min(ms, masqueEtRefus(texte).ms)).toBeLessThan(150);
+      expect(refus).toBe(une !== texte);
+    },
+  );
+
+  test("un long texte a moins de passages : ce qui ne s'y stabilise pas est masqué en entier, et refusé", () => {
+    // 100 000 caractères : trois passages. Un texte qui se stabilise en deux garde ce qui n'est pas
+    // secret ; un texte qui ne se stabilise pas est masqué en entier.
+    const stable = `${repete("pw", 99_983)}\npassword=hunter2`;
+    expect(maskSecretsInText(stable)).toBe(
+      `${repete("pw", 99_983)}\npassword=[private value]`,
+    );
+    const instable = `curl ${repete('-u`") ', 99_995)}`;
     expect(maskSecretsInText(instable)).toBe("[private value]");
     expect(hidesSecret({ command: instable })).toBe(true);
-    // Un long texte qui se stabilise en deux passages garde ce qui n'est pas secret.
-    const stable = `${repete("pw", 199_983)}\npassword=hunter2`;
-    expect(maskSecretsInText(stable)).toBe(
-      `${repete("pw", 199_983)}\npassword=[private value]`,
-    );
+    // Au-delà de 150 000 caractères, un seul passage : le texte qu'il change est masqué en entier,
+    // et refusé ; celui qu'il laisse tel quel est rendu tel quel.
+    const long = `${repete("pw", 199_983)}\npassword=hunter2`;
+    expect(maskSecretsInText(long)).toBe("[private value]");
+    expect(hidesSecret({ command: long })).toBe(true);
+    const sansSecret = `${repete("ls -la ", 199_990)}\necho ok`;
+    expect(maskSecretsInText(sansSecret)).toBe(sansSecret);
+    expect(hidesSecret({ command: sansSecret })).toBe(false);
   });
 });
 
