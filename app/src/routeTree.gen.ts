@@ -31,6 +31,7 @@ import { Route as AuthedAdminIndexRouteImport } from './routes/_authed/admin/ind
 import { Route as AuthedAdminApprovalsRouteImport } from './routes/_authed/admin/approvals'
 import { Route as AuthedAdminAuditRouteImport } from './routes/_authed/admin/audit'
 import { Route as AuthedAdminBoundariesRouteImport } from './routes/_authed/admin/boundaries'
+import { Route as AuthedAdminCatalogueRouteImport } from './routes/_authed/admin/catalogue'
 import { Route as AuthedAdminComputersRouteImport } from './routes/_authed/admin/computers'
 import { Route as AuthedAdminCredentialsRouteImport } from './routes/_authed/admin/credentials'
 import { Route as AuthedAdminEnterpriseRouteImport } from './routes/_authed/admin/enterprise'
@@ -70,6 +71,7 @@ import { Route as AuthedAdminApprovalsDescribeRouteImport } from './routes/_auth
 import { Route as AuthedAdminApprovalsGuidanceRouteImport } from './routes/_authed/admin/approvals_.guidance'
 import { Route as AuthedAdminBoundariesIndexRouteImport } from './routes/_authed/admin/boundaries_.$index'
 import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/admin/boundaries_.new'
+import { Route as AuthedAdminCatalogueFicheIdRouteImport } from './routes/_authed/admin/catalogue_.$ficheId'
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
@@ -217,6 +219,11 @@ const AuthedAdminAuditRoute = AuthedAdminAuditRouteImport.update({
 const AuthedAdminBoundariesRoute = AuthedAdminBoundariesRouteImport.update({
   id: '/boundaries',
   path: '/boundaries',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminCatalogueRoute = AuthedAdminCatalogueRouteImport.update({
+  id: '/catalogue',
+  path: '/catalogue',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminComputersRoute = AuthedAdminComputersRouteImport.update({
@@ -423,6 +430,12 @@ const AuthedAdminBoundariesNewRoute =
   AuthedAdminBoundariesNewRouteImport.update({
     id: '/boundaries_/new',
     path: '/boundaries/new',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
+const AuthedAdminCatalogueFicheIdRoute =
+  AuthedAdminCatalogueFicheIdRouteImport.update({
+    id: '/catalogue_/$ficheId',
+    path: '/catalogue/$ficheId',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
 const AuthedAdminComponentsIndexRoute =
@@ -676,6 +689,7 @@ export interface FileRoutesByFullPath {
   '/admin/approvals': typeof AuthedAdminApprovalsRoute
   '/admin/audit': typeof AuthedAdminAuditRoute
   '/admin/boundaries': typeof AuthedAdminBoundariesRoute
+  '/admin/catalogue': typeof AuthedAdminCatalogueRoute
   '/admin/computers': typeof AuthedAdminComputersRoute
   '/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/admin/enterprise': typeof AuthedAdminEnterpriseRoute
@@ -711,6 +725,7 @@ export interface FileRoutesByFullPath {
   '/admin/approvals/guidance': typeof AuthedAdminApprovalsGuidanceRoute
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
+  '/admin/catalogue/$ficheId': typeof AuthedAdminCatalogueFicheIdRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -772,6 +787,7 @@ export interface FileRoutesByTo {
   '/admin/approvals': typeof AuthedAdminApprovalsRoute
   '/admin/audit': typeof AuthedAdminAuditRoute
   '/admin/boundaries': typeof AuthedAdminBoundariesRoute
+  '/admin/catalogue': typeof AuthedAdminCatalogueRoute
   '/admin/computers': typeof AuthedAdminComputersRoute
   '/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/admin/enterprise': typeof AuthedAdminEnterpriseRoute
@@ -807,6 +823,7 @@ export interface FileRoutesByTo {
   '/admin/approvals/guidance': typeof AuthedAdminApprovalsGuidanceRoute
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
+  '/admin/catalogue/$ficheId': typeof AuthedAdminCatalogueFicheIdRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -873,6 +890,7 @@ export interface FileRoutesById {
   '/_authed/admin/approvals': typeof AuthedAdminApprovalsRoute
   '/_authed/admin/audit': typeof AuthedAdminAuditRoute
   '/_authed/admin/boundaries': typeof AuthedAdminBoundariesRoute
+  '/_authed/admin/catalogue': typeof AuthedAdminCatalogueRoute
   '/_authed/admin/computers': typeof AuthedAdminComputersRoute
   '/_authed/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/_authed/admin/enterprise': typeof AuthedAdminEnterpriseRoute
@@ -910,6 +928,7 @@ export interface FileRoutesById {
   '/_authed/admin/approvals_/guidance': typeof AuthedAdminApprovalsGuidanceRoute
   '/_authed/admin/boundaries_/$index': typeof AuthedAdminBoundariesIndexRoute
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
+  '/_authed/admin/catalogue_/$ficheId': typeof AuthedAdminCatalogueFicheIdRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -976,6 +995,7 @@ export interface FileRouteTypes {
     | '/admin/approvals'
     | '/admin/audit'
     | '/admin/boundaries'
+    | '/admin/catalogue'
     | '/admin/computers'
     | '/admin/credentials'
     | '/admin/enterprise'
@@ -1011,6 +1031,7 @@ export interface FileRouteTypes {
     | '/admin/approvals/guidance'
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
+    | '/admin/catalogue/$ficheId'
     | '/admin/components/$name'
     | '/admin/credentials/new'
     | '/admin/permissions/describe'
@@ -1072,6 +1093,7 @@ export interface FileRouteTypes {
     | '/admin/approvals'
     | '/admin/audit'
     | '/admin/boundaries'
+    | '/admin/catalogue'
     | '/admin/computers'
     | '/admin/credentials'
     | '/admin/enterprise'
@@ -1107,6 +1129,7 @@ export interface FileRouteTypes {
     | '/admin/approvals/guidance'
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
+    | '/admin/catalogue/$ficheId'
     | '/admin/components/$name'
     | '/admin/credentials/new'
     | '/admin/permissions/describe'
@@ -1172,6 +1195,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/approvals'
     | '/_authed/admin/audit'
     | '/_authed/admin/boundaries'
+    | '/_authed/admin/catalogue'
     | '/_authed/admin/computers'
     | '/_authed/admin/credentials'
     | '/_authed/admin/enterprise'
@@ -1209,6 +1233,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/approvals_/guidance'
     | '/_authed/admin/boundaries_/$index'
     | '/_authed/admin/boundaries_/new'
+    | '/_authed/admin/catalogue_/$ficheId'
     | '/_authed/admin/components/$name'
     | '/_authed/admin/credentials_/new'
     | '/_authed/admin/permissions_/describe'
@@ -1413,6 +1438,13 @@ declare module '@tanstack/react-router' {
       path: '/boundaries'
       fullPath: '/admin/boundaries'
       preLoaderRoute: typeof AuthedAdminBoundariesRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/catalogue': {
+      id: '/_authed/admin/catalogue'
+      path: '/catalogue'
+      fullPath: '/admin/catalogue'
+      preLoaderRoute: typeof AuthedAdminCatalogueRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/computers': {
@@ -1686,6 +1718,13 @@ declare module '@tanstack/react-router' {
       path: '/boundaries/new'
       fullPath: '/admin/boundaries/new'
       preLoaderRoute: typeof AuthedAdminBoundariesNewRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/catalogue_/$ficheId': {
+      id: '/_authed/admin/catalogue_/$ficheId'
+      path: '/catalogue/$ficheId'
+      fullPath: '/admin/catalogue/$ficheId'
+      preLoaderRoute: typeof AuthedAdminCatalogueFicheIdRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/components/': {
@@ -1968,6 +2007,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminApprovalsRoute: typeof AuthedAdminApprovalsRoute
   AuthedAdminAuditRoute: typeof AuthedAdminAuditRoute
   AuthedAdminBoundariesRoute: typeof AuthedAdminBoundariesRoute
+  AuthedAdminCatalogueRoute: typeof AuthedAdminCatalogueRoute
   AuthedAdminComputersRoute: typeof AuthedAdminComputersRoute
   AuthedAdminCredentialsRoute: typeof AuthedAdminCredentialsRoute
   AuthedAdminEnterpriseRoute: typeof AuthedAdminEnterpriseRoute
@@ -1984,6 +2024,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminApprovalsGuidanceRoute: typeof AuthedAdminApprovalsGuidanceRoute
   AuthedAdminBoundariesIndexRoute: typeof AuthedAdminBoundariesIndexRoute
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
+  AuthedAdminCatalogueFicheIdRoute: typeof AuthedAdminCatalogueFicheIdRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
@@ -2002,6 +2043,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminApprovalsRoute: AuthedAdminApprovalsRoute,
   AuthedAdminAuditRoute: AuthedAdminAuditRoute,
   AuthedAdminBoundariesRoute: AuthedAdminBoundariesRoute,
+  AuthedAdminCatalogueRoute: AuthedAdminCatalogueRoute,
   AuthedAdminComputersRoute: AuthedAdminComputersRoute,
   AuthedAdminCredentialsRoute: AuthedAdminCredentialsRoute,
   AuthedAdminEnterpriseRoute: AuthedAdminEnterpriseRoute,
@@ -2018,6 +2060,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminApprovalsGuidanceRoute: AuthedAdminApprovalsGuidanceRoute,
   AuthedAdminBoundariesIndexRoute: AuthedAdminBoundariesIndexRoute,
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
+  AuthedAdminCatalogueFicheIdRoute: AuthedAdminCatalogueFicheIdRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,

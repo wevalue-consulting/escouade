@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -31,8 +32,11 @@ import {
   type ApprovalPreferences,
   type ApprovalRecord,
   ApprovalRefusedError,
+  type ApprovalRuleAuthoring,
+  type ApprovalRuleInput,
   type ApprovalStore,
   type ApprovalTeamSettings,
+  type ApprovalTransaction,
   maskSecretsInText,
   offersStandingRule,
   SERVED_LIKE_LIMIT,
@@ -497,6 +501,94 @@ async function teamRuleRows(executor: Database) {
   return rows.map(ruleRow);
 }
 
+/**
+ * Several team rules written as one change on a transaction the caller holds, with one row on the
+ * trail: what `createTeamRules` does inside the transaction it opens, or inside the caller's.
+ */
+async function writeTeamRules(
+  tx: ApprovalTransaction,
+  by: string,
+  inputs: readonly ApprovalRuleInput[],
+  authoring?: ApprovalRuleAuthoring,
+) {
+  const executor = tx as unknown as Database;
+  const before = await teamRuleRows(executor);
+  const rows = inputs.length
+    ? await tx
+        .insert(approvalTeamRules)
+        .values(
+          inputs.map((input) => ({
+            id: crypto.randomUUID(),
+            createdBy: by,
+            ...input,
+          })),
+        )
+        .returning()
+    : [];
+  await recordAuditEvent(createAuditStore(executor), {
+    eventType: "approval.rule_changed",
+    targetType: "approval_rule",
+    targetId: TEAM,
+    actorUserId: by,
+    payload: {
+      change: "created",
+      layer: "team",
+      added: rows.map(ruleRow),
+      before,
+      after: await teamRuleRows(executor),
+      ...(authoring ? { authoring } : {}),
+    },
+  });
+  return rows;
+}
+
+/**
+ * Escouade (#97, spec 02 §2) : révoquer des règles d'équipe nommées par leur identifiant, dans la
+ * transaction de l'appelant, avec une seule ligne au registre. Celles de `catalogue_installs.rule_ids`
+ * quand on supprime le collègue qu'une fiche a installé (`catalogue/retrait.ts`, dans la transaction
+ * de `softDelete`) : `bot_id` n'est pas une clé étrangère, et sans cette révocation les règles
+ * resteraient en vigueur sur un identifiant que plus rien ne montre.
+ *
+ * Une règle déjà révoquée, à la main à l'écran Validations par exemple, n'est pas touchée et ne
+ * compte pas. Rien de révoqué, rien au registre. Rend les identifiants révoqués.
+ */
+export async function revokeTeamRulesWithin(
+  tx: ApprovalTransaction,
+  by: string,
+  ids: readonly string[],
+  context: Record<string, unknown> = {},
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const executor = tx as unknown as Database;
+  const before = await teamRuleRows(executor);
+  const revoked = await tx
+    .update(approvalTeamRules)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        inArray(approvalTeamRules.id, [...ids]),
+        isNull(approvalTeamRules.revokedAt),
+      ),
+    )
+    .returning({ id: approvalTeamRules.id });
+  if (revoked.length === 0) return [];
+  await recordAuditEvent(createAuditStore(executor), {
+    eventType: "approval.rule_changed",
+    targetType: "approval_rule",
+    targetId: TEAM,
+    actorUserId: by,
+    payload: {
+      change: "revoked",
+      layer: "team",
+      revoked: revoked.map(({ id }) => id),
+      ...context,
+      before,
+      after: await teamRuleRows(executor),
+    },
+  });
+  return revoked.map(({ id }) => id);
+}
+
 function createPolicyStore(
   database: Database,
   askBeforeChanges: boolean,
@@ -629,38 +721,12 @@ function createPolicyStore(
      * One save, one row on the trail: the rules a description was written into are added together or
      * not at all, and the row says who saved them, the team rules either side, and the sentence.
      */
-    async createTeamRules(by, inputs, authoring) {
-      return database.transaction(async (tx) => {
-        const executor = tx as unknown as Database;
-        const before = await teamRuleRows(executor);
-        const rows = inputs.length
-          ? await tx
-              .insert(approvalTeamRules)
-              .values(
-                inputs.map((input) => ({
-                  id: crypto.randomUUID(),
-                  createdBy: by,
-                  ...input,
-                })),
-              )
-              .returning()
-          : [];
-        await recordAuditEvent(createAuditStore(executor), {
-          eventType: "approval.rule_changed",
-          targetType: "approval_rule",
-          targetId: TEAM,
-          actorUserId: by,
-          payload: {
-            change: "created",
-            layer: "team",
-            added: rows.map(ruleRow),
-            before,
-            after: await teamRuleRows(executor),
-            ...(authoring ? { authoring } : {}),
-          },
-        });
-        return rows;
-      });
+    async createTeamRules(by, inputs, authoring, within) {
+      // Escouade (#97) : dans la transaction de l'appelant, qui valide ou annule tout ensemble.
+      if (within) return writeTeamRules(within, by, inputs, authoring);
+      return database.transaction((tx) =>
+        writeTeamRules(tx, by, inputs, authoring),
+      );
     },
     async recentRequests(limit) {
       return database

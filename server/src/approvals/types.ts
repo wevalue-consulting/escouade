@@ -24,6 +24,7 @@ import { z } from "zod";
 import { sourceThreadId } from "../agents/source-thread";
 import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import type { AuditEventInput, AuditInitiator } from "../audit";
+import type { Database } from "../db/client";
 import { cutAtCodeUnits } from "../channels/text";
 import {
   masquerLesSecrets,
@@ -343,6 +344,10 @@ export type ApprovalRuleInput = {
  * (`PolicyAuthoring` in computer/policy-store.ts).
  */
 export type ApprovalRuleAuthoring = { source: "english"; text: string };
+/** Escouade (#97) : une transaction ouverte par un appelant du magasin des validations. */
+export type ApprovalTransaction = Parameters<
+  Parameters<Database["transaction"]>[0]
+>[0];
 export type ApprovalPreferences = {
   enabled: boolean;
   autoReview: boolean;
@@ -402,11 +407,17 @@ export type ApprovalPolicyStore = {
    * Several team rules saved as one change, as a description in English writes them: all or none,
    * with one row on the trail naming who saved them, the team rules before and after, and the
    * sentence they were written from. Optional so older fakes keep working.
+   *
+   * Escouade (#97, spec 02 §2) : `within`, la transaction d'un appelant qui écrit autre chose avec
+   * ces règles. L'installation d'une fiche du catalogue écrit le collègue, son origine et ses règles
+   * ensemble ou pas du tout : les règles s'écrivent alors dans sa transaction, avec la même ligne
+   * unique au registre, au lieu d'en ouvrir une à part qui validerait seule.
    */
   createTeamRules?(
     by: string,
     input: readonly ApprovalRuleInput[],
     authoring?: ApprovalRuleAuthoring,
+    within?: ApprovalTransaction,
   ): Promise<ApprovalTeamRule[]>;
   /**
    * The newest requests across every person, for replaying candidate rules over what people were

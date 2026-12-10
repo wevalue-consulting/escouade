@@ -1754,21 +1754,27 @@ règles d'action qui demandent votre validation. »
 
 ## Le catalogue de collègues IA
 
-**En préparation** (spec 02, pilote administration). Le format des fiches et les premières fiches
-sont livrés (#96). L'écran **Catalogue** d'Administration, qui les montrera et les installera,
-viendra avec #97, et la mise à jour d'un collègue installé avec #98. D'ici là, rien n'est installé
-ni écrit en base : le serveur lit le catalogue au démarrage, et le journal dit ce qu'il écarte.
+**Disponible** dans l'édition d'équipe (spec 02, pilote administration) : le format des fiches et
+les premières fiches (#96), l'écran **Administration → Catalogue** et l'installation (#97). La mise à
+jour d'un collègue installé vers une nouvelle version de sa fiche viendra avec #98. Le serveur lit le
+catalogue au démarrage, et le journal dit ce qu'il écarte.
 
 Une fiche décrit un collègue IA prêt à l'emploi, ou une équipe : ses consignes, ses applications,
 ses règles d'action et ses propositions de première tâche, avec une description pour l'écran. Le
 catalogue livré avec Escouade est le dossier `catalogue/` du dépôt, un fichier par fiche, sous
 EUPL ; l'image le copie à côté du serveur.
 
-| Fiche | Ce qu'elle installe | Applications |
-|---|---|---|
-| `equipe-subventions` (Équipe des subventions) | Coordination des subventions, qui peut solliciter Suivi des subventions, et Suivi des subventions | Grist |
-| `suivi-subventions` (Suivi des subventions) | Un collègue IA qui tient le tableau de suivi des dossiers de subvention | Grist |
-| `veille` (Veille) | Un collègue IA qui cherche les textes publiés et en fait une synthèse | SearXNG (recherche sur le web) |
+| Fiche | Ce qu'elle installe | Applications | À l'écran |
+|---|---|---|---|
+| `equipe-subventions` (Équipe des subventions) | Coordination des subventions, qui peut solliciter Suivi des subventions, et Suivi des subventions | Grist | pas encore (#93) |
+| `suivi-subventions` (Suivi des subventions) | Un collègue IA qui tient le tableau de suivi des dossiers de subvention | Grist | pas encore (#93) |
+| `veille` (Veille) | Un collègue IA qui cherche les textes publiés et en fait une synthèse | SearXNG (recherche sur le web) | oui |
+
+**Les deux fiches de Grist ne sont ni montrées ni installables** tant que leurs cas d'évaluation
+(spec 06, #93) ne sont pas faits : la spec 02 lie l'entrée d'une fiche au catalogue à ses cas. Elles
+restent dans `catalogue/`, lues au démarrage et vérifiées par la suite de tests, mais l'écran les tait
+et le serveur refuse de les installer (`FICHES_EN_ATTENTE` dans `server/src/catalogue/installation.ts`,
+qu'on vide quand #93 est fait). Seule Veille est proposée.
 
 Veille lit les pages avec le navigateur de son ordinateur : seulement les sites admis dans
 **Administration → Ordinateurs → Réseau** (aucun par défaut). Les résultats d'une recherche sont un
@@ -1779,6 +1785,75 @@ règles. Sa description le dit.
 Les fiches « Rédaction administrative » (Docs) et « Courrier entrant » (messagerie) sont à venir :
 elles n'entrent pas au catalogue livré tant que leur application n'a pas été essayée sur une
 instance réelle. Un test vérifie qu'aucune fiche livrée ne demande Docs ni la messagerie.
+
+### Installer une fiche
+
+**Administration → Catalogue** liste les fiches proposées, les fiches écartées avec leur raison, et
+les collègues IA installés depuis le catalogue. Seul un administrateur ouvre l'écran et installe :
+installer accorde des droits d'application et pose des règles pour toutes les personnes.
+
+La page d'une fiche montre sa description (ce que le collègue lit sans demander, ce qu'il fait après
+validation, ses applications et ses premières tâches), puis **ce que l'installation accorde**,
+collègue par collègue :
+
+- chaque outil accordé, application par application ;
+- dans une équipe, chaque collègue qu'un autre peut solliciter (droit `bot`) ;
+- chaque compétence de la fiche qu'il reçoit ;
+- chaque règle d'action, qui vaut pour toutes les personnes : `ask` ouvre une carte fermée
+  (« Autoriser une fois » ou « Refuser »), `hand_off` demande à la personne de le faire elle-même ;
+- ce qu'il ne recevra pas : les outils d'une application qui n'est pas branchée, une compétence dont
+  le nom est déjà pris, et un collègue du paquet de l'instance au rôle proche.
+
+**Une application absente n'empêche pas l'installation.** Une application est branchée quand elle a
+été ajoutée dans **Administration → Applications** et que sa configuration l'ouvre sur ce
+déploiement. Sinon la fiche s'installe sans les outils de cette application, la page dit lesquels
+manquent et renvoie vers Applications. Une fois l'application branchée, accordez ses outils au
+collègue dans Applications.
+
+**Installer…** ouvre une confirmation qui redit chaque droit et chaque règle. À la confirmation, le
+serveur refait le calcul et refuse d'accorder un droit que la confirmation n'a pas montré, par
+exemple si une application a été branchée entre-temps (« Ce que l'installation accorderait a
+changé ») : rechargez la page et relisez. Une fiche dont la version a changé est refusée de même.
+
+L'installation écrit, ensemble ou pas du tout :
+
+- **un collègue IA neuf par collègue de la fiche**, avec un identifiant créé à l'installation
+  (`agent_…`), jamais celui de la fiche : une fiche s'installe plusieurs fois, et ne peut pas entrer
+  en collision avec un collègue du paquet. Il est visible de toutes les personnes et n'a pas de
+  propriétaire : seuls les administrateurs le modifient ou le suppriment ;
+- **ses droits**, marqués `catalogue` dans `plugin_grants.granted_by` ;
+- **ses règles d'action**, dans les [règles de l'équipe](#règles-de-léquipe), au nom de
+  l'administrateur et avec l'identifiant du collègue, en une seule ligne `approval.rule_changed` au
+  registre ;
+- **son origine**, une ligne de `catalogue_installs` : la fiche, sa version, la place du collègue dans
+  la fiche, le collègue tel que la fiche le livre, et les identifiants de ses règles. La mise à jour
+  (#98) en partira ;
+- une ligne `bot.created` au registre pour chaque collègue, avec `via: "catalogue"`, la fiche et sa
+  version.
+
+Une compétence de la fiche devient une compétence du déploiement, comme si un administrateur
+l'avait écrite. Si une compétence porte déjà son nom, elle n'est ni remplacée ni accordée : une
+seconde installation de la même fiche ne reçoit donc pas ses compétences.
+
+**L'édition personnelle refuse l'installation** : elle ne lit aucune règle d'équipe, et le collègue
+agirait sans les règles de sa fiche.
+
+### Supprimer un collègue installé
+
+**Supprimer** sur la ligne d'un collègue installé, dans l'écran Catalogue, demande confirmation. La
+suppression est celle de tout collègue IA (ses conversations restent lisibles), et, dans la même
+transaction, elle retire son origine et révoque les règles d'action que sa fiche avait posées pour
+lui, avec une ligne `approval.rule_changed` au registre. Une règle que vous avez révoquée avant à la
+main n'est pas comptée, et une règle que vous avez ajoutée vous-même sur ce collègue n'est pas
+touchée. Supprimer le collègue depuis sa propre page fait de même.
+
+### Avec le paquet de l'instance
+
+La synchronisation du paquet de l'instance, à chaque démarrage, ne touche qu'aux collègues du paquet
+et aux droits marqués `tenant-package`. Un collègue installé depuis le catalogue n'a ni l'un ni
+l'autre : un redémarrage ne le modifie pas et ne lui retire aucun droit. Si le paquet livre un
+collègue au rôle proche (même place, même nom ou même titre), la page de la fiche le signale sans
+refuser l'installation : les deux coexistent.
 
 ### Le format d'une fiche
 
@@ -1844,8 +1919,9 @@ agents:
 Chaque collègue peut porter une liste `action_rules`. Une règle a la forme d'une règle de l'équipe
 sans collègue : l'outil (`tool_ref`, par exemple `grist/add_records`, ou un motif avec `*`), l'effet
 (`effect`) et la portée (`scope`), `*` par défaut, et ce qu'elle fait (`behaviour`). L'installation
-(#97) l'écrira dans les [règles de l'équipe](#règles-de-léquipe), pour le collègue installé : elle
-vaudra pour toutes les personnes.
+l'écrit dans les [règles de l'équipe](#règles-de-léquipe), pour le collègue installé : elle vaut pour
+toutes les personnes. Avant d'écrire, l'installation revérifie chaque règle, et une règle qui
+élargirait l'arrête au lieu d'être écrite.
 
 **Une fiche ne peut que resserrer.** `behaviour` vaut `ask` (demander une validation) ou `hand_off`
 (la personne le fait elle-même), écrit tel quel. `allow` et `pre_approved` élargiraient : une règle
@@ -1857,8 +1933,9 @@ refusée aussi.
 
 Une fiche qui ne suit pas le format, ou dont une règle élargit, est **écartée en entier au
 démarrage**. Le serveur démarre quand même : une fiche fautive ne prive pas l'instance de son
-serveur. L'écran Catalogue la montrera écartée, avec sa raison, sans proposer de l'installer. Le
-journal la dit dès maintenant, par une ligne JSON de type `catalogue-entry-skipped` :
+serveur. L'écran Catalogue la montre écartée, avec sa raison, sans proposer de l'installer. La raison
+n'existe qu'en français. Le journal la dit aussi, par une ligne JSON de type
+`catalogue-entry-skipped` :
 
 ```json
 {"type":"catalogue-entry-skipped","file":"suivi-subventions.yaml","entry":"suivi-subventions","reason":"Fiche écartée : la règle 2 autorise grist/add_records sans validation. Une fiche ne peut que demander une validation ou laisser la personne le faire elle-même."}
@@ -1872,14 +1949,16 @@ phrase en anglais, entre parenthèses. Un dossier `catalogue/` absent donne un c
 paquet de l'instance : la fiche reste installable. Une proposition qui demande un outil que la fiche
 ne donne ni à son collègue ni à un collègue qu'il peut solliciter l'est aussi : personne ne
 pourrait la faire. Le journal le dit par une ligne `starter-suggestion-skipped`, qui porte
-l'identifiant de la fiche (`entry`).
+l'identifiant de la fiche (`entry`). La page de la fiche montre une proposition écartée avec sa
+raison.
 
 Une proposition déclare tous les outils dont elle dépend, même ceux d'un collègue qu'elle consulte.
 Celle de Coordination des subventions demande au suivi de lire le tableau : elle déclare les
-lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`), et sans Grist
-branché l'accueil ne la montre pas. L'accueil ne retient aujourd'hui une proposition que si chacun de
-ses outils est accordé au collègue qui la porte : une fois la fiche installée (#97), il devra
-compter aussi les outils du collègue consulté, sans quoi cette proposition n'est jamais montrée.
+lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`). L'accueil ne
+montre aujourd'hui que les collègues du paquet de l'instance et leurs propositions : un collègue
+installé depuis le catalogue n'y paraît pas, et ses propositions non plus. Pour une équipe, l'accueil
+ne retient une proposition que si chacun de ses outils est accordé au collègue qui la porte. La règle
+pour une proposition qui consulte un autre collègue reste à décider.
 
 Le catalogue livré est vérifié par la suite de tests : chaque fiche livrée se charge sans être
 écartée, et aucune de ses propositions ne l'est. Une fiche fautive est donc arrêtée avant d'être

@@ -4,9 +4,9 @@
  * Escouade (#96, spec 02 §1) : les règles d'action qu'une fiche du catalogue porte pour chacun de
  * ses collègues (`action_rules`), et la règle qui refuse un élargissement.
  *
- * Une règle de fiche a la forme d'une règle d'équipe sans `botId` : l'installation (#97) l'écrit dans
- * `approval_team_rules` avec l'identifiant créé pour le collègue. Elle vaut alors pour toutes les
- * personnes, comme une règle posée à l'écran Validations.
+ * Une règle de fiche a la forme d'une règle d'équipe sans `botId` : l'installation (#97,
+ * `catalogue/installation.ts`) l'écrit dans `approval_team_rules` avec l'identifiant créé pour le
+ * collègue. Elle vaut alors pour toutes les personnes, comme une règle posée à l'écran Validations.
  *
  * SEULS `ask` ET `hand_off`. Une règle d'équipe `allow` n'a pas de genre d'action (`kind`, voir
  * `types.ts`), donc elle n'atteint jamais une suppression ni un envoi (`reachesKind` de `policy.ts`),
