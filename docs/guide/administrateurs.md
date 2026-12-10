@@ -213,6 +213,56 @@ l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
 paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
 création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
+**Ce que chaque collègue ne fait pas (#852).** Les consignes de Chef d'équipe, de l'Assistant
+général, de Courrier, Subventions, Veille, Documentation et Contrôle interne finissent par un
+paragraphe « Ce que tu ne fais pas : ». Ce sont des consignes pour le modèle : rien ne les affiche.
+Une demande hors de son travail, le collègue le dit en une phrase et renvoie vers le collègue qui
+convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courrier :
+
+> Ce que tu ne fais pas : répondre à un courrier reçu et retrouver où en est un dossier est ton
+> seul travail, parce que chaque autre travail a son collègue IA. Renvoie vers Subventions pour le
+> suivi des dossiers de subvention, vers Veille pour la veille sur les textes publiés, et vers
+> l'Assistant général pour le reste. Dis-le en une phrase, sans commencer le travail : fait à
+> moitié, il serait à reprendre.
+
+- **Un renvoi reprend les mots du collègue visé.** Chaque section dit le seul travail de son
+  collègue (« … est ton seul travail »), et un renvoi vers lui en reprend un morceau mot pour mot :
+  « vers Courrier pour répondre à un courrier reçu », jamais « pour un courrier ». Un renvoi plus
+  large reviendrait d'où il part : une invitation à rédiger n'est pas une réponse à un courrier, et
+  Courrier la renverrait à l'Assistant général.
+- **Les propositions de première tâche restent dans le travail de leur collègue.** « Retrouver un
+  dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Découvrir
+  l'équipe » dans celui de Chef d'équipe (« présenter l'équipe »), « Synthétiser un texte publié »
+  dans celui de Veille (« leur synthèse »).
+- **Chef d'équipe consulte au lieu de renvoyer.** Seul collègue du paquet à avoir des droits `bot`,
+  il consulte Courrier, Subventions, Veille et Documentation, et ne renvoie que vers Dr Éclosion et
+  l'Assistant général.
+- **L'Assistant général reste le collègue des demandes générales.** Il ne renvoie que ce qui revient
+  clairement à un spécialiste (Courrier, Subventions, Veille, ou Chef d'équipe pour répartir une
+  demande entre les spécialistes), ou la création d'un collègue IA, à Dr Éclosion.
+- **1 000 caractères au plus.** Les consignes d'un collègue livré tiennent dans la limite du
+  formulaire d'un collègue IA, avec leur section. Pour faire la place, les consignes de l'Assistant
+  général et de Documentation ne répètent plus les règles qu'Escouade donne déjà à chaque collègue
+  IA (`HOW_TO_WORK_GUIDANCE`, `askingGuidance`) : chercher dans ce qu'il a avant de demander, ne
+  demander que s'il ne peut pas avancer sans la personne, réessayer une fois un appel qui échoue,
+  lire quelques résultats à la fois, finir par ce qu'il n'a pas pu vérifier. L'Assistant général en
+  garde une phrase de résumé. Faute de place, Courrier ne nomme pas Dr Éclosion, et Documentation ne
+  renvoie que vers Courrier et l'Assistant général, qui renvoie lui-même vers Dr Éclosion.
+- **Personne ne renvoie vers Contrôle interne.** Collègue distant, il n'existe pas sur un déploiement
+  qui ne lui donne pas d'adresse (`MANAGED_AGENT_AG_UI_URL`).
+- **Contrôle interne reçoit ses consignes du paquet.** Un collègue distant (`remote-ag-ui`,
+  `remote-mastra`) peut maintenant porter un `system_prompt`, facultatif : il part dans le rôle
+  permanent envoyé à son adresse, après sa `role_description`. Sans lui, sa `role_description` reste
+  sa seule consigne. Comme pour un collègue intégré, le paquet le réécrit à chaque démarrage.
+- **Votre propre paquet.** Ces paragraphes nomment les autres collègues. Si vous en renommez ou en
+  retirez un, relisez-les. Pour le paquet par défaut,
+  `server/tests/tenant-package-service-public.test.ts` vérifie que chaque collègue a le sien, que
+  chaque nom cité après « vers » est celui d'un collègue intégré du paquet, que chaque domaine
+  renvoyé est un morceau du périmètre du collègue visé, qu'aucune proposition de première tâche
+  n'est hors du périmètre de son collègue, qu'une section qui dit « à moitié » dit aussi « sans
+  commencer le travail », qu'aucune consigne ne nomme un collègue distant, et qu'aucune ligne de
+  consignes n'est écrite en capitales.
+
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
 le datacenter du ministère : voir [Déploiement](../deployment.md).

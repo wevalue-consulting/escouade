@@ -580,6 +580,21 @@ export function parseAgents(
                 agent.remote_agent_id.trim().length > 0
                   ? { remoteAgentId: agent.remote_agent_id.trim() }
                   : {}),
+                /*
+                 * Escouade (#852) : les consignes d'un collègue distant, facultatives. Il n'a pas
+                 * de `systemPrompt` : elles partent dans son rôle permanent, après ce qu'il fait
+                 * (`standingRoleMessage`), sous la clé où le collègue de départ garde déjà les
+                 * siennes. Sans elles, sa `role_description` reste sa seule consigne.
+                 */
+                ...(agent.system_prompt === undefined ||
+                agent.system_prompt === null
+                  ? {}
+                  : {
+                      standingInstructions: requiredString(
+                        agent.system_prompt,
+                        "agent.system_prompt",
+                      ),
+                    }),
               },
         skills:
           agent.skills === undefined || agent.skills === null
