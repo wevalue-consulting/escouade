@@ -813,9 +813,10 @@ describe("la recherche, sur le serveur", () => {
  * 200 ms d'avant dépendait de la charge de la machine (306 ms en CI, sur une PR sans rapport), et
  * sur un poste au repos il laissait passer les deux régressions qu'il devait arrêter (130 ms). Ce qui
  * rendrait la route lente sur mille conversations se lit sans montre : une requête par conversation
- * ou par collègue IA (N+1), ou une lecture refaite pour chaque conversation sans index pour la
- * trouver, qui parcourt alors toute la table mille fois. Le test compte donc les requêtes que la
- * route envoie, et lit le plan de chacune. Ni l'un ni l'autre ne dépend de la machine.
+ * ou par collègue IA (N+1), ou une lecture refaite pour chaque conversation sans index qui la mène
+ * à sa ligne, qui parcourt alors toute la table ou tout l'index mille fois. Le test compte donc les
+ * requêtes que la route envoie, et lit le plan de chacune. Ni l'un ni l'autre ne dépend de la
+ * machine. Une lecture faite une seule fois sur toute une table lui échappe : elle reste linéaire.
  */
 describe("la mesure", () => {
   type Sent = { query: string; params: unknown[] };
@@ -861,9 +862,17 @@ describe("la mesure", () => {
   }
 
   /**
-   * Les lectures que le plan de ces requêtes refait au moins `times` fois sans index pour les
-   * guider : une lecture séquentielle, ou un parcours d'index sans condition, c'est-à-dire de tout
-   * l'index. Vide quand chaque lecture refaite pour une conversation va droit à sa ligne.
+   * Les lectures que le plan de ces requêtes refait au moins `times` fois sans que leur index les
+   * mène à leurs lignes : une lecture séquentielle, ou un parcours d'index dont la condition ne
+   * porte pas sur la première colonne de l'index. Un index se descend par sa première colonne :
+   * sans condition sur elle, chaque passage lit l'index entier (PostgreSQL 17, celui de la CI), ou
+   * le parcourt par sauts (le skip scan de PostgreSQL 18), même avec une condition sur une autre
+   * colonne. Vide quand chaque lecture refaite pour une conversation descend son index par sa
+   * première colonne.
+   *
+   * Une lecture faite une seule fois n'est pas lue ici, même quand elle parcourt toute une table :
+   * elle reste linéaire. Seule la lecture refaite pour chaque conversation rend la route
+   * quadratique.
    *
    * Le plan se lit avec `enable_seqscan` coupé. Sur un millier de lignes, Postgres choisit à bon
    * droit une lecture séquentielle ou un index selon ses statistiques du moment, et le test
@@ -871,7 +880,7 @@ describe("la mesure", () => {
    * servir : le plan dit alors si l'index existe et si la requête peut s'en servir, quel que soit
    * l'état de la base. `explain analyze` exécute la requête : la transaction est annulée.
    */
-  async function unindexedRepeatedScans(statements: Sent[], times: number) {
+  async function unguidedRepeatedScans(statements: Sent[], times: number) {
     type Node = {
       "Node Type": string;
       "Relation Name"?: string;
@@ -881,24 +890,36 @@ describe("la mesure", () => {
       Plans?: Node[];
     };
     const found: string[] = [];
-    const visit = (node: Node, query: string) => {
-      const type = node["Node Type"];
-      const unguided =
-        type === "Seq Scan" ||
-        (["Index Scan", "Index Only Scan", "Bitmap Index Scan"].includes(
-          type,
-        ) &&
-          node["Index Cond"] === undefined);
-      if (unguided && node["Actual Loops"] >= times)
-        found.push(
-          `${type} ${node["Relation Name"] ?? node["Index Name"]} × ${node["Actual Loops"]} : ${query.slice(0, 120)}`,
-        );
-      for (const child of node.Plans ?? []) visit(child, query);
-    };
     const connection = await database.$client.reserve();
     try {
       await connection.unsafe("begin");
       await connection.unsafe("set local enable_seqscan = off");
+      // La première colonne de chaque index, écrite comme le plan l'écrit : `user_id`, ou
+      // l'expression d'un index sur une expression.
+      const leading = new Map(
+        (
+          (await connection.unsafe(
+            `select c.relname as index, pg_get_indexdef(x.indexrelid, 1, true) as key
+               from pg_index x join pg_class c on c.oid = x.indexrelid
+              where pg_table_is_visible(x.indexrelid)`,
+          )) as { index: string; key: string }[]
+        ).map(({ index, key }) => [index, key]),
+      );
+      // Postgres écrit la colonne de l'index à gauche de chaque condition : `(user_id = …)`.
+      const visit = (node: Node, query: string) => {
+        const index = node["Index Name"];
+        const key = index === undefined ? undefined : leading.get(index);
+        const guided =
+          key !== undefined && (node["Index Cond"] ?? "").includes(`(${key} `);
+        if (
+          node["Actual Loops"] >= times &&
+          (node["Node Type"] === "Seq Scan" || (index !== undefined && !guided))
+        )
+          found.push(
+            `${node["Node Type"]} ${index ?? node["Relation Name"]} × ${node["Actual Loops"]}, ${node["Index Cond"] ?? "sans condition"} : ${query.slice(0, 120)}`,
+          );
+        for (const child of node.Plans ?? []) visit(child, query);
+      };
       for (const { query, params } of statements) {
         const [row] = await connection.unsafe(
           `explain (analyze, format json) ${query}`,
@@ -947,7 +968,7 @@ describe("la mesure", () => {
     expect(thousand.rows.every((row) => row.unread.length === 100)).toBe(true);
     // Pas une requête de plus par conversation ni par collègue IA.
     expect(thousand.statements.length).toBe(one.statements.length);
-    // Rien de ce qui se relit pour chaque conversation ne parcourt une table ou un index entier.
-    expect(await unindexedRepeatedScans(thousand.statements, 1000)).toEqual([]);
+    // Ce qui se relit pour chaque conversation descend son index par sa première colonne.
+    expect(await unguidedRepeatedScans(thousand.statements, 1000)).toEqual([]);
   }, 60_000);
 });
