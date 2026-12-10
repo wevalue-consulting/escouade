@@ -684,6 +684,18 @@ function firstStage(libc: Libc): never {
   return fail(`relance de ${process.execPath}`, libc);
 }
 
+/** Les filtres seccomp de ce processus (`Seccomp_filters`, Linux 5.9 et suivants). */
+function seccompFilterCount(): number {
+  const status = readFileSync("/proc/self/status", "utf8");
+  const count = /^Seccomp_filters:\s+(\d+)$/m.exec(status)?.[1];
+  if (count === undefined) {
+    throw new Error(
+      "Isolement de la lecture impossible : /proc/self/status ne dit pas les filtres seccomp.",
+    );
+  }
+  return Number(count);
+}
+
 /** Second temps : Landlock vérifié, puis seccomp sur tous les fils. */
 function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
   delete process.env[SECOND_STAGE_MARK];
@@ -702,6 +714,9 @@ function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
     );
   }
 
+  // Dans un conteneur, Docker a déjà posé son filtre : `PR_GET_SECCOMP` répondrait 2 avant le
+  // nôtre. Le compte des filtres, lui, doit monter d'un.
+  const before = seccompFilterCount();
   const filter = seccompBytes(seccompProgram(arch, process.pid));
   const program = Buffer.alloc(16);
   program.writeUInt16LE(filter.length / 8, 0);
@@ -713,7 +728,10 @@ function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
     ptr(program),
   );
   if (installed !== 0) fail(`filtre seccomp (${installed})`, libc);
-  if (libc.call("prctl", PR_GET_SECCOMP, 0, 0, 0, 0) !== SECCOMP_MODE_FILTER) {
+  if (
+    libc.call("prctl", PR_GET_SECCOMP, 0, 0, 0, 0) !== SECCOMP_MODE_FILTER ||
+    seccompFilterCount() !== before + 1
+  ) {
     fail("filtre seccomp absent après la pose", libc);
   }
   if (libc.call("prctl", PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) !== 1) {

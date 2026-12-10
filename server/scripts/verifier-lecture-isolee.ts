@@ -18,7 +18,11 @@ import { createOfficeExtractor } from "../src/documents/office-text";
 import { createPdfExtractor } from "../src/documents/pdf-text";
 import { docx, wp } from "../tests/fixtures/office";
 import { buildPdf } from "../tests/fixtures/pdf";
-import { eprouverLeLecteur, manquements } from "./support/lecture-isolee";
+import {
+  eprouverLeLecteur,
+  etatEnClair,
+  manquements,
+} from "./support/lecture-isolee";
 
 function noyau(): string {
   try {
@@ -76,17 +80,16 @@ Descripteurs ouverts dans l'enfant : ${rapport.descripteurs.join(" ; ") || "aucu
 
 Vrais enfants, observés pendant qu'ils attendent leur document :`);
 for (const etat of rapport.enfantsReels) {
-  console.log(
-    `  - ${etat.enfant} : seccomp ${etat.seccomp}, no_new_privs ${etat.noNewPrivs}, relancé sous Landlock : ${etat.relanceSousLandlock ? "oui" : "non"}`,
-  );
+  console.log(`  - ${etatEnClair(etat)}`);
 }
 console.log(
   `Lectures par les lecteurs du serveur : PDF de 20 pages ${lecturePdf.ok ? "lu" : "non lu"}, Word ${lectureWord.ok ? "lu" : "non lu"}`,
 );
 
 if (manque.length > 0) {
-  console.error("\nCe qui ne tient pas :");
-  for (const ligne of manque) console.error(`  - ${ligne}`);
+  // Sur la sortie standard, comme le reste : dans le journal de la CI, la liste suit le rapport.
+  console.log("\nCe qui ne tient pas :");
+  for (const ligne of manque) console.log(`  - ${ligne}`);
   process.exit(1);
 }
 console.log(

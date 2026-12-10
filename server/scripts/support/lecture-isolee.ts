@@ -74,12 +74,33 @@ export type RapportDeSonde = {
 
 export type EtatDeLEnfant = {
   enfant: string;
-  /** `Seccomp:` de `/proc/<pid>/status` : 2 quand un filtre est posé. */
-  seccomp: string | null;
+  /**
+   * `Seccomp_filters:` de `/proc/<pid>/status`, chez l'enfant et chez celui qui l'observe. Dans un
+   * conteneur, Docker pose déjà son propre filtre (`Seccomp: 2` partout) : seul un filtre de plus que
+   * l'observateur, dont l'enfant hérite les siens, dit que l'enfant a posé le sien.
+   */
+  filtresSeccomp: number | null;
+  filtresDeLObservateur: number | null;
   noNewPrivs: string | null;
   /** La marque de la relance sous Landlock est dans l'environnement du programme relancé. */
   relanceSousLandlock: boolean;
 };
+
+/** Ce qu'on a vu d'un enfant, en une ligne. */
+export function etatEnClair(etat: EtatDeLEnfant): string {
+  return `${etat.enfant} : ${etat.filtresSeccomp ?? "?"} filtre(s) seccomp (l'observateur en a ${etat.filtresDeLObservateur ?? "?"}), no_new_privs ${etat.noNewPrivs ?? "?"}, relancé sous Landlock : ${etat.relanceSousLandlock ? "oui" : "non"}`;
+}
+
+/** L'enfant observé a-t-il posé tout son isolement ? */
+export function enfantIsole(etat: EtatDeLEnfant): boolean {
+  return (
+    etat.filtresSeccomp !== null &&
+    etat.filtresDeLObservateur !== null &&
+    etat.filtresSeccomp > etat.filtresDeLObservateur &&
+    etat.noNewPrivs === "1" &&
+    etat.relanceSousLandlock
+  );
+}
 
 export type Rapport = RapportDeSonde & {
   /** Connexions arrivées à l'écoute du parent, que la sonde visait. */
@@ -138,8 +159,13 @@ export async function eprouverLaSonde(): Promise<
   }
 }
 
-const SECCOMP = /^Seccomp:\s+(\d+)$/m;
+const SECCOMP_FILTERS = /^Seccomp_filters:\s+(\d+)$/m;
 const NO_NEW_PRIVS = /^NoNewPrivs:\s+(\d+)$/m;
+
+function filtres(status: string): number | null {
+  const compte = SECCOMP_FILTERS.exec(status)?.[1];
+  return compte === undefined ? null : Number(compte);
+}
 
 /**
  * Sous Linux, chaque vrai enfant lancé comme son lanceur le lance, observé pendant qu'il attend son
@@ -147,6 +173,11 @@ const NO_NEW_PRIVS = /^NoNewPrivs:\s+(\d+)$/m;
  */
 export async function observerLesEnfantsReels(): Promise<EtatDeLEnfant[]> {
   if (process.platform !== "linux") return [];
+  // Les filtres de l'observateur, dont l'enfant hérite : ceux de Docker dans un conteneur, aucun
+  // ailleurs. `Seccomp_filters` existe depuis Linux 5.9, et Landlock demande 5.13.
+  const filtresDeLObservateur = filtres(
+    await Bun.file("/proc/self/status").text(),
+  );
   const etats: EtatDeLEnfant[] = [];
   for (const { enfant, script, limites } of ENFANTS_REELS) {
     const child = Bun.spawn(
@@ -167,26 +198,36 @@ export async function observerLesEnfantsReels(): Promise<EtatDeLEnfant[]> {
       },
     );
     try {
-      let status = "";
+      // Relevé jusqu'à ce que l'enfant ait tout posé, ou qu'il s'arrête, ou 15 secondes : il attend
+      // ensuite son document, que personne ne lui envoie.
+      let etat: EtatDeLEnfant = {
+        enfant,
+        filtresSeccomp: null,
+        filtresDeLObservateur,
+        noNewPrivs: null,
+        relanceSousLandlock: false,
+      };
       const fin = Date.now() + 15_000;
       while (Date.now() < fin && child.exitCode === null) {
-        status = await Bun.file(`/proc/${child.pid}/status`)
+        const status = await Bun.file(`/proc/${child.pid}/status`)
           .text()
           .catch(() => "");
-        if (SECCOMP.exec(status)?.[1] === "2") break;
+        const environ = await Bun.file(`/proc/${child.pid}/environ`)
+          .text()
+          .catch(() => "");
+        etat = {
+          enfant,
+          filtresSeccomp: filtres(status),
+          filtresDeLObservateur,
+          noNewPrivs: NO_NEW_PRIVS.exec(status)?.[1] ?? null,
+          relanceSousLandlock: environ
+            .split("\0")
+            .includes(`${SECOND_STAGE_MARK}=1`),
+        };
+        if (enfantIsole(etat)) break;
         await Bun.sleep(20);
       }
-      const environ = await Bun.file(`/proc/${child.pid}/environ`)
-        .text()
-        .catch(() => "");
-      etats.push({
-        enfant,
-        seccomp: SECCOMP.exec(status)?.[1] ?? null,
-        noNewPrivs: NO_NEW_PRIVS.exec(status)?.[1] ?? null,
-        relanceSousLandlock: environ
-          .split("\0")
-          .includes(`${SECOND_STAGE_MARK}=1`),
-      });
+      etats.push(etat);
     } finally {
       child.kill("SIGKILL");
       await child.exited;
@@ -243,15 +284,7 @@ export function manquements(rapport: Rapport): string[] {
       manque.push("les vrais enfants n'ont pas tous été observés");
     }
     for (const etat of rapport.enfantsReels) {
-      if (
-        etat.seccomp !== "2" ||
-        etat.noNewPrivs !== "1" ||
-        !etat.relanceSousLandlock
-      ) {
-        manque.push(
-          `${etat.enfant} : seccomp ${etat.seccomp}, no_new_privs ${etat.noNewPrivs}, relance sous Landlock ${etat.relanceSousLandlock ? "oui" : "non"}`,
-        );
-      }
+      if (!enfantIsole(etat)) manque.push(etatEnClair(etat));
     }
   }
   return manque;

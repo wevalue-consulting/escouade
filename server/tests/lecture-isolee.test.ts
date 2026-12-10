@@ -20,7 +20,9 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   ENFANTS_REELS,
+  enfantIsole,
   eprouverLaSonde,
+  etatEnClair,
   manquements,
   observerLesEnfantsReels,
   VOIES,
@@ -95,18 +97,39 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
   test("les deux vrais enfants, PDF et bureautique, tournent sous seccomp et Landlock pendant qu'ils attendent leur document", async () => {
     const etats = await observerLesEnfantsReels();
     if (linux) {
-      expect(etats).toEqual(
-        ENFANTS_REELS.map(({ enfant }) => ({
-          enfant,
-          seccomp: "2",
-          noNewPrivs: "1",
-          relanceSousLandlock: true,
-        })),
+      expect(etats.map((etat) => etat.enfant)).toEqual(
+        ENFANTS_REELS.map(({ enfant }) => enfant),
       );
+      for (const etat of etats) {
+        // Un filtre de plus que l'observateur : dans un conteneur, Docker a déjà posé le sien.
+        expect({ etat: etatEnClair(etat), isole: enfantIsole(etat) }).toEqual({
+          etat: etatEnClair(etat),
+          isole: true,
+        });
+        expect(etat.noNewPrivs).toBe("1");
+        expect(etat.relanceSousLandlock).toBe(true);
+      }
     } else {
       expect(etats).toEqual([]);
     }
   }, 60_000);
+
+  test("le filtre de Docker seul ne passe pas pour l'isolement de l'enfant", () => {
+    const isole = {
+      enfant: "PDF",
+      filtresSeccomp: 2,
+      filtresDeLObservateur: 1,
+      noNewPrivs: "1",
+      relanceSousLandlock: true,
+    };
+    expect(enfantIsole(isole)).toBe(true);
+    // Dans un conteneur, `Seccomp: 2` est vrai de tout processus : seul le compte des filtres dit
+    // que l'enfant a posé le sien.
+    expect(enfantIsole({ ...isole, filtresSeccomp: 1 })).toBe(false);
+    expect(enfantIsole({ ...isole, filtresSeccomp: null })).toBe(false);
+    expect(enfantIsole({ ...isole, noNewPrivs: "0" })).toBe(false);
+    expect(enfantIsole({ ...isole, relanceSousLandlock: false })).toBe(false);
+  });
 
   test("une marque de relance posée sans Landlock ne fait pas lire : l'enfant s'arrête", async () => {
     const script = ENFANTS_REELS[0].script;
