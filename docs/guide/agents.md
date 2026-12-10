@@ -798,9 +798,10 @@ le dit : « Courrier s'est arrêté avant une lecture qui demande votre validati
 Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
-programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
-déploiements, un collègue IA créé dans l'interface ne peut pas encore l'être : la carte dit alors
-« Rédaction ne peut pas encore être consulté. »
+programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou
+relié à un agent externe, n'est pas consulté. Sur certains déploiements, un collègue IA créé dans
+l'interface ne peut pas encore l'être : la carte dit alors « Rédaction ne peut pas encore être
+consulté. »
 
 ## Voir ce qu'il fait
 
