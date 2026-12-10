@@ -763,8 +763,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
     - Depuis #558, une position `line:12/col:5` (ou `column:`) : après la barre, un mot fixé, son
       deux-points et des chiffres seuls, qui ne portent rien qu'un chemin fait de chiffres seuls ne
-      porte déjà. `minio:9000/col:5/x`, `minio:9000/col5` et `minio:9000/jeton:5` restent des
-      adresses.
+      porte déjà. Sans `?` après eux : `minio:9000/col:5?`, puis une fin de ligne et la requête, est
+      une adresse coupée après son `?`. `minio:9000/col:5/x`, `minio:9000/col:5?`,
+      `minio:9000/col5` et `minio:9000/jeton:5` restent des adresses.
     - Depuis #558, une requête SQL qui ne met à jour que deux colonnes sans blanc
       (`UPDATE t SET a=?,b=? WHERE id=?`) : la clé `,b` commence par une virgule, ce qu'aucune clé
       de requête réelle ne fait, et sa valeur n'est qu'un `?`, suivi d'un blanc ou de la fin du
@@ -772,13 +773,23 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       Sans la virgule (`/x?sig=?`, une fin de ligne, puis un jeton : le jeton continue la valeur),
       après un hôte (`hôte.fr?,b=?`), ou suivie d'autre chose qu'un blanc (`?,code=?jeton`, un
       caractère de contrôle compris), elle reste une adresse.
-    - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse :
-      ni `#`, ni `@`, ni chemin (une barre qui ne précède pas des chiffres ou une colonne), ni suite
-      encodée (`%2F`, `%3F`, `%23`), ni `?` qui ouvre une requête (revue de la PR 995). Avant #558,
-      un message qui portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit
-      pas seul (plus bas) ; il le reste : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, n'est
-      pas recopié. Le registre lit chaque mot seul : quand aucun n'en porte une, il ne garde que la
-      mention de l'adresse retirée, sans la cause.
+    - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse
+      ou la continuer après une fin de ligne (revues de la PR 995) : ni `#`, `@`, `&` ou barre
+      inverse, ni leurs sosies pleine chasse ou petits (`？`, `＃`, `＠`, `﹖`…), ni `=` qui ne
+      précède pas un paramètre de SQL, ni chemin (une barre qui ne précède pas des chiffres ou une
+      colonne), ni caractère encodé en pourcentages (`%3F`, `%40`, `%5C`…), ni `?` qui ouvre une
+      requête. Un `?` n'est seul qu'à la fin du texte (`did you mean config.json?`) ou comme valeur
+      d'un paramètre de SQL (`id=?`) : `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la
+      requête, en ouvre une. Avant #558, un message qui portait aussi `line:12/col:5` était tu, et
+      avec lui ce que la règle ne voit pas seul (plus bas) ; il le reste, au modèle comme au
+      registre : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, n'est pas recopié. Sans aucun
+      de ces signes, ce qui suit une exception ne peut continuer une adresse que dans le nom d'un
+      segment de chemin (`col:5` puis du texte collé) ou dans la valeur d'une clé qui commence par
+      une virgule, où aucun secret ne vit : un jeton dans un chemin a son propre segment, après une
+      barre. Au registre, qui lit chaque mot seul, le mot d'une exception coupe comme avant #558,
+      et, si le message en porte une, le premier mot qui peut porter une adresse aussi : le registre
+      coupe au moins là où il coupait avant (`fetch failed: minio:9000/col:5`, une fin de ligne,
+      `nom:secret@hôte.fr then https://…` y devient `fetch failed: (address removed)`).
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de

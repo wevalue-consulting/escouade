@@ -6,10 +6,11 @@
  * (#558) : des paramètres de SQL après une clé qui commence par une virgule, sans hôte, ne sont pas
  * une requête (`UPDATE t SET a=?,b=? WHERE id=?` recopié), et rien de plus ne passe avec eux ; une
  * colonne après le port d'un nom sans point n'est pas un chemin (`line:12/col:5` recopié), et seuls
- * `col:` et `column:` le sont ; aucune de ces deux exceptions ne vaut quand un autre morceau du
- * message peut porter une adresse (revue de la PR 995) ; un caractère de contrôle (VT, FF et les
- * autres, que `cleanText` change en U+FFFD) entre un hôte et son port ou son chemin compte comme une
- * fin de ligne, et chaque fin de ligne (LF, CR, CRLF, NEL, LS, PS) devient une espace.
+ * `col:` et `column:` le sont, sans `?` après eux ; aucune de ces deux exceptions ne vaut quand
+ * ailleurs dans le message quelque chose peut porter une adresse, et le registre coupe au moins là
+ * où il coupait avant elles (revues de la PR 995) ; un caractère de contrôle (VT, FF et les autres,
+ * que `cleanText` change en U+FFFD) entre un hôte et son port ou son chemin compte comme une fin de
+ * ligne, et chaque fin de ligne (LF, CR, CRLF, NEL, LS, PS) devient une espace.
  *
  *   bun server/scripts/mutants-regle-adresses.ts         # depuis la racine
  *   bun server/scripts/mutants-regle-adresses.ts 1 4     # seulement ces numéros
@@ -84,18 +85,15 @@ const MUTANTS: Mutant[] = [
     name: "colonne : n'importe quel mot avant les chiffres, et `minio:9000/jeton:5` est recopié",
     group: "colonne",
     file: REGLE,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const COLONNE = `col(?:umn)?:${NOMBRE_FINAL}`;",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "const COLONNE = `[a-z]+:${NOMBRE_FINAL}`;",
+    from: "const COLONNE = String.raw`col(?:umn)?:",
+    to: "const COLONNE = String.raw`[a-z]+:",
     suites: [PORTE_TESTS],
   },
   {
     name: "colonne : la colonne n'a plus à finir le mot, et `minio:9000/col:5jeton` est recopié",
     group: "colonne",
     file: REGLE,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const COLONNE = `col(?:umn)?:${NOMBRE_FINAL}`;",
+    from: "const COLONNE = String.raw`col(?:umn)?:\\d+[.,;:!)\\]}'\"]*(?:\\s|$)`;",
     to: "const COLONNE = String.raw`col(?:umn)?:\\d+`;",
     suites: [PORTE_TESTS],
   },
@@ -103,10 +101,16 @@ const MUTANTS: Mutant[] = [
     name: "colonne : le deux-points de `col:` devient facultatif (revue de la PR 995, R3), et `minio:9000/col123` est recopié",
     group: "colonne",
     file: REGLE,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const COLONNE = `col(?:umn)?:${NOMBRE_FINAL}`;",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "const COLONNE = `col(?:umn)?:?${NOMBRE_FINAL}`;",
+    from: "const COLONNE = String.raw`col(?:umn)?:",
+    to: "const COLONNE = String.raw`col(?:umn)?:?",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "colonne : un `?` peut suivre la colonne (seconde revue de la PR 995), et `minio:9000/col:5?` est recopié",
+    group: "colonne",
+    file: REGLE,
+    from: "const COLONNE = String.raw`col(?:umn)?:\\d+[.,;:!)",
+    to: "const COLONNE = String.raw`col(?:umn)?:\\d+[.,;:!?)",
     suites: [PORTE_TESTS],
   },
   {
@@ -118,39 +122,73 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : la colonne n'est plus cherchée, et elle passe avec un `?=jeton`",
+    name: "autre morceau : la colonne n'est plus une exception cherchée, et elle passe avec un `?=jeton`",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL}))",
+    from: "(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL})`;",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "(?:${PARAMETRE_SQL}))",
+    to: "(?:${PARAMETRE_SQL})`;",
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : les paramètres de SQL ne sont plus cherchés, et ils passent avec un `?=jeton`",
+    name: "autre morceau : les paramètres de SQL ne sont plus une exception cherchée, et ils passent avec un `?=jeton`",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL}))",
+    from: "(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL})`;",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}))",
+    to: "(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE})`;",
     suites: [PORTE_TESTS],
   },
   {
     name: "autre morceau : un `#` n'ouvre plus rien, et une ancre sans clé passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
-    from: "const OUVRE = String.raw`(?:[#@]|/(?!",
-    to: "const OUVRE = String.raw`(?:@|/(?!",
+    from: "const OUVRE = String.raw`(?:[#@&",
+    to: "const OUVRE = String.raw`(?:[@&",
     suites: [PORTE_TESTS],
   },
   {
     name: "autre morceau : un `@` n'ouvre plus rien, et `nom:secret@hote.fr` passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
-    from: "const OUVRE = String.raw`(?:[#@]|/(?!",
-    to: "const OUVRE = String.raw`(?:#|/(?!",
+    from: "const OUVRE = String.raw`(?:[#@&",
+    to: "const OUVRE = String.raw`(?:[#&",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : un `&` n'ouvre plus rien, et `&jeton` à la ligne passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    from: "const OUVRE = String.raw`(?:[#@&",
+    to: "const OUVRE = String.raw`(?:[#@",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : une barre inverse n'ouvre plus rien, et `hote.fr\\jeton` passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:[#@&\\\\${SOSIES}]",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?:[#@&${SOSIES}]",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : un `=` n'ouvre plus rien, et `;sig=jeton` à la ligne passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    from: "|=(?!\\?)|/(?!",
+    to: "|/(?!",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : le `=` d'un paramètre de SQL ouvre, et `UPDATE t SET a=?,b=? WHERE id=?` est tu",
+    group: "autre morceau",
+    file: REGLE,
+    from: "|=(?!\\?)|/(?!",
+    to: "|=|/(?!",
     suites: [PORTE_TESTS],
   },
   {
@@ -158,8 +196,8 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "[#@]|/(?!${FRACTION})|",
-    to: "[#@]|",
+    from: "|/(?!${FRACTION})|%",
+    to: "|%",
     suites: [PORTE_TESTS],
   },
   {
@@ -167,8 +205,8 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "[#@]|/(?!${FRACTION})|",
-    to: "[#@]|/|",
+    from: "|/(?!${FRACTION})|%",
+    to: "|/|%",
     suites: [PORTE_TESTS],
   },
   {
@@ -176,19 +214,18 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "[#@]|/(?!${FRACTION})|",
+    from: "|/(?!${FRACTION})|%",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "[#@]|/(?!${COLONNE})|",
+    to: "|/(?!${COLONNE})|%",
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : une suite encodée n'ouvre plus rien, et `%3Fsig%3D…` passe avec une colonne",
+    name: "autre morceau : seuls `%2F`, `%3F` et `%23` ouvrent, et `%40` ou `%5C` passent avec une colonne",
     group: "autre morceau",
     file: REGLE,
+    from: "|%[0-9a-f]{2}|",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|${SUITE_ENCODEE}|(?!${QUESTION_SEULE})",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "|(?!${QUESTION_SEULE})",
+    to: "|${SUITE_ENCODEE}|",
     suites: [PORTE_TESTS],
   },
   {
@@ -196,8 +233,8 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?!${QUESTION_SEULE})\\?)`;",
-    to: "\\?)`;",
+    from: "|(?!${QUESTION_SEULE})\\?)`;",
+    to: "|\\?)`;",
     suites: [PORTE_TESTS],
   },
   {
@@ -205,8 +242,99 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const QUESTION_SEULE = `(?:${PARAMETRE_SQL}|${QUESTION_FINALE})`;",
-    to: "const QUESTION_SEULE = QUESTION_FINALE;",
+    from: "const QUESTION_SEULE = String.raw`(?:${PARAMETRE_SQL}|",
+    to: "const QUESTION_SEULE = String.raw`(?:",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : un `?` suivi d'un blanc redevient seul, et `hote.fr?`, une fin de ligne, puis la requête, passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|(?<==)${QUESTION_FINALE}|",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "|${QUESTION_FINALE}|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : la valeur `?` d'un paramètre de SQL ouvre, et `UPDATE t SET a=?,b=? WHERE id=?` est tu",
+    group: "autre morceau",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|(?<==)${QUESTION_FINALE}|",
+    to: "|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : le `?` qui finit le texte ouvre, et `did you mean config.json?` est tu",
+    group: "autre morceau",
+    file: REGLE,
+    from: "|\\?[.,;:)\\]}'\"]*$)`;",
+    to: ")`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "sosies : `？` (U+FF1F) n'ouvre plus rien, et passe avec une colonne",
+    group: "sosies",
+    file: REGLE,
+    from: "\\uFF1D\\uFF1F\\uFF20",
+    to: "\\uFF1D\\uFF20",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "sosies : `＃` (U+FF03) n'ouvre plus rien, et passe avec une colonne",
+    group: "sosies",
+    file: REGLE,
+    from: "`\\uFF03\\uFF05",
+    to: "`\\uFF05",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "sosies : `＠` (U+FF20) n'ouvre plus rien, et passe avec une colonne",
+    group: "sosies",
+    file: REGLE,
+    from: "\\uFF1F\\uFF20\\uFF3C",
+    to: "\\uFF1F\\uFF3C",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "sosies : les autres pleine chasse (`％`, `＆`, `／`, `＝`, `＼`) n'ouvrent plus rien",
+    group: "sosies",
+    file: REGLE,
+    from: "`\\uFF03\\uFF05\\uFF06\\uFF0F\\uFF1D\\uFF1F\\uFF20\\uFF3C",
+    to: "`\\uFF03\\uFF1F\\uFF20",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "sosies : les petites formes (`﹖`, `﹟`, `﹫`…) n'ouvrent plus rien",
+    group: "sosies",
+    file: REGLE,
+    from: "\\uFF3C\\uFE56\\uFE5F\\uFE60\\uFE66\\uFE68\\uFE6A\\uFE6B`;",
+    to: "\\uFF3C`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "registre : le morceau d'une exception ne coupe plus, et le trou qui la suit reste au registre",
+    group: "registre",
+    file: REGLE,
+    from: "      PORTE_UNE_EXCEPTION.test(lu) ||\n",
+    to: "",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "registre : un morceau qui peut porter une adresse ne coupe plus, et le trou devant l'exception reste au registre",
+    group: "registre",
+    file: REGLE,
+    from: "(avecException && PEUT_PORTER_UNE_ADRESSE.test(lu))",
+    to: "false",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "registre : sans exception, un `=` ou une barre coupent aussi, et la cause se perd",
+    group: "registre",
+    file: REGLE,
+    from: "(avecException && PEUT_PORTER_UNE_ADRESSE.test(lu))",
+    to: "PEUT_PORTER_UNE_ADRESSE.test(lu)",
     suites: [PORTE_TESTS],
   },
   {

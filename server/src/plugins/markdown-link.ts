@@ -145,8 +145,12 @@ const PORT_A_DEUX_CHIFFRES = String.raw`:\d{2,5}`;
 /** Des chiffres jusqu'à la fin du mot, au plus suivis d'une ponctuation de fin. */
 const NOMBRE_FINAL = String.raw`\d+[.,;:!?)\]}'"]*(?:\s|$)`;
 
-/** Une colonne (#558) : `col:` ou `column:`, puis des chiffres jusqu'à la fin du mot. */
-const COLONNE = `col(?:umn)?:${NOMBRE_FINAL}`;
+/**
+ * Une colonne (#558) : `col:` ou `column:`, puis des chiffres jusqu'à la fin du mot, au plus suivis
+ * d'une ponctuation de fin. Sans `?` (revue de la PR 995) : `minio:9000/col:5?`, une fin de ligne,
+ * puis `X-Amz-Signature=…`, est une adresse coupée après son `?`, et reste tue.
+ */
+const COLONNE = String.raw`col(?:umn)?:\d+[.,;:!)\]}'"]*(?:\s|$)`;
 
 /**
  * Un compte ou une fraction après la barre (`retry:10/20`) : rien que des chiffres jusqu'à la fin du
@@ -154,9 +158,9 @@ const COLONNE = `col(?:umn)?:${NOMBRE_FINAL}`;
  *
  * De même pour une colonne (#558, {@link COLONNE}) : `line:12/col:5`, la position d'une erreur
  * d'analyse. Dans le mot, rien de plus ne sort : le mot est fixé, et un chemin fait de chiffres
- * seuls passait déjà. `minio:9000/col:5/x`, `minio:9000/col:5?sig=…`, `minio:9000/col5` et
- * `minio:9000/jeton:5` restent des adresses. Hors du mot, l'exception ne vaut que si rien d'autre
- * n'ouvre une requête ou une ancre dans le texte ({@link EXCEPTION_ET_OUVERTURE}).
+ * seuls passait déjà. `minio:9000/col:5/x`, `minio:9000/col:5?sig=…`, `minio:9000/col:5?`,
+ * `minio:9000/col5` et `minio:9000/jeton:5` restent des adresses. Hors du mot, l'exception ne vaut
+ * que si rien d'autre dans le texte ne peut porter une adresse ({@link EXCEPTION_ET_OUVERTURE}).
  */
 const FRACTION = `(?:${COLONNE}|${NOMBRE_FINAL})`;
 
@@ -260,38 +264,72 @@ const DEBUT_DE_MOT = String.raw`(?<![^\s"'(<\[{,;=\uFFFD])`;
 const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
 
 /**
- * Un `?` qui n'ouvre rien, où qu'il soit dans le texte (#558) : un `?` seul
- * ({@link QUESTION_FINALE}), ou le premier de paramètres de SQL ({@link PARAMETRE_SQL}).
+ * Un `?` qui n'ouvre rien, où qu'il soit dans le texte (#558) :
+ * - le premier de paramètres de SQL ({@link PARAMETRE_SQL}) ;
+ * - la valeur d'un paramètre de SQL : après `=`, suivi de ponctuations de fin, puis d'un blanc ou de
+ *   la fin du texte (`id=?`, {@link QUESTION_FINALE}) ;
+ * - le dernier signe du texte, au plus suivi de ponctuations de fin (`did you mean config.json?`).
+ *
+ * Un autre `?` suivi d'un blanc ouvre (revue de la PR 995) : `stockage.exemple.fr?` ou
+ * `minio:9000/5?`, une fin de ligne, puis la requête, est une adresse coupée après son `?`.
  */
-const QUESTION_SEULE = `(?:${PARAMETRE_SQL}|${QUESTION_FINALE})`;
+const QUESTION_SEULE = String.raw`(?:${PARAMETRE_SQL}|(?<==)${QUESTION_FINALE}|\?[.,;:)\]}'"]*$)`;
 
 /**
- * Ce qui peut porter une adresse, où qu'il soit dans le texte (#558) : un `#`, un `@`, une barre
- * qui ne précède pas une fraction ou une colonne ({@link FRACTION}), une suite encodée
- * ({@link SUITE_ENCODEE}), un `?` qui n'est pas seul ({@link QUESTION_SEULE}).
+ * Les sosies pleine chasse et petits de `#`, `%`, `&`, `/`, `=`, `?`, `@` et `\` (revue de la
+ * PR 995) : `？`, `＃`, `＠`, `﹖`… Le nettoyage ne les ramène pas à leur forme simple, et ils
+ * passent sous les yeux du modèle comme elle.
  */
-const OUVRE = String.raw`(?:[#@]|/(?!${FRACTION})|${SUITE_ENCODEE}|(?!${QUESTION_SEULE})\?)`;
+const SOSIES = String.raw`\uFF03\uFF05\uFF06\uFF0F\uFF1D\uFF1F\uFF20\uFF3C\uFE56\uFE5F\uFE60\uFE66\uFE68\uFE6A\uFE6B`;
 
 /**
- * Escouade (#558, revue de la PR 995) : une exception de #558 et, ailleurs dans le texte, ce qui
- * peut porter une adresse ({@link OUVRE}). Les deux exceptions (une colonne après le port d'un nom
- * sans point, {@link COLONNE} ; des paramètres de SQL, {@link PARAMETRE_SQL}) recopient un message
- * que la règle taisait avant. Elles ne valent que si le reste du texte n'a ni `#`, ni `@`, ni
- * chemin, ni suite encodée, ni `?` qui ouvre une requête.
+ * Ce qui peut porter une adresse, ou la continuer après une fin de ligne, où qu'il soit dans le
+ * texte (#558, revue de la PR 995) :
+ * - un `#`, un `@`, un `&`, une barre inverse, ou leurs sosies ({@link SOSIES}) ;
+ * - un `=` qui ne précède pas un paramètre de SQL (`sig=jeton`, et non `id=?`) ;
+ * - une barre qui ne précède pas une fraction ou une colonne ({@link FRACTION}) ;
+ * - un caractère encodé en pourcentages, quel qu'il soit (`%3F`, `%40`, `%5C`…) ;
+ * - un `?` qui n'est pas seul ({@link QUESTION_SEULE}).
+ */
+const OUVRE = String.raw`(?:[#@&\\${SOSIES}]|=(?!\?)|/(?!${FRACTION})|%[0-9a-f]{2}|(?!${QUESTION_SEULE})\?)`;
+
+/**
+/**
+ * Une exception de #558, où qu'elle soit dans le texte : une colonne après le port d'un nom sans
+ * point ({@link COLONNE}), ou des paramètres de SQL ({@link PARAMETRE_SQL}). Avant #558, la règle
+ * y voyait une adresse.
+ */
+const EXCEPTION = `(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL})`;
+
+/**
+ * Escouade (#558, revue de la PR 995) : une exception de #558 ({@link EXCEPTION}) et, ailleurs dans
+ * le texte, ce qui peut porter une adresse ou la continuer ({@link OUVRE}). Les deux exceptions
+ * recopient un message que la règle taisait avant. Elles ne valent que si rien d'autre dans le texte
+ * ne peut porter une adresse.
  *
  * Pourquoi : la règle a des trous connus, qu'une fin de ligne laisse voir ou qu'elle laisse passer
  * seuls (« Ce qu'elle ne voit pas », `docs/guide/rssi.md`) : une clé vide (`?=jeton`), une clé
- * seule (`/x?jeton`), une ancre sans clé (`#jeton`), un chemin seul, une requête encodée, un compte
- * et son mot de passe devant un hôte sans port (`nom:secret@hote.fr`). Avant #558, un message qui
- * portait aussi `minio:9000/col:5` ou `?,b=?` était tu par ce faux positif, et le trou ne se voyait
- * pas. Une exception ne doit pas le montrer : la règle ne tait pas moins qu'avant.
- * `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, reste tu.
+ * seule (`/x?jeton`), une ancre sans clé (`#jeton`), un hôte et son `?` puis la requête à la ligne,
+ * un chemin seul, une requête encodée, un compte et son mot de passe devant un hôte sans port
+ * (`nom:secret@hote.fr`). Avant #558, un message qui portait aussi `minio:9000/col:5` ou `?,b=?`
+ * était tu par ce faux positif, et le trou ne se voyait pas. Une exception ne le montre pas :
+ * `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, reste tu. Ce qui reste, sans aucun de ces
+ * signes, ne peut continuer une adresse que dans le nom d'un segment de chemin (`col:5` puis du
+ * texte collé), où aucun secret ne vit : un jeton dans un chemin a son propre segment, après une
+ * barre.
  *
- * Lue une fois, depuis le début du texte : deux lectures, chacune en un passage. Le registre lit
- * chaque morceau seul ({@link messageDuReseau}) : quand aucun autre morceau ne porte d'adresse, il
- * n'écrit que la marque, sans la cause. Rien ne sort.
+ * Lue une fois, depuis le début du texte : deux lectures, chacune en un passage. Au registre, le
+ * morceau d'une exception compte comme un morceau à adresse, et, si le texte en porte une, le
+ * premier morceau qui peut porter une adresse aussi ({@link messageDuReseau}) : le registre coupe
+ * au moins là où il coupait avant #558.
  */
-const EXCEPTION_ET_OUVERTURE = String.raw`^(?=[\s\S]*?(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${COLONNE}|${PARAMETRE_SQL}))(?=[\s\S]*?${OUVRE})`;
+const EXCEPTION_ET_OUVERTURE = String.raw`^(?=[\s\S]*?${EXCEPTION})(?=[\s\S]*?${OUVRE})`;
+
+/** Une exception de #558 ({@link EXCEPTION}), lue dans un texte ou un morceau. */
+const PORTE_UNE_EXCEPTION = new RegExp(EXCEPTION, "i");
+
+/** Ce qui peut porter une adresse ({@link OUVRE}), lu dans un morceau. */
+const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
 
 /**
  * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
@@ -369,9 +407,9 @@ const EXCEPTION_ET_OUVERTURE = String.raw`^(?=[\s\S]*?(?:${DEBUT_D_HOTE}${NOM_SA
  *   NUL…) compte comme une fin de ligne : la requête qui le suit est reconnue (#558,
  *   {@link DEBUT_DE_MOT}). Des paramètres de SQL (`?,b=?`) n'en sont pas une
  *   ({@link PARAMETRE_SQL}) ;
- * - une exception de #558 (une colonne, des paramètres de SQL), quand un `#`, un `@`, un chemin,
- *   une suite encodée ou un autre `?` ouvre quelque chose ailleurs dans le texte (revue de la
- *   PR 995, {@link EXCEPTION_ET_OUVERTURE}) : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`.
+ * - une exception de #558 (une colonne, des paramètres de SQL), quand ailleurs dans le texte
+ *   quelque chose peut porter une adresse ou la continuer (revue de la PR 995, {@link OUVRE},
+ *   {@link EXCEPTION_ET_OUVERTURE}) : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`.
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -541,14 +579,22 @@ export function messageDuReseau(
    * est pas un (`cleanText` a retiré ceux que `\s` reconnaît). Le premier morceau qui en porte une
    * est donc trouvé.
    *
-   * Sauf quand une exception de #558 (une colonne, des paramètres de SQL) ne tombe que parce qu'un
-   * autre morceau peut porter une adresse ({@link EXCEPTION_ET_OUVERTURE}) : si aucun morceau seul
-   * n'en porte, seule la marque reste.
+   * Escouade (#558, revue de la PR 995) : le registre coupe au moins là où il coupait avant les
+   * exceptions de #558. Le morceau d'une exception (une colonne, des paramètres de SQL) compte
+   * donc comme un morceau à adresse, comme alors. Et si le texte porte une exception, le premier
+   * morceau qui peut porter une adresse ({@link EXCEPTION_ET_OUVERTURE}) compte aussi : un trou
+   * que l'exception cachait n'est pas gardé comme cause, devant elle ou après elle.
    */
   const morceaux = dit.split(/(\s+)/);
-  const premier = morceaux.findIndex((morceau) =>
-    PORTE_UNE_ADRESSE.test(commeLu(morceau)),
-  );
+  const avecException = PORTE_UNE_EXCEPTION.test(commeLu(dit));
+  const premier = morceaux.findIndex((morceau) => {
+    const lu = commeLu(morceau);
+    return (
+      PORTE_UNE_ADRESSE.test(lu) ||
+      PORTE_UNE_EXCEPTION.test(lu) ||
+      (avecException && PEUT_PORTER_UNE_ADRESSE.test(lu))
+    );
+  });
   if (premier < 0) return ADRESSE_RETIREE;
   const avant = markdownText(
     cutAtCodeUnits(

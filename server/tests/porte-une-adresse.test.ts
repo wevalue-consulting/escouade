@@ -541,11 +541,11 @@ describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#
 });
 
 /**
- * Un message qu'une exception de #558 recopierait, si un autre morceau ne pouvait pas porter une
- * adresse : le modèle n'en lit rien. Aucun morceau seul n'en porte une : le registre n'écrit que la
- * marque (revue de la PR 995).
+ * Un message qu'une exception de #558 recopierait, si rien d'autre dans le texte ne pouvait porter
+ * une adresse : le modèle n'en lit rien, et le registre coupe au moins là où il coupait avant #558,
+ * au morceau de l'exception ou plus tôt (revue de la PR 995). `registre` est ce qu'il garde.
  */
-function tuParUnAutreMorceau(message: string) {
+function tuCommeAvant(message: string, registre: string) {
   expect({ message, porte: porte(message) }).toEqual({ message, porte: true });
   expect({ message, modele: messageDuReseau(new TypeError(message)) }).toEqual({
     message,
@@ -554,20 +554,21 @@ function tuParUnAutreMorceau(message: string) {
   expect({
     message,
     registre: failureForTheTrail(new TypeError(message)),
-  }).toEqual({ message, registre: ADRESSE_RETIREE });
+  }).toEqual({ message, registre });
 }
 
 /*
  * Escouade (#558) : les faux positifs relevés par les revues de la PR 525. Un message n'est recopié
  * que si aucune adresse de la même forme ne passe avec lui : chacun a son voisin, qui porte une
- * adresse et reste tu. Et la règle ne tait pas moins qu'avant (revue de la PR 995) : un message qui
- * porte aussi ce qu'elle ne voit pas seul reste tu.
+ * adresse et reste tu. Et rien de ce que la règle taisait avant n'est recopié, ni au modèle, ni au
+ * registre (revues de la PR 995) : un message qui porte aussi ce qu'elle ne voit pas seul reste tu.
  */
 describe("des paramètres de SQL après une clé qui commence par une virgule, sans hôte : recopiés (#558)", () => {
   test("`UPDATE t SET a=?,b=? WHERE id=?` : la valeur de `,b` n'est qu'un `?`, suivi d'un blanc ou de la fin du texte", () => {
     recopie("UPDATE t SET a=?,b=? WHERE id=?");
     recopie("UPDATE t SET a=?,b=? WHERE id=?;");
     recopie("near WHERE: UPDATE t SET a=?,b=?");
+    recopie('UPDATE "t" SET "a"=?,"b"=? WHERE "id"=?');
   });
 
   test("le voisin qui porte une valeur, ou un hôte, reste une adresse", () => {
@@ -605,11 +606,28 @@ describe("des paramètres de SQL après une clé qui commence par une virgule, s
     }
   });
 
-  test("un autre morceau qui peut porter une adresse : tu, comme sur `main` (revue de la PR 995)", () => {
-    tuParUnAutreMorceau("UPDATE t SET a=?,b=?\n?=signature-de-l-adresse");
-    tuParUnAutreMorceau("#jeton-nu UPDATE t SET a=?,b=?");
-    tuParUnAutreMorceau("UPDATE t SET a=?,b=? WHERE x=y\n/f?jeton-nu");
-    tuParUnAutreMorceau("UPDATE t SET a=?,b=?\nnom:secret@hote.fr");
+  test("ce qui peut porter une adresse ailleurs dans le texte : tu, et le registre coupe au plus tard aux paramètres (revue de la PR 995)", () => {
+    const coupe = `UPDATE t SET ${ADRESSE_RETIREE}`;
+    tuCommeAvant("UPDATE t SET a=?,b=?\n?=signature-de-l-adresse", coupe);
+    tuCommeAvant("UPDATE t SET a=?,b=? WHERE x=y\n/f?jeton-nu", coupe);
+    tuCommeAvant("UPDATE t SET a=?,b=?\nnom:secret@hote.fr", coupe);
+    // Une adresse reconnue plus loin : le trou entre les deux ne reste pas au registre.
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=?\n?=signature-de-l-adresse then https://x.test/a",
+      coupe,
+    );
+    // Un hôte et son `?`, puis la requête à la ligne.
+    tuCommeAvant(`UPDATE t SET a=?,b=? failed: ${HOTE}?\n${SIGNATURE}`, coupe);
+    // Une valeur ou un `&` passés à la ligne.
+    tuCommeAvant("UPDATE t SET a=?,b=?\n;sig=signature-de-l-adresse", coupe);
+    tuCommeAvant("UPDATE t SET a=?,b=?\n&jeton-nu", coupe);
+    // Un `?` pleine chasse (U+FF1F).
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=? \uFF1Fsig=signature-de-l-adresse",
+      coupe,
+    );
+    // Devant les paramètres, le premier morceau qui peut porter une adresse coupe.
+    tuCommeAvant("#jeton-nu UPDATE t SET a=?,b=?", ADRESSE_RETIREE);
   });
 
   test("tu à tort, limite acceptée : trois colonnes ou plus sans blanc, où la valeur de `,b` est `?,c=?`", () => {
@@ -622,8 +640,9 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
     recopie("parse error at line:12/col:5");
     recopie("parse error at line:120/column:42.");
     recopie("YAMLException at line:12/col:5 (bad indentation)");
-    // Un `?` seul, une fraction ou un paramètre de SQL ailleurs n'ouvrent rien.
+    // Un `?` en fin de texte, une fraction ou des paramètres de SQL ailleurs n'ouvrent rien.
     recopie("parse error at line:12/col:5, did you mean config.json?");
+    recopie("parse error at line:12/col:5, did you mean config.json?)");
     recopie("retry:1/3 at line:12/col:5");
     recopie("UPDATE t SET a=?,b=? at line:12/col:5");
   });
@@ -639,24 +658,104 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
     nonRecopie("fetch failed:", "minio:9000/col123");
   });
 
-  test("un autre morceau qui peut porter une adresse : tu, comme sur `main` (revue de la PR 995)", () => {
-    tuParUnAutreMorceau(
+  test("un `?` après la colonne : une adresse coupée après son `?`, tue (revue de la PR 995)", () => {
+    nonRecopie("fetch failed:", "minio:9000/col:5?");
+    nonRecopie("fetch failed:", `minio:9000/col:5?\n${SIGNATURE}`);
+    nonRecopie("fetch failed:", `minio:9000/col:5?)\n${SIGNATURE}`);
+  });
+
+  test("ce qui peut porter une adresse ailleurs dans le texte : tu, et le registre coupe au plus tard à la colonne (revue de la PR 995)", () => {
+    const coupe = `fetch failed: ${ADRESSE_RETIREE}`;
+    tuCommeAvant(
       "fetch failed: minio:9000/col:5\n?=signature-de-l-adresse",
+      coupe,
     );
-    tuParUnAutreMorceau("fetch failed: minio:9000/col:5\n#jeton-nu");
-    tuParUnAutreMorceau("?=signature-de-l-adresse\nat minio:9000/col:5");
-    tuParUnAutreMorceau(
+    tuCommeAvant("fetch failed: minio:9000/col:5\n#jeton-nu", coupe);
+    tuCommeAvant(
       "fetch failed: minio:9000/col:5 (evaluating 'res.data?.items')",
+      coupe,
     );
     // Ce que la règle ne voit pas seul : un compte et son mot de passe devant un hôte sans port, un
-    // chemin passé à la ligne, une requête encodée.
-    tuParUnAutreMorceau("fetch failed: minio:9000/col:5\nnom:secret@hote.fr");
-    tuParUnAutreMorceau(
+    // chemin passé à la ligne, une requête encodée, une valeur ou un `&` passés à la ligne.
+    tuCommeAvant("fetch failed: minio:9000/col:5\nnom:secret@hote.fr", coupe);
+    tuCommeAvant(
       "fetch failed: minio:9000/col:5\nhote.fr\n/depot/jeton-nu",
+      coupe,
     );
-    tuParUnAutreMorceau(
+    tuCommeAvant(
       "fetch failed: minio:9000/col:5\ndepot%2Fx%3Fsig%3Djeton-nu",
+      coupe,
     );
+    tuCommeAvant("fetch failed: minio:9000/col:5;\nsig=jeton-nu", coupe);
+    tuCommeAvant("fetch failed: minio:9000/col:5\n&jeton-nu", coupe);
+    // Une adresse reconnue plus loin : le trou entre les deux ne reste pas au registre.
+    for (const trou of ["nom:secret@hote.fr", "?=jeton-nu", "#jeton-nu"]) {
+      tuCommeAvant(
+        `fetch failed: minio:9000/col:5\n${trou} then https://x.test/a`,
+        coupe,
+      );
+    }
+    // Devant la colonne, le premier morceau qui peut porter une adresse coupe.
+    tuCommeAvant(
+      "?=signature-de-l-adresse\nat minio:9000/col:5",
+      ADRESSE_RETIREE,
+    );
+  });
+
+  test("les trous que la colonne taisait sur `main` restent tus (revue de la PR 995)", () => {
+    const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    // Un hôte, ou un nom et son port suivis de chiffres, puis `?` et la requête à la ligne.
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}?\njeton-nu`,
+      coupe,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}?\n${SIGNATURE}`,
+      coupe,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 minio:9000/5?\n${SIGNATURE}`,
+      coupe,
+    );
+    // Un `@` et une barre inverse, encodés ou non.
+    tuCommeAvant(
+      "parse error at line:12/col:5 proxy nom:secret%40proxy.test:3128",
+      coupe,
+    );
+    tuCommeAvant("parse error at line:12/col:5 hote.fr%5Cx", coupe);
+    tuCommeAvant("parse error at line:12/col:5 hote.fr\\jeton-nu", coupe);
+    // Les sosies pleine chasse et petits (U+FF03 `＃`, U+FF20 `＠`, U+FF1F `？`…).
+    tuCommeAvant("parse error at line:12/col:5 \uFF03jeton-nu", coupe);
+    tuCommeAvant("parse error at line:12/col:5 nom:secret\uFF20hote.fr", coupe);
+    tuCommeAvant("parse error at line:12/col:5 hote.fr\uFF1Fjeton-nu", coupe);
+    for (const sosie of [
+      "\uFF03",
+      "\uFF05",
+      "\uFF06",
+      "\uFF0F",
+      "\uFF1D",
+      "\uFF1F",
+      "\uFF20",
+      "\uFF3C",
+      "\uFE56",
+      "\uFE5F",
+      "\uFE60",
+      "\uFE66",
+      "\uFE68",
+      "\uFE6A",
+      "\uFE6B",
+    ]) {
+      tuCommeAvant(
+        `parse error at line:12/col:5 hote.fr${sosie}jeton-nu`,
+        coupe,
+      );
+    }
+  });
+});
+
+describe("le registre, sans exception de #558 : la cause reste, même quand elle porte un `=` ou une barre (revue de la PR 995)", () => {
+  test("seul le morceau qui porte une adresse coupe", () => {
+    nonRecopie("request id=42 failed for /app/x.ts:", `https://${HOTE}/x`);
   });
 });
 
@@ -839,7 +938,13 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       // #558 : des paramètres de SQL, des colonnes, des contrôles devant un chemin et un `?`.
       "a=?,b=? ".repeat(2_500),
       " a:99/col:1".repeat(2_000),
-      " a:99/col:1 a=?,b=? 1/2 x?".repeat(700),
+      " a:99/col:1 a=?,b=? 1/2 id=?".repeat(650),
+      // Revue de la PR 995 : des `?` suivis de ponctuations, des `=?`, des `%` sans code, des
+      // caractères voisins des sosies.
+      "?.".repeat(10_000),
+      "=?".repeat(10_000),
+      ` a:99/col:1 ${"%2".repeat(9_000)}`,
+      ` a:99/col:1 ${"\uFF10\uFE50".repeat(9_000)}`,
       "\uFFFD/?".repeat(7_000),
       "\u000B:99/?".repeat(4_000),
       // Plus long que la coupe : seul le début est lu.
