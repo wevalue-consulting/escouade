@@ -9,8 +9,8 @@ description: The default layout for every OpenBot configuration screen — PageS
 
 This skill applies to any change under `app/src/routes` that puts a configuration screen on the
 screen — a new admin page, a new settings section, a new row on an existing page, a detail page
-behind a list. Twelve screens render through `PageShell` today and seven build their rows out of
-`Item`; all of them look the same on purpose.
+behind a list. Configuration screens render through `PageShell` and build their rows out of `Item`;
+all of them look the same on purpose.
 
 It does not cover where the data comes from — that is `openbot-data-access`, which owns queries,
 mutations, and the pending/error/empty/rows branching. It does not cover the gallery components
@@ -54,8 +54,9 @@ PageShell        the page: header (title, description, action, backButton) then 
 `PageShell` takes a `width`: `prose` (`max-w-3xl`, 768px) is the default, and every
 configuration screen uses it so no screen is wider than another. Sentences inside it are held to
 `max-w-prose`, so the column has room for a label beside its control without stretching the text.
-`wide` (`max-w-5xl`) exists for one screen — `admin/audit.tsx`, because an audit log is a table to be
-scanned and prose width would wrap every row. It is not a licence for anything else to be wide.
+`full` exists for one screen — `admin/audit.tsx`, because an audit log is a table to be scanned and
+prose width would wrap every row: the page takes the panel's height, and a table wider than the pane
+scrolls inside its own container. It is not a licence for anything else to be wide.
 
 ## The Rhythm
 
@@ -211,7 +212,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 - A width, ratio or scale needs a number in pixels → the Units section. Measure, do not assume.
 - Choosing a margin or gap between blocks → the Rhythm table. If the frame already gives it, set none.
 - The screen genuinely does not fit this shape → say so in the response and comment the reason in the
-  code. There are two accepted precedents: a table (`admin/audit.tsx`, `width="wide"`), and the
+  code. There are two accepted precedents: a table (`admin/audit.tsx`, `width="full"`), and the
   Connections tiles (`connections.index.tsx`), a grid of separate `variant="outline"` cards, 56px
   tall and 12px apart, because apps are picked out by their mark rather than read down as a list.
 - The question is which states the screen renders while loading or failing → not this skill;
@@ -221,9 +222,9 @@ is actually on screen. The root was once 15px, and every constant taken from the
 
 | Signal | What it means | Do instead |
 |--------|---------------|------------|
-| A hand-written `rounded-lg border border-border bg-card` div wrapping rows | `PageRows` re-implemented, and it will drift from the other seven screens | Use `PageRows` |
+| A hand-written `rounded-lg border border-border bg-card` div wrapping rows | `PageRows` re-implemented, and it will drift from the other screens | Use `PageRows` |
 | Rows separated by `gap-*` instead of `<Separator />` | A stack of cards rather than one card of rows | `<Separator />` between rows, none after the last |
-| `width="wide"` on anything that is not a table | Prose width is the default for a reason; wide was for the audit log | Leave `width` alone |
+| `width="full"` on anything that is not a table | Prose width is the default for a reason; full is for the audit log | Leave `width` alone |
 | A `max-w-*`, `p-*` or text size invented for one screen | A fifth container width, which is what this layout exists to stop | Reach for the existing component |
 | Children on an element passed to `Item`'s `render` | They replace the row's own children; the row draws empty | Pass a childless element |
 | `bg-card` on a row inside a dialog | `--card` equals `--popover`; the row is invisible | `variant="muted"` |

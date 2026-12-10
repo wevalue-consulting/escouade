@@ -5,7 +5,7 @@
 
 Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.
 
-Avant toute tâche, lire :
+Avant de prendre une issue, de la coder ou de relire une PR, lire :
 - la section « Travail en équipe » ci-dessous, et le Project « Escouade » : https://github.com/orgs/wevalue-consulting/projects/2.
 - `docs/v1.md` : ce qui fait la v1. Le rang de chaque issue, lui, vient de l'ordre du Project (voir « Le Project »).
 - `docs/souverainete/brief-claude-code.md` : le détail des tâches techniques. Leur ordre est celui du Project, pas celui du brief.
@@ -21,9 +21,9 @@ Règles du fork :
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 - Bancs de mutants (`server/scripts/mutants-*.ts`) : une PR qui change une ligne qu'un mutant cherche met le banc à jour dans la même PR (texte remis sur le code, mutant relancé, seul quand le banc prend un numéro ou un nom en argument, le banc entier sinon, avec `TEST_DATABASE_URL` pour une suite d'intégration, et tué) ; `server/tests/bancs-mutants-a-sec.test.ts` lance chaque banc au contrôle à sec (`BANC_A_SEC=1`) à chaque passage de la CI, et en local : `bun test server/tests/bancs-mutants-a-sec.test.ts`.
 - Avant de toucher à l'interface web (HTML, CSS, JavaScript du navigateur, dans `app/`, `extension/` ou toute page servie), consulter Modern Web Guidance : le skill `modern-web-guidance`, ou `npx -y modern-web-guidance@1.0.3 search "<besoin>"` puis `retrieve <guide>` (`npx.cmd` sous Windows). La version est épinglée : on la monte par une PR, pas en la laissant suivre `latest`. Suivre le guide, ou dire dans la PR pourquoi on s'en écarte.
-- Navigateurs pris en charge : Chrome et Edge 139, Firefox 121, Safari 17.4 au minimum (décision du 2026-12-04, PR 103 ; Chrome et Edge montés de 119 à 139 le même jour, PR 116, pour la reconnaissance vocale sur l'appareil, `processLocally`). Une API plus récente se signale dans la PR et monte ce plancher par décision.
+- Navigateurs pris en charge : Chrome et Edge 139 (pour la reconnaissance vocale sur l'appareil, `processLocally`), Firefox 121, Safari 17.4 au minimum. Une API plus récente se signale dans la PR et monte ce plancher par décision.
 
-Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
+Conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
 
 Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test` dans `server/`, base migrée avec `DATABASE_URL=... bun scripts/migrate.ts` (pgvector requis).
 
@@ -134,7 +134,7 @@ Une session bloquée ne réveille personne : elle n'envoie aucun message direct.
 
    Il fusionne avec `--match-head-commit` sur la tête vérifiée. Sinon il dit pourquoi, et rien ne bouge. Il ne juge qu'avec la copie de `origin/main` : lancé depuis une branche qui le change ou qui est en retard, il refuse et donne la commande qui lance celle de `main`. Une PR qui change le script est donc jugée par l'ancien.
 
-À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel, l'image, l'image de l'ordinateur (construite, jamais publiée) et le banc Docker du superviseur. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
+À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel, l'image, l'image de l'ordinateur (construite, jamais publiée), le banc Docker du superviseur et celui de la sortie réseau des ordinateurs. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
 
 Quand la CI a fini :
 
@@ -149,11 +149,11 @@ La branche distante est supprimée à la fusion (réglage du dépôt). La sessio
 
 **L'ordre de fusion.** La première PR prête fusionne la première. Si une autre fusion la met en conflit, l'autrice fusionne `main` dans sa branche, sans rebase, attend la CI, puis demande une revue courte de la nouvelle tête au relecteur (un diff de la fusion suffit). Une revue ne vaut que pour la tête qu'elle nomme.
 
-`gh pr checks`, que lit le script, ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Une PR dont la tête date d'avant #218 n'a, du workflow `CI`, qu'un `tests` sauté (SKIPPED) : il ne compte pas, le script refuse, et la PR attend un push, par exemple son rebase sur `main`.
+`gh pr checks`, que lit le script, ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Un `tests` sauté (SKIPPED) ne compte pas : le script refuse, et la PR attend un push, par exemple son rebase sur `main`.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
-Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi à chaque push sur `main`, donc après chaque fusion, et rien n'annule ce passage : avant de poser un tag, la session qui le pose vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est tenu vert : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi à chaque push sur `main`, donc après chaque fusion, et rien n'annule ce passage : avant de poser un tag, la session qui le pose vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
 
 ### Versions
 
@@ -223,4 +223,4 @@ git checkout origin/main -- bun.lock && bun install && git add bun.lock
 
 ### Clients
 
-Rien de nominatif sur un client dans ce dépôt : ni nom, ni domaine, ni configuration, ni données. La configuration d'un client vit dans un dépôt privé à part. WeValue : `wevalue-consulting/escouade-wevalue` (à créer).
+Rien de nominatif sur un client dans ce dépôt : ni nom, ni domaine, ni configuration, ni données. La configuration d'un client vit dans un dépôt privé à part. WeValue : `wevalue-consulting/escouade-wevalue`.
