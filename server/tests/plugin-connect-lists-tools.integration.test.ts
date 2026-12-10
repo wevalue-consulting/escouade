@@ -28,7 +28,11 @@ import {
 } from "../src/plugins/personal-defaults";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * Connecting an account to an app whose tools can only be listed as a person is enough for its
