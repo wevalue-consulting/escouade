@@ -14,7 +14,11 @@ import {
   MessageHeader,
   Message as MessageRow,
 } from "@/components/ui/message";
-import { useColleagueState } from "@/lib/agents/colleague-state";
+import {
+  attendSaReponse,
+  etatDevantSaQuestion,
+  useColleagueState,
+} from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -521,6 +525,11 @@ function GroupLine({
  *
  * « A fini » seulement pour une ligne terminée (`completed`) : une ligne en échec, ou qui attend une
  * réponse après avoir travaillé, n'a rien fini. Sa tête revient au repos.
+ *
+ * Escouade (#787) : la règle de la question est celle du tête-à-tête (`attendSaReponse`,
+ * `etatDevantSaQuestion`). Elle vaut aussi pour une ligne terminée : la question du collègue IA à qui
+ * il a passé le relais arrive dans le groupe à son nom (#698), après sa réponse. Tant qu'elle attend
+ * la personne, sa tête quitte « a fini » pour le repos.
  */
 function GroupSpeaker({
   agentId,
@@ -544,12 +553,7 @@ function GroupSpeaker({
   const boite = useQuery({
     ...approvalInboxOptions(),
     enabled: false,
-    select: (inbox) =>
-      inbox.questions.some(
-        (question) =>
-          question.channelId === channelId &&
-          (question.conversationBotId ?? question.botId) === agentId,
-      ),
+    select: (inbox) => attendSaReponse(inbox, channelId, [agentId]),
   });
   const asks = boite.data === true;
   // Quand sa ligne est passée à `waiting` sous les yeux de la personne ; null sinon.
@@ -580,7 +584,10 @@ function GroupSpeaker({
       detail={detail}
       name={name}
       seed={seed || agentId}
-      state={status !== "completed" && state === "done" ? "idle" : state}
+      state={etatDevantSaQuestion(
+        status !== "completed" && state === "done" ? "idle" : state,
+        asks,
+      )}
     />
   );
 }
