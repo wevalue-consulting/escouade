@@ -2235,6 +2235,52 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     100 ms par nouvelle règle, refus compris), et le refus d'accord avec lui. Le détail est dans
     `docs/approvals.md`, « Les formes encore lisibles après #844 ». Vérifié par
     `server/tests/repere-secret-869.test.ts`, chaque forme de l'issue masquée et refusée.
+  - **Les formes encore lisibles après #869** (#891), masquées et refusées à leur tour :
+    - une valeur imbriquée dans une substitution, collée à celle qu'elle porte :
+      `curl -u "$(sshpass -p "$(cat pfx)…" ssh h cat u)"` ;
+    - une seconde substitution collée dans le même mot : `curl -u "$(cat f)$(mysql -p…)"` ;
+    - une commande en valeur d'option : `plink -pw curl -u admin:…` ;
+    - un élément XML nommé par un attribut ou par l'élément qui le précède :
+      `<property name="hibernate.connection.password">…</property>`,
+      `<add key="DbPassword" value="…"/>`, `<key>Password</key><string>…</string>` d'une plist,
+      `<name>…secret.key</name><value>…</value>` de Hadoop, même quand la balise va à la ligne entre
+      ses attributs (une transformation de `Web.config`) ;
+    - des substitutions imbriquées que la revue de la PR 896 a relevées, et que le masque d'avant
+      #891 cachait : `R=$(curl -u "$(curl -b session=… https://…)" …)`, une commande entre accents
+      graves dans une substitution, `sshpass -p "$(bash -c "redis-cli -a …")"`,
+      `Authorization: Basic $(echo -n admin:… | base64)`, et du texte collé à une substitution qui
+      porte un secret (`curl -b "$(mysql -p…):…"`), masqué avec elle ;
+    - un élément XML écrit après une commande dont la valeur entre guillemets porte une
+      substitution qui ouvre ses propres chaînes (`curl -u "$(VAULT_TOKEN="$VT" vault read …)"`) ou
+      colle du texte à sa `)`, relevé par la seconde revue de la PR 896 : `main` le masquait ; et,
+      lisibles sur `main`, un jeton `Bearer $(…)` dans un compte et un secret écrit à la ligne
+      après une option jamais fermée (`` U=`op read x --password $PASS` ``).
+
+    Contreparties assumées : une ressource Android ou .NET dont le nom est celui d'un secret et la
+    valeur un libellé (`<string name="password">Mot de passe</string>`,
+    `<string name="forgot_password">`), un jeton de remplacement d'un déploiement
+    (`#{DbPassword}#`, `__DbPassword__`, `%DB_PASSWORD%`) et un réglage dont le nom porte `Token`
+    (`TokenExpiryMinutes`) sont refusés. Une variable de Xcode ou de MSBuild (`$(API_KEY)`) et une
+    expression de gabarit (`{{ password }}`) passent.
+    Ne sont pas fermés : la valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+    (`SEARCH_QUERY_KEY := Authorization: …`, `API_KEY=curl -u admin:…`) laisse lisible le secret
+    qui la suit au registre, comme avant ; le texte reste refusé avant la carte. Le masque reste
+    idempotent et linéaire (200 000 caractères en moins de 60 ms par nouvelle règle, refus
+    compris). Le détail est dans `docs/approvals.md`, « Les formes encore lisibles après #869 ».
+    Vérifié par `server/tests/repere-secret-891.test.ts`.
+  - **Un masque qui ne retient plus la carte** (#898). Des textes écrits pour pousser une règle à
+    bout rendaient le masque quadratique : 200 000 caractères retenaient la carte jusqu'à 45 s
+    (`"password"` suivi d'espaces, une valeur d'option imbriquée dans un seul mot comme
+    `curl -u$(-u$(…x)x)`, `eyJ-` répété, un bloc YAML suivi de lignes vides, une phrase suivie de
+    ponctuation). Chaque règle lit désormais son texte en avançant, et le masque lit 300 000
+    caractères au plus, ses passages compris : ces textes se masquent et se refusent en moins de
+    40 ms. Ce que le masque cache ne change pas : sur 520 000 textes tirés au hasard, il rend
+    exactement le texte d'avant. Seules exceptions, un texte de plus de 37 500 caractères qui ne se
+    stabilise pas dans ses passages, et un texte de plus de 150 000 caractères qui porte un secret,
+    sont masqués en entier sur le registre et la carte ; leur refus ne change pas. Le détail est
+    dans `docs/approvals.md`,
+    « Un masque linéaire sur les textes qui le rendaient quadratique ». Vérifié par
+    `server/tests/repere-secret-898.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste

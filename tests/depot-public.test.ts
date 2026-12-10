@@ -56,7 +56,7 @@ const KEPT: { motif: Motif; file: string; text: string; why: string }[] = [
   {
     motif: "dépôt privé escouade-wevalue",
     file: "CLAUDE.md",
-    text: "WeValue : `wevalue-consulting/escouade-wevalue` (à créer).",
+    text: "WeValue : `wevalue-consulting/escouade-wevalue`.",
     why: "La règle « Clients » nomme le dépôt privé de l'éditeur, sans rien de sa configuration (exception de la PR 606).",
   },
 ];
@@ -212,7 +212,7 @@ test("le motif de l'instance la lit aussi coupée en fin de ligne", () => {
 test("une exception ne couvre que son texte", () => {
   const [, , depot] = MOTIFS;
   const text =
-    "WeValue : `wevalue-consulting/escouade-wevalue` (à créer). Et escouade-wevalue ailleurs.";
+    "WeValue : `wevalue-consulting/escouade-wevalue`. Et escouade-wevalue ailleurs.";
   const known = new Map([["CLAUDE.md", text]]);
   expect(
     matches(depot, "CLAUDE.md", text).map((hit) =>
