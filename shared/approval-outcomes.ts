@@ -273,6 +273,22 @@ export const NOT_RUN_AFTER_FAILURE =
   "Not run: an earlier browser action in this step failed. Look at the page again before trying it.";
 
 /**
+ * Escouade (#835, revue de la PR 833) : ce que l'ordinateur répond, en 409, à une touche sans ref
+ * que le serveur a jugée sur l'élément qui avait le focus au dernier instantané, quand cet élément ne
+ * l'a plus : la touche n'est pas pressée. Mot pour mot `FOCUS_MOVED`
+ * (`agent-computer/src/focused-key.ts`), que l'ordinateur écrit pour le collègue IA ; recopiée ici,
+ * car l'image de l'ordinateur n'emporte pas ce module, et `server/tests/refus-focus-835.test.ts`
+ * vérifie que les deux phrases restent les mêmes.
+ *
+ * La personne peut la lire après une carte : la carte nomme la zone « Message » qui avait le focus à
+ * l'instantané, elle l'autorise, et l'ordinateur répond que le focus a bougé depuis (un clic dans un
+ * autre champ, que l'instantané gardé ne suit pas). Elle la lit alors dans ses mots
+ * ({@link outcomeForPerson}), sur la ligne de l'étape et dans l'activité de l'ordinateur.
+ */
+export const COMPUTER_FOCUS_MOVED =
+  "The focus has moved since the last snapshot, so this key was not pressed. Take a new snapshot and press it again, or pass the ref of the element to press.";
+
+/**
  * An approved step that the check just before it ran turned away. `why` is one sentence, with its
  * full stop, written for whoever reads it ("The rule that allowed this was removed before it ran.").
  */
@@ -420,6 +436,14 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: `Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle montre au plus ${APPROVAL_CARD_ENTRIES} éléments par liste, ${APPROVAL_CARD_ENTRIES} destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.`,
     },
   ],
+  // Escouade (#835) : une touche jugée au focus que l'ordinateur n'a pas pressée, après sa carte ou non.
+  [
+    COMPUTER_FOCUS_MOVED,
+    {
+      en: "Not done: the element the key was meant for no longer had the focus. Nothing was pressed.",
+      fr: "Non fait : l'élément où la touche devait être pressée n'avait plus le focus. Rien n'a été pressé.",
+    },
+  ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
 ]);
 
@@ -530,10 +554,9 @@ export function outcomeForPerson(
   if (known) return known[language];
   // Escouade (#454) : un « peut-être exécuté » que la table ne connaît pas mot pour mot.
   if (isMaybeRun(text)) return maybeRunForPerson(text.trim(), language);
-  if (language === "fr") {
-    const policy = policyRefusalForPerson(text);
-    if (policy) return policy;
-  }
+  // Escouade (#835) : en anglais aussi, pour la précision d'un refus jugé au focus.
+  const policy = policyRefusalForPerson(text, language);
+  if (policy) return policy;
   if (!text.startsWith("Not done:") && !text.startsWith("Not run:"))
     return text;
   const end = firstSentenceEnd(text);

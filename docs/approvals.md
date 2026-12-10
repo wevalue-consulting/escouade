@@ -1448,7 +1448,15 @@ Alt+Entrée n'active pas un bouton. Sur un lien, en revanche (#828, relevé par 
 vérifié dans Chrome), Alt+Entrée l'active comme un clic et se juge comme lui ; Ctrl+Entrée et
 Cmd+Entrée l'activent aussi, en plus d'être un envoi : la carte porte l'envoi, et la catégorie du
 lien en seconde catégorie (`secondKind`, `followedLinkKind`), si bien que Ctrl+Entrée sur le lien
-« Supprimer » est un envoi et une suppression, et suit le plus strict des deux réglages. `\n` et
+« Supprimer » est un envoi et une suppression, et suit le plus strict des deux réglages. Depuis
+#835 (relevé par la revue de la PR 833, vérifié dans Chrome), un bouton se juge comme un lien sous
+ces trois touches (`LINK_ROLES`, `policy.ts`). Un lien qui se dit bouton (`<a href
+role="button">`, courant dans les bibliothèques d'interface) a le rôle `button` dans l'instantané,
+sans adresse, et rien ne le distingue d'un vrai bouton ; Chrome l'active pourtant comme un lien.
+Alt+Entrée sur le bouton « Supprimer » demande donc comme un clic sur lui, et Ctrl+Entrée comme un
+envoi et une suppression. C'est une carte de plus sur un vrai bouton, que ces touches ne cliquent
+pas, quand son libellé a une catégorie. Une entrée de menu, une case, un interrupteur ou un bouton
+radio faits d'un lien restent jugés comme avant (« Ce qui n'est pas reconnu »). `\n` et
 `\r` sont Entrée partout où la porte lit Entrée (`keyParts`, `policy.ts`, coupe la touche comme
 Playwright : `Control+\n` est Ctrl et `\n`). Un envoi, un envoi programmé et le choix de son heure,
 une suppression, un paiement, un identifiant (confié à la personne) ou un réglage de sécurité
@@ -1477,7 +1485,10 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   collègue IA. Seulement sur l'instantané d'où vient la ref : un instantané plus récent, ou d'une
   autre exécution de l'ordinateur, garde ses marques. Une liste déroulante native se choisit sans
   recevoir le focus (`selectOption`, vérifié dans Chrome) : la marque ne bouge pas, sauf avec
-  `submit`, dont la touche la met au focus. Un clic ne la déplace pas, parce qu'un bouton de mise en
+  `submit`, dont la touche la met au focus. Sur une liste ouverte, Entrée validerait l'option
+  surlignée et remettrait l'ancienne valeur : l'ordinateur presse Échap à sa place, qui garde le
+  choix (`keyForOpenList`, `agent-computer/src/dropdown-list.ts`), et depuis #835 (relevé par la
+  revue de la PR 833) sous tous les noms d'Entrée, `\n`, `\r` et `NumpadEnter` compris. Un clic ne la déplace pas, parce qu'un bouton de mise en
   forme (« Gras ») garde souvent le focus dans la zone de texte : la marque nommerait un élément qui
   n'a peut-être pas le focus, et une touche jugée sur lui sans demander partirait sans vérification,
   là où la marque d'avant l'aurait fait vérifier. Une touche par ref la déplace sur son élément
@@ -1491,7 +1502,7 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   dit pas, la marque reste où elle était. Le collègue IA ne lit pas `focusKept`.
   Une touche sans ref se juge sur cet élément quand
   elle l'active comme un clic (un bouton, un lien, une entrée de menu, une case, un interrupteur ou
-  un bouton radio), quand c'est Ctrl, Cmd ou Alt+Entrée sur un lien, ou une touche d'envoi dans une
+  un bouton radio), quand c'est Ctrl, Cmd ou Alt+Entrée sur un lien ou un bouton (#835), ou une touche d'envoi dans une
   zone de message (Entrée seule, `\n`, `\r`, Ctrl+Entrée : #828 ; `pressesElement`, `policy.ts`),
   et qu'il change ce que la porte décide (`judgedKinds`, `policy.ts` ; `govern`,
   `computer/gateway.ts`) : sa catégorie, sa seconde catégorie (#808 : « Supprimer » sur une page
@@ -1512,7 +1523,16 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   sur lui : Playwright le remet au focus juste avant, si bien qu'un focus déplacé entre la
   vérification et l'appui ne l'envoie pas ailleurs. Si le focus a bougé depuis l'instantané ou la
   frappe (Tab, un clic, la page elle-même), il la refuse comme une ref périmée, et le collègue IA
-  reprend un instantané. La touche ne presse jamais un autre élément que celui de la carte. Ainsi,
+  reprend un instantané. La touche ne presse jamais un autre élément que celui de la carte. Ce
+  refus peut venir après la carte (#835, relevé par la revue de la PR 833) : la personne autorise
+  une touche que l'ordinateur ne presse pas, parce que le focus a bougé pendant que la carte
+  attendait (la page elle-même, ou la personne qui a pris la main). La carte reste « Autorisé », et
+  la personne lit, sur la ligne de l'étape et dans l'activité de l'ordinateur, que rien n'a été
+  pressé (`COMPUTER_FOCUS_MOVED`, `shared/approval-outcomes.ts`, recopie mot pour mot de
+  `FOCUS_MOVED`). Vérifier le focus avant la carte ne fermerait pas ce cas, puisqu'il peut bouger
+  pendant qu'elle attend : l'ordinateur devrait le vérifier de nouveau à l'appui, comme
+  aujourd'hui. Il y faudrait aussi une route de plus à l'ordinateur, que les ordinateurs d'avant
+  n'ont pas, et un aller-retour avant chaque carte. Ainsi,
   quand le collègue IA tape dans « Message » par sa ref puis appuie sur Entrée sans ref, la personne
   voit la carte d'un envoi qui nomme la zone, quel que soit l'élément que l'instantané marquait
   (#834), même dans un composant web ; tapé dans « Objet », Entrée reste une touche ordinaire, sans
@@ -1520,8 +1540,15 @@ ont le même rôle : Entrée s'y juge aussi comme un clic. L'élément est :
   règle d'action sur cet élément, la touche porte une phrase de plus pour le
   collègue IA (`POLICY_REFUSAL_ON_FOCUS`, `shared/policy-refusal.ts`, #828) : elle ne nommait pas
   d'élément, elle a été jugée sur celui qui avait le focus au dernier instantané, et si le focus a
-  bougé depuis, il reprend un instantané ou passe la ref. La personne lit cette précision en
-  français (`policyRefusalForPerson`). La règle ne voit en effet que le focus du dernier
+  bougé depuis, il reprend un instantané ou passe la ref. Depuis #835 (revue de la PR 833),
+  seulement quand l'élément fait le refus, c'est-à-dire quand la touche sans lui serait passée
+  (`asCalledDecision.forward`, `govern`) : une règle qui refuse toute touche (`tool.name ==
+  "computer_key"`), ou les contrôles d'entreprise, la refusent sans cette phrase, car un nouvel
+  instantané n'y changerait rien. La personne lit la précision dans ses mots
+  (`policyRefusalForPerson`), sans la consigne donnée au collègue IA : en français, en deux
+  phrases (« La touche ne visait aucun élément. Elle a été jugée sur celui qui avait le focus quand
+  le collègue IA a lu la page pour la dernière fois. »), et, depuis #835, en anglais aussi, où elle
+  lisait la consigne. La règle ne voit en effet que le focus du dernier
   instantané, le champ de la dernière frappe par ref, ou l'élément de la dernière touche par ref
   qui l'a gardé (#837) : après Tab sans nouvel instantané, elle ne voit pas l'élément qui a pris le
   focus (« Ce qui n'est pas reconnu »).
@@ -1938,7 +1965,9 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   « Gras » à « Supprimer » avec Tab sans reprendre d'instantané, une règle `deny` sur « Supprimer »
   n'arrête pas Entrée sans ref (#828). Une touche sans ref sur un autre champ qu'une zone de
   message se juge sans élément : Entrée dans « Numéro de carte » qui a le focus ne demande comme
-  un paiement que si la touche cite sa ref, ou si l'adresse de la page le dit. Seuls un bouton, un
+  un paiement que si la touche cite sa ref, ou si l'adresse de la page le dit. La frappe dans le
+  champ, qui cite sa ref, a déjà demandé comme un paiement, et Ctrl+Entrée y reste un envoi
+  reconnu (vérifié par `server/tests/refus-focus-835.test.ts`, #835). Seuls un bouton, un
   lien, une entrée de menu, une case, un interrupteur ou un bouton radio (#826), et une zone de
   message sous une touche d'envoi (#828), se lisent au focus. Une flèche dans un groupe
   de boutons radio coche le suivant et y déplace le focus (vérifié dans Chrome) : elle ne se juge
@@ -1951,6 +1980,15 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   et l'ordinateur vérifie le focus dans la racine du champ, celle du composant, et non dans le
   document (`holdsFocus`, revue de la PR 836 ; vérifié dans Chrome). Une racine fermée reste hors
   de portée : l'instantané n'y entre pas, et le collègue IA n'en cite aucun élément.
+- **Une entrée de menu, une case, un interrupteur ou un bouton radio faits d'un lien** (#835,
+  relevé par la revue de la PR 833). `<a href role="menuitem">` a le rôle `menuitem` dans
+  l'instantané, sans adresse, et Chrome l'active comme un lien : Alt+Entrée le clique, Ctrl+Entrée
+  et Cmd+Entrée aussi, en plus du raccourci d'envoi. La porte ne juge comme un lien que le bouton
+  (`LINK_ROLES`, `policy.ts`) : sur ces autres rôles, Alt+Entrée part sans carte, et Ctrl+Entrée
+  sous la carte d'un envoi seul, sans la catégorie de l'élément. Les juger aussi ajouterait une
+  carte sur chaque case « Supprimer après 30 jours » ou entrée de menu, pour un cas que personne
+  n'a rencontré. Une règle qui refuse la touche elle-même (`intent == "activate"` avec `tool.name ==
+  "computer_key"`) l'arrête.
 - **L'élément qui avait le focus, au rejeu** (#828, relevé par la revue de la PR 831). L'essai d'une
   règle sur l'historique et « Ce qui se passerait » ne voient l'élément qui avait le focus que sur
   une ligne `computer.*` où la touche a été jugée sur lui (`focused: true`). Une touche passée sans

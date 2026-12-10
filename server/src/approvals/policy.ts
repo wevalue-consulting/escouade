@@ -1243,8 +1243,23 @@ const PRESSED_LIKE_A_CLICK = new Set([
  * envoi ({@link pressesSend}) ; Alt+Entrée n'active pas un bouton. Avec `SPACE_KEYS`, les touches
  * d'`ACTIVATING_KEYS` de computer/gateway.ts, qui en fait l'intention `activate` des règles de
  * l'ordinateur.
+ *
+ * Escouade (#835, revue de la PR 833) : sauf un bouton fait d'un lien ({@link LINK_ROLES}).
  */
 const ENTER_KEYS = new Set(["enter", "numpadenter", "\n", "\r"]);
+
+/**
+ * Escouade (#835, relevé par la revue de la PR 833) : les rôles qu'un lien peut porter dans
+ * l'instantané. Un lien qui se dit bouton (`<a href role="button">`, courant : `<a class="btn"
+ * role="button">`) y est un `button`, sans adresse, et l'instantané ne le distingue pas d'un vrai
+ * bouton. Chrome l'active pourtant comme un lien : Alt+Entrée le clique, Ctrl+Entrée et Cmd+Entrée le
+ * cliquent aussi, en plus du raccourci d'envoi de la page (vérifié par la revue de la PR 833). Sur un
+ * bouton, ces trois touches se jugent donc comme sur un lien ({@link pressedLikeAClick},
+ * {@link followsLink}) : une carte de plus sur un vrai bouton, qu'elles ne cliquent pas, quand son
+ * libellé a une catégorie (« Supprimer »). Seul le bouton : une entrée de menu, une case, un
+ * interrupteur ou un bouton radio faits d'un lien restent jugés comme avant.
+ */
+const LINK_ROLES = new Set(["link", "button"]);
 
 /**
  * Escouade (#815, revue de la PR 824) : Espace, en minuscules (« Space », ou le caractère lui-même).
@@ -1267,6 +1282,8 @@ const SPACE_KEYS = new Set(["space", " "]);
  * Chrome : Entrée active un lien quelle que soit la touche tenue (un `click`, avec `altKey`), et son
  * gestionnaire JavaScript s'exécute ; seules Ctrl+Entrée et Cmd+Entrée font aussi partir le
  * raccourci d'envoi de la page, et restent un envoi ({@link followsLink}).
+ *
+ * Escouade (#835) : sur un bouton aussi, qui peut être un lien ({@link LINK_ROLES}).
  */
 export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
   if (candidate.toolRef === "computer_click") return true;
@@ -1286,7 +1303,7 @@ export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
     .every(
       (held) =>
         held.toLowerCase() === "shift" ||
-        (role === "link" && held.toLowerCase() === "alt"),
+        (LINK_ROLES.has(role) && held.toLowerCase() === "alt"),
     );
   return SPACE_KEYS.has(main) || (ENTER_KEYS.has(main) && heldForAClick);
 }
@@ -1298,12 +1315,20 @@ export function pressedLikeAClick(candidate: ApprovalCandidate): boolean {
  * s'exécute, puis l'ouverture dans un nouvel onglet. Un lien « Supprimer » supprime donc sous la
  * carte d'un envoi. La touche reste un envoi ({@link pressesSend}), et la catégorie d'un clic sur le
  * lien devient sa seconde catégorie ({@link secondKind}). Sur un bouton, elles ne le cliquent pas.
+ *
+ * Escouade (#835) : mais un bouton peut être un lien, que l'instantané ne distingue pas
+ * ({@link LINK_ROLES}) : sur un bouton aussi, la catégorie de son clic devient la seconde.
  */
 function followsLink(candidate: ApprovalCandidate): boolean {
   const role = (
     candidate.target as { element?: { role?: unknown } } | undefined
   )?.element?.role;
-  if (candidate.toolRef !== "computer_key" || role !== "link") return false;
+  if (
+    candidate.toolRef !== "computer_key" ||
+    typeof role !== "string" ||
+    !LINK_ROLES.has(role)
+  )
+    return false;
   const key = (candidate.args as { key?: unknown } | null | undefined)?.key;
   return (
     typeof key === "string" &&
@@ -1334,8 +1359,9 @@ function followedLinkKind(
  *   que par le nom de la zone, et Ctrl+Entrée ou Cmd+Entrée, qui envoient sans lui mais partent de
  *   cette zone.
  *
- * Les autres touches qui activent (Entrée dans un autre champ, Alt+Entrée ou Ctrl+Entrée sur un
- * bouton) se jugent sans l'élément, comme avant.
+ * Les autres touches qui activent (Entrée dans un autre champ, Alt+Entrée ou Ctrl+Entrée sur une
+ * case ou une entrée de menu) se jugent sans l'élément, comme avant. Depuis #835, Alt+Entrée,
+ * Ctrl+Entrée et Cmd+Entrée sur un bouton se jugent sur lui, comme sur un lien.
  */
 export function pressesElement(candidate: ApprovalCandidate): boolean {
   return (
