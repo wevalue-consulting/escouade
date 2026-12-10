@@ -41,6 +41,13 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * fait refuser l'action, sans la faire.
  *
  * Escouade (#845) : un instantané prend son tour dans la file du réplica, pas le verrou de Postgres.
+ *
+ * Escouade (#888) : un test lance l'action qui doit attendre quand l'autre tient le tour, à un signal
+ * (`arrivee`, `signal`), jamais après un délai. Le verrou de chaque réplica se prend sur sa propre
+ * connexion, neuve au premier tour : 30 ms après la frappe de A, il arrivait que A n'ait pas encore le
+ * tour. La touche de B le prenait alors la première, et partait avant la frappe, comme elle le doit
+ * quand elle arrive la première. Les délais qui restent laissent à un verrou cassé le temps de se
+ * montrer : quand il tient, ils ne changent rien à ce que le test voit.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -76,6 +83,28 @@ function retenir(path: string) {
   };
   aRendre.add(rendue);
   return rendue;
+}
+
+/**
+ * Escouade (#888) : ce qui attend qu'une action atteigne l'ordinateur, par chemin (« autre /key » pour
+ * l'autre siège), à demander avant de la lancer. Une frappe ou une touche arrivée à l'ordinateur
+ * tient le tour de son siège : elle l'a pris avant d'être jugée, et ne le rend qu'une fois faite et
+ * notée.
+ */
+const guetteurs = new Map<string, () => void>();
+function arrivee(path: string): Promise<void> {
+  const { recu, donner } = signal();
+  guetteurs.set(path, donner);
+  return recu;
+}
+
+/** Escouade (#888) : ce qu'un test attend avant d'aller plus loin, au lieu d'un délai. */
+function signal() {
+  let donner = () => {};
+  const recu = new Promise<void>((resolve) => {
+    donner = resolve;
+  });
+  return { recu, donner };
 }
 
 const SNAPSHOT: SnapshotResult = {
@@ -126,10 +155,13 @@ function replica() {
         pris.push(bot === autreBot ? "autre" : "siège");
         return Response.json(SNAPSHOT);
       }
+      const at = `${bot === autreBot ? "autre " : ""}${path}`;
       const line =
-        `${bot === autreBot ? "autre " : ""}${path} ${typeof init?.body === "string" ? init.body : ""}`.trim();
+        `${at} ${typeof init?.body === "string" ? init.body : ""}`.trim();
       reached.push(line);
-      await retenues.get(`${bot === autreBot ? "autre " : ""}${path}`);
+      guetteurs.get(at)?.();
+      guetteurs.delete(at);
+      await retenues.get(at);
       if (echecs.delete(path))
         return Response.json({ error: "The action failed." }, { status: 502 });
       return Response.json({
@@ -190,6 +222,7 @@ const marques = async () => {
 beforeEach(async () => {
   for (const rendre of [...aRendre]) rendre();
   echecs.clear();
+  guetteurs.clear();
   if (
     (await database.select().from(users).where(eq(users.id, owner))).length ===
     0
@@ -218,13 +251,16 @@ afterAll(async () => {
 describe("une frappe sur un réplica, Entrée sans ref sur l'autre, au même moment (#837)", () => {
   test("la frappe d'abord : la touche attend la note du focus, se juge sur « Message », la porte demande, et rien ne part", async () => {
     const rendre = retenir("/type");
+    const frappeArrivee = arrivee("/type");
     const typed = a("/type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
       text: "Le compte rendu 837 est en ligne.",
     });
-    await Bun.sleep(30);
+    // #888 : la frappe à l'ordinateur, A tient le tour du siège.
+    await frappeArrivee;
     const pressed = b("/key", { key: "Enter" });
+    // Le temps qu'aurait B pour passer si le verrou ne tenait pas : quand il tient, rien ne passe.
     await Bun.sleep(150);
     // B attend le tour du siège : sa touche n'est ni jugée, ni à l'ordinateur.
     expect(reached).toHaveLength(1);
@@ -244,8 +280,10 @@ describe("une frappe sur un réplica, Entrée sans ref sur l'autre, au même mom
 
   test("la touche d'abord : elle part sur « Rechercher » avant la frappe, qui attend son tour et note la zone", async () => {
     const rendre = retenir("/key");
+    const toucheArrivee = arrivee("/key");
     const pressed = a("/key", { key: "Enter" });
-    await Bun.sleep(30);
+    // #888 : la touche à l'ordinateur, A tient le tour du siège.
+    await toucheArrivee;
     const typed = b("/type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
@@ -264,12 +302,13 @@ describe("une frappe sur un réplica, Entrée sans ref sur l'autre, au même mom
 
   test("un autre siège n'attend pas : sa touche part sur l'autre réplica pendant la frappe", async () => {
     const rendre = retenir("/type");
+    const frappeArrivee = arrivee("/type");
     const typed = a("/type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
       text: "Bonjour",
     });
-    await Bun.sleep(30);
+    await frappeArrivee;
     const pressed = await b("/key", { key: "Enter" }, autreBot);
     expect(pressed.status).toBe(200);
     expect(reached.at(-1)).toBe('autre /key {"key":"Enter"}');
@@ -281,13 +320,14 @@ describe("une frappe sur un réplica, Entrée sans ref sur l'autre, au même mom
 describe("une frappe en échec et Entrée sans ref sur un réplica, avec la base et les tours d'un déploiement (#841)", () => {
   test("la frappe atteint l'ordinateur puis échoue : Entrée sans ref, lancée avec elle, est refusée sans être faite, et la marque d'avant reste", async () => {
     const rendre = retenir("/type");
+    const frappeArrivee = arrivee("/type");
     echecs.add("/type");
     const typed = a("/type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
       text: "Le compte rendu 841 est en ligne.",
     });
-    await Bun.sleep(30);
+    await frappeArrivee;
     const pressed = a("/key", { key: "Enter" });
     await Bun.sleep(150);
     expect(reached).toHaveLength(1);
@@ -324,13 +364,15 @@ describe("une frappe en échec et Entrée sans ref sur un réplica, avec la base
 describe("un instantané pendant une frappe, avec la base et les tours d'un déploiement (#845)", () => {
   test("sur le même réplica, il attend que la frappe soit faite et notée, et Entrée lancée après lui l'attend aussi : elle se juge sur « Message », et rien ne part", async () => {
     const rendre = retenir("/type");
+    const frappeArrivee = arrivee("/type");
     const typed = a("/type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
       text: "Le compte rendu 845 est en ligne.",
     });
-    await Bun.sleep(30);
+    await frappeArrivee;
     const vue = a("/snapshot");
+    // L'instantané entre dans la file du réplica sans entrée-sortie, avant la fin de ce délai.
     await Bun.sleep(30);
     const pressed = a("/key", { key: "Enter" });
     await Bun.sleep(150);
@@ -354,17 +396,17 @@ describe("un instantané pendant une frappe, avec la base et les tours d'un dép
 
   test("sur l'autre réplica, il ne prend pas le verrou du siège : il n'attend pas la frappe de l'autre réplica (#13)", async () => {
     const rendre = retenir("/type");
+    const frappeArrivee = arrivee("/type");
     const typed = a("/type", {
       ref: "e1",
       snapshotId: SNAPSHOT.snapshotId,
       text: "Bonjour",
     });
-    await Bun.sleep(30);
-    const vue = await Promise.race([
-      b("/snapshot"),
-      Bun.sleep(500).then(() => "attend" as const),
-    ]);
-    expect(vue === "attend" ? vue : vue.status).toBe(200);
+    await frappeArrivee;
+    // #888 : il répond pendant que A tient le tour, sans délai pour borner son attente. S'il attendait
+    // la frappe, qui n'est rendue qu'après, il ne répondrait qu'au délai du test.
+    const vue = await b("/snapshot");
+    expect(vue.status).toBe(200);
     expect(pris).toEqual(["siège"]);
     rendre();
     expect((await typed).status).toBe(200);
@@ -377,13 +419,15 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     const siege = `${prefix}/siege-rendu`;
     const vus: string[] = [];
     let rendre = () => {};
+    const pris = signal();
     const tenu = premier.take(siege, async () => {
       vus.push("premier");
+      pris.donner();
       await new Promise<void>((resolve) => {
         rendre = resolve;
       });
     });
-    await Bun.sleep(50);
+    await pris.recu;
     const attend = second.take(siege, async () => void vus.push("second"));
     await Bun.sleep(100);
     expect(vus).toEqual(["premier"]);
@@ -397,16 +441,16 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     const survivant = tours();
     const siege = `${prefix}/siege-mort`;
     let rendre = () => {};
+    const pris = signal();
     const tenu = mourant
-      .take(
-        siege,
-        () =>
-          new Promise<void>((resolve) => {
-            rendre = resolve;
-          }),
-      )
+      .take(siege, () => {
+        pris.donner();
+        return new Promise<void>((resolve) => {
+          rendre = resolve;
+        });
+      })
       .catch(() => undefined);
-    await Bun.sleep(50);
+    await pris.recu;
     let passe = false;
     const attend = survivant.take(siege, async () => {
       passe = true;
@@ -425,14 +469,14 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     const presse = tours({ maxWaitMs: 100 });
     const siege = `${prefix}/siege-garde`;
     let rendre = () => {};
-    const tenu = premier.take(
-      siege,
-      () =>
-        new Promise<void>((resolve) => {
-          rendre = resolve;
-        }),
-    );
-    await Bun.sleep(50);
+    const pris = signal();
+    const tenu = premier.take(siege, () => {
+      pris.donner();
+      return new Promise<void>((resolve) => {
+        rendre = resolve;
+      });
+    });
+    await pris.recu;
     let fait = false;
     const refuse = await presse
       .take(siege, async () => {
@@ -451,14 +495,16 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     const siege = `${prefix}/siege-arret`;
     const vus: string[] = [];
     let rendre = () => {};
+    const pris = signal();
     const tenu = turns.take(siege, async () => {
       vus.push("a début");
+      pris.donner();
       await new Promise<void>((resolve) => {
         rendre = resolve;
       });
       vus.push("a fin");
     });
-    await Bun.sleep(50);
+    await pris.recu;
     const arret = new AbortController();
     const arrete = turns
       .take(siege, async () => void vus.push("b"), arret.signal)
@@ -479,8 +525,12 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     const siege = `${prefix}/siege-coupe`;
     const cle = `escouade-tour-du-siege\u001f${siege}`;
     const journal: string[] = [];
+    const coupee = signal();
     const avant = console.error;
-    console.error = (line: unknown) => void journal.push(String(line));
+    console.error = (line: unknown) => {
+      journal.push(String(line));
+      if (String(line).includes("connection-closed")) coupee.donner();
+    };
     try {
       await turns.take(siege, async () => {
         await database.$client`
@@ -489,7 +539,8 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
             and classid::bigint = (hashtextextended(${cle}, 0) >> 32) & 4294967295
             and objid::bigint = hashtextextended(${cle}, 0) & 4294967295
         `;
-        await Bun.sleep(100);
+        // #888 : la coupure vue par le réplica pendant qu'il tient le tour, pas après 100 ms.
+        await coupee.recu;
       });
       expect(
         journal.some((line) =>
@@ -510,8 +561,12 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
     const siege = `${prefix}/siege-reentrant`;
     const cle = `escouade-tour-du-siege\u001f${siege}`;
     const journal: string[] = [];
+    const coupee = signal();
     const avant = console.error;
-    console.error = (line: unknown) => void journal.push(String(line));
+    console.error = (line: unknown) => {
+      journal.push(String(line));
+      if (String(line).includes("connection-closed")) coupee.donner();
+    };
     try {
       await turns.take(siege, () =>
         turns.take(siege, async () => {
@@ -521,7 +576,8 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
               and classid::bigint = (hashtextextended(${cle}, 0) >> 32) & 4294967295
               and objid::bigint = hashtextextended(${cle}, 0) & 4294967295
           `;
-          await Bun.sleep(100);
+          // #888 : la coupure vue par le réplica pendant qu'il tient le tour, pas après 100 ms.
+          await coupee.recu;
         }),
       );
       expect(
@@ -535,14 +591,14 @@ describe("le verrou d'un siège dans Postgres (#837)", () => {
   test("deux sièges ne se gênent pas d'un réplica à l'autre", async () => {
     const [premier, second] = [tours(), tours()];
     let rendre = () => {};
-    const tenu = premier.take(
-      `${prefix}/siege-un`,
-      () =>
-        new Promise<void>((resolve) => {
-          rendre = resolve;
-        }),
-    );
-    await Bun.sleep(50);
+    const pris = signal();
+    const tenu = premier.take(`${prefix}/siege-un`, () => {
+      pris.donner();
+      return new Promise<void>((resolve) => {
+        rendre = resolve;
+      });
+    });
+    await pris.recu;
     expect(await second.take(`${prefix}/siege-deux`, async () => "passé")).toBe(
       "passé",
     );
