@@ -342,3 +342,52 @@ test("#557 : le groupe attribue la réponse à Anne", async () => {
     setLocale(avant);
   }
 });
+
+/*
+ * Escouade (#739) : ce que le guide des agents dit d'un message écrit pendant qu'une question attend
+ * (`docs/guide/agents.md`, « Qui répond »). Il répond à la question, même avec un `@Nom` tapé ; la
+ * puce d'un autre collègue IA en fait un nouveau message, pour ce seul collègue IA, et la question
+ * attend toujours.
+ */
+test("#739 : pendant une question, la puce d'un autre collègue IA envoie au groupe, un @Nom tapé répond", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const card = { name: "Errand Helper is waiting on your answer" };
+  await view.findByRole("region", card);
+  const editor = await view.findByRole("textbox", { name: "Message" });
+
+  /*
+   * Le menu de `@` s'ouvre au curseur : prompt-area mesure sa plage et ne dessine rien pour une
+   * plage sans boîte, ce que rend toute plage dans happy-dom. Une ligne de texte, le temps de choisir.
+   */
+  const rect = Range.prototype.getBoundingClientRect;
+  const caret = { x: 8, y: 8, top: 8, left: 8, width: 1, height: 16 };
+  Range.prototype.getBoundingClientRect = () =>
+    ({ ...caret, right: 9, bottom: 24, toJSON: () => caret }) as DOMRect;
+  try {
+    await user.click(editor);
+    await user.keyboard("@");
+    await view.findByRole("listbox", { name: "@ suggestions" });
+    await user.keyboard("Budget");
+    await user.click(await view.findByRole("option", { name: /Budget Buddy/ }));
+  } finally {
+    Range.prototype.getBoundingClientRect = rect;
+  }
+  await user.keyboard("what is left this month?");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+
+  await waitFor(() => expect(groupSends).toHaveLength(1));
+  expect(groupSends[0]).toMatchObject({
+    agentId: BUDGET,
+    text: "@Budget Buddy what is left this month?",
+  });
+  expect(answers).toEqual([]);
+  expect(view.getByRole("region", card)).toBeTruthy();
+
+  await user.type(editor, "@Budget Buddy, from home.");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(answers).toEqual([{ response: "@Budget Buddy, from home." }]),
+  );
+  expect(groupSends).toHaveLength(1);
+});

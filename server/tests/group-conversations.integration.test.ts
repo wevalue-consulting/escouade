@@ -906,6 +906,54 @@ describe("group conversations in PostgreSQL", () => {
     expect(calls.map((call) => call.agentId)).toEqual([grace, ada]);
   });
 
+  /*
+   * Escouade (#739) : ce que le guide des agents dit de `@Nom`, de plusieurs `@Nom` et d'une puce,
+   * dans une conversation de groupe (`docs/guide/agents.md`, « Qui répond »).
+   */
+  test("Escouade (#739) : un @Nom compte n'importe où, plusieurs @Nom répondent dans l'ordre écrit, une puce l'emporte", async () => {
+    const owner = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const linus = await bot(owner, "Linus");
+    const { conversations, calls } = service({
+      replies: { [ada]: () => "a", [grace]: () => "g", [linus]: () => "l" },
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [linus, ada, grace],
+    });
+    const answering = async (
+      id: string,
+      text: string,
+      agentId?: string,
+    ): Promise<string[]> => {
+      calls.length = 0;
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-739-${id}`,
+        text,
+        ...(agentId ? { agentId } : {}),
+      });
+      await drain(conversations);
+      return calls.map((call) => call.agentId);
+    };
+
+    // `@Nom` au milieu du message, en minuscules : ce seul collègue IA répond.
+    expect(await answering("milieu", "Merci. @grace, tu relis ?")).toEqual([
+      grace,
+    ]);
+    // Plusieurs `@Nom` : dans l'ordre écrit, et un nom écrit deux fois ne répond qu'une fois.
+    expect(
+      await answering("plusieurs", "@Ada d'abord, puis @Linus, et @Ada encore"),
+    ).toEqual([ada, linus]);
+    // `@` collé à un mot, ou un nom qu'aucun collègue IA du groupe ne porte : tous répondent.
+    expect(
+      await answering("adresse", "Écrivez à jo@grace.fr ou à @Personne"),
+    ).toEqual([linus, ada, grace]);
+    // Une puce : son seul collègue IA répond, même si le texte en nomme d'autres.
+    expect(
+      await answering("puce", "@Linus regarde, pas @Ada ni @Grace", linus),
+    ).toEqual([linus]);
+  });
+
   test("partial text is visible while a Bot runs, an approval resumes into the row, and a relayed answer is attributed", async () => {
     const owner = await person();
     const ada = await bot(owner, "Ada");
