@@ -247,6 +247,30 @@ async function journalPendant(
   }
 }
 
+test("la mesure du coût sait encore construire le lecteur d'avant #609 (job `image` de la CI)", async () => {
+  // La copie « avant » retire l'isolement de `pdf-child-sandbox.ts` par le texte : si ce texte
+  // change, la mesure s'arrête, et ce test le voit avant la CI des images.
+  const mesure = Bun.spawn(
+    [
+      process.execPath,
+      join(import.meta.dir, "..", "scripts", "mesure-lecture-isolee.ts"),
+    ],
+    {
+      env: { ...process.env, PASSAGES: "1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [sortie, erreurs] = await Promise.all([
+    new Response(mesure.stdout).text(),
+    new Response(mesure.stderr).text(),
+  ]);
+  await mesure.exited;
+  expect({ code: mesure.exitCode, erreurs }).toEqual({ code: 0, erreurs: "" });
+  expect(sortie).toContain("| PDF de 20 pages (88 Ko) | avant |");
+  expect(sortie).toContain("| Word, 400 paragraphes (2 Ko) | après |");
+}, 120_000);
+
 describe("sans isolement, l'enfant ne lit pas, et personne n'accuse le document (#609)", () => {
   const SANS_ISOLEMENT = join(
     import.meta.dir,

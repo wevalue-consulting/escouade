@@ -38,22 +38,23 @@ const DOCUMENTS = join(SERVER, "src", "documents");
 const PASSAGES = Number(process.env.PASSAGES ?? "10");
 
 /**
- * La fermeture d'avant #609 : `pdf-child-sandbox.ts` sans l'appel à `confineTheReader` ni son
- * import. Si le fichier change au point que ces deux lignes n'y sont plus, la mesure s'arrête plutôt
- * que de comparer deux lecteurs isolés.
+ * La fermeture d'avant #609 : `pdf-child-sandbox.ts` sans l'appel à l'isolement, ni son paramètre,
+ * ni l'import de `confineTheReader`. Si le fichier change au point que l'un de ces passages n'y est
+ * plus, la mesure s'arrête plutôt que de comparer deux lecteurs isolés.
  */
 function fermetureDAvant(): string {
   let source = readFileSync(join(DOCUMENTS, "pdf-child-sandbox.ts"), "utf8");
-  for (const ligne of [
+  for (const passage of [
     'import { confineTheReader } from "./kernel-sandbox";\n',
-    "  confineTheReader();\n",
+    "  confine: () => unknown = confineTheReader,\n",
+    "  try {\n    confine();\n  } catch {\n    refuseUnconfined();\n  }\n",
   ]) {
-    if (!source.includes(ligne)) {
+    if (!source.includes(passage)) {
       throw new Error(
-        `pdf-child-sandbox.ts ne contient plus ${JSON.stringify(ligne)} : la copie d'avant #609 serait isolée.`,
+        `pdf-child-sandbox.ts ne contient plus ${JSON.stringify(passage)} : la copie d'avant #609 serait isolée.`,
       );
     }
-    source = source.replace(ligne, "");
+    source = source.replace(passage, "");
   }
   return source;
 }
