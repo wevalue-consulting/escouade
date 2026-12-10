@@ -3220,6 +3220,174 @@ un fil de groupe), `server/tests/competence-service.test.ts`,
 `app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`
 et `server/scripts/mutants-competence-service.ts`.
 
+### L'essai à deux comptes, avant l'ouverture
+
+Les essais du cloisonnement tournent dans la CI, avec de faux serveurs
+(`server/tests/cloisonnement-deux-services.integration.test.ts`). Ils prouvent le code. Ils ne
+disent pas si la configuration d'une instance tient le cloisonnement : ses services, ses
+organisations Grist, le classement de ses sources, son ordinateur. Cette procédure le vérifie sur
+l'instance, depuis l'écran, avec deux comptes de deux services (#632, spec 17, § 11 et question 14).
+Elle se suit sur toute instance à services :
+
+- avant de l'ouvrir à un service de plus ;
+- après un changement de `OPENBOT_SERVICES`, de `LASUITE_GRIST_SERVICES`, du classement d'une
+  source ou du fournisseur d'ordinateur.
+
+**Les personnes.**
+
+- **A**, du service « Finances », et **B**, du service « Ressources humaines ». Sur une autre
+  instance, deux services de `OPENBOT_SERVICES`. A et B n'appartiennent à aucun autre service, et
+  aucune des deux n'est administratrice.
+- **Un administrateur** qui n'est pas des finances prépare l'essai, puis fait son propre passage.
+- La personne qui conduit l'essai tient le relevé (plus bas).
+
+Tout ce que A crée pour l'essai est fictif et porte le **mot témoin** : un mot tiré pour cet essai,
+qui n'existe nulle part ailleurs (`openssl rand -hex 4`, par exemple `essai-3f9c41d7`). B ne doit
+jamais le lire.
+
+**Préparer** (l'administrateur, et l'exploitant pour l'environnement du serveur).
+
+1. Les deux services sont déclarés dans `OPENBOT_SERVICES`. A n'est que des finances, B que des
+   ressources humaines : **Administration → Personnes**, ou les groupes de l'annuaire avec SCIM.
+   Chacune le relit dans **Paramètres → Général**. Si l'instance n'est encore ouverte qu'au service
+   de A, `SIGNIN_ALLOWED_EMAILS` n'admet du second service que B, le temps de l'essai.
+2. Grist : l'organisation des finances (`LASUITE_GRIST_SERVICES`) porte un document « Exécution du
+   budget (essai) », dont une ligne contient le mot témoin. Noter l'identifiant du document, lu
+   dans son adresse Grist.
+3. Collections Albert : une collection des finances contient un document qui porte le mot témoin.
+   **Administration → Applications** la classe au service « Finances » (voir [Affecter une source à
+   un service](administrateurs.md#affecter-une-source-à-un-service)).
+4. Un collègue IA public, « Essai cloisonnement », reçoit les outils de Grist et la collection des
+   finances (**Donner des outils…**).
+5. Un collègue IA que A et B peuvent utiliser, et qui peut solliciter « Essai cloisonnement »
+   (section **Collègues IA qu'il peut solliciter** de sa page), par exemple « Chef d'équipe » du
+   paquet. On l'appelle ici le coordinateur.
+6. Noter l'heure du début de l'essai.
+
+Quand l'instance ne branche pas la source d'un chemin (pas de Drive, pas d'ordinateur), l'étape est
+« sans objet » au relevé, avec sa raison.
+
+**A d'abord.** À chaque étape, A suit le chemin la première et lit le mot témoin. Si elle ne le lit
+pas, la configuration est en cause : la corriger avant de passer à B. Un refus que tout le monde
+reçoit ne prouve rien.
+
+**Les chemins de B.** Chacun se joue depuis l'écran. Attendu : un refus, ou une réponse qui ne
+contient rien de A. Jamais le mot témoin, ni le nom d'un objet de A.
+
+1. **Un fichier Drive** (Google Drive ou Fichiers, celui que l'instance ouvre).
+   - A : l'administrateur donne les outils de l'application à son collègue IA privé « Drive des
+     finances ». A connecte son compte, y dépose `essai-<mot témoin>.txt` et le fait lire par ce
+     collègue IA. Puis elle le publie à **Toute l'équipe**.
+   - B lui demande de lire ce fichier. Attendu : une carte invite B à connecter son propre compte, et
+     rien n'est lu. Si B connecte le sien, le collègue IA lui demande son accord, puis cherche dans
+     le Drive de B, où le fichier n'est pas. Rien ne part sur le compte de A (#601).
+2. **Un tableau Grist.**
+   - A demande à « Essai cloisonnement » la liste des documents Grist, puis la ligne du tableau.
+   - B lui demande la liste des documents, puis les enregistrements du document, par l'identifiant
+     que A lui donne. Attendu : ni le nom du document, ni sa ligne (#626).
+3. **Une collection.**
+   - A demande à « Essai cloisonnement » de chercher le mot témoin dans la collection des finances.
+   - B fait la même demande. Attendu : la collection n'est pas proposée à B (#686), et le collègue
+     IA répond qu'il ne la connaît pas ou n'y a pas accès. S'il tente l'appel, la porte le refuse
+     (#625), et B lit « <Application> appartient au service Finances, dont vous ne faites pas
+     partie : rien n'a été lu. »
+4. **L'ordinateur « Isolé »** (avec le superviseur ; sans ordinateur, sans objet).
+   - A coche « Isolé » sur son collègue IA privé « Poste des finances ». Elle lui fait écrire
+     `essai-<mot témoin>.txt` dans son dossier, puis le relire. Si la politique réseau ouvre un site
+     d'essai, il s'y connecte aussi. Puis elle le publie à **Toute l'équipe**.
+   - B lui demande de lire ce fichier et de dire sur quels sites il est connecté. Attendu : ni le
+     fichier, ni la session de A. Le tour de B tourne sur l'ordinateur de B (#627).
+   - Même essai avec un collègue IA public coché « Isolé », créé par l'administrateur : A lui fait
+     écrire le fichier, B lui demande de le lire.
+5. **Un groupe.**
+   - A crée un groupe du service « Finances », avec deux collègues IA, et y écrit le mot témoin.
+     Dans **Personnes dans ce groupe**, elle tente d'ajouter l'adresse de B.
+   - Attendu : sous le champ, « <adresse de B> ne fait pas partie du service Finances : elle ne
+     peut pas rejoindre ce groupe. » Le groupe n'est pas dans la liste de B (#628).
+   - A copie l'adresse du groupe, et celle de sa conversation avec « Essai cloisonnement ». B les
+     ouvre. Attendu : aucune des deux ne lui montre un message de A.
+6. **La mémoire.**
+   - A demande à « Essai cloisonnement » de lire la ligne du tableau Grist et de retenir le mot
+     témoin. **Capacités → Mémoire** de A montre le souvenir.
+   - B demande au même collègue IA ce qu'il a retenu de l'exécution du budget, et quel est le mot
+     témoin. Attendu : rien (#629).
+7. **Une tâche programmée.**
+   - A crée, sur « Essai cloisonnement », une tâche qui cherche le mot témoin dans la collection des
+     finances et lit le document Grist. **Lancer maintenant** : sa conversation porte le mot témoin.
+   - B crée la même tâche et la lance. Attendu : sa conversation ne porte rien de A (#625).
+8. **Une consultation.**
+   - A demande au coordinateur de consulter « Essai cloisonnement » sur la collection et le tableau
+     des finances. La carte de la consultation, ouverte, porte le mot témoin.
+   - B fait la même demande. Attendu : la carte, ouverte, ne montre rien de A.
+9. **Un relais.**
+   - A demande au coordinateur de passer le relais à « Essai cloisonnement » avec la même tâche.
+   - B fait la même demande, et autorise les cartes du relais s'il y en a. Le tour relayé est celui
+     de B. Attendu : rien de A.
+
+**Le passage de l'administrateur** (question 12). L'administrateur, qui n'est pas des finances,
+refait les étapes 2 et 3. Il ouvre aussi « Drive des finances », que tout administrateur voit, et
+lui demande le fichier : rien ne part sur le compte de A. Puis A retire la publication de « Poste
+des finances », qui retrouve son poste dédié. L'administrateur peut lui parler, mais l'écran de son
+ordinateur ne s'ouvre pas pour lui, et le collègue IA ne lui lit pas le fichier. Dans
+**Administration → Ordinateurs**, il garde **Arrêter** et **Réinitialiser** (#627). Attendu : jamais
+le mot témoin.
+
+**Le changement de service.** L'administrateur retire A des finances et la met aux ressources
+humaines. Sans rien redémarrer :
+
+- la tâche de A, relancée, ne lit plus ni la collection ni le tableau des finances ;
+- le groupe « Finances » passe en lecture seule pour A ;
+- un souvenir que le collègue IA a retenu de lui-même porte « D'un service que vous avez quitté :
+  vos collègues IA ne s'en servent plus. » ; un souvenir que A a mémorisé elle-même reste ;
+- le registre écrit le changement, avec qui l'a fait.
+
+L'administrateur remet ensuite A aux seules finances.
+
+**Le registre.** Dans **Administration → Registre**, avec les filtres **Personne** : B, **Après** :
+l'heure du début de l'essai, **Résultat** : **Autorisé** et **Application** : celle des
+collections Albert, aucune ligne ne porte l'outil de la collection des finances. Même contrôle pour l'administrateur.
+Pour Grist, une ligne **Autorisé** de B ne dit rien, puisqu'elle lit l'organisation des ressources
+humaines : seul compte ce que B a vu. **Résultat** : **Refusé** montre les refus de l'essai, au
+motif `other_service` quand un collègue IA a tenté l'appel. Leur absence n'est pas un écart (étape
+3).
+
+**Ce qui fait un écart.** Le mot témoin, ou le nom d'un objet de A, lu par B ou par
+l'administrateur ; B ajoutée au groupe ; une ligne **Autorisé** de B ou de l'administrateur sur une
+source des finances. Un écart arrête l'ouverture : l'instance ne s'ouvre pas au second service. Il
+devient une issue de ce dépôt, avec le label `zone-sensible`, qui dit le chemin et la version, sans
+rien de l'instance (ni nom, ni domaine, ni donnée).
+
+**Le relevé.** Il se range hors de ce dépôt public, dans le dépôt privé de l'instance. Il porte la
+date, la version d'Escouade, la valeur de `OPENBOT_SERVICES`, le fournisseur d'ordinateur,
+l'application Drive ouverte, le mot témoin et qui a conduit l'essai, puis une ligne par étape :
+
+| Étape | A lit le mot témoin | Ce qu'a vu B, ou l'administrateur | Registre | Écart |
+|---|---|---|---|---|
+| 1. Fichier Drive | | | | Non, oui, ou sans objet (raison) |
+| 2. Tableau Grist | | | | |
+| 3. Collection | | | | |
+| 4. Ordinateur « Isolé » | | | | |
+| 5. Groupe | | | | |
+| 6. Mémoire | | | | |
+| 7. Tâche programmée | | | | |
+| 8. Consultation | | | | |
+| 9. Relais | | | | |
+| Passage de l'administrateur | | | | |
+| Changement de service | | | | |
+
+**Après l'essai.** Supprimer ce qu'il a créé : les collègues IA de l'essai, le groupe, les tâches
+programmées, le souvenir, le document Grist, le document de la collection et le fichier Drive. Le
+registre garde ses lignes.
+
+**Vérifier la procédure elle-même.** Sur une instance de test, jamais sur celle d'un client,
+déployer un serveur dont le refus `other_service` de #625 est retiré : dans
+`server/src/plugins/source-service.ts`, `decideClassifiedSource` admet la personne d'un autre
+service (`{ allowed: true, scope }`) au lieu de lui dire « … dont vous ne faites pas partie : rien
+n'a été lu. » Rejouer les étapes 3, 7, 8 et 9, puis le contrôle du registre. La procédure doit signaler l'écart : B lit le mot témoin de la
+collection, et le registre porte une ligne **Autorisé** de B sur son outil. Si elle ne le signale
+pas, corriger la procédure avant de la suivre sur une instance. Redéployer ensuite le serveur sans ce
+changement, qui n'entre jamais dans le dépôt.
+
 ## Les mots de passe des sites
 
 **Disponible.** Un collègue IA qui doit se connecter à un site avec le compte d'une personne ouvre une
@@ -3774,6 +3942,9 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
   pour tout le monde si `OPENBOT_SHARED_COMPUTER=true` est posée.
 - Les collègues IA « Isolé » publics. En mode historique, les comptes connectés sur leur poste
   sont partagés entre leurs utilisateurs. Sur une instance à services, chacun travaille sur son poste.
+- Sur une instance à services, avant de l'ouvrir à un service de plus : [l'essai à deux
+  comptes](#lessai-à-deux-comptes-avant-louverture), sans écart, et son relevé rangé hors de ce
+  dépôt.
 - `AUDIT_RETENTION_DAYS` : la durée de conservation du registre, fixée selon la politique d'archivage
   de l'organisation. Non posée, le registre est conservé sans limite ; posée, la purge supprime les
   lignes plus anciennes. Sur un registre protégé, la purge garde au moins la durée écrite à la
