@@ -211,6 +211,10 @@ const ILLISIBLES = [
   "Control+Enter+a",
   "Alt+Gr+Enter",
   "Tab+a",
+  // Revue de la PR 988 : la partie illisible avant une vraie touche tenue. Playwright presse Entrée
+  // (qui clique) puis Maj+A, ou passe à l'élément suivant puis Maj+Entrée : pas Maj+A ni Maj+Entrée.
+  "Enter+Shift+a",
+  "Tab+Shift+Enter",
 ];
 
 describe("au doute, la carte : une combinaison que la porte ne sait pas lire (#978)", () => {

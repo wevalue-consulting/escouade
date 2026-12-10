@@ -6903,6 +6903,24 @@ const MUTANTS_978: MutantDeVigilance[] = [
     to: "        false);\n",
     suites: [TOUCHES_SUITE],
   },
+  // Revue de la PR 988 : la partie illisible placée avant une vraie touche tenue, et la carte d'une
+  // combinaison illisible que la ligne `if (always)` garde aussi.
+  {
+    name: "seule la partie juste avant la touche principale se lit : `Enter+Shift+a` sur le bouton « Supprimer » se lit Maj+a, et passe sans carte (#978, revue de la PR 988)",
+    group: "défaut",
+    file: TOUCHES,
+    from: "    if (simple === undefined) unreadable = true;\n",
+    to: "    if (simple === undefined && part === parts.at(-2)) unreadable = true;\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une règle qui autorise passe avant la carte d'une combinaison illisible : `Tab+Enter` part sans carte sous « Toujours autoriser » les envois (#978, revue de la PR 988)",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (always) {\n",
+    to: "  if (always && !matched) {\n",
+    suites: [TOUCHES_SUITE],
+  },
 ];
 
 await jouerLesMutants(

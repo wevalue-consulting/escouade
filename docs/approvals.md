@@ -1601,8 +1601,12 @@ le nom simple : `ControlLeft+Enter` dans la zone « Message », `AltLeft+Enter` 
 désormais en un seul point, avant tout jugement (`readKey`, `shared/touches.ts`) : chaque nom tenu
 y devient sa touche simple, sans tenir compte de la casse, avec les alias que le collègue IA peut
 écrire (`Ctrl`, `Cmd`, `Command`, `Option`). `ControlOrMeta` y vaut Control, que la porte juge comme
-Meta. La porte (`enterPress`, `pressedLikeAClick`, `followsLink`), la passerelle (`intentOf`,
-`govern`) et l'ordinateur (`keyForOpenList`, avec les noms d'Entrée du même fichier) lisent par lui.
+Meta. La porte lit par lui (`enterPress`, `pressedLikeAClick`, `followsLink`), et la passerelle
+aussi pour juger au focus une combinaison illisible (`govern`). L'intention que voient les règles
+(`intentOf`) ne lit pas les touches tenues : elle prend la dernière partie de la touche, coupée par
+`keyParts` du même fichier, avec ses noms d'Entrée et d'Espace, si bien que `Enter+a` y garde
+l'intention `type` (#998). L'ordinateur reprend les noms d'Entrée du même fichier pour une liste
+déroulante ouverte (`keyForOpenList`).
 
 Au doute, la carte. Playwright presse sans la tenir une partie qui n'est pas une touche de
 modification : `Enter+a` presse Entrée, qui clique le bouton qui a le focus, puis tape `a` ;
