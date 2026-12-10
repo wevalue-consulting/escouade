@@ -160,14 +160,27 @@ export function colleaguesNamed(
 }
 
 /**
+ * Escouade (#790) : une marque diacritique qui se combine (pas « ^ » ni « ` » tapés seuls), sauf si
+ * elle suit, par-dessus d'autres marques, une lettre d'une autre écriture que le latin.
+ */
+const LATIN_ACCENT =
+  /(?<!(?=\p{L})\P{Script=Latin}\p{M}*)(?=\p{M})\p{Diacritic}/gu;
+
+/**
  * Sans casse ni accents. Seuls les accents qui se combinent à une lettre partent : « ^ » ou « ` »
  * tapés seuls restent, comme dans la base, qui ne les retire pas (`ACCENTED`).
+ *
+ * Escouade (#790) : seulement ceux d'une lettre latine, ou d'aucune lettre (une marque collée seule).
+ * Ceux d'une autre écriture restent, comme dans la base : « が » ne devient pas « か », ni « й »
+ * « и ». Le texte est ensuite recomposé (NFC), comme les titres dans la base : les syllabes du
+ * coréen, que la décomposition sépare en lettres, se retrouvent.
  */
 export function folded(text: string): string {
   return text
     .normalize("NFD")
-    .replace(/(?=\p{M})\p{Diacritic}/gu, "")
+    .replace(LATIN_ACCENT, "")
     .toLocaleLowerCase()
+    .normalize("NFC")
     .trim();
 }
 
@@ -175,9 +188,14 @@ export function folded(text: string): string {
  * Les lettres accentuées que la base retire pour comparer, et ce qu'elle met à leur place, une à une :
  * la même chose que {@link folded} pour le français. `translate` de PostgreSQL ne dépend pas de la
  * langue de la base, contrairement à `lower` ou à `unaccent`, qui n'est pas installé.
+ *
+ * Escouade (#790) : Œ, Æ et Ÿ y sont aussi. Ils n'ont pas d'accent à retirer, mais `ilike` ne replie
+ * leur casse que selon la langue de la base, et pas du tout sur une base en `LC_CTYPE=C` : Œ devient
+ * œ et Æ devient æ, comme `toLocaleLowerCase`, et Ÿ devient Y, dont `ilike` replie la casse.
  */
-export const ACCENTED = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ";
-export const PLAIN = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy";
+export const ACCENTED =
+  "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿŒÆŸ";
+export const PLAIN = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyyœæY";
 
 /**
  * Le motif `ilike` d'une recherche : le texte sans accents, entouré de `%`, ses `%`, `_` et `\\`

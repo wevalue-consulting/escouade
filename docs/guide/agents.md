@@ -1485,7 +1485,8 @@ l'un de ses sujets. Les sujets ne s'épinglent plus : **Épingler** sur la ligne
 **Épingler <Nom>** dans le panneau d'un sujet, épingle le collègue IA, comme dans **Collègues IA**.
 **Désépingler** retire l'épingle du collègue IA et celles de ses sujets. Un collègue IA assigné
 reste en tête : ni la ligne ni le panneau ne proposent de le désépingler. Épingler et désépingler
-s'inscrivent au registre d'audit, comme dans **Collègues IA**.
+s'inscrivent au registre d'audit, comme dans **Collègues IA**, quand ils changent quelque chose :
+épingler un collègue IA déjà épinglé, ou désépingler une ligne qui ne l'est pas, n'y écrit rien.
 
 **Le clic droit sur une ligne** propose **Épingler** (ou **Désépingler**), **Nouveau sujet**, qui
 ouvre l'accueil d'un nouveau sujet avec ce collègue IA, et **Voir le profil**. Pour un collègue IA
@@ -1497,10 +1498,13 @@ supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'i
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
 groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
-Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi ». Le reste
-des messages n'est pas cherché. La recherche montre les 50 conversations les plus récentes qui
-correspondent, et vous invite à la préciser s'il y en a d'autres. Un collègue IA masqué se trouve
-aussi par son nom.
+Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
+trouve « ŒUVRE COMMUNE » et « hay » trouve « L'Haÿ-les-Roses ». Les autres écritures se cherchent
+comme elles s'écrivent : « 한글 » trouve « 한글 회의 », et « が » trouve « がんばる », que « か » ne
+trouve pas. Un titre collé depuis un autre logiciel se trouve comme les autres, quelle que soit la
+façon dont ses accents y sont codés. Le reste des messages n'est pas cherché. La recherche montre
+les 50 conversations les plus récentes qui correspondent, et vous invite à la préciser s'il y en a
+d'autres. Un collègue IA masqué se trouve aussi par son nom.
 
 **Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
 pour commencer un nouveau sujet, plusieurs pour un groupe.

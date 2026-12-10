@@ -671,6 +671,29 @@ test("dans le panneau d'un sujet, le bouton d'épingle attend la barre avant de 
   expect(view.queryByRole("button", { name: "Unpin Courrier" })).toBeNull();
 });
 
+test("dans le panneau d'un sujet, la ligne passe avant le profil : épinglée par un sujet, elle se désépingle (#790)", async () => {
+  // Un sujet épinglé avant #506 épingle la ligne ; le profil, lui, n'est pas épinglé.
+  const client = newClient();
+  client.setQueryData(channelKeys.colleagues(), [
+    colleague("courrier", { pinned: true }),
+  ]);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConversationActions
+        channelId="sujet-courrier"
+        colleague={{ agentId: "courrier", name: "Courrier", pinned: false }}
+        leave={async () => {}}
+        name="Le courrier du jour"
+        subject
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    await view.findByRole("button", { name: "Unpin Courrier" }),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Pin Courrier" })).toBeNull();
+});
+
 test("dans le panneau d'un sujet, un collègue IA masqué et assigné ne se désépingle pas", async () => {
   const client = newClient();
   client.setQueryData(channelKeys.colleagues(), []);
@@ -804,6 +827,37 @@ describe("la recherche, sur le serveur", () => {
       view.getByText(
         "No Bot, topic or group has “zzz” in its name, title or first words.",
       ),
+    ).toBeTruthy();
+  });
+
+  test("l'état vide n'apparaît qu'avec la réponse, ni pendant la frappe ni pendant la recherche (#790)", async () => {
+    let respond: (response: Response) => void = () => {};
+    answer = (call) =>
+      call.url.startsWith("/api/channels/search")
+        ? (new Promise<Response>((resolve) => {
+            respond = resolve;
+          }) as unknown as Response)
+        : undefined;
+    const { view, user } = renderSidebar([colleague("courrier")]);
+    await user.type(
+      await view.findByRole("searchbox", { name: "Search conversations" }),
+      "zzz",
+    );
+    // La frappe n'est pas encore arrêtée : rien n'est parti.
+    expect(view.queryByText("No conversations match your search")).toBeNull();
+    // La recherche est partie, sa réponse pas encore arrivée.
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.url.startsWith("/api/channels/search")),
+      ).toBe(true),
+    );
+    await settleReactWork();
+    expect(view.queryByText("No conversations match your search")).toBeNull();
+    act(() =>
+      respond(Response.json({ colleagues: [], channels: [], more: false })),
+    );
+    expect(
+      await view.findByText("No conversations match your search"),
     ).toBeTruthy();
   });
 
@@ -1136,6 +1190,98 @@ describe("en direct", () => {
     );
     expect(await view.findByRole("link", { name: /Groupe g1/ })).toBeTruthy();
     expect(groupReads()).toBe(1);
+  });
+
+  test("une épingle posée sur un groupe qu'elle ne tient pas relit la section Groupes (#790)", async () => {
+    answer = (call) =>
+      call.url === "/api/channels/colleagues"
+        ? Response.json({ colleagues: [colleague("courrier")] })
+        : call.url === "/api/channels?kind=group"
+          ? Response.json({
+              channels: [group("g1", { pinned: true })],
+              nextCursor: null,
+            })
+          : undefined;
+    const { view, row } = renderSidebar([colleague("courrier")]);
+    await row("courrier");
+    // Épinglé dans un autre onglet : l'évènement ne porte que l'épingle, pas de message.
+    act(() =>
+      ServerSocket.opened[0]?.say({
+        channelId: "g1",
+        lastMessage: null,
+        lastMessageAt: null,
+        lastMessageAgentId: null,
+        pinned: true,
+      }),
+    );
+    expect(await view.findByRole("link", { name: /Groupe g1/ })).toBeTruthy();
+    expect(
+      calls.filter((call) => call.url.startsWith("/api/channels?kind=group")),
+    ).toHaveLength(1);
+  });
+
+  test("une carte arrivée pendant la première lecture de la barre n'est pas perdue (#790)", async () => {
+    // Le faux serveur dit l'attente au moment où la lecture arrive, et répond 50 ms plus tard.
+    let waiting = false;
+    answer = (call) =>
+      call.url === "/api/channels/colleagues"
+        ? later(
+            Response.json({ colleagues: [colleague("courrier", { waiting })] }),
+            50,
+          )
+        : undefined;
+    const { client, stateOf } = renderSidebar(undefined);
+    await waitFor(() =>
+      expect(calls.map((call) => call.url)).toContain(
+        "/api/channels/colleagues",
+      ),
+    );
+    // La carte arrive pendant que la première lecture est en vol.
+    waiting = true;
+    act(() => {
+      client.setQueryData(approvalInboxOptions().queryKey, {
+        enabled: true,
+        requests: [
+          {
+            status: "pending",
+            action: { botId: "courrier", threadId: "fil-sujet-courrier" },
+          },
+        ],
+        questions: [],
+      } as unknown as ApprovalInboxData);
+    });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(await stateOf("courrier")).toBe("waiting");
+  });
+
+  test("masquer un collègue IA pendant la première lecture de la barre la relit (#790)", async () => {
+    let hidden = false;
+    answer = (call) => {
+      if (call.method === "POST") {
+        hidden = true;
+        return new Response(null, { status: 204 });
+      }
+      if (call.url !== "/api/channels/colleagues") return undefined;
+      const rows = hidden
+        ? [colleague("veille")]
+        : [colleague("courrier"), colleague("veille")];
+      return later(Response.json({ colleagues: rows }), 50);
+    };
+    const { client, view } = renderSidebar(undefined);
+    await waitFor(() =>
+      expect(calls.map((call) => call.url)).toContain(
+        "/api/channels/colleagues",
+      ),
+    );
+    await act(() =>
+      new MutationObserver(
+        client,
+        setAgentHiddenMutationOptions(client),
+      ).mutate({ agentId: "courrier", hidden: true }),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(await view.findByText("Sujet de veille")).toBeTruthy();
+    expect(view.queryByText("Sujet de courrier")).toBeNull();
   });
 
   test("tant qu'un collègue IA travaille, la barre se relit toutes les 15 secondes", () => {

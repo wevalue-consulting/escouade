@@ -321,4 +321,42 @@ describe("la recherche", () => {
     expect(searchPattern("Été")).toBe("%ete%");
     expect(searchPattern("100%_\\")).toBe("%100\\%\\_\\\\%");
   });
+
+  test("hors des lettres françaises : les accents latins partent, les autres écritures restent entières (#790)", () => {
+    expect(folded("ŒUVRE")).toBe("œuvre");
+    expect(folded("VITÆ")).toBe("vitæ");
+    expect(folded("L'HAŸ")).toBe("l'hay");
+    // Décomposé, tapé ou collé : le même texte, recomposé.
+    expect(folded("Équipe")).toBe("equipe");
+    // Les syllabes du coréen, que la décomposition sépare, se recomposent.
+    expect(folded("한글")).toBe("한글");
+    // La marque d'un signe japonais, ou la brève du й, ne sont pas des accents latins.
+    expect(folded("が")).toBe("が");
+    expect(folded("が")).toBe("が");
+    expect(folded("Йога")).toBe("йога");
+    // Une marque collée seule, sans lettre, part toujours.
+    expect(folded("゙")).toBe("");
+  });
+
+  test("le nom d'un collègue IA se trouve dans son écriture (#790)", () => {
+    const named = colleagueRows(
+      facts({
+        conversations: [
+          conversation({ id: "k1", agentId: "coreen" }),
+          conversation({ id: "j1", agentId: "japonais" }),
+        ],
+        profiles: new Map([
+          ["coreen", profile({ name: "한글 비서" })],
+          ["japonais", profile({ name: "がんばる" })],
+        ]),
+      }),
+    );
+    expect(colleaguesNamed(named, "한글").map((row) => row.agentId)).toEqual([
+      "coreen",
+    ]);
+    expect(colleaguesNamed(named, "が").map((row) => row.agentId)).toEqual([
+      "japonais",
+    ]);
+    expect(colleaguesNamed(named, "か")).toEqual([]);
+  });
 });
