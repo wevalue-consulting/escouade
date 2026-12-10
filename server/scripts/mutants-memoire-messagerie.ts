@@ -4,17 +4,20 @@
  * Mutants de ce que tient une lecture de message pendant son analyse (#596) : la liste des pièces
  * (`read_mail`, `summarize_mail`) ne tient aucune pièce (#317), `read_attachment` ne tient que la
  * pièce lue, rassemblée, sans ses morceaux ni les autres pièces (#350, #389), et la source reçue en
- * flux n'est pas gardée à mesure (#404). Chaque mutant garde tout ou partie du corps du message.
+ * flux n'est pas gardée à mesure (#404). Chaque mutant garde tout ou partie du corps du message :
+ * les objets mêmes que rend l'analyse, ou, à côté, une vue, une copie ou une chaîne décodée
+ * (revue de la PR 989).
  *
  *   cd server && bun scripts/mutants-memoire-messagerie.ts       # tous
  *   cd server && bun scripts/mutants-memoire-messagerie.ts 1 4   # seulement ces numéros
  *
- * La suite est lancée sur les seuls tests qui suivent, objet par objet, ce que tient la lecture
- * (`-t`, le `describe` de #596 dans `messagerie-lectures.test.ts`) : un mutant tué l'est par eux, pas
- * par un test du contenu lu. Sans base. Chaque mutant modifie un ou plusieurs passages de
- * `messagerie.ts`, lance ces tests, puis remet le fichier tel qu'il était, quoi qu'il arrive. Un
- * mutant est tué quand la suite échoue. Le banc sort en erreur si la suite échoue sans mutant, si un
- * texte à muter n'apparaît pas exactement une fois, ou si un mutant survit.
+ * La suite est lancée sur les seuls tests de ce que tient la lecture au milieu de son analyse (`-t`,
+ * le `describe` de #596 dans `messagerie-lectures.test.ts`) : le suivi objet par objet, et la mesure
+ * de la mémoire dans un processus à part, qui lit `messagerie.ts` tel que le mutant l'a laissé. Un
+ * mutant tué l'est par eux, pas par un test du contenu lu. Sans base. Chaque mutant modifie un ou
+ * plusieurs passages de `messagerie.ts`, lance ces tests, puis remet le fichier tel qu'il était, quoi
+ * qu'il arrive. Un mutant est tué quand la suite échoue. Le banc sort en erreur si la suite échoue
+ * sans mutant, si un texte à muter n'apparaît pas exactement une fois, ou si un mutant survit.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,13 +45,27 @@ type Mutant = {
 const MESSAGERIE = "server/src/plugins/messagerie.ts";
 const SUITE = "tests/messagerie-lectures.test.ts";
 /** Le nom du `describe` de #596, que `-t` cherche dans le nom de chaque test. */
-const TESTS_DE_LA_MEMOIRE = "suivi objet par objet";
+const TESTS_DE_LA_MEMOIRE = "ce que tient la lecture au milieu de son analyse";
 
 /** Chaque morceau de chaque pièce gardé, et plus seulement ceux de la pièce lue. */
 const TOUS_LES_MORCEAUX = [
   "        if (celleCi) morceaux.push(morceau);",
   "        morceaux.push(morceau);",
 ] as const;
+
+/** Une liste à côté de celle des pièces, tenue jusqu'à la fin de l'analyse (revue de la PR 989). */
+const A_COTE = [
+  "    const pieces: PieceListee[] = [];\n",
+  "    const pieces: PieceListee[] = [];\n    const tenusAilleurs: unknown[] = [];\n",
+] as const;
+
+/** Ce que `expression` fait de chaque morceau de chaque pièce, gardé dans la liste d'à côté. */
+function chaqueMorceauGardeEn(expression: string) {
+  return [
+    "        octets += morceau.length;\n",
+    `        octets += morceau.length;\n        tenusAilleurs.push(${expression});\n`,
+  ] as const;
+}
 
 const MUTANTS: Mutant[] = [
   {
@@ -105,6 +122,49 @@ const MUTANTS: Mutant[] = [
         "      const celleCi = false;",
       ],
     ],
+  },
+  {
+    name: "une vue de chaque morceau de chaque pièce gardée à côté (`subarray`) : elle tient la mémoire du morceau, pas l'objet (revue de la PR 989)",
+    file: MESSAGERIE,
+    edits: [A_COTE, chaqueMorceauGardeEn("morceau.subarray(0)")],
+  },
+  {
+    name: "une copie de chaque morceau de chaque pièce gardée à côté (`Uint8Array#slice`) : un autre objet, une autre mémoire (revue de la PR 989)",
+    file: MESSAGERIE,
+    edits: [
+      A_COTE,
+      chaqueMorceauGardeEn("Uint8Array.prototype.slice.call(morceau)"),
+    ],
+  },
+  {
+    name: "chaque morceau de chaque pièce décodé en chaîne et gardé à côté (revue de la PR 989)",
+    file: MESSAGERIE,
+    edits: [A_COTE, chaqueMorceauGardeEn('morceau.toString("latin1")')],
+  },
+  {
+    name: "une vue de chaque bloc de la source reçue en flux gardée à mesure (revue de la PR 989)",
+    file: MESSAGERIE,
+    edits: [
+      [
+        "    pipeline(source, analyseur, (erreur) => {",
+        '    const recue: unknown[] = [];\n    source.on("data", (bloc: Buffer) => recue.push(bloc.subarray(0)));\n    pipeline(source, analyseur, (erreur) => {',
+      ],
+    ],
+  },
+  {
+    name: "une copie de chaque bloc de la source reçue en flux gardée à mesure (`Buffer.from`) (revue de la PR 989)",
+    file: MESSAGERIE,
+    edits: [
+      [
+        "    pipeline(source, analyseur, (erreur) => {",
+        '    const recue: unknown[] = [];\n    source.on("data", (bloc: Buffer) => recue.push(Buffer.from(bloc)));\n    pipeline(source, analyseur, (erreur) => {',
+      ],
+    ],
+  },
+  {
+    name: "chaque morceau de chaque pièce rassemblé seul et gardé à côté : des rassemblements de moins d'une demi-pièce (revue de la PR 989)",
+    file: MESSAGERIE,
+    edits: [A_COTE, chaqueMorceauGardeEn("Buffer.concat([morceau])")],
   },
 ];
 
