@@ -1064,6 +1064,55 @@ Trois règles valent pour la carte d'un envoi reconnu :
     masque donne la sortie de `main` pour la commande seule. La PR 896 les liste par classe.
     Vérifié par `server/tests/repere-secret-891.test.ts` (corpus `fixtures/corpus-secrets-891.ts`) ;
     banc `server/scripts/mutants-vigilance.ts`, mutants 641 à 679.
+  - **Un masque linéaire sur les textes qui le rendaient quadratique** (#898). `hidesSecret` lance
+    le masque avant chaque carte, et le registre le lance à chaque ligne : un texte de 200 000
+    caractères écrit pour pousser une règle à bout prenait jusqu'à 45 s à masquer, et autant à
+    refuser. Chaque règle lit désormais son texte en avançant, sans relire ce qu'elle a lu :
+    - **les espaces entre un nom et son séparateur** se lisent d'un seul tenant : l'expression des
+      noms les relisait à chaque essai du type d'une déclaration en Go (`"password"` suivi
+      d'espaces, `pw` suivi de tabulations) ;
+    - **une valeur d'option imbriquée dans un seul mot** (`curl -u$(-u$(…x)x)`,
+      `--user=$(--user=$(…))`, `-u"$(-u"$(…)")"`) : la fin du mot, sa dernière substitution et sa
+      commande se lisent une fois, et la fin d'une commande (`;`, `|`, `&`) se lit au dernier signe
+      du mot, sans expression qui le relise ;
+    - **un JWT** se lit en deux temps, son premier morceau puis sa suite : chaque `eyJ` d'un même
+      morceau (`eyJ-` répété) relisait le morceau jusqu'à sa fin ;
+    - **un bloc YAML** (`token: |`) : la ligne du nom, son retrait et les lignes vides qui le
+      suivent se lisent une fois, au lieu d'une fois par nom (un long retrait suivi de `token: | `
+      répété, `\rtoken: |` suivi de lignes vides) ;
+    - **la ponctuation de fin d'une valeur dans une phrase** se retire depuis la fin du mot :
+      `the password is ")")…x` la relisait depuis chacun de ses signes.
+
+    Ce que le masque cache ne change pas. Temps sur 200 000 caractères, masque puis refus, en ms :
+
+    | Texte piège | `main` | #898 |
+    |---|---|---|
+    | `"password"` puis des espaces | 42 350 + 42 612 | 0 + 0 |
+    | `pw` puis des tabulations | 11 441 + 11 711 sur 100 000 | 0 + 0 |
+    | `curl -u$(-u$(…x)x)` | 4 008 + 3 785 | 20 + 19 |
+    | `curl --user=$(--user=$(…))` | 1 591 + 1 570 | 19 + 19 |
+    | `curl -u"$(-u"$(…)")"` | 3 035 + 3 010 | 15 + 15 |
+    | `eyJ-` répété | 1 315 + 1 311 | 2 + 2 |
+    | `token: \| ` répété après un long retrait | 4 613 + 4 571 | 16 + 16 |
+    | `\rtoken: \|` puis 50 lignes vides, répété | 2 377 + 2 359 | 17 + 17 |
+    | `the password is ` puis `")` répété | 13 707 + 13 797 | 3 + 3 |
+
+    De 50 000 à 400 000 caractères, chaque temps double avec la taille. Un banc de pièges de temps
+    (55 583 textes : chaque mot-clé d'une règle répété, imbriqué ou suivi d'une masse d'espaces, de
+    lignes, de guillemets ou de substitutions jamais fermées, après chaque commande connue) ne trouve
+    plus aucun texte dont le temps croît plus vite que sa taille. Restent lents sans être
+    quadratiques, comme sur `main` : une option dont la valeur ouvre un accent grave ou une
+    substitution, répétée (`` curl -u`] ``, `curl -u"$(x)`) ; chaque passage du masque n'en
+    referme qu'une, jusqu'au repli, soit environ 100 ms par masque pour 200 000 caractères (110 ms
+    sur `main`).
+
+    Sur 1 200 000 textes distincts tirés au hasard (morceaux, formes réalistes séparées ou collées,
+    substitutions imbriquées sur quatre niveaux, lignes shell mêlées à du XML, pièges de temps), le
+    masque rend exactement le texte de `main` : aucun refus perdu, aucun texte non idempotent, aucun
+    désaccord avec `hidesSecret`, aucun secret que `main` masquait devenu lisible. Vérifié par
+    `server/tests/repere-secret-898.test.ts`, chaque texte piège masqué et refusé en moins de
+    150 ms ; banc `server/scripts/mutants-vigilance.ts`, mutants 680 à 688, chacun rendant une
+    règle quadratique de nouveau.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une

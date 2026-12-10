@@ -813,31 +813,92 @@ const JUSQU_A_LA_FIN_DE_LIGNE = /[^\n\r\u0085\u2028\u2029]*/y;
 /** L'indicateur d'un bloc en YAML : `|`, `>`, `|-`, `>+`, `|2`. */
 const BLOC_YAML = /^[|>][-+1-9]{0,2}$/;
 
+/** Une ligne : son début, sa fin (son `\n`, ou la fin du texte), et son retrait (`[ \t]` en tête). */
+type Ligne = { debut: number; fin: number; retrait: number };
+
+/** La ligne qui commence à `debut`. */
+function ligneQuiCommence(texte: string, debut: number): Ligne {
+  const fin = texte.indexOf("\n", debut);
+  let retrait = 0;
+  while (/[ \t]/.test(texte.charAt(debut + retrait))) retrait++;
+  return { debut, fin: fin === -1 ? texte.length : fin, retrait };
+}
+
+/**
+ * Escouade (#898) : les lignes d'un texte, lues pour les blocs YAML ({@link finDuBlocYaml}).
+ * - `de` : la ligne qui porte une position. La dernière lue est gardée, son retrait compté une
+ *   fois : des positions qui croissent ne relisent ni une longue ligne, ni son retrait, à chaque
+ *   valeur. Un long retrait suivi de `token: | ` répété relisait le retrait à chaque nom (5 s pour
+ *   200 000 caractères).
+ * - `nonVide` : la première ligne non vide qui commence à `debut` ou après, ou `undefined`. Une
+ *   ligne vide n'a que des espaces, ou un retour chariot après elles. Les lignes vides passées sont
+ *   gardées : `\rtoken: |` répété, chaque ligne vide, relisait toutes les lignes qui le suivent à
+ *   chaque nom (2 s pour 200 000 caractères).
+ */
+type LignesDuTexte = {
+  de: (position: number) => Ligne;
+  nonVide: (debut: number) => Ligne | undefined;
+};
+function lignesDuTexte(texte: string): LignesDuTexte {
+  let ligne: Ligne = { debut: 0, fin: -1, retrait: 0 };
+  // Aucune ligne non vide ne commence entre `depuis` et `jusqua` ; `nonVide` commence à `jusqua`.
+  let depuis = 0;
+  let jusqua = -1;
+  let nonVide: Ligne | undefined;
+  return {
+    de: (position) => {
+      if (position < ligne.debut || position > ligne.fin)
+        ligne = ligneQuiCommence(
+          texte,
+          texte.lastIndexOf("\n", position - 1) + 1,
+        );
+      return ligne;
+    },
+    nonVide: (debut) => {
+      if (debut < depuis || debut > jusqua) {
+        depuis = debut;
+        nonVide = undefined;
+        for (let suivante = debut; ; ) {
+          const lue = ligneQuiCommence(texte, suivante);
+          if (
+            lue.debut + lue.retrait < lue.fin &&
+            texte.charAt(lue.debut + lue.retrait) !== "\r"
+          ) {
+            nonVide = lue;
+            break;
+          }
+          if (lue.fin === texte.length) break;
+          suivante = lue.fin + 1;
+        }
+        jusqua = nonVide === undefined ? texte.length + 1 : nonVide.debut;
+      }
+      return nonVide;
+    },
+  };
+}
+
 /**
  * Escouade (#844) : la fin d'un bloc YAML (`password: |`, puis le secret sur les lignes suivantes),
  * depuis son indicateur : les lignes vides ou plus en retrait que la ligne du nom. Le masque prenait
- * l'indicateur seul, et le bloc restait lisible.
+ * l'indicateur seul, et le bloc restait lisible. Escouade (#898) : la ligne du nom et les lignes
+ * vides se lisent une fois ({@link lignesDuTexte}).
  */
-function finDuBlocYaml(texte: string, debut: number, fin: number): number {
-  const debutDeLigne = texte.lastIndexOf("\n", debut - 1) + 1;
-  let retrait = 0;
-  while (/[ \t]/.test(texte.charAt(debutDeLigne + retrait))) retrait++;
+function finDuBlocYaml(
+  texte: string,
+  debut: number,
+  fin: number,
+  lignes: LignesDuTexte,
+): number {
+  const { retrait } = lignes.de(debut);
   let finDuBloc = fin;
-  let ligne = texte.indexOf("\n", fin);
-  if (!/^[ \t\r]*$/.test(texte.slice(fin, ligne === -1 ? texte.length : ligne)))
-    return fin;
+  const finDeLaLigneDuNom = lignes.de(fin).fin;
+  let ligne = finDeLaLigneDuNom === texte.length ? -1 : finDeLaLigneDuNom;
+  if (!/^[ \t\r]*$/.test(texte.slice(fin, finDeLaLigneDuNom))) return fin;
   while (ligne !== -1) {
-    const debutDeLaLigne = ligne + 1;
-    let finDeLaLigne = texte.indexOf("\n", debutDeLaLigne);
-    if (finDeLaLigne === -1) finDeLaLigne = texte.length;
-    let espaces = 0;
-    while (/[ \t]/.test(texte.charAt(debutDeLaLigne + espaces))) espaces++;
-    const vide =
-      debutDeLaLigne + espaces >= finDeLaLigne ||
-      texte.charAt(debutDeLaLigne + espaces) === "\r";
-    if (!vide && espaces <= retrait) break;
-    if (!vide) finDuBloc = finDeLaLigne;
-    ligne = finDeLaLigne === texte.length ? -1 : finDeLaLigne;
+    const suivante = lignes.nonVide(ligne + 1);
+    if (suivante === undefined || suivante.retrait <= retrait) break;
+    finDuBloc = suivante.fin;
+    ligne = suivante.fin === texte.length ? -1 : suivante.fin;
   }
   return finDuBloc;
 }
@@ -869,6 +930,7 @@ function finDuMasque(
   debut: number,
   lecture: Lecture,
   ligneSuivante: (fin: number) => number,
+  lignes: LignesDuTexte,
 ): number {
   let fin = finDuJeton(
     texte,
@@ -881,7 +943,7 @@ function finDuMasque(
   if (!valeurOuverte) fin = finDeLaSubstitution(texte, debut, fin, false);
   // `password: |` en YAML : la valeur est le bloc des lignes plus en retrait qui suivent.
   if (BLOC_YAML.test(texte.slice(debut, fin)))
-    fin = finDuBlocYaml(texte, debut, fin);
+    fin = finDuBlocYaml(texte, debut, fin, lignes);
   // Une valeur continuée à la ligne est du code : ses opérateurs la continuent aussi sur la ligne.
   let enchaine = lecture.enchaine;
   for (;;) {
@@ -979,14 +1041,20 @@ function finsDeValeur(texte: string): (debut: number) => number {
  * secret n'en est plus forcément le dernier (`AWS_SECRET_ACCESS_KEY=…`), et le nom peut être court
  * (`pwd=…`) ; {@link SECRET_DEVANT_UNE_VALEUR} juge le nom. Le nom peut être fermé par un guillemet
  * ou un crochet (groupe 2 : `"password": "…"`, `os.environ["API_KEY"] = "…"`, `'api_key' => '…'`).
- * Et d'autres séparateurs (groupe 3) : `:=` de Go, `=>` de PHP, Ruby et Perl, `==` et `===` d'une
+ * Et d'autres séparateurs (groupe 4) : `:=` de Go, `=>` de PHP, Ruby et Perl, `==` et `===` d'une
  * comparaison (suivis d'une valeur ; sinon, comme avant, le second signe est la valeur : `token== `),
  * le type d'une déclaration en Go (`var token string = "…"`), et `,` entre un nom entre
  * guillemets et sa valeur, comme premier argument d'un appel qui lit ou pose la valeur
  * (`define('DB_PASSWORD', '…')`, `os.getenv("TOKEN", "…")`, {@link APPEL_AVANT_UN_NOM}).
+ *
+ * Escouade (#898) : les espaces entre le nom et le séparateur (groupe 3) se lisent d'un seul tenant,
+ * sans retour en arrière : chaque séparateur commence par un signe qui n'est pas une espace, et le
+ * type d'une déclaration en Go suit une espace ou une tabulation (`(?<=[ \t])`). L'expression
+ * relisait les espaces à chaque essai du type : `"password"` suivi de 200 000 espaces prenait 45 s.
+ * Le séparateur est le groupe 4.
  */
 const NOM_PUIS_SEPARATEUR =
-  /((?:pass|pw|token|secret|key|mdp|jeton)[\w-]{0,100}?)(["'\]]{0,2})\s*((?::=|=>|===?)(?=\s*[^\s;])|,|[ \t]+(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/gi;
+  /((?:pass|pw|token|secret|key|mdp|jeton)[\w-]{0,100}?)(["'\]]{0,2})(?=(\s*))\3((?::=|=>|===?)(?=\s*[^\s;])|,|(?<=[ \t])(?:\[\]|\*)?(?:string|byte|rune)[ \t]*=|(?:[=:]|(?:\?\?|\|\||&&|\*\*|\/\/|<<|>>>?|[-+*/%&|^.?])=))\s*/gi;
 /** Ce qui fait partie du nom entier devant le mot de secret : `X-Amz-Security-`, `$skip`, `page`. */
 const DANS_UN_NOM = /[A-Za-z0-9_$-]/;
 /**
@@ -1036,6 +1104,7 @@ export function masquerApresUnNom(
     };
   };
   const ligneSuivante = lignesQuiSuivent(texte);
+  const lignes = lignesDuTexte(texte);
   let debutDuMasque = -1;
   for (const trouve of texte.matchAll(NOM_PUIS_SEPARATEUR)) {
     const debutDuMot = trouve.index;
@@ -1060,6 +1129,7 @@ export function masquerApresUnNom(
           ),
         },
         ligneSuivante,
+        lignes,
       );
       continue;
     }
@@ -1079,7 +1149,7 @@ export function masquerApresUnNom(
     const dansUneRequete = /[?&]/.test(texte.charAt(debutDuNom - 1));
     if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR, dansUneRequete)) continue;
     // `,` ne sépare un nom de sa valeur qu'en premier argument d'un appel qui la lit ou la pose.
-    const separateur = trouve[3] ?? "";
+    const separateur = trouve[4] ?? "";
     const avantLeNom = texte.slice(Math.max(0, debutDuNom - 40), debutDuNom);
     if (
       separateur === "," &&
@@ -1111,6 +1181,7 @@ export function masquerApresUnNom(
       debutDeLaValeur,
       lecture,
       ligneSuivante,
+      lignes,
     );
     copie = finDuMasqueLu > debutDeLaValeur ? finDuMasqueLu : finDeLaValeur;
   }
@@ -1427,22 +1498,95 @@ const AUCUNE_COMMANDE: ReadonlySet<string> = new Set();
  *
  * Escouade (#891) : ni ce qui précède la dernière substitution du mot. Une substitution collée à
  * une autre (`"$(cat f)$(mysql -p…)"`) donne le mot `f)$(mysql`, dont la commande est `mysql` : le
- * masque ne la reconnaissait pas, et son mot de passe passait en clair. La dernière substitution et
- * le dossier se cherchent depuis la fin du mot, sans expression régulière qui le relise : un mot
- * long (`-u$(-u$(…`) ne coûte pas plus qu'avant #891 (revue de la PR 896, issue 898).
+ * masque ne la reconnaissait pas, et son mot de passe passait en clair. Escouade (#898) : la
+ * dernière substitution se cherche une fois par mot ({@link commandesDesMots}), qui passe ici ce
+ * qui la suit ; le dossier se cherche depuis la fin, sans expression régulière qui relise le mot.
  */
-function nomDeCommande(mot: string): string {
-  const dollar = mot.lastIndexOf("$(");
-  const substitution = Math.max(
-    dollar === -1 ? 0 : dollar + 2,
-    mot.lastIndexOf("`") + 1,
-  );
-  const nom = mot.slice(substitution).replace(/^[("'`$\\]+/, "");
+function nomDeCommande(apresLaSubstitution: string): string {
+  const nom = apresLaSubstitution.replace(/^[("'`$\\]+/, "");
   const dossier = Math.max(nom.lastIndexOf("/"), nom.lastIndexOf("\\"));
   const commande = nom.slice(dossier + 1);
   return /\.exe$/i.test(commande)
     ? commande.slice(0, -4).toLowerCase()
     : commande;
+}
+
+/** Ce que le masque garde d'un mot : sa commande ({@link nomDeCommande}), et si elle est connue. */
+type CommandeDuMot = { commande: string; connue: boolean };
+
+/**
+ * Escouade (#898) : pour un texte, la commande du mot lu de `debut` à `fin` ({@link nomDeCommande}),
+ * après la dernière substitution du mot (`$(` ou `` ` ``) qui commence à `debut` ou après (#891).
+ * Une substitution relue reprend dans un mot déjà lu, à chaque niveau d'un mot imbriqué
+ * (`-u$(-u$(…x)x)`) : la dernière substitution du mot se cherche une fois, et la commande qui la
+ * suit ne se lit qu'une fois. Chaque niveau relisait la fin du mot : 4 s pour 200 000 caractères.
+ */
+function commandesDesMots(
+  texte: string,
+): (debut: number, fin: number) => CommandeDuMot {
+  // Le mot lu, sa dernière substitution `$(` et son dernier `` ` `` (-1 : aucun).
+  let debutDuMot = -1;
+  let finDuMot = -1;
+  let dollar = -1;
+  let accent = -1;
+  // La commande lue, depuis la position qui suit la dernière substitution.
+  let depuis = -1;
+  let lue: CommandeDuMot = { commande: "", connue: false };
+  return (debut, fin) => {
+    if (fin !== finDuMot || debut < debutDuMot) {
+      debutDuMot = debut;
+      finDuMot = fin;
+      const mot = texte.slice(debut, fin);
+      const dernierDollar = mot.lastIndexOf("$(");
+      const dernierAccent = mot.lastIndexOf("`");
+      dollar = dernierDollar === -1 ? -1 : debut + dernierDollar;
+      accent = dernierAccent === -1 ? -1 : debut + dernierAccent;
+      depuis = -1;
+    }
+    const substitution = Math.max(
+      dollar >= debut ? dollar + 2 : debut,
+      accent >= debut ? accent + 1 : debut,
+    );
+    if (substitution !== depuis) {
+      depuis = substitution;
+      const commande = nomDeCommande(texte.slice(substitution, fin));
+      lue = { commande, connue: COMMANDES.test(commande) };
+    }
+    return lue;
+  };
+}
+
+/** Des espaces, puis un mot : ce que le masque des options lit, depuis une position. */
+const BLANCS_AVANT_UN_MOT = /\s*/y;
+const MOT_DU_SHELL = /\S+/y;
+
+/**
+ * Escouade (#898) : pour un texte, le mot qui suit une position (`\S+`, après des espaces), ou
+ * `undefined` à la fin du texte. Une lecture qui reprend dans le dernier mot lu (une substitution
+ * relue, `-u$(-u$(…`) en garde la fin, sans relire le mot.
+ */
+function motsDuShell(
+  texte: string,
+): (depuis: number) => { debut: number; fin: number } | undefined {
+  let debutDuMot = -1;
+  let finDuMot = -1;
+  return (depuis) => {
+    if (depuis >= texte.length) return undefined;
+    let debut = depuis;
+    if (debut < debutDuMot || debut >= finDuMot) {
+      BLANCS_AVANT_UN_MOT.lastIndex = depuis;
+      BLANCS_AVANT_UN_MOT.test(texte);
+      debut = BLANCS_AVANT_UN_MOT.lastIndex;
+      if (debut >= texte.length) return undefined;
+      if (debut < debutDuMot || debut >= finDuMot) {
+        MOT_DU_SHELL.lastIndex = debut;
+        MOT_DU_SHELL.test(texte);
+        debutDuMot = debut;
+        finDuMot = MOT_DU_SHELL.lastIndex;
+      }
+    }
+    return { debut, fin: finDuMot };
+  };
 }
 /** Les premiers mots d'une option qui ne prend pas de secret : `--ask-pass`, `--no-password`, `--with-token`. */
 const DRAPEAUX = new Set([
@@ -1652,7 +1796,6 @@ export function masquerLesOptions(
   let rendu = "";
   let copie = 0;
   const permise = valeursPermises(texte, formesPermises);
-  const mots = /\S+/g;
   let commandes = new Set<string>();
   let login = false;
   let attente: Attente | undefined;
@@ -1789,8 +1932,8 @@ export function masquerLesOptions(
   // parenthèse ou une chaîne jamais fermée ne se relit pas à chaque option, et le masque reste
   // linéaire. Sauf la substitution d'une valeur qui se relit (#869).
   const sauter = (fin: number) => {
-    mots.lastIndex = reprise !== -1 ? reprise : Math.max(mots.lastIndex, fin);
-    finPrecedente = mots.lastIndex;
+    curseur = reprise !== -1 ? reprise : Math.max(curseur, fin);
+    finPrecedente = curseur;
   };
   // Une autre commande commence. Dans une substitution relue, celles d'avant elle restent lues :
   // la commande qui la porte reprend après elle (#869).
@@ -1799,9 +1942,17 @@ export function masquerLesOptions(
     commandes = new Set(dedans ? commandesDeLaValeur : []);
     login = dedans && loginDeLaValeur;
   };
-  for (let trouve = mots.exec(texte); trouve; trouve = mots.exec(texte)) {
-    const mot = trouve[0];
-    const debut = trouve.index;
+  // Escouade (#898) : les mots se lisent un à un depuis le curseur. Une substitution relue reprend
+  // dans un mot déjà lu, à chaque niveau d'un mot imbriqué (`curl -u$(-u$(…x)x)`) : la fin du mot
+  // et sa commande sont gardées, et rien de ce qui suit ne lit le mot entier. Chaque niveau relisait
+  // la fin du mot, et le masque était quadratique.
+  const motSuivant = motsDuShell(texte);
+  const commandeDuMot = commandesDesMots(texte);
+  let curseur = 0;
+  for (let lu = motSuivant(curseur); lu; lu = motSuivant(curseur)) {
+    const { debut, fin: finDuMot } = lu;
+    curseur = finDuMot;
+    const mot = texte.slice(debut, finDuMot);
     // Une ligne commence une autre commande, sauf après un `\` en fin de ligne.
     if (
       texte.slice(finPrecedente, debut).includes("\n") &&
@@ -1810,7 +1961,7 @@ export function masquerLesOptions(
       autreCommande(debut);
       attente = undefined;
     }
-    finPrecedente = debut + mot.length;
+    finPrecedente = finDuMot;
     motPrecedent = mot;
     if (attente !== undefined && mot !== "\\") {
       const genre = attente;
@@ -1818,15 +1969,15 @@ export function masquerLesOptions(
       if (!PAS_UNE_VALEUR.test(mot)) {
         // Escouade (#891) : une valeur qui est le nom d'une commande (`plink -pw curl -u …`) se
         // masque, et sa commande se lit aussi : ses options gardent leur secret.
-        const commandeEnValeur = nomDeCommande(mot);
-        if (COMMANDES.test(commandeEnValeur)) commandes.add(commandeEnValeur);
-        mots.lastIndex = masquer(debut, genre);
-        finPrecedente = mots.lastIndex;
+        const commandeEnValeur = commandeDuMot(debut, finDuMot);
+        if (commandeEnValeur.connue) commandes.add(commandeEnValeur.commande);
+        curseur = masquer(debut, genre);
+        finPrecedente = curseur;
         continue;
       }
     }
-    const commande = nomDeCommande(mot);
-    if (COMMANDES.test(commande)) commandes.add(commande);
+    const { commande, connue } = commandeDuMot(debut, finDuMot);
+    if (connue) commandes.add(commande);
     if (commande === "login") login = true;
     const longue = /^--([A-Za-z][\w-]*)(=?)/.exec(mot);
     if (longue) {
@@ -1854,9 +2005,20 @@ export function masquerLesOptions(
       if (longueAUnTiret && attente === undefined)
         attente = attenteDeLOption(longueAUnTiret[1] ?? "", AUCUNE_COMMANDE);
     }
-    if (/(?:^|[^\\])[;|&]$/.test(mot)) autreCommande(debut);
+    if (finitUneCommande(texte, debut, finDuMot)) autreCommande(debut);
   }
   return rendu + texte.slice(copie);
+}
+
+/**
+ * Vrai quand le mot de `debut` à `fin` finit une commande : son dernier signe est `;`, `|` ou `&`,
+ * sans `\` devant lui. Escouade (#898) : lu à la fin du mot, sans expression qui relise le mot.
+ */
+function finitUneCommande(texte: string, debut: number, fin: number): boolean {
+  return (
+    /[;|&]/.test(texte.charAt(fin - 1)) &&
+    (fin - debut === 1 || texte.charAt(fin - 2) !== "\\")
+  );
 }
 
 /** Une variable seule, en mot de passe d'une adresse : `$DB_PASSWORD`, `${DB_PASSWORD}`. */
@@ -1974,6 +2136,8 @@ const PHRASE = new RegExp(
   `(?<![\\p{L}\\p{N}_-])(?:(${NOMS_FRANCAIS_DANS_UNE_PHRASE})(?![\\p{L}\\p{N}_])(${COMPLEMENT_FRANCAIS})?|(${NOMS_DANS_UNE_PHRASE})(?![\\p{L}\\p{N}_])(${COMPLEMENT})?|(secret)(?![\\p{L}\\p{N}_]))(?:${BLANCS}+(${VERBES})(?:${BLANCS}+(?:le suivant|la suivante|the following|as follows))?${BLANCS}*(:?)|${BLANCS}*([:=]))${BLANCS}*([«“"'‘]${BLANCS}*)?`,
   "giu",
 );
+/** La ponctuation qui finit le mot d'une phrase sans en faire partie : « est expiré. », `is None)`. */
+const PONCTUATION_DE_FIN = ".,;:!?»”’\"')]";
 /** Le guillemet qui ferme chaque guillemet ouvrant. */
 const GUILLEMETS_FERMANTS: Record<string, string> = {
   "«": "»",
@@ -2056,10 +2220,16 @@ export function masquerLesPhrases(
       : "";
     const fin = finDuJeton(texte, debut, fermant);
     if (fin === debut || texte.startsWith(MASQUE, debut)) continue;
-    const mot = texte
-      .slice(debut, fin)
-      .toLowerCase()
-      .replace(/[.,;:!?»”’"')\]]+$/u, "");
+    // Escouade (#898) : la ponctuation de fin se retire depuis la fin du mot. L'expression
+    // `[.,;:!?»”’"')\]]+$` la relisait depuis chacun de ses signes : une suite de `")` de 40 000
+    // caractères prenait 0,6 s.
+    let finDuMot = fin;
+    while (
+      finDuMot > debut &&
+      PONCTUATION_DE_FIN.includes(texte.charAt(finDuMot - 1))
+    )
+      finDuMot--;
+    const mot = texte.slice(debut, finDuMot).toLowerCase();
     // « Le jeton est Bearer … » : le masque de `Bearer` prend le jeton qui le suit.
     if (mot === "bearer") continue;
     const courant =
@@ -2290,6 +2460,11 @@ export function masquerLesBalises(
  * privée, les jetons de GitHub, GitLab, Slack, OpenAI et Anthropic (`sk-…`, des chiffres et des
  * capitales), Stripe, les clés d'accès d'AWS, les clés et jetons de Google, un JWT, les jetons de
  * npm, Hugging Face et SendGrid.
+ *
+ * Escouade (#898) : d'un JWT (`eyJ….eyJ….…`), l'expression ne lit que le début (groupe 1) ;
+ * {@link masquerLesJetons} lit la suite ({@link SUITE_D_UN_JWT}). Lue d'un coup, chaque `eyJ` d'un
+ * même morceau relisait le morceau jusqu'à sa fin : `eyJ-` répété sur 200 000 caractères prenait
+ * 1,4 s.
  */
 const JETONS_RECONNUS = new RegExp(
   [
@@ -2304,21 +2479,62 @@ const JETONS_RECONNUS = new RegExp(
     "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b",
     "\\bAIza[\\w-]{35}",
     "\\bya29\\.[\\w-]{20,}",
-    "\\beyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]*",
+    "\\b(eyJ)(?=[\\w-]{8})",
     "\\bnpm_[A-Za-z0-9]{36}\\b",
     "\\bhf_[A-Za-z0-9]{30,}",
     "\\bSG\\.[\\w-]{16,}\\.[\\w-]{16,}",
   ].join("|"),
   "g",
 );
+/** Le premier morceau d'un JWT, depuis son `eyJ` : `[\w-]` jusqu'au premier autre signe. */
+const MORCEAU_D_UN_JWT = /[\w-]*/y;
+/** Ce qui suit le premier morceau d'un JWT : `.eyJ` et le second morceau, `.`, puis la signature. */
+const SUITE_D_UN_JWT = /\.eyJ[\w-]{8,}\.[\w-]*/y;
 
 /**
  * Escouade (#844) : un jeton d'une forme connue ({@link JETONS_RECONNUS}) est masqué partout, même
  * sans nom de secret devant lui : `Authorization: token ghp_…` à la ligne, un JWT ou une clé d'AWS
  * dans une phrase ou une commande. Aucune forme permise ne ressemble à un jeton.
+ *
+ * Escouade (#898) : un JWT se lit en deux temps, son premier morceau jusqu'à sa fin, puis sa suite.
+ * Un `eyJ` dans un morceau déjà lu (`eyJ-eyJ-…`) a la même fin, et la même suite : ni l'un ni
+ * l'autre ne se relisent, et le masque reste linéaire. Le texte masqué est celui d'avant.
  */
 export function masquerLesJetons(texte: string): string {
-  return texte.replace(JETONS_RECONNUS, MASQUE);
+  let rendu = "";
+  let copie = 0;
+  // Le premier morceau du dernier JWT lu, et la fin de ce JWT (-1 : pas un JWT).
+  let debutDuMorceau = -1;
+  let finDuMorceau = -1;
+  let finDuJwt = -1;
+  JETONS_RECONNUS.lastIndex = 0;
+  for (
+    let trouve = JETONS_RECONNUS.exec(texte);
+    trouve !== null;
+    trouve = JETONS_RECONNUS.exec(texte)
+  ) {
+    let fin = trouve.index + trouve[0].length;
+    if (trouve[1] !== undefined) {
+      if (trouve.index <= debutDuMorceau || fin >= finDuMorceau) {
+        debutDuMorceau = trouve.index;
+        MORCEAU_D_UN_JWT.lastIndex = fin;
+        MORCEAU_D_UN_JWT.test(texte);
+        finDuMorceau = MORCEAU_D_UN_JWT.lastIndex;
+        SUITE_D_UN_JWT.lastIndex = finDuMorceau;
+        finDuJwt = SUITE_D_UN_JWT.test(texte) ? SUITE_D_UN_JWT.lastIndex : -1;
+      }
+      // Seul un JWT commence par `eyJ` : rien d'autre ne se lit à cette place.
+      if (finDuJwt === -1) {
+        JETONS_RECONNUS.lastIndex = trouve.index + 1;
+        continue;
+      }
+      fin = finDuJwt;
+    }
+    rendu += `${texte.slice(copie, trouve.index)}${MASQUE}`;
+    copie = fin;
+    JETONS_RECONNUS.lastIndex = fin;
+  }
+  return rendu + texte.slice(copie);
 }
 
 /**

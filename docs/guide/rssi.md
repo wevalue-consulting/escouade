@@ -2268,6 +2268,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     idempotent et linéaire (200 000 caractères en moins de 60 ms par nouvelle règle, refus
     compris). Le détail est dans `docs/approvals.md`, « Les formes encore lisibles après #869 ».
     Vérifié par `server/tests/repere-secret-891.test.ts`.
+  - **Un masque qui ne retient plus la carte** (#898). Des textes écrits pour pousser une règle à
+    bout rendaient le masque quadratique : 200 000 caractères retenaient la carte jusqu'à 45 s
+    (`"password"` suivi d'espaces, une valeur d'option imbriquée dans un seul mot comme
+    `curl -u$(-u$(…x)x)`, `eyJ-` répété, un bloc YAML suivi de lignes vides, une phrase suivie de
+    ponctuation). Chaque règle lit désormais son texte en avançant : ces textes se masquent et se
+    refusent en moins de 40 ms, et le temps double avec la taille. Ce que le masque cache ne change
+    pas : sur 1 200 000 textes tirés au hasard, il rend exactement le texte d'avant. Le détail est
+    dans `docs/approvals.md`, « Un masque linéaire sur les textes qui le rendaient quadratique ».
+    Vérifié par `server/tests/repere-secret-898.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
