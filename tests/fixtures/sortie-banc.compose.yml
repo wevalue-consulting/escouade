@@ -57,13 +57,15 @@ services:
 
   # « dehors » a une adresse fixe, que le banc écrit dans `SORTIE_HOTES` : sur ce réseau, elle est
   # privée, et `sortie` refuse un nom admis qui se résout en adresse privée que la liste n'écrit pas.
+  # Escouade (#1000) : sur le port 8081, un corps découpé qui finit sur un trailer mal formé (un nom à
+  # l'espace), ou bien formé pour `/valide`. Le premier arrêtait `sortie`.
   dehors:
     image: oven/bun:1.4.3-slim
     pull_policy: missing
     command:
       - bun
       - -e
-      - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('dehors') }); await new Promise(() => {});"
+      - "const { createServer } = await import('node:net'); Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('dehors') }); createServer((s) => { s.on('error', () => {}); s.once('data', (d) => s.end('HTTP/1.1 200 OK\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n2\\r\\nok\\r\\n0\\r\\n' + (String(d).includes(' /valide ') ? 'x-t: 1' : 'x t: 1') + '\\r\\n\\r\\n')); }).listen(8081, '0.0.0.0'); await new Promise(() => {});"
     networks:
       default:
         ipv4_address: ${BANC_DEHORS_IP:?BANC_DEHORS_IP}
