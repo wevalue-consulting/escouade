@@ -14,7 +14,8 @@
  * (`createAuditReader` dans ./audit.ts), qui sert l'écran, l'API (`GET /api/admin/audit-events`),
  * son export CSV (`auditExportStream`) et les rejeux qui le lisent (l'essai d'une règle d'équipe,
  * « Ce qui se passerait » sur l'historique, l'aperçu d'une liste réseau sur les pages récemment
- * visitées, qui saute une page dont le masque a pris l'hôte, #827, `admin/network-replay.ts`), et
+ * visitées, qui saute une page dont on ne peut plus savoir à quel site elle appartient, #827,
+ * `admin/network-replay.ts`), et
  * par la lecture d'une seule ligne que fait « Ce qui se passerait » (`readAuditEvent`, what-if.ts).
  * Le rapport des refus d'un composant (`recentRefusals`, `components/functions.ts`) lit la table
  * lui-même, et masque la raison de chacun des quatre types de refus qu'il lit, plus que ce lecteur

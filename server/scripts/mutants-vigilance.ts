@@ -137,7 +137,10 @@
  * par la personne en anglais sans la consigne du collègue IA, la touche que l'ordinateur n'a pas
  * pressée parce que le focus a bougé, dite dans ses mots, un bouton qui peut être un lien jugé comme
  * lui sous Alt, Ctrl ou Cmd+Entrée, et Entrée sous tous ses noms sur une liste déroulante ouverte
- * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là).
+ * (#835, `MUTANTS_835`, joués après tous les autres, après ceux de #811 quand ils sont là) ; enfin,
+ * après la revue de la PR 969, l'aperçu d'une liste réseau qui compte une visite masquée sous son
+ * propre site et saute celle dont l'identifiant porte le masque (#827, `MUTANTS_827`, joués après
+ * `MUTANTS_835`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -295,6 +298,7 @@ const POLICY_REFUSAL = "shared/policy-refusal.ts";
 const SNAPSHOT_STORE = "server/src/computer/snapshot-store.ts";
 const SEAT_TURNS = "server/src/computer/seat-turns.ts";
 const REPERE_SECRET = "server/src/approvals/repere-secret.ts";
+const NETWORK_REPLAY = "server/src/admin/network-replay.ts";
 const COMPUTER_CALL = "app/src/lib/computers/call.ts";
 const BROWSER_STEP = "app/src/components/channels/browser-activity.tsx";
 const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
@@ -6409,6 +6413,39 @@ const MUTANTS_835: MutantDeVigilance[] = [
   },
 ];
 
-await jouerLesMutants([...MUTANTS, ...MUTANTS_835], {
+/**
+ * Escouade (#827, revue de la PR 969) : l'aperçu d'une liste réseau compte une visite masquée sous
+ * son propre site, et saute celle dont on ne peut pas savoir à quel site elle appartient. À part,
+ * joués après tous les autres, comme `MUTANTS_835`, pour ne déplacer le numéro d'aucun mutant
+ * d'une autre PR.
+ */
+const MUTANTS_827: MutantDeVigilance[] = [
+  {
+    name: "l'aperçu d'une liste réseau saute toute page masquée : une visite dont le secret est dans la requête n'est plus comptée sous son site (#827, revue de la PR 969)",
+    group: "refus",
+    file: NETWORK_REPLAY,
+    from: "    if (!destination) continue;\n",
+    to: '    if (!destination || (page as string).includes("[private value]")) continue;\n',
+    suites: [MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'aperçu d'une liste réseau lit le site d'une page dont l'identifiant porte le masque : https://token=…/;@evil.example.com/ est comptée sous evil.example.com (#827, revue de la PR 969)",
+    group: "refus",
+    file: NETWORK_REPLAY,
+    from: "  if (identifiant.includes(MASQUE_DANS_L_IDENTIFIANT)) return null;\n",
+    to: "",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
+  },
+  {
+    name: "l'aperçu d'une liste réseau ne reconnaît plus le masque que l'URL encode en majuscules (%5B) : la page masquée dans son identifiant est comptée sous un autre site (#827, revue de la PR 969)",
+    group: "refus",
+    file: NETWORK_REPLAY,
+    from: "`.toLowerCase();\n  if (identifiant.includes(",
+    to: "`;\n  if (identifiant.includes(",
+    suites: [MASQUE_SUITE, MASQUE_DB_SUITE],
+  },
+];
+
+await jouerLesMutants([...MUTANTS, ...MUTANTS_835, ...MUTANTS_827], {
   needsDatabase: NEEDS_DATABASE,
 });

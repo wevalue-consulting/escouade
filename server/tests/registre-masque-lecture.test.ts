@@ -15,7 +15,8 @@
  * - Le message d'erreur (`failure`) et la raison d'un refus (`reason`) d'une action d'un ordinateur
  *   sont masqués à l'écriture ; le collègue IA reçoit l'erreur entière.
  * - Escouade (#827) : l'essai d'une règle masque aussi le sujet d'une ligne passée telle qu'en base,
- *   et une adresse masquée se lit sur son propre site ou ne se lit plus, jamais sur un autre.
+ *   et l'aperçu d'une liste réseau compte une visite masquée sous son propre site, ou la saute quand
+ *   on ne peut pas savoir lequel (revue de la PR 969).
  *
  * `registre-masque-lecture.integration.test.ts` tient la lecture et l'écriture sur la vraie base :
  * le lecteur du registre, son export CSV, « Ce qui se passerait », le rapport des refus, et les
@@ -27,6 +28,7 @@ import {
   SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
 import { destinationOf } from "../src/admin/controls";
+import { siteOfVisit } from "../src/admin/network-replay";
 import { backtestGuidance } from "../src/approvals/reviewer-guidance";
 import { backtestApprovalRules } from "../src/approvals/rule-backtest";
 import {
@@ -618,7 +620,7 @@ describe("l'essai d'une règle sur une ligne passée telle qu'en base, sujet en 
 });
 
 describe("l'aperçu d'une liste réseau sur une page masquée (#827)", () => {
-  test("une adresse masquée se lit sur son propre site, ou ne se lit plus : jamais sur un autre", () => {
+  test("une visite masquée est comptée sous son propre site, ou sautée quand on ne peut pas savoir lequel", () => {
     const pages: [string, { host: string; port: number } | null][] = [
       // L'exemple de l'issue : depuis #483, le port n'est plus pris.
       ["http://vault-token:8200/ui/", { host: "vault-token", port: 8200 }],
@@ -638,13 +640,70 @@ describe("l'aperçu d'une liste réseau sur une page masquée (#827)", () => {
       // Le nom du site porte le secret lui-même.
       ["http://password=48300/", null],
       ["https://token=zz827e.example.org/", null],
+      // Revue de la PR 969 : le masque prend le `/`, le `?`, le `#`, le `\` ou l'espace qui fermait
+      // le nom du site, et ce qui suit le `@` se lirait comme le site. En clair, l'hôte est
+      // `token=…`, ou l'adresse ne se lit pas.
+      ["https://token=zz827f/;@evil.example.com/", null],
+      ["https://token=zz827g?;@evil.example.com/", null],
+      ["https://token=zz827h#;@evil.example.com/", null],
+      ["https://token=zz827i\\;@evil.example.com/", null],
+      ["https://token=zz827j/ @evil.example.com/", null],
+      ["https://u:pw=zz827k#;@evil.example.com/", null],
+      ["https://a:secret:zz827l/;@evil.example.com/", null],
+      // L'identifiant masqué, même devant le vrai site : sautée, on ne sait pas le lire.
+      ["https://user:password=zz827m;@intranet.example.org/", null],
     ];
     for (const [page, site] of pages) {
       const masquee = maskSecretsInText(page);
-      const lue = destinationOf(masquee);
+      const lue = siteOfVisit(masquee);
       expect([page, lue]).toEqual([page, site]);
       if (lue) expect(destinationOf(page)).toEqual(lue);
     }
+  });
+
+  test("sur des milliers d'adresses masquées, aucune n'est comptée sous un autre site que le sien", () => {
+    const debuts = [
+      "https://",
+      "http://",
+      "https://user:",
+      "https://a.",
+      "https://u@",
+      "https://intranet.example.org/",
+      "https://intranet.example.org/?",
+      "https://intranet.example.org#",
+    ];
+    const noms = ["token", "password", "api_key", "u:pw", "a:secret", "Bearer"];
+    const separateurs = [":", "=", ": ", " ", "%3D"];
+    const valeurs = ["zz827", "8200", "a@b", "x y"];
+    const fins = ["", "/", "?", "#", "\\", " ", ":81/", "/a/b"];
+    const arrets = ["", ";", " ", ",", "&"];
+    const suites = ["", "@evil.example.com/", "@evil.example.com:444/x"];
+    let masquees = 0;
+    let comptees = 0;
+    const ailleurs: string[] = [];
+    for (const debut of debuts)
+      for (const nom of noms)
+        for (const separateur of separateurs)
+          for (const valeur of valeurs)
+            for (const fin of fins)
+              for (const arret of arrets)
+                for (const suite of suites) {
+                  const page = `${debut}${nom}${separateur}${valeur}${fin}${arret}${suite}`;
+                  const masquee = maskSecretsInText(page);
+                  if (masquee === page) continue;
+                  masquees += 1;
+                  const lue = siteOfVisit(masquee);
+                  if (!lue) continue;
+                  comptees += 1;
+                  const enClair = destinationOf(page);
+                  if (enClair?.host !== lue.host || enClair?.port !== lue.port)
+                    ailleurs.push(page);
+                }
+    expect(ailleurs).toEqual([]);
+    // Le banc couvre les trois cas : sautées, et comptées sous leur site.
+    expect(masquees).toBeGreaterThan(10_000);
+    expect(comptees).toBeGreaterThan(1_000);
+    expect(masquees - comptees).toBeGreaterThan(1_000);
   });
 });
 

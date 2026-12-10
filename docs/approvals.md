@@ -360,7 +360,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
       masque a pris, et un rejeu des règles sur l'historique (« Ce qui se passerait », l'essai
       d'une règle) lit cette adresse ou cette commande masquée : une règle sur ces paramètres-là ne
       s'y rejoue pas pareil. L'aperçu d'une liste réseau sur les pages récemment visitées saute une
-      page dont le masque a pris l'hôte ou le port (#827, plus bas).
+      page dont on ne peut plus savoir à quel site elle appartient (#827, plus bas).
 
     Les autres outils de l'ordinateur, regardés pour #794 :
     - `computer_write_file` : pas refusé. Le fichier reste dans l'espace de travail, sur
@@ -565,19 +565,33 @@ Trois règles valent pour la carte d'un envoi reconnu :
     Vérifié par `server/tests/registre-masque-lecture.test.ts` et
     `server/tests/registre-masque-lecture.integration.test.ts`.
 
-    **L'aperçu d'une liste réseau sur une page masquée** (#827, revue de la PR 825). L'aperçu
-    « Sur les pages récemment visitées », sous une liste réseau pas encore enregistrée
-    (`admin/network-replay.ts`), lit les visites par le lecteur du registre, donc masquées. Quand
-    le masque a pris l'hôte ou le port d'une page, la visite est **sautée**, et n'est pas comptée
-    dans les visites lues. C'est le cas d'un identifiant écrit avant le nom du site
-    (`https://x-access-token:…@git.example.org/` se lit `https://x-access-token:[private value]`)
-    ou d'un nom de site qui porte le secret lui-même (`http://password=48300/`). Depuis #483,
-    l'exemple de la revue, `http://vault-token:8200/ui/`, n'est plus masqué, et il se rejoue. Une
-    page masquée ne se lit jamais sous un autre site que le sien : `[private value]` porte une
-    espace et des crochets, qu'aucun nom d'hôte ni port n'admet ; elle se lit sur son site, ou pas
-    du tout.
+    **L'aperçu d'une liste réseau sur une page masquée** (#827, revues des PR 825 et 969).
+    L'aperçu « Sur les pages récemment visitées », sous une liste réseau pas encore enregistrée
+    (`admin/network-replay.ts`), lit les visites par le lecteur du registre, donc masquées. **Une
+    visite dont on ne peut pas savoir à quel site elle appartient est sautée**, et n'est pas
+    comptée dans les visites lues (`siteOfVisit`). Selon l'endroit où le masque est tombé :
+    - après le nom du site (le chemin, la requête, le fragment) : l'hôte et le port sont ceux de la
+      page en clair, et la visite est comptée sous eux.
+      `https://intranet.example.org/rapports?token=…` se rejoue sous `intranet.example.org` ;
+    - sur l'hôte ou le port : `[private value]` porte une espace et des crochets, qu'aucun nom
+      d'hôte ni port n'admet, et la page ne se lit plus. C'est le cas d'un identifiant écrit avant
+      le nom du site (`https://x-access-token:…@git.example.org/` se lit
+      `https://x-access-token:[private value]`), et d'un nom de site qui porte le secret lui-même
+      (`http://password=48300/`) ;
+    - dans l'identifiant, avant un `@` : le masque a pu prendre le `/`, le `?`, le `#`, le `\` ou
+      l'espace qui fermait le nom du site. `https://token=…/;@evil.example.com/`, dont l'hôte en
+      clair est `token=…`, se lit `https://token=[private value];@evil.example.com/`, et la page se
+      lirait sous `evil.example.com`, qui n'est pas son site. Elle est sautée, comme toute page
+      dont l'identifiant porte le masque, même devant son vrai site : on ne compte pas ce qu'on ne
+      sait pas lire (revue de la PR 969).
 
-    L'aperçu ne cherche pas l'hôte de cette visite, car le retrouver demanderait de lire le
+    Une visite comptée l'est donc sous son propre site, jamais sous un autre. Le test unitaire le
+    vérifie sur 115 200 adresses construites, dont 63 680 que le masque change : 23 040 sont
+    comptées, chacune sous le site de la page en clair, et 40 640 sautées.
+    Depuis #483, l'exemple de la revue de la PR 825, `http://vault-token:8200/ui/`, n'est plus
+    masqué, et il se rejoue.
+
+    L'aperçu ne cherche pas le site d'une visite sautée, car le retrouver demanderait de lire le
     secret :
     - depuis #794, une telle navigation est refusée avant l'ordinateur (`secret_hidden_on_card`),
       ou par la politique réseau avant lui, et sa ligne n'a en base que l'adresse masquée : l'hôte
@@ -586,12 +600,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
       pas où le secret s'arrête, et prend tout jusqu'à un espace ou un `;`. L'en tirer reviendrait
       à contourner le lecteur, et à montrer à l'administrateur une part de ce que la carte et le
       registre cachent ; dans `http://password=48300/`, l'hôte est le secret lui-même. Ces lignes
-      vieillissent : l'aperçu ne lit que les 500 dernières visites.
+      vieillissent : l'aperçu lit par défaut les 500 dernières visites, et la route en accepte
+      jusqu'à 2 000 (`limit`), que l'écran ne demande pas.
 
-    Vérifié par `server/tests/registre-masque-lecture.test.ts` (une adresse masquée se lit sur son
-    site ou pas du tout) et `server/tests/registre-masque-lecture.integration.test.ts` (une visite
-    d'avant #794 en clair, une autre avec un identifiant, une troisième refusée par la vraie
-    passerelle : seule la première est rejouée, et rien du secret ni de l'hôte caché ne sort).
+    Vérifié par `server/tests/registre-masque-lecture.test.ts` (une visite masquée comptée sous son
+    site ou sautée, sur des formes nommées et sur une grille d'adresses construites) et
+    `server/tests/registre-masque-lecture.integration.test.ts`. Ce dernier écrit trois visites
+    d'avant #794, en clair : l'exemple, une adresse avec un identifiant et une adresse avec un jeton
+    dans sa requête. Il ouvre aussi deux pages par la vraie passerelle, qui les refuse :
+    `https://x-access-token:…@git.example.org/` et `https://token=…/;@evil.example.com/`. Seuls
+    l'exemple et la page dont le site se lit encore sont rejoués, et rien ne sort du secret, de
+    l'hôte caché ni d'un autre site.
   - **Ce qui n'a que la forme d'un secret, ni masqué ni refusé** (#483, suite de #232). Depuis
     #721, #794 et #800, ce que la carte masquerait est refusé avant elle, quelle que soit la règle :
     un faux positif du repérage ne cachait plus un bout de la carte, il bloquait l'action sans

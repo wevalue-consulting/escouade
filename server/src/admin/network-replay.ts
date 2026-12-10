@@ -19,16 +19,25 @@
  * page's own requests, is decided on the computer and never recorded, so it cannot be replayed. The
  * screen says so beside the answer.
  *
- * Escouade (#827, revue de la PR 825) : UNE VISITE DONT LE MASQUE A PRIS L'HÔTE OU LE PORT EST
- * SAUTÉE, et pas comptée (`scanned`). Le rejeu lit le registre par son lecteur, qui rend la page
- * masquée comme la carte la montre (#794, #818, `audit-secrets-masques.ts`). Le masque prend ce qui
- * suit le nom d'un secret jusqu'à un espace ou un `;`. Pour un identifiant écrit avant le nom du
- * site (`https://x-access-token:…@git.example.org/`), il prend aussi l'hôte, et la page ne se lit
- * plus. Il ne la fait jamais lire sur un autre site : `[private value]` porte une espace et des
- * crochets, qu'aucun nom d'hôte ni port n'admet. Depuis #483, le port d'une adresse n'est plus pris
- * (`http://vault-token:8200/ui/` se rejoue).
+ * Escouade (#827, revues des PR 825 et 969) : UNE VISITE DONT ON NE PEUT PAS SAVOIR À QUEL SITE ELLE
+ * APPARTIENT EST SAUTÉE, et pas comptée (`scanned`). Le rejeu lit le registre par son lecteur, qui
+ * rend la page masquée comme la carte la montre (#794, #818, `audit-secrets-masques.ts`). Le masque
+ * prend ce qui suit le nom d'un secret jusqu'à un espace ou un `;`, et pose `[private value]` à sa
+ * place. Trois cas ({@link siteOfVisit}) :
+ * - le masque est tombé après le nom du site (dans le chemin, la requête, le fragment) : l'hôte et
+ *   le port sont ceux de la page en clair, et la visite est comptée sous eux ;
+ * - il a pris l'hôte ou le port (`https://x-access-token:…@git.example.org/` se lit
+ *   `https://x-access-token:[private value]`) : `[private value]` porte une espace et des
+ *   crochets, qu'aucun nom d'hôte ni port n'admet, et la page ne se lit plus ;
+ * - il est tombé dans l'identifiant, avant un `@` : il a pu prendre ce qui fermait le nom du site
+ *   (`https://token=…/;@evil.example.com/`, dont l'hôte en clair est `token=…`, se lit
+ *   `https://token=[private value];@evil.example.com/`, sous `evil.example.com`). La page se lit
+ *   encore, mais peut-être sous un autre site que le sien : elle est sautée, même quand c'était
+ *   bien son site. On ne compte pas ce qu'on ne sait pas lire.
+ * Une visite comptée l'est donc toujours sous son propre site. Depuis #483, le port d'une adresse
+ * n'est plus pris (`http://vault-token:8200/ui/` se rejoue).
  *
- * Retrouver l'hôte n'est pas possible sans lire le secret :
+ * Retrouver l'hôte d'une visite sautée n'est pas possible sans lire le secret :
  * - depuis #794, une telle navigation est refusée avant l'ordinateur (`secret_hidden_on_card`), ou
  *   par la politique réseau avant, et sa ligne n'a en base que l'adresse masquée : l'hôte n'y est
  *   plus. La page ne s'ouvrirait sous aucune liste, et la sauter ne change pas la réponse ;
@@ -49,6 +58,30 @@ import {
 import type { Member } from "./capabilities";
 import { destinationOf } from "./controls";
 import type { NetworkPolicyRow } from "./settings-store";
+
+/**
+ * Ce que le masque pose à la place d'un secret (`[private value]`, `maskSecretsInText`), tel que
+ * l'URL l'écrit dans un identifiant : elle y encode les crochets et l'espace (`%5B`, `%20`, `%5D`).
+ */
+const MASQUE_DANS_L_IDENTIFIANT = "%5bprivate%20value%5d";
+
+/**
+ * Escouade (#827, revue de la PR 969) : le site d'une visite, tel que la page masquée le dit, ou
+ * `null` quand on ne peut pas le savoir. Le site se lit comme la vérification d'une navigation le
+ * lit ({@link destinationOf}). Une page dont l'identifiant, avant le `@`, porte le masque est
+ * sautée : le masque a pu y prendre le `/`, le `?`, le `#`, le `\` ou l'espace qui fermait le nom du
+ * site, et ce qui suit le `@` n'est peut-être pas son site.
+ */
+export function siteOfVisit(
+  page: string,
+): { host: string; port: number } | null {
+  const destination = destinationOf(page);
+  if (!destination) return null;
+  const { username, password } = new URL(page);
+  const identifiant = `${username}:${password}`.toLowerCase();
+  if (identifiant.includes(MASQUE_DANS_L_IDENTIFIANT)) return null;
+  return destination;
+}
 
 /** The rows a page visit is recorded on, and the target they are filed under. */
 export const VISIT_EVENT_TYPES = [
@@ -201,10 +234,10 @@ export function replayNetworkPolicy(input: {
     const page = event.payload.page;
     // A person's own browser is under its own policy (browser/egress.ts), never this one.
     if (typeof bot !== "string" || !bot || isPersonBrowserId(bot)) continue;
-    // Escouade (#827) : une page dont le masque a pris l'hôte ou le port ne se lit plus, et la
-    // visite est sautée (voir l'en-tête).
+    // Escouade (#827) : une page dont on ne peut pas savoir à quel site elle appartient est sautée
+    // ({@link siteOfVisit}, et l'en-tête).
     const destination =
-      typeof page === "string" && page ? destinationOf(page) : null;
+      typeof page === "string" && page ? siteOfVisit(page) : null;
     if (!destination) continue;
     report.scanned += 1;
 

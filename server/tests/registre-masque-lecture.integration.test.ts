@@ -53,9 +53,10 @@ import { exporterLeRegistre } from "./support/export-du-registre";
  *   l'accord gardent la portée entière, qui est leur clé. L'essai d'une règle sur ces lignes et ces
  *   demandes les rapproche et nomme la portée masquée.
  * - Escouade (#827) : l'aperçu d'une liste réseau, qui lit les visites par le lecteur, rejoue
- *   `http://vault-token:8200/ui/` et saute une page dont le masque a pris l'hôte, d'avant #794 comme
- *   d'après ; le rapport des refus d'un composant masque la raison des quatre types de ligne qu'il
- *   lit, quand le lecteur ne masque que celle des lignes `computer.action_*`.
+ *   `http://vault-token:8200/ui/` et une page masquée dont le site se lit encore, et saute une page
+ *   dont on ne peut pas savoir à quel site elle appartient, d'avant #794 comme d'après ; le rapport
+ *   des refus d'un composant masque la raison des quatre types de ligne qu'il lit, quand le lecteur
+ *   ne masque que celle des lignes `computer.action_*`.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -496,6 +497,16 @@ describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page
   /** La même forme, ouverte depuis #794 par la vraie passerelle. */
   const DEPOT = "https://x-access-token:zz827depot@git.example.org/depot";
   const DEPOT_MASQUE = "https://x-access-token:[private value]";
+  /** Le secret dans la requête : masquée, la page se lit encore sur son site, et se rejoue. */
+  const INTRANET = "https://intranet.example.org/rapports?token=zz827intranet";
+  const INTRANET_MASQUE =
+    "https://intranet.example.org/rapports?token=[private value]";
+  /**
+   * Revue de la PR 969 : en clair, l'hôte est `token=zz827evil`. Le masque prend le `/` qui fermait
+   * le nom du site, et la page masquée se lirait sous `evil.example.com`, qui n'est pas le sien.
+   */
+  const AILLEURS = "https://token=zz827evil/;@evil.example.com/";
+  const AILLEURS_MASQUE = "https://token=[private value];@evil.example.com/";
 
   /** Une visite telle qu'une version d'avant #794 l'écrivait : la page en clair. */
   const visiteDAvant = (marque: string, page: string) =>
@@ -514,20 +525,25 @@ describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page
       },
     });
 
-  beforeAll(async () => {
-    await visiteDAvant("visite-exemple", EXEMPLE);
-    await visiteDAvant("visite-identifiant", IDENTIFIANT);
-    // Depuis #794, une adresse dont la carte masquerait un secret est refusée avant l'ordinateur.
-    await expect(
+  /** Une navigation par la vraie passerelle : depuis #794, refusée avant l'ordinateur. */
+  const navigation = (page: string) =>
+    expect(
       gateway.navigate(
         botSeat(bot),
         { id: owner, userId: owner, initiator: { kind: "person" } },
-        DEPOT,
+        page,
       ),
     ).rejects.toThrow();
+
+  beforeAll(async () => {
+    await visiteDAvant("visite-exemple", EXEMPLE);
+    await visiteDAvant("visite-identifiant", IDENTIFIANT);
+    await visiteDAvant("visite-intranet", INTRANET);
+    await navigation(DEPOT);
+    await navigation(AILLEURS);
   });
 
-  test("en base, la visite d'avant #794 garde l'adresse en clair ; celle d'après, refusée, n'a plus l'hôte", async () => {
+  test("en base, les visites d'avant #794 gardent l'adresse en clair ; celles d'après, refusées, l'ont masquée", async () => {
     const pages = (await enBase(bot)).map((row) => [
       row.eventType,
       row.payload.page,
@@ -536,11 +552,13 @@ describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page
     expect(pages).toEqual([
       ["computer.action_allowed", EXEMPLE, undefined],
       ["computer.action_allowed", IDENTIFIANT, undefined],
+      ["computer.action_allowed", INTRANET, undefined],
       ["computer.action_refused", DEPOT_MASQUE, "secret_hidden_on_card"],
+      ["computer.action_refused", AILLEURS_MASQUE, "secret_hidden_on_card"],
     ]);
   });
 
-  test("le rejeu lit les pages par le lecteur : l'exemple se rejoue, une page dont le masque a pris l'hôte est sautée, et rien du secret n'en sort", async () => {
+  test("le rejeu lit les pages par le lecteur : une page masquée qui se lit sur son site est comptée, une autre est sautée, et rien du secret n'en sort", async () => {
     // Comme la route de l'aperçu (`POST /api/admin/enterprise/network/replay`), pour ce seul
     // collègue IA.
     const { events } = await reader.list({
@@ -551,15 +569,28 @@ describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page
       bot,
     });
     expect(events.map((event) => String(event.payload.page)).sort()).toEqual(
-      [DEPOT_MASQUE, EXEMPLE, IDENTIFIANT_MASQUE].sort(),
+      [
+        AILLEURS_MASQUE,
+        DEPOT_MASQUE,
+        EXEMPLE,
+        IDENTIFIANT_MASQUE,
+        INTRANET_MASQUE,
+      ].sort(),
     );
 
     const report = replayNetworkPolicy({
+      // La liste nomme aussi `evil.example.com` : comptée sous lui, la visite d'`AILLEURS` s'y
+      // verrait.
       candidate: {
         scopeKind: "organization",
         scopeId: "",
         mode: "allowlist_only",
-        rules: [{ type: "domain", value: "vault-token" }],
+        rules: [
+          { type: "domain", value: "vault-token" },
+          { type: "domain", value: "intranet.example.org" },
+          { type: "domain", value: "evil.example.com" },
+          { type: "domain", value: "git.example.org" },
+        ],
         locked: false,
       },
       // Aujourd'hui, rien n'est joignable.
@@ -580,28 +611,32 @@ describe("l'aperçu d'une liste réseau sur les pages récemment visitées, page
       ]),
     });
 
-    // Une seule visite se lit, celle de l'exemple : les deux autres ne sont ni comptées, ni
-    // nommées sous un autre site.
-    expect(report).toEqual({
-      scanned: 1,
-      covered: 1,
+    // Deux visites se lisent : l'exemple, et la page masquée dont le site se lit encore. Les trois
+    // autres ne sont ni comptées, ni nommées sous un autre site.
+    expect({ ...report, hosts: [] }).toEqual({
+      scanned: 2,
+      covered: 2,
       wouldBlock: 0,
-      wouldAllow: 1,
+      wouldAllow: 2,
       undecided: 0,
       unchanged: 0,
-      hosts: [
-        {
-          host: "vault-token",
-          change: "allow",
-          visits: 1,
-          bots: [bot],
-          lastVisit: expect.any(String),
-        },
-      ],
-      sites: 1,
+      hosts: [],
+      sites: 2,
     });
+    expect(
+      [...report.hosts].sort((a, b) => a.host.localeCompare(b.host)),
+    ).toEqual(
+      ["intranet.example.org", "vault-token"].map((host) => ({
+        host,
+        change: "allow",
+        visits: 1,
+        bots: [bot],
+        lastVisit: expect.any(String),
+      })),
+    );
     expect(JSON.stringify(report)).not.toContain("zz827");
     expect(JSON.stringify(report)).not.toContain("git.example.org");
+    expect(JSON.stringify(report)).not.toContain("evil.example.com");
   });
 });
 

@@ -2119,12 +2119,16 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     plus large (#827) : la raison de chacun des refus qu'il lit, ceux d'un composant et d'un
     collègue IA qui décline compris, que le registre rend tels quels. Le masque est idempotent :
     une ligne déjà masquée se lit telle quelle.
-  - **L'aperçu d'une liste réseau** (#827). Il lit les visites masquées. Quand le masque a pris
-    l'hôte d'une page, comme pour un identifiant écrit avant le nom du site
-    (`https://x-access-token:…@git.example.org/`), la visite est sautée et pas comptée : retrouver
-    l'hôte demanderait de lire le secret. Depuis #794, une telle page est de toute façon refusée
-    avant de s'ouvrir, et sa ligne n'a plus que l'adresse masquée. Une page masquée ne se lit
-    jamais sous un autre site que le sien.
+  - **L'aperçu d'une liste réseau** (#827). Il lit les visites masquées. Une visite dont on ne peut
+    plus savoir à quel site elle appartient est sautée et pas comptée : retrouver son site
+    demanderait de lire le secret. C'est le cas quand le masque a pris l'hôte d'une page, comme pour
+    un identifiant écrit avant le nom du site (`https://x-access-token:…@git.example.org/`). C'est
+    aussi le cas quand il est tombé dans l'identifiant, avant un `@` : il a pu y prendre ce qui
+    fermait le nom du site, et ce qui suit le `@` se lirait comme le site
+    (`https://token=…/;@evil.example.com/` n'appartient pas à `evil.example.com`). Depuis #794,
+    une telle page est de toute façon refusée avant de s'ouvrir, et sa ligne n'a plus que l'adresse
+    masquée. Une visite masquée ailleurs, dans la requête par exemple, est comptée sous son site :
+    une visite comptée l'est toujours sous le sien, jamais sous un autre (revue de la PR 969).
   - **La portée** (#818). Pour un fichier, la portée d'une action est le dossier de son chemin, qui
     gardait en clair une clé dans un nom de dossier (`exports/api_key=…`). Elle est masquée au
     registre seulement : dans les lignes de la porte, et dans celle du retrait d'un accord donné
