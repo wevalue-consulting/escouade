@@ -2241,8 +2241,12 @@ pas non plus le texte d'une question qu'un collègue IA pose à une personne, m�
 seule à la lire (#771) : la ligne n'en garde que la longueur. D'une compétence écrite par une autre
 personne, **Administration → Compétences** montre le titre, le résumé et les outils, pas les
 consignes. L'administrateur ne la pose sur aucun collègue IA : il peut seulement la retirer de ceux
-qui la proposent ; son autrice la pose sur les siens. Voir le
-[guide du RSSI](rssi.md#cloisonnement-entre-services).
+qui la proposent ; son autrice la pose sur les siens. Elle ne va qu'aux tours des personnes des
+services de son autrice (#775), même par un collègue IA que l'administrateur rend public : il garde
+ce droit, mais une personne d'un autre service ne la voit pas dans le menu `/`, et son tour n'en
+reçoit rien. L'administrateur non plus, s'il n'est pas de ces services : sur la page du collègue IA
+de l'autrice, **Ce qu'il peut utiliser** ne la lui montre pas. Il la retrouve sur **Administration →
+Compétences**. Voir le [guide du RSSI](rssi.md#cloisonnement-entre-services).
 
 **Disponible.** Ce que la carte de validation masque, le registre ne le garde pas non plus (#794,
 #800, #803, #818). Une valeur qui ressemble à un mot de passe, une clé ou un jeton (`?token=…`,

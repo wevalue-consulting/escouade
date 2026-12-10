@@ -3904,8 +3904,10 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
         `/grants?kind=skill&ref=${encodeURIComponent(slug)}&agentId=${encodeURIComponent(agentId)}`,
         { method: "DELETE" },
       );
+    // Ce que le collègue IA tient, sans lecteur : depuis #775, un lecteur hors des services de B
+    // ne verrait pas la compétence, posée ou non.
     const tenuePar = async (agentId: string) =>
-      (await avecServices.listForAgent(agentId, adminFinances)).skills.map(
+      (await avecServices.listForAgent(agentId)).skills.map(
         (skill) => skill.slug,
       );
 
@@ -3920,11 +3922,15 @@ describe("#631 : le registre et l'administrateur, sur une instance à services",
     });
     expect(admin.texte).not.toContain(DOSSIER);
 
-    // Ni par ce que tient le collègue IA de B.
+    /*
+     * Ni par ce que tient le collègue IA de B. Depuis #775, l'administrateur des finances n'y voit
+     * même plus la compétence : il n'est pas des ressources humaines. Le titre sans les consignes,
+     * pour une personne des services de B qui n'en est pas l'autrice : bloc « #775 ».
+     */
     const tenue = await asAdmin.request(`/for/${deB}`);
     expect(tenue.status).toBe(200);
     const tenueTexte = await tenue.text();
-    expect(tenueTexte).toContain(titre);
+    expect(tenueTexte).not.toContain(titre);
     expect(tenueTexte).not.toContain(DOSSIER);
 
     // B lit les siennes.
@@ -4406,5 +4412,266 @@ describe("#771 : les questions d'un collègue IA, au registre d'une instance à 
       .from(auditEvents)
       .where(sql`${auditEvents.payload}::text like ${`%${DOSSIER_ANCIEN}%`}`);
     expect(gardees).toHaveLength(2);
+  });
+});
+
+describe("#775 : la compétence de B ne passe pas aux finances par son collègue IA rendu public", () => {
+  let applications: typeof import("../src/plugins/routes");
+  let outils: typeof import("../src/plugins/tools");
+  let choisie: typeof import("../src/plugins/picked-skill");
+  let tables: typeof import("../src/db/schema");
+
+  const tag = `775-${suite}`;
+  /** Ce que la compétence de B nomme : un dossier des ressources humaines. */
+  const DOSSIER = `${tag}-dossier de reclassement de Mme Exemple`;
+  const SKILL = `entretiens-${suite}`;
+  const TITRE = `Entretiens RH ${suite}`;
+  /** Une compétence de l'instance, qu'aucune personne n'a écrite, posée sur le même collègue IA. */
+  const COMMUNE = `accueil-${suite}`;
+  const CONSIGNE_COMMUNE = `Consigne commune ${tag}.`;
+  /** Un administrateur du service « Finances », et C, une collègue de B aux ressources humaines. */
+  const adminFinances = `cloison-admin-finances-${tag}`;
+  const rhC = `cloison-rh-c-${tag}`;
+  const A: AgentActor = { id: financesA, role: "user" };
+  const B: AgentActor = { id: rhB, role: "user" };
+  const C: AgentActor = { id: rhC, role: "user" };
+  const ADMIN: AgentActor = { id: adminFinances, role: "admin" };
+
+  /** Les services branchés comme dans `index.ts` : déclarés, et relus à chaque appel. */
+  const annuaire = createServiceDirectory(database, names, false);
+  const magasin = createPluginStore({
+    brokerProvider: "composio",
+    database,
+    auditStore: createAuditStore(database),
+    credentials: createCredentialStore(database),
+    encryptionKey: KEY,
+    policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    declaredSourceServices: annuaire.declared,
+    sourceServicesOf: (personne: string) => annuaire.servicesOf(personne),
+    sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
+  });
+
+  /** Le collègue IA privé de B, qui porte sa compétence. */
+  let deB = "";
+
+  /** Les routes des applications, pour une personne, avec la vraie règle d'accès aux collègues IA. */
+  function routes(
+    magasinDe: ReturnType<typeof createPluginStore>,
+    actor: AgentActor,
+  ) {
+    return applications.createPluginRoutes(
+      magasinDe as never,
+      async (context, next) => {
+        context.set("actor", {
+          ...actor,
+          email: `${actor.id}@example.test`,
+        } as never);
+        await next();
+      },
+      async (qui, agentId) => (await profiles.get(qui, agentId)) !== null,
+    );
+  }
+
+  /**
+   * Ce que reçoit le tour de cette personne avec le collègue IA de B quand son message choisit une
+   * compétence : les compétences que `index.ts` lit pour le tour (`grantedSkills`), puis les
+   * consignes que `copilot.ts` en tire (`pickedSkillGuidance`).
+   */
+  async function tour(
+    actorId: string,
+    commande: string,
+    magasinDe: ReturnType<typeof createPluginStore> = magasin,
+  ) {
+    const tenues = await outils.grantedSkills({
+      store: magasinDe,
+      botId: deB,
+      actorId,
+    });
+    const consignes = choisie.pickedSkillGuidance(
+      {
+        messages: [
+          {
+            id: "m1",
+            role: "user",
+            content: `/${commande} Prépare l'entretien de demain.`,
+          },
+        ],
+        forwardedProps: {},
+      },
+      tenues,
+    );
+    return {
+      commandes: tenues.map((competence) => competence.slug),
+      texte: JSON.stringify(tenues),
+      consignes,
+    };
+  }
+
+  /** Le menu `/` de cette personne pour le collègue IA de B : `GET /api/plugins/for/:agentId`. */
+  async function menu(actor: AgentActor) {
+    const reponse = await routes(magasin, actor).request(`/for/${deB}`);
+    expect(reponse.status).toBe(200);
+    return reponse.text();
+  }
+
+  beforeAll(async () => {
+    applications = await import("../src/plugins/routes");
+    outils = await import("../src/plugins/tools");
+    choisie = await import("../src/plugins/picked-skill");
+    tables = await import("../src/db/schema");
+
+    for (const [id, groups] of [
+      [adminFinances, ["Lecteurs", "Finances"]],
+      [rhC, ["Lecteurs", "Ressources humaines"]],
+    ] as const)
+      await database.insert(users).values({
+        id,
+        groups: [...groups],
+        email: `${id}@example.test`,
+        name: id,
+        emailVerified: true,
+      });
+    deB = (
+      await profiles.create(B, {
+        name: `Recrutement ${suite}`,
+        title: "Recrutement",
+        roleDescription: "Recrutement, pour l'essai.",
+        visibility: "private",
+      })
+    ).id;
+
+    // B écrit sa compétence et la pose sur son collègue IA, par les vraies routes.
+    const asB = routes(magasin, B);
+    const ecrite = await asB.request("/skills", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        slug: SKILL,
+        title: TITRE,
+        summary: "Préparer un entretien.",
+        instructions: `Ouvre le ${DOSSIER} et résume-le.`,
+      }),
+    });
+    expect(ecrite.status).toBe(200);
+    const posee = await asB.request("/grants", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "skill", ref: SKILL, agentId: deB }),
+    });
+    expect(posee.status).toBe(200);
+
+    // Une compétence de l'instance, que l'administrateur pose sur le même collègue IA.
+    await magasin.installSkill({
+      slug: COMMUNE,
+      title: `Accueil ${suite}`,
+      summary: "Répondre aux questions d'accueil.",
+      instructions: CONSIGNE_COMMUNE,
+      ownerUserId: null,
+      by: adminFinances,
+    });
+    const commune = await routes(magasin, ADMIN).request("/grants", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "skill", ref: COMMUNE, agentId: deB }),
+    });
+    expect(commune.status).toBe(200);
+  });
+
+  afterAll(async () => {
+    if (tables)
+      await database
+        .delete(tables.skills)
+        .where(inArray(tables.skills.slug, [SKILL, COMMUNE]));
+    if (deB) {
+      await database.delete(pluginGrants).where(eq(pluginGrants.agentId, deB));
+      await database
+        .delete(agentProfiles)
+        .where(eq(agentProfiles.agentId, deB));
+      await database.delete(agents).where(eq(agents.id, deB));
+    }
+    await database.delete(users).where(inArray(users.id, [adminFinances, rhC]));
+  });
+
+  test("essai à deux comptes : l'administrateur rend public le collègue IA de B ; A le joint, choisit la compétence, et son tour n'en reçoit rien", async () => {
+    // A ne joint pas le collègue IA privé de B.
+    expect(await profiles.get(A, deB)).toBeNull();
+
+    // L'administrateur le rend public : `canManageAgent` accepte son rôle, et cela ne change pas.
+    const avant = await profiles.get(ADMIN, deB);
+    if (!avant)
+      throw new Error("l'administrateur ne voit pas le collègue IA de B");
+    const rendu = await profiles.update(ADMIN, deB, {
+      name: avant.name,
+      title: avant.title,
+      roleDescription: avant.roleDescription,
+      visibility: "public",
+    });
+    expect(rendu.visibility).toBe("public");
+    expect(await profiles.get(A, deB)).not.toBeNull();
+
+    // A choisit la compétence de B : son tour ne la tient pas, et n'en reçoit pas les consignes.
+    const deA = await tour(financesA, SKILL);
+    expect(deA.commandes).not.toContain(SKILL);
+    expect(deA.consignes).toBeUndefined();
+    expect(deA.texte).not.toContain(DOSSIER);
+    expect(deA.texte).not.toContain(TITRE);
+    // Son menu `/` ne la propose pas non plus.
+    const menuDeA = await menu(A);
+    expect(menuDeA).not.toContain(SKILL);
+    expect(menuDeA).not.toContain(DOSSIER);
+
+    // La compétence de l'instance, posée sur le même collègue IA, lui est donnée.
+    expect(deA.commandes).toContain(COMMUNE);
+    expect((await tour(financesA, COMMUNE)).consignes).toContain(
+      CONSIGNE_COMMUNE,
+    );
+
+    // Ni à l'administrateur des finances, qui lance tout collègue IA : il n'est pas des RH.
+    const deLAdmin = await tour(adminFinances, SKILL);
+    expect(deLAdmin.consignes).toBeUndefined();
+    expect(deLAdmin.texte).not.toContain(DOSSIER);
+    expect(await menu(ADMIN)).not.toContain(DOSSIER);
+
+    // B reçoit la sienne.
+    expect((await tour(rhB, SKILL)).consignes).toContain(DOSSIER);
+
+    /*
+     * C, des ressources humaines comme B, joint le collègue IA public : son tour reçoit les
+     * consignes. Son menu propose la compétence, sans les consignes : le navigateur ne les lit pas
+     * (#631), le serveur les donne au tour.
+     */
+    expect(await profiles.get(C, deB)).not.toBeNull();
+    expect((await tour(rhC, SKILL)).consignes).toContain(DOSSIER);
+    const menuDeC = await menu(C);
+    expect(menuDeC).toContain(TITRE);
+    expect(menuDeC).not.toContain(DOSSIER);
+  });
+
+  test("les services sont relus à chaque tour : C passe aux finances, et ne reçoit plus la compétence de B", async () => {
+    expect((await tour(rhC, SKILL)).consignes).toContain(DOSSIER);
+
+    // De deux services, dont celui de B : elle la reçoit toujours.
+    expect(
+      await annuaire.setByAdmin(rhC, adminFinances, [
+        "Finances",
+        "Ressources humaines",
+      ]),
+    ).toBe("ok");
+    expect((await tour(rhC, SKILL)).consignes).toContain(DOSSIER);
+
+    // Des finances seulement : plus rien, dès le tour suivant.
+    expect(await annuaire.setByAdmin(rhC, adminFinances, ["Finances"])).toBe(
+      "ok",
+    );
+    const apres = await tour(rhC, SKILL);
+    expect(apres.consignes).toBeUndefined();
+    expect(apres.texte).not.toContain(DOSSIER);
+  });
+
+  test("témoin sans services : le tour de A recevait les consignes de B par le collègue IA rendu public", async () => {
+    // `store` est le magasin du haut du fichier : aucun service déclaré.
+    const deA = await tour(financesA, SKILL, store);
+    expect(deA.commandes).toContain(SKILL);
+    expect(deA.consignes).toContain(DOSSIER);
   });
 });

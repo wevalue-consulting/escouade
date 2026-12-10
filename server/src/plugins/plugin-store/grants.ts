@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
 import { mcpTools, pluginGrants, skills } from "../../db/schema";
 import { catalogueEntry, classifyTool } from "../catalogue";
+import { competencesRetenuesAuTour } from "../competence-service";
 import type { StoreContext } from "./context";
 import {
   type GrantedPlugins,
@@ -295,7 +296,7 @@ export function grantMethods(context: StoreContext) {
           };
         });
 
-      const skillRows =
+      const posees =
         skillSlugs.length === 0
           ? []
           : await database
@@ -317,6 +318,18 @@ export function grantMethods(context: StoreContext) {
                   ),
                 ),
               );
+      /*
+       * Escouade (#775) : sur une instance à services, pas la compétence d'une autre personne quand
+       * qui lit n'est pas de chacun de ses services (`competence-service.ts`). Ni son titre, ni ses
+       * outils, ni ses consignes : le tour ne la reçoit pas, et le menu `/` ne la propose pas, puisque
+       * `GET /api/plugins/for/:agentId` lit ici. Sans lecteur, la liste reste ce que le collègue IA
+       * tient : ce n'est pas un tour.
+       */
+      const retenues =
+        typeof reader === "string"
+          ? await competencesRetenuesAuTour(context.options, reader, posees)
+          : new Set<string>();
+      const skillRows = posees.filter((row) => !retenues.has(row.slug));
 
       /*
        * What each skill says it needs, carried alongside rather than folded into `tools`.
