@@ -2371,6 +2371,28 @@ Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un ann
 en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
 forcées de Windows), il devient un contour aux couleurs de votre système.
 
+## Changer d'écran au clavier
+
+**Disponible.** Quand vous ouvrez un autre écran, par la barre de gauche, un lien ou le bouton
+Retour du navigateur, le focus va au titre du nouvel écran (#832). Au clavier, la touche Tab mène
+alors au contenu de cet écran, sans retraverser la barre de gauche. Un lecteur d'écran annonce le
+titre, par exemple « Paramètres, titre de niveau 1 ». Un écran sans titre, comme l'accueil, prend le
+focus sur l'ensemble de son contenu, qu'un lecteur d'écran annonce comme la région principale.
+
+Le focus reste où il est :
+
+- quand vous changez un filtre ou une recherche sans changer d'écran, ou quand l'écran se met à jour
+  de lui-même ;
+- quand vous passez d'un onglet à l'autre d'un même écran, par exemple **Compétences** et
+  **Mémoire** dans **Capacités** : il reste sur l'onglet choisi ;
+- quand l'écran place lui-même le focus : la zone de message d'une conversation, ou le premier
+  champ d'un formulaire ;
+- au chargement de la page.
+
+Après un choix dans le menu de votre compte, ou dans la barre de gauche d'une fenêtre étroite, le
+focus va au titre du nouvel écran une fois le menu ou la barre refermés. Un menu qui reste ouvert
+garde le focus.
+
 ## Mouvement
 
 **Disponible.** Les mouvements d'Escouade sont courts et calmes (#536).
@@ -2390,8 +2412,9 @@ Pendant un mouvement :
 
 - Pendant le fondu d'un écran à l'autre, bouger la souris l'arrête, et votre clic atteint alors son
   bouton. Un second clic posé aussitôt, sans bouger la souris, n'est pas pris. Au clavier, vous
-  agissez pendant le fondu. Sur un appareil à écran tactile, il n'y a pas de fondu : l'écran change
-  d'un coup.
+  agissez pendant le fondu, déjà dans le nouvel écran (voir
+  [Changer d'écran au clavier](#changer-décran-au-clavier)). Sur un appareil à écran tactile, il n'y
+  a pas de fondu : l'écran change d'un coup.
 - Dans une longue liste de réglages, les lignes paraissent l'une après l'autre : la dernière peut
   rester transparente près d'une demi-seconde. Elle est pourtant déjà là : vous pouvez la cliquer,
   et un lecteur d'écran la lit.
