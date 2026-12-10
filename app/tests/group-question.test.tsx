@@ -61,6 +61,8 @@ function line(
 
 let groupService: string | null = null;
 let readOnly = false;
+// Escouade (#701) : qui a créé le groupe, « me » ou un autre membre.
+let creator = "me";
 let budgetName: string;
 let open = true;
 let messages: GroupMessage[] = [];
@@ -107,9 +109,30 @@ beforeAll(() => {
           { id: ERRANDS, name: "Errand Helper" },
           { id: BUDGET, name: budgetName },
         ],
-        people: [
-          { userId: "me", email: "me@example.test", name: null, creator: true },
-        ],
+        people:
+          creator === "me"
+            ? [
+                {
+                  userId: "me",
+                  email: "me@example.test",
+                  name: null,
+                  creator: true,
+                },
+              ]
+            : [
+                {
+                  userId: creator,
+                  email: "autre@example.test",
+                  name: "Autre",
+                  creator: true,
+                },
+                {
+                  userId: "me",
+                  email: "me@example.test",
+                  name: null,
+                  creator: false,
+                },
+              ],
         messages,
       });
     }
@@ -174,6 +197,7 @@ beforeEach(() => {
   open = true;
   groupService = null;
   readOnly = false;
+  creator = "me";
   answers = [];
   groupSends = [];
   messages = [
@@ -250,13 +274,30 @@ test("a Bot's question waits in the group, and answering it there clears the bad
 });
 
 test.each([
-  [null, "This group has no service shared by all its members."],
-  ["Finances", "You no longer belong to this group's service."],
+  [
+    null,
+    "me",
+    "This group has no service shared by all its members.",
+    "Nobody can write in it, leave it, take anyone out or delete it any more",
+  ],
+  [
+    "Finances",
+    "me",
+    "You no longer belong to this group's service.",
+    "You can't take anyone out or delete it, so it stays in your groups.",
+  ],
+  [
+    "Finances",
+    "autre",
+    "You no longer belong to this group's service.",
+    "You can't leave or delete it, so it stays in your groups.",
+  ],
 ] as const)(
-  "#628 : le groupe en lecture seule %s conserve son historique sans commandes",
-  async (service, message) => {
+  "#628, #701 : le groupe en lecture seule %s (créé par %s) garde son historique sans commandes, et dit pourquoi il reste",
+  async (service, createdBy, message, stays) => {
     groupService = service;
     readOnly = true;
+    creator = createdBy;
     const consent = { botId: ERRANDS, serverId: "courriel" };
     messages.push(
       { ...line("accord", ERRANDS, "Demande sur mon compte"), consent },
@@ -269,6 +310,8 @@ test.each([
     const view = conversation();
     await view.findByText(/Read-only group/);
     expect(view.getByText(/Read-only group/).textContent).toContain(message);
+    // Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter.
+    expect(view.getByText(/Read-only group/).textContent).toContain(stays);
     if (service) await view.findByText("Group service: Finances");
     await view.findByText(messages[0]!.text);
     expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();

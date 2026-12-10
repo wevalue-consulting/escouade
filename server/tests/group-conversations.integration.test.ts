@@ -1707,4 +1707,114 @@ describe("group conversations in PostgreSQL", () => {
         GroupNotFoundError,
       );
   });
+
+  /*
+   * Escouade (#701) : ce que dit le guide des agents (« Groupe en lecture seule »). Une personne
+   * sortie du service ne quitte plus le groupe ; la personne qui l'a créé, encore dans le service,
+   * peut l'en retirer. Sortie du service à son tour, elle ne retire plus personne, et les membres
+   * encore dans le service peuvent toujours le quitter.
+   */
+  test("#701 : sortie du service, une personne ne quitte plus le groupe, et la personne qui l'a créé l'en retire", async () => {
+    const a = await person();
+    const b = await person();
+    const c = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(inArray(users.id, [a.id, b.id, c.id]));
+    const { conversations } = service({
+      replies: {},
+      declaredServices: ["Finances"],
+    });
+    const groupe = await conversations.create(a.id, {
+      agentIds,
+      service: "Finances",
+    });
+    for (const membre of [b, c])
+      await conversations.addMember(a.id, groupe.id, {
+        email: `${membre.id}@example.test`,
+      });
+    const lectureSeule = { body: { code: "group.read_only" } };
+
+    await database.update(users).set({ groups: [] }).where(eq(users.id, b.id));
+    expect(await conversations.list(b.id, groupe.id)).toMatchObject({
+      readOnly: true,
+    });
+    await expect(
+      conversations.removeMember(b.id, groupe.id, b.id),
+    ).rejects.toMatchObject(lectureSeule);
+    await conversations.removeMember(a.id, groupe.id, b.id);
+    await expect(conversations.list(b.id, groupe.id)).rejects.toThrow(
+      GroupNotFoundError,
+    );
+
+    await database.update(users).set({ groups: [] }).where(eq(users.id, a.id));
+    await expect(
+      conversations.removeMember(a.id, groupe.id, c.id),
+    ).rejects.toMatchObject(lectureSeule);
+    expect(await conversations.list(c.id, groupe.id)).toMatchObject({
+      readOnly: false,
+    });
+    await conversations.removeMember(c.id, groupe.id, c.id);
+    await expect(conversations.list(c.id, groupe.id)).rejects.toThrow(
+      GroupNotFoundError,
+    );
+  });
+
+  test("#701 : sans service commun, personne ne quitte le groupe, n'en retire quelqu'un ni ne le supprime, même avec un service partagé plus tard", async () => {
+    const a = await person();
+    const b = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    const ancien = service({ replies: {} }).conversations;
+    const groupe = await ancien.create(a.id, { agentIds });
+    await ancien.addMember(a.id, groupe.id, {
+      email: `${b.id}@example.test`,
+    });
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, a.id));
+    await database
+      .update(users)
+      .set({ groups: ["Archives"] })
+      .where(eq(users.id, b.id));
+    const declared = ["Finances", "Archives"];
+    const { conversations } = service({
+      replies: {},
+      declaredServices: declared,
+    });
+    const canaux = createChannelStore(
+      database,
+      profileStore,
+      threadIdentity,
+      declared,
+    );
+    const lectureSeule = { body: { code: "group.read_only" } };
+    for (const partage of [false, true]) {
+      if (partage)
+        await database
+          .update(users)
+          .set({ groups: ["Finances"] })
+          .where(eq(users.id, b.id));
+      for (const qui of [a, b])
+        expect(await conversations.list(qui.id, groupe.id)).toMatchObject({
+          service: null,
+          readOnly: true,
+        });
+      await expect(
+        conversations.removeMember(a.id, groupe.id, b.id),
+      ).rejects.toMatchObject(lectureSeule);
+      await expect(
+        conversations.removeMember(b.id, groupe.id, b.id),
+      ).rejects.toMatchObject(lectureSeule);
+      for (const qui of [a, b])
+        await expect(
+          canaux.softDelete({ id: qui.id, role: "user" }, groupe.id),
+        ).rejects.toMatchObject(lectureSeule);
+    }
+    expect(
+      (await conversations.list(b.id, groupe.id)).people.map((p) => p.userId),
+    ).toEqual([a.id, b.id]);
+  });
 });

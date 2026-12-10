@@ -1,15 +1,24 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { readRunAssertion } from "../src/agents/callback-token";
 import { wireCoordination } from "../src/agents/coordination-wiring";
 import { PUT_TO } from "../src/agents/escalation";
 import { HANDOFF_KIND } from "../src/agents/handoff";
 import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
-import { sourceThreadId } from "../src/agents/source-thread";
+import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
 import { createQuestionAuthority } from "../src/approvals/question-authority";
 import { resumePersonQuestion } from "../src/approvals/question-resume";
 import {
@@ -35,12 +44,14 @@ import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
   agents,
+  channelMemberships,
   channels,
   channelThreads,
   users,
   workItems,
 } from "../src/db/schema";
 import { deliveryOutbox, pushDevices } from "../src/db/schema/delivery";
+import { groupMessages } from "../src/db/schema/group";
 import { createDeliveryRouter } from "../src/delivery/router";
 import { createDeliveryScopes } from "../src/delivery/scope";
 import { createDeliveryStore } from "../src/delivery/store";
@@ -88,6 +99,8 @@ const createdAgents: string[] = [];
 const createdChannels: string[] = [];
 /** Questions answered here, whose rows `questions.list` no longer returns. */
 const answeredIds: string[] = [];
+/** Escouade (#698) : les relais mis en file ici, retirés à la fin. */
+const handoffKeys: string[] = [];
 
 const QUESTION =
   "Where are you starting, and which errands are downtown versus in Riverside?";
@@ -115,6 +128,12 @@ const router = createDeliveryRouter({
 
 /** The group's turns, with the model played: what each Bot was asked, and what it says. */
 const turns: Parameters<TurnRunner>[0][] = [];
+/**
+ * Escouade (#698) : ce qu'un test lit pendant un tour du groupe, sous le fil d'origine que le tour
+ * reçoit, comme un outil appelé à ce moment-là.
+ */
+let duringTurn: ((input: Parameters<TurnRunner>[0]) => Promise<void>) | null =
+  null;
 const conversations = createGroupConversations({
   store: createGroupStore(database, () => threadIdentity.mint()),
   queue: createWorkQueue(database),
@@ -137,6 +156,7 @@ const conversations = createGroupConversations({
   },
   runTurn: async (input) => {
     turns.push(input);
+    await duringTurn?.(input);
     return { replyText: "Do downtown first, then Riverside on the way home." };
   },
   caps: { maxDepth: 1, maxPerRun: 2 },
@@ -215,6 +235,7 @@ afterAll(async () => {
     ...asked,
     ...answeredIds,
     ...answeredIds.map((id) => `person-response:${id}`),
+    ...handoffKeys,
   ];
   if (keys.length)
     await database.delete(workItems).where(inArray(workItems.key, keys));
@@ -267,11 +288,11 @@ async function group() {
   };
 }
 
-/** The `ask_person` tool a Bot's group turn is handed, wired as the server wires it. */
-async function askPerson(botId: string, threadId: string, assertion?: string) {
+/** The coordination tools wired as the server wires them, and the audit rows they write. */
+function wired() {
   const audit: AuditEventInput[] = [];
   const sources = createRunSources(database);
-  const { coordinationForActor } = wireCoordination({
+  const { coordination, coordinationForActor } = wireCoordination({
     handoffDesk: {
       send: async () => ({ ok: false, refusal: "No Bot to hand to." }),
     } as never,
@@ -295,6 +316,12 @@ async function askPerson(botId: string, threadId: string, assertion?: string) {
     channelStore,
     notify: (scope, input) => router.notify(scope, input),
   });
+  return { coordination, coordinationForActor, audit };
+}
+
+/** The `ask_person` tool a Bot's group turn is handed, wired as the server wires it. */
+async function askPerson(botId: string, threadId: string, assertion?: string) {
+  const { coordinationForActor, audit } = wired();
   const tools = await coordinationForActor(owner)(botId, {
     threadId,
     runId: randomUUID(),
@@ -609,5 +636,460 @@ test("an answer goes into the group, and the Bot that asked answers it there", a
     agentId: conversation.errands,
     status: "completed",
     text: "Do downtown first, then Riverside on the way home.",
+  });
+});
+
+/**
+ * Escouade (#698) : la question d'un collègue IA appelé en relais.
+ *
+ * Errand Helper, dans le groupe, passe le relais à l'Archiviste, qui n'est pas du groupe. L'Archiviste
+ * pose une question à la personne qui a écrit. L'autorisation du run reconnaissait le relais signé,
+ * mais la route de la question ne cherchait sa conversation qu'avec l'identifiant de l'Archiviste :
+ * le fil de groupe est celui d'Errand Helper, et la question était refusée (« That question could
+ * not reach its source conversation. »). La personne ne la recevait pas.
+ *
+ * Réels : les outils de coordination branchés par `wireCoordination`, la file des relais et son bail,
+ * la file des questions, la règle d'une question enregistrée (`createQuestionAuthority`), la réponse
+ * (`createApprovalQuestions`), le groupe et ses tours, la remise au téléphone. Seul le modèle est
+ * joué. L'instance déclare deux services, « Finances » et « Archives » ; la personne est des deux, et
+ * le groupe est des finances.
+ */
+describe("#698 : la question d'un collègue IA appelé en relais", () => {
+  const declared = ["Finances", "Archives"];
+  const KEY = loadConfig(testEnvironment()).keyEncryptionKey;
+  const REPLICA = `${prefix}-relais`;
+  const relays = createWorkQueue(database);
+  const groupScopes = groupScopeForThread(database, declared);
+  const directory = createServiceDirectory(database, declared, false);
+  /** La règle d'une question enregistrée, branchée comme dans `index.ts`. */
+  const authority = createQuestionAuthority({
+    ...createRunSources(database),
+    groupScopeOfThread: groupScopes,
+    botAvailable: async (id, botId) =>
+      !!(await profileStore.get(await actorFor(id), botId)),
+  });
+  const answers = createApprovalQuestions(database, authority, declared);
+  /** Les services qu'un outil appelé pendant le tour lit, comme la porte des sources partagées. */
+  const servicesOfTheTurn = async () => [
+    ...(await sourceMemberships(
+      {
+        declaredSourceServices: declared,
+        sourceServicesOf: directory.servicesOf,
+        sourceGroupOfThread: groupScopes,
+      },
+      owner,
+    )),
+  ];
+
+  beforeEach(async () => {
+    await database
+      .update(users)
+      .set({ groups: declared })
+      .where(eq(users.id, owner));
+  });
+  afterEach(async () => {
+    duringTurn = null;
+    await database.update(users).set({ groups: [] }).where(eq(users.id, owner));
+  });
+
+  /** Le groupe des finances, et l'Archiviste, qui n'en est pas. */
+  async function financeGroup() {
+    const conversation = await group();
+    await database
+      .update(channels)
+      .set({ service: "Finances" })
+      .where(eq(channels.id, conversation.channelId));
+    return { ...conversation, archivist: await bot("Archiviste") };
+  }
+
+  /**
+   * Un relais de `from` à `to`, mis en file et pris comme le fait le bureau des relais, et l'assertion
+   * signée que reçoit le tour du collègue appelé. `sign` signe un autre run que celui de la file.
+   */
+  async function relay(input: {
+    from: string;
+    to: string;
+    threadId: string;
+    sourceThreadId?: string;
+  }) {
+    const key = `${prefix}-relais-${randomUUID()}`;
+    const work = {
+      fromBotId: input.from,
+      toBotId: input.to,
+      actorId: owner,
+      threadId: input.threadId,
+      ...(input.sourceThreadId ? { sourceThreadId: input.sourceThreadId } : {}),
+      depth: 1,
+      runId: randomUUID(),
+      initiator: { kind: "person" as const },
+      task: "Retrouver la note du mois.",
+    };
+    handoffKeys.push(key);
+    await relays.offer({ kind: HANDOFF_KIND, key, payload: work });
+    const [claimed] = await relays.claim({
+      kind: HANDOFF_KIND,
+      owner: REPLICA,
+      leaseMs: 60_000,
+      limit: 1,
+      only: eq(workItems.key, key),
+      maxAttempts: 1,
+    });
+    if (claimed?.key !== key) throw new Error("Le relais devait être pris.");
+    const sign = (over: Partial<typeof work> = {}) =>
+      signHandoffDeliveryRun({ ...work, ...over }, KEY, randomUUID(), {
+        key,
+        owner: REPLICA,
+      });
+    return { key, work, assertion: sign(), sign };
+  }
+
+  /** Le tour du collègue appelé pose sa question, sous le fil d'origine que le relais lui donne. */
+  async function askInRelay(
+    hop: Awaited<ReturnType<typeof relay>>,
+    question: string,
+  ) {
+    const { tool, audit } = await askPerson(
+      hop.work.toBotId,
+      randomUUID(),
+      hop.assertion,
+    );
+    const said = await withSourceThread(
+      hop.work.sourceThreadId ?? hop.work.threadId,
+      () => tool.execute({ question }),
+    );
+    return { said: String(said), audit };
+  }
+
+  async function savedPayload(id: string) {
+    const [row] = await database
+      .select({ payload: workItems.payload })
+      .from(workItems)
+      .where(and(eq(workItems.kind, "person.question"), eq(workItems.key, id)));
+    return row?.payload;
+  }
+
+  async function queuedResponses(id: string) {
+    return database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(and(eq(workItems.kind, "person.response"), eq(workItems.key, id)));
+  }
+
+  test("dans un groupe, la question du collègue appelé en relais rejoint le groupe, pour la personne qui a écrit, et sa réponse revient au collègue du groupe, sous le service du groupe", async () => {
+    const conversation = await financeGroup();
+    const hop = await relay({
+      from: conversation.errands,
+      to: conversation.archivist,
+      threadId: conversation.errandsThread,
+      sourceThreadId: conversation.errandsThread,
+    });
+
+    const { said, audit } = await askInRelay(hop, QUESTION);
+
+    // Posée, et non refusée : l'Archiviste le dit, et le registre l'inscrit comme posée.
+    expect(said).toStartWith(PUT_TO);
+    expect(audit.map((event) => event.eventType)).toEqual(["agent.escalated"]);
+    // Dans le groupe, pour la personne qui a écrit, au nom du collègue du groupe qui a passé le relais.
+    const [question] = await waiting(conversation.channelId);
+    if (!question) throw new Error("La question devait attendre la personne.");
+    answeredIds.push(question.id);
+    expect(question).toMatchObject({
+      question: QUESTION,
+      botId: conversation.archivist,
+      conversationBotId: conversation.errands,
+      threadId: conversation.errandsThread,
+      channelId: conversation.channelId,
+    });
+    expect(await questions.list(stranger)).toEqual([]);
+    // Le bail du relais a servi à la trouver ; il ne reste pas avec elle.
+    const payload = await savedPayload(question.id);
+    expect(payload).toMatchObject({
+      actorId: owner,
+      sourceBotId: conversation.errands,
+    });
+    expect(payload).not.toHaveProperty("handoff");
+    // La ligne du groupe et le téléphone de la personne la disent au nom du collègue du groupe.
+    const [line] = await database
+      .select({ agentId: channels.lastMessageAgentId })
+      .from(channels)
+      .where(eq(channels.id, conversation.channelId));
+    expect(line?.agentId).toBe(conversation.errands);
+    expect(
+      await database
+        .select({
+          agentId: deliveryOutbox.agentId,
+          channelId: deliveryOutbox.channelId,
+          text: deliveryOutbox.text,
+        })
+        .from(deliveryOutbox)
+        .where(eq(deliveryOutbox.requestId, question.id)),
+    ).toEqual([
+      {
+        agentId: conversation.errands,
+        channelId: conversation.channelId,
+        text: `Archiviste asks: ${QUESTION}`,
+      },
+    ]);
+
+    // La réponse, donnée dans la conversation, entre dans le groupe : rien ne part en file à part.
+    expect(
+      await answers.respond(owner, question.id, ANSWER, {
+        inConversation: true,
+      }),
+    ).toEqual({ id: question.id, queued: true });
+    expect(await waiting(conversation.channelId)).toEqual([]);
+    expect(
+      (await conversations.list(owner, conversation.channelId)).messages.at(-1),
+    ).toMatchObject({ agentId: null, ownerUserId: owner, text: ANSWER });
+    expect(await queuedResponses(question.id)).toEqual([]);
+
+    // Le tour suivant du groupe est celui d'Errand Helper, dans son fil, sous le service du groupe.
+    const read: string[][] = [];
+    duringTurn = async (input) => {
+      if (input.routineId === `group:${conversation.channelId}`)
+        read.push(await servicesOfTheTurn());
+    };
+    while (await conversations.sweep()) {}
+    const here = turns.filter(
+      (turn) => turn.routineId === `group:${conversation.channelId}`,
+    );
+    expect(here.map((turn) => turn.agentId)).toEqual([conversation.errands]);
+    expect(here[0]?.threadId).toBe(conversation.errandsThread);
+    expect(here[0]?.instruction).toContain(
+      `In response to your question: ${QUESTION}\n\n${ANSWER}`,
+    );
+    expect(read).toEqual([["Finances"]]);
+  });
+
+  test("la réponse à la question d'un relais suit les droits du moment : refusée hors du service du groupe, puis hors du groupe, et rien ne part", async () => {
+    const conversation = await financeGroup();
+    const hop = await relay({
+      from: conversation.errands,
+      to: conversation.archivist,
+      threadId: conversation.errandsThread,
+      sourceThreadId: conversation.errandsThread,
+    });
+    await askInRelay(hop, QUESTION);
+    const [question] = await waiting(conversation.channelId);
+    if (!question) throw new Error("La question devait attendre la personne.");
+
+    // Sortie du service des finances : le groupe est en lecture seule pour elle.
+    await database
+      .update(users)
+      .set({ groups: ["Archives"] })
+      .where(eq(users.id, owner));
+    await expect(
+      answers.respond(owner, question.id, ANSWER, { inConversation: true }),
+    ).rejects.toMatchObject({ body: { code: "group.read_only" } });
+
+    // De retour dans le service, mais retirée du groupe : la conversation n'est plus la sienne.
+    await database
+      .update(users)
+      .set({ groups: declared })
+      .where(eq(users.id, owner));
+    await database
+      .delete(channelMemberships)
+      .where(
+        and(
+          eq(channelMemberships.channelId, conversation.channelId),
+          eq(channelMemberships.userId, owner),
+        ),
+      );
+    await expect(
+      answers.respond(owner, question.id, ANSWER, { inConversation: true }),
+    ).rejects.toMatchObject({
+      body: { code: "approval.question_source_changed" },
+    });
+
+    // La question attend toujours, à écarter ; ni le groupe ni la file n'ont reçu la réponse.
+    expect(
+      (await waiting(conversation.channelId)).map((item) => item.id),
+    ).toEqual([question.id]);
+    expect(
+      await database
+        .select({ id: groupMessages.id })
+        .from(groupMessages)
+        .where(eq(groupMessages.channelId, conversation.channelId)),
+    ).toEqual([]);
+    expect(await queuedResponses(question.id)).toEqual([]);
+  });
+
+  test("sans autorisation, l'Archiviste ne pose rien au groupe : sans relais signé, relais au bail expiré, relais signé pour un autre fil", async () => {
+    const conversation = await financeGroup();
+    const { coordination, coordinationForActor, audit } = wired();
+    const ask = (run: Parameters<typeof coordination.call>[0]["run"]) =>
+      coordination.call({
+        name: "ask_person",
+        args: { question: QUESTION },
+        run,
+      });
+
+    // Sans relais : l'Archiviste n'a pas de fil dans ce groupe, et l'outil ne lui est pas offert.
+    const unsigned = {
+      botId: conversation.archivist,
+      actorId: owner,
+      runId: randomUUID(),
+      threadId: conversation.errandsThread,
+      depth: 0,
+    };
+    expect(
+      await coordinationForActor(owner)(conversation.archivist, {
+        threadId: conversation.errandsThread,
+        runId: unsigned.runId,
+        messages: [],
+        tools: [],
+        context: [],
+        state: {},
+        forwardedProps: {},
+      }),
+    ).toEqual([]);
+    const refusals = [await ask(unsigned)];
+
+    // Un relais dont le bail a expiré : un autre réplica peut l'avoir repris.
+    const lapsed = await relay({
+      from: conversation.errands,
+      to: conversation.archivist,
+      threadId: conversation.errandsThread,
+      sourceThreadId: conversation.errandsThread,
+    });
+    await database
+      .update(workItems)
+      .set({ leaseUntil: sql`now() - interval '1 minute'` })
+      .where(
+        and(eq(workItems.kind, HANDOFF_KIND), eq(workItems.key, lapsed.key)),
+      );
+    const lapsedRun = readRunAssertion(lapsed.assertion, KEY);
+    if (!lapsedRun) throw new Error("L'assertion devait se lire.");
+    refusals.push(await ask(lapsedRun));
+
+    // Un relais en cours, mais signé pour le fil d'un autre collègue du groupe.
+    const elsewhere = await relay({
+      from: conversation.errands,
+      to: conversation.archivist,
+      threadId: conversation.errandsThread,
+      sourceThreadId: conversation.errandsThread,
+    });
+    const elsewhereRun = readRunAssertion(
+      elsewhere.sign({ threadId: conversation.budgetThread }),
+      KEY,
+    );
+    if (!elsewhereRun) throw new Error("L'assertion devait se lire.");
+    refusals.push(await ask(elsewhereRun));
+
+    for (const refusal of refusals) {
+      expect(refusal?.isError).toBe(true);
+      expect(refusal?.text).toContain(
+        "This run no longer has permission to coordinate work in this conversation.",
+      );
+    }
+    expect(
+      audit.map((event) => [event.eventType, event.payload?.reason]),
+    ).toEqual([
+      ["mcp.callback_refused", "coordination_scope_refused"],
+      ["mcp.callback_refused", "coordination_scope_refused"],
+      ["mcp.callback_refused", "coordination_scope_refused"],
+    ]);
+    expect(await waiting(conversation.channelId)).toEqual([]);
+  });
+
+  test("dans une conversation à un collègue IA, la question d'un relais va où va une question ordinaire : même conversation, réponse continuée ici ou reprise par le collègue de la conversation, services de la personne", async () => {
+    const errands = await bot("Errand Helper");
+    const archivist = await bot("Archiviste");
+    const solo = await channelStore.create(actor, [errands]);
+    createdChannels.push(solo.id);
+    const hop = await relay({
+      from: errands,
+      to: archivist,
+      threadId: solo.threadId,
+    });
+    const asks = {
+      ordinaire: async (question: string) => {
+        const { tool } = await askPerson(errands, solo.threadId);
+        return String(await tool.execute({ question }));
+      },
+      relais: async (question: string) =>
+        (await askInRelay(hop, question)).said,
+    };
+
+    for (const [kind, ask] of Object.entries(asks)) {
+      const here = `${kind} : quel mois retenir ?`;
+      const later = `${kind} : quel dossier ouvrir ?`;
+      expect(await ask(here)).toStartWith(PUT_TO);
+      expect(await ask(later)).toStartWith(PUT_TO);
+      const asked = (await waiting(solo.id)).filter((question) =>
+        question.question.startsWith(kind),
+      );
+      // La même conversation, au nom du même collègue, quel que soit celui qui a demandé.
+      expect(
+        asked.map((question) => ({
+          channelId: question.channelId,
+          threadId: question.threadId,
+          conversationBotId: question.conversationBotId,
+        })),
+      ).toEqual([
+        {
+          channelId: solo.id,
+          threadId: solo.threadId,
+          conversationBotId: errands,
+        },
+        {
+          channelId: solo.id,
+          threadId: solo.threadId,
+          conversationBotId: errands,
+        },
+      ]);
+      answeredIds.push(...asked.map((question) => question.id));
+      const byText = new Map(
+        asked.map((question) => [question.question, question.id]),
+      );
+      const hereId = byText.get(here) ?? "";
+      const laterId = byText.get(later) ?? "";
+
+      // Répondue dans la conversation ouverte : elle y continue, comme le tour de la personne.
+      expect(
+        await answers.respond(owner, hereId, "Mars.", { inConversation: true }),
+      ).toEqual({ id: hereId, continueHere: true });
+      expect(await queuedResponses(hereId)).toEqual([]);
+
+      // Répondue depuis « Vous attendent » : reprise par le collègue de la conversation, dans son
+      // fil, avec les services de la personne, puisque ce n'est pas un groupe.
+      expect(await answers.respond(owner, laterId, "Le dossier 12.")).toEqual({
+        id: laterId,
+        queued: true,
+      });
+      const [row] = await database
+        .select({ payload: workItems.payload })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "person.response"),
+            eq(workItems.key, laterId),
+          ),
+        );
+      if (!row) throw new Error("La réponse devait être en file.");
+      const saved = personQuestionSchema.parse(row.payload.question);
+      const resumed: {
+        agentId: string;
+        threadId: string;
+        services: string[];
+      }[] = [];
+      await resumePersonQuestion({
+        ownerUserId: owner,
+        question: saved,
+        response: "Le dossier 12.",
+        messageId: `person-response:${laterId}`,
+        runTurn: async (input) => {
+          resumed.push({
+            agentId: input.agentId,
+            threadId: input.threadId,
+            services: await servicesOfTheTurn(),
+          });
+          return { replyText: "J'ouvre le dossier 12." };
+        },
+      });
+      expect(resumed).toEqual([
+        { agentId: errands, threadId: solo.threadId, services: declared },
+      ]);
+    }
   });
 });

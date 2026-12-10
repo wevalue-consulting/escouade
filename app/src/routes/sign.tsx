@@ -3,10 +3,11 @@ import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ProviderLogo } from "@/components/auth/provider-logo";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -114,6 +115,7 @@ function SignScreen() {
   const { data: options } = useQuery(authProvidersQueryOptions());
   const providers = options?.providers ?? [];
   const [email, setEmail] = useState("");
+  const emailId = useId();
 
   /*
    * Escouade (#510) : la phrase lue, le refus quitte l'adresse, sans recharger la page. Recharger la
@@ -326,17 +328,30 @@ function SignScreen() {
                   <Separator className="flex-1" />
                 </div>
               ) : null}
-              <Input
-                autoComplete="email"
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder={t(
-                  "vous@administration.exemple.fr",
-                  "you@company.com",
-                )}
-                required
-                type="email"
-                value={email}
-              />
+              {/*
+               * Escouade (#720) : une étiquette visible, liée au champ par `htmlFor`. Le texte
+               * d'exemple seul ne nommait pas le champ pour un lecteur d'écran, et il s'efface dès
+               * la première lettre tapée.
+               */}
+              <Field>
+                <FieldLabel htmlFor={emailId}>
+                  {t("Adresse de courriel professionnelle", "Work email")}
+                </FieldLabel>
+                <Input
+                  autoComplete="email"
+                  id={emailId}
+                  name="email"
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder={t(
+                    "vous@administration.exemple.fr",
+                    "you@company.com",
+                  )}
+                  required
+                  spellCheck={false}
+                  type="email"
+                  value={email}
+                />
+              </Field>
               <Button
                 className="mt-2 h-10 w-full tracking-tight"
                 disabled={opening !== null || email.trim().length === 0}

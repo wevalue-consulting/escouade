@@ -27,6 +27,7 @@ import {
   removeGroupMemberMutationOptions,
 } from "@/lib/groups";
 import { plural, t } from "@/lib/i18n";
+import { readOnlyGroupNotice } from "./group-read-only";
 
 /**
  * Who is in a group, from its top bar: how many people, and a dialog listing them where the creator
@@ -71,11 +72,12 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
               {t("Personnes dans ce groupe", "People in this group")}
             </DialogTitle>
             <DialogDescription>
+              {/* Escouade (#701) : en lecture seule, pourquoi Quitter et Retirer manquent, comme dans la conversation. */}
               {readOnly
-                ? t(
-                    "Vous pouvez consulter la liste des membres.",
-                    "You can view the membership list.",
-                  )
+                ? `${t(
+                    "Ce groupe est en lecture seule. Vous pouvez consulter la liste des membres.",
+                    "This group is read-only. You can view the membership list.",
+                  )} ${readOnlyGroupNotice(group.data, me?.id)}`
                 : t(
                     "Chaque personne ici voit toute la conversation. Chaque collègue IA du groupe lui répond.",
                     "Everyone here sees the whole conversation. Every Bot in it answers them.",
