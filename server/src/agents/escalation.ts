@@ -54,6 +54,14 @@ export type EscalationRoute = (input: {
   runId: string;
   /** Preserved for a durable question routed from an unattended routine or delegated run. */
   initiator?: AuditInitiator;
+  /**
+   * Escouade (#698) : le bail signé du relais que sert ce run, quand la question vient d'un collègue
+   * IA appelé en relais. L'autorisation du run l'a vérifié avant l'outil
+   * (`authoriseCoordinationRun`, `handoff-tool.ts`) : la route cherche avec lui la conversation du
+   * fil que sert le relais, comme l'autorisation l'a trouvée. Il ne vaut que le temps du relais et
+   * n'est jamais enregistré avec la question.
+   */
+  handoff?: RunAssertion["handoff"];
   question: string;
   why?: string;
   /** The decisions inside the question, one or several, when the Bot sent them as parts. */
@@ -336,6 +344,8 @@ export function escalationTool(options: {
             : {}),
           runId: from.runId,
           ...(from.initiator ? { initiator: from.initiator } : {}),
+          // Escouade (#698) : la question d'un collègue IA appelé en relais garde le bail du relais.
+          ...(from.handoff ? { handoff: from.handoff } : {}),
           question,
           ...(parsed.data.why ? { why: parsed.data.why } : {}),
           ...(parts ? { parts } : {}),
