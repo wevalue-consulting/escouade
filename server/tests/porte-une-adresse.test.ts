@@ -560,8 +560,9 @@ function tuCommeAvant(message: string, registre: string) {
 /*
  * Escouade (#558) : les faux positifs relevés par les revues de la PR 525. Un message n'est recopié
  * que si aucune adresse de la même forme ne passe avec lui : chacun a son voisin, qui porte une
- * adresse et reste tu. Et rien de ce que la règle taisait avant n'est recopié, ni au modèle, ni au
- * registre (revues de la PR 995) : un message qui porte aussi ce qu'elle ne voit pas seul reste tu.
+ * adresse et reste tu. Un message qui porte aussi ce que la règle ne voit pas seul reste tu, et le
+ * registre coupe au moins là où il coupait avant (revues de la PR 995). Ce que la règle taisait avant
+ * et qu'une exception laisse encore passer est nommé à la fin (« recopié, limite acceptée »).
  */
 describe("des paramètres de SQL après une clé qui commence par une virgule, sans hôte : recopiés (#558)", () => {
   test("`UPDATE t SET a=?,b=? WHERE id=?` : la valeur de `,b` n'est qu'un `?`, suivi d'un blanc ou de la fin du texte", () => {
@@ -628,6 +629,22 @@ describe("des paramètres de SQL après une clé qui commence par une virgule, s
     );
     // Devant les paramètres, le premier morceau qui peut porter une adresse coupe.
     tuCommeAvant("#jeton-nu UPDATE t SET a=?,b=?", ADRESSE_RETIREE);
+  });
+
+  test("la valeur `?` d'une clé qui ne suit pas le `?,` des paramètres, suivie d'un mot : tue, comme sur `main` (troisième revue de la PR 995)", () => {
+    const coupe = `UPDATE t SET ${ADRESSE_RETIREE}`;
+    // Elle peut continuer à la ligne.
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=?\nlist,sig=?\nsignature-de-l-adresse",
+      coupe,
+    );
+    tuCommeAvant("UPDATE t SET a=?,b=?\nsig=?\nsignature-de-l-adresse", coupe);
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=?\nX-Amz-Signature=?)\nsignature-de-l-adresse",
+      coupe,
+    );
+    // Un blanc ne se distingue pas d'une fin de ligne : `id=?` suivi d'un mot ouvre aussi.
+    tuCommeAvant("UPDATE t SET a=?,b=? WHERE id=? AND c=?", coupe);
   });
 
   test("tu à tort, limite acceptée : trois colonnes ou plus sans blanc, où la valeur de `,b` est `?,c=?`", () => {
@@ -702,8 +719,32 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
     );
   });
 
+  test("une barre au début d'un mot ouvre toujours : un segment de chiffres coupé à la ligne, tu (troisième revue de la PR 995)", () => {
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5\n/1234\nabcdef-jeton-nu",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}\n/1234\nabcdef-jeton-nu`,
+      `parse error at ${ADRESSE_RETIREE}`,
+    );
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5 (/1234\nabcdef-jeton-nu",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+    // Au milieu d'un mot, une fraction ou une colonne n'ouvre rien.
+    recopie("retry:1/3 at line:12/col:5");
+    recopie("parse error at line:12/col:5 (1/3)");
+  });
+
   test("les trous que la colonne taisait sur `main` restent tus (revue de la PR 995)", () => {
     const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    // Une clé sans `?` ni `&` devant elle, sa valeur `?`, puis la suite à la ligne (troisième
+    // revue de la PR 995).
+    tuCommeAvant(
+      "parse error at line:12/col:5 X-Amz-Signature=?\nsignature-de-l-adresse",
+      coupe,
+    );
     // Un hôte, ou un nom et son port suivis de chiffres, puis `?` et la requête à la ligne.
     tuCommeAvant(
       `parse error at line:12/col:5 fetch failed: ${HOTE}?\njeton-nu`,
@@ -750,6 +791,20 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
         coupe,
       );
     }
+  });
+});
+
+describe("recopié, limite acceptée : ce que la règle taisait avant #558 et qu'une exception laisse passer (troisième revue de la PR 995)", () => {
+  test("sans aucun signe qui puisse porter une adresse, un mot autour d'une exception est recopié", () => {
+    // Une fin de ligne se lit comme un blanc. Un mot autour de la colonne : il ne continuerait une
+    // adresse que dans le nom du segment `col:5`, où aucun secret ne vit.
+    recopie("fetch failed: minio:9000/col:5 abcdef");
+    // La valeur de la clé qui commence par une virgule : aucune clé de requête réelle ne
+    // commence par une virgule.
+    recopie("UPDATE t SET a=?,b=? abcdef");
+    // Les sosies que NFKC ne ramène pas à leur forme simple (U+2215, U+2047, U+2550) : aucune
+    // adresse réelle ne les porte, et la règle ne les voit nulle part.
+    recopie(`parse error at line:12/col:5 ${HOTE}\u2215x\u2047sig\u2550abcdef`);
   });
 });
 
@@ -938,7 +993,7 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       // #558 : des paramètres de SQL, des colonnes, des contrôles devant un chemin et un `?`.
       "a=?,b=? ".repeat(2_500),
       " a:99/col:1".repeat(2_000),
-      " a:99/col:1 a=?,b=? 1/2 id=?".repeat(650),
+      " a:99/col:1 a=?,b=? 1/2 ?,c=?".repeat(650),
       // Revue de la PR 995 : des `?` suivis de ponctuations, des `=?`, des `%` sans code, des
       // caractères voisins des sosies.
       "?.".repeat(10_000),

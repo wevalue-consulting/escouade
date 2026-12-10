@@ -776,20 +776,33 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse
       ou la continuer après une fin de ligne (revues de la PR 995) : ni `#`, `@`, `&` ou barre
       inverse, ni leurs sosies pleine chasse ou petits (`？`, `＃`, `＠`, `﹖`…), ni `=` qui ne
-      précède pas un paramètre de SQL, ni chemin (une barre qui ne précède pas des chiffres ou une
-      colonne), ni caractère encodé en pourcentages (`%3F`, `%40`, `%5C`…), ni `?` qui ouvre une
-      requête. Un `?` n'est seul qu'à la fin du texte (`did you mean config.json?`) ou comme valeur
-      d'un paramètre de SQL (`id=?`) : `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la
-      requête, en ouvre une. Avant #558, un message qui portait aussi `line:12/col:5` était tu, et
-      avec lui ce que la règle ne voit pas seul (plus bas) ; il le reste, au modèle comme au
-      registre : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, n'est pas recopié. Sans aucun
-      de ces signes, ce qui suit une exception ne peut continuer une adresse que dans le nom d'un
-      segment de chemin (`col:5` puis du texte collé) ou dans la valeur d'une clé qui commence par
-      une virgule, où aucun secret ne vit : un jeton dans un chemin a son propre segment, après une
-      barre. Au registre, qui lit chaque mot seul, le mot d'une exception coupe comme avant #558,
-      et, si le message en porte une, le premier mot qui peut porter une adresse aussi : le registre
-      coupe au moins là où il coupait avant (`fetch failed: minio:9000/col:5`, une fin de ligne,
+      précède pas un `?`, ni chemin (une barre au début d'un mot, ou, au milieu d'un mot, une barre
+      qui ne précède pas des chiffres ou une colonne), ni caractère encodé en pourcentages (`%3F`,
+      `%40`, `%5C`…), ni `?` qui ouvre une requête. Un `?` n'est seul qu'à la fin du texte
+      (`did you mean config.json?`, `WHERE id=?`) ou dans des paramètres de SQL (`?,b=?`) :
+      `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la requête, en ouvre une, et la valeur
+      `?` d'une autre clé, suivie d'un mot, aussi (`X-Amz-Signature=?`, une fin de ligne, puis le
+      jeton). Avec une exception, `UPDATE t SET a=?,b=? WHERE id=? AND c=?` reste donc tu, comme
+      avant #558 : un blanc ne se distingue pas d'une fin de ligne. Avant #558, un message qui
+      portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit pas seul (plus
+      bas) ; il le reste, au modèle comme au registre : `minio:9000/col:5`, une fin de ligne, puis
+      `?=jeton`, ou `/1234` et la suite du segment à la ligne d'après, n'est pas recopié. Au
+      registre, qui lit chaque mot seul, le mot d'une exception coupe comme avant #558, et, si le
+      message en porte une, le premier mot qui peut porter une adresse aussi : le registre coupe au
+      moins là où il coupait avant (`fetch failed: minio:9000/col:5`, une fin de ligne,
       `nom:secret@hôte.fr then https://…` y devient `fetch failed: (address removed)`).
+    - Ce que la règle taisait avant #558 et qu'une exception laisse encore passer au modèle, faute
+      d'aucun de ces signes (troisième revue de la PR 995) :
+      - un mot autour de l'exception, devant ou derrière elle, collé ou non (`minio:9000/col:5`,
+        une fin de ligne, puis `abcdef`). Il ne se lit ni comme un chemin ni comme une requête, et
+        ne continuerait une adresse que dans le nom du segment `col:5`, où aucun secret ne vit : un
+        jeton dans un chemin a son propre segment, après une barre ;
+      - la valeur de la clé qui commence par une virgule, continuée à la ligne
+        (`UPDATE t SET a=?,b=?`, une fin de ligne, puis un mot). Aucune clé de requête réelle ne
+        commence par une virgule ;
+      - les sosies que NFKC ne ramène pas à leur forme simple (U+2215 `∕`, U+2044 `⁄`, U+2047
+        `⁇`, U+266F `♯`, U+2550 `═`…) : la liste des sosies ne couvre que les formes pleine chasse
+        et petites. Aucune adresse réelle ne les porte, et la règle ne les voit nulle part.
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de

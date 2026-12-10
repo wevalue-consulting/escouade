@@ -7,8 +7,9 @@
  * une requête (`UPDATE t SET a=?,b=? WHERE id=?` recopié), et rien de plus ne passe avec eux ; une
  * colonne après le port d'un nom sans point n'est pas un chemin (`line:12/col:5` recopié), et seuls
  * `col:` et `column:` le sont, sans `?` après eux ; aucune de ces deux exceptions ne vaut quand
- * ailleurs dans le message quelque chose peut porter une adresse, et le registre coupe au moins là
- * où il coupait avant elles (revues de la PR 995) ; un caractère de contrôle (VT, FF et les autres,
+ * ailleurs dans le message quelque chose peut porter une adresse (une barre au début d'un mot, la
+ * valeur `?` d'une autre clé suivie d'un mot…), et le registre coupe au moins là où il coupait
+ * avant elles (revues de la PR 995) ; un caractère de contrôle (VT, FF et les autres,
  * que `cleanText` change en U+FFFD) entre un hôte et son port ou son chemin compte comme une fin de
  * ligne, et chaque fin de ligne (LF, CR, CRLF, NEL, LS, PS) devient une espace.
  *
@@ -179,16 +180,16 @@ const MUTANTS: Mutant[] = [
     name: "autre morceau : un `=` n'ouvre plus rien, et `;sig=jeton` à la ligne passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
-    from: "|=(?!\\?)|/(?!",
-    to: "|/(?!",
+    from: "|=(?!\\?)|$",
+    to: "|$",
     suites: [PORTE_TESTS],
   },
   {
     name: "autre morceau : le `=` d'un paramètre de SQL ouvre, et `UPDATE t SET a=?,b=? WHERE id=?` est tu",
     group: "autre morceau",
     file: REGLE,
-    from: "|=(?!\\?)|/(?!",
-    to: "|=|/(?!",
+    from: "|=(?!\\?)|$",
+    to: "|=|$",
     suites: [PORTE_TESTS],
   },
   {
@@ -196,8 +197,17 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|/(?!${FRACTION})|%",
+    from: "|${DEBUT_DE_MOT}/|/(?!${FRACTION})|%",
     to: "|%",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : une barre au début d'un mot n'ouvre plus d'elle-même (troisième revue de la PR 995), et `/1234`, une fin de ligne, puis la suite du segment, passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|${DEBUT_DE_MOT}/|/(?!",
+    to: "|/(?!",
     suites: [PORTE_TESTS],
   },
   {
@@ -251,18 +261,34 @@ const MUTANTS: Mutant[] = [
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|(?<==)${QUESTION_FINALE}|",
+    from: "|(?<=\\?,[^\\s=<>!]{0,63}=)${QUESTION_FINALE}|",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "|${QUESTION_FINALE}|",
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : la valeur `?` d'un paramètre de SQL ouvre, et `UPDATE t SET a=?,b=? WHERE id=?` est tu",
+    name: "autre morceau : la valeur `?` d'un paramètre de SQL ouvre, et `UPDATE t SET a=?,b=? at line:12/col:5` est tu",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|(?<==)${QUESTION_FINALE}|",
+    from: "|(?<=\\?,[^\\s=<>!]{0,63}=)${QUESTION_FINALE}|",
     to: "|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : la valeur `?` de toute clé, suivie d'un blanc, redevient seule (troisième revue de la PR 995), et `X-Amz-Signature=?`, une fin de ligne, puis le jeton, passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    from: "|(?<=\\?,[^\\s=<>!]{0,63}=)",
+    to: "|(?<==)",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "autre morceau : la clé d'une virgule n'a plus besoin du `?` des paramètres de SQL (troisième revue de la PR 995), et `list,sig=?`, une fin de ligne, puis le jeton, passe avec une colonne",
+    group: "autre morceau",
+    file: REGLE,
+    from: "|(?<=\\?,[^",
+    to: "|(?<=,[^",
     suites: [PORTE_TESTS],
   },
   {
