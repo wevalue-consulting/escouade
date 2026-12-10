@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { de } from "@openbot/shared/elision";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
-import { laSuiteFor } from "./catalogue";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
+import { laSuiteFor } from "./catalogue";
 import { asResult } from "./google-drive-rest";
 import {
   commeLu,
@@ -683,9 +684,10 @@ const CREATE_KEYS = ["title", "content", "parentId"] as const;
  * Escouade (#73) : qui verrait le document créé sous ce parent, dit sur la carte. `computed_link_reach`
  * plutôt que `link_reach` : l'enfant d'un document public est public, même si son propre lien est
  * restreint. `nb_accesses_ancestors` compte les accès du document et de ses ancêtres, directs compris
- * (`Document.get_nb_accesses`, Docs v6.1.1) : un enfant en hérite.
+ * (`Document.get_nb_accesses`, Docs v6.1.1) : un enfant en hérite. « de » suit la règle commune
+ * (#760) : « Visible d'accès nommés… », « Visible de 3 accès… ».
  */
-function parentAccessLine(parent: {
+export function parentAccessLine(parent: {
   computed_link_reach?: unknown;
   nb_accesses_ancestors?: unknown;
 }): string {
@@ -693,18 +695,19 @@ function parentAccessLine(parent: {
   const known =
     typeof count === "number" && Number.isInteger(count) && count >= 0;
   const named = !known
-    ? "des accès nommés dont Docs n'a pas donné le nombre"
+    ? "accès nommés dont Docs n'a pas donné le nombre"
     : count === 1
       ? "1 accès nommé (une personne ou une équipe)"
       : `${count} accès nommés (personnes ou équipes)`;
+  const visible = `Visible ${de(named)}`;
   const reach = parent.computed_link_reach;
   if (reach === "restricted")
-    return `Visible de ${named}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
+    return `${visible}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
   if (reach === "authenticated")
-    return `Visible de ${named}, et de toute personne connectée qui a le lien.`;
+    return `${visible}, et de toute personne connectée qui a le lien.`;
   if (reach === "public")
-    return `Visible de ${named}, et de toute personne qui a le lien, même sans compte.`;
-  return `Visible de ${named} ; Docs n'a pas dit qui d'autre a accès par le lien.`;
+    return `${visible}, et de toute personne qui a le lien, même sans compte.`;
+  return `${visible} ; Docs n'a pas dit qui d'autre a accès par le lien.`;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { elide } from "@openbot/shared/elision";
 import {
   IconChevronRight,
   IconCopy,
@@ -154,11 +155,11 @@ function ResetDialog({
           <DialogDescription>
             {personal
               ? t(
-                  `Cela supprime ce que ${agent.name} a en commun avec vous. Cette action est définitive.`,
+                  `Cela supprime ce ${elide("que", agent.name)} a en commun avec vous. Cette action est définitive.`,
                   `This deletes what ${agent.name} has with you. You can't undo this.`,
                 )
               : t(
-                  `Cela supprime ce que ${agent.name} a en commun avec vous. Les conversations et les données des autres personnes restent. Cette action est définitive.`,
+                  `Cela supprime ce ${elide("que", agent.name)} a en commun avec vous. Les conversations et les données des autres personnes restent. Cette action est définitive.`,
                   `This deletes what ${agent.name} has with you. Other people's conversations and data stay. You can't undo this.`,
                 )}
           </DialogDescription>

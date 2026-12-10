@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { de } from "@openbot/shared/elision";
 import { stringify } from "yaml";
 import { createAccueil } from "../src/accueil/propositions";
 import {
@@ -277,7 +278,7 @@ describe("le format d'une fiche", () => {
         );
       else
         expect(raison).toBe(
-          `Fiche écartée : l'application 1 de « Essai » est ${entree.title}, de ${entree.vendor}, qu'une fiche ne demande pas. ${SEULES}`,
+          `Fiche écartée : l'application 1 de « Essai » est ${entree.title}, ${de(entree.vendor)}, qu'une fiche ne demande pas. ${SEULES}`,
         );
     }
     // Les trois fournisseurs de recherche, avec ou sans clé, et les trois applications d'éditeurs
@@ -494,7 +495,7 @@ describe("une fiche qui élargit est écartée, le serveur démarre", () => {
       "Fiche écartée : le fichier dossier.yaml n'a pas pu être lu.",
     );
     expect(catalogue.ecartees[2]?.raison).toBe(
-      "Fiche écartée : l'identifiant « essai » est déjà celui de essai.yaml.",
+      "Fiche écartée : l'identifiant « essai » est déjà celui d'essai.yaml.",
     );
     expect(await charger(join(chemin, "absent"))).toEqual({
       catalogue: { fiches: [], ecartees: [] },

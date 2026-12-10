@@ -256,8 +256,26 @@ describe("le lieu d'une adresse, lu sans aucun appel", () => {
     expect(() =>
       lieuDeLAdresse(ALBERT, { MODELES_HOTES_UE: "api.openai.com" }),
     ).toThrow(
-      "MODELES_HOTES_UE contient api.openai.com, que Escouade sait servi hors de l'Union européenne (OpenAI)",
+      "MODELES_HOTES_UE contient api.openai.com, qu'Escouade sait servi hors de l'Union européenne (OpenAI)",
     );
+  });
+
+  // #760 : « que » devant le nom du produit suit la règle commune (#557).
+  test("le refus élide « que » devant le nom du produit comme la règle commune", () => {
+    const refus = () =>
+      lieuDeLAdresse(ALBERT, { MODELES_HOTES_UE: "api.openai.com" });
+    try {
+      for (const [nom, attendu] of [
+        ["Agora", "contient api.openai.com, qu'Agora sait servi"],
+        ["Hublot", "contient api.openai.com, que Hublot sait servi"],
+        ["Brigade", "contient api.openai.com, que Brigade sait servi"],
+      ] as const) {
+        setProductName(nom);
+        expect(refus).toThrow(attendu);
+      }
+    } finally {
+      setProductName("");
+    }
   });
 
   test("une déclaration qui n'est pas un nom d'hôte refuse", () => {

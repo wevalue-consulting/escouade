@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { de } from "@openbot/shared/elision";
 import {
   DEFAULT_PRODUCT_NAME,
   setProductName,
@@ -16,6 +17,7 @@ import {
   tableIdOf,
   writePlan,
 } from "../src/plugins/grist";
+import { ofProduct } from "../src/plugins/grist-config";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import {
   HOTE_DU_FOURNISSEUR,
@@ -517,6 +519,31 @@ describe("le document vérifié à chaque appel", () => {
       expect(GRIST_REFUSALS.outsideSpace()).toStartWith(
         "Ce document n'est pas dans l'espace Grist d'Atelier.",
       );
+    } finally {
+      setProductName(DEFAULT_PRODUCT_NAME);
+    }
+  });
+
+  /*
+   * #719, #760 : une seule règle d'élision devant le nom du produit. `ofProduct` élidait devant un
+   * h, pas devant « œ » ni « æ » ; il suit maintenant la règle commune (#557).
+   */
+  test("le nom du produit suit la règle commune, devant un h, une ligature et une voyelle", () => {
+    try {
+      for (const [nom, attendu] of [
+        ["Atelier", "d'Atelier"],
+        ["Œuvre", "d'Œuvre"],
+        ["Æther", "d'Æther"],
+        ["Hublot", "de Hublot"],
+        ["Brigade", "de Brigade"],
+      ] as const) {
+        setProductName(nom);
+        expect(ofProduct()).toBe(attendu);
+        expect(ofProduct()).toBe(de(nom));
+        expect(GRIST_REFUSALS.outsideSpace()).toStartWith(
+          `Ce document n'est pas dans l'espace Grist ${attendu}.`,
+        );
+      }
     } finally {
       setProductName(DEFAULT_PRODUCT_NAME);
     }

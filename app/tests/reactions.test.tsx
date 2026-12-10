@@ -18,7 +18,10 @@ import {
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import type { ServerQueue } from "@/components/channels/composer/server-queue";
 import { ConversationView } from "@/components/channels/conversation-view";
-import { useMessageReactions } from "@/components/channels/message-reactions";
+import {
+  reactionLabel,
+  useMessageReactions,
+} from "@/components/channels/message-reactions";
 import { channelKeys } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { setLocale } from "@/lib/i18n";
@@ -288,4 +291,14 @@ test("posée pendant que la personne regarde, la réaction paraît sans recharge
   } finally {
     globalThis.WebSocket = originalSocket;
   }
+});
+
+// #760 : « de » s'élide devant le nom du collègue IA qui a réagi (règle de #557).
+test("#760 : le libellé d'une réaction élide « de » devant une voyelle, pas devant un h", () => {
+  expect(reactionLabel("ok", "Anne")).toBe("D'accord, réaction d'Anne");
+  expect(reactionLabel("done", "Élodie")).toBe("Fait, réaction d'Élodie");
+  expect(reactionLabel("ok", "Hugo")).toBe("D'accord, réaction de Hugo");
+  expect(reactionLabel("ok", "Démarches")).toBe(
+    "D'accord, réaction de Démarches",
+  );
 });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { de } from "@openbot/shared/elision";
 import {
   EMOJI_DE_REACTION,
   EMOJI_LU,
@@ -40,7 +41,7 @@ export function reactionWords(reaction: ReactionDuCollegue): string {
 export function reactionLabel(reaction: ReactionDuCollegue, by: string) {
   const words = reactionWords(reaction);
   return by
-    ? t(`${words}, réaction de ${by}`, `${words}, reaction from ${by}`)
+    ? t(`${words}, réaction ${de(by)}`, `${words}, reaction from ${by}`)
     : t(
         `${words}, réaction du collègue IA`,
         `${words}, reaction from the AI coworker`,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { createHash } from "node:crypto";
+import { de } from "@openbot/shared/elision";
 import { productName } from "@openbot/shared/product-name";
 import { type AddressRule, addressRuleBroken } from "./lasuite";
 
@@ -345,11 +346,10 @@ export function gristDeploymentConfiguration(
 
 /**
  * « d'Escouade », « de Brigade » : le nom du produit après « de », construit à l'appel
- * (`productName`).
+ * (`productName`), élidé par la règle commune (`de`, #719, #760).
  */
 export function ofProduct(): string {
-  const name = productName();
-  return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? `d'${name}` : `de ${name}`;
+  return de(productName());
 }
 
 /** Ce que lit le modèle quand Grist est fermé (spec 05). `Refused.` est mis devant par l'appel. */
