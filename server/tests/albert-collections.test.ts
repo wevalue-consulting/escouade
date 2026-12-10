@@ -760,36 +760,38 @@ describe("la recherche dans la collection de l'outil", () => {
       /** L'attente de la réponse tardive : assez pour que l'autre arrive d'abord. */
       const LATE_MS = 200;
       /**
-       * L'erreur rendue quand la note 11 répond `status11` et la note 14 `status14`, deux fois : la
-       * note 11 d'abord, puis la note 14 d'abord. La note 11 vient en premier dans les passages.
+       * L'erreur rendue quand la note 11 répond `status11` et la note 14 `status14`, la note `late`
+       * répondant après l'autre. La note 11 vient en premier dans les passages.
        */
-      const inBothOrders = async (status11: number, status14: number) => {
-        const rendered: {
-          isError: boolean;
-          definitive?: true;
-          text: string;
-        }[] = [];
-        for (const late of [14, 11]) {
-          albert.failOn({
-            perDocument: {
-              11: { status: status11, delayMs: late === 11 ? LATE_MS : 0 },
-              14: { status: status14, delayMs: late === 14 ? LATE_MS : 0 },
-            },
-          });
-          const result = await search(
-            "search_collection_1",
-            { query: QUERY },
-            CONNECTION,
-            albert.environment(),
-          );
-          rendered.push({
-            isError: result.isError,
-            ...(result.definitive ? { definitive: result.definitive } : {}),
-            text: result.text,
-          });
-        }
-        return rendered;
+      const renderedWhenLate = async (
+        status11: number,
+        status14: number,
+        late: 11 | 14,
+      ) => {
+        albert.failOn({
+          perDocument: {
+            11: { status: status11, delayMs: late === 11 ? LATE_MS : 0 },
+            14: { status: status14, delayMs: late === 14 ? LATE_MS : 0 },
+          },
+        });
+        const result = await search(
+          "search_collection_1",
+          { query: QUERY },
+          CONNECTION,
+          albert.environment(),
+        );
+        return {
+          isError: result.isError,
+          definitive: result.definitive ?? false,
+          text: result.text,
+        };
       };
+      /** La même chose deux fois : la note 11 répond d'abord, puis la note 14 d'abord. */
+      const inBothOrders = async (status11: number, status14: number) =>
+        [
+          await renderedWhenLate(status11, status14, 14),
+          await renderedWhenLate(status11, status14, 11),
+        ] as const;
       try {
         // Un 404 et un 429 : passager, quel que soit celui qui répond le premier, et quel que soit
         // le document qui a le 429. Le modèle peut relancer ; le serveur ne relance pas.
@@ -802,17 +804,17 @@ describe("la recherche dans la collection de l'outil", () => {
             status14,
           );
           expect(firstOrder).toEqual(otherOrder);
-          expect(firstOrder?.isError).toBe(true);
-          expect(firstOrder?.definitive).toBeUndefined();
-          expect(firstOrder?.text).toContain("(429)");
-          expect(firstOrder?.text).not.toContain("trois jours par semaine");
+          expect(firstOrder.isError).toBe(true);
+          expect(firstOrder.definitive).toBe(false);
+          expect(firstOrder.text).toContain("(429)");
+          expect(firstOrder.text).not.toContain("trois jours par semaine");
         }
         // Deux refus : définitif, et le premier dans l'ordre des passages (la note 11), jamais le
         // premier arrivé.
         const [firstOrder, otherOrder] = await inBothOrders(403, 404);
         expect(firstOrder).toEqual(otherOrder);
-        expect(firstOrder?.definitive).toBe(true);
-        expect(firstOrder?.text).toContain(
+        expect(firstOrder.definitive).toBe(true);
+        expect(firstOrder.text).toContain(
           "Albert refused this deployment's key (403).",
         );
       } finally {
