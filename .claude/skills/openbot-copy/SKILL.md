@@ -145,12 +145,11 @@ Une erreur d'une route porte un code ; ses deux textes, français et anglais, vo
 - **Une personne ne lit jamais un code seul** : un code sans texte au catalogue montre le repli de
   l'appel.
 
-Le catalogue arrive avec #187 (proposé : `shared/person-messages.ts`). Il couvre d'abord la dictée
-(`server/src/dictation/`) et les refus d'une pièce jointe (`server/src/channels/attachments.ts`), avec
-un test qui exige un code du catalogue dans chaque réponse d'erreur des fichiers couverts. Le reste de
-`server/src` suit (#196) ; la liste des fichiers couverts ne fait que grandir. D'ici là, une erreur
-garde sa phrase anglaise dans `error`, que l'interface montre telle quelle, ou traduite si elle est
-dans `SERVER_WORDS_FR`.
+Le catalogue est `shared/person-messages.ts`. Un test exige un code du catalogue dans chaque réponse
+d'erreur des fichiers couverts, et la liste des fichiers couverts ne fait que grandir (#196). Dans un
+fichier qui n'est pas encore couvert, une erreur déjà écrite garde sa phrase anglaise dans `error`,
+que l'interface montre telle quelle, ou traduite si elle est dans `SERVER_WORDS_FR` ; une erreur
+nouvelle y prend un code, comme ailleurs.
 
 ## Le style
 
@@ -204,7 +203,7 @@ dans `SERVER_WORDS_FR`.
 | Une apostrophe courbe ou un tiret cadratin | l'apostrophe droite ; deux phrases courtes |
 | Un texte affiché hors de `t()` : texte JSX, `aria-label`, `title`, `placeholder`, `alt`, `fallback` d'un appel à `client` | `t("…", "…")` |
 | L'anglais d'origine retouché en ajoutant `t()` | le remettre mot pour mot |
-| Une erreur de route qui n'a qu'une phrase, une fois le catalogue en place | un `code`, ses `params`, les deux textes au catalogue |
+| Une erreur de route nouvelle ou modifiée qui n'a qu'une phrase | un `code`, ses `params`, les deux textes au catalogue |
 | Une phrase de réponse de route ajoutée à `SERVER_WORDS_FR` | un code |
 | Le texte d'un résultat d'outil montré tel quel sur une carte | une variante pour la personne |
 | Une consigne ou une description d'outil traduite au passage | la laisser : c'est un changement de comportement à part |
