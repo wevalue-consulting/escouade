@@ -20,7 +20,7 @@
  * ces lignes le montrent. Le registre est en ajout seul : rien n'est nettoyé, chaque passage prend
  * son propre collègue IA.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { consultationInitiator } from "../src/agents/consultation";
 import { createApp } from "../src/app";
@@ -38,6 +38,11 @@ import { testEnvironment } from "./support/environment";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const store = createAuditStore(database);
+
+// Le pool fermé à la fin du fichier (`database-pool-closing.test.ts`).
+afterAll(async () => {
+  await database.$client.end({ timeout: 5 });
+});
 
 const ADMIN = "admin-711";
 /** Le tour du collègue IA qui consulte : l'identifiant d'initiateur des lignes de la consultation. */
