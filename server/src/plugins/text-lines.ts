@@ -17,7 +17,6 @@
  * pas téléchargé. Les lignes d'avant le départ, elles, se téléchargent : le délai de la requête
  * borne ce parcours.
  */
-import { mediaTypeOf } from "@openbot/shared/attachments";
 import { cutAtCodeUnits } from "../channels/text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
 
@@ -50,31 +49,12 @@ export function startLineOf(value: unknown): number | null {
 }
 
 /**
- * Escouade (#654) : les types d'un classeur Excel ancien qu'un poste Windows où Excel est installé
- * peut donner à un `.csv`. Celui que OneDrive et SharePoint donnent vraiment n'a pas été relevé sur
- * un vrai compte.
+ * Escouade (#654) : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte. Chaque
+ * connecteur l'ajoute à ses deux refus : l'ancien format (`claimsToBeLegacyOffice`) et le type qui
+ * n'est pas du texte (`isTextual`). Son contenu décide ensuite (`readLines`). Escouade (#742) : la
+ * règle vit dans `shared/attachments.ts`, que la zone de saisie lit aussi pour les pièces jointes.
  */
-const LEGACY_EXCEL_TYPES: ReadonlySet<string> = new Set([
-  "application/vnd.ms-excel",
-  "application/x-msexcel",
-]);
-
-/**
- * Escouade (#654) : un fichier nommé `.csv` ou `.txt` que son type annoncé dit classeur Excel
- * ancien. Le nom l'emporte alors sur le type : le fichier se lit comme un texte, au lieu d'être
- * refusé comme un `.xls` (`claimsToBeLegacyOffice`) ou comme un type qui n'est pas du texte
- * (`isTextual`). Son contenu décide ensuite : un classeur binaire, même renommé, n'est pas lu
- * (`readLines`). Un `.xls`, lui, reste refusé sur son nom, avant tout téléchargement.
- */
-export function textFileUnderExcelType(
-  claimedType: string | undefined,
-  name: string,
-): boolean {
-  return (
-    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? "")) &&
-    /\.(?:csv|txt)$/i.test(name)
-  );
-}
+export { textFileUnderExcelType } from "@openbot/shared/attachments";
 
 /** Ce que la lecture a donné. Les numéros de ligne et les positions comptent depuis le début du fichier. */
 export type TextLines =
@@ -202,6 +182,32 @@ function validUtf8(bytes: Uint8Array): boolean {
   } catch {
     return false;
   }
+}
+
+/** Escouade (#742) : un fichier texte entier, décodé (`decodeTextFile`). */
+export type DecodedTextFile =
+  | {
+      kind: "text";
+      text: string;
+      /** Le fichier n'est pas de l'UTF-8 et a été lu en Windows-1252. */
+      encoding?: "windows-1252";
+    }
+  /** Le fichier commence par la signature d'un fichier composite : rien n'en est lu. */
+  | { kind: "legacy-office" };
+
+/**
+ * Escouade (#742) : un fichier texte entier, décodé par la règle de `readLines` (`TextFileDecoder`),
+ * en un seul morceau : la signature d'un fichier composite d'abord, puis le codage décidé au premier
+ * caractère hors ASCII. Les pièces jointes de la conversation le lisent ainsi, à l'envoi pour les
+ * accepter (`sniffMimeType`) et au tour pour les donner au modèle (`attachment-parts.ts`).
+ */
+export function decodeTextFile(bytes: Uint8Array): DecodedTextFile {
+  const decoder = new TextFileDecoder();
+  const text = decoder.decode(bytes, true);
+  if (decoder.legacyOffice) return { kind: "legacy-office" };
+  return decoder.readAsWindows1252
+    ? { kind: "text", text, encoding: "windows-1252" }
+    : { kind: "text", text };
 }
 
 /**

@@ -469,8 +469,9 @@ s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du documen
 
 Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
-- il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`) : ouvrez-le et enregistrez-le en
-  `.docx` ou en `.odt` (un classeur en `.xlsx` ou en `.ods`) ;
+- il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`), même renommé en `.csv` ou en
+  `.txt` : ouvrez-le et enregistrez-le en `.docx` ou en `.odt` (un classeur en `.xlsx` ou en
+  `.ods`) ;
 - il est protégé par un mot de passe ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
@@ -631,13 +632,25 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   il n'en lit que le début et reçoit un avertissement. Vérifiez cette ligne dans le fichier avant
   de reprendre un montant dans votre synthèse.
 - **Un fichier texte qui n'est pas en UTF-8**, rangé dans OneDrive, SharePoint, Fichiers ou Google
-  Drive, comme un export en Windows-1252 (« ANSI ») de certains logiciels, est lu en Windows-1252,
-  avec ses accents : le collègue IA reçoit une note qui le dit (#654). Si une lettre reste fausse,
-  le fichier est dans un autre codage : enregistrez-le en UTF-8.
+  Drive (#654) ou joint à la conversation (#742), comme un export en Windows-1252 (« ANSI ») de
+  certains logiciels, est lu en Windows-1252, avec ses accents : le collègue IA reçoit une note qui
+  le dit. C'est le codage du « CSV (séparateur : point-virgule) » d'Excel sous Windows. Si une
+  lettre reste fausse, le fichier est dans un autre codage : enregistrez-le en UTF-8 (« CSV UTF-8 »
+  dans Excel).
+  - Joint, le fichier garde ses octets d'origine : celui que vous téléchargez de la conversation est
+    le vôtre, tel quel.
+  - Joint, il doit avoir un nom de fichier texte (`.txt`, `.md`, `.csv`, `.json`) et ne porter aucun
+    caractère de contrôle. Sinon, il est refusé comme un type de fichier illisible, comme avant.
+    C'est le cas d'un fichier en UTF-16, comme le « Texte Unicode » d'Excel.
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
-  SharePoint, Fichiers ou Google Drive (#654). Un vrai classeur `.xls` reste refusé, même renommé
-  en `.csv`.
+  SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
+  `.xls` reste refusé, même renommé en `.csv`, avec la phrase de l'ancien format.
+  - Joint, ce type vient de Firefox sous Windows, jusqu'à sa version 152 (la 140 « ESR » comprise).
+    Chrome et Edge, et Firefox depuis sa version 153, annoncent un `.csv` comme un CSV.
+  - Le champ de message laisse partir ce fichier comme un texte, avec la limite d'un fichier texte
+    (1 Mo). Il ne lit pas le fichier : le serveur le lit, et refuse un `.xls` renommé.
+  - Ce cas n'a pas encore été essayé dans un vrai navigateur sous Windows.
 
 ### Relire
 

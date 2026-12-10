@@ -8,6 +8,7 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
   namesNoFormat,
+  textFileUnderExcelType,
 } from "@openbot/shared/attachments";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
@@ -48,7 +49,11 @@ import {
   officeRefusalError,
 } from "../documents/office-text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
-import { sniffMimeType, untypedOfficeUpload } from "./attachment-mime";
+import {
+  sniffMimeType,
+  untypedOfficeUpload,
+  uploadClaim,
+} from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
@@ -868,11 +873,14 @@ export function createChannelAttachmentRoutes(
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const mimeType = sniffMimeType(bytes, file.type);
 
     // Bounded once, here, so the same name is what gets stored AND what every refusal below quotes
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.
     const name = withinFilenameLimit(file.name);
+
+    // Escouade (#742) : un `.csv` ou un `.txt` qu'un poste Windows a typé classeur Excel ancien est
+    // jugé comme un texte annoncé, sur ses octets (voir `uploadClaim`).
+    const mimeType = sniffMimeType(bytes, uploadClaim(file.type, name));
 
     // Escouade (#571) : un document Word ou OpenDocument que le poste n'a pas typé est lu quand même,
     // d'après son contenu (voir `untypedOfficeUpload`).
@@ -902,9 +910,12 @@ export function createChannelAttachmentRoutes(
       // Escouade (#571) : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), reconnu à son
       // type, à son nom ou à ses octets (un document Office chiffré a les mêmes), et un fichier qui se
       // dit Word ou OpenDocument sans être une archive ZIP : refusés avec une phrase qui dit pourquoi.
+      // Escouade (#742) : un `.csv` typé classeur Excel ancien qui n'est pas du texte ne se dit pas
+      // `.xls` pour autant. Seuls ses octets le font refuser comme l'ancien format.
       const legacy =
         hasCompoundFileSignature(bytes) ||
-        claimsToBeLegacyOffice(file.type, name);
+        (!textFileUnderExcelType(file.type, name) &&
+          claimsToBeLegacyOffice(file.type, name));
       if (legacy || claimsToBeOffice(file.type, name)) {
         return context.json(
           officeRefusalError(legacy ? "legacy" : "not-office", name),
