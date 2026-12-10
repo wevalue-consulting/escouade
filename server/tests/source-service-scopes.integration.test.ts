@@ -451,13 +451,22 @@ test("une panne de la liste des collections est dite au membre sans le diagnosti
     lastError: string | null;
     lastErrorCode?: string;
   };
+  /** L'application Albert d'une liste ; son absence fait échouer l'essai. */
+  const albertDans = <S extends { id: string }>(serveurs: S[]): S => {
+    const albert = serveurs.find((serveur) => serveur.id === "albert");
+    if (!albert) throw new Error("Application Albert absente de la liste.");
+    return albert;
+  };
+  /** Un code absent : la clé manque, pas seulement sa valeur. */
+  const sansCode = (serveur: object) =>
+    expect(Object.hasOwn(serveur, "lastErrorCode")).toBe(false);
   const lire = async (role: "admin" | "user") => {
     const reponse = await application(role).request("/api/plugins");
     expect(reponse.status).toBe(200);
     const corps: { servers: Serveur[] } = await reponse.json();
     return {
       complet: JSON.stringify(corps),
-      albert: corps.servers.find((serveur) => serveur.id === "albert"),
+      albert: albertDans(corps.servers),
     };
   };
   const ecrire = (lastError: string | null) =>
@@ -474,13 +483,13 @@ test("une panne de la liste des collections est dite au membre sans le diagnosti
     // Une liste lue sans panne ne porte aucun code : la panne se distingue d'une liste vide.
     await ecrire(null);
     const sain = await lire("user");
-    expect(sain.albert?.lastError).toBeNull();
-    expect(sain.albert?.lastErrorCode).toBeUndefined();
+    expect(sain.albert.lastError).toBeNull();
+    sansCode(sain.albert);
 
     await ecrire(diagnostic);
     const membre = await lire("user");
-    expect(membre.albert?.lastErrorCode).toBe("albert.inventory_unavailable");
-    expect(membre.albert?.lastError).toBe(indisponible.error);
+    expect(membre.albert.lastErrorCode).toBe("albert.inventory_unavailable");
+    expect(membre.albert.lastError).toBe(indisponible.error);
     for (const mention of [
       bleue.titre,
       bleue.description,
@@ -494,8 +503,8 @@ test("une panne de la liste des collections est dite au membre sans le diagnosti
     );
 
     const administrateur = await lire("admin");
-    expect(administrateur.albert?.lastError).toBe(diagnostic);
-    expect(administrateur.albert?.lastErrorCode).toBeUndefined();
+    expect(administrateur.albert.lastError).toBe(diagnostic);
+    sansCode(administrateur.albert);
 
     // Sur une instance sans services déclarés, le membre ne lit pas non plus le diagnostic.
     const sansServices = createPluginStore({
@@ -506,16 +515,12 @@ test("une panne de la liste des collections est dite au membre sans le diagnosti
       encryptionKey: "x".repeat(44),
       policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
     });
-    const seul = (await sansServices.listServers("user")).find(
-      (serveur) => serveur.id === "albert",
-    );
-    expect(seul?.lastErrorCode).toBe("albert.inventory_unavailable");
-    expect(seul?.lastError).toBe(indisponible.error);
-    const pourAdministrateur = (await sansServices.listServers()).find(
-      (serveur) => serveur.id === "albert",
-    );
-    expect(pourAdministrateur?.lastError).toBe(diagnostic);
-    expect(pourAdministrateur?.lastErrorCode).toBeUndefined();
+    const seul = albertDans(await sansServices.listServers("user"));
+    expect(seul.lastErrorCode).toBe("albert.inventory_unavailable");
+    expect(seul.lastError).toBe(indisponible.error);
+    const pourAdministrateur = albertDans(await sansServices.listServers());
+    expect(pourAdministrateur.lastError).toBe(diagnostic);
+    sansCode(pourAdministrateur);
   } finally {
     await ecrire(ancien.lastError);
   }
