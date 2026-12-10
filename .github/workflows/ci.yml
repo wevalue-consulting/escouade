@@ -404,10 +404,14 @@ jobs:
       # Illisible, elle vaudrait `on`, avec une ligne sur la sortie d'erreur, lue ici aussi.
       - name: The computer reads the server's one-person decision
         run: |
-          set -euo pipefail
-          decision=$(docker exec openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1)
-          if [ "$decision" != "off" ]; then
-            echo "::error::separate-workspaces.sh answered \"$decision\" for a one-person deployment, not off."
+          set -uo pipefail
+          # /command, où sont s6-setuidgid et ce qu'appelle with-contenv : /init le met dans le PATH
+          # des services, pas dans celui de `docker exec`.
+          decision=$(docker exec -e PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1)
+          status=$?
+          if [ "$status" -ne 0 ] || [ "$decision" != "off" ]; then
+            echo "::error::separate-workspaces.sh answered \"$decision\" (exit $status) for a one-person deployment, not off."
             docker logs openbot-ci 2>&1 | tail -50
             exit 1
           fi
