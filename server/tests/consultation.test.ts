@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import { CHAINE_PROP, chaineDesProps } from "@openbot/shared/chaine";
@@ -215,6 +215,8 @@ function banc(
     limites?: { consultationTimeoutMs: number; consultationMarginMs: number };
     /** Escouade (#152) : un registre qui refuse d'écrire. */
     registreEnPanne?: boolean;
+    /** Escouade (#854) : un retrait des demandes en cours qui lève. */
+    retraitEnPanne?: boolean;
   } = {},
 ) {
   const construits: Construit[] = [];
@@ -260,6 +262,7 @@ function banc(
     withdrawApprovals: async (_owner, runId, reason) => {
       retires.push(runId);
       raisons.push(reason);
+      if (options.retraitEnPanne) throw new Error("retrait impossible");
     },
     ...(options.asksEveryStep ? { asksEveryStep: async () => true } : {}),
     ...(options.deleted
@@ -989,28 +992,31 @@ describe("la consultation au registre", () => {
     expect(JSON.stringify(lignes)).not.toContain("socket");
   });
 
+  /** Le tour lancé s'arrête avant une lecture à valider, qui attend la personne. */
+  const arreteAvantUneLecture: Conduite = (agent, observer) => {
+    agent.pendingInterrupts = [
+      {
+        id: "interrupt-1",
+        metadata: {
+          [OPENBOT_WAITING_METADATA]: {
+            kind: "approval",
+            requestId: "demande-1",
+            message: "This action is waiting for your approval.",
+            continuation: {
+              toolName: "mcp__notion__notion-fetch",
+              args: { id: "page-de-mme-durand" },
+            },
+          },
+        },
+        // biome-ignore lint/suspicious/noExplicitAny: seule la métadonnée compte ici.
+      } as any,
+    ];
+    observer.complete();
+  };
+
   test("arrêtée avant une lecture à valider : raison approval_needed, avec l'outil", async () => {
     const { subagents, lignes } = banc({
-      conduite: () => (agent, observer) => {
-        agent.pendingInterrupts = [
-          {
-            id: "interrupt-1",
-            metadata: {
-              [OPENBOT_WAITING_METADATA]: {
-                kind: "approval",
-                requestId: "demande-1",
-                message: "This action is waiting for your approval.",
-                continuation: {
-                  toolName: "mcp__notion__notion-fetch",
-                  args: { id: "page-de-mme-durand" },
-                },
-              },
-            },
-            // biome-ignore lint/suspicious/noExplicitAny: seule la métadonnée compte ici.
-          } as any,
-        ];
-        observer.complete();
-      },
+      conduite: () => arreteAvantUneLecture,
     });
     await execute(subagents.toolForRun(PARENT), appel("subventions"));
     expect(lignes).toHaveLength(1);
@@ -1024,6 +1030,31 @@ describe("la consultation au registre", () => {
     });
     // Les arguments de la lecture restent hors du registre.
     expect(JSON.stringify(lignes)).not.toContain("durand");
+  });
+
+  // Escouade (#854) : la ligne s'écrit avant le retrait des demandes en cours.
+  test("arrêtée avant une lecture à valider : un retrait qui lève ne lui retire pas sa ligne", async () => {
+    const { subagents, lignes, retires } = banc({
+      conduite: () => arreteAvantUneLecture,
+      retraitEnPanne: true,
+    });
+    await expect(
+      execute(subagents.toolForRun(PARENT), appel("subventions")),
+    ).rejects.toThrow("retrait impossible");
+    expect(retires).toHaveLength(1);
+    expect(
+      lignes.map((ligne) => [
+        ligne.eventType,
+        ligne.payload.reason,
+        ligne.payload.tool,
+      ]),
+    ).toEqual([
+      [
+        "agent.consultation_failed",
+        "approval_needed",
+        "mcp__notion__notion-fetch",
+      ],
+    ]);
   });
 
   test("arrêtée avec le tour qui consulte : raison stopped", async () => {
@@ -1048,17 +1079,49 @@ describe("la consultation au registre", () => {
     ).toEqual([["agent.consultation_failed", "stopped"]]);
   });
 
-  test("une consultation refusée avant de partir, ou un sous-agent, n'écrit rien", async () => {
+  test("une consultation refusée avant de partir n'écrit rien", async () => {
     const equipe = equipeFactice({
       membres: [SUBVENTIONS, { ...VEILLE, distant: true }],
     });
     const { subagents, lignes } = banc({ equipe });
     const outil = subagents.toolForRun(PARENT);
-    // Distant, hors de l'équipe, puis un sous-agent.
+    // Distant, puis hors de l'équipe.
     await execute(outil, appel("veille"));
     await execute(outil, appel("inconnu"));
-    await execute(outil, appel());
     expect(lignes).toEqual([]);
+  });
+
+  /*
+   * Escouade (#854) : la garde `!collegue` de la ligne, tenue seule. Le registre est câblé : sans
+   * elle, un sous-agent écrirait une ligne, ou échouerait, ou journaliserait une écriture manquée.
+   */
+  test("un sous-agent n'écrit rien, rend sa réponse et ne journalise aucune écriture manquée", async () => {
+    const journal = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { subagents, lignes } = banc();
+      const outil = subagents.toolForRun(PARENT);
+      expect(lu(await execute(outil, appel()))).toEqual({
+        answer: "Réponse de chef-equipe.",
+        threadId: expect.any(String),
+        steps: 0,
+      } as unknown as SubagentResult);
+      // Arrêté avant une lecture à valider, il rend l'action à faire, sans ligne non plus.
+      const arrete = banc({ conduite: () => arreteAvantUneLecture });
+      expect(
+        lu(await execute(arrete.subagents.toolForRun(PARENT), appel())),
+      ).toMatchObject({
+        handedBack: { tool: "mcp__notion__notion-fetch" },
+        next: expect.stringContaining("call that tool yourself"),
+      });
+      expect([...lignes, ...arrete.lignes]).toEqual([]);
+      expect(
+        journal.mock.calls.filter((appelDuJournal) =>
+          String(appelDuJournal[0]).includes("consultation-audit-error"),
+        ),
+      ).toEqual([]);
+    } finally {
+      journal.mockRestore();
+    }
   });
 
   test("un registre qui n'écrit pas ne change pas ce que reçoit le collègue qui consulte", async () => {

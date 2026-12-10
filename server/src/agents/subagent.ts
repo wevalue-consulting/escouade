@@ -592,6 +592,18 @@ export function createSubagents(options: {
                 threadId,
                 steps: stepsIn(messages()),
               });
+            const waited = error.waiting.continuation as
+              | { toolName?: unknown; args?: unknown }
+              | undefined;
+            const tool =
+              typeof waited?.toolName === "string"
+                ? waited.toolName
+                : "unknown";
+            /*
+             * Escouade (#854) : la ligne du registre avant le retrait des demandes en cours. Un
+             * retrait qui lève ne laisse pas une consultation lancée sans sa ligne (spec 01, §5).
+             */
+            await inscrire({ reason: "approval_needed", tool });
             // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.
             const retrait = collegue
               ? echecs.demandeRetiree(collegue.name)
@@ -605,9 +617,6 @@ export function createSubagents(options: {
               typeof connexion === "string"
             )
               await options.withdrawSignIn(parent.actorId, connexion, retrait);
-            const waited = error.waiting.continuation as
-              | { toolName?: unknown; args?: unknown }
-              | undefined;
             const said = saidIn(messages());
             /*
              * Escouade (#82) : le chef d'équipe n'a pas les outils du collègue consulté. Il n'est pas
@@ -616,12 +625,7 @@ export function createSubagents(options: {
              * l'enveloppe.
              */
             if (collegue) {
-              const tool =
-                typeof waited?.toolName === "string"
-                  ? waited.toolName
-                  : "unknown";
               const textes = echecs.arretAvantValidation(collegue.name, tool);
-              await inscrire({ reason: "approval_needed", tool });
               return answer({
                 handedBack: {
                   tool,
@@ -638,10 +642,7 @@ export function createSubagents(options: {
             }
             return answer({
               handedBack: {
-                tool:
-                  typeof waited?.toolName === "string"
-                    ? waited.toolName
-                    : "unknown",
+                tool,
                 args: waited?.args ?? {},
                 reason: error.message,
                 ...(said ? { said } : {}),
