@@ -50,6 +50,15 @@
  * les en-têtes, les options, les adresses, les phrases et les jetons d'une forme connue. Ce qui
  * n'a que la forme d'un secret passe toujours, comme depuis #483.
  *
+ * Escouade (#869) : les formes que #844 laissait lisibles. Une option à un seul tiret
+ * (`-password …`, `-Password …`), le nom d'une commande sans son dossier ni `.exe`
+ * ({@link nomDeCommande}), l'option de mot de passe de LDAP, `sqlcmd`, `zip` et `twine`, une
+ * valeur d'option faite d'une commande, relue depuis elle, un élément XML
+ * ({@link masquerLesBalises}), un nom en capitales en `_KEY`, une phrase dont le nom a un
+ * complément ({@link COMPLEMENT}), un commentaire `/* … *\/` avant un repli, la liste de
+ * paramètres d'un en-tête `Digest` ({@link finDesParametres}) et un cookie nommé `cookie`
+ * ({@link nomDUnCookie}). Chaque règle avance son curseur sans relire ce qu'elle a lu.
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
@@ -79,8 +88,12 @@ const SECRET_DEVANT_UNE_VALEUR: Repere = {
     /(?:password|token|secret|api[_-]?key)$/i.test(nom) || nomDeSecret(nom),
 };
 
-/** Les mots qui finissent un mot de secret : `password`, `PGPASSWORD`, `githubtoken`, `apikey`. */
-const FIN_D_UN_MOT_DE_SECRET = /(?:password|passwd|token|secret|apikey)$/;
+/**
+ * Les mots qui finissent un mot de secret : `password`, `PGPASSWORD`, `githubtoken`, `apikey`, et,
+ * depuis #869, `storepass` et `keypass` de `keytool` et `jarsigner` (`-storepass`, `-srckeypass`).
+ */
+const FIN_D_UN_MOT_DE_SECRET =
+  /(?:password|passwd|token|secret|apikey|storepass|keypass)$/;
 /** Les mots de secret courts, français ou collés : `pwd`, `DB_PASS`, `mot_de_passe`, `mdp`. */
 const MOTS_DE_SECRET = new Set([
   "pwd",
@@ -137,6 +150,43 @@ const MOTS_SUR_UN_SECRET = new Set(
 );
 
 /**
+ * Escouade (#869) : les mots qui font d'un nom en capitales fini par `_KEY` une clé de données, pas
+ * une clé secrète : `PRIMARY_KEY`, `PUBLIC_KEY`, `CACHE_KEY`, `PARTITION_KEY`, et les constantes
+ * du code d'une interface (`SKIN_STORAGE_KEY = "openbot-skin"`, `NOTIFY_PROMPT_KEY`,
+ * `QUERY_KEY = ["bots"]`, revue de la PR 889).
+ */
+const AVANT_UNE_CLE_DE_DONNEES = new Set([
+  "public",
+  "publishable",
+  "primary",
+  "foreign",
+  "cache",
+  "sort",
+  "partition",
+  "hash",
+  "range",
+  "routing",
+  "idempotency",
+  "storage",
+  "query",
+  "prompt",
+]);
+/**
+ * Les mots d'un service dont ces clés-là sont secrètes : la clé d'un compte de stockage d'Azure
+ * (`AZURE_STORAGE_KEY`), la clé primaire de Cosmos DB (`COSMOS_PRIMARY_KEY`), la clé de requête
+ * d'Azure AI Search (`SEARCH_QUERY_KEY`). Dans un nom, ils en refont une clé secrète.
+ */
+const MOTS_D_UN_SERVICE = new Set(["azure", "cosmos", "search"]);
+
+/** Vrai quand le mot avant `key`, le `i`-ième, en fait une clé de données ({@link AVANT_UNE_CLE_DE_DONNEES}). */
+function cleDeDonnees(mots: readonly string[], i: number): boolean {
+  return (
+    AVANT_UNE_CLE_DE_DONNEES.has(mots[i - 1] ?? "") &&
+    !mots.some((mot) => MOTS_D_UN_SERVICE.has(mot))
+  );
+}
+
+/**
  * Escouade (#844) : vrai quand ce nom, lu mot par mot ({@link motsDuNom}), porte un mot de secret,
  * même quand ce n'est pas son dernier mot, ou que le nom est court : `AWS_SECRET_ACCESS_KEY`,
  * `aws_secret_access_key`, `access_key`, `private_key`, `passwd`, `pwd`, `DB_PASS`,
@@ -145,6 +195,10 @@ const MOTS_SUR_UN_SECRET = new Set(
  * ou `key` après un mot qui en fait une clé secrète ({@link AVANT_KEY}). Sauf quand le dernier mot
  * dit ce qu'est le secret sans le porter ({@link MOTS_SUR_UN_SECRET}) : `token_type`, `secretName`.
  * `max_tokens` n'en porte pas : `tokens` n'est pas `token`.
+ *
+ * Escouade (#869) : un nom tout en capitales, de plusieurs mots, qui finit par `_KEY` est celui
+ * d'une variable d'environnement qui porte une clé, le plus souvent d'un éditeur (`STRIPE_KEY`,
+ * `MAILGUN_KEY`) ; sauf une clé de données ({@link AVANT_UNE_CLE_DE_DONNEES} : `PRIMARY_KEY`).
  */
 export function nomDeSecret(nom: string): boolean {
   // `PWD` et `OLDPWD` du shell sont des dossiers, pas des mots de passe.
@@ -152,11 +206,17 @@ export function nomDeSecret(nom: string): boolean {
   const mots = motsDuNom(nom).split("_");
   if (mots.length > 1 && MOTS_SUR_UN_SECRET.has(mots.at(-1) ?? ""))
     return false;
+  const capitales = !/[a-z]/.test(nom);
   return mots.some(
     (mot, i) =>
       FIN_D_UN_MOT_DE_SECRET.test(mot) ||
       MOTS_DE_SECRET.has(mot) ||
-      (mot === "key" && AVANT_KEY.has(mots[i - 1] ?? "")),
+      (mot === "key" &&
+        (AVANT_KEY.has(mots[i - 1] ?? "") ||
+          (capitales &&
+            i > 0 &&
+            i === mots.length - 1 &&
+            !cleDeDonnees(mots, i)))),
   );
 }
 
@@ -238,6 +298,8 @@ const NOM_EN_CAPITALES = `(?:"[A-Z_]+"|'[A-Z_]+')`;
 const FORMES_PERMISES = [
   // Une variable d'environnement, toujours en capitales : `$API_TOKEN`.
   "\\$[A-Z_]+",
+  // Escouade (#869) : une variable d'environnement de PowerShell, `$env:API_TOKEN`, `$Env:Path`.
+  "\\$[Ee][Nn][Vv]:[A-Za-z_]+",
   // Une variable du shell, vide si elle n'est pas définie : `${DB_PASSWORD:-}`.
   "\\$\\{[A-Z_]+:-\\}",
   // Une variable entre accolades, sans valeur par défaut : `${DB_PASSWORD}`, `${this.token}`, `{token}`.
@@ -768,6 +830,14 @@ function finDuMasque(
     if (suite === -1) break;
     ENTRE_DEUX.lastIndex = suite;
     ENTRE_DEUX.test(texte);
+    // Escouade (#869) : un commentaire `/* … */` sur sa ligne, puis l'opérateur en tête de la
+    // suivante (`process.env.TOKEN`, `/* repli */`, puis `|| "…"`). Le masque prenait l'opérateur
+    // pour le morceau, et laissait lisible ce qu'il enchaîne : l'opérateur est passé à son tour.
+    OPERATEUR_QUI_CONTINUE.lastIndex = ENTRE_DEUX.lastIndex;
+    if (OPERATEUR_QUI_CONTINUE.test(texte)) {
+      ENTRE_DEUX.lastIndex = OPERATEUR_QUI_CONTINUE.lastIndex;
+      ENTRE_DEUX.test(texte);
+    }
     const suivant = finDuJeton(texte, ENTRE_DEUX.lastIndex, "");
     if (suivant <= fin) break;
     fin = suivant;
@@ -1051,8 +1121,51 @@ const EN_TETE =
 /** Les schémas d'un en-tête `Authorization`, que suit le secret (`Bearer` a son propre masque). */
 const SCHEMAS =
   /^(?:basic|token|digest|negotiate|ntlm|apikey|api-key|key|oauth|hmac|aws4-hmac-sha256|sharedkey|sharedkeylite|ssws|splunk|geniekey|hawk|jwt|bot|dpop|signature|mac|kerberos)$/i;
+/**
+ * Escouade (#869) : les schémas dont le secret est une liste de paramètres, que le masque prend en
+ * entier : `Digest username="…", response="…"`, `OAuth …, oauth_signature="…"`,
+ * `AWS4-HMAC-SHA256 Credential=…, Signature=…`.
+ */
+const SCHEMAS_A_PARAMETRES =
+  /^(?:digest|oauth|signature|hawk|mac|aws4-hmac-sha256)$/i;
 /** Des espaces, échappés ou non, entre le schéma et le secret. */
 const APRES_LE_SCHEMA = /(?:[ \t]|\\(?=[ \t]))+(?=\S)/y;
+
+/**
+ * Escouade (#869) : vrai quand ce `cookie=` est le nom d'un cookie, pas un en-tête : il suit un `;`
+ * (`Cookie: session=…; cookie=…`) ou fait partie d'un nom (`auth-cookie=…`, `; set-cookie=…`). Il
+ * coupait la valeur du cookie précédent, qui passait en clair.
+ */
+function nomDUnCookie(texte: string, trouve: RegExpExecArray): boolean {
+  if (!/cookie$/i.test(trouve[1] ?? "")) return false;
+  if (/[:=]/.exec(trouve[0])?.[0] !== "=") return false;
+  let avant = trouve.index;
+  if (/[\w-]/.test(texte.charAt(avant - 1))) return true;
+  while (avant > 0 && /[ \t]/.test(texte.charAt(avant - 1))) avant--;
+  return texte.charAt(avant - 1) === ";";
+}
+
+/**
+ * Escouade (#869) : la fin d'une liste de paramètres après un schéma ({@link SCHEMAS_A_PARAMETRES}),
+ * depuis `debut` : la fin de la chaîne de l'en-tête (`fermant`, hors d'un guillemet échappé), de sa
+ * ligne, ou l'en-tête suivant, espaces de fin exclues.
+ */
+function finDesParametres(
+  texte: string,
+  debut: number,
+  limite: number,
+  fermant: string,
+): number {
+  let fin = debut;
+  while (fin < limite && texte.charAt(fin) !== "\n") {
+    const car = texte.charAt(fin);
+    if (car === fermant) break;
+    fin += car === "\\" ? 2 : 1;
+  }
+  fin = Math.min(fin, limite);
+  while (fin > debut && /[ \t\r]/.test(texte.charAt(fin - 1))) fin--;
+  return fin;
+}
 
 /**
  * Escouade (#844) : la valeur d'un en-tête `Authorization` ou `Cookie`, que le masque laissait
@@ -1073,10 +1186,22 @@ export function masquerUnEnTete(texte: string, formesPermises = true): string {
   let copie = 0;
   const permise = valeursPermises(texte, formesPermises);
   const trouves = [...texte.matchAll(EN_TETE)];
+  // Escouade (#869) : le début de l'en-tête suivant, pour chacun. Un nom de cookie
+  // ({@link nomDUnCookie}) n'en commence pas un : il fait partie de la valeur qu'il suit.
+  const suivants: number[] = [];
+  let prochain = texte.length;
+  for (let rang = trouves.length - 1; rang >= 0; rang--) {
+    const trouve = trouves[rang] as RegExpExecArray;
+    suivants[rang] = prochain;
+    if (!nomDUnCookie(texte, trouve)) prochain = trouve.index;
+  }
+  // La fin de la dernière valeur lue jusqu'à l'en-tête suivant : un nom de cookie qu'elle a lu ne
+  // se relit pas, et le masque reste linéaire.
+  let lu = 0;
   for (const [rang, trouve] of trouves.entries()) {
     const apres = trouve.index + trouve[0].length;
-    const enTeteSuivant = trouves[rang + 1]?.index ?? texte.length;
-    if (trouve.index < copie) continue;
+    const enTeteSuivant = suivants[rang] ?? texte.length;
+    if (trouve.index < copie || trouve.index < lu) continue;
     let debut = apres;
     let fin: number;
     if (/cookie$/i.test(trouve[1] ?? "")) {
@@ -1090,17 +1215,22 @@ export function masquerUnEnTete(texte: string, formesPermises = true): string {
           : texte.charAt(fin) !== guillemet)
       )
         fin++;
+      lu = fin;
       while (fin > debut && /[ \t\r]/.test(texte.charAt(fin - 1))) fin--;
       if (!texte.slice(debut, fin).includes("=")) continue;
     } else {
       fin = debut;
       while (fin < texte.length && !/[\s"'`\\]/.test(texte.charAt(fin))) fin++;
-      if (SCHEMAS.test(texte.slice(debut, fin))) {
+      const schema = texte.slice(debut, fin);
+      if (SCHEMAS.test(schema)) {
         APRES_LE_SCHEMA.lastIndex = fin;
         if (!APRES_LE_SCHEMA.test(texte)) continue;
         debut = APRES_LE_SCHEMA.lastIndex;
-        if (texte.charAt(debut) === (trouve[2] ?? "").slice(-1)) continue;
-        fin = finDuMot(texte, debut);
+        const fermant = (trouve[2] ?? "").slice(-1);
+        if (texte.charAt(debut) === fermant) continue;
+        fin = SCHEMAS_A_PARAMETRES.test(schema)
+          ? finDesParametres(texte, debut, enTeteSuivant, fermant)
+          : finDuMot(texte, debut);
       } else if (/^bearer$/i.test(texte.slice(debut, fin))) continue;
       else fin = finDuMot(texte, debut);
     }
@@ -1130,10 +1260,11 @@ function valeursPermises(
 
 /**
  * Une variable seule dans un mot, entre guillemets ou suivie de fermants : `$GITHUB_TOKEN`,
- * `"${PASS}"`. La même forme que {@link VARIABLE_SEULE}, en capitales sans chiffre.
+ * `"${PASS}"`. La même forme que {@link VARIABLE_SEULE}, en capitales sans chiffre, ou une variable
+ * d'environnement de PowerShell (`-Token $env:API_TOKEN`, #869).
  */
 const VARIABLE_DANS_UN_MOT =
-  /^["'`]?\$(?:[A-Z_]+|\{[A-Za-z_.]+\})["'`;,)\]}]*$/;
+  /^["'`]?\$(?:[A-Z_]+|\{[A-Za-z_.]+\}|[Ee][Nn][Vv]:[A-Za-z_]+)["'`;,)\]}]*$/;
 
 /**
  * Escouade (#844) : vrai quand la valeur d'une option, d'un en-tête ou d'un cookie ne porte que
@@ -1151,9 +1282,27 @@ function seulementDesVariables(valeur: string): boolean {
   });
 }
 
-/** Les commandes dont une option porte un secret sans le nommer. */
+/**
+ * Les commandes dont une option porte un secret sans le nommer. Depuis #869, les commandes LDAP
+ * (`ldapsearch -w …`), `sqlcmd`, `bcp` et `osql` (`-P …`), `twine` (`-p …`), `zip` et `unzip`
+ * (`-P …`).
+ */
 const COMMANDES =
-  /^(?:curl|https?|sshpass|redis-cli|(?:mysql|mariadb)[\w-]*|mongo(?:sh|dump|restore|export|import)?)$/;
+  /^(?:curl|https?|sshpass|redis-cli|(?:mysql|mariadb)[\w-]*|mongo(?:sh|dump|restore|export|import)?|ldap[a-z]*|sqlcmd|bcp|osql|twine|zip|unzip)$/;
+/** Escouade (#869) : les commandes dont `-P` prend le mot de passe (ailleurs, souvent un port). */
+const MOT_DE_PASSE_EN_P = /^(?:sqlcmd|bcp|osql|zip|unzip)$/;
+/** Aucune commande : une option longue à un seul tiret se lit sans elles. */
+const AUCUNE_COMMANDE: ReadonlySet<string> = new Set();
+
+/**
+ * Escouade (#869) : le nom d'une commande tel que le masque la reconnaît, depuis le mot qui la
+ * porte : sans ce qui l'ouvre (`(`, un guillemet, `$`, `\`), ni son dossier (`/usr/bin/`,
+ * `C:\Windows\System32\`), et, sous Windows, sans `.exe`, en minuscules (`curl.exe`, `MySQL.exe`).
+ */
+function nomDeCommande(mot: string): string {
+  const nom = mot.replace(/^[("'`$\\]+/, "").replace(/^.*[\\/]/, "");
+  return /\.exe$/i.test(nom) ? nom.slice(0, -4).toLowerCase() : nom;
+}
 /** Les premiers mots d'une option qui ne prend pas de secret : `--ask-pass`, `--no-password`, `--with-token`. */
 const DRAPEAUX = new Set([
   "ask",
@@ -1212,6 +1361,8 @@ function attenteDeLOption(
  * collée. `-u`, `-U` (avec `-su`) et `-b` de `curl`, `-a` de httpie et de `redis-cli`, `-p` de
  * `sshpass`, des commandes de MongoDB et d'une commande `… login` (`docker login -p …`), et `-p`
  * collé à sa valeur pour MySQL et MariaDB (`mysql -p…` ; seul, `-p` y demande le mot de passe).
+ * Depuis #869, `-w` des commandes LDAP, `-P` de `sqlcmd`, `bcp`, `osql`, `zip` et `unzip`, et `-p`
+ * de `twine`.
  */
 function attenteDeLOptionCourte(
   mot: string,
@@ -1231,8 +1382,16 @@ function attenteDeLOptionCourte(
   const httpie = commandes.has("http") || commandes.has("https");
   if (option === "a" && httpie) return ["auth", position];
   if (option === "a" && commandes.has("redis-cli")) return ["entier", position];
+  // Escouade (#869) : `-w` des commandes LDAP (`ldapsearch -w …`), `-P` de `sqlcmd` ou de `zip`.
+  for (const commande of commandes) {
+    if (option === "w" && commande.startsWith("ldap"))
+      return ["entier", position];
+    if (option === "P" && MOT_DE_PASSE_EN_P.test(commande))
+      return ["entier", position];
+  }
   if (option !== "p") return undefined;
-  if (commandes.has("sshpass") || login) return ["entier", position];
+  if (commandes.has("sshpass") || commandes.has("twine") || login)
+    return ["entier", position];
   for (const commande of commandes) {
     if (commande.startsWith("mongo")) return ["entier", position];
     if (/^(?:mysql|mariadb)/.test(commande) && collee !== "")
@@ -1241,6 +1400,14 @@ function attenteDeLOptionCourte(
   return undefined;
 }
 
+/** Une substitution de commande du shell : `$(…)`, ou entre `` ` ``. */
+const SUBSTITUTION = /\$\(|`/;
+/**
+ * Le mot qui commence à une position, jusqu'à la substitution `$(` qu'il porte (#869). Pas `` ` `` :
+ * dans une substitution relue, il la ferme plus souvent qu'il n'en ouvre une autre.
+ */
+const SUBSTITUTION_DANS_LE_MOT = /\S*?\$\(/y;
+
 /**
  * Escouade (#844) : la valeur d'une option séparée de son nom par une espace, que le masque laissait
  * lisible (`docker login --password …`, `sshpass -p …`, `mysql -p…`, `curl -u compte:…`,
@@ -1248,6 +1415,12 @@ function attenteDeLOptionCourte(
  * `;`, `|`, `&&`) ; une option ne compte que dans une commande qui la lit ainsi (`-p` est un port
  * pour `ssh`, `-u` un compte sans secret pour `docker run`). Comme après un nom, une forme permise
  * sur le reste de la ligne passe. Sans `formesPermises`, aucune ne passe.
+ *
+ * Escouade (#869) : aussi une option longue à un seul tiret (`java -jar … -password …`,
+ * `New-LocalUser -Password …`, `keytool -storepass …`), une commande écrite pour Windows
+ * (`curl.exe`), les options de mot de passe de `ldapsearch -w`, `sqlcmd -P`, `twine -p` et
+ * `zip -P`, et une valeur laissée en clair qui porte une commande (`curl --user="$(…)"`) : ses mots
+ * se lisent comme une commande, et un secret qu'ils portent est masqué.
  */
 export function masquerLesOptions(
   texte: string,
@@ -1263,8 +1436,15 @@ export function masquerLesOptions(
   let nomDeLOption = "";
   let finPrecedente = 0;
   let motPrecedent = "";
-  const masquer = (debutDuMot: number, genre: Attente) => {
-    const fin = finDuJeton(texte, debutDuMot, "");
+  // Escouade (#869) : la fin de la valeur dont le masque relit la substitution, et les commandes
+  // lues avant elle, que la substitution ne fait pas oublier.
+  let relecture = -1;
+  let commandesDeLaValeur: ReadonlySet<string> = new Set();
+  let loginDeLaValeur = false;
+  // Où reprendre la lecture quand une valeur se relit, ou -1.
+  let reprise = -1;
+  // Vrai quand la valeur, lue de `debutDuMot` à `fin`, est masquée.
+  const juger = (debutDuMot: number, fin: number, genre: Attente) => {
     // Une valeur jamais fermée emporte la suite, que le masque ne lit plus : dans le doute, elle
     // est masquée, même sans `:` ni `=` (`curl -u(x --password …`).
     const ouverte = valeurOuverte;
@@ -1273,24 +1453,64 @@ export function masquerLesOptions(
     if (genre === "compte" || genre === "auth") {
       const deuxPoints = valeur.indexOf(":");
       if (deuxPoints !== -1) debut += deuxPoints + 1;
-      else if (genre === "compte" && !ouverte) return fin;
+      else if (genre === "compte" && !ouverte) return false;
     }
-    if (genre === "cookie" && !valeur.includes("=") && !ouverte) return fin;
+    if (genre === "cookie" && !valeur.includes("=") && !ouverte) return false;
     if (nomDeLOption === "secret" && REFERENCE_DE_SECRET.test(valeur))
-      return fin;
+      return false;
     if (debut >= fin || debut < copie || texte.startsWith(MASQUE, debut))
-      return fin;
-    if (permise(debut, fin)) return fin;
+      return false;
+    if (permise(debut, fin)) return false;
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = fin;
-    return fin;
+    return true;
+  };
+  // La fin de la valeur qui commence à `debutDuMot`, masquée ou non, ou, quand elle se relit,
+  // l'endroit où reprendre la lecture (`reprise`).
+  const masquer = (debutDuMot: number, genre: Attente) => {
+    reprise = -1;
+    // Escouade (#869) : dans une substitution que le masque relit, une valeur qui en porte une
+    // autre n'est pas jugée : ses mots se lisent à leur tour. Une valeur imbriquée ne relit pas le
+    // texte jusqu'à sa fin, et le masque reste linéaire.
+    if (debutDuMot < relecture) {
+      SUBSTITUTION_DANS_LE_MOT.lastIndex = debutDuMot;
+      if (SUBSTITUTION_DANS_LE_MOT.test(texte)) {
+        reprise = SUBSTITUTION_DANS_LE_MOT.lastIndex;
+        return reprise;
+      }
+    }
+    const fin = finDuJeton(texte, debutDuMot, "");
+    if (
+      juger(debutDuMot, fin, genre) ||
+      valeurOuverte ||
+      debutDuMot < copie ||
+      debutDuMot < relecture
+    )
+      return fin;
+    // Escouade (#869) : une valeur fermée et laissée en clair qui porte une commande
+    // (`--user="$(op read x --password …)"`, `-u$(cat f; mysql -p…)`) se relit depuis cette
+    // commande : le masque la sautait, et le secret de la commande passait en clair.
+    const substitution = SUBSTITUTION.exec(texte.slice(debutDuMot, fin));
+    if (!substitution) return fin;
+    relecture = fin;
+    commandesDeLaValeur = new Set(commandes);
+    loginDeLaValeur = login;
+    reprise = debutDuMot + substitution.index + substitution[0].length;
+    return reprise;
   };
   // Une valeur collée à son option (`-u…`, `--user=…`) se saute comme une valeur séparée : une
   // parenthèse ou une chaîne jamais fermée ne se relit pas à chaque option, et le masque reste
-  // linéaire.
+  // linéaire. Sauf la substitution d'une valeur qui se relit (#869).
   const sauter = (fin: number) => {
-    mots.lastIndex = Math.max(mots.lastIndex, fin);
+    mots.lastIndex = reprise !== -1 ? reprise : Math.max(mots.lastIndex, fin);
     finPrecedente = mots.lastIndex;
+  };
+  // Une autre commande commence. Dans une substitution relue, celles d'avant elle restent lues :
+  // la commande qui la porte reprend après elle (#869).
+  const autreCommande = (position: number) => {
+    const dedans = position < relecture;
+    commandes = new Set(dedans ? commandesDeLaValeur : []);
+    login = dedans && loginDeLaValeur;
   };
   for (let trouve = mots.exec(texte); trouve; trouve = mots.exec(texte)) {
     const mot = trouve[0];
@@ -1300,8 +1520,7 @@ export function masquerLesOptions(
       texte.slice(finPrecedente, debut).includes("\n") &&
       motPrecedent !== "\\"
     ) {
-      commandes = new Set();
-      login = false;
+      autreCommande(debut);
       attente = undefined;
     }
     finPrecedente = debut + mot.length;
@@ -1315,7 +1534,7 @@ export function masquerLesOptions(
         continue;
       }
     }
-    const commande = mot.replace(/^[("'`$]+/, "").replace(/^.*\//, "");
+    const commande = nomDeCommande(mot);
     if (COMMANDES.test(commande)) commandes.add(commande);
     if (commande === "login") login = true;
     const longue = /^--([A-Za-z][\w-]*)(=?)/.exec(mot);
@@ -1337,11 +1556,14 @@ export function masquerLesOptions(
         if (collee === -1) attente = genre;
         else sauter(masquer(debut + collee, genre));
       }
+      // Escouade (#869) : une option longue à un seul tiret (`-password …`, `-Password …` de
+      // PowerShell, `-storepass …` de `keytool`, `-pw …` de PuTTY) prend le mot suivant, comme
+      // `--password …`, quelle que soit la commande.
+      const longueAUnTiret = /^-([A-Za-z][A-Za-z0-9-]+)$/.exec(mot);
+      if (longueAUnTiret && attente === undefined)
+        attente = attenteDeLOption(longueAUnTiret[1] ?? "", AUCUNE_COMMANDE);
     }
-    if (/(?:^|[^\\])[;|&]$/.test(mot)) {
-      commandes = new Set();
-      login = false;
-    }
+    if (/(?:^|[^\\])[;|&]$/.test(mot)) autreCommande(debut);
   }
   return rendu + texte.slice(copie);
 }
@@ -1391,12 +1613,18 @@ export function masquerLesAdresses(
 
 /** Des espaces dans une phrase, insécables comprises. */
 const BLANCS = "[ \\t\\u00a0\\u202f]";
-/** Les noms d'un secret dans une phrase, au singulier. */
-const NOMS_DANS_UNE_PHRASE = [
+/**
+ * Les noms d'un secret dans une phrase, au singulier. Depuis #869, en deux groupes : les noms
+ * français que peut suivre un mot qui les précise (« le mot de passe root est … »), et les autres ;
+ * `secret`, seul, n'en est d'aucun ({@link PHRASE}).
+ */
+const NOMS_FRANCAIS_DANS_UNE_PHRASE = [
   "mot de passe",
   "mdp",
   "phrase de passe",
   "code secret",
+].join("|");
+const NOMS_DANS_UNE_PHRASE = [
   "jeton(?: d['’]acc[eè]s| d['’]api)?",
   "cl[ée]f?(?: d['’]api| api| secr[eè]te| priv[ée]e| d['’]acc[eè]s)",
   "password",
@@ -1408,17 +1636,51 @@ const NOMS_DANS_UNE_PHRASE = [
   "private[ -]key",
   "access[ -]token",
   "token",
-  "secret",
 ].join("|");
 /** Les verbes qui donnent sa valeur à un secret dans une phrase : « est », « is »… */
 const VERBES = "est|[ée]tait|sera|reste|c['’]est|is|was|will be|remains";
 /**
+ * Escouade (#869) : un mot entre le nom et le verbe : ni espace, ni ponctuation qui finit une
+ * phrase (un point n'y entre que suivi d'un autre signe : `admin@example.org`), ni guillemet double.
+ * Ni un verbe : dans « le mot de passe is … », `is` est le verbe, et ce qui le suit le secret.
+ */
+const MOT_D_UN_COMPLEMENT = `(?!(?:${VERBES})(?![\\p{L}\\p{N}_]))(?:[^\\s:=,.;!?«»“”"]|\\.(?=[^\\s.])){1,40}`;
+/** Les mots qui ouvrent un complément du nom : « de admin », « du compte root », `for admin`. */
+const PREPOSITIONS = "de|du|des|pour|sur|chez|of|for|on|at|to";
+/**
+ * Ce qui suit un complément, sans quoi le complément ne se lit pas : le verbe, un `:` ou un `=`.
+ */
+const PUIS_LE_VERBE = `(?=${BLANCS}+(?:${VERBES})(?![\\p{L}\\p{N}_])|${BLANCS}*[:=])`;
+/**
+ * Escouade (#869) : un complément entre le nom et le verbe, que le masque ne lisait pas : une
+ * préposition et jusqu'à quatre mots (« le mot de passe de admin est … », `the password for the
+ * admin account is …`, « le mot de passe d'admin est … », « le mot de passe du compte : … »).
+ */
+const COMPLEMENT = `${BLANCS}+(?:(?:${PREPOSITIONS})(?:${BLANCS}+${MOT_D_UN_COMPLEMENT}){1,4}?|d['’]${MOT_D_UN_COMPLEMENT}(?:${BLANCS}+${MOT_D_UN_COMPLEMENT}){0,3}?)${PUIS_LE_VERBE}`;
+/**
+ * Les mots qui disent l'état d'un mot de passe sans en préciser un : « Mot de passe oublié : cliquez
+ * ici », « Mot de passe expiré : … ». Ils ne sont pas un complément.
+ */
+const ETATS_D_UN_SECRET =
+  "(?:oubli[ée]e?|perdue?|expir[ée]e?|incorrecte?|invalide|erron[ée]e?|requise?|obligatoire)(?![\\p{L}\\p{N}_])";
+/**
+ * Après un nom français, aussi un mot seul, qui le précise comme en français l'adjectif suit le nom
+ * (« le mot de passe root est … », « mot de passe provisoire : … »), sauf un état
+ * ({@link ETATS_D_UN_SECRET}). En anglais, ce mot précède le nom (`the root password is …`) : un
+ * mot seul après `password` dit autre chose (`the password policy is strict`).
+ */
+const COMPLEMENT_FRANCAIS = `(?:${COMPLEMENT}|${BLANCS}+(?!${ETATS_D_UN_SECRET})${MOT_D_UN_COMPLEMENT}${PUIS_LE_VERBE})`;
+/**
  * Un nom de secret dans une phrase, puis un verbe (« mon mot de passe est … », `My password is …`,
  * « … est le suivant : … ») ou un `:` ou un `=` (« la clé d'API : … »), puis le guillemet qui ouvre
- * la valeur.
+ * la valeur. Depuis #869, un complément peut séparer le nom du verbe, du `:` ou du `=`
+ * ({@link COMPLEMENT}), sauf après `secret` seul (`The secret to success is persistence`).
+ * Les groupes : 1 et 2, un nom français et son complément ; 3 et 4, un autre nom et son
+ * complément ; 5, `secret` ; 6, le verbe ; 7, le `:` qui le suit ; 8, le `:` ou le `=` ; 9, le
+ * guillemet.
  */
 const PHRASE = new RegExp(
-  `(?<![\\p{L}\\p{N}_-])(${NOMS_DANS_UNE_PHRASE})(?![\\p{L}\\p{N}_])(?:${BLANCS}+(${VERBES})(?:${BLANCS}+(?:le suivant|la suivante|the following|as follows))?${BLANCS}*(:?)|${BLANCS}*([:=]))${BLANCS}*([«“"'‘]${BLANCS}*)?`,
+  `(?<![\\p{L}\\p{N}_-])(?:(${NOMS_FRANCAIS_DANS_UNE_PHRASE})(?![\\p{L}\\p{N}_])(${COMPLEMENT_FRANCAIS})?|(${NOMS_DANS_UNE_PHRASE})(?![\\p{L}\\p{N}_])(${COMPLEMENT})?|(secret)(?![\\p{L}\\p{N}_]))(?:${BLANCS}+(${VERBES})(?:${BLANCS}+(?:le suivant|la suivante|the following|as follows))?${BLANCS}*(:?)|${BLANCS}*([:=]))${BLANCS}*([«“"'‘]${BLANCS}*)?`,
   "giu",
 );
 /** Le guillemet qui ferme chaque guillemet ouvrant. */
@@ -1475,9 +1737,28 @@ export function masquerLesPhrases(
   let copie = 0;
   const finDuReste = restesSansSecret(texte);
   for (const trouve of texte.matchAll(PHRASE)) {
-    const [, nom = "", verbe, deuxPoints, separateur, guillemet] = trouve;
+    const [
+      ,
+      nomFrancais,
+      complementFrancais,
+      autreNom,
+      complement,
+      secret,
+      verbe,
+      deuxPoints,
+      separateur,
+      guillemet,
+    ] = trouve;
+    const nom = nomFrancais ?? autreNom ?? secret ?? "";
     if (trouve.index < copie) continue;
-    if (separateur !== undefined && !/\s/u.test(nom)) continue;
+    // Un nom d'un mot suivi de `:` ou de `=` relève du masque d'un nom, sauf après un complément.
+    if (
+      separateur !== undefined &&
+      complementFrancais === undefined &&
+      complement === undefined &&
+      !/\s/u.test(nom)
+    )
+      continue;
     const debut = trouve.index + trouve[0].length;
     const fermant = guillemet
       ? (GUILLEMETS_FERMANTS[guillemet.trim()] ?? "")
@@ -1497,6 +1778,74 @@ export function masquerLesPhrases(
       MOTS_COURANTS.has(mot);
     if (formesPermises && (courant || finDuReste(debut, false) !== -1))
       continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = fin;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
+ * Une balise ouvrante : son nom (groupe 1), ses attributs, puis `>`. Les attributs sont bornés :
+ * chaque balise se lit en un temps borné, et le masque reste linéaire.
+ */
+const BALISE = /<([A-Za-z_][\w.:-]{0,100})(?:[ \t][^<>\n]{0,500})?>/g;
+/** Le contenu d'une balise qui n'est qu'une forme permise : `${env.MAVEN_PASSWORD}`, `$DB_PASSWORD`. */
+const CONTENU_PERMIS = new RegExp(`^(?:${FORMES_PERMISES.join("|")})$`);
+/** Une section CDATA, qui peut porter le contenu d'une balise : `<password><![CDATA[…]]></password>`. */
+const DEBUT_CDATA = "<![CDATA[";
+
+/**
+ * Escouade (#869) : le contenu d'un élément XML nommé comme un secret, que le masque laissait
+ * lisible : `<password>[private value]</password>` (`settings.xml` de Maven, un fichier de
+ * configuration), `<api-key>…</api-key>`, une section CDATA comprise. L'élément est fermé par sa
+ * balise : `<password>` seul est un exemple à remplir (`curl -u user:<password>`), pas une valeur.
+ * Un contenu vide ou qui n'est qu'une forme permise passe (`<password>${env.MAVEN_PASSWORD}</password>`).
+ * Sans `formesPermises`, aucune ne passe.
+ */
+export function masquerLesBalises(
+  texte: string,
+  formesPermises = true,
+): string {
+  let rendu = "";
+  let copie = 0;
+  // Le prochain `]]>` déjà cherché (la longueur du texte s'il n'y en a plus), et la balise qui
+  // peut le suivre, blancs passés. Plusieurs sections ouvertes avant le même `]]>` ne le cherchent
+  // qu'une fois : le masque reste linéaire, même devant une section jamais fermée.
+  let finDeCdata = -1;
+  let apresCdata = 0;
+  for (const trouve of texte.matchAll(BALISE)) {
+    if (trouve.index < copie) continue;
+    const nom = trouve[1] ?? "";
+    if (!nommeUnSecret(nom, SECRET_DEVANT_UNE_VALEUR)) continue;
+    let debut = trouve.index + trouve[0].length;
+    while (/\s/.test(texte.charAt(debut))) debut++;
+    let fin: number;
+    let fermeture: number;
+    if (texte.startsWith(DEBUT_CDATA, debut)) {
+      debut += DEBUT_CDATA.length;
+      if (finDeCdata < debut) {
+        const trouvee = texte.indexOf("]]>", debut);
+        finDeCdata = trouvee === -1 ? texte.length : trouvee;
+        apresCdata = finDeCdata + 3;
+        while (/\s/.test(texte.charAt(apresCdata))) apresCdata++;
+      }
+      if (finDeCdata === texte.length) continue;
+      fin = finDeCdata;
+      fermeture = apresCdata;
+    } else {
+      fin = texte.indexOf("<", debut);
+      fermeture = fin;
+      while (fin > debut && /\s/.test(texte.charAt(fin - 1))) fin--;
+    }
+    if (
+      fin === -1 ||
+      !texte.startsWith(`</${nom}`, fermeture) ||
+      !/[\s>]/.test(texte.charAt(fermeture + nom.length + 2))
+    )
+      continue;
+    const contenu = texte.slice(debut, fin);
+    if (contenu === "" || contenu === MASQUE) continue;
+    if (formesPermises && CONTENU_PERMIS.test(contenu)) continue;
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = fin;
   }
@@ -1549,7 +1898,8 @@ const PASSAGES = 4;
 /**
  * Un passage du masque : {@link masquerApresUnNom} puis {@link masquerApresBearer}, puis, depuis
  * #844, {@link masquerUnEnTete}, {@link masquerLesOptions}, {@link masquerLesAdresses},
- * {@link masquerLesPhrases}, et enfin {@link masquerLesJetons}. `Bearer` passe avant les masques
+ * {@link masquerLesPhrases}, {@link masquerLesBalises} (#869), et enfin {@link masquerLesJetons}.
+ * `Bearer` passe avant les masques
  * de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le jeton qui le suit. Sans
  * `formesPermises`, aucun reste n'est permis.
  */
@@ -1563,6 +1913,7 @@ function unPassage(texte: string, formesPermises: boolean): string {
     masquerLesOptions,
     masquerLesAdresses,
     masquerLesPhrases,
+    masquerLesBalises,
   ])
     rendu = masquer(rendu, formesPermises);
   return masquerLesJetons(rendu);
