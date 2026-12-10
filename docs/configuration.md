@@ -1161,12 +1161,14 @@ Chaque collègue IA exige `id`, `name`, `title`, `role_description` et `type`.
 | Type | Champ requis |
 |---|---|
 | `built-in` | `system_prompt` |
-| `remote-ag-ui` | `endpoint` |
-| `remote-mastra` | `endpoint`, et `remote_agent_id` pour choisir un agent sur ce serveur Mastra |
+| `remote-ag-ui` | `endpoint` ; `system_prompt` facultatif |
+| `remote-mastra` | `endpoint`, et `remote_agent_id` pour choisir un agent sur ce serveur Mastra ; `system_prompt` facultatif |
 
 Un collègue IA distant dont l'endpoint est vide est ignoré, et retiré des `permitted_agents` de chaque
-conversation. Un collègue IA `remote-ag-ui` ne reçoit du paquet que sa `role_description` : la rédiger
-comme sa consigne complète. Un collègue IA peut lister `skills:` (compétences de `skills.yaml`).
+conversation. Un collègue IA distant reçoit du paquet sa `role_description` et, s'il en a un, son
+`system_prompt` (#852) : ses consignes, envoyées après sa `role_description` dans son rôle permanent.
+Sans `system_prompt`, rédiger la `role_description` comme sa consigne complète. Un `system_prompt`
+vide fait refuser le paquet. Un collègue IA peut lister `skills:` (compétences de `skills.yaml`).
 
 ### `agents/`
 

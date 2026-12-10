@@ -210,6 +210,37 @@ l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
 paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
 création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
+**Ce que chaque collègue ne fait pas (#852).** Les consignes de Chef d'équipe, de l'Assistant
+général, de Courrier, Subventions, Veille, Documentation et Contrôle interne finissent par un
+paragraphe « Ce que tu ne fais pas : ». Ce sont des consignes pour le modèle : rien ne les affiche.
+Une demande hors de son travail, le collègue le dit en une phrase et renvoie vers le collègue qui
+convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courrier :
+
+> Ce que tu ne fais pas : répondre aux courriers est ton seul travail, parce que les autres
+> collègues IA ont les outils et les consignes du reste. Renvoie vers Subventions pour tenir le
+> tableau de suivi des subventions, vers Veille pour la veille sur les textes publiés, vers
+> Dr Éclosion pour créer un collègue IA ou une compétence, et vers l'Assistant général pour un
+> autre travail courant. Dis-le en une phrase et nomme ce collègue, sans commencer le travail : une
+> réponse faite à moitié serait à reprendre.
+
+- **Chef d'équipe consulte au lieu de renvoyer.** Seul collègue du paquet à avoir des droits `bot`,
+  il consulte Courrier, Subventions, Veille et Documentation, et ne renvoie que vers Dr Éclosion et
+  l'Assistant général.
+- **L'Assistant général reste le collègue des demandes générales.** Il ne renvoie que ce qui revient
+  clairement à un spécialiste (Courrier, Subventions, Veille, ou Chef d'équipe pour une demande qui
+  en touche plusieurs), ou la création d'un collègue IA, à Dr Éclosion.
+- **Personne ne renvoie vers Contrôle interne.** Collègue distant, il n'existe pas sur un déploiement
+  qui ne lui donne pas d'adresse (`MANAGED_AGENT_AG_UI_URL`).
+- **Contrôle interne reçoit ses consignes du paquet.** Un collègue distant (`remote-ag-ui`,
+  `remote-mastra`) peut maintenant porter un `system_prompt`, facultatif : il part dans le rôle
+  permanent envoyé à son adresse, après sa `role_description`. Sans lui, sa `role_description` reste
+  sa seule consigne. Comme pour un collègue intégré, le paquet le réécrit à chaque démarrage.
+- **Votre propre paquet.** Ces paragraphes nomment les autres collègues. Si vous en renommez ou en
+  retirez un, relisez-les. Pour le paquet par défaut,
+  `server/tests/tenant-package-service-public.test.ts` vérifie que chaque collègue a le sien, que
+  chaque nom cité après « vers » est celui d'un collègue intégré du paquet, et qu'aucune ligne de
+  consignes n'est écrite en capitales.
+
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
 le datacenter du ministère : voir [Déploiement](../deployment.md).
