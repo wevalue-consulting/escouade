@@ -17,6 +17,10 @@
  * Ordre quand plusieurs valent : attend une validation, puis au travail, puis a fini. « A fini » se
  * calcule ici et ne se garde pas : après un rechargement, le collègue est au repos.
  *
+ * Escouade (#787) : une question qui attend la réponse de la personne n'est ni une validation ni une
+ * fin. Dans la conversation, en tête-à-tête comme en groupe, la tête de son collègue est alors au
+ * repos plutôt que « a fini » (`attendSaReponse`, `etatDevantSaQuestion`).
+ *
  * « Sans carte en attente » se vérifie : la fin du travail arrive par le socket ou par le tour, la
  * carte qui l'a peut-être arrêté par la boîte des validations, qui est relue juste après
  * (`use-channel-events.ts`, et la fin d'un tour dans `channel-chat.tsx`). Entre les deux, le collègue
@@ -276,6 +280,37 @@ export function waitingIn(
   botIds: readonly string[],
 ): boolean {
   return botIds.some((botId) => keys.includes(waitingKey(threadId, botId)));
+}
+
+/**
+ * Escouade (#787) : l'un de ces collègues attend la réponse de la personne à une question, dans
+ * cette conversation. Une question ouverte de la boîte, posée ici (`channelId`), par lui ou par un
+ * collègue IA à qui il a passé le relais (`conversationBotId`, #698) : celle que la conversation
+ * montre au-dessus de la saisie. Une conversation qui n'existe pas encore n'en a pas.
+ */
+export function attendSaReponse(
+  inbox: ApprovalInboxData | undefined,
+  channelId: string | undefined,
+  botIds: readonly string[],
+): boolean {
+  if (channelId === undefined) return false;
+  return (inbox?.questions ?? []).some(
+    (question) =>
+      question.channelId === channelId &&
+      botIds.includes(question.conversationBotId ?? question.botId),
+  );
+}
+
+/**
+ * Escouade (#787, spec 07 §2) : un collègue qui attend votre réponse à sa question n'a rien fini, et
+ * il n'attend pas une validation : sa tête est au repos, en tête-à-tête comme en groupe. Seul « a
+ * fini » cède ; au travail, ou devant une validation, il le reste.
+ */
+export function etatDevantSaQuestion(
+  state: ColleagueState,
+  attend: boolean,
+): ColleagueState {
+  return attend && state === "done" ? "idle" : state;
 }
 
 /**

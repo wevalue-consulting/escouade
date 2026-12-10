@@ -168,11 +168,13 @@ répond ou qu'une tâche programmée tourne, comme la ligne sous la conversation
 votre réponse à sa question, c'est cette ligne qui porte sa tête au travail, avec celle de
 l'en-tête. Un tour arrêté avant sa fin, par **Arrêter le collègue IA** ou sur une erreur, n'a rien
 fini : sa tête revient au repos, dans la conversation comme dans l'en-tête. Un relais ou une tâche
-programmée qui finit ensuite dit de nouveau « a fini ». Dans un groupe, seule une réponse terminée a
-fini : une réponse en échec n'a rien fini ; une question qu'il vous pose n'est pas une validation,
-et sa tête reste au repos pendant qu'il attend votre réponse ; l'accès à votre compte qu'il vous
-demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa tête, le dit
-par sa forme :
+programmée qui finit ensuite dit de nouveau « a fini ». Une question qu'il vous pose n'est ni une
+validation ni une fin : tant qu'il attend votre réponse, sa tête est au repos dans la conversation,
+en tête-à-tête comme en groupe, en-tête compris. Il en va de même pour la question d'un collègue IA
+à qui il a passé le relais, qui arrive à son nom, même après sa réponse (#787). Dans un groupe,
+seule une réponse terminée a fini : une réponse en échec n'a rien fini ; l'accès à votre compte
+qu'il vous demande vient sur une ligne à part, au repos (#540). Un marqueur, en bas à droite de sa
+tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
 - un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
@@ -1125,9 +1127,11 @@ clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. 
 avant d'autoriser : **Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
 conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
 s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
-sa longueur. Un lien que le collègue IA suit sur une page n'affiche que le site, pas encore son
-adresse (#819). Depuis Slack ou Teams, la carte garde sa limite de 300 caractères : pour une action
-qui compte, relisez-la dans Escouade.
+sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse
+qu'il ouvrira, en entier, même quand c'est la page qui l'a écrite (#819). Le titre de la carte ne
+nomme que le site : lisez l'adresse avant d'autoriser, surtout quand la carte vous dit qu'il a lu un
+contenu tiers, car une adresse peut emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la
+carte garde sa limite de 300 caractères : pour une action qui compte, relisez-la dans Escouade.
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer

@@ -19,7 +19,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
-import { approvalDetails } from "@openbot/shared/tool-name";
+import { approvalDetails, followedAddress } from "@openbot/shared/tool-name";
 import { z } from "zod";
 import { shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
@@ -389,11 +389,17 @@ const CHAT_CARD_LABEL_CHARS = 60;
 /** A row's value on that card is cut past this many characters. */
 const CHAT_CARD_VALUE_CHARS = 300;
 
-/** Approver-readable rows from an already-redacted approval preview. */
+/**
+ * Approver-readable rows from an already-redacted approval preview.
+ *
+ * Escouade (#819) : `target`, la cible passée par le même aperçu, donne l'adresse qu'ouvrira un lien
+ * suivi, en première ligne comme sur la carte d'Escouade (`followedAddress`, shared/tool-name.ts).
+ */
 export function approvalFields(
   preview: unknown,
   toolRef?: string,
   destination?: unknown,
+  target?: unknown,
 ) {
   if (!preview || typeof preview !== "object" || Array.isArray(preview))
     return preview === undefined
@@ -405,6 +411,7 @@ export function approvalFields(
     placesNotionPage(toolRef) ? "fr" : "en",
     toolRef,
     destination,
+    target,
   )
     .slice(0, CHAT_CARD_FIELDS)
     .map(({ label, value }) => ({
@@ -424,13 +431,19 @@ export function approvalFields(
  * rien ne vérifie ici que Slack ou Teams ne coupent ou ne réinterprètent pas davantage (le mrkdwn de
  * Slack montre `<https://x|texte>` comme « texte »). Limite écrite dans le guide des
  * administrateurs.
+ *
+ * Escouade (#819) : avec `target`, l'adresse qu'ouvrira un lien suivi compte comme une ligne de la
+ * carte : ni masquée, ni coupée, ni plus longue que 300 caractères.
  */
 export function shownWholeInChat(
   args: unknown,
   toolRef?: string,
   destination?: unknown,
+  target?: unknown,
 ): boolean {
   if (!shownWhole(args)) return false;
+  const address = followedAddress(args, toolRef, target);
+  if (address !== undefined && !shownWhole(address)) return false;
   if (args === undefined) return true;
   if (!args || typeof args !== "object" || Array.isArray(args))
     return JSON.stringify(args).length <= CHAT_CARD_VALUE_CHARS;
@@ -439,6 +452,7 @@ export function shownWholeInChat(
     placesNotionPage(toolRef) ? "fr" : "en",
     toolRef,
     destination,
+    target,
   );
   return (
     details.length <= CHAT_CARD_FIELDS &&

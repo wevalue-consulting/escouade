@@ -14,10 +14,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
+  attendSaReponse,
   type ColleagueMemory,
   type ColleagueSignals,
   conversationTurn,
   DONE_MS,
+  etatDevantSaQuestion,
   freshMemory,
   newlyWaiting,
   nextMemory,
@@ -245,6 +247,68 @@ test("l'ordre : attend une validation, puis au travail, puis a fini", () => {
   );
   expect(shownState(REST, done, now)).toBe("done");
   expect(shownState(REST, freshMemory(REST), now)).toBe("idle");
+});
+
+// Attend votre réponse à sa question (#787).
+
+test("attend votre réponse : une question ouverte de la boîte, posée dans cette conversation, par lui ou par qui il a passé le relais", () => {
+  const boite = {
+    ...inbox([]),
+    questions: [
+      // Courrier pose sa question dans la conversation 1.
+      {
+        id: "q-1",
+        botId: "courrier",
+        threadId: "fil-1",
+        channelId: "conversation-1",
+        question: "Quelle adresse ?",
+        createdAt: "2026-12-10T10:00:00.000Z",
+      },
+      // Veille a passé le relais à Budget, qui pose la question dans la conversation 2, au nom de Veille.
+      {
+        id: "q-2",
+        botId: "budget",
+        conversationBotId: "veille",
+        threadId: "fil-2",
+        channelId: "conversation-2",
+        question: "Quel montant ?",
+        createdAt: "2026-12-10T10:00:00.000Z",
+      },
+      // Une question posée hors de toute conversation (une tâche programmée, par exemple).
+      {
+        id: "q-3",
+        botId: "courrier",
+        threadId: "fil-3",
+        question: "Quel jour ?",
+        createdAt: "2026-12-10T10:00:00.000Z",
+      },
+    ],
+  } as ApprovalInboxData;
+  expect(attendSaReponse(boite, "conversation-1", ["courrier"])).toBe(true);
+  expect(attendSaReponse(boite, "conversation-2", ["veille"])).toBe(true);
+  // Celui à qui le relais a été passé n'attend pas dans cette conversation : c'est celui qui l'a passé.
+  expect(attendSaReponse(boite, "conversation-2", ["budget"])).toBe(false);
+  // La même question n'attend pas dans une autre conversation, ni un autre collègue de la même.
+  expect(attendSaReponse(boite, "conversation-9", ["courrier"])).toBe(false);
+  expect(attendSaReponse(boite, "conversation-1", ["veille"])).toBe(false);
+  // Un groupe passe tous ses collègues : un seul suffit.
+  expect(attendSaReponse(boite, "conversation-1", ["veille", "courrier"])).toBe(
+    true,
+  );
+  // Une conversation qui n'existe pas encore, ou une boîte pas encore lue : pas de question.
+  expect(attendSaReponse(boite, undefined, ["courrier"])).toBe(false);
+  expect(attendSaReponse(undefined, "conversation-1", ["courrier"])).toBe(
+    false,
+  );
+});
+
+test("devant sa question, « a fini » devient « au repos » ; au travail ou devant une validation, il le reste", () => {
+  expect(etatDevantSaQuestion("done", true)).toBe("idle");
+  expect(etatDevantSaQuestion("done", false)).toBe("done");
+  for (const state of ["idle", "working", "thinking", "waiting"] as const) {
+    expect(etatDevantSaQuestion(state, true)).toBe(state);
+    expect(etatDevantSaQuestion(state, false)).toBe(state);
+  }
 });
 
 test("a fini : 30 secondes après le dernier signal « au travail », une fois la boîte relue, puis au repos", () => {

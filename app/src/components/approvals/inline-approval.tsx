@@ -287,6 +287,7 @@ export function InlineApproval({
               // offre une réponse permanente (« Vigilance renforcée », une règle « Demander ») : la
               // commande, l'adresse, le texte tapé ou le fichier, en entier, comme le serveur les
               // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
+              // Escouade (#819) : l'adresse d'un lien suivi aussi, tirée de sa cible.
               {...(!offersStandingRule(request.action) ||
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)
@@ -295,6 +296,7 @@ export function InlineApproval({
                       <ApprovalDetails
                         destination={request.action.notionDestination}
                         args={request.action.args}
+                        target={request.action.target}
                         toolRef={request.action.toolRef}
                       />
                     ),
