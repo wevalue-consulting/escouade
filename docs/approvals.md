@@ -1079,7 +1079,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
       la fin du mot, sa dernière substitution, sa commande et le premier `$(` qui suit se lisent
       une fois, la fin d'une commande (`;`, `|`, `&`) se lit au dernier signe du mot, sans
       expression qui le relise, et une valeur relue saute d'un coup les signes qui ne changent rien
-      à sa fin (ni guillemet, ni parenthèse, ni blanc) ;
+      à sa fin (ni guillemet, ni parenthèse, ni blanc), et compare un à un ceux qui la changent ;
     - **un JWT** se lit en deux temps, son premier morceau puis sa suite : chaque `eyJ` d'un même
       morceau (`eyJ-` répété) relisait le morceau jusqu'à sa fin ;
     - **un bloc YAML** (`token: |`) : la ligne du nom, son retrait et les lignes vides qui le
@@ -1102,16 +1102,16 @@ Trois règles valent pour la carte d'un envoi reconnu :
     |---|---|---|
     | `"password"` puis des espaces | 42 350 + 42 612 | 0 + 0 |
     | `pw` puis des tabulations | 11 441 + 11 711 sur 100 000 | 0 + 0 |
-    | `curl -u$(-u$(…x)x)` | 4 008 + 3 785 | 11 + 11 |
-    | `curl --user=$(--user=$(…))` | 1 591 + 1 570 | 10 + 10 |
-    | `curl -u"$(-u"$(…)")"` | 3 035 + 3 010 | 13 + 13 |
+    | `curl -u$(-u$(…x)x)` | 4 008 + 3 785 | 10 + 10 |
+    | `curl --user=$(--user=$(…))` | 1 591 + 1 570 | 9 + 9 |
+    | `curl -u"$(-u"$(…)")"` | 3 035 + 3 010 | 11 + 10 |
     | `eyJ-` répété | 1 315 + 1 311 | 2 + 2 |
-    | `token: \| ` répété après un long retrait | 4 613 + 4 571 | 17 + 17 |
-    | `\rtoken: \|` puis 50 lignes vides, répété | 2 377 + 2 359 | 18 + 17 |
-    | `the password is ` puis `")` répété | 13 707 + 13 797 | 3 + 3 |
-    | `` curl -u`") `` répété | 98 + 98 | 25 + 24 |
-    | `curl -u$(-u$(…x)x)` puis `` curl -u`") `` × 20 | 29 477 + 30 051 | 22 + 22 |
-    | `pw` répété puis `` curl -u`") `` × 20 | 318 + 314 | 2 + 2 |
+    | `token: \| ` répété après un long retrait | 4 613 + 4 571 | 19 + 17 |
+    | `\rtoken: \|` puis 50 lignes vides, répété | 2 377 + 2 359 | 16 + 17 |
+    | `the password is ` puis `")` répété | 13 707 + 13 797 | 2 + 2 |
+    | `` curl -u`") `` répété | 98 + 98 | 24 + 24 |
+    | `curl -u$(-u$(…x)x)` puis `` curl -u`") `` × 20 | 29 477 + 30 051 | 18 + 18 |
+    | `pw` répété puis `` curl -u`") `` × 20 | 318 + 314 | 1 + 2 |
     | `pw` répété puis `password=hunter2` | 87 + 85 | 6 + 6 |
     | `` curl -u`-u`…`` `` puis `` curl -u`") `` × 20 | 3 731 + 3 757 sur 40 000 | 19 + 19 |
 

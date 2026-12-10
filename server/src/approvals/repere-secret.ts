@@ -673,14 +673,18 @@ function finDuJeton(
       exterieure = "";
     } else if (ouvreUneChaine(texte, i)) {
       chaine =
-        car !== "`" && texte.startsWith(car.repeat(3), i) ? car.repeat(3) : car;
+        car !== "`" &&
+        texte.charAt(i + 1) === car &&
+        texte.charAt(i + 2) === car
+          ? car.repeat(3)
+          : car;
       multiligne =
         chaine.length === 3 ||
         chaine === "`" ||
         (i - debut <= 2 && /^[A-Za-z]*$/.test(texte.slice(debut, i)));
       i += chaine.length - 1;
-    } else if ("([{".includes(car)) profondeur++;
-    else if (")]}".includes(car)) {
+    } else if (car === "(" || car === "[" || car === "{") profondeur++;
+    else if (car === ")" || car === "]" || car === "}") {
       if (profondeur > 0) profondeur--;
       else if (i > debut && finitLeMot(i)) break;
       else if (car === ")" && dansUneSubstitution) finDeSaSubstitution = i;

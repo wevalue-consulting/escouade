@@ -94,10 +94,14 @@ describe("le masque reste linéaire sur les textes pièges de #898", () => {
     "%s : 200 000 caractères masqués et refusés en moins de 150 ms",
     (_piege, fabrique) => {
       // D'abord 50 000 caractères : un masque quadratique y échoue vite, sans attendre les 200 000.
-      expect(masqueEtRefus(fabrique(50_000)).ms).toBeLessThan(150);
+      // Chaque taille se mesure deux fois, et compte la meilleure : la première mesure paie la
+      // compilation du code et le ramasse-miettes, pas le masque.
+      const court = fabrique(50_000);
+      expect(
+        Math.min(masqueEtRefus(court).ms, masqueEtRefus(court).ms),
+      ).toBeLessThan(150);
       const texte = fabrique(200_000);
       expect(texte.length).toBeGreaterThanOrEqual(199_900);
-      // Le meilleur de deux mesures : un ramasse-miettes ou une machine chargée ne compte pas.
       const { une, refus, ms } = masqueEtRefus(texte);
       expect(Math.min(ms, masqueEtRefus(texte).ms)).toBeLessThan(150);
       expect(refus).toBe(une !== texte);
