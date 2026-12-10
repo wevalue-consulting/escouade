@@ -1116,9 +1116,11 @@ clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. 
 avant d'autoriser : **Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
 conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
 s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
-sa longueur. Un lien que le collègue IA suit sur une page n'affiche que le site, pas encore son
-adresse (#819). Depuis Slack ou Teams, la carte garde sa limite de 300 caractères : pour une action
-qui compte, relisez-la dans Escouade.
+sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse
+qu'il ouvrira, en entier, même quand c'est la page qui l'a écrite (#819). Le titre de la carte ne
+nomme que le site : lisez l'adresse avant d'autoriser, surtout quand la carte vous dit qu'il a lu un
+contenu tiers, car une adresse peut emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la
+carte garde sa limite de 300 caractères : pour une action qui compte, relisez-la dans Escouade.
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer

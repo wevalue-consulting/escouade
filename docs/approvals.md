@@ -1327,9 +1327,9 @@ l'action entière :
   attendent » et la liste des validations en attente. Le même prédicat, `ownApprovalTool`
   (`shared/tool-name.ts`), décide côté serveur et dans la carte. Le cadre défile au-delà de sa
   hauteur, et se fait défiler au clavier, Safari compris (une zone nommée dans l'ordre de
-  tabulation, Modern Web Guidance). La cible n'est dessinée nulle part : elle arrive entière, mais
-  l'adresse d'un lien suivi (`target.pageUrl`) ne s'affiche pas encore (#819), et la ligne
-  d'Activité ne dessine que la phrase de l'action.
+  tabulation, Modern Web Guidance). De la cible, qui arrive entière, la carte ne dessine que
+  l'adresse d'un lien suivi (`target.pageUrl`, depuis #819, voir « L'adresse d'un lien suivi »
+  plus bas) ; la ligne d'Activité ne dessine que la phrase de l'action.
 - **Ce qui reste borné.** Vingt éléments par liste ou champs par objet, et quatre niveaux
   d'imbrication, comme ailleurs. Les appels de ces outils ont des champs fixes (`z.strictObject`,
   `computer/headless-tools.ts`), sans liste ni imbrication : rien n'y est coupé. Seule la
@@ -1367,12 +1367,53 @@ Contrepartie : une carte peut être longue. Ses détails défilent dans leur cad
   (choix de #104, `server/tests/delivery-routes.test.ts`) ; une action fermée qu'ils ne montrent pas
   en entier se décide dans Escouade. Voir « Limite connue de Slack et Teams » dans le guide des
   administrateurs.
-- La carte d'un lien suivi nomme le site, pas l'adresse : celle-ci n'est que dans sa cible, que
-  l'interface ne dessine pas (#819).
 - Rien ne signale, dans le cadre de ce qui partira, qu'il reste une suite plus bas : une barre de
   défilement superposée (macOS) ne se voit qu'au défilement.
 - Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
   `approvals/policy.ts`, #820).
+
+### L'adresse d'un lien suivi
+
+Depuis #819 (suite de #804), la carte d'un lien suivi montre l'adresse qu'il ouvrira. Un lien vers
+une autre page, cliqué par le collègue IA (`computer_click`), est ouvert comme une navigation
+(`click`, `computer/gateway.ts`) : la porte le juge comme `computer_navigate`, et sa carte s'ouvre
+quand une règle demande pour les navigations, ou après un contenu tiers vers un site pas encore
+ouvert (`outsideContentAsks`, `approvals/outside-content.ts`), dont le texte avertit qu'« une
+adresse peut emporter vers ce site ce qu'il a lu ». Avant, cette carte ne montrait pas l'adresse :
+- son titre nomme le site, « Ouvrir une page sur achats.example.test » (`approvalPhrase`) ;
+- l'appel du clic ne porte que `ref` et `snapshotId`, deux poignées que la carte cache
+  (`INTERNAL_ARGS`, `shared/tool-name.ts`) : ses détails n'avaient aucune ligne ;
+- l'adresse, que la page a écrite, n'était que dans la cible (`target.pageUrl`), que l'interface ne
+  dessinait pas.
+
+**Ce qui change.**
+- **Une ligne « URL » en tête des détails**, comme celle d'une navigation demandée par le modèle.
+  `followedAddress` (`shared/tool-name.ts`) la tire de la cible pour `computer_navigate`, et
+  `approvalDetails` la place en premier. Rien quand un argument montre déjà la même adresse
+  (l'`url` d'une navigation demandée par le modèle, le `targetUrl` d'une action sans conversation),
+  ni pour un clic qui reste un clic : il agit sur la page déjà ouverte, que la carte nomme par son
+  site.
+- **Partout où la carte montre ses détails** : dans la conversation (`InlineApproval`), sur la page
+  du collègue IA et dans « Vous attendent » (`ApprovalDetails`, qui reçoit `action.target`).
+- **En entier**, comme toute la cible d'une action d'un ordinateur depuis #804 (`cardLimitsOf`).
+  Le cadre défile, et une adresse sans espace se coupe à la ligne où il faut (`overflow-wrap:
+  break-word`, Modern Web Guidance, `typography`) : rien n'est coupé en silence.
+- **Secret masqué, comme toute adresse sur une carte.** La cible passe par le même aperçu que les
+  arguments (`approvalPreview`, puis `maskSecretsInText`) avant de quitter le serveur
+  (`publicApproval`). Une navigation dont l'adresse cache un secret, lien suivi compris, est de toute
+  façon refusée avant la carte (#794, `SECRET_HIDDEN_ON_CARD`).
+- **Slack et Teams.** Leur carte montre la même ligne (`approvalFields`, `delivery/opentag.ts`), la
+  cible passée par l'aperçu qui masque. La carte fermée d'un lien suivi (celle d'un contenu tiers)
+  ne s'y autorise que si l'adresse y tient en entier : 300 caractères au plus, rien de masqué
+  (`shownWholeInChat`, `notDecidedInChat` dans `delivery/opentag-agent.ts`). Sinon, la messagerie
+  dit de décider dans Escouade, comme pour toute action fermée qu'elle couperait (#104). Une carte
+  ordinaire y garde sa limite, coupée et marquée « … ».
+- **Pas de carte par courriel.** Escouade n'envoie aucune validation par courriel. Hors d'un échange
+  en cours, une notification (Slack, Teams, SMS, appareil) ne porte que la phrase de l'action et
+  renvoie à la page du collègue IA (`approvals/wiring.ts`), sans détails : rien n'y change.
+
+Tests : `app/tests/carte-lien-suivi-adresse.test.tsx`, `server/tests/carte-lien-suivi-adresse.test.ts`
+et `server/tests/delivery-routes.test.ts`. Banc de mutants : `server/scripts/mutants-lien-suivi.ts`.
 
 ## Répondre à une carte
 

@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { approvalPhrase } from "@openbot/shared/tool-name";
+import { approvalPhrase, followedAddress } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
 import {
@@ -586,11 +586,16 @@ async function link(
  * décider (`readReasonFirst`), car la carte de la messagerie ne montre pas la raison. Aujourd'hui, la
  * carte d'un partage privé dont un même contenu a peut-être déjà été envoyé : l'autoriser d'ici
  * pourrait le faire partir une seconde fois sans que la personne en soit prévenue.
+ *
+ * Escouade (#819) : l'adresse qu'ouvrira un lien suivi compte aussi, car la carte la montre
+ * (`followedAddress`). La carte fermée d'un lien suivi après un contenu tiers, vers un site pas encore
+ * ouvert, ne s'autorise d'ici que si son adresse y tient en entier.
  */
 function notDecidedInChat(action: {
   args: unknown;
   notionDestination?: unknown;
   toolRef: string;
+  target?: unknown;
   policy?: ApprovalPolicyOutcome;
 }): boolean {
   if (action.policy?.readReasonFirst === true) return true;
@@ -598,6 +603,12 @@ function notDecidedInChat(action: {
     placesNotionPage(action.toolRef) &&
     action.policy?.closed === true &&
     !shownWholeInChat(action.args, action.toolRef, action.notionDestination)
+  )
+    return true;
+  if (
+    followedAddress(action.args, action.toolRef, action.target) !== undefined &&
+    action.policy?.closed === true &&
+    !shownWholeInChat(action.args, action.toolRef, undefined, action.target)
   )
     return true;
   return action.policy?.closed === true && !shownWholeInChat(action.args);
@@ -666,10 +677,12 @@ async function approvalCard(
     approver: `${binding.transport}:${binding.identity}`,
     effect: record.action.effect,
     // The approvals preview already redacts secrets and private content.
+    // Escouade (#819) : la cible aussi, d'où vient l'adresse d'un lien suivi, masquée de même.
     fields: approvalFields(
       approvalPreview(record.action.args),
       record.action.toolRef,
       approvalPreview(record.action.notionDestination),
+      approvalPreview(record.action.target),
     ),
     allowAlways: offersStandingRule(record.action),
   });

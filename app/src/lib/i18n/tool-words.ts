@@ -72,13 +72,16 @@ export function approvalWords(action: ApprovalAction): {
  * Escouade (#470) : ce qu'une validation enverrait, une ligne par argument, dans la langue de
  * l'interface : « Texte », « Oui ». `toolRef` dit de quel outil viennent les arguments : celui d'une
  * application garde le nom qu'elle leur donne. Voir `approvalDetails` dans `shared/tool-name.ts`.
+ *
+ * Escouade (#819) : `target`, la cible que la carte reçoit, donne l'adresse qu'ouvrira un lien suivi.
  */
 export function approvalDetails(
   args: unknown,
   toolRef: string,
   destination?: unknown,
+  target?: unknown,
 ): { label: string; value: string }[] {
-  return approvalDetailsIn(args, locale(), toolRef, destination);
+  return approvalDetailsIn(args, locale(), toolRef, destination, target);
 }
 
 /**

@@ -1418,9 +1418,10 @@ et dans **Vous attendent**. La carte de la conversation ne les montrait que pour
 réponse permanente, et seulement son titre sous **Vigilance renforcée** ; les autres les coupaient à
 2 000 caractères. **Autoriser une fois** lançait pourtant toute l'action, que l'agent n'avait pas
 lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi (#232), et un refus
-aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. L'adresse d'un lien suivi ne
-s'affiche pas encore (#819). Slack et Teams gardent leur limite (voir « Limite connue de Slack et
-Teams »).
+aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. Un lien que le collègue IA suit sur
+une page montre aussi l'adresse qu'il ouvrira, en entier, secret masqué (#819). Slack et Teams
+gardent leur limite (voir « Limite connue de Slack et Teams ») : la carte fermée d'un lien suivi,
+après un contenu tiers, ne s'y autorise que si son adresse y tient en entier.
 
 ### Vigilance renforcée par défaut
 
