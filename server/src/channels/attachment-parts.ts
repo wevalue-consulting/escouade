@@ -21,6 +21,7 @@ import {
   type OfficeRefusal,
   officeCutNote,
 } from "../documents/office-text";
+import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
@@ -140,9 +141,29 @@ export function attachmentIdsIn(content: unknown): string[] {
  * Escouade (#381, point 2) : le texte et la note de coupe sont rendus à part. Le texte part dans
  * l'enveloppe des contenus non fiables ; la note, écrite par Escouade, reste dehors, comme celle
  * d'un PDF.
+ *
+ * Escouade (#742) : les octets se décodent par la règle des connecteurs de fichiers
+ * (`decodeTextFile`, #654). Un fichier en UTF-8 se lit comme avant : la marque d'ordre des octets
+ * que le décodeur retire, `cleanText` la retirait déjà. Un export en Windows-1252, que l'envoi
+ * accepte depuis #742 (`sniffMimeType`), garde ses accents, et la note le dit au modèle, après celle
+ * de la coupe. Une ligne rangée comme texte n'a jamais la signature d'un fichier composite : l'envoi
+ * l'a refusée.
  */
 function extractDocumentText(bytes: Buffer): { text: string; note?: string } {
-  const full = cleanText(bytes.toString("utf8"));
+  const decoded = decodeTextFile(bytes);
+  const raw = decoded.kind === "text" ? decoded.text : "";
+  const { text, note } = cutForModel(cleanText(raw));
+  if (decoded.kind !== "text" || decoded.encoding !== "windows-1252")
+    return note === undefined ? { text } : { text, note };
+  return {
+    text,
+    note:
+      note === undefined ? WINDOWS_1252_NOTE : `${note}\n${WINDOWS_1252_NOTE}`,
+  };
+}
+
+/** Le texte nettoyé, coupé à {@link MAX_EXTRACTED_CHARACTERS}, et la note de coupe s'il l'a été. */
+function cutForModel(full: string): { text: string; note?: string } {
   if (full.length <= MAX_EXTRACTED_CHARACTERS) return { text: full };
   const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);
   const last = sliced.charCodeAt(sliced.length - 1);

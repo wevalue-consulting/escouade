@@ -1,4 +1,5 @@
 import {
+  type AttachmentKind,
   classifyAttachment,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
@@ -8,6 +9,7 @@ import {
   mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
+  textFileUnderExcelType,
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -55,11 +57,7 @@ export function screenPickedFiles(
      * server gives the specific reason for the same file, so the two refusals disagreed.
      */
     const mediaType = mediaTypeOf(file.type);
-    // Escouade (#571) : un `.docx` ou un `.odt` que le poste n'a pas typé part au serveur comme un
-    // document, avec sa limite de taille ; le serveur exige sa signature ZIP, puis le lit.
-    const kind = mayBeUntypedOffice(file.type, file.name)
-      ? "office"
-      : classifyAttachment(file.type);
+    const kind = pickedKind(file);
 
     if (kind === "unsupported-image") {
       rejected.push(
@@ -219,6 +217,26 @@ export function screenPickedFiles(
   }
 
   return { accepted, rejected };
+}
+
+/**
+ * Ce que la zone de saisie fait d'un fichier, d'après son type annoncé et son nom, sans lire ses
+ * octets : le serveur les lit à l'envoi.
+ */
+function pickedKind(file: File): AttachmentKind {
+  // Escouade (#571) : un `.docx` ou un `.odt` que le poste n'a pas typé part au serveur comme un
+  // document, avec sa limite de taille ; le serveur exige sa signature ZIP, puis le lit.
+  if (mayBeUntypedOffice(file.type, file.name)) return "office";
+  /*
+   * Escouade (#742) : un `.csv` ou un `.txt` que le poste a typé classeur Excel ancien part au
+   * serveur comme un texte, avec la limite d'un fichier texte. Firefox, jusqu'à sa version 152, donne
+   * ce type à un `.csv` sous Windows quand Excel est installé. Cet écran ne peut pas savoir si le
+   * fichier est un texte ou un vrai `.xls` renommé : le refuser ici, c'était refuser à tort chaque
+   * export CSV de ces postes. Le serveur tranche sur les octets : il lit le texte, et refuse un `.xls`
+   * renommé avec la phrase de l'ancien format, celle que cet écran aurait dite.
+   */
+  if (textFileUnderExcelType(file.type, file.name)) return "text";
+  return classifyAttachment(file.type);
 }
 
 /**

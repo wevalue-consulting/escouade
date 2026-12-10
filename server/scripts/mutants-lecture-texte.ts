@@ -16,23 +16,45 @@
  *    UTF-8 coupé entre deux morceaux ne le fait pas lire en Windows-1252 ; un UTF-8 tronqué en fin
  *    de fichier garde son U+FFFD ; la note dit la conversion, après la note de coupe.
  *
+ * Escouade (#742) : les mêmes règles pour une pièce jointe de la conversation, à partir du n° 19.
+ *  - la zone de saisie laisse partir comme un texte un `.csv` typé classeur Excel ancien ;
+ *  - la route le juge comme un texte annoncé, sur ses octets, et ne le refuse comme un `.xls` que
+ *    sur sa signature ;
+ *  - un texte annoncé en Windows-1252 est accepté, par la règle commune, sans caractère de contrôle ;
+ *  - le tour le décode par la même règle et le dit au modèle, après la note de coupe.
+ *
  *   cd server && bun scripts/mutants-lecture-texte.ts        # tous
  *   cd server && bun scripts/mutants-lecture-texte.ts 2 5    # les numéros donnés
  *
  * Le banc est commun (`support/mutants.ts`) : un mutant est tué quand un test nommé de ses suites
- * échoue. Aucune de ces suites ne demande de base.
+ * échoue. Seule la suite de la route d'envoi demande une base (`TEST_DATABASE_URL`).
  */
 import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 const TEXT_LINES = "server/src/plugins/text-lines.ts";
+/** Escouade (#742) : la règle du nom et du type vit ici, lue aussi par la zone de saisie. */
+const SHARED = "shared/attachments.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const GOOGLE_DRIVE = "server/src/plugins/google-drive-rest.ts";
 const FICHIERS = "server/src/plugins/lasuite-drive.ts";
+const PICKED = "app/src/components/channels/composer/picked-files.ts";
+const MIME = "server/src/channels/attachment-mime.ts";
+const ROUTE = "server/src/channels/attachments.ts";
+const PARTS = "server/src/channels/attachment-parts.ts";
 
 /** Le faux Graph, sur les fichiers d'exemple du guide. */
 const BUDGET_SUITE = "server/tests/execution-budget.test.ts";
 /** Le décodage, la note, Google Drive et Fichiers. */
 const CODAGE_SUITE = "server/tests/lecture-texte-codage.test.ts";
+/** Escouade (#742) : la zone de saisie. */
+const PICKED_SUITE =
+  "app/src/components/channels/composer/picked-files.test.ts";
+/** Escouade (#742) : l'annonce, le codage et le tour d'une pièce jointe, sans base. */
+const PIECE_CODAGE_SUITE = "server/tests/piece-jointe-texte-codage.test.ts";
+/** Escouade (#742) : la vraie route d'envoi, avec la base. */
+const PIECE_ROUTE_SUITE = "server/tests/piece-jointe-texte-route.test.ts";
+/** Les octets qu'une annonce de texte ne couvre pas. */
+const MIME_SUITE = "server/tests/attachment-mime.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -86,7 +108,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "un .xls typé classeur Excel ancien passe pour un texte : il est téléchargé au lieu d'être refusé sur son nom",
     group: "type",
-    file: TEXT_LINES,
+    file: SHARED,
     from: '    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? "")) &&\n    /\\.(?:csv|txt)$/i.test(name)',
     to: '    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? ""))',
     suites: [BUDGET_SUITE, CODAGE_SUITE],
@@ -154,7 +176,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "un .csv de n'importe quel type passe pour un texte : il est téléchargé au lieu d'être refusé sur son type",
     group: "type",
-    file: TEXT_LINES,
+    file: SHARED,
     from: '    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? "")) &&',
     to: "    true &&",
     suites: [CODAGE_SUITE],
@@ -183,6 +205,99 @@ const MUTANTS: Mutant[] = [
     to: "    return decoder.decode(bytes, { stream: true });",
     suites: [CODAGE_SUITE],
   },
+  // Escouade (#742) : une pièce jointe de la conversation.
+  {
+    name: "la zone de saisie refuse comme un .xls un .csv typé classeur Excel ancien",
+    group: "pièce jointe",
+    file: PICKED,
+    from: '  if (textFileUnderExcelType(file.type, file.name)) return "text";\n',
+    to: "",
+    suites: [PICKED_SUITE],
+  },
+  {
+    name: "l'envoi juge un .csv typé classeur Excel ancien sur son type, pas sur ses octets : il est refusé",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  if (!textFileUnderExcelType(claimed, name)) return claimed;",
+    to: "  return claimed;",
+    suites: [PIECE_CODAGE_SUITE, PIECE_ROUTE_SUITE],
+  },
+  {
+    name: "la route d'envoi ne demande pas l'annonce d'un texte pour un .csv typé classeur Excel ancien",
+    group: "pièce jointe",
+    file: ROUTE,
+    from: "    const mimeType = sniffMimeType(bytes, uploadClaim(file.type, name));",
+    to: "    const mimeType = sniffMimeType(bytes, file.type);",
+    suites: [PIECE_ROUTE_SUITE],
+  },
+  {
+    name: "un .csv typé classeur Excel ancien qui n'est pas du texte est refusé comme un .xls",
+    group: "pièce jointe",
+    file: ROUTE,
+    from: "        (!textFileUnderExcelType(file.type, name) &&\n          claimsToBeLegacyOffice(file.type, name));",
+    to: "        claimsToBeLegacyOffice(file.type, name);",
+    suites: [PIECE_ROUTE_SUITE],
+  },
+  {
+    name: "un texte joint en Windows-1252 est refusé : seul l'UTF-8 passe pour du texte",
+    group: "pièce jointe",
+    file: MIME,
+    from: "    return isValidUtf8(bytes) || isWindows1252Text(bytes)",
+    to: "    return isValidUtf8(bytes)",
+    suites: [PIECE_CODAGE_SUITE, PIECE_ROUTE_SUITE],
+  },
+  {
+    name: "des octets avec des caractères de contrôle passent pour un texte en Windows-1252",
+    group: "pièce jointe",
+    file: MIME,
+    from: '    decoded.encoding === "windows-1252" &&\n    !NOT_IN_TEXT.test(decoded.text)',
+    to: '    decoded.encoding === "windows-1252"',
+    suites: [PIECE_CODAGE_SUITE, MIME_SUITE],
+  },
+  {
+    name: "un octet que Windows-1252 ne définit pas passe pour du texte",
+    group: "pièce jointe",
+    file: MIME,
+    from: "  /[\\u0000-\\u0008\\u000b\\u000e-\\u001f\\u007f-\\u009f]/;",
+    to: "  /[\\u0000-\\u0008\\u000b\\u000e-\\u001f\\u007f]/;",
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "un fichier en UTF-8 abîmé plus loin passe pour du Windows-1252 : la règle commune ne décide plus",
+    group: "pièce jointe",
+    file: MIME,
+    from: '    decoded.kind === "text" &&\n    decoded.encoding === "windows-1252" &&',
+    to: '    decoded.kind === "text" &&',
+    suites: [PIECE_CODAGE_SUITE],
+  },
+  {
+    name: "le tour lit en UTF-8 un texte joint en Windows-1252 : chaque lettre accentuée devient U+FFFD",
+    group: "pièce jointe",
+    file: PARTS,
+    from: '  const raw = decoded.kind === "text" ? decoded.text : "";',
+    to: '  const raw = bytes.toString("utf8");',
+    suites: [PIECE_CODAGE_SUITE, PIECE_ROUTE_SUITE],
+  },
+  {
+    name: "le tour ne dit pas au modèle qu'un texte joint a été lu en Windows-1252",
+    group: "pièce jointe",
+    file: PARTS,
+    from: '  if (decoded.kind !== "text" || decoded.encoding !== "windows-1252")',
+    to: "  if (true)",
+    suites: [PIECE_CODAGE_SUITE, PIECE_ROUTE_SUITE],
+  },
+  {
+    name: "la note du codage passe avant la note de coupe d'un texte joint",
+    group: "pièce jointe",
+    file: PARTS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "      note === undefined ? WINDOWS_1252_NOTE : `${note}\\n${WINDOWS_1252_NOTE}`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "      note === undefined ? WINDOWS_1252_NOTE : `${WINDOWS_1252_NOTE}\\n${note}`,",
+    suites: [PIECE_CODAGE_SUITE],
+  },
 ];
 
-await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });
+await jouerLesMutants(MUTANTS, {
+  needsDatabase: new Set([PIECE_ROUTE_SUITE]),
+});

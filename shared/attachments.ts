@@ -255,6 +255,45 @@ export function mayBeUntypedOffice(mimeType: string, name: string): boolean {
   );
 }
 
+/*
+ * Ajout du fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting, #654, #742) : un `.csv`
+ * ou un `.txt` qu'un poste Windows type classeur Excel ancien.
+ */
+
+/**
+ * Escouade (#654) : les types d'un classeur Excel ancien qu'un poste Windows où Excel est installé
+ * peut donner à un `.csv`. Excel inscrit ce type pour `.csv` dans le registre de Windows, et un
+ * navigateur qui demande au système le reprend : Firefox jusqu'à sa version 152 (bug 2038901 de
+ * Mozilla), pas Chrome ni Edge depuis leur version 100 (crbug 139105). Celui que OneDrive et
+ * SharePoint donnent vraiment n'a pas été relevé sur un vrai compte.
+ */
+const LEGACY_EXCEL_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.ms-excel",
+  "application/x-msexcel",
+]);
+
+/**
+ * Escouade (#654) : un fichier nommé `.csv` ou `.txt` que son type annoncé dit classeur Excel
+ * ancien. Le nom l'emporte alors sur le type : le fichier se lit comme un texte, au lieu d'être
+ * refusé comme un `.xls` (`claimsToBeLegacyOffice`) ou comme un type qui n'est pas du texte. Son
+ * contenu décide ensuite : un classeur binaire, même renommé, n'est pas lu. Un `.xls`, lui, reste
+ * refusé sur son nom.
+ *
+ * Escouade (#742) : la règle commune des connecteurs de fichiers (`readLines`,
+ * `server/src/plugins/text-lines.ts`) et des pièces jointes. La zone de saisie (`picked-files.ts`)
+ * laisse passer un tel fichier sans lire ses octets, et le serveur tranche à l'envoi, sur ses octets
+ * (`uploadClaim`, `server/src/channels/attachment-mime.ts`).
+ */
+export function textFileUnderExcelType(
+  claimedType: string | undefined,
+  name: string,
+): boolean {
+  return (
+    LEGACY_EXCEL_TYPES.has(mediaTypeOf(claimedType ?? "")) &&
+    /\.(?:csv|txt)$/i.test(name)
+  );
+}
+
 export type AttachmentKind =
   | "image"
   | "text"
