@@ -910,8 +910,8 @@ export const WHOLE_TEXT_LIMITS: ApprovalPreviewLimits = {
  * tapé, le contenu et le chemin d'un fichier. Au-delà de {@link APPROVAL_PREVIEW_CHARS} caractères,
  * la carte les coupait, et « Autoriser une fois » lançait l'action entière, fin comprise, que la
  * personne n'avait pas lue. La carte dessine les arguments (`ApprovalDetails`, dans la conversation
- * pour toute action d'un ordinateur, même prédicat `ownApprovalTool`) ; la cible n'est pas encore
- * dessinée (#819).
+ * pour toute action d'un ordinateur, même prédicat `ownApprovalTool`) ; de la cible, elle dessine
+ * l'adresse qu'ouvrira un lien suivi (`followedAddress`, `shared/tool-name.ts`, #819).
  *
  * Montrer plutôt que refuser avant la carte, comme #485 : une action de l'ordinateur ne porte que des
  * textes, dans un appel aux champs fixes, que la carte peut montrer en entier ; ses listes et son

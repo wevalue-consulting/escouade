@@ -354,6 +354,10 @@ const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
  * des outils du produit (`DETAIL_LABELS_FR`), reconnus par `toolRef` et non par le seul nom de
  * l'argument : le `key` d'une application n'est pas une touche. Le serveur l'appelle sans langue,
  * en anglais, pour les cartes Slack et Teams (`server/src/delivery/opentag.ts`), qui ne changent pas.
+ *
+ * Escouade (#819) : un lien suivi montre en première ligne l'adresse qu'il ouvrira, tirée de sa
+ * cible (`target`, voir {@link followedAddress}), sous l'intitulé d'une navigation demandée par le
+ * modèle, « URL ».
  */
 export function approvalDetails(
   args: unknown,
@@ -361,14 +365,18 @@ export function approvalDetails(
   /** L'outil dont viennent les arguments : seuls ceux du produit ont un intitulé français. */
   toolRef?: string,
   destination?: unknown,
+  /** Ce que vise l'action, tel que la carte le reçoit (`target`) : l'adresse d'un lien suivi. */
+  target?: unknown,
 ): { label: string; value: string }[] {
   // #569, #650 : créer, déplacer ou copier une page Notion dit d'abord où elle sera rangée.
   if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
-  if (!args || typeof args !== "object" || Array.isArray(args)) return [];
+  const address = followedAddress(args, toolRef, target);
+  const opens = address === undefined ? [] : [{ label: "URL", value: address }];
+  if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
-  return Object.entries(args).flatMap(([key, value]) => {
+  const lines = Object.entries(args).flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
     const text =
@@ -392,6 +400,43 @@ export function approvalDetails(
     const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
     return [{ label, value: text }];
   });
+  return [...opens, ...lines];
+}
+
+/**
+ * Escouade (#819) : l'adresse qu'ouvrira une navigation dont l'appel ne la porte pas, ou undefined.
+ *
+ * Un lien suivi (`computer_click` sur un lien vers une autre page) s'ouvre comme une navigation
+ * (`click`, `server/src/computer/gateway.ts`) : la porte des validations le juge comme
+ * `computer_navigate`, mais l'appel du modèle ne porte que `ref` et `snapshotId`, deux poignées que
+ * la carte cache (`INTERNAL_ARGS`). L'adresse, que la page a écrite, n'est que dans la cible
+ * (`target.pageUrl`). La carte disait « Ouvrir une page sur <site> » sans montrer l'adresse
+ * qu'« Autoriser une fois » ouvrirait, celle dont la carte d'un contenu tiers avertit qu'elle « peut
+ * emporter vers ce site ce qu'il a lu » (`outsideContentAsks`).
+ *
+ * L'adresse arrive telle que la carte reçoit sa cible : entière pour une action d'un ordinateur
+ * (`cardLimitsOf`, #804), secret masqué comme toute adresse montrée sur une carte
+ * (`approvalPreview` puis `maskSecretsInText`, `server/src/approvals/types.ts`). Une navigation dont
+ * l'adresse cache un secret est d'ailleurs refusée avant la carte (#794, `govern` dans `gateway.ts`).
+ *
+ * Rien quand un argument montre déjà cette adresse : l'`url` d'une navigation demandée par le modèle,
+ * ou le `targetUrl` d'une action sans conversation. Rien pour une autre action : un clic qui reste
+ * un clic agit sur la page déjà ouverte, que la carte nomme par son site.
+ */
+export function followedAddress(
+  args: unknown,
+  toolRef: string | undefined,
+  target: unknown,
+): string | undefined {
+  if (toolRef !== "computer_navigate") return undefined;
+  const page =
+    target && typeof target === "object"
+      ? (target as { pageUrl?: unknown }).pageUrl
+      : undefined;
+  if (typeof page !== "string" || !page.trim()) return undefined;
+  if (args && typeof args === "object" && Object.values(args).includes(page))
+    return undefined;
+  return page;
 }
 
 /** Argument words a person reads in capitals. */
