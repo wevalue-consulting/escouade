@@ -389,6 +389,8 @@ export type DeploymentConfig = {
    * deployment does not acquire it without being asked.
    */
   agentStallTimeoutMs: number;
+  /** Silence du modèle intégré pendant une demande du navigateur, hors outils. Zéro désactive la limite. */
+  modelStallTimeoutMs: number;
   /**
    * How many days of audit trail this deployment keeps, or undefined to keep everything.
    *
@@ -1855,6 +1857,18 @@ function auditRetentionDays(environment: Environment): number | undefined {
   return days;
 }
 
+function modelStallTimeoutMs(environment: Environment): number {
+  const raw = optional(environment, "MODEL_STALL_TIMEOUT_MS");
+  if (!raw) return 60_000;
+  const ms = Number(raw);
+  // Au-delà, setTimeout ramène la durée à une milliseconde.
+  if (!Number.isInteger(ms) || ms < 0 || ms > 2_147_483_647)
+    throw new Error(
+      "MODEL_STALL_TIMEOUT_MS must be a whole number of milliseconds between 0 and 2147483647",
+    );
+  return ms;
+}
+
 function agentStallTimeoutMs(environment: Environment): number {
   const raw = optional(environment, "AGENT_STALL_TIMEOUT_MS");
   if (!raw) {
@@ -2079,6 +2093,7 @@ export function loadConfig(
     },
     memoireRappelParSens: lireReglagesRappelParSens(environment),
     agentStallTimeoutMs: agentStallTimeoutMs(environment),
+    modelStallTimeoutMs: modelStallTimeoutMs(environment),
     auditRetentionDays: auditRetentionDays(environment),
     oauth: { google },
     auth,

@@ -506,6 +506,17 @@ Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function
 le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil ;
 voir [Régler la dictée](#régler-la-dictée)).
 
+**Délai de réponse du modèle intégré** (#1044). Sur une demande envoyée depuis le navigateur,
+Escouade arrête le tour si le modèle reste muet pendant 60 secondes, avant d'ouvrir son flux
+ou entre deux fragments. Une réponse peut donc durer plusieurs minutes si elle avance.
+Le temps passé en file, dans un outil ou à attendre une validation ne compte pas.
+Le message d'arrêt reste dans le sujet. Aucune action n'est relancée automatiquement.
+
+Pour adapter cette durée au modèle, réglez `MODEL_STALL_TIMEOUT_MS` dans le `.env` du
+serveur puis redémarrez-le. La valeur est un nombre entier de millisecondes, par défaut
+`60000`. Mettez `0` pour désactiver la limite. Ce réglage ne change ni les tâches
+programmées ni le délai des collègues IA distants (`AGENT_STALL_TIMEOUT_MS`).
+
 **Une clé de modèle exige son adresse** (#175). Escouade n'envoie rien à une adresse que personne
 n'a écrite :
 

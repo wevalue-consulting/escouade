@@ -150,6 +150,14 @@ et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un mod
 exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
 (#530).
 
+**Si le modèle ne répond plus**, le tour s'arrête après une minute de silence par défaut.
+Vous pouvez aussi choisir **Arrêter le collègue IA** plus tôt. Le délai ne court pas pendant
+l'exécution d'un outil ou quand le collègue IA attend votre accord. Tant qu'il écrit ou que
+son raisonnement arrive, il peut continuer. Avant de reprendre, vérifiez dans l'application
+concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade ne la relance
+pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
+collègue IA intégré.
+
 **Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
 arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
 en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
