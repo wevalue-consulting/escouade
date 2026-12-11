@@ -1026,6 +1026,17 @@ describe("une ancre ou une requête sans clé, séparée de son hôte par une fi
       ["10.0.", "0.5:8443/auth?state=etat-de-reconnexion"],
       ["10.0.0.1", "2:8443/auth?state=etat-de-reconnexion"],
       ["[fd00::1", "]:8443/auth?state=etat-de-reconnexion"],
+      // Revue de la PR 1026 : la zone d'une IPv6, un domaine en punycode coupé après un chiffre, un
+      // nom sans point coupé devant `_` ou `-`, une clé que n'ouvre ni `?` ni `#` seuls.
+      ["[fe80::1%25eth", "0]:8443/auth?state=etat-de-reconnexion"],
+      ["[fe80::1%", "25eth0]:8443/auth?state=etat-de-reconnexion"],
+      ["[fe80::", "1%25eth0]:8443/auth?state=etat-de-reconnexion"],
+      ["stockage.xn--p1", `ai/x?${SIGNATURE}`],
+      ["stockage.xn--p1", "ai#jeton-nu"],
+      ["lasuite", "_minio:9000/x?jeton-nu"],
+      ["lasuite", "-minio:9000/x#jeton-nu"],
+      ["stockage", ".ministere.test/x?.sig=jeton-nu"],
+      ["stockage.ministere.", "test/x?,sig=jeton-nu"],
     ])
       tuCommeAvant(
         `fetch failed: ${avant}\n${apres}`,
@@ -1050,6 +1061,9 @@ describe("une ancre ou une requête sans clé, séparée de son hôte par une fi
       ["minio:9", "000/x#jeton-nu"],
       [`${HOTE}:`, "8443/f?jeton-nu"],
       ["10.0.0.5/12", "#jeton-nu"],
+      // Revue de la PR 1026 : le bloc ou la fraction suivis d'une ponctuation.
+      ["10.0.0.5/12.", "#jeton-nu"],
+      ["minio:9000/12.", "#jeton-nu"],
     ])
       tuCommeAvant(
         `fetch failed: ${avant}\n${apres}`,
@@ -1069,6 +1083,47 @@ describe("une ancre ou une requête sans clé, séparée de son hôte par une fi
       tuCommeAvant(
         `fetch failed: ${avant}\n${apres}`,
         `fetch failed: ${avant} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("deux barres, une barre encodée ou un schéma coupés, puis un nom et sa requête : tu (revue de la PR 1026)", () => {
+    for (const [avant, apres] of [
+      ["//", "minio/x?jeton-nu"],
+      ["%2F%2F", "minio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%2F%", "2Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%2F%2", "Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%", "2F%2Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%2", "F%2Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["\\\\", `srv.ministere.test\\partage\\x?${SIGNATURE}`],
+      ["http", "s:minio/x?jeton-nu"],
+      ["h", "ttps:minio/x?jeton-nu"],
+      ["https", ":minio/x?jeton-nu"],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+    // Les voisins : un commentaire, un pourcentage, une barre inverse qui ne ferme pas un nom.
+    recopie("SyntaxError: // TODO here");
+    recopie("progress 50% 2F done");
+    recopie("invalid escape \\\\ n in pattern");
+  });
+
+  test("une fin de ligne suivie d'une indentation, ou deux fins de ligne : une seule coupure (revue de la PR 1026)", () => {
+    for (const fin of ["\n    ", "\n\t", "\r\n  ", "\n\n"])
+      for (const suite of ["#jeton-nu", "/f?JETON-SECRET"])
+        tuCommeAvant(
+          `fetch failed: ${HOTE}${fin}${suite}`,
+          `fetch failed: ${HOTE} ${ADRESSE_RETIREE}`,
+        );
+  });
+
+  test("au registre, un contrôle ou un invisible seul entre deux blancs ne sépare pas l'hôte de son ancre (revue de la PR 1026)", () => {
+    // Le modèle lit `hote`, des blancs, puis `#jeton-nu` : le registre lit la même chose.
+    for (const seul of ["\u000B", "\u0000", "\u200D", "\u000B\u200D"])
+      tuCommeAvant(
+        `fetch failed: ${HOTE} ${seul} #jeton-nu then https://x.test/`,
+        `fetch failed: ${HOTE} ${ADRESSE_RETIREE}`,
       );
   });
 
@@ -1106,7 +1161,7 @@ describe("une barre au milieu d'un mot devant une colonne ouvre : seule celle d'
 });
 
 describe("tu à tort, limite acceptée : un blanc ne se distingue pas d'une fin de ligne (#1002)", () => {
-  test("un nom de fichier, une version ou un hôte, un blanc, puis une ancre ou une requête", () => {
+  test("un nom de fichier, une version, un hôte, un `?` ou un chemin, un blanc, puis une ancre, une requête ou une clé", () => {
     // Le registre garde le mot d'avant : seul, il ne porte pas d'adresse.
     for (const [avant, apres] of [
       ["see README.md", "#installation"],
@@ -1116,8 +1171,20 @@ describe("tu à tort, limite acceptée : un blanc ne se distingue pas d'une fin 
       ["ERROR:", "42#x"],
       ["NoMethodError: undefined method.", "Array#map is not defined"],
       ["Path /", "/tmp is not allowed"],
+      // Revue de la PR 1026.
+      ["Failed to load", ".github/workflows/ci.yml#L12"],
+      ["Is it config.json?", "debug=true is not allowed"],
+      ["Step 1?", "answer=yes"],
+      ["Error 42?", "key=value"],
+      ["File /tmp/x", "foo?a=1 not found"],
+      ["ERROR:", "404?retry"],
+      ["invalid escape \\", "\\n in pattern"],
+      ["[a", "b]#x"],
     ])
-      tuCommeAvant(`${avant} ${apres}`, `${avant} ${ADRESSE_RETIREE}`);
+      tuCommeAvant(
+        `${avant} ${apres}`,
+        `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
   });
 
   test("les voisins qui restent recopiés : un `#` qui ne suit pas un hôte, une question", () => {
@@ -1174,6 +1241,22 @@ describe("recopié, limite acceptée : ce que la règle ne lit pas dans une adre
       "fetch failed: ? ,sig=?jeton-nu",
     );
   });
+
+  test("un nom sans point coupé devant un chiffre, deux barres puis un nom sans chemin, une barre encodée deux fois coupée dans son `%25` (revue de la PR 1026)", () => {
+    // `slot 10:30/11:30 is taken` a la même forme que `minio`, une fin de ligne, puis `2:9000/x?…`.
+    recopieSurUneLigne(
+      `fetch failed: minio\n2:9000/x?${SIGNATURE}`,
+      `fetch failed: minio 2:9000/x?${SIGNATURE}`,
+    );
+    recopieSurUneLigne(
+      "fetch failed: //\nminio?jeton-nu",
+      "fetch failed: // minio?jeton-nu",
+    );
+    recopieSurUneLigne(
+      "fetch failed: %252F%2\n52Fminio%252Fcb%253Fcode%253Djeton-nu",
+      "fetch failed: %252F%2 52Fminio%252Fcb%253Fcode%253Djeton-nu",
+    );
+  });
 });
 
 describe("une entrée très longue : la règle n'en lit que le début (#514, point 8)", () => {
@@ -1221,6 +1304,46 @@ describe("une entrée très longue : la règle n'en lit que le début (#514, poi
     ]) {
       expect(garde.length).toBeLessThanOrEqual(300);
       expect(garde).not.toContain(HOTE);
+    }
+  });
+});
+
+describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms au modèle et au registre (revue de la PR 1026)", () => {
+  /** Le meilleur de trois lectures, après une qui chauffe : le temps de la règle, pas d'une pause. */
+  function duree(lire: () => unknown) {
+    lire();
+    let meilleure = Number.POSITIVE_INFINITY;
+    for (let fois = 0; fois < 3; fois++) {
+      const debut = performance.now();
+      lire();
+      meilleure = Math.min(meilleure, performance.now() - debut);
+    }
+    return meilleure;
+  }
+  const suite = (motif: string) =>
+    motif.repeat(Math.ceil(400_000 / motif.length)).slice(0, 400_000);
+
+  test("sans adresse, ou après un hôte et son ancre que le registre doit trouver", () => {
+    for (const texte of [
+      `a${suite(" ")}b`,
+      `a${suite("\n")}b`,
+      `a${suite("\u000B")}b`,
+      `fetch failed ${suite("\u0000")} x`,
+      `a${suite("\uFFFD")}b`,
+      `x ${suite(" \u000B")} y`,
+      `/x?k ${suite("\u000B")}=v`,
+      `${HOTE} \u200D #jeton-nu ${suite(`${"\u000B".repeat(20_000)} `)}`,
+      `${HOTE}\n#jeton-nu ${suite("a \u000B ")}`,
+    ]) {
+      const erreur = new TypeError(texte);
+      for (const siAdresse of ["taire", "couper"] as const) {
+        const ms = duree(() => messageDuReseau(erreur, siAdresse));
+        expect({
+          texte: texte.slice(0, 30),
+          siAdresse,
+          lent: ms >= 50,
+        }).toEqual({ texte: texte.slice(0, 30), siAdresse, lent: false });
+      }
     }
   });
 });

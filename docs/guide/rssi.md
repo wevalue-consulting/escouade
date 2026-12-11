@@ -752,16 +752,28 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         deux mots dont aucun ne porte une adresse seul. Un hôte, puis, à la ligne, son ancre ou sa
         requête, même sans clé ou à clé vide (`stockage.ministere.test`, une fin de ligne, puis
         `#jeton`, `/f/ID#clé`, `/f?jeton` ou `/x?=jeton`), y compris après un nom sans point et son
-        port (`minio`, une fin de ligne, puis `:9000/x#jeton`) ; un hôte et son `#`, son `?` et le
-        début d'une clé, ou son `%`, puis la suite à la ligne ; une fin de ligne dans le nom
-        (`stockage`, une fin de ligne, puis `.ministere.test/x?X-Amz-Signature=…`), dans une adresse
-        IPv4 (`10.0.`, une fin de ligne, puis `0.5:8443/auth?state=…`) ou entre les crochets d'une
-        adresse IPv6 ; deux barres séparées par une fin de ligne ; un chemin sans hôte, puis, à la
-        ligne, la suite de sa clé et sa valeur. Avant, chaque mot se lisait seul, et ces messages
-        arrivaient tels quels au modèle et au registre. Au registre, chaque mot est lu avec celui
-        qui le précède : à la fin de ligne, la cause et l'hôte restent
+        port (`minio`, une fin de ligne, puis `:9000/x#jeton`), ou après un bloc ou une fraction
+        suivis d'une ponctuation (`10.0.0.5/12.`, une fin de ligne, puis `#jeton`) ; un hôte et son
+        `#`, son `?` et le début d'une clé, ou son `%`, puis la suite à la ligne ; une fin de ligne
+        dans le nom (`stockage`, une fin de ligne, puis `.ministere.test/x?X-Amz-Signature=…` ;
+        `stockage.xn--p1`, une fin de ligne, puis `ai/x?…` ; `lasuite`, une fin de ligne, puis
+        `_minio:9000/x?…`), dans une adresse IPv4 (`10.0.`, une fin de ligne, puis
+        `0.5:8443/auth?state=…`) ou entre les crochets d'une adresse IPv6, sa zone comprise
+        (`[fe80::1%25eth`, une fin de ligne, puis `0]:8443/…`) ; les deux barres d'une adresse sans
+        schéma, séparées par une fin de ligne, encodées (`%2F%`, une fin de ligne, puis
+        `2Fminio%2F…`) ou suivies, à la ligne, d'un nom sans point et de son chemin (`//`, une fin
+        de ligne, puis `minio/x?…`) ; deux barres inverses, puis, à la ligne, un nom et une barre
+        inverse (`\\`, une fin de ligne, puis `srv.ministere.test\partage\x?…`) ; un schéma coupé
+        (`http`, une fin de ligne, puis `s:minio/x?…`) ; un chemin sans hôte, puis, à la ligne, la
+        suite de sa clé et sa valeur. Une fin de ligne suivie d'une indentation, ou une ligne vide,
+        compte pour une seule coupure. Avant, chaque mot se lisait seul, et ces messages arrivaient
+        tels quels au modèle et au registre. Au registre, chaque mot est lu avec celui qui le
+        précède : à la fin de ligne, la cause et l'hôte restent
         (`fetch failed: stockage.ministere.test (address removed)`) ; un autre caractère de
-        contrôle ne coupe pas le mot, et l'hôte part avec l'adresse.
+        contrôle ne coupe pas le mot, et l'hôte part avec l'adresse. Un mot fait seulement de
+        contrôles ou d'invisibles, entre deux blancs, ne sépare pas au registre ce que le modèle lit
+        ensemble (`hôte.fr`, un blanc, un VT, un blanc, puis `#jeton`). 0,4 Mo de blancs, de
+        contrôles ou de U+FFFD se lisent en moins de 50 ms, au modèle comme au registre ;
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -869,8 +881,17 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     de ligne, puis `42#…`), un mot qui finit par un point suivi d'un mot qui porte une ancre
     (`undefined method. Array#map`, comme `stockage.`, une fin de ligne, puis `ministere#…`), et
     une barre seule devant un chemin absolu (`Path / /tmp`, comme les deux barres d'une adresse
-    passées à la ligne). Mesuré sur 300 000 messages tirés au hasard de mots ordinaires et de mots
-    d'adresse, 15 019 que `main` recopie sont tus. Restent recopiés : `retry:1/3 #2`,
+    passées à la ligne), ou une barre inverse seule devant une autre (`invalid escape \ \n`). De
+    même, relevés par la revue de la PR 1026 : un mot, un blanc, puis un chemin relatif à point qui
+    porte une ancre (`Failed to load .github/workflows/ci.yml#L12`, comme `stockage`, une fin de
+    ligne, puis `.ministere.test/x#…`) ; un `?`, un blanc, puis `clé=valeur`
+    (`Is it config.json? debug=true is not allowed`, `Step 1? answer=yes`, `Error 42? key=value`,
+    comme `hôte.fr?`, une fin de ligne, puis `sig=…`) ; un chemin, un blanc, puis un mot qui porte
+    une clé (`File /tmp/x foo?a=1 not found`, comme `/depot/`, une fin de ligne, puis `x?sig=…`) ;
+    après un mot et deux-points, un nombre et une requête, pas seulement une ancre
+    (`ERROR: 404?retry`) ; deux mots entre crochets, puis une ancre (`[a b]#x`, rare). Mesuré sur
+    300 000 messages tirés au hasard de mots ordinaires et de mots d'adresse, 15 019 que `main`
+    recopie sont tus ; sur 54 messages réels d'une panne, 7. Restent recopiés : `retry:1/3 #2`,
     `attempt #2`, `retrying #2`, `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`,
     `is it config.json? (y/n)`. La cause qui précède reste au registre.
 
@@ -893,6 +914,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       `,sig=?jeton`, dont la clé d'une virgule se lit comme des paramètres de SQL ; `x?a=?`, une
       fin de ligne, puis `&sig=jeton`, quand, sans fin de ligne, une requête collée à un mot qui
       n'est ni un hôte ni un chemin est déjà recopiée (`README?ref=main`) ;
+    - un nom sans point coupé devant un chiffre (`minio`, une fin de ligne, puis `2:9000/x?…`,
+      revue de la PR 1026) : rien ne le distingue d'une heure (`slot 10:30/11:30 is taken`) ;
+    - deux barres, puis, à la ligne, un nom sans point sans chemin (`//`, une fin de ligne, puis
+      `minio?jeton`), ou une barre encodée deux fois coupée dans son `%25` (`%252F%2`, une fin de
+      ligne, puis `52Fminio%252F…`) (revue de la PR 1026) : rares, et la forme qui les lirait
+      tairait aussi un commentaire de code ou un pourcentage ;
+    - un nom suivi de son point final, celui de la racine du DNS
+      (`stockage.ministere.test./x?sig=…`), même sans fin de ligne : #1031 ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
       tout lien écrit avec ses crochets, et un nom seul sans port ne se distingue pas de
       `mot:mot/mot`.

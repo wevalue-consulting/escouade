@@ -16,7 +16,11 @@
  * hôte, puis, à la ligne, une ancre ou une requête sans clé ; une fin de ligne dans le nom ou dans
  * l'adresse IP ; un chemin, puis la suite de sa requête) est tue, et le registre lit chaque mot avec
  * celui qui le précède ; seule la barre d'une exception n'ouvre pas, et `depot/col:5`, une fin de
- * ligne, puis le jeton, est tu à côté d'une colonne.
+ * ligne, puis le jeton, est tu à côté d'une colonne. Depuis la revue de la PR 1026 : 0,4 Mo de
+ * blancs ou de contrôles se lisent en moins de 50 ms ; une indentation après la fin de ligne, la
+ * zone d'une IPv6, un domaine en punycode, un nom sans point coupé devant `_` ou `-`, deux barres
+ * coupées ou encodées, un schéma coupé et un bloc suivi d'une ponctuation sont lus ; au registre, un
+ * morceau fait seulement de contrôles ou d'invisibles ne sépare plus deux mots.
  *
  *   bun server/scripts/mutants-regle-adresses.ts         # depuis la racine
  *   bun server/scripts/mutants-regle-adresses.ts 1 4     # seulement ces numéros
@@ -499,7 +503,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-])?${COUPURE}[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -517,7 +521,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-])?${COUPURE}",
+    from: "[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "[a-z0-9_-]\\.[a-z0-9_-]*${COUPURE}",
     suites: [PORTE_TESTS],
@@ -527,7 +531,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${DEBUT_D_HOTE}\\[[0-9a-f:.]{0,45}${COUPURE}[0-9a-f:.]{0,45}\\](?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`${DEBUT_D_HOTE}\\[[0-9a-f:.]{0,45}(?:${COUPURE}[0-9a-f:.]{0,45}(?:%[\\w.~-]{0,32})?|%[\\w.~-]{0,32}${COUPURE}[\\w.~-]{0,32})\\](?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -536,7 +540,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`(?=${COUPURE})(?<=${DEBUT_DE_MOT}(?::?\\d{1,5})?${CHEMIN})${COUPURE}[^\\s?#\\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,\n",
+    from: "  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\\d{1,5})?${CHEMIN})${COUPURE}[^\\s?#\\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -545,7 +549,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`(?=${COUPURE})(?<=${DEBUT_DE_MOT}(?::?\\d{1,5}(?:${CHEMIN})?|${CHEMIN})[?#][^\\s=<>!\\uFFFD]{0,63})${COUPURE}[^\\s=<>!\\uFFFD]{0,64}=(?!=)`,\n",
+    from: "  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\\d{1,5}(?:${CHEMIN})?|${CHEMIN})[?#][^\\s=<>!\\uFFFD]{0,63})${COUPURE}[^\\s=<>!\\uFFFD]{0,64}=(?!=)`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -581,7 +585,7 @@ const MUTANTS: Mutant[] = [
     name: "suite à la ligne : un bloc ou une fraction n'est plus lu après l'hôte, et `10.0.0.5/12`, une fin de ligne, puis `#jeton`, est recopié",
     group: "suite à la ligne",
     file: REGLE,
-    from: "(?::\\d{0,5})?(?:/\\d{1,5})?`;",
+    from: "(?::\\d{0,5})?(?:/\\d{1,5}[.,;:!)\\]}'\"]*)?`;",
     to: "(?::\\d{0,5})?`;",
     suites: [PORTE_TESTS],
   },
@@ -626,6 +630,130 @@ const MUTANTS: Mutant[] = [
     file: REGLE,
     from: 'commeLu(morceaux.slice(rang, rang + 2).join(""))',
     to: "lu",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : le regard en avant relit la coupure entière à chacune de ses places, et 0,4 Mo de blancs ou de contrôles prennent plus de 50 ms",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    from: "const DEBUT_DE_COUPURE = String.raw`(?=[\\s\\uFFFD])`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const DEBUT_DE_COUPURE = String.raw`(?=${COUPURE})`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "une coupure n'est plus qu'un caractère, et `hote`, une fin de ligne et une indentation, puis `#jeton`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    from: "const COUPURE = String.raw`[\\s\\uFFFD]+`;",
+    to: "const COUPURE = String.raw`[\\s\\uFFFD]`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "une clé et sa valeur n'ouvrent plus la suite, et `stockage`, une fin de ligne, puis `.ministere.test/x?.sig=…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\\s.,;:)\\]}'\"?\\uFFFD]|${CLE_ET_VALEUR}|${SUITE_ENCODEE})`;\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\\s.,;:)\\]}'\"?\\uFFFD]|${SUITE_ENCODEE})`;\n",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un bloc ou une fraction suivis d'une ponctuation ne finissent plus l'hôte, et `10.0.0.5/12.`, une fin de ligne, puis `#jeton`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    from: "(?:/\\d{1,5}[.,;:!)\\]}'\"]*)?",
+    to: "(?:/\\d{1,5})?",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "deux barres, puis, à la ligne, un nom sans point et son chemin ne sont plus lus, et `%2F%2F`, une fin de ligne, puis `minio%2Fcb%3F…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
+    to: "",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "une barre encodée coupée n'est plus lue, et `%2F%`, une fin de ligne, puis `2Fminio%2F…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`(?:${BARRE}${BARRE_ENCODEE_COUPEE}|${BARRE_ENCODEE_COUPEE}${BARRE})[^\\s/\\\\]`,\n",
+    to: "",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "deux barres inverses, puis, à la ligne, un nom et sa barre inverse ne sont plus lus, et `\\\\\\\\`, une fin de ligne, puis `srv.ministere.test\\\\partage…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`\\\\\\\\${COUPURE}[^\\s/\\\\]+\\\\`,\n",
+    to: "",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un schéma coupé n'est plus lu, et `http`, une fin de ligne, puis `s:minio/x?…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`(?<![a-z0-9])(?:h${COUPURE}ttps?|ht${COUPURE}tps?|htt${COUPURE}ps?|http${COUPURE}s?|https${COUPURE})(?::|%(?:25)*3a)`,\n",
+    to: "",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom sans point coupé devant `_` ou `-` n'est plus lu, et `lasuite`, une fin de ligne, puis `_minio:9000/x?…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,\n",
+    to: "",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un domaine en punycode coupé après un chiffre n'est plus lu, et `stockage.xn--p1`, une fin de ligne, puis `ai/x?…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|xn--[a-z0-9-]*)?${COUPURE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: ")?${COUPURE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "la zone d'une IPv6 n'est plus lue entre les crochets, et `[fe80::1%25eth`, une fin de ligne, puis `0]:8443/…`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:${COUPURE}[0-9a-f:.]{0,45}(?:%[\\w.~-]{0,32})?|%[\\w.~-]{0,32}${COUPURE}[\\w.~-]{0,32})",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${COUPURE}[0-9a-f:.]{0,45}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "registre : un morceau fait seulement de contrôles sépare l'hôte de son ancre, et `hote`, un blanc, un VT, un blanc, puis `#jeton`, est gardé",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    from: "sansMorceauVide(dit.slice(0, 2 * MAX_LU).split(/(\\s+)/))",
+    to: "dit.slice(0, 2 * MAX_LU).split(/(\\s+)/)",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "registre : un morceau fait seulement d'invisibles n'est plus vide, et `hote`, un blanc, ZWJ, un blanc, puis `#jeton`, est gardé",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    from: "const MORCEAU_VIDE = /^[\\uFFFD\\p{Default_Ignorable_Code_Point}]+$/u;",
+    to: "const MORCEAU_VIDE = /^\\uFFFD+$/u;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "registre : un blanc trouvé perd le mot qui le précède, et `UPDATE t SET a=?,b=?,c=? …` ne garde plus `SET`",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    from: "const garde = premier % 2 === 0 ? premier - 1 : premier;",
+    to: "const garde = premier - 1;",
     suites: [PORTE_TESTS],
   },
 ];
