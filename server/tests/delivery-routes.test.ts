@@ -69,6 +69,8 @@ function fixture(
      * the 100 it lists (`servedLike`). Absent, the store has no such lookup.
      */
     servedLike?: unknown[];
+    /** Escouade (#430) : l'adresse d'OpenTag pour l'envoi après coup (`OPENTAG_URL`). */
+    opentagUrl?: string;
   } = {},
 ) {
   const binding = options.bound || bound;
@@ -156,7 +158,10 @@ function fixture(
       ownerUserId === "owner"
         ? { ownerUserId, channelId, agentId, threadId: "canonical" }
         : null,
-    slack: createOpenTagTransport({ secret: SECRET }),
+    slack: createOpenTagTransport({
+      secret: SECRET,
+      ...(options.opentagUrl ? { url: options.opentagUrl } : {}),
+    }),
     ingestSlack: async (event) => {
       calls.push({ trigger: event });
       return { matched: 0, deliveries: [] };
@@ -735,6 +740,68 @@ test("in a conversation others may read, the answer goes to the owner privately"
     expect(sent[0]?.text).toBe("Your salary review is attached.");
   }
 });
+
+/*
+ * Escouade (#430, spec 14 §6) : un message envoyé pendant un tour est accusé tout de suite. L'accusé
+ * dit où arrivera la réponse ; sans envoi après coup configuré, il dit de la lire dans le produit.
+ */
+test.each([
+  {
+    cas: "envoi après coup configuré, message direct",
+    opentagUrl: "https://opentag.test",
+    replyHere: true,
+    conversation: { id: "D0123456789", kind: "im" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini, et sa réponse arrivera ici.",
+  },
+  {
+    cas: "envoi après coup configuré, conversation que d'autres lisent",
+    opentagUrl: "https://opentag.test",
+    replyHere: true,
+    conversation: { id: "C0123456789", kind: "channel" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini, et sa réponse vous arrivera en message direct.",
+  },
+  {
+    cas: "sans envoi après coup configuré",
+    replyHere: true,
+    conversation: { id: "D0123456789", kind: "im" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini. Sa réponse ne pourra pas vous être envoyée ici : lisez-la dans Escouade.",
+  },
+  {
+    cas: "les préférences de la personne gardent les réponses hors de Slack",
+    opentagUrl: "https://opentag.test",
+    replyHere: false,
+    conversation: { id: "D0123456789", kind: "im" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini. Sa réponse ne pourra pas vous être envoyée ici : lisez-la dans Escouade.",
+  },
+])(
+  "#430 : un message pendant un tour est accusé ($cas)",
+  async ({ opentagUrl, replyHere, conversation, attendu }) => {
+    const f = fixture({
+      ...(opentagUrl ? { opentagUrl } : {}),
+      converse: { kind: "queued", binding: bound, inboxId: "in1", replyHere },
+    });
+    const result = await run(f, {
+      context: [sender("slack:T1:U1", conversation)],
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          content: "<@UBOT> plutôt le fichier de mars",
+        },
+      ],
+    });
+    expect(said(result.events)).toBe(attendu);
+    expect(result.events.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
+    // Rien ne part maintenant : la réponse suivra le tour du message, par l'envoi après coup.
+    expect(f.calls.filter((c) => (c as { notify?: unknown }).notify)).toEqual(
+      [],
+    );
+  },
+);
 test("verified Slack events feed the owners' triggers once, and observe-only runs stay quiet", async () => {
   const f = fixture();
   await run(f, {

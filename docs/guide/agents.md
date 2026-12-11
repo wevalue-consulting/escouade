@@ -346,6 +346,32 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   message est refusé et vos mots restent dans la zone de saisie. Si un envoi raté en laisse
   davantage en attente, ils partent en plusieurs tours, dans l'ordre, chacun dans ces limites.
 
+**Depuis Slack ou Teams** (#430). Un message que vous écrivez à un collègue IA sur Slack ou sur
+Teams pendant qu'il travaille n'échoue plus. Il attend la fin du tour en cours, quel que soit ce
+tour : le vôtre dans Escouade, une tâche programmée, un relais ou un autre de vos messages.
+
+- **Il est accusé tout de suite**, dans la conversation où vous l'avez écrit : « Démarches travaille
+  encore sur autre chose. Votre message attend qu'il ait fini, et sa réponse arrivera ici. » Dans
+  une conversation que d'autres personnes peuvent lire, la réponse vous arrive en message direct.
+- **Il part dans un tour à lui**, quelques secondes après la fin du tour qui le retenait. Il n'est
+  pas lu entre deux étapes, le collègue IA n'y pose pas de réaction, et il ne paraît pas dans « En
+  attente » : il entre dans la conversation avec son tour.
+- **Plusieurs messages** partent un par un, chacun dans son tour, dans l'ordre où vous les avez
+  écrits.
+- **Sa réponse** vous arrive sur Slack ou sur Teams, comme les réponses d'un travail que vous ne
+  suiviez pas : selon la ligne **Avancement** de **Où vont les nouvelles**, dans **Paramètres →
+  Notifications**. Si cette ligne envoie les réponses de ce collègue IA ailleurs, ou si votre
+  administration n'a pas configuré l'envoi vers Slack et Teams, l'accusé le dit : « Sa réponse ne
+  pourra pas vous être envoyée ici : lisez-la dans Escouade. »
+- **Si son tour échoue**, vous l'apprenez au même endroit que sa réponse : « Démarches n'a pas pu
+  répondre au message que vous lui aviez écrit pendant qu'il travaillait. Ouvrez la conversation
+  dans Escouade avant de le renvoyer. » Un tour refusé par votre budget de jetons vous donne la
+  phrase du plafond. Un tour arrêté sur une validation n'est pas un échec : la validation vous
+  attend, comme pour une tâche programmée.
+- **Il ne se perd pas** si le serveur redémarre pendant qu'il attend : il part après le
+  redémarrage. Si le serveur s'arrête pendant son tour à lui, ce tour n'est pas relancé, et aucun
+  avis ne vous arrive : ouvrez la conversation dans Escouade.
+
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
 retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
 conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend son tour, dans la

@@ -366,6 +366,19 @@ async function answer(
   if (result.kind === "duplicate")
     return { text: "I already passed that message to your Bot." };
   if (result.kind === "failed") return { text: `${result.message}` };
+  if (result.kind === "queued") {
+    const bot = await deps.store.botIdentity(result.binding.agentId);
+    return {
+      text: waitingAck(
+        bot?.name ?? "Votre collègue IA",
+        !result.replyHere || !deps.opentag.config.url
+          ? "elsewhere"
+          : sender.private
+            ? "here"
+            : "direct",
+      ),
+    };
+  }
 
   if (!sender.private) return answerPrivately(deps, result);
 
@@ -399,6 +412,32 @@ async function answer(
     text: parts.join("\n\n") || "Done.",
     ...(result.components ? { components: result.components } : {}),
   };
+}
+
+/**
+ * Escouade (#430, spec 14 §6) : l'accusé d'un message arrivé pendant que le collègue IA travaille.
+ * Le message attend la fin du tour, puis part dans un tour à lui ; la phrase dit où arrivera la
+ * réponse :
+ *
+ * - `here` : dans cette conversation, par l'envoi après coup ;
+ * - `direct` : en message direct, car d'autres personnes peuvent lire cette conversation
+ *   ({@link answerPrivately}) ;
+ * - `elsewhere` : nulle part ici. Le déploiement n'a pas d'envoi après coup (`OPENTAG_URL`), ou les
+ *   préférences de la personne ne font pas revenir les réponses de ce collègue IA sur cette
+ *   messagerie : elle la lit dans le produit.
+ *
+ * En français, la langue du déploiement par défaut (#196) ; le reste de cette couche est encore en
+ * anglais.
+ */
+export function waitingAck(
+  name: string,
+  reply: "here" | "direct" | "elsewhere",
+): string {
+  const waits = `${name} travaille encore sur autre chose. Votre message attend qu'il ait fini`;
+  if (reply === "here") return `${waits}, et sa réponse arrivera ici.`;
+  if (reply === "direct")
+    return `${waits}, et sa réponse vous arrivera en message direct.`;
+  return `${waits}. Sa réponse ne pourra pas vous être envoyée ici : lisez-la dans ${productName()}.`;
 }
 
 /**

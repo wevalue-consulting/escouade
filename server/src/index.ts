@@ -215,6 +215,7 @@ import { createDeliveryRouter, DELIVERY_WORK_KINDS } from "./delivery/router";
 import { configuredDeliveryProviders } from "./delivery/routes";
 import { createDeliveryScopes } from "./delivery/scope";
 import { createDeliveryStore } from "./delivery/store";
+import { deliveryTurn } from "./delivery/turn";
 import type { DeliveryScope } from "./delivery/types";
 import { DeliveryRefusedError } from "./delivery/types";
 import { createPdfOcr } from "./documents/pdf-ocr";
@@ -367,10 +368,7 @@ import { createTaskStore } from "./tasks/store";
 import { createTaskTurn } from "./tasks/turn";
 import { createTeamBots } from "./team-bots/team-bots";
 import { createProductTelemetry } from "./telemetry/product";
-import {
-  deliveryLineage,
-  productHeadlessBoundary,
-} from "./telemetry/product-boundaries";
+import { productHeadlessBoundary } from "./telemetry/product-boundaries";
 import {
   createPackageStatusReader,
   deploymentNameOf,
@@ -2830,56 +2828,20 @@ const deliveryRouter = createDeliveryRouter({
   authoriseScope: authoriseDeliveryScope,
   scopeFor: deliveryScopeFor,
   notifyEvent: (event) => responsibilityEngine.ingest(event),
-  runTurn: async (input) => {
-    if (!(await authoriseDeliveryScope(input)))
-      throw new Error(
-        "The delivery owner no longer has access to this conversation.",
-      );
-    const actor = await actorFor(input.ownerUserId);
-    await channelStore.recordActivity(
-      actor,
-      input.channelId,
-      { text: input.text, agentId: null, at: new Date() },
-      { id: `delivery-input:${input.runId}` },
-    );
-    await channelStore.signalBusy(
-      input.threadId,
-      true,
-      `livraison:${input.runId}`,
-    );
-    try {
-      const result = await approvalContinuationRunner({
-        ownerUserId: input.ownerUserId,
-        routineId: `delivery:${input.runId}`,
-        runId: input.runId,
-        agentId: input.agentId,
-        threadId: input.threadId,
-        instruction: input.text,
-        userMessage: {
-          id: `delivery:${input.runId}`,
-          role: "user",
-          content: input.text,
-        },
-        initiator: PERSON_INITIATOR,
-        telemetry: deliveryLineage(input.source, input.runId),
-        signal: input.signal,
-      });
-      if (result.replyText)
-        await channelStore.recordActivity(
-          actor,
-          input.channelId,
-          { text: result.replyText, agentId: input.agentId, at: new Date() },
-          { id: `delivery-reply:${input.runId}` },
-        );
-      return result;
-    } finally {
-      await channelStore.signalBusy(
-        input.threadId,
-        false,
-        `livraison:${input.runId}`,
-      );
-    }
-  },
+  runTurn: deliveryTurn({
+    authoriseScope: authoriseDeliveryScope,
+    actorFor,
+    channels: channelStore,
+    // Escouade (#430) : un tour refusé par le verrou retire son tour de l'état « travaille ».
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
+    runner: approvalContinuationRunner,
+  }),
+  /*
+   * Escouade (#430) : un message de Slack ou de Teams arrivé pendant un tour attend la fin de ce
+   * tour, comme les messages écrits dans la conversation : la file en sait le tour en cours, dans ce
+   * processus, entre deux exécutions et sur les autres réplicas.
+   */
+  threadBusy: (threadId) => fileDAttente.working(threadId),
   audit: (event) =>
     recordAuditEvent(bootAuditStore, {
       actorUserId: event.ownerUserId,
