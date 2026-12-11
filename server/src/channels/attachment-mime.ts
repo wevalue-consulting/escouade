@@ -154,8 +154,65 @@ const NOT_IN_TEXT =
  * sont facultatives en VTT, la virgule sépare les millisecondes en SRT.
  * Une indication de position peut suivre la fin du passage.
  */
-const TIMED_PASSAGE =
-  /^(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}[ \t]+-->[ \t]+(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}(?:[ \t][^\r\n]*)?(?:\r\n?|\n)[ \t]*\S/m;
+const TIMING_LINE =
+  /^(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}[ \t]+-->[ \t]+(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}(?:[ \t]|$)/;
+
+/**
+ * Un passage dure jusqu'à la ligne vide. Une nouvelle ligne de repères ne
+ * compte jamais pour une parole. Une voix ou une mise en forme peut occuper
+ * seule la première ligne, avec le texte sur les suivantes.
+ *
+ * Pour ce seul contrôle, écarter tous les invisibles de `cleanText`, même
+ * les liants et sélecteurs qu'il garde dans certaines écritures. Les octets
+ * stockés et le texte du tour ne subissent pas ce filtrage.
+ */
+function hasTimedText(text: string, type: string): boolean {
+  let inPassage = false;
+  let metadata = false;
+  let possibleIndex = false;
+  // Une ligne à la fois, sans matérialiser un tableau de toutes les lignes.
+  for (const [, raw] of text.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
+    if (!raw.trim()) {
+      if (possibleIndex) return true;
+      inPassage = false;
+      metadata = false;
+      continue;
+    }
+    if (metadata) continue;
+    const line = raw
+      .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "")
+      .trim();
+    if (
+      !inPassage &&
+      type === VTT_MIME &&
+      /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(line)
+    ) {
+      metadata = true;
+      continue;
+    }
+    if (TIMING_LINE.test(line)) {
+      possibleIndex = false;
+      inPassage = true;
+      continue;
+    }
+    if (!inPassage) continue;
+    // Si la ligne vide a été omise, le numéro du prochain passage SRT
+    // précède immédiatement ses repères. Ailleurs, un nombre suffit.
+    if (possibleIndex) return true;
+    if (type === SRT_MIME && /^\d+$/.test(line)) {
+      possibleIndex = true;
+      continue;
+    }
+    // Exclure aussi le chevron ouvrant du corps d'une balise. Ainsi une
+    // longue suite de « < » sans fermeture ne fait pas relire toute la ligne.
+    const words = line.replace(
+      /<[^<>]*>|\{\\[^{}]*\}|&(?:nbsp|lrm|rlm|zwnj|zwj|shy);/gi,
+      "",
+    );
+    if (/[^\s\p{M}]/u.test(words)) return true;
+  }
+  return possibleIndex;
+}
 
 function isTranscript(bytes: Uint8Array, type: string): boolean {
   let text: string;
@@ -166,7 +223,7 @@ function isTranscript(bytes: Uint8Array, type: string): boolean {
   }
   if (NOT_IN_TEXT.test(text)) return false;
   if (type === VTT_MIME && !/^WEBVTT(?:[ \t]|[\r\n])/.test(text)) return false;
-  return TIMED_PASSAGE.test(text);
+  return hasTimedText(text, type);
 }
 
 /**

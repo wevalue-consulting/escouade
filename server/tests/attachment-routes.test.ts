@@ -1487,6 +1487,61 @@ describe("transcriptions de réunion jointes (#1048)", () => {
     );
   });
 
+  const first = "WEBVTT\r\n\r\n00:00.000 --> 00:01.000 align:start\r\n";
+  const second = "00:01.000 --> 00:02.000\r\n";
+  const srtStart = "1\n00:00:01,000 --> 00:00:02,000\n";
+
+  test("des caractères invisibles, des balises ou des repères seuls ne sont pas une prise de parole", async () => {
+    const { app, channelId } = await harness();
+    for (const [name, text] of [
+      ["invisible.vtt", `${first}\u200B\n`],
+      ["liants.vtt", `${first}\u200C\u200D\uFE0F\u00AD\u3164`],
+      ["voix.vtt", `${first}<v Léa></v>\n`],
+      ["balises.vtt", `${first}<v Léa><c.vert>\n<00:00.500>&nbsp;\n</c></v>\n`],
+      [
+        "commentaire.vtt",
+        `${first}\nNOTE\n${second}exemple dans un commentaire`,
+      ],
+      ["repères.srt", `${srtStart}00:00:02,000 --> 00:00:03,000\n`],
+      ["numéros.srt", `${srtStart}2\n00:00:02,000 --> 00:00:03,000\n`],
+      ["styles.srt", `${srtStart}{\\an8}<i>\u200B</i>\n`],
+    ]) {
+      const response = await upload(app, channelId, new File([text], name));
+      expect(response.status, name).toBe(415);
+      expect(await response.json()).toMatchObject({
+        code: "attachment.transcript_unreadable",
+      });
+    }
+    expect(
+      await database
+        .select({ id: attachments.id })
+        .from(attachments)
+        .where(eq(attachments.channelId, channelId)),
+    ).toEqual([]);
+  });
+
+  test("un passage ultérieur ou sur plusieurs lignes suffit et le fichier reste intact", async () => {
+    const { app, channelId, member } = await harness();
+    for (const [name, text] of [
+      ["suite.vtt", `${first}<v Léa></v>\r\n\r\n2\r\n${second}[inaudible]`],
+      ["voix.vtt", `${first}<v Léa>\r\n<i>Décision adoptée.</i>\r\n</v>`],
+      [
+        "deux.srt",
+        `${srtStart}\n2\n00:00:02,000 --> 00:00:03,000\n<i>مرحبا</i>`,
+      ],
+      ["ideogrammes.vtt", `${first}<v 小李>好的。</v>`],
+      ["chiffres.srt", `${srtStart}42`],
+    ]) {
+      const response = await upload(app, channelId, new File([text], name));
+      expect(response.status, name).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      const original = await attachmentApp(database, member).request(
+        `http://test/${id}`,
+      );
+      expect(await original.text()).toBe(text);
+    }
+  });
+
   test("un fichier vide, en préparation, binaire, mal encodé ou trop long n'est pas rangé", async () => {
     const { app, channelId } = await harness();
     for (const file of [
