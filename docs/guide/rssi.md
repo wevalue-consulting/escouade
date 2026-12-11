@@ -761,8 +761,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         `0.5:8443/auth?state=…`) ou entre les crochets d'une adresse IPv6, sa zone comprise
         (`[fe80::1%25eth`, une fin de ligne, puis `0]:8443/…`) ; les deux barres d'une adresse sans
         schéma, séparées par une fin de ligne, encodées (`%2F%`, une fin de ligne, puis
-        `2Fminio%2F…`) ou suivies, à la ligne, d'un nom sans point et de son chemin (`//`, une fin
-        de ligne, puis `minio/x?…`) ; deux barres inverses, puis, à la ligne, un nom et une barre
+        `2Fminio%2F…`) ou suivies, à la ligne, d'un nom sans point, de son chemin ou non, puis de sa
+        requête ou de son ancre (`//`, une fin de ligne, puis `minio/x?…` ou `minio?…` ; `\\`, une
+        fin de ligne, puis `srv#…`) ; deux barres inverses, puis, à la ligne, un nom et une barre
         inverse (`\\`, une fin de ligne, puis `srv.ministere.test\partage\x?…`) ; un schéma coupé
         (`http`, une fin de ligne, puis `s:minio/x?…`) ; un chemin sans hôte, puis, à la ligne, la
         suite de sa clé et sa valeur. Une fin de ligne suivie d'une indentation, ou une ligne vide,
@@ -889,11 +890,24 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     comme `hôte.fr?`, une fin de ligne, puis `sig=…`) ; un chemin, un blanc, puis un mot qui porte
     une clé (`File /tmp/x foo?a=1 not found`, comme `/depot/`, une fin de ligne, puis `x?sig=…`) ;
     après un mot et deux-points, un nombre et une requête, pas seulement une ancre
-    (`ERROR: 404?retry`) ; deux mots entre crochets, puis une ancre (`[a b]#x`, rare). Mesuré sur
-    300 000 messages tirés au hasard de mots ordinaires et de mots d'adresse, 15 019 que `main`
-    recopie sont tus ; sur 54 messages réels d'une panne, 7. Restent recopiés : `retry:1/3 #2`,
-    `attempt #2`, `retrying #2`, `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`,
-    `is it config.json? (y/n)`. La cause qui précède reste au registre.
+    (`ERROR: 404?retry`) ; deux mots entre crochets, puis une ancre (`[a b]#x`, rare). Les formes
+    ajoutées après cette revue taisent de même, et la deuxième revue les a relevées :
+    - deux barres, un blanc, puis un mot qui porte une ancre ou une requête, avec ou sans chemin
+      (`error at // src/app.ts#L12`, ou un commentaire de code, `// issue#42`), comme `//`, une
+      fin de ligne, puis `minio/x?…` ou `minio?…` ;
+    - un drapeau qui commence par `-` ou `_`, avec un port et un chemin
+      (`unknown flag --port:3000/x`, `docker run -p:8080/tcp failed`), comme `lasuite`, une fin de
+      ligne, puis `_minio:9000/x` ;
+    - deux barres inverses, un blanc, puis un nom et une barre inverse (`use \\ server\share`,
+      `C:\\ Users\x failed`), comme `\\`, une fin de ligne, puis `srv.ministere.test\partage` ;
+    - un schéma coupé par un blanc (`invalid h ttps: scheme`) ;
+    - une barre encodée coupée par un blanc (`50%2F% 2fx`).
+
+    Mesuré sur 300 000 messages tirés au hasard de mots ordinaires et de mots d'adresse, 15 223 que
+    `main` recopie sont tus ; sur 54 messages réels d'une panne, 7. Restent recopiés :
+    `retry:1/3 #2`, `attempt #2`, `retrying #2`, `v1.2 issue#42`,
+    `Did you mean rapport.pdf? Try again.`, `is it config.json? (y/n)`, `SyntaxError: // TODO here`.
+    La cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
     - un hôte sans schéma séparé de son seul chemin, sans requête ni ancre, avec ou sans port, par
@@ -916,10 +930,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       n'est ni un hôte ni un chemin est déjà recopiée (`README?ref=main`) ;
     - un nom sans point coupé devant un chiffre (`minio`, une fin de ligne, puis `2:9000/x?…`,
       revue de la PR 1026) : rien ne le distingue d'une heure (`slot 10:30/11:30 is taken`) ;
-    - deux barres, puis, à la ligne, un nom sans point sans chemin (`//`, une fin de ligne, puis
-      `minio?jeton`), ou une barre encodée deux fois coupée dans son `%25` (`%252F%2`, une fin de
-      ligne, puis `52Fminio%252F…`) (revue de la PR 1026) : rares, et la forme qui les lirait
-      tairait aussi un commentaire de code ou un pourcentage ;
+    - une barre encodée deux fois, coupée dans son `%25` (`%252F%2`, une fin de ligne, puis
+      `52Fminio%252F…`, revue de la PR 1026) : rare, et la lire demanderait une forme pour chaque
+      place d'une coupure dans chaque `%25` ;
     - un nom suivi de son point final, celui de la racine du DNS
       (`stockage.ministere.test./x?sig=…`), même sans fin de ligne : #1031 ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de

@@ -1089,6 +1089,9 @@ describe("une ancre ou une requête sans clé, séparée de son hôte par une fi
   test("deux barres, une barre encodée ou un schéma coupés, puis un nom et sa requête : tu (revue de la PR 1026)", () => {
     for (const [avant, apres] of [
       ["//", "minio/x?jeton-nu"],
+      ["//", "minio?jeton-nu"],
+      ["//", "minio#jeton-nu"],
+      ["\\\\", "srv?jeton-nu"],
       ["%2F%2F", "minio%2Fcb%3Fcode%3Djeton-nu"],
       ["%2F%", "2Fminio%2Fcb%3Fcode%3Djeton-nu"],
       ["%2F%2", "Fminio%2Fcb%3Fcode%3Djeton-nu"],
@@ -1187,6 +1190,23 @@ describe("tu à tort, limite acceptée : un blanc ne se distingue pas d'une fin 
       );
   });
 
+  test("deux barres, deux barres inverses, un drapeau, un schéma ou une barre encodée, un blanc, puis la suite d'une adresse (deuxième revue de la PR 1026)", () => {
+    for (const [avant, apres] of [
+      ["error at //", "src/app.ts#L12"],
+      ["see //", "issue#42"],
+      ["unknown flag", "--port:3000/x"],
+      ["docker run", "-p:8080/tcp failed"],
+      ["use \\\\", "server\\share"],
+      ["C:\\\\", "Users\\x failed"],
+      ["invalid h", "ttps: scheme"],
+      ["50%2F%", "2fx"],
+    ])
+      tuCommeAvant(
+        `${avant} ${apres}`,
+        `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+  });
+
   test("les voisins qui restent recopiés : un `#` qui ne suit pas un hôte, une question", () => {
     recopie("retry:1/3 #2");
     recopie("Upload of rapport.pdf failed (attempt #2)");
@@ -1242,15 +1262,11 @@ describe("recopié, limite acceptée : ce que la règle ne lit pas dans une adre
     );
   });
 
-  test("un nom sans point coupé devant un chiffre, deux barres puis un nom sans chemin, une barre encodée deux fois coupée dans son `%25` (revue de la PR 1026)", () => {
+  test("un nom sans point coupé devant un chiffre, une barre encodée deux fois coupée dans son `%25` (revue de la PR 1026)", () => {
     // `slot 10:30/11:30 is taken` a la même forme que `minio`, une fin de ligne, puis `2:9000/x?…`.
     recopieSurUneLigne(
       `fetch failed: minio\n2:9000/x?${SIGNATURE}`,
       `fetch failed: minio 2:9000/x?${SIGNATURE}`,
-    );
-    recopieSurUneLigne(
-      "fetch failed: //\nminio?jeton-nu",
-      "fetch failed: // minio?jeton-nu",
     );
     recopieSurUneLigne(
       "fetch failed: %252F%2\n52Fminio%252Fcb%253Fcode%253Djeton-nu",

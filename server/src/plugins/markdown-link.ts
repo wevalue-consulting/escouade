@@ -415,10 +415,11 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE
  *   ligne, puis `Fdepot%3Fsig%3D…`) ;
  * - les deux barres d'une adresse sans schéma, coupées entre elles (`/`, une fin de ligne, puis
  *   `/hote.fr/x`) ou dans l'une d'elles encodée (`%2F%`, une fin de ligne, puis `2Fminio%2F…`,
- *   {@link BARRE_ENCODEE_COUPEE}) ; deux barres, puis, à la ligne, un nom sans point et son
- *   chemin, puis sa requête ou son ancre (`//`, une fin de ligne, puis `minio/x?…` ; `%2F%2F`, une
- *   fin de ligne, puis `minio%2Fcb%3F…`) ; deux barres inverses, puis, à la ligne, un nom et une
- *   barre inverse (`\\`, une fin de ligne, puis `srv.ministere.test\partage`) ;
+ *   {@link BARRE_ENCODEE_COUPEE}) ; deux barres, droites, inverses ou encodées, puis, à la ligne,
+ *   un nom sans point, son chemin ou non, puis sa requête ou son ancre (`//`, une fin de ligne,
+ *   puis `minio/x?…` ou `minio?…` ; `\\`, une fin de ligne, puis `srv#…` ; `%2F%2F`, une fin de
+ *   ligne, puis `minio%2Fcb%3F…`) ; deux barres inverses, puis, à la ligne, un nom et une barre
+ *   inverse (`\\`, une fin de ligne, puis `srv.ministere.test\partage`) ;
  * - un schéma coupé (`http`, une fin de ligne, puis `s:minio/x?…`) ;
  * - un port au début d'un mot, puis sa requête ou son ancre : `minio`, une fin de ligne, puis
  *   `:9000/x#jeton` ;
@@ -440,15 +441,16 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE
  * morceau avec celui qui le précède ({@link messageDuReseau}). Ce qu'aucune ne lit est nommé dans
  * le guide du RSSI (« Ce qu'elle ne voit pas ») : un chemin seul, une question, un compte et son
  * secret séparés de leur hôte, deux coupures ou plus, une requête sans hôte ni chemin coupée avant
- * une clé, une barre encodée deux fois coupée dans son `%25`, deux barres puis, à la ligne, un nom
- * sans point sans chemin (`//`, une fin de ligne, puis `minio?…`).
+ * une clé, un nom sans point coupé devant un chiffre (`minio`, une fin de ligne, puis
+ * `2:9000/x?…`, qui a la forme de `slot 10:30/11:30`), une barre encodée deux fois coupée dans son
+ * `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`).
  */
 const SUITE_A_LA_LIGNE = [
   `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
   String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,
   `${BARRE}${COUPURE}${BARRE}[^\\s/\\\\]`,
   String.raw`(?:${BARRE}${BARRE_ENCODEE_COUPEE}|${BARRE_ENCODEE_COUPEE}${BARRE})[^\s/\\]`,
-  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,
+  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   String.raw`\\\\${COUPURE}[^\s/\\]+\\`,
   String.raw`(?<![a-z0-9])(?:h${COUPURE}ttps?|ht${COUPURE}tps?|htt${COUPURE}ps?|http${COUPURE}s?|https${COUPURE})(?::|%(?:25)*3a)`,
   `${DEBUT_DE_MOT}:\\d{2,5}${REQUETE_OU_ANCRE}`,
@@ -580,8 +582,14 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * (`Is it config.json? debug=true`, `Step 1? answer=yes`, `Error 42? key=value`) ; un chemin, un
  * blanc, puis un mot qui porte une clé (`File /tmp/x foo?a=1`) ; un mot et deux-points, un blanc,
  * puis un nombre et une requête (`ERROR: 404?retry`) ; une barre inverse seule devant une autre
- * (`invalid escape \ \n`) ; deux mots entre crochets, puis une ancre (`[a b]#x`). La cause qui
- * précède reste au registre.
+ * (`invalid escape \ \n`) ; deux mots entre crochets, puis une ancre (`[a b]#x`). Et les formes
+ * ajoutées après cette revue taisent, de même : deux barres, un blanc, puis un mot qui porte une
+ * ancre ou une requête, avec ou sans chemin (`error at // src/app.ts#L12`, un commentaire de code
+ * `// issue#42`) ; un drapeau qui commence par `-` ou `_`, avec un port et un chemin
+ * (`unknown flag --port:3000/x`, `docker run -p:8080/tcp failed`) ; deux barres inverses, un blanc,
+ * puis un nom et une barre inverse (`use \\ server\share`, `C:\\ Users\x failed`) ; un schéma
+ * coupé par un blanc (`invalid h ttps: scheme`) ; une barre encodée coupée par un blanc
+ * (`50%2F% 2fx`). La cause qui précède reste au registre.
  *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un

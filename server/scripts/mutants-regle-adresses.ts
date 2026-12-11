@@ -22,6 +22,12 @@
  * coupées ou encodées, un schéma coupé et un bloc suivi d'une ponctuation sont lus ; au registre, un
  * morceau fait seulement de contrôles ou d'invisibles ne sépare plus deux mots.
  *
+ * Sans mutant : la borne du registre, qui ne coupe en morceaux que les `2 * MAX_LU` premières
+ * unités (`messageDuReseau`). Le premier morceau qui porte une adresse commence avant `MAX_LU`, et
+ * le registre le trouve avec ou sans elle. Sans elle, il reste linéaire, mais deux fois plus lent
+ * à 4 Mo (177 ms au lieu de 83, deuxième revue de la PR 1026) : un facteur constant, qu'un test de
+ * temps ne distinguerait de la lenteur d'une machine de la CI qu'en échouant parfois à tort.
+ *
  *   bun server/scripts/mutants-regle-adresses.ts         # depuis la racine
  *   bun server/scripts/mutants-regle-adresses.ts 1 4     # seulement ces numéros
  *
@@ -668,11 +674,11 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "deux barres, puis, à la ligne, un nom sans point et son chemin ne sont plus lus, et `%2F%2F`, une fin de ligne, puis `minio%2Fcb%3F…`, est recopié",
+    name: "deux barres, puis, à la ligne, un nom sans point et sa requête ne sont plus lus, et `%2F%2F`, une fin de ligne, puis `minio%2Fcb%3F…`, est recopié",
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -754,6 +760,16 @@ const MUTANTS: Mutant[] = [
     file: REGLE,
     from: "const garde = premier % 2 === 0 ? premier - 1 : premier;",
     to: "const garde = premier - 1;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "deux barres, puis, à la ligne, un nom sans point ne sont lus que devant un chemin, et `//`, une fin de ligne, puis `minio?jeton`, est recopié",
+    group: "suite à la ligne (revue de la PR 1026)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
     suites: [PORTE_TESTS],
   },
 ];
