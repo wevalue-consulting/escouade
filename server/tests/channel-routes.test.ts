@@ -1309,6 +1309,43 @@ describe("channel delete audit", () => {
     ]);
   });
 
+  /*
+   * Escouade (#1019, revue de la PR 1015) : défaire un sujet avant son premier envoi
+   * (`discardFailedStart`) est une suppression comme une autre, inscrite au registre dans sa
+   * transaction ; il rend en plus le pointeur d'avant.
+   */
+  test("un sujet défait avant son premier envoi écrit sa ligne, comme une suppression ordinaire", async () => {
+    const received: unknown[] = [];
+    const store = fakeStore({
+      async softDelete(_receivedActor, _id, discardFailedStart, inscrire) {
+        received.push(discardFailedStart);
+        await inscrire?.({} as never, undefined);
+        return true;
+      },
+    });
+    const response = await appWithAudit(store).request(
+      "http://openbot.test/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+      { method: "DELETE" },
+    );
+
+    expect(response.status).toBe(204);
+    expect(received).toEqual([true]);
+    expect(audited).toEqual([
+      {
+        eventType: "channel.deleted",
+        targetType: "channel",
+        targetId: "channel-1",
+        actorUserId: actor.id,
+        payload: { mechanism: "soft" },
+      },
+    ]);
+    expect(
+      store.calls.filter(([method]) => method === "restoreCurrentSubject"),
+    ).toEqual([
+      ["restoreCurrentSubject", actor, "channel-1", "channel-before"],
+    ]);
+  });
+
   test("a repeat delete answers 204 and writes no second row", async () => {
     // The store's answer for a channel that was already deleted: nothing changed.
     const response = await appWithAudit(

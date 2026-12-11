@@ -20,7 +20,8 @@
  * soit la casse, avant tout jugement. Tout ce qui lit une touche passe par ici : la porte des
  * validations (`server/src/approvals/policy.ts`), l'intention d'une touche
  * (`server/src/computer/gateway.ts`) et la liste déroulante ouverte de l'ordinateur
- * (`agent-computer/src/dropdown-list.ts`).
+ * (`agent-computer/src/dropdown-list.ts`). La pression de chaque touche sur l'ordinateur
+ * (`agent-computer/src/pression-touche.ts`) coupe la touche par {@link keyParts} aussi (#1019).
  *
  * Au doute, la carte : une partie tenue qui n'est pas une touche de modification (un nom inconnu,
  * `AltGraph`, `CapsLock`, `Tab`, une lettre, Entrée elle-même) rend la combinaison illisible

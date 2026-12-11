@@ -3,11 +3,11 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
+import { keyParts } from "../../shared/touches";
 import {
   type Clavier,
   type ElementAPresser,
   NOMS_DE_TOUCHE,
-  partiesDeTouche,
   presserTouche,
   RELACHEMENT_MS,
   TOUCHES_DE_MODIFICATION,
@@ -74,6 +74,10 @@ function avant<T>(travail: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
+/*
+ * Escouade (#1019, revue de la PR 1007) : `presserTouche` coupe la touche par `keyParts`, de
+ * `shared/touches.ts`, comme la porte des validations ; ce fichier en garde les cas de l'ordinateur.
+ */
 describe("la touche coupée comme Playwright la coupe (#997)", () => {
   test.each([
     ["Enter", ["Enter"]],
@@ -88,7 +92,7 @@ describe("la touche coupée comme Playwright la coupe (#997)", () => {
     ["Control+\n", ["Control", "\n"]],
     ["", [""]],
   ])("« %j » se coupe en %j", (touche, parties) => {
-    expect(partiesDeTouche(touche)).toEqual(parties);
+    expect(keyParts(touche)).toEqual(parties);
   });
 });
 

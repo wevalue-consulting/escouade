@@ -27,6 +27,10 @@
  * jamais pour une suppression ordinaire, une répétition, un sujet qui a déjà un message, ni un
  * pointeur déplacé entre-temps.
  *
+ * Escouade (#1019) : un groupe ou la conversation d'une tâche confiée, rapportés comme pointeur
+ * d'avant, ne sont jamais repris ; un sujet ainsi défait s'inscrit au registre comme toute
+ * suppression.
+ *
  *   bun server/scripts/mutants-sujet-en-cours.ts         # depuis la racine
  *   bun server/scripts/mutants-sujet-en-cours.ts 1 4     # seulement ces numéros
  *
@@ -781,6 +785,27 @@ const MUTANTS: Mutant[] = [
     from: "        fail(stoppedReason(error, refusalPlace.current));",
     to: "        fail(stoppedReason(error));",
     suites: [APP_REFUS],
+  },
+
+  /*
+   * Escouade (#1019) : les deux survivants de la revue de la PR 1015 (R2 et R5), à la fin pour que
+   * les numéros d'avant restent les mêmes.
+   */
+  {
+    name: "un groupe ou la conversation d'une tâche confiée, rapportés comme pointeur d'avant, sont repris",
+    group: "pointeur rendu",
+    file: SUJET,
+    from: "        eq(channels.id, channelId),\n        isNull(channels.deletedAt),\n        IS_SUBJECT,\n",
+    to: "        eq(channels.id, channelId),\n        isNull(channels.deletedAt),\n",
+    suites: [BASE],
+  },
+  {
+    name: "défaire un sujet avant son premier envoi ne s'inscrit pas au registre",
+    group: "pointeur rendu",
+    file: ROUTES,
+    from: "        inscrireLaSuppression(context, channelId),\n",
+    to: "        discardFailedStart\n          ? undefined\n          : inscrireLaSuppression(context, channelId),\n",
+    suites: [ROUTES_SUITE],
   },
 ];
 

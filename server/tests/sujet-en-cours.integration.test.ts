@@ -651,6 +651,33 @@ describe("un sujet défait avant son premier envoi rend le pointeur d'avant (#78
     expect(await address(owner, agentId)).toBe(recent.id);
   });
 
+  /*
+   * Escouade (#1019, revue de la PR 1015) : le pointeur ne se pose que sur un sujet, rendu compris.
+   * Un groupe avec ce collègue IA, ou la conversation d'une tâche confiée avec lui, sont bien à la
+   * personne et à ce collègue IA : seule la règle du sujet les écarte.
+   */
+  test("un groupe, ou la conversation d'une tâche confiée, rapportés comme pointeur d'avant, ne sont jamais repris", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner);
+    const helper = await createAgent(owner, "Basile");
+    const recent = await serverMade(owner, [agentId]);
+    await serverWrites(owner, recent.id, agentId);
+    const group = await personCreates(owner, [agentId, helper]);
+    await personWrites(owner, group.id);
+    const task = await taskConversation(owner, agentId);
+    await personWrites(owner, task.id);
+
+    const first = await personStarts(owner, agentId);
+    await personDiscards(owner, first.id, group.id);
+    expect((await pointerOf(owner, agentId))?.channelId).toBeNull();
+    expect(await address(owner, agentId)).toBe(recent.id);
+
+    const second = await personStarts(owner, agentId);
+    await personDiscards(owner, second.id, task.id);
+    expect((await pointerOf(owner, agentId))?.channelId).toBeNull();
+    expect(await sameAnswer(owner, agentId)).toBe(recent.id);
+  });
+
   test("un sujet supprimé depuis n'est pas repris", async () => {
     const owner = await createUser();
     const agentId = await createAgent(owner);
