@@ -513,6 +513,17 @@ n'a écrite :
 
 Le Bot de démonstration `agent-bot` refuse aussi de démarrer sans `OPENAI_BASE_URL`.
 
+**Une adresse écrite une fois sert au serveur et au collègue IA à framework** (#486). Écrivez
+`ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` avec la version de l'API :
+`https://api.anthropic.com/v1`, `https://generativelanguage.googleapis.com/v1beta`. Sans la version,
+ou avec une barre finale, la même valeur marche aussi, côté serveur comme dans `agent-langgraph` :
+Escouade ajoute `/v1` (Anthropic) ou `/v1beta` (Google). Gardez quand même la version : un harnais
+publié choisi dans la composition (`agent-harness`) reçoit la valeur telle que vous l'avez écrite.
+Écrivez l'adresse entière, avec `http://` ou `https://` et l'hôte, sans `?` ni `#` : sinon Escouade
+et le collègue IA à framework refusent de démarrer, et le message nomme la variable à corriger. Une
+variable de Compose vide devant la version (`${PASSERELLE}/v1beta`) donne ce refus, pas un appel à
+l'adresse publique du fournisseur.
+
 ### Vérifier Albert dans Paramètres > Configuration
 
 **Disponible** (#192). La ligne du modèle, la seule obligatoire de **Paramètres > Configuration**,
