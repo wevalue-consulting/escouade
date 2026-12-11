@@ -8,8 +8,11 @@
  * an event, so a missed sweep costs two seconds where a missed event would cost the name entirely.
  */
 
+import type { TokenUsage } from "@ag-ui/client";
 import { readFiring } from "@openbot/shared/routine-firing";
-import { and, asc, eq, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, notExists, sql } from "drizzle-orm";
+import { lignesDeLExecution } from "../consommation/enregistrement";
+import { enregistrerExecution } from "../consommation/store";
 import type { Database } from "../db/client";
 import {
   channelMemberships,
@@ -33,7 +36,10 @@ const MAX_TITLE_WORDS = 8;
 const MAX_EXCERPT_GRAPHEMES = 600;
 
 /** A seam, so a test drives every path with no key and no network. Null means nothing worth writing. */
-export type ChannelTitler = (excerpt: string) => Promise<string | null>;
+export type ChannelTitler = (
+  excerpt: string,
+  record: (usage: TokenUsage) => Promise<void>,
+) => Promise<string | null>;
 
 /** The one method of the Intelligence client this file uses. Narrowed for the same reason. */
 export type ThreadTranscript = {
@@ -62,7 +68,7 @@ export type SummaryReport = {
 };
 
 /**
- * Offer every conversation that has been spoken in and has no name yet.
+ * Offer unnamed conversations once a Bot has spoken.
  *
  * `channels_awaiting_summary_idx` keeps this off a full scan; `offer` is idempotent on (kind, key),
  * so every replica and every later pass collapse onto one row.
@@ -79,7 +85,10 @@ export async function offerChannelsAwaitingSummary(
         // A conversation its owner named needs no name from the model. Cleared, it is offered again.
         isNull(channels.title),
         isNull(channels.deletedAt),
-        sql`${channels.lastMessageAt} is not null`,
+        isNotNull(channels.lastMessageAt),
+        // #1070. Ne pas épuiser les essais en attendant une première réponse.
+        // Après un arrêt, la prochaine réponse remet le sujet en lice.
+        isNotNull(channels.lastMessageAgentId),
         /*
          * Not one the queue already holds a row for, pending or settled.
          *
@@ -115,6 +124,9 @@ export async function offerChannelsAwaitingSummary(
   return { offered };
 }
 
+// Comparer le même instant côté PostgreSQL, sans dépendre du fuseau du serveur.
+const activity = sql<string>`coalesce(extract(epoch from ${channels.lastMessageAt})::text, '')`;
+
 /** Name what this replica can claim. The lease is renewed per item: a model call is not instant. */
 export async function summariseClaimedChannels(
   options: ChannelSummaryOptions,
@@ -125,6 +137,13 @@ export async function summariseClaimedChannels(
     owner: options.owner,
     leaseMs,
     limit: options.limit ?? 5,
+    // Après deux lectures sans réponse, attendre une nouvelle activité. Un échec
+    // de tâche peut laisser un aperçu sans qu'aucune réponse ne suive.
+    only: sql`${workItems.payload}->>'waitingAt' is null or not exists (
+      select 1 from ${channels} where ${channels.id} = ${workItems.key}
+        and ${channels.deletedAt} is null and ${channels.title} is null and ${channels.summary} is null
+        and ${activity} = ${workItems.payload}->>'waitingAt'
+    )`,
     ...(options.maxAttempts === undefined
       ? {}
       : { maxAttempts: options.maxAttempts }),
@@ -155,13 +174,20 @@ export async function summariseClaimedChannels(
 
     try {
       const attempt = await summariseOne(options, channelId);
-      if (attempt === "not yet") {
-        // Put back, not finished: Intelligence has not persisted the message yet.
+      if (typeof attempt === "object") {
+        // L'aperçu peut précéder la persistance. Relire une fois, sans
+        // entamer le nombre de tentatives réservé au modèle.
         await options.queue.release({
           kind: CHANNEL_SUMMARY_KIND,
           key: item.key,
           owner: options.owner,
           delayMs: 15_000,
+          uncounted: true,
+          payload: {
+            readAt: attempt.readAt,
+            waitingAt:
+              item.payload.readAt === attempt.readAt ? attempt.readAt : null,
+          },
           reason: "the conversation is not readable yet",
         });
         report.skipped.push({ channelId, reason: "not readable yet" });
@@ -204,11 +230,7 @@ export async function summariseClaimedChannels(
   return report;
 }
 
-/**
- * Three words, not a boolean, so `"not yet"` is told apart from the rest: a conversation offered the
- * instant somebody speaks may have no message in Intelligence yet, and finishing it never names it.
- */
-type Attempt = "written" | "not yet" | "nothing to name it with";
+type Attempt = "written" | "nothing to name it with" | { readAt: string };
 
 async function summariseOne(
   options: ChannelSummaryOptions,
@@ -216,11 +238,19 @@ async function summariseOne(
 ): Promise<Attempt> {
   /* A queue key is not a foreign key, so work outlives its channel. Gone is final, not not-yet. */
   const [existing] = await options.database
-    .select({ deletedAt: channels.deletedAt })
+    .select({
+      deletedAt: channels.deletedAt,
+      readAt: activity,
+      title: channels.title,
+      summary: channels.summary,
+    })
     .from(channels)
     .where(eq(channels.id, channelId));
   if (!existing || existing.deletedAt !== null)
     return "nothing to name it with";
+
+  // Un nom a pu arriver entre la mise en file et la prise.
+  if (existing.title !== null || existing.summary !== null) return "written";
 
   /* Threads are per person, so the one read must be chosen: the earliest member opened it. */
   const [owner] = await options.database
@@ -241,13 +271,30 @@ async function summariseOne(
     .limit(1);
 
   // No member holds a thread for this channel yet, so there is nothing to read — yet.
-  if (!owner) return "not yet";
+  if (!owner) return { readAt: existing.readAt };
 
   const excerpt = await openingOf(options.transcript, owner);
-  if (!excerpt) return "not yet";
+  if (!excerpt) return { readAt: existing.readAt };
 
   // Final, unlike the two above: no key or nothing usable does not change a minute later.
-  const answer = await options.title(excerpt);
+  const answer = await options.title(excerpt, async (usage) => {
+    // Une tentative de titre a sa propre identité, même en cas de refus ou de
+    // relance. Un relevé manqué ne doit surtout pas refaire partir la demande.
+    const lines = lignesDeLExecution(
+      { ...owner, agentId: CHANNEL_SUMMARY_KIND, runId: crypto.randomUUID() },
+      [usage],
+    );
+    try {
+      await enregistrerExecution(options.database, lines);
+    } catch {
+      console.error(
+        JSON.stringify({
+          type: "consommation-ecriture-echouee",
+          agentId: CHANNEL_SUMMARY_KIND,
+        }),
+      );
+    }
+  });
   if (!answer) return "nothing to name it with";
 
   const title = titleFrom(answer);
@@ -326,24 +373,23 @@ async function openingOf(
     if ((error as { status?: unknown } | null)?.status === 404) return null;
     throw error;
   }
-  const question = history.messages.find((message) => message.role === "user");
-  if (!question) return null;
-  const answer = history.messages.find(
-    (message) => message.role === "assistant",
-  );
-
-  const rawAsked = textOf(question.content);
-  if (!rawAsked) return null;
-  // A channel a routine opened has the firing frame wrapped around its first message, not a
-  // person's words. Unwrapped before it can become the title, same as the transcript unwraps it
-  // before it can become what a person reads.
-  const asked = readFiring(rawAsked) ?? rawAsked;
-  const replied = answer ? textOf(answer.content) : "";
-
-  return oneLine(
-    replied ? `Asked: ${asked}\nAnswered: ${replied}` : `Asked: ${asked}`,
-    MAX_EXCERPT_GRAPHEMES,
-  );
+  // L'activité peut aussi annoncer un échec. Exiger une réponse dans le fil.
+  // Deux demandes de suite après un arrêt : seule la seconde a reçu une réponse.
+  // La réponse sert de témoin, son contenu et les résultats d'outils restent ici.
+  let question = "";
+  for (const message of history.messages) {
+    if (message.role === "user") {
+      question = textOf(message.content);
+    } else if (
+      question &&
+      message.role === "assistant" &&
+      textOf(message.content)
+    ) {
+      const asked = readFiring(question) ?? question;
+      return oneLine(`Asked: ${asked}`, MAX_EXCERPT_GRAPHEMES);
+    }
+  }
+  return null;
 }
 
 /* `content` is a string or an array of parts; anything else is no text, not `[object Object]`. */
@@ -352,8 +398,11 @@ function textOf(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content
     .map((part) =>
-      part && typeof part === "object" && "text" in part
-        ? String((part as { text?: unknown }).text ?? "")
+      part &&
+      typeof part === "object" &&
+      part.type === "text" &&
+      typeof part.text === "string"
+        ? part.text
         : "",
     )
     .join(" ")

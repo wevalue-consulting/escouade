@@ -137,7 +137,7 @@ export function baseSql(url: string): Base {
               coalesce(sum(jetons_sortie), 0) AS sortie,
               count(*) AS lignes
             FROM consommation_jetons
-            WHERE thread_id IN ${sql(fils as string[])} AND created_at >= ${depuis}
+            WHERE agent_id <> 'channel.summary' AND thread_id IN ${sql(fils as string[])} AND created_at >= ${depuis}
             GROUP BY agent_id, mesure`,
       );
       return lignes.map((ligne: Record<string, unknown>) => ({
@@ -157,7 +157,7 @@ export function baseSql(url: string): Base {
               count(*) FILTER (WHERE mesure = 'inconnu') AS inconnus,
               count(*) AS lignes
             FROM consommation_jetons
-            WHERE user_id = ${personne} AND created_at >= ${depuis} AND created_at <= ${jusqua}`,
+            WHERE agent_id <> 'channel.summary' AND user_id = ${personne} AND created_at >= ${depuis} AND created_at <= ${jusqua}`,
       );
       return {
         entree: entier(ligne?.entree),
