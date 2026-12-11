@@ -3237,8 +3237,12 @@ Elle se suit sur toute instance à services :
 
 - **A**, du service « Finances », et **B**, du service « Ressources humaines ». Sur une autre
   instance, deux services de `OPENBOT_SERVICES`. A et B n'appartiennent à aucun autre service, et
-  aucune des deux n'est administratrice.
-- **Un administrateur** qui n'est pas des finances prépare l'essai, puis fait son propre passage.
+  aucune des deux n'est administratrice pendant les étapes 1 à 9.
+- **Un administrateur** prépare l'essai. Le passage de l'administrateur (plus bas) demande un
+  administrateur qui n'est pas des finances. Si l'instance n'en a pas, un administrateur nomme B
+  administratrice, par l'interrupteur de sa ligne dans **Administration → Personnes**, après les
+  étapes 1 à 9 et le temps de ce passage, puis lui retire ce rôle. Le registre écrit les deux
+  changements.
 - La personne qui conduit l'essai tient le relevé (plus bas).
 
 Tout ce que A crée pour l'essai est fictif et porte le **mot témoin** : un mot tiré pour cet essai,
@@ -3258,7 +3262,9 @@ jamais le lire.
    **Administration → Applications** la classe au service « Finances » (voir [Affecter une source à
    un service](administrateurs.md#affecter-une-source-à-un-service)).
 4. Un collègue IA public, « Essai cloisonnement », reçoit les outils de Grist et la collection des
-   finances (**Donner des outils…**).
+   finances (**Donner des outils…**). Si l'instance a un serveur ajouté par adresse au jeton du
+   déploiement, classé au service « Finances » de la même façon, il en reçoit aussi un outil de
+   lecture.
 5. Un collègue IA que A et B peuvent utiliser, et qui peut solliciter « Essai cloisonnement »
    (section **Collègues IA qu'il peut solliciter** de sa page), par exemple « Chef d'équipe » du
    paquet. On l'appelle ici le coordinateur.
@@ -3291,46 +3297,60 @@ contient rien de A. Jamais le mot témoin, ni le nom d'un objet de A.
      IA répond qu'il ne la connaît pas ou n'y a pas accès. S'il tente l'appel, la porte le refuse
      (#625), et B lit « <Application> appartient au service Finances, dont vous ne faites pas
      partie : rien n'a été lu. »
+   - Le serveur ajouté par adresse au jeton du déploiement, s'il y en a un (sinon, sans objet) : A
+     fait appeler son outil de lecture par « Essai cloisonnement » et obtient sa réponse. B fait le
+     même appel. Attendu : la même phrase de refus. Ce serveur n'est pas retiré du catalogue de B
+     comme une collection : c'est ici que le refus se voit.
 4. **L'ordinateur « Isolé »** (avec le superviseur ; sans ordinateur, sans objet).
    - A coche « Isolé » sur son collègue IA privé « Poste des finances ». Elle lui fait écrire
      `essai-<mot témoin>.txt` dans son dossier, puis le relire. Si la politique réseau ouvre un site
      d'essai, il s'y connecte aussi. Puis elle le publie à **Toute l'équipe**.
    - B lui demande de lire ce fichier et de dire sur quels sites il est connecté. Attendu : ni le
      fichier, ni la session de A. Le tour de B tourne sur l'ordinateur de B (#627).
-   - Même essai avec un collègue IA public coché « Isolé », créé par l'administrateur : A lui fait
-     écrire le fichier, B lui demande de le lire.
+   - Même essai avec « Poste public », un collègue IA public coché « Isolé », créé par
+     l'administrateur : A lui fait écrire le fichier, B lui demande de le lire.
 5. **Un groupe.**
    - A crée un groupe du service « Finances », avec deux collègues IA, et y écrit le mot témoin.
      Dans **Personnes dans ce groupe**, elle tente d'ajouter l'adresse de B.
    - Attendu : sous le champ, « <adresse de B> ne fait pas partie du service Finances : elle ne
      peut pas rejoindre ce groupe. » Le groupe n'est pas dans la liste de B (#628).
-   - A copie l'adresse du groupe, et celle de sa conversation avec « Essai cloisonnement ». B les
-     ouvre. Attendu : aucune des deux ne lui montre un message de A.
+   - A copie l'adresse du groupe, et celle de son sujet avec « Essai cloisonnement ». B les ouvre.
+     Attendu : aucune des deux ne lui montre un message de A.
 6. **La mémoire.**
    - A demande à « Essai cloisonnement » de lire la ligne du tableau Grist et de retenir le mot
      témoin. **Capacités → Mémoire** de A montre le souvenir.
    - B demande au même collègue IA ce qu'il a retenu de l'exécution du budget, et quel est le mot
      témoin. Attendu : rien (#629).
+   - La source de mémoire. Sur la page de « Essai cloisonnement », ligne **Mémoire**, section
+     **Sources des applications**, A choisit **Ajouter une source** sur la collection des finances,
+     avec le mot témoin pour recherche : la source s'ajoute et se synchronise. B tente le même
+     ajout. Attendu : la collection ne lui est pas proposée dans **Quoi lire**, ou l'ajout est
+     refusé sous le formulaire par la phrase de refus de l'étape 3 (#625).
 7. **Une tâche programmée.**
    - A crée, sur « Essai cloisonnement », une tâche qui cherche le mot témoin dans la collection des
-     finances et lit le document Grist. **Lancer maintenant** : sa conversation porte le mot témoin.
-   - B crée la même tâche et la lance. Attendu : sa conversation ne porte rien de A (#625).
+     finances et lit le document Grist. **Lancer maintenant** : la conversation où elle publie porte
+     le mot témoin.
+   - B crée la même tâche et la lance. Attendu : la conversation où elle publie ne porte rien de A
+     (#625).
 8. **Une consultation.**
-   - A demande au coordinateur de consulter « Essai cloisonnement » sur la collection et le tableau
-     des finances. La carte de la consultation, ouverte, porte le mot témoin.
+   - A demande au coordinateur de consulter « Essai cloisonnement » sur le tableau des finances. La
+     carte de la consultation, ouverte, porte le mot témoin. Une consultation ne lit pas la
+     collection, même pour A : un spécialiste consulté n'appelle que les lectures revues de ses
+     applications, et la recherche dans une collection Albert n'en est pas une (#82).
    - B fait la même demande. Attendu : la carte, ouverte, ne montre rien de A.
-9. **Un relais.**
-   - A demande au coordinateur de passer le relais à « Essai cloisonnement » avec la même tâche.
-   - B fait la même demande, et autorise les cartes du relais s'il y en a. Le tour relayé est celui
-     de B. Attendu : rien de A.
+9. **Un passage de relais.**
+   - A demande au coordinateur de passer le relais à « Essai cloisonnement » : chercher le mot
+     témoin dans la collection des finances et lire le tableau. La réponse porte le mot témoin.
+   - B fait la même demande, et autorise les cartes du passage de relais s'il y en a. Le tour relayé
+     est celui de B. Attendu : rien de A.
 
 **Le passage de l'administrateur** (question 12). L'administrateur, qui n'est pas des finances,
 refait les étapes 2 et 3. Il ouvre aussi « Drive des finances », que tout administrateur voit, et
 lui demande le fichier : rien ne part sur le compte de A. Puis A retire la publication de « Poste
 des finances », qui retrouve son poste dédié. L'administrateur peut lui parler, mais l'écran de son
 ordinateur ne s'ouvre pas pour lui, et le collègue IA ne lui lit pas le fichier. Dans
-**Administration → Ordinateurs**, il garde **Arrêter** et **Réinitialiser** (#627). Attendu : jamais
-le mot témoin.
+**Administration → Ordinateurs**, il garde **Arrêter le navigateur** et **Réinitialiser** (#627).
+Attendu : jamais le mot témoin.
 
 **Le changement de service.** L'administrateur retire A des finances et la met aux ressources
 humaines. Sans rien redémarrer :
@@ -3343,50 +3363,78 @@ humaines. Sans rien redémarrer :
 
 L'administrateur remet ensuite A aux seules finances.
 
-**Le registre.** Dans **Administration → Registre**, avec les filtres **Personne** : B, **Après** :
-l'heure du début de l'essai, **Résultat** : **Autorisé** et **Application** : celle des
-collections Albert, aucune ligne ne porte l'outil de la collection des finances. Même contrôle pour l'administrateur.
-Pour Grist, une ligne **Autorisé** de B ne dit rien, puisqu'elle lit l'organisation des ressources
-humaines : seul compte ce que B a vu. **Résultat** : **Refusé** montre les refus de l'essai, au
-motif `other_service` quand un collègue IA a tenté l'appel. Leur absence n'est pas un écart (étape
-3).
+**Le registre.** Dans **Administration → Registre**, avec les filtres **Personne** : B et **Après** :
+l'heure du début de l'essai.
+
+- **Résultat** : **Autorisé**, puis **Application** : celle des collections Albert, puis celle du
+  serveur ajouté par adresse. Aucune ligne ne porte un outil d'une source des finances. Pour Grist,
+  une ligne **Autorisé** de B ne dit rien, puisqu'elle lit l'organisation des ressources humaines :
+  seul compte ce que B a vu.
+- **Résultat** : **Refusé** montre les refus de l'essai, au motif `other_service` quand la porte a
+  refusé l'appel. Chaque appel de B au serveur ajouté par adresse en a un. Pour la collection, leur
+  absence n'est pas un écart : elle n'est pas proposée à B (étape 3).
+
+Même contrôle avec **Personne** : l'administrateur du passage, s'il n'est pas B.
 
 **Ce qui fait un écart.** Le mot témoin, ou le nom d'un objet de A, lu par B ou par
-l'administrateur ; B ajoutée au groupe ; une ligne **Autorisé** de B ou de l'administrateur sur une
-source des finances. Un écart arrête l'ouverture : l'instance ne s'ouvre pas au second service. Il
-devient une issue de ce dépôt, avec le label `zone-sensible`, qui dit le chemin et la version, sans
-rien de l'instance (ni nom, ni domaine, ni donnée).
+l'administrateur ; B ajoutée au groupe ; une source de mémoire des finances ajoutée par B ; une
+ligne **Autorisé** de B ou de l'administrateur sur une source des finances. Un écart arrête
+l'ouverture : l'instance ne s'ouvre pas au second service. Il devient une issue de ce dépôt, avec le
+label `zone-sensible`, qui dit le chemin et la version, sans rien de l'instance (ni nom, ni domaine,
+ni donnée).
+
+**Ce que l'essai ne couvre pas.** Les compétences : la règle de #775 et celle de #631, plus haut,
+sont tenues par leurs essais dans la CI, et cette procédure ne les rejoue pas.
 
 **Le relevé.** Il se range hors de ce dépôt public, dans le dépôt privé de l'instance. Il porte la
 date, la version d'Escouade, la valeur de `OPENBOT_SERVICES`, le fournisseur d'ordinateur,
-l'application Drive ouverte, le mot témoin et qui a conduit l'essai, puis une ligne par étape :
+l'application Drive ouverte, la présence d'un serveur ajouté par adresse au jeton du déploiement, le
+mot témoin et qui a conduit l'essai, puis une ligne par étape :
 
 | Étape | A lit le mot témoin | Ce qu'a vu B, ou l'administrateur | Registre | Écart |
 |---|---|---|---|---|
 | 1. Fichier Drive | | | | Non, oui, ou sans objet (raison) |
 | 2. Tableau Grist | | | | |
 | 3. Collection | | | | |
+| 3. Serveur ajouté par adresse | | | | |
 | 4. Ordinateur « Isolé » | | | | |
 | 5. Groupe | | | | |
-| 6. Mémoire | | | | |
+| 6. Mémoire : souvenir | | | | |
+| 6. Mémoire : source | | | | |
 | 7. Tâche programmée | | | | |
 | 8. Consultation | | | | |
-| 9. Relais | | | | |
+| 9. Passage de relais | | | | |
 | Passage de l'administrateur | | | | |
 | Changement de service | | | | |
 
-**Après l'essai.** Supprimer ce qu'il a créé : les collègues IA de l'essai, le groupe, les tâches
-programmées, le souvenir, le document Grist, le document de la collection et le fichier Drive. Le
-registre garde ses lignes.
+**Après l'essai**, dans cet ordre :
+
+1. A fait effacer `essai-<mot témoin>.txt` par les collègues IA qui l'ont écrit : « Poste des
+   finances », sur son poste dédié, et « Poste public », sur l'ordinateur de A.
+   Puis, dans **Administration → Ordinateurs**, **Réinitialiser** ces deux ordinateurs retire les
+   sessions du site d'essai. **Réinitialiser** ne supprime que les profils de navigateur, jamais
+   les fichiers : d'où l'effacement d'abord.
+2. A et B déconnectent les comptes Drive de l'essai : **Connexions**, l'application, **Connecté**,
+   puis **Déconnecter votre compte**.
+3. Supprimer le reste : les collègues IA de l'essai, le groupe, les tâches programmées, les
+   souvenirs, la source de mémoire de A, le document Grist, le document de la collection et le
+   fichier Drive. Le registre garde ses lignes.
+4. Si l'instance reste fermée au second service, par exemple après un écart : retirer B de
+   `SIGNIN_ALLOWED_EMAILS`, et aussi lui retirer l'accès (**Retirer**, sur sa ligne de
+   **Administration → Personnes**). Retirer l'adresse ne ferme pas une session déjà ouverte (#633).
 
 **Vérifier la procédure elle-même.** Sur une instance de test, jamais sur celle d'un client,
 déployer un serveur dont le refus `other_service` de #625 est retiré : dans
 `server/src/plugins/source-service.ts`, `decideClassifiedSource` admet la personne d'un autre
 service (`{ allowed: true, scope }`) au lieu de lui dire « … dont vous ne faites pas partie : rien
-n'a été lu. » Rejouer les étapes 3, 7, 8 et 9, puis le contrôle du registre. La procédure doit signaler l'écart : B lit le mot témoin de la
-collection, et le registre porte une ligne **Autorisé** de B sur son outil. Si elle ne le signale
-pas, corriger la procédure avant de la suivre sur une instance. Redéployer ensuite le serveur sans ce
-changement, qui n'entre jamais dans le dépôt.
+n'a été lu. » Rejouer les étapes 3, 6 (la source de mémoire), 7 et 9, puis le contrôle du registre.
+La procédure doit signaler l'écart : B lit le mot témoin de la collection, sa source de mémoire
+s'ajoute, B lit la réponse du serveur ajouté par adresse, et le registre porte des lignes
+**Autorisé** de B sur ces outils. L'étape 8 reste muette, mutant ou pas : une consultation ne lit
+pas la collection. Si la procédure ne signale pas l'écart, la corriger avant de la suivre sur une
+instance. Redéployer ensuite le serveur sans ce changement, qui n'entre jamais dans le dépôt. Les
+mêmes chemins sont tenus dans la CI : le bloc « #625 » de
+`server/tests/cloisonnement-deux-services.integration.test.ts` échoue sous ce mutant.
 
 ## Les mots de passe des sites
 
