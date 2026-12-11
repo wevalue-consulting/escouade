@@ -103,6 +103,13 @@ export const MESSAGES_A_ADRESSE: readonly string[] = [
   "fetch failed: 10.0.\n0.5:8443/auth?prompt=none",
   "Unable to connect to [fd00::5\u000B]:8443/auth?prompt=none",
   `fetch failed: ${HOTE_DU_FOURNISSEUR}\u000B#signature-de-l-adresse`,
+  // #1031 : un nom, une adresse IPv4 ou un nom sans point suivis de leur point final, celui de la
+  // racine du DNS ; puis une fin de ligne avant ou après ce point.
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}./bucket/item?X-Amz-Signature=signature-de-l-adresse`,
+  "Unable to connect to minio.:9000/auth#etat-de-reconnexion",
+  "fetch failed: 10.0.0.5.#signature-de-l-adresse",
+  "fetch failed: 10.0.0.5.\n#signature-de-l-adresse",
+  "fetch failed: 10.0.0.5\n./auth#etat-de-reconnexion",
 ];
 
 /**

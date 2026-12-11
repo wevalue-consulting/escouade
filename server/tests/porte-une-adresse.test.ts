@@ -1275,6 +1275,208 @@ describe("recopié, limite acceptée : ce que la règle ne lit pas dans une adre
   });
 });
 
+/*
+ * Escouade (#1031, relevé par la revue de la PR 1026) : un nom suivi de son point final, celui de la
+ * racine du DNS. `stockage.ministere.test.` désigne le même hôte que `stockage.ministere.test`, et
+ * `fetch` lit `minio.` comme `minio`, `10.0.0.5.` comme `10.0.0.5`. Le point ne passait ni pour un
+ * port ni pour un chemin, et la requête qui le suivait ne commençait pas un mot : le message entier
+ * arrivait au modèle et au registre, sur `main` comme après #1002.
+ */
+describe("un nom suivi de son point final : tu (#1031)", () => {
+  test("le piège est armé : `fetch` lit le nom à point final comme le nom", () => {
+    expect(new URL("https://stockage.ministere.test./x?sig=1").hostname).toBe(
+      "stockage.ministere.test.",
+    );
+    expect(new URL("https://10.0.0.5./x").hostname).toBe("10.0.0.5");
+  });
+
+  test("sans fin de ligne, avec ou sans port, sous chaque forme : le modèle n'en lit rien, le registre garde la cause", () => {
+    for (const adresse of [
+      `${HOTE}./x?${SIGNATURE}`,
+      `${HOTE}.:8443/x#jeton-nu`,
+      `${HOTE}.?sig=jeton-nu`,
+      `${HOTE}.?jeton-nu`,
+      `${HOTE}.#jeton-nu`,
+      `${HOTE}.%2Fx%3Fsig%3Djeton-nu`,
+      `stockage.xn--p1ai./x?${SIGNATURE}`,
+      "10.0.0.5./auth?state=etat-de-reconnexion",
+      "10.0.0.5.:8443/auth?state=etat-de-reconnexion",
+      "10.0.0.5.#jeton-nu",
+      `minio.:9000/x?${SIGNATURE}`,
+      "minio.:9000#jeton-nu",
+      "localhost.:3000/cb#access_token=jeton-nu",
+      "nom:secret@proxy.exemple.fr.:3128",
+      "nom:secret@minio.:3128",
+      "nom:secret@10.0.0.5.:3128",
+    ])
+      nonRecopie("fetch failed:", adresse);
+    // Un VT, ou tout autre contrôle, après le point : un seul mot, qui part entier.
+    for (const c of CONTROLES) {
+      nonRecopie("fetch failed:", `${HOTE}.${c}#jeton-nu`);
+      nonRecopie("fetch failed:", `${HOTE}${c}./x#jeton-nu`);
+    }
+  });
+
+  test("une fin de ligne avant ou après le point, dans le nom, le port ou après le `#`, le `?` ou le `%` : le registre garde le mot d'avant", () => {
+    for (const [avant, apres] of [
+      [`${HOTE}.`, "/x#jeton-nu"],
+      [`${HOTE}.`, "#jeton-nu"],
+      [HOTE, "./x#jeton-nu"],
+      [HOTE, ".#jeton-nu"],
+      [HOTE, ".?jeton-nu"],
+      [HOTE, ".:8443/x#jeton-nu"],
+      [`${HOTE}.:`, "8443/x#jeton-nu"],
+      [`${HOTE}.:84`, "43/x#jeton-nu"],
+      [`${HOTE}.#`, "jeton-nu"],
+      [`${HOTE}.?`, SIGNATURE],
+      [`${HOTE}.%2`, "Fx%3Fjeton-nu"],
+      ["10.0.0.5.", "#jeton-nu"],
+      ["10.0.0.5", "./x#jeton-nu"],
+      ["10.0.0.5./12", "#jeton-nu"],
+      // Un point au début de la ligne après un segment de chiffres : il continue le chemin.
+      ["10.0.0.5/12", "./x#jeton-nu"],
+      ["minio:9000/12", "./x#jeton-nu"],
+      ["minio.:", "9000/x#jeton-nu"],
+      ["minio.:9000", "/x#jeton-nu"],
+      ["minio", ".:9000/x#jeton-nu"],
+      ["minio.", ":9000/x#jeton-nu"],
+      ["stockage", ".ministere.test./x#jeton-nu"],
+      ["stockage.ministere.", "test./x#jeton-nu"],
+      ["stockage.ministere.tes", "t./x#jeton-nu"],
+      ["stockage.xn--p1", "ai./x#jeton-nu"],
+      ["10.0.0.1", "2./x#jeton-nu"],
+      ["10.0.", "0.5./x#jeton-nu"],
+      ["lasuite", "_minio.:9000/x#jeton-nu"],
+      ["//", "minio./x?jeton-nu"],
+      ["//", "minio.#jeton-nu"],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("ce qui reste : une phrase qui finit par un nom et son point, un nom à point final seul ou avec son port", () => {
+    for (const message of [
+      "getaddrinfo ENOTFOUND docs.exemple.fr. Retrying",
+      "Did you mean rapport.pdf?",
+      "Did you mean rapport.pdf? Try again.",
+      `getaddrinfo ENOTFOUND ${HOTE}.`,
+      `certificate for ${HOTE}. has expired.`,
+      `connect ECONNREFUSED ${HOTE}.:443`,
+      "connect ECONNREFUSED minio.:9000",
+      "connect ECONNREFUSED 10.0.0.5.:8443",
+      "upload failed for rapport.pdf. Retry #2",
+      "Could not reach api.exemple.fr. /health returned 503",
+      "loading app.js...",
+      "Error in config.json.?",
+      "Use e.g./i.e. carefully",
+      "Expected 2 items. Got 3.",
+    ])
+      recopie(message);
+  });
+
+  test("tu à tort, limite acceptée : un nom et son point, puis une ancre ou une requête, même après un blanc ; un nom à point, une adresse IPv4 ou un segment de chiffres, un blanc, puis un chemin relatif à point", () => {
+    // Le registre garde le mot d'avant : seul, il ne porte pas d'adresse.
+    for (const [avant, apres] of [
+      ["See README.md.", "#installation"],
+      ["See README.md.", "?full"],
+      ["Moved to docs.exemple.fr.", "#2"],
+      ["upload failed for rapport.pdf.", "#2"],
+      ["Saved to report.pdf.", "/tmp/x?y"],
+      ["release 1.2.3.4.", "#2"],
+      ["Error at app.ts", "./src/x.ts#L12"],
+      // Revue de la PR 1036 : une adresse IPv4 ou une version en quatre nombres, sans port, ou un
+      // segment de chiffres.
+      ["host 10.0.0.5", "./src/x.ts#L12"],
+      ["version 4.2.1.0", "./src/x.ts#L12"],
+      ["range 10.0.0.0/8", "./src/x.ts#L12"],
+    ])
+      tuCommeAvant(
+        `${avant} ${apres}`,
+        `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+    // Un nom à point, son point, puis une ancre, sans blanc : un champ privé de JavaScript.
+    tuCommeAvant(
+      "TypeError: this.state.#count is not a function",
+      `TypeError: ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("tu à tort, comme sans le point (revue de la PR 1036) : chaque famille d'avant quand le nom porte son point final", () => {
+    for (const [message, registre] of [
+      ["Error in module.ts./x", `Error in ${ADRESSE_RETIREE}`],
+      ["panic at main.go.:42/x", `panic at ${ADRESSE_RETIREE}`],
+      ["Host localhost.:3000 #2", `Host localhost.:3000 ${ADRESSE_RETIREE}`],
+      ["docker run -p.:8080/tcp failed", `docker run ${ADRESSE_RETIREE}`],
+    ])
+      tuCommeAvant(message, registre);
+    // Sans le point, `main` les taisait déjà.
+    for (const message of [
+      "Error in module.ts/x",
+      "panic at main.go:42/x",
+      "Host localhost:3000 #2",
+      "docker run -p:8080/tcp failed",
+    ])
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: true,
+      });
+  });
+
+  test("recopié (revue de la PR 1036) : un point au début d'un mot après un port ou une adresse IPv6, qui ne peut pas finir un hôte", () => {
+    // `URL` refuse `minio:9000./x` et `[fd00::1]./x`.
+    expect(() => new URL("http://minio:9000./x")).toThrow();
+    expect(() => new URL("http://[fd00::1]./x")).toThrow();
+    for (const message of [
+      "listening on minio:9000 ./src/x.ts#L12",
+      "listening on localhost:3000 ./src/x.ts#L12",
+      "listening on 127.0.0.1:5432 ./src/x.ts#L12",
+      "see docs.exemple.fr:443 ./src/x.ts#L12",
+      "listening on [::1]:5432 ./src/x.ts#L12",
+      "listening on [fd00::1] ./src/x.ts#L12",
+      "ERROR :42 ./src/x.ts#L12",
+    ])
+      recopie(message);
+  });
+
+  test("recopié, limite acceptée (revue de la PR 1036) : plusieurs points finaux, aucun hôte ne se résout ainsi", () => {
+    // Bun répond `getaddrinfo ENOTFOUND localhost..`.
+    for (const message of [
+      `fetch failed: ${HOTE}../x?${SIGNATURE}`,
+      "fetch failed: 10.0.0.5..#jeton-nu",
+      "fetch failed: minio..:9000/x#jeton-nu",
+      "Unsupported runtime Node.js. ./run.sh?x",
+    ])
+      recopie(message);
+    // De même, le second point passé à la ligne.
+    for (const [avant, apres] of [
+      [`${HOTE}.`, "./x#jeton-nu"],
+      ["10.0.0.5.", "./x#jeton-nu"],
+    ]) {
+      const message = `fetch failed: ${avant}\n${apres}`;
+      const lu = `fetch failed: ${markdownText(avant)} ${markdownText(apres)}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: false,
+      });
+      expect(messageDuReseau(new TypeError(message))).toBe(lu);
+      expect(failureForTheTrail(new TypeError(message))).toBe(lu);
+    }
+  });
+
+  test("recopié, limite acceptée (revue de la PR 1036) : un nom sans point suivi de son point, sans port, comme sans le point", () => {
+    // Le port est obligatoire après un nom sans point (#514) : sans lui, `minio/x?sig=…` ne se
+    // distingue pas d'un mot suivi d'un chemin, et `minio./x?sig=…` pas de `Done./x?y=1`.
+    for (const message of [
+      "fetch failed: minio/x?sig=jeton-nu",
+      "fetch failed: minio./x?sig=jeton-nu",
+      "Done./x?y=1",
+    ])
+      recopie(message);
+  });
+});
+
 describe("une entrée très longue : la règle n'en lit que le début (#514, point 8)", () => {
   test("`commeLu` coupe à 20 000 unités", () => {
     expect(commeLu("a".repeat(3_000_000)).length).toBe(20_000);
@@ -1350,6 +1552,15 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `/x?k ${suite("\u000B")}=v`,
       `${HOTE} \u200D #jeton-nu ${suite(`${"\u000B".repeat(20_000)} `)}`,
       `${HOTE}\n#jeton-nu ${suite("a \u000B ")}`,
+      // #1031 : des noms à point final, des points seuls et des ports après un point.
+      `a${suite("a.fr. .")}b`,
+      `x ${suite(" .:99/\u000B")} y`,
+      `${HOTE}.\n#jeton-nu ${suite("a. \u000B ")}`,
+      // Revue de la PR 1036 : un point au début d'un mot après un port, une adresse IPv6 ou un
+      // segment.
+      `x ${suite("a:99 .")} y`,
+      `x ${suite("[::1] .")} y`,
+      `x ${suite("1.2.3.4/5 .")} y`,
     ]) {
       const erreur = new TypeError(texte);
       for (const siAdresse of ["taire", "couper"] as const) {
@@ -1412,6 +1623,18 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       "1.2.3.4 ".repeat(2_500),
       "[::1 ".repeat(4_000),
       ":99 ".repeat(5_000),
+      // #1031 : des noms, des adresses IPv4 et des noms sans point suivis de leur point final, puis
+      // un blanc, un point ou un port, sans rien qui les continue.
+      "a.fr. .".repeat(2_900),
+      "a.fr .".repeat(3_400),
+      "1.2.3.4. ".repeat(2_200),
+      " .:99/".repeat(3_400),
+      "a.:9 ".repeat(4_000),
+      // Revue de la PR 1036 : un point au début d'un mot après un port, une adresse IPv6 ou un
+      // segment, sans rien qui le continue.
+      "a:99 .".repeat(3_400),
+      "[::1] .".repeat(2_900),
+      "1.2.3.4/5 .".repeat(1_900),
       // Plus long que la coupe : seul le début est lu.
       "(/".repeat(1_500_000),
     ]) {
