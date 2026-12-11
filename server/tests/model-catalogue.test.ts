@@ -15,6 +15,7 @@ import {
   reportModelRejected,
 } from "../src/model-catalogue";
 import { planDeTest } from "./support/plan";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 const KEY = "sk-proj-not-a-real-key-0123456789";
 
@@ -204,7 +205,8 @@ describe("where the listing is read from", () => {
 /*
  * The listings below are the providers' own answers, captured on 2026-11-05 from OpenAI's, Anthropic's,
  * Google's and xAI's model endpoints, and models.dev's `api.json` cut down to those vendors' models.
- * See tests/fixtures/model-listings/.
+ * See tests/fixtures/model-listings/. A catalogue reading OpenAI's or Anthropic's reads it on that
+ * day (`jourDuReleve`), since both retire models on dates written there (#1024).
  */
 const FIXTURES = `${import.meta.dir}/fixtures/model-listings/`;
 const fixture = (name: string) => Bun.file(FIXTURES + name).json();
@@ -256,6 +258,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       apiKey: async () => KEY,
       environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
+      now: jourDuReleve,
     });
     const read = await catalogue.read();
     expect(read.source).toBe("openai");
@@ -299,6 +302,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       apiKey: async () => KEY,
       environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
       fetch: fetcher,
+      now: jourDuReleve,
     });
     const read = await catalogue.read();
     expect(read.source).toBe("anthropic");
@@ -525,6 +529,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       environment: claudePlanEnvironment,
       fetch: fetcher,
       log: (line) => lines.push(line),
+      now: jourDuReleve,
     });
     const read = await catalogue.read();
     expect(read.source).toBe("claude");
@@ -556,6 +561,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       environment,
       fetch: fetcher,
       log: (line) => lines.push(line),
+      now: jourDuReleve,
     });
     await catalogue.read();
     for (const call of calls)
@@ -589,6 +595,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       apiKey: async () => KEY,
       environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
+      now: jourDuReleve,
     });
     const read = await catalogue.read();
     expect(read.models[0]).toEqual({
@@ -615,6 +622,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       log: () => undefined,
+      now: jourDuReleve,
     });
     const read = await catalogue.read();
     expect(read.default).toBe("gpt-6.1-terra");
@@ -660,6 +668,7 @@ describe("whose model is the default", () => {
       apiKey: async () => KEY,
       environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
+      now: jourDuReleve,
     });
   }
 
@@ -727,6 +736,7 @@ describe("a run's model and effort", () => {
       apiKey: async () => KEY,
       environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
+      now: jourDuReleve,
     });
   }
 
@@ -1464,6 +1474,7 @@ describe("Escouade : aucun appel implicite à api.openai.com", () => {
       environment: { OPENBOT_MODEL_CAPABILITIES_URL: "off" },
       fetch: fetcher,
       log: () => {},
+      now: jourDuReleve,
     });
     const read = await catalogue.read();
     expect(calls).toEqual([]);
@@ -1484,6 +1495,7 @@ describe("Escouade : aucun appel implicite à api.openai.com", () => {
       },
       fetch: fetcher,
       log: () => {},
+      now: jourDuReleve,
     });
     await catalogue.read();
     expect(asked("https://api.openai.com/v1/models")).toBe(1);
