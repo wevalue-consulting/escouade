@@ -455,12 +455,31 @@ export type DeploymentConfig = {
    * Escouade : fermé par défaut, ouvert par OPENBOT_GENERATIVE_UI=true seul (voir
    * `generativeUiEnabled`).
    *
-   * What it runs is sandboxed by the SDK, in an iframe with no same-origin access to this app, so a
-   * generated interface reaches this deployment's data only through what the host hands it. This
-   * deployment hands it nothing. It can load libraries from a CDN, which is the part a deployment
-   * that must not reach the public internet from a browser tab needs to weigh.
+   * Escouade (#490) : cet interrupteur n'ouvre plus que les interfaces A2UI (`render_ui`), dessinées
+   * par le catalogue d'Escouade : aucune ne charge une adresse écrite par le modèle (médias en texte,
+   * #433 ; fonds `url(…)` retirés, #463). L'interface écrite en HTML a le sien, `generativeHtml`.
    */
   generativeUi: boolean;
+  /**
+   * Escouade (#490) : si un collègue IA peut aussi répondre par une interface qu'il écrit en HTML, CSS
+   * et JavaScript (`generateSandboxedUi`, l'« Open Generative UI » du SDK).
+   *
+   * What it runs is sandboxed by the SDK, in an iframe with no same-origin access to this app, so a
+   * generated interface reaches this deployment's data only through what the host hands it. This
+   * deployment hands it nothing.
+   *
+   * SON PROPRE INTERRUPTEUR, FERMÉ. Le cadre (`sandbox="allow-scripts"`) charge ce que le HTML
+   * demande : une bibliothèque d'un CDN public, une image, une police, un `fetch`, un cadre, une
+   * navigation… vers une adresse que le modèle a écrite, chaîne de requête comprise. Une politique de
+   * sécurité du contenu posée dans le cadre arrêterait les ressources, pas la navigation du cadre
+   * lui-même, que seule la politique de la page de l'application règle (`frame-src`) ; l'application
+   * n'en impose aucune. Mesuré dans Chromium (`app/tests/images-exterieures-navigateur.test.tsx`).
+   *
+   * Ouvert seulement par OPENBOT_GENERATIVE_UI_HTML=true avec OPENBOT_GENERATIVE_UI=true (voir
+   * `generativeHtmlEnabled`). Projeté sur /api/capabilities, comme `generativeUi` : le navigateur
+   * tient la moitié de cette capacité.
+   */
+  generativeHtml: boolean;
   /**
    * Escouade (#110) : si le composeur peut dicter sans fournisseur de transcription, avec la
    * reconnaissance vocale du navigateur (Web Speech API) ou celle de la fenêtre OpenBot Desktop.
@@ -1768,6 +1787,21 @@ function generativeUiEnabled(environment: Environment): boolean {
 }
 
 /**
+ * Escouade (#490) : l'interface écrite en HTML par le modèle, séparée de l'interrupteur des
+ * interfaces A2UI pour ne pas s'ouvrir avec lui (DeploymentConfig.generativeHtml).
+ *
+ * Deux `true` écrits par l'exploitant : OPENBOT_GENERATIVE_UI_HTML, et OPENBOT_GENERATIVE_UI, dont
+ * elle reste une sorte. Toute autre valeur la laisse fermée, comme pour OPENBOT_GENERATIVE_UI ;
+ * `sovereign-defaults.ts` écrit `false` quand rien n'est écrit.
+ */
+function generativeHtmlEnabled(environment: Environment): boolean {
+  return (
+    generativeUiEnabled(environment) &&
+    optional(environment, "OPENBOT_GENERATIVE_UI_HTML") === "true"
+  );
+}
+
+/**
  * Escouade (#110) : la dictée du navigateur, sans fournisseur de transcription.
  *
  * Sans variable, ouverte : c'est le comportement de l'amont, que garde un `loadConfig` appelé seul.
@@ -2054,6 +2088,7 @@ export function loadConfig(
     edition,
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
+    generativeHtml: generativeHtmlEnabled(environment),
     browserDictation: browserDictationEnabled(environment),
     upstreamFeatures: clesRouvertes(environment),
     askBeforeChangesDefault: askBeforeChangesDefault(environment),

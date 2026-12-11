@@ -1,14 +1,17 @@
-import {
-  type GenerativeUIComponentProps,
-  standardUI,
-} from "@copilotkit/react-core/v2/generative-ui";
+import { standardUI } from "@copilotkit/react-core/v2/generative-ui";
 
 import { useEffect, useState } from "react";
+import type { ProprietesSousContrat } from "./a2ui-contrats";
 
 const definition = standardUI.components.get("TextField");
 if (!definition) throw new Error("The standard catalog has no TextField");
 const StandardTextField = definition.component;
-type Props = GenerativeUIComponentProps<typeof standardUI, "TextField">;
+/**
+ * Escouade (#490) : la valeur, sa variante et son `setValue`, d'après le contrat de la surcharge
+ * (`a2ui-contrats.ts`), confronté au manifeste du SDK par `app/tests/a2ui-surcharges.test.ts`. Le reste
+ * passe tel quel au champ du SDK.
+ */
+type Props = ProprietesSousContrat<"TextField">;
 
 /**
  * Keep the SDK's field, but store numbers so generated totals do not concatenate text.

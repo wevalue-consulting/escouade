@@ -721,6 +721,12 @@ export function createApp(
        */
       generativeUi: config.generativeUi,
       /*
+       * Escouade (#490) : l'interface écrite en HTML, sous son propre interrupteur
+       * (`OPENBOT_GENERATIVE_UI_HTML`, fermé). Le navigateur ne passe le réglage du SDK qui l'ouvre
+       * que sur ce champ (`app/src/lib/copilot/generative-ui.ts`). Un booléen.
+       */
+      generativeHtml: config.generativeHtml,
+      /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
        * deployment. The app reads it to offer signing out and to show the setup checklist
        * (`app/src/lib/auth/sign-out-offered.ts`, `app/src/lib/setup/queries.ts`). Escouade : l'accueil

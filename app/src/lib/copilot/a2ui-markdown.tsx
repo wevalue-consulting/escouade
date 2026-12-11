@@ -5,6 +5,7 @@ import {
   markdownRehypePlugins,
   markdownTranslations,
 } from "@/lib/markdown";
+import type { ProprietesSousContrat } from "./a2ui-contrats";
 
 /**
  * Markdown and code a Bot draws in an interface, drawn the way its reply draws them.
@@ -77,25 +78,21 @@ export function codeFence(text: string, language?: string): string {
  * The catalog's `Code`: one fenced block. Never streaming, because the fence is always closed, so
  * there is no half-written markdown to repair.
  */
-export function A2UICode({
-  text,
-  language,
-}: {
-  text: string;
-  language?: string | undefined;
-}) {
+export function A2UICode({ text, language }: ProprietesSousContrat<"Code">) {
   return (
     <ReplyMarkdown streaming={false}>{codeFence(text, language)}</ReplyMarkdown>
   );
 }
 
-/** The catalog's `Markdown`, with its `streaming` flag doing what it does in the SDK's own. */
+/**
+ * The catalog's `Markdown`, with its `streaming` flag doing what it does in the SDK's own.
+ *
+ * Escouade (#490) : l'une et l'autre reçoivent les propriétés de leur contrat (`a2ui-contrats.ts`),
+ * que `app/tests/a2ui-surcharges.test.ts` confronte au manifeste du SDK.
+ */
 export function A2UIMarkdown({
   text,
   streaming,
-}: {
-  text: string;
-  streaming?: boolean | undefined;
-}) {
+}: ProprietesSousContrat<"Markdown">) {
   return <ReplyMarkdown streaming={streaming === true}>{text}</ReplyMarkdown>;
 }
