@@ -44,7 +44,7 @@ export type ChannelTitler = (
 /** The one method of the Intelligence client this file uses. Narrowed for the same reason. */
 export type ThreadTranscript = {
   getThreadMessages(params: { threadId: string; userId: string }): Promise<{
-    messages: { role: string; content?: unknown }[];
+    messages: { id?: string; role: string; content?: unknown }[];
   }>;
 };
 
@@ -383,6 +383,9 @@ async function openingOf(
     } else if (
       question &&
       message.role === "assistant" &&
+      // recordDeadlineLine inscrit les avis du serveur sous le rôle assistant.
+      // Leur texte dépend de la langue, leur identifiant distingue les deux reprises.
+      !/^(?:approval|person-response):.+:deadline$/.test(message.id ?? "") &&
       textOf(message.content)
     ) {
       const asked = readFiring(question) ?? question;

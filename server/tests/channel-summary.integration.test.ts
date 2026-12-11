@@ -317,15 +317,27 @@ describe("a backlog of unnamed conversations", () => {
 });
 
 describe("naming a claimed conversation", () => {
-  test("un échec, un outil ou un raisonnement sans réponse ne déclenchent pas le titre", async () => {
+  test("échec, outil, raisonnement et avis de délai sans réponse ne déclenchent pas le titre", async () => {
     const owner = await createUser();
     const channel = await createUsedChannel(owner);
     await offer(channel.id);
-    const messages = [
+    const messages: Awaited<
+      ReturnType<ThreadTranscript["getThreadMessages"]>
+    >["messages"] = [
       { role: "assistant", content: "Avant la demande" },
       { role: "user", content: "Demande interrompue" },
       { role: "assistant", content: "  " },
       { role: "tool", content: "Erreur" },
+      {
+        id: "approval:validation:deadline",
+        role: "assistant",
+        content: "Le délai est écoulé.",
+      },
+      {
+        id: "person-response:question:deadline",
+        role: "assistant",
+        content: "The reply timed out.",
+      },
       { role: "assistant", content: [{ type: "reasoning", text: "En cours" }] },
     ];
     const calls: string[] = [];
@@ -359,6 +371,7 @@ describe("naming a claimed conversation", () => {
     messages.push(
       { role: "user", content: "Quels trains demain ?" },
       {
+        id: "answer:deadline",
         role: "assistant",
         content: [{ type: "text", text: "Un train à neuf heures." }],
       },
