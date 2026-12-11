@@ -194,6 +194,90 @@ describe("les jetons d'une exécution", () => {
     expect(compte).toBeUndefined();
   });
 
+  test("un côté absent reste inconnu même après une erreur (#1045)", async () => {
+    for (const [entree, sortie] of [
+      [15, undefined],
+      [undefined, 7],
+      [0, undefined],
+      [undefined, 0],
+    ] as const) {
+      const agent = new BuiltInAgentWithSaneHistory(
+        configuration([chercher(usage(entree, sortie)), casser()]),
+        { observe: (run) => run },
+      );
+      const { usage: compte, erreur } = await issue(agent);
+      expect(erreur).toBeInstanceOf(Error);
+      expect(compte).toEqual(usageDeLErreur(erreur));
+      expect(compte).toEqual([
+        {
+          provider: "simule",
+          model: "modele-simule",
+          ...(entree !== undefined ? { inputTokens: entree } : {}),
+          ...(sortie !== undefined ? { outputTokens: sortie } : {}),
+        },
+      ]);
+    }
+  });
+
+  test("un usage partiel sur une réponse normale n'invente pas les jetons manquants (#1045)", async () => {
+    for (const [entree, sortie] of [
+      [15, undefined],
+      [undefined, 7],
+    ] as const) {
+      const agent = new BuiltInAgentWithSaneHistory(
+        configuration([repondre(usage(entree, sortie))]),
+        { observe: (run) => run },
+      );
+      const { usage: compte, fin } = await issue(agent);
+      expect(fin?.type).toBe(EventType.RUN_FINISHED);
+      const ligne = (compte as Record<string, unknown>[])[0]!;
+      expect(ligne.inputTokens).toBe(entree);
+      expect(ligne.outputTokens).toBe(sortie);
+      expect(ligne.totalTokens).toBeUndefined();
+    }
+  });
+
+  test("les pas incomplets ne donnent qu'un minimum, le tour suivant repart de zéro (#1045)", async () => {
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([
+        chercher(usage(10, undefined)),
+        repondre(usage(20, 2)),
+        repondre(usage(0, 3)),
+      ]),
+      { observe: (run) => run },
+    );
+    const premiere = (await issue(agent)).usage as Record<string, unknown>[];
+    expect(premiere).toEqual([
+      expect.objectContaining({ inputTokens: 30, outputTokens: 2 }),
+    ]);
+    expect(premiere[0]?.totalTokens).toBeUndefined();
+    expect((await issue(agent)).usage).toEqual([
+      expect.objectContaining({
+        inputTokens: 0,
+        outputTokens: 3,
+        totalTokens: 3,
+      }),
+    ]);
+  });
+
+  test("un total distinct livré par le runtime n'est pas le sous-total calculé (#1045)", () => {
+    const compteur = nouveauCompteur();
+    Object.assign(compteur, {
+      actif: true,
+      appels: 1,
+      mesures: 1,
+      sansSortie: 1,
+      entree: 5,
+    });
+    const evenement = {
+      type: EventType.RUN_FINISHED,
+      usage: [{ inputTokens: 5, totalTokens: 12 }],
+    } as BaseEvent;
+    const vus: BaseEvent[] = [];
+    completerUsage(of(evenement), compteur).subscribe((e) => vus.push(e));
+    expect(vus[0]).toBe(evenement);
+  });
+
   test("chaque exécution compte à partir de rien", async () => {
     const agent = new BuiltInAgentWithSaneHistory(
       configuration([chercher(usage(100, 20)), casser(), casser()]),

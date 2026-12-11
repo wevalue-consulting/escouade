@@ -242,9 +242,26 @@ const MUTANTS: Mutant[] = [
     file: RUN_USAGE,
     edits: one(
       "  if (entree === undefined && sortie === undefined) return;\n",
-      "",
+      // Depuis #1045, effacer le seul retour laisse aussi les deux côtés vides.
+      "  if (entree === undefined && sortie === undefined) { compteur.mesures += 1; return; }\n",
     ),
     suite: FOURNISSEUR,
+  },
+  {
+    name: "usage partiel : le compteur de secours affirme zéro jeton de sortie (#1045)",
+    file: RUN_USAGE,
+    edits: one(
+      "compteur.sansSortie < compteur.mesures",
+      "compteur.sansSortie <= compteur.mesures",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "usage partiel : le sous-total du runtime passe pour le total (#1045)",
+    file: RUN_USAGE,
+    edits: one("        incomplet(compteur) &&", "        false &&"),
+    suite: TOOLKIT,
+    where: ".",
   },
   // --- L'enregistrement de l'usage.
   {

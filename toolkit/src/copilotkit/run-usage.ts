@@ -20,7 +20,8 @@ import { map, type Observable, tap } from "rxjs";
  * COMMENT. Le modèle est enveloppé (comme `answersOnLastStep`) : chaque appel qui rend sa fin de pas
  * (`finish` d'un flux, `usage` d'un `doGenerate`) ajoute ses jetons au compteur de l'exécution. Puis
  * l'événement de fin qui n'a pas d'`usage` reçoit celui du compteur. Un événement qui en a un le
- * garde : c'est celui du runtime, le même total.
+ * garde, à une exception près : quand le runtime additionne des mesures incomplètes, la somme
+ * ne constitue pas un total (#1045). Les quantités connues restent imputées au budget.
  *
  * UNE EXÉCUTION EN ERREUR PEUT N'AVOIR AUCUN ÉVÉNEMENT DE FIN AU-DEHORS. Le runtime émet RUN_ERROR
  * puis l'erreur, aussitôt. `runNextWithState` d'AG-UI 1.0.2 retarde chaque événement d'un
@@ -63,18 +64,31 @@ export type CompteurJetons = {
   appels: number;
   /** Appels qui ont rendu un nombre de jetons. */
   mesures: number;
+  /** Pas mesurés qui n'ont rendu qu'un côté. Une valeur de zéro est une mesure. */
+  sansEntree: number;
+  sansSortie: number;
   entree: number;
   sortie: number;
 };
 
 export function nouveauCompteur(): CompteurJetons {
-  return { actif: false, appels: 0, mesures: 0, entree: 0, sortie: 0 };
+  return {
+    actif: false,
+    appels: 0,
+    mesures: 0,
+    sansEntree: 0,
+    sansSortie: 0,
+    entree: 0,
+    sortie: 0,
+  };
 }
 
 /** Une nouvelle exécution compte à partir de rien, jamais de là où la précédente s'est arrêtée. */
 export function remettreAZero(compteur: CompteurJetons) {
   compteur.appels = 0;
   compteur.mesures = 0;
+  compteur.sansEntree = 0;
+  compteur.sansSortie = 0;
   compteur.entree = 0;
   compteur.sortie = 0;
 }
@@ -102,8 +116,10 @@ function ajouter(compteur: CompteurJetons, usage: unknown) {
   const sortie = total(outputTokens);
   if (entree === undefined && sortie === undefined) return;
   compteur.mesures += 1;
-  compteur.entree += entree ?? 0;
-  compteur.sortie += sortie ?? 0;
+  if (entree === undefined) compteur.sansEntree += 1;
+  else compteur.entree += entree;
+  if (sortie === undefined) compteur.sansSortie += 1;
+  else compteur.sortie += sortie;
 }
 
 /**
@@ -162,6 +178,16 @@ export function compteLesJetons(
   return { ...configuration, model: wrapped };
 }
 
+// #1045 : un pas coupé ou sans mesure ne vaut pas zéro. Même si les autres
+// pas ont fourni des jetons des deux côtés, leur somme reste un minimum.
+function incomplet(compteur: CompteurJetons): boolean {
+  return (
+    compteur.mesures < compteur.appels ||
+    compteur.sansEntree > 0 ||
+    compteur.sansSortie > 0
+  );
+}
+
 /** L'usage que le compteur peut affirmer, ou rien s'il ne sait pas. */
 export function usageDuCompteur(
   compteur: CompteurJetons,
@@ -172,9 +198,15 @@ export function usageDuCompteur(
     {
       ...(compteur.fournisseur ? { provider: compteur.fournisseur } : {}),
       ...(compteur.modele ? { model: compteur.modele } : {}),
-      inputTokens: compteur.entree,
-      outputTokens: compteur.sortie,
-      totalTokens: compteur.entree + compteur.sortie,
+      ...(compteur.appels === 0 || compteur.sansEntree < compteur.mesures
+        ? { inputTokens: compteur.entree }
+        : {}),
+      ...(compteur.appels === 0 || compteur.sansSortie < compteur.mesures
+        ? { outputTokens: compteur.sortie }
+        : {}),
+      ...(incomplet(compteur)
+        ? {}
+        : { totalTokens: compteur.entree + compteur.sortie }),
     },
   ];
 }
@@ -218,6 +250,20 @@ export function completerUsage(
     map((event) => {
       if (!estFin(event)) return event;
       const porte = (event as { usage?: unknown }).usage;
+      // L'AI SDK additionne aussi les seuls jetons connus et en fait un total.
+      // Garder les détails du runtime, sans transformer un sous-total en total.
+      if (
+        Array.isArray(porte) &&
+        porte.length === 1 &&
+        incomplet(compteur) &&
+        porte[0] &&
+        typeof porte[0] === "object" &&
+        (porte[0] as TokenUsage).totalTokens ===
+          compteur.entree + compteur.sortie
+      ) {
+        const { totalTokens: _total, ...connus } = porte[0] as TokenUsage;
+        return { ...event, usage: [connus] } as BaseEvent;
+      }
       if (Array.isArray(porte) && porte.length > 0) return event;
       const usage = usageDuCompteur(compteur);
       return usage ? ({ ...event, usage } as BaseEvent) : event;
