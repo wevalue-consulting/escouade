@@ -60,7 +60,7 @@ export type CompteurJetons = {
   actif: boolean;
   fournisseur?: string;
   modele?: string;
-  /** Appels au modèle acceptés par le fournisseur. */
+  /** Appels tentés. Une coupure avant la réponse ne prouve pas qu'ils étaient gratuits. */
   appels: number;
   /** Appels qui ont rendu un nombre de jetons. */
   mesures: number;
@@ -145,8 +145,8 @@ export function compteLesJetons(
   compteur.modele = inner.modelId;
 
   const doStream = async (options: CallOptions): Promise<StreamResult> => {
-    const result = await inner.doStream(options);
     compteur.appels += 1;
+    const result = await inner.doStream(options);
     return {
       ...result,
       stream: result.stream.pipeThrough(
@@ -161,8 +161,8 @@ export function compteLesJetons(
   };
 
   const doGenerate = async (options: CallOptions): Promise<GenerateResult> => {
-    const result = await inner.doGenerate(options);
     compteur.appels += 1;
+    const result = await inner.doGenerate(options);
     ajouter(compteur, result.usage);
     return result;
   };

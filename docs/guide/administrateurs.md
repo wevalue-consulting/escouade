@@ -706,7 +706,9 @@ ne peut pas tenir ne vaut rien.
 **Quand la mesure est partielle.** Si un modèle intégré rend les jetons d'entrée
 mais jamais ceux de sortie, le compteur de secours garde l'entrée et laisse la
 sortie vide en base. Même règle dans l'autre sens. Un zéro fourni reste un zéro.
-Ces exécutions ne figurent pas parmi celles sans mesure. Le plafond prend en
+Une coupure avant l'ouverture du flux, sans aucune mesure disponible, laisse
+l'usage inconnu. Une exécution partiellement mesurée reste comptée parmi les
+exécutions mesurées. Le plafond prend en
 compte les quantités connues, une seule fois. Si une étape manque, les sommes
 affichées indiquent un minimum. Pour estimer un coût, rapprochez-les des mesures
 du fournisseur comme le décrit le [guide de l'évaluation](evaluation.md).

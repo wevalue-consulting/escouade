@@ -60,7 +60,7 @@ const casser = (): Pas => [
 ];
 
 /** Un modèle qui joue ses pas dans l'ordre, un par appel. */
-function scripte(pas: Pas[]) {
+function scripte(pas: (Pas | Error)[]) {
   let appel = 0;
   return {
     specificationVersion: "v3" as const,
@@ -73,6 +73,7 @@ function scripte(pas: Pas[]) {
     doStream: async () => {
       const parts = pas[appel] ?? repondre(usage(0, 0));
       appel += 1;
+      if (parts instanceof Error) throw parts;
       return {
         stream: new ReadableStream({
           start(controller) {
@@ -85,7 +86,7 @@ function scripte(pas: Pas[]) {
   };
 }
 
-function configuration(pas: Pas[]): BuiltInAgentConfiguration {
+function configuration(pas: (Pas | Error)[]): BuiltInAgentConfiguration {
   return {
     model: scripte(pas) as never,
     prompt: "Cherche.",
@@ -192,6 +193,19 @@ describe("les jetons d'une exécution", () => {
     const { erreur, usage: compte } = await issue(agent);
     expect(erreur).toBeInstanceOf(Error);
     expect(compte).toBeUndefined();
+  });
+
+  test("une coupure avant ouverture du flux ne prouve pas une consommation nulle (#1045)", async () => {
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([
+        new Error("Connexion interrompue avant le premier octet."),
+      ]),
+      { observe: (run) => run },
+    );
+    const { erreur, usage: compte } = await issue(agent);
+    expect(erreur).toBeInstanceOf(Error);
+    expect(compte).toBeUndefined();
+    expect(usageDeLErreur(erreur)).toBeUndefined();
   });
 
   test("un côté absent reste inconnu même après une erreur (#1045)", async () => {
