@@ -34,12 +34,6 @@ import {
   channelThreads,
 } from "../db/schema";
 import {
-  extractPdfText,
-  type PdfRefusal,
-  type PdfText,
-  pdfRefusalError,
-} from "../documents/pdf-text";
-import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
   extractOfficeText,
@@ -48,6 +42,12 @@ import {
   type OfficeText,
   officeRefusalError,
 } from "../documents/office-text";
+import {
+  extractPdfText,
+  type PdfRefusal,
+  type PdfText,
+  pdfRefusalError,
+} from "../documents/pdf-text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
 import {
   sniffMimeType,
@@ -55,6 +55,7 @@ import {
   uploadClaim,
 } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { type FirstMessageDeps, sendFirstMessage } from "./first-message";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
 
@@ -804,8 +805,19 @@ function describeType(mimeType: string): string {
 export function createChannelAttachmentRoutes(
   database: Database,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
+  first?: FirstMessageDeps,
 ): Hono<{ Variables: AppVariables }> {
   const routes = new Hono<{ Variables: AppVariables }>();
+
+  if (first)
+    routes.post("/first-message", requireUser, async (context) => {
+      const form = await context.req.formData().catch(() => null);
+      if (!form)
+        return context.json(invalidRequest("Send multipart form data."), 400);
+      return sendFirstMessage(context, database, first, form, () =>
+        readUpload(context, form),
+      );
+    });
 
   routes.post("/:channelId/attachments", requireUser, async (context) => {
     const actor = context.var.actor;
@@ -868,6 +880,24 @@ export function createChannelAttachmentRoutes(
         400,
       );
     }
+    const upload = await readUpload(context, formData);
+    if (upload instanceof Response) return upload;
+    const saved = await upload.save(
+      database,
+      channelId,
+      uploadGroupOf(formData),
+    );
+    if (saved instanceof Response) return saved;
+    saved.remember();
+    return context.json(saved.inserted, 201);
+  });
+
+  // #1074 : une seule lecture et les mêmes refus pour un sujet neuf ou déjà ouvert.
+  async function readUpload(
+    context: Context<{ Variables: AppVariables }>,
+    formData: FormData,
+  ) {
+    const actor = context.var.actor;
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return context.json(
@@ -1008,7 +1038,45 @@ export function createChannelAttachmentRoutes(
       storedType = OFFICE_FORMAT_MIME[read.value.format];
     }
 
-    const uploadGroup = uploadGroupOf(formData);
+    return {
+      bytes,
+      name,
+      storedType,
+      save: (
+        connection: Pick<Database, "transaction">,
+        channelId: string,
+        group: string,
+      ) =>
+        writeUpload(context, connection, channelId, group, {
+          bytes,
+          name,
+          storedType,
+          pdfText,
+          officeText,
+        }),
+    };
+  }
+
+  async function writeUpload(
+    context: Context<{ Variables: AppVariables }>,
+    database: Pick<Database, "transaction">,
+    channelId: string,
+    uploadGroup: string,
+    {
+      bytes,
+      name,
+      storedType,
+      pdfText,
+      officeText,
+    }: {
+      bytes: Uint8Array;
+      name: string;
+      storedType: string;
+      pdfText: PdfText | null;
+      officeText: OfficeText | null;
+    },
+  ) {
+    const actor = context.var.actor;
 
     /*
      * THE COUNT AND THE INSERT ARE ONE STATEMENT, UNDER ONE LOCK.
@@ -1190,7 +1258,7 @@ export function createChannelAttachmentRoutes(
       .catch((error: unknown) => {
         console.error(
           `Could not store an attachment for ${actor.id} in ${channelId} (${storedType}, ${bytes.byteLength} bytes).`,
-          error,
+          error instanceof Error ? error.name : "unknown",
         );
         return { unavailable: true } as const;
       });
@@ -1263,10 +1331,14 @@ export function createChannelAttachmentRoutes(
       );
     }
 
-    if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
-    if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
-    return context.json(outcome.inserted, 201);
-  });
+    return {
+      inserted: outcome.inserted,
+      remember() {
+        if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
+        if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
+      },
+    };
+  }
 
   return routes;
 }

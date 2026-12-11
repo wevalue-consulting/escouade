@@ -18,6 +18,7 @@ import {
   type CommandOption,
   Composer,
   type ComposerDraft,
+  type ComposerProps,
   type DroppedAttachments,
   type QueueAction,
   type QueuedMessage,
@@ -50,6 +51,7 @@ export function ConversationView({
   agents = [],
   commands,
   channelId,
+  firstFile,
   disabled = false,
   onSendHeld,
   pending = false,
@@ -89,11 +91,7 @@ export function ConversationView({
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
    */
   commands?: readonly CommandOption[];
-  /**
-   * The channel this conversation belongs to, forwarded to the composer so it can upload
-   * attachments to it. Omitted by a caller with no channel yet — `/channel/new` creates one on
-   * first send — which leaves the composer exactly as it behaved before attachments existed.
-   */
+  firstFile?: ComposerProps["firstFile"];
   channelId?: string;
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
@@ -845,6 +843,7 @@ export function ConversationView({
           agents={agents}
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}
+          firstFile={firstFile}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"
           compact

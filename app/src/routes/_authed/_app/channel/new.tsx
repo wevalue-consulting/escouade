@@ -1,6 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -40,6 +40,8 @@ import {
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
+import { channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
 import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
@@ -47,6 +49,7 @@ import { useDraftModel } from "@/lib/models/run-model";
 import { useOnline } from "@/lib/online";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import { settingsKeys } from "@/lib/settings/queries";
 import { lireLeTexte, oublierLeTexte } from "@/lib/subagents/demander-a";
 import { newId } from "../../../../lib/new-id";
 
@@ -126,6 +129,7 @@ function NewConversation({ composition }: { composition: string }) {
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState<boolean | undefined>(undefined);
   const navigate = Route.useNavigate();
+  const router = useRouter();
   const { startChosen, startGroup, pending } = useStartChannel();
   /*
    * Escouade (#527) : hors ligne, la création de la conversation attend le réseau (TanStack Query met
@@ -217,6 +221,24 @@ function NewConversation({ composition }: { composition: string }) {
   /** Le collègue IA seul de cette conversation neuve, que présente son accueil ; pas un groupe. */
   const solo = group ? undefined : selected[0];
   const me = useQuery({ ...currentUserQueryOptions(), enabled: group });
+  // La garde de connexion a déjà chargé ce compte, y compris pour un collègue seul.
+  const owner = me.data?.id;
+  const [first, setFirst] = useState<FirstFile>();
+  const [sendingFile, setSendingFile] = useState(false);
+  // Un changement de compte, de destinataire ou le passage en groupe retire la pièce.
+  const changed = Boolean(
+    first && (first.owner !== owner || first.agentId !== solo?.id),
+  );
+  useEffect(() => {
+    if (!changed) return;
+    setFirst(undefined);
+    setError(
+      t(
+        "Le destinataire ou le compte a changé. La pièce a été retirée. Joignez-la de nouveau si nécessaire.",
+        "Recipient or account changed. The file was removed. Attach it again if needed.",
+      ),
+    );
+  }, [changed]);
   const services = me.data?.services;
   const [pickedService, setPickedService] = useState("");
   const service =
@@ -247,6 +269,51 @@ function NewConversation({ composition }: { composition: string }) {
    */
   const submit = async (draft: ComposerDraft, to?: string) => {
     const recipient = recipients[0];
+    if (first) {
+      setError(null);
+      setSendingFile(true);
+      try {
+        if (changed || to || (draft.agentId && draft.agentId !== first.agentId))
+          throw new Error(
+            t(
+              "Vérifiez le destinataire avant l’envoi.",
+              "Check the recipient before sending.",
+            ),
+          );
+        const channelId = await sendFirstFile(
+          first,
+          draft.text,
+          draftModel.requested,
+          composition,
+        );
+        void queryClient.invalidateQueries({ queryKey: channelKeys.all });
+        void queryClient.invalidateQueries({
+          queryKey: [...settingsKeys.all, "preferences"],
+        });
+        // Une analyse longue peut se terminer après un changement de page ou de compte.
+        if (
+          router.state.location.state.newConversation !== composition ||
+          queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id !==
+            first.owner
+        )
+          return;
+        await navigate({
+          to: "/channel/$channelId",
+          params: { channelId },
+          replace: true,
+        });
+      } catch (caught) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : t("Envoi non confirmé.", "Send not confirmed."),
+        );
+        throw caught;
+      } finally {
+        setSendingFile(false);
+      }
+      return;
+    }
     if (!recipient || !canSend(recipients, draft.text)) return;
     if (group) {
       if (groupUnavailable) return;
@@ -314,6 +381,7 @@ function NewConversation({ composition }: { composition: string }) {
         <SidebarToggle className="mr-1" />
         <span className="text-sm text-muted-foreground">{t("À :", "To:")}</span>
         <Combobox
+          disabled={sendingFile}
           // Do not auto-open when a recipient is already chosen; the field is already answered.
           open={pickerOpen ?? (!chosen && !loadError && !waitingForUrlAgent)}
           onOpenChange={setPickerOpen}
@@ -506,12 +574,31 @@ function NewConversation({ composition }: { composition: string }) {
         commands={skillCommands}
         modelPicker={
           <ModelPicker
-            catalogue={pickable ? models.data : undefined}
+            catalogue={pickable && !sendingFile ? models.data : undefined}
             onChange={draftModel.choose}
             value={draftModel.value}
           />
         }
-        disabled={Boolean(loadError) || waitingForUrlAgent || groupUnavailable}
+        firstFile={
+          solo && owner && !changed && !sent && !sendingFile
+            ? {
+                destination: JSON.stringify([owner, solo.id]),
+                file: first?.file,
+                change: (file) => {
+                  setError(null);
+                  setFirst(
+                    file ? { file, owner, agentId: solo.id } : undefined,
+                  );
+                },
+              }
+            : undefined
+        }
+        disabled={
+          sendingFile ||
+          Boolean(loadError) ||
+          waitingForUrlAgent ||
+          groupUnavailable
+        }
         {...(confie ? { initialValue: confie } : {})}
         /*
          * WRITING FIRST IS FINE; SENDING WAITS FOR A BOT. The composer used to be disabled until To:
@@ -542,7 +629,7 @@ function NewConversation({ composition }: { composition: string }) {
                    * Rien à désactiver : les amorces ne sont là qu'avant l'envoi (`sent`, posé avant
                    * que l'envoi ne parte), et seulement pour un collègue IA chargé (`solo`).
                    */}
-                  {sent ? null : (
+                  {sent || first ? null : (
                     <AmorcesDuCollegue
                       agentId={solo.id}
                       onSelect={(text) =>
@@ -569,7 +656,7 @@ function NewConversation({ composition }: { composition: string }) {
           ) : undefined
         }
         starterSuggestions={
-          !group && !sent ? (
+          !group && !sent && !first ? (
             <StarterSuggestions
               agentId={recipients[0]?.id}
               disabled={pending || Boolean(loadError) || waitingForUrlAgent}
@@ -594,7 +681,17 @@ function NewConversation({ composition }: { composition: string }) {
           ) : undefined
         }
         notice={
-          loadError || error ? (
+          sendingFile ? (
+            <p
+              className="px-3.5 pb-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              {t(
+                "Vérification et envoi de la pièce jointe…",
+                "Checking and sending your file…",
+              )}
+            </p>
+          ) : loadError || error ? (
             <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">
               {loadError ?? error}
             </p>
@@ -608,7 +705,7 @@ function NewConversation({ composition }: { composition: string }) {
           ) : null
         }
         onSubmit={submit}
-        pending={pending}
+        pending={pending || sendingFile}
       />
     </div>
   );

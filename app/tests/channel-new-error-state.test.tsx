@@ -23,6 +23,7 @@ import userEvent from "@testing-library/user-event";
 import * as NewBotSheetModule from "@/components/agents/new-bot-sheet";
 import * as SidebarToggleModule from "@/components/layout/sidebar-toggle";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
@@ -189,8 +190,15 @@ const testChannelNewRoute = ChannelNewRoute.update({
   path: "/channel/new",
   getParentRoute: () => appRoute,
 } as TestFileRouteWiring);
+const openedRoute = createRoute({
+  path: "/channel/$channelId",
+  getParentRoute: () => appRoute,
+  component: () => <p>Topic opened</p>,
+});
 const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([appRoute.addChildren([testChannelNewRoute])]),
+  authedRoute.addChildren([
+    appRoute.addChildren([testChannelNewRoute, openedRoute]),
+  ]),
 ]);
 
 function renderChannelNew(
@@ -729,5 +737,88 @@ test("+ with only one Bot still opens the menu with it, and the Bot picked there
     expect(view.queryByText("Choose a Bot first.")).toBeNull();
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("première pièce : choix local, retrait et changement de destinataire sans perdre le texte", async () => {
+  const query = queryClientWithEdition(SEVERAL_BOTS, "team");
+  query.setQueryData(authKeys.currentUser(), { id: "owner" });
+  const view = renderChannelNew(query, "/channel/new?agent=general-assistant");
+  await typeDraft("Summarise.", view);
+  const input = await view.findByLabelText("File to attach");
+  const file = new File(["Hello."], "meeting.txt", { type: "text/plain" });
+  const user = userEvent.setup({ document });
+  await user.upload(input, file);
+  await user.click(await view.findByLabelText("Remove meeting.txt"));
+  expect(view.queryByText("meeting.txt")).toBeNull();
+  await user.upload(input, file);
+  await view.findByText("meeting.txt");
+  await user.type(await view.findByRole("combobox"), "Research");
+  fireEvent.click(
+    await view.findByRole("option", { name: /Research Assistant/ }),
+  );
+  await view.findByText(/Recipient or account changed/);
+  expect(view.queryByText("meeting.txt")).toBeNull();
+  expect(view.queryByLabelText("File to attach")).toBeNull();
+  expect(
+    view.getByRole("textbox", { hidden: true, name: "Message" }).textContent,
+  ).toBe("Summarise.");
+});
+
+test("une réponse perdue garde le fichier, les mots et la clé de reprise du premier envoi", async () => {
+  const original = globalThis.fetch;
+  const posts: string[] = [];
+  const sends: FormData[] = [];
+  globalThis.fetch = (async (input, init) => {
+    if (init?.method === "POST") {
+      posts.push(String(input));
+      if (String(input) === "/api/channels/first-message") {
+        sends.push(init.body as FormData);
+        if (sends.length === 1) throw new Error("offline");
+        return NativeResponse.json({ channelId: "retrouve" });
+      }
+    }
+    return NativeResponse.json({}, { status: 404 });
+  }) as typeof fetch;
+  try {
+    const query = queryClientWithEdition(SEVERAL_BOTS, "personal");
+    query.setQueryData(authKeys.currentUser(), { id: "owner" });
+    const view = renderChannelNew(
+      query,
+      "/channel/new?agent=general-assistant",
+    );
+    await typeDraft("Summarise.", view);
+    const user = userEvent.setup({ document });
+    await user.upload(
+      await view.findByLabelText("File to attach"),
+      new File(["Hello."], "meeting.txt", { type: "text/plain" }),
+    );
+    await view.findByText("meeting.txt");
+    expect(posts).toHaveLength(0);
+    for (const n of [1, 2]) {
+      await user.click(view.getByRole("textbox", { name: "Message" }));
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(sends).toHaveLength(n));
+      if (n === 1) {
+        await view.findByText(/Couldn't confirm/);
+        expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+          "Summarise.",
+        );
+        expect(view.getByText("meeting.txt")).toBeTruthy();
+      }
+      const request = sends[n - 1];
+      expect(request.get("text")).toBe("Summarise.");
+      expect(request.get("owner")).toBe("owner");
+      expect(request.get("agentId")).toBe("general-assistant");
+      expect((request.get("file") as File).name).toBe("meeting.txt");
+    }
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/channel/retrouve"),
+    );
+    expect(posts).toHaveLength(2);
+    expect(sends[0].get("requestId")).toBeTruthy();
+    expect(sends[0].get("requestId")).toBe(sends[1].get("requestId"));
+  } finally {
+    globalThis.fetch = original;
   }
 });

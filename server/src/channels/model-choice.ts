@@ -96,7 +96,53 @@ export function createModelChoices(deps: {
     };
   }
 
+  // #1074 : la lecture du catalogue précède la transaction du premier message.
+  async function prepare(picked: ConversationModel) {
+    if (!enabled())
+      throw new ModelChoiceError("conversation.model_choice_off", 403);
+    const current = await catalogue.read();
+    const nextModel =
+      picked.model === null || picked.model === current.default
+        ? null
+        : picked.model;
+    if (nextModel !== null && !(await catalogue.allows(nextModel)))
+      throw new ModelChoiceError("conversation.model_unavailable", 400);
+    const efforts = await catalogue.effortsFor(nextModel ?? current.default);
+    if (picked.effort !== null && !efforts.includes(picked.effort))
+      throw new ModelChoiceError("conversation.effort_unavailable", 400);
+    const next: ConversationModel = {
+      model: nextModel,
+      effort: picked.effort,
+    };
+    const save = async (
+      connection: Pick<Database, "update">,
+      actorId: string,
+      channelId: string,
+    ) => {
+      const updated = await connection
+        .update(channelThreads)
+        .set({
+          modelSelection:
+            next.model === null && next.effort === null
+              ? null
+              : { provider: model.provider, ...next },
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(channelThreads.userId, actorId),
+            eq(channelThreads.channelId, channelId),
+          ),
+        )
+        .returning({ channelId: channelThreads.channelId });
+      if (updated.length === 0)
+        throw new ModelChoiceError("conversation.not_found", 404);
+    };
+    return { next, save };
+  }
+
   return {
+    prepare,
     /**
      * What one person's conversation runs on, as they picked it: their model and effort when they
      * can be used, null for each that falls back to the default. Null too while picking is off.
@@ -125,41 +171,9 @@ export function createModelChoices(deps: {
       channelId: string,
       picked: ConversationModel,
     ): Promise<ConversationModel> {
-      if (!enabled())
-        throw new ModelChoiceError("conversation.model_choice_off", 403);
-      const current = await catalogue.read();
-      const nextModel =
-        picked.model === null || picked.model === current.default
-          ? null
-          : picked.model;
-      if (nextModel !== null && !(await catalogue.allows(nextModel)))
-        throw new ModelChoiceError("conversation.model_unavailable", 400);
-      const efforts = await catalogue.effortsFor(nextModel ?? current.default);
-      if (picked.effort !== null && !efforts.includes(picked.effort))
-        throw new ModelChoiceError("conversation.effort_unavailable", 400);
-      const next: ConversationModel = {
-        model: nextModel,
-        effort: picked.effort,
-      };
-      const updated = await database
-        .update(channelThreads)
-        .set({
-          modelSelection:
-            next.model === null && next.effort === null
-              ? null
-              : { provider: model.provider, ...next },
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(channelThreads.userId, actorId),
-            eq(channelThreads.channelId, channelId),
-          ),
-        )
-        .returning({ channelId: channelThreads.channelId });
-      if (updated.length === 0)
-        throw new ModelChoiceError("conversation.not_found", 404);
-      return next;
+      const prepared = await prepare(picked);
+      await prepared.save(database, actorId, channelId);
+      return prepared.next;
     },
 
     /**
