@@ -1480,6 +1480,12 @@ plus quel élément a le focus, et refuse **Entrée** ou **Espace** sans éléme
 que le collègue IA relise la page ou tape de nouveau (#841). Escouade ne voit pas le
 focus bouger autrement (Tab, un clic, la page elle-même) : si l'élément qu'il croit au focus ne
 demande rien, la touche part comme avant, sans vérification.
+Une touche que l'ordinateur ne sait pas presser, comme `Control+NomInconnu`, est refusée sans rien
+enfoncer, et une touche dont l'appui échoue en route (page fermée, délai dépassé, **Arrêter**)
+relâche ses touches de modification (**Ctrl**, **Maj**, **Alt**, **Cmd**) : la touche suivante part
+telle qu'Escouade l'a jugée, jamais avec un **Ctrl** resté appuyé qui ferait d'une **Entrée** un
+**Ctrl+Entrée** sans carte. Une page occupée ne retient chaque relâchement qu'une seconde au plus.
+De même d'une touche que vous pressez quand vous avez la main (#997).
 Quand Escouade ne sait pas quel élément a le focus (un ordinateur d'une version antérieure, par
 exemple), la touche est jugée comme avant : **Ctrl+Entrée** demande comme un envoi, **Entrée**
 seule non. Les retours à la ligne que le collègue
@@ -1825,7 +1831,7 @@ Sans déclaration, le serveur refuse de démarrer avec ce message.
 
 Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Paramètres → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
 
-Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
+Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Avant l'ouverture à plusieurs services, suivez [l'essai à deux comptes](rssi.md#lessai-à-deux-comptes-avant-louverture) du guide du RSSI : il vérifie, chemin par chemin, ce que la configuration de l'instance tient.
 
 ### Affecter une source à un service
 
@@ -4261,11 +4267,18 @@ puis configurez le superviseur si les collègues IA doivent disposer d'un ordina
 `COMPUTER_SANDBOX=on`, le bac à sable de Chromium, n'est pas concernée.
 
 **Image tout-en-un en mode historique.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
-fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son
-propre dossier (`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit
-les fichiers d'un autre avec ses outils de fichiers. Seule une personne seule sur son poste
-(`OPENBOT_SINGLE_USER=true` sans fournisseur) garde un dossier unique. `COMPUTER_SEPARATE_WORKSPACES`
+fournisseur d'identité ou une autorité d'organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) est configuré,
+chaque collègue IA d'une personne range ses fichiers dans son propre dossier
+(`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit les fichiers d'un
+autre avec ses outils de fichiers. Seule une personne seule sur son poste (`OPENBOT_SINGLE_USER=true`,
+sans fournisseur ni autorité d'organisation) garde un dossier unique. `COMPUTER_SEPARATE_WORKSPACES`
 posé à `on` ou `off` l'emporte.
+
+L'image ne décide pas seule : avant de démarrer l'ordinateur, elle demande au serveur s'il se
+considère à une personne ou à plusieurs, par la règle qu'il suit lui-même au démarrage
+([#496](https://github.com/wevalue-consulting/escouade/issues/496)). Si la réponse ne se lit pas, par
+exemple parce que le serveur refuserait de démarrer avec cette configuration, ou si elle ne vient pas
+dans la minute, les dossiers sont séparés, et le journal de l'ordinateur le dit.
 
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).

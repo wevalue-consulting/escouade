@@ -1795,6 +1795,50 @@ serveur écrit alors `computer-focus-note-failed` dans son journal. Cette perte 
 processus, comme la file des tours : les appels d'un même tour arrivent au processus qui le fait
 tourner, et elle doit tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
 
+Une touche en échec ne laisse rien d'enfoncé (#997, relevé par le codeur de #978). Playwright
+(`Keyboard.press`, 1.62.1) coupe la touche sur « + », enfonce chaque partie l'une après l'autre,
+puis les relâche dans l'ordre inverse ; quand une partie échoue en route, il ne relâche rien.
+`Control+NomInconnu` enfonçait Control, échouait sur le nom inconnu, et Control restait tenue dans le
+clavier de la page : l'Entrée suivante du collègue IA, jugée par la porte comme une Entrée seule,
+partait en Ctrl+Entrée, que la page reçoit comme son raccourci d'envoi. Un envoi passait ainsi sans
+carte, avec les réglages par défaut. De même d'une touche de la personne qui a pris la main : Control
+laissée par elle partait avec la touche suivante du collègue IA. L'ordinateur presse désormais
+chaque touche par une seule fonction (`presserTouche`, `agent-computer/src/pression-touche.ts`) :
+la touche du collègue IA, sans ref, par ref ou sur l'élément au focus, Entrée d'une frappe envoyée
+(`submit`), la touche de la personne qui a la main et l'envoi d'une connexion. Avant toute
+pression, chaque partie doit être un nom que Playwright connaît, à la casse près (`NOMS_DE_TOUCHE`,
+relevé dans playwright-core 1.62.1 : les caractères imprimables, `\n`, `\r`, les codes comme `KeyA`
+ou `ArrowDown`, et les touches de modification) ; sinon rien n'est enfoncé, et l'ordinateur répond
+400, au collègue IA comme à la personne qui a la main (`/human/key`), avec `Unknown key:
+"NomInconnu" in "Control+NomInconnu". Nothing was pressed.` : c'est une demande à corriger, pas une
+panne de la page. Après une pression qui échoue quand même (page fermée, délai écoulé, Arrêter), il
+relâche chaque touche de modification de la touche (Alt, Control, Meta, Shift, leurs côtés et
+`ControlOrMeta`), de la dernière à la première, puis rend l'erreur d'origine. Seules les touches de
+modification : ce sont les seules que Playwright pose sur les touches suivantes, et un `keyup` d'une
+autre touche, Entrée par exemple, pourrait faire agir une page qui agit au `keyup`, alors que la
+pression a pu échouer avant de l'enfoncer. Une autre partie restée enfoncée ne change que le drapeau
+de répétition (`repeat`) de sa prochaine pression. Chaque relâchement est borné à une seconde
+(`RELACHEMENT_MS`) : `keyboard.up` attend qu'une page occupée par un script se libère, et une page
+qui ne se libère pas retenait la route, donc Arrêter et la prise en main. Playwright retire la touche
+de ses touches tenues avant d'envoyer le `keyup` : passé la borne, elle ne part plus avec les touches
+suivantes, et le `keyup` en retard arrive à la page quand elle se libère. Un relâchement qui échoue
+ou dépasse sa borne ne masque pas l'erreur d'origine et n'arrête pas les suivants. Vérifié dans
+Chromium, au job « navigateur réel » : par Playwright seul
+(`agent-computer/tests/touches-relachees-navigateur.test.ts` : la faille telle qu'il la laisse, le
+relâchement dans l'ordre, la borne face à une page occupée trois secondes, chaque nom du tableau
+pressé), et par le vrai processus de l'ordinateur
+(`agent-computer/tests/touches-relachees-computer.test.ts`) : après `Control+NomInconnu` refusée,
+sans ref, par ref, sur l'élément au focus ou par la personne qui a la main, la page ne voit aucune
+touche, et l'Entrée suivante arrive sans `ctrlKey`. La boucle des noms ne presse pas F1 à F12 ni la
+touche du menu contextuel : Chromium y répond lui-même (aide, rechargement, navigation au curseur et
+sa boîte de dialogue, plein écran, outils de développement, menu), et l'une d'elles tenait tout le
+navigateur sous Linux. Chaque test de ces deux fichiers borne ses appels au navigateur ou à
+l'ordinateur en deçà de sa propre borne : un navigateur bloqué fait échouer le test qui l'attend, sans
+que Bun, en l'arrêtant, tue les processus que partagent les suivants. Un test
+(`agent-computer/tests/pression-touche.test.ts`) vérifie qu'aucune pression directe de Playwright
+ne reste dans `agent-computer/src/`, sous-dossiers compris, hors de cette fonction, et le banc
+`server/scripts/mutants-touches-relachees.ts` les mute un à un.
+
 Juste après une frappe par ref, l'élément qui a le focus est connu quel que soit l'ordinateur
 (#834) : la passerelle le note elle-même. Un ordinateur d'avant #815, pourtant, ne vérifie pas le
 focus : il ignore l'élément jugé et presse la touche là où est le focus. Avec lui, Entrée sans ref

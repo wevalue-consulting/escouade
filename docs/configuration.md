@@ -923,7 +923,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |
 | `COMPUTER_SANDBOX_NAMESPACE`, `COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE`, `COMPUTER_PROVIDER=sandbox` | Retirées avec les ordinateurs en `Sandbox` Kubernetes (#303) : le serveur refuse de démarrer tant que l'une d'elles est posée (`COMPUTER_PROVIDER=sandbox` quelle que soit la casse, #321), et dit quoi poser à la place (`COMPUTER_SUPERVISOR_URL` ou `AGENT_COMPUTER_URL`). `COMPUTER_SANDBOX`, ci-dessus, n'est pas concernée. |
-| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. Dans l'image tout-en-un, absente ou vide, elle vaut `on` dès qu'un fournisseur d'identité est configuré, et `off` pour une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur). |
+| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. Dans l'image tout-en-un, absente ou vide, elle suit la décision du serveur (`config.singleUser`, #496) : `on` dès qu'un fournisseur d'identité ou une autorité d'organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) est configuré, `off` pour une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur ni autorité d'organisation), et `on` si la décision ne se lit pas. |
 | `COMPUTER_MAX_BROWSERS` | Nombre de navigateurs ouverts simultanément. `8` par défaut. |
 | `COMPUTER_BROWSER_IDLE_MS` | Durée de conservation d'un navigateur inutilisé. 30 minutes par défaut. |
 | `COMPUTER_MEMORY_HIGH_PERCENT` | Seuil de mémoire à partir duquel les navigateurs inutilisés sont fermés. `85` par défaut, `0` désactive. |
@@ -1059,8 +1059,19 @@ compromis ne peut pas l'élever.
   commande qui vise `sortie` ne fait pas sortir une donnée dans un nom. La règle reste la même : une
   adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports. Sur ces ports (tous,
   pour une entrée sans port), un nom absent de la liste est donc résolu pour être jugé, et sous `*`,
-  tout nom l'est : la fuite par le DNS y reste ouverte. Une raison de plus d'écrire une adresse seule,
-  avec son port.
+  tout nom l'est : la fuite par le DNS y reste ouverte (#999). Une raison de plus d'écrire une adresse
+  seule, avec son port.
+- Aucune requête ne le fait tomber (#1000). Une requête qu'il ne lit pas reçoit un 400, et une
+  réponse de site qu'il ne sait pas réécrire (un statut `000`), un 502 ; une réponse qu'un site rompt
+  au milieu (un trailer mal formé) est coupée, pas finie, pour que le client ne la prenne pas pour
+  entière ; le processus reste debout.
+  Avant, une seule requête à une URL invalide (`GET http://a%00b.exemple.fr/`), venue du terminal de
+  n'importe quel ordinateur, l'arrêtait, et avec lui la sortie de tous. Un nom qui ne s'écrit pas
+  comme un nom d'hôte (un octet nul, un caractère de contrôle, une espace, une étiquette vide ou de
+  plus de 63 octets, un nom de plus de 253 octets) n'est ni résolu, ni joint, ni écrit au journal,
+  sur aucune voie, `/resoudre` compris. Une cible `CONNECT` nomme un nom, une adresse IPv4 ou une
+  adresse IPv6 entre crochets, et un port écrit en chiffres, de 1 à 65535. Le filtre de chaque poste,
+  le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
   seulement un nom qu'une entrée nomme (tous sous `*`) : un autre nom ne part pas en requête DNS.
 - Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,
@@ -1103,7 +1114,8 @@ pas éprouvé.
 - `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
 - Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
   Il donne aussi à `sortie` un faux DNS, à la place des résolveurs de l'hôte, et vérifie qu'aucun nom
-  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982).
+  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982), pas même un nom à l'octet nul
+  sous un nom admis, et que `sortie` n'a démarré qu'une fois, une URL invalide reçue (#1000).
 
 Les postes appartiennent au superviseur, pas à Compose : `docker compose down -v` ne les supprime pas.
 

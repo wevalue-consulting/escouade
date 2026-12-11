@@ -283,6 +283,8 @@ describe("un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une req
       "retry:10/20 failed",
       // Un port d'un chiffre n'en est pas un.
       "parse error at line:1/col:5",
+      // #558 : deux chiffres, mais une colonne après la barre, et non un chemin.
+      "parse error at line:12/col:5",
       "page:2/10",
       "redis:6379/0 is unreachable",
       "at foo (/app/src/x.ts:12:5)",
@@ -456,6 +458,8 @@ describe("une requête qui porte une clé et sa valeur, séparée de son hôte :
   test("ce qui reste : un `?` sans clé ni valeur, une clé sans `?`, un chemin relatif, un chemin de fichier", () => {
     for (const message of [
       "WHERE id = ? AND name=?",
+      // #558 : sans blanc, la valeur de `,b` n'est qu'un paramètre de SQL.
+      "UPDATE t SET a=?,b=? WHERE id=?",
       "is it config.json? (y/n)",
       "Invalid filter: status=active",
       "Not Found: repos/org/depot/contents/README?ref=main",
@@ -536,6 +540,445 @@ describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#
   });
 });
 
+/**
+ * Un message qu'une exception de #558 recopierait, si rien d'autre dans le texte ne pouvait porter
+ * une adresse : le modèle n'en lit rien, et le registre coupe au moins là où il coupait avant #558,
+ * au morceau de l'exception ou plus tôt (revue de la PR 995). `registre` est ce qu'il garde.
+ */
+function tuCommeAvant(message: string, registre: string) {
+  expect({ message, porte: porte(message) }).toEqual({ message, porte: true });
+  expect({ message, modele: messageDuReseau(new TypeError(message)) }).toEqual({
+    message,
+    modele: "",
+  });
+  expect({
+    message,
+    registre: failureForTheTrail(new TypeError(message)),
+  }).toEqual({ message, registre });
+}
+
+/*
+ * Escouade (#558) : les faux positifs relevés par les revues de la PR 525. Un message n'est recopié
+ * que si aucune adresse de la même forme ne passe avec lui : chacun a son voisin, qui porte une
+ * adresse et reste tu. Un message qui porte aussi ce que la règle ne voit pas seul reste tu, et le
+ * registre coupe au moins là où il coupait avant (revues de la PR 995). Ce que la règle taisait avant
+ * et qu'une exception laisse encore passer est nommé à la fin (« recopié, limite acceptée »).
+ */
+describe("des paramètres de SQL après une clé qui commence par une virgule, sans hôte : recopiés (#558)", () => {
+  test("`UPDATE t SET a=?,b=? WHERE id=?` : la valeur de `,b` n'est qu'un `?`, suivi d'un blanc ou de la fin du texte", () => {
+    recopie("UPDATE t SET a=?,b=? WHERE id=?");
+    recopie("UPDATE t SET a=?,b=? WHERE id=?;");
+    recopie("near WHERE: UPDATE t SET a=?,b=?");
+    recopie('UPDATE "t" SET "a"=?,"b"=? WHERE "id"=?');
+  });
+
+  test("le voisin qui porte une valeur, ou un hôte, reste une adresse", () => {
+    nonRecopie("redirected to", "?,code=code-de-la-redirection");
+    nonRecopie("redirected to", "?,code=?code-de-la-redirection");
+    // Un `?` suivi d'une virgule : ce qui le suit est encore la valeur de la clé.
+    nonRecopie("fetch failed:", "/depot/x?sig=?,signature-de-l-adresse");
+    nonRecopie("fetch failed:", "/depot/x?,sig=?,signature-de-l-adresse");
+    nonRecopie("redirected to", "?,code=?,code-de-la-redirection");
+    // Un contrôle n'est pas un blanc : `?jeton` est encore la valeur de la clé (revue de la PR 995).
+    nonRecopie("fetch failed:", "/depot/x?,sig=?\u000Bsignature-de-l-adresse");
+    nonRecopie("redirected to", "?,code=?\u000Bcode-de-la-redirection");
+    // Après un hôte, la règle ne change pas.
+    nonRecopie("redirected to", `${HOTE}?,code=?`);
+  });
+
+  test("sans virgule devant la clé, une valeur `?` passée à la ligne reste tue, comme sur `main` (revue de la PR 995)", () => {
+    for (const [avant, apres] of [
+      ["fetch failed: /x?sig=?", "signature-de-l-adresse"],
+      ["fetch failed: minio\n:9000/x?sig=?", "signature-de-l-adresse"],
+      ["redirected to ?sig=?", "signature-de-l-adresse"],
+    ]) {
+      const message = `${avant}\n${apres}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: true,
+      });
+      expect({
+        message,
+        modele: messageDuReseau(new TypeError(message)),
+      }).toEqual({ message, modele: "" });
+      const registre = failureForTheTrail(new TypeError(message));
+      expect(registre).toEndWith(ADRESSE_RETIREE);
+      expect(registre).not.toContain("signature-de-l-adresse");
+    }
+  });
+
+  test("ce qui peut porter une adresse ailleurs dans le texte : tu, et le registre coupe au plus tard aux paramètres (revue de la PR 995)", () => {
+    const coupe = `UPDATE t SET ${ADRESSE_RETIREE}`;
+    tuCommeAvant("UPDATE t SET a=?,b=?\n?=signature-de-l-adresse", coupe);
+    tuCommeAvant("UPDATE t SET a=?,b=? WHERE x=y\n/f?jeton-nu", coupe);
+    tuCommeAvant("UPDATE t SET a=?,b=?\nnom:secret@hote.fr", coupe);
+    // Une adresse reconnue plus loin : le trou entre les deux ne reste pas au registre.
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=?\n?=signature-de-l-adresse then https://x.test/a",
+      coupe,
+    );
+    // Un hôte et son `?`, puis la requête à la ligne.
+    tuCommeAvant(`UPDATE t SET a=?,b=? failed: ${HOTE}?\n${SIGNATURE}`, coupe);
+    // Une valeur ou un `&` passés à la ligne.
+    tuCommeAvant("UPDATE t SET a=?,b=?\n;sig=signature-de-l-adresse", coupe);
+    tuCommeAvant("UPDATE t SET a=?,b=?\n&jeton-nu", coupe);
+    // Un `?` pleine chasse (U+FF1F).
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=? \uFF1Fsig=signature-de-l-adresse",
+      coupe,
+    );
+    // Devant les paramètres, le premier morceau qui peut porter une adresse coupe.
+    tuCommeAvant("#jeton-nu UPDATE t SET a=?,b=?", ADRESSE_RETIREE);
+  });
+
+  test("la valeur `?` d'une clé qui ne suit pas le `?,` des paramètres, suivie d'un mot : tue, comme sur `main` (troisième revue de la PR 995)", () => {
+    const coupe = `UPDATE t SET ${ADRESSE_RETIREE}`;
+    // Elle peut continuer à la ligne.
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=?\nlist,sig=?\nsignature-de-l-adresse",
+      coupe,
+    );
+    tuCommeAvant("UPDATE t SET a=?,b=?\nsig=?\nsignature-de-l-adresse", coupe);
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=?\nX-Amz-Signature=?)\nsignature-de-l-adresse",
+      coupe,
+    );
+    // Un blanc ne se distingue pas d'une fin de ligne : `id=?` suivi d'un mot ouvre aussi.
+    tuCommeAvant("UPDATE t SET a=?,b=? WHERE id=? AND c=?", coupe);
+  });
+
+  test("tu à tort, limite acceptée : trois colonnes ou plus sans blanc, où la valeur de `,b` est `?,c=?`", () => {
+    nonRecopie("UPDATE t SET", "a=?,b=?,c=? WHERE id=?");
+  });
+});
+
+describe("une colonne après le port d'un nom sans point : recopiée (#558)", () => {
+  test("`line:12/col:5` : `col:` ou `column:`, puis des chiffres seuls jusqu'à la fin du mot", () => {
+    recopie("parse error at line:12/col:5");
+    recopie("parse error at line:120/column:42.");
+    recopie("YAMLException at line:12/col:5 (bad indentation)");
+    // Un `?` en fin de texte ou des paramètres de SQL ailleurs n'ouvrent rien.
+    recopie("parse error at line:12/col:5, did you mean config.json?");
+    recopie("parse error at line:12/col:5, did you mean config.json?)");
+    recopie("UPDATE t SET a=?,b=? at line:12/col:5");
+  });
+
+  test("le voisin dont le chemin continue, porte une requête ou un autre mot, reste une adresse", () => {
+    nonRecopie("fetch failed:", `minio:9000/col:5/bucket/x?${SIGNATURE}`);
+    nonRecopie("fetch failed:", "minio:9000/col:5/bucket/item");
+    nonRecopie("fetch failed:", "minio:9000/col:5jeton-nu");
+    nonRecopie("fetch failed:", `minio:9000/col:5?${SIGNATURE}`);
+    nonRecopie("fetch failed:", "minio:9000/jeton:5");
+    nonRecopie("fetch failed:", "minio:9000/col:jeton");
+    // Sans le deux-points, ce n'est plus le mot fixé (revue de la PR 995).
+    nonRecopie("fetch failed:", "minio:9000/col123");
+  });
+
+  test("un `?` après la colonne : une adresse coupée après son `?`, tue (revue de la PR 995)", () => {
+    nonRecopie("fetch failed:", "minio:9000/col:5?");
+    nonRecopie("fetch failed:", `minio:9000/col:5?\n${SIGNATURE}`);
+    nonRecopie("fetch failed:", `minio:9000/col:5?)\n${SIGNATURE}`);
+  });
+
+  test("ce qui peut porter une adresse ailleurs dans le texte : tu, et le registre coupe au plus tard à la colonne (revue de la PR 995)", () => {
+    const coupe = `fetch failed: ${ADRESSE_RETIREE}`;
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5\n?=signature-de-l-adresse",
+      coupe,
+    );
+    tuCommeAvant("fetch failed: minio:9000/col:5\n#jeton-nu", coupe);
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5 (evaluating 'res.data?.items')",
+      coupe,
+    );
+    // Ce que la règle ne voit pas seul : un compte et son mot de passe devant un hôte sans port, un
+    // chemin passé à la ligne, une requête encodée, une valeur ou un `&` passés à la ligne.
+    tuCommeAvant("fetch failed: minio:9000/col:5\nnom:secret@hote.fr", coupe);
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5\nhote.fr\n/depot/jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5\ndepot%2Fx%3Fsig%3Djeton-nu",
+      coupe,
+    );
+    tuCommeAvant("fetch failed: minio:9000/col:5;\nsig=jeton-nu", coupe);
+    tuCommeAvant("fetch failed: minio:9000/col:5\n&jeton-nu", coupe);
+    // Une adresse reconnue plus loin : le trou entre les deux ne reste pas au registre.
+    for (const trou of ["nom:secret@hote.fr", "?=jeton-nu", "#jeton-nu"]) {
+      tuCommeAvant(
+        `fetch failed: minio:9000/col:5\n${trou} then https://x.test/a`,
+        coupe,
+      );
+    }
+    // Devant la colonne, le premier morceau qui peut porter une adresse coupe.
+    tuCommeAvant(
+      "?=signature-de-l-adresse\nat minio:9000/col:5",
+      ADRESSE_RETIREE,
+    );
+  });
+
+  test("une barre au début d'un mot ouvre toujours : un segment de chiffres coupé à la ligne, tu (troisième revue de la PR 995)", () => {
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5\n/1234\nabcdef-jeton-nu",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}\n/1234\nabcdef-jeton-nu`,
+      `parse error at ${ADRESSE_RETIREE}`,
+    );
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5 (/1234\nabcdef-jeton-nu",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+    // Même devant une colonne : `/col:5` n'est l'exception qu'après le port d'un nom sans point.
+    tuCommeAvant(
+      `parse error at line:12/col:5 ${HOTE}\n/col:5\njeton-nu`,
+      `parse error at ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("une barre au milieu d'un mot, devant des chiffres seuls, puis une fin de ligne : tue (quatrième revue de la PR 995)", () => {
+    const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    // Le segment de chiffres continue à la ligne d'après : `minio:9000/1234abcdef-jeton-nu`.
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: minio:9000/1234\nabcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: depot/1234\nabcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: 10.0.0.5/12\n34abcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: minio\n:9000/1234\nabcdef-jeton-nu",
+      coupe,
+    );
+    tuCommeAvant(
+      "UPDATE t SET a=?,b=? failed: minio:9000/1234\nabcdef-jeton-nu",
+      `UPDATE t SET ${ADRESSE_RETIREE}`,
+    );
+    tuCommeAvant(
+      "fetch failed: minio:9000/col:5 depot/12\n34abcdef-jeton-nu",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("un `%` séparé de ses deux chiffres par une fin de ligne : tu (quatrième revue de la PR 995)", () => {
+    const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}%2\nF1234-jeton-nu`,
+      coupe,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}%\n2F1234-jeton-nu`,
+      coupe,
+    );
+  });
+
+  test("une fraction à côté d'une exception : tue, comme sur `main` (quatrième revue de la PR 995)", () => {
+    // Une barre au milieu d'un mot, devant des chiffres, peut être un chemin coupé à la ligne. Le
+    // registre coupe au premier morceau qui peut porter une adresse, et perd ici la cause.
+    tuCommeAvant("retry:1/3 at line:12/col:5", ADRESSE_RETIREE);
+    tuCommeAvant("retry:10/20 at line:12/col:5", ADRESSE_RETIREE);
+    tuCommeAvant(
+      "parse error at line:12/col:5 (1/2 done)",
+      `parse error at ${ADRESSE_RETIREE}`,
+    );
+    // Sans exception, la fraction est recopiée, comme avant.
+    recopie("retry:1/3 failed");
+    recopie("1/2 done");
+  });
+
+  test("les trous que la colonne taisait sur `main` restent tus (revue de la PR 995)", () => {
+    const coupe = `parse error at ${ADRESSE_RETIREE}`;
+    // Une clé sans `?` ni `&` devant elle, sa valeur `?`, puis la suite à la ligne (troisième
+    // revue de la PR 995).
+    tuCommeAvant(
+      "parse error at line:12/col:5 X-Amz-Signature=?\nsignature-de-l-adresse",
+      coupe,
+    );
+    // Un hôte, ou un nom et son port suivis de chiffres, puis `?` et la requête à la ligne.
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}?\njeton-nu`,
+      coupe,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 fetch failed: ${HOTE}?\n${SIGNATURE}`,
+      coupe,
+    );
+    tuCommeAvant(
+      `parse error at line:12/col:5 minio:9000/5?\n${SIGNATURE}`,
+      coupe,
+    );
+    // Un `@` et une barre inverse, encodés ou non.
+    tuCommeAvant(
+      "parse error at line:12/col:5 proxy nom:secret%40proxy.test:3128",
+      coupe,
+    );
+    tuCommeAvant("parse error at line:12/col:5 hote.fr%5Cx", coupe);
+    tuCommeAvant("parse error at line:12/col:5 hote.fr\\jeton-nu", coupe);
+    // Les sosies pleine chasse et petits (U+FF03 `＃`, U+FF20 `＠`, U+FF1F `？`…).
+    tuCommeAvant("parse error at line:12/col:5 \uFF03jeton-nu", coupe);
+    tuCommeAvant("parse error at line:12/col:5 nom:secret\uFF20hote.fr", coupe);
+    tuCommeAvant("parse error at line:12/col:5 hote.fr\uFF1Fjeton-nu", coupe);
+    for (const sosie of [
+      "\uFF03",
+      "\uFF05",
+      "\uFF06",
+      "\uFF0F",
+      "\uFF1D",
+      "\uFF1F",
+      "\uFF20",
+      "\uFF3C",
+      "\uFE56",
+      "\uFE5F",
+      "\uFE60",
+      "\uFE66",
+      "\uFE68",
+      "\uFE6A",
+      "\uFE6B",
+    ]) {
+      tuCommeAvant(
+        `parse error at line:12/col:5 hote.fr${sosie}jeton-nu`,
+        coupe,
+      );
+    }
+  });
+});
+
+describe("recopié, limite acceptée : ce que la règle taisait avant #558 et qu'une exception laisse passer (troisième revue de la PR 995)", () => {
+  test("sans aucun signe qui puisse porter une adresse, un mot autour d'une exception est recopié", () => {
+    // Une fin de ligne se lit comme un blanc. Un mot autour de la colonne : il ne continuerait une
+    // adresse que dans le nom du segment `col:5`, où aucun secret ne vit. Un jeton dans un chemin a
+    // son propre segment, et toute autre barre ouvre.
+    recopie("fetch failed: minio:9000/col:5 abcdef");
+    // La valeur de la clé qui commence par une virgule : aucune clé de requête réelle ne
+    // commence par une virgule.
+    recopie("UPDATE t SET a=?,b=? abcdef");
+    // Les sosies que NFKC ne ramène pas à leur forme simple (U+2215, U+2047, U+2550) : aucune
+    // adresse réelle ne les porte, et la règle ne les voit nulle part.
+    recopie(`parse error at line:12/col:5 ${HOTE}\u2215x\u2047sig\u2550abcdef`);
+  });
+});
+
+describe("le registre, sans exception de #558 : la cause reste, même quand elle porte un `=` ou une barre (revue de la PR 995)", () => {
+  test("seul le morceau qui porte une adresse coupe", () => {
+    nonRecopie("request id=42 failed for /app/x.ts:", `https://${HOTE}/x`);
+  });
+});
+
+describe("un nombre au début d'un mot, suivi d'une requête : tu à tort, limite acceptée (#558)", () => {
+  test("`page 2?x=1`, `retry 10/20?x=1`, `Error 42?code=1` se lisent comme un port, son chemin et sa requête", () => {
+    nonRecopie("page", "2?x=1");
+    nonRecopie("retry", "10/20?x=1");
+    nonRecopie("Error", "42?code=1");
+  });
+
+  test("le voisin : un hôte et son deux-points, une fin de ligne, puis la même forme, qui porte une adresse", () => {
+    for (const [avant, apres] of [
+      [`fetch failed: ${HOTE}:`, "2?state=etat-de-reconnexion"],
+      ["fetch failed: minio:", `10/20?${SIGNATURE}`],
+      ["fetch failed: minio:", `42?${SIGNATURE}`],
+    ]) {
+      const message = `${avant}\n${apres}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: true,
+      });
+      expect({
+        message,
+        modele: messageDuReseau(new TypeError(message)),
+      }).toEqual({ message, modele: "" });
+      expect({
+        message,
+        registre: failureForTheTrail(new TypeError(message)),
+      }).toEqual({
+        message,
+        registre: `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      });
+    }
+  });
+});
+
+/** Les fins de ligne que `surUneLigne` change en espace. */
+const FINS_DE_LIGNE = ["\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029"];
+
+/**
+ * Les caractères de contrôle que `cleanText` change en U+FFFD : C0, DEL et C1, sauf la tabulation
+ * (un blanc) et les fins de ligne (LF, CR, NEL).
+ */
+const CONTROLES = [
+  ...Array.from({ length: 0x20 }, (_, point) => point),
+  ...Array.from({ length: 0x21 }, (_, rang) => 0x7f + rang),
+]
+  .filter((point) => ![0x09, 0x0a, 0x0d, 0x85].includes(point))
+  .map((point) => String.fromCharCode(point));
+
+describe("un caractère de contrôle entre un hôte et son port ou son chemin : la requête n'est pas recopiée (#558)", () => {
+  test("le piège est armé : chaque fin de ligne devient une espace, chaque autre contrôle U+FFFD", () => {
+    for (const fin of FINS_DE_LIGNE)
+      expect({ fin, lu: commeLu(`a${fin}b`) }).toEqual({ fin, lu: "a b" });
+    expect(CONTROLES.length).toBe(61);
+    expect(CONTROLES).toContain("\u000B");
+    expect(CONTROLES).toContain("\u000C");
+    for (const controle of CONTROLES)
+      expect({ controle, lu: commeLu(`a${controle}b`) }).toEqual({
+        controle,
+        lu: "a\uFFFDb",
+      });
+  });
+
+  test("une fin de ligne, quelle qu'elle soit (LF, CR, CRLF, NEL, LS, PS) : le registre garde la cause et l'hôte", () => {
+    for (const fin of FINS_DE_LIGNE) {
+      const message = `fetch failed: minio${fin}:9000/bucket/x?${SIGNATURE}`;
+      expect({ fin, modele: messageDuReseau(new TypeError(message)) }).toEqual({
+        fin,
+        modele: "",
+      });
+      expect({
+        fin,
+        registre: failureForTheTrail(new TypeError(message)),
+      }).toEqual({ fin, registre: `fetch failed: minio ${ADRESSE_RETIREE}` });
+    }
+  });
+
+  test("VT, FF et chaque autre contrôle, avant le port, après son deux-points, avant le chemin ou la requête : le modèle n'en lit rien, le registre garde la cause", () => {
+    for (const c of CONTROLES)
+      for (const adresse of [
+        `minio${c}:9000/bucket/x?${SIGNATURE}`,
+        `minio:${c}9000/bucket/x?${SIGNATURE}`,
+        `[fd00::1]:8443${c}/auth?state=etat-de-reconnexion`,
+        `${HOTE}${c}/depot/x?${SIGNATURE}`,
+        `10.0.0.5${c}?state=etat-de-reconnexion`,
+      ])
+        nonRecopie("fetch failed:", adresse);
+  });
+
+  test("ce qui reste : un hôte et son port sans requête, où le contrôle se lit U+FFFD", () => {
+    for (const [message, lu] of [
+      [
+        "connect ECONNREFUSED minio:9000\u000B",
+        "connect ECONNREFUSED minio:9000\uFFFD",
+      ],
+      [
+        "connect ECONNREFUSED minio\u000C:9000",
+        "connect ECONNREFUSED minio\uFFFD:9000",
+      ],
+    ]) {
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: false,
+      });
+      expect(messageDuReseau(new TypeError(message))).toBe(lu);
+      expect(failureForTheTrail(new TypeError(message))).toBe(lu);
+    }
+  });
+});
+
 describe("une entrée très longue : la règle n'en lit que le début (#514, point 8)", () => {
   test("`commeLu` coupe à 20 000 unités", () => {
     expect(commeLu("a".repeat(3_000_000)).length).toBe(20_000);
@@ -604,6 +1047,18 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       "(?".repeat(10_000),
       "#a".repeat(10_000),
       " a:99".repeat(4_000),
+      // #558 : des paramètres de SQL, des colonnes, des contrôles devant un chemin et un `?`.
+      "a=?,b=? ".repeat(2_500),
+      " a:99/col:1".repeat(2_000),
+      " a:99/col:1 a=?,b=? ?,c=?".repeat(650),
+      // Revue de la PR 995 : des `?` suivis de ponctuations, des `=?`, des `%` sans code, des
+      // caractères voisins des sosies.
+      "?.".repeat(10_000),
+      "=?".repeat(10_000),
+      "%2".repeat(10_000),
+      ` a:99/col:1 ${"\uFF10\uFE50".repeat(9_000)}`,
+      "\uFFFD/?".repeat(7_000),
+      "\u000B:99/?".repeat(4_000),
       // Plus long que la coupe : seul le début est lu.
       "(/".repeat(1_500_000),
     ]) {

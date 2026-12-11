@@ -408,6 +408,9 @@ export type DeploymentConfig = {
    *
    * True only when no identity provider is configured. See auth/dev-actor.ts for what stops this
    * reaching somewhere other people can get to.
+   *
+   * Escouade (#496) : ni aucune autorité d'organisation. La règle est `modeUnePersonne`, que l'image
+   * tout-en-un lit aussi pour séparer les dossiers des collègues IA.
    */
   singleUser: boolean;
   /**
@@ -1871,9 +1874,17 @@ function serverPort(environment: Environment): number {
   return port ?? serverPort ?? DEFAULT_PORT;
 }
 
-export function loadConfig(
-  environment: Environment = process.env,
-): DeploymentConfig {
+/**
+ * Escouade (#496) : qui fait se connecter les personnes. Les fournisseurs d'identité de cette instance
+ * (`auth`), et l'autorité d'organisation (`OPENBOT_ORGANIZATION_AUTH_URL`), qui confie la connexion au
+ * serveur de l'organisation. Chacun refuse ici ce qu'il refuse au démarrage. Lu par
+ * {@link loadConfig} et par {@link modeUnePersonne}, de la même façon.
+ */
+function identityFrom(environment: Environment): {
+  google: OAuthClient | undefined;
+  auth: AuthConfig | undefined;
+  organizationAuthUrl: string | undefined;
+} {
   const google = oauthClient(environment, "GOOGLE");
   const auth = authConfig(environment, google);
   const organizationAuthValue = optional(
@@ -1883,6 +1894,55 @@ export function loadConfig(
   const organizationAuthUrl = organizationAuthValue
     ? organizationAuthority(organizationAuthValue)
     : undefined;
+  return { google, auth, organizationAuthUrl };
+}
+
+/**
+ * Escouade (#496) : la règle « une personne seule, sans connexion » (`config.singleUser`). Plusieurs
+ * personnes peuvent se connecter dès qu'une autorité d'organisation ou un fournisseur d'identité est
+ * configuré.
+ *
+ * The authority short-circuits this, and that ordering is load-bearing: a white-label deployment
+ * naming an external authority lets it win, and `singleUserAllowed` is never reached and so cannot
+ * refuse a combination that already resolves.
+ */
+function singleUserFrom(
+  environment: Environment,
+  identity: Pick<
+    ReturnType<typeof identityFrom>,
+    "auth" | "organizationAuthUrl"
+  >,
+): boolean {
+  return (
+    !identity.organizationAuthUrl &&
+    singleUserAllowed(
+      environment,
+      configuredAuthProviders(identity.auth).length > 0,
+    )
+  );
+}
+
+/**
+ * Escouade (#496) : ce que {@link loadConfig} décide pour `singleUser`, sans lire le reste de la
+ * configuration : la même lecture de l'identité, la même règle. L'image tout-en-un la lit avant de
+ * démarrer l'ordinateur, pour savoir si elle sépare les dossiers des collègues IA
+ * (`server/scripts/mode-une-personne.ts`, `docker/s6/scripts/separate-workspaces.sh`).
+ *
+ * Lève quand le serveur refuserait de démarrer pour son identité : un fournisseur à moitié configuré,
+ * une autorité d'organisation illisible, aucune connexion sans `OPENBOT_SINGLE_USER=true`, une
+ * personne seule sur une adresse publique. Qui ne peut pas lire la décision compte plusieurs
+ * personnes.
+ */
+export function modeUnePersonne(
+  environment: Environment = process.env,
+): boolean {
+  return singleUserFrom(environment, identityFrom(environment));
+}
+
+export function loadConfig(
+  environment: Environment = process.env,
+): DeploymentConfig {
+  const { google, auth, organizationAuthUrl } = identityFrom(environment);
   /*
    * Escouade (#633) : une liste d'adresses que cette instance ne lit pas ne tiendrait rien en
    * paraissant tenir : refusée. Lue sur la variable elle-même, pas sur `auth`, qui n'existe pas sans
@@ -1985,14 +2045,8 @@ export function loadConfig(
     oauth: { google },
     auth,
     ...(organizationAuthUrl ? { organizationAuthUrl } : {}),
-    /*
-     * The authority short-circuits this, and that ordering is load-bearing: a white-label
-     * deployment naming an external authority lets it win, and `singleUserAllowed` is never
-     * reached and so cannot refuse a combination that already resolves.
-     */
-    singleUser:
-      !organizationAuthUrl &&
-      singleUserAllowed(environment, configuredAuthProviders(auth).length > 0),
+    // Escouade (#496) : la règle que lit aussi l'image tout-en-un (`modeUnePersonne`).
+    singleUser: singleUserFrom(environment, { auth, organizationAuthUrl }),
     edition,
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),

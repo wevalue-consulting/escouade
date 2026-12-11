@@ -359,17 +359,17 @@ partent avec elle quand elle est supprimée.
 ### Hors ligne
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
-saisie de la conversation, avec un collègue IA comme en groupe : « Vous êtes hors ligne. Vos messages
-partiront au retour du réseau, si cette page reste ouverte. » Un lecteur d'écran l'annonce sans
-couper ce qu'il lit (#527, #556).
+saisie, dans un sujet comme dans un groupe : « Vous êtes hors ligne. Vos messages partiront au retour
+du réseau, si cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit
+(#527, #556).
 
 Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
 attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau, même si vous
 avez ouvert une autre conversation entre-temps : il part dans la sienne (#555). Si vous y revenez
-avant le retour du réseau, il vous y attend, et vous pouvez encore le retirer. Sur l'écran d'une
-nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier message
-part avec elle. Fermer ou recharger la page, ou se déconnecter, avant le retour du réseau perd le
-message. Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
+avant le retour du réseau, il vous y attend, et vous pouvez encore le retirer. Un nouveau sujet, ou
+un nouveau groupe, n'est créé qu'au retour du réseau, et votre premier message part avec lui.
+Fermer ou recharger la page, ou se déconnecter, avant le retour du réseau perd le message.
+Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
 vous les avez écrits.
 
 Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
@@ -968,6 +968,10 @@ la page elle-même : si l'élément qu'il croit au focus ne demande rien, la tou
 sans vérification, là où est le focus. Avec un ordinateur d'une version antérieure, qui ne dit pas
 quel élément a le focus, la touche est jugée comme avant, sauf juste après une frappe : elle se juge
 alors sur le champ tapé, mais l'ordinateur ne vérifie pas qu'il a toujours le focus.
+Une touche que l'ordinateur n'a pas pu presser ne laisse aucune touche de modification appuyée
+(**Ctrl**, **Maj**, **Alt**, **Cmd**), qu'elle vienne du collègue IA ou de vous quand vous avez la
+main : la touche suivante part telle que la carte vous la montre, jamais avec un **Ctrl** resté
+appuyé qui ferait d'une **Entrée** un **Ctrl+Entrée** (#997).
 
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
 règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
@@ -1399,7 +1403,10 @@ change pas quand le collègue IA écrit de lui-même (une tâche programmée, un
 reprise), ni quand vous programmez une tâche, même dans une nouvelle conversation, ni quand vous
 écrivez dans la conversation d'une tâche confiée ou dans un groupe. Tant que vous n'avez écrit
 dans aucun sujet, ou si le vôtre a été supprimé, le sujet en cours est le plus récent avec ce
-collègue IA, hors tâches confiées ; un sujet épinglé n'y passe pas avant. Une relance du collègue IA
+collègue IA, hors tâches confiées ; un sujet épinglé n'y passe pas avant. Si vous commencez un
+sujet avec un modèle ou un niveau de réflexion choisi, et que ce choix n'a pas pu être enregistré,
+le sujet n'est pas créé : l'erreur s'affiche, votre message reste dans la zone de saisie, et le
+sujet en cours redevient celui d'avant (#781). Une relance du collègue IA
 qui ne vise aucune conversation arrive dans le sujet en cours. Le sujet en cours est le vôtre : avec
 un collègue IA partagé, celui d'une autre personne n'est jamais le vôtre, et sa relance n'y arrive
 pas.
@@ -1692,8 +1699,8 @@ a lu la conversation au début de son tour. Votre message a son propre tour, apr
 il n'est plus « En attente » dès qu'un collègue IA commence à y répondre.
 
 - **Chaque message a son tour**, dans l'ordre d'arrivée dans le groupe. Plusieurs messages écrits
-  pendant un même tour ne partent pas ensemble, à la différence d'une conversation avec un seul
-  collègue IA : chacun reçoit ses réponses.
+  pendant un même tour ne partent pas ensemble, à la différence d'un sujet : chacun reçoit ses
+  réponses.
 - **Un collègue IA qui commence après votre envoi le voit déjà.** Si le message précédent s'adresse
   à plusieurs collègues IA, ceux qui commencent leur réponse après votre envoi lisent déjà votre
   message dans la conversation. Il reçoit ses propres réponses à son tour.

@@ -21,6 +21,16 @@ import {
 } from "./queries";
 
 /**
+ * Escouade (#781) : ce que rend la création d'une conversation pour y écrire. `replacedSubject` n'y
+ * est que pour un sujet, avec un seul collègue IA : null quand la personne n'avait pas de pointeur
+ * vers un sujet avec lui, absent quand le serveur n'a pas pu le lire.
+ */
+export type StartedChannel = {
+  channel: AgentChannel;
+  replacedSubject?: string | null;
+};
+
+/**
  * Start a new channel with one or more coworkers.
  *
  * Deliberately not idempotent: every call creates a channel with its own thread.
@@ -29,10 +39,13 @@ import {
  * message ; un sujet devient alors son sujet en cours dès sa création, même si ce message attend
  * qu'elle l'ouvre. La conversation d'une tâche programmée (`createRoutineMutationOptions`) ne
  * l'envoie pas.
+ *
+ * Escouade (#781) : le serveur rend aussi le pointeur que ce sujet a remplacé (`replacedSubject`),
+ * à rapporter s'il est défait avant son premier envoi ({@link discardFailedStartMutationOptions}).
  */
 export function createChannelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
+    mutationFn: async (agentIds: string[]): Promise<StartedChannel> => {
       const response = await client("/api/channels", {
         method: "POST",
         body: { agentIds, writing: true },
@@ -41,7 +54,7 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
           "Couldn't start a conversation.",
         ),
       });
-      return ((await response.json()) as { channel: AgentChannel }).channel;
+      return (await response.json()) as StartedChannel;
     },
     onSuccess: () =>
       Promise.all([
@@ -282,27 +295,50 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
   });
 }
 
+const DELETE_FALLBACK = t(
+  "Impossible de supprimer cette conversation.",
+  "Couldn't delete this conversation.",
+);
+
 /** Soft-delete a channel for everyone in it. The server keeps the transcript; the roster forgets. */
-export function deleteChannelMutationOptions(
-  queryClient: QueryClient,
-  discardFailedStart = false,
-) {
+export function deleteChannelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (channelId: string) => {
-      await client(
-        `/api/channels/${channelId}${discardFailedStart ? "?discardFailedStart=true" : ""}`,
-        {
-          method: "DELETE",
-          fallback: t(
-            "Impossible de supprimer cette conversation.",
-            "Couldn't delete this conversation.",
-          ),
-        },
-      );
+      await client(`/api/channels/${channelId}`, {
+        method: "DELETE",
+        fallback: DELETE_FALLBACK,
+      });
     },
     // The roster only. The open channel's detail query would refetch into the fresh 404 and
     // flash an error before the navigate-home lands; left alone, it keeps its cache and the
     // navigation happens with nothing to complain about.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+  });
+}
+
+/**
+ * Discard a conversation the first send has just created, still empty, because what had to follow
+ * its creation failed: the model picked for it could not be saved (`startWithModel`). The server
+ * then gives back what the creation took: a starter tour it claimed, and, Escouade (#781), the
+ * current topic, which goes back to `replacedSubject`, the pointer the creation replaced.
+ */
+export function discardFailedStartMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      channelId,
+      replacedSubject,
+    }: {
+      channelId: string;
+      replacedSubject?: string | null;
+    }) => {
+      const search = new URLSearchParams({ discardFailedStart: "true" });
+      if (replacedSubject) search.set("replacedSubject", replacedSubject);
+      await client(`/api/channels/${channelId}?${search}`, {
+        method: "DELETE",
+        fallback: DELETE_FALLBACK,
+      });
+    },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
   });

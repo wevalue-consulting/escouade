@@ -36,6 +36,7 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import { useStartChannel } from "@/lib/channels/start";
 import {
   isSubject,
   offersNewSubject,
@@ -679,6 +680,16 @@ describe("l'en-tête d'un sujet", () => {
       view.getByRole("menuitem", { name: "Rename conversation…" }),
     ).toBeTruthy();
     expect(view.queryByRole("menuitem", { name: "Delete topic…" })).toBeNull();
+
+    // Escouade (#781) : sa boîte de suppression aussi, jamais celle d'un sujet (choix 11 de la PR 761).
+    await view.user.click(
+      view.getByRole("menuitem", { name: "Delete conversation…" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "It disappears for everyone in the conversation.",
+    );
+    expect(dialog.textContent).not.toContain("your topics");
   });
 
   test("a topic with no message yet is said so in the list, not with the button's New topic", async () => {
@@ -1111,6 +1122,80 @@ describe("ce qui crée le sujet en cours", () => {
 
     expect(created()).toEqual({ agentIds: ["expenses"], writing: true });
   });
+
+  /*
+   * Escouade (#781) : un sujet commencé avec un modèle choisi, que le serveur refuse d'enregistrer, est
+   * défait avant son premier envoi. Le pointeur qu'il avait pris revient à celui que sa création a
+   * remplacé : l'application rapporte ce que le serveur lui a rendu
+   * (`sujet-en-cours.integration.test.ts` pour ce que la base en fait).
+   */
+  test.each([
+    [
+      "s1",
+      "DELETE /api/channels/s9?discardFailedStart=true&replacedSubject=s1",
+    ],
+    [null, "DELETE /api/channels/s9?discardFailedStart=true"],
+  ] as const)(
+    "a topic undone because its model can't be saved gives back the current topic it replaced (%s)",
+    async (replacedSubject, discarded) => {
+      serving((path, method) => {
+        if (path === "/api/channels" && method === "POST")
+          return Response.json(
+            {
+              channel: {
+                id: "s9",
+                name: "Expenses",
+                agentIds: ["expenses"],
+                threadId: "thread-s9",
+                active: true,
+                lastMessageAt: null,
+              },
+              replacedSubject,
+            },
+            { status: 201 },
+          );
+        if (path === "/api/channels/s9/model")
+          return Response.json(
+            { error: "That model isn't available. Pick another one." },
+            { status: 400 },
+          );
+        if (method === "DELETE") return new Response(null, { status: 204 });
+        return undefined;
+      });
+      let failure: unknown;
+      function Start() {
+        const { start } = useStartChannel();
+        return (
+          <button
+            onClick={() => {
+              start("expenses", "Where is the budget?", {
+                model: "gpt-4o",
+                effort: null,
+              }).catch((error: unknown) => {
+                failure = error;
+              });
+            }}
+            type="button"
+          >
+            Send
+          </button>
+        );
+      }
+      const view = underRouter(<Start />);
+      await userEvent
+        .setup({ document })
+        .click(await view.findByRole("button", { name: "Send" }));
+
+      await waitFor(() =>
+        expect(
+          requests.filter((request) => request.startsWith("DELETE")),
+        ).toEqual([discarded]),
+      );
+      await waitFor(() =>
+        expect(String(failure)).toContain("That model isn't available."),
+      );
+    },
+  );
 
   test("a routine's new conversation doesn't: the topic the person was writing in stays current", async () => {
     serving((path, method) => {

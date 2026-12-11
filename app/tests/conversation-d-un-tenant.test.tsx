@@ -270,17 +270,22 @@ async function drawAll(container: HTMLElement) {
 
 describe("les sujets se suivent dans une seule conversation", () => {
   test("the current topic is at the bottom and previous ones above it, each under its title and date, the nearest just above", async () => {
+    // Des sujets de l'année en cours, dont la séparation tait l'année. Écrits en 2026, ils l'auraient
+    // dite à partir du 1er janvier 2027 (#1024).
+    const cetteAnnee = (jour: string) =>
+      `${new Date().getFullYear()}-${jour}T12:00:00.000Z`;
     const calls = { load: 0, retry: 0 };
     const view = transcript({
       messages: turns("now", 4),
       earlier: stack(calls, {
+        current: { id: "now", title: "Budget 2027", at: cetteAnnee("12-08") },
         more: false,
         loaded: [
           previous("s1", "Receipts", turns("s1", 3), {
-            at: "2026-12-05T12:00:00.000Z",
+            at: cetteAnnee("12-05"),
           }),
           previous("s2", "Travel policy", turns("s2", 2), {
-            at: "2026-12-02T12:00:00.000Z",
+            at: cetteAnnee("12-02"),
           }),
         ],
       }),
@@ -316,7 +321,7 @@ describe("les sujets se suivent dans une seule conversation", () => {
       view.container
         .querySelector('[data-separation-of="s1"] time')
         ?.getAttribute("datetime"),
-    ).toBe("2026-12-05T12:00:00.000Z");
+    ).toBe(cetteAnnee("12-05"));
   });
 
   test("the separator's date is the day and month in the interface's language, with the year only when it isn't this one", () => {

@@ -150,6 +150,8 @@ function harness(options: {
     // Escouade (#505) : une tâche programmée ne déplace jamais le sujet en cours.
     currentSubject: () => unreachable("channels.currentSubject"),
     markCurrentSubject: () => unreachable("channels.markCurrentSubject"),
+    subjectPointer: () => unreachable("channels.subjectPointer"),
+    restoreCurrentSubject: () => unreachable("channels.restoreCurrentSubject"),
     signalChannelBusy: () => unreachable("channels.signalChannelBusy"),
     signalWork: () => unreachable("channels.signalWork"),
     workIn: () => unreachable("channels.workIn"),

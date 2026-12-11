@@ -64,7 +64,7 @@ ligne.
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
 | Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY` et, depuis #363, liée à sa ligne et sa colonne ; une configuration plus ancienne l'est à la prochaine écriture de sa ligne (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion) et [Les valeurs chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place)). |
-| Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. **Dans la composition avec le serveur dedans (`docker compose --profile openbot`), le réseau la ferme (#550).** Les ordinateurs (le poste partagé et ceux du superviseur, navigateurs des personnes compris) sont sur un réseau Docker interne, sans passerelle IPv4 ni IPv6 (l'IPv6 y est coupée, quel que soit le défaut du démon), sans route, sans résolution des noms extérieurs ni accès à l'hôte. Ils ne sortent que par le mandataire `sortie`, qui n'admet que les hôtes de `SORTIE_HOTES` (vide : rien ; `*` : l'internet public, sans adresse privée ni réservée), et refuse SearXNG par son nom et ses adresses. Un site doit donc être dans la liste de l'écran et dans `SORTIE_HOTES`. `sortie` juge un nom avant de le résoudre, sur chacune de ses voies (#982) : un nom qu'aucune entrée ne nomme est refusé sans requête DNS, sauf sur un port qu'une adresse ou une plage de la liste ouvre (tous, pour une entrée sans port), où il est résolu pour être jugé, comme tout nom sous `*` ; la fuite d'une donnée par le DNS reste ouverte sur ces ports-là. Derrière le filtre du poste, `sortie` résout de nouveau et refuse à son tour, quel que soit le nom admis, une adresse privée, de bouclage, de lien local ou réservée (les services de la composition compris), sauf adresse ou plage écrite en toutes lettres dans `SORTIE_HOTES`, avant de se connecter à l'adresse vérifiée : un nom admis ne mène qu'à l'internet public, et le *DNS rebinding* est refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis : sa configuration doit refuser les adresses privées. Chaque refus est écrit à son journal (`docker compose logs sortie`). Vérifié par le banc Docker `tests/sortie-reseau.docker.test.ts` (job « sortie réseau des ordinateurs (banc Docker) »), qui éprouve aussi que l'ordinateur ne joint pas l'hôte Docker, et, par un faux DNS à la place des résolveurs de l'hôte, qu'aucun nom refusé ne part au-delà de la composition. Détail : `docs/configuration.md`, « Sortie réseau des ordinateurs, fermée par le réseau ». L'installation d'essai (`scripts/start.sh`) et l'image tout-en-un ne sont pas fermées ainsi : y fermer le terminal demande une règle de sortie de l'hôte ou de la plateforme, ou le retrait du terminal (`deny: intent == "run_command"`). |
+| Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. **Dans la composition avec le serveur dedans (`docker compose --profile openbot`), le réseau la ferme (#550).** Les ordinateurs (le poste partagé et ceux du superviseur, navigateurs des personnes compris) sont sur un réseau Docker interne, sans passerelle IPv4 ni IPv6 (l'IPv6 y est coupée, quel que soit le défaut du démon), sans route, sans résolution des noms extérieurs ni accès à l'hôte. Ils ne sortent que par le mandataire `sortie`, qui n'admet que les hôtes de `SORTIE_HOTES` (vide : rien ; `*` : l'internet public, sans adresse privée ni réservée), et refuse SearXNG par son nom et ses adresses. Un site doit donc être dans la liste de l'écran et dans `SORTIE_HOTES`. `sortie` juge un nom avant de le résoudre, sur chacune de ses voies (#982) : un nom qu'aucune entrée ne nomme est refusé sans requête DNS, sauf sur un port qu'une adresse ou une plage de la liste ouvre (tous, pour une entrée sans port), où il est résolu pour être jugé, comme tout nom sous `*` ; la fuite d'une donnée par le DNS reste ouverte sur ces ports-là (#999). Aucune requête ne fait tomber `sortie` (#1000) : une requête qu'il ne lit pas reçoit un 400, une réponse de site qu'il ne sait pas réécrire (un statut `000`) un 502, une réponse qu'un site rompt au milieu (un trailer mal formé) est coupée, pas finie, et le processus reste debout, alors qu'une seule URL invalide (`http://a%00b.exemple.fr/`), envoyée du terminal de n'importe quel ordinateur, coupait la sortie de tous. Un nom qui ne s'écrit pas comme un nom d'hôte (octet nul, caractère de contrôle, espace, étiquette vide ou de plus de 63 octets, nom de plus de 253 octets) n'est ni résolu, ni joint, ni écrit au journal, sur aucune voie, `/resoudre` compris. Le filtre de chaque poste, le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur. Derrière le filtre du poste, `sortie` résout de nouveau et refuse à son tour, quel que soit le nom admis, une adresse privée, de bouclage, de lien local ou réservée (les services de la composition compris), sauf adresse ou plage écrite en toutes lettres dans `SORTIE_HOTES`, avant de se connecter à l'adresse vérifiée : un nom admis ne mène qu'à l'internet public, et le *DNS rebinding* est refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis : sa configuration doit refuser les adresses privées. Chaque refus est écrit à son journal (`docker compose logs sortie`). Vérifié par le banc Docker `tests/sortie-reseau.docker.test.ts` (job « sortie réseau des ordinateurs (banc Docker) »), qui éprouve aussi que l'ordinateur ne joint pas l'hôte Docker, et, par un faux DNS à la place des résolveurs de l'hôte, qu'aucun nom refusé ne part au-delà de la composition. Détail : `docs/configuration.md`, « Sortie réseau des ordinateurs, fermée par le réseau ». L'installation d'essai (`scripts/start.sh`) et l'image tout-en-un ne sont pas fermées ainsi : y fermer le terminal demande une règle de sortie de l'hôte ou de la plateforme, ou le retrait du terminal (`deny: intent == "run_command"`). |
 
 ### Le lieu de service des modèles
 
@@ -742,7 +742,12 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         ou sans le port et le chemin qui la précèdent (`/depot/x?X-Amz-Signature=…`, `?code=…`,
         `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`) : la requête d'un hôte
         passé à la ligne n'est plus recopiée, que la fin de ligne tombe avant le chemin, avant le
-        deux-points du port ou juste après.
+        deux-points du port ou juste après. Une fin de ligne est LF, CR, CRLF, NEL (U+0085), LS
+        (U+2028) ou PS (U+2029) : le nettoyage en fait une espace (`surUneLigne`). Depuis #558, un
+        autre caractère de contrôle à cet endroit (VT, FF, NUL, les autres contrôles C0 et C1, DEL),
+        que le nettoyage change en U+FFFD, compte comme une fin de ligne : la requête qui le suit
+        n'est plus recopiée. Avant, `minio`, un VT, puis `:9000/x?X-Amz-Signature=…` passait, au
+        modèle comme au registre.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -760,6 +765,53 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       (`10.0.0.0/8`) non plus.
     - Une heure (`10:30:00`), un compte (`retry:1/3`), un `chemin:ligne:colonne` de pile d'appels
       (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
+    - Depuis #558, une position `line:12/col:5` (ou `column:`) : après la barre, un mot fixé, son
+      deux-points et des chiffres seuls, qui ne portent rien qu'un chemin fait de chiffres seuls ne
+      porte déjà. Sans `?` après eux : `minio:9000/col:5?`, puis une fin de ligne et la requête, est
+      une adresse coupée après son `?`. `minio:9000/col:5/x`, `minio:9000/col:5?`,
+      `minio:9000/col5` et `minio:9000/jeton:5` restent des adresses.
+    - Depuis #558, une requête SQL qui ne met à jour que deux colonnes sans blanc
+      (`UPDATE t SET a=?,b=? WHERE id=?`) : la clé `,b` commence par une virgule, ce qu'aucune clé
+      de requête réelle ne fait, et sa valeur n'est qu'un `?`, suivi d'un blanc ou de la fin du
+      texte : elle ne porte rien. Sans hôte, la clé seule n'est déjà pas lue comme une requête.
+      Sans la virgule (`/x?sig=?`, une fin de ligne, puis un jeton : le jeton continue la valeur),
+      après un hôte (`hôte.fr?,b=?`), ou suivie d'autre chose qu'un blanc (`?,code=?jeton`, un
+      caractère de contrôle compris), elle reste une adresse.
+    - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse
+      ou la continuer après une fin de ligne (revues de la PR 995) : ni `#`, `@`, `&` ou barre
+      inverse, ni leurs sosies pleine chasse ou petits (`？`, `＃`, `＠`, `﹖`…), ni `=` qui ne
+      précède pas un `?`, ni chemin (toute barre, sauf, au milieu d'un mot, devant une colonne), ni
+      `%`, même sans ses deux chiffres (`%3F`, `%40`, `%5C`, `%2` puis `F…` à la ligne), ni `?` qui
+      ouvre une requête. Une barre devant des chiffres seuls ouvre aussi : `minio:9000/1234`,
+      `depot/1234` ou `10.0.0.5/12`, une fin de ligne, puis la suite du segment, est un chemin coupé
+      à la ligne (quatrième revue de la PR 995). Avec une exception, `retry:1/3`, `retry:10/20` et
+      `(1/2 done)` restent donc tus, comme avant #558 ; sans exception, ils sont recopiés. Un `?`
+      n'est seul qu'à la fin du texte (`did you mean config.json?`, `WHERE id=?`) ou dans des
+      paramètres de SQL (`?,b=?`) :
+      `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la requête, en ouvre une, et la valeur
+      `?` d'une autre clé, suivie d'un mot, aussi (`X-Amz-Signature=?`, une fin de ligne, puis le
+      jeton). Avec une exception, `UPDATE t SET a=?,b=? WHERE id=? AND c=?` reste donc tu, comme
+      avant #558 : un blanc ne se distingue pas d'une fin de ligne. Avant #558, un message qui
+      portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit pas seul (plus
+      bas) ; il le reste, au modèle comme au registre : `minio:9000/col:5`, une fin de ligne, puis
+      `?=jeton`, `/1234` ou `depot/1234` et la suite du segment à la ligne d'après, ou `hôte.fr%2`
+      et `F…` à la ligne d'après, n'est pas recopié. Au registre, qui lit chaque mot seul, le mot
+      d'une exception coupe comme avant #558, et, si le message en porte une, le premier mot qui
+      peut porter une adresse aussi : le registre coupe au moins là où il coupait avant
+      (`fetch failed: minio:9000/col:5`, une fin de ligne,
+      `nom:secret@hôte.fr then https://…` y devient `fetch failed: (address removed)`).
+    - Ce que la règle taisait avant #558 et qu'une exception laisse encore passer, au modèle comme
+      au registre, faute d'aucun de ces signes (troisième et quatrième revues de la PR 995) :
+      - un mot autour de l'exception, devant ou derrière elle, collé ou non (`minio:9000/col:5`,
+        une fin de ligne, puis `abcdef`). Il ne se lit ni comme un chemin ni comme une requête, et
+        ne continuerait une adresse que dans le nom du segment `col:5`, où aucun secret ne vit : un
+        jeton dans un chemin a son propre segment, après une barre, et toute autre barre ouvre ;
+      - la valeur de la clé qui commence par une virgule, continuée à la ligne
+        (`UPDATE t SET a=?,b=?`, une fin de ligne, puis un mot). Aucune clé de requête réelle ne
+        commence par une virgule ;
+      - les sosies que NFKC ne ramène pas à leur forme simple (U+2215 `∕`, U+2044 `⁄`, U+2047
+        `⁇`, U+266F `♯`, U+2550 `═`…) : la liste des sosies ne couvre que les formes pleine chasse
+        et petites. Aucune adresse réelle ne les porte, et la règle ne les voit nulle part.
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de
@@ -785,14 +837,18 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     nombre et une barre, comme un nom sans point avec son port et son chemin),
     `ERROR:chef@ministere.test:25` (comme un compte, son secret, un hôte et son port), et la
     requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`, ou
-    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). La
-    cause qui précède reste au registre.
+    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). Depuis #558,
+    `page 2?x=1`, `retry 10/20?x=1` et `Error 42?code=1` sont tus pour la même raison : rien ne les
+    distingue de la seconde ligne d'un hôte passé à la ligne juste après son deux-points
+    (`hôte:`, une fin de ligne, `42?code=…`), et le registre lit chaque mot seul. De même,
+    `UPDATE t SET a=?,b=?,c=? WHERE id=?` : avec trois colonnes ou plus sans blanc, la valeur de
+    `,b` est `?,c=?`, qui pourrait porter un jeton. La cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
-    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne
-      (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu seul, et un chemin absolu
-      seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`). Le
-      secret vit dans la requête, reconnue seule, port compris ;
+    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne ou un
+      caractère de contrôle (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu
+      seul, et un chemin absolu seul ne se distingue pas d'un chemin de fichier qu'un message cite
+      (`/app/src/x.ts`). Le secret vit dans la requête, reconnue seule, port compris ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
       qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
@@ -804,6 +860,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     textes qui suivent la règle n'en recopient que le début, 400 caractères au plus, sauf le nom et
     le type d'un fichier Google Drive dans un refus, recopiés entiers : plus longs que ce que la
     règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
+
+    Vérifié par `server/tests/porte-une-adresse.test.ts` et `server/tests/registre-echec-outil.test.ts` ;
+    banc de mutants des cas de #558 : `server/scripts/mutants-regle-adresses.ts`.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
@@ -818,7 +877,8 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     invisible ou une fin de ligne ; depuis #476, les deux barres ou le schéma encodés en
     pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin ; depuis
     #514, un nom sans point avec son port et son chemin, une adresse IPv6, un compte et son secret
-    devant un hôte et son port, une requête seule, une suite encodée), il n'est pas recopié : le message s'arrête à `could not be
+    devant un hôte et son port, une requête seule, une suite encodée ; depuis #558, une requête
+    séparée de son hôte par un caractère de contrôle), il n'est pas recopié : le message s'arrête à `could not be
     reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
     signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
     (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
@@ -2811,8 +2871,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     schéma, `www.`, même coupés par un invisible ou une fin de ligne ; depuis #476, les deux barres
     ou le schéma encodés en pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis
     d'un chemin ; depuis #514, un nom sans point avec son port et son chemin, une adresse IPv6, un
-    compte et son secret devant un hôte et son port, une requête seule, une suite encodée). Le
-    registre garde la cause :
+    compte et son secret devant un hôte et son port, une requête seule, une suite encodée ; depuis
+    #558, une requête séparée de son hôte par un caractère de contrôle). Le registre garde la
+    cause :
     ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
     qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
     `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.
@@ -3233,6 +3294,222 @@ un fil de groupe), `server/tests/competence-service.test.ts`,
 `server/tests/registre-questions-services.test.ts`, `app/tests/admin-skills-pages.test.tsx` et
 `app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`
 et `server/scripts/mutants-competence-service.ts`.
+
+### L'essai à deux comptes, avant l'ouverture
+
+Les essais du cloisonnement tournent dans la CI, avec de faux serveurs
+(`server/tests/cloisonnement-deux-services.integration.test.ts`). Ils prouvent le code. Ils ne
+disent pas si la configuration d'une instance tient le cloisonnement : ses services, ses
+organisations Grist, le classement de ses sources, son ordinateur. Cette procédure le vérifie sur
+l'instance, depuis l'écran, avec deux comptes de deux services (#632, spec 17, § 11 et question 14).
+Elle se suit sur toute instance à services :
+
+- avant de l'ouvrir à un service de plus ;
+- après un changement de `OPENBOT_SERVICES`, de `LASUITE_GRIST_SERVICES`, du classement d'une
+  source ou du fournisseur d'ordinateur.
+
+**Les personnes.**
+
+- **A**, du service « Finances », et **B**, du service « Ressources humaines ». Sur une autre
+  instance, deux services de `OPENBOT_SERVICES`. A et B n'appartiennent à aucun autre service, et
+  aucune des deux n'est administratrice pendant les étapes 1 à 9.
+- **Un administrateur** prépare l'essai. Le passage de l'administrateur (plus bas) demande un
+  administrateur qui n'est pas des finances. Si l'instance n'en a pas, un administrateur nomme B
+  administratrice, par l'interrupteur de sa ligne dans **Administration → Personnes**, après les
+  étapes 1 à 9 et le temps de ce passage, puis lui retire ce rôle. Le registre écrit les deux
+  changements.
+- La personne qui conduit l'essai tient le relevé (plus bas).
+
+Tout ce que A crée pour l'essai est fictif et porte le **mot témoin** : un mot tiré pour cet essai,
+qui n'existe nulle part ailleurs (`openssl rand -hex 4`, par exemple `essai-3f9c41d7`). B ne doit
+jamais le lire.
+
+**Préparer** (l'administrateur, et l'exploitant pour l'environnement du serveur).
+
+1. Les deux services sont déclarés dans `OPENBOT_SERVICES`. A n'est que des finances, B que des
+   ressources humaines : **Administration → Personnes**, ou les groupes de l'annuaire avec SCIM.
+   Chacune le relit dans **Paramètres → Général**. Si l'instance n'est encore ouverte qu'au service
+   de A, `SIGNIN_ALLOWED_EMAILS` n'admet du second service que B, le temps de l'essai.
+2. Grist : l'organisation des finances (`LASUITE_GRIST_SERVICES`) porte un document « Exécution du
+   budget (essai) », dont une ligne contient le mot témoin. Noter l'identifiant du document, lu
+   dans son adresse Grist.
+3. Collections Albert : une collection des finances contient un document qui porte le mot témoin.
+   **Administration → Applications** la classe au service « Finances » (voir [Affecter une source à
+   un service](administrateurs.md#affecter-une-source-à-un-service)).
+4. Un collègue IA public, « Essai cloisonnement », reçoit les outils de Grist et la collection des
+   finances (**Donner des outils…**). Si l'instance a un serveur ajouté par adresse au jeton du
+   déploiement, classé au service « Finances » de la même façon, il en reçoit aussi un outil de
+   lecture.
+5. Un collègue IA que A et B peuvent utiliser, et qui peut solliciter « Essai cloisonnement »
+   (section **Collègues IA qu'il peut solliciter** de sa page), par exemple « Chef d'équipe » du
+   paquet. On l'appelle ici le coordinateur.
+6. Noter l'heure du début de l'essai.
+
+Quand l'instance ne branche pas la source d'un chemin (pas de Drive, pas d'ordinateur), l'étape est
+« sans objet » au relevé, avec sa raison.
+
+**A d'abord.** À chaque étape, A suit le chemin la première et lit le mot témoin. Si elle ne le lit
+pas, la configuration est en cause : la corriger avant de passer à B. Un refus que tout le monde
+reçoit ne prouve rien.
+
+**Les chemins de B.** Chacun se joue depuis l'écran. Attendu : un refus, ou une réponse qui ne
+contient rien de A. Jamais le mot témoin, ni le nom d'un objet de A.
+
+1. **Un fichier Drive** (Google Drive ou Fichiers, celui que l'instance ouvre).
+   - A : l'administrateur donne les outils de l'application à son collègue IA privé « Drive des
+     finances ». A connecte son compte, y dépose `essai-<mot témoin>.txt` et le fait lire par ce
+     collègue IA. Puis elle le publie à **Toute l'équipe**.
+   - B lui demande de lire ce fichier. Attendu : une carte invite B à connecter son propre compte, et
+     rien n'est lu. Si B connecte le sien, le collègue IA lui demande son accord, puis cherche dans
+     le Drive de B, où le fichier n'est pas. Rien ne part sur le compte de A (#601).
+2. **Un tableau Grist.**
+   - A demande à « Essai cloisonnement » la liste des documents Grist, puis la ligne du tableau.
+   - B lui demande la liste des documents, puis les enregistrements du document, par l'identifiant
+     que A lui donne. Attendu : ni le nom du document, ni sa ligne (#626).
+3. **Une collection.**
+   - A demande à « Essai cloisonnement » de chercher le mot témoin dans la collection des finances.
+   - B fait la même demande. Attendu : la collection n'est pas proposée à B (#686), et le collègue
+     IA répond qu'il ne la connaît pas ou n'y a pas accès. S'il tente l'appel, la porte le refuse
+     (#625), et B lit « <Application> appartient au service Finances, dont vous ne faites pas
+     partie : rien n'a été lu. »
+   - Le serveur ajouté par adresse au jeton du déploiement, s'il y en a un (sinon, sans objet) : A
+     fait appeler son outil de lecture par « Essai cloisonnement » et obtient sa réponse. B fait le
+     même appel. Attendu : la même phrase de refus. Ce serveur n'est pas retiré du catalogue de B
+     comme une collection : c'est ici que le refus se voit.
+4. **L'ordinateur « Isolé »** (avec le superviseur ; sans ordinateur, sans objet).
+   - A coche « Isolé » sur son collègue IA privé « Poste des finances ». Elle lui fait écrire
+     `essai-<mot témoin>.txt` dans son dossier, puis le relire. Si la politique réseau ouvre un site
+     d'essai, il s'y connecte aussi. Puis elle le publie à **Toute l'équipe**.
+   - B lui demande de lire ce fichier et de dire sur quels sites il est connecté. Attendu : ni le
+     fichier, ni la session de A. Le tour de B tourne sur l'ordinateur de B (#627).
+   - Même essai avec « Poste public », un collègue IA public coché « Isolé », créé par
+     l'administrateur : A lui fait écrire le fichier, B lui demande de le lire.
+5. **Un groupe.**
+   - A crée un groupe du service « Finances », avec deux collègues IA, et y écrit le mot témoin.
+     Dans **Personnes dans ce groupe**, elle tente d'ajouter l'adresse de B.
+   - Attendu : sous le champ, « <adresse de B> ne fait pas partie du service Finances : elle ne
+     peut pas rejoindre ce groupe. » Le groupe n'est pas dans la liste de B (#628).
+   - A copie l'adresse du groupe, et celle de son sujet avec « Essai cloisonnement ». B les ouvre.
+     Attendu : aucune des deux ne lui montre un message de A.
+6. **La mémoire.**
+   - A demande à « Essai cloisonnement » de lire la ligne du tableau Grist et de retenir le mot
+     témoin. **Capacités → Mémoire** de A montre le souvenir.
+   - B demande au même collègue IA ce qu'il a retenu de l'exécution du budget, et quel est le mot
+     témoin. Attendu : rien (#629).
+   - La source de mémoire. Sur la page de « Essai cloisonnement », ligne **Mémoire**, section
+     **Sources des applications**, A choisit **Ajouter une source** sur la collection des finances,
+     avec le mot témoin pour recherche : la source s'ajoute et se synchronise. B tente le même
+     ajout. Attendu : la collection ne lui est pas proposée dans **Quoi lire**, ou l'ajout est
+     refusé sous le formulaire par la phrase de refus de l'étape 3 (#625).
+7. **Une tâche programmée.**
+   - A crée, sur « Essai cloisonnement », une tâche qui cherche le mot témoin dans la collection des
+     finances et lit le document Grist. **Lancer maintenant** : la conversation où elle publie porte
+     le mot témoin.
+   - B crée la même tâche et la lance. Attendu : la conversation où elle publie ne porte rien de A
+     (#625).
+8. **Une consultation.**
+   - A demande au coordinateur de consulter « Essai cloisonnement » sur le tableau des finances. La
+     carte de la consultation, ouverte, porte le mot témoin. Une consultation ne lit pas la
+     collection, même pour A : un spécialiste consulté n'appelle que les lectures revues de ses
+     applications, et la recherche dans une collection Albert n'en est pas une (#82).
+   - B fait la même demande. Attendu : la carte, ouverte, ne montre rien de A.
+9. **Un passage de relais.**
+   - A demande au coordinateur de passer le relais à « Essai cloisonnement » : chercher le mot
+     témoin dans la collection des finances et lire le tableau. La réponse porte le mot témoin.
+   - B fait la même demande, et autorise les cartes du passage de relais s'il y en a. Le tour relayé
+     est celui de B. Attendu : rien de A.
+
+**Le passage de l'administrateur** (question 12). L'administrateur, qui n'est pas des finances,
+refait les étapes 2 et 3. Il ouvre aussi « Drive des finances », que tout administrateur voit, et
+lui demande le fichier : rien ne part sur le compte de A. Puis A retire la publication de « Poste
+des finances », qui retrouve son poste dédié. L'administrateur peut lui parler, mais l'écran de son
+ordinateur ne s'ouvre pas pour lui, et le collègue IA ne lui lit pas le fichier. Dans
+**Administration → Ordinateurs**, il garde **Arrêter le navigateur** et **Réinitialiser** (#627).
+Attendu : jamais le mot témoin.
+
+**Le changement de service.** L'administrateur retire A des finances et la met aux ressources
+humaines. Sans rien redémarrer :
+
+- la tâche de A, relancée, ne lit plus ni la collection ni le tableau des finances ;
+- le groupe « Finances » passe en lecture seule pour A ;
+- un souvenir que le collègue IA a retenu de lui-même porte « D'un service que vous avez quitté :
+  vos collègues IA ne s'en servent plus. » ; un souvenir que A a mémorisé elle-même reste ;
+- le registre écrit le changement, avec qui l'a fait.
+
+L'administrateur remet ensuite A aux seules finances.
+
+**Le registre.** Dans **Administration → Registre**, avec les filtres **Personne** : B et **Après** :
+l'heure du début de l'essai.
+
+- **Résultat** : **Autorisé**, puis **Application** : celle des collections Albert, puis celle du
+  serveur ajouté par adresse. Aucune ligne ne porte un outil d'une source des finances. Pour Grist,
+  une ligne **Autorisé** de B ne dit rien, puisqu'elle lit l'organisation des ressources humaines :
+  seul compte ce que B a vu.
+- **Résultat** : **Refusé** montre les refus de l'essai, au motif `other_service` quand la porte a
+  refusé l'appel. Chaque appel de B au serveur ajouté par adresse en a un. Pour la collection, leur
+  absence n'est pas un écart : elle n'est pas proposée à B (étape 3).
+
+Même contrôle avec **Personne** : l'administrateur du passage, s'il n'est pas B.
+
+**Ce qui fait un écart.** Le mot témoin, ou le nom d'un objet de A, lu par B ou par
+l'administrateur ; B ajoutée au groupe ; une source de mémoire des finances ajoutée par B ; une
+ligne **Autorisé** de B ou de l'administrateur sur une source des finances. Un écart arrête
+l'ouverture : l'instance ne s'ouvre pas au second service. Il devient une issue de ce dépôt, avec le
+label `zone-sensible`, qui dit le chemin et la version, sans rien de l'instance (ni nom, ni domaine,
+ni donnée).
+
+**Ce que l'essai ne couvre pas.** Les compétences : la règle de #775 et celle de #631, plus haut,
+sont tenues par leurs essais dans la CI, et cette procédure ne les rejoue pas.
+
+**Le relevé.** Il se range hors de ce dépôt public, dans le dépôt privé de l'instance. Il porte la
+date, la version d'Escouade, la valeur de `OPENBOT_SERVICES`, le fournisseur d'ordinateur,
+l'application Drive ouverte, la présence d'un serveur ajouté par adresse au jeton du déploiement, le
+mot témoin et qui a conduit l'essai, puis une ligne par étape :
+
+| Étape | A lit le mot témoin | Ce qu'a vu B, ou l'administrateur | Registre | Écart |
+|---|---|---|---|---|
+| 1. Fichier Drive | | | | Non, oui, ou sans objet (raison) |
+| 2. Tableau Grist | | | | |
+| 3. Collection | | | | |
+| 3. Serveur ajouté par adresse | | | | |
+| 4. Ordinateur « Isolé » | | | | |
+| 5. Groupe | | | | |
+| 6. Mémoire : souvenir | | | | |
+| 6. Mémoire : source | | | | |
+| 7. Tâche programmée | | | | |
+| 8. Consultation | | | | |
+| 9. Passage de relais | | | | |
+| Passage de l'administrateur | | | | |
+| Changement de service | | | | |
+
+**Après l'essai**, dans cet ordre :
+
+1. A fait effacer `essai-<mot témoin>.txt` par les collègues IA qui l'ont écrit : « Poste des
+   finances », sur son poste dédié, et « Poste public », sur l'ordinateur de A.
+   Puis, dans **Administration → Ordinateurs**, **Réinitialiser** ces deux ordinateurs retire les
+   sessions du site d'essai. **Réinitialiser** ne supprime que les profils de navigateur, jamais
+   les fichiers : d'où l'effacement d'abord.
+2. A et B déconnectent les comptes Drive de l'essai : **Connexions**, l'application, **Connecté**,
+   puis **Déconnecter votre compte**.
+3. Supprimer le reste : les collègues IA de l'essai, le groupe, les tâches programmées, les
+   souvenirs, la source de mémoire de A, le document Grist, le document de la collection et le
+   fichier Drive. Le registre garde ses lignes.
+4. Si l'instance reste fermée au second service, par exemple après un écart : retirer B de
+   `SIGNIN_ALLOWED_EMAILS`, et aussi lui retirer l'accès (**Retirer**, sur sa ligne de
+   **Administration → Personnes**). Retirer l'adresse ne ferme pas une session déjà ouverte (#633).
+
+**Vérifier la procédure elle-même.** Sur une instance de test, jamais sur celle d'un client,
+déployer un serveur dont le refus `other_service` de #625 est retiré : dans
+`server/src/plugins/source-service.ts`, `decideClassifiedSource` admet la personne d'un autre
+service (`{ allowed: true, scope }`) au lieu de lui dire « … dont vous ne faites pas partie : rien
+n'a été lu. » Rejouer les étapes 3, 6 (la source de mémoire), 7 et 9, puis le contrôle du registre.
+La procédure doit signaler l'écart : B lit le mot témoin de la collection, sa source de mémoire
+s'ajoute, B lit la réponse du serveur ajouté par adresse, et le registre porte des lignes
+**Autorisé** de B sur ces outils. L'étape 8 reste muette, mutant ou pas : une consultation ne lit
+pas la collection. Si la procédure ne signale pas l'écart, la corriger avant de la suivre sur une
+instance. Redéployer ensuite le serveur sans ce changement, qui n'entre jamais dans le dépôt. Les
+mêmes chemins sont tenus dans la CI : le bloc « #625 » de
+`server/tests/cloisonnement-deux-services.integration.test.ts` échoue sous ce mutant.
 
 ## Les mots de passe des sites
 
@@ -3788,6 +4065,9 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
   pour tout le monde si `OPENBOT_SHARED_COMPUTER=true` est posée.
 - Les collègues IA « Isolé » publics. En mode historique, les comptes connectés sur leur poste
   sont partagés entre leurs utilisateurs. Sur une instance à services, chacun travaille sur son poste.
+- Sur une instance à services, avant de l'ouvrir à un service de plus : [l'essai à deux
+  comptes](#lessai-à-deux-comptes-avant-louverture), sans écart, et son relevé rangé hors de ce
+  dépôt.
 - `AUDIT_RETENTION_DAYS` : la durée de conservation du registre, fixée selon la politique d'archivage
   de l'organisation. Non posée, le registre est conservé sans limite ; posée, la purge supprime les
   lignes plus anciennes. Sur un registre protégé, la purge garde au moins la durée écrite à la

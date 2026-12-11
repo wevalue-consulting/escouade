@@ -293,7 +293,7 @@ jobs:
           tests/handoff-page-restore.test.ts tests/handback-fresh-look.test.ts tests/enter-text.test.ts tests/parallel-actions-computer.test.ts tests/person-browser.test.ts tests/person-browser-computer.test.ts
           tests/bot-browser.test.ts tests/bot-browser-computer.test.ts tests/recorder-capture-pass.test.ts
           tests/screencast-keys-browser.test.ts tests/screencast-pacing-browser.test.ts tests/browser-memory.test.ts
-          tests/touche-focus-computer.test.ts
+          tests/touche-focus-computer.test.ts tests/touches-relachees-navigateur.test.ts tests/touches-relachees-computer.test.ts
         working-directory: agent-computer
         env:
           OPENBOT_COMPUTER_BROWSER: '1'
@@ -397,6 +397,25 @@ jobs:
             docker logs openbot-ci
             exit 1
           }
+      # Escouade (#496) : avant de démarrer l'ordinateur, separate-workspaces.sh demande au serveur
+      # s'il est à une personne ou à plusieurs (server/scripts/mode-une-personne.ts, sous apiuser). Les
+      # tests le lancent hors de l'image, chemins remplacés ; ici, avec les vrais, comme le service
+      # computer le lance (with-contenv, root). Une personne seule : la réponse se lit, et vaut `off`.
+      # Illisible, elle vaudrait `on`, avec une ligne sur la sortie d'erreur, lue ici aussi.
+      - name: The computer reads the server's one-person decision
+        run: |
+          set -uo pipefail
+          # /command, où sont s6-setuidgid et ce qu'appelle with-contenv : /init le met dans le PATH
+          # des services, pas dans celui de `docker exec`. GitHub lance l'étape sous `bash -e` :
+          # `|| status=$?` garde le diagnostic quand `docker exec` échoue.
+          status=0
+          decision=$(docker exec -e PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1) || status=$?
+          if [ "$status" -ne 0 ] || [ "$decision" != "off" ]; then
+            echo "::error::separate-workspaces.sh answered \"$decision\" (exit $status) for a one-person deployment, not off."
+            docker logs openbot-ci 2>&1 | tail -50
+            exit 1
+          fi
       # Reading a secret is one way to reach it, and the checks below the first two are the others.
       # Root reads /run/s6/container_environment, so anything that runs a command as root through
       # sudo is a read of every secret in it; and owning /app is rewriting the code the API runs and

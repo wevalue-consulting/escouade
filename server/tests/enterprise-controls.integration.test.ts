@@ -85,6 +85,7 @@ import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createTeamBots } from "../src/team-bots/team-bots";
 import type { WorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 /**
  * The enterprise controls against a real PostgreSQL, through the same seams production uses: the
@@ -1424,6 +1425,7 @@ describe("a model allowlist fixed by configuration", () => {
           )) as typeof fetch,
         allowlist: () =>
           enterpriseControls()?.snapshot()?.settings.modelAllowlist,
+        now: jourDuReleve,
       });
       const signedIn: MiddlewareHandler<{ Variables: AppVariables }> = async (
         context,
