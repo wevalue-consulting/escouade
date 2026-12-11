@@ -1059,8 +1059,19 @@ compromis ne peut pas l'élever.
   commande qui vise `sortie` ne fait pas sortir une donnée dans un nom. La règle reste la même : une
   adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports. Sur ces ports (tous,
   pour une entrée sans port), un nom absent de la liste est donc résolu pour être jugé, et sous `*`,
-  tout nom l'est : la fuite par le DNS y reste ouverte. Une raison de plus d'écrire une adresse seule,
-  avec son port.
+  tout nom l'est : la fuite par le DNS y reste ouverte (#999). Une raison de plus d'écrire une adresse
+  seule, avec son port.
+- Aucune requête ne le fait tomber (#1000). Une requête qu'il ne lit pas reçoit un 400, et une
+  réponse de site qu'il ne sait pas réécrire (un statut `000`), un 502 ; une réponse qu'un site rompt
+  au milieu (un trailer mal formé) est coupée, pas finie, pour que le client ne la prenne pas pour
+  entière ; le processus reste debout.
+  Avant, une seule requête à une URL invalide (`GET http://a%00b.exemple.fr/`), venue du terminal de
+  n'importe quel ordinateur, l'arrêtait, et avec lui la sortie de tous. Un nom qui ne s'écrit pas
+  comme un nom d'hôte (un octet nul, un caractère de contrôle, une espace, une étiquette vide ou de
+  plus de 63 octets, un nom de plus de 253 octets) n'est ni résolu, ni joint, ni écrit au journal,
+  sur aucune voie, `/resoudre` compris. Une cible `CONNECT` nomme un nom, une adresse IPv4 ou une
+  adresse IPv6 entre crochets, et un port écrit en chiffres, de 1 à 65535. Le filtre de chaque poste,
+  le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
   seulement un nom qu'une entrée nomme (tous sous `*`) : un autre nom ne part pas en requête DNS.
 - Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,
@@ -1103,7 +1114,8 @@ pas éprouvé.
 - `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
 - Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
   Il donne aussi à `sortie` un faux DNS, à la place des résolveurs de l'hôte, et vérifie qu'aucun nom
-  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982).
+  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982), pas même un nom à l'octet nul
+  sous un nom admis, et que `sortie` n'a démarré qu'une fois, une URL invalide reçue (#1000).
 
 Les postes appartiennent au superviseur, pas à Compose : `docker compose down -v` ne les supprime pas.
 

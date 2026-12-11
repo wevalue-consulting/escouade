@@ -26,7 +26,12 @@
  * soient ses adresses est refusé sans requête DNS : aucune entrée ne le nomme, et aucune adresse ni
  * plage de la liste n'ouvre ce port. C'est ce qui ferme la fuite d'une donnée par le DNS. La règle ne
  * change pas : une adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports, et un
- * tel nom est donc résolu pour être jugé, comme tout nom sous `*`.
+ * tel nom est donc résolu pour être jugé, comme tout nom sous `*` (la limite de #999).
+ *
+ * Escouade (#1000) : aucune requête ne le fait tomber. Une requête qu'il ne lit pas reçoit un 400, et
+ * le processus reste debout. Un nom qui ne s'écrit pas comme un nom d'hôte (`isHostName` : un octet
+ * nul, un caractère de contrôle, une espace, une étiquette vide ou trop longue) n'est ni jugé, ni
+ * résolu, ni joint, ni écrit au journal, sur aucune voie.
  *
  * C'est un plafond du déploiement, pas la politique d'un collègue IA : la liste de l'écran Réseau
  * (#176), poussée à chaque ordinateur, décide toujours ce que chaque collègue IA joint. Un site doit
@@ -41,6 +46,7 @@ import {
   type EgressPolicy,
   type EgressRule,
   egressDecision,
+  isHostName,
   parseEgressRules,
   setEgressPolicy,
   startEgressFilter,
@@ -272,21 +278,32 @@ export function routesDeSortie(
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<boolean> => {
-    const url = new URL(request.url ?? "/", "http://sortie.invalid");
+    let url: URL;
+    try {
+      url = new URL(request.url ?? "/", "http://sortie.invalid");
+    } catch {
+      /*
+       * Escouade (#1000) : une cible que `URL` ne lit pas (`http://a%00b.exemple.fr/`, `//a%00b/`, un
+       * port au-delà de 65535) n'est pas une route, et le filtre lui répond 400. L'erreur, levée ici
+       * sans que rien la rattrape, arrêtait le processus, et la sortie de tous les ordinateurs avec lui.
+       */
+      return false;
+    }
     if (request.method !== "GET") return false;
     if (url.pathname === "/sante") {
       response.writeHead(200, { "content-type": "text/plain" }).end("ok");
       return true;
     }
     if (url.pathname !== "/resoudre") return false;
-    const nom = (url.searchParams.get("nom") ?? "")
-      .trim()
-      .toLowerCase()
-      .replace(/\.$/, "");
-    if (!nom || isIP(nom) !== 0 || /[\s/?#@[\]]/.test(nom)) {
+    const demande = url.searchParams.get("nom") ?? "";
+    // Escouade (#1000) : un nom qui ne s'écrit pas comme un nom d'hôte (un octet nul, un caractère de
+    // contrôle, une espace, une étiquette vide ou de plus de 63 octets) n'est ni résolu ni écrit au
+    // journal, même sous un suffixe admis (`x.attaquant.test%00.admis.exemple.fr`).
+    if (isIP(demande) !== 0 || !isHostName(demande)) {
       json(response, 400, { erreur: "Nommez un hôte : /resoudre?nom=…" });
       return true;
     }
+    const nom = demande.toLowerCase().replace(/\.$/, "");
     if (!admis.toutPublic && !domainNamedBy(admis.policy, nom)) {
       journal(
         `sortie : résolution refusée pour ${nom}, absent de SORTIE_HOTES.`,
@@ -347,7 +364,10 @@ export async function demarrerSortie(
         `sortie : connexion refusée vers ${isIP(host) === 6 ? `[${host}]` : host}:${portVise}. ${reason} ${reason.includes(MOTIF_GARDE) ? CONSEIL_GARDE : "Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES."}`,
       ),
     checkAddresses: gardeDesAdresses(admis),
-    // Escouade (#982) : aucun nom refusé ne part au DNS, quelle que soit la voie.
+    // Escouade (#982) : sur chaque voie, un nom que la liste refuse quelles que soient ses adresses est
+    // refusé sans requête DNS. Un nom qu'une adresse ou une plage de la liste pourrait admettre sur ce
+    // port (tout nom sous `*`) est résolu pour être jugé : il part au DNS même s'il est refusé ensuite.
+    // C'est la limite de #999.
     judgeNamesBeforeResolving: true,
     ownRoutes: routesDeSortie(admis, {
       journal,
