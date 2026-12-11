@@ -133,7 +133,9 @@ const NOM_D_HOTE = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
  * `10.0.0.5.` comme `10.0.0.5`. Facultatif, entre le nom et son port, son chemin, sa requête ou
  * son ancre : `stockage.ministere.test./x?sig=…`, `minio.:9000/x#…`, `10.0.0.5.#…`. Une phrase
  * qui finit par un nom ne porte pas d'adresse pour autant : ni port, ni chemin, ni requête, ni ancre
- * ne suit le point de `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, qui reste recopié.
+ * ne suit le point de `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, qui reste recopié. Un
+ * seul point : `hote.fr../x?sig=…` reste recopié, aucun hôte ne se résout ainsi (Bun répond
+ * `getaddrinfo ENOTFOUND localhost..`, revue de la PR 1036).
  */
 const POINT_FINAL = String.raw`\.?`;
 
@@ -411,6 +413,18 @@ const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\s.,;:)\]}'"?\uFFFD]|
 const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5}[.,;:!)\]}'"]*)?`;
 
 /**
+ * Ce après quoi un point passé à la ligne continue l'adresse (#1031, revue de la PR 1036) : la
+ * dernière étiquette d'un nom à point ou une adresse IPv4, sans port, dont il est le point final
+ * (`hote.fr`, une fin de ligne, puis `./x#jeton`) ; ou un segment de chiffres, qu'il continue
+ * (`minio:9000/12`, une fin de ligne, puis `./x#…`). Après un port ou une adresse IPv6, ce point ne
+ * peut pas être celui d'un hôte : `URL` refuse `minio:9000./x` et `[fd00::1]./x`, et
+ * `listening on minio:9000 ./src/x.ts#L12` reste recopié. Le premier caractère est lu d'abord, seul
+ * (un point, une lettre, un chiffre, `[` ou `:`) : une suite de blancs ne relit pas
+ * {@link FIN_D_HOTE} à chacune de ses places.
+ */
+const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=/\d{1,5}))`;
+
+/**
  * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en
  * deux mots dont aucun n'en porte une seul. La requête seule (#514, point 4) ne lit qu'une clé et
  * sa valeur, au début d'un mot ; ici, ce que porte le mot d'avant, un hôte, un morceau d'hôte ou un
@@ -453,7 +467,9 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|
  * son point final ({@link POINT_FINAL}, #1031), et la fin de ligne tomber avant ou après ce point :
  * `hote.fr.`, une fin de ligne, puis `#jeton` ; `hote.fr`, une fin de ligne, puis `./x#jeton` ;
  * `minio`, une fin de ligne, puis `.:9000/x#jeton` ; `stockage.ministere.`, une fin de ligne, puis
- * `test./x#jeton` ; `lasuite`, une fin de ligne, puis `_minio.:9000/x#jeton`.
+ * `test./x#jeton` ; `lasuite`, une fin de ligne, puis `_minio.:9000/x#jeton`. Un point au début de
+ * la ligne n'est lu que derrière ce qu'il peut continuer ({@link AVANT_UN_POINT_FINAL}) : un nom à
+ * point ou une adresse IPv4 sans port, ou un segment de chiffres.
  *
  * Chaque forme passe une seule coupure : le registre, qui lit chaque morceau seul, lit aussi chaque
  * morceau avec celui qui le précède ({@link messageDuReseau}). Ce qu'aucune ne lit est nommé dans
@@ -464,7 +480,8 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|
  * `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`).
  */
 const SUITE_A_LA_LIGNE = [
-  `${FIN_D_HOTE}${COUPURE}${POINT_FINAL}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
+  `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
+  String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}\.:?\d{0,5}${REQUETE_OU_ANCRE}`,
   String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,
   `${BARRE}${COUPURE}${BARRE}[^\\s/\\\\]`,
   String.raw`(?:${BARRE}${BARRE_ENCODEE_COUPEE}|${BARRE_ENCODEE_COUPEE}${BARRE})[^\s/\\]`,
@@ -582,7 +599,8 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  *   sans fin de ligne : `stockage.ministere.test./x?sig=…`, `hote.fr.:8443/x#…`, `hote.fr.?sig=…`,
  *   `hote.fr.#jeton`, `10.0.0.5./x?…`, `minio.:9000/x?…`, `nom:secret@proxy.exemple.fr.:3128`.
  *   Le nom suivi de son point, seul ou avec son port, reste recopié comme le nom :
- *   `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `connect ECONNREFUSED minio.:9000`.
+ *   `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `connect ECONNREFUSED minio.:9000`. Un seul
+ *   point : `hote.fr../x?sig=…` reste recopié, aucun hôte ne se résout ainsi (revue de la PR 1036).
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -613,15 +631,22 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * (`unknown flag --port:3000/x`, `docker run -p:8080/tcp failed`) ; deux barres inverses, un blanc,
  * puis un nom et une barre inverse (`use \\ server\share`, `C:\\ Users\x failed`) ; un schéma
  * coupé par un blanc (`invalid h ttps: scheme`) ; une barre encodée coupée par un blanc
- * (`50%2F% 2fx`). Depuis #1031, le point final d'un nom tait de même : un nom de fichier, une
- * version, un hôte ou une adresse IPv4 qui finit une phrase par son point, suivi, après un blanc ou
- * non, d'une ancre ou d'une requête (`See README.md. #installation`, `release 1.2.3.4. #2`,
- * `Unsupported runtime Node.js. ./run.sh?x`), comme `hote.fr.`, une fin de ligne, puis `#jeton` ;
- * un nom à point, son point, puis une ancre, sans blanc : un champ privé de JavaScript
- * (`this.state.#count`), qui se lit comme `hote.fr.#jeton` ; un mot qui finit par un nom, un
- * blanc, puis un chemin relatif à point qui porte une ancre ou une requête
- * (`Error at app.ts ./src/x.ts#L12`), comme `hote.fr`, une fin de ligne, puis `./x#jeton`. La
- * cause qui précède reste au registre.
+ * (`50%2F% 2fx`). Depuis #1031, le point final d'un nom tait de même : chaque famille d'avant
+ * quand le nom porte son point final (`Error in module.ts./x`, `panic at main.go.:42/x`,
+ * `Host localhost.:3000 #2`, `docker run -p.:8080/tcp failed`) ; un nom de fichier, une version,
+ * un hôte ou une adresse IPv4 qui finit une phrase par son point, suivi, après un blanc ou non,
+ * d'une ancre ou d'une requête, avec ou sans chemin (`See README.md. #installation`,
+ * `See README.md. ?full`, `Saved to report.pdf. /tmp/x?y`, `release 1.2.3.4. #2`), comme
+ * `hote.fr.`, une fin de ligne, puis `#jeton` ; un nom à point, son point, puis une ancre, sans
+ * blanc : un champ privé de JavaScript (`this.state.#count`), qui se lit comme `hote.fr.#jeton` ;
+ * un mot qui finit par la dernière étiquette d'un nom à point, par une adresse IPv4 ou une version
+ * en quatre nombres, sans port, ou par un segment de chiffres, puis un blanc et un chemin relatif
+ * à point qui porte une ancre ou une requête (`Error at app.ts ./src/x.ts#L12`,
+ * `host 10.0.0.5 ./src/x.ts#L12`, `version 4.2.1.0 ./src/x.ts#L12`,
+ * `range 10.0.0.0/8 ./src/x.ts#L12`), comme `hote.fr`, une fin de ligne, puis `./x#jeton`
+ * ({@link AVANT_UN_POINT_FINAL}). Après un port ou une adresse IPv6, ce chemin reste recopié
+ * (`listening on minio:9000 ./src/x.ts#L12`, revue de la PR 1036). La cause qui précède reste au
+ * registre.
  *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
