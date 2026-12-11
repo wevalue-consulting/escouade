@@ -55,7 +55,12 @@ export async function tourLangGraph(
       );
     await Bun.sleep(50);
   }
-  const reponse = await fetch(`${base}/ag-ui`, {
+  return await envoyerTour(port);
+}
+
+/** « Bonjour ? » envoyé au harnais qui écoute sur `port`, et le flux AG-UI de sa réponse. */
+export async function envoyerTour(port: number): Promise<string> {
+  const reponse = await fetch(`http://127.0.0.1:${port}/ag-ui`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

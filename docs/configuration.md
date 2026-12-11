@@ -187,7 +187,11 @@ appel part sur `…/v1/messages` ou `…/v1beta/models/…`, jamais sur `…/v1/
 version de Google écrite (`/v1`, `/v1alpha`) est gardée des deux côtés. Anthropic n'a que `/v1` :
 un autre segment final (`/v2`) reste dans l'adresse, et `/v1` s'y ajoute. Un harnais publié
 (`agent-harness`) n'est pas construit depuis ce dépôt et reçoit la valeur telle qu'écrite : gardez
-la version.
+la version. Une adresse écrite mais inutilisable refuse le démarrage du serveur comme d'`agent-langgraph`,
+clé ou pas clé, avec un message qui nomme la variable : sans `http://` ou `https://` et un hôte
+(`/v1beta`, ce que donne `${PASSERELLE}/v1beta` avec `PASSERELLE` vide), d'un autre protocole, ou
+avec une requête ou un fragment (`?`, `#`). Sans ce refus, une racine vide menait la bibliothèque de
+Google à `generativelanguage.googleapis.com`.
 
 Dans `model.yaml` du paquet de configuration :
 

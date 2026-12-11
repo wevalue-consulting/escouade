@@ -17,7 +17,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolveModel } from "@copilotkit/runtime/v2";
-import { apiAddress } from "@openbot/shared/model-address";
+import { apiAddress, apiAddressProblem } from "@openbot/shared/model-address";
 import {
   lancerLangGraph,
   REPONSES,
@@ -55,7 +55,7 @@ const CAS = [
     variable: "ANTHROPIC_BASE_URL",
     cle: "ANTHROPIC_API_KEY",
     modele: "claude-sonnet-5-5",
-    ecrites: ["", "/", "/v1", "/v1/"],
+    ecrites: ["", "/", "/v1", "/v1/", "//v1"],
     chemin: "/v1/messages",
   },
   {
@@ -63,7 +63,7 @@ const CAS = [
     variable: "GOOGLE_GENERATIVE_AI_BASE_URL",
     cle: "GOOGLE_API_KEY",
     modele: "gemini-2.5-flash",
-    ecrites: ["", "/", "/v1beta", "/v1beta/"],
+    ecrites: ["", "/", "/v1beta", "/v1beta/", "//v1beta"],
     chemin: "/v1beta/models/gemini-2.5-flash:streamGenerateContent",
   },
   // Une autre version de Google, écrite, est gardée des deux côtés.
@@ -174,6 +174,54 @@ describe("la règle partagée des adresses (#486)", () => {
     expect(apiAddress("google", "https://passerelle.test/abcv1").root).toBe(
       "https://passerelle.test/abcv1",
     );
+  });
+
+  test("une barre de trop avant la version ne reste pas dans la racine", () => {
+    expect(apiAddress("anthropic", "https://passerelle.test/a//v1/")).toEqual({
+      root: "https://passerelle.test/a",
+      version: "v1",
+      versioned: "https://passerelle.test/a/v1",
+    });
+    expect(apiAddress("google", "https://passerelle.test//v1beta").root).toBe(
+      "https://passerelle.test",
+    );
+  });
+
+  test("une adresse sans hôte, relative, d'un autre protocole ou avec une requête ne peut pas servir", () => {
+    const pasEntiere =
+      "ce n'est pas une adresse entière, avec http:// ou https:// et un hôte";
+    for (const provider of ["anthropic", "google"] as const) {
+      for (const ecrite of [
+        "/v1beta",
+        "/v1",
+        "/",
+        "//",
+        "/v1alpha/",
+        "http:///v1",
+        "modele.test/v1",
+        "ftp://modele.test/v1",
+        "file:///v1",
+      ])
+        expect({
+          ecrite,
+          probleme: apiAddressProblem(provider, ecrite),
+        }).toEqual({ ecrite, probleme: pasEntiere });
+      for (const ecrite of [
+        "https://modele.test/v1?cle=1",
+        "https://modele.test/v1#x",
+        "https://modele.test/?",
+      ])
+        expect(apiAddressProblem(provider, ecrite)).toBe(
+          "elle porte une requête ou un fragment (? ou #)",
+        );
+      for (const ecrite of [
+        "https://modele.test",
+        "HTTP://Modele.test/Passerelle/v1/",
+        "http://127.0.0.1:9000",
+        "https://passerelle.test/v2",
+      ])
+        expect(apiAddressProblem(provider, ecrite)).toBeNull();
+    }
   });
 
   test("le démarrage du serveur laisse la forme avec version, et le refait sans rien changer", () => {

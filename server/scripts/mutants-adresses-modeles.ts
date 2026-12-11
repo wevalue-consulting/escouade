@@ -6,28 +6,35 @@
  * avec ou sans barre finale.
  *
  * - la règle partagée (`shared/model-address.ts`, `apiAddress`) : la barre finale, la version lue,
- *   la version par défaut de chaque API ;
+ *   la version par défaut de chaque API, la barre de trop avant la version ;
  * - le serveur : l'adresse laissée par le démarrage (`normalizeModelBaseUrls`) et celle des appels
  *   directs à Anthropic (`anthropicMessagesUrl`) ;
- * - le harnais (`agent-langgraph/src/index.ts`) : ce que reçoit chaque bibliothèque.
+ * - le harnais (`agent-langgraph/src/index.ts`) : ce que reçoit chaque bibliothèque ;
+ * - et le refus d'une adresse sans hôte (revue de la PR 1023) : la règle (`apiAddressProblem`), le
+ *   refus du harnais (`botModelAddress`, derrière un mandataire local qui note toute sortie) et celui
+ *   du démarrage du serveur (`loadConfig`).
  *
  *   bun server/scripts/mutants-adresses-modeles.ts         # depuis la racine
  *   bun server/scripts/mutants-adresses-modeles.ts 2 6     # seulement ces numéros
  *
  * Chaque mutant modifie un passage d'un fichier, lance la suite qui doit le tenir, puis remet le
  * fichier octet pour octet. Un mutant est tué quand au moins un test de la suite échoue. Sans base
- * de données : la suite lance le vrai harnais et parle à un faux fournisseur, sur la boucle locale.
+ * de données : les suites lancent le vrai harnais et parlent à un faux fournisseur, sur la boucle
+ * locale.
  */
 import { jouerLesMutants, type Mutant } from "./support/mutants";
 
-// La suite.
+// Les suites.
 const SUITE = "server/tests/adresses-modeles-harnais.test.ts";
+const HARNAIS_SANS_ADRESSE = "tests/harnais-sans-adresse.test.ts";
+const CONFIG = "server/tests/config.test.ts";
 
 // Les fichiers mutés.
 const REGLE = "shared/model-address.ts";
 const COPILOT = "server/src/copilot.ts";
 const ROUTAGE = "server/src/routing/model.ts";
 const HARNAIS = "agent-langgraph/src/index.ts";
+const CONFIGURATION = "server/src/config.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -119,6 +126,46 @@ const MUTANTS: Mutant[] = [
     from: "      apiVersion: google.version,\n",
     to: "",
     suites: [SUITE],
+  },
+  {
+    name: "règle : la barre de trop avant la version reste dans la racine (`…//v1` diffère d'un côté à l'autre)",
+    group: "règle",
+    file: REGLE,
+    from: '    ? sansBarre.slice(0, -lue[0].length).replace(/\\/+$/, "")',
+    to: "    ? sansBarre.slice(0, -lue[0].length)",
+    suites: [SUITE],
+  },
+  {
+    name: "refus : le harnais démarre sur une adresse sans hôte, et Google part chez generativelanguage.googleapis.com",
+    group: "refus",
+    file: REGLE,
+    from: "    const problem = apiAddressProblem(id, address);",
+    to: "    const problem = null;",
+    suites: [HARNAIS_SANS_ADRESSE],
+  },
+  {
+    name: "refus : le serveur démarre sur une adresse d'Anthropic ou de Google sans hôte",
+    group: "refus",
+    file: CONFIGURATION,
+    from: "  if (malformedAddress) throw new Error(malformedAddress);\n",
+    to: "",
+    suites: [CONFIG],
+  },
+  {
+    name: "refus : une adresse d'un autre protocole qu'http(s) passe",
+    group: "refus",
+    file: REGLE,
+    from: '  if (url.protocol !== "http:" && url.protocol !== "https:")\n    return PAS_UNE_ADRESSE_ENTIERE;\n',
+    to: "",
+    suites: [SUITE, HARNAIS_SANS_ADRESSE],
+  },
+  {
+    name: "refus : une adresse avec une requête ou un fragment passe",
+    group: "refus",
+    file: REGLE,
+    from: "  if (/[?#]/.test(written))",
+    to: "  if (false)",
+    suites: [SUITE, HARNAIS_SANS_ADRESSE, CONFIG],
   },
 ];
 

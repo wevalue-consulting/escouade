@@ -76,8 +76,10 @@ export type ApiAddress = {
 
 /**
  * L'adresse écrite pour Anthropic ou Google, ramenée à sa racine et à sa version. Les espaces
- * autour et les barres finales sont retirés ; une adresse vide reste vide, et c'est à l'appelant de
- * la refuser ({@link botModelAddress}, `requireModelAddress` du serveur).
+ * autour et les barres finales sont retirés, de l'adresse comme de sa racine (`…/passerelle//v1`
+ * donne `…/passerelle`). Une adresse vide ou sans hôte n'est pas refusée ici : c'est à l'appelant de
+ * le faire, avant de s'en servir ({@link apiAddressProblem}, {@link botModelAddress},
+ * `requireModelAddress` et `loadConfig` du serveur).
  */
 export function apiAddress(
   provider: VersionedProvider,
@@ -86,15 +88,59 @@ export function apiAddress(
   const sansBarre = written.trim().replace(/\/+$/, "");
   const { final, defaut } = API_VERSION[provider];
   const lue = final.exec(sansBarre);
-  const root = lue ? sansBarre.slice(0, -lue[0].length) : sansBarre;
+  const root = lue
+    ? sansBarre.slice(0, -lue[0].length).replace(/\/+$/, "")
+    : sansBarre;
   const version = lue?.[1] ?? defaut;
   return { root, version, versioned: `${root}/${version}` };
+}
+
+/** L'adresse donnée en exemple dans le refus d'une adresse inutilisable, jamais appelée. */
+export const API_ADDRESS_EXAMPLES: Readonly<Record<VersionedProvider, string>> =
+  {
+    anthropic: "Anthropic : https://api.anthropic.com/v1",
+    google: "Google : https://generativelanguage.googleapis.com/v1beta",
+  };
+
+const PAS_UNE_ADRESSE_ENTIERE =
+  "ce n'est pas une adresse entière, avec http:// ou https:// et un hôte";
+
+/**
+ * Escouade (#486, revue de la PR 1023) : pourquoi une adresse écrite pour Anthropic ou Google ne
+ * peut pas servir, ou `null` quand elle le peut.
+ *
+ * Sa racine doit être une adresse entière, `http://` ou `https://` suivi d'un hôte, et l'adresse ne
+ * porte ni requête ni fragment. Sinon une bibliothèque recevait une racine vide ou relative :
+ * `@google/generative-ai` prend alors `generativelanguage.googleapis.com` (une valeur
+ * `${PASSERELLE}/v1beta` avec `PASSERELLE` vide se réduit à `/v1beta`), et `@anthropic-ai/sdk`
+ * relit la variable brute. Le serveur (`loadConfig`) et les harnais ({@link botModelAddress})
+ * refusent donc de démarrer sur une telle adresse.
+ */
+export function apiAddressProblem(
+  provider: VersionedProvider,
+  written: string,
+): string | null {
+  if (/[?#]/.test(written))
+    return "elle porte une requête ou un fragment (? ou #)";
+  let url: URL;
+  try {
+    url = new URL(apiAddress(provider, written).root);
+  } catch {
+    return PAS_UNE_ADRESSE_ENTIERE;
+  }
+  // `http:` et `https:` n'ont pas d'adresse sans hôte : `new URL` refuse `http:` ou `https://`.
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    return PAS_UNE_ADRESSE_ENTIERE;
+  return null;
 }
 
 /**
  * L'adresse écrite pour le fournisseur de ce harnais, ou le refus de démarrer. Une valeur vide ou
  * faite d'espaces compte comme absente : Compose passe `${OPENAI_BASE_URL:-}`. Un fournisseur
  * inconnu n'a pas d'adresse à lire : le harnais le refuse avant, avec son propre message.
+ *
+ * Escouade (#486) : l'adresse d'Anthropic ou de Google doit aussi être entière
+ * ({@link apiAddressProblem}), sans quoi sa bibliothèque pouvait partir chez le fournisseur public.
  */
 export function botModelAddress(
   provider: string | undefined,
@@ -104,6 +150,14 @@ export function botModelAddress(
   if (!variable)
     return { refusal: `BOT_PROVIDER=${provider} n'a pas d'adresse connue.` };
   const address = environment[variable]?.trim();
-  if (address) return { address };
-  return { refusal: botAddressRefusal(variable, provider) };
+  if (!address) return { refusal: botAddressRefusal(variable, provider) };
+  const id = providerSpec(provider)?.id;
+  if (id === "anthropic" || id === "google") {
+    const problem = apiAddressProblem(id, address);
+    if (problem)
+      return {
+        refusal: `${variable} ne peut pas servir : ${problem}. Ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez dans ${variable} l'adresse entière du fournisseur (${API_ADDRESS_EXAMPLES[id]}), puis redémarrez ce Bot.`,
+      };
+  }
+  return { address };
 }
