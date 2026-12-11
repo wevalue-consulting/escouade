@@ -814,8 +814,8 @@ export function createChannelAttachmentRoutes(
       const form = await context.req.formData().catch(() => null);
       if (!form)
         return context.json(invalidRequest("Send multipart form data."), 400);
-      return sendFirstMessage(context, database, first, form, () =>
-        readUpload(context, form),
+      return sendFirstMessage(context, database, first, form, (bytes) =>
+        readUpload(context, form, bytes),
       );
     });
 
@@ -896,6 +896,7 @@ export function createChannelAttachmentRoutes(
   async function readUpload(
     context: Context<{ Variables: AppVariables }>,
     formData: FormData,
+    received?: Uint8Array,
   ) {
     const actor = context.var.actor;
     const file = formData.get("file");
@@ -906,7 +907,7 @@ export function createChannelAttachmentRoutes(
       );
     }
 
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = received ?? new Uint8Array(await file.arrayBuffer());
 
     // Bounded once, here, so the same name is what gets stored AND what every refusal below quotes
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.

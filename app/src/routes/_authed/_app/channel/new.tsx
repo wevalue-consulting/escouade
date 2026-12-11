@@ -43,6 +43,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
 import { channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
@@ -257,6 +258,7 @@ function NewConversation({ composition }: { composition: string }) {
     ...modelCatalogueQueryOptions(),
     enabled: pickable,
   });
+  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const draftModel = useDraftModel(pickable ? models.data : undefined);
   // A group's first message goes to all of its Bots, so no one Bot's commands are offered.
   const skillCommands = useSkillCommands(
@@ -686,10 +688,18 @@ function NewConversation({ composition }: { composition: string }) {
               className="px-3.5 pb-2 text-sm text-muted-foreground"
               role="status"
             >
-              {t(
-                "Vérification et envoi de la pièce jointe…",
-                "Checking and sending your file…",
-              )}
+              {first &&
+              capabilities?.pdfOcr &&
+              (first.file.type === "application/pdf" ||
+                /\.pdf$/i.test(first.file.name))
+                ? t(
+                    `Lecture de « ${first.file.name} » en cours. Si le PDF est scanné, cela peut prendre une minute.`,
+                    `Reading “${first.file.name}”. A scanned PDF can take up to a minute.`,
+                  )
+                : t(
+                    "Vérification et envoi de la pièce jointe…",
+                    "Checking and sending your file…",
+                  )}
             </p>
           ) : loadError || error ? (
             <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">

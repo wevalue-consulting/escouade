@@ -1041,6 +1041,13 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
 
 describe("la requête d'envoi reste ouverte le temps de l'OCR", () => {
   test("seulement l'envoi d'une pièce jointe, et seulement si l'OCR est posé", () => {
+    const first = "/api/channels/first-message";
+    expect(pdfOcrRequestSeconds("POST", first, true)).toBe(
+      PDF_OCR_UPLOAD_SECONDS,
+    );
+    expect(pdfOcrRequestSeconds("GET", first, true)).toBeUndefined();
+    expect(pdfOcrRequestSeconds("POST", first, false)).toBeUndefined();
+    expect(pdfOcrRequestSeconds("POST", `${first}/x`, true)).toBeUndefined();
     expect(
       pdfOcrRequestSeconds("POST", "/api/channels/c1/attachments", true),
     ).toBe(PDF_OCR_UPLOAD_SECONDS);

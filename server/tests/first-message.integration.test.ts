@@ -15,6 +15,7 @@ import {
 } from "../src/channels/attachments";
 import { createFileDAttente } from "../src/channels/file-d-attente";
 import { createModelChoices } from "../src/channels/model-choice";
+import { installPdfOcr } from "../src/channels/pdf-attachments";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
@@ -261,4 +262,62 @@ test("une pièce invalide, un PDF chiffré, un modèle refusé ou un échec de m
       .status,
   ).toBe(400);
   await none();
+});
+
+test("première pièce scannée : la reprise ne renvoie pas le PDF au service OCR", async () => {
+  const { owner, send, created } = await setup();
+  const scanned = new File(
+    [new Uint8Array(pdfFixtures.scanned())],
+    "scanne.pdf",
+    { type: "application/pdf" },
+  );
+  const pick = (form: FormData) => form.set("file", scanned);
+  let calls = 0;
+  const unset = installPdfOcr(async () =>
+    ++calls === 1
+      ? {
+          ok: true,
+          value: {
+            text: "Copie lisible",
+            pages: 1,
+            pagesRead: 1,
+            truncated: false,
+          },
+        }
+      : { ok: false, reason: "ocr-failed" },
+  );
+  try {
+    expect(
+      (
+        await send(owner, (f) => {
+          pick(f);
+          f.set("model", "absent");
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await send(owner, (f) => {
+          pick(f);
+          f.set("text", "x".repeat(MAX_QUEUED_TEXT + 1));
+        })
+      ).status,
+    ).toBe(400);
+    expect(calls).toBe(0);
+    const responses = await Promise.all([send(owner, pick), send(owner, pick)]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect((await send(owner, pick)).status).toBe(200);
+    expect(
+      (
+        await send(owner, (f) => {
+          pick(f);
+          f.set("text", "autre");
+        })
+      ).status,
+    ).toBe(409);
+    expect(created).toHaveLength(1);
+    expect(calls).toBe(1);
+  } finally {
+    unset();
+  }
 });
