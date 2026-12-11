@@ -298,18 +298,17 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const silence = hooks.silence?.ms
       ? new SilenceModele(hooks.silence)
       : undefined;
-    const expliquee = explainsInvalidCalls(offerte);
+    // #1045 : compter chaque requête avant que le pas additionne les relances.
+    // Le compteur peut encore vider le premier flux lorsque le suivant commence.
+    // Le délai surveille donc la lecture du pas, sans lecture anticipée entre eux.
+    const comptee = compteLesJetons(explainsInvalidCalls(offerte), jetons);
     super(
       toolsWithin(
         remetEntreDeuxPas(
           // One message per step, even when the last-step wrapper asks twice.
           oneMessagePerStep(
             answersOnLastStep(
-              // #1045 : chaque requête a son propre relevé, avant le cumul du pas.
-              compteLesJetons(
-                silence ? silence.envelopper(expliquee) : expliquee,
-                jetons,
-              ),
+              silence ? silence.envelopper(comptee) : comptee,
               steps,
               { unattended: hooks.unattended === true },
             ),

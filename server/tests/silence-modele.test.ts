@@ -200,6 +200,62 @@ test("silence avant les en-têtes : restituer même le message pris, une fois, s
   expect(t.temps.actifs()).toBe(0);
 });
 
+test.each(["les en-têtes", "le premier morceau"])(
+  "relance dans le même pas, silence avant %s : conserver les jetons de la première réponse sans total",
+  async (etape) => {
+    let lecture = false;
+    const t = tour(async (requete) => {
+      if (requete === 1)
+        return flux(
+          debut,
+          { type: "text-start", id: "texte" },
+          {
+            type: "text-delta",
+            id: "texte",
+            delta: "I'll fetch the rest now.",
+          },
+          { type: "text-end", id: "texte" },
+          fin(),
+        );
+      if (etape === "les en-têtes")
+        return new Promise<ReadableStream>(() => {});
+      return new ReadableStream(
+        {
+          pull() {
+            lecture = true;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+    });
+    await attendre(
+      () => t.signaux.length === 2 && (etape === "les en-têtes" || lecture),
+    );
+    expect(t.temps.actifs()).toBe(1);
+    t.temps.avancer(59_999);
+    expect(t.fins()).toEqual([]);
+    t.temps.avancer(1);
+    await t.termine;
+    expect(t.fins()).toEqual([
+      expect.objectContaining({
+        type: EventType.RUN_ERROR,
+        code: "conversation.model_stalled",
+        usage: [
+          {
+            provider: "fictif",
+            model: "silence",
+            inputTokens: 15,
+            outputTokens: 3,
+          },
+        ],
+      }),
+    ]);
+    expect(t.signaux).toHaveLength(2);
+    expect(t.signaux[1]?.aborted).toBe(true);
+    expect(t.temps.actifs()).toBe(0);
+  },
+);
+
 test("une écriture puis le silence en cours de réponse : conserver les jetons connus, sans total ni relance", async () => {
   let annule = false;
   const t = tour(async (pas) =>

@@ -62,7 +62,7 @@ export class SilenceModele {
     }
   }
 
-  /** Juste après explainsInvalidCalls, qui a déjà résolu le modèle du runtime. */
+  /** Le compteur a déjà résolu le modèle. Surveiller ce que le pas lui demande. */
   envelopper(
     configuration: BuiltInAgentConfiguration,
   ): BuiltInAgentConfiguration {

@@ -172,11 +172,19 @@ export function compteLesJetons(
   const doStream = async (options: CallOptions): Promise<StreamResult> => {
     compteur.appels += 1;
     const result = await inner.doStream(options);
+    // Une lecture à la demande. Un pipeThrough peut encore vider le flux
+    // précédent pendant une relance et différer l'annulation du fournisseur.
+    const lecteur = result.stream.getReader();
     return {
       ...result,
-      stream: result.stream.pipeThrough(
-        new TransformStream<Part, Part>({
-          transform(part, controller) {
+      stream: new ReadableStream<Part>(
+        {
+          async pull(controller) {
+            const { done, value: part } = await lecteur.read();
+            if (done) {
+              controller.close();
+              return;
+            }
             if (part.type !== "finish") {
               controller.enqueue(part);
               return;
@@ -185,7 +193,9 @@ export function compteLesJetons(
             ajouter(compteur, usage);
             controller.enqueue({ ...part, usage });
           },
-        }),
+          cancel: (raison) => lecteur.cancel(raison),
+        },
+        { highWaterMark: 0 },
       ),
     };
   };
