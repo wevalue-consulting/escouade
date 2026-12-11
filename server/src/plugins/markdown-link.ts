@@ -122,10 +122,56 @@ export function citationMarkdown(nom: string): string {
 const BARRE = String.raw`(?:[/\\]|%(?:25)*(?:2f|5c))`;
 
 /**
- * Un nom d'hôte : au moins un point, et une dernière étiquette faite de lettres seules (`fr`,
- * `test`) ou en punycode (`xn--…`). Une version (`v0.2.12`) ou une adresse IP n'en sont pas.
+ * Les sosies du point que le parseur d'URL ramène à `.` (#1037) : U+3002 `。`, U+FF0E `．` et
+ * U+FF61 `｡`. `URL` lit un nom d'hôte selon UTS 46, qui les change en point :
+ * `new URL("http://stockage。ministere。test/x").hostname` vaut `stockage.ministere.test`. Aucun
+ * autre caractère ne l'est : essayé avec Bun 1.4.5 sur chaque point de code, entre deux lettres
+ * d'un nom. Écrits pour une classe de caractères.
  */
-const NOM_D_HOTE = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
+const SOSIES_DU_POINT = String.raw`\u3002\uFF0E\uFF61`;
+
+/**
+ * Le point d'un nom d'hôte ou d'une adresse IPv4, en clair (#1037) : `.`, ou l'un de ses sosies
+ * ({@link SOSIES_DU_POINT}).
+ */
+const POINT_EN_CLAIR = `[.${SOSIES_DU_POINT}]`;
+
+/**
+ * Le même point, encodé en pourcentages, une fois ou plus (#1037) : `%2E`, et les octets UTF-8 de
+ * chaque sosie, `%E3%80%82`, `%EF%BC%8E` et `%EF%BD%A1`. `URL` décode un nom d'hôte avant de le
+ * lire : `stockage%E3%80%82ministere%E3%80%82test` et `stockage%2Eministere%2Etest` désignent
+ * `stockage.ministere.test`, et `encodeURIComponent` écrit ainsi un sosie, mais laisse le point.
+ */
+const POINT_ENCODE = `%(?:25)*(?:2e|e3%(?:25)*80%(?:25)*82|ef%(?:25)*b(?:c%(?:25)*8e|d%(?:25)*a1))`;
+
+/**
+ * Le point d'un nom d'hôte ou d'une adresse IPv4 (#1037), en clair ou encodé
+ * ({@link POINT_EN_CLAIR}, {@link POINT_ENCODE}). Partout où la règle lit un nom à point, une
+ * adresse IPv4 ou un point final, elle le lit ainsi, avec ou sans fin de ligne.
+ */
+const POINT = `(?:${POINT_EN_CLAIR}|${POINT_ENCODE})`;
+
+/**
+ * Un nom d'hôte : au moins un point ({@link POINT}), et une dernière étiquette faite de lettres
+ * seules (`fr`, `test`) ou en punycode (`xn--…`). Une version (`v0.2.12`) ou une adresse IP n'en
+ * sont pas.
+ */
+const NOM_D_HOTE = `(?:[a-z0-9_-]+${POINT})+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
+
+/** Le nom d'hôte de {@link NOM_D_HOTE}, à points simples seulement (`.`), comme avant #1037. */
+const NOM_A_POINTS_SIMPLES = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
+
+/**
+ * Ce qui, juste devant un caractère, en fait la suite d'un nom ou d'un caractère encodé (#1037) :
+ * un sosie du point après une lettre, un chiffre, `_` ou `-` (`stockage。`), comme un point
+ * ({@link DEBUT_D_HOTE}), ou un `%` (`%2E`, `%E3%80%82`). Un nom à point ({@link NOM_D_HOTE}) ne
+ * commence pas là : sans quoi `a。a。a。…` ou `a%2Ea%2E…` le relirait depuis chaque étiquette, et
+ * 20 000 unités prendraient des secondes. Un nom à points simples y commence encore
+ * ({@link NOM_A_POINTS_SIMPLES}), comme avant #1037 : `100%stockage.ministere.test/x?sig=…` reste
+ * tu. Un sosie qui suit un autre caractère finit une phrase, japonaise ou chinoise, et un nom peut
+ * commencer après lui (`接続できません。stockage。ministere。test/x?sig=…`).
+ */
+const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;
 
 /**
  * Le point final d'un nom, celui de la racine du DNS (#1031) : `stockage.ministere.test.` désigne
@@ -135,12 +181,13 @@ const NOM_D_HOTE = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
  * qui finit par un nom ne porte pas d'adresse pour autant : ni port, ni chemin, ni requête, ni ancre
  * ne suit le point de `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, qui reste recopié. Un
  * seul point : `hote.fr../x?sig=…` reste recopié, aucun hôte ne se résout ainsi (Bun répond
- * `getaddrinfo ENOTFOUND localhost..`, revue de la PR 1036).
+ * `getaddrinfo ENOTFOUND localhost..`, revue de la PR 1036). Depuis #1037, un sosie du point ou un
+ * point encodé ({@link POINT}) : `stockage.ministere.test。/x?sig=…`, `minio%2E:9000/x#…`.
  */
-const POINT_FINAL = String.raw`\.?`;
+const POINT_FINAL = `${POINT}?`;
 
-/** Une adresse IPv4 : quatre nombres. */
-const IPV4 = String.raw`(?:\d{1,3}\.){3}\d{1,3}`;
+/** Une adresse IPv4 : quatre nombres, séparés par des points ({@link POINT}, #1037). */
+const IPV4 = String.raw`(?:\d{1,3}${POINT}){3}\d{1,3}`;
 
 /**
  * Un nom d'hôte sans point (#514, point 1) : `localhost`, ou le nom d'un service de Compose
@@ -410,7 +457,7 @@ const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\s.,;:)\]}'"?\uFFFD]|
  * IPv4 ou un nom sans point peuvent finir par leur point final ({@link POINT_FINAL}, #1031) :
  * `stockage.ministere.test.`, `10.0.0.5.`, `minio.:9000`.
  */
-const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5}[.,;:!)\]}'"]*)?`;
+const FIN_D_HOTE = String.raw`(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5}[.,;:!)\]}'"]*)?`;
 
 /**
  * Ce après quoi un point passé à la ligne continue l'adresse (#1031, revue de la PR 1036) : la
@@ -419,10 +466,13 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|
  * (`minio:9000/12`, une fin de ligne, puis `./x#…`). Après un port ou une adresse IPv6, ce point ne
  * peut pas être celui d'un hôte : `URL` refuse `minio:9000./x` et `[fd00::1]./x`, et
  * `listening on minio:9000 ./src/x.ts#L12` reste recopié. Le premier caractère est lu d'abord, seul
- * (un point, une lettre, un chiffre, `[` ou `:`) : une suite de blancs ne relit pas
- * {@link FIN_D_HOTE} à chacune de ses places.
+ * (un point, un sosie, `%`, une lettre, un chiffre, `[` ou `:`) : une suite de blancs ne relit pas
+ * {@link FIN_D_HOTE} à chacune de ses places. Depuis #1037, chacun de ces points, et celui qui
+ * commence la ligne, peut être un sosie ou un point encodé ({@link POINT}) : `hote。fr`, une fin de
+ * ligne, puis `。/x#jeton`. Un point suivi d'un port ne passe pas par là : il se lit seul, avec le
+ * port au début d'un mot qu'il précède ({@link SUITE_A_LA_LIGNE}).
  */
-const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=/\d{1,5}))`;
+const AVANT_UN_POINT_FINAL = String.raw`(?=[.${SOSIES_DU_POINT}%\w\[:])(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=/\d{1,5}))`;
 
 /**
  * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en
@@ -468,8 +518,15 @@ const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z
  * `hote.fr.`, une fin de ligne, puis `#jeton` ; `hote.fr`, une fin de ligne, puis `./x#jeton` ;
  * `minio`, une fin de ligne, puis `.:9000/x#jeton` ; `stockage.ministere.`, une fin de ligne, puis
  * `test./x#jeton` ; `lasuite`, une fin de ligne, puis `_minio.:9000/x#jeton`. Un point au début de
- * la ligne n'est lu que derrière ce qu'il peut continuer ({@link AVANT_UN_POINT_FINAL}) : un nom à
- * point ou une adresse IPv4 sans port, ou un segment de chiffres.
+ * la ligne, suivi d'un chemin, d'une requête ou d'une ancre, n'est lu que derrière ce qu'il peut
+ * continuer ({@link AVANT_UN_POINT_FINAL}) : un nom à point ou une adresse IPv4 sans port, ou un
+ * segment de chiffres. Suivi d'un port, il se lit seul, avec ce port au début d'un mot, quel que
+ * soit le mot d'avant : `listening on minio:9000`, une fin de ligne ou un blanc, puis `.:80/x#y`,
+ * est tu (#1037, suite de la revue de la PR 1036).
+ *
+ * Depuis #1037, chaque point de ces formes, dans le nom, l'adresse IPv4 ou le point final, peut
+ * être un sosie ou un point encodé ({@link POINT}) : `stockage`, une fin de ligne, puis
+ * `。ministere。test/x?sig=…` ; `hote%2Efr`, une fin de ligne, puis `#jeton`.
  *
  * Chaque forme passe une seule coupure : le registre, qui lit chaque morceau seul, lit aussi chaque
  * morceau avec celui qui le précède ({@link messageDuReseau}). Ce qu'aucune ne lit est nommé dans
@@ -477,11 +534,13 @@ const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z
  * secret séparés de leur hôte, deux coupures ou plus, une requête sans hôte ni chemin coupée avant
  * une clé, un nom sans point coupé devant un chiffre (`minio`, une fin de ligne, puis
  * `2:9000/x?…`, qui a la forme de `slot 10:30/11:30`), une barre encodée deux fois coupée dans son
- * `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`).
+ * `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`), une coupure dans les octets encodés
+ * d'un sosie du point (`stockage%E3%80`, une fin de ligne, puis
+ * `%82ministere%E3%80%82test/x?sig=…`, #1037).
  */
 const SUITE_A_LA_LIGNE = [
   `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
-  String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}\.:?\d{0,5}${REQUETE_OU_ANCRE}`,
+  String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}${POINT}:?\d{0,5}${REQUETE_OU_ANCRE}`,
   String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,
   `${BARRE}${COUPURE}${BARRE}[^\\s/\\\\]`,
   String.raw`(?:${BARRE}${BARRE_ENCODEE_COUPEE}|${BARRE_ENCODEE_COUPEE}${BARRE})[^\s/\\]`,
@@ -489,9 +548,9 @@ const SUITE_A_LA_LIGNE = [
   String.raw`\\\\${COUPURE}[^\s/\\]+\\`,
   String.raw`(?<![a-z0-9])(?:h${COUPURE}ttps?|ht${COUPURE}tps?|htt${COUPURE}ps?|http${COUPURE}s?|https${COUPURE})(?::|%(?:25)*3a)`,
   `${DEBUT_DE_MOT}${POINT_FINAL}:\\d{2,5}${REQUETE_OU_ANCRE}`,
-  String.raw`[a-z0-9_-]${COUPURE}(?:\.[a-z0-9_-]+)+${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
-  String.raw`[a-z0-9_-]\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\.[a-z0-9_-]+)*${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
-  String.raw`[a-z0-9_-]\.[a-z0-9_-]*\d${COUPURE}(?:\d[a-z0-9_-]*(?:\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+)${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`[a-z0-9_-]${COUPURE}(?:${POINT}[a-z0-9_-]+)+${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`[a-z0-9_-]${POINT}(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)*${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`[a-z0-9_-]${POINT}[a-z0-9_-]*\d${COUPURE}(?:\d[a-z0-9_-]*(?:${POINT}[a-z0-9_-]+)*|[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)+)${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
   String.raw`${DEBUT_D_HOTE}\[[0-9a-f:.]{0,45}(?:${COUPURE}[0-9a-f:.]{0,45}(?:%[\w.~-]{0,32})?|%[\w.~-]{0,32}${COUPURE}[\w.~-]{0,32})\](?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?${CHEMIN})${COUPURE}[^\s?#\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,
@@ -600,7 +659,14 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  *   `hote.fr.#jeton`, `10.0.0.5./x?…`, `minio.:9000/x?…`, `nom:secret@proxy.exemple.fr.:3128`.
  *   Le nom suivi de son point, seul ou avec son port, reste recopié comme le nom :
  *   `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `connect ECONNREFUSED minio.:9000`. Un seul
- *   point : `hote.fr../x?sig=…` reste recopié, aucun hôte ne se résout ainsi (revue de la PR 1036).
+ *   point : `hote.fr../x?sig=…` reste recopié, aucun hôte ne se résout ainsi (revue de la PR 1036) ;
+ * - chacune de ces formes quand un point du nom ou de l'adresse IPv4, ou le point final, est un
+ *   sosie du point que `URL` ramène à `.` (U+3002 `。`, U+FF0E `．`, U+FF61 `｡`), ou un point
+ *   encodé en pourcentages, une fois ou plus : `%2E`, ou les octets d'un sosie, `%E3%80%82`,
+ *   `%EF%BC%8E`, `%EF%BD%A1` (#1037, {@link POINT}). `stockage。ministere。test/x?sig=…`,
+ *   `stockage%2Eministere%2Etest/x?sig=…`, `10．0．0．5/x#…`, `minio｡:9000/x#…`,
+ *   `stockage.ministere.test%2E/x?sig=…`, avec ou sans fin de ligne. Le nom, seul ou avec son port,
+ *   reste recopié comme avec le point (`getaddrinfo ENOTFOUND docs。exemple。fr`).
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -645,8 +711,14 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * `host 10.0.0.5 ./src/x.ts#L12`, `version 4.2.1.0 ./src/x.ts#L12`,
  * `range 10.0.0.0/8 ./src/x.ts#L12`), comme `hote.fr`, une fin de ligne, puis `./x#jeton`
  * ({@link AVANT_UN_POINT_FINAL}). Après un port ou une adresse IPv6, ce chemin reste recopié
- * (`listening on minio:9000 ./src/x.ts#L12`, revue de la PR 1036). La cause qui précède reste au
- * registre.
+ * (`listening on minio:9000 ./src/x.ts#L12`, revue de la PR 1036). Depuis #1037, un sosie du point
+ * ou un point encodé tait comme le point : chaque famille d'avant, quand l'un d'eux tient la place
+ * d'un point (`設定ファイル app.ts。#L12`, `ファイル report.pdf。 #2`, `バージョン 4．2．1．0/x64`,
+ * `Error。Retry/x`, `this.state。#count`, `invalid name report%2Epdf/x`) ; et plus de quatre
+ * nombres séparés par des sosies, suivis d'une barre (`バージョン 1。2。3。4。5/x64`) : un sosie
+ * qui suit un chiffre ne l'empêche pas de commencer une adresse IPv4, comme après la fin d'une
+ * phrase japonaise ou chinoise (`接続できません。10.0.0.5/x?…`), et la règle d'avant taisait
+ * `1。2.3.4.5/x64`. La cause qui précède reste au registre.
  *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
@@ -682,7 +754,7 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     String.raw`${BARRE}{2}[^\s/\\]`,
     "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
     String.raw`(?<![a-z0-9])www\.`,
-    String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}${POINT_FINAL}(?::\d{1,5})?${REQUETE}`,
+    String.raw`${DEBUT_D_HOTE}(?:(?<!${DANS_UN_NOM})${NOM_D_HOTE}|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})${POINT_FINAL}(?::\d{1,5})?${REQUETE}`,
     String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
     `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
     String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,

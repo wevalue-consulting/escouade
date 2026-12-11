@@ -1368,6 +1368,7 @@ describe("un nom suivi de son point final : tu (#1031)", () => {
       "connect ECONNREFUSED 10.0.0.5.:8443",
       "upload failed for rapport.pdf. Retry #2",
       "Could not reach api.exemple.fr. /health returned 503",
+      "Could not reach api.exemple.fr /health returned 503",
       "loading app.js...",
       "Error in config.json.?",
       "Use e.g./i.e. carefully",
@@ -1477,6 +1478,178 @@ describe("un nom suivi de son point final : tu (#1031)", () => {
   });
 });
 
+describe("un sosie du point ou un point encodé : lu comme le point (#1037)", () => {
+  /** Les trois sosies que `URL` ramène à `.`, et le point encodé, une fois ou deux. */
+  const POINTS = [
+    "。",
+    "．",
+    "｡",
+    "%2E",
+    "%2e",
+    "%252E",
+    "%E3%80%82",
+    "%EF%BC%8E",
+    "%EF%BD%A1",
+    "%25E3%2580%2582",
+  ];
+
+  test("le piège est armé : `URL` ramène chaque sosie et chaque point encodé une fois à `.`", () => {
+    for (const point of POINTS.filter((p) => !p.startsWith("%25")))
+      expect({
+        point,
+        hote: new URL(`http://stockage${point}ministere${point}test/x`)
+          .hostname,
+      }).toEqual({ point, hote: HOTE });
+  });
+
+  test("sans fin de ligne, à chaque place d'un point, sous chaque forme : le modèle n'en lit rien, le registre garde la cause", () => {
+    for (const p of POINTS)
+      for (const adresse of [
+        `stockage${p}ministere${p}test/x?${SIGNATURE}`,
+        `stockage.ministere${p}test/x?${SIGNATURE}`,
+        `stockage${p}ministere.test#jeton-nu`,
+        `${HOTE}${p}/x?${SIGNATURE}`,
+        `stockage${p}ministere${p}test${p}:8443/x#jeton-nu`,
+        `stockage${p}ministere${p}test?sig=jeton-nu`,
+        `stockage${p}ministere${p}test%2Fx%3Fsig%3Djeton-nu`,
+        `stockage${p}xn--p1ai/x?${SIGNATURE}`,
+        `10${p}0${p}0${p}5/auth?state=etat-de-reconnexion`,
+        `10${p}0${p}0${p}5:8443/x#jeton-nu`,
+        `10.0.0.5${p}#jeton-nu`,
+        `minio${p}:9000/x?${SIGNATURE}`,
+        `nom:secret@proxy${p}exemple${p}fr:3128`,
+        `nom:secret@10${p}0${p}0${p}5:3128`,
+      ])
+        nonRecopie("fetch failed:", adresse);
+  });
+
+  test("une fin de ligne avant ou après un sosie ou un point encodé, dans le nom, l'adresse IPv4 ou le point final : le registre garde le mot d'avant", () => {
+    for (const p of POINTS)
+      for (const [avant, apres] of [
+        [HOTE, `${p}/x#jeton-nu`],
+        [`stockage${p}ministere${p}test`, `${p}/x#jeton-nu`],
+        [`stockage${p}ministere${p}test`, "#jeton-nu"],
+        [`stockage${p}ministere${p}test${p}`, "#jeton-nu"],
+        [`stockage${p}ministere${p}test`, `${p}#jeton-nu`],
+        [`stockage${p}ministere${p}test${p}%2`, "Fx%3Fjeton-nu"],
+        ["stockage", `${p}ministere${p}test/x?${SIGNATURE}`],
+        [`stockage${p}ministere`, `${p}test/x?${SIGNATURE}`],
+        [`stockage${p}`, `ministere${p}test/x?${SIGNATURE}`],
+        [`stockage${p}ministere${p}`, `test/x?${SIGNATURE}`],
+        [`stockage${p}ministere${p}tes`, `t${p}/x#jeton-nu`],
+        [`stockage${p}xn--p1`, `ai${p}/x#jeton-nu`],
+        [`10${p}0${p}`, `0${p}5:8443/auth?state=etat-de-reconnexion`],
+        [`10${p}0${p}0${p}1`, "2:8443/auth?state=etat-de-reconnexion"],
+        [`10${p}0${p}0${p}5`, `${p}/x#jeton-nu`],
+        [`10${p}0${p}0${p}5${p}`, "#jeton-nu"],
+        [`10${p}0${p}0${p}5/12`, `${p}/x#jeton-nu`],
+        ["minio", `${p}:9000/x#jeton-nu`],
+        [`minio${p}`, ":9000/x#jeton-nu"],
+        ["lasuite", `_minio${p}:9000/x#jeton-nu`],
+        ["//", `minio${p}/x?jeton-nu`],
+      ])
+        tuCommeAvant(
+          `fetch failed: ${avant}\n${apres}`,
+          `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+        );
+  });
+
+  test("un nom après la fin d'une phrase japonaise, après un `%` ou après un sosie : tu", () => {
+    for (const message of [
+      `fetch failed: 接続できません。stockage。ministere。test/x?${SIGNATURE}`,
+      `fetch failed: 接続できません。${HOTE}/x?${SIGNATURE}`,
+      "fetch failed: 接続できません。10。0。0。5/x#jeton-nu",
+      // Un nom à points simples commence encore après un `%` ou un sosie, comme avant #1037.
+      `fetch failed: 100%${HOTE}/x?${SIGNATURE}`,
+      `fetch failed: /depot。${HOTE}/x?${SIGNATURE}`,
+      `fetch failed: /depot%2E${HOTE}/x?${SIGNATURE}`,
+    ])
+      tuCommeAvant(message, `fetch failed: ${ADRESSE_RETIREE}`);
+  });
+
+  test("ce qui reste : le nom seul ou avec son port, une phrase qui finit par un nom et un sosie", () => {
+    for (const message of [
+      "getaddrinfo ENOTFOUND docs。exemple。fr",
+      "getaddrinfo ENOTFOUND docs%2Eexemple%2Efr",
+      "getaddrinfo ENOTFOUND docs.exemple.fr。 再試行します",
+      "connect ECONNREFUSED docs．exemple．fr:443",
+      "connect ECONNREFUSED 10｡0｡0｡5:8443",
+      "connect ECONNREFUSED minio。:9000",
+      "ファイル rapport。pdf が見つかりません。",
+      "Did you mean rapport。pdf?",
+      "接続できません。再試行します",
+      // Comme avec le point : un nom sans point et sans port, plusieurs points finaux.
+      "fetch failed: minio。/x?sig=jeton-nu",
+      `fetch failed: ${HOTE}。。/x?${SIGNATURE}`,
+      `fetch failed: ${HOTE}.%2E/x?${SIGNATURE}`,
+    ])
+      recopie(message);
+  });
+
+  test("recopié, limite acceptée : une coupure dans les octets encodés d'un sosie", () => {
+    // Coupé dans `%2E`, le reste du nom en est un, et il est lu seul (`2Eministere%2Etest/x?…`).
+    for (const [avant, apres] of [
+      ["stockage%E3%80", `%82ministere%E3%80%82test/x?${SIGNATURE}`],
+      ["stockage%E3", `%80%82ministere%E3%80%82test/x?${SIGNATURE}`],
+      ["stockage%EF%BC", `%8Eministere%EF%BC%8Etest/x?${SIGNATURE}`],
+    ]) {
+      const message = `fetch failed: ${avant}\n${apres}`;
+      const lu = `fetch failed: ${markdownText(avant)} ${markdownText(apres)}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: false,
+      });
+      expect(messageDuReseau(new TypeError(message))).toBe(lu);
+      expect(failureForTheTrail(new TypeError(message))).toBe(lu);
+    }
+  });
+
+  test("tu à tort, limite acceptée : chaque famille d'avant quand un sosie ou un point encodé tient la place d'un point ; plus de quatre nombres séparés par des sosies", () => {
+    for (const [message, registre, commeAvant] of [
+      [
+        "設定ファイル app.ts。#L12 を参照してください",
+        `設定ファイル ${ADRESSE_RETIREE}`,
+        "設定ファイル app.ts.#L12 を参照してください",
+      ],
+      [
+        "ファイル report.pdf。 #2 を再試行",
+        `ファイル report.pdf。 ${ADRESSE_RETIREE}`,
+        "ファイル report.pdf. #2 を再試行",
+      ],
+      [
+        "バージョン 4．2．1．0/x64 はサポートされていません",
+        `バージョン ${ADRESSE_RETIREE}`,
+        "バージョン 4.2.1.0/x64 はサポートされていません",
+      ],
+      ["Error。Retry/x", ADRESSE_RETIREE, "Error.Retry/x"],
+      [
+        "TypeError: this.state。#count is not a function",
+        `TypeError: ${ADRESSE_RETIREE}`,
+        "TypeError: this.state.#count is not a function",
+      ],
+      [
+        "invalid name report%2Epdf/x",
+        `invalid name ${ADRESSE_RETIREE}`,
+        "invalid name report.pdf/x",
+      ],
+      // Lu depuis son deuxième nombre : un sosie après un chiffre n'empêche pas une adresse IPv4
+      // de commencer, et `1。2.3.4.5/x64` était déjà tu avant #1037.
+      [
+        "バージョン 1。2。3。4。5/x64 はサポートされていません",
+        `バージョン ${ADRESSE_RETIREE}`,
+        "バージョン 1。2.3.4.5/x64 はサポートされていません",
+      ],
+    ]) {
+      tuCommeAvant(message, registre);
+      // Avec un point à la place, la règle d'avant le taisait déjà.
+      expect({ commeAvant, porte: porte(commeAvant) }).toEqual({
+        commeAvant,
+        porte: true,
+      });
+    }
+  });
+});
+
 describe("une entrée très longue : la règle n'en lit que le début (#514, point 8)", () => {
   test("`commeLu` coupe à 20 000 unités", () => {
     expect(commeLu("a".repeat(3_000_000)).length).toBe(20_000);
@@ -1561,6 +1734,24 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `x ${suite("a:99 .")} y`,
       `x ${suite("[::1] .")} y`,
       `x ${suite("1.2.3.4/5 .")} y`,
+      // #1037 : des étiquettes suivies d'un sosie ou d'un point encodé, que la règle relirait depuis
+      // chacune sans la garde de `DANS_UN_NOM`, des sosies seuls, des `%`, puis les formes d'avant
+      // avec un sosie à la place du point.
+      `a${suite("a\u3002")}b`,
+      `a${suite("a\uFF0E")}b`,
+      `a${suite("ab\uFF61")}b`,
+      `a${suite("a%2E")}b`,
+      `a${suite("a%E3%80%82")}b`,
+      `a${suite("a%252E")}b`,
+      `a${suite("\u3002")}b`,
+      `a${suite("\u3002 ")}b`,
+      `a${suite("%")}b`,
+      `a${suite("1\u3002")}b`,
+      `a${suite("a\u3002fr\u3002 \u3002")}b`,
+      `x ${suite(" \u3002:99/\u000B")} y`,
+      `${HOTE}\u3002\n#jeton-nu ${suite("a\u3002 \u000B ")}`,
+      `x ${suite("a:99 \u3002")} y`,
+      `x ${suite("1\u30022\u30023\u30024/5 \u3002")} y`,
     ]) {
       const erreur = new TypeError(texte);
       for (const siAdresse of ["taire", "couper"] as const) {
@@ -1635,6 +1826,18 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       "a:99 .".repeat(3_400),
       "[::1] .".repeat(2_900),
       "1.2.3.4/5 .".repeat(1_900),
+      // #1037 : des étiquettes suivies d'un sosie ou d'un point encodé, des sosies seuls, des `%`,
+      // et les formes d'avant avec un sosie à la place du point.
+      "a\u3002".repeat(10_000),
+      "a\uFF61".repeat(10_000),
+      "1\uFF0E".repeat(10_000),
+      "a%2E".repeat(5_000),
+      "a%E3%80%82".repeat(2_000),
+      "\u3002".repeat(20_000),
+      "%".repeat(20_000),
+      "a\u3002fr\u3002 \u3002".repeat(2_900),
+      "1\u30022\u30023\u30024\u3002 ".repeat(2_200),
+      "a\u3002:9 ".repeat(4_000),
       // Plus long que la coupe : seul le début est lu.
       "(/".repeat(1_500_000),
     ]) {
