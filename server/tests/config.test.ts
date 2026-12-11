@@ -229,6 +229,55 @@ describe("deployment configuration", () => {
     ).not.toThrow();
   });
 
+  // Escouade (#486) : une adresse d'Anthropic ou de Google sans hôte, que Compose passerait telle
+  // quelle aux harnais, refuse de démarrer, clé ou pas clé.
+  test("une adresse d'Anthropic ou de Google sans hôte refuse de démarrer et dit quoi écrire", () => {
+    for (const [variable, cle, exemple] of [
+      [
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "Anthropic : https://api.anthropic.com/v1",
+      ],
+      [
+        "GOOGLE_GENERATIVE_AI_BASE_URL",
+        "GOOGLE_API_KEY",
+        "Google : https://generativelanguage.googleapis.com/v1beta",
+      ],
+    ] as const) {
+      for (const valeur of ["/v1beta", "/v1", "/", "//", "modele.test/v1"]) {
+        for (const avecCle of [{}, { [cle]: "cle" }]) {
+          expect(() =>
+            loadConfig({ ...baseEnvironment, ...avecCle, [variable]: valeur }),
+          ).toThrow(
+            `${variable} ne peut pas servir : ce n'est pas une adresse entière, avec http:// ou https:// et un hôte. Escouade n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez dans ${variable} l'adresse entière du fournisseur (${exemple}), puis redémarrez Escouade.`,
+          );
+        }
+      }
+      for (const valeur of [
+        "https://modele.test/v1?cle=1",
+        "https://modele.test/#x",
+      ])
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [variable]: valeur }),
+        ).toThrow(
+          `${variable} ne peut pas servir : elle porte une requête ou un fragment (? ou #).`,
+        );
+      for (const valeur of [
+        "https://modele.test",
+        "https://modele.test/passerelle/",
+        "http://127.0.0.1:9000/v1",
+      ])
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [cle]: "cle", [variable]: valeur }),
+        ).not.toThrow();
+      // Vide, l'adresse est absente : sans clé, rien ne refuse.
+      for (const valeur of ["", "  "])
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [variable]: valeur }),
+        ).not.toThrow();
+    }
+  });
+
   test("THREAD_STORE=intelligence refuse de démarrer et dit quoi faire", () => {
     expect(() =>
       loadConfig({

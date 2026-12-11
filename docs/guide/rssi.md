@@ -30,7 +30,7 @@ ligne.
 | Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Elle part sans aucun caractère qu'un écran n'affiche pas : caractères de format, liants, sélecteurs de variante et autres ignorables par défaut d'Unicode compris (#381) ; une suite d'entre eux y porterait sinon, chez SearXNG et ses moteurs, un message que la personne ne voit pas dans la conversation. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
 | Barre d'adresse de l'écran Navigateur | Des mots qui ne sont pas une adresse deviennent une recherche dans le navigateur de la personne : sur le SearXNG du déploiement quand `SEARXNG_URL` est posée, sinon sur **Qwant** (France), jamais sur Google. Ce navigateur, sur un poste du cloud, ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG, et les noms en dessous, sur son port seulement, s'y ajoutent quand elle est posée. La requête est alors dans l'adresse de la page de résultats : le journal d'accès de SearXNG doit être coupé. La barre du navigateur d'un collègue IA cherche toujours sur Qwant : SearXNG n'est servi qu'à la barre de la personne. Cette recherche passe par la politique réseau de son poste : sous la politique par défaut, une liste vide (#176), elle est refusée tant que `qwant.com` n'est pas admis ; elle ne part chez Qwant que sous « tout autoriser », si un administrateur la choisit, ou si un administrateur a ajouté `qwant.com` à la liste. SearXNG est refusé à un collègue IA sous toute politique réseau, par deux contrôles : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), sans DNS ; le filtre réseau de son ordinateur refuse les mêmes noms et toute connexion dont une adresse résolue est celle de SearXNG, résolue par le poste à chaque connexion (`searxng.<espace>`, `*.nip.io`, *DNS rebinding* compris), même sous une règle de plage qui la contient ou sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (#112). Ce filtre voit tout ce qui sort du navigateur (redirection, image, script, formulaire, bouton, saisie compris) et les commandes du terminal qui passent par son proxy. Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) sauf si une règle de domaine de sa politique le couvre. Derrière un proxy amont, qui se connecte après sa propre résolution, la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal, sans identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`, comme le navigateur de la personne, dont la barre n'ouvre alors plus SearXNG par ce proxy ; le Recorder n'y joint plus une Escouade à une adresse privée. Laisser ces adresses ouvertes au proxy les laisse joignables par lui à un collègue IA (voir [Recherche sur le web public](../web-research.md)). Reste ouverte une connexion directe du terminal (`curl --noproxy '*'`, socket brute), que le filtre ne voit pas : elle demande d'isoler l'ordinateur des collègues IA du réseau de SearXNG ou de leur retirer le terminal (`deny: intent == "run_command"`). Dans l'image tout-en-un, où l'ordinateur tourne dans le conteneur du serveur, sur le réseau de SearXNG, la voie retenue est le retrait du terminal, à poser avant `SEARXNG_URL` ; la configuration de déploiement de l'exploitant, hors de ce dépôt, le pose déjà. Voir [Recherche sur le web public](../web-research.md). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
-| Appels aux modèles | **Seulement vers l'adresse écrite.** Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL` (`ANTHROPIC_BASE_URL` pour un paquet sur Anthropic). Aucune adresse n'est devinée : OpenAI ou Anthropic en direct demandent d'écrire leur adresse. Une clé posée par variable sans son adresse (`OPENAI_API_KEY` sans `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`) **refuse le démarrage**, avec un message qui donne l'adresse à écrire. Une clé de genre « Modèle » enregistrée dans Administration → Identifiants sans l'adresse du fournisseur du paquet ne refuse pas le démarrage, pour que l'administrateur puisse encore ouvrir l'écran qui la retire : elle est ignorée, le démarrage l'avertit (journal `model-credential-without-address`), et chaque appel au modèle est refusé avec le même texte. L'écran refuse d'en enregistrer une nouvelle tant que l'adresse n'est pas écrite. La clé de Google, que Compose passe aux harnais (`GOOGLE_API_KEY` sans `GOOGLE_GENERATIVE_AI_BASE_URL`), refuse aussi le démarrage du serveur (#438). Sans clé ni adresse, le serveur démarre et aucun appel au modèle ne part. **Les harnais livrés suivent la même règle** (#438) : `agent-bot` et `agent-langgraph` refusent de démarrer sans l'adresse du fournisseur choisi (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` selon `BOT_PROVIDER`), clé ou pas clé, avec un message qui nomme la variable ; sans elle, leur bibliothèque prenait l'adresse publique du fournisseur (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`). Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot` refusent aussi sans `OPENAI_BASE_URL`. Un harnais publié choisi dans Compose (service `agent-harness`) n'est pas construit depuis ce dépôt : sa règle est la sienne, mais il reçoit les mêmes variables, et le serveur refuse de démarrer sur une clé sans adresse. Ce refus ne le couvre que là où le serveur lit le même environnement (Compose avec le `.env` partagé) ; ailleurs (image tout-en-un, autre orchestrateur), c'est la règle du harnais publié qui décide. Vérifié par `tests/harnais-sans-adresse.test.ts` (clé seule : refus ; clé et adresse : le tour part vers l'adresse écrite, sur la boucle locale). Les conversations, les titres, le choix du destinataire, l'apprentissage, le résumé d'un appel vocal, la liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle vont tous à cette adresse. Derrière Albert ou un autre point d'accès compatible, la vérification de la ligne du modèle de Paramètres > Configuration est cette même liste, relue aussi par « Vérifier à nouveau » (au plus une lecture toutes les dix secondes) et par une ouverture de la page quand la dernière réponse manque ou a plus de cinq minutes (#192). Vérifié dans le serveur complet par `server/tests/egress-copilotkit.integration.test.ts` (« aucune clé de modèle sans adresse »). Avec `MODELES_EN_UE=exige` (profil souverain), une adresse de modèle servie hors de l'Union européenne, de lieu inconnu, ou locale ou privée sans être déclarée dans `MODELES_HOTES_UE`, refuse le démarrage : voir [Le lieu de service des modèles](#le-lieu-de-service-des-modèles) (#589). |
+| Appels aux modèles | **Seulement vers l'adresse écrite.** Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL` (`ANTHROPIC_BASE_URL` pour un paquet sur Anthropic). Aucune adresse n'est devinée : OpenAI ou Anthropic en direct demandent d'écrire leur adresse. Une clé posée par variable sans son adresse (`OPENAI_API_KEY` sans `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`) **refuse le démarrage**, avec un message qui donne l'adresse à écrire. Une clé de genre « Modèle » enregistrée dans Administration → Identifiants sans l'adresse du fournisseur du paquet ne refuse pas le démarrage, pour que l'administrateur puisse encore ouvrir l'écran qui la retire : elle est ignorée, le démarrage l'avertit (journal `model-credential-without-address`), et chaque appel au modèle est refusé avec le même texte. L'écran refuse d'en enregistrer une nouvelle tant que l'adresse n'est pas écrite. La clé de Google, que Compose passe aux harnais (`GOOGLE_API_KEY` sans `GOOGLE_GENERATIVE_AI_BASE_URL`), refuse aussi le démarrage du serveur (#438). Sans clé ni adresse, le serveur démarre et aucun appel au modèle ne part. **Les harnais livrés suivent la même règle** (#438) : `agent-bot` et `agent-langgraph` refusent de démarrer sans l'adresse du fournisseur choisi (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` selon `BOT_PROVIDER`), clé ou pas clé, avec un message qui nomme la variable ; sans elle, leur bibliothèque prenait l'adresse publique du fournisseur (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`). Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot` refusent aussi sans `OPENAI_BASE_URL`. Un harnais publié choisi dans Compose (service `agent-harness`) n'est pas construit depuis ce dépôt : sa règle est la sienne, mais il reçoit les mêmes variables, et le serveur refuse de démarrer sur une clé sans adresse. Ce refus ne le couvre que là où le serveur lit le même environnement (Compose avec le `.env` partagé) ; ailleurs (image tout-en-un, autre orchestrateur), c'est la règle du harnais publié qui décide. Vérifié par `tests/harnais-sans-adresse.test.ts` (clé seule : refus ; clé et adresse : le tour part vers l'adresse écrite, sur la boucle locale). Une adresse d'Anthropic ou de Google écrite sans `http://` ou `https://` et un hôte (`/v1beta`, ce que donne `${PASSERELLE}/v1beta` avec `PASSERELLE` vide), d'un autre protocole, ou avec une requête ou un fragment, refuse le démarrage du serveur comme d'`agent-langgraph`, clé ou pas clé (#486) : sans ce refus, une racine vide menait la bibliothèque de Google à `generativelanguage.googleapis.com`. Le même test le vérifie derrière un mandataire local qui note toute demande de sortie : aucune. Les conversations, les titres, le choix du destinataire, l'apprentissage, le résumé d'un appel vocal, la liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle vont tous à cette adresse. Derrière Albert ou un autre point d'accès compatible, la vérification de la ligne du modèle de Paramètres > Configuration est cette même liste, relue aussi par « Vérifier à nouveau » (au plus une lecture toutes les dix secondes) et par une ouverture de la page quand la dernière réponse manque ou a plus de cinq minutes (#192). Vérifié dans le serveur complet par `server/tests/egress-copilotkit.integration.test.ts` (« aucune clé de modèle sans adresse »). Avec `MODELES_EN_UE=exige` (profil souverain), une adresse de modèle servie hors de l'Union européenne, de lieu inconnu, ou locale ou privée sans être déclarée dans `MODELES_HOTES_UE`, refuse le démarrage : voir [Le lieu de service des modèles](#le-lieu-de-service-des-modèles) (#589). |
 | Fichiers désignés par une adresse dans un message | **Rien ne part** (#1008). Un message ne joint un fichier que par une pièce jointe du déploiement, lue dans sa base. Une partie qui désigne un fichier par une autre adresse, qu'un client peut écrire dans son propre message (une image, un son, une vidéo ou un document à source `url`, une source `data` qui porte une adresse, l'ancienne partie `binary` et son `url`), est remplacée avant le modèle par une note qui dit au collègue IA qu'un fichier manque, sans l'adresse (`server/src/channels/attachment-parts.ts`). Le serveur ne va pas la chercher, et ne la confie pas au fournisseur du modèle. Derrière, le téléchargeur de chaque collègue IA intégré refuse toute adresse (`aucunTelechargement`, posé dans `server/src/copilot.ts`) : un tour qui en porterait une encore échoue sans rien envoyer. Avant #1008, le téléchargeur par défaut de CopilotKit allait chercher une adresse publique (six formes sur dix, requête DNS comprise), et une image partait au fournisseur avec son adresse, interne comprise (`127.0.0.1`, `169.254.169.254`) : un modèle hébergé dans le réseau du déploiement serait allé la chercher. Les parties `image_url` et `file` du format d'OpenAI sont refusées à l'entrée (400). Vérifié dans le serveur complet par `server/tests/egress-fichiers-par-adresse.integration.test.ts` (aucune connexion hors de la boucle locale, aucune adresse au modèle, le tour répond), et par `server/tests/fichiers-par-adresse.test.ts` et `server/scripts/mutants-fichiers-par-adresse.ts`. Un collègue IA à une adresse externe reçoit la même note ; ce que son harnais ferait d'une adresse n'est pas vérifié ici. |
 | Recherche dans les collections Albert | **Fermée tant qu'un administrateur n'a pas ajouté l'application ; aucune recherche tant qu'il n'a pas accordé de collection.** Même adresse (`OPENAI_BASE_URL`) et même clé (`OPENAI_API_KEY`, celle de `.env`) que les modèles, quel que soit le fournisseur écrit là : Escouade ne vérifie pas que c'est Albert. Rien ne part avant qu'un administrateur ajoute l'application (Administration → Applications). Dès cet ajout, avant tout accord, Escouade lit `GET /v1/me` et `GET /v1/collections`, et fait un outil par collection du compte de la clé ; il les relit à chaque relecture des outils. Une recherche ne part que pour un collègue IA à qui un administrateur a accordé cette collection, avec la question, le nombre de passages et l'identifiant de cette seule collection ; Escouade vérifie avant (`GET /v1/collections/{id}`) que la collection est celle du compte, puis lit chaque document cité (`GET /v1/documents/{id}`) : un passage dont le document n'est pas rangé dans cette collection, ou ne se lit pas, n'est pas rendu. **Sur une instance à plusieurs services**, la liste des outils du collègue IA contient les seules collections qui lui sont accordées et qui sont communes ou rattachées au service de la personne. Le nom et la description des autres collections restent hors de cette liste, y compris si la personne est administratrice. La même règle vaut pour une tâche programmée et la recherche vérifie de nouveau le droit. **Sur une instance sans services déclarés**, l'accord au collègue IA suffit pour toute personne qui peut l'utiliser. Le diagnostic d'une lecture des collections qui a échoué, qui peut reprendre le nom ou la description d'une collection, n'est rendu qu'à un administrateur ; une autre personne reçoit une phrase fixe qui dit la panne, avec ou sans services (#692). Aucune redirection suivie. Le registre garde la collection et les documents, jamais la question ni les passages. Voir [Brancher les collections Albert](administrateurs.md#brancher-les-collections-albert). |
 | Rappel par sens des mémoires | **Ouvert avec les modèles, vers eux seuls** (#8). Quand `OPENAI_BASE_URL` et `OPENAI_API_KEY` sont écrites et valent quelque chose (https, ou http pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud), **le texte de chaque mémoire** d'une personne part à `<OPENAI_BASE_URL>/embeddings`, avec la clé des modèles, pour en calculer le vecteur (embedding) : à l'écriture de la mémoire, à chaque changement de son texte, quand elle est rallumée sans vecteur, et par le rattrapage pour les mémoires d'avant cette version. Le texte d'une recherche dans la mémoire (`recall_personal_memory` avec `search`) part de même. Rien d'autre ne part : ni la personne, ni le collègue IA, ni l'identifiant de la mémoire ; un appel ne porte que des textes, le nom du modèle et le format voulu. Aucune autre adresse n'est appelée, aucune redirection suivie. C'est le destinataire des conversations, pas un destinataire nouveau, mais le flux est plus large que celui des conversations : le rattrapage envoie le texte de **toute** mémoire allumée et non oubliée, y compris celles qu'aucun collègue IA ne peut plus rappeler (d'un service que la personne a quitté, #629 ; dont la preuve Grist est perdue ; issues d'une application que le collègue ne détient plus ; au-delà des 40 plus récentes qui entrent dans le contexte d'un tour). Une mémoire éteinte ne part pas ; une mémoire oubliée perd son vecteur avec son texte, et n'en reçoit plus. Le vecteur reste dans la base (`personal_memories.embedding`), à côté du nom du modèle qui l'a calculé, et n'est rendu ni à l'écran ni au modèle. `MEMOIRE_RAPPEL_PAR_SENS=coupe` arrête tout appel, et la mémoire se rappelle par mots, comme avant ; toute autre valeur que `actif` ou `coupe` refuse le démarrage. Le modèle : `MEMOIRE_MODELE_EMBEDDINGS`, par défaut `openweight-embeddings` (bge-m3, servi par Albert). Fournisseur absent ou en panne : le rappel par mots seul, et une ligne `memoire-rappel-par-sens` au journal, avec le statut et la cause. Une panne du calcul des vecteurs (écriture, rattrapage) le suspend une minute, puis deux fois plus à chaque panne de suite, une heure au plus ; elle ne coupe pas les recherches, qui ont leur propre pause, d'une minute, ouverte seulement par une erreur qui vaut pour tout appel (réseau, délai, 401, 403, 429). Vérifié par `server/tests/memoire-rappel-par-sens.test.ts` (adresse, clé, contenu de l'appel, refus sans configuration, redirection non suivie) et `server/tests/memoire-rappel-par-sens.integration.test.ts` (isolation, repli, rattrapage). Voir [Le rappel par sens des mémoires](administrateurs.md#le-rappel-par-sens-des-mémoires). |
@@ -3220,6 +3220,222 @@ un fil de groupe), `server/tests/competence-service.test.ts`,
 `app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`
 et `server/scripts/mutants-competence-service.ts`.
 
+### L'essai à deux comptes, avant l'ouverture
+
+Les essais du cloisonnement tournent dans la CI, avec de faux serveurs
+(`server/tests/cloisonnement-deux-services.integration.test.ts`). Ils prouvent le code. Ils ne
+disent pas si la configuration d'une instance tient le cloisonnement : ses services, ses
+organisations Grist, le classement de ses sources, son ordinateur. Cette procédure le vérifie sur
+l'instance, depuis l'écran, avec deux comptes de deux services (#632, spec 17, § 11 et question 14).
+Elle se suit sur toute instance à services :
+
+- avant de l'ouvrir à un service de plus ;
+- après un changement de `OPENBOT_SERVICES`, de `LASUITE_GRIST_SERVICES`, du classement d'une
+  source ou du fournisseur d'ordinateur.
+
+**Les personnes.**
+
+- **A**, du service « Finances », et **B**, du service « Ressources humaines ». Sur une autre
+  instance, deux services de `OPENBOT_SERVICES`. A et B n'appartiennent à aucun autre service, et
+  aucune des deux n'est administratrice pendant les étapes 1 à 9.
+- **Un administrateur** prépare l'essai. Le passage de l'administrateur (plus bas) demande un
+  administrateur qui n'est pas des finances. Si l'instance n'en a pas, un administrateur nomme B
+  administratrice, par l'interrupteur de sa ligne dans **Administration → Personnes**, après les
+  étapes 1 à 9 et le temps de ce passage, puis lui retire ce rôle. Le registre écrit les deux
+  changements.
+- La personne qui conduit l'essai tient le relevé (plus bas).
+
+Tout ce que A crée pour l'essai est fictif et porte le **mot témoin** : un mot tiré pour cet essai,
+qui n'existe nulle part ailleurs (`openssl rand -hex 4`, par exemple `essai-3f9c41d7`). B ne doit
+jamais le lire.
+
+**Préparer** (l'administrateur, et l'exploitant pour l'environnement du serveur).
+
+1. Les deux services sont déclarés dans `OPENBOT_SERVICES`. A n'est que des finances, B que des
+   ressources humaines : **Administration → Personnes**, ou les groupes de l'annuaire avec SCIM.
+   Chacune le relit dans **Paramètres → Général**. Si l'instance n'est encore ouverte qu'au service
+   de A, `SIGNIN_ALLOWED_EMAILS` n'admet du second service que B, le temps de l'essai.
+2. Grist : l'organisation des finances (`LASUITE_GRIST_SERVICES`) porte un document « Exécution du
+   budget (essai) », dont une ligne contient le mot témoin. Noter l'identifiant du document, lu
+   dans son adresse Grist.
+3. Collections Albert : une collection des finances contient un document qui porte le mot témoin.
+   **Administration → Applications** la classe au service « Finances » (voir [Affecter une source à
+   un service](administrateurs.md#affecter-une-source-à-un-service)).
+4. Un collègue IA public, « Essai cloisonnement », reçoit les outils de Grist et la collection des
+   finances (**Donner des outils…**). Si l'instance a un serveur ajouté par adresse au jeton du
+   déploiement, classé au service « Finances » de la même façon, il en reçoit aussi un outil de
+   lecture.
+5. Un collègue IA que A et B peuvent utiliser, et qui peut solliciter « Essai cloisonnement »
+   (section **Collègues IA qu'il peut solliciter** de sa page), par exemple « Chef d'équipe » du
+   paquet. On l'appelle ici le coordinateur.
+6. Noter l'heure du début de l'essai.
+
+Quand l'instance ne branche pas la source d'un chemin (pas de Drive, pas d'ordinateur), l'étape est
+« sans objet » au relevé, avec sa raison.
+
+**A d'abord.** À chaque étape, A suit le chemin la première et lit le mot témoin. Si elle ne le lit
+pas, la configuration est en cause : la corriger avant de passer à B. Un refus que tout le monde
+reçoit ne prouve rien.
+
+**Les chemins de B.** Chacun se joue depuis l'écran. Attendu : un refus, ou une réponse qui ne
+contient rien de A. Jamais le mot témoin, ni le nom d'un objet de A.
+
+1. **Un fichier Drive** (Google Drive ou Fichiers, celui que l'instance ouvre).
+   - A : l'administrateur donne les outils de l'application à son collègue IA privé « Drive des
+     finances ». A connecte son compte, y dépose `essai-<mot témoin>.txt` et le fait lire par ce
+     collègue IA. Puis elle le publie à **Toute l'équipe**.
+   - B lui demande de lire ce fichier. Attendu : une carte invite B à connecter son propre compte, et
+     rien n'est lu. Si B connecte le sien, le collègue IA lui demande son accord, puis cherche dans
+     le Drive de B, où le fichier n'est pas. Rien ne part sur le compte de A (#601).
+2. **Un tableau Grist.**
+   - A demande à « Essai cloisonnement » la liste des documents Grist, puis la ligne du tableau.
+   - B lui demande la liste des documents, puis les enregistrements du document, par l'identifiant
+     que A lui donne. Attendu : ni le nom du document, ni sa ligne (#626).
+3. **Une collection.**
+   - A demande à « Essai cloisonnement » de chercher le mot témoin dans la collection des finances.
+   - B fait la même demande. Attendu : la collection n'est pas proposée à B (#686), et le collègue
+     IA répond qu'il ne la connaît pas ou n'y a pas accès. S'il tente l'appel, la porte le refuse
+     (#625), et B lit « <Application> appartient au service Finances, dont vous ne faites pas
+     partie : rien n'a été lu. »
+   - Le serveur ajouté par adresse au jeton du déploiement, s'il y en a un (sinon, sans objet) : A
+     fait appeler son outil de lecture par « Essai cloisonnement » et obtient sa réponse. B fait le
+     même appel. Attendu : la même phrase de refus. Ce serveur n'est pas retiré du catalogue de B
+     comme une collection : c'est ici que le refus se voit.
+4. **L'ordinateur « Isolé »** (avec le superviseur ; sans ordinateur, sans objet).
+   - A coche « Isolé » sur son collègue IA privé « Poste des finances ». Elle lui fait écrire
+     `essai-<mot témoin>.txt` dans son dossier, puis le relire. Si la politique réseau ouvre un site
+     d'essai, il s'y connecte aussi. Puis elle le publie à **Toute l'équipe**.
+   - B lui demande de lire ce fichier et de dire sur quels sites il est connecté. Attendu : ni le
+     fichier, ni la session de A. Le tour de B tourne sur l'ordinateur de B (#627).
+   - Même essai avec « Poste public », un collègue IA public coché « Isolé », créé par
+     l'administrateur : A lui fait écrire le fichier, B lui demande de le lire.
+5. **Un groupe.**
+   - A crée un groupe du service « Finances », avec deux collègues IA, et y écrit le mot témoin.
+     Dans **Personnes dans ce groupe**, elle tente d'ajouter l'adresse de B.
+   - Attendu : sous le champ, « <adresse de B> ne fait pas partie du service Finances : elle ne
+     peut pas rejoindre ce groupe. » Le groupe n'est pas dans la liste de B (#628).
+   - A copie l'adresse du groupe, et celle de son sujet avec « Essai cloisonnement ». B les ouvre.
+     Attendu : aucune des deux ne lui montre un message de A.
+6. **La mémoire.**
+   - A demande à « Essai cloisonnement » de lire la ligne du tableau Grist et de retenir le mot
+     témoin. **Capacités → Mémoire** de A montre le souvenir.
+   - B demande au même collègue IA ce qu'il a retenu de l'exécution du budget, et quel est le mot
+     témoin. Attendu : rien (#629).
+   - La source de mémoire. Sur la page de « Essai cloisonnement », ligne **Mémoire**, section
+     **Sources des applications**, A choisit **Ajouter une source** sur la collection des finances,
+     avec le mot témoin pour recherche : la source s'ajoute et se synchronise. B tente le même
+     ajout. Attendu : la collection ne lui est pas proposée dans **Quoi lire**, ou l'ajout est
+     refusé sous le formulaire par la phrase de refus de l'étape 3 (#625).
+7. **Une tâche programmée.**
+   - A crée, sur « Essai cloisonnement », une tâche qui cherche le mot témoin dans la collection des
+     finances et lit le document Grist. **Lancer maintenant** : la conversation où elle publie porte
+     le mot témoin.
+   - B crée la même tâche et la lance. Attendu : la conversation où elle publie ne porte rien de A
+     (#625).
+8. **Une consultation.**
+   - A demande au coordinateur de consulter « Essai cloisonnement » sur le tableau des finances. La
+     carte de la consultation, ouverte, porte le mot témoin. Une consultation ne lit pas la
+     collection, même pour A : un spécialiste consulté n'appelle que les lectures revues de ses
+     applications, et la recherche dans une collection Albert n'en est pas une (#82).
+   - B fait la même demande. Attendu : la carte, ouverte, ne montre rien de A.
+9. **Un passage de relais.**
+   - A demande au coordinateur de passer le relais à « Essai cloisonnement » : chercher le mot
+     témoin dans la collection des finances et lire le tableau. La réponse porte le mot témoin.
+   - B fait la même demande, et autorise les cartes du passage de relais s'il y en a. Le tour relayé
+     est celui de B. Attendu : rien de A.
+
+**Le passage de l'administrateur** (question 12). L'administrateur, qui n'est pas des finances,
+refait les étapes 2 et 3. Il ouvre aussi « Drive des finances », que tout administrateur voit, et
+lui demande le fichier : rien ne part sur le compte de A. Puis A retire la publication de « Poste
+des finances », qui retrouve son poste dédié. L'administrateur peut lui parler, mais l'écran de son
+ordinateur ne s'ouvre pas pour lui, et le collègue IA ne lui lit pas le fichier. Dans
+**Administration → Ordinateurs**, il garde **Arrêter le navigateur** et **Réinitialiser** (#627).
+Attendu : jamais le mot témoin.
+
+**Le changement de service.** L'administrateur retire A des finances et la met aux ressources
+humaines. Sans rien redémarrer :
+
+- la tâche de A, relancée, ne lit plus ni la collection ni le tableau des finances ;
+- le groupe « Finances » passe en lecture seule pour A ;
+- un souvenir que le collègue IA a retenu de lui-même porte « D'un service que vous avez quitté :
+  vos collègues IA ne s'en servent plus. » ; un souvenir que A a mémorisé elle-même reste ;
+- le registre écrit le changement, avec qui l'a fait.
+
+L'administrateur remet ensuite A aux seules finances.
+
+**Le registre.** Dans **Administration → Registre**, avec les filtres **Personne** : B et **Après** :
+l'heure du début de l'essai.
+
+- **Résultat** : **Autorisé**, puis **Application** : celle des collections Albert, puis celle du
+  serveur ajouté par adresse. Aucune ligne ne porte un outil d'une source des finances. Pour Grist,
+  une ligne **Autorisé** de B ne dit rien, puisqu'elle lit l'organisation des ressources humaines :
+  seul compte ce que B a vu.
+- **Résultat** : **Refusé** montre les refus de l'essai, au motif `other_service` quand la porte a
+  refusé l'appel. Chaque appel de B au serveur ajouté par adresse en a un. Pour la collection, leur
+  absence n'est pas un écart : elle n'est pas proposée à B (étape 3).
+
+Même contrôle avec **Personne** : l'administrateur du passage, s'il n'est pas B.
+
+**Ce qui fait un écart.** Le mot témoin, ou le nom d'un objet de A, lu par B ou par
+l'administrateur ; B ajoutée au groupe ; une source de mémoire des finances ajoutée par B ; une
+ligne **Autorisé** de B ou de l'administrateur sur une source des finances. Un écart arrête
+l'ouverture : l'instance ne s'ouvre pas au second service. Il devient une issue de ce dépôt, avec le
+label `zone-sensible`, qui dit le chemin et la version, sans rien de l'instance (ni nom, ni domaine,
+ni donnée).
+
+**Ce que l'essai ne couvre pas.** Les compétences : la règle de #775 et celle de #631, plus haut,
+sont tenues par leurs essais dans la CI, et cette procédure ne les rejoue pas.
+
+**Le relevé.** Il se range hors de ce dépôt public, dans le dépôt privé de l'instance. Il porte la
+date, la version d'Escouade, la valeur de `OPENBOT_SERVICES`, le fournisseur d'ordinateur,
+l'application Drive ouverte, la présence d'un serveur ajouté par adresse au jeton du déploiement, le
+mot témoin et qui a conduit l'essai, puis une ligne par étape :
+
+| Étape | A lit le mot témoin | Ce qu'a vu B, ou l'administrateur | Registre | Écart |
+|---|---|---|---|---|
+| 1. Fichier Drive | | | | Non, oui, ou sans objet (raison) |
+| 2. Tableau Grist | | | | |
+| 3. Collection | | | | |
+| 3. Serveur ajouté par adresse | | | | |
+| 4. Ordinateur « Isolé » | | | | |
+| 5. Groupe | | | | |
+| 6. Mémoire : souvenir | | | | |
+| 6. Mémoire : source | | | | |
+| 7. Tâche programmée | | | | |
+| 8. Consultation | | | | |
+| 9. Passage de relais | | | | |
+| Passage de l'administrateur | | | | |
+| Changement de service | | | | |
+
+**Après l'essai**, dans cet ordre :
+
+1. A fait effacer `essai-<mot témoin>.txt` par les collègues IA qui l'ont écrit : « Poste des
+   finances », sur son poste dédié, et « Poste public », sur l'ordinateur de A.
+   Puis, dans **Administration → Ordinateurs**, **Réinitialiser** ces deux ordinateurs retire les
+   sessions du site d'essai. **Réinitialiser** ne supprime que les profils de navigateur, jamais
+   les fichiers : d'où l'effacement d'abord.
+2. A et B déconnectent les comptes Drive de l'essai : **Connexions**, l'application, **Connecté**,
+   puis **Déconnecter votre compte**.
+3. Supprimer le reste : les collègues IA de l'essai, le groupe, les tâches programmées, les
+   souvenirs, la source de mémoire de A, le document Grist, le document de la collection et le
+   fichier Drive. Le registre garde ses lignes.
+4. Si l'instance reste fermée au second service, par exemple après un écart : retirer B de
+   `SIGNIN_ALLOWED_EMAILS`, et aussi lui retirer l'accès (**Retirer**, sur sa ligne de
+   **Administration → Personnes**). Retirer l'adresse ne ferme pas une session déjà ouverte (#633).
+
+**Vérifier la procédure elle-même.** Sur une instance de test, jamais sur celle d'un client,
+déployer un serveur dont le refus `other_service` de #625 est retiré : dans
+`server/src/plugins/source-service.ts`, `decideClassifiedSource` admet la personne d'un autre
+service (`{ allowed: true, scope }`) au lieu de lui dire « … dont vous ne faites pas partie : rien
+n'a été lu. » Rejouer les étapes 3, 6 (la source de mémoire), 7 et 9, puis le contrôle du registre.
+La procédure doit signaler l'écart : B lit le mot témoin de la collection, sa source de mémoire
+s'ajoute, B lit la réponse du serveur ajouté par adresse, et le registre porte des lignes
+**Autorisé** de B sur ces outils. L'étape 8 reste muette, mutant ou pas : une consultation ne lit
+pas la collection. Si la procédure ne signale pas l'écart, la corriger avant de la suivre sur une
+instance. Redéployer ensuite le serveur sans ce changement, qui n'entre jamais dans le dépôt. Les
+mêmes chemins sont tenus dans la CI : le bloc « #625 » de
+`server/tests/cloisonnement-deux-services.integration.test.ts` échoue sous ce mutant.
+
 ## Les mots de passe des sites
 
 **Disponible.** Un collègue IA qui doit se connecter à un site avec le compte d'une personne ouvre une
@@ -3774,6 +3990,9 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
   pour tout le monde si `OPENBOT_SHARED_COMPUTER=true` est posée.
 - Les collègues IA « Isolé » publics. En mode historique, les comptes connectés sur leur poste
   sont partagés entre leurs utilisateurs. Sur une instance à services, chacun travaille sur son poste.
+- Sur une instance à services, avant de l'ouvrir à un service de plus : [l'essai à deux
+  comptes](#lessai-à-deux-comptes-avant-louverture), sans écart, et son relevé rangé hors de ce
+  dépôt.
 - `AUDIT_RETENTION_DAYS` : la durée de conservation du registre, fixée selon la politique d'archivage
   de l'organisation. Non posée, le registre est conservé sans limite ; posée, la purge supprime les
   lignes plus anciennes. Sur un registre protégé, la purge garde au moins la durée écrite à la

@@ -522,6 +522,17 @@ n'a écrite :
 
 Le Bot de démonstration `agent-bot` refuse aussi de démarrer sans `OPENAI_BASE_URL`.
 
+**Une adresse écrite une fois sert au serveur et au collègue IA à framework** (#486). Écrivez
+`ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` avec la version de l'API :
+`https://api.anthropic.com/v1`, `https://generativelanguage.googleapis.com/v1beta`. Sans la version,
+ou avec une barre finale, la même valeur marche aussi, côté serveur comme dans `agent-langgraph` :
+Escouade ajoute `/v1` (Anthropic) ou `/v1beta` (Google). Gardez quand même la version : un harnais
+publié choisi dans la composition (`agent-harness`) reçoit la valeur telle que vous l'avez écrite.
+Écrivez l'adresse entière, avec `http://` ou `https://` et l'hôte, sans `?` ni `#` : sinon Escouade
+et le collègue IA à framework refusent de démarrer, et le message nomme la variable à corriger. Une
+variable de Compose vide devant la version (`${PASSERELLE}/v1beta`) donne ce refus, pas un appel à
+l'adresse publique du fournisseur.
+
 ### Vérifier Albert dans Paramètres > Configuration
 
 **Disponible** (#192). La ligne du modèle, la seule obligatoire de **Paramètres > Configuration**,
@@ -1786,7 +1797,7 @@ Sans déclaration, le serveur refuse de démarrer avec ce message.
 
 Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Paramètres → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
 
-Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
+Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Avant l'ouverture à plusieurs services, suivez [l'essai à deux comptes](rssi.md#lessai-à-deux-comptes-avant-louverture) du guide du RSSI : il vérifie, chemin par chemin, ce que la configuration de l'instance tient.
 
 ### Affecter une source à un service
 

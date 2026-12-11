@@ -48,7 +48,7 @@ import {
   lireReglagesRappelParSens,
   type ReglagesRappelParSens,
 } from "./memory/rappel-par-sens";
-import { modelKeyWithoutAddress } from "./model-address";
+import { malformedModelAddress, modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
 import { gristSetupCause } from "./plugins/catalogue";
 import { gristRequested } from "./plugins/grist-config";
@@ -1994,6 +1994,10 @@ export function loadConfig(
    */
   const modelKeyRefusal = modelKeyWithoutAddress(environment);
   if (modelKeyRefusal) throw new Error(modelKeyRefusal);
+  // Escouade (#486) : une adresse d'Anthropic ou de Google écrite sans hôte refuse aussi le
+  // démarrage, clé ou pas clé : les harnais la reçoivent telle quelle.
+  const malformedAddress = malformedModelAddress(environment);
+  if (malformedAddress) throw new Error(malformedAddress);
   const workerSharedSecret = optional(environment, "WORKER_SHARED_SECRET");
   const deploymentKey = keyEncryptionKey(environment);
   const webBotAuth = webBotAuthFromEnv(environment, {

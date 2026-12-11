@@ -4,6 +4,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { botModelAddress } from "../shared/model-address";
+import {
+  envoyerTour,
+  lancerLangGraph,
+  REPONSES,
+  tourLangGraph,
+} from "./support/langgraph";
+import { reservePort } from "./support/reserved-port";
 
 /*
  * Escouade (#438, suite de #175) : aucun harnais ne joint un fournisseur de modèle sans adresse
@@ -14,32 +21,6 @@ import { botModelAddress } from "../shared/model-address";
  */
 
 const RACINE = join(import.meta.dir, "..");
-
-/** Les variables que le `.env` du dépôt pourrait apporter, nommées : bun le charge dans l'enfant. */
-const ENVIRONNEMENT_VIDE = {
-  PATH: process.env.PATH ?? "",
-  MANAGED_AGENT_TOKEN: "jeton-de-test",
-  BOT_MODEL: "",
-  BOT_RESPONSES_API: "false",
-  BOT_REASONING_EFFORT: "",
-  OPENAI_API_KEY: "",
-  OPENAI_BASE_URL: "",
-  ANTHROPIC_API_KEY: "",
-  ANTHROPIC_BASE_URL: "",
-  GOOGLE_API_KEY: "",
-  GOOGLE_GENERATIVE_AI_BASE_URL: "",
-};
-
-function lancerLangGraph(environnement: Record<string, string>) {
-  return Bun.spawn(
-    ["bun", join(RACINE, "agent-langgraph", "src", "index.ts")],
-    {
-      env: { ...ENVIRONNEMENT_VIDE, ...environnement },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-}
 
 /** Le code de sortie et l'erreur d'un harnais qui doit refuser avant d'écouter. */
 async function refus(proc: ReturnType<typeof Bun.spawn>) {
@@ -93,124 +74,10 @@ test("agent-langgraph refuse aussi sans clé ni adresse : rien ne part vers une 
   expect(erreur).toContain("GOOGLE_GENERATIVE_AI_BASE_URL n'est pas écrite");
 });
 
-/** Un port où rien n'écoute, pris au système puis rendu. */
-function portLibre(): number {
-  const sonde = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () => new Response(),
-  });
-  const port = sonde.port;
-  sonde.stop(true);
-  return port;
-}
-
-/** Un flux SSE fait d'événements `data:`, et `event:` quand l'API les nomme (Anthropic). */
-function fluxSse(evenements: { event?: string; data: unknown }[]): Response {
-  const corps = evenements
-    .map(
-      ({ event, data }) =>
-        `${event ? `event: ${event}\n` : ""}data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`,
-    )
-    .join("");
-  return new Response(corps, {
-    headers: { "content-type": "text/event-stream" },
-  });
-}
-
-/** La réponse « Bonjour. » de chaque fournisseur, dans le flux de son API. */
-const REPONSES: Record<"google" | "anthropic" | "openai", () => Response> = {
-  google: () =>
-    fluxSse([
-      {
-        data: {
-          candidates: [
-            {
-              content: { role: "model", parts: [{ text: "Bonjour." }] },
-              finishReason: "STOP",
-              index: 0,
-            },
-          ],
-        },
-      },
-    ]),
-  anthropic: () =>
-    fluxSse([
-      {
-        event: "message_start",
-        data: {
-          type: "message_start",
-          message: {
-            id: "msg",
-            type: "message",
-            role: "assistant",
-            model: "claude-sonnet-5-5",
-            content: [],
-            stop_reason: null,
-            usage: { input_tokens: 1, output_tokens: 0 },
-          },
-        },
-      },
-      {
-        event: "content_block_start",
-        data: {
-          type: "content_block_start",
-          index: 0,
-          content_block: { type: "text", text: "" },
-        },
-      },
-      {
-        event: "content_block_delta",
-        data: {
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "text_delta", text: "Bonjour." },
-        },
-      },
-      {
-        event: "content_block_stop",
-        data: { type: "content_block_stop", index: 0 },
-      },
-      {
-        event: "message_delta",
-        data: {
-          type: "message_delta",
-          delta: { stop_reason: "end_turn" },
-          usage: { output_tokens: 1 },
-        },
-      },
-      { event: "message_stop", data: { type: "message_stop" } },
-    ]),
-  openai: () =>
-    fluxSse([
-      {
-        data: {
-          id: "c",
-          object: "chat.completion.chunk",
-          created: 0,
-          model: "gpt-5.5",
-          choices: [
-            { index: 0, delta: { content: "Bonjour." }, finish_reason: null },
-          ],
-        },
-      },
-      {
-        data: {
-          id: "c",
-          object: "chat.completion.chunk",
-          created: 0,
-          model: "gpt-5.5",
-          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-        },
-      },
-      { data: "[DONE]" },
-    ]),
-};
-
 /*
  * Clé et adresse écrites : le harnais démarre et son tour part vers cette adresse, sur la boucle
- * locale. L'adresse d'Anthropic est écrite sans `/v1` : sa bibliothèque l'ajoute elle-même (l'écart
- * avec la convention du serveur, qui la veut avec, est suivi à part).
+ * locale. Chaque adresse est écrite dans la forme du guide, avec sa version : depuis #486, elle est
+ * la même que pour le serveur (les autres formes : `server/tests/adresses-modeles-harnais.test.ts`).
  */
 for (const { provider, modele, cle, adresse, suffixe, chemin } of [
   {
@@ -218,15 +85,15 @@ for (const { provider, modele, cle, adresse, suffixe, chemin } of [
     modele: "gemini-2.5-flash",
     cle: "GOOGLE_API_KEY",
     adresse: "GOOGLE_GENERATIVE_AI_BASE_URL",
-    suffixe: "",
-    chemin: "gemini-2.5-flash",
+    suffixe: "/v1beta",
+    chemin: "/v1beta/models/gemini-2.5-flash:streamGenerateContent",
   },
   {
     provider: "anthropic",
     modele: "claude-sonnet-5-5",
     cle: "ANTHROPIC_API_KEY",
     adresse: "ANTHROPIC_BASE_URL",
-    suffixe: "",
+    suffixe: "/v1",
     chemin: "/v1/messages",
   },
   {
@@ -248,7 +115,7 @@ for (const { provider, modele, cle, adresse, suffixe, chemin } of [
         return REPONSES[provider]();
       },
     });
-    const port = portLibre();
+    const port = await reservePort();
     const harnais = lancerLangGraph({
       PORT: String(port),
       BOT_PROVIDER: provider,
@@ -257,35 +124,8 @@ for (const { provider, modele, cle, adresse, suffixe, chemin } of [
       [adresse]: `http://127.0.0.1:${fournisseur.port}${suffixe}`,
     });
     try {
-      const base = `http://127.0.0.1:${port}`;
-      for (let essai = 0; ; essai++) {
-        const pret = await fetch(`${base}/health`).catch(() => null);
-        if (pret?.ok) break;
-        if (essai > 200)
-          throw new Error(
-            `agent-langgraph n'a pas démarré : ${await new Response(harnais.stderr).text()}`,
-          );
-        await Bun.sleep(50);
-      }
-      const reponse = await fetch(`${base}/ag-ui`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-openbot-agent-token": "jeton-de-test",
-        },
-        body: JSON.stringify({
-          threadId: "t",
-          runId: "r",
-          messages: [{ id: "m", role: "user", content: "Bonjour ?" }],
-          tools: [],
-          context: [],
-          state: {},
-          forwardedProps: {},
-        }),
-      });
-      const flux = await reponse.text();
-      expect(chemins.length).toBeGreaterThan(0);
-      expect(chemins[0]).toContain(chemin);
+      const flux = await tourLangGraph(port, harnais);
+      expect(chemins).toEqual([chemin]);
       expect(flux).toContain("Bonjour.");
       expect(flux).toContain("RUN_FINISHED");
     } finally {
@@ -294,6 +134,116 @@ for (const { provider, modele, cle, adresse, suffixe, chemin } of [
       fournisseur.stop(true);
     }
   }, 30_000);
+}
+
+/**
+ * Un mandataire HTTP local, donné au harnais par `HTTPS_PROXY` et `HTTP_PROXY` : il note la première
+ * ligne de chaque demande (`CONNECT generativelanguage.googleapis.com:443 …`) et ferme. Rien ne
+ * sort par lui ; il dit seulement où le harnais voulait aller.
+ */
+function mandataireLocal() {
+  const vus: string[] = [];
+  let premiere: () => void = () => {};
+  const premiereDemande = new Promise<void>((resolve) => {
+    premiere = resolve;
+  });
+  const ecoute = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data(socket, data) {
+        vus.push(new TextDecoder().decode(data).split("\r\n")[0] ?? "");
+        premiere();
+        socket.end();
+      },
+    },
+  });
+  return {
+    adresse: `http://127.0.0.1:${ecoute.port}`,
+    vus,
+    premiereDemande,
+    arreter: () => ecoute.stop(true),
+  };
+}
+
+/*
+ * Escouade (#486, revue de la PR 1023) : une adresse d'Anthropic ou de Google sans hôte refuse le
+ * démarrage, et rien ne part. `${PASSERELLE}/v1beta` avec `PASSERELLE` vide se réduit à `/v1beta` :
+ * sa racine vide menait `@google/generative-ai` à `generativelanguage.googleapis.com`. Le harnais
+ * tourne derrière un mandataire local ; s'il écoute quand même, un tour lui est envoyé, et le
+ * mandataire dit s'il a voulu sortir.
+ */
+for (const { provider, modele, cle, adresse, valeurs } of [
+  {
+    provider: "google",
+    modele: "gemini-2.5-flash",
+    cle: "GOOGLE_API_KEY",
+    adresse: "GOOGLE_GENERATIVE_AI_BASE_URL",
+    valeurs: [
+      "/v1beta",
+      "/",
+      "//",
+      "/v1",
+      "/v1alpha/",
+      "generativelanguage.googleapis.com/v1beta",
+      "ftp://modele.test/v1beta",
+      "https://modele.test/v1beta?cle=1",
+    ],
+  },
+  {
+    provider: "anthropic",
+    modele: "claude-sonnet-5-5",
+    cle: "ANTHROPIC_API_KEY",
+    adresse: "ANTHROPIC_BASE_URL",
+    valeurs: ["/v1", "/", "api.anthropic.com/v1", "https://modele.test/v1#x"],
+  },
+] as const) {
+  test(`agent-langgraph sur ${provider} refuse une adresse sans hôte, et rien ne part vers l'extérieur`, async () => {
+    for (const valeur of valeurs) {
+      const mandataire = mandataireLocal();
+      const port = await reservePort();
+      const harnais = lancerLangGraph({
+        PORT: String(port),
+        BOT_PROVIDER: provider,
+        BOT_MODEL: modele,
+        [cle]: "cle-de-test",
+        [adresse]: valeur,
+        HTTPS_PROXY: mandataire.adresse,
+        HTTP_PROXY: mandataire.adresse,
+      });
+      try {
+        // Refuse, il sort ; écoute, il reçoit un tour, jusqu'à sa fin ou sa première demande au dehors.
+        for (let essai = 0; essai < 200 && harnais.exitCode === null; essai++) {
+          const pret = await fetch(`http://127.0.0.1:${port}/health`).catch(
+            () => null,
+          );
+          if (pret?.ok) {
+            await Promise.race([
+              envoyerTour(port).catch(() => ""),
+              mandataire.premiereDemande,
+              Bun.sleep(8_000),
+            ]);
+            break;
+          }
+          await Bun.sleep(50);
+        }
+      } finally {
+        if (harnais.exitCode === null) harnais.kill();
+        await harnais.exited;
+        mandataire.arreter();
+      }
+      const erreur = await new Response(harnais.stderr).text();
+      expect({
+        valeur,
+        code: harnais.exitCode,
+        sorties: mandataire.vus,
+      }).toEqual({ valeur, code: 1, sorties: [] });
+      expect(erreur).toContain(`${adresse} ne peut pas servir : `);
+      expect(erreur).toContain(
+        "Ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite.",
+      );
+    }
+  }, 60_000);
 }
 
 test("la règle partagée des harnais : adresse écrite ou refus qui nomme la variable", () => {
@@ -306,6 +256,25 @@ test("la règle partagée des harnais : adresse écrite ou refus qui nomme la va
     refusal:
       "GOOGLE_GENERATIVE_AI_BASE_URL n'est pas écrite : ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans GOOGLE_GENERATIVE_AI_BASE_URL, puis redémarrez ce Bot.",
   });
+  // Escouade (#486) : une adresse d'Anthropic ou de Google sans hôte est refusée, et le refus dit
+  // quoi écrire ; une adresse entière passe telle qu'écrite.
+  expect(
+    botModelAddress("google", { GOOGLE_GENERATIVE_AI_BASE_URL: " /v1beta " }),
+  ).toEqual({
+    refusal:
+      "GOOGLE_GENERATIVE_AI_BASE_URL ne peut pas servir : ce n'est pas une adresse entière, avec http:// ou https:// et un hôte. Ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez dans GOOGLE_GENERATIVE_AI_BASE_URL l'adresse entière du fournisseur (Google : https://generativelanguage.googleapis.com/v1beta), puis redémarrez ce Bot.",
+  });
+  expect(
+    botModelAddress("anthropic", {
+      ANTHROPIC_BASE_URL: "https://modele.test/v1?x=1",
+    }),
+  ).toEqual({
+    refusal:
+      "ANTHROPIC_BASE_URL ne peut pas servir : elle porte une requête ou un fragment (? ou #). Ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez dans ANTHROPIC_BASE_URL l'adresse entière du fournisseur (Anthropic : https://api.anthropic.com/v1), puis redémarrez ce Bot.",
+  });
+  expect(
+    botModelAddress("anthropic", { ANTHROPIC_BASE_URL: "http://modele.test" }),
+  ).toEqual({ address: "http://modele.test" });
   // Un fournisseur vide est OpenAI, comme pour tout lecteur de BOT_PROVIDER ; l'exemple d'Albert suit.
   expect(botModelAddress("", { OPENAI_BASE_URL: "  " })).toEqual({
     refusal:
