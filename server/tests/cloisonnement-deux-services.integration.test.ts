@@ -39,7 +39,10 @@ import {
   canUseComputer,
   computerAccessCheck,
 } from "../src/agents/computer-access";
-import { consultationInitiator } from "../src/agents/consultation";
+import {
+  consultationInitiator,
+  refusHorsConsultation,
+} from "../src/agents/consultation";
 import { deploymentComputerSeats } from "../src/agents/isolation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -499,8 +502,8 @@ describe("#625 : une collection Albert appartient à un service", () => {
       ).text,
     }),
   });
-  async function programmer(personne: string) {
-    const id = `source-tache-${suite}-${personne}`;
+  async function programmer(personne: string, suffixe = "") {
+    const id = `source-tache-${suite}-${personne}${suffixe}`;
     const fil = await fils.direct(
       { id: personne, role: personne === admin ? "admin" : "user" },
       collegue,
@@ -662,6 +665,58 @@ describe("#625 : une collection Albert appartient à un service", () => {
       await directory.setByAdmin(financesA, admin, ["Finances"]);
     }
   });
+  /*
+   * #632 : les chemins que la procédure du guide du RSSI (« L'essai à deux comptes, avant
+   * l'ouverture ») rejoue sur la collection, et que le mutant fait à la main ouvre : le sujet
+   * (étape 3), la tâche programmée (étape 7) et le passage de relais (étape 9). La consultation
+   * (étape 8) ne lit la collection pour personne, A comprise : le guide le dit, et ce test le tient.
+   */
+  test("#632 : B est refusée en sujet, par une tâche et par un passage de relais ; une consultation ne lit la collection pour personne", async () => {
+    await magasin.setSourceServiceScope("albert", outil, {
+      kind: "service",
+      name: "Finances",
+    });
+    const relais = (): AuditInitiator => ({
+      kind: "handoff",
+      id: randomUUID(),
+      origin: PERSON_INITIATOR,
+    });
+    appels.length = 0;
+    await expect(lire(financesA, PERSON_INITIATOR)).resolves.toMatchObject({
+      text: passage,
+      isError: false,
+    });
+    await expect(lire(financesA, relais())).resolves.toMatchObject({
+      text: passage,
+      isError: false,
+    });
+    await expect(
+      lire(financesA, consultationInitiator(randomUUID(), PERSON_INITIATOR)),
+    ).rejects.toThrow(refusHorsConsultation(ref));
+    expect(appels).toEqual([outil, outil]);
+    appels.length = 0;
+    await expect(lire(rhB, PERSON_INITIATOR)).rejects.toThrow(refus);
+    await expect(lire(rhB, relais())).rejects.toThrow(refus);
+    expect(await declencher(await programmer(rhB, "-632"))).toMatchObject({
+      status: "failed",
+      error: refus,
+    });
+    expect(appels).toEqual([]);
+    const rejets = await database
+      .select({ origine: auditEvents.initiatorKind })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "mcp.call_rejected"),
+          eq(auditEvents.targetId, ref),
+          sql`${auditEvents.payload} ->> 'refusal' = 'other_service'`,
+          sql`${auditEvents.payload} ->> 'actor' = ${rhB}`,
+          eq(auditEvents.initiatorKind, "handoff"),
+        ),
+      );
+    expect(rejets).toHaveLength(1);
+  });
+
   test("une source de mémoire vérifie le service à la création, au rappel et à la synchronisation", async () => {
     const memoires = createMemoryStore(database);
     const ingestion = createMemoryIngestion({
