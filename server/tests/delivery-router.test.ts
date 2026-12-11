@@ -721,7 +721,8 @@ test("#430 : refusé par le verrou au moment de partir, il revient en attente, s
     throw new ThreadBusyError("canonical");
   });
   await f.router.sweep("delivery.inbound");
-  expect(f.statuses).toEqual([
+  // Strict : aucun message d'erreur n'est écrit sur la ligne qui attend de nouveau.
+  expect(f.statuses).toStrictEqual([
     { state: "running", error: undefined },
     { state: "queued", error: undefined },
   ]);
