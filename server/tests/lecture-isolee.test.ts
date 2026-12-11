@@ -39,6 +39,7 @@ import {
   eprouverLaSonde,
   etatEnClair,
   FILS_OBSERVES_AU_MOINS,
+  type FilDeLEnfant,
   manquements,
   observerLesEnfantsReels,
   VOIES,
@@ -214,7 +215,7 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
   }, 60_000);
 
   test("le filtre de Docker seul ne passe pas pour l'isolement de l'enfant, ni un filtre posé sur un seul fil", () => {
-    const fil = {
+    const fil: FilDeLEnfant = {
       fil: "100",
       seccomp: "2",
       filtresSeccomp: 2,
@@ -229,7 +230,7 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
       relanceSousLandlock: true,
     };
     expect(enfantIsole(isole)).toBe(true);
-    const unFilQui = (ecart: Partial<typeof fil>) => ({
+    const unFilQui = (ecart: Partial<FilDeLEnfant>) => ({
       ...isole,
       fils: [fil, { ...fil, fil: "101", ...ecart }, { ...fil, fil: "102" }],
     });
