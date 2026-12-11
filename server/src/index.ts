@@ -153,6 +153,11 @@ import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { createReactions } from "./channels/reactions";
+import { installerLeResumeGarde } from "./channels/resume-garde";
+import {
+  createResumeDuSujet,
+  createSubjectSummaryWriter,
+} from "./channels/resume-sujet";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
@@ -1847,6 +1852,23 @@ const reactions = createReactions({
   database,
   threadOf: fileDAttente.threadOf,
 });
+
+/**
+ * Escouade (#507, spec 15 §4) : le résumé du sujet précédent, porté en tête d'un nouveau sujet. Écrit
+ * par le modèle du titreur, servi par `/api/channels/:id/summary`, et remis dans sa version gardée au
+ * début de chaque exécution du sujet. Voir channels/resume-sujet.ts.
+ */
+const resumeDuSujet = createResumeDuSujet({
+  database,
+  transcript: threadPlatform,
+  ecrire: createSubjectSummaryWriter({
+    provider: runtimeModel.provider,
+    model: runtimeModel.defaultModel,
+    ...(runtimeModel.plan ? { plan: runtimeModel.plan } : {}),
+    resolveApiKey: resolveRuntimeModelApiKey,
+  }),
+});
+installerLeResumeGarde(resumeDuSujet.garde);
 
 /*
  * Escouade (#181) : pas de courtier `host-access`. Il servait les dossiers de l'ordinateur à
@@ -3609,6 +3631,7 @@ const app = createApp(
     modelChoices,
     fileDAttente,
     reactions,
+    resumeDuSujet,
     // The checklist onboarding ends on. Facts and verdicts about this configuration, never values.
     setup: createSetupSources({
       productName: tenantPackage.productName,

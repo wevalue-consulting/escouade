@@ -12,6 +12,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { settingsKeys } from "@/lib/settings/queries";
+import type { CarriedSummaryWire } from "./resume-sujet";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -448,5 +449,68 @@ export async function keepTurnAlive(
   await tryClient(`${queuePath(channelId)}/alive`, {
     method: "POST",
     body: { turn },
+  });
+}
+
+/** Le chemin du résumé porté à ce sujet. */
+function summaryPath(channelId: string) {
+  return `/api/channels/${encodeURIComponent(channelId)}/summary`;
+}
+
+/**
+ * Escouade (#507, spec 15 §4) : le résumé du sujet `from`, porté en tête du sujet qui vient d'être
+ * créé, avant son premier tour. Le serveur demande le résumé au modèle, 20 secondes au plus ; sans
+ * réponse, sans clé ou en erreur, le sujet commence sans lui, et le serveur le garde pour le dire.
+ */
+export function carrySummaryMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: {
+      channelId: string;
+      from: string;
+    }): Promise<CarriedSummaryWire> =>
+      client(summaryPath(variables.channelId), "summary", {
+        method: "POST",
+        body: { from: variables.from },
+        fallback: t(
+          "Le résumé du sujet précédent n'a pas pu être repris.",
+          "Couldn't pick up the previous topic.",
+        ),
+      }),
+    onSuccess: (_summary, variables) =>
+      queryClient.invalidateQueries({
+        queryKey: channelKeys.summary(variables.channelId),
+      }),
+    /*
+     * Le sujet s'ouvre quand même, sans résumé, et l'écran doit le dire (spec 15 §4). Le serveur n'a
+     * rien gardé à relire : l'onglet garde le fait lui-même, sous une clé à lui
+     * (`carryFailedQueryOptions`).
+     */
+    onError: (_error, variables) => {
+      queryClient.setQueryData(
+        channelKeys.carryFailed(variables.channelId),
+        true,
+      );
+    },
+  });
+}
+
+/**
+ * Escouade (#507) : Retirer. Le texte du résumé quitte les tours suivants du sujet ; la phrase du
+ * contenu extérieur, s'il y en avait une, reste.
+ */
+export function removeCarriedSummaryMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (channelId: string): Promise<CarriedSummaryWire> =>
+      client(`${summaryPath(channelId)}/remove`, "summary", {
+        method: "POST",
+        fallback: t(
+          "Le résumé n'a pas pu être retiré. Réessayez.",
+          "Couldn't remove the summary. Try again.",
+        ),
+      }),
+    onSuccess: (_summary, channelId) =>
+      queryClient.invalidateQueries({
+        queryKey: channelKeys.summary(channelId),
+      }),
   });
 }

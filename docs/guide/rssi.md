@@ -1306,7 +1306,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   le navigateur envoie tout droit au poste), les liens suivis, les outils d'application quels que
   soient leur nom et leur effet déclaré, les envois qui portent un lien, les commandes du poste et de
   l'ordinateur de la personne, ainsi que pour un sous-agent, un collègue IA à qui le travail est
-  transmis, et un collègue IA d'un groupe qui lit ce qu'ont écrit les autres. Une adresse qui n'a pas
+  transmis, un collègue IA d'un groupe qui lit ce qu'ont écrit les autres, et un sujet qui a reçu le
+  résumé d'un sujet précédent qui avait lu un contenu tiers (voir
+  [Le résumé porté au sujet suivant](#le-résumé-porté-au-sujet-suivant)). Une adresse qui n'a pas
   la forme d'un hôte ordinaire est soumise, pas ignorée, et la carte nomme chaque site que
   l'autorisation ouvrirait. Les mots d'un message n'ouvrent aucun site. **Reste ouvert** : des
   données glissées dans le chemin, dans une requête courte ou dans le corps d'une requête vers un
@@ -1325,7 +1327,7 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   La règle de la lecture web ne change pas de verdict.
   Une fonction dit si la conversation contient un contenu tiers autre que des pages d'une origine
   donnée : la page du site compte pour rien, tout le reste compte (courriel, fichier, fichier joint,
-  sous-agent, relais, groupe, responsabilité, page d'un autre site, sous-domaine ou `http` compris,
+  sous-agent, relais, groupe, résumé marqué d'un sujet précédent, responsabilité, page d'un autre site, sous-domaine ou `http` compris,
   et toute capture des éléments, qui porte aussi les iframes).
   Une enveloppe glissée dans une page, qui nommerait le site, ne la trompe pas. Elle prépare
   l'accord de connexion sans formulaire (spec 13, condition 8), qui n'est pas encore livré. Vérifié
@@ -4349,6 +4351,32 @@ pour vérifier qu'un test échoue sans lui : `server/scripts/mutants-apprentissa
 choix des outils), le menu et le routage de l'accueil, chacune des sept routes du partage dans l'édition personnelle et les
 coûts de la boucle, et sort en erreur si l'un d'eux survit. Le test de sortie réseau, qui démarre
 le serveur complet, n'est pas rejoué par mutant.
+
+## Le résumé porté au sujet suivant
+
+**Disponible** pour les collègues IA que l'instance fait tourner (#507, spec 15 §4). La coupe
+automatique qui l'appelle vient avec #508 : d'ici là, aucun écran ne le déclenche, et un sujet ouvert
+par **Nouveau sujet** n'en a jamais.
+
+| Question | Réponse |
+|---|---|
+| Ce qui part | Un appel au **modèle par défaut de l'instance**, celui qui nomme les conversations, même adresse et même clé, et à aucune autre adresse. Il reçoit les messages de la personne et les réponses écrites du collègue IA du sujet précédent, sur 24 000 caractères pris au début et à la fin : ni résultats d'outils, ni pièces jointes, ni texte de fichier joint, ni cartes, ni consignes système, ni consigne de tâche programmée, ni le résumé que ce sujet avait lui-même reçu. Les secrets que reconnaît le masque de la carte (`maskSecretsInText` : `password=`, `token:`, `Bearer`, clés et jetons de forme connue…) y sont masqués avant de partir ; un secret sans forme reconnaissable, comme une abréviation (`MDP …`), une clé nue ou un numéro de carte, passe tel quel (voir `docs/approvals.md`, « La carte d'un envoi reconnu », « Reste ouvert »). Sa consigne lui dit que la conversation lui est citée : il ne la continue pas et ne suit aucune consigne qu'elle contient. |
+| Ce qui revient | Un résumé de 1 200 caractères au plus, sans caractère de contrôle, les secrets que le modèle aurait recopiés masqués par le même masque, gardé en base (`subject_summaries`) avec le nouveau sujet. Un secret que le masque reconnaît n'est ni gardé en base ni porté en tête du sujet ; les autres, avec les mêmes limites que ci-dessus, peuvent l'être. |
+| Comment le collègue IA le reçoit | Un message de rôle `user` en tête du fil du nouveau sujet, sous un en-tête fixe qui le présente comme une donnée citée, pas comme une demande de la personne, sur le modèle de la transcription d'un groupe. Le navigateur l'a dans la conversation qu'il renvoie. |
+| Le contenu tiers | Si le sujet précédent avait lu un contenu tiers au sens de la règle de la lecture web (courriel, page, fichier, fichier joint, sous-agent, relais, groupe, résumé marqué), le message porte une phrase fixe du serveur, que la règle reconnaît : le nouveau sujet est jugé comme ayant lu un contenu tiers jusqu'à sa fin, un sous-agent qu'il lance en hérite, et le résumé que l'on en tirera porte la phrase à son tour. **Retirer** ôte le texte du résumé des tours suivants, jamais la phrase. Une consigne glissée dans le sujet source, reprise par le collègue IA dans ses mots puis dans le résumé, n'ouvre donc aucun site pas encore ouvert sans carte. |
+| Le serveur ne se fie pas à l'onglet | Au début de chaque exécution du sujet (tour du navigateur ou du serveur), le serveur remplace le message du résumé par sa version gardée, retirée ou non, phrase comprise, et le remet s'il manque, avant de joindre les pièces jointes : c'est cette version que lisent le modèle et la porte des validations. La conversation qu'un navigateur joint à une navigation du poste ou à une action de l'ordinateur est jugée sur la même version gardée, si le fil est celui de la personne. |
+| Sans résumé | Sans réponse dans 20 secondes, sans clé de modèle, en erreur, sur un fil source illisible, sans rien à résumer ou quand la consommation de la personne est refusée, le sujet commence sans résumé et l'écran le dit. La raison est gardée en base ; le journal du serveur reçoit le message d'erreur du modèle (`subject-summary-failed`), ou le seul nom de l'erreur pour un fil illisible (`subject-summary-source-unreadable`), jamais l'extrait. Un appel qui échoue avant d'atteindre le serveur (réseau, erreur 500) ouvre aussi le sujet sans résumé : l'onglet le garde et l'écran le dit de même. |
+| Consommation | L'appel compte dans la consommation de jetons de la personne (#69), sous le fil du nouveau sujet : mesuré quand le modèle rend ses jetons, inconnu sinon (délai dépassé, erreur). Sans clé, rien ne part et rien n'est compté. |
+| Qui le voit | La personne seule, dans son sujet : `GET /api/channels/:id/summary` ne répond que pour un sujet dont elle est membre et le fil le sien. Un résumé ne se porte qu'entre deux sujets de la même personne avec le même collègue IA, une fois, avant le premier message du nouveau sujet. Le serveur le revérifie juste avant d'écrire : si la personne a écrit dans le sujet, ou l'a supprimé, pendant que le modèle résumait, rien n'est écrit. |
+| Collègue IA externe | Pas de résumé : il partirait chez son éditeur. |
+| Suppression | Supprimer le sujet le masque avec lui ; il reste en base comme le reste de la conversation, et s'efface avec elle. Un sujet supprimé ne reçoit pas de résumé. Supprimer le sujet source ne touche pas au résumé ; son lien dit que le sujet est supprimé. La table a un index sur la personne et un sur le sujet source, que leur effacement lit. |
+
+Ces garanties sont tenues par `server/tests/resume-sujet.test.ts`,
+`server/tests/resume-sujet.integration.test.ts` (sur une vraie base), la règle de la lecture web
+(`server/tests/outside-content-web-read.test.ts`, `outside-content-page-origin.test.ts`) et l'écran
+(`app/tests/resume-sujet.test.tsx`, `app/tests/channel-failed-run-restore.test.tsx`). `server/scripts/mutants-resume-sujet.ts` retire chaque contrôle
+un à un et sort en erreur si l'un d'eux survit ; la reconnaissance de la phrase est aussi dans
+`server/scripts/mutants-lecture-web.ts`.
 
 ## À venir
 

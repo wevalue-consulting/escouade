@@ -37,6 +37,7 @@ import {
 } from "react";
 import { Streamdown } from "streamdown";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { CarriedSummary } from "@/components/channels/carried-summary";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -68,6 +69,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
+import { readCarriedSummary } from "@/lib/channels/resume-sujet";
 import { readFiring } from "@/lib/channels/routine-firing";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
@@ -997,6 +999,27 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * déjà quand la conversation s'est ouverte. Ses actions arrivent alors au ressort.
    */
   const [finishedOnArrival] = useState(finished);
+  /*
+   * Escouade (#507) : le résumé porté au sujet n'est pas un message de la personne non plus. Écrit
+   * par le serveur, il se dessine comme le résumé, replié, avec son lien et Retirer.
+   */
+  const carried = isUser ? readCarriedSummary(text) : null;
+  if (carried !== null) {
+    return (
+      <MessageRow align="start">
+        <MessageContent>
+          <Arriving>
+            <CarriedSummary
+              messageId={messageId}
+              outside={carried.outside}
+              removed={carried.removed}
+              text={carried.text}
+            />
+          </Arriving>
+        </MessageContent>
+      </MessageRow>
+    );
+  }
   const firing = isUser ? readFiring(text) : null;
   if (firing !== null) {
     return (

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { isCarriedSummary } from "@openbot/shared/resume-sujet";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { EXTRAIT_MAX } from "./config";
 
 /**
  * Ce qu'une analyse lit d'une conversation : les messages de la personne et les réponses écrites du
- * collègue IA. Rien d'autre.
+ * collègue IA. Rien d'autre : ni une consigne de routine, ni le résumé porté au sujet (#507), écrits
+ * par le serveur.
  *
  * Les résultats d'outils (pages web, documents, courriels, réponses des connecteurs) et les
  * arguments des appels d'outils sont laissés de côté. C'est là que se concentrent les données de
@@ -65,7 +67,7 @@ export function construireExtrait(
     const texte = texteDe(content);
     if (!texte) continue;
     if (role === "user") {
-      if (readFiring(texte) !== null) continue;
+      if (readFiring(texte) !== null || isCarriedSummary(message)) continue;
       messagesPersonne++;
       caracteresPersonne += texte.length;
       lignes.push(`Personne : ${texte}`);

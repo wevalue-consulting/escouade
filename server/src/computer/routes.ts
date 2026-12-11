@@ -21,6 +21,7 @@ import { requireAdmin } from "../auth/guards";
 import type { BotBrowser } from "../browser/bot-browser";
 import { ownsPersonBrowser } from "../browser/person";
 import { stampNarrationArrival } from "../browser/routes";
+import { conversationAvecLeResumeGarde } from "../channels/resume-garde";
 import { reasonWithoutStatement } from "../db/query-failure";
 import {
   type ComputerSeat,
@@ -392,7 +393,11 @@ export function createComputerRoutes(
           botId: seat.botId,
           url: body.url,
           toolCallId,
-          conversation: body.conversation,
+          // Escouade (#507) : le résumé porté au sujet, dans sa version gardée, pas celle de l'onglet.
+          conversation: await conversationAvecLeResumeGarde(
+            body.conversation,
+            context.var.actor.id,
+          ),
         })
       )
         throw new ApprovalNeedsConversationError();

@@ -4,6 +4,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { CarryingPreviousTopic } from "@/components/channels/carried-summary";
 import {
   canSend,
   type Recipient,
@@ -126,7 +127,7 @@ function NewConversation({ composition }: { composition: string }) {
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState<boolean | undefined>(undefined);
   const navigate = Route.useNavigate();
-  const { startChosen, startGroup, pending } = useStartChannel();
+  const { startChosen, startGroup, pending, carrying } = useStartChannel();
   /*
    * Escouade (#527) : hors ligne, la création de la conversation attend le réseau (TanStack Query met
    * ses envois en pause), et le premier message avec elle. Il s'affiche, mais n'est pas parti : dit
@@ -562,7 +563,10 @@ function NewConversation({ composition }: { composition: string }) {
           : {})}
         messages={sent ? [sent] : []}
         working={
-          sent && pending && !online ? (
+          // Escouade (#507) : le résumé du sujet précédent est demandé, 20 secondes au plus.
+          sent && carrying ? (
+            <CarryingPreviousTopic />
+          ) : sent && pending && !online ? (
             <p className="text-muted-foreground text-sm">
               {waitingForNetwork()}
             </p>

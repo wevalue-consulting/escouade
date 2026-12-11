@@ -30,6 +30,7 @@ import {
 } from "@/components/channels/composer/server-queue";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { useConversationColleague } from "@/components/channels/conversation-avatar";
+import { summaryAbsentNotice } from "@/components/channels/carried-summary";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { useMessageReactions } from "@/components/channels/message-reactions";
@@ -62,6 +63,8 @@ import {
 import {
   type AgentChannel,
   type ChannelSummary,
+  carriedSummaryQueryOptions,
+  carryFailedQueryOptions,
   channelKeys,
 } from "@/lib/channels/queries";
 import { runReply } from "@/lib/channels/run-reply";
@@ -719,6 +722,7 @@ export function ChannelChat({
     if (isReady) openReadyGate.current();
   }, [isReady]);
 
+  const subject = isSubject(channel);
   // Join the gateway socket, restore durable history, then release the first-message gate.
   useEffect(() => {
     if (!isReady) return;
@@ -726,6 +730,13 @@ export function ChannelChat({
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent, refusalPlace.current);
+    // Escouade (#507) : lu pendant la jonction, pour ne pas retarder le premier message. Un sujet
+    // seulement : un groupe ou une tâche confiée n'a jamais de résumé.
+    const carrying = subject
+      ? queryClient
+          .fetchQuery(carriedSummaryQueryOptions(channel.id))
+          .catch(() => null)
+      : Promise.resolve(null);
 
     void (async () => {
       let joined: "connected" | "deadline" = "deadline";
@@ -803,6 +814,20 @@ export function ChannelChat({
           // A gateway snapshot may be partial; neither it nor a later send proves this read succeeded.
           setHistoryReadFailed(stored.availability === "unavailable");
         }
+        /*
+         * Escouade (#507, spec 15 §4) : le résumé porté au sujet, en tête, avant que le premier
+         * message parte. Il est alors dans la conversation que l'onglet renvoie et qu'il joint à une
+         * navigation. Le serveur le remet de toute façon dans sa version gardée
+         * (`server/src/channels/resume-sujet.ts`) : une lecture qui échoue ne retient rien.
+         */
+        const kept = (await carrying)?.message;
+        if (
+          kept &&
+          current &&
+          version === historyReadVersion.current &&
+          !agent.messages.some((message) => message.id === kept.id)
+        )
+          agent.setMessages([kept as Message, ...agent.messages]);
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
         // never coming.
@@ -822,6 +847,7 @@ export function ChannelChat({
     channel.id,
     channel.threadId,
     runtimeAgentId,
+    subject,
   ]);
 
   /*
@@ -1012,6 +1038,27 @@ export function ChannelChat({
     historyReadFailed,
     unreadable,
   });
+  /*
+   * Escouade (#507) : un sujet qui a commencé sans le résumé du sujet précédent le dit, jusqu'à la
+   * première réponse du collègue IA.
+   */
+  const carriedSummary = useQuery({
+    ...carriedSummaryQueryOptions(channel.id),
+    enabled: subject,
+  });
+  // L'appel qui a échoué (réseau, erreur du serveur) : le serveur n'a rien gardé, l'onglet le sait.
+  const carryFailed = useQuery({
+    ...carryFailedQueryOptions(channel.id),
+    enabled: subject,
+  });
+  const summaryAbsent = agent.messages.some(
+    (message) => message.role === "assistant",
+  )
+    ? null
+    : summaryAbsentNotice(
+        carriedSummary.data ?? null,
+        carryFailed.data === true,
+      );
 
   const awaitingReply = useRef(false);
   /**
@@ -2103,6 +2150,14 @@ export function ChannelChat({
                       role="status"
                     >
                       {historyNotice}
+                    </p>
+                  ) : null}
+                  {summaryAbsent ? (
+                    <p
+                      className="pb-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      {summaryAbsent}
                     </p>
                   ) : null}
                   {answer.error ? (

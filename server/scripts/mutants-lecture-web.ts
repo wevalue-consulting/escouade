@@ -68,7 +68,7 @@ const ASKS =
 const READ_SO_FAR =
   '  if (run.initiator?.kind === "handoff") return true;\n  const messages = run.messages ?? [];\n  if (';
 const NOTICE_OR_INHERITED =
-  "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );";
+  "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT) ||\n        text.includes(OUTSIDE_CONTENT_CARRIED)\n      );";
 const CONNECTOR_ANSWERED = "  if (!isConnectorAnswer(call.result)) return [];";
 const CONNECTOR_READ = "  const read = urlsIn(call.args, true);";
 const CONNECTOR_ARGS =
@@ -172,13 +172,13 @@ const MUTANTS: Mutant[] = [
     name: "l'enveloppe du serveur n'est plus reconnue",
     file: RULE,
     from: NOTICE_OR_INHERITED,
-    to: "        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );",
+    to: "        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT) ||\n        text.includes(OUTSIDE_CONTENT_CARRIED)\n      );",
   },
   {
     name: "l'héritage d'un sous-agent n'est plus reconnu",
     file: RULE,
     from: NOTICE_OR_INHERITED,
-    to: "        carriesUntrustedNotice(text) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );",
+    to: "        carriesUntrustedNotice(text) ||\n        text.includes(GROUP_TRANSCRIPT) ||\n        text.includes(OUTSIDE_CONTENT_CARRIED)\n      );",
   },
   {
     name: "un fichier joint (une pièce dans la conversation du navigateur) ne compte pas comme contenu tiers",
@@ -208,7 +208,32 @@ const MUTANTS: Mutant[] = [
     name: "la transcription d'un groupe ne compte pas comme contenu tiers",
     file: RULE,
     from: NOTICE_OR_INHERITED,
-    to: "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED)\n      );",
+    to: "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(OUTSIDE_CONTENT_CARRIED)\n      );",
+  },
+  // Escouade (#507, spec 15 question 10) : le résumé porté d'un sujet qui avait lu un contenu tiers.
+  {
+    name: "le résumé porté d'un sujet qui avait lu un contenu tiers ne compte pas",
+    file: RULE,
+    from: NOTICE_OR_INHERITED,
+    to: "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );",
+  },
+  {
+    name: "la règle cherche une autre phrase que celle que le serveur écrit au résumé",
+    file: RULE,
+    from: 'import { OUTSIDE_CONTENT_CARRIED } from "@openbot/shared/resume-sujet";',
+    to: 'const OUTSIDE_CONTENT_CARRIED = "The previous topic had read outside content.";',
+  },
+  {
+    name: "la route du poste juge la conversation de l'onglet, sans le résumé gardé",
+    file: ROUTES,
+    from: "          conversation: await conversationAvecLeResumeGarde(\n            body.conversation,\n            context.var.actor.id,\n          ),",
+    to: "          conversation: body.conversation,",
+  },
+  {
+    name: "une action de l'ordinateur reprise juge la conversation de l'onglet, sans le résumé gardé",
+    file: SERVICE,
+    from: "      snapshot.messages = await avecLeResumeGarde(\n        snapshot.messages,\n        snapshot.threadId,\n        ownerUserId,\n      );",
+    to: "",
   },
   {
     name: "un tour de groupe cite la transcription sous un autre en-tête",

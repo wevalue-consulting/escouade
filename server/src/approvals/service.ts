@@ -23,6 +23,7 @@ import {
   sansChaine,
 } from "../agents/chaine";
 import { PERSON_INITIATOR } from "../audit";
+import { avecLeResumeGarde } from "../channels/resume-garde";
 import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
@@ -388,6 +389,12 @@ export function createApprovalService(
       snapshot.initiator = PERSON_INITIATOR;
       // Escouade (#83) : une chaîne écrite par le navigateur n'est jamais lue.
       snapshot.forwardedProps = sansChaine(snapshot.forwardedProps);
+      // Escouade (#507) : le résumé porté au sujet, dans sa version gardée, pas celle de l'onglet.
+      snapshot.messages = await avecLeResumeGarde(
+        snapshot.messages,
+        snapshot.threadId,
+        ownerUserId,
+      );
       /*
        * Escouade (#155) : celle que la porte a posée sur le run que le navigateur nomme, lue côté
        * serveur pour cette personne et cette conversation. La demande de validation, l'action et sa

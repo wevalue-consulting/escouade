@@ -1503,6 +1503,31 @@ conversation à son premier message (#540).
   depuis **Sujets** ou depuis la barre de gauche, et une réponse que vous lisez à l'écran aussi :
   son point s'éteint tout de suite, sans recharger la page.
 
+**Le résumé du sujet précédent** (#507). Quand un sujet commence tout seul, après une coupe
+automatique (#508, à venir), votre collègue IA reçoit un résumé du sujet précédent avec vous, pour
+reprendre là où vous en étiez. Un sujet ouvert par **Nouveau sujet** part d'une page blanche, sans
+résumé. Le résumé est écrit en un appel par le modèle qui nomme vos conversations, avant le premier
+tour du nouveau sujet ; pendant cet appel, 20 secondes au plus, l'écran dit « Reprise du sujet
+précédent… ». Il ne lit que vos messages et les réponses écrites du collègue IA, sur 24 000
+caractères pris au début et à la fin du sujet : ni résultats d'outils, ni pièces jointes, ni cartes.
+Un secret écrit dans le sujet sous une forme que le masque des cartes reconnaît (`password=…`,
+`token: …`, une clé de forme connue) est masqué avant l'appel, et dans le résumé ; une abréviation,
+une clé nue ou un numéro de carte ne l'est pas : n'écrivez pas de secret dans une conversation. Il
+tient en 1 200 caractères. L'appel compte dans votre consommation de jetons. Sans réponse dans
+le délai, sans clé de modèle ou en cas d'erreur, même quand l'appel n'atteint pas le serveur, le
+sujet commence sans résumé, et une ligne le dit
+au-dessus de la zone de saisie jusqu'à la première réponse du collègue IA. Un collègue IA externe
+n'a pas de résumé : il partirait chez son éditeur.
+
+En tête du nouveau sujet, « Repris du sujet précédent » se déplie sur le résumé, avec un lien vers le
+sujet d'où il vient (« Sujet supprimé » s'il a été supprimé depuis) et **Retirer**. Retirer ôte le
+texte du résumé des tours suivants ; le collègue IA l'a déjà lu, et ses réponses peuvent en garder la
+trace. Si le sujet précédent avait lu un courriel, une page web ou un fichier, le résumé le dit, et
+votre collègue IA vous demande avant d'ouvrir un site pas encore ouvert dans ce sujet, comme dans le
+sujet précédent, jusqu'à la fin du sujet, même après **Retirer** ; le résumé que l'on en tirera le
+dira à son tour. Le résumé reste dans le sujet, comme vos messages : supprimer le sujet le masque
+avec lui, et supprimer le sujet précédent n'y touche pas.
+
 Pour un collègue IA supprimé, ou que vous ne pouvez plus utiliser, **Écrire à <Nom>** ouvre votre
 dernier sujet avec lui, à lire seulement, et **Nouveau sujet** n'est pas proposé. Si le serveur ne
 dit pas quel est le sujet en cours, l'écran le dit, avec **Réessayer** et **Nouveau sujet**, plutôt

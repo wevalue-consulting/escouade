@@ -96,6 +96,10 @@ import {
   type ModelChoices,
 } from "./channels/model-choice";
 import { createReactionRoutes, type Reactions } from "./channels/reactions";
+import {
+  createResumeRoutes,
+  type ResumeDuSujet,
+} from "./channels/resume-sujet";
 import { type ChannelStore, createChannelRoutes } from "./channels/routes";
 import type { ThreadIdentity } from "./channels/thread-identity";
 import { createThreadRoutes } from "./channels/thread-routes";
@@ -636,6 +640,11 @@ export function createApp(
      * `/api/channels/:id/reactions` n'est pas montée. Voir channels/reactions.ts.
      */
     reactions?: Reactions;
+    /**
+     * Escouade (#507) : le résumé du sujet précédent, porté en tête d'un nouveau sujet. Absent,
+     * `/api/channels/:id/summary` n'est pas montée. Voir channels/resume-sujet.ts.
+     */
+    resumeDuSujet?: ResumeDuSujet;
     /**
      * The deployment's own model, for writing a boundary from an admin's description
      * (computer/policy-translate.ts), team approval rules from one (approvals/rule-translate.ts), a
@@ -2262,6 +2271,11 @@ export function createApp(
     app.route(
       "/api/channels",
       createReactionRoutes(coworker.reactions, requireUser),
+    );
+  if (coworker?.resumeDuSujet)
+    app.route(
+      "/api/channels",
+      createResumeRoutes(coworker.resumeDuSujet, requireUser),
     );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));

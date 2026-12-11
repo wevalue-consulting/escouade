@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { Message } from "@ag-ui/client";
+import { OUTSIDE_CONTENT_CARRIED } from "@openbot/shared/resume-sujet";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import type { AuditInitiator } from "../audit";
 import {
@@ -37,7 +38,8 @@ import {
  *   le travail transmis par un autre collègue IA (initiateur `handoff`) et la transcription d'un
  *   groupe ({@link GROUP_TRANSCRIPT}), écrits par des modèles qui ont pu lire n'importe quoi. Un
  *   sous-agent lancé par une conversation qui a lu un contenu tiers en hérite
- *   ({@link OUTSIDE_CONTENT_INHERITED}).
+ *   ({@link OUTSIDE_CONTENT_INHERITED}), comme le sujet qui reçoit le résumé d'un sujet qui en avait
+ *   lu un ({@link OUTSIDE_CONTENT_CARRIED}, #507, spec 15 question 10).
  * - TOUTE ADRESSE QUE L'ACTION FERAIT LIRE : la navigation du poste (`computer_navigate`, lien suivi
  *   compris, par l'adresse ouverte et jamais par les arguments du clic), et tout autre outil
  *   (connecteur, outil MCP de lecture d'adresse, transfert à un autre collègue IA) dont les arguments
@@ -87,6 +89,14 @@ export const LONG_QUERY = 64;
  */
 export const OUTSIDE_CONTENT_INHERITED =
   "The conversation that started this task had read outside content (mail, web pages or files), so opening a site not yet opened here asks the person first.";
+
+/**
+ * Escouade (#507) : la phrase que porte le résumé d'un sujet précédent qui avait lu un contenu tiers,
+ * déclarée avec le message dans `shared/resume-sujet.ts`, que le navigateur lit aussi. Écrite par le
+ * serveur, jamais par un modèle, et remise à chaque exécution du sujet, même après Retirer
+ * (`channels/resume-sujet.ts`).
+ */
+export { OUTSIDE_CONTENT_CARRIED };
 
 /**
  * L'en-tête sous lequel un tour de groupe cite la transcription partagée (`channels/group.ts`). Écrit
@@ -274,7 +284,8 @@ export function hasReadOutsideContent(run: Run): boolean {
       return (
         carriesUntrustedNotice(text) ||
         text.includes(OUTSIDE_CONTENT_INHERITED) ||
-        text.includes(GROUP_TRANSCRIPT)
+        text.includes(GROUP_TRANSCRIPT) ||
+        text.includes(OUTSIDE_CONTENT_CARRIED)
       );
     })
   )
@@ -338,7 +349,8 @@ function isPageOf(
     (remainder) =>
       carriesUntrustedNotice(remainder) ||
       remainder.includes(OUTSIDE_CONTENT_INHERITED) ||
-      remainder.includes(GROUP_TRANSCRIPT),
+      remainder.includes(GROUP_TRANSCRIPT) ||
+      remainder.includes(OUTSIDE_CONTENT_CARRIED),
   );
 }
 
