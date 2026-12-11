@@ -6,7 +6,9 @@ import {
   mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
+  SRT_MIME,
   textFileUnderExcelType,
+  VTT_MIME,
 } from "@openbot/shared/attachments";
 import { hasZipSignature } from "../documents/zip-archive";
 import { decodeTextFile } from "../plugins/text-lines";
@@ -147,6 +149,27 @@ const NOT_IN_TEXT =
   /[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/;
 
 /**
+ * Escouade (#1048) : vérifier qu'il y a de la matière à citer, sans réécrire
+ * les repères, les noms ou les mentions de passages manquants. Les heures
+ * sont facultatives en VTT, la virgule sépare les millisecondes en SRT.
+ * Une indication de position peut suivre la fin du passage.
+ */
+const TIMED_PASSAGE =
+  /^(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}[ \t]+-->[ \t]+(?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3}(?:[ \t][^\r\n]*)?(?:\r\n?|\n)[ \t]*\S/m;
+
+function isTranscript(bytes: Uint8Array, type: string): boolean {
+  let text: string;
+  try {
+    text = strictUtf8Decoder.decode(bytes);
+  } catch {
+    return false;
+  }
+  if (NOT_IN_TEXT.test(text)) return false;
+  if (type === VTT_MIME && !/^WEBVTT(?:[ \t]|[\r\n])/.test(text)) return false;
+  return TIMED_PASSAGE.test(text);
+}
+
+/**
  * Escouade (#742) : un texte en Windows-1252 (« ANSI »), comme en exporte Excel sous Windows dans
  * son format « CSV (séparateur : point-virgule) ». Le codage se décide par la règle des connecteurs
  * de fichiers (`decodeTextFile`, #654) : au premier caractère hors ASCII, s'il n'est pas de l'UTF-8.
@@ -182,7 +205,7 @@ function isWindows1252Text(bytes: Uint8Array): boolean {
  * claim is only ever a tie-breaker that the bytes can overrule — a JPEG
  * claiming `image/png` comes back `image/jpeg`.
  *
- * For the four ACCEPTED TEXT types the bytes decide much less. There is no
+ * For the ordinary ACCEPTED TEXT types the bytes decide much less. There is no
  * signature that distinguishes Markdown from CSV from JSON from prose; every
  * one of them is just UTF-8. So the bytes can only answer whether the file is
  * text AT ALL, never which text format it is, and the format that comes back
@@ -208,11 +231,11 @@ function isWindows1252Text(bytes: Uint8Array): boolean {
  * authorizing it: the caller MUST run this function's result through
  * `classifyAttachment` before anything is stored or served.
  *
- * The exceptions to "a specific claim comes back by name" are the eight
+ * The exceptions to "a specific claim comes back by name" are the
  * claims naming a type this app ACCEPTS. Naming a format the caller will
  * refuse is harmless; naming one it will store and serve is not, so those
- * eight names have to be earned from the bytes rather than asserted — the
- * four image names in full, from a signature, and the four text names as far
+ * names have to be earned from the bytes rather than asserted — the
+ * four image names in full, from a signature, and the ordinary text names as far
  * as bytes can go, from the UTF-8 check. Those two lists are
  * `ACCEPTED_IMAGE_MIME`, imported from `shared/attachments.ts` because the
  * composer screens against the same one, and `MIME_BY_LOWER_CLAIM`, at the top
@@ -220,6 +243,8 @@ function isWindows1252Text(bytes: Uint8Array): boolean {
  *
  * Escouade (#742) : le contrôle des quatre types texte accepte aussi un texte
  * en Windows-1252 sans caractère de contrôle (`isWindows1252Text`).
+ * Escouade (#1048) : les transcriptions exigent de l'UTF-8 sans caractère
+ * de contrôle binaire et un passage horodaté (`isTranscript`).
  */
 export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
   /*
@@ -267,6 +292,12 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    * idempotent.
    */
   const normalizedClaim = mediaTypeOf(claimed);
+
+  if (normalizedClaim === VTT_MIME || normalizedClaim === SRT_MIME) {
+    return isTranscript(bytes, normalizedClaim)
+      ? normalizedClaim
+      : "application/octet-stream";
+  }
 
   /*
    * A text claim this app accepts is corroborated the only way text can be:

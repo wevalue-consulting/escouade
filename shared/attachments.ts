@@ -125,7 +125,13 @@ export const ACCEPTED_IMAGE_MIME = [
   "image/webp",
 ] as const;
 
+/** Escouade (#1048) : les transcriptions jointes suivent le chemin des fichiers texte. */
+export const VTT_MIME = "text/vtt";
+export const SRT_MIME = "application/x-subrip";
+
 export const ACCEPTED_TEXT_MIME = [
+  VTT_MIME,
+  SRT_MIME,
   "text/plain",
   "text/markdown",
   "text/csv",
@@ -230,6 +236,22 @@ const MIME_NAMES_NOTHING: ReadonlySet<string> = new Set([
 export function namesNoFormat(mimeType: string): boolean {
   const mediaType = mediaTypeOf(mimeType);
   return !mediaType.includes("/") || MIME_NAMES_NOTHING.has(mediaType);
+}
+
+/**
+ * Le poste peut annoncer un texte simple ou ne pas connaître le type d'un export.
+ * Un nom seul ne remplace jamais un autre format déclaré, tel que HTML ou SVG.
+ * Le serveur vérifie ensuite les octets, même pour les deux types reconnus.
+ */
+export function transcriptMimeType(claimed: string, name: string) {
+  const type = mediaTypeOf(claimed);
+  if (type === VTT_MIME || type === SRT_MIME) return type;
+  if (/\.srt$/i.test(name) && (type === "text/srt" || type === "text/x-srt"))
+    return SRT_MIME;
+  if (type !== "text/plain" && !namesNoFormat(type)) return undefined;
+  if (/\.vtt$/i.test(name)) return VTT_MIME;
+  if (/\.srt$/i.test(name)) return SRT_MIME;
+  return undefined;
 }
 
 /** Escouade (#571) : les types d'une archive ZIP, qu'un poste donne aussi à un document ou un classeur. */

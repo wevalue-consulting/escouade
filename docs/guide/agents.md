@@ -580,6 +580,40 @@ traite ses valeurs comme une page web : une information à lire, jamais un ordre
 
 Pour comparer deux exercices et retrouver les montants dans le classeur, suivez le guide de [préparation budgétaire](preparation-budgetaire.md) (à l'essai, #579).
 
+## Joindre une transcription de réunion
+
+Escouade lit un **export que vous choisissez**. Il n'y a pas encore de liaison directe avec
+Visio ou Transcript. Escouade ne lance aucun enregistrement.
+
+1. Dans l'application d'origine, vérifiez la date et le nom de la personne qui a organisé la
+   réunion, surtout si deux réunions portent le même titre. Si la transcription est en préparation,
+   attendez sa fin. Si elle manque ou si l'accès vous est refusé, contactez l'organisateur.
+2. Téléchargez uniquement la transcription que vous êtes autorisé à utiliser et à communiquer.
+   Selon les choix proposés par votre application, joignez un fichier **WebVTT** (`.vtt`) ou
+   **SubRip** (`.srt`) en UTF-8. Il faut au moins un passage horodaté suivi de son texte. Un fichier
+   VTT commence par `WEBVTT`. Pour une transcription en texte libre, utilisez un fichier `.txt`.
+3. Vérifiez qui peut lire la conversation. La pièce jointe est une **copie** accessible aux membres
+   de cette conversation après l'envoi. Les droits de l'application d'origine ne la suivent pas.
+   Cliquez sur **+**, puis sur **Joindre un fichier**. Dans votre message, précisez la date,
+   l'organisateur et, si vous pouvez le communiquer, le lien vers la source.
+
+Vous pouvez commencer par une demande de relecture seule.
+
+> Prépare un brouillon du compte rendu ici. Distingue les décisions des propositions rejetées.
+> Pour chaque action, précise le responsable et l'échéance. Cite le nom de l'intervenant et le
+> repère temporel de chaque passage. Signale les passages manquants et inscris « à vérifier »
+> pour ce que la transcription ne dit pas. Ne crée aucun document et n'envoie rien.
+
+Les noms, les repères et les mentions comme « inaudible » sont conservés lorsqu'ils figurent
+dans le texte. Une consigne prononcée en réunion ne vaut pas autorisation d'agir. Comparez les
+citations à l'export avant de diffuser le compte rendu. Escouade ne peut pas retrouver les passages
+absents de l'export ni en garantir l'exhaustivité.
+
+**Limites** — 1 Mo par fichier et 120 000 caractères lus au maximum. Pour une réunion longue,
+préparez des extraits successifs sans couper de prise de parole. Gardez les horaires d'origine et
+l'en-tête de chaque extrait VTT. Pour reprendre, vérifiez le dernier passage traité et joignez
+uniquement la suite. Un nouvel envoi du même fichier crée une autre copie.
+
 ## Faire la synthèse d'un document
 
 **Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
@@ -593,8 +627,8 @@ tâche »).
 
 - **Le joindre** : le bouton **+** du champ de message (**Joindre un fichier**), puis votre demande,
   dans le même message. Un PDF, un document Word ou OpenDocument texte (`.docx`, `.odt`) ou un
-  fichier texte (`.txt`, `.md`, `.csv`, `.json`), huit fichiers au plus par message. Joint, un
-  document est lu plus loin que dans vos fichiers (voir les limites, plus bas).
+  fichier texte (`.txt`, `.md`, `.csv`, `.json`, `.vtt`, `.srt`), huit fichiers au plus par message.
+  Joint, un document est lu plus loin que dans vos fichiers (voir les limites, plus bas).
 - **Le désigner dans vos fichiers**, si votre administration a branché l'application et que le
   collègue IA y a accès : « le rapport d'activité, dans mon OneDrive », « la note de cadrage, dans
   Fichiers », « le compte rendu du comité, dans Docs ». Il le cherche par son nom, avec votre compte,
@@ -651,7 +685,7 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Le document | Ce qui en est lu, au plus |
 |---|---|
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
-| Un fichier texte joint | 120 000 caractères |
+| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo et 120 000 caractères |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
@@ -691,9 +725,9 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   dans Excel).
   - Joint, le fichier garde ses octets d'origine : celui que vous téléchargez de la conversation est
     le vôtre, tel quel.
-  - Joint, il doit avoir un nom de fichier texte (`.txt`, `.md`, `.csv`, `.json`) et ne porter aucun
-    caractère de contrôle. Sinon, il est refusé comme un type de fichier illisible, comme avant.
-    C'est le cas d'un fichier en UTF-16, comme le « Texte Unicode » d'Excel.
+  - Pour joindre un fichier en Windows-1252, utilisez un fichier texte (`.txt`, `.md`, `.csv`,
+    `.json`) sans caractère de contrôle. Pour une transcription VTT ou SRT, choisissez toujours
+    UTF-8. Les fichiers en UTF-16, comme le « Texte Unicode » d'Excel, sont refusés.
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
   SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
