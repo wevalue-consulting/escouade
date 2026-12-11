@@ -123,9 +123,34 @@ function ajouter(compteur: CompteurJetons, usage: unknown) {
 }
 
 /**
- * La configuration dont le modèle ajoute au compteur les jetons de chaque appel. À poser à
- * l'extérieur des autres enveloppes, pour voir chaque pas comme le runtime le voit : une deuxième
- * demande dans un même pas (`answersOnLastStep`) arrive déjà additionnée sur son `finish`.
+ * #1045 : le client Chat Completions de l'AI SDK remplace les deux compteurs
+ * absents ou nuls par zéro. Seul le relevé brut distingue une absence d'un
+ * zéro explicite. Les sous-totaux calculés par différence en dépendent aussi.
+ * Les autres protocoles ont leur propre format de relevé.
+ */
+function usageDuFournisseur(
+  fournisseur: string,
+  usage: GenerateResult["usage"],
+): GenerateResult["usage"] {
+  const brut = usage?.raw;
+  if (fournisseur !== "openai.chat" || !brut) return usage;
+  const entree = brut.prompt_tokens != null;
+  const sortie = brut.completion_tokens != null;
+  if (entree && sortie) return usage;
+  return {
+    ...usage,
+    inputTokens: entree
+      ? usage.inputTokens
+      : { ...usage.inputTokens, total: undefined, noCache: undefined },
+    outputTokens: sortie
+      ? usage.outputTokens
+      : { ...usage.outputTokens, total: undefined, text: undefined },
+  };
+}
+
+/**
+ * Compter chaque requête avant que answersOnLastStep additionne plusieurs
+ * réponses dans un pas. Son dernier relevé brut ne décrit que la dernière.
  */
 export function compteLesJetons(
   configuration: BuiltInAgentConfiguration,
@@ -152,8 +177,13 @@ export function compteLesJetons(
       stream: result.stream.pipeThrough(
         new TransformStream<Part, Part>({
           transform(part, controller) {
-            if (part.type === "finish") ajouter(compteur, part.usage);
-            controller.enqueue(part);
+            if (part.type !== "finish") {
+              controller.enqueue(part);
+              return;
+            }
+            const usage = usageDuFournisseur(inner.provider, part.usage);
+            ajouter(compteur, usage);
+            controller.enqueue({ ...part, usage });
           },
         }),
       ),
@@ -163,8 +193,9 @@ export function compteLesJetons(
   const doGenerate = async (options: CallOptions): Promise<GenerateResult> => {
     compteur.appels += 1;
     const result = await inner.doGenerate(options);
-    ajouter(compteur, result.usage);
-    return result;
+    const usage = usageDuFournisseur(inner.provider, result.usage);
+    ajouter(compteur, usage);
+    return { ...result, usage };
   };
 
   const wrapped: Model = {
@@ -225,7 +256,16 @@ function estFin(event: BaseEvent) {
   );
 }
 
-const usageDesErreurs = new WeakMap<object, TokenUsage[]>();
+// Une tentative sans mesure laisse une trace distincte de l'absence de tentative.
+const usageDesErreurs = new WeakMap<object, TokenUsage[] | null>();
+
+export function tentativeSansMesure(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    usageDesErreurs.get(error) === null
+  );
+}
 
 /**
  * L'usage compté d'une exécution qui a échoué, ou rien. Lu par le serveur sur l'erreur qui termine
@@ -233,7 +273,7 @@ const usageDesErreurs = new WeakMap<object, TokenUsage[]>();
  */
 export function usageDeLErreur(error: unknown): TokenUsage[] | undefined {
   return typeof error === "object" && error !== null
-    ? usageDesErreurs.get(error)
+    ? (usageDesErreurs.get(error) ?? undefined)
     : undefined;
 }
 
@@ -272,9 +312,9 @@ export function completerUsage(
       error: (error: unknown) => {
         if (typeof error !== "object" || error === null) return;
         const usage = usageDuCompteur(compteur);
-        if (usage) usageDesErreurs.set(error, usage);
-        // Une erreur réutilisée ne garde pas l'usage d'une exécution précédente.
-        else usageDesErreurs.delete(error);
+        // Compteur actif sans mesure possible uniquement après une tentative.
+        // Écraser aussi la valeur précédente si une erreur est réutilisée.
+        usageDesErreurs.set(error, usage ?? null);
       },
     }),
   );

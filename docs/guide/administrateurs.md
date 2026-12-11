@@ -707,9 +707,9 @@ ne peut pas tenir ne vaut rien.
 mais jamais ceux de sortie, le compteur de secours garde l'entrée et laisse la
 sortie vide en base. Même règle dans l'autre sens. Un zéro fourni reste un zéro.
 Une coupure avant l'ouverture du flux, sans aucune mesure disponible, laisse
-l'usage inconnu. Une exécution partiellement mesurée reste comptée parmi les
-exécutions mesurées. Le plafond prend en
-compte les quantités connues, une seule fois. Si une étape manque, les sommes
+une ligne sans mesure, même si l'erreur arrive avant le premier événement.
+Une exécution partiellement mesurée reste comptée parmi les exécutions mesurées.
+Le plafond prend en compte les quantités connues, une seule fois. Si une étape manque, les sommes
 affichées indiquent un minimum. Pour estimer un coût, rapprochez-les des mesures
 du fournisseur comme le décrit le [guide de l'évaluation](evaluation.md).
 

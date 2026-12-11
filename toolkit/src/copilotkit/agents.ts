@@ -293,28 +293,19 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     remise.reagit = offerte !== configuration;
     super(
       toolsWithin(
-        // Outermost, so each step is counted once, as the runtime sees it.
-        compteLesJetons(
-          /*
-           * Escouade (#428) : outside the one-message-per-step mark, so the person's words delivered
-           * before a step come before the block that names the step's message, and the step's calls
-           * stay in the Bot's message. See `remise.ts`.
-           */
-          remetEntreDeuxPas(
-            // Outside the last step's wrapper, so a step it asks twice is still one message.
-            oneMessagePerStep(
-              answersOnLastStep(
-                // Innermost, the last word before the provider: an invalid call says what to fix.
-                explainsInvalidCalls(offerte),
-                steps,
-                { unattended: hooks.unattended === true },
-              ),
+        remetEntreDeuxPas(
+          // One message per step, even when the last-step wrapper asks twice.
+          oneMessagePerStep(
+            answersOnLastStep(
+              // #1045 : chaque requête a son propre relevé, avant le cumul du pas.
+              compteLesJetons(explainsInvalidCalls(offerte), jetons),
+              steps,
+              { unattended: hooks.unattended === true },
             ),
-            steps,
-            remise,
-            { unattended: hooks.unattended === true },
           ),
-          jetons,
+          steps,
+          remise,
+          { unattended: hooks.unattended === true },
         ),
         scope,
       ),

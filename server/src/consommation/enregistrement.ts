@@ -7,7 +7,10 @@ import {
   type RunAgentInput,
   type TokenUsage,
 } from "@ag-ui/client";
-import { usageDeLErreur } from "@openbot/toolkit/copilotkit/run-usage";
+import {
+  tentativeSansMesure,
+  usageDeLErreur,
+} from "@openbot/toolkit/copilotkit/run-usage";
 import { finalize, tap } from "rxjs";
 import type { LigneConsommation } from "./store";
 
@@ -34,7 +37,7 @@ import type { LigneConsommation } from "./store";
  * Les événements relayés d'un sous-agent (`subagentRunId`) ne sont pas lus : le sous-agent est
  * construit par la même frontière et enregistre sa propre exécution. Une exécution qui n'a jamais
  * démarré (aucun RUN_STARTED) n'a rien consommé et n'est pas enregistrée, sauf si son erreur porte
- * un usage compté : une exécution qui échoue avant de rendre la main à la boucle d'événements perd
+ * la trace d’une tentative, même sans mesure (#1045) : une exécution qui échoue avant de rendre la main à la boucle d'événements perd
  * en chemin tous ses événements encore en attente, RUN_STARTED compris.
  *
  * Une écriture qui échoue est journalisée et ne fait jamais échouer le tour.
@@ -139,7 +142,10 @@ export function middlewareConsommation(
           // L'usage d'une fin déjà vue ici n'est pas compté une seconde fois.
           if (finMesuree) return;
           const porte = usageDeLErreur(error);
-          if (!porte) return;
+          if (!porte) {
+            if (tentativeSansMesure(error)) demarree = true;
+            return;
+          }
           // Elle a consommé : elle a donc démarré, même si son RUN_STARTED s'est perdu.
           demarree = true;
           usage.push(...porte);

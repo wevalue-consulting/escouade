@@ -45,10 +45,13 @@ const chercher = (u: ReturnType<typeof usage>): Pas => [
   },
 ];
 
-const repondre = (u: ReturnType<typeof usage>): Pas => [
+const repondre = (
+  u: ReturnType<typeof usage> & { raw?: Record<string, number> },
+  texte = "Voici.",
+): Pas => [
   { type: "stream-start", warnings: [] },
   { type: "text-start", id: "text" },
-  { type: "text-delta", id: "text", delta: "Voici." },
+  { type: "text-delta", id: "text", delta: texte },
   { type: "text-end", id: "text" },
   { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: u },
 ];
@@ -60,11 +63,11 @@ const casser = (): Pas => [
 ];
 
 /** Un modèle qui joue ses pas dans l'ordre, un par appel. */
-function scripte(pas: (Pas | Error)[]) {
+function scripte(pas: (Pas | Error)[], provider: string) {
   let appel = 0;
   return {
     specificationVersion: "v3" as const,
-    provider: "simule",
+    provider,
     modelId: "modele-simule",
     supportedUrls: {},
     doGenerate: async () => {
@@ -86,9 +89,12 @@ function scripte(pas: (Pas | Error)[]) {
   };
 }
 
-function configuration(pas: (Pas | Error)[]): BuiltInAgentConfiguration {
+function configuration(
+  pas: (Pas | Error)[],
+  provider = "simule",
+): BuiltInAgentConfiguration {
   return {
-    model: scripte(pas) as never,
+    model: scripte(pas, provider) as never,
     prompt: "Cherche.",
     maxSteps: 4,
     tools: [
@@ -249,6 +255,34 @@ describe("les jetons d'une exécution", () => {
       expect(ligne.outputTokens).toBe(sortie);
       expect(ligne.totalTokens).toBeUndefined();
     }
+  });
+
+  test("deux requêtes dans un pas gardent le cumul sans faux total si la première omet la sortie (#1045)", async () => {
+    // L'adaptateur a mis zéro à la place de la sortie absente. La promesse
+    // déclenche une seconde requête dans le même pas, cette fois complète.
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration(
+        [
+          repondre(
+            { ...usage(40, 0), raw: { prompt_tokens: 40 } },
+            "I'll fetch the rest now.",
+          ),
+          repondre({
+            ...usage(60, 5),
+            raw: { prompt_tokens: 60, completion_tokens: 5 },
+          }),
+        ],
+        "openai.chat",
+      ),
+      { observe: (run) => run },
+    );
+    const { fin } = await issue(agent);
+    expect(fin?.type).toBe(EventType.RUN_FINISHED);
+    const compte = fin?.usage as Record<string, unknown>[];
+    expect(compte).toEqual([
+      expect.objectContaining({ inputTokens: 100, outputTokens: 5 }),
+    ]);
+    expect(compte[0]?.totalTokens).toBeUndefined();
   });
 
   test("les pas incomplets ne donnent qu'un minimum, le tour suivant repart de zéro (#1045)", async () => {

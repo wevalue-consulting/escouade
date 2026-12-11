@@ -520,13 +520,14 @@ describe("chaque exécution enregistre ses jetons", () => {
       finVueIci: boolean,
       sansSortie = false,
       debutPerdu = false,
+      sansMesure = false,
     ) {
       const compteur = nouveauCompteur();
       compteur.actif = true;
       compteur.appels = 1;
-      compteur.mesures = 1;
-      compteur.entree = 70;
-      compteur.sortie = sansSortie ? 0 : 7;
+      compteur.mesures = sansMesure ? 0 : 1;
+      compteur.entree = sansMesure ? 0 : 70;
+      compteur.sortie = sansMesure || sansSortie ? 0 : 7;
       compteur.sansSortie = sansSortie ? 1 : 0;
       const evenements = [
         ...(debutPerdu ? [] : [{ type: EventType.RUN_STARTED } as BaseEvent]),
@@ -576,6 +577,10 @@ describe("chaque exécution enregistre ses jetons", () => {
     expect(await echec(true, true)).toEqual([["mesure", 70, null]]);
     // L'erreur peut devancer tous les événements, y compris le début.
     expect(await echec(false, true, true)).toEqual([["mesure", 70, null]]);
+    // #1045 : la requête est partie, mais aucun compteur n'est revenu.
+    expect(await echec(false, false, true, true)).toEqual([
+      ["inconnu", null, null],
+    ]);
   });
 
   /** Passe ces événements par le middleware, comme le ferait un agent. */
