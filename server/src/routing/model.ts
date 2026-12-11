@@ -1,3 +1,4 @@
+import { apiAddress } from "@openbot/shared/model-address";
 import { PlanModel, type PlanModelConfig } from "../agents/plan-model";
 import { chatContentText } from "../chat-completions-content";
 import type { RuntimeModel } from "../copilot";
@@ -332,14 +333,12 @@ export function chatCompletionsUrl(
 
 /**
  * Native Anthropic endpoint, accepting the same versioned base URL as the runtime. Escouade (#175) :
- * sans `ANTHROPIC_BASE_URL`, l'appel est refusé au lieu de partir chez Anthropic.
+ * sans `ANTHROPIC_BASE_URL`, l'appel est refusé au lieu de partir chez Anthropic. Escouade (#486) :
+ * l'adresse est lue par la règle partagée avec les harnais (`apiAddress`), avec ou sans `/v1`.
  */
 export function anthropicMessagesUrl(
   environment: Record<string, string | undefined>,
 ): string {
-  const base = requireModelAddress("anthropic", environment).replace(
-    /\/+$/,
-    "",
-  );
-  return /\/v\d+$/.test(base) ? `${base}/messages` : `${base}/v1/messages`;
+  const address = requireModelAddress("anthropic", environment);
+  return `${apiAddress("anthropic", address).versioned}/messages`;
 }

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import {
+  API_ADDRESS_EXAMPLES,
+  apiAddressProblem,
+} from "@openbot/shared/model-address";
 import { productName } from "@openbot/shared/product-name";
 
 /**
@@ -101,6 +105,27 @@ export function modelKeyWithoutAddress(
     !environment[GOOGLE_ADDRESS_VARIABLE]?.trim()
   )
     return `${GOOGLE_KEY_VARIABLE} est posée, mais pas ${GOOGLE_ADDRESS_VARIABLE} : ${productName()} n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans ${GOOGLE_ADDRESS_VARIABLE}, puis redémarrez ${productName()}.`;
+  return null;
+}
+
+/**
+ * Escouade (#486) : la première adresse d'Anthropic ou de Google écrite mais inutilisable (sans
+ * hôte, relative, avec une requête : {@link apiAddressProblem}), dite comme le refus du démarrage, ou
+ * `null`. Lue que la clé soit posée ou non : Compose passe la valeur telle quelle aux harnais, et
+ * `${PASSERELLE}/v1beta` avec `PASSERELLE` vide, réduite à `/v1beta`, menait la bibliothèque de
+ * Google à son adresse publique.
+ */
+export function malformedModelAddress(environment: Environment): string | null {
+  for (const [provider, variable] of [
+    ["anthropic", MODEL_ADDRESS_VARIABLE.anthropic],
+    ["google", GOOGLE_ADDRESS_VARIABLE],
+  ] as const) {
+    const written = environment[variable]?.trim();
+    if (!written) continue;
+    const problem = apiAddressProblem(provider, written);
+    if (problem)
+      return `${variable} ne peut pas servir : ${problem}. ${productName()} n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez dans ${variable} l'adresse entière du fournisseur (${API_ADDRESS_EXAMPLES[provider]}), puis redémarrez ${productName()}.`;
+  }
   return null;
 }
 
