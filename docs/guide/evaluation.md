@@ -427,6 +427,19 @@ autre demande a tourné ou si l'attribution est incertaine, laisser les compteur
 désignent les parts déjà comprises dans l'entrée et la sortie, seulement quand les
 compteurs complets le confirment.
 
+**Contrôler le périmètre avant de chiffrer.** La table conserve les jetons connus
+pour le plafond journalier. Elle ne prouve pas que chaque appel a rendu ses deux
+compteurs. Si un pas a été interrompu ou n'a fourni qu'une partie des mesures,
+la somme des autres pas reste un minimum. Vérifier les relevés des appels du
+fournisseur sur le banc. Sans confirmation, laisser à `null` la quantité incertaine,
+même si la requête SQL renvoie un nombre. Le bilan ne calculera pas de coût pour
+ce passage.
+
+Comparer des périmètres identiques. Garder à part les appels hors du tour, comme
+celui qui produit le titre du sujet même après un arrêt. Ils peuvent être facturés
+sans apparaître dans `consommation_jetons`. Ne pas les compter dans `appels_modele`
+du tour et ne pas présenter le coût des tours comme la facture du fournisseur.
+
 Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
 avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
 `null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu

@@ -298,31 +298,24 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const silence = hooks.silence?.ms
       ? new SilenceModele(hooks.silence)
       : undefined;
-    const expliquee = explainsInvalidCalls(offerte);
+    // #1045 : compter chaque requête avant que le pas additionne les relances.
+    // Le compteur peut encore vider le premier flux lorsque le suivant commence.
+    // Le délai surveille donc la lecture du pas, sans lecture anticipée entre eux.
+    const comptee = compteLesJetons(explainsInvalidCalls(offerte), jetons);
     super(
       toolsWithin(
-        // Outermost, so each step is counted once, as the runtime sees it.
-        compteLesJetons(
-          /*
-           * Escouade (#428) : outside the one-message-per-step mark, so the person's words delivered
-           * before a step come before the block that names the step's message, and the step's calls
-           * stay in the Bot's message. See `remise.ts`.
-           */
-          remetEntreDeuxPas(
-            // Outside the last step's wrapper, so a step it asks twice is still one message.
-            oneMessagePerStep(
-              answersOnLastStep(
-                // Innermost, the last word before the provider: an invalid call says what to fix.
-                silence ? silence.envelopper(expliquee) : expliquee,
-                steps,
-                { unattended: hooks.unattended === true },
-              ),
+        remetEntreDeuxPas(
+          // One message per step, even when the last-step wrapper asks twice.
+          oneMessagePerStep(
+            answersOnLastStep(
+              silence ? silence.envelopper(comptee) : comptee,
+              steps,
+              { unattended: hooks.unattended === true },
             ),
-            steps,
-            remise,
-            { unattended: hooks.unattended === true },
           ),
-          jetons,
+          steps,
+          remise,
+          { unattended: hooks.unattended === true },
         ),
         scope,
       ),

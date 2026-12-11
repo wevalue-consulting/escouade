@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import type { TokenUsage } from "@ag-ui/client";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
 import { BuiltInAgentWithSaneHistory } from "@openbot/toolkit/copilotkit/agents";
 import { middlewareConsommation } from "../src/consommation/enregistrement";
@@ -30,17 +31,16 @@ const AVEC_USAGE = readFileSync(
   "utf8",
 );
 
-/** Le même flux sans le champ `usage` : un fournisseur qui ne rend pas les jetons. */
-function sansUsage(flux: string): string {
-  return flux
-    .split("\n")
+/** Seul l'usage du dernier morceau change, jusqu'à son absence complète. */
+function avecUsage(usage?: Record<string, number>): string {
+  return AVEC_USAGE.split("\n")
     .map((ligne) => {
       if (!ligne.startsWith("data: {")) return ligne;
       const morceau = JSON.parse(ligne.slice("data: ".length)) as Record<
         string,
         unknown
       >;
-      delete morceau.usage;
+      if ("usage" in morceau) morceau.usage = usage;
       return `data: ${JSON.stringify(morceau)}`;
     })
     .join("\n");
@@ -89,7 +89,7 @@ afterAll(async () => {
 });
 
 /** Une exécution du collègue IA, telle que le runtime la lance, et les lignes qu'elle écrit. */
-async function executer(flux: string): Promise<LigneConsommation[][]> {
+async function executer(flux: string) {
   reponse = flux;
   demandes.length = 0;
   const ecrites: LigneConsommation[][] = [];
@@ -113,8 +113,17 @@ async function executer(flux: string): Promise<LigneConsommation[][]> {
   const clone = agent.clone();
   clone.threadId = "conversation-1";
   clone.setMessages([{ id: "q", role: "user", content: "Fais-le." }]);
-  await clone.runAgent({ runId: "execution-1" });
-  return ecrites;
+  const fins: TokenUsage[][] = [];
+  await clone.runAgent(
+    { runId: "execution-1" },
+    {
+      onRunFinishedEvent: ({ event }) => {
+        fins.push(event.usage ?? []);
+      },
+    },
+  );
+  expect(fins).toHaveLength(1);
+  return { ecrites, usage: fins[0]! };
 }
 
 const base = {
@@ -126,7 +135,8 @@ const base = {
 
 describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => {
   test("le client demande l'usage en flux, et les jetons rendus sont enregistrés", async () => {
-    const ecrites = await executer(AVEC_USAGE);
+    const { ecrites, usage } = await executer(AVEC_USAGE);
+    expect(usage[0]!.totalTokens).toBe(45);
     expect(demandes).toHaveLength(1);
     expect(demandes[0]?.stream).toBe(true);
     expect(demandes[0]?.stream_options).toEqual({ include_usage: true });
@@ -144,8 +154,50 @@ describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => 
     ]);
   });
 
+  // #1045 : le SDK peut combler par zéro le côté absent, puis additionner
+  // les deux côtés. Vérifier la fin du flux en plus de la ligne enregistrée.
+  test.each([
+    ["entrée seule", { prompt_tokens: 40 }, 40, null],
+    ["sortie seule", { completion_tokens: 5 }, null, 5],
+    ["entrée seule à zéro", { prompt_tokens: 0 }, 0, null],
+    [
+      "sortie explicitement nulle",
+      { prompt_tokens: 40, completion_tokens: 0 },
+      40,
+      0,
+    ],
+    [
+      "entrée explicitement nulle",
+      { prompt_tokens: 0, completion_tokens: 5 },
+      0,
+      5,
+    ],
+  ] as const)(
+    "%s : préserver la mesure et ne totaliser que les deux côtés connus",
+    async (_cas, rendu, jetonsEntree, jetonsSortie) => {
+      const { ecrites, usage } = await executer(avecUsage(rendu));
+      expect(demandes).toHaveLength(1);
+      expect(usage).toHaveLength(1);
+      expect(ecrites).toEqual([
+        [
+          {
+            ...base,
+            mesure: "mesure",
+            fournisseur: "openai.chat",
+            modele: "mistral-small-2603",
+            jetonsEntree,
+            jetonsSortie,
+          },
+        ],
+      ]);
+      if (jetonsEntree === null || jetonsSortie === null)
+        expect(usage[0]!.totalTokens).toBeUndefined();
+      else expect(usage[0]!.totalTokens).toBe(jetonsEntree + jetonsSortie);
+    },
+  );
+
   test("un fournisseur qui ne rend pas l'usage donne une exécution inconnue, pas zéro jeton", async () => {
-    const ecrites = await executer(sansUsage(AVEC_USAGE));
+    const { ecrites } = await executer(avecUsage());
     expect(demandes).toHaveLength(1);
     expect(demandes[0]?.stream_options).toEqual({ include_usage: true });
     expect(ecrites).toEqual([

@@ -516,15 +516,21 @@ describe("chaque exécution enregistre ses jetons", () => {
 
   test("l'usage confié à l'erreur est lu si la fin s'est perdue, et jamais compté deux fois", async () => {
     /** Une exécution du toolkit qui a compté 70/7 et échoue, sa fin vue ici ou perdue en chemin. */
-    async function echec(finVueIci: boolean) {
+    async function echec(
+      finVueIci: boolean,
+      sansSortie = false,
+      debutPerdu = false,
+      sansMesure = false,
+    ) {
       const compteur = nouveauCompteur();
       compteur.actif = true;
       compteur.appels = 1;
-      compteur.mesures = 1;
-      compteur.entree = 70;
-      compteur.sortie = 7;
+      compteur.mesures = sansMesure ? 0 : 1;
+      compteur.entree = sansMesure ? 0 : 70;
+      compteur.sortie = sansMesure || sansSortie ? 0 : 7;
+      compteur.sansSortie = sansSortie ? 1 : 0;
       const evenements = [
-        { type: EventType.RUN_STARTED } as BaseEvent,
+        ...(debutPerdu ? [] : [{ type: EventType.RUN_STARTED } as BaseEvent]),
         ...(finVueIci
           ? [{ type: EventType.RUN_ERROR, message: "coupé" } as BaseEvent]
           : []),
@@ -566,6 +572,15 @@ describe("chaque exécution enregistre ses jetons", () => {
     }
     expect(await echec(false)).toEqual([["mesure", 70, 7]]);
     expect(await echec(true)).toEqual([["mesure", 70, 7]]);
+    // #1045 : la part inconnue reste NULL, la part connue compte une seule fois.
+    expect(await echec(false, true)).toEqual([["mesure", 70, null]]);
+    expect(await echec(true, true)).toEqual([["mesure", 70, null]]);
+    // L'erreur peut devancer tous les événements, y compris le début.
+    expect(await echec(false, true, true)).toEqual([["mesure", 70, null]]);
+    // #1045 : la requête est partie, mais aucun compteur n'est revenu.
+    expect(await echec(false, false, true, true)).toEqual([
+      ["inconnu", null, null],
+    ]);
   });
 
   /** Passe ces événements par le middleware, comme le ferait un agent. */

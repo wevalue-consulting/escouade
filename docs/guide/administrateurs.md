@@ -714,6 +714,16 @@ BOT_UNMETERED_TURNS=refuse
 Ce réglage n'est pas actif par défaut (`allow`). Il est prévu pour le bac à sable, où un quota qu'on
 ne peut pas tenir ne vaut rien.
 
+**Quand la mesure est partielle.** Si un modèle intégré rend les jetons d'entrée
+mais jamais ceux de sortie, le compteur de secours garde l'entrée et laisse la
+sortie vide en base. Même règle dans l'autre sens. Un zéro fourni reste un zéro.
+Une coupure avant l'ouverture du flux, sans aucune mesure disponible, laisse
+une ligne sans mesure, même si l'erreur arrive avant le premier événement.
+Une exécution partiellement mesurée reste comptée parmi les exécutions mesurées.
+Le plafond prend en compte les quantités connues, une seule fois. Si une étape manque, les sommes
+affichées indiquent un minimum. Pour estimer un coût, rapprochez-les des mesures
+du fournisseur comme le décrit le [guide de l'évaluation](evaluation.md).
+
 **Ce qui n'est pas compté.** Les appels au modèle faits hors d'un tour, sans collègue IA : le titre
 d'une nouvelle conversation, le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
 la relecture automatique des validations et le choix des outils proposés. Ce sont des appels courts,

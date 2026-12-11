@@ -20,7 +20,8 @@ import { map, type Observable, tap } from "rxjs";
  * COMMENT. Le modèle est enveloppé (comme `answersOnLastStep`) : chaque appel qui rend sa fin de pas
  * (`finish` d'un flux, `usage` d'un `doGenerate`) ajoute ses jetons au compteur de l'exécution. Puis
  * l'événement de fin qui n'a pas d'`usage` reçoit celui du compteur. Un événement qui en a un le
- * garde : c'est celui du runtime, le même total.
+ * garde, à une exception près : quand le runtime additionne des mesures incomplètes, la somme
+ * ne constitue pas un total (#1045). Les quantités connues restent imputées au budget.
  *
  * UNE EXÉCUTION EN ERREUR PEUT N'AVOIR AUCUN ÉVÉNEMENT DE FIN AU-DEHORS. Le runtime émet RUN_ERROR
  * puis l'erreur, aussitôt. `runNextWithState` d'AG-UI 1.0.2 retarde chaque événement d'un
@@ -59,22 +60,35 @@ export type CompteurJetons = {
   actif: boolean;
   fournisseur?: string;
   modele?: string;
-  /** Appels au modèle acceptés par le fournisseur. */
+  /** Appels tentés. Une coupure avant la réponse ne prouve pas qu'ils étaient gratuits. */
   appels: number;
   /** Appels qui ont rendu un nombre de jetons. */
   mesures: number;
+  /** Pas mesurés qui n'ont rendu qu'un côté. Une valeur de zéro est une mesure. */
+  sansEntree: number;
+  sansSortie: number;
   entree: number;
   sortie: number;
 };
 
 export function nouveauCompteur(): CompteurJetons {
-  return { actif: false, appels: 0, mesures: 0, entree: 0, sortie: 0 };
+  return {
+    actif: false,
+    appels: 0,
+    mesures: 0,
+    sansEntree: 0,
+    sansSortie: 0,
+    entree: 0,
+    sortie: 0,
+  };
 }
 
 /** Une nouvelle exécution compte à partir de rien, jamais de là où la précédente s'est arrêtée. */
 export function remettreAZero(compteur: CompteurJetons) {
   compteur.appels = 0;
   compteur.mesures = 0;
+  compteur.sansEntree = 0;
+  compteur.sansSortie = 0;
   compteur.entree = 0;
   compteur.sortie = 0;
 }
@@ -102,14 +116,41 @@ function ajouter(compteur: CompteurJetons, usage: unknown) {
   const sortie = total(outputTokens);
   if (entree === undefined && sortie === undefined) return;
   compteur.mesures += 1;
-  compteur.entree += entree ?? 0;
-  compteur.sortie += sortie ?? 0;
+  if (entree === undefined) compteur.sansEntree += 1;
+  else compteur.entree += entree;
+  if (sortie === undefined) compteur.sansSortie += 1;
+  else compteur.sortie += sortie;
 }
 
 /**
- * La configuration dont le modèle ajoute au compteur les jetons de chaque appel. À poser à
- * l'extérieur des autres enveloppes, pour voir chaque pas comme le runtime le voit : une deuxième
- * demande dans un même pas (`answersOnLastStep`) arrive déjà additionnée sur son `finish`.
+ * #1045 : le client Chat Completions de l'AI SDK remplace les deux compteurs
+ * absents ou nuls par zéro. Seul le relevé brut distingue une absence d'un
+ * zéro explicite. Les sous-totaux calculés par différence en dépendent aussi.
+ * Les autres protocoles ont leur propre format de relevé.
+ */
+function usageDuFournisseur(
+  fournisseur: string,
+  usage: GenerateResult["usage"],
+): GenerateResult["usage"] {
+  const brut = usage?.raw;
+  if (fournisseur !== "openai.chat" || !brut) return usage;
+  const entree = brut.prompt_tokens != null;
+  const sortie = brut.completion_tokens != null;
+  if (entree && sortie) return usage;
+  return {
+    ...usage,
+    inputTokens: entree
+      ? usage.inputTokens
+      : { ...usage.inputTokens, total: undefined, noCache: undefined },
+    outputTokens: sortie
+      ? usage.outputTokens
+      : { ...usage.outputTokens, total: undefined, text: undefined },
+  };
+}
+
+/**
+ * Compter chaque requête avant que answersOnLastStep additionne plusieurs
+ * réponses dans un pas. Son dernier relevé brut ne décrit que la dernière.
  */
 export function compteLesJetons(
   configuration: BuiltInAgentConfiguration,
@@ -129,26 +170,42 @@ export function compteLesJetons(
   compteur.modele = inner.modelId;
 
   const doStream = async (options: CallOptions): Promise<StreamResult> => {
-    const result = await inner.doStream(options);
     compteur.appels += 1;
+    const result = await inner.doStream(options);
+    // Une lecture à la demande. Un pipeThrough peut encore vider le flux
+    // précédent pendant une relance et différer l'annulation du fournisseur.
+    const lecteur = result.stream.getReader();
     return {
       ...result,
-      stream: result.stream.pipeThrough(
-        new TransformStream<Part, Part>({
-          transform(part, controller) {
-            if (part.type === "finish") ajouter(compteur, part.usage);
-            controller.enqueue(part);
+      stream: new ReadableStream<Part>(
+        {
+          async pull(controller) {
+            const { done, value: part } = await lecteur.read();
+            if (done) {
+              controller.close();
+              return;
+            }
+            if (part.type !== "finish") {
+              controller.enqueue(part);
+              return;
+            }
+            const usage = usageDuFournisseur(inner.provider, part.usage);
+            ajouter(compteur, usage);
+            controller.enqueue({ ...part, usage });
           },
-        }),
+          cancel: (raison) => lecteur.cancel(raison),
+        },
+        { highWaterMark: 0 },
       ),
     };
   };
 
   const doGenerate = async (options: CallOptions): Promise<GenerateResult> => {
-    const result = await inner.doGenerate(options);
     compteur.appels += 1;
-    ajouter(compteur, result.usage);
-    return result;
+    const result = await inner.doGenerate(options);
+    const usage = usageDuFournisseur(inner.provider, result.usage);
+    ajouter(compteur, usage);
+    return { ...result, usage };
   };
 
   const wrapped: Model = {
@@ -162,6 +219,16 @@ export function compteLesJetons(
   return { ...configuration, model: wrapped };
 }
 
+// #1045 : un pas coupé ou sans mesure ne vaut pas zéro. Même si les autres
+// pas ont fourni des jetons des deux côtés, leur somme reste un minimum.
+function incomplet(compteur: CompteurJetons): boolean {
+  return (
+    compteur.mesures < compteur.appels ||
+    compteur.sansEntree > 0 ||
+    compteur.sansSortie > 0
+  );
+}
+
 /** L'usage que le compteur peut affirmer, ou rien s'il ne sait pas. */
 export function usageDuCompteur(
   compteur: CompteurJetons,
@@ -172,9 +239,15 @@ export function usageDuCompteur(
     {
       ...(compteur.fournisseur ? { provider: compteur.fournisseur } : {}),
       ...(compteur.modele ? { model: compteur.modele } : {}),
-      inputTokens: compteur.entree,
-      outputTokens: compteur.sortie,
-      totalTokens: compteur.entree + compteur.sortie,
+      ...(compteur.appels === 0 || compteur.sansEntree < compteur.mesures
+        ? { inputTokens: compteur.entree }
+        : {}),
+      ...(compteur.appels === 0 || compteur.sansSortie < compteur.mesures
+        ? { outputTokens: compteur.sortie }
+        : {}),
+      ...(incomplet(compteur)
+        ? {}
+        : { totalTokens: compteur.entree + compteur.sortie }),
     },
   ];
 }
@@ -193,7 +266,16 @@ function estFin(event: BaseEvent) {
   );
 }
 
-const usageDesErreurs = new WeakMap<object, TokenUsage[]>();
+// Une tentative sans mesure laisse une trace distincte de l'absence de tentative.
+const usageDesErreurs = new WeakMap<object, TokenUsage[] | null>();
+
+export function tentativeSansMesure(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    usageDesErreurs.get(error) === null
+  );
+}
 
 /**
  * L'usage compté d'une exécution qui a échoué, ou rien. Lu par le serveur sur l'erreur qui termine
@@ -201,7 +283,7 @@ const usageDesErreurs = new WeakMap<object, TokenUsage[]>();
  */
 export function usageDeLErreur(error: unknown): TokenUsage[] | undefined {
   return typeof error === "object" && error !== null
-    ? usageDesErreurs.get(error)
+    ? (usageDesErreurs.get(error) ?? undefined)
     : undefined;
 }
 
@@ -218,6 +300,20 @@ export function completerUsage(
     map((event) => {
       if (!estFin(event)) return event;
       const porte = (event as { usage?: unknown }).usage;
+      // L'AI SDK additionne aussi les seuls jetons connus et en fait un total.
+      // Garder les détails du runtime, sans transformer un sous-total en total.
+      if (
+        Array.isArray(porte) &&
+        porte.length === 1 &&
+        incomplet(compteur) &&
+        porte[0] &&
+        typeof porte[0] === "object" &&
+        (porte[0] as TokenUsage).totalTokens ===
+          compteur.entree + compteur.sortie
+      ) {
+        const { totalTokens: _total, ...connus } = porte[0] as TokenUsage;
+        return { ...event, usage: [connus] } as BaseEvent;
+      }
       if (Array.isArray(porte) && porte.length > 0) return event;
       const usage = usageDuCompteur(compteur);
       return usage ? ({ ...event, usage } as BaseEvent) : event;
@@ -226,9 +322,9 @@ export function completerUsage(
       error: (error: unknown) => {
         if (typeof error !== "object" || error === null) return;
         const usage = usageDuCompteur(compteur);
-        if (usage) usageDesErreurs.set(error, usage);
-        // Une erreur réutilisée ne garde pas l'usage d'une exécution précédente.
-        else usageDesErreurs.delete(error);
+        // Compteur actif sans mesure possible uniquement après une tentative.
+        // Écraser aussi la valeur précédente si une erreur est réutilisée.
+        usageDesErreurs.set(error, usage ?? null);
       },
     }),
   );

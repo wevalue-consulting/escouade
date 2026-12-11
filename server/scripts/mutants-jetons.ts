@@ -242,9 +242,26 @@ const MUTANTS: Mutant[] = [
     file: RUN_USAGE,
     edits: one(
       "  if (entree === undefined && sortie === undefined) return;\n",
-      "",
+      // Depuis #1045, effacer le seul retour laisse aussi les deux côtés vides.
+      "  if (entree === undefined && sortie === undefined) { compteur.mesures += 1; return; }\n",
     ),
     suite: FOURNISSEUR,
+  },
+  {
+    name: "usage partiel : le compteur de secours affirme zéro jeton de sortie (#1045)",
+    file: RUN_USAGE,
+    edits: one(
+      "compteur.sansSortie < compteur.mesures",
+      "compteur.sansSortie <= compteur.mesures",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "usage partiel : le sous-total du runtime passe pour le total (#1045)",
+    file: RUN_USAGE,
+    edits: one("        incomplet(compteur) &&", "        false &&"),
+    suite: TOOLKIT,
+    where: ".",
   },
   // --- L'enregistrement de l'usage.
   {
@@ -368,10 +385,22 @@ const MUTANTS: Mutant[] = [
     where: ".",
   },
   {
+    name: "une coupure avant le début du flux efface la tentative (#1045)",
+    file: ENREGISTREMENT,
+    edits: one("if (tentativeSansMesure(error)) demarree = true;", ""),
+    suite: UNIT,
+  },
+  {
+    name: "OpenAI Chat : le zéro de remplacement passe pour une mesure (#1045)",
+    file: RUN_USAGE,
+    edits: one("if (entree && sortie) return usage;", "return usage;"),
+    suite: FOURNISSEUR,
+  },
+  {
     name: "toolkit : le compteur ne voit plus les fins de pas",
     file: RUN_USAGE,
     edits: one(
-      '            if (part.type === "finish") ajouter(compteur, part.usage);',
+      "            ajouter(compteur, usage);",
       "            void ajouter;",
     ),
     suite: TOOLKIT,
@@ -381,15 +410,18 @@ const MUTANTS: Mutant[] = [
     name: "toolkit : une exécution en erreur perd les jetons de ses premiers pas",
     file: RUN_USAGE,
     edits: one(
-      "        if (usage) usageDesErreurs.set(error, usage);",
-      "        if (usage) void usage;",
+      "        usageDesErreurs.set(error, usage ?? null);",
+      "        usageDesErreurs.set(error, null);",
     ),
     suite: UNIT,
   },
   {
     name: "toolkit : une erreur réutilisée garde l'usage d'une exécution précédente",
     file: RUN_USAGE,
-    edits: one("        else usageDesErreurs.delete(error);\n", ""),
+    edits: one(
+      "        usageDesErreurs.set(error, usage ?? null);",
+      "        if (usage) usageDesErreurs.set(error, usage);",
+    ),
     suite: TOOLKIT,
     where: ".",
   },
