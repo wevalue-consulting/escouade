@@ -380,3 +380,43 @@ describe("screenPickedFiles et un .csv typé classeur Excel ancien (#742)", () =
       );
   });
 });
+
+describe("transcriptions de réunion (#1048)", () => {
+  test("le sélecteur propose les deux formats, même sur un poste sans type associé", () => {
+    const accept = FILE_PICKER_ACCEPT.split(",");
+    for (const entry of ["text/vtt", "application/x-subrip", ".vtt", ".srt"])
+      expect(accept).toContain(entry);
+  });
+
+  test("la limite d'un texte s'applique dès la sélection, même sans type", () => {
+    for (const [name, type] of [
+      ["comité.vtt", "text/vtt;charset=utf-8"],
+      ["comité.srt", "application/x-subrip"],
+      ["comité.srt", "text/srt"],
+      ["comité.srt", "text/x-srt"],
+      ["comité.VTT", ""],
+      ["comité.SRT", "application/octet-stream"],
+    ]) {
+      const ok = file(name, type, MAX_FILE_BYTES);
+      const big = file(name, type, MAX_FILE_BYTES + 1);
+      const result = screenPickedFiles([big, ok], {
+        alreadyStaged: MAX_ATTACHMENTS_PER_MESSAGE - 1,
+      });
+      expect(result.accepted).toEqual([ok]);
+      expect(result.rejected).toHaveLength(1);
+      expect(result.rejected[0].reason).toContain("1MB");
+    }
+  });
+
+  test("un nom de transcription ne fait pas accepter un autre format", () => {
+    const files = [
+      file("comité.vtt", "image/svg+xml"),
+      file("comité.srt", "text/html"),
+      file("comité.srt", "application/zip"),
+      file("comité.exe", "text/srt"),
+    ];
+    const result = screenPickedFiles(files, { alreadyStaged: 0 });
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected).toHaveLength(files.length);
+  });
+});

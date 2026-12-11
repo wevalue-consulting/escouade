@@ -10,6 +10,7 @@ import {
   mediaTypeOf,
   namesNoFormat,
   textFileUnderExcelType,
+  transcriptMimeType,
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -236,6 +237,7 @@ function pickedKind(file: File): AttachmentKind {
    * renommé avec la phrase de l'ancien format, celle que cet écran aurait dite.
    */
   if (textFileUnderExcelType(file.type, file.name)) return "text";
+  if (transcriptMimeType(file.type, file.name)) return "text";
   return classifyAttachment(file.type);
 }
 

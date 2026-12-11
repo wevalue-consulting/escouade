@@ -9,6 +9,7 @@ import {
   mediaTypeOf,
   namesNoFormat,
   textFileUnderExcelType,
+  transcriptMimeType,
 } from "@openbot/shared/attachments";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
@@ -882,9 +883,31 @@ export function createChannelAttachmentRoutes(
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.
     const name = withinFilenameLimit(file.name);
 
+    // Vérifier la taille avant de chercher un passage horodaté dans une transcription (#1048).
+    const transcript = transcriptMimeType(file.type, file.name);
+    if (transcript && bytes.byteLength > MAX_FILE_BYTES) {
+      return context.json(
+        personError("attachment.file_too_large", {
+          name,
+          limitBytes: MAX_FILE_BYTES,
+        }),
+        413,
+      );
+    }
     // Escouade (#742) : un `.csv` ou un `.txt` qu'un poste Windows a typé classeur Excel ancien est
     // jugé comme un texte annoncé, sur ses octets (voir `uploadClaim`).
-    const mimeType = sniffMimeType(bytes, uploadClaim(file.type, name));
+    const mimeType = sniffMimeType(
+      bytes,
+      transcript ?? uploadClaim(file.type, name),
+    );
+    // Une image ou un PDF renommé garde sa signature. Ne pas le joindre à la
+    // place de la transcription attendue, ni lui accorder la limite de 8 Mo.
+    if (transcript && mimeType !== transcript) {
+      return context.json(
+        personError("attachment.transcript_unreadable", { name }),
+        415,
+      );
+    }
 
     // Escouade (#571) : un document Word ou OpenDocument que le poste n'a pas typé est lu quand même,
     // d'après son contenu (voir `untypedOfficeUpload`).
