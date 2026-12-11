@@ -1049,7 +1049,7 @@ describe("un collègue IA intégré, par le runtime : le raisonnement en SSE ava
     expect(enforce).toEqual([]);
   });
 
-  test("#344 un refus du fournisseur avant tout texte : le SSE est celui d'avant, et le journal reste muet", async () => {
+  test("#344 #1045 un refus sans mesure du fournisseur laisse l'usage inconnu et le journal muet", async () => {
     const { sse, enforce } = await releve(() => {
       gated([], 99).refusal = {
         status: 400,
@@ -1069,16 +1069,8 @@ describe("un collègue IA intégré, par le runtime : le raisonnement en SSE ava
         type: "RUN_ERROR",
         message:
           "Your model provider turned down the request because this Bot has more tools than the model accepts. Remove some of this Bot's apps, then try again.",
-        // L'usage compté par le toolkit : un appel refusé n'a rien consommé (`run-usage.ts`).
-        usage: [
-          {
-            provider: "openai.chat",
-            model: LARGE,
-            inputTokens: 0,
-            outputTokens: 0,
-            totalTokens: 0,
-          },
-        ],
+        // #1045 Le fournisseur a bien reçu la requête mais sa réponse 400 ne
+        // donne aucune mesure. Seul un arrêt avant l'appel peut affirmer zéro.
       },
     ]);
     expect(enforce).toEqual([]);
