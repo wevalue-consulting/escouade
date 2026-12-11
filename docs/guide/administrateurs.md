@@ -1101,6 +1101,60 @@ voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises : to
 refuse le démarrage. Ce qui sort, et ce que
 le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
+## Vérifier l'isolement de la lecture des documents
+
+**Disponible, sans réglage** (#609). Sous Linux, le processus qui lit un PDF, un document Word ou
+OpenDocument ou un classeur joint s'isole lui-même par le noyau, avant de lire : ni réseau, ni
+programme lancé, ni lecture des fichiers et de l'environnement du serveur, ni écriture. Il le fait
+sans droit ajouté au conteneur, ni `CAP_SYS_ADMIN`, ni `--privileged`, ni profil seccomp relâché.
+Le détail est dans le [guide du RSSI](rssi.md#les-pdf-joints), « Isolé par le noyau ».
+
+**Un changement de comportement pour l'exploitant.** Il faut un noyau Linux 5.13 ou plus récent,
+avec Landlock actif (`cat /sys/kernel/security/lsm` sur l'hôte doit nommer `landlock`), et un
+runtime de conteneurs qui laisse passer les appels `landlock_*`. Sinon, le processus s'arrête sans
+avoir rien lu, et **aucun document joint ne se lit plus** sur l'instance : la personne lit « ce
+déploiement ne peut pas lire les documents joints pour l'instant. Prévenez un administrateur. », et
+le serveur écrit à son journal une ligne `document-reader-unconfined` qui nomme Landlock et la
+vérification ci-dessous. Aucune variable ne fait lire sans isolement. Perdent ainsi la lecture :
+
+- RHEL 8 et ses dérivés (noyau 4.18) ; Debian 11 (noyau 5.10) ; tout noyau antérieur à 5.13 ;
+- un noyau récent dont la liste `lsm=` n'active pas Landlock ;
+- un profil seccomp de conteneur plus ancien que Landlock, qui ne connaît pas `landlock_*` et le
+  refuse (versions anciennes de Docker, de containerd ou de Podman, ou un profil sur mesure) ;
+- Docker Desktop, sous macOS ou Windows : c'est le noyau de sa machine virtuelle qui décide, à
+  vérifier par la commande ci-dessous ;
+- une architecture autre que x86-64 (amd64) et arm64 : le filtre seccomp n'est écrit que pour
+  elles, celles des images livrées ;
+- un profil seccomp qui refuserait `capset`, par lequel le processus retire ses capacités.
+
+**Un serveur lancé en root.** Les images ne tournent pas en root, et c'est ce qu'il faut garder.
+Si le serveur tourne en root quand même, le processus qui lit retire toutes ses capacités avant de
+lire, et `no_new_privs` l'empêche de les reprendre ; s'il en garde une, sur un seul de ses fils
+d'exécution, il ne lit pas, comme sans Landlock.
+
+Sur un noyau où Landlock est plus ancien que sa version 3 (Linux 6.2) ou 6 (Linux 6.12), le filtre
+seccomp ferme lui-même ce que Landlock ne couvre pas encore : tronquer un fichier, désigner le
+serveur pour recevoir des signaux. La CI le vérifie à chaque passage, dans les deux images, sur le
+noyau des machines de GitHub. Pour savoir où en est votre instance, lancez la vérification dans le
+conteneur, sous l'utilisateur du serveur :
+
+```bash
+# Image tout-en-un
+docker exec -u apiuser -w /app/server <conteneur> bun scripts/verifier-lecture-isolee.ts
+# Composition
+docker compose exec -w /app/server server bun scripts/verifier-lecture-isolee.ts
+```
+
+Elle essaie chaque voie depuis le processus qui lit (connexion, programme, environnement du
+serveur, écriture, troncature, signaux), puis chaque règle du filtre seccomp, lit un PDF de 20
+pages et un document Word, et dit, voie par voie, ce qui est fermé. Elle observe aussi les deux
+vrais processus de lecture, fil par fil : chacun doit avoir le filtre, `no_new_privs` et aucune
+capacité. Une règle que le profil seccomp
+du conteneur refuse déjà (celui de Docker refuse par exemple `keyctl`, `bpf` ou `unshare`) est
+dite « comme hors de l'enfant » : elle est refusée, mais l'essai ne dit pas par quel filtre. Elle
+sort en erreur si une voie est ouverte ou si une lecture échoue ; sans isolement possible, elle
+donne le noyau et les modules de sécurité de l'hôte.
+
 ## Lire les PDF scannés (OCR)
 
 **Disponible, coupé par défaut.** Un PDF qui ne contient que des images (un document scanné) est
@@ -3940,7 +3994,8 @@ texte, une à la fois. Lire est une lecture, sans carte de validation : il peut 
 pas seulement quand l'agent le demande, et un courriel peut l'y inviter. Un PDF passe par le lecteur
 des PDF joints, dans le conteneur, sous ses limites (8 Mo, 300 pages, 20 secondes, 512 Mo de
 mémoire), dans un processus à part, sans secret dans son environnement et dont les voies réseau de
-pdf.js sont fermées. Ce n'est pas un isolement par le noyau : voir « La frontière réelle » dans le
+pdf.js sont fermées. Sous Linux, ce processus est aussi isolé par le noyau (#609) : ni réseau, ni
+programme lancé, ni lecture de l'environnement du serveur ; voir « Isolé par le noyau » dans le
 [guide du RSSI](rssi.md#les-pdf-joints). Un fichier texte se lit s'il pèse 1 Mo au plus et se décode
 dans le jeu de caractères qu'il annonce. Le texte rendu tient dans 19 000 caractères, coupure dite. Les images, les
 documents Office et les archives ne sont pas lus. **Rien ne part vers un service externe, l'OCR

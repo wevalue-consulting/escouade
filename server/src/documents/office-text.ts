@@ -16,7 +16,8 @@
  * et ce qui ne l'est jamais : en-tête de `office-markdown.ts`.
  *
  * L'ENVELOPPE EST CELLE DU PDF (`pdf-text.ts`), et ses raisons aussi. L'analyse tourne dans un
- * processus enfant (`office-text-child.ts`) qui n'est pas un bac à sable du noyau. Il est :
+ * processus enfant (`office-text-child.ts`), isolé par le noyau sous Linux (#609, voir son en-tête et
+ * `kernel-sandbox.ts`). Il est :
  *  - lancé sans les variables d'environnement du serveur (sa seule variable : `DO_NOT_TRACK=1`),
  *    sans `.env`, sans installation automatique de Bun (`--no-install`), sans shell : la commande
  *    est une liste d'arguments, le document passe par l'entrée standard ;
@@ -60,7 +61,7 @@ import {
 } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import PQueue from "p-queue";
-import { cleanText, residentBytes } from "./pdf-text";
+import { cleanText, logUnconfinedReader, residentBytes } from "./pdf-text";
 import { hasCompoundFileSignature, hasZipSignature } from "./zip-archive";
 
 export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
@@ -161,7 +162,9 @@ export type OfficeRefusal =
   | "timeout"
   | "memory"
   | "busy"
-  | "failed";
+  | "failed"
+  /** Escouade (#609) : l'enfant n'a pas pu s'isoler, il n'a rien lu (voir `PdfRefusal`). */
+  | "unconfined";
 
 export type OfficeExtraction =
   | { ok: true; value: OfficeText }
@@ -175,6 +178,7 @@ const CHILD_REFUSALS: ReadonlySet<string> = new Set([
   "encrypted",
   "unzipped-too-large",
   "malformed",
+  "unconfined",
 ]);
 
 const FORMATS: ReadonlySet<string> = new Set(Object.keys(OFFICE_FORMAT_MIME));
@@ -218,6 +222,7 @@ function childAnswer(
     return { ok: false, reason: "failed" };
   const reply = answer as Record<string, unknown>;
   if (reply.ok === false) {
+    if (reply.reason === "unconfined") logUnconfinedReader("office");
     return typeof reply.reason === "string" && CHILD_REFUSALS.has(reply.reason)
       ? { ok: false, reason: reply.reason as OfficeRefusal }
       : { ok: false, reason: "failed" };
@@ -515,6 +520,7 @@ export function officeFileRefusal(reason: OfficeRefusal, name: string): string {
     memory: `${unread} : sa lecture demandait trop de mémoire et a été arrêtée.`,
     busy: `${unread} pour l'instant : trop de documents étaient en cours de lecture. Un nouvel essai dans un instant peut aboutir.`,
     failed: `${unread} : sa lecture a échoué.`,
+    unconfined: `${unread} : ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture. Le fichier n'y est pour rien, et un nouvel essai ne changera rien tant qu'un administrateur ne l'a pas réglé.`,
   };
   return cause[reason];
 }
@@ -531,6 +537,7 @@ const OFFICE_REFUSAL_CODE = {
   memory: "attachment.office_memory",
   busy: "attachment.office_busy",
   failed: "attachment.office_failed",
+  unconfined: "attachment.reader_unconfined",
 } as const satisfies Record<OfficeRefusal, PersonMessageCode>;
 
 /** La réponse d'erreur d'un document refusé à l'envoi : son code, le nom et la limite en cause. */

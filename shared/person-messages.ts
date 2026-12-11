@@ -994,6 +994,17 @@ const CATALOGUE = {
     NAME,
   ),
 
+  // Escouade (#609) : le lecteur n'a pas pu s'isoler par le noyau, et n'a donc rien lu. Ce n'est
+  // pas le fichier : c'est le déploiement, et seul un administrateur peut le régler. Le même code
+  // pour un PDF et pour un document (`unconfined`, dans `pdf-text.ts` et `office-text.ts`).
+  "attachment.reader_unconfined": pdf(
+    (file) =>
+      `${file} n'a pas été lu : ce déploiement ne peut pas lire les documents joints pour l'instant. Prévenez un administrateur.`,
+    (file) =>
+      `${file} wasn't read: this deployment can't read attached documents right now. Let an administrator know.`,
+    NAME,
+  ),
+
   // Escouade (#631) : les compétences, sur une instance à services
   // (`server/src/plugins/route-groups/grants.ts`).
   "skill.withheld_grant": {

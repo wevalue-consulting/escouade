@@ -539,6 +539,19 @@ jobs:
 
           [ "$failed" -eq 0 ] || exit 1
           echo "pwuser cannot reach KEY_ENCRYPTION_KEY, run anything as root but a package install, or change /app"
+      # Escouade (#609) : le processus qui lit un document joint s'isole par le noyau (Landlock et
+      # seccomp, server/src/documents/kernel-sandbox.ts) sans droit ajouté au conteneur, qui tourne
+      # ici avec le profil seccomp par défaut de Docker et aucune capacité en plus. Sous l'utilisateur
+      # de l'API, la sonde essaie chaque voie depuis l'enfant (socket, Bun.fetch, programme lancé,
+      # /proc/<pid du parent>/environ, écriture), puis un PDF de 20 pages et un document Word sont lus
+      # pour de bon. La mesure du coût, avant et après, va dans le résumé du job.
+      - name: Le lecteur de documents est isolé par le noyau, sous l'utilisateur de l'API
+        run: |
+          set -euo pipefail
+          echo "Noyau $(uname -r), Docker $(docker version --format '{{.Server.Version}}')"
+          docker exec -u apiuser -w /app/server openbot-ci bun scripts/verifier-lecture-isolee.ts
+          docker exec -u apiuser -w /app/server openbot-ci bun scripts/mesure-lecture-isolee.ts \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       # A Bot's computer run on its own from this image: as 1001, with the command overridden to the
       # browser process alone, which starts its own X display. What that prints at start is in every
       # install's logs, so it must be the computer's own lines.
@@ -570,6 +583,28 @@ jobs:
           echo "the computer started headed as 1001 with nothing from the X server"
       - if: always()
         run: docker rm -f openbot-ci openbot-ci-computer >/dev/null 2>&1 || true
+
+  # Escouade (#609) : l'image de l'API de la composition (`server/Dockerfile`, services `server`,
+  # `worker` et `migrate` de `docker-compose.yml`), que le job `image` ne construit pas. Construite
+  # ici, jamais publiée : un `docker build` simple, sans `push`, sans identifiant, sans cache. Puis la
+  # vérification de l'isolement du lecteur de documents, lancée comme la composition lance l'API :
+  # sous 1001:1001, avec le profil seccomp par défaut de Docker et aucune capacité ajoutée.
+  server-image:
+    name: image du serveur (construite, non publiée)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construire server/Dockerfile
+        run: docker build --file server/Dockerfile --tag escouade-serveur:ci .
+      - name: Le lecteur de documents est isolé par le noyau, sous l'utilisateur de la composition
+        run: |
+          set -euo pipefail
+          echo "Noyau $(uname -r), Docker $(docker version --format '{{.Server.Version}}')"
+          docker run --rm --user 1001:1001 --workdir /app/server escouade-serveur:ci \
+            bun scripts/verifier-lecture-isolee.ts
 
   # L'image de l'ordinateur des Bots (`agent-computer/Dockerfile`), celle que lance le superviseur, est
   # publiée (.github/published-images.json), et le job `image` ne construit que le Dockerfile racine :

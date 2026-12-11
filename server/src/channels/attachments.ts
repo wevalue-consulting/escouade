@@ -62,7 +62,8 @@ import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
  * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : le code HTTP de chaque refus d'un
  * PDF. 413 et 415 comme pour les autres fichiers ; 422 pour un vrai PDF qu'on ne peut pas lire ; 503
  * quand c'est la file d'attente qui est pleine, parce que là, réessayer suffit ; 502 quand c'est le
- * service d'OCR qui n'a pas répondu comme il faut (#108).
+ * service d'OCR qui n'a pas répondu comme il faut (#108). 503 aussi quand le lecteur n'a pas pu
+ * s'isoler par le noyau (#609) : c'est le service qui manque, pas le fichier.
  */
 const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   "too-large": 413,
@@ -75,6 +76,7 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   memory: 422,
   failed: 422,
   busy: 503,
+  unconfined: 503,
   "ocr-failed": 502,
   "ocr-empty": 422,
 };
@@ -82,7 +84,8 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
 /*
  * Escouade (#571) : le code HTTP de chaque refus d'un document Word ou OpenDocument, sur le modèle
  * de ceux du PDF : 413 et 415 comme pour les autres fichiers, 422 pour un document qu'on ne peut pas
- * lire, 503 quand c'est la file d'attente qui est pleine.
+ * lire, 503 quand c'est la file d'attente qui est pleine ou que le lecteur n'a pas pu s'isoler
+ * (#609).
  */
 const OFFICE_REFUSAL_STATUS: Record<OfficeRefusal, 413 | 415 | 422 | 503> = {
   "too-large": 413,
@@ -95,6 +98,7 @@ const OFFICE_REFUSAL_STATUS: Record<OfficeRefusal, 413 | 415 | 422 | 503> = {
   memory: 422,
   failed: 422,
   busy: 503,
+  unconfined: 503,
 };
 
 /** Un fichier qui se dit PDF, par son type annoncé ou par son nom. */
