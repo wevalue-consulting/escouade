@@ -295,17 +295,20 @@ const SOSIES = String.raw`\uFF03\uFF05\uFF06\uFF0F\uFF1D\uFF1F\uFF20\uFF3C\uFE56
  * texte (#558, revue de la PR 995) :
  * - un `#`, un `@`, un `&`, une barre inverse, ou leurs sosies ({@link SOSIES}) ;
  * - un `=` qui ne précède pas un `?` (`sig=jeton`, et non `id=?`, dont le `?` se lit à part) ;
- * - une barre au début d'un mot ({@link DEBUT_DE_MOT}), toujours (troisième revue de la PR 995) :
- *   `/1234`, une fin de ligne, puis la suite du segment, est un chemin coupé à la ligne ;
- * - au milieu d'un mot, une barre qui ne précède pas une colonne ({@link COLONNE}), fraction
- *   comprise (quatrième revue de la PR 995) : `minio:9000/1234`, `depot/1234` ou `10.0.0.5/12`,
- *   une fin de ligne, puis la suite du segment, est un chemin coupé à la ligne. `line:12/col:5`
- *   n'ouvre rien ; `retry:1/3`, à côté d'une exception, reste tu comme avant #558 ;
+ * - toute barre, sauf celle d'une exception (`line:12/col:5`) :
+ *   - une barre qui ne suit pas le port d'un nom sans point (`line:12`), même devant une colonne
+ *     (#1002, dernière revue de la PR 995) : une barre au début d'un mot (`/1234`, une fin de ligne,
+ *     puis la suite du segment, troisième revue de la PR 995), `depot/1234` ou `10.0.0.5/12`, mais
+ *     aussi `depot/col:5`, une fin de ligne, puis la suite. Le nom du segment `col:5` n'est sans
+ *     secret qu'après le port d'un nom sans point ;
+ *   - une barre qui ne précède pas une colonne ({@link COLONNE}), fraction comprise (quatrième revue
+ *     de la PR 995) : `minio:9000/1234`, une fin de ligne, puis la suite du segment, est un chemin
+ *     coupé à la ligne. `retry:1/3`, à côté d'une exception, reste tu comme avant #558 ;
  * - un `%`, quoi qu'il précède (`%3F`, `%40`, `%5C`…) : `%2`, une fin de ligne, puis `F1234`, est un
  *   caractère encodé coupé à la ligne (quatrième revue de la PR 995) ;
  * - un `?` qui n'est pas seul ({@link QUESTION_SEULE}).
  */
-const OUVRE = String.raw`(?:[#@&%\\${SOSIES}]|=(?!\?)|${DEBUT_DE_MOT}/|/(?!${COLONNE})|(?!${QUESTION_SEULE})\?)`;
+const OUVRE = String.raw`(?:[#@&%\\${SOSIES}]|=(?!\?)|(?<!${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES})/|/(?!${COLONNE})|(?!${QUESTION_SEULE})\?)`;
 
 /**
  * Une exception de #558, où qu'elle soit dans le texte : une colonne après le port d'un nom sans
@@ -322,7 +325,7 @@ const EXCEPTION = `(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${
  *
  * Pourquoi : la règle a des trous connus, qu'une fin de ligne laisse voir ou qu'elle laisse passer
  * seuls (« Ce qu'elle ne voit pas », `docs/guide/rssi.md`) : une clé vide (`?=jeton`), une clé
- * seule (`/x?jeton`), une ancre sans clé (`#jeton`), un hôte et son `?` puis la requête à la ligne,
+ * seule (`/x?jeton`), une ancre sans clé (`#jeton`), un hôte et son `?` puis, à la ligne, un mot,
  * un chemin seul ou coupé à la ligne (`/1234` ou `minio:9000/1234`, puis la suite du segment), une
  * requête encodée, même coupée à la ligne (`%2`, puis `F…`), un compte et son mot de passe devant un
  * hôte sans port (`nom:secret@hote.fr`). Avant #558, un message qui portait aussi
@@ -345,6 +348,88 @@ const EXCEPTION = `(?:${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}/${
  * au moins là où il coupait avant #558.
  */
 const EXCEPTION_ET_OUVERTURE = String.raw`^(?=[\s\S]*?${EXCEPTION})(?=[\s\S]*?${OUVRE})`;
+
+/**
+ * Une fin de ligne au milieu d'une adresse (#1002) : un blanc ou plus, puisque `surUneLigne` change
+ * chaque fin de ligne en espace, ou U+FFFD, que `cleanText` met à la place d'un autre caractère de
+ * contrôle ({@link DEBUT_DE_MOT}).
+ */
+const COUPURE = String.raw`[\s\uFFFD]+`;
+
+/**
+ * Un chemin dans un mot (#1002) : une barre, puis 2 048 caractères au plus, sans blanc, sans `?` ni
+ * `#`, et sans U+FFFD, qui est une autre coupure ({@link COUPURE}) : une seule lecture par chemin.
+ */
+const CHEMIN = String.raw`/[^\s?#\uFFFD]{0,2048}`;
+
+/**
+ * Ce qui, après un hôte ou un morceau d'hôte passé à la ligne, fait l'adresse (#1002) : un chemin
+ * facultatif, puis un `?` ou un `#` qui ouvre une requête ou une ancre, avec ou sans clé
+ * ({@link OUVERTURE} : `#jeton`, `?jeton`, `?=jeton`, `?sig=…`), ou une suite encodée
+ * ({@link SUITE_ENCODEE}). Un `?` ou un `#` suivi de U+FFFD n'ouvre rien ici : U+FFFD est une autre
+ * coupure. Un chemin seul n'en fait pas une : il ne se distingue pas d'un chemin de fichier qu'un
+ * message cite (`/app/src/x.ts`).
+ */
+const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\s.,;:)\]}'"?\uFFFD]|${CLE_ET_VALEUR}|${SUITE_ENCODEE})`;
+
+/**
+ * La fin d'un mot qui finit par un hôte (#1002) : la dernière étiquette d'un nom à point, faite de
+ * lettres (`stockage.ministere.test`, ou `.ministere.test` quand le nom est lui-même passé à la
+ * ligne), une adresse IPv4 ou IPv6, un nom sans point suivi de son port, même commencé avant la
+ * fin de ligne (`minio:9000`, `minio:9`, `minio:`), ou un port au début d'un mot (`:9000`). Puis un port,
+ * même commencé (`hote.fr:`, `hote.fr:84`), et un segment de chiffres seuls, qu'un bloc ou une
+ * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12`).
+ */
+const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}(?:${IPV4}|${IPV6}|${NOM_SANS_POINT}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5})?`;
+
+/**
+ * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en
+ * deux mots dont aucun n'en porte une seul. La requête seule (#514, point 4) ne lit qu'une clé et
+ * sa valeur, au début d'un mot ; ici, ce que porte le mot d'avant, un hôte, un morceau d'hôte ou un
+ * chemin, dit que la suite est une adresse, et une ancre ou une requête sans clé (`#jeton`), ou à
+ * clé vide (`?=jeton`), en est une :
+ * - un hôte, puis, à la ligne, son port, son chemin, puis sa requête ou son ancre : `hote.fr`, une
+ *   fin de ligne, puis `#jeton`, `/f/ID#cle`, `/f?jeton` ou `/x?=jeton` ; `minio:`, une fin de
+ *   ligne, puis `9000/x#jeton` ;
+ * - un hôte et son `#`, puis, à la ligne, un mot ; ou son `?` et le début d'une clé, puis, à la
+ *   ligne, la fin de la clé et `=` (`hote.fr?`, une fin de ligne, puis `sig=…` ; `hote.fr?,`, une
+ *   fin de ligne, puis `sig=?…`). Un `?` suivi d'un mot sans `=` reste une question
+ *   (`is it config.json? (y/n)`) ;
+ * - un hôte et un `%`, puis, à la ligne, le reste du caractère encodé (`hote.fr%2`, une fin de
+ *   ligne, puis `Fdepot%3Fsig%3D…`) ;
+ * - une barre, puis, à la ligne, une autre barre et un hôte (`/`, une fin de ligne, puis
+ *   `/hote.fr/x`) : les deux barres d'une adresse sans schéma ;
+ * - un port au début d'un mot, puis sa requête ou son ancre : `minio`, une fin de ligne, puis
+ *   `:9000/x#jeton` ;
+ * - une fin de ligne dans le nom, puis le reste du nom, sa requête ou son ancre : `stockage`, une
+ *   fin de ligne, puis `.ministere.test/x?sig=…` ; `stockage.ministere.` ou `10.0.`, une fin de
+ *   ligne, puis `test/x?sig=…` ou `0.5:8443/auth?state=…` ; `10.0.0.1`, une fin de ligne, puis
+ *   `2:8443/auth?state=…` ; `[fd00::1`, une fin de ligne, puis `]:8443/auth?state=…`. Un mot qui
+ *   finit par un nombre après un point (`v1.2`) n'est lu comme un morceau d'hôte que devant un
+ *   nombre ou un nom à point : `v1.2`, un blanc, puis `issue#42`, reste recopié ;
+ * - un chemin au début d'un mot, puis, à la ligne, la suite du chemin et une clé et sa valeur
+ *   (`redirect_uri=/c`, une fin de ligne, puis `b?code=…`) ; ou le chemin et le début de la clé,
+ *   puis, à la ligne, la fin de la clé et `=` (`/cb#access`, une fin de ligne, puis
+ *   `_token=…`).
+ *
+ * Chaque forme passe une seule coupure : le registre, qui lit chaque morceau seul, lit aussi chaque
+ * morceau avec celui qui le précède ({@link messageDuReseau}).
+ */
+const SUITE_A_LA_LIGNE = [
+  `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
+  String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,
+  `${BARRE}${COUPURE}${BARRE}[^\\s/\\\\]`,
+  `${DEBUT_DE_MOT}:\\d{2,5}${REQUETE_OU_ANCRE}`,
+  String.raw`[a-z0-9_-]${COUPURE}(?:\.[a-z0-9_-]+)+(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`[a-z0-9_-]\.(?:[a-z0-9_-]*[a-z_-])?${COUPURE}[a-z0-9_-]+(?:\.[a-z0-9_-]+)*(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`[a-z0-9_-]\.[a-z0-9_-]*\d${COUPURE}(?:\d[a-z0-9_-]*(?:\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+)(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`${DEBUT_D_HOTE}\[[0-9a-f:.]{0,45}${COUPURE}[0-9a-f:.]{0,45}\](?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+  String.raw`(?=${COUPURE})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?${CHEMIN})${COUPURE}[^\s?#\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,
+  String.raw`(?=${COUPURE})(?<=${DEBUT_DE_MOT}(?::?\d{1,5}(?:${CHEMIN})?|${CHEMIN})[?#][^\s=<>!\uFFFD]{0,63})${COUPURE}[^\s=<>!\uFFFD]{0,64}=(?!=)`,
+].join("|");
+
+/** Une adresse coupée en deux mots ({@link SUITE_A_LA_LIGNE}), lue dans deux morceaux et leur blanc. */
+const PORTE_UNE_SUITE = new RegExp(SUITE_A_LA_LIGNE, "i");
 
 /** Une exception de #558 ({@link EXCEPTION}), lue dans un texte ou un morceau. */
 const PORTE_UNE_EXCEPTION = new RegExp(EXCEPTION, "i");
@@ -430,7 +515,12 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  *   ({@link PARAMETRE_SQL}) ;
  * - une exception de #558 (une colonne, des paramètres de SQL), quand ailleurs dans le texte
  *   quelque chose peut porter une adresse ou la continuer (revue de la PR 995, {@link OUVRE},
- *   {@link EXCEPTION_ET_OUVERTURE}) : `minio:9000/col:5`, une fin de ligne, puis `?=jeton`.
+ *   {@link EXCEPTION_ET_OUVERTURE}) : `minio:9000/col:5`, une fin de ligne, puis `?=jeton` ;
+ * - une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en deux mots dont
+ *   aucun ne porte une adresse seul (#1002, {@link SUITE_A_LA_LIGNE}) : un hôte, puis, à la ligne,
+ *   une ancre ou une requête, avec ou sans clé, ou à clé vide (`hote.fr`, une fin de ligne, puis
+ *   `#jeton`, `/f?jeton` ou `/x?=jeton`) ; une fin de ligne dans le nom (`stockage`, une fin de
+ *   ligne, puis `.ministere.test/x?sig=…`) ; un chemin, puis, à la ligne, la suite de sa requête.
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -443,7 +533,13 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * message cite (`GET /v1.0/me/messages?$top=10 failed`, `invalid option ?limit=10`,
  * `Error #42=fatal`). Depuis #558, de même : un nombre au début d'un mot suivi d'une requête (voir
  * plus haut), et une requête SQL qui met à jour trois colonnes ou plus sans blanc
- * (`SET a=?,b=?,c=?`), où la valeur de `,b` est `?,c=?`. La cause qui précède reste au registre.
+ * (`SET a=?,b=?,c=?`), où la valeur de `,b` est `?,c=?`. Depuis #1002 : un blanc ne se distingue
+ * pas d'une fin de ligne, et un nom de fichier, une version ou un hôte, suivi d'un blanc puis d'une
+ * ancre ou d'une requête, est tu (`see README.md #installation`, `build.log #3`,
+ * `10.0.0.0/8 #2`, `retry:10/20 #2`, `ERROR: 42#x`) ; un mot qui finit par un point, suivi d'un
+ * mot qui porte une ancre ou une requête, aussi (`undefined method. Array#map`) ; et une barre
+ * seule devant un chemin absolu (`Path / /tmp`), qui ferait deux barres. La cause qui précède
+ * reste au registre.
  *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
@@ -471,8 +567,8 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  *   distingue pas de `mot:mot/mot`. GFM ne fait d'un `mailto:` à paramètres que des liens vers ses
  *   courriels, jamais vers ses paramètres.
  *
- * Aucune forme ne passe un blanc, sauf la dernière (#558) : {@link messageDuReseau} en lit chaque
- * morceau seul.
+ * Aucune forme ne passe un blanc, sauf les deux dernières (#558, #1002) : {@link messageDuReseau}
+ * en lit chaque morceau seul, puis avec celui qui le précède.
  */
 export const PORTE_UNE_ADRESSE = new RegExp(
   [
@@ -486,6 +582,7 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):\d{1,5}(?!\w)`,
     String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
     EXCEPTION_ET_OUVERTURE,
+    SUITE_A_LA_LIGNE,
   ].join("|"),
   "i",
 );
@@ -604,16 +701,31 @@ export function messageDuReseau(
    * exceptions de #558. Le morceau d'une exception (une colonne, des paramètres de SQL) compte
    * donc comme un morceau à adresse, comme alors. Et si le texte porte une exception, le premier
    * morceau qui peut porter une adresse ({@link EXCEPTION_ET_OUVERTURE}) compte aussi : un trou
-   * que l'exception cachait n'est pas gardé comme cause, devant elle ou après elle.
+   * que l'exception cachait n'est pas gardé comme cause, devant elle ou après elle. Ce morceau est
+   * lu avec le blanc qui le suit (#1002), comme dans le texte entier : un `?` à la fin d'un morceau
+   * n'est seul qu'à la fin du texte ({@link QUESTION_SEULE}), et `hote.fr?`, une fin de ligne, puis
+   * un jeton, coupe à `hote.fr?`.
+   *
+   * Escouade (#1002) : la seule forme qui passe un blanc hors des exceptions, une adresse coupée en
+   * deux mots ({@link SUITE_A_LA_LIGNE}), se lit dans un morceau et celui qui le précède. Le second
+   * coupe : le premier, un hôte ou un morceau d'hôte, ne porte pas d'adresse seul, et reste
+   * (`fetch failed: minio (address removed)`).
    */
   const morceaux = dit.split(/(\s+)/);
   const avecException = PORTE_UNE_EXCEPTION.test(commeLu(dit));
-  const premier = morceaux.findIndex((morceau) => {
+  const premier = morceaux.findIndex((morceau, rang) => {
     const lu = commeLu(morceau);
     return (
       PORTE_UNE_ADRESSE.test(lu) ||
       PORTE_UNE_EXCEPTION.test(lu) ||
-      (avecException && PEUT_PORTER_UNE_ADRESSE.test(lu))
+      (avecException &&
+        PEUT_PORTER_UNE_ADRESSE.test(
+          commeLu(morceaux.slice(rang, rang + 2).join("")),
+        )) ||
+      (rang >= 2 &&
+        PORTE_UNE_SUITE.test(
+          commeLu(morceaux.slice(rang - 2, rang + 1).join("")),
+        ))
     );
   });
   if (premier < 0) return ADRESSE_RETIREE;

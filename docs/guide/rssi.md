@@ -747,7 +747,21 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         autre caractère de contrôle à cet endroit (VT, FF, NUL, les autres contrôles C0 et C1, DEL),
         que le nettoyage change en U+FFFD, compte comme une fin de ligne : la requête qui le suit
         n'est plus recopiée. Avant, `minio`, un VT, puis `:9000/x?X-Amz-Signature=…` passait, au
-        modèle comme au registre.
+        modèle comme au registre ;
+      - depuis #1002, une adresse qu'une fin de ligne ou un autre caractère de contrôle coupe en
+        deux mots dont aucun ne porte une adresse seul. Un hôte, puis, à la ligne, son ancre ou sa
+        requête, même sans clé ou à clé vide (`stockage.ministere.test`, une fin de ligne, puis
+        `#jeton`, `/f/ID#clé`, `/f?jeton` ou `/x?=jeton`), y compris après un nom sans point et son
+        port (`minio`, une fin de ligne, puis `:9000/x#jeton`) ; un hôte et son `#`, son `?` et le
+        début d'une clé, ou son `%`, puis la suite à la ligne ; une fin de ligne dans le nom
+        (`stockage`, une fin de ligne, puis `.ministere.test/x?X-Amz-Signature=…`), dans une adresse
+        IPv4 (`10.0.`, une fin de ligne, puis `0.5:8443/auth?state=…`) ou entre les crochets d'une
+        adresse IPv6 ; deux barres séparées par une fin de ligne ; un chemin sans hôte, puis, à la
+        ligne, la suite de sa clé et sa valeur. Avant, chaque mot se lisait seul, et ces messages
+        arrivaient tels quels au modèle et au registre. Au registre, chaque mot est lu avec celui
+        qui le précède : à la fin de ligne, la cause et l'hôte restent
+        (`fetch failed: stockage.ministere.test (address removed)`) ; un autre caractère de
+        contrôle ne coupe pas le mot, et l'hôte part avec l'adresse.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -780,17 +794,21 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     - Ces deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse
       ou la continuer après une fin de ligne (revues de la PR 995) : ni `#`, `@`, `&` ou barre
       inverse, ni leurs sosies pleine chasse ou petits (`？`, `＃`, `＠`, `﹖`…), ni `=` qui ne
-      précède pas un `?`, ni chemin (toute barre, sauf, au milieu d'un mot, devant une colonne), ni
-      `%`, même sans ses deux chiffres (`%3F`, `%40`, `%5C`, `%2` puis `F…` à la ligne), ni `?` qui
-      ouvre une requête. Une barre devant des chiffres seuls ouvre aussi : `minio:9000/1234`,
-      `depot/1234` ou `10.0.0.5/12`, une fin de ligne, puis la suite du segment, est un chemin coupé
-      à la ligne (quatrième revue de la PR 995). Avec une exception, `retry:1/3`, `retry:10/20` et
-      `(1/2 done)` restent donc tus, comme avant #558 ; sans exception, ils sont recopiés. Un `?`
-      n'est seul qu'à la fin du texte (`did you mean config.json?`, `WHERE id=?`) ou dans des
-      paramètres de SQL (`?,b=?`) :
+      précède pas un `?`, ni chemin (toute barre, sauf celle de l'exception, après le port d'un
+      nom sans point : `line:12/col:5`), ni `%`, même sans ses deux chiffres (`%3F`, `%40`, `%5C`,
+      `%2` puis `F…` à la ligne), ni `?` qui ouvre une requête. Une barre devant des chiffres seuls
+      ouvre aussi : `minio:9000/1234`, `depot/1234` ou `10.0.0.5/12`, une fin de ligne, puis la
+      suite du segment, est un chemin coupé à la ligne (quatrième revue de la PR 995). Avec une
+      exception, `retry:1/3`, `retry:10/20` et `(1/2 done)` restent donc tus, comme avant #558 ;
+      sans exception, ils sont recopiés. Depuis #1002 (dernière revue de la PR 995), une barre au
+      milieu d'un mot ouvre aussi devant une colonne : `depot/col:5`, une fin de ligne, puis
+      `jeton at line:12/col:5`, n'est plus recopié. Un `?` n'est seul qu'à la fin du texte
+      (`did you mean config.json?`, `WHERE id=?`) ou dans des paramètres de SQL (`?,b=?`) :
       `hôte.fr?` ou `minio:9000/5?`, une fin de ligne, puis la requête, en ouvre une, et la valeur
       `?` d'une autre clé, suivie d'un mot, aussi (`X-Amz-Signature=?`, une fin de ligne, puis le
-      jeton). Avec une exception, `UPDATE t SET a=?,b=? WHERE id=? AND c=?` reste donc tu, comme
+      jeton). Au registre, depuis #1002, un `?` à la fin d'un mot se lit avec le blanc qui le suit,
+      comme dans le texte entier : `hôte.fr?`, une fin de ligne, puis un jeton, y coupe à
+      `hôte.fr?`. Avec une exception, `UPDATE t SET a=?,b=? WHERE id=? AND c=?` reste donc tu, comme
       avant #558 : un blanc ne se distingue pas d'une fin de ligne. Avant #558, un message qui
       portait aussi `line:12/col:5` était tu, et avec lui ce que la règle ne voit pas seul (plus
       bas) ; il le reste, au modèle comme au registre : `minio:9000/col:5`, une fin de ligne, puis
@@ -842,15 +860,39 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     distingue de la seconde ligne d'un hôte passé à la ligne juste après son deux-points
     (`hôte:`, une fin de ligne, `42?code=…`), et le registre lit chaque mot seul. De même,
     `UPDATE t SET a=?,b=?,c=? WHERE id=?` : avec trois colonnes ou plus sans blanc, la valeur de
-    `,b` est `?,c=?`, qui pourrait porter un jeton. La cause qui précède reste au registre.
+    `,b` est `?,c=?`, qui pourrait porter un jeton. Depuis #1002 : un blanc ne se distingue pas
+    d'une fin de ligne, puisque le message est mis sur une ligne avant d'être lu, et le registre le
+    lit mot à mot. Un nom de fichier, une version, un bloc ou un hôte, suivi d'un blanc puis d'une
+    ancre ou d'une requête, est donc tu (`see README.md #installation`, `see build.log #3`,
+    `invalid range 10.0.0.0/8 #2`, `see docs.exemple.fr /guide#install`), comme un mot suivi de
+    deux-points puis d'un nombre et d'une ancre (`ERROR: 42#x`, qui se lit comme `minio:`, une fin
+    de ligne, puis `42#…`), un mot qui finit par un point suivi d'un mot qui porte une ancre
+    (`undefined method. Array#map`, comme `stockage.`, une fin de ligne, puis `ministere#…`), et
+    une barre seule devant un chemin absolu (`Path / /tmp`, comme les deux barres d'une adresse
+    passées à la ligne). Mesuré sur 300 000 messages tirés au hasard de mots ordinaires et de mots
+    d'adresse, 15 019 que `main` recopie sont tus. Restent recopiés : `retry:1/3 #2`,
+    `attempt #2`, `retrying #2`, `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`,
+    `is it config.json? (y/n)`. La cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
-    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne ou un
-      caractère de contrôle (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu
-      seul, et un chemin absolu seul ne se distingue pas d'un chemin de fichier qu'un message cite
-      (`/app/src/x.ts`). Le secret vit dans la requête, reconnue seule, port compris ;
+    - un hôte sans schéma séparé de son seul chemin, sans requête ni ancre, avec ou sans port, par
+      une fin de ligne ou un caractère de contrôle (`hôte.fr` puis `/depot/x`, `minio` puis
+      `:9000/x`), ou coupé dans son nom (`stockage` puis `.ministere.test/depot/x`, #1002) : un
+      chemin seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`,
+      `.github/workflows/ci.yml`). Le secret vit dans la requête ou l'ancre, reconnue ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
-      qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
+      qu'aucun signe ne distingue de `ERROR:chef@ministere.test`, ou séparés de leur hôte par une
+      fin de ligne (`nom`, une fin de ligne, puis `:secret@proxy.exemple.fr:3128`, #1002) ;
+    - un hôte et son `?`, puis, à la ligne, un mot sans `=` (#1002) : rien ne le distingue d'une
+      question (`is it config.json? (y/n)`) ;
+    - une adresse coupée par deux fins de ligne ou plus, quand aucun de ses mots, seul ou avec
+      celui qui le précède, n'en porte une (`stockage`, une fin de ligne, `.ministere.test/`, une
+      fin de ligne, puis `depot/x?X-Amz-Signature=…`, #1002) : chaque forme ne passe qu'une fin de
+      ligne ;
+    - une requête sans hôte ni chemin, coupée avant une clé (#1002) : `?`, une fin de ligne, puis
+      `,sig=?jeton`, dont la clé d'une virgule se lit comme des paramètres de SQL ; `x?a=?`, une
+      fin de ligne, puis `&sig=jeton`, quand, sans fin de ligne, une requête collée à un mot qui
+      n'est ni un hôte ni un chemin est déjà recopiée (`README?ref=main`) ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
       tout lien écrit avec ses crochets, et un nom seul sans port ne se distingue pas de
       `mot:mot/mot`.
@@ -862,7 +904,7 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
 
     Vérifié par `server/tests/porte-une-adresse.test.ts` et `server/tests/registre-echec-outil.test.ts` ;
-    banc de mutants des cas de #558 : `server/scripts/mutants-regle-adresses.ts`.
+    banc de mutants des cas de #558 et de #1002 : `server/scripts/mutants-regle-adresses.ts`.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
