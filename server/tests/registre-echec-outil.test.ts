@@ -63,6 +63,16 @@ const GARDES_AU_REGISTRE = [
   // l'hôte part avec l'adresse.
   `Unable to connect to ${ADRESSE_RETIREE}`,
   `fetch failed: ${ADRESSE_RETIREE}`,
+  // #1002 : à la fin de ligne, le mot d'avant reste, l'hôte ou le morceau d'hôte qui ne porte pas
+  // d'adresse seul. Un VT ne coupe pas le morceau : l'hôte part avec l'adresse.
+  `fetch failed: minio ${ADRESSE_RETIREE}`,
+  `fetch failed: 10.0.0.5 ${ADRESSE_RETIREE}`,
+  `fetch failed: 10.0.0.5 ${ADRESSE_RETIREE}`,
+  `fetch failed: 10.0.0.5 ${ADRESSE_RETIREE}`,
+  `fetch failed: idp ${ADRESSE_RETIREE}`,
+  `fetch failed: 10.0. ${ADRESSE_RETIREE}`,
+  `Unable to connect to ${ADRESSE_RETIREE}`,
+  `fetch failed: ${ADRESSE_RETIREE}`,
 ];
 
 /**

@@ -92,6 +92,17 @@ export const MESSAGES_A_ADRESSE: readonly string[] = [
   // en fait U+FFFD, et la requête qui suit est reconnue comme après une fin de ligne.
   "Unable to connect to minio\u000B:9000/bucket/item?X-Amz-Signature=signature-de-l-adresse",
   `fetch failed: ${HOTE_DU_FOURNISSEUR}\u000C/bucket/item?X-Amz-Signature=signature-de-l-adresse`,
+  // #1002 : une ancre, une requête sans clé ou à clé vide, après une fin de ligne qui suit l'hôte
+  // ou son port ; puis une fin de ligne dans le nom ou dans l'adresse IPv4, et un VT dans une
+  // adresse IPv6 ; puis un VT entre l'hôte et une ancre.
+  "fetch failed: minio\n:9000/auth#etat-de-reconnexion",
+  "fetch failed: 10.0.0.5\n/auth?etat-de-reconnexion",
+  "fetch failed: 10.0.0.5\n#signature-de-l-adresse",
+  "fetch failed: 10.0.0.5\n/auth?=etat-de-reconnexion",
+  "fetch failed: idp\n.ministere.test/auth?prompt=none",
+  "fetch failed: 10.0.\n0.5:8443/auth?prompt=none",
+  "Unable to connect to [fd00::5\u000B]:8443/auth?prompt=none",
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}\u000B#signature-de-l-adresse`,
 ];
 
 /**

@@ -777,6 +777,11 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
       `parse error at line:12/col:5 fetch failed: ${HOTE}%\n2F1234-jeton-nu`,
       coupe,
     );
+    // Sans hôte devant lui (#1002) : seul le `%` ouvre.
+    tuCommeAvant(
+      "parse error at line:12/col:5 fetch failed: depot%2\nF1234-jeton-nu",
+      coupe,
+    );
   });
 
   test("une fraction à côté d'une exception : tue, comme sur `main` (quatrième revue de la PR 995)", () => {
@@ -979,6 +984,297 @@ describe("un caractère de contrôle entre un hôte et son port ou son chemin : 
   });
 });
 
+/*
+ * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en
+ * deux mots dont aucun ne porte une adresse seul. Avant, chaque mot se lisait seul : l'hôte n'est
+ * pas une adresse sans ce qui le suit, et une ancre ou une requête sans clé n'en est pas une sans
+ * son hôte. La règle lit maintenant les deux mots ensemble, et le registre chaque mot avec celui qui
+ * le précède : à la fin de ligne, la cause et l'hôte restent ; avec un autre contrôle, que le
+ * nettoyage change en U+FFFD, l'hôte et la suite forment un seul mot, et partent ensemble.
+ */
+describe("une ancre ou une requête sans clé, séparée de son hôte par une fin de ligne : tue (#1002)", () => {
+  test("les exemples de l'issue : le modèle n'en lit rien, le registre garde la cause et l'hôte", () => {
+    for (const suite of [
+      "#jeton-nu",
+      "/f/ID#CLE-SECRETE",
+      "/f?JETON-SECRET",
+      "/x?=JETON",
+      "#=JETON",
+    ])
+      tuCommeAvant(
+        `fetch failed: ${HOTE}\n${suite}`,
+        `fetch failed: ${HOTE} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("la même chose avec un VT, ou tout autre caractère de contrôle : l'hôte part avec l'adresse", () => {
+    for (const c of CONTROLES)
+      for (const suite of [
+        "#jeton-nu",
+        "/f/ID#CLE-SECRETE",
+        "/f?JETON-SECRET",
+        "/x?=JETON",
+      ])
+        nonRecopie("fetch failed:", `${HOTE}${c}${suite}`);
+  });
+
+  test("une fin de ligne dans le nom, ou dans une adresse IP : le registre garde le morceau d'avant", () => {
+    for (const [avant, apres] of [
+      ["stockage", `.ministere.test/x?${SIGNATURE}`],
+      ["stockage.", `ministere.test/x?${SIGNATURE}`],
+      ["stockage.minis", "tere.test#jeton-nu"],
+      ["10.0.", "0.5:8443/auth?state=etat-de-reconnexion"],
+      ["10.0.0.1", "2:8443/auth?state=etat-de-reconnexion"],
+      ["[fd00::1", "]:8443/auth?state=etat-de-reconnexion"],
+      // Revue de la PR 1026 : la zone d'une IPv6, un domaine en punycode coupé après un chiffre, un
+      // nom sans point coupé devant `_` ou `-`, une clé que n'ouvre ni `?` ni `#` seuls.
+      ["[fe80::1%25eth", "0]:8443/auth?state=etat-de-reconnexion"],
+      ["[fe80::1%", "25eth0]:8443/auth?state=etat-de-reconnexion"],
+      ["[fe80::", "1%25eth0]:8443/auth?state=etat-de-reconnexion"],
+      ["stockage.xn--p1", `ai/x?${SIGNATURE}`],
+      ["stockage.xn--p1", "ai#jeton-nu"],
+      ["lasuite", "_minio:9000/x?jeton-nu"],
+      ["lasuite", "-minio:9000/x#jeton-nu"],
+      ["stockage", ".ministere.test/x?.sig=jeton-nu"],
+      ["stockage.ministere.", "test/x?,sig=jeton-nu"],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+    // Un VT dans le nom : un seul mot, qui part entier.
+    for (const c of CONTROLES) {
+      nonRecopie("fetch failed:", `stockage${c}.ministere.test/x?${SIGNATURE}`);
+      nonRecopie(
+        "fetch failed:",
+        `10.0.${c}0.5:8443/auth?state=etat-de-reconnexion`,
+      );
+    }
+  });
+
+  test("un nom sans point et son port, coupés avant ou après le deux-points, puis une ancre : tu", () => {
+    for (const [avant, apres] of [
+      ["minio", ":9000/x#jeton-nu"],
+      ["minio:9000", "/x#jeton-nu"],
+      ["minio\n:9000", "/x#jeton-nu"],
+      ["minio:", "9000/x#jeton-nu"],
+      ["minio:9", "000/x#jeton-nu"],
+      [`${HOTE}:`, "8443/f?jeton-nu"],
+      ["10.0.0.5/12", "#jeton-nu"],
+      // Revue de la PR 1026 : le bloc ou la fraction suivis d'une ponctuation.
+      ["10.0.0.5/12.", "#jeton-nu"],
+      ["minio:9000/12.", "#jeton-nu"],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${avant.replace("\n", " ")} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("coupée juste après son `#`, son `?`, son `%` ou sa première barre : tue", () => {
+    for (const [avant, apres] of [
+      [`${HOTE}#`, "jeton-nu"],
+      [`${HOTE}?`, SIGNATURE],
+      [`${HOTE}?,`, "sig=?jeton-nu"],
+      [`${HOTE}%2`, "Ff%3Fjeton-nu"],
+      [`${HOTE}%`, "2Ff%3Fjeton-nu"],
+      ["/", `/${HOTE}/f?jeton-nu`],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${avant} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("deux barres, une barre encodée ou un schéma coupés, puis un nom et sa requête : tu (revue de la PR 1026)", () => {
+    for (const [avant, apres] of [
+      ["//", "minio/x?jeton-nu"],
+      ["//", "minio?jeton-nu"],
+      ["//", "minio#jeton-nu"],
+      ["\\\\", "srv?jeton-nu"],
+      ["%2F%2F", "minio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%2F%", "2Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%2F%2", "Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%", "2F%2Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["%2", "F%2Fminio%2Fcb%3Fcode%3Djeton-nu"],
+      ["\\\\", `srv.ministere.test\\partage\\x?${SIGNATURE}`],
+      ["http", "s:minio/x?jeton-nu"],
+      ["h", "ttps:minio/x?jeton-nu"],
+      ["https", ":minio/x?jeton-nu"],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+    // Les voisins : un commentaire, un pourcentage, une barre inverse qui ne ferme pas un nom.
+    recopie("SyntaxError: // TODO here");
+    recopie("progress 50% 2F done");
+    recopie("invalid escape \\\\ n in pattern");
+  });
+
+  test("une fin de ligne suivie d'une indentation, ou deux fins de ligne : une seule coupure (revue de la PR 1026)", () => {
+    for (const fin of ["\n    ", "\n\t", "\r\n  ", "\n\n"])
+      for (const suite of ["#jeton-nu", "/f?JETON-SECRET"])
+        tuCommeAvant(
+          `fetch failed: ${HOTE}${fin}${suite}`,
+          `fetch failed: ${HOTE} ${ADRESSE_RETIREE}`,
+        );
+  });
+
+  test("au registre, un contrôle ou un invisible seul entre deux blancs ne sépare pas l'hôte de son ancre (revue de la PR 1026)", () => {
+    // Le modèle lit `hote`, des blancs, puis `#jeton-nu` : le registre lit la même chose.
+    for (const seul of ["\u000B", "\u0000", "\u200D", "\u000B\u200D"])
+      tuCommeAvant(
+        `fetch failed: ${HOTE} ${seul} #jeton-nu then https://x.test/`,
+        `fetch failed: ${HOTE} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("un chemin sans hôte, coupé avant la clé de sa requête ou dans la clé : tu", () => {
+    for (const [avant, apres] of [
+      ["/depot/", `x?${SIGNATURE}`],
+      ["/x?X-Amz-", "Signature=signature-de-l-adresse"],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${avant} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("au registre, avec une exception : un `?` à la fin d'un mot ouvre, sauf à la fin du texte", () => {
+    // Le mot est lu avec le blanc qui le suit, comme dans le texte entier.
+    tuCommeAvant(
+      `fetch failed: ${HOTE}?\njeton-nu at line:12/col:5`,
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+    recopie("parse error at line:12/col:5, is it config.json?");
+  });
+});
+
+describe("une barre au milieu d'un mot devant une colonne ouvre : seule celle d'une exception n'ouvre pas (revue de la PR 995)", () => {
+  test("`depot/col:5`, une fin de ligne, puis un jeton, à côté d'une colonne : tu", () => {
+    tuCommeAvant(
+      "fetch failed: depot/col:5\njeton-nu at line:12/col:5",
+      `fetch failed: ${ADRESSE_RETIREE}`,
+    );
+    // Seul, sans exception ailleurs, le mot n'est pas une adresse.
+    recopie("depot/col:5 parse error");
+    recopie("parse error at line:12/col:5");
+  });
+});
+
+describe("tu à tort, limite acceptée : un blanc ne se distingue pas d'une fin de ligne (#1002)", () => {
+  test("un nom de fichier, une version, un hôte, un `?` ou un chemin, un blanc, puis une ancre, une requête ou une clé", () => {
+    // Le registre garde le mot d'avant : seul, il ne porte pas d'adresse.
+    for (const [avant, apres] of [
+      ["see README.md", "#installation"],
+      ["error: script failed (see build.log", "#3)"],
+      ["invalid range 10.0.0.0/8", "#2"],
+      ["see docs.exemple.fr", "/guide#install"],
+      ["ERROR:", "42#x"],
+      ["NoMethodError: undefined method.", "Array#map is not defined"],
+      ["Path /", "/tmp is not allowed"],
+      // Revue de la PR 1026.
+      ["Failed to load", ".github/workflows/ci.yml#L12"],
+      ["Is it config.json?", "debug=true is not allowed"],
+      ["Step 1?", "answer=yes"],
+      ["Error 42?", "key=value"],
+      ["File /tmp/x", "foo?a=1 not found"],
+      ["ERROR:", "404?retry"],
+      ["invalid escape \\", "\\n in pattern"],
+      ["[a", "b]#x"],
+    ])
+      tuCommeAvant(
+        `${avant} ${apres}`,
+        `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("deux barres, deux barres inverses, un drapeau, un schéma ou une barre encodée, un blanc, puis la suite d'une adresse (deuxième revue de la PR 1026)", () => {
+    for (const [avant, apres] of [
+      ["error at //", "src/app.ts#L12"],
+      ["see //", "issue#42"],
+      ["unknown flag", "--port:3000/x"],
+      ["docker run", "-p:8080/tcp failed"],
+      ["use \\\\", "server\\share"],
+      ["C:\\\\", "Users\\x failed"],
+      ["invalid h", "ttps: scheme"],
+      ["50%2F%", "2fx"],
+    ])
+      tuCommeAvant(
+        `${avant} ${apres}`,
+        `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+  });
+
+  test("les voisins qui restent recopiés : un `#` qui ne suit pas un hôte, une question", () => {
+    recopie("retry:1/3 #2");
+    recopie("Upload of rapport.pdf failed (attempt #2)");
+    recopie("fetch failed. retrying #2");
+    recopie("v1.2 issue#42");
+    recopie("Did you mean rapport.pdf? Try again.");
+    recopie("connect ECONNREFUSED minio:9000");
+  });
+});
+
+describe("recopié, limite acceptée : ce que la règle ne lit pas dans une adresse coupée (#1002)", () => {
+  /** Recopié, la fin de ligne lue comme une espace. */
+  function recopieSurUneLigne(message: string, lu: string) {
+    expect({ message, porte: porte(message) }).toEqual({
+      message,
+      porte: false,
+    });
+    expect(messageDuReseau(new TypeError(message))).toBe(lu);
+    expect(failureForTheTrail(new TypeError(message))).toBe(lu);
+  }
+
+  test("une question : un hôte et son `?`, une fin de ligne, puis un mot sans `=`", () => {
+    // Rien ne le distingue de `is it config.json? (y/n)`.
+    recopieSurUneLigne(
+      `fetch failed: ${HOTE}?\njeton-nu`,
+      `fetch failed: ${HOTE}? jeton-nu`,
+    );
+  });
+
+  test("un chemin seul, sans requête ni ancre, après une fin de ligne, même dans le nom", () => {
+    recopieSurUneLigne(
+      `fetch failed: ${HOTE}\n/depot/1234abcdef-jeton-nu`,
+      `fetch failed: ${HOTE} /depot/1234abcdef-jeton-nu`,
+    );
+    recopieSurUneLigne(
+      "fetch failed: stockage\n.ministere.test/depot/1234abcdef-jeton-nu",
+      "fetch failed: stockage .ministere.test/depot/1234abcdef-jeton-nu",
+    );
+  });
+
+  test("un compte et son secret séparés de l'hôte, deux fins de ligne dans une adresse, une requête sans hôte ni chemin", () => {
+    recopieSurUneLigne(
+      "fetch failed: nom\n:secret@proxy.exemple.fr:3128",
+      "fetch failed: nom :secret@proxy.exemple.fr:3128",
+    );
+    recopieSurUneLigne(
+      `fetch failed: stockage\n.ministere.test/\ndepot/x?${SIGNATURE}`,
+      `fetch failed: stockage .ministere.test/ depot/x?${SIGNATURE}`,
+    );
+    recopieSurUneLigne(
+      "fetch failed: ?\n,sig=?jeton-nu",
+      "fetch failed: ? ,sig=?jeton-nu",
+    );
+  });
+
+  test("un nom sans point coupé devant un chiffre, une barre encodée deux fois coupée dans son `%25` (revue de la PR 1026)", () => {
+    // `slot 10:30/11:30 is taken` a la même forme que `minio`, une fin de ligne, puis `2:9000/x?…`.
+    recopieSurUneLigne(
+      `fetch failed: minio\n2:9000/x?${SIGNATURE}`,
+      `fetch failed: minio 2:9000/x?${SIGNATURE}`,
+    );
+    recopieSurUneLigne(
+      "fetch failed: %252F%2\n52Fminio%252Fcb%253Fcode%253Djeton-nu",
+      "fetch failed: %252F%2 52Fminio%252Fcb%253Fcode%253Djeton-nu",
+    );
+  });
+});
+
 describe("une entrée très longue : la règle n'en lit que le début (#514, point 8)", () => {
   test("`commeLu` coupe à 20 000 unités", () => {
     expect(commeLu("a".repeat(3_000_000)).length).toBe(20_000);
@@ -1028,6 +1324,46 @@ describe("une entrée très longue : la règle n'en lit que le début (#514, poi
   });
 });
 
+describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms au modèle et au registre (revue de la PR 1026)", () => {
+  /** Le meilleur de trois lectures, après une qui chauffe : le temps de la règle, pas d'une pause. */
+  function duree(lire: () => unknown) {
+    lire();
+    let meilleure = Number.POSITIVE_INFINITY;
+    for (let fois = 0; fois < 3; fois++) {
+      const debut = performance.now();
+      lire();
+      meilleure = Math.min(meilleure, performance.now() - debut);
+    }
+    return meilleure;
+  }
+  const suite = (motif: string) =>
+    motif.repeat(Math.ceil(400_000 / motif.length)).slice(0, 400_000);
+
+  test("sans adresse, ou après un hôte et son ancre que le registre doit trouver", () => {
+    for (const texte of [
+      `a${suite(" ")}b`,
+      `a${suite("\n")}b`,
+      `a${suite("\u000B")}b`,
+      `fetch failed ${suite("\u0000")} x`,
+      `a${suite("\uFFFD")}b`,
+      `x ${suite(" \u000B")} y`,
+      `/x?k ${suite("\u000B")}=v`,
+      `${HOTE} \u200D #jeton-nu ${suite(`${"\u000B".repeat(20_000)} `)}`,
+      `${HOTE}\n#jeton-nu ${suite("a \u000B ")}`,
+    ]) {
+      const erreur = new TypeError(texte);
+      for (const siAdresse of ["taire", "couper"] as const) {
+        const ms = duree(() => messageDuReseau(erreur, siAdresse));
+        expect({
+          texte: texte.slice(0, 30),
+          siAdresse,
+          lent: ms >= 50,
+        }).toEqual({ texte: texte.slice(0, 30), siAdresse, lent: false });
+      }
+    }
+  });
+});
+
 describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
   test("des milliers d'étiquettes, de nombres ou de pourcentages, sans retour en arrière qui s'emballe", () => {
     for (const texte of [
@@ -1059,6 +1395,23 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       ` a:99/col:1 ${"\uFF10\uFE50".repeat(9_000)}`,
       "\uFFFD/?".repeat(7_000),
       "\u000B:99/?".repeat(4_000),
+      // #1002 : des hôtes, des chemins, des ports et des clés, chacun suivi d'un blanc ou d'un
+      // contrôle, sans rien qui les continue.
+      "a .a".repeat(5_000),
+      "a. a".repeat(5_000),
+      "a.fr /".repeat(3_400),
+      "/a?a ".repeat(4_000),
+      "/ ".repeat(10_000),
+      "a:9 9".repeat(4_000),
+      "[0: 0".repeat(4_000),
+      "a\uFFFD.a/".repeat(3_400),
+      "/a\u000B".repeat(7_000),
+      `a.fr /${"a".repeat(3_000)} `.repeat(6),
+      "a.fr% ".repeat(3_400),
+      "a.fr? x".repeat(2_800),
+      "1.2.3.4 ".repeat(2_500),
+      "[::1 ".repeat(4_000),
+      ":99 ".repeat(5_000),
       // Plus long que la coupe : seul le début est lu.
       "(/".repeat(1_500_000),
     ]) {
