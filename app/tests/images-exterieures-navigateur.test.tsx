@@ -59,7 +59,8 @@ const PAGE =
 /**
  * Ce que le runtime répond au fournisseur du SDK (`/api/copilotkit/info`). Sans
  * `openGenerativeUIEnabled` : c'est ce que le serveur répond quand l'interface en HTML est fermée
- * (#490, `generativeUiMiddlewares`, tenu par `server/tests/copilot.test.ts`).
+ * (#490, `generativeUiMiddlewares`, tenu par `server/tests/copilot.test.ts` et
+ * `server/tests/copilot-postgres-mode.integration.test.ts`).
  */
 const INFO_DU_RUNTIME = {
   version: "fixture",
@@ -98,8 +99,24 @@ let script: string;
  * de 14 à 21 des 23 requêtes du cadre lui échappaient, et partaient résoudre leur nom au-dehors.
  */
 let reseau: ReturnType<typeof Bun.serve>;
-/** Ce que le serveur du test a reçu depuis la dernière vue ouverte par `ouvrirParLeReseau`. */
+/**
+ * Ce que le serveur du test a reçu depuis la dernière vue ouverte par `ouvrirParLeReseau`, la page
+ * de l'application et son runtime compris (`horsDeLApplication` les retire).
+ */
 let recues: string[] = [];
+
+/**
+ * L'adresse que le navigateur a demandée : l'hôte qu'il a nommé (`Host`), puis le chemin et la
+ * requête. Pas `requete.url` seule : le serveur écoute `127.0.0.1`, et son adresse n'est pas celle
+ * que le navigateur croit joindre.
+ */
+function adresseDemandee(requete: Request): URL {
+  const { pathname, search } = new URL(requete.url);
+  return new URL(
+    `${pathname}${search}`,
+    `http://${requete.headers.get("host") ?? "hote-absent.test"}`,
+  );
+}
 
 beforeAll(async () => {
   if (!asked) return;
@@ -108,7 +125,8 @@ beforeAll(async () => {
     hostname: "127.0.0.1",
     port: 0,
     fetch(requete) {
-      const adresse = new URL(requete.url);
+      const adresse = adresseDemandee(requete);
+      recues.push(`${requete.method} ${adresse.href}`);
       if (adresse.origin === APP && adresse.pathname === "/")
         return new Response(PAGE, {
           headers: {
@@ -122,7 +140,6 @@ beforeAll(async () => {
         });
       if (adresse.origin === APP && adresse.pathname === "/api/copilotkit/info")
         return Response.json(INFO_DU_RUNTIME);
-      recues.push(`${requete.method} ${adresse.href}`);
       return new Response(Buffer.from(PNG, "base64"), {
         headers: { "content-type": "image/png" },
       });
@@ -226,10 +243,42 @@ async function ouvrirParLeReseau(
   recues = [];
   const page = await browser.newPage();
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${APP}/?vue=${vue}`);
-  await page
-    .locator('[data-moteurs="prets"][data-runtime="connected"]')
-    .waitFor({ state: "attached", timeout: 8000 });
+  // Ce qui dira pourquoi, si la vue ne vient pas : la console de la page, et ses requêtes en échec.
+  const journal: string[] = [];
+  page.on("console", (message) =>
+    journal.push(`${message.type()} ${message.text().slice(0, 300)}`),
+  );
+  page.on("requestfailed", (requete) =>
+    journal.push(`échec ${requete.url()} ${requete.failure()?.errorText}`),
+  );
+  const reponse = await page.goto(`${APP}/?vue=${vue}`);
+  try {
+    await page
+      .locator('[data-moteurs="prets"][data-runtime="connected"]')
+      .waitFor({ state: "attached", timeout: 15_000 });
+  } catch (error) {
+    const etat = await page.evaluate(() => {
+      const moteurs = document.querySelector("[data-moteurs]");
+      return {
+        pret: document.body?.dataset.pret ?? null,
+        moteurs: moteurs?.getAttribute("data-moteurs") ?? null,
+        runtime: moteurs?.getAttribute("data-runtime") ?? null,
+        html: moteurs?.getAttribute("data-moteur-html") ?? null,
+        corps: document.body?.innerHTML.slice(0, 300) ?? null,
+      };
+    });
+    await page.close();
+    throw new Error(
+      `#490 : la vue ${vue} n'est pas prête. ${JSON.stringify({
+        statut: reponse?.status(),
+        type: reponse?.headers()["content-type"],
+        etat,
+        recues,
+        journal: journal.slice(-30),
+      })}`,
+      { cause: error },
+    );
+  }
   return page;
 }
 
