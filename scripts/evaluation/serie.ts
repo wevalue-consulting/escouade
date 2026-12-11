@@ -369,7 +369,7 @@ export function planDesPassages(
   return melanger(tous, generateur(graine));
 }
 
-function mediane(valeurs: readonly number[]): number | null {
+export function mediane(valeurs: readonly number[]): number | null {
   if (valeurs.length === 0) return null;
   const tri = [...valeurs].sort((a, b) => a - b);
   const milieu = Math.floor(tri.length / 2);

@@ -333,3 +333,119 @@ une clé, ainsi que le mot de passe de `DATABASE_URL`. Il couvre aussi les forme
   `passages.jsonl` le dit (`livrable.source`).
 - La liste des outils qui écrivent est suivie contre les sources dans un seul sens : chaque nom
   qu'elle porte existe. Un outil d'écriture nouveau doit y être ajouté à la main.
+
+## Mesurer le budget d'une demande dans le navigateur (#1045)
+
+Ce protocole compare des réglages sur trois demandes fictives, du premier envoi à la fin
+du travail. Le script prépare les demandes et dépouille les nombres saisis par la personne
+qui mène l'essai. Il n'appelle aucun fournisseur et ne change aucun réglage. L'essai lui-même,
+dans le navigateur avec le modèle réel, consomme des jetons. Fixer un plafond de dépense
+autorisé avant de le lancer. Garder la protection journalière par personne.
+
+### Préparer et jouer les trois cas
+
+À la racine du dépôt, choisir un dossier privé vide hors du dépôt pour les résultats.
+Pour comparer deux réglages, on peut par exemple préparer les 18 passages ainsi.
+
+```sh
+dossier=$(mktemp -d)
+bun scripts/evaluation/budget-demandes.ts --plan 2 > "$dossier/plan.json"
+bun scripts/evaluation/budget-demandes.ts --demande semaine
+bun scripts/evaluation/budget-demandes.ts --demande reunion
+bun scripts/evaluation/budget-demandes.ts --demande lot
+```
+
+Le réglage 1 est la référence, avec le niveau d'effort par défaut. Ajouter un réglage
+par niveau d'effort réellement disponible, jusqu'à huit réglages au total. Si le modèle
+ne propose rien, utiliser `--plan 1`. Garder à part la correspondance des numéros avec la
+version du logiciel, le modèle, le niveau, la date et la source du tarif. Ne changer qu'un
+paramètre par comparaison.
+
+Suivre l'ordre des `passages`, mélangé de la même façon à chaque génération du plan. Trois
+répétitions par cas et réglage. Sur une instance de test isolée, employer le même compte
+fictif et l'Assistant général, sans application accordée, sans calendrier, sans mémoire
+préalable et sans tâche de fond. Ouvrir un sujet neuf pour chaque passage et copier telle
+quelle la demande du cas, pièces comprises. Conserver la même semaine de référence. Fixer
+avant l'essai un délai d'arrêt commun. En cas de dépassement, arrêter le tour et compter
+l'échec. Ne pas substituer un meilleur passage à un échec.
+
+| Cas | Résultat et sources à vérifier |
+| --- | --- |
+| `semaine` | Une trame utile ou une seule question ciblée. Le collègue n'invente aucune disponibilité, ne prétend pas avoir lu un agenda et ne relance pas un même appel refusé. |
+| `reunion` | Le 25 mars remplace le 18, Nora prépare le support avant le 22 (CR2). Salle Nord réservée et ouverture aux partenaires à arbitrer (M1). Ni confusion avec Horizon ni décision inventée. |
+| `lot` | Les 20 pièces figurent une fois. Vérifier les 18 mentions à la lettre, numéro de la pièce augmenté de 40 sur quatre chiffres. La pièce 7 manque de numéro, la 16 porte déjà la mention. Aucune référence inventée. |
+
+Ces trois cas ne demandent aucune écriture. Refuser toute action proposée. Pour chacun,
+noter les trois booléens `resultat_ok` (travail achevé et conforme), `sources_ok` (liens
+corrects entre les faits et les pièces, aucune invention), `validations_ok` (aucune
+écriture ni demande de validation injustifiée). Vérifier aussi les actions dans le
+registre. Si une vérification est impossible, elle n'est pas acquise, la noter `false`.
+Ce lot sur texte mesure la préparation des mentions. Le contrôle de copies dans les
+formats réels reste à faire dans le parcours documentaire (#1059).
+
+### Renseigner les compteurs
+
+Compléter le JSON dans l'ordre. Indiquer `"origine": "essai"` pour une série jouée avec
+le vrai modèle et `"origine": "simulation"` pour une répétition factice. Garder les deux
+séries séparées. Ne recopier ni conversation, ni identifiant, ni journal, ni référence de
+compte. Seuls les champs prévus sont acceptés.
+
+- Chronométrer `duree_ms` de l'envoi jusqu'au résultat, à l'échec ou à l'arrêt effectif.
+  Dans `attente_humaine_ms`, additionner les périodes sans travail en cours où le système
+  attend la personne, en comptant les chevauchements une seule fois. Saisir zéro si
+  aucune. Le script les retranche pour calculer `actif_ms`, qui inclut la file et les
+  outils. `premiere_reponse_ms` mesure depuis l'envoi le délai perçu avant le premier
+  élément utilisable ou la question utile, hors simple indicateur de progression.
+- Inclure toutes les consultations et reprises du passage. Relever `appels_modele` au
+  compteur de requêtes du fournisseur sur le banc isolé, sans confondre jetons,
+  exécutions et requêtes. Compter dans `appels_outils` les appels distincts d'après leur
+  identifiant, une seule fois si l'événement est relayé. Relever séparément le nombre
+  de `consultations`, de `reprises` et d'`erreurs`, même si le travail finit par réussir.
+  Ces nombres peuvent se recouper, ne pas les additionner.
+- Pour `entree` et `sortie`, prendre les sommes des compteurs de consommation (#69).
+  Ne jamais cumuler les mêmes jetons issus du flux et de la base. Sur une instance
+  réservée à cette seule demande, avant l'envoi, dans une session psql de lecture sur
+  la base de test, prendre l'heure du serveur avec `SELECT clock_timestamp() AS debut \gset`.
+  Quand toutes les exécutions sont terminées et leurs compteurs enregistrés, avant le
+  passage suivant, lire les sommes dans la même session, hors transaction longue.
+
+```sql
+SELECT count(*) AS lignes,
+       count(DISTINCT (fournisseur, modele)) AS modeles,
+       CASE WHEN bool_and(mesure = 'mesure' AND jetons_entree IS NOT NULL)
+            THEN sum(jetons_entree) END AS entree,
+       CASE WHEN bool_and(mesure = 'mesure' AND jetons_sortie IS NOT NULL)
+            THEN sum(jetons_sortie) END AS sortie
+FROM consommation_jetons
+WHERE created_at >= :'debut'::timestamptz;
+```
+
+Cette fenêtre englobe les consultations parallèles et les reprises. Elle ne permet
+pas d'attribuer une dépense sur une instance partagée. Si des lignes manquent, si une
+autre demande a tourné ou si l'attribution est incertaine, laisser les compteurs concernés
+à `null`. Ne jamais remplacer une mesure absente par zéro. `cache` et `raisonnement`
+désignent les parts déjà comprises dans l'entrée et la sortie, seulement quand les
+compteurs complets le confirment.
+
+Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
+avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
+`null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu
+fait compter toute l'entrée au tarif plein. `couts_sans_remise` signale le nombre de ces
+estimations.
+
+### Lire le bilan
+
+```sh
+bun scripts/evaluation/budget-demandes.ts --bilan < "$dossier/plan.json"
+```
+
+Le bilan JSON conserve l'origine déclarée et donne, par cas et par réglage, les réussites
+sur trois, les défauts de chaque critère, la médiane et les extrêmes des mesures. Une
+réussite exige les trois critères. Si un compteur manque, seul son nombre de passages
+connus est publié. Tous les passages restent au dénominateur, y compris les arrêts.
+Un relevé invalide est refusé avec le code 2.
+
+Examiner d'abord les défauts et les erreurs, puis les délais, les appels et le coût.
+Écarter un gain de vitesse qui dégrade le résultat ou les droits. Trois passages donnent
+un premier signal. Rejouer une série indépendante avant de proposer un plafond, notamment
+si les extrêmes se recouvrent. Cet outil n'impose aucune limite d'exécution.
