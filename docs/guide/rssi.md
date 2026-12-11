@@ -787,11 +787,26 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         point ne passait ni pour un port ni pour un chemin, et le message entier arrivait au modèle
         et au registre. Le nom suivi de son point, seul ou avec son port, reste recopié comme le
         nom (`getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`,
-        `connect ECONNREFUSED minio.:9000`). Un point au début d'une ligne n'est lu qu'après un
-        nom à point ou une adresse IPv4 sans port, ou après un segment de chiffres, qu'il
-        continue (revue de la PR 1036) : après un port ou une adresse IPv6, il ne peut pas finir
-        un hôte (`URL` refuse `minio:9000./x` et `[fd00::1]./x`), et
-        `listening on minio:9000 ./src/x.ts#L12` reste recopié ;
+        `connect ECONNREFUSED minio.:9000`). Un point au début d'une ligne, suivi d'un chemin,
+        d'une requête ou d'une ancre, n'est lu qu'après un nom à point ou une adresse IPv4 sans
+        port, ou après un segment de chiffres, qu'il continue (revue de la PR 1036) : après un
+        port ou une adresse IPv6, il ne peut pas finir un hôte (`URL` refuse `minio:9000./x` et
+        `[fd00::1]./x`), et `listening on minio:9000 ./src/x.ts#L12` reste recopié. Suivi d'un
+        port, il se lit seul, avec ce port au début d'un mot, quel que soit le mot d'avant :
+        `listening on minio:9000 .:80/x#y` est tu (#1037) ;
+      - depuis #1037, chacune de ces formes quand un point du nom ou de l'adresse IPv4, ou le
+        point final, est l'un des trois sosies du point que `URL` ramène à `.` (U+3002 `。`,
+        U+FF0E `．`, U+FF61 `｡`), ou un point encodé en pourcentages, une fois ou plus (`%2E`, ou
+        les octets d'un sosie : `%E3%80%82`, `%EF%BC%8E`, `%EF%BD%A1`) : `fetch` lit
+        `stockage。ministere。test` et `stockage%2Eministere%2Etest` comme
+        `stockage.ministere.test`. Avec ou sans fin de ligne :
+        `fetch failed: stockage。ministere。test/x?X-Amz-Signature=…`,
+        `stockage%E3%80%82ministere%E3%80%82test/x?sig=…`, `10．0．0．5/x#…`, `minio｡:9000/x#…`,
+        `stockage.ministere.test%2E/x?sig=…` ; `stockage`, une fin de ligne, puis
+        `。ministere。test/x?sig=…`. Avant, le message entier arrivait au modèle et au registre. Le
+        nom seul, ou avec son port, reste recopié (`getaddrinfo ENOTFOUND docs。exemple。fr`). Une
+        suite de sosies, de points encodés et de blancs se lit en temps linéaire : 0,4 Mo en
+        moins de 50 ms, au modèle comme au registre ;
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -937,15 +952,29 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       Après un port ou une adresse IPv6, ce chemin reste recopié
       (`listening on minio:9000 ./src/x.ts#L12`, `listening on [::1]:5432 ./src/x.ts#L12`).
 
+    Depuis #1037, un sosie du point ou un point encodé tait comme le point :
+    - chaque famille d'avant quand l'un d'eux tient la place d'un point
+      (`設定ファイル app.ts。#L12`, `ファイル report.pdf。 #2`, `バージョン 4．2．1．0/x64`,
+      `Error。Retry/x`, `this.state。#count`, `invalid name report%2Epdf/x`) ;
+    - plus de quatre nombres séparés par des sosies, puis une barre
+      (`バージョン 1。2。3。4。5/x64`) : un sosie après un chiffre n'empêche pas une adresse IPv4 de
+      commencer, comme un sosie qui finit une phrase japonaise ou chinoise
+      (`接続できません。10.0.0.5/x?…`, que `main` taisait déjà), et `1。2.3.4.5/x64` était déjà
+      tu.
+
     Mesuré sur 300 000 messages tirés au hasard de mots ordinaires et de mots d'adresse, 15 223 que
     `main` recopie sont tus ; sur 54 messages réels d'une panne, 7. Le point final (#1031) n'en tait
     aucun de plus sur ces corpus ; sur 300 000 messages tirés au hasard où des noms finissent une
     phrase par un point et où des chemins relatifs suivent un nom, 3 148 de plus, tous dans les
-    familles plus haut. Restent recopiés : `retry:1/3 #2`, `attempt #2`, `retrying #2`,
-    `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`, `is it config.json? (y/n)`,
-    `SyntaxError: // TODO here`, `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`,
-    `upload failed for rapport.pdf. Retry #2`, `listening on minio:9000 ./src/x.ts#L12`.
-    La cause qui précède reste au registre.
+    familles plus haut. Les sosies et les points encodés (#1037) n'en taisent aucun de plus sur
+    ces corpus ; sur 300 000 messages tirés au hasard de mots ordinaires, japonais, chinois et
+    d'adresse, séparés par des blancs, des points, des sosies ou des points encodés, 29 814 de
+    plus, tous dans ces familles : chacun est tu par `main` quand une partie de ses sosies ou de
+    ses points encodés est écrite `.`. Restent recopiés : `retry:1/3 #2`, `attempt #2`,
+    `retrying #2`, `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`,
+    `is it config.json? (y/n)`, `SyntaxError: // TODO here`,
+    `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `upload failed for rapport.pdf. Retry #2`,
+    `listening on minio:9000 ./src/x.ts#L12`. La cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
     - un hôte sans schéma séparé de son seul chemin, sans requête ni ancre, avec ou sans port, par
@@ -974,12 +1003,19 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     - plusieurs points finaux (`hôte.fr../x?sig=…`, `10.0.0.5..#…`, `minio..:9000/x#…`, ou
       `hôte.fr.`, une fin de ligne, puis `./x#…`, revue de la PR 1036) : `URL` les accepte, mais
       aucun hôte ne se résout ainsi (Bun répond `getaddrinfo ENOTFOUND localhost..`) ;
+    - une coupure dans les octets encodés d'un sosie du point (`stockage%E3%80`, une fin de
+      ligne, puis `%82ministere%E3%80%82test/x?sig=…`, #1037) : la lire demanderait une forme pour
+      chaque place d'une coupure dans chaque sosie encodé, comme dans un `%25`. Coupé dans `%2E`,
+      le reste du nom en est un (`2Eministere%2Etest/x?sig=…`), et il est tu ;
     - un nom sans point et sans port, suivi ou non de son point final, puis d'un chemin et d'une
       requête (`minio/x?sig=…`, `minio./x?sig=…`, revue de la PR 1036) : rien ne le distingue d'un
       mot suivi d'un chemin (`Done./x?y=1`) ;
     - une barre inverse après un hôte sans schéma (`hôte.fr\x?sig=…`, `hôte.fr%5Cx?sig=…`), un port
       vide (`hôte.fr:/x#…`), `./` ou `../` au début d'un mot (`./x?sig=…`), relevés par la revue
       de la PR 1036 : #1038 ;
+    - des lettres ou des chiffres pleine chasse dans le nom, que `URL` ramène aussi à l'ASCII
+      (`ｓｔｏｃｋａｇｅ.ministere.test/x?sig=…`), ou un point au début du nom
+      (`.stockage.ministere.test/x?sig=…`), relevés avec #1037 : #1040 ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
       tout lien écrit avec ses crochets, et un nom seul sans port ne se distingue pas de
       `mot:mot/mot`.
@@ -991,7 +1027,7 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
 
     Vérifié par `server/tests/porte-une-adresse.test.ts` et `server/tests/registre-echec-outil.test.ts` ;
-    banc de mutants des cas de #558, de #1002 et de #1031 :
+    banc de mutants des cas de #558, de #1002, de #1031 et de #1037 :
     `server/scripts/mutants-regle-adresses.ts`.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could

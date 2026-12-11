@@ -24,8 +24,14 @@
  * un nom à point, une adresse IPv4 ou un nom sans point suivis de leur point final, celui de la
  * racine du DNS (`hote.fr./x?sig=…`, `minio.:9000/x#…`), sont lus à chaque forme qui lit un hôte,
  * avec ou sans fin de ligne, avant ou après le point. Depuis la revue de la PR 1036 : un point au
- * début de la ligne n'est lu qu'après un nom à point ou une adresse IPv4 sans port, ou un segment
- * de chiffres, et les mutants R1 à R3 du relecteur.
+ * début de la ligne, suivi d'un chemin, d'une requête ou d'une ancre, n'est lu qu'après un nom à
+ * point ou une adresse IPv4 sans port, ou un segment de chiffres (suivi d'un port, il se lit seul,
+ * avec ce port au début d'un mot), et les mutants R1 à R3 du relecteur. Depuis #1037 : les trois
+ * sosies du point que `URL` ramène à `.` (U+3002, U+FF0E, U+FF61) et le point encodé en
+ * pourcentages (`%2E`, `%E3%80%82`, `%EF%BC%8E`, `%EF%BD%A1`, une fois ou plus) sont lus comme un
+ * point, à chaque forme qui lit un nom, une adresse IPv4 ou un point final ; un nom ne commence ni
+ * après un `%` ni après un sosie qui suit une lettre ou un chiffre, sauf un nom à points simples
+ * (la garde du temps linéaire).
  *
  * Sans mutant : la borne du registre, qui ne coupe en morceaux que les `2 * MAX_LU` premières
  * unités (`messageDuReseau`). Le premier morceau qui porte une adresse commence avant `MAX_LU`, et
@@ -505,7 +511,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]${COUPURE}(?:\\.[a-z0-9_-]+)+${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]${COUPURE}(?:${POINT}[a-z0-9_-]+)+${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -514,7 +520,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]${POINT}(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)*${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -523,7 +529,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]\\.[a-z0-9_-]*\\d${COUPURE}(?:\\d[a-z0-9_-]*(?:\\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+)${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]${POINT}[a-z0-9_-]*\\d${COUPURE}(?:\\d[a-z0-9_-]*(?:${POINT}[a-z0-9_-]+)*|[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)+)${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -532,9 +538,9 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}",
+    from: "[a-z0-9_-]${POINT}(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "[a-z0-9_-]\\.[a-z0-9_-]*${COUPURE}",
+    to: "[a-z0-9_-]${POINT}[a-z0-9_-]*${COUPURE}",
     suites: [PORTE_TESTS],
   },
   {
@@ -782,9 +788,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${NOM_D_HOTE}${POINT_FINAL}",
+    from: "${NOM_A_POINTS_SIMPLES})${POINT_FINAL}(?::",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "${NOM_D_HOTE}",
+    to: "${NOM_A_POINTS_SIMPLES})(?::",
     suites: [PORTE_TESTS],
   },
   {
@@ -851,7 +857,7 @@ const MUTANTS: Mutant[] = [
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}\\.:?\\d{0,5}${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}${POINT}:?\\d{0,5}${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -880,8 +886,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:\\.[a-z0-9_-]+)+${POINT_FINAL}",
-    to: "(?:\\.[a-z0-9_-]+)+",
+    from: "(?:${POINT}[a-z0-9_-]+)+${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?:${POINT}[a-z0-9_-]+)+",
     suites: [PORTE_TESTS],
   },
   {
@@ -889,8 +896,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:\\.[a-z0-9_-]+)*${POINT_FINAL}",
-    to: "(?:\\.[a-z0-9_-]+)*",
+    from: "(?:${POINT}[a-z0-9_-]+)*${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?:${POINT}[a-z0-9_-]+)*",
     suites: [PORTE_TESTS],
   },
   {
@@ -898,8 +906,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:\\.[a-z0-9_-]+)+)${POINT_FINAL}",
-    to: "(?:\\.[a-z0-9_-]+)+)",
+    from: "(?:${POINT}[a-z0-9_-]+)+)${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?:${POINT}[a-z0-9_-]+)+)",
     suites: [PORTE_TESTS],
   },
   {
@@ -916,7 +925,7 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:\\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|",
+    from: "(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "(?:${DEBUT_D_HOTE}${IPV4}|",
     suites: [PORTE_TESTS],
@@ -964,26 +973,257 @@ const MUTANTS: Mutant[] = [
     name: "R2 : un nom sans point suivi de son point, sans port, se lit comme un hôte, et `minio./x?sig=…` et `Done./x?y=1` sont tus",
     group: "point final (revue de la PR 1036)",
     file: REGLE,
+    // La ligne mutée n'est pas en `String.raw` : `\\.` y écrit `\.`, un point, et non n'importe quel
+    // caractère (#1037, suite de la revue de la PR 1036).
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     from: "${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "${NOM_SANS_POINT}(?:${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}|\\.)",
+    to: "${NOM_SANS_POINT}(?:${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}|\\\\.)",
     suites: [PORTE_TESTS],
   },
   {
-    name: "R3 : un blanc après le nom compte comme son point final, et `Could not reach api.exemple.fr. /health returned 503` est tu",
+    name: "R3 : un blanc après le nom compte comme son point final, et `Could not reach api.exemple.fr /health returned 503` est tu",
     group: "point final (revue de la PR 1036)",
     file: REGLE,
-    from: "const POINT_FINAL = String.raw`\\.?`;",
-    to: "const POINT_FINAL = String.raw`[.\\s]?`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const POINT_FINAL = `${POINT}?`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const POINT_FINAL = `(?:${POINT}|\\\\s)?`;",
     suites: [PORTE_TESTS],
   },
   {
     name: "plusieurs points finaux sont lus, et `hote.fr../x?sig=…` est tu",
     group: "point final (revue de la PR 1036)",
     file: REGLE,
-    from: "const POINT_FINAL = String.raw`\\.?`;",
-    to: "const POINT_FINAL = String.raw`\\.{0,2}`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const POINT_FINAL = `${POINT}?`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const POINT_FINAL = `(?:${POINT}){0,2}`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le sosie U+3002 n'est plus un point, et `stockage。ministere。test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "const SOSIES_DU_POINT = String.raw`\\u3002\\uFF0E\\uFF61`;",
+    to: "const SOSIES_DU_POINT = String.raw`\\uFF0E\\uFF61`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le sosie U+FF0E n'est plus un point, et `stockage．ministere．test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "const SOSIES_DU_POINT = String.raw`\\u3002\\uFF0E\\uFF61`;",
+    to: "const SOSIES_DU_POINT = String.raw`\\u3002\\uFF61`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le sosie U+FF61 n'est plus un point, et `stockage｡ministere｡test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "const SOSIES_DU_POINT = String.raw`\\u3002\\uFF0E\\uFF61`;",
+    to: "const SOSIES_DU_POINT = String.raw`\\u3002\\uFF0E`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "`%2E` n'est plus un point, et `stockage%2Eministere%2Etest/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "%(?:25)*(?:2e|e3%",
+    to: "%(?:25)*(?:e3%",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "`%E3%80%82` n'est plus un point, et `stockage%E3%80%82ministere%E3%80%82test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "(?:2e|e3%(?:25)*80%(?:25)*82|ef%",
+    to: "(?:2e|ef%",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "`%EF%BC%8E` n'est plus un point, et `stockage%EF%BC%8Eministere%EF%BC%8Etest/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "b(?:c%(?:25)*8e|d%(?:25)*a1)",
+    to: "bd%(?:25)*a1",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "`%EF%BD%A1` n'est plus un point, et `stockage%EF%BD%A1ministere%EF%BD%A1test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "b(?:c%(?:25)*8e|d%(?:25)*a1)",
+    to: "bc%(?:25)*8e",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un point encodé deux fois n'est plus un point, et `stockage%252Eministere%252Etest/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    from: "const POINT_ENCODE = `%(?:25)*(?:2e|",
+    to: "const POINT_ENCODE = `%(?:2e|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "aucun point encodé n'est plus un point, et `10%2E0%2E0%2E5/auth?state=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const POINT = `(?:${POINT_EN_CLAIR}|${POINT_ENCODE})`;",
+    to: "const POINT = POINT_EN_CLAIR;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom à point ne lit plus que `.`, et `stockage。ministere。test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const NOM_D_HOTE = `(?:[a-z0-9_-]+${POINT})+",
+    to: "const NOM_D_HOTE = `(?:[a-z0-9_-]+[.])+",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le point final ne lit plus que `.`, et `stockage.ministere.test。/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const POINT_FINAL = `${POINT}?`;",
+    to: "const POINT_FINAL = String.raw`\\.?`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "une adresse IPv4 ne lit plus que `.`, et `10。0。0。5/auth?state=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const IPV4 = String.raw`(?:\\d{1,3}${POINT}){3}\\d{1,3}`;",
+    to: "const IPV4 = String.raw`(?:\\d{1,3}\\.){3}\\d{1,3}`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : la fin d'un hôte ne lit plus que `.`, et `stockage。ministere。test`, une fin de ligne, puis `#jeton`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const FIN_D_HOTE = String.raw`(?:${POINT}(?:",
+    to: "const FIN_D_HOTE = String.raw`(?:\\.(?:",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : un sosie n'est plus le premier caractère de ce qu'un point continue, et `hote。fr`, une fin de ligne, puis `。/x#jeton`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?=[.${SOSIES_DU_POINT}%\\w\\[:])",
+    to: "(?=[.%\\w\\[:])",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : `%` n'est plus le premier caractère de ce qu'un point continue, et `hote%2Efr`, une fin de ligne, puis `%2E/x#jeton`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?=[.${SOSIES_DU_POINT}%\\w\\[:])",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?=[.${SOSIES_DU_POINT}\\w\\[:])",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : la dernière étiquette qu'un point continue ne suit plus que `.`, et `hote。fr`, une fin de ligne, puis `。/x#jeton`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "%\\w\\[:])(?:${POINT}(?:[a-z]{2,63}",
+    to: "%\\w\\[:])(?:\\.(?:[a-z]{2,63}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le point au début de la ligne ne lit plus que `.`, et `hote.fr`, une fin de ligne, puis `。/x#jeton`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${COUPURE}${POINT}:?\\d{0,5}${REQUETE_OU_ANCRE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${COUPURE}\\.:?\\d{0,5}${REQUETE_OU_ANCRE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le reste d'un nom passé à la ligne avant un point ne lit plus que `.`, et `stockage。ministere`, une fin de ligne, puis `。test/x?sig=…`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`[a-z0-9_-]${COUPURE}(?:${POINT}[a-z0-9_-]+)+${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "  String.raw`[a-z0-9_-]${COUPURE}(?:\\.[a-z0-9_-]+)+${POINT_FINAL}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : un nom passé à la ligne après un point ne lit plus que `.`, et `stockage。ministere。`, une fin de ligne, puis `test/x?sig=…`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`[a-z0-9_-]${POINT}(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)*${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "  String.raw`[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*${POINT_FINAL}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : une adresse IPv4 passée à la ligne dans un nombre ne lit plus que `.`, et `10。0。0。1`, une fin de ligne, puis `2:8443/auth?state=…`, est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  String.raw`[a-z0-9_-]${POINT}[a-z0-9_-]*\\d${COUPURE}(?:\\d[a-z0-9_-]*(?:${POINT}[a-z0-9_-]+)*|[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)+)${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "  String.raw`[a-z0-9_-]\\.[a-z0-9_-]*\\d${COUPURE}(?:\\d[a-z0-9_-]*(?:\\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+)${POINT_FINAL}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un nom à point commence après un sosie ou un `%`, et 0,4 Mo de `a。` ou de `a%2E` prennent plus de 50 ms",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:(?<!${DANS_UN_NOM})${NOM_D_HOTE}|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${NOM_D_HOTE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un nom à point commence après un `%`, et 0,4 Mo de `a%2E` prennent plus de 50 ms",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const DANS_UN_NOM = `(?:[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un nom à point commence après un sosie qui suit une lettre, et 0,4 Mo de `a。` prennent plus de 50 ms",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    to: "const DANS_UN_NOM = `(?:%)`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom ne commence plus après la fin d'une phrase japonaise, et `接続できません。stockage。ministere。test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const DANS_UN_NOM = `(?:%|[${SOSIES_DU_POINT}])`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom à points simples ne commence plus après un `%` ou un sosie, et `100%stockage.ministere.test/x?sig=…` est recopié",
+    group: "sosies du point (#1037)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})",
+    to: ")",
     suites: [PORTE_TESTS],
   },
 ];
