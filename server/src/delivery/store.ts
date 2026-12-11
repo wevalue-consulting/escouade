@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { productName } from "@openbot/shared/product-name";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client";
 import { agents } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
@@ -18,6 +19,7 @@ import {
 } from "../db/schema/proactive";
 import { workItems } from "../db/schema/work";
 import type { Inscription } from "../trace-obligatoire";
+import { DEFAULT_MAX_ATTEMPTS } from "../work/queue";
 import {
   type BindingTransport,
   type DeliveryBinding,
@@ -409,6 +411,54 @@ export function createDeliveryStore(database: Database) {
         await enqueue(tx, "delivery.inbound", row.id);
         return { queued: true, id: row.id };
       });
+    },
+    /**
+     * Escouade (#430, spec 14 §6) : un message de Slack ou de Teams arrivé pendant un tour attend la
+     * fin de ce tour au lieu d'échouer. Sa ligne, enregistrée « running » pour le tour en direct
+     * (`recordInbox`), repasse « queued » et entre dans la file des messages reçus, comme un SMS
+     * (`offerInbox`) : le balayage le fait partir quand la conversation est libre, et sa réponse
+     * part par l'envoi après coup (`router.ts`, `deliver`). Faux quand la ligne n'était plus
+     * « running ».
+     */
+    async waitInbox(id: string) {
+      return database.transaction(async (tx) => {
+        const [row] = await tx
+          .update(deliveryInbox)
+          .set({ state: "queued", error: null })
+          .where(
+            and(eq(deliveryInbox.id, id), eq(deliveryInbox.state, "running")),
+          )
+          .returning({ id: deliveryInbox.id });
+        if (!row) return false;
+        await enqueue(tx, "delivery.inbound", id);
+        return true;
+      });
+    },
+    /**
+     * Escouade (#430) : un message reçu avant celui-ci, dans le même fil, attend encore son tour ou
+     * le fait tourner (« queued » ou « running », son travail de la file pas encore fini). Celui-ci
+     * ne passe pas devant : les messages d'une personne partent dans l'ordre où ils sont arrivés.
+     * L'ordre se lit en base, à la microseconde, puis par identifiant. Un message en direct
+     * (`recordInbox`) n'a pas de travail dans la file : il ne retient personne, le verrou et l'état
+     * « travaille » de la conversation le font.
+     */
+    async earlierWaiting(id: string) {
+      const self = alias(deliveryInbox, "self");
+      const [found] = await database
+        .select({ id: deliveryInbox.id })
+        .from(deliveryInbox)
+        .innerJoin(self, eq(self.id, id))
+        .where(
+          and(
+            eq(deliveryInbox.ownerUserId, self.ownerUserId),
+            eq(deliveryInbox.threadId, self.threadId),
+            inArray(deliveryInbox.state, ["queued", "running"]),
+            sql`(${deliveryInbox.createdAt}, ${deliveryInbox.id}) < (${self.createdAt}, ${self.id})`,
+            sql`exists (select 1 from ${workItems} where ${workItems.kind} = 'delivery.inbound' and ${workItems.key} = ${deliveryInbox.id} and ${workItems.finishedAt} is null and (${workItems.attempts} < ${DEFAULT_MAX_ATTEMPTS} or ${workItems.leaseUntil} > now()))`,
+          ),
+        )
+        .limit(1);
+      return found !== undefined;
     },
     async setInbox(
       id: string,

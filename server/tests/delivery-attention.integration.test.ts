@@ -139,6 +139,7 @@ const router = createDeliveryRouter({
     });
     return { replyText: "On it." };
   },
+  threadBusy: async () => false,
   providers: {
     slack: chat("slack"),
     teams: chat("teams"),

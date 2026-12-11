@@ -116,6 +116,7 @@ const router = createDeliveryRouter({
     threadId: `${channelId}-thread`,
   }),
   runTurn: async () => ({ replyText: "" }),
+  threadBusy: async () => false,
   providers: {},
 });
 const activity = createActivityStore(database);

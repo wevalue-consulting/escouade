@@ -1,4 +1,5 @@
 import { productName } from "@openbot/shared/product-name";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import {
   resolveUpdateRoute,
@@ -8,7 +9,11 @@ import {
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AttentionPing } from "../proactive/contracts";
 import { pingHeadline } from "../proactive/ping";
-import type { WorkItem, WorkQueue } from "../work/queue";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  type WorkItem,
+  type WorkQueue,
+} from "../work/queue";
 import type { ExpoPushTransport } from "./push";
 import type { DeliveryStore } from "./store";
 import {
@@ -41,11 +46,33 @@ export type ConverseResult =
       waiting?: { kind: string; requestId?: string; approvalId?: string };
     }
   | {
+      /**
+       * Escouade (#430, spec 14 §6) : arrivé pendant un tour, le message attend la fin de ce tour
+       * dans la file des messages reçus, puis part dans un tour à lui. Sa réponse part par l'envoi
+       * après coup.
+       */
+      kind: "queued";
+      binding: DeliveryBinding;
+      inboxId: string;
+      /**
+       * Les préférences de la personne laissent une réponse de ce collègue IA revenir sur cette
+       * messagerie (`routeFor`), et le déploiement en a le transport. L'envoi après coup lui-même
+       * (`OPENTAG_URL`) se lit du côté d'OpenTag (`opentag-agent.ts`).
+       */
+      replyHere: boolean;
+    }
+  | {
       kind: "failed";
       binding: DeliveryBinding;
       inboxId: string;
       message: string;
     };
+/**
+ * Escouade (#430) : dans combien de temps un message reçu regarde de nouveau si la conversation est
+ * libre. Une attente, pas un essai : la file ne la compte pas (`uncounted`), et le message part au
+ * plus quelques secondes après la fin du tour qui le retenait.
+ */
+export const WAIT_FOR_TURN_MS = 5_000;
 /** Twilio error 21610: the recipient has opted out, so Twilio refuses the send. */
 const TWILIO_UNSUBSCRIBED = "21610";
 export type DeliveryWorkKind =
@@ -76,6 +103,8 @@ type RouterStore = Pick<
   | "setOutbox"
   | "offerReceipt"
   | "recordInbox"
+  | "waitInbox"
+  | "earlierWaiting"
   | "setSmsOptOut"
   | "botIdentity"
 >;
@@ -106,6 +135,14 @@ export function createDeliveryRouter(deps: {
     components?: DrawnComponent[];
     waiting?: boolean;
   }>;
+  /**
+   * Escouade (#430, spec 14 §6) : vrai quand un tour tourne dans ce fil, comme le lit la file des
+   * messages écrits pendant un tour (`FileDAttente.working`) : une exécution de ce processus, ou
+   * l'état « travaille » que la base garde pour chaque tour, entre deux exécutions d'un onglet et
+   * sur les autres réplicas compris. Un message reçu attend alors la fin du tour. Exigée, pour que
+   * le câblage ne puisse pas l'oublier.
+   */
+  threadBusy(threadId: string): Promise<boolean>;
   providers: {
     /** Slack and Teams both reach people through the OpenTag pairing's proactive delivery. */
     slack?: TextTransport;
@@ -323,6 +360,50 @@ export function createDeliveryRouter(deps: {
     return result;
   }
   /**
+   * Escouade (#430, spec 14 §6) : ce message reçu attend son tour. Un tour tourne dans le fil
+   * (`threadBusy`), ou un message reçu avant lui dans ce fil n'est pas encore parti
+   * (`earlierWaiting`) : les messages d'une personne partent un par un, dans l'ordre d'arrivée.
+   */
+  async function waitsItsTurn(inboxId: string, threadId: string) {
+    return (
+      (await deps.threadBusy(threadId)) ||
+      (await deps.store.earlierWaiting(inboxId))
+    );
+  }
+  /**
+   * Escouade (#430, spec 14 §6) : le message de Slack ou de Teams arrivé pendant un tour entre dans
+   * la file des messages reçus (`waitInbox`), comme un SMS, et la personne en est prévenue tout de
+   * suite. Il part dans un tour à lui quand la conversation est libre (`deliver`), et sa réponse
+   * part par l'envoi après coup (`notify`), comme le relais qui revient vers une conversation
+   * occupée attend puis réessaie (`agents/handoff-runner.ts`).
+   */
+  async function parked(
+    binding: DeliveryBinding,
+    inboxId: string,
+  ): Promise<ConverseResult> {
+    if (!(await deps.store.waitInbox(inboxId))) {
+      const message =
+        "The agent turn failed. Inspect the conversation before retrying.";
+      await deps.store.setInbox(inboxId, "failed", message);
+      return { kind: "failed", binding, inboxId, message };
+    }
+    const route = await (deps.routeFor ?? resolveUpdateRoute)({
+      ownerUserId: binding.ownerUserId,
+      agentId: binding.agentId,
+      kind: "reply",
+    });
+    return {
+      kind: "queued",
+      binding,
+      inboxId,
+      replyHere:
+        deps.providers[binding.transport] !== undefined &&
+        route.allows(
+          binding.transport === "teams" ? "slack" : binding.transport,
+        ),
+    };
+  }
+  /**
    * One paired Slack/Teams message, run now and answered in the same AG-UI stream.
    *
    * The same canonical turn as every other delivery (`runTurn`: the owner's selected Bot, in the
@@ -359,10 +440,16 @@ export function createDeliveryRouter(deps: {
       text: input.text,
     });
     if (!row) return { kind: "duplicate", binding };
+    // Escouade (#430, spec 14 §6) : pendant un tour, ou derrière un message qui attend déjà, il
+    // attend son tour au lieu d'échouer sur le verrou de la conversation.
+    if (await waitsItsTurn(row.id, scope.threadId))
+      return parked(binding, row.id);
     // Slack responsibilities are fed by the pairing route through `ingestSlackEvent`, once per
     // event, so the turn itself does not also emit one.
     const extras: InlineTurnExtras = { approvals: [], questions: [] };
-    inline.set(binding.id, extras);
+    // Escouade (#430) : un tour en direct déjà ouvert sur ce compte garde ses validations et ses
+    // questions. Ce message-ci butera sur le verrou de ce tour, et attendra.
+    if (!inline.has(binding.id)) inline.set(binding.id, extras);
     try {
       const result = await deps.runTurn({
         ...scope,
@@ -387,19 +474,11 @@ export function createDeliveryRouter(deps: {
         extras,
       };
     } catch (error) {
+      // Escouade (#430) : un tour a pris la conversation juste avant celui-ci, qui n'a pas tourné.
+      if (isThreadBusy(error)) return parked(binding, row.id);
       // The governed turn stopped for a person: a durable approval or hand-off is now pending.
-      if (
-        error instanceof Error &&
-        error.name === "HeadlessToolSuspension" &&
-        "waiting" in error &&
-        error.waiting &&
-        typeof error.waiting === "object"
-      ) {
-        const waiting = error.waiting as {
-          kind: string;
-          requestId?: string;
-          approvalId?: string;
-        };
+      const waiting = suspensionOf(error);
+      if (waiting) {
         const pending = waiting.approvalId ?? waiting.requestId;
         if (
           waiting.kind === "approval" &&
@@ -439,6 +518,36 @@ export function createDeliveryRouter(deps: {
       if (inline.get(binding.id) === extras) inline.delete(binding.id);
     }
   }
+  /**
+   * Escouade (#430) : le tour d'un message de Slack ou de Teams qui avait attendu a échoué. La
+   * personne avait lu que la réponse suivrait : elle lit, par le même envoi après coup, que son
+   * message n'en a pas eu, ou la phrase du budget de jetons, qui nomme le plafond. Un envoi qui
+   * échoue ici ne cache pas l'échec du tour.
+   */
+  async function tellUnanswered(
+    row: DeliveryScope & { id: string },
+    error: unknown,
+  ) {
+    try {
+      const bot = await deps.store.botIdentity(row.agentId);
+      await notify(row, {
+        id: row.id,
+        text:
+          error instanceof TourRefuseParLeBudget
+            ? error.message
+            : `${bot?.name ?? "Votre collègue IA"} n'a pas pu répondre au message que vous lui aviez écrit pendant qu'il travaillait. Ouvrez la conversation dans ${productName()} avant de le renvoyer.`,
+        kind: "reply",
+      });
+    } catch (notice) {
+      console.error(
+        JSON.stringify({
+          type: "delivery-unanswered-notice-failed",
+          id: row.id,
+          errorType: notice instanceof Error ? notice.name : "UnknownError",
+        }),
+      );
+    }
+  }
   async function deliver(
     item: WorkItem,
     signal: AbortSignal,
@@ -450,6 +559,7 @@ export function createDeliveryRouter(deps: {
       if (
         !row ||
         row.state === "sent" ||
+        row.state === "accepted" ||
         row.state === "failed" ||
         row.state === "unknown"
       )
@@ -487,6 +597,9 @@ export function createDeliveryRouter(deps: {
           return;
         }
       }
+      // Escouade (#430) : la conversation est à un autre tour, ou à un message arrivé avant
+      // celui-ci. Il attend, sans compter d'essai, et regarde de nouveau un peu plus tard.
+      if (await waitsItsTurn(row.id, row.threadId)) return "wait";
       await deps.store.setInbox(row.id, "running");
       try {
         const result = await deps.runTurn({
@@ -516,6 +629,21 @@ export function createDeliveryRouter(deps: {
         });
       } catch (error) {
         if (!(await owns())) return;
+        // Escouade (#430) : refusé par le verrou, rien n'a tourné. Il attend de nouveau son tour.
+        if (isThreadBusy(error)) {
+          await deps.store.setInbox(row.id, "queued");
+          return "wait";
+        }
+        // Escouade (#430) : arrêté pour la personne, le tour a eu lieu. La validation ou la question
+        // lui est déjà envoyée (`notify`) ; ce n'est pas un échec, et rien ne repart.
+        if (suspensionOf(error)) {
+          await deps.store.setInbox(
+            row.id,
+            "accepted",
+            "Waiting for a person's decision.",
+          );
+          return;
+        }
         await deps.store.setInbox(
           row.id,
           "failed",
@@ -523,6 +651,10 @@ export function createDeliveryRouter(deps: {
             ? error.message
             : "The agent turn failed. Inspect the conversation before retrying.",
         );
+        // Escouade (#430) : la personne de Slack ou de Teams attend une réponse qu'on lui a
+        // annoncée ; elle apprend que son message n'en a pas eu. Un SMS n'en reçoit pas, comme avant.
+        if (row.source === "slack" || row.source === "teams")
+          await tellUnanswered(row, error);
         throw error;
       }
       return;
@@ -735,7 +867,8 @@ export function createDeliveryRouter(deps: {
         owner: deps.owner,
         leaseMs,
         limit: 1,
-        maxAttempts: 5,
+        // Escouade (#430) : le même plafond que lit `earlierWaiting`.
+        maxAttempts: DEFAULT_MAX_ATTEMPTS,
       })) {
         const controller = new AbortController();
         let lost = false;
@@ -778,8 +911,18 @@ export function createDeliveryRouter(deps: {
         };
         schedule();
         try {
-          await deliver(item, controller.signal, owns);
-          if (!lost)
+          const outcome = await deliver(item, controller.signal, owns);
+          // Escouade (#430) : une attente rend le message à la file sans compter d'essai.
+          if (!lost && outcome === "wait")
+            await deps.queue.release({
+              kind,
+              key: item.key,
+              owner: deps.owner,
+              delayMs: WAIT_FOR_TURN_MS,
+              uncounted: true,
+              reason: "Waiting for the conversation's current turn to finish.",
+            });
+          else if (!lost)
             await deps.queue.finish({ kind, key: item.key, owner: deps.owner });
         } catch (error) {
           if (!lost)
@@ -802,6 +945,25 @@ export function createDeliveryRouter(deps: {
       }
     },
   };
+}
+/**
+ * What a governed turn that stopped for a person is waiting on, or null when it did not stop for one:
+ * a durable approval or hand-off is now pending.
+ */
+function suspensionOf(
+  error: unknown,
+): { kind: string; requestId?: string; approvalId?: string } | null {
+  return error instanceof Error &&
+    error.name === "HeadlessToolSuspension" &&
+    "waiting" in error &&
+    error.waiting &&
+    typeof error.waiting === "object"
+    ? (error.waiting as {
+        kind: string;
+        requestId?: string;
+        approvalId?: string;
+      })
+    : null;
 }
 /** A ping's push row: its title on the first line, its body after it. */
 function headedText(text: string): [title: string, body: string] {

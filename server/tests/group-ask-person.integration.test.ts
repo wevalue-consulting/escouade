@@ -123,6 +123,7 @@ const router = createDeliveryRouter({
   runTurn: async () => {
     throw new Error("No inbound delivery runs here.");
   },
+  threadBusy: async () => false,
   providers: {},
 });
 

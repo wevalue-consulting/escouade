@@ -394,6 +394,15 @@ davantage ni ne réinterprètent le texte. Le mrkdwn de Slack, par exemple, affi
 Cette règle n'a été essayée ni dans Slack ni dans Teams. Pour une action qui compte, la personne
 relit la carte d'Escouade.
 
+**Un message écrit sur Slack ou Teams pendant qu'un collègue IA travaille** (#430) attend la fin du
+tour en cours, puis part dans un tour à lui ; la personne le lit dans l'accusé. Sa réponse, et l'avis
+d'un tour qui échoue, partent par l'envoi après coup d'OpenTag, comme une notification : il faut
+`OPENTAG_URL`. Sans elle, l'accusé dit à la personne de lire la réponse dans le produit. Ce message
+attend dans la file des messages reçus (`delivery_inbox`, état `queued`), et l'état « travaille »
+qu'il lit est celui des messages écrits dans le navigateur pendant un tour
+(`channel_threads.working_turns`). Voir
+[Lui écrire pendant qu'il travaille](agents.md#lui-écrire-pendant-quil-travaille).
+
 L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
 `app/public/`) : rien à distribuer sur les postes.
 
