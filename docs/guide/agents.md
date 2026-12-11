@@ -372,6 +372,11 @@ tour : le vôtre dans Escouade, une tâche programmée, un relais ou un autre de
   redémarrage. Si le serveur s'arrête pendant son tour à lui, ce tour n'est pas relancé, et aucun
   avis ne vous arrive : ouvrez la conversation dans Escouade.
 
+**Par SMS ou depuis l'application sur téléphone**, un message envoyé pendant un tour attend de
+même la fin de ce tour, puis part dans un tour à lui, dans l'ordre d'arrivée, et sa réponse vous
+arrive comme d'habitude. Avant, il échouait sans rien vous dire. Il n'a pas d'accusé, et si son
+tour à lui échoue, aucun avis ne vous arrive.
+
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
 retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
 conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend son tour, dans la

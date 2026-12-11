@@ -67,10 +67,16 @@ afterAll(async () => {
 });
 
 /**
- * Une personne, son collègue IA, leur conversation, son fil, et son compte Slack relié. `owner` : une
- * personne déjà créée, pour une seconde conversation à elle.
+ * Une personne, son collègue IA, leur conversation, son fil, et son compte Slack ou Teams relié.
+ * `owner` : une personne déjà créée, pour une seconde conversation à elle.
  */
-async function conversation(owner?: string) {
+async function conversation({
+  owner,
+  transport = "slack",
+}: {
+  owner?: string;
+  transport?: "slack" | "teams";
+} = {}) {
   const userId = owner ?? `${prefix}-user-${randomUUID()}`;
   if (!owner) {
     await database
@@ -105,19 +111,19 @@ async function conversation(owner?: string) {
   const realm = `T${randomUUID().slice(0, 8)}`;
   const binding = await store.bind({
     ...scope,
-    transport: "slack",
+    transport,
     realm,
     identity,
     address: identity,
   });
-  return { scope, realm, identity, bindingId: binding.id };
+  return { scope, realm, identity, transport, bindingId: binding.id };
 }
 
 type Conversation = Awaited<ReturnType<typeof conversation>>;
 
 /**
- * Un réplica : le routeur, sa file et un faux Slack. `turn` joue le tour du collègue IA ; par
- * défaut, il répond « Réponse à : » suivi du message.
+ * Un réplica : le routeur, sa file, un faux Slack et un faux Teams. `turn` joue le tour du collègue
+ * IA ; par défaut, il répond « Réponse à : » suivi du message.
  */
 function replica(
   name: string,
@@ -127,6 +133,7 @@ function replica(
 ) {
   const ran: string[] = [];
   const slack: { address: string; text: string }[] = [];
+  const teams: { address: string; text: string }[] = [];
   const router = createDeliveryRouter({
     store,
     queue,
@@ -146,6 +153,12 @@ function replica(
           return { id: `ts-${slack.length}`, status: "sent" };
         },
       },
+      teams: {
+        send: async (input) => {
+          teams.push({ address: input.address, text: input.text });
+          return { id: `teams-${teams.length}`, status: "sent" };
+        },
+      },
     },
     // Les préférences de la personne : toutes les réponses, partout.
     routeFor: async () => ({
@@ -154,7 +167,7 @@ function replica(
       allows: () => true,
     }),
   });
-  return { router, ran, slack };
+  return { router, ran, slack, teams };
 }
 
 const send = (
@@ -163,7 +176,7 @@ const send = (
   text: string,
 ) =>
   router.converse({
-    transport: "slack",
+    transport: c.transport,
     realm: c.realm,
     identity: c.identity,
     externalId: `event:${randomUUID()}`,
@@ -197,11 +210,19 @@ const workOf = async (key: string) =>
       )
   )[0];
 
-/** L'attente passée : le message est dû maintenant, sans attendre ses cinq secondes. */
+/**
+ * L'attente passée : chaque message est dû maintenant, sans attendre ses cinq secondes, et dans
+ * l'ordre où il est arrivé. La file prend le plus ancien par `run_at` : remis tous à la même heure,
+ * elle prendrait au hasard « deux » avant « un », et « deux », qui attend « un », repasserait à
+ * chaque balayage sans que « un » parte jamais. En production, l'attente repousse « deux » de cinq
+ * secondes, et « un » part au balayage suivant.
+ */
 const due = (c: Conversation) =>
   database
     .update(workItems)
-    .set({ runAt: sql`now() - interval '1 second'` })
+    .set({
+      runAt: sql`least(now(), (select ${deliveryInbox.createdAt} from ${deliveryInbox} where ${deliveryInbox.id} = ${workItems.key})) - interval '1 second'`,
+    })
     .where(
       and(
         eq(workItems.kind, "delivery.inbound"),
@@ -351,6 +372,32 @@ describe("#430 : un message de Slack envoyé pendant un tour", () => {
     ]);
   });
 
+  test("sur Teams aussi : accusé, attente, puis l'avis de son tour en échec arrive sur Teams", async () => {
+    const c = await conversation({ transport: "teams" });
+    const { router, ran, slack, teams } = replica("a", async () => {
+      throw new Error("model down");
+    });
+    await tabTurn(c, true);
+    expect(await send(router, c, "Plutôt le fichier de mars")).toMatchObject({
+      kind: "queued",
+      replyHere: true,
+    });
+    expect(ran).toEqual([]);
+    await tabTurn(c, false);
+    await drain(router, c);
+    expect(ran).toEqual(["Plutôt le fichier de mars"]);
+    expect(await inbox(c)).toEqual([
+      expect.objectContaining({ state: "failed" }),
+    ]);
+    expect(teams).toEqual([
+      {
+        address: c.identity,
+        text: "Démarches n'a pas pu répondre au message que vous lui aviez écrit pendant qu'il travaillait. Ouvrez la conversation dans Escouade avant de le renvoyer.",
+      },
+    ]);
+    expect(slack).toEqual([]);
+  });
+
   test("refusé par le verrou au dernier moment, il attend de nouveau sans compter d'essai", async () => {
     const c = await conversation();
     let refusals = 1;
@@ -435,7 +482,7 @@ describe("#430 : la file des messages reçus, en base", () => {
   test("un message en direct, un message fini, un autre fil ne retiennent personne", async () => {
     const c = await conversation();
     // Une autre conversation de la même personne.
-    const other = await conversation(c.scope.ownerUserId);
+    const other = await conversation({ owner: c.scope.ownerUserId });
     // Un message en direct, sans travail dans la file : il ne retient pas le suivant.
     const live = await record(c, c.scope, "en direct");
     const next = await record(c, c.scope, "suivant");

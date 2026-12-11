@@ -179,6 +179,14 @@ const MUTANTS: Omit<Mutant, "group">[] = [
     to: "        if (true)\n",
     suites: [ROUTER_SUITE],
   },
+  // Revue de la PR 1028 : Teams a son avis, comme Slack.
+  {
+    name: "son tour échoue sans que la personne de Teams l'apprenne",
+    file: ROUTER,
+    from: '        if (row.source === "slack" || row.source === "teams")\n',
+    to: '        if (row.source === "slack")\n',
+    suites: [ROUTER_SUITE, INTEGRATION],
+  },
   {
     name: "l'avis d'un tour refusé par le budget ne nomme plus le plafond",
     file: ROUTER,

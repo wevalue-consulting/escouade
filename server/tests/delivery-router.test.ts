@@ -708,6 +708,28 @@ test("#430 : tant que la conversation travaille, il attend sans compter d'essai,
   expect(f.released).toHaveLength(1);
 });
 
+test.each(["sms", "native"] as const)(
+  "#430 : un message reçu par %s pendant un tour attend aussi, puis part dans son tour",
+  async (source) => {
+    const f = fixture(source === "sms" ? { transport: "sms" } : {});
+    f.inbox.source = source;
+    f.waiting.busy = true;
+    await f.router.sweep("delivery.inbound");
+    expect(f.calls).toHaveLength(0);
+    expect(f.statuses).toHaveLength(0);
+    expect(f.released).toEqual([
+      expect.objectContaining({ delayMs: WAIT_FOR_TURN_MS, uncounted: true }),
+    ]);
+    f.waiting.busy = false;
+    await f.router.sweep("delivery.inbound");
+    expect(f.calls).toEqual([
+      expect.objectContaining({ runId: "in", text: "Hi", source }),
+    ]);
+    expect(f.statuses.at(-1)).toMatchObject({ state: "sent" });
+    expect(f.finished).toEqual(["in"]);
+  },
+);
+
 test("#430 : derrière un message arrivé avant lui, il attend aussi", async () => {
   const f = fixture();
   f.waiting.earlier = true;
@@ -750,6 +772,24 @@ test("#430 : son tour échoue, et la personne lit sur Slack que son message n'a 
   // Un échec, pas une attente : l'essai compte.
   expect(f.released).toEqual([
     expect.not.objectContaining({ uncounted: true }),
+  ]);
+});
+
+test("#430 : sur Teams aussi, la personne lit que son message n'a pas eu de réponse", async () => {
+  const f = fixture({ transport: "teams" }, async () => {
+    throw new Error("model down");
+  });
+  f.inbox.source = "teams";
+  await expect(f.router.sweep("delivery.inbound")).rejects.toThrow(
+    "model down",
+  );
+  expect(f.statuses.at(-1)).toMatchObject({ state: "failed" });
+  expect(f.offered).toEqual([
+    expect.objectContaining({
+      transport: "teams",
+      kind: "reply",
+      text: "Research Bot n'a pas pu répondre au message que vous lui aviez écrit pendant qu'il travaillait. Ouvrez la conversation dans Escouade avant de le renvoyer.",
+    }),
   ]);
 });
 
