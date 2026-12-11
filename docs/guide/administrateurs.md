@@ -1104,7 +1104,13 @@ vérification ci-dessous. Aucune variable ne fait lire sans isolement. Perdent a
 - Docker Desktop, sous macOS ou Windows : c'est le noyau de sa machine virtuelle qui décide, à
   vérifier par la commande ci-dessous ;
 - une architecture autre que x86-64 (amd64) et arm64 : le filtre seccomp n'est écrit que pour
-  elles, celles des images livrées.
+  elles, celles des images livrées ;
+- un profil seccomp qui refuserait `capset`, par lequel le processus retire ses capacités.
+
+**Un serveur lancé en root.** Les images ne tournent pas en root, et c'est ce qu'il faut garder.
+Si le serveur tourne en root quand même, le processus qui lit retire toutes ses capacités avant de
+lire, et `no_new_privs` l'empêche de les reprendre ; s'il en garde une, sur un seul de ses fils
+d'exécution, il ne lit pas, comme sans Landlock.
 
 Sur un noyau où Landlock est plus ancien que sa version 3 (Linux 6.2) ou 6 (Linux 6.12), le filtre
 seccomp ferme lui-même ce que Landlock ne couvre pas encore : tronquer un fichier, désigner le
@@ -1121,7 +1127,9 @@ docker compose exec -w /app/server server bun scripts/verifier-lecture-isolee.ts
 
 Elle essaie chaque voie depuis le processus qui lit (connexion, programme, environnement du
 serveur, écriture, troncature, signaux), puis chaque règle du filtre seccomp, lit un PDF de 20
-pages et un document Word, et dit, voie par voie, ce qui est fermé. Une règle que le profil seccomp
+pages et un document Word, et dit, voie par voie, ce qui est fermé. Elle observe aussi les deux
+vrais processus de lecture, fil par fil : chacun doit avoir le filtre, `no_new_privs` et aucune
+capacité. Une règle que le profil seccomp
 du conteneur refuse déjà (celui de Docker refuse par exemple `keyctl`, `bpf` ou `unshare`) est
 dite « comme hors de l'enfant » : elle est refusée, mais l'essai ne dit pas par quel filtre. Elle
 sort en erreur si une voie est ouverte ou si une lecture échoue ; sans isolement possible, elle

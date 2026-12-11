@@ -17,7 +17,8 @@
  * l'enfant (le témoin, `temoinsDuFiltre`) ; quand il reçoit le même code, la sonde le dit, et l'essai
  * ne prouve plus que le refus, pas qui refuse. `fork`, `vfork` et `clone` ne sont jamais rejoués
  * hors de l'enfant : sans filtre, les deux premiers créeraient un processus. Ni Docker ni Landlock
- * ne les refusent.
+ * ne les refusent. Le noyau lui-même, enfin, refuse `bpf` par `EPERM` sur certains systèmes
+ * (`noyauAussi`) : le test l'admet alors, même hors d'un conteneur.
  */
 import { ptr } from "bun:ffi";
 import {
@@ -49,6 +50,11 @@ export type Essai = {
   args: (o: Outils) => number[];
   /** Jamais rejoué hors de l'enfant : sans filtre, il créerait un processus. */
   sansTemoin?: true;
+  /**
+   * Quand le noyau lui-même, hors de tout filtre, peut rendre le même code : la raison. Le test ne
+   * demande alors pas que le refus soit attribué au filtre, même hors d'un conteneur.
+   */
+  noyauAussi?: string;
 };
 
 const NUL = 0;
@@ -380,6 +386,13 @@ export const ESSAIS_DU_FILTRE: readonly Essai[] = [
     refus: "EPERM",
     args: (o) => [AT_FDCWD, o.chaine(""), 0, o.chaine(ATTRIBUT)],
   },
+  // Une taille nulle : `EINVAL` sans le filtre, avant le chemin (`ENOSYS` avant Linux 6.17).
+  {
+    appel: "file_setattr",
+    pour: "changer les attributs d'un fichier par son chemin",
+    refus: "EPERM",
+    args: (o) => [AT_FDCWD, o.chaine(""), NUL, 0, 0],
+  },
   {
     appel: "utime",
     pour: "changer les dates d'un fichier",
@@ -490,6 +503,27 @@ export const ESSAIS_DU_FILTRE: readonly Essai[] = [
     refus: "EPERM",
     args: () => [-1, 0x401c5820, NUL],
   },
+  ...(
+    [
+      [0x40806685, "rendre un fichier immuable (FS_IOC_ENABLE_VERITY)"],
+      [0x5000940e, "créer un sous-volume btrfs (BTRFS_IOC_SUBVOL_CREATE)"],
+      [0x50009418, "créer un sous-volume btrfs (BTRFS_IOC_SUBVOL_CREATE_V2)"],
+      [0x50009401, "créer un instantané btrfs (BTRFS_IOC_SNAP_CREATE)"],
+      [0x50009417, "créer un instantané btrfs (BTRFS_IOC_SNAP_CREATE_V2)"],
+      [0x5000940f, "supprimer un sous-volume btrfs (BTRFS_IOC_SNAP_DESTROY)"],
+      [
+        0x5000943f,
+        "supprimer un sous-volume btrfs (BTRFS_IOC_SNAP_DESTROY_V2)",
+      ],
+    ] as const
+  ).map(
+    ([commande, pour]): Essai => ({
+      appel: "ioctl",
+      pour,
+      refus: "EPERM",
+      args: () => [-1, commande, NUL],
+    }),
+  ),
   // Ce qui contournerait le filtre, ou ouvrirait le noyau plus que la lecture ne le demande.
   {
     appel: "io_uring_setup",
@@ -527,11 +561,15 @@ export const ESSAIS_DU_FILTRE: readonly Essai[] = [
     refus: "EPERM",
     args: () => [NUL, NUL, NUL, 0],
   },
+  // Une commande qui n'existe pas : `EINVAL`. Avant Linux 6.5, le noyau refuse pourtant `bpf` à
+  // l'entrée par `EPERM` si `kernel.unprivileged_bpf_disabled` est posé (Ubuntu 22.04).
   {
     appel: "bpf",
     pour: "charger un programme BPF",
     refus: "EPERM",
     args: () => [9999, NUL, 0],
+    noyauAussi:
+      "avant Linux 6.5, le noyau refuse bpf lui-même si kernel.unprivileged_bpf_disabled est posé",
   },
   {
     appel: "perf_event_open",

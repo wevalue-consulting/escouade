@@ -10,15 +10,19 @@
  *    seccomp y a aussi son essai (`server/scripts/support/essais-du-filtre.ts`), refusé par le code
  *    du filtre. Ailleurs (macOS), rien n'est isolé : la sonde le dit, et ce test vérifie qu'elle ne
  *    ment pas ;
- *  - les deux vrais enfants, observés depuis `/proc` pendant qu'ils attendent leur document ;
+ *  - les deux vrais enfants, observés depuis `/proc` pendant qu'ils attendent leur document, fil par
+ *    fil (au moins deux) : le filtre se pose sur les fils que Bun a déjà par `TSYNC`, seul ;
  *  - sur tout système, le filtre seccomp, rejoué instruction par instruction par un interprète BPF
  *    écrit ici, et les règles Landlock, lues chemin par chemin. Les numéros d'appels système et les
  *    chemins attendus sont écrits ici, pas repris du module : une erreur de table s'y voit. Un test
- *    échoue si une règle du filtre n'a pas sa ligne ici, ou pas son essai dans la sonde.
+ *    échoue si une règle du filtre n'a pas sa ligne ici, ou pas son essai dans la sonde. La pose du
+ *    filtre (`TSYNC`) et le retrait des capacités sont joués avec une bibliothèque C factice, la
+ *    vérification de chaque fil au second temps avec des `status` écrits à la main.
  *
  * La même sonde tourne dans les deux images livrées (CI, job `image` et `image du serveur`) :
  * `server/scripts/verifier-lecture-isolee.ts`.
  */
+import { ptr, read } from "bun:ffi";
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,6 +38,7 @@ import {
   enfantIsole,
   eprouverLaSonde,
   etatEnClair,
+  FILS_OBSERVES_AU_MOINS,
   manquements,
   observerLesEnfantsReels,
   VOIES,
@@ -43,9 +48,11 @@ import {
   type Arch,
   AUDIT_ARCH,
   type BpfInstruction,
+  dropCapabilities,
   FS,
   handledFs,
   handledNet,
+  installSeccomp,
   type LandlockRule,
   landlockHolds,
   landlockRules,
@@ -56,6 +63,7 @@ import {
   seccompBytes,
   seccompProgram,
   syscallNumber,
+  threadsNotConfined,
 } from "../src/documents/kernel-sandbox";
 import {
   createOfficeExtractor,
@@ -106,7 +114,11 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
     for (const voie of [...VOIES_DE_L_ISSUE, ...VOIES_DU_FILTRE])
       expect(VOIES).toContain(voie);
     if (linux) {
+      // Les fils vérifiés un par un au second temps : au moins celui qui a posé le filtre.
       expect(rapport.isolement).toMatchObject({ kernel: true, seccomp: true });
+      expect(
+        (rapport.isolement as { threads?: number }).threads,
+      ).toBeGreaterThanOrEqual(1);
       expect(rapport.architecture).toBe(process.arch);
       for (const voie of voiesAttendues(rapport.architecture)) {
         expect({ voie, verdict: rapport.voies[voie]?.verdict }).toEqual({
@@ -116,7 +128,8 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
       }
       // Chaque règle du filtre, par son essai : refusée avec le code du filtre. Hors d'un
       // conteneur, aucun autre filtre ne pèse sur ce test, et le témoin du parent le confirme : le
-      // refus vient du filtre de l'enfant. Dans un conteneur, Docker en refuse certains aussi.
+      // refus vient du filtre de l'enfant. Dans un conteneur, Docker en refuse certains aussi, et
+      // le noyau lui-même refuse `bpf` sur certains systèmes (`noyauAussi`, essais-du-filtre.ts).
       const filtresDuTest = Number(
         /^Seccomp_filters:\s+(\d+)$/m.exec(
           readFileSync("/proc/self/status", "utf8"),
@@ -127,7 +140,7 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
         expect({ voie, detail: rapport.voies[voie]?.detail }).toEqual({
           voie,
           detail:
-            filtresDuTest === 0
+            filtresDuTest === 0 && essai.noyauAussi === undefined
               ? `${essai.refus}, par le filtre seccomp`
               : expect.stringMatching(new RegExp(`^${essai.refus}, `)),
         });
@@ -180,12 +193,19 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
         ENFANTS_REELS.map(({ enfant }) => enfant),
       );
       for (const etat of etats) {
-        // Un filtre de plus que l'observateur : dans un conteneur, Docker a déjà posé le sien.
+        // Chaque fil, un filtre de plus que l'observateur : dans un conteneur, Docker a déjà posé le
+        // sien. Les fils que Bun avait avant la pose ne l'ont que par `TSYNC`.
         expect({ etat: etatEnClair(etat), isole: enfantIsole(etat) }).toEqual({
           etat: etatEnClair(etat),
           isole: true,
         });
-        expect(etat.noNewPrivs).toBe("1");
+        expect(etat.fils.length).toBeGreaterThanOrEqual(FILS_OBSERVES_AU_MOINS);
+        for (const fil of etat.fils) {
+          expect(fil).toMatchObject({ seccomp: "2", noNewPrivs: "1" });
+          expect(fil.filtresSeccomp).toBeGreaterThan(
+            etat.filtresDeLObservateur ?? Number.POSITIVE_INFINITY,
+          );
+        }
         expect(etat.relanceSousLandlock).toBe(true);
       }
     } else {
@@ -193,21 +213,47 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
     }
   }, 60_000);
 
-  test("le filtre de Docker seul ne passe pas pour l'isolement de l'enfant", () => {
+  test("le filtre de Docker seul ne passe pas pour l'isolement de l'enfant, ni un filtre posé sur un seul fil", () => {
+    const fil = {
+      fil: "100",
+      seccomp: "2",
+      filtresSeccomp: 2,
+      noNewPrivs: "1",
+      capacitesPermises: "0000000000000000",
+      capacitesEffectives: "0000000000000000",
+    };
     const isole = {
       enfant: "PDF",
-      filtresSeccomp: 2,
       filtresDeLObservateur: 1,
-      noNewPrivs: "1",
+      fils: [fil, { ...fil, fil: "101" }, { ...fil, fil: "102" }],
       relanceSousLandlock: true,
     };
     expect(enfantIsole(isole)).toBe(true);
+    const unFilQui = (ecart: Partial<typeof fil>) => ({
+      ...isole,
+      fils: [fil, { ...fil, fil: "101", ...ecart }, { ...fil, fil: "102" }],
+    });
     // Dans un conteneur, `Seccomp: 2` est vrai de tout processus : seul le compte des filtres dit
-    // que l'enfant a posé le sien.
-    expect(enfantIsole({ ...isole, filtresSeccomp: 1 })).toBe(false);
-    expect(enfantIsole({ ...isole, filtresSeccomp: null })).toBe(false);
-    expect(enfantIsole({ ...isole, noNewPrivs: "0" })).toBe(false);
+    // que l'enfant a posé le sien. Un fil qui n'a que celui de Docker : le filtre ne s'est posé que
+    // sur le fil qui l'a demandé, sans `TSYNC`.
+    expect(enfantIsole(unFilQui({ filtresSeccomp: 1 }))).toBe(false);
+    expect(enfantIsole(unFilQui({ filtresSeccomp: null }))).toBe(false);
+    expect(enfantIsole(unFilQui({ seccomp: "0" }))).toBe(false);
+    expect(enfantIsole(unFilQui({ noNewPrivs: "0" }))).toBe(false);
+    expect(
+      enfantIsole(unFilQui({ capacitesEffectives: "000001ffffffffff" })),
+    ).toBe(false);
+    expect(
+      enfantIsole(unFilQui({ capacitesPermises: "0000000000200000" })),
+    ).toBe(false);
     expect(enfantIsole({ ...isole, relanceSousLandlock: false })).toBe(false);
+    expect(enfantIsole({ ...isole, filtresDeLObservateur: null })).toBe(false);
+    // Un seul fil observé ne dit rien des autres.
+    expect(enfantIsole({ ...isole, fils: [fil] })).toBe(false);
+    expect(enfantIsole({ ...isole, fils: [] })).toBe(false);
+    expect(etatEnClair(unFilQui({ filtresSeccomp: 1 }))).toBe(
+      "PDF : 3 fil(s) (l'observateur a 1 filtre(s) seccomp), 2 × Seccomp 2, 2 filtre(s), no_new_privs 1, CapPrm 0000000000000000, CapEff 0000000000000000 ; 1 × Seccomp 2, 1 filtre(s), no_new_privs 1, CapPrm 0000000000000000, CapEff 0000000000000000, relancé sous Landlock : oui",
+    );
   });
 
   test("une marque de relance posée sans Landlock ne fait pas lire : l'enfant s'arrête et le dit", async () => {
@@ -265,6 +311,142 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
       vus.push(path);
     });
     expect(vus).toEqual(["/proc/4242/status"]);
+  });
+});
+
+describe("le filtre sur chaque fil, et aucune capacité (#609)", () => {
+  test("le filtre se pose sur tous les fils d'un coup (TSYNC), et une pose refusée arrête l'enfant", () => {
+    const filtre = seccompBytes(seccompProgram("x64", PID));
+    const vus: unknown[] = [];
+    installSeccomp(
+      {
+        call(nom, ...args) {
+          const [operation, drapeaux, programme] = args.map(Number);
+          vus.push({
+            nom,
+            operation,
+            drapeaux,
+            instructions: read.u16(programme ?? 0, 0),
+            adresse: read.ptr(programme ?? 0, 8),
+          });
+          return 0;
+        },
+        errno: () => 0,
+      },
+      filtre,
+    );
+    // `SECCOMP_SET_MODE_FILTER` et `SECCOMP_FILTER_FLAG_TSYNC`, d'après
+    // `include/uapi/linux/seccomp.h` : sans ce drapeau, les fils que Bun a déjà n'auraient pas le
+    // filtre.
+    expect(vus).toEqual([
+      {
+        nom: "seccomp",
+        operation: 1,
+        drapeaux: 1,
+        instructions: filtre.length / 8,
+        adresse: ptr(filtre),
+      },
+    ]);
+    // Le noyau rend le numéro du fil qu'il n'a pas pu aligner : rien n'est posé, et l'enfant ne lit
+    // pas.
+    for (const rendu of [4243, -1]) {
+      expect(() =>
+        installSeccomp({ call: () => rendu, errno: () => 1 }, filtre),
+      ).toThrow("Isolement de la lecture impossible : filtre seccomp");
+    }
+  });
+
+  test("les capacités sont toutes retirées avant la relance", () => {
+    const vus: unknown[] = [];
+    dropCapabilities({
+      call(nom, ...args) {
+        const [entete = 0, donnees = 0] = args.map(Number);
+        vus.push({
+          nom,
+          version: read.u32(entete, 0),
+          fil: read.i32(entete, 4),
+          ensembles: [0, 4, 8, 12, 16, 20].map((at) => read.u32(donnees, at)),
+        });
+        return 0;
+      },
+      errno: () => 0,
+    });
+    // `_LINUX_CAPABILITY_VERSION_3` (`include/uapi/linux/capability.h`), le fil 0 (celui qui
+    // appelle), et les capacités effectives, permises et héritables à zéro, sur leurs deux mots.
+    expect(vus).toEqual([
+      {
+        nom: "capset",
+        version: 0x20080522,
+        fil: 0,
+        ensembles: [0, 0, 0, 0, 0, 0],
+      },
+    ]);
+    expect(() => dropCapabilities({ call: () => -1, errno: () => 1 })).toThrow(
+      "Isolement de la lecture impossible : retrait des capacités",
+    );
+  });
+
+  test("au second temps, chaque fil doit avoir le filtre, no_new_privs et aucune capacité", () => {
+    const status = (ecart: Record<string, string> = {}) =>
+      Object.entries({
+        Name: "bun",
+        CapPrm: "0000000000000000",
+        CapEff: "0000000000000000",
+        NoNewPrivs: "1",
+        Seccomp: "2",
+        Seccomp_filters: "2",
+        ...ecart,
+      })
+        .map(([nom, valeur]) => `${nom}:\t${valeur}`)
+        .join("\n");
+    const fils = (ecart: Record<string, string> = {}) => [
+      { tid: "500", status: status() },
+      { tid: "501", status: status(ecart) },
+    ];
+    expect(threadsNotConfined(fils(), 2, 500)).toEqual([]);
+    // Dans un conteneur dont le filtre compte déjà : au moins le nombre attendu.
+    expect(threadsNotConfined(fils({ Seccomp_filters: "3" }), 2, 500)).toEqual(
+      [],
+    );
+    // Un fil que Bun avait avant la pose, sans `TSYNC` : il n'a que les filtres d'avant.
+    expect(threadsNotConfined(fils({ Seccomp_filters: "1" }), 2, 500)).toEqual([
+      "le fil 501 n'a pas le filtre (Seccomp 2, 1 filtre(s), 2 attendu(s))",
+    ]);
+    expect(
+      threadsNotConfined(fils({ Seccomp: "0", Seccomp_filters: "0" }), 1, 500),
+    ).toEqual([
+      "le fil 501 n'a pas le filtre (Seccomp 0, 0 filtre(s), 1 attendu(s))",
+    ]);
+    expect(threadsNotConfined(fils({ NoNewPrivs: "0" }), 2, 500)).toEqual([
+      "le fil 501 n'a pas no_new_privs",
+    ]);
+    // Un serveur lancé en root, dont l'enfant aurait gardé ses capacités.
+    expect(
+      threadsNotConfined(
+        fils({ CapPrm: "000001ffffffffff", CapEff: "000001ffffffffff" }),
+        2,
+        500,
+      ),
+    ).toEqual([
+      "le fil 501 garde des capacités (CapPrm 000001ffffffffff)",
+      "le fil 501 garde des capacités (CapEff 000001ffffffffff)",
+    ]);
+    // Un `status` muet ne prouve rien.
+    expect(
+      threadsNotConfined([{ tid: "500", status: "Name:\tbun" }], 1, 500),
+    ).toEqual([
+      "le fil 500 n'a pas le filtre (Seccomp ?, ? filtre(s), 1 attendu(s))",
+      "le fil 500 n'a pas no_new_privs",
+      "le fil 500 garde des capacités (CapPrm ?)",
+      "le fil 500 garde des capacités (CapEff ?)",
+    ]);
+    // Le fil qui a posé le filtre doit être lu : une liste vide ne prouverait rien.
+    expect(threadsNotConfined([], 2, 500)).toEqual([
+      "le fil 500 n'a pas été lu",
+    ]);
+    expect(threadsNotConfined(fils().slice(1), 2, 500)).toEqual([
+      "le fil 500 n'a pas été lu",
+    ]);
   });
 });
 
@@ -425,6 +607,7 @@ const O_TRUNC = 0o1000;
 const O_CLOEXEC = 0o2000000;
 /** Les familles et types de socket, d'après `include/linux/socket.h` et `include/linux/net.h`. */
 const AF_UNIX = 1;
+const AF_PACKET = 17;
 const AF_TIPC = 30;
 const SOCK_STREAM = 1;
 const SOCK_DGRAM = 2;
@@ -508,6 +691,14 @@ const ATTENDUS: Array<{
     x64: 53,
     arm64: 199,
     args: [AF_TIPC, SOCK_RDM, 0, 0x1000],
+    rend: errno(EACCES),
+  },
+  // Une famille impaire : elle partage un bit avec `AF_UNIX`, et seule l'égalité la refuse.
+  {
+    nom: "socketpair AF_PACKET, SOCK_STREAM",
+    x64: 53,
+    arm64: 199,
+    args: [AF_PACKET, SOCK_STREAM, 0, 0x1000],
     rend: errno(EACCES),
   },
   // Les processus.
@@ -701,12 +892,14 @@ const ATTENDUS: Array<{
   { nom: "fremovexattr", x64: 199, arm64: 16, rend: errno(EPERM) },
   { nom: "setxattrat", x64: 463, arm64: 463, rend: errno(EPERM) },
   { nom: "removexattrat", x64: 466, arm64: 466, rend: errno(EPERM) },
+  { nom: "file_setattr", x64: 469, arm64: 469, rend: errno(EPERM) },
   { nom: "utime", x64: 132, arm64: null, rend: errno(EPERM) },
   { nom: "utimes", x64: 235, arm64: null, rend: errno(EPERM) },
   { nom: "futimesat", x64: 261, arm64: null, rend: errno(EPERM) },
   { nom: "utimensat", x64: 280, arm64: 88, rend: errno(EPERM) },
   // Lire un attribut étendu reste permis : Landlock ne le contrôle pas, la lecture non plus.
   { nom: "getxattr", x64: 191, arm64: 8, rend: ALLOW },
+  { nom: "file_getattr", x64: 468, arm64: 468, rend: ALLOW },
   // Ce qui contournerait le filtre, ou ouvrirait le noyau plus que la lecture ne le demande.
   { nom: "io_uring_setup", x64: 425, arm64: 425, rend: errno(ENOSYS) },
   { nom: "io_uring_enter", x64: 426, arm64: 426, rend: errno(ENOSYS) },
@@ -814,6 +1007,56 @@ const ATTENDUS: Array<{
     x64: 16,
     arm64: 29,
     args: [3, 0x401c5820, 0x2000],
+    rend: errno(EPERM),
+  },
+  // Rendre un fichier immuable, créer ou supprimer un sous-volume btrfs : sans écrire, ni Landlock.
+  {
+    nom: "ioctl FS_IOC_ENABLE_VERITY",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x40806685, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl BTRFS_IOC_SUBVOL_CREATE",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x5000940e, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl BTRFS_IOC_SUBVOL_CREATE_V2",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x50009418, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl BTRFS_IOC_SNAP_CREATE",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x50009401, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl BTRFS_IOC_SNAP_CREATE_V2",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x50009417, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl BTRFS_IOC_SNAP_DESTROY",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x5000940f, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl BTRFS_IOC_SNAP_DESTROY_V2",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x5000943f, 0x2000],
     rend: errno(EPERM),
   },
   {

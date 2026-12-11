@@ -20,9 +20,10 @@
  *    les fichiers du serveur (`.env`, secrets montés, jetons), ni ceux des ordinateurs des Bots ;
  *  - écrire, créer, renommer, tronquer ou supprimer un fichier, où que ce soit : il n'a aucun
  *    dossier où écrire, pas même temporaire, et n'en a pas besoin. Les changements de droits, de
- *    propriétaire, d'attributs (étendus, ou ceux de `chattr` par `ioctl`) et de dates, que Landlock
- *    ne sait pas refuser, le sont par seccomp, comme tronquer (`truncate`, `ftruncate`, `O_TRUNC`)
- *    et ouvrir en écriture, que Landlock ne couvre pas en entier avant sa version 3 (Linux 6.2) ;
+ *    propriétaire, d'attributs (étendus, ceux de `chattr` par `ioctl` ou par `file_setattr`) et de
+ *    dates, rendre un fichier immuable (`fs-verity`) ou créer un sous-volume btrfs, que Landlock ne
+ *    sait pas refuser, le sont par seccomp, comme tronquer (`truncate`, `ftruncate`, `O_TRUNC`) et
+ *    ouvrir en écriture, que Landlock ne couvre pas en entier avant sa version 3 (Linux 6.2) ;
  *  - lire la mémoire ou l'environnement d'un autre processus (`ptrace`, `process_vm_readv`,
  *    `/proc/<pid>/environ`, `/proc/<pid>/mem`) : le domaine Landlock l'interdit pour tout processus
  *    hors de lui, et seccomp refuse ces appels ;
@@ -31,7 +32,9 @@
  *    refusé) : le serveur, qui a le même utilisateur, ne peut pas être ralenti par lui. Ni le
  *    désigner pour recevoir les signaux d'un descripteur (`fcntl` `F_SETOWN`, `F_SETOWN_EX`,
  *    `F_SETSIG`, `ioctl` `FIOSETOWN`), que Landlock ne refuse qu'à partir de sa version 6 ;
- *  - entrer dans un autre espace de noms, ni passer par `io_uring`, qui contournerait seccomp.
+ *  - entrer dans un autre espace de noms, ni passer par `io_uring`, qui contournerait seccomp ;
+ *  - garder une capacité : un serveur lancé en root les aurait toutes (`reboot`, `finit_module`,
+ *    `settimeofday`…), que ni Landlock ni le filtre ne bornent. Elles sont retirées avant la relance.
  *
  * SANS DROIT AJOUTÉ AU CONTENEUR. Ni `CAP_SYS_ADMIN`, ni `--privileged`, ni seccomp relâché :
  * Landlock et un filtre seccomp se posent sans privilège, une fois `no_new_privs` levé, et les
@@ -49,21 +52,22 @@
  * (`landlockAbi: 8` dans les deux images), mais pas ceux d'Ubuntu 22.04 et 24.04 ni de Debian 12 : la
  * relance reste la seule voie, sur tout noyau. Donc :
  *  1. Premier temps, avant toute lecture : l'enfant se désigne au noyau comme le premier à tuer en
- *     cas de manque de mémoire (`oom_score_adj`), pose `no_new_privs` et Landlock sur son fil, puis
- *     se relance lui-même (`execve`), avec la même commande et le même environnement, plus
- *     `ESCOUADE_LECTEUR_CONFINE=1`. Le nouveau programme n'a qu'un fil, déjà dans le domaine
- *     Landlock : tous ceux qu'il crée y sont.
+ *     cas de manque de mémoire (`oom_score_adj`), retire ses capacités, pose `no_new_privs` et
+ *     Landlock sur son fil, puis se relance lui-même (`execve`), avec la même commande et le même
+ *     environnement, plus `ESCOUADE_LECTEUR_CONFINE=1`. Le nouveau programme n'a qu'un fil, déjà
+ *     dans le domaine Landlock : tous ceux qu'il crée y sont.
  *  2. Second temps : l'enfant relancé vérifie que Landlock tient (le `/proc` de son parent ne se lit
  *     plus), retire la marque de son environnement, puis pose le filtre seccomp sur tous ses fils
- *     (`SECCOMP_FILTER_FLAG_TSYNC`) et vérifie qu'il est posé.
+ *     (`SECCOMP_FILTER_FLAG_TSYNC`). Il vérifie ensuite chaque fil (`/proc/self/task`) : le filtre,
+ *     `no_new_privs`, aucune capacité.
  * L'entrée standard n'est pas lue avant la relance : le document arrive intact au second temps.
  *
  * REFUSER PLUTÔT QUE LIRE SANS ISOLEMENT. Sous Linux, si Landlock manque (noyau antérieur à 5.13,
  * Landlock absent de la liste `lsm=` du noyau, profil seccomp du conteneur qui refuse `landlock_*`),
- * si seccomp ne se pose pas ou si l'architecture n'est ni x86-64 ni arm64, la fonction lève une
- * erreur. `closeTheNetwork` (`pdf-child-sandbox.ts`) la change en une réponse, `unconfined`, avant
- * d'avoir lu le document ; le serveur la rend comme un refus à part, qui n'accuse pas le fichier, et
- * l'écrit à son journal. Aucune variable ne fait lire sans isolement. Hors de Linux (macOS, poste de
+ * si seccomp ne se pose pas, si un fil n'a pas le filtre ou garde une capacité, ou si l'architecture
+ * n'est ni x86-64 ni arm64, la fonction lève une erreur. `closeTheNetwork` (`pdf-child-sandbox.ts`)
+ * la change en une réponse, `unconfined`, avant d'avoir lu le document ; le serveur la rend comme un
+ * refus à part, qui n'accuse pas le fichier, et l'écrit à son journal. Aucune variable ne fait lire sans isolement. Hors de Linux (macOS, poste de
  * développement), il n'y a ni Landlock ni seccomp : rien n'est isolé, et `readerConfinement` le dit.
  * `server/scripts/verifier-lecture-isolee.ts` dit, sur une instance, ce qui est fermé.
  *
@@ -77,6 +81,7 @@ import {
   closeSync,
   existsSync,
   openSync,
+  readdirSync,
   readFileSync,
   statSync,
   writeFileSync,
@@ -106,6 +111,7 @@ const SYSCALLS = {
   close: [3, 57],
   execve: [59, 221],
   prctl: [157, 167],
+  capset: [126, 91],
   seccomp: [317, 277],
   landlock_create_ruleset: [444, 444],
   landlock_add_rule: [445, 445],
@@ -165,6 +171,7 @@ const SYSCALLS = {
   fremovexattr: [199, 16],
   setxattrat: [463, 463],
   removexattrat: [466, 466],
+  file_setattr: [469, 469],
   utime: [132, null],
   utimes: [235, null],
   futimesat: [261, null],
@@ -241,6 +248,22 @@ const IOCTL_SIGNAL_OWNER = [0x8901, 0x8902] as const; // FIOSETOWN, SIOCSPGRP
  * périphériques.
  */
 const IOCTL_FILE_ATTRIBUTES = [0x40086602, 0x40046602, 0x401c5820] as const;
+/**
+ * Ce qui change un fichier ou un dossier par `ioctl` sans l'ouvrir en écriture, ni passer par
+ * Landlock : rendre un fichier immuable (`FS_IOC_ENABLE_VERITY`, sur ext4, btrfs ou f2fs, si
+ * l'utilisateur peut l'écrire), créer ou supprimer un sous-volume btrfs dans un dossier qu'il peut
+ * écrire (`BTRFS_IOC_SUBVOL_CREATE`, `BTRFS_IOC_SNAP_CREATE`, `BTRFS_IOC_SNAP_DESTROY`, et leurs
+ * formes `_V2`). Aucun lecteur n'en a besoin.
+ */
+const IOCTL_FILE_CHANGES = [
+  0x40806685, // FS_IOC_ENABLE_VERITY
+  0x5000940e, // BTRFS_IOC_SUBVOL_CREATE
+  0x50009418, // BTRFS_IOC_SUBVOL_CREATE_V2
+  0x50009401, // BTRFS_IOC_SNAP_CREATE
+  0x50009417, // BTRFS_IOC_SNAP_CREATE_V2
+  0x5000940f, // BTRFS_IOC_SNAP_DESTROY
+  0x5000943f, // BTRFS_IOC_SNAP_DESTROY_V2
+] as const;
 /** `socketpair` : la famille locale, et le bit des types en datagramme (x86-64 et arm64). */
 const AF_UNIX = 1;
 const SOCK_DGRAM = 2;
@@ -317,6 +340,7 @@ export const SECCOMP_RULES: readonly SeccompRule[] = [
   { syscall: "fremovexattr", refuse: EPERM },
   { syscall: "setxattrat", refuse: EPERM },
   { syscall: "removexattrat", refuse: EPERM },
+  { syscall: "file_setattr", refuse: EPERM },
   { syscall: "utime", refuse: EPERM },
   { syscall: "utimes", refuse: EPERM },
   { syscall: "futimesat", refuse: EPERM },
@@ -347,13 +371,17 @@ export const SECCOMP_RULES: readonly SeccompRule[] = [
   // Désigner le serveur pour recevoir les signaux d'un descripteur (`SIGIO` le tuerait, `F_SETSIG`
   // choisirait le signal) : Landlock ne le refuse qu'à partir de sa version 6 (Linux 6.12), et le
   // noyau ne vérifie que l'utilisateur, le même. Par `ioctl`, ni cela, ni changer les attributs d'un
-  // fichier, que Landlock ne refuse sur aucune version.
+  // fichier, le rendre immuable ou créer un sous-volume, que Landlock ne refuse sur aucune version.
   { syscall: "fcntl", refuse: EPERM, whenArg: 1, isOneOf: F_SIGNAL_OWNER },
   {
     syscall: "ioctl",
     refuse: EPERM,
     whenArg: 1,
-    isOneOf: [...IOCTL_SIGNAL_OWNER, ...IOCTL_FILE_ATTRIBUTES],
+    isOneOf: [
+      ...IOCTL_SIGNAL_OWNER,
+      ...IOCTL_FILE_ATTRIBUTES,
+      ...IOCTL_FILE_CHANGES,
+    ],
   },
   // `io_uring` ouvrirait des sockets et des fichiers sans passer par ce filtre.
   { syscall: "io_uring_setup", refuse: ENOSYS },
@@ -648,7 +676,13 @@ export function landlockRules(places: ReaderPlaces): LandlockRule[] {
 /** Ce que l'isolement a posé, pour la sonde et les tests. */
 export type ReaderConfinement =
   | { kernel: false; platform: string }
-  | { kernel: true; landlockAbi: number; seccomp: true };
+  | {
+      kernel: true;
+      landlockAbi: number;
+      seccomp: true;
+      /** Les fils vérifiés au second temps, chacun avec le filtre : Bun a déjà les siens. */
+      threads: number;
+    };
 
 let confinement: ReaderConfinement | null = null;
 
@@ -667,6 +701,8 @@ const PR_GET_SECCOMP = 21;
 const SECCOMP_MODE_FILTER = 2;
 const SECCOMP_SET_MODE_FILTER = 1;
 const SECCOMP_FILTER_FLAG_TSYNC = 1;
+/** `_LINUX_CAPABILITY_VERSION_3` : deux mots de 32 bits par ensemble de capacités. */
+const LINUX_CAPABILITY_VERSION_3 = 0x20080522;
 const LANDLOCK_CREATE_RULESET_VERSION = 1;
 const LANDLOCK_RULE_PATH_BENEATH = 1;
 
@@ -751,6 +787,23 @@ function places(): ReaderPlaces {
   };
 }
 
+/**
+ * Retire toutes les capacités du fil qui va se relancer : effectives, permises et héritables (les
+ * ambiantes suivent, le noyau ne les garde que permises et héritables). Un serveur lancé en root
+ * les aurait toutes, et ni Landlock ni le filtre ne bornent `reboot`, `finit_module` ou
+ * `settimeofday`. Avec `no_new_privs`, la relance ne les rend pas, même à root : le noyau borne ce
+ * qu'elle donne à ce que le fil avait. Le second temps vérifie qu'aucun fil n'en a. Exportée pour
+ * les tests, qui la jouent avec une bibliothèque C factice.
+ */
+export function dropCapabilities(libc: Libc): void {
+  // `cap_user_header_t` (version, pid : 0 pour ce fil), puis deux `cap_user_data_t` à zéro.
+  const header = new Uint32Array([LINUX_CAPABILITY_VERSION_3, 0]);
+  const data = new Uint32Array(6);
+  if (libc.call("capset", ptr(header), ptr(data)) !== 0) {
+    fail("retrait des capacités", libc);
+  }
+}
+
 /** Premier temps : Landlock sur ce fil, puis la relance. Ne revient pas. */
 function firstStage(libc: Libc): never {
   try {
@@ -816,6 +869,7 @@ function firstStage(libc: Libc): never {
     if (added !== 0) fail(`règle Landlock sur ${rule.path}`, libc);
   }
 
+  dropCapabilities(libc);
   if (libc.call("prctl", PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) !== 0) {
     fail("no_new_privs", libc);
   }
@@ -861,6 +915,83 @@ export function landlockHolds(
   return false;
 }
 
+/**
+ * Pose le filtre sur tous les fils du processus d'un coup (`SECCOMP_FILTER_FLAG_TSYNC`) : Bun a déjà
+ * les siens au second temps, et un fil sans filtre ne garderait que Landlock. Le noyau pose tout ou
+ * rien : un fil qu'il ne peut pas aligner fait échouer la pose (il rend alors le numéro de ce fil).
+ * Exportée pour les tests, qui la jouent avec une bibliothèque C factice.
+ */
+export function installSeccomp(libc: Libc, filter: Uint8Array): void {
+  const program = Buffer.alloc(16);
+  program.writeUInt16LE(filter.length / 8, 0);
+  program.writeBigUInt64LE(BigInt(ptr(filter)), 8);
+  const installed = libc.call(
+    "seccomp",
+    SECCOMP_SET_MODE_FILTER,
+    SECCOMP_FILTER_FLAG_TSYNC,
+    ptr(program),
+  );
+  if (installed !== 0) fail(`filtre seccomp (${installed})`, libc);
+}
+
+/** Ce que `/proc/<pid>/task/<fil>/status` dit d'un fil. */
+export type ThreadStatus = { tid: string; status: string };
+
+/**
+ * Les fils qui n'ont pas tout l'isolement, en clair ; vide si chacun l'a : le filtre (`Seccomp: 2`,
+ * et au moins `filters` filtres, ceux du conteneur compris), `no_new_privs`, et aucune capacité
+ * permise ni effective. Le fil `main` doit être de la liste : une liste vide ne prouverait rien.
+ * Exportée pour les tests, qui la jouent avec des `status` écrits à la main.
+ */
+export function threadsNotConfined(
+  threads: readonly ThreadStatus[],
+  filters: number,
+  main: number,
+): string[] {
+  const missing: string[] = [];
+  if (!threads.some(({ tid }) => tid === String(main))) {
+    missing.push(`le fil ${main} n'a pas été lu`);
+  }
+  for (const { tid, status } of threads) {
+    const field = (name: string) =>
+      new RegExp(`^${name}:\\s+(\\S+)$`, "m").exec(status)?.[1];
+    const count = Number(field("Seccomp_filters") ?? Number.NaN);
+    if (field("Seccomp") !== "2" || !(count >= filters)) {
+      missing.push(
+        `le fil ${tid} n'a pas le filtre (Seccomp ${field("Seccomp") ?? "?"}, ${field("Seccomp_filters") ?? "?"} filtre(s), ${filters} attendu(s))`,
+      );
+    }
+    if (field("NoNewPrivs") !== "1") {
+      missing.push(`le fil ${tid} n'a pas no_new_privs`);
+    }
+    for (const set of ["CapPrm", "CapEff"]) {
+      if (!/^0+$/.test(field(set) ?? "")) {
+        missing.push(
+          `le fil ${tid} garde des capacités (${set} ${field(set) ?? "?"})`,
+        );
+      }
+    }
+  }
+  return missing;
+}
+
+/** Les fils de ce processus. Un fil sorti entre la liste et sa lecture n'a plus rien à vérifier. */
+function ownThreads(): ThreadStatus[] {
+  const threads: ThreadStatus[] = [];
+  for (const tid of readdirSync("/proc/self/task")) {
+    try {
+      threads.push({
+        tid,
+        status: readFileSync(`/proc/self/task/${tid}/status`, "utf8"),
+      });
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code !== "ENOENT" && code !== "ESRCH") throw error;
+    }
+  }
+  return threads;
+}
+
 /** Second temps : Landlock vérifié, puis seccomp sur tous les fils. */
 function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
   delete process.env[SECOND_STAGE_MARK];
@@ -875,17 +1006,7 @@ function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
   // Dans un conteneur, Docker a déjà posé son filtre : `PR_GET_SECCOMP` répondrait 2 avant le
   // nôtre. Le compte des filtres, lui, doit monter d'un.
   const before = seccompFilterCount();
-  const filter = seccompBytes(seccompProgram(arch, process.pid));
-  const program = Buffer.alloc(16);
-  program.writeUInt16LE(filter.length / 8, 0);
-  program.writeBigUInt64LE(BigInt(ptr(filter)), 8);
-  const installed = libc.call(
-    "seccomp",
-    SECCOMP_SET_MODE_FILTER,
-    SECCOMP_FILTER_FLAG_TSYNC,
-    ptr(program),
-  );
-  if (installed !== 0) fail(`filtre seccomp (${installed})`, libc);
+  installSeccomp(libc, seccompBytes(seccompProgram(arch, process.pid)));
   if (
     libc.call("prctl", PR_GET_SECCOMP, 0, 0, 0, 0) !== SECCOMP_MODE_FILTER ||
     seccompFilterCount() !== before + 1
@@ -895,13 +1016,34 @@ function secondStage(libc: Libc, arch: Arch): ReaderConfinement {
   if (libc.call("prctl", PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) !== 1) {
     fail("no_new_privs absent après la relance", libc);
   }
+  // Chaque fil, pas seulement celui-ci : un fil sans le filtre, sans `no_new_privs` ou avec une
+  // capacité arrête la lecture. Un fil créé après la pose hérite de tout. Un fil qui sortait pendant
+  // la pose n'a pas reçu le filtre (le noyau saute les fils qui sortent), mais il ne revient pas à
+  // l'espace utilisateur : relu un peu plus tard, il n'y est plus.
+  let threads = ownThreads();
+  let notConfined = threadsNotConfined(threads, before + 1, process.pid);
+  for (let retry = 0; notConfined.length > 0 && retry < 3; retry++) {
+    Bun.sleepSync(10);
+    threads = ownThreads();
+    notConfined = threadsNotConfined(threads, before + 1, process.pid);
+  }
+  if (notConfined.length > 0) {
+    throw new Error(
+      `Isolement de la lecture impossible : ${notConfined.join(" ; ")}.`,
+    );
+  }
   const abi = libc.call(
     "landlock_create_ruleset",
     0,
     0,
     LANDLOCK_CREATE_RULESET_VERSION,
   );
-  return { kernel: true, landlockAbi: abi, seccomp: true };
+  return {
+    kernel: true,
+    landlockAbi: abi,
+    seccomp: true,
+    threads: threads.length,
+  };
 }
 
 /**

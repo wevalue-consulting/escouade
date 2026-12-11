@@ -12,12 +12,16 @@
  *  - seccomp : une socket, une paire de sockets en datagramme ou d'une autre famille qu'`AF_UNIX`, un
  *    programme lancé, un processus créé par `clone`, la mémoire ou un signal d'un autre processus,
  *    un appel de l'ABI x32 ou d'une autre architecture, `io_uring`, un changement de droits (par
- *    `chmod`, `fchmod` ou `fchmodat`) ou d'attributs (par `ioctl`), le trousseau de l'utilisateur.
- *    Chaque règle a de plus sa ligne dans le test, qui échoue si une règle n'en a pas : retirer
- *    n'importe quelle règle de `SECCOMP_RULES` la fait échouer ;
+ *    `chmod`, `fchmod` ou `fchmodat`) ou d'attributs (par `ioctl` ou `file_setattr`), un fichier
+ *    rendu immuable, un sous-volume btrfs, le trousseau de l'utilisateur. Chaque règle a de plus sa
+ *    ligne dans le test, qui échoue si une règle n'en a pas : retirer n'importe quelle règle de
+ *    `SECCOMP_RULES` la fait échouer ;
  *  - seccomp, pour un noyau où Landlock ne couvre pas tout : tronquer (`truncate`, `ftruncate`,
  *    `creat`, `O_TRUNC` par `open` et `openat`, `openat2`), désigner le serveur pour les signaux d'un
  *    descripteur (`fcntl` `F_SETOWN`, `F_SETSIG`, `F_SETOWN_EX`, `ioctl` `FIOSETOWN`) ;
+ *  - fils et capacités : le filtre posé sans `SECCOMP_FILTER_FLAG_TSYNC`, sur le seul fil qui le
+ *    demande ; un fil sans le filtre, sans `no_new_privs` ou avec des capacités qui passe pour isolé
+ *    au second temps ; des capacités gardées à la relance ;
  *  - Landlock : un droit d'écrire, la racine lisible, tout `/proc` lisible, la racine du dépôt lisible
  *    par le dossier du script, TCP ou les renommages hors de sa prise en charge.
  *
@@ -25,13 +29,28 @@
  *   cd server && bun scripts/mutants-lecture-isolee.ts 2 5    # les numéros donnés
  *
  * Tous sont tués sur tout système, macOS compris : le filtre est rejoué par un interprète BPF, les
- * règles lues chemin par chemin, `landlockHolds` joué avec chaque issue, et un enfant dont
- * l'isolement échoue (`tests/fixtures/pdf-children/unconfined.ts`) lancé par les deux lanceurs, dans
- * `lecture-isolee.test.ts`. Une seule ligne n'a pas de mutant ici : l'appel de `landlockHolds` au
- * second temps, dans `kernel-sandbox.ts`. Seul un noyau Linux le met à l'épreuve, par le test « une
- * marque de relance posée sans Landlock », qui lance l'enfant avec `no_new_privs` déjà posé
- * (`setpriv`) : sans l'appel, seccomp s'y poserait, et l'enfant lirait. Sous macOS, le mutant
- * survivrait sans rien dire du code.
+ * règles lues chemin par chemin, `landlockHolds` joué avec chaque issue, la pose du filtre et le
+ * retrait des capacités joués avec une bibliothèque C factice, la vérification des fils avec des
+ * `status` écrits à la main, et un enfant dont l'isolement échoue
+ * (`tests/fixtures/pdf-children/unconfined.ts`) lancé par les deux lanceurs, dans
+ * `lecture-isolee.test.ts`. Sous Linux, `TSYNC` retiré est tué deux fois de plus : le second temps
+ * trouve un fil sans filtre et rend `unconfined`, et l'observation des vrais enfants, fil par fil
+ * (au moins deux), voit ce fil.
+ *
+ * Quatre lignes de `kernel-sandbox.ts` n'ont pas de mutant ici :
+ *  - l'appel de `landlockHolds` au second temps. Seul un noyau Linux le met à l'épreuve, par le test
+ *    « une marque de relance posée sans Landlock », qui lance l'enfant avec `no_new_privs` déjà posé
+ *    (`setpriv`) : sans l'appel, seccomp s'y poserait, et l'enfant lirait. Sous macOS, le mutant
+ *    survivrait sans rien dire du code ;
+ *  - l'appel de `threadsNotConfined` au second temps : une garde derrière `TSYNC`. Tant que le
+ *    drapeau est là, chaque fil a le filtre, et rien ne la met à l'épreuve ; sans les deux,
+ *    l'observation des vrais enfants échoue sous Linux ;
+ *  - l'appel de `dropCapabilities` au premier temps : la CI et les images ne tournent pas en root,
+ *    et l'enfant n'y a aucune capacité à retirer. Sans l'appel, un serveur lancé en root ne lirait
+ *    plus : la vérification des fils au second temps rendrait `unconfined` ;
+ *  - la taille passée à `landlock_create_ruleset` (8, 16 ou 24 octets selon la version) : fixée à 8,
+ *    elle ferait perdre sans bruit le TCP et la portée des signaux de Landlock, que le filtre seccomp
+ *    refuse aussi. Aucun test ne la lit.
  */
 import { jouerLesMutants, type Mutant } from "./support/mutants";
 
@@ -270,6 +289,14 @@ const MUTANTS: Mutant[] = [
     suites: [SUITE],
   },
   {
+    name: "une valeur attendue par une condition est lue bit à bit : toute famille impaire passe",
+    group: "seccomp",
+    file: KERNEL,
+    from: "            ? [JEQ_K, 0, toRefusal, condition.equals]",
+    to: "            ? [JSET_K, 0, toRefusal, condition.equals]",
+    suites: [SUITE],
+  },
+  {
     name: "une règle à conditions saute mal : les appels qui la suivent tombent sur son refus",
     group: "seccomp",
     file: KERNEL,
@@ -393,7 +420,7 @@ const MUTANTS: Mutant[] = [
     name: "le lecteur désigne le serveur pour SIGIO sur une socket locale (ioctl FIOSETOWN)",
     group: "seccomp, noyau ancien",
     file: KERNEL,
-    from: '  {\n    syscall: "ioctl",\n    refuse: EPERM,\n    whenArg: 1,\n    isOneOf: [...IOCTL_SIGNAL_OWNER, ...IOCTL_FILE_ATTRIBUTES],\n  },\n',
+    from: '  {\n    syscall: "ioctl",\n    refuse: EPERM,\n    whenArg: 1,\n    isOneOf: [\n      ...IOCTL_SIGNAL_OWNER,\n      ...IOCTL_FILE_ATTRIBUTES,\n      ...IOCTL_FILE_CHANGES,\n    ],\n  },\n',
     to: "",
     suites: [SUITE],
   },
@@ -406,11 +433,83 @@ const MUTANTS: Mutant[] = [
     suites: [SUITE],
   },
   {
+    name: "le lecteur rend immuable un fichier qu'il peut écrire (ioctl FS_IOC_ENABLE_VERITY)",
+    group: "seccomp",
+    file: KERNEL,
+    from: "  0x40806685, // FS_IOC_ENABLE_VERITY\n",
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur crée un sous-volume btrfs dans un dossier qu'il peut écrire, sans Landlock",
+    group: "seccomp",
+    file: KERNEL,
+    from: "  0x5000940e, // BTRFS_IOC_SUBVOL_CREATE\n",
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur change les attributs d'un fichier par son chemin (file_setattr, Linux 6.17)",
+    group: "seccomp",
+    file: KERNEL,
+    from: '  { syscall: "file_setattr", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
     name: "une commande nommée par le filtre est permise au lieu d'être refusée",
     group: "seccomp, noyau ancien",
     file: KERNEL,
     from: "      rule.isOneOf.forEach((value, index) => {\n        program.push([JEQ_K, count - index, 0, value]);",
     to: "      rule.isOneOf.forEach((value, index) => {\n        program.push([JEQ_K, count - index - 1, 0, value]);",
+    suites: [SUITE],
+  },
+  {
+    name: "le filtre ne se pose que sur le fil qui le demande : les fils que Bun a déjà n'ont que Landlock",
+    group: "fils et capacités",
+    file: KERNEL,
+    from: "    SECCOMP_SET_MODE_FILTER,\n    SECCOMP_FILTER_FLAG_TSYNC,\n    ptr(program),",
+    to: "    SECCOMP_SET_MODE_FILTER,\n    0,\n    ptr(program),",
+    suites: [SUITE],
+  },
+  {
+    name: "un fil qui n'a que les filtres d'avant la pose passe pour isolé",
+    group: "fils et capacités",
+    file: KERNEL,
+    from: '    if (field("Seccomp") !== "2" || !(count >= filters)) {',
+    to: '    if (field("Seccomp") !== "2" || !(count >= filters - 1)) {',
+    suites: [SUITE],
+  },
+  {
+    name: "un fil sans no_new_privs passe pour isolé",
+    group: "fils et capacités",
+    file: KERNEL,
+    from: '    if (field("NoNewPrivs") !== "1") {',
+    to: '    if (field("NoNewPrivs") === "?") {',
+    suites: [SUITE],
+  },
+  {
+    name: "un fil qui garde ses capacités (serveur lancé en root) passe pour isolé",
+    group: "fils et capacités",
+    file: KERNEL,
+    from: '    for (const set of ["CapPrm", "CapEff"]) {',
+    to: "    for (const set of [] as string[]) {",
+    suites: [SUITE],
+  },
+  {
+    name: "une liste de fils qui ne contient pas celui qui a posé le filtre passe pour une preuve",
+    group: "fils et capacités",
+    file: KERNEL,
+    from: "  if (!threads.some(({ tid }) => tid === String(main))) {",
+    to: "  if (threads.length === 0 && main < 0) {",
+    suites: [SUITE],
+  },
+  {
+    name: "le retrait des capacités garde les effectives et les permises",
+    group: "fils et capacités",
+    file: KERNEL,
+    from: "  const data = new Uint32Array(6);",
+    to: "  const data = new Uint32Array([~0, ~0, 0, ~0, ~0, 0]);",
     suites: [SUITE],
   },
   {

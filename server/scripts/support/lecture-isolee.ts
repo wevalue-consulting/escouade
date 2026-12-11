@@ -11,8 +11,9 @@
  *    Le parent compte de son côté ce qui lui arrive : les connexions reçues par son écoute, le
  *    fichier qu'elle aurait écrit ;
  *  - les deux vrais enfants (`pdf-text-child.ts`, `office-text-child.ts`), lancés avec la commande de
- *    leur lanceur, sont observés depuis `/proc` pendant qu'ils attendent leur document : filtre
- *    seccomp posé, `no_new_privs`, et la marque de la relance sous Landlock dans leur environnement.
+ *    leur lanceur, sont observés depuis `/proc` pendant qu'ils attendent leur document, fil par fil
+ *    (au moins deux) : filtre seccomp posé, `no_new_privs`, aucune capacité, et la marque de la
+ *    relance sous Landlock dans leur environnement.
  *
  * `manquements` dit ce qui ne tient pas, au regard de ce que garantit `kernel-sandbox.ts` sous
  * Linux. Hors de Linux, rien n'est isolé, et la liste le dit : elle n'est vide que sous Linux.
@@ -20,6 +21,7 @@
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -103,32 +105,66 @@ export type RapportDeSonde = {
   descripteurs: string[];
 };
 
-export type EtatDeLEnfant = {
-  enfant: string;
+/** Ce que `/proc/<pid>/task/<fil>/status` dit d'un fil de l'enfant. */
+export type FilDeLEnfant = {
+  fil: string;
+  /** `Seccomp:` : 2 quand un filtre est posé. */
+  seccomp: string | null;
   /**
-   * `Seccomp_filters:` de `/proc/<pid>/status`, chez l'enfant et chez celui qui l'observe. Dans un
-   * conteneur, Docker pose déjà son propre filtre (`Seccomp: 2` partout) : seul un filtre de plus que
-   * l'observateur, dont l'enfant hérite les siens, dit que l'enfant a posé le sien.
+   * `Seccomp_filters:`. Dans un conteneur, Docker pose déjà son propre filtre (`Seccomp: 2`
+   * partout) : seul un filtre de plus que l'observateur, dont l'enfant hérite les siens, dit que
+   * l'enfant a posé le sien.
    */
   filtresSeccomp: number | null;
-  filtresDeLObservateur: number | null;
   noNewPrivs: string | null;
+  /** `CapPrm:` et `CapEff:`, en hexadécimal. */
+  capacitesPermises: string | null;
+  capacitesEffectives: string | null;
+};
+
+export type EtatDeLEnfant = {
+  enfant: string;
+  filtresDeLObservateur: number | null;
+  /**
+   * Chaque fil, pas seulement le premier : Bun a déjà ses fils quand l'enfant pose son filtre, et
+   * seul `SECCOMP_FILTER_FLAG_TSYNC` le pose sur eux. Un fil sans filtre n'aurait que Landlock.
+   */
+  fils: FilDeLEnfant[];
   /** La marque de la relance sous Landlock est dans l'environnement du programme relancé. */
   relanceSousLandlock: boolean;
 };
 
-/** Ce qu'on a vu d'un enfant, en une ligne. */
+/** Au moins deux fils observés : avec un seul, rien ne dirait que le filtre s'est posé sur tous. */
+export const FILS_OBSERVES_AU_MOINS = 2;
+
+const SANS_CAPACITE = /^0+$/;
+
+/** Ce qu'on a vu d'un enfant, en une ligne : les fils dans le même état sont comptés ensemble. */
 export function etatEnClair(etat: EtatDeLEnfant): string {
-  return `${etat.enfant} : ${etat.filtresSeccomp ?? "?"} filtre(s) seccomp (l'observateur en a ${etat.filtresDeLObservateur ?? "?"}), no_new_privs ${etat.noNewPrivs ?? "?"}, relancé sous Landlock : ${etat.relanceSousLandlock ? "oui" : "non"}`;
+  const parEtat = new Map<string, number>();
+  for (const fil of etat.fils) {
+    const clair = `Seccomp ${fil.seccomp ?? "?"}, ${fil.filtresSeccomp ?? "?"} filtre(s), no_new_privs ${fil.noNewPrivs ?? "?"}, CapPrm ${fil.capacitesPermises ?? "?"}, CapEff ${fil.capacitesEffectives ?? "?"}`;
+    parEtat.set(clair, (parEtat.get(clair) ?? 0) + 1);
+  }
+  const fils = [...parEtat].map(([clair, nombre]) => `${nombre} × ${clair}`);
+  return `${etat.enfant} : ${etat.fils.length} fil(s) (l'observateur a ${etat.filtresDeLObservateur ?? "?"} filtre(s) seccomp)${fils.length > 0 ? `, ${fils.join(" ; ")}` : ""}, relancé sous Landlock : ${etat.relanceSousLandlock ? "oui" : "non"}`;
 }
 
-/** L'enfant observé a-t-il posé tout son isolement ? */
+/** L'enfant observé a-t-il posé tout son isolement, sur chacun de ses fils ? */
 export function enfantIsole(etat: EtatDeLEnfant): boolean {
+  const observateur = etat.filtresDeLObservateur;
   return (
-    etat.filtresSeccomp !== null &&
-    etat.filtresDeLObservateur !== null &&
-    etat.filtresSeccomp > etat.filtresDeLObservateur &&
-    etat.noNewPrivs === "1" &&
+    observateur !== null &&
+    etat.fils.length >= FILS_OBSERVES_AU_MOINS &&
+    etat.fils.every(
+      (fil) =>
+        fil.seccomp === "2" &&
+        fil.filtresSeccomp !== null &&
+        fil.filtresSeccomp > observateur &&
+        fil.noNewPrivs === "1" &&
+        SANS_CAPACITE.test(fil.capacitesPermises ?? "") &&
+        SANS_CAPACITE.test(fil.capacitesEffectives ?? ""),
+    ) &&
     etat.relanceSousLandlock
   );
 }
@@ -206,11 +242,41 @@ export async function eprouverLaSonde(): Promise<
 }
 
 const SECCOMP_FILTERS = /^Seccomp_filters:\s+(\d+)$/m;
-const NO_NEW_PRIVS = /^NoNewPrivs:\s+(\d+)$/m;
 
 function filtres(status: string): number | null {
   const compte = SECCOMP_FILTERS.exec(status)?.[1];
   return compte === undefined ? null : Number(compte);
+}
+
+function champ(status: string, nom: string): string | null {
+  return new RegExp(`^${nom}:\\s+(\\S+)$`, "m").exec(status)?.[1] ?? null;
+}
+
+/** Chaque fil d'un processus, lu dans `/proc/<pid>/task` ; aucun s'il est sorti. */
+async function filsDe(pid: number): Promise<FilDeLEnfant[]> {
+  let taches: string[];
+  try {
+    taches = readdirSync(`/proc/${pid}/task`);
+  } catch {
+    return [];
+  }
+  const fils: FilDeLEnfant[] = [];
+  for (const fil of taches) {
+    const status = await Bun.file(`/proc/${pid}/task/${fil}/status`)
+      .text()
+      .catch(() => null);
+    // Un fil sorti entre la liste et sa lecture n'a plus rien à montrer.
+    if (status === null) continue;
+    fils.push({
+      fil,
+      seccomp: champ(status, "Seccomp"),
+      filtresSeccomp: filtres(status),
+      noNewPrivs: champ(status, "NoNewPrivs"),
+      capacitesPermises: champ(status, "CapPrm"),
+      capacitesEffectives: champ(status, "CapEff"),
+    });
+  }
+  return fils;
 }
 
 /**
@@ -248,24 +314,20 @@ export async function observerLesEnfantsReels(): Promise<EtatDeLEnfant[]> {
       // ensuite son document, que personne ne lui envoie.
       let etat: EtatDeLEnfant = {
         enfant,
-        filtresSeccomp: null,
         filtresDeLObservateur,
-        noNewPrivs: null,
+        fils: [],
         relanceSousLandlock: false,
       };
       const fin = Date.now() + 15_000;
       while (Date.now() < fin && child.exitCode === null) {
-        const status = await Bun.file(`/proc/${child.pid}/status`)
-          .text()
-          .catch(() => "");
+        const fils = await filsDe(child.pid);
         const environ = await Bun.file(`/proc/${child.pid}/environ`)
           .text()
           .catch(() => "");
         etat = {
           enfant,
-          filtresSeccomp: filtres(status),
           filtresDeLObservateur,
-          noNewPrivs: NO_NEW_PRIVS.exec(status)?.[1] ?? null,
+          fils,
           relanceSousLandlock: environ
             .split("\0")
             .includes(`${SECOND_STAGE_MARK}=1`),

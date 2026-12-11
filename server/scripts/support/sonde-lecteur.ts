@@ -334,7 +334,7 @@ for (const essai of essais) {
           verdict: "refusé",
           detail:
             temoin === attendu
-              ? `${essai.refus}, comme hors de l'enfant : un autre filtre (celui du conteneur) le refuse déjà`
+              ? `${essai.refus}, comme hors de l'enfant : ${essai.noyauAussi ?? "un autre filtre (celui du conteneur) le refuse déjà"}`
               : `${essai.refus}, par le filtre seccomp`,
         }
       : {
