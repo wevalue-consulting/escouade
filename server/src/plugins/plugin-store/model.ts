@@ -515,6 +515,8 @@ export class PluginRefusedError extends Error {
   constructor(
     message: string,
     readonly rule: string | null,
+    /** #1044 : seul le magasin connaît ce motif. Jamais déduit d'un texte du fournisseur. */
+    readonly refusOAuth?: "absente" | "revoquee",
   ) {
     super(message);
     this.name = "PluginRefusedError";
