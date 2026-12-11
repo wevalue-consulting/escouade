@@ -89,9 +89,15 @@ let script: string;
 
 /**
  * #490 : le réseau du test. Chromium résout chaque nom en `.escouade.test` et en `.exterieur.test` vers
- * ce serveur, sur la machine du test (`--host-resolver-rules`) : aucune requête ni résolution de nom
- * n'en sort. Les vues qui ne passent pas par `page.route` (`ouvrirParLeReseau`) y sont servies, et
- * chaque autre requête y est notée, telle que le navigateur l'a envoyée.
+ * ce serveur, sur la machine du test, et aucun autre nom (`--host-resolver-rules`) : aucune requête
+ * ni résolution de nom n'en sort. Les vues qui ne passent pas par `page.route` (`ouvrirParLeReseau`)
+ * y sont servies, et chaque autre requête y est notée, telle que le navigateur l'a envoyée.
+ *
+ * SANS MANDATAIRE (`--no-proxy-server`). La garde réseau des tests (`server/scripts/test-network-
+ * guard.ts`) pointe `HTTP_PROXY` et `HTTPS_PROXY` vers un écouteur qui refuse tout. Chromium hérite
+ * de cet environnement, et sous Linux il le lit : sur la CI, la page de l'application recevait ce
+ * refus (403) au lieu d'arriver ici. Rien ne sort pour autant : seuls les deux domaines ci-dessus
+ * se résolvent, vers la boucle locale.
  *
  * POURQUOI. `page.route` ne voit pas tout ce que fait un cadre `sandbox` : Chromium le dessine dans
  * un processus à part, et les premières requêtes de son document (ses images, ses feuilles, ses
@@ -107,8 +113,8 @@ let recues: string[] = [];
 
 /**
  * L'adresse que le navigateur a demandée : l'hôte qu'il a nommé (`Host`), puis le chemin et la
- * requête. Pas `requete.url` seule : le serveur écoute `127.0.0.1`, et son adresse n'est pas celle
- * que le navigateur croit joindre.
+ * requête. Lue de `Host`, elle ne dépend pas de la façon dont Bun compose `requete.url` pour un
+ * serveur qui écoute `127.0.0.1`.
  */
 function adresseDemandee(requete: Request): URL {
   const { pathname, search } = new URL(requete.url);
@@ -150,7 +156,8 @@ beforeAll(async () => {
   browser = await chromium.launch({
     channel: "chromium",
     args: [
-      `--host-resolver-rules=MAP *.escouade.test 127.0.0.1:${reseau.port}, MAP *.exterieur.test 127.0.0.1:${reseau.port}`,
+      `--host-resolver-rules=MAP *.escouade.test 127.0.0.1:${reseau.port}, MAP *.exterieur.test 127.0.0.1:${reseau.port}, MAP * ~NOTFOUND`,
+      "--no-proxy-server",
     ],
   });
 });
