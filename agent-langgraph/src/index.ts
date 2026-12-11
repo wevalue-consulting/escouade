@@ -13,7 +13,7 @@ import { ChatOpenAI } from "@langchain/openai";
 import { serve } from "bun";
 import { hasManagedAgentToken } from "../../shared/agent-authorisation";
 import { listenPort } from "../../shared/listen-port";
-import { botModelAddress } from "../../shared/model-address";
+import { apiAddress, botModelAddress } from "../../shared/model-address";
 import {
   apiKeyOrPlaceholder,
   botSettings,
@@ -202,6 +202,11 @@ function toBoundTools(input: RunAgentInput) {
  *
  * Every one of these binds tools the same way and streams the same way, which is exactly why the
  * rest of this file does not know which one it got.
+ *
+ * Escouade (#486) : `ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` s'écrivent comme pour le
+ * serveur, avec leur version (`…/v1`, `…/v1beta`) ou sans. Ces deux bibliothèques ajoutent la
+ * version elles-mêmes : elles reçoivent la racine que donne la règle partagée (`apiAddress`), et
+ * Google la version à part. Avant, `…/v1` écrite pour le serveur partait ici sur `…/v1/v1/messages`.
  */
 function buildModel() {
   if (PROVIDER === "anthropic") {
@@ -209,15 +214,19 @@ function buildModel() {
       model: MODEL,
       apiKey: apiKeyOrPlaceholder(API_KEY),
       streaming: true,
-      anthropicApiUrl: BASE_URL,
+      // Le SDK ajoute `/v1/messages`.
+      anthropicApiUrl: apiAddress("anthropic", BASE_URL).root,
     });
   }
   if (PROVIDER === "google") {
+    // La bibliothèque ajoute `/<apiVersion>/models/…`.
+    const google = apiAddress("google", BASE_URL);
     return new ChatGoogleGenerativeAI({
       model: MODEL,
       apiKey: apiKeyOrPlaceholder(API_KEY),
       streaming: true,
-      baseUrl: BASE_URL,
+      baseUrl: google.root,
+      apiVersion: google.version,
     });
   }
   return new ChatOpenAI({

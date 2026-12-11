@@ -177,6 +177,18 @@ toutes lettres : `OPENAI_BASE_URL=https://api.openai.com/v1`,
 `ANTHROPIC_BASE_URL=https://api.anthropic.com/v1`. Sans clé ni adresse, le serveur démarre et aucun
 appel au modèle ne part.
 
+**Une adresse, la même pour le serveur et les harnais** (#486). `ANTHROPIC_BASE_URL` et
+`GOOGLE_GENERATIVE_AI_BASE_URL` s'écrivent avec la version de l'API :
+`https://api.anthropic.com/v1`, `https://generativelanguage.googleapis.com/v1beta`, ou l'adresse
+d'une passerelle suivie de la même version. Écrite sans la version (`/v1` pour Anthropic, `/v1beta`
+pour Google) ou avec une barre finale, elle donne le même chemin : la règle partagée
+(`shared/model-address.ts`) la lit une fois pour le serveur et pour `agent-langgraph`, et chaque
+appel part sur `…/v1/messages` ou `…/v1beta/models/…`, jamais sur `…/v1/v1/messages`. Une autre
+version de Google écrite (`/v1`, `/v1alpha`) est gardée des deux côtés. Anthropic n'a que `/v1` :
+un autre segment final (`/v2`) reste dans l'adresse, et `/v1` s'y ajoute. Un harnais publié
+(`agent-harness`) n'est pas construit depuis ce dépôt et reçoit la valeur telle qu'écrite : gardez
+la version.
+
 Dans `model.yaml` du paquet de configuration :
 
 ```yaml

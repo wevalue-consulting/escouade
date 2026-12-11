@@ -15,6 +15,7 @@ import {
   workingGuidance,
 } from "@openbot/shared/bot-prompt";
 import { chaineDesProps } from "@openbot/shared/chaine";
+import { apiAddress } from "@openbot/shared/model-address";
 import {
   defaultModelFor,
   requiresResponsesApi,
@@ -482,18 +483,30 @@ export type RuntimeModel = {
   keyRefusal?: string;
 };
 
-/** Optional desktop environment values may be present but blank; SDKs treat them as URLs. */
+/**
+ * Optional desktop environment values may be present but blank; SDKs treat them as URLs.
+ *
+ * Escouade (#486) : `ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` sont ramenées à
+ * l'adresse avec sa version par la règle partagée avec les harnais (`apiAddress`,
+ * `shared/model-address.ts`) : le SDK d'IA du runtime n'y ajoute que `/messages` ou `/models/…`.
+ * Écrite avec ou sans `/v1` (`/v1beta` pour Google), avec ou sans barre finale, la même valeur sert
+ * au serveur et à `agent-langgraph`.
+ */
 export function normalizeModelBaseUrls(
   environment: Record<string, string | undefined> = process.env,
 ): void {
-  for (const key of ["OPENAI_BASE_URL", "ANTHROPIC_BASE_URL"]) {
+  for (const key of [
+    "OPENAI_BASE_URL",
+    "ANTHROPIC_BASE_URL",
+    "GOOGLE_GENERATIVE_AI_BASE_URL",
+  ]) {
     const value = environment[key]?.trim();
     if (!value) {
       delete environment[key];
     } else if (key === "ANTHROPIC_BASE_URL") {
-      // The SDK appends only /messages; match the selector's versioned-base contract.
-      const base = value.replace(/\/+$/, "");
-      environment[key] = /\/v\d+$/.test(base) ? base : `${base}/v1`;
+      environment[key] = apiAddress("anthropic", value).versioned;
+    } else if (key === "GOOGLE_GENERATIVE_AI_BASE_URL") {
+      environment[key] = apiAddress("google", value).versioned;
     } else {
       environment[key] = value;
     }
