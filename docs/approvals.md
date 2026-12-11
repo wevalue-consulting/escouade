@@ -1829,11 +1829,12 @@ relâchement dans l'ordre, la borne face à une page occupée trois secondes, ch
 pressé), et par le vrai processus de l'ordinateur
 (`agent-computer/tests/touches-relachees-computer.test.ts`) : après `Control+NomInconnu` refusée,
 sans ref, par ref, sur l'élément au focus ou par la personne qui a la main, la page ne voit aucune
-touche, et l'Entrée suivante arrive sans `ctrlKey`. La boucle des noms ne presse pas F1 à F12 ni la
-touche du menu contextuel : Chromium y répond lui-même (aide, rechargement, navigation au curseur et
-sa boîte de dialogue, plein écran, outils de développement, menu), et l'une d'elles tenait tout le
-navigateur sous Linux. Chaque test de ces deux fichiers borne ses appels au navigateur ou à
-l'ordinateur en deçà de sa propre borne : un navigateur bloqué fait échouer le test qui l'attend, sans
+touche, et l'Entrée suivante arrive sans `ctrlKey`. La boucle des noms presse aussi F1 à F12 et la
+touche du menu contextuel, auxquelles Chromium répondrait lui-même (aide, rechargement, navigation au
+curseur, plein écran, outils de développement, menu) : la page de ce test les consomme, et le test
+vérifie qu'elle les reçoit (#1019). Elles en avaient été retirées sur un échec de la CI qu'on leur
+prêtait à tort : c'est le test suivant qui dépassait la borne de cinq secondes de Bun. Chaque test
+de ces deux fichiers borne ses appels au navigateur ou à l'ordinateur en deçà de sa propre borne : un navigateur bloqué fait échouer le test qui l'attend, sans
 que Bun, en l'arrêtant, tue les processus que partagent les suivants. Un test
 (`agent-computer/tests/pression-touche.test.ts`) vérifie qu'aucune pression directe de Playwright
 ne reste dans `agent-computer/src/`, sous-dossiers compris, hors de cette fonction, et le banc

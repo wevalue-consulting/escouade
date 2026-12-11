@@ -261,7 +261,8 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 ### Lui écrire pendant qu'il travaille
 
 **Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est
-gardé par le serveur, marqué « En attente » sous la conversation (#427). Cela vaut pour tout tour :
+gardé par le serveur, marqué « En attente » sous la conversation, dans un sujet comme dans la
+conversation d'une tâche confiée (#427). Cela vaut pour tout tour :
 celui que vous avez lancé, une tâche programmée, un relais, la reprise après une validation ou une
 réponse à une question, y compris entre deux étapes de ce tour.
 
@@ -390,16 +391,17 @@ partent avec elle quand elle est supprimée.
 ### Hors ligne
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
-saisie, dans un sujet comme dans un groupe : « Vous êtes hors ligne. Vos messages partiront au retour
-du réseau, si cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit
-(#527, #556).
+saisie, dans un sujet, dans la conversation d'une tâche confiée comme dans un groupe : « Vous êtes
+hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte. » Un lecteur
+d'écran l'annonce sans couper ce qu'il lit (#527, #556).
 
-Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
-attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau, même si vous
-avez ouvert une autre conversation entre-temps : il part dans la sienne (#555). Si vous y revenez
-avant le retour du réseau, il vous y attend, et vous pouvez encore le retirer. Un nouveau sujet, ou
-un nouveau groupe, n'est créé qu'au retour du réseau, et votre premier message part avec lui.
-Fermer ou recharger la page, ou se déconnecter, avant le retour du réseau perd le message.
+Dans un sujet ou dans la conversation d'une tâche confiée, un message écrit hors ligne n'est pas
+envoyé : il attend dans la conversation, pâli, marqué « En attente du réseau », et vous pouvez le
+retirer. Il part de lui-même au retour du réseau, même si vous avez ouvert une autre conversation
+entre-temps : il part dans la sienne (#555). Si vous y revenez avant le retour du réseau, il vous y
+attend, et vous pouvez encore le retirer. Un nouveau sujet, ou un nouveau groupe, n'est créé qu'au
+retour du réseau, et votre premier message part avec lui. Fermer ou recharger la page, ou se
+déconnecter, avant le retour du réseau perd le message.
 Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
 vous les avez écrits.
 
@@ -1730,8 +1732,8 @@ a lu la conversation au début de son tour. Votre message a son propre tour, apr
 il n'est plus « En attente » dès qu'un collègue IA commence à y répondre.
 
 - **Chaque message a son tour**, dans l'ordre d'arrivée dans le groupe. Plusieurs messages écrits
-  pendant un même tour ne partent pas ensemble, à la différence d'un sujet : chacun reçoit ses
-  réponses.
+  pendant un même tour ne partent pas ensemble, à la différence d'un sujet ou de la conversation
+  d'une tâche confiée : chacun reçoit ses réponses.
 - **Un collègue IA qui commence après votre envoi le voit déjà.** Si le message précédent s'adresse
   à plusieurs collègues IA, ceux qui commencent leur réponse après votre envoi lisent déjà votre
   message dans la conversation. Il reçoit ses propres réponses à son tour.

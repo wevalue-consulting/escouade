@@ -6,7 +6,7 @@
  *
  * - la fonction (`agent-computer/src/pression-touche.ts`) : la vérification des noms avant toute
  *   pression, les options passées à l'élément, le relâchement après un échec, son ordre, ce qu'il
- *   relâche, sa borne, et la coupe de la touche ;
+ *   relâche, sa borne, et la coupe de la touche, celle de `shared/touches.ts` depuis #1019 ;
  * - chaque chemin qui presse une touche (`agent-computer/src/index.ts`, `sign-in.ts`) : la touche
  *   du collègue IA sans ref, par ref et sur l'élément au focus, celle d'une frappe envoyée, celle de la
  *   personne qui a pris la main, et l'envoi d'une connexion.
@@ -25,6 +25,8 @@ import { jouerLesMutants } from "./support/mutants";
 
 const SUITE = "agent-computer/tests/pression-touche.test.ts";
 const PRESSION = "agent-computer/src/pression-touche.ts";
+// Escouade (#1019) : la coupe de la touche, que la pression prend à la porte des validations.
+const TOUCHES = "shared/touches.ts";
 const INDEX = "agent-computer/src/index.ts";
 const SIGN_IN = "agent-computer/src/sign-in.ts";
 
@@ -45,10 +47,11 @@ const MUTANTS: Mutant[] = [
     to: "",
   },
   {
+    // Texte remis sur le code de #1019 : la coupe est celle de `shared/touches.ts`, plus une copie.
     name: "coupe : « Shift++ » ne se coupe plus comme Playwright la coupe",
-    file: PRESSION,
-    from: '    if (caractere === "+" && partie) {\n',
-    to: '    if (caractere === "+") {\n',
+    file: TOUCHES,
+    from: '    if (char === "+" && building) {\n',
+    to: '    if (char === "+") {\n',
   },
   {
     name: "noms : ControlOrMeta n'est plus une touche de modification",
@@ -155,6 +158,13 @@ const MUTANTS: Mutant[] = [
     file: SIGN_IN,
     from: '    await presserTouche(page.keyboard, "Enter", field, {\n      timeout: STEP_TIMEOUT_MS,\n    });\n',
     to: '    await field.press("Enter", { timeout: STEP_TIMEOUT_MS });\n',
+  },
+  // Escouade (#1019), à la fin pour que les numéros d'avant restent les mêmes.
+  {
+    name: "coupe : la pression coupe la touche autrement que la porte des validations",
+    file: PRESSION,
+    from: "  const parties = keyParts(touche);\n",
+    to: '  const parties = touche.split("+");\n',
   },
 ];
 

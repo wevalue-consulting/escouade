@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { Keyboard, Locator } from "playwright";
+import { keyParts } from "../../shared/touches";
 
 /**
  * Escouade (#997) : une seule façon de presser une touche sur l'ordinateur des collègues IA, et rien
  * ne reste enfoncé après un échec.
  *
- * Playwright (`Keyboard.press`, playwright-core 1.62.1) coupe la touche sur « + »
- * ({@link partiesDeTouche}), enfonce chaque partie l'une après l'autre (`down`), puis les relâche
- * dans l'ordre inverse (`up`). Quand une partie échoue en route, il ne relâche rien : `Control+Foo`
- * enfonce Control, échoue sur `Foo` (« Unknown key »), et Control reste tenue dans le clavier de la
- * page (`_pressedModifiers`), qui la pose sur chaque touche suivante. L'Entrée suivante du collègue
- * IA partait alors en Ctrl+Entrée, alors que la porte des validations l'avait jugée comme une Entrée
+ * Playwright (`Keyboard.press`, playwright-core 1.62.1) coupe la touche sur « + » (`keyParts`, de
+ * `shared/touches.ts`, la coupe que lit aussi la porte des validations), enfonce chaque partie l'une
+ * après l'autre (`down`), puis les relâche dans l'ordre inverse (`up`). Quand une partie échoue en
+ * route, il ne relâche rien : `Control+Foo` enfonce Control, échoue sur `Foo` (« Unknown key »), et
+ * Control reste tenue dans le clavier de la page (`_pressedModifiers`), qui la pose sur chaque touche
+ * suivante. L'Entrée suivante du collègue IA partait alors en Ctrl+Entrée, alors que la porte des validations l'avait jugée comme une Entrée
  * seule : un envoi par le raccourci de la page passait sans carte. Une pression sur un élément
  * (`Locator.press`) passe par le même clavier, celui de la page, et une pression de la personne qui a
  * pris la main aussi : Control laissée par elle partait avec la touche suivante du collègue IA.
@@ -140,25 +141,6 @@ export const NOMS_DE_TOUCHE: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Une touche telle que Playwright la coupe (`Keyboard.press`) : les touches tenues, puis la touche
- * principale. Il coupe sur « + », sauf un « + » que rien ne précède depuis la dernière coupe :
- * « Shift++ » est le signe plus tenu avec Maj, et « Control+ » finit par une partie vide, qu'il
- * refuse.
- */
-export function partiesDeTouche(touche: string): string[] {
-  const parties: string[] = [];
-  let partie = "";
-  for (const caractere of touche) {
-    if (caractere === "+" && partie) {
-      parties.push(partie);
-      partie = "";
-    } else partie += caractere;
-  }
-  parties.push(partie);
-  return parties;
-}
-
-/**
  * Une touche que Playwright ne sait pas presser. Rien n'a été enfoncé. Le collègue IA la corrige,
  * comme une valeur de champ refusée : la route répond 400, pas 502. Le message est écrit pour lui.
  */
@@ -196,7 +178,9 @@ export async function presserTouche(
   options?: Parameters<Locator["press"]>[1],
   relachementMs: number = RELACHEMENT_MS,
 ): Promise<void> {
-  const parties = partiesDeTouche(touche);
+  // Escouade (#1019, revue de la PR 1007) : la coupe de `shared/touches.ts`, la seule du dépôt.
+  // « Control+ » y finit par une partie vide, que Playwright refuse : refusée ici aussi.
+  const parties = keyParts(touche);
   const inconnue = parties.find((partie) => !NOMS_DE_TOUCHE.has(partie));
   if (inconnue !== undefined) throw new ToucheInconnueError(touche, inconnue);
   try {

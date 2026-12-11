@@ -80,7 +80,8 @@ COPY shared/product-name.ts /shared/product-name.ts
 # image) admet sous `SORTIE_HOTES=*`.
 COPY shared/internet-public.ts /shared/internet-public.ts
 # Escouade (#978) : les noms d'une touche, que la liste déroulante ouverte (`src/dropdown-list.ts`)
-# lit comme la porte des validations du serveur.
+# lit comme la porte des validations du serveur. Escouade (#1019) : et la coupe d'une touche sur
+# « + », que la pression de chaque touche (`src/pression-touche.ts`) prend là.
 COPY shared/touches.ts /shared/touches.ts
 RUN ln -s /app/node_modules /shared/node_modules
 

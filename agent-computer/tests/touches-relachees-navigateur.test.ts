@@ -54,17 +54,18 @@ const DISCUSSION = `<!doctype html><title>Discussion</title><h1>Discussion</h1>
 const ENTREE_SEULE = "Journal : keydown Enter seule, keyup Enter seule ; fin";
 
 /**
- * Les noms auxquels Chromium répond lui-même, sous Linux, avant ou après la page : F1 à F12 (aide,
- * recherche, rechargement, barre d'adresse, navigation au curseur et sa boîte de dialogue, menu,
- * plein écran, outils de développement) et la touche du menu contextuel. Pressés dans la boucle de
- * tous les noms, l'un d'eux a ouvert une boîte ou un menu qui tenait tout le navigateur (CI de la
- * PR 1007) : le test suivant attendait sans fin d'ouvrir un onglet. Ils viennent du même tableau de
- * Playwright (`usKeyboardLayout`) que les autres, dont `pression-touche.test.ts` garde le compte.
+ * Escouade (#1019, revue de la PR 1007) : F1 à F12 et la touche du menu contextuel, des noms auxquels
+ * Chromium répondrait lui-même si la page les lui laissait (aide, rechargement, barre d'adresse,
+ * navigation au curseur, plein écran, outils de développement, menu). La page les consomme
+ * (`preventDefault`) : la boucle de tous les noms les presse comme les autres, et vérifie que la page
+ * les a reçus. Ils en avaient été retirés sur un échec de la CI de la PR 1007 qu'on leur prêtait :
+ * c'est le test suivant qui dépassait la borne de cinq secondes de Bun, et la boucle, F1 à F12
+ * compris, passait en une demi-seconde.
  */
-const PRISES_PAR_LE_NAVIGATEUR: ReadonlySet<string> = new Set([
+const REPONDUES_PAR_LE_NAVIGATEUR: readonly string[] = [
   ...Array.from({ length: 12 }, (_, rang) => `F${rang + 1}`),
   "ContextMenu",
-]);
+];
 
 /** `travail`, ou une erreur qui dit ce qui n'a pas répondu, passé `ms`. */
 async function borne<T>(
@@ -228,14 +229,13 @@ describe.skipIf(!asked)(
       });
     }, 30_000);
 
-    test("chaque nom du tableau, Playwright le presse dans Chromium sans le refuser, hors des touches que le navigateur prend pour lui", async () => {
+    test("chaque nom du tableau, F1 à F12 et le menu contextuel compris, Playwright le presse dans Chromium sans le refuser", async () => {
       expect(
-        [...PRISES_PAR_LE_NAVIGATEUR].every((nom) => NOMS_DE_TOUCHE.has(nom)),
+        REPONDUES_PAR_LE_NAVIGATEUR.every((nom) => NOMS_DE_TOUCHE.has(nom)),
       ).toBe(true);
       await avecUnOnglet(async (tab) => {
         const refuses: string[] = [];
         for (const nom of NOMS_DE_TOUCHE) {
-          if (PRISES_PAR_LE_NAVIGATEUR.has(nom)) continue;
           const bloque = await borne(
             presserTouche(tab.keyboard, nom),
             JSON.stringify(nom),
@@ -252,8 +252,13 @@ describe.skipIf(!asked)(
           if (bloque) break;
         }
         expect(refuses).toEqual([]);
-        // La page a bien reçu les touches, et le navigateur répond encore.
-        expect(await journal(tab)).toContain("keydown Enter seule");
+        // La page a bien reçu les touches, celles que Chromium prendrait pour lui comprises, et le
+        // navigateur répond encore.
+        const recu = await borne(journal(tab), "Reading the log");
+        expect(recu).toContain("keydown Enter seule");
+        for (const nom of REPONDUES_PAR_LE_NAVIGATEUR) {
+          expect(recu).toContain(`keydown ${nom} seule, keyup ${nom} seule`);
+        }
       });
     }, 60_000);
 
