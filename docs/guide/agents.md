@@ -2012,7 +2012,19 @@ une carte dans la conversation. Par exemple, si vous demandez de préparer votre
 avoir connecté votre agenda, le collègue IA peut vous proposer une trame. Les créneaux restent à
 vérifier. Si le collègue IA redemande la même lecture pendant ce tour, Escouade vérifie vos droits
 et votre connexion. Tant que le même problème de connexion persiste, cette lecture ne repart pas
-et sa carte ne se répète pas. Après connexion, vous pouvez demander de reprendre.
+et sa carte ne se répète pas.
+
+Si l'application a retiré votre accès, choisissez **Reconnecter**. Terminez la connexion
+dans l'autre onglet, puis revenez au sujet. Si le sujet est resté ouvert et que vous n'avez
+rien demandé depuis, Escouade envoie un seul message pour reprendre votre demande dès que
+l'accès est confirmé. Si vous rouvrez le sujet après la reconnexion, choisissez **Continuer**
+sur la dernière demande pour la reprendre sans la retaper. Une reconnexion ne remplace
+aucune des validations requises avant un envoi ou une modification.
+
+Si Escouade ne peut pas vérifier l'accès du collègue IA à l'application, choisissez
+**Vérifier à nouveau** sur la carte. Vous n'avez pas à reconnecter votre compte pour cette
+vérification. Si l'accès est prêt, vous pouvez alors choisir **Continuer**. Si le collègue IA
+n'a pas reçu l'application, **Demander l'accès** permet de solliciter un administrateur.
 
 Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir

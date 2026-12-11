@@ -68,6 +68,8 @@ function serving(live: AppAccess | null) {
   global.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     asked.push(url);
+    if (url.startsWith("/api/agents/"))
+      return Response.json({ agent: { name: "Expenses" } });
     if (url.includes("/apps/"))
       return live
         ? Response.json({ app: live })
@@ -315,12 +317,6 @@ test("with no Bot to ask about at all, it is the Connect card it always was", as
   expect(asked.some((url) => url.includes("/apps/"))).toBe(false);
 });
 
-test("a live read that fails falls back to the Connect card for a connect refusal", async () => {
-  serving(null);
-  const view = mount(<AppAccessCard prompt={prompt()} />);
-  expect(await view.findByText("Connect Gmail")).toBeTruthy();
-});
-
 test("a live read that fails says so in the person's words, never the model's", async () => {
   serving(null);
   const view = mount(
@@ -418,12 +414,20 @@ describe("carrying the task on once the app is ready", () => {
   };
 
   /** Answers the live read with whatever `state.live` is now, so a test can change it. */
-  function servingNow(state: { live: AppAccess }) {
+  function servingNow(state: { live: AppAccess | null }) {
     global.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/apps/")) return Response.json({ app: state.live });
+      if (url.startsWith("/api/agents/"))
+        return Response.json({ agent: { name: "Expenses" } });
+      if (url.includes("/apps/"))
+        return state.live
+          ? Response.json({ app: state.live })
+          : Response.json({}, { status: 503 });
       if (url.includes("/api/plugins/connections"))
-        return Response.json({ connections: [], redirectUri: null });
+        return Response.json({
+          connections: [{ serverId: "composio-gmail", holder: "person" }],
+          redirectUri: null,
+        });
       return Response.json({});
     }) as unknown as typeof fetch;
   }
@@ -439,6 +443,108 @@ describe("carrying the task on once the app is ready", () => {
     );
     return Object.assign(view, { asked });
   }
+
+  test("une reconnexion OAuth plus récente que le refus reprend la demande une seule fois", async () => {
+    const at = "2026-10-20T12:00:00.000Z";
+    const state = {
+      live: appAccess({
+        provider: "catalogue",
+        connect: "oauth",
+        state: "reconnect",
+      }),
+    };
+    servingNow(state);
+    const view = inConversation(
+      <AppAccessCard
+        place={{ toolCallId: nextId(), latest: true }}
+        prompt={prompt({ reason: "reconnect", at })}
+      />,
+    );
+    await view.findByRole("button", { name: "Reconnect Gmail" });
+    state.live = { ...state.live, state: "ready", connectedAt: at };
+    await act(() => view.client.invalidateQueries());
+    expect(view.asked).toEqual([]);
+    expect(view.getByRole("button", { name: "Reconnect Gmail" })).toBeTruthy();
+
+    state.live = { ...state.live, connectedAt: "2026-10-20T12:00:01.000Z" };
+    await act(() => view.client.invalidateQueries());
+    await waitFor(() => expect(view.asked).toEqual([carryOnMessage("Gmail")]));
+    await act(() => view.client.invalidateQueries());
+    expect(view.asked).toHaveLength(1);
+    expect(view.queryByText("Reconnect")).toBeNull();
+  });
+
+  test("503 : un compte connecté ne prouve pas l'accès du collègue", async () => {
+    const state: { live: AppAccess | null } = { live: null };
+    servingNow(state);
+    const view = inConversation(
+      <AppAccessCard
+        place={{ toolCallId: nextId(), latest: true }}
+        prompt={prompt()}
+      />,
+    );
+    await view.findByRole("alert");
+    expect(view.queryByText("Connect Gmail")).toBeNull();
+    expect(view.queryByText("Continue")).toBeNull();
+    expect(view.asked).toEqual([]);
+
+    state.live = appAccess({
+      state: "not_granted",
+      granted: false,
+      requestKind: "grant",
+    });
+    fireEvent.click(
+      view.getByRole("button", { name: "Check access to Gmail again" }),
+    );
+    expect((await card(view)).getAttribute("data-state")).toBe("not_granted");
+    expect(
+      view.getByRole("button", { name: "Request access to Gmail" }),
+    ).toBeTruthy();
+    expect(view.asked).toEqual([]);
+  });
+
+  test("503 : un ancien accès en cache ne permet plus de continuer", async () => {
+    const state: { live: AppAccess | null } = { live: appAccess() };
+    servingNow(state);
+    const view = inConversation(
+      <AppAccessCard
+        place={{ toolCallId: nextId(), latest: true }}
+        prompt={prompt({ reason: "access", blocked: true })}
+      />,
+    );
+    await view.findByRole("button", { name: "Continue" });
+    state.live = null;
+    await act(() => view.client.invalidateQueries());
+    await view.findByRole("alert");
+    expect(view.queryByText("Continue")).toBeNull();
+    expect(view.asked).toEqual([]);
+  });
+
+  test("après une panne pendant la reconnexion, une vérification réussie propose de continuer une fois", async () => {
+    const state: { live: AppAccess | null } = {
+      live: appAccess({ state: "reconnect" }),
+    };
+    servingNow(state);
+    const view = inConversation(
+      <AppAccessCard
+        place={{ toolCallId: nextId(), latest: true }}
+        prompt={prompt({ reason: "reconnect", at: "2026-10-20T12:00:00.000Z" })}
+      />,
+    );
+    await card(view);
+    state.live = null;
+    await act(() => view.client.invalidateQueries());
+    await view.findByRole("alert");
+    state.live = appAccess({ connectedAt: "2026-10-20T12:10:00.000Z" });
+    fireEvent.click(
+      view.getByRole("button", { name: "Check access to Gmail again" }),
+    );
+    const resume = await view.findByRole("button", { name: "Continue" });
+    expect(view.asked).toEqual([]);
+    fireEvent.click(resume);
+    await act(() => view.client.invalidateQueries());
+    expect(view.asked).toEqual([carryOnMessage("Gmail")]);
+  });
 
   test("a card that sees the app become ready carries on, once", async () => {
     const state = { live: appAccess({ state: "not_connected" }) };
@@ -553,6 +659,9 @@ test("élision du nom de l'application dans l'alerte de la conversation", () =>
     expect((await view.findByRole("alert")).textContent).toBe(
       "L'état d'Anne n'a pas pu être chargé. Réessayez dans un instant.",
     );
+    expect(
+      view.getByRole("button", { name: "Vérifier à nouveau l'accès à Anne" }),
+    ).toBeTruthy();
   }));
 
 test("élision du nom dans le message de repli du chargement des droits", () =>

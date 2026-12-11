@@ -1399,6 +1399,9 @@ export function createStoreContext(options: PluginStoreOptions) {
             .where(eq(credentialRows.id, live.id))
         : [];
 
+      // #1046 : la carte compare le dernier consentement au refus. Un
+      // renouvellement silencieux passe par rotateConnectionToken.
+      const connectedAt = new Date();
       await transaction
         .insert(mcpUserCredentials)
         .values({
@@ -1412,7 +1415,8 @@ export function createStoreContext(options: PluginStoreOptions) {
           set: {
             credentialId: stored.id,
             scope: input.scope,
-            updatedAt: new Date(),
+            connectedAt,
+            updatedAt: connectedAt,
           },
         });
 
