@@ -1305,7 +1305,10 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   pourrait plus :
   - ouvrir une connexion, par aucune voie : ni `Bun.fetch`, ni `node:net`, ni `node:http`, ni une
     requête DNS. seccomp refuse la création d'une socket, et Landlock, depuis Linux 6.7, toute
-    connexion TCP ;
+    connexion TCP. Seule se crée une paire de sockets locale en flux (`socketpair`, `AF_UNIX`), qui
+    ne mène nulle part : une paire en datagramme enverrait à toute socket Unix nommée que
+    l'utilisateur peut écrire (`/dev/log`, le journal de systemd), et une autre famille (TIPC) hors
+    de la paire ;
   - lancer un programme ni créer un processus (`node:child_process`, `Bun.spawn`) ;
   - lire les variables d'environnement du serveur dans `/proc/<pid du serveur>/environ`, ni la
     mémoire ou les fichiers ouverts d'aucun autre processus ;
@@ -1313,10 +1316,11 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     `node_modules`) : ni `.env`, ni les secrets montés (`/run`, `/openbot`), ni les espaces de
     travail des ordinateurs ;
   - écrire, créer, renommer, tronquer ou supprimer un fichier, où que ce soit, ni en changer les
-    droits. Tronquer (par `truncate`, `ftruncate` ou une ouverture avec `O_TRUNC`, même en lecture
-    seule) est refusé par seccomp lui-même : Landlock ne le couvre qu'à partir de sa version 3
-    (Linux 6.2), et un noyau plus ancien laisserait sinon vider tout fichier que le serveur peut
-    écrire ;
+    droits, le propriétaire, les dates ou les attributs (étendus, ou ceux de `chattr` par `ioctl`),
+    que Landlock ne refuse sur aucune version. Tronquer (par `truncate`, `ftruncate` ou une
+    ouverture avec `O_TRUNC`, même en lecture seule) est refusé par seccomp lui-même : Landlock ne
+    le couvre qu'à partir de sa version 3 (Linux 6.2), et un noyau plus ancien laisserait sinon
+    vider tout fichier que le serveur peut écrire ;
   - envoyer un signal à un autre processus, ni changer ses limites, sa priorité ou ses processeurs.
     Désigner le serveur pour recevoir les signaux d'un descripteur (`fcntl` `F_SETOWN`,
     `F_SETOWN_EX`, `F_SETSIG`, `ioctl` `FIOSETOWN`), qui le ferait tuer par `SIGIO`, est refusé par
@@ -1329,9 +1333,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   distinct, qui demande `CAP_SETUID` ; un conteneur lecteur à part, que l'image tout-en-un n'a pas.
 
   La preuve est faite dans l'enfant, voie par voie : une sonde lancée comme le vrai lecteur essaie
-  chaque voie, et le serveur compte ce qui lui arrive (`server/tests/lecture-isolee.test.ts`). La CI
-  la refait dans les deux images livrées, sans droit ajouté : l'image tout-en-un sous l'utilisateur
-  de l'API, celle de la composition sous 1001. L'exploitant peut la relancer sur son instance
+  chaque voie, et le serveur compte ce qui lui arrive (`server/tests/lecture-isolee.test.ts`).
+  Chaque règle du filtre seccomp y a de plus son essai, avec des arguments que le noyau refuserait
+  autrement : seul le code d'erreur du filtre compte pour un refus, et le serveur rejoue le même
+  appel chez lui pour savoir si un autre filtre, celui de Docker, l'aurait refusé aussi. Un test
+  échoue si une règle n'a pas son essai, ou pas sa ligne dans le rejeu du filtre. La CI refait la
+  preuve dans les deux images livrées, sans droit ajouté : l'image tout-en-un sous l'utilisateur de
+  l'API, celle de la composition sous 1001. L'exploitant peut la relancer sur son instance
   (`bun scripts/verifier-lecture-isolee.ts`, voir le guide des administrateurs).
 
   **Refuser plutôt que lire sans isolement.** Sur un noyau sans Landlock (antérieur à Linux 5.13,
@@ -1346,8 +1354,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
 
   **Ce qui reste ouvert.** Le processus peut encore lister les dossiers (leurs noms, pas le contenu
   des fichiers) et lire les fichiers lisibles par tous sous `/usr` et dans quelques fichiers de
-  `/etc` sans secret (`passwd`, `group`, `localtime`) ; consommer du processeur et de la mémoire dans
-  les limites ci-dessus ; écrire sur sa sortie, que le serveur revérifie. Hors de Linux (poste de
+  `/etc` sans secret (`passwd`, `group`, `localtime`). Il peut lire ce qui décrit un fichier sans
+  l'ouvrir, que Landlock ne contrôle pas : sa taille, ses dates et ses droits (`stat`), la cible
+  d'un lien (`readlink`), ses attributs étendus (`getxattr`). Les files de messages, sémaphores et
+  mémoires partagées System V, et les files de messages POSIX, ne sont ni filtrées par seccomp ni
+  bornées par Landlock : il pourrait lire ou écrire celles que l'utilisateur du serveur peut ouvrir,
+  mais le serveur n'en utilise aucune. Il peut enfin consommer du processeur et de la mémoire dans
+  les limites ci-dessus, et écrire sur sa sortie, que le serveur revérifie. Hors de Linux (poste de
   développement sous macOS), rien de cela ne tient : seules les voies que pdf.js pourrait prendre
   sont fermées, et le test le dit. Les règles réseau du déploiement (pare-feu, NetworkPolicy)
   s'appliquent toujours en plus.

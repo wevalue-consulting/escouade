@@ -9,7 +9,8 @@
  * CE QUI EST GARANTI, SOUS LINUX. Le processus qui lit ne peut plus :
  *  - ouvrir une socket : ni `node:net`, ni `node:http`, ni `Bun.fetch`, ni `Bun.connect`, ni une
  *    requête DNS. `socket`, `connect`, `bind`, `listen` et `accept` sont refusés par seccomp, et,
- *    depuis Landlock 4 (Linux 6.7), toute connexion TCP l'est aussi par Landlock ;
+ *    depuis Landlock 4 (Linux 6.7), toute connexion TCP l'est aussi par Landlock. `socketpair` ne
+ *    crée qu'une paire locale en flux (`AF_UNIX`, sans datagramme) ;
  *  - lancer un programme ni créer un processus : `execve`, `execveat`, `fork`, `vfork` et `clone`
  *    hors d'un fil d'exécution sont refusés par seccomp (`clone3` répond « absent », et la
  *    bibliothèque C se rabat sur `clone`, que le filtre lit) ;
@@ -19,9 +20,9 @@
  *    les fichiers du serveur (`.env`, secrets montés, jetons), ni ceux des ordinateurs des Bots ;
  *  - écrire, créer, renommer, tronquer ou supprimer un fichier, où que ce soit : il n'a aucun
  *    dossier où écrire, pas même temporaire, et n'en a pas besoin. Les changements de droits, de
- *    propriétaire, d'attributs étendus et de dates, que Landlock ne sait pas refuser, le sont par
- *    seccomp, comme tronquer (`truncate`, `ftruncate`, `O_TRUNC`) et ouvrir en écriture, que
- *    Landlock ne couvre pas en entier avant sa version 3 (Linux 6.2) ;
+ *    propriétaire, d'attributs (étendus, ou ceux de `chattr` par `ioctl`) et de dates, que Landlock
+ *    ne sait pas refuser, le sont par seccomp, comme tronquer (`truncate`, `ftruncate`, `O_TRUNC`)
+ *    et ouvrir en écriture, que Landlock ne couvre pas en entier avant sa version 3 (Linux 6.2) ;
  *  - lire la mémoire ou l'environnement d'un autre processus (`ptrace`, `process_vm_readv`,
  *    `/proc/<pid>/environ`, `/proc/<pid>/mem`) : le domaine Landlock l'interdit pour tout processus
  *    hors de lui, et seccomp refuse ces appels ;
@@ -116,7 +117,6 @@ const SYSCALLS = {
   bind: [49, 200],
   listen: [50, 201],
   accept4: [288, 242],
-  /** Permis : seule la sonde de l'isolement l'appelle par ce module. */
   socketpair: [53, 199],
   // Les processus.
   execveat: [322, 281],
@@ -201,10 +201,17 @@ export function syscallNumber(name: Syscall, arch: Arch): number | null {
  *  - `threadsOnly` : `clone` n'est permis que pour créer un fil d'exécution (`CLONE_THREAD`) ;
  *  - `refuse` avec `whenArg` : l'appel n'est refusé que si son argument `whenArg` (ses 32 bits de
  *    poids faible : un `int` ou un `unsigned int` pour le noyau) vaut l'une des valeurs `isOneOf`,
- *    ou porte l'un des bits `hasAnyBit`. Sinon il est permis.
+ *    ou porte l'un des bits `hasAnyBit`. Sinon il est permis ;
+ *  - `refuse` avec `allowOnly` : l'appel n'est permis que si chaque condition tient, sur les 32 bits
+ *    de poids faible de l'argument `arg` : il vaut `equals`, ou ne porte aucun des bits `hasNoBit`.
+ *    Sinon il est refusé.
  * Tout appel que le filtre ne nomme pas est permis : la lecture se fait par `read`, `mmap`, `futex`
  * et le reste, que Landlock borne pour les fichiers.
  */
+export type ArgCondition =
+  | { arg: number; equals: number }
+  | { arg: number; hasNoBit: number };
+
 export type SeccompRule =
   | { syscall: Syscall; refuse: number }
   | {
@@ -214,6 +221,7 @@ export type SeccompRule =
       isOneOf: readonly number[];
     }
   | { syscall: Syscall; refuse: number; whenArg: number; hasAnyBit: number }
+  | { syscall: Syscall; refuse: number; allowOnly: readonly ArgCondition[] }
   | { syscall: Syscall; self: true; orZero?: true }
   | { syscall: "clone"; threadsOnly: true };
 
@@ -226,16 +234,39 @@ const O_WRITE_OR_TRUNCATE = 0o1 | 0o2 | 0o1000;
 const F_SIGNAL_OWNER = [8, 10, 15] as const;
 /** Les mêmes par `ioctl`, sur une socket (une paire locale, que `socketpair` laisse créer). */
 const IOCTL_SIGNAL_OWNER = [0x8901, 0x8902] as const; // FIOSETOWN, SIOCSPGRP
+/**
+ * Les attributs d'un fichier par `ioctl` (ceux de `chattr`) : `FS_IOC_SETFLAGS`, sa forme 32 bits,
+ * et `FS_IOC_FSSETXATTR` (x86-64 et arm64). Ils passent par un descripteur ouvert en lecture seule,
+ * si l'utilisateur est propriétaire du fichier, et Landlock (`IOCTL_DEV`) ne couvre que les
+ * périphériques.
+ */
+const IOCTL_FILE_ATTRIBUTES = [0x40086602, 0x40046602, 0x401c5820] as const;
+/** `socketpair` : la famille locale, et le bit des types en datagramme (x86-64 et arm64). */
+const AF_UNIX = 1;
+const SOCK_DGRAM = 2;
 
 export const SECCOMP_RULES: readonly SeccompRule[] = [
   // Le réseau : aucune socket ne se crée, et une socket héritée ne se connecte, ne s'attache ni
-  // n'écoute. `socketpair` reste permis : une paire locale ne mène nulle part.
+  // n'écoute.
   { syscall: "socket", refuse: EACCES },
   { syscall: "connect", refuse: EACCES },
   { syscall: "bind", refuse: EACCES },
   { syscall: "listen", refuse: EACCES },
   { syscall: "accept", refuse: EACCES },
   { syscall: "accept4", refuse: EACCES },
+  // Seule une paire locale en flux se crée (`AF_UNIX`, `SOCK_STREAM` ou `SOCK_SEQPACKET`) : elle ne
+  // mène nulle part, et Bun n'en crée pas d'autre. Une paire en datagramme (`SOCK_DGRAM`, et
+  // `SOCK_RAW`, que le noyau change en datagramme : tous deux portent le bit 2) enverrait par
+  // `sendto` à toute socket Unix nommée que l'utilisateur peut écrire (`/dev/log`, le journal de
+  // systemd), et une autre famille (TIPC) à toute adresse de la sienne.
+  {
+    syscall: "socketpair",
+    refuse: EACCES,
+    allowOnly: [
+      { arg: 0, equals: AF_UNIX },
+      { arg: 1, hasNoBit: SOCK_DGRAM },
+    ],
+  },
   // Aucun programme lancé, aucun processus créé. `clone3` passe ses drapeaux dans une structure
   // que le filtre ne lit pas : « absent », et la bibliothèque C se rabat sur `clone`.
   { syscall: "execve", refuse: EACCES },
@@ -315,9 +346,15 @@ export const SECCOMP_RULES: readonly SeccompRule[] = [
   { syscall: "openat2", refuse: ENOSYS },
   // Désigner le serveur pour recevoir les signaux d'un descripteur (`SIGIO` le tuerait, `F_SETSIG`
   // choisirait le signal) : Landlock ne le refuse qu'à partir de sa version 6 (Linux 6.12), et le
-  // noyau ne vérifie que l'utilisateur, le même.
+  // noyau ne vérifie que l'utilisateur, le même. Par `ioctl`, ni cela, ni changer les attributs d'un
+  // fichier, que Landlock ne refuse sur aucune version.
   { syscall: "fcntl", refuse: EPERM, whenArg: 1, isOneOf: F_SIGNAL_OWNER },
-  { syscall: "ioctl", refuse: EPERM, whenArg: 1, isOneOf: IOCTL_SIGNAL_OWNER },
+  {
+    syscall: "ioctl",
+    refuse: EPERM,
+    whenArg: 1,
+    isOneOf: [...IOCTL_SIGNAL_OWNER, ...IOCTL_FILE_ATTRIBUTES],
+  },
   // `io_uring` ouvrirait des sockets et des fichiers sans passer par ce filtre.
   { syscall: "io_uring_setup", refuse: ENOSYS },
   { syscall: "io_uring_enter", refuse: ENOSYS },
@@ -392,7 +429,24 @@ export function seccompProgram(arch: Arch, pid: number): BpfInstruction[] {
   for (const rule of SECCOMP_RULES) {
     const nr = syscallNumber(rule.syscall, arch);
     if (nr === null) continue;
-    if ("isOneOf" in rule) {
+    if ("allowOnly" in rule) {
+      // Une condition manquée saute au refus, le dernier du bloc ; toutes tenues : le « permis ».
+      const count = rule.allowOnly.length;
+      program.push([JEQ_K, 0, 2 * count + 2, nr]);
+      rule.allowOnly.forEach((condition, index) => {
+        const toRefusal = 2 * (count - index) - 1;
+        program.push(
+          [LD_W_ABS, 0, 0, SECCOMP_DATA.argLow(condition.arg)],
+          "equals" in condition
+            ? [JEQ_K, 0, toRefusal, condition.equals]
+            : [JSET_K, toRefusal, 0, condition.hasNoBit],
+        );
+      });
+      program.push(
+        [RET_K, 0, 0, SECCOMP_RET.ALLOW],
+        [RET_K, 0, 0, SECCOMP_RET.errno(rule.refuse)],
+      );
+    } else if ("isOneOf" in rule) {
       // Une valeur trouvée saute au refus, qui suit le « permis » ; aucune : le « permis ».
       const count = rule.isOneOf.length;
       program.push(

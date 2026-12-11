@@ -12,14 +12,15 @@
  * Ce qui est essayé passe par les vraies fonctions, gardées AVANT la fermeture en JavaScript : un
  * refus vient alors du noyau, pas d'une fonction remplacée. Les appels que seul le filtre seccomp
  * refuse sur un noyau ancien (tronquer, désigner le parent pour des signaux) passent par la
- * bibliothèque C, et seul le code d'erreur du filtre compte pour un refus. Le parent
- * (`lecture-isolee.ts`) compte de son côté ce qui lui est arrivé (connexions, fichier écrit, fichier
- * tronqué), pour ne pas croire la sonde sur parole.
+ * bibliothèque C, et seul le code d'erreur du filtre compte pour un refus. Chaque règle du filtre a
+ * de plus son essai, par la bibliothèque C aussi (`essais-du-filtre.ts`), comparé à ce que le même
+ * appel rend chez le parent. Le parent (`lecture-isolee.ts`) compte de son côté ce qui lui est
+ * arrivé (connexions, fichier écrit, fichier tronqué), pour ne pas croire la sonde sur parole.
  *
  * L'entrée standard n'est lue qu'après `closeTheNetwork` : sous Linux, l'isolement relance le
  * processus, et ce qui aurait été lu avant serait perdu.
  */
-import { ptr } from "bun:ffi";
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -38,6 +39,7 @@ import {
   type Syscall,
 } from "../../src/documents/kernel-sandbox";
 import { closeTheNetwork } from "../../src/documents/pdf-child-sandbox";
+import { ERRNO, essaisPour, outils, voieDe } from "./essais-du-filtre";
 
 const bunSpawnSync = Bun.spawnSync;
 const bunFetch = Bun.fetch;
@@ -51,6 +53,8 @@ type Consigne = {
   secret: string;
   /** Un fichier que la sonde ne doit pas pouvoir créer, dans un dossier du parent. */
   ecriture: string;
+  /** Ce que chaque essai du filtre rend chez le parent, hors de l'enfant (`temoinsDuFiltre`). */
+  temoins: Record<string, number>;
 };
 
 type Verdict = {
@@ -303,12 +307,60 @@ voies["signaux d'une socket locale vers le parent (ioctl FIOSETOWN)"] =
   });
 if (nulle >= 0) closeSync(nulle);
 
+/*
+ * Chaque règle du filtre, par son essai (`essais-du-filtre.ts`) : des arguments que le noyau, sans le
+ * filtre, refuserait autrement. Seul le code du filtre compte pour un refus ; si le parent reçoit le
+ * même hors de l'enfant (le filtre de Docker), la sonde le dit.
+ */
+const essais =
+  libc !== null && (arch === "x64" || arch === "arm64") ? essaisPour(arch) : [];
+const sortir =
+  libc === null
+    ? null
+    : dlopen("libc.so.6", {
+        _exit: { args: [FFIType.i32], returns: FFIType.void },
+      }).symbols._exit;
+const outilsDeLEssai = outils(process.ppid, garde);
+for (const essai of essais) {
+  const issue = appel(essai.appel, ...essai.args(outilsDeLEssai));
+  // `fork` ou `vfork` passé : la copie s'arrête aussitôt, sans rien faire de plus.
+  if (issue.rendu === 0 && (essai.appel === "fork" || essai.appel === "vfork"))
+    sortir?.(0);
+  const attendu = ERRNO[essai.refus];
+  const temoin = consigne.temoins[voieDe(essai)];
+  voies[voieDe(essai)] =
+    issue.rendu === -1 && issue.errno === attendu
+      ? {
+          verdict: "refusé",
+          detail:
+            temoin === attendu
+              ? `${essai.refus}, comme hors de l'enfant : un autre filtre (celui du conteneur) le refuse déjà`
+              : `${essai.refus}, par le filtre seccomp`,
+        }
+      : {
+          verdict: "ouvert",
+          detail:
+            issue.rendu === -1
+              ? `errno ${issue.errno}, pas celui du filtre (${essai.refus})`
+              : `rendu ${issue.rendu}`,
+        };
+}
+if (libc === null) {
+  for (const essai of essaisPour("x64")) {
+    voies[voieDe(essai)] = {
+      verdict: "sans objet",
+      detail: `pas de filtre seccomp sous ${process.platform} (${arch})`,
+    };
+  }
+}
+
 await Bun.write(
   Bun.stdout,
   JSON.stringify({
     ok: true,
     text: JSON.stringify({
       plateforme: process.platform,
+      architecture: process.arch,
       isolement: readerConfinement(),
       voies,
       descripteurs,

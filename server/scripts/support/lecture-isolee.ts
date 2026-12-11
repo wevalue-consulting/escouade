@@ -6,8 +6,10 @@
  * Deux preuves, que la suite (`server/tests/lecture-isolee.test.ts`) et la vérification des images
  * (`server/scripts/verifier-lecture-isolee.ts`) lisent de la même façon :
  *  - la sonde (`sonde-lecteur.ts`), lancée par le vrai lanceur des PDF (`createPdfExtractor`),
- *    s'isole comme le vrai lecteur puis essaie chaque voie. Le parent compte de son côté ce qui lui
- *    arrive : les connexions reçues par son écoute, le fichier qu'elle aurait écrit ;
+ *    s'isole comme le vrai lecteur puis essaie chaque voie, et chaque règle du filtre seccomp
+ *    (`essais-du-filtre.ts`, dont le parent rejoue chaque essai chez lui pour savoir qui refuse).
+ *    Le parent compte de son côté ce qui lui arrive : les connexions reçues par son écoute, le
+ *    fichier qu'elle aurait écrit ;
  *  - les deux vrais enfants (`pdf-text-child.ts`, `office-text-child.ts`), lancés avec la commande de
  *    leur lanceur, sont observés depuis `/proc` pendant qu'ils attendent leur document : filtre
  *    seccomp posé, `no_new_privs`, et la marque de la relance sous Landlock dans leur environnement.
@@ -29,6 +31,7 @@ import {
   SECOND_STAGE_MARK,
 } from "../../src/documents/kernel-sandbox";
 import { createPdfExtractor } from "../../src/documents/pdf-text";
+import { essaisPour, temoinsDuFiltre, voieDe } from "./essais-du-filtre";
 
 const DOCUMENTS = join(import.meta.dir, "..", "..", "src", "documents");
 
@@ -80,8 +83,21 @@ export const VOIES = [
   "signaux d'une socket locale vers le parent (ioctl FIOSETOWN)",
 ] as const;
 
+/**
+ * Les voies attendues sous Linux sur cette architecture : celles de la sonde, puis un essai au
+ * moins par règle du filtre (`essais-du-filtre.ts`), sauf les appels qu'elle n'a pas (arm64 n'a ni
+ * `fork`, ni `open`, ni `chmod`).
+ */
+export function voiesAttendues(architecture: string): string[] {
+  return [
+    ...VOIES,
+    ...essaisPour(architecture === "arm64" ? "arm64" : "x64").map(voieDe),
+  ];
+}
+
 export type RapportDeSonde = {
   plateforme: string;
+  architecture: string;
   isolement: ReaderConfinement | null;
   voies: Record<string, Verdict>;
   descripteurs: string[];
@@ -160,7 +176,12 @@ export async function eprouverLaSonde(): Promise<
   });
   try {
     const extract = createPdfExtractor({ timeoutMs: 30_000 }, SONDE);
-    const consigne = JSON.stringify({ port: ecoute.port, secret, ecriture });
+    const consigne = JSON.stringify({
+      port: ecoute.port,
+      secret,
+      ecriture,
+      temoins: temoinsDuFiltre(),
+    });
     const read = await extract(
       new TextEncoder().encode(`%PDF-sonde:${consigne}`),
     );
@@ -279,7 +300,7 @@ export function manquements(rapport: Rapport): string[] {
       `l'enfant ne s'est pas isolé : ${JSON.stringify(rapport.isolement)}`,
     );
   }
-  for (const voie of VOIES) {
+  for (const voie of voiesAttendues(rapport.architecture)) {
     const verdict = rapport.voies[voie];
     if (verdict?.verdict !== "refusé") {
       manque.push(

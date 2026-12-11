@@ -1102,7 +1102,9 @@ vérification ci-dessous. Aucune variable ne fait lire sans isolement. Perdent a
 - un profil seccomp de conteneur plus ancien que Landlock, qui ne connaît pas `landlock_*` et le
   refuse (versions anciennes de Docker, de containerd ou de Podman, ou un profil sur mesure) ;
 - Docker Desktop, sous macOS ou Windows : c'est le noyau de sa machine virtuelle qui décide, à
-  vérifier par la commande ci-dessous.
+  vérifier par la commande ci-dessous ;
+- une architecture autre que x86-64 (amd64) et arm64 : le filtre seccomp n'est écrit que pour
+  elles, celles des images livrées.
 
 Sur un noyau où Landlock est plus ancien que sa version 3 (Linux 6.2) ou 6 (Linux 6.12), le filtre
 seccomp ferme lui-même ce que Landlock ne couvre pas encore : tronquer un fichier, désigner le
@@ -1118,9 +1120,12 @@ docker compose exec -w /app/server server bun scripts/verifier-lecture-isolee.ts
 ```
 
 Elle essaie chaque voie depuis le processus qui lit (connexion, programme, environnement du
-serveur, écriture, troncature, signaux), lit un PDF de 20 pages et un document Word, et dit, voie
-par voie, ce qui est fermé. Elle sort en erreur si une voie est ouverte ou si une lecture échoue ;
-sans isolement possible, elle donne le noyau et les modules de sécurité de l'hôte.
+serveur, écriture, troncature, signaux), puis chaque règle du filtre seccomp, lit un PDF de 20
+pages et un document Word, et dit, voie par voie, ce qui est fermé. Une règle que le profil seccomp
+du conteneur refuse déjà (celui de Docker refuse par exemple `keyctl`, `bpf` ou `unshare`) est
+dite « comme hors de l'enfant » : elle est refusée, mais l'essai ne dit pas par quel filtre. Elle
+sort en erreur si une voie est ouverte ou si une lecture échoue ; sans isolement possible, elle
+donne le noyau et les modules de sécurité de l'hôte.
 
 ## Lire les PDF scannés (OCR)
 

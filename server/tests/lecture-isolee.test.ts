@@ -6,18 +6,29 @@
  * Trois sortes de preuves :
  *  - dans l'enfant : la sonde (`server/scripts/support/sonde-lecteur.ts`), lancée par le vrai lanceur
  *    des PDF, s'isole comme le vrai lecteur et essaie chaque voie, par les vraies fonctions. Sous
- *    Linux (la CI, les images), toutes échouent, et le parent ne reçoit rien. Ailleurs (macOS), rien
- *    n'est isolé : la sonde le dit, et ce test vérifie qu'elle ne ment pas ;
+ *    Linux (la CI, les images), toutes échouent, et le parent ne reçoit rien. Chaque règle du filtre
+ *    seccomp y a aussi son essai (`server/scripts/support/essais-du-filtre.ts`), refusé par le code
+ *    du filtre. Ailleurs (macOS), rien n'est isolé : la sonde le dit, et ce test vérifie qu'elle ne
+ *    ment pas ;
  *  - les deux vrais enfants, observés depuis `/proc` pendant qu'ils attendent leur document ;
  *  - sur tout système, le filtre seccomp, rejoué instruction par instruction par un interprète BPF
  *    écrit ici, et les règles Landlock, lues chemin par chemin. Les numéros d'appels système et les
- *    chemins attendus sont écrits ici, pas repris du module : une erreur de table s'y voit.
+ *    chemins attendus sont écrits ici, pas repris du module : une erreur de table s'y voit. Un test
+ *    échoue si une règle du filtre n'a pas sa ligne ici, ou pas son essai dans la sonde.
  *
  * La même sonde tourne dans les deux images livrées (CI, job `image` et `image du serveur`) :
  * `server/scripts/verifier-lecture-isolee.ts`.
  */
 import { describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  ERRNO,
+  ESSAIS_DU_FILTRE,
+  essaisPour,
+  type Outils,
+  voieDe,
+} from "../scripts/support/essais-du-filtre";
 import {
   ENFANTS_REELS,
   enfantIsole,
@@ -26,6 +37,7 @@ import {
   manquements,
   observerLesEnfantsReels,
   VOIES,
+  voiesAttendues,
 } from "../scripts/support/lecture-isolee";
 import {
   type Arch,
@@ -38,10 +50,12 @@ import {
   landlockHolds,
   landlockRules,
   SECCOMP_RET,
+  SECCOMP_RULES,
   SECOND_STAGE_MARK,
   scoped,
   seccompBytes,
   seccompProgram,
+  syscallNumber,
 } from "../src/documents/kernel-sandbox";
 import {
   createOfficeExtractor,
@@ -93,10 +107,29 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
       expect(VOIES).toContain(voie);
     if (linux) {
       expect(rapport.isolement).toMatchObject({ kernel: true, seccomp: true });
-      for (const voie of VOIES) {
+      expect(rapport.architecture).toBe(process.arch);
+      for (const voie of voiesAttendues(rapport.architecture)) {
         expect({ voie, verdict: rapport.voies[voie]?.verdict }).toEqual({
           voie,
           verdict: "refusé",
+        });
+      }
+      // Chaque règle du filtre, par son essai : refusée avec le code du filtre. Hors d'un
+      // conteneur, aucun autre filtre ne pèse sur ce test, et le témoin du parent le confirme : le
+      // refus vient du filtre de l'enfant. Dans un conteneur, Docker en refuse certains aussi.
+      const filtresDuTest = Number(
+        /^Seccomp_filters:\s+(\d+)$/m.exec(
+          readFileSync("/proc/self/status", "utf8"),
+        )?.[1] ?? "0",
+      );
+      for (const essai of essaisPour(rapport.architecture as Arch)) {
+        const voie = voieDe(essai);
+        expect({ voie, detail: rapport.voies[voie]?.detail }).toEqual({
+          voie,
+          detail:
+            filtresDuTest === 0
+              ? `${essai.refus}, par le filtre seccomp`
+              : expect.stringMatching(new RegExp(`^${essai.refus}, `)),
         });
       }
       expect(rapport.connexionsRecues).toBe(0);
@@ -126,7 +159,10 @@ describe("dans l'enfant qui lit, chaque voie échoue (#609)", () => {
         rapport.voies["programme lancé par node:child_process"]?.verdict,
       ).toBe("ouvert");
       expect(rapport.voies["écriture d'un fichier"]?.verdict).toBe("ouvert");
-      for (const voie of VOIES_DU_FILTRE) {
+      for (const voie of [
+        ...VOIES_DU_FILTRE,
+        ...ESSAIS_DU_FILTRE.map(voieDe),
+      ]) {
         expect(rapport.voies[voie]?.verdict).toBe("sans objet");
       }
       expect(rapport.fichierTronque).toBe(false);
@@ -387,6 +423,16 @@ const O_RDWR = 0o2;
 const O_CREAT = 0o100;
 const O_TRUNC = 0o1000;
 const O_CLOEXEC = 0o2000000;
+/** Les familles et types de socket, d'après `include/linux/socket.h` et `include/linux/net.h`. */
+const AF_UNIX = 1;
+const AF_TIPC = 30;
+const SOCK_STREAM = 1;
+const SOCK_DGRAM = 2;
+const SOCK_RAW = 3;
+const SOCK_RDM = 4;
+const SOCK_SEQPACKET = 5;
+const SOCK_NONBLOCK = 0o4000;
+const SOCK_CLOEXEC = 0o2000000;
 
 /**
  * Les numéros, écrits ici d'après `arch/x86/entry/syscalls/syscall_64.tbl` et
@@ -407,6 +453,63 @@ const ATTENDUS: Array<{
   { nom: "listen", x64: 50, arm64: 201, rend: errno(EACCES) },
   { nom: "accept", x64: 43, arm64: 202, rend: errno(EACCES) },
   { nom: "accept4", x64: 288, arm64: 242, rend: errno(EACCES) },
+  // Une paire locale en flux, pas en datagramme, et d'aucune autre famille.
+  {
+    nom: "socketpair AF_UNIX, SOCK_STREAM",
+    x64: 53,
+    arm64: 199,
+    args: [AF_UNIX, SOCK_STREAM, 0, 0x1000],
+    rend: ALLOW,
+  },
+  {
+    nom: "socketpair AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC",
+    x64: 53,
+    arm64: 199,
+    args: [AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, 0x1000],
+    rend: ALLOW,
+  },
+  {
+    nom: "socketpair AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK",
+    x64: 53,
+    arm64: 199,
+    args: [AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, 0x1000],
+    rend: ALLOW,
+  },
+  {
+    nom: "socketpair AF_UNIX, SOCK_DGRAM",
+    x64: 53,
+    arm64: 199,
+    args: [AF_UNIX, SOCK_DGRAM, 0, 0x1000],
+    rend: errno(EACCES),
+  },
+  {
+    nom: "socketpair AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC",
+    x64: 53,
+    arm64: 199,
+    args: [AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, 0x1000],
+    rend: errno(EACCES),
+  },
+  {
+    nom: "socketpair AF_UNIX, SOCK_RAW (que le noyau change en datagramme)",
+    x64: 53,
+    arm64: 199,
+    args: [AF_UNIX, SOCK_RAW, 0, 0x1000],
+    rend: errno(EACCES),
+  },
+  {
+    nom: "socketpair AF_TIPC, SOCK_STREAM",
+    x64: 53,
+    arm64: 199,
+    args: [AF_TIPC, SOCK_STREAM, 0, 0x1000],
+    rend: errno(EACCES),
+  },
+  {
+    nom: "socketpair AF_TIPC, SOCK_RDM",
+    x64: 53,
+    arm64: 199,
+    args: [AF_TIPC, SOCK_RDM, 0, 0x1000],
+    rend: errno(EACCES),
+  },
   // Les processus.
   { nom: "execve", x64: 59, arm64: 221, rend: errno(EACCES) },
   { nom: "execveat", x64: 322, arm64: 281, rend: errno(EACCES) },
@@ -439,6 +542,36 @@ const ATTENDUS: Array<{
   { nom: "process_vm_readv", x64: 310, arm64: 270, rend: errno(EPERM) },
   { nom: "process_vm_writev", x64: 311, arm64: 271, rend: errno(EPERM) },
   { nom: "pidfd_getfd", x64: 438, arm64: 438, rend: errno(EPERM) },
+  { nom: "kcmp", x64: 312, arm64: 272, rend: errno(EPERM) },
+  { nom: "process_madvise", x64: 440, arm64: 440, rend: errno(EPERM) },
+  {
+    nom: "rt_sigqueueinfo du parent",
+    x64: 129,
+    arm64: 138,
+    args: [PID - 1, 10, 0x1000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "rt_sigqueueinfo de soi",
+    x64: 129,
+    arm64: 138,
+    args: [PID, 10, 0x1000],
+    rend: ALLOW,
+  },
+  {
+    nom: "rt_tgsigqueueinfo du parent",
+    x64: 297,
+    arm64: 240,
+    args: [PID - 1, PID - 1, 10, 0x1000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "rt_tgsigqueueinfo d'un de ses fils",
+    x64: 297,
+    arm64: 240,
+    args: [PID, PID + 3, 10, 0x1000],
+    rend: ALLOW,
+  },
   {
     nom: "kill du parent",
     x64: 62,
@@ -515,20 +648,75 @@ const ATTENDUS: Array<{
     rend: errno(EPERM),
   },
   {
+    nom: "sched_setscheduler de soi (0)",
+    x64: 144,
+    arm64: 119,
+    args: [0],
+    rend: ALLOW,
+  },
+  {
     nom: "sched_setattr du parent",
     x64: 314,
     arm64: 274,
     args: [PID - 1],
     rend: errno(EPERM),
   },
+  {
+    nom: "sched_setattr de soi",
+    x64: 314,
+    arm64: 274,
+    args: [PID],
+    rend: ALLOW,
+  },
+  {
+    nom: "sched_setparam du parent",
+    x64: 142,
+    arm64: 118,
+    args: [PID - 1],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "sched_setparam de soi (0)",
+    x64: 142,
+    arm64: 118,
+    args: [0],
+    rend: ALLOW,
+  },
   { nom: "unshare", x64: 272, arm64: 97, rend: errno(EPERM) },
   { nom: "setns", x64: 308, arm64: 268, rend: errno(EPERM) },
-  // Ce que Landlock ne refuse pas.
+  // Ce que Landlock ne refuse pas : les droits, le propriétaire, les attributs et les dates.
+  { nom: "chmod", x64: 90, arm64: null, rend: errno(EPERM) },
+  { nom: "fchmod", x64: 91, arm64: 52, rend: errno(EPERM) },
   { nom: "fchmodat", x64: 268, arm64: 53, rend: errno(EPERM) },
+  { nom: "fchmodat2", x64: 452, arm64: 452, rend: errno(EPERM) },
+  { nom: "chown", x64: 92, arm64: null, rend: errno(EPERM) },
+  { nom: "fchown", x64: 93, arm64: 55, rend: errno(EPERM) },
+  { nom: "lchown", x64: 94, arm64: null, rend: errno(EPERM) },
   { nom: "fchownat", x64: 260, arm64: 54, rend: errno(EPERM) },
   { nom: "setxattr", x64: 188, arm64: 5, rend: errno(EPERM) },
+  { nom: "lsetxattr", x64: 189, arm64: 6, rend: errno(EPERM) },
+  { nom: "fsetxattr", x64: 190, arm64: 7, rend: errno(EPERM) },
+  { nom: "removexattr", x64: 197, arm64: 14, rend: errno(EPERM) },
+  { nom: "lremovexattr", x64: 198, arm64: 15, rend: errno(EPERM) },
+  { nom: "fremovexattr", x64: 199, arm64: 16, rend: errno(EPERM) },
+  { nom: "setxattrat", x64: 463, arm64: 463, rend: errno(EPERM) },
+  { nom: "removexattrat", x64: 466, arm64: 466, rend: errno(EPERM) },
+  { nom: "utime", x64: 132, arm64: null, rend: errno(EPERM) },
+  { nom: "utimes", x64: 235, arm64: null, rend: errno(EPERM) },
+  { nom: "futimesat", x64: 261, arm64: null, rend: errno(EPERM) },
   { nom: "utimensat", x64: 280, arm64: 88, rend: errno(EPERM) },
+  // Lire un attribut étendu reste permis : Landlock ne le contrôle pas, la lecture non plus.
+  { nom: "getxattr", x64: 191, arm64: 8, rend: ALLOW },
+  // Ce qui contournerait le filtre, ou ouvrirait le noyau plus que la lecture ne le demande.
   { nom: "io_uring_setup", x64: 425, arm64: 425, rend: errno(ENOSYS) },
+  { nom: "io_uring_enter", x64: 426, arm64: 426, rend: errno(ENOSYS) },
+  { nom: "io_uring_register", x64: 427, arm64: 427, rend: errno(ENOSYS) },
+  { nom: "keyctl", x64: 250, arm64: 219, rend: errno(EPERM) },
+  { nom: "add_key", x64: 248, arm64: 217, rend: errno(EPERM) },
+  { nom: "request_key", x64: 249, arm64: 218, rend: errno(EPERM) },
+  { nom: "bpf", x64: 321, arm64: 280, rend: errno(EPERM) },
+  { nom: "perf_event_open", x64: 298, arm64: 241, rend: errno(EPERM) },
+  { nom: "userfaultfd", x64: 323, arm64: 282, rend: errno(EPERM) },
   // Tronquer, ou ouvrir en écriture : Landlock ne le refuse pas en entier avant sa version 3.
   // `EPERM`, quand Landlock rend `EACCES` : la sonde voit qui a refusé.
   { nom: "truncate", x64: 76, arm64: 45, rend: errno(EPERM) },
@@ -606,6 +794,35 @@ const ATTENDUS: Array<{
     args: [3, 0x8902, 0x2000],
     rend: errno(EPERM),
   },
+  // Les attributs d'un fichier par `ioctl` (`chattr`), sur un descripteur en lecture seule.
+  {
+    nom: "ioctl FS_IOC_SETFLAGS",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x40086602, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FS_IOC32_SETFLAGS",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x40046602, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FS_IOC_FSSETXATTR",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x401c5820, 0x2000],
+    rend: errno(EPERM),
+  },
+  {
+    nom: "ioctl FS_IOC_GETFLAGS (lire les attributs)",
+    x64: 16,
+    arm64: 29,
+    args: [3, 0x80086601, 0x2000],
+    rend: ALLOW,
+  },
   // Ce que la lecture fait, et qui passe.
   { nom: "read", x64: 0, arm64: 63, rend: ALLOW },
   { nom: "write", x64: 1, arm64: 64, rend: ALLOW },
@@ -668,7 +885,6 @@ const ATTENDUS: Array<{
   },
   { nom: "mmap", x64: 9, arm64: 222, rend: ALLOW },
   { nom: "futex", x64: 202, arm64: 98, rend: ALLOW },
-  { nom: "socketpair", x64: 53, arm64: 199, rend: ALLOW },
   { nom: "sendto", x64: 44, arm64: 206, rend: ALLOW },
   { nom: "exit_group", x64: 231, arm64: 94, rend: ALLOW },
 ];
@@ -726,6 +942,66 @@ describe("le filtre seccomp, rejoué instruction par instruction", () => {
     expect(runFilter(program, seccompData(0xc000003e, 0x40000029))).toBe(
       errno(ENOSYS),
     );
+  });
+
+  test("chaque règle du filtre a sa ligne ici : un refus, et un passage quand elle a une condition", () => {
+    // Seul le nom de l'appel vient du module ; le numéro et ce que le filtre doit rendre sont écrits
+    // ici. Le premier mot du nom d'une ligne est l'appel.
+    const appelDe = (attendu: { nom: string }) => attendu.nom.split(" ")[0];
+    const refuses = new Set(
+      ATTENDUS.filter((attendu) => attendu.rend !== ALLOW).map(appelDe),
+    );
+    const passent = new Set(
+      ATTENDUS.filter((attendu) => attendu.rend === ALLOW).map(appelDe),
+    );
+    const manque: string[] = [];
+    for (const rule of SECCOMP_RULES) {
+      if (!refuses.has(rule.syscall)) {
+        manque.push(`${rule.syscall} : aucune ligne de refus`);
+      }
+      const conditionnelle =
+        !("refuse" in rule) || "whenArg" in rule || "allowOnly" in rule;
+      if (conditionnelle && !passent.has(rule.syscall)) {
+        manque.push(`${rule.syscall} : aucune ligne de passage`);
+      }
+    }
+    expect(manque).toEqual([]);
+  });
+
+  test("chaque règle du filtre a son essai dans la sonde, et le filtre refuse chaque essai avec le code qu'il attend", () => {
+    const essayes = new Set(ESSAIS_DU_FILTRE.map((essai) => essai.appel));
+    expect(
+      SECCOMP_RULES.map((rule) => rule.syscall).filter(
+        (name) => !essayes.has(name),
+      ),
+    ).toEqual([]);
+    // Un nom par essai : aucun n'en cache un autre dans le rapport de la sonde.
+    const voies = ESSAIS_DU_FILTRE.map(voieDe);
+    expect(new Set(voies).size).toBe(voies.length);
+    for (const voie of voies) expect(VOIES).not.toContain(voie);
+    // L'autre processus est le parent ; les chaînes et tableaux, des adresses quelconques.
+    const factices: Outils = {
+      autre: PID - 1,
+      chaine: () => 0x1000,
+      entiers: () => 0x2000,
+    };
+    for (const [arch, audit] of [
+      ["x64", 0xc000003e],
+      ["arm64", 0xc00000b7],
+    ] as const) {
+      const program = seccompProgram(arch, PID);
+      for (const essai of essaisPour(arch)) {
+        const nr = syscallNumber(essai.appel, arch) ?? -1;
+        const args = essai.args(factices).map((value) => value >>> 0);
+        expect({
+          essai: `${arch} : ${voieDe(essai)}`,
+          rend: runFilter(program, seccompData(audit, nr, args)),
+        }).toEqual({
+          essai: `${arch} : ${voieDe(essai)}`,
+          rend: errno(ERRNO[essai.refus]),
+        });
+      }
+    }
   });
 });
 

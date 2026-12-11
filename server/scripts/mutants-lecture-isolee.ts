@@ -9,9 +9,12 @@
  *    lanceur prend ce refus pour un échec, ou n'écrit rien au journal ; la personne n'est pas envoyée
  *    vers un administrateur ; la vérification que Landlock est en place au second temps
  *    (`landlockHolds`) se contente d'une marque ;
- *  - seccomp : une socket, un programme lancé, un processus créé par `clone`, la mémoire ou un signal
- *    d'un autre processus, un appel de l'ABI x32 ou d'une autre architecture, `io_uring`, un
- *    changement de droits ;
+ *  - seccomp : une socket, une paire de sockets en datagramme ou d'une autre famille qu'`AF_UNIX`, un
+ *    programme lancé, un processus créé par `clone`, la mémoire ou un signal d'un autre processus,
+ *    un appel de l'ABI x32 ou d'une autre architecture, `io_uring`, un changement de droits (par
+ *    `chmod`, `fchmod` ou `fchmodat`) ou d'attributs (par `ioctl`), le trousseau de l'utilisateur.
+ *    Chaque règle a de plus sa ligne dans le test, qui échoue si une règle n'en a pas : retirer
+ *    n'importe quelle règle de `SECCOMP_RULES` la fait échouer ;
  *  - seccomp, pour un noyau où Landlock ne couvre pas tout : tronquer (`truncate`, `ftruncate`,
  *    `creat`, `O_TRUNC` par `open` et `openat`, `openat2`), désigner le serveur pour les signaux d'un
  *    descripteur (`fcntl` `F_SETOWN`, `F_SETSIG`, `F_SETOWN_EX`, `ioctl` `FIOSETOWN`) ;
@@ -211,6 +214,86 @@ const MUTANTS: Mutant[] = [
     suites: [SUITE],
   },
   {
+    name: "le lecteur change les droits d'un fichier par chmod (x86-64, celui de la bibliothèque C), que Landlock ne refuse jamais",
+    group: "seccomp",
+    file: KERNEL,
+    from: '  { syscall: "chmod", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur change les droits d'un fichier ouvert en lecture seule (fchmod)",
+    group: "seccomp",
+    file: KERNEL,
+    from: '  { syscall: "fchmod", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur lit le trousseau de l'utilisateur, qu'il partage avec le serveur (keyctl)",
+    group: "seccomp",
+    file: KERNEL,
+    from: '  { syscall: "keyctl", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur agit sur la mémoire d'un autre processus (process_madvise)",
+    group: "seccomp",
+    file: KERNEL,
+    from: '  { syscall: "process_madvise", refuse: EPERM },\n',
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "une paire de sockets en datagramme se crée : elle enverrait à toute socket Unix nommée",
+    group: "seccomp",
+    file: KERNEL,
+    from: "      { arg: 1, hasNoBit: SOCK_DGRAM },\n",
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "une paire de sockets d'une autre famille qu'AF_UNIX se crée (TIPC)",
+    group: "seccomp",
+    file: KERNEL,
+    from: "      { arg: 0, equals: AF_UNIX },\n",
+    to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "une valeur attendue par une condition refuse, et toute autre passe",
+    group: "seccomp",
+    file: KERNEL,
+    from: "            ? [JEQ_K, 0, toRefusal, condition.equals]",
+    to: "            ? [JEQ_K, toRefusal, 0, condition.equals]",
+    suites: [SUITE],
+  },
+  {
+    name: "une règle à conditions saute mal : les appels qui la suivent tombent sur son refus",
+    group: "seccomp",
+    file: KERNEL,
+    from: "      program.push([JEQ_K, 0, 2 * count + 2, nr]);",
+    to: "      program.push([JEQ_K, 0, 2 * count + 1, nr]);",
+    suites: [SUITE],
+  },
+  {
+    name: "un bit interdit par une condition laisse passer au lieu de refuser",
+    group: "seccomp",
+    file: KERNEL,
+    from: "            : [JSET_K, toRefusal, 0, condition.hasNoBit],",
+    to: "            : [JSET_K, 0, toRefusal, condition.hasNoBit],",
+    suites: [SUITE],
+  },
+  {
+    name: "une condition manquée saute au-delà du refus, dans la règle suivante",
+    group: "seccomp",
+    file: KERNEL,
+    from: "        const toRefusal = 2 * (count - index) - 1;",
+    to: "        const toRefusal = 2 * (count - index);",
+    suites: [SUITE],
+  },
+  {
     name: "le lecteur tronque un fichier par son chemin (avant Landlock 3)",
     group: "seccomp, noyau ancien",
     file: KERNEL,
@@ -310,8 +393,16 @@ const MUTANTS: Mutant[] = [
     name: "le lecteur désigne le serveur pour SIGIO sur une socket locale (ioctl FIOSETOWN)",
     group: "seccomp, noyau ancien",
     file: KERNEL,
-    from: '  { syscall: "ioctl", refuse: EPERM, whenArg: 1, isOneOf: IOCTL_SIGNAL_OWNER },\n',
+    from: '  {\n    syscall: "ioctl",\n    refuse: EPERM,\n    whenArg: 1,\n    isOneOf: [...IOCTL_SIGNAL_OWNER, ...IOCTL_FILE_ATTRIBUTES],\n  },\n',
     to: "",
+    suites: [SUITE],
+  },
+  {
+    name: "le lecteur change les attributs d'un fichier par ioctl (chattr), que Landlock ne refuse jamais",
+    group: "seccomp",
+    file: KERNEL,
+    from: "const IOCTL_FILE_ATTRIBUTES = [0x40086602, 0x40046602, 0x401c5820] as const;",
+    to: "const IOCTL_FILE_ATTRIBUTES = [] as const;",
     suites: [SUITE],
   },
   {
