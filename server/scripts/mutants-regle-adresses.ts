@@ -20,7 +20,10 @@
  * blancs ou de contrôles se lisent en moins de 50 ms ; une indentation après la fin de ligne, la
  * zone d'une IPv6, un domaine en punycode, un nom sans point coupé devant `_` ou `-`, deux barres
  * coupées ou encodées, un schéma coupé et un bloc suivi d'une ponctuation sont lus ; au registre, un
- * morceau fait seulement de contrôles ou d'invisibles ne sépare plus deux mots.
+ * morceau fait seulement de contrôles ou d'invisibles ne sépare plus deux mots. Depuis #1031 :
+ * un nom à point, une adresse IPv4 ou un nom sans point suivis de leur point final, celui de la
+ * racine du DNS (`hote.fr./x?sig=…`, `minio.:9000/x#…`), sont lus à chaque forme qui lit un hôte,
+ * avec ou sans fin de ligne, avant ou après le point.
  *
  * Sans mutant : la borne du registre, qui ne coupe en morceaux que les `2 * MAX_LU` premières
  * unités (`messageDuReseau`). Le premier morceau qui porte une adresse commence avant `MAX_LU`, et
@@ -436,7 +439,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  `${FIN_D_HOTE}${COUPURE}:?\\\\d{0,5}${REQUETE_OU_ANCRE}`,\n",
+    from: "  `${FIN_D_HOTE}${COUPURE}${POINT_FINAL}:?\\\\d{0,5}${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -491,7 +494,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  `${DEBUT_DE_MOT}:\\\\d{2,5}${REQUETE_OU_ANCRE}`,\n",
+    from: "  `${DEBUT_DE_MOT}${POINT_FINAL}:\\\\d{2,5}${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -500,7 +503,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]${COUPURE}(?:\\.[a-z0-9_-]+)+(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]${COUPURE}(?:\\.[a-z0-9_-]+)+${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -509,7 +512,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]\\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -518,7 +521,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`[a-z0-9_-]\\.[a-z0-9_-]*\\d${COUPURE}(?:\\d[a-z0-9_-]*(?:\\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+)(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`[a-z0-9_-]\\.[a-z0-9_-]*\\d${COUPURE}(?:\\d[a-z0-9_-]*(?:\\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+)${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -678,7 +681,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -714,7 +717,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,\n",
+    from: "  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -767,9 +770,144 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
+    from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
+    to: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom à point suivi de son point final n'est plus lu, et `hote.fr./x?sig=…` est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${NOM_D_HOTE}${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${NOM_D_HOTE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "une adresse IPv4 suivie de son point final n'est plus lue, et `10.0.0.5./auth?state=…` est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${IPV4}${POINT_FINAL}(?:",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${IPV4}(?:",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom sans point suivi de son point final et de son port n'est plus lu, et `minio.:9000/x?sig=…` est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un compte et son secret devant un hôte suivi de son point final ne sont plus lus, et `nom:secret@proxy.exemple.fr.:3128` est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${NOM_SANS_POINT})${POINT_FINAL}:",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${NOM_SANS_POINT}):",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : un nom à point suivi de son point final ne finit plus l'hôte, et `hote.fr.`, une fin de ligne, puis `#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|xn--[a-z0-9-]+)${POINT_FINAL}|",
+    to: "|xn--[a-z0-9-]+)|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : une adresse IPv4 suivie de son point final ne finit plus l'hôte, et `10.0.0.5.`, une fin de ligne, puis `#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${IPV4}${POINT_FINAL}|${IPV6}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${IPV4}|${IPV6}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : un nom sans point suivi de son point final ne finit plus l'hôte, et `minio.:`, une fin de ligne, puis `9000/x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${NOM_SANS_POINT}${POINT_FINAL}(?=:",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${NOM_SANS_POINT}(?=:",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le point final passé à la ligne n'est plus lu, et `hote.fr`, une fin de ligne, puis `./x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${COUPURE}${POINT_FINAL}:?",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${COUPURE}:?",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : deux barres, puis, à la ligne, un nom sans point et son point final ne sont plus lus, et `//`, une fin de ligne, puis `minio./x?jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${NOM_SANS_POINT}${POINT_FINAL}(?::",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${NOM_SANS_POINT}(?::",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le point final et le port au début d'un mot ne sont plus lus, et `minio`, une fin de ligne, puis `.:9000/x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${DEBUT_DE_MOT}${POINT_FINAL}:",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${DEBUT_DE_MOT}:",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le reste d'un nom passé à la ligne avant un point ne finit plus par son point final, et `stockage`, une fin de ligne, puis `.ministere.test./x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:\\.[a-z0-9_-]+)+${POINT_FINAL}",
+    to: "(?:\\.[a-z0-9_-]+)+",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le reste d'un nom passé à la ligne après un point ne finit plus par son point final, et `stockage.ministere.`, une fin de ligne, puis `test./x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:\\.[a-z0-9_-]+)*${POINT_FINAL}",
+    to: "(?:\\.[a-z0-9_-]+)*",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : le reste d'une adresse IPv4 passée à la ligne dans un nombre ne finit plus par son point final, et `10.0.0.1`, une fin de ligne, puis `2./x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?:\\.[a-z0-9_-]+)+)${POINT_FINAL}",
+    to: "(?:\\.[a-z0-9_-]+)+)",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "suite à la ligne : la suite d'un nom sans point coupé devant `_` ne finit plus par son point final, et `lasuite`, une fin de ligne, puis `_minio.:9000/x#jeton`, est recopié",
+    group: "point final (#1031)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "[_-][a-z0-9_-]*${POINT_FINAL}",
+    to: "[_-][a-z0-9_-]*",
     suites: [PORTE_TESTS],
   },
 ];

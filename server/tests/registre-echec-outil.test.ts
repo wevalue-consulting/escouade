@@ -73,6 +73,13 @@ const GARDES_AU_REGISTRE = [
   `fetch failed: 10.0. ${ADRESSE_RETIREE}`,
   `Unable to connect to ${ADRESSE_RETIREE}`,
   `fetch failed: ${ADRESSE_RETIREE}`,
+  // #1031 : le point final ne fait pas sortir l'adresse. À la fin de ligne, le mot d'avant reste,
+  // avec son point s'il le porte.
+  `fetch failed: ${ADRESSE_RETIREE}`,
+  `Unable to connect to ${ADRESSE_RETIREE}`,
+  `fetch failed: ${ADRESSE_RETIREE}`,
+  `fetch failed: 10.0.0.5. ${ADRESSE_RETIREE}`,
+  `fetch failed: 10.0.0.5 ${ADRESSE_RETIREE}`,
 ];
 
 /**
