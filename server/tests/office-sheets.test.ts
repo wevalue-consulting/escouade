@@ -40,6 +40,82 @@ const XLSX_STYLES = [
 ].join("");
 
 describe("un classeur Excel", () => {
+  test("le type du classeur déclaré par défaut ou sur sa partie donne les mêmes feuilles et valeurs enregistrées (#659)", async () => {
+    const sheets = [
+      { name: "Dépôts", rows: xrow(6, '<c r="B6"><v>35.25</v></c>') },
+      {
+        name: "Archives",
+        rows: xrow(8, '<c r="E8"><f>SUM(E1:E7)</f><v>900</v></c>'),
+      },
+    ];
+    const rootRelationships = `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="/xl/workbook.xml"/>`;
+    const overrides = [1, 2]
+      .map(
+        (n) =>
+          `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+      )
+      .join("");
+    for (const mainByDefault of [false, true]) {
+      const read = await extractOfficeText(
+        xlsx(sheets, { mainByDefault, rootRelationships, overrides }),
+      );
+      expect(read).toEqual({
+        ok: true,
+        value: {
+          format: "xlsx",
+          truncated: false,
+          text: [
+            "## Feuille 1 sur 2 : « Dépôts »",
+            "Dépôts!B6 = 35.25",
+            "## Feuille 2 sur 2 : « Archives »",
+            "Archives!E8 = 900 (formule : =SUM(E1:E7))",
+          ].join("\n\n"),
+        },
+      });
+    }
+  });
+
+  test("une surcharge incompatible sur la partie principale prime sur le type par défaut et sur les autres parties (#659)", async () => {
+    const book = xlsx([{ name: "Dépôts", raw: POISON }], {
+      mainByDefault: true,
+      overrides: [
+        '<Override PartName="/XL/WORKBOOK.XML" ContentType="application/xml"/>',
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+      ].join(""),
+    });
+    expect(refusal(await extractOfficeText(book))).toBe("not-office");
+  });
+
+  test("le lecteur refuse une déclaration ambiguë, vide ou incompatible (#659)", async () => {
+    for (const overrides of [
+      '<Default Extension="XML" ContentType="application/xml"/>',
+      '<Override PartName="/xl/workbook.xml"/>',
+      '<Override PartName="/xl/workbook.xml" ContentType="application/xml"/>',
+    ]) {
+      const book = xlsx([{ name: "Dépôts", raw: POISON }], {
+        mainByDefault: true,
+        overrides,
+      });
+      expect(refusal(await extractOfficeText(book))).toBe("not-office");
+    }
+  });
+
+  test("un type XML par défaut exige une seule relation interne vers la partie principale (#659)", async () => {
+    for (const rootRelationships of [
+      "",
+      '<Relationship Id="rId1" Type="urn:autre/officeDocument" Target="/xl/workbook.xml"/>',
+      `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="/xl/workbook.xml" TargetMode="External"/>`,
+      `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="/absent.xml"/>`,
+      `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="/xl/workbook.xml"/><Relationship Id="rId2" Type="${REL}/officeDocument" Target="/autre.xml"/>`,
+    ]) {
+      const book = xlsx([{ name: "Dépôts", raw: POISON }], {
+        mainByDefault: true,
+        rootRelationships,
+      });
+      expect(refusal(await extractOfficeText(book))).toBe("not-office");
+    }
+  });
+
   test("chaque valeur avec sa feuille et sa cellule : texte partagé ou en ligne, nombre, booléen, erreur, date ISO", async () => {
     const text = await textOf(
       xlsx(
