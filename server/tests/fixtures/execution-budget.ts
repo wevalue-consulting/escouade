@@ -33,19 +33,45 @@ export const EXEMPLES = join(
   "../../../docs/guide/exemples/execution-budget",
 );
 
-/** Le rang de chaque style dans `cellXfs` : montant (`#,##0.00`), en-tête (gras), code (Texte). */
-const STYLES = { montant: 1, entete: 2, code: 3 } as const;
+/**
+ * Le rang de chaque style dans `cellXfs` : montant (`#,##0.00`), en-tête (gras), code (Texte) ; puis,
+ * seulement dans un classeur qui s'en sert, une date (format intégré 14), une date en format écrit
+ * (`dd/mm/yyyy`) et un montant en euros, rouge s'il est négatif
+ * (`#,##0.00\ "euros";[Red]\-#,##0.00\ "euros"`), dont le format a des lettres qui ne sont pas
+ * celles d'une date.
+ */
+const STYLES = {
+  montant: 1,
+  entete: 2,
+  code: 3,
+  date: 4,
+  dateEcrite: 5,
+  euros: 6,
+} as const;
 
-const FEUILLE_DE_STYLES =
-  '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
-  '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
-  '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
-  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-  '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
-  '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
-  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>';
+/** La feuille de styles ; `formats` : avec les styles date, dateEcrite et euros. */
+function feuilleDeStyles(formats: boolean): string {
+  return (
+    (formats
+      ? '<numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;euros&quot;;[Red]\\-#,##0.00\\ &quot;euros&quot;"/></numFmts>'
+      : "") +
+    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+    '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    `<cellXfs count="${formats ? 7 : 4}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+    '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    (formats
+      ? '<xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+        '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+        '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+      : "") +
+    "</cellXfs>" +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+  );
+}
 
 /** Une cellule : un texte, ou un nombre tel qu'Excel l'enregistre (`2316758.05`), et sa formule. */
 export type Cellule = {
@@ -67,6 +93,10 @@ export type Ecriture = {
   compresse?: boolean;
   /** Les cellules sans leur adresse (`r`). */
   sansAdresses?: boolean;
+  /** Chaque colonne décalée d'autant de rangs vers la droite : 22 met la colonne A en W. */
+  decalage?: number;
+  /** Une retouche du XML de chaque partie, par son nom, pour un classeur mal formé. */
+  retouche?: (partie: string, xml: string) => string;
   /**
    * Dans les textes et les noms de feuilles, l'apostrophe et le guillemet en entités nommées, et
    * chaque caractère hors ASCII en référence numérique (`&#233;`), comme certains programmes les
@@ -88,11 +118,20 @@ function echappe(texte: string, ecriture: Ecriture = {}): string {
     .replace(/[\u0080-\u{10FFFF}]/gu, (c) => `&#${c.codePointAt(0)};`);
 }
 
-/** Le nom d'une colonne d'après son rang, à partir de 0 (0 : A). */
-const lettre = (rang: number) => String.fromCharCode(65 + rang);
+/** Le nom d'une colonne d'après son rang, à partir de 0 (0 : A, 26 : AA). */
+export function lettre(rang: number): string {
+  let nom = "";
+  for (let reste = rang + 1; reste > 0; reste = Math.floor((reste - 1) / 26))
+    nom = String.fromCharCode(65 + ((reste - 1) % 26)) + nom;
+  return nom;
+}
 
-/** Une feuille : son nom, et ses lignes à partir de la ligne 1. */
-export type Feuille = { nom: string; lignes: readonly (readonly Cellule[])[] };
+/** Une feuille : son nom, ses lignes à partir de la ligne 1, et son état si elle est masquée. */
+export type Feuille = {
+  nom: string;
+  lignes: readonly (readonly Cellule[])[];
+  etat?: "hidden" | "veryHidden";
+};
 
 /** Un classeur d'une feuille. */
 export function classeur(
@@ -108,6 +147,14 @@ export function classeurDeFeuilles(
   feuilles: readonly Feuille[],
   ecriture: Ecriture = {},
 ): Uint8Array {
+  return zip(partiesDuClasseur(feuilles, ecriture));
+}
+
+/** Les entrées de l'archive d'un classeur, pour en ajouter ou en remplacer. */
+export function partiesDuClasseur(
+  feuilles: readonly Feuille[],
+  ecriture: Ecriture = {},
+): ZipFile[] {
   const p = ecriture.prefixe ? "x:" : "";
   const ns = ecriture.prefixe ? `xmlns:x="${MAIN}"` : `xmlns="${MAIN}"`;
   const cible = (chemin: string) =>
@@ -129,7 +176,7 @@ export function classeurDeFeuilles(
           .map((c, rang) => {
             const adresse = ecriture.sansAdresses
               ? ""
-              : ` r="${lettre(rang)}${r}"`;
+              : ` r="${lettre(rang + (ecriture.decalage ?? 0))}${r}"`;
             const style = c.style ? ` s="${STYLES[c.style]}"` : "";
             if (c.texte !== undefined) {
               return ecriture.textesEnLigne
@@ -148,6 +195,11 @@ export function classeurDeFeuilles(
         return `<${p}row r="${r}">${xml}</${p}row>`;
       })
       .join("");
+  const formats = feuilles.some((feuille) =>
+    feuille.lignes.some((cellules) =>
+      cellules.some((c) => c.style !== undefined && STYLES[c.style] > 3),
+    ),
+  );
   const colonnes = `<${p}cols><${p}col min="1" max="4" width="16" customWidth="1"/><${p}col min="5" max="5" width="60" customWidth="1"/><${p}col min="6" max="9" width="18" customWidth="1"/></${p}cols>`;
   const parties: ZipFile[] = [
     {
@@ -160,7 +212,7 @@ export function classeurDeFeuilles(
     },
     {
       name: "xl/workbook.xml",
-      data: `${XML}<${p}workbook ${ns} xmlns:r="${REL}"><${p}sheets>${feuilles.map((feuille, i) => `<${p}sheet name="${echappe(feuille.nom, ecriture)}" sheetId="${i + 1}" r:id="rIdF${i + 1}"/>`).join("")}</${p}sheets></${p}workbook>`,
+      data: `${XML}<${p}workbook ${ns} xmlns:r="${REL}"><${p}sheets>${feuilles.map((feuille, i) => `<${p}sheet name="${echappe(feuille.nom, ecriture)}" sheetId="${i + 1}"${feuille.etat ? ` state="${feuille.etat}"` : ""} r:id="rIdF${i + 1}"/>`).join("")}</${p}sheets></${p}workbook>`,
     },
     {
       name: "xl/_rels/workbook.xml.rels",
@@ -172,7 +224,7 @@ export function classeurDeFeuilles(
     })),
     {
       name: "xl/styles.xml",
-      data: `${XML}<${p}styleSheet ${ns}>${FEUILLE_DE_STYLES.replaceAll("<", `<${p}`).replaceAll(`<${p}/`, `</${p}`)}</${p}styleSheet>`,
+      data: `${XML}<${p}styleSheet ${ns}>${feuilleDeStyles(formats).replaceAll("<", `<${p}`).replaceAll(`<${p}/`, `</${p}`)}</${p}styleSheet>`,
     },
   ];
   if (!ecriture.textesEnLigne) {
@@ -181,12 +233,14 @@ export function classeurDeFeuilles(
       data: `${XML}<${p}sst ${ns} count="${references}" uniqueCount="${chaines.length}">${chaines.map((texte) => `<${p}si><${p}t>${echappe(texte, ecriture)}</${p}t></${p}si>`).join("")}</${p}sst>`,
     });
   }
-  return zip(
-    parties.map((partie) => ({
-      ...partie,
-      method: ecriture.compresse ? 8 : 0,
-    })),
-  );
+  return parties.map((partie) => ({
+    name: partie.name,
+    data:
+      ecriture.retouche && typeof partie.data === "string"
+        ? ecriture.retouche(partie.name, partie.data)
+        : partie.data,
+    method: ecriture.compresse ? 8 : 0,
+  }));
 }
 
 /**

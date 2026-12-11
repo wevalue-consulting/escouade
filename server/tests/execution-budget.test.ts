@@ -25,7 +25,11 @@
  * - le script, sur les classeurs déposés, écrit les lignes du CSV, et chaque montant suivi de la
  *   cellule qui le porte dans ce que `read_file` rend ; écrit autrement, le même classeur donne les
  *   mêmes lignes ;
- * - chaque refus propre aux classeurs arrête le calcul, et la page les annonce.
+ * - chaque refus propre aux classeurs arrête le calcul, et la page les annonce ;
+ * - (revue de la PR 1022) un classeur piégé, bombe ZIP, balises jamais fermées ou adresses
+ *   démesurées, arrête le script en moins de 2 secondes de calcul, sans mémoire démesurée ; une
+ *   cellule que `read_file` placerait ailleurs fait refuser le classeur, et ce que `read_file` ne lit
+ *   pas (feuille masquée, lecture phonétique, valeur remplacée), le script ne le lit pas non plus.
  *
  * Ce qu'ils ne tiennent pas : ce que le modèle fait de la consigne, ni l'ouverture des classeurs
  * d'exemple dans Excel. Il faudrait le vrai modèle et un vrai compte.
@@ -35,6 +39,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { constants, deflateRawSync } from "node:zlib";
 import { XLSX_MIME } from "@openbot/shared/attachments";
 import { extractOfficeText } from "../src/documents/office-text";
 import { MAX_RESULT_CHARS, type McpCallResult } from "../src/plugins/mcp";
@@ -51,8 +56,9 @@ import {
   classeurDeFeuilles,
   classeursDuGuide,
   type Ecriture,
+  partiesDuClasseur,
 } from "./fixtures/execution-budget";
-import { xlsx, xrow, zip } from "./fixtures/office";
+import { type ZipFile, xlsx, xrow, zip } from "./fixtures/office";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 
 const GUIDE = join(import.meta.dir, "../../docs/guide");
@@ -256,9 +262,17 @@ function calculer(
   copieExecution: string | Uint8Array,
   noms: readonly [string, string] = [VOTE, CHAPITRES],
 ) {
+  const { code, sortie } = calculerMesure(copieVote, copieExecution, noms);
+  return { code, sortie };
+}
+function calculerMesure(
+  copieVote: string | Uint8Array,
+  copieExecution: string | Uint8Array,
+  noms: readonly [string, string] = [VOTE, CHAPITRES],
+) {
   writeFileSync(join(dossier, noms[0]), copieVote);
   writeFileSync(join(dossier, noms[1]), copieExecution);
-  return lancer(noms);
+  return lancerMesure(noms);
 }
 
 /**
@@ -287,15 +301,28 @@ async function deposer(itemId: string): Promise<string> {
   return JSON.parse(result.text).path as string;
 }
 
-/** Lance le script du guide sur deux fichiers déjà dans le dossier. */
-function lancer(chemins: readonly string[]) {
+/**
+ * Lance le script du guide sur deux fichiers déjà dans le dossier, et dit ce qu'il a coûté : son
+ * temps de calcul en millisecondes, et sa mémoire résidente au plus haut, dans l'unité du système
+ * (on ne la compare qu'à celle d'un lancement ordinaire). Arrêté au bout de 30 secondes.
+ */
+function lancerMesure(chemins: readonly string[]) {
   const fin = Bun.spawnSync(
     [process.execPath, "ecarts-budget.mjs", ...chemins],
-    {
-      cwd: dossier,
-    },
+    { cwd: dossier, timeout: 30_000 },
   );
-  return { code: fin.exitCode, sortie: fin.stdout.toString() };
+  return {
+    code: fin.exitCode,
+    sortie: fin.stdout.toString(),
+    calcul: Number(fin.resourceUsage.cpuTime.total) / 1000,
+    memoire: fin.resourceUsage.maxRSS,
+  };
+}
+
+/** Lance le script du guide sur deux fichiers déjà dans le dossier. */
+function lancer(chemins: readonly string[]) {
+  const { code, sortie } = lancerMesure(chemins);
+  return { code, sortie };
 }
 
 /** Une sortie du script sans les cellules qu'il écrit après les montants lus dans un classeur. */
@@ -698,13 +725,21 @@ describe("le calcul du guide, sur l'ordinateur du collègue IA", () => {
       vote: (t) => sans(t, ligneDe("Fonctionnement", "67")),
       message: `${VOTE} : chapitre 67 (Fonctionnement) absent`,
     },
+    {
+      // Escouade (#653) : un export détaillé n'est pas lu ligne par ligne, chacune avec ses refus.
+      nom: "un fichier a plus de 10 000 lignes",
+      execution: (t) =>
+        `${t}\n${Array.from({ length: 10_000 }, (_, i) => ligneDe("Fonctionnement", `9${i}`)).join("\n")}\n`,
+      message: `${CHAPITRES} : plus de 10 000 lignes`,
+    },
   ];
 
   test("la page annonce chaque refus que le test essaie", () => {
     const annonce = section("Installer le calcul sur son ordinateur");
     for (const passage of [
       "la lecture d'un fichier a été coupée, ou un classeur ne se lit pas",
-      "une colonne attendue manque, ou un montant n'a pas la forme `3180000,00` (dans un classeur : n'est\n  pas un nombre à deux décimales au plus)",
+      "un fichier a plus de 10 000 lignes",
+      "une colonne attendue manque, ou un montant n'a pas la forme `3180000,00` (dans un classeur : n'est\n  pas un nombre à deux décimales au plus, ou a le format d'une date)",
       "dans un classeur, une formule n'a pas de valeur enregistrée",
       "un fichier n'a aucune ligne `Total`, ou une section n'a pas la sienne",
       "la somme des chapitres diffère de la ligne `Total`",
@@ -1017,12 +1052,112 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
     }
   });
 
-  /** Un cas par refus propre aux classeurs : un classeur abîmé d'une seule façon. */
+  const FEUILLE = "xl/worksheets/sheet1.xml";
+  const CHAINES = "xl/sharedStrings.xml";
+  /** `xml`, où `avant` est une seule fois, remplacé par `apres`. */
+  function remplaceUneFois(xml: string, avant: string, apres: string): string {
+    if (xml.split(avant).length !== 2)
+      throw new Error(`Pas une seule fois dans le XML : ${avant}`);
+    return xml.replace(avant, apres);
+  }
+  /** L'exécution d'exemple en classeur, le XML d'une de ses parties retouché. */
+  const chapitresRetouches = (partie: string, avant: string, apres: string) =>
+    chapitresEnClasseur(undefined, {
+      compresse: true,
+      retouche: (nom, xml) =>
+        nom === partie ? remplaceUneFois(xml, avant, apres) : xml,
+    });
+  /** Les entrées de l'exécution d'exemple, pour en ajouter ou en remplacer. */
+  const partiesChapitres = (): ZipFile[] =>
+    partiesDuClasseur([{ nom: "Exécution", lignes: cellulesDuCsv(chapitres) }]);
+  /**
+   * Une bombe ZIP : `morceaux` fois 10 000 000 espaces, en un seul flux deflate brut d'environ
+   * 10 Ko par morceau.
+   */
+  function bombe(morceaux: number): Uint8Array {
+    const morceau = deflateRawSync(Buffer.alloc(10_000_000, 0x20), {
+      level: 9,
+      finishFlush: constants.Z_SYNC_FLUSH,
+    });
+    return new Uint8Array(
+      Buffer.concat([
+        ...Array.from({ length: morceaux }, () => morceau),
+        deflateRawSync(Buffer.alloc(0)),
+      ]),
+    );
+  }
+  /** Le même classeur, chaque entrée annoncée dans le répertoire central avec la méthode `m`. */
+  function avecMethode(octets: Uint8Array, m: number): Uint8Array {
+    const copie = Buffer.from(octets);
+    const central = Buffer.from("504b0102", "hex");
+    for (
+      let i = copie.indexOf(central);
+      i !== -1;
+      i = copie.indexOf(central, i + 4)
+    )
+      copie.writeUInt16LE(m, i + 10);
+    return new Uint8Array(copie);
+  }
+  /**
+   * Trois feuilles sans colonne Chapitre avant celle du mois, toutes vers la même partie : chaque
+   * lecture la décompresse à nouveau, plus de 4 000 000 d'octets chaque fois.
+   */
+  function feuillesVersLaMemePartie(): Uint8Array {
+    const parties = partiesChapitres().map((partie) => {
+      const xml = String(partie.data);
+      if (partie.name === "xl/workbook.xml")
+        return {
+          ...partie,
+          data: remplaceUneFois(
+            xml,
+            "<sheets>",
+            `<sheets>${[1, 2, 3].map((i) => `<sheet name="G${i}" sheetId="${10 + i}" r:id="rIdG"/>`).join("")}`,
+          ),
+        };
+      if (partie.name === "xl/_rels/workbook.xml.rels")
+        return {
+          ...partie,
+          data: remplaceUneFois(
+            xml,
+            "</Relationships>",
+            '<Relationship Id="rIdG" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/grosse.xml"/></Relationships>',
+          ),
+        };
+      return partie;
+    });
+    return zip([
+      ...parties,
+      {
+        name: "xl/worksheets/grosse.xml",
+        data: `<worksheet><sheetData>${"<row/>".repeat(700_000)}</sheetData></worksheet>`,
+        method: 0,
+      },
+    ]);
+  }
+  /** La mémoire résidente au plus haut d'un lancement ordinaire, sur les classeurs d'exemple. */
+  let repereMemoire = 0;
+  const repere = () => {
+    repereMemoire ||= calculerMesure(
+      classeurVote,
+      classeurChapitres,
+      NOMS,
+    ).memoire;
+    return repereMemoire;
+  };
+  const ILLISIBLE = `${CHAPITRES_XLSX} : classeur illisible`;
+
+  /**
+   * Un cas par refus propre aux classeurs : un classeur abîmé d'une seule façon. Chacun s'arrête en
+   * moins de 2 secondes de calcul ; ceux qui décompressent beaucoup, sans dépasser dix fois la
+   * mémoire d'un lancement ordinaire, environ 300 Mo (revue de la PR 1022 : avec la lecture d'avant,
+   * jusqu'à une minute de calcul, ou 3 Go).
+   */
   const REFUS_CLASSEUR: {
     nom: string;
     vote?: Uint8Array;
     execution?: Uint8Array;
     message: string;
+    memoire?: boolean;
   }[] = [
     {
       nom: "un montant a plus de deux décimales",
@@ -1037,6 +1172,28 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
         change(c, "F2", () => ({ texte: "3 180 000,00" })),
       ),
       message: `${CHAPITRES_XLSX}, Fonctionnement, chapitre 011 : montant illisible « 3 180 000,00 » en Exécution!F2`,
+    },
+    {
+      // Number("0x10") vaut 16 ; read_file montre « 0x10 ».
+      nom: "un montant n'est pas écrit comme un nombre décimal",
+      execution: chapitresEnClasseur((c) =>
+        change(c, "H2", (x) => ({ ...x, nombre: "0x10" })),
+      ),
+      message: `${CHAPITRES_XLSX}, Fonctionnement, chapitre 011 : montant illisible « 0x10 » en Exécution!H2`,
+    },
+    {
+      nom: "un montant a le format d'une date (format intégré d'Excel)",
+      execution: chapitresEnClasseur((c) =>
+        change(c, "H2", (x) => ({ ...x, style: "date" })),
+      ),
+      message: `${CHAPITRES_XLSX}, Fonctionnement, chapitre 011 : montant au format date en Exécution!H2`,
+    },
+    {
+      nom: "un montant a le format d'une date écrit dans le classeur (dd/mm/yyyy)",
+      execution: chapitresEnClasseur((c) =>
+        change(c, "H2", (x) => ({ ...x, style: "dateEcrite" })),
+      ),
+      message: `${CHAPITRES_XLSX}, Fonctionnement, chapitre 011 : montant au format date en Exécution!H2`,
     },
     {
       nom: "un code de chapitre saisi comme un nombre a perdu son zéro",
@@ -1058,11 +1215,156 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
       vote: zip([{ name: "word/document.xml", data: "<w:document/>" }]),
       message: `${VOTE_XLSX} : classeur illisible`,
     },
+    {
+      nom: "la seule feuille est masquée",
+      execution: classeurDeFeuilles([
+        {
+          nom: "Exécution",
+          lignes: cellulesDuCsv(chapitres),
+          etat: "veryHidden",
+        },
+      ]),
+      message: ILLISIBLE,
+    },
+    {
+      // Revue de la PR 1022 : un leurre `H2 = 1` avant la vraie, que read_file rend en I2.
+      nom: "une cellule est en double",
+      execution: chapitresRetouches(
+        FEUILLE,
+        '<c r="H2" s="1">',
+        '<c r="H2" s="1"><v>1</v></c><c r="H2" s="1">',
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "une cellule est écrite avant la précédente",
+      execution: chapitresRetouches(
+        FEUILLE,
+        '<c r="G2" s="1"><v>2442405.38</v></c><c r="H2" s="1"><v>2316758.05</v></c>',
+        '<c r="H2" s="1"><v>2316758.05</v></c><c r="G2" s="1"><v>2442405.38</v></c>',
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      // read_file numérote cette ligne 3, comme si son numéro manquait, et y place ses valeurs.
+      nom: "une ligne reprend le numéro de la précédente",
+      execution: chapitresEnClasseur(undefined, {
+        retouche: (nom, xml) =>
+          nom === FEUILLE
+            ? xml.replace(/<row r="3">.*?<\/row>/, (ligne) =>
+                ligne.replaceAll(/ r="([A-Z]*)3"/g, (_, l) => ` r="${l}2"`),
+              )
+            : xml,
+      }),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "une cellule n'est pas dans sa ligne",
+      execution: chapitresRetouches(
+        FEUILLE,
+        '<c r="H2" s="1">',
+        '<c r="H3" s="1">',
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "une colonne est au-delà de XFD",
+      execution: chapitresRetouches(
+        FEUILLE,
+        "<v>737594.62</v></c>",
+        '<v>737594.62</v></c><c r="XFE2"><v>1</v></c>',
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      // Revue de la PR 1022 : 27 secondes de calcul avec la lecture d'avant.
+      nom: "une adresse de colonne démesurée dans l'en-tête (FXSHRXW1)",
+      execution: chapitresRetouches(
+        FEUILLE,
+        '</c></row><row r="2">',
+        '</c><c r="FXSHRXW1"><v>1</v></c></row><row r="2">',
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      // Revue de la PR 1022 : 50 secondes de calcul avec la lecture d'avant.
+      nom: "une adresse de ligne démesurée (A4294967294)",
+      execution: chapitresRetouches(
+        FEUILLE,
+        "</sheetData>",
+        '<row r="4294967294"><c r="A4294967294"><v>1</v></c></row></sheetData>',
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      // Des lignes vides jusqu'à la dernière d'Excel, puis une cellule dans la suivante.
+      nom: "une ligne est au-delà de 1 048 576",
+      execution: chapitresRetouches(
+        FEUILLE,
+        "</sheetData>",
+        `${"<row/>".repeat(1_048_576 - lignes(chapitres).length)}<row><c r="A1048577"><v>1</v></c></row></sheetData>`,
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "une partie a un commentaire XML",
+      execution: chapitresRetouches(
+        FEUILLE,
+        "<sheetData>",
+        "<sheetData><!-- export du 30 novembre -->",
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "une feuille a plus de 100 000 valeurs",
+      execution: chapitresRetouches(
+        FEUILLE,
+        "</sheetData>",
+        `${Array.from({ length: 100_000 }, (_, i) => `<row r="${i + 100}"><c r="A${i + 100}"><v>1</v></c></row>`).join("")}</sheetData>`,
+      ),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "l'archive a plus de 1 000 fichiers",
+      execution: zip([
+        ...partiesChapitres(),
+        ...Array.from({ length: 1_000 }, (_, i) => ({
+          name: `xl/media/vide${i}.bin`,
+          data: "",
+          method: 0 as const,
+        })),
+      ]),
+      message: ILLISIBLE,
+    },
+    {
+      nom: "une entrée a une compression que le script ne connaît pas",
+      execution: avecMethode(classeurChapitres, 12),
+      message: ILLISIBLE,
+    },
+    {
+      // Revue de la PR 1022 : 3 Go de mémoire avec la lecture d'avant.
+      nom: "la feuille dépasse 10 000 000 octets une fois décompressée (une bombe ZIP de 1 Go)",
+      execution: zip(
+        partiesChapitres().map((partie) =>
+          partie.name === FEUILLE
+            ? { name: FEUILLE, data: "", method: 8, raw: bombe(100) }
+            : partie,
+        ),
+      ),
+      message: ILLISIBLE,
+      memoire: true,
+    },
+    {
+      nom: "des feuilles qui renvoient à la même partie dépassent ensemble 10 000 000 octets",
+      execution: feuillesVersLaMemePartie(),
+      message: ILLISIBLE,
+      memoire: true,
+    },
   ];
 
   for (const refus of REFUS_CLASSEUR)
     test(`un classeur abîmé arrête le calcul : ${refus.nom}`, () => {
-      const { code, sortie } = calculer(
+      const { code, sortie, calcul, memoire } = calculerMesure(
         refus.vote ?? classeurVote,
         refus.execution ?? classeurChapitres,
         NOMS,
@@ -1070,13 +1372,183 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
       expect(code).toBe(1);
       expect(sortie).toContain(`CONTRÔLE ÉCHOUÉ : ${refus.message}\n`);
       expect(sortie).not.toContain("taux de mandatement");
+      expect(calcul).toBeLessThan(2_000);
+      if (refus.memoire) expect(memoire).toBeLessThan(10 * repere());
     });
 
+  test("le script ne décompresse que les parties qu'il lit : une bombe ZIP et une entrée abîmée à côté ne changent rien", () => {
+    const avecBombe = zip([
+      ...partiesChapitres(),
+      { name: "xl/media/bombe.bin", data: "", method: 8, raw: bombe(100) },
+      {
+        name: "xl/media/abime.bin",
+        data: "",
+        method: 8,
+        raw: new Uint8Array([0xff, 0xff, 0xff, 0xff]),
+      },
+    ]);
+    const { code, sortie, calcul, memoire } = calculerMesure(
+      classeurVote,
+      avecBombe,
+      NOMS,
+    );
+    expect({ code, sortie }).toEqual(
+      calculer(classeurVote, classeurChapitres, NOMS),
+    );
+    expect(calcul).toBeLessThan(2_000);
+    expect(memoire).toBeLessThan(10 * repere());
+  });
+
+  test("des balises jamais fermées ne coûtent pas un temps quadratique, et ne sont pas lues (revue de la PR 1022)", () => {
+    const attendu = calculer(classeurVote, classeurChapitres, NOMS);
+    for (const piege of [
+      // 62 et 54 secondes de calcul avec la lecture d'avant.
+      chapitresRetouches(
+        FEUILLE,
+        "</row></sheetData>",
+        `${"<c>".repeat(300_000)}<c r="J15"><v>1</v></c></row></sheetData>`,
+      ),
+      chapitresRetouches(
+        CHAINES,
+        "</sst>",
+        `${"<si>".repeat(240_000)}<si><t>fin</t></si></sst>`,
+      ),
+      chapitresRetouches(
+        FEUILLE,
+        "</sheetData>",
+        `${"<row>".repeat(200_000)}<row r="100"></row></sheetData>`,
+      ),
+    ]) {
+      const { code, sortie, calcul } = calculerMesure(
+        classeurVote,
+        piege,
+        NOMS,
+      );
+      expect({ code, sortie }).toEqual(attendu);
+      expect(calcul).toBeLessThan(2_000);
+    }
+  });
+
+  test("des colonnes au-delà de Z : chaque montant est cité à sa cellule, comme read_file la nomme", async () => {
+    // Les deux tableaux commencent en W : leurs colonnes vont de W à AE, de part et d'autre de Z.
+    const decale: Ecriture = { decalage: 22 };
+    const octetsVote = classeur("Budget", cellulesDuCsv(vote), decale);
+    const octetsChapitres = chapitresEnClasseur(undefined, decale);
+    for (const [octets, cellule] of [
+      [octetsVote, "Budget!AE2 = 3195000"],
+      [octetsChapitres, "Exécution!AB2 = 3180000"],
+      [octetsChapitres, "Exécution!AD2 = 2316758.05"],
+    ] as const) {
+      const lu = await extractOfficeText(octets);
+      if (!lu.ok) throw new Error(`Lecture refusée : ${lu.reason}`);
+      expect(lu.value.text.split("\n")).toContain(cellule);
+    }
+    const { code, sortie } = calculer(octetsVote, octetsChapitres, NOMS);
+    expect(code).toBe(0);
+    expect(sansCellules(sortie)).toBe(
+      sansCellules(calculer(classeurVote, classeurChapitres, NOMS).sortie),
+    );
+    expect(sortie).toContain(
+      "ouverts - voté -15 000,00 (Exécution!AB2 - Budget!AE2) ; mandaté 2 316 758,05 (Exécution!AD2) ; ",
+    );
+  });
+
+  test("une feuille dont le nom a une espace est citée entre apostrophes, comme read_file la nomme", async () => {
+    const octetsVote = voteEnClasseur(undefined, undefined, "Budget voté");
+    const lu = await extractOfficeText(octetsVote);
+    if (!lu.ok) throw new Error(`Lecture refusée : ${lu.reason}`);
+    expect(lu.value.text.split("\n")).toContain(
+      "'Budget voté'!I2 = 3195000 (formule : =F2+G2+H2)",
+    );
+    const { code, sortie } = calculer(octetsVote, classeurChapitres, NOMS);
+    expect(code).toBe(0);
+    expect(sortie).toContain(
+      "voté 3 195 000,00 ('Budget voté'!I2) ; ouverts 3 180 000,00 (Exécution!F2) ; ouverts - voté -15 000,00 (Exécution!F2 - 'Budget voté'!I2) ; ",
+    );
+  });
+
+  test("une feuille masquée n'est pas lue : le script prend la première feuille visible qui a une colonne Chapitre", async () => {
+    // Une ancienne version de l'export, masquée, avant la feuille du mois.
+    const octets = classeurDeFeuilles([
+      {
+        nom: "Ancienne",
+        lignes: change(cellulesDuCsv(chapitres), "H2", (x) => ({
+          ...x,
+          nombre: "1316758.05",
+        })),
+        etat: "hidden",
+      },
+      { nom: "Exécution", lignes: cellulesDuCsv(chapitres) },
+    ]);
+    const lu = await extractOfficeText(octets);
+    if (!lu.ok) throw new Error(`Lecture refusée : ${lu.reason}`);
+    expect(lu.value.text).toContain(
+      "Ancienne!H2 (feuille masquée) = 1316758.05",
+    );
+    expect(lu.value.text).toContain("Exécution!H2 = 2316758.05");
+    expect(calculer(classeurVote, octets, NOMS)).toEqual(
+      calculer(classeurVote, classeurChapitres, NOMS),
+    );
+  });
+
+  test("ce que read_file ne lit pas, le script ne le lit pas non plus", async () => {
+    // Une lecture phonétique dans une chaîne, une valeur remplacée dans une cellule, des lignes sans
+    // numéro, des balises fermées avec une espace.
+    const octets = chapitresEnClasseur(undefined, {
+      retouche: (nom, xml) => {
+        if (nom === CHAINES)
+          return remplaceUneFois(
+            xml,
+            "<t>Chapitre</t>",
+            '<t>Chapitre</t><rPh sb="0" eb="1"><t>ショウ</t></rPh>',
+          );
+        if (nom !== FEUILLE) return xml;
+        return remplaceUneFois(
+          xml,
+          '<c r="H2" s="1"><v>',
+          '<c r="H2" s="1"><v>1</v><v>',
+        )
+          .replace(/<row r="\d+">/g, "<row>")
+          .replaceAll("</c>", "</c >");
+      },
+    });
+    const lu = await extractOfficeText(octets);
+    if (!lu.ok) throw new Error(`Lecture refusée : ${lu.reason}`);
+    expect(lu.value.text.split("\n")).toEqual(
+      expect.arrayContaining([
+        "Exécution!D1 = « Chapitre »",
+        "Exécution!H2 = 2316758.05",
+      ]),
+    );
+    expect(calculer(classeurVote, octets, NOMS)).toEqual(
+      calculer(classeurVote, classeurChapitres, NOMS),
+    );
+  });
+
+  test("un montant au format monétaire compte ; au format date, read_file le montre comme une date", async () => {
+    const enEuros = chapitresEnClasseur((c) =>
+      change(c, "H2", (x) => ({ ...x, style: "euros" })),
+    );
+    expect(calculer(classeurVote, enEuros, NOMS)).toEqual(
+      calculer(classeurVote, classeurChapitres, NOMS),
+    );
+    const enDate = chapitresEnClasseur((c) =>
+      change(c, "H2", (x) => ({ ...x, style: "date" })),
+    );
+    const lu = await extractOfficeText(enDate);
+    if (!lu.ok) throw new Error(`Lecture refusée : ${lu.reason}`);
+    expect(lu.value.text).toMatch(
+      /^Exécution!H2 = \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/m,
+    );
+  });
+
   test("la page dit comment préparer un classeur, et pourquoi une formule d'écart ne remplace pas la commande", () => {
-    const preparer = section("Préparer les deux fichiers");
+    const preparer = section("Préparer les deux fichiers").replace(/\s+/g, " ");
     for (const passage of [
-      "dans la première feuille qui a une colonne `Chapitre`",
+      "dans la première feuille visible qui a une colonne `Chapitre`",
+      "Une feuille masquée n'est pas lue.",
       "**Les montants sont des nombres**, à deux décimales au plus",
+      "Un montant au format date ou heure arrête le calcul",
       "**Les codes de chapitre sont du texte** : `011`, pas `11`",
       "**Une formule compte pour la valeur que le classeur a enregistrée.**",
       "Une formule sans valeur enregistrée arrête le calcul.",
@@ -1087,5 +1559,34 @@ describe("les classeurs Excel au chapitre, avec feuille et cellule (#653)", () =
     expect(section("Faire l'essai")).toContain(
       `déposez \`${VOTE_XLSX}\` et\n\`${CHAPITRES_XLSX}\`, et remplacez \`.csv\` par \`.xlsx\``,
     );
+  });
+
+  test("la page dit quand un classeur ne se lit pas, et ce que le script ne voit pas", () => {
+    const installer = section("Installer le calcul sur son ordinateur").replace(
+      /\s+/g,
+      " ",
+    );
+    for (const passage of [
+      "plus de 1 000 fichiers",
+      "plus de 10 000 000 octets une fois décompressés",
+      "une feuille de plus de 100 000 valeurs",
+      "une cellule n'a pas d'adresse, est en double, vient avant la précédente, n'est pas dans sa ligne ou dépasse la dernière cellule d'une feuille (XFD1048576)",
+      "une feuille masquée ne l'est jamais",
+      "Le script ne décompresse que ce qu'il lit.",
+      "### Ce que le script ne voit pas",
+      "**Une valeur périmée qui reste cohérente.**",
+      "**Une ligne ou une colonne masquée** est lue comme les autres.",
+    ])
+      expect(installer).toContain(passage);
+    // Les bornes que la page annonce sont celles du script.
+    for (const borne of [
+      "nombre > 1000",
+      "let reste = 10_000_000;",
+      "++valeurs > 100_000",
+      "suivante > 16384",
+      "numero > 1048576",
+      "lignes.length > 10_000",
+    ])
+      expect(script).toContain(borne);
   });
 });

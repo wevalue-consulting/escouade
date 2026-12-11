@@ -67,10 +67,11 @@ totaux en formules, et
 [execution-chapitres-2026-11.xlsx](exemples/execution-budget/execution-chapitres-2026-11.xlsx),
 feuille « Exécution ». Ce sont les deux CSV d'exemple, cellule pour cellule.
 
-- **Les mêmes colonnes**, dans la première feuille qui a une colonne `Chapitre`. Les lignes
-  au-dessus de l'en-tête sont ignorées.
-- **Les montants sont des nombres**, à deux décimales au plus. Leur format d'affichage ne compte
-  pas.
+- **Les mêmes colonnes**, dans la première feuille visible qui a une colonne `Chapitre`. Les lignes
+  au-dessus de l'en-tête sont ignorées. Une feuille masquée n'est pas lue.
+- **Les montants sont des nombres**, à deux décimales au plus, au format nombre ou monétaire. Un
+  montant au format date ou heure arrête le calcul : la lecture de Microsoft 365 le montre comme une
+  date.
 - **Les codes de chapitre sont du texte** : `011`, pas `11`. Donnez le format Texte à la colonne
   avant de saisir. Un code saisi comme un nombre perd son zéro, et le chapitre manque alors dans
   l'autre fichier.
@@ -88,7 +89,9 @@ fichier a enregistrée, sans la recalculer. Cette valeur peut être absente, ou 
 manuel, ou classeur écrit par un programme qui ne calcule pas les formules. Le collègue IA la
 recopierait sans le voir. Le script, lui, refait chaque écart à partir des montants. Ses contrôles
 arrêtent le calcul quand un total voté, un disponible ou une ligne `Total` enregistrés ne
-correspondent plus aux montants de leur ligne ou de leur section. La note demande aussi le taux de
+correspondent plus aux montants de leur ligne ou de leur section. Une valeur périmée qui reste
+cohérente avec les autres passe, elle : voir [ce que le script ne voit pas](#ce-que-le-script-ne-voit-pas).
+La note demande aussi le taux de
 mandatement le plus bas et le plus haut de chaque section : un choix que le collègue IA ferait de
 tête. Gardez donc la commande, avec ou sans formules dans le classeur.
 
@@ -111,12 +114,13 @@ const erreurs = [];
 let classeurs = false;
 
 // Un montant en centimes : en CSV, de la forme 3180000,00 ; dans un classeur, un nombre à deux
-// décimales au plus.
-function centimes({ valeur = "", cellule, nombre } = {}, ou) {
+// décimales au plus, qui n'a pas le format d'une date.
+function centimes({ valeur = "", cellule, nombre, date } = {}, ou) {
   const m = valeur.trim().match(/^(-?)(\d+),(\d\d)$/);
   const c = nombre ? Number(valeur) * 100 : m ? (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number(m[3])) : Number.NaN;
-  if (Math.abs(c - Math.round(c)) <= 0.001) return Math.round(c);
-  if (cellule && valeur === "") erreurs.push(`${ou} : formule sans valeur enregistrée en ${cellule}`);
+  if (date) erreurs.push(`${ou} : montant au format date en ${cellule}`);
+  else if (Math.abs(c - Math.round(c)) <= 0.001) return Math.round(c);
+  else if (cellule && valeur === "") erreurs.push(`${ou} : formule sans valeur enregistrée en ${cellule}`);
   else erreurs.push(`${ou} : montant illisible « ${valeur} »${cellule ? ` en ${cellule}` : ""}`);
   return 0;
 }
@@ -127,58 +131,133 @@ function euros(c) {
   return `${c < 0 ? "-" : ""}${entier},${String(a % 100).padStart(2, "0")}`;
 }
 
-// Un classeur Excel (.xlsx) est une archive ZIP de fichiers XML : ses fichiers, par nom.
+// Un classeur Excel (.xlsx) est une archive ZIP de fichiers XML, 1 000 au plus. Rend de quoi en
+// lire un, par son nom. Seuls les fichiers lus sont décompressés, 10 000 000 octets au plus en tout :
+// un classeur au chapitre en fait quelques dizaines de milliers.
 function archive(octets) {
-  const fichiers = new Map();
+  const entrees = new Map();
   const fin = octets.lastIndexOf(Buffer.from("504b0506", "hex"));
   if (fin < 0) throw new Error("archive incomplète");
-  let p = octets.readUInt32LE(fin + 16);
-  for (let n = octets.readUInt16LE(fin + 10); n > 0; n--) {
+  const nombre = octets.readUInt16LE(fin + 10);
+  if (nombre > 1000) throw new Error("trop de fichiers");
+  for (let n = 0, p = octets.readUInt32LE(fin + 16); n < nombre; n++) {
     const longueur = octets.readUInt16LE(p + 28);
+    entrees.set(octets.toString("utf8", p + 46, p + 46 + longueur), p);
+    p += 46 + longueur + octets.readUInt16LE(p + 30) + octets.readUInt16LE(p + 32);
+  }
+  let reste = 10_000_000;
+  return (nom) => {
+    const p = entrees.get(nom);
+    if (p === undefined) return undefined;
     const local = octets.readUInt32LE(p + 42);
     const debut = local + 30 + octets.readUInt16LE(local + 26) + octets.readUInt16LE(local + 28);
     const donnees = octets.subarray(debut, debut + octets.readUInt32LE(p + 20));
-    const nom = octets.toString("utf8", p + 46, p + 46 + longueur);
-    fichiers.set(nom, (octets.readUInt16LE(p + 10) === 8 ? inflateRawSync(donnees) : donnees).toString("utf8"));
-    p += 46 + longueur + octets.readUInt16LE(p + 30) + octets.readUInt16LE(p + 32);
-  }
-  return fichiers;
+    const methode = octets.readUInt16LE(p + 10);
+    if (methode !== 0 && methode !== 8) throw new Error("compression inconnue");
+    const contenu = methode === 8 ? inflateRawSync(donnees, { maxOutputLength: reste }) : donnees;
+    reste -= contenu.length;
+    if (reste <= 0) throw new Error("classeur trop grand");
+    const xml = contenu.toString("utf8");
+    // Excel n'écrit ni commentaire, ni section CDATA, ni DTD : le script ne les lit pas.
+    if (xml.includes("<!")) throw new Error("XML non lu");
+    return xml;
+  };
 }
 
-// Les éléments XML d'un nom, préfixés ou non (<c> ou <x:c>) : leurs attributs et leur contenu.
-const elements = (xml = "", nom) =>
-  [...xml.matchAll(new RegExp(`<(?:\\w+:)?${nom}\\b([^>]*?)(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${nom}>)`, "g"))].map((m) => [m[1], m[2] ?? ""]);
+// Les éléments XML d'un nom, préfixés ou non (<c> ou <x:c>), un à un : leurs attributs et leur
+// contenu. Un élément qui n'est pas fermé avant l'ouverture suivante du même nom n'est pas lu.
+function* elements(xml = "", nom) {
+  const ouverture = new RegExp(`<(?:\\w+:)?${nom}\\b([^<>]*?)(/?)>`, "g");
+  const fermeture = new RegExp(`</(?:\\w+:)?${nom}\\s*>`, "g");
+  let f = { index: -1 };
+  for (let o = ouverture.exec(xml); o; ) {
+    const debut = ouverture.lastIndex;
+    const suivante = ouverture.exec(xml);
+    if (o[2]) yield [o[1], ""];
+    else {
+      // La fermeture qui suit, cherchée une seule fois pour toutes les ouvertures qui la précèdent.
+      if (f && f.index < debut) {
+        fermeture.lastIndex = debut;
+        f = fermeture.exec(xml);
+      }
+      if (f && f.index < (suivante?.index ?? Infinity)) yield [o[1], xml.slice(debut, f.index)];
+    }
+    o = suivante;
+  }
+}
+const dernier = (xml, nom) => [...elements(xml, nom)].at(-1)?.[1];
 const attribut = (attributs, nom) => attributs.match(new RegExp(`\\s${nom}="([^"]*)"`))?.[1];
 const texteXml = (xml = "") =>
   xml.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, e) =>
     e[0] === "#" ? String.fromCodePoint(Number(`0${e.slice(1)}`)) : { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[e]);
+// Le texte d'une chaîne, sans sa lecture phonétique (<rPh>), comme la lecture de Microsoft 365.
+const texteDe = (xml = "") =>
+  Array.from(elements(xml.replace(/<(\w+:)?rPh\b[\s\S]*?(<\/(\w+:)?rPh>|$)/g, ""), "t"), ([, t]) => texteXml(t)).join("");
 
-// Les lignes d'un classeur : celles de la première feuille qui a une colonne « Chapitre ». Chaque
-// valeur garde sa cellule, écrite comme Excel l'écrit : Exécution!H12, 'Budget voté'!I3.
-function lignesDuClasseur(octets) {
-  const fichiers = archive(octets);
-  const partie = (cible = "") => fichiers.get(cible.startsWith("/") ? cible.slice(1) : `xl/${cible}`);
-  const cibles = new Map(elements(partie("_rels/workbook.xml.rels"), "Relationship").map(([a]) => [attribut(a, "Id"), attribut(a, "Target")]));
-  const chaines = elements(partie("sharedStrings.xml"), "si").map(([, si]) => elements(si, "t").map(([, t]) => texteXml(t)).join(""));
-  const feuilles = elements(partie("workbook.xml"), "sheet").map(([a]) => {
-    const nom = texteXml(attribut(a, "name")).replace(/\s+/g, " ").trim();
-    const feuille = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(nom) ? nom : `'${nom.replaceAll("'", "''")}'`;
-    const lignes = [];
-    for (const [attributs, contenu] of elements(partie(cibles.get(attribut(a, "r:id"))), "c")) {
-      const adresse = attribut(attributs, "r")?.match(/^([A-Z]+)(\d+)$/);
-      if (!adresse) throw new Error("cellule sans adresse");
+// Les lignes d'une feuille, 100 000 valeurs au plus. Chaque valeur garde sa colonne (A : 1) et sa
+// cellule, écrite comme Excel l'écrit : Exécution!H12, 'Budget voté'!I3. Les lignes sont numérotées
+// comme la lecture de Microsoft 365 le fait. Chaque cellule est dans sa ligne, après la précédente,
+// au plus en XFD1048576 : sinon, les deux pourraient la citer différemment.
+function lignesDeLaFeuille(xml, nom, chaines, dates) {
+  const feuille = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(nom) ? nom : `'${nom.replaceAll("'", "''")}'`;
+  const lignes = [];
+  let numero = 0;
+  let valeurs = 0;
+  for (const [attributsLigne, contenuLigne] of elements(xml, "row")) {
+    const r = Number.parseInt(attribut(attributsLigne, "r"), 10);
+    numero = r > numero && r <= 1048576 ? r : numero + 1;
+    const ligne = [];
+    let colonne = 0;
+    for (const [attributs, contenu] of elements(contenuLigne, "c")) {
+      // La colonne de la cellule (A : 1), 0 sans adresse.
+      const adresse = attribut(attributs, "r")?.match(/^([A-Z]{1,3})([1-9]\d{0,6})$/);
+      const suivante = adresse ? [...adresse[1]].reduce((n, lettre) => n * 26 + lettre.charCodeAt(0) - 64, 0) : 0;
+      if (suivante <= colonne || suivante > 16384 || Number(adresse[2]) !== numero || numero > 1048576)
+        throw new Error("cellule mal placée");
+      colonne = suivante;
       const type = attribut(attributs, "t") ?? "n";
-      const v = elements(contenu, "v")[0]?.[1];
-      const valeur = type === "s" ? (chaines[Number(v)] ?? "") : type === "inlineStr" ? elements(contenu, "t").map(([, t]) => texteXml(t)).join("") : texteXml(v);
-      if (valeur === "" && elements(contenu, "f").length === 0) continue;
-      // Rangée à son numéro de ligne et de colonne (A : 1) ; seul leur ordre compte.
-      const colonne = [...adresse[1]].reduce((n, lettre) => n * 26 + lettre.charCodeAt(0) - 64, 0);
-      (lignes[Number(adresse[2])] ??= [])[colonne] = { valeur, nombre: type === "n" && valeur !== "", cellule: `${feuille}!${adresse[0]}` };
+      // La dernière valeur de la cellule, comme la lecture de Microsoft 365.
+      const v = texteXml(dernier(contenu, "v"));
+      const valeur = type === "s" ? (chaines[Number.parseInt(v, 10)] ?? "") : type === "inlineStr" ? texteDe(dernier(contenu, "is")) : v;
+      if (valeur === "" && dernier(contenu, "f") === undefined) continue;
+      if (++valeurs > 100_000) throw new Error("trop de valeurs");
+      const nombre = type === "n" && /^-?(\d+\.?\d*|\.\d+)(E[+-]?\d+)?$/i.test(valeur.trim());
+      const date = nombre && dates[Number.parseInt(attribut(attributs, "s"), 10) || 0] === true;
+      ligne.push({ valeur, colonne, nombre, date, cellule: `${feuille}!${adresse[0]}` });
     }
-    return lignes.filter(Boolean);
+    if (ligne.length > 0) lignes.push(ligne);
+  }
+  return lignes;
+}
+
+// Les lignes d'un classeur : celles de la première feuille visible qui a une colonne « Chapitre »,
+// sinon de la première feuille visible.
+function lignesDuClasseur(octets) {
+  const extraire = archive(octets);
+  const partie = (cible = "") => extraire(cible.startsWith("/") ? cible.slice(1) : `xl/${cible}`);
+  const cibles = new Map(Array.from(elements(partie("_rels/workbook.xml.rels"), "Relationship"), ([a]) => [attribut(a, "Id"), attribut(a, "Target")]));
+  const chaines = Array.from(elements(partie("sharedStrings.xml"), "si"), ([, si]) => texteDe(si));
+  // Pour chaque style de cellule, si son format de nombre est une date ou une heure, comme la
+  // lecture de Microsoft 365 le reconnaît : un format intégré de date, ou un format écrit qui a une
+  // lettre de date hors des textes entre guillemets, des caractères échappés et des crochets
+  // ([Red]), sauf ceux d'une durée ([h]).
+  const styles = partie("styles.xml");
+  const formats = new Map(Array.from(elements(styles, "numFmt"), ([a]) => [attribut(a, "numFmtId"), texteXml(attribut(a, "formatCode"))]));
+  const dates = Array.from(elements(dernier(styles, "cellXfs"), "xf"), ([a]) => {
+    const id = attribut(a, "numFmtId") ?? "0";
+    if (!formats.has(id)) return /^(1[4-9]|2[0-2]|2[7-9]|3[0-6]|4[5-7]|5[0-8])$/.test(id);
+    return /[ymdhs]/i.test(formats.get(id).replace(/"[^"]*"|\\.|\[(?!(h+|m+|s+)\])[^\]]*\]/gi, ""));
   });
-  if (feuilles.length === 0) throw new Error("aucune feuille");
-  return feuilles.find((lignes) => lignes.some((ligne) => ligne.some((champ) => champ.valeur === "Chapitre"))) ?? feuilles[0];
+  let premiere;
+  for (const [a] of elements(partie("workbook.xml"), "sheet")) {
+    if (["hidden", "veryHidden"].includes(attribut(a, "state"))) continue;
+    const nom = texteXml(attribut(a, "name")).replace(/\s+/g, " ").trim();
+    const lignes = lignesDeLaFeuille(partie(cibles.get(attribut(a, "r:id"))), nom, chaines, dates);
+    if (lignes.some((ligne) => ligne.some((champ) => champ.valeur === "Chapitre"))) return lignes;
+    premiere ??= lignes;
+  }
+  if (!premiere) throw new Error("aucune feuille visible");
+  return premiere;
 }
 
 // Les lignes d'un fichier, chaque champ avec sa valeur, et sa cellule dans un classeur.
@@ -199,21 +278,27 @@ function lignesDe(fichier) {
   return texte
     .split(/\r?\n/)
     .filter((ligne) => ligne.trim() !== "")
-    .map((ligne) => ligne.split(";").map((valeur) => ({ valeur })));
+    .map((ligne) => ligne.split(";").map((valeur, colonne) => ({ valeur, colonne })));
 }
 
 function lire(fichier, colonnes) {
   const lignes = lignesDe(fichier);
+  // Un fichier au chapitre a quelques centaines de lignes.
+  if (lignes.length > 10_000) {
+    erreurs.push(`${fichier} : plus de 10 000 lignes`);
+    return new Map();
+  }
   // Ce qui précède la ligne d'en-tête est ignoré.
   const debut = Math.max(0, lignes.findIndex((ligne) => ligne.some((champ) => champ.valeur === "Chapitre")));
-  const entete = (lignes[debut] ?? []).map((champ) => champ.valeur);
-  const rang = (nom) => entete.indexOf(nom);
+  // La colonne de chaque nom de l'en-tête : la première qui le porte.
+  const rangs = new Map();
+  for (const { valeur, colonne } of lignes[debut] ?? []) if (!rangs.has(valeur)) rangs.set(valeur, colonne);
   for (const nom of ["Section", "Chapitre", "Libellé", ...colonnes])
-    if (rang(nom) < 0) erreurs.push(`${fichier} : colonne « ${nom} » absente`);
+    if (!rangs.has(nom)) erreurs.push(`${fichier} : colonne « ${nom} » absente`);
   const chapitres = new Map();
   const totaux = new Map();
   for (const champs of lignes.slice(debut + 1)) {
-    const champ = (nom) => champs[rang(nom)] ?? {};
+    const champ = (nom) => champs.find((c) => c.colonne === rangs.get(nom)) ?? {};
     const section = champ("Section").valeur;
     const chapitre = champ("Chapitre").valeur;
     const ou = `${fichier}, ${section}, chapitre ${chapitre}`;
@@ -271,9 +356,10 @@ for (const [cle, v] of vote) {
 Le script lit les deux fichiers, en CSV ou en classeur Excel. Il refuse de calculer, et écrit
 « CONTRÔLE ÉCHOUÉ », quand :
 
-- la lecture d'un fichier a été coupée, ou un classeur ne se lit pas ;
+- la lecture d'un fichier a été coupée, ou un classeur ne se lit pas (voir plus bas) ;
+- un fichier a plus de 10 000 lignes : ce n'est pas un fichier au chapitre ;
 - une colonne attendue manque, ou un montant n'a pas la forme `3180000,00` (dans un classeur : n'est
-  pas un nombre à deux décimales au plus) ;
+  pas un nombre à deux décimales au plus, ou a le format d'une date) ;
 - dans un classeur, une formule n'a pas de valeur enregistrée ;
 - un fichier n'a aucune ligne `Total`, ou une section n'a pas la sienne ;
 - dans une section, la somme des chapitres diffère de la ligne `Total` du fichier ;
@@ -287,6 +373,28 @@ taux des cellules dont il vient : `ouverts - voté -15 000,00 (Exécution!F2 - B
 
 Ces contrôles portent sur les fichiers d'origine. Une ligne de chapitre absente ou un écart
 avec le total du logiciel de finances arrête le calcul.
+
+Un classeur ne se lit pas quand son archive est abîmée ou démesurée : plus de 1 000 fichiers, plus
+de 10 000 000 octets une fois décompressés, une feuille de plus de 100 000 valeurs. Il ne se lit pas
+non plus quand une cellule n'a pas d'adresse, est en double, vient avant la précédente, n'est pas
+dans sa ligne ou dépasse la dernière cellule d'une feuille (XFD1048576). Excel n'écrit pas de tels
+fichiers, et la lecture de Microsoft 365 pourrait y placer une valeur dans une autre cellule que
+celle que le script citerait. Seule la première feuille visible qui a une colonne `Chapitre` est
+lue : une feuille masquée ne l'est jamais. Le script ne décompresse que ce qu'il lit. Ces bornes
+tiennent son calcul sous deux secondes, même sur un classeur piégé.
+
+### Ce que le script ne voit pas
+
+- **Une valeur périmée qui reste cohérente.** Les contrôles comparent les montants d'une ligne, et
+  ceux d'une section à leur ligne `Total`. Un montant tiré par formule d'une autre cellule, d'une
+  autre feuille ou d'un autre classeur, et enregistré avant une correction de sa source, passe sans
+  rien dire si les totaux ont été enregistrés en même temps que lui. Un classeur qui demande à être
+  recalculé à son ouverture n'est pas remarqué non plus. Ouvrez et enregistrez le classeur dans
+  Excel ou LibreOffice juste avant de le déposer.
+- **Une ligne ou une colonne masquée** est lue comme les autres. La lecture de Microsoft 365 la lit
+  aussi, et marque chacune de ses valeurs « (masquée) ».
+- **Le mois et l'exercice.** Le script ne vérifie pas que l'export est celui du mois attendu, ni que
+  les deux fichiers portent sur le même exercice.
 
 ## Créer la tâche programmée
 
