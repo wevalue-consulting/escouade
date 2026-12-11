@@ -457,6 +457,8 @@ function answersOwnRunsHere(
 }
 
 export type RuntimeModel = {
+  /** Silence du modèle intégré pendant les demandes explicites du navigateur (#1044). */
+  modelStallTimeoutMs?: number;
   provider: "openai" | "anthropic";
   defaultModel: string;
   plan?: PlanModelConfig;
@@ -1894,6 +1896,11 @@ async function buildAgent(
       : new Set<string>();
     const admit = admitTools(held, runModel);
     return new BuiltInAgentWithSaneHistory(configuration, {
+      // Seul le navigateur passe holdsTools. Sa demande est marquée par le serveur,
+      // à la différence du titre du sujet et des suggestions que le runtime lance aussi.
+      ...(input && holdsTools?.(input) && runModel.modelStallTimeoutMs
+        ? { silence: { ms: runModel.modelStallTimeoutMs } }
+        : {}),
       ...(unattended ? { unattended } : {}),
       /*
        * A provider's refusal is told in words, naming the provider, rather than as the SDK's text, a
@@ -2004,6 +2011,8 @@ async function buildAgent(
       // Nothing added and nothing narrowed means nothing to rebuild, and reusing the agent already
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
+        // Le délai appartient à ce tour. Ne pas le partager avec les autres clones de whole.
+        !(holdsTools && runModel.modelStallTimeoutMs) &&
         runModel === model &&
         tools.length === granted.length &&
         passing.length === 0 &&

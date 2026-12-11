@@ -32,7 +32,9 @@ import { evaluateActionPolicy } from "../../computer/policy";
 import {
   brokeredAccounts,
   brokeredConnections,
+  credentials as credentialRows,
   mcpTools,
+  mcpUserCredentials,
   pluginGrants,
   vendorNameOf,
 } from "../../db/schema";
@@ -225,6 +227,8 @@ export function callMethods(context: StoreContext) {
        * below (`another_persons_account`). Every gate is the asker's.
        */
       credentialActorId?: string;
+      /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
+      refusOAuth?: PluginRefusedError["refusOAuth"];
       /**
        * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
        * person's validation have let it through, and before anything reaches the vendor: spending
@@ -1192,7 +1196,7 @@ export function callMethods(context: StoreContext) {
         }
       }
 
-      /** A call the approval gate or the person turned away, as this surface's other refusals read. */
+      /** Un refus avant envoi, avec le motif que le registre garde. */
       const refusedRow = (refusal: string, reason: string) => ({
         eventType: "mcp.call_rejected" as const,
         targetType: "mcp_tool",
@@ -1301,6 +1305,46 @@ export function callMethods(context: StoreContext) {
         access.transport === "messagerie"
           ? messagerieAnnulee()
           : appelArrete("l'application");
+      // #1044 : les droits, la règle et la validation viennent d'être relus.
+      // Aucun accord à terminer ici. Un refus identique ne doit ni consommer
+      // un accord à usage unique ni ouvrir le coffre. Le compte a pu changer,
+      // même si la date de première connexion n'a pas bougé.
+      if (
+        input.refusOAuth &&
+        !approval &&
+        !input.signal?.aborted &&
+        effect === "read" &&
+        access.credential === "person-oauth"
+      ) {
+        const [compte] = await database
+          .select({ retrait: credentialRows.revokedAt })
+          .from(mcpUserCredentials)
+          .innerJoin(
+            credentialRows,
+            eq(credentialRows.id, mcpUserCredentials.credentialId),
+          )
+          .where(
+            and(
+              eq(mcpUserCredentials.serverId, serverId),
+              eq(mcpUserCredentials.userId, opensAs),
+            ),
+          )
+          .limit(1)
+          .catch(async (error: unknown) => {
+            await recordCallFailed(error);
+            throw error;
+          });
+        const motif = !compte ? "absente" : compte.retrait ? "revoquee" : null;
+        if (motif === input.refusOAuth && !input.signal?.aborted) {
+          const raison =
+            "La connexion reste nécessaire. Escouade n'a pas relancé cette lecture.";
+          await recordAuditEvent(
+            auditStore,
+            refusedRow("connection_unchanged", raison),
+          );
+          throw new PluginRefusedError(raison, null, motif);
+        }
+      }
       if (input.signal?.aborted) {
         const { text, isError } = arretAvantEnvoi();
         await recordCallFailed(new Error(text));

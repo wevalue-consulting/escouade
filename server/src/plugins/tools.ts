@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { HANDLED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { destructiveToolNote } from "@openbot/shared/bot-prompt";
@@ -13,7 +14,10 @@ import {
 } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { SEARCH_TOOLS, systemOf } from "../agents/tool-search";
-import { ApprovalRefusedError } from "../approvals/types";
+import {
+  ApprovalRefusedError,
+  currentApprovalContext,
+} from "../approvals/types";
 import type { AuditInitiator } from "../audit";
 import { currentEdition } from "../edition";
 import { markUntrusted } from "../untrusted-content";
@@ -327,6 +331,9 @@ export function grantedToolGuidance(
           personal
             ? "is connected and offers the step that connects it. Do not browse to its website instead."
             : "can be switched on and lets them ask an administrator. Do not browse to its website instead.",
+          "Do not retry an unchanged refusal or show the same access card again in this turn.",
+          "If the app is optional, continue with verified information and say what you could not check.",
+          "If an essential app is unavailable, offer a useful outline or ask one question. Never invent availability or take action on a guess.",
         ]
       : []),
   ].join("\n");
@@ -408,13 +415,13 @@ function appsGuidance(
     `You can use these apps for the person you are working with: ${apps
       .map((app) => `${app.displayName} (${standing(app)})`)
       .join(", ")}.`,
-    `When a request involves one of them, use its tools${searching ? `, finding them with ${SEARCH_TOOLS} when they are not in front of you` : ""}.`,
-    "Never tell the person you have no access to an app named here as connected or ready, and do not",
-    "offer to check it: check it.",
+    `When a request involves a ready or connected app, use its tools${searching ? `, finding them with ${SEARCH_TOOLS} when they are not in front of you` : ""}.`,
+    "Never tell the person you have no access to an app named here as connected or ready unless a call now says so.",
+    "Do not offer to check it: check it.",
     ...(unconnected && showsCards
       ? [
           `For one that needs connecting or reconnecting, call ${SHOW_APP_ACCESS_TOOL} with its name: the card`,
-          "in front of the person offers Connect.",
+          "in front of the person offers Connect. Do this only when the app is needed and the card has not already been shown.",
         ]
       : []),
   ];
@@ -605,6 +612,13 @@ export async function grantedTools(
    * and take that run's calls (`appCallsOfRun`). See `./run-calls`.
    */
   const calls = appCallsOfRun();
+  // #1044 : ces outils sont ceux d'une personne et d'un collègue IA. Ne pas
+  // partager les refus avec les sous-agents qui empruntent la même file.
+  // Une empreinte et un motif seulement, sans les arguments ni la carte.
+  const refus = new Map<
+    string,
+    NonNullable<PluginRefusedError["refusOAuth"]>
+  >();
 
   return granted.tools.map((tool) => ({
     name: tool.toolName,
@@ -629,6 +643,16 @@ export async function grantedTools(
           : {};
       // Only a read is answered again from earlier in the run: a write asked twice is done twice.
       const key = tool.read ? `${tool.ref} ${sameArguments(callArgs)}` : null;
+      const contexte = currentApprovalContext();
+      const empreinte =
+        key &&
+        catalogueEntry(tool.ref.split("/")[0] ?? "")?.auth.kind === "user-oauth"
+          ? createHash("sha256")
+              .update(
+                JSON.stringify([contexte?.threadId, contexte?.runId, key]),
+              )
+              .digest("hex")
+          : null;
       return calls.call(key, async () => {
         try {
           // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
@@ -643,7 +667,9 @@ export async function grantedTools(
               ? { credentialActorId: await credentialActorFor(tool.ref) }
               : {};
             if (execution?.signal?.aborted) return null;
+            const precedent = empreinte ? refus.get(empreinte) : undefined;
             return store.callTool({
+              ...(precedent ? { refusOAuth: precedent } : {}),
               ref: tool.ref,
               args: callArgs,
               botId,
@@ -658,12 +684,18 @@ export async function grantedTools(
             });
           });
           if (!result) return arrete;
+          if (empreinte) refus.delete(empreinte);
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {
             text: vendorAnswer(result),
             reusable: !result.isError && !result.recheckSourceService,
           };
         } catch (error) {
+          if (empreinte) {
+            if (error instanceof PluginRefusedError && error.refusOAuth)
+              refus.set(empreinte, error.refusOAuth);
+            else refus.delete(empreinte);
+          }
           if (error instanceof HeadlessToolSuspension) throw error;
           return { text: failedCall(error, botId), reusable: false };
         }

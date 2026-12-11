@@ -150,6 +150,14 @@ et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un mod
 exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
 (#530).
 
+**Si le modèle ne répond plus**, le tour s'arrête après une minute de silence par défaut.
+Vous pouvez aussi choisir **Arrêter le collègue IA** plus tôt. Le délai ne court pas pendant
+l'exécution d'un outil ou quand le collègue IA attend votre accord. Tant qu'il écrit ou que
+son raisonnement arrive, il peut continuer. Avant de reprendre, vérifiez dans l'application
+concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade ne la relance
+pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
+collègue IA intégré.
+
 **Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
 arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
 en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
@@ -2000,7 +2008,13 @@ la recherche sur le web, n'y figure pas. Chaque ligne dit où vous en êtes :
   l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers.
 
 Un collègue IA qui a besoin d'une application non connectée vous propose aussi de la connecter, sur
-une carte dans la conversation. Les identifiants de sites que vous enregistrez pour un collègue IA
+une carte dans la conversation. Par exemple, si vous demandez de préparer votre semaine sans
+avoir connecté votre agenda, le collègue IA peut vous proposer une trame. Les créneaux restent à
+vérifier. Si le collègue IA redemande la même lecture pendant ce tour, Escouade vérifie vos droits
+et votre connexion. Tant que le même problème de connexion persiste, cette lecture ne repart pas
+et sa carte ne se répète pas. Après connexion, vous pouvez demander de reprendre.
+
+Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir
 [L'écran Mots de passe](#lécran-mots-de-passe)).
 

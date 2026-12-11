@@ -123,7 +123,7 @@ async function executer(flux: string) {
     },
   );
   expect(fins).toHaveLength(1);
-  return { ecrites, usage: fins[0] };
+  return { ecrites, usage: fins[0]! };
 }
 
 const base = {
@@ -136,7 +136,7 @@ const base = {
 describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => {
   test("le client demande l'usage en flux, et les jetons rendus sont enregistrés", async () => {
     const { ecrites, usage } = await executer(AVEC_USAGE);
-    expect(usage?.[0]?.totalTokens).toBe(45);
+    expect(usage[0]!.totalTokens).toBe(45);
     expect(demandes).toHaveLength(1);
     expect(demandes[0]?.stream).toBe(true);
     expect(demandes[0]?.stream_options).toEqual({ include_usage: true });
@@ -191,8 +191,8 @@ describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => 
         ],
       ]);
       if (jetonsEntree === null || jetonsSortie === null)
-        expect(usage?.[0]?.totalTokens).toBeUndefined();
-      else expect(usage?.[0]?.totalTokens).toBe(jetonsEntree + jetonsSortie);
+        expect(usage[0]!.totalTokens).toBeUndefined();
+      else expect(usage[0]!.totalTokens).toBe(jetonsEntree + jetonsSortie);
     },
   );
 

@@ -267,9 +267,9 @@ export function dernierMessageRemis(remise: RemiseEnCours): string | undefined {
 
 /** Les identifiants des messages remis dans cette exécution qui n'ont pas encore été rendus. */
 function aRendre(remise: RemiseEnCours): string[] {
-  return remise.lots
-    .flatMap((lot) => lot.messages.map((message) => message.id))
-    .filter((id) => !remise.rendus.has(id));
+  // #1044 : si le fournisseur reste muet avant les en-têtes HTTP, le lot en cours
+  // a déjà quitté la file mais n'est pas encore dans remise.lots.
+  return [...remise.pris].filter((id) => !remise.rendus.has(id));
 }
 
 /**
@@ -438,11 +438,7 @@ export function remetEntreDeuxPas(
       remise.refusee = true;
       const ids = nouveaux.map((message) => message.id);
       for (const id of ids) remise.pris.delete(id);
-      const { threadId } = remise;
-      if (threadId !== undefined)
-        await source.rendre(threadId, ids).catch((failure) => {
-          journal("queue-delivery-give-back-failed", failure);
-        });
+      await rendreDesMessages(remise, ids);
       // Arrêtée pendant l'appel : rien à refaire.
       if (options.abortSignal?.aborted) throw error;
       journal("queue-delivery-refused", error);

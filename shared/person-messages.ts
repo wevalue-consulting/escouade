@@ -138,6 +138,13 @@ const CATALOGUE = {
       "Ce modèle ne propose pas ce niveau de réflexion. Choisissez-en un autre.",
     en: () => "That model can't think at that level. Pick another one.",
   } satisfies Entry<Record<never, never>>,
+  "conversation.model_stalled": {
+    params: {},
+    fr: () =>
+      "Le modèle ne répond plus. Le tour s'est arrêté. Vérifiez les actions déjà effectuées avant de reprendre.",
+    en: () =>
+      "The model stopped responding. This turn has ended. Check which actions already took place before continuing.",
+  } satisfies Entry<Record<never, never>>,
   "conversation.model_save_failed": {
     params: {},
     fr: () => "Impossible d'enregistrer le modèle. Réessayez.",
