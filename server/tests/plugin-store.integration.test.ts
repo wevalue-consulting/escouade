@@ -1655,6 +1655,8 @@ describe("refresh token rotation", () => {
     const before = await connectionCredential();
     const rowsBefore = await connectionVaultRows();
     const connectedBefore = await connectedRows();
+    const [consent] = await rotationStore.connectionsFor(rotationUserId);
+    expect(consent?.connectedAt).toBeTruthy();
     mint = async () => ({ accessToken: "at-1", refreshToken: "rt-2" });
 
     await rotationStore.callTool({
@@ -1708,6 +1710,8 @@ describe("refresh token rotation", () => {
     // not somebody's act, and a trail that says otherwise is read as a re-consent that never
     // happened.
     expect(await connectedRows()).toBe(connectedBefore);
+    const [rotated] = await rotationStore.connectionsFor(rotationUserId);
+    expect(rotated?.connectedAt).toBe(consent?.connectedAt);
   });
 
   test("Escouade (#363) : un jeton rangé en version 1, que le fournisseur fait tourner, est réécrit en version 2 dans la même ligne", async () => {

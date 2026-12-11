@@ -77,8 +77,16 @@ function LiveAppAccessCard({
      * is the moment the card should say what is true now.
      */
     refetchOnWindowFocus: true,
+    // Dès le premier échec, suspendre la reprise et laisser la personne
+    // relancer la vérification, même si la dernière réponse disait « prêt ».
+    retry: false,
   });
-  const access = live.data ? asRefused(live.data, prompt) : null;
+  // #1046 : le compte seul ne prouve pas l'accès de ce collègue. Après un
+  // échec, React Query conserve aussi la dernière réponse dans `data`.
+  const access =
+    live.isFetchedAfterMount && live.isSuccess && live.data
+      ? asRefused(live.data, prompt)
+      : null;
   const name = access?.displayName ?? prompt.title;
   // Only asked for by "Let Research Bot use your Gmail?", the one sentence that names the Bot.
   const bot = useQuery(agentQueryOptions(agentId)).data?.name;
@@ -91,13 +99,6 @@ function LiveAppAccessCard({
     blockedWhenAsked: prompt.reason !== "access" || prompt.blocked === true,
     app: name,
   });
-  /*
-   * A read that failed falls back to what this card was before it read anything, where that was a
-   * card at all: a person's own missing connection still gets its Connect button. The other reasons
-   * had only ever been a sentence, and the sentence is what is left.
-   */
-  if (live.error && (prompt.reason ?? "connect") === "connect")
-    return <ConnectAppCard {...prompt} place={place} />;
   return (
     <div
       className="my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
@@ -116,7 +117,7 @@ function LiveAppAccessCard({
            * the model ("do not browse to its website"), and reads as an instruction to the wrong
            * reader. Otherwise the state, which is the server's.
            */}
-          {live.isPending ? null : access ? (
+          {access ? (
             <p className="text-muted-foreground text-sm">
               {access.state !== "ready"
                 ? refusedSentence(access, prompt, bot, edition)
@@ -129,17 +130,32 @@ function LiveAppAccessCard({
                       )
                     : refusedSentence(access, prompt, bot, edition)}
             </p>
-          ) : (
+          ) : live.isError ? (
             <p className="text-muted-foreground text-sm" role="alert">
               {t(
                 `L'état ${de(name)} n'a pas pu être chargé. Réessayez dans un instant.`,
                 `${name}'s status couldn't be loaded. Try again in a moment.`,
               )}
             </p>
-          )}
+          ) : null}
         </div>
       </div>
-      {access && access.state !== "ready" ? (
+      {live.isError ? (
+        <div className="flex justify-end">
+          <Button
+            aria-label={t(
+              `Vérifier à nouveau l'accès à ${name}`,
+              `Check access to ${name} again`,
+            )}
+            disabled={live.isFetching}
+            onClick={() => void live.refetch()}
+            size="sm"
+            variant="outline"
+          >
+            {t("Vérifier à nouveau", "Check access")}
+          </Button>
+        </div>
+      ) : access && access.state !== "ready" ? (
         <div className="flex justify-end">
           <AppAccessAction access={access} agentId={agentId} />
         </div>
