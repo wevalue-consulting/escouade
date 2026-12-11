@@ -324,6 +324,9 @@ export function grantMethods(context: StoreContext) {
        * outils, ni ses consignes : le tour ne la reçoit pas, et le menu `/` ne la propose pas, puisque
        * `GET /api/plugins/for/:agentId` lit ici. Sans lecteur, la liste reste ce que le collègue IA
        * tient : ce n'est pas un tour.
+       *
+       * Escouade (#630) : ni une compétence partagée à un service dont le tour n'est pas. Les lignes
+       * portent leur service (`skills.service_name`), que la règle lit.
        */
       const retenues =
         typeof reader === "string"

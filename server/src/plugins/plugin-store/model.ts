@@ -290,6 +290,11 @@ export type SkillRecord = {
   slug: string;
   /** Whose it is. Null means the deployment's, written by an administrator or shipped. */
   ownerUserId: string | null;
+  /**
+   * Escouade (#630) : le service d'une compétence partagée, choisi par l'administrateur à la
+   * validation. Absent : commune.
+   */
+  service?: string;
   title: string;
   summary: string;
   /** Vide quand `instructionsWithheld` le dit. */

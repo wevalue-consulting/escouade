@@ -4476,7 +4476,30 @@ plus.
 le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais
 la conversation d'origine. Corrigez le texte si besoin, cochez au moins un collègue IA, puis
 **Valider et partager** : la compétence devient celle de l'instance, avec ce texte, et la personne ne
-peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une demande que la personne a
+peut plus la modifier. **Refuser…** demande un motif, que la personne lit.
+
+**Le service d'une compétence partagée.** Sur une instance à services (`OPENBOT_SERVICES`), la
+demande s'ouvre avec **Service de cette compétence**, sans choix d'avance : choisissez un service, ou
+**Commune à tous les services**. **Valider et partager** attend ce choix, et le serveur refuse une
+validation sans lui, ou avec un service qui n'est pas déclaré. Une compétence d'un service :
+
+- n'est donnée qu'aux conversations de ce service, relues à chaque appel (celui du groupe dans un
+  groupe), même par un collègue IA public. Son texte n'est rendu, dans **Capacités** comme dans
+  **Administration > Compétences**, qu'aux personnes de ce service. Un administrateur d'un autre
+  service voit son titre, son résumé, ses outils et son service, pas ses consignes, et ne la modifie
+  pas depuis l'écran ;
+- ne s'accorde qu'aux collègues IA qui servent ce service : ceux qu'une personne de ce service peut
+  utiliser, parce qu'ils sont publics, qu'ils sont à elle, ou qu'ils lui sont publiés ou attribués.
+  Le choix d'un service ne propose qu'eux, et le serveur refuse les autres, à la validation comme
+  dans la page de la compétence (« Aucune personne du service … ne peut utiliser … »). L'accord est
+  vérifié quand il est posé : un collègue IA qui cesse ensuite de servir ce service garde la
+  compétence, mais ne la donne à personne hors du service ;
+- est retenue partout si son service est retiré de `OPENBOT_SERVICES` alors que d'autres restent
+  déclarés. Sans aucun service déclaré, elle redevient commune.
+
+Le service se choisit à la validation, et aucun écran ne le change ensuite. Une compétence commune,
+celles du paquet et celles qu'un administrateur écrit vont à tout le monde, comme avant. Sans
+services déclarés, rien ne change. Une demande que la personne a
 retirée disparaît de la liste, comme celle d'une compétence qu'elle a supprimée. Une compétence apprise qui n'a pas été partagée n'apparaît pas dans
 votre liste, vous ne pouvez ni la modifier ni la supprimer, et personne ne peut la poser sur un
 collègue IA, ni vous ni sa propriétaire : elle ne sert qu'à elle, dans ses conversations. Sans cette règle,

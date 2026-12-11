@@ -3111,7 +3111,8 @@ travaille dans le sien. L'administrateur garde la configuration de toute l'insta
 Il lit les sources (applications, collections, documents) selon ses propres services, comme toute
 personne. Le registre ne lui rend pas ce qu'une personne confie à ses collègues IA, et les consignes
 de la compétence d'une autre personne ne lui sont montrées ni à l'écran ni par l'API. Une compétence
-ne va qu'aux tours des personnes des services de son autrice, les siens compris (#775). Une
+ne va qu'aux tours des personnes des services de son autrice, les siens compris (#775), et une
+compétence partagée à un service qu'aux tours de ce service (#630). Une
 personne, elle, ne lit par les composants que l'activité des collègues IA qu'elle peut joindre
 (#631, spec 17, question 12).
 
@@ -3169,6 +3170,30 @@ personne, elle, ne lit par les composants que l'activité des collègues IA qu'e
   propriétaire, va à tout le monde. Une lecture des services qui échoue retient la compétence.
   L'administrateur garde son droit de rendre public le collègue IA d'une autre personne : seul le
   tour change.
+- **La compétence partagée à un service** (#630, spec 17, §8). L'administrateur qui valide une
+  demande de partage choisit son service, ou **Commune à tous les services**
+  (`POST /api/apprentissage/admin/partages/<demande>/valider`, champ `service`). Sur une instance à
+  services, le choix est exigé (code `apprentissage.service_required`), et un service non déclaré est
+  refusé (`apprentissage.service_unknown`) : une compétence ne devient pas commune par oubli. Le
+  service est écrit avec la compétence (`skills.service_name`), qui ne dépend donc plus de son
+  autrice. Une compétence d'un service :
+  - n'est donnée qu'aux tours de ce service, par la règle du tour de #775 (dans un groupe, le
+    service du groupe, sinon ceux de la personne, relus à chaque tour) : ni son titre, ni ses
+    outils, ni ses consignes, même par un collègue IA public. Le menu `/` et le routage de l'accueil
+    lisent le même tri ;
+  - n'est rendue par `GET /api/plugins` qu'aux personnes de ce service. Une personne d'un autre
+    service ne la voit pas du tout. Un administrateur d'un autre service en voit la configuration
+    (titre, résumé, outils, collègues IA qui la tiennent, service), pas les consignes
+    (`instructionsWithheld: true`, spec 17, question 12). Une lecture des services qui échoue ne la
+    rend à personne ;
+  - ne s'accorde qu'aux collègues IA qui servent ce service : ceux qu'une personne de ce service peut
+    joindre sans le passe-droit de l'administrateur (publics, à elle, publiés ou attribués,
+    `colleguesQuiServent`). La validation refuse les autres, et n'écrit rien
+    (`skill.service_not_served`) ; la pose par `POST /api/plugins/grants` aussi. La liste offerte à
+    l'écran vient de `GET /api/apprentissage/admin/services`, réservée à l'administrateur.
+
+  Le registre note le service choisi, ou `null` pour commune, dans la ligne de la validation
+  (`configuration.changed`, `service`).
 - **Les fonctions de données des composants.** `botActivity` et `recentRefusals` ne comptent que
   les lignes des collègues IA que la personne qui appelle peut joindre : les publics, les siens,
   ceux qu'on lui a publiés ou attribués, masqués compris. Une ligne qui ne nomme aucun collègue IA
@@ -3185,10 +3210,19 @@ Sans services déclarés, ou avec `OPENBOT_SERVICES=instance`, rien de cela ne c
   de ces services (#775). Une pose faite par un administrateur avant #631 reste aussi en place : il
   la retire depuis la page de la compétence. D'ici là, elle ne sert qu'aux tours des personnes des
   services de l'autrice.
-- **Une compétence ne garde pas le service où elle a été écrite** (#775). La règle lit les services
-  de son autrice au moment du tour. Si l'autrice change de service, sa compétence va aux personnes
-  de son nouveau service, avec des consignes écrites pour l'ancien. Fixer le service d'une
-  compétence à son écriture demanderait une colonne de plus, comme pour la mémoire (#629).
+- **Une compétence personnelle ne garde pas le service où elle a été écrite** (#775). La règle lit
+  les services de son autrice au moment du tour. Si l'autrice change de service, sa compétence va
+  aux personnes de son nouveau service, avec des consignes écrites pour l'ancien. Une compétence
+  partagée, elle, garde le service choisi à la validation (#630).
+- **Le texte d'une demande de partage validée** reste lisible par tout administrateur, dans
+  l'historique des demandes (`GET /api/apprentissage/admin/partages?statut=validee`), quel que soit
+  son service : c'est le texte qu'il a relu pour la valider. Le service d'une compétence partagée ne
+  se change plus ensuite depuis l'écran.
+- **L'accord d'une compétence d'un service est vérifié quand il est posé** (#630). Un collègue IA qui
+  cesse ensuite de servir ce service (dépublié, passé en privé) la garde, mais ne la donne à
+  personne hors du service : le tour la retient. Un service retiré de `OPENBOT_SERVICES` alors que
+  d'autres restent déclarés retient ses compétences partout ; sans aucun service déclaré, elles
+  redeviennent communes, comme le reste de l'instance.
 - L'API d'écriture d'une compétence (`POST /api/plugins/skills`) accepte encore qu'un administrateur
   réécrive la compétence d'une autre personne. L'écran ne le propose plus. Il peut aussi la
   supprimer, depuis sa page comme par l'API (`DELETE /api/plugins/skills/<compétence>`) : la
@@ -3212,13 +3246,17 @@ pose refusée, les fonctions appelées par B ; bloc « #771 » : la question du 
 lignes de question écrites avant, lues par un administrateur des finances ; bloc « #775 » : le
 collègue IA de B rendu public par un administrateur, A qui le joint et choisit la compétence de B,
 le témoin sans services, puis #922 : A qui tape la commande de B sur l'accueil, et le magasin dans
-un fil de groupe), `server/tests/competence-service.test.ts`,
+un fil de groupe ; bloc « #630 » : une compétence de A partagée au service des finances, que B, des
+ressources humaines, ne lit ni dans la page des applications ni dans le tour d'aucun de ses
+collègues IA, la validation et la pose refusées hors du service, B qui change de service, une
+compétence commune et le témoin sans services), `server/tests/competence-service.test.ts`,
 `server/tests/competence-autrui-pose.integration.test.ts`,
 `server/tests/registre-relais-services.test.ts`,
 `server/tests/registre-relais-services.integration.test.ts`,
-`server/tests/registre-questions-services.test.ts`, `app/tests/admin-skills-pages.test.tsx` et
-`app/tests/audit-question-services.test.tsx`. Mutants : `server/scripts/mutants-registre-services.ts`
-et `server/scripts/mutants-competence-service.ts`.
+`server/tests/registre-questions-services.test.ts`, `app/tests/admin-skills-pages.test.tsx`,
+`app/tests/apprentissage-pages.test.tsx` et `app/tests/audit-question-services.test.tsx`. Mutants :
+`server/scripts/mutants-registre-services.ts` et `server/scripts/mutants-competence-service.ts`
+(15 à 29 pour #630).
 
 ## Les mots de passe des sites
 
@@ -3909,7 +3947,7 @@ celui des conversations, et à aucune autre adresse. Conception :
 | Combien | 5 analyses par personne et 50 par instance et par jour, par défaut, réglables. |
 | Qui voit une compétence apprise | Sa propriétaire seule, dans ses propres conversations avec un collègue IA que l'instance fait tourner, quand elle la choisit avec `/`. Jamais dans un relais, une tâche programmée, un point de suivi, un objectif, la mémoire, un sous-agent ni un run du serveur, et jamais chez un collègue IA à une adresse externe : ses consignes partiraient vers cette adresse. Elle n'entre pas dans le choix des outils, dont la consigne et le résultat vont au registre d'audit. Dans une conversation de groupe, le groupe lit la réponse obtenue avec sa compétence ; le texte de la compétence ne part qu'au modèle. L'administrateur ne la voit pas, ne la modifie pas et ne la supprime pas. Personne ne la pose sur un collègue IA, elle non plus : les accords d'un collègue IA se lisent par l'administrateur et par quiconque peut le lancer. Un accord qui la nommerait quand même n'y est pas lu. |
 | Interrupteur de la personne | Coupé, plus rien de ses conversations n'est lu ni envoyé, y compris une conversation déjà offerte à l'analyse : l'interrupteur est relu quand l'analyse est prise, avant l'appel. Ses compétences apprises ne servent plus non plus, ni dans ses conversations ni dans son menu `/` ; elles restent dans sa liste et resservent si elle le rallume. `APPRENTISSAGE=coupe` fait de même pour toute l'instance. |
-| Partage | Sur demande de la personne, après une relecture du texte et de la commande qui signale les données de mission, et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. Une demande retirée par la personne, ou dont elle a supprimé la compétence, ne lui est plus montrée ; une demande déjà refusée reste dans son historique. Dans l'édition personnelle, le partage n'existe pas : ses sept routes répondent 404. |
+| Partage | Sur demande de la personne, après une relecture du texte et de la commande qui signale les données de mission, et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. Une demande retirée par la personne, ou dont elle a supprimé la compétence, ne lui est plus montrée ; une demande déjà refusée reste dans son historique. Dans l'édition personnelle, le partage n'existe pas : ses huit routes répondent 404. Sur une instance à services, l'administrateur choisit le service de la compétence, ou commune (#630). |
 | Traces | Registre d'audit : acceptation (sans la commande), demande, validation, refus. Les analyses ne gardent que l'issue et les jetons, et partent avec leur conversation quand elle est supprimée. Le texte et la commande d'une proposition décidée sont effacés au bout de 30 jours, même quand l'apprentissage est coupé pour l'instance. Le journal du serveur ne reçoit, d'une étape qui échoue, que le nom de l'erreur. |
 | Coût | Hors du budget de jetons par personne (`BOT_DAILY_TOKEN_BUDGET`) : les analyses ont leurs plafonds et leur compteur à part. Un balayage toutes les cinq minutes sur chaque réplica ; sans conversation à analyser, il ne fait aucun appel au modèle et ne lit pas la clé. |
 | Limite connue | Les totaux de consommation que voit l'administrateur sont ceux d'une seule personne si elle est la seule à avoir activé l'apprentissage. |
@@ -3920,7 +3958,7 @@ des runs complets à travers le résolveur des collègues IA (`server/tests/appr
 et par le menu `/` (`app/tests/apprentissage-menu.test.tsx`). Chaque contrôle a été retiré un à un
 pour vérifier qu'un test échoue sans lui : `server/scripts/mutants-apprentissage.ts` rejoue ces
 87 mutants, dont la livraison (relais, tâche programmée, objectif, sous-agent, collègue IA externe,
-choix des outils), le menu et le routage de l'accueil, chacune des sept routes du partage dans l'édition personnelle et les
+choix des outils), le menu et le routage de l'accueil, chacune des huit routes du partage dans l'édition personnelle et les
 coûts de la boucle, et sort en erreur si l'un d'eux survit. Le test de sortie réseau, qui démarre
 le serveur complet, n'est pas rejoué par mutant.
 

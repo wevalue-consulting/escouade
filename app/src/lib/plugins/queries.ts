@@ -163,6 +163,11 @@ export type PluginSkill = {
    * consignes ne sont pas rendues (`instructions` est vide). Le titre, le résumé et les outils restent.
    */
   instructionsWithheld?: true;
+  /**
+   * Escouade (#630) : le service d'une compétence partagée, choisi par l'administrateur à la
+   * validation. Ses consignes ne vont qu'aux personnes de ce service. Absent : commune.
+   */
+  service?: string;
   origin: string;
   installedBy: string | null;
   grantedTo: string[];

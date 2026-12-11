@@ -8,6 +8,11 @@
  * menu `/` (`GET /api/plugins/for/:agentId`) lit le même tri, et le routage de l'accueil
  * (`POST /api/route`) aussi (#922). Sans services, rien ne change.
  *
+ * Depuis #630, les mutants 15 à 29 tiennent la compétence partagée à un service : elle ne va qu'aux
+ * tours de ce service, la page des applications ne la montre qu'à ses membres (à l'administrateur,
+ * sans ses consignes), l'accord et la validation du partage ne la posent que sur un collègue IA qui
+ * sert ce service, et la validation exige un service déclaré, ou « commune ».
+ *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-competence-service.ts       # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-competence-service.ts 1 3   # seulement ces numéros
  *
@@ -37,11 +42,15 @@ const REGLE = "server/src/plugins/competence-service.ts";
 const OUTILS = "server/src/plugins/tools.ts";
 const APP = "server/src/app.ts";
 const ROUTAGE = "server/src/apprentissage/livraison.ts";
+const PAGE = "server/src/plugins/plugin-store/skills.ts";
+const ACCORD = "server/src/plugins/route-groups/grants.ts";
+const PARTAGE = "server/src/apprentissage/store.ts";
+const ROUTES_PARTAGE = "server/src/apprentissage/routes.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
   name: string;
-  group: "tour" | "règle" | "lecture" | "branchement";
+  group: "tour" | "règle" | "lecture" | "branchement" | "service";
   file: string;
   from: string;
   to: string;
@@ -168,6 +177,131 @@ const MUTANTS: Mutant[] = [
     file: ROUTAGE,
     from: "    ...(await tenues(agentId, personneId)),\n",
     to: "    ...(await tenues(agentId)),\n",
+    suites: [ESSAI],
+  },
+  /*
+   * #630 : une compétence partagée à un service. Le tour, la page des applications, l'accord et la
+   * validation du partage.
+   */
+  {
+    name: "le tour ne regarde pas les compétences d'un service quand aucune n'est d'autrui",
+    group: "service",
+    file: REGLE,
+    from: "  if (dAutrui.length === 0 && dUnService.length === 0) return retenues;\n",
+    to: "  if (dAutrui.length === 0) return retenues;\n",
+    suites: [ESSAI, REGLE_TESTS],
+  },
+  {
+    name: "une compétence d'un service retiré de la déclaration va encore à ses anciens membres",
+    group: "service",
+    file: REGLE,
+    from: "      !annuaire.declaredSourceServices.includes(service) ||\n",
+    to: "",
+    suites: [REGLE_TESTS],
+  },
+  {
+    name: "n'importe quel service couvre une compétence d'un service",
+    group: "service",
+    file: REGLE,
+    from: "  return services.includes(serviceDeLaCompetence);\n",
+    to: "  return services.length > 0;\n",
+    suites: [ESSAI, REGLE_TESTS],
+  },
+  {
+    name: "la page des applications montre la compétence d'un service hors de ce service",
+    group: "service",
+    file: PAGE,
+    from: "        : lues.filter((row) => !horsDuService(row));\n",
+    to: "        : lues;\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "un administrateur d'un autre service lit les consignes d'une compétence d'un service",
+    group: "service",
+    file: PAGE,
+    from: "          (consignesRetenues(row.ownerUserId, actor.id, servicesEnabled) ||\n            horsDuService(row));\n",
+    to: "          consignesRetenues(row.ownerUserId, actor.id, servicesEnabled);\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "les services de qui lit, illisibles, ouvrent la page des applications à tous les services",
+    group: "service",
+    file: PAGE,
+    from: "            ).catch(() => [])\n          : [];\n",
+    to: "            ).catch(() => [...(context.options.declaredSourceServices ?? [])])\n          : [];\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "un collègue IA sert un service sans qu'aucune personne de ce service puisse le joindre",
+    group: "service",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "                sql`${service} = any(${membre.groups})`,\n",
+    to: "",
+    suites: [ESSAI],
+  },
+  {
+    name: "le collègue IA privé d'une personne ne sert pas son service",
+    group: "service",
+    file: REGLE,
+    from: "                  eq(agentProfiles.ownerUserId, membre.id),\n",
+    to: "",
+    suites: [ESSAI],
+  },
+  {
+    name: "un collègue IA publié à un groupe ne sert pas ce service",
+    group: "service",
+    file: REGLE,
+    from: "                  teamBotAccess(membre.id, agentProfiles.agentId),\n",
+    to: "",
+    suites: [ESSAI],
+  },
+  {
+    name: "l'accord pose la compétence d'un service sur un collègue IA qui ne le sert pas",
+    group: "service",
+    file: ACCORD,
+    from: "      if (horsService)\n        return context.json(\n",
+    to: "      if (horsService && false)\n        return context.json(\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "la validation accorde la compétence d'un service à un collègue IA qui ne le sert pas",
+    group: "service",
+    file: PARTAGE,
+    from: "        if (service !== null) {\n",
+    to: "        if (false) {\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "la validation sans service rend la compétence commune",
+    group: "service",
+    file: PARTAGE,
+    from: '    if (choix === undefined)\n      throw refusCode(400, personError("apprentissage.service_required"));\n',
+    to: "    if (choix === undefined) return null;\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "la validation accepte un service qui n'est pas déclaré",
+    group: "service",
+    file: PARTAGE,
+    from: "    if (!services.includes(choix))\n",
+    to: "    if (false)\n",
+    suites: [ESSAI],
+  },
+  {
+    name: "la validation n'écrit pas le service de la compétence",
+    group: "service",
+    file: PARTAGE,
+    from: "                serviceName: service,\n",
+    to: "",
+    suites: [ESSAI],
+  },
+  {
+    name: "la route de validation ne lit pas le service choisi",
+    group: "service",
+    file: ROUTES_PARTAGE,
+    from: "  service: z.string().min(1).max(200).nullable().optional(),\n",
+    to: "",
     suites: [ESSAI],
   },
 ];

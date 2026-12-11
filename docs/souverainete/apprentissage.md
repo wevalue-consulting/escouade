@@ -93,7 +93,10 @@ conversation terminée ──► analyse ──► proposition (en attente)
    **figé** dans la demande.
 5. **Validation par un admin.** L'admin lit le texte figé, peut le corriger, puis :
    - **valide** : il choisit au moins un collègue IA qui le reçoit. La compétence passe à l'instance
-     (section 6, « Partage »), et la personne n'en est plus propriétaire ;
+     (section 6, « Partage »), et la personne n'en est plus propriétaire. Sur une instance à
+     services, il choisit aussi son service, ou « commune » (#630, `docs/guide/rssi.md`,
+     « Cloisonnement entre services ») : une compétence d'un service ne va qu'aux personnes de ce
+     service, et ne s'accorde qu'aux collègues IA qui le servent ;
    - **refuse**, avec un motif : la compétence reste personnelle, et la personne voit le motif.
 
 Une personne peut demander le partage de **toute** compétence personnelle, apprise ou écrite à la
@@ -476,9 +479,10 @@ autre, marquée `origin = 'apprentissage'`. Les tables `apprentissage_*` ne gard
 | `GET/POST /api/apprentissage/partages` | la personne | Ses demandes ; une demande sur sa compétence, avec la case cochée |
 | `DELETE …/partages/:id` | la personne | Retire sa demande en attente |
 | `GET /api/apprentissage/admin/partages` | admin | Les demandes, sans provenance ni demande retirée |
-| `POST …/admin/partages/:id/valider` | admin | Texte corrigé facultatif, au moins un collègue IA |
+| `POST …/admin/partages/:id/valider` | admin | Texte corrigé facultatif, au moins un collègue IA ; sur une instance à services, le service ou `null` pour commune (#630) |
 | `POST …/admin/partages/:id/refuser` | admin | Motif obligatoire |
 | `GET /api/apprentissage/admin/consommation` | admin | Totaux d'instance |
+| `GET /api/apprentissage/admin/services` | admin | Les services déclarés, et les collègues IA qui servent chacun (#630) ; vide sans services |
 
 Un identifiant qui n'a pas la forme d'un UUID répond 404, comme une proposition ou une demande qui
 n'existe pas.
@@ -582,7 +586,7 @@ injecté par `fetchImpl`.
 | | Hors du choix des outils, dont la consigne et le résultat vont au registre d'audit | Compétences apprises ajoutées à la sélection |
 | | À commande égale, celle du collègue IA reste | Préséance inversée, au run et au menu |
 | | Le menu `/` de P les montre à part, sans les consignes ; rien pour Q ni l'admin | Mêlées à ce que le collègue tient ; consignes servies |
-| Câblage (#61) | Édition personnelle : les sept routes du partage répondent 404 | `partage` vrai au montage ; chaque garde de route retirée |
+| Câblage (#61) | Édition personnelle : les huit routes du partage répondent 404 | `partage` vrai au montage ; chaque garde de route retirée |
 | | Interrupteur coupé entre l'offre et la passe : clos sans appel ; instance coupée : l'effacement à 30 jours tourne | Entretien suspendu avec l'instance |
 | | Un forfait : aucune analyse ; la file est purgée | Forfait ignoré ; purge retirée |
 | | Bail perdu : pas de second appel ; délai dépassé : noté, jamais retenté ; échec final noté même si la conversation a été reprise | Bail non renouvelé ; délai retenté ; échec relu par `charger` |
