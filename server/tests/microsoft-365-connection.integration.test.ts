@@ -68,11 +68,13 @@ const suite = randomUUID().slice(0, 8);
 const botId = `m365_bot_${suite}`;
 const aliceId = `m365_alice_${suite}`;
 const brunoId = `m365_bruno_${suite}`;
-const people = [aliceId, brunoId];
+const camilleId = `m365_camille_${suite}`;
+const people = [aliceId, brunoId, camilleId];
 const CLIENT = { clientId: `client-${suite}`, clientSecret: `secret-${suite}` };
 const TOOLS = [
   "list_recent_mail",
   "read_mail",
+  "list_events",
   "create_draft",
   "create_event",
   "save_file_to_computer",
@@ -106,6 +108,18 @@ const fake = startFakeMicrosoft({
       events: [],
       files: [
         { ...fichier, name: nomBudget, mimeType: "text/csv", content: budget },
+      ],
+    },
+    camille: {
+      messages: [],
+      files: [],
+      events: [
+        {
+          id: "cal-1",
+          subject: "Bilan de Camille",
+          start: "2026-12-08T10:00:00Z",
+          end: "2026-12-08T11:00:00Z",
+        },
       ],
     },
     bruno: {
@@ -357,6 +371,7 @@ afterAll(async () => {
   const mine = [
     ...(await vaultRowsOf(aliceId)),
     ...(await vaultRowsOf(brunoId)),
+    ...(await vaultRowsOf(camilleId)),
     ...(await database
       .select({ id: credentials.id })
       .from(credentials)
@@ -458,6 +473,112 @@ describe("chacun sa boîte, avec son propre jeton", () => {
     // Ni le jeton d'Alice, ni celui du déploiement : rien n'est parti.
     expect(fake.tokenRequests.length).toBe(before.entra);
     expect(fake.requests.length).toBe(before.graph);
+  });
+
+  test("#1044 : même agenda sans connexion, puis changement de droits, révocation et reconnexion", async () => {
+    const ref = `${serverId}/list_events`;
+    const start = "2026-12-07T08:00:00Z";
+    const end = "2026-12-12T18:00:00Z";
+    let depenses = 0;
+    async function tour() {
+      const outils = await grantedTools({
+        store,
+        botId,
+        actorId: camilleId,
+        credentialActorFor: async () => camilleId,
+        spendOneTimeConsent: async () => {
+          depenses++;
+        },
+      });
+      const lecture = outils.find((outil) => outil.ref === ref);
+      if (!lecture) throw new Error("Lecture de l'agenda absente");
+      return lecture;
+    }
+    const avant = (await trail()).length;
+    const graph = fake.requests.length;
+    const entra = fake.tokenRequests.length;
+    const agenda = await tour();
+    const [premier, second] = await Promise.all([
+      agenda.execute({ start, end }),
+      agenda.execute({ end, start }),
+    ]);
+    expect(premier).toStartWith("Refused. [connect-app]");
+    expect(second).toStartWith("Refused. La connexion");
+    expect(second).not.toContain("[connect-app]");
+    expect(await agenda.execute({ start, end })).toBe(second);
+    expect(depenses).toBe(1);
+    const refus = (await trail())
+      .slice(avant)
+      .filter((ligne) => ligne.eventType === "mcp.call_rejected");
+    expect(refus).toHaveLength(2);
+    for (const ligne of refus)
+      expect(ligne.payload).toMatchObject({
+        actor: camilleId,
+        tool: "list_events",
+        refusal: "connection_unchanged",
+        decision: { carriedOut: false },
+      });
+    // Les autres demandes et un tour neuf ont leur propre carte.
+    expect(
+      await agenda.execute({ start, end: "2026-12-10T18:00:00Z" }),
+    ).toStartWith("Refused. [connect-app]");
+    expect(await (await tour()).execute({ start, end })).toStartWith(
+      "Refused. [connect-app]",
+    );
+    const contexte = inConversation("list_events", { start, end });
+    const dansLeTour = (runId: string) =>
+      withApprovalContext(
+        { ...contexte, runId, toolCallId: randomUUID() },
+        () => agenda.execute({ start, end }),
+      );
+    expect(await dansLeTour(contexte.runId)).toStartWith(
+      "Refused. [connect-app]",
+    );
+    expect(await dansLeTour(contexte.runId)).toBe(second);
+    expect(await dansLeTour(randomUUID())).toStartWith(
+      "Refused. [connect-app]",
+    );
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await agenda.execute({ start, end })).toContain(
+        "has not been given",
+      );
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await agenda.execute({ start, end })).toStartWith(
+      "Refused. [connect-app]",
+    );
+    const connecter = () =>
+      store.recordConnection({
+        serverId,
+        userId: camilleId,
+        refreshToken: fake.issueRefreshToken("camille"),
+        scope: "offline_access Calendars.ReadWrite",
+      });
+    await connecter();
+    const [jeton] = await vaultRowsOf(camilleId);
+    if (!jeton) throw new Error("Connexion de test absente");
+    await createCredentialStore(database).revoke(jeton.id);
+    // Le premier refus était une absence. Un retrait est un autre motif.
+    expect(await agenda.execute({ start, end })).toContain(
+      "access was withdrawn",
+    );
+    const depensees = depenses;
+    expect(await agenda.execute({ start, end })).toBe(second);
+    expect(depenses).toBe(depensees);
+    expect(fake.requests.length).toBe(graph);
+    expect(fake.tokenRequests.length).toBe(entra);
+    await connecter();
+    expect(await agenda.execute({ start, end })).toContain("Bilan de Camille");
+    expect(fake.tokenRequests.length).toBe(entra + 1);
+    expect(fake.requests.slice(graph).map((requete) => requete.owner)).toEqual([
+      "camille",
+    ]);
+    expect(depenses).toBe(depensees + 1);
+    expect(JSON.stringify((await trail()).slice(avant))).not.toContain(
+      "Bilan de Camille",
+    );
   });
 
   test("Alice lit sa boîte, avec son jeton, par l'annuaire configuré", async () => {

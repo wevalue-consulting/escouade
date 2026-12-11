@@ -934,6 +934,7 @@ export function createStoreContext(options: PluginStoreOptions) {
           message: `You have not connected your ${entry.title} account. Connect it and ask again.`,
         }),
         null,
+        "absente",
       );
     }
 
@@ -1150,6 +1151,7 @@ export function createStoreContext(options: PluginStoreOptions) {
                 message: `You have not connected your ${title} account. Connect it and ask again.`,
               }),
               null,
+              "absente",
             );
           }
 
@@ -1174,6 +1176,7 @@ export function createStoreContext(options: PluginStoreOptions) {
                 message: `Your ${title} access was withdrawn. Connect it again.`,
               }),
               null,
+              "revoquee",
             );
           }
           const refreshToken = await decryptSecret(
@@ -1239,6 +1242,7 @@ export function createStoreContext(options: PluginStoreOptions) {
               at: new Date().toISOString(),
             }),
             null,
+            "revoquee",
           );
         }
         /*

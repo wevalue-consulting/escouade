@@ -1465,6 +1465,22 @@ describe("which apps a Bot is told it can use", () => {
     );
   });
 
+  test("#1044 : un outil facultatif refusé ne bloque pas la proposition", () => {
+    const prompt = instructionsFor([
+      { ...calendar, state: "ready" },
+      { ...notion, state: "not_connected" },
+    ]);
+    for (const consigne of [prompt, instructionsFor([])]) {
+      expect(consigne).toContain("Do not retry an unchanged refusal");
+      expect(consigne).toContain(
+        "If the app is optional, continue with verified information",
+      );
+      expect(consigne).toContain(
+        "If an essential app is unavailable, offer a useful outline or ask one question",
+      );
+    }
+  });
+
   test("a Bot with no apps is told it has none", () => {
     expect(instructionsFor([])).toContain(
       "You have no apps turned on for the person you are working with.",

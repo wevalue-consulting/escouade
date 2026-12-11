@@ -2000,7 +2000,13 @@ la recherche sur le web, n'y figure pas. Chaque ligne dit où vous en êtes :
   l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers.
 
 Un collègue IA qui a besoin d'une application non connectée vous propose aussi de la connecter, sur
-une carte dans la conversation. Les identifiants de sites que vous enregistrez pour un collègue IA
+une carte dans la conversation. Par exemple, si vous demandez de préparer votre semaine sans
+avoir connecté votre agenda, le collègue IA peut vous proposer une trame. Les créneaux restent à
+vérifier. Si le collègue IA redemande la même lecture pendant ce tour, Escouade vérifie vos droits
+et votre connexion. Tant que le même problème de connexion persiste, cette lecture ne repart pas
+et sa carte ne se répète pas. Après connexion, vous pouvez demander de reprendre.
+
+Les identifiants de sites que vous enregistrez pour un collègue IA
 sont ailleurs, dans **Paramètres → Mots de passe** (voir
 [L'écran Mots de passe](#lécran-mots-de-passe)).
 
