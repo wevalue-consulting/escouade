@@ -55,6 +55,7 @@ import {
   nouveauCompteur,
   remettreAZero,
 } from "./run-usage";
+import { type LimiteSilence, SilenceModele } from "./silence-modele";
 import { oneMessagePerStep } from "./step-messages";
 
 /**
@@ -107,6 +108,8 @@ export type BuiltInAgentHooks = {
    * that has to finish on its own (`UNATTENDED_STEPS`) rather than chat's. Absent, a person is.
    */
   unattended?: boolean;
+  /** La limite de silence d'une demande explicite du navigateur (#1044). */
+  silence?: LimiteSilence;
   /**
    * Escouade (#428) : les messages que la personne écrit pendant le tour, remis entre deux pas de
    * l'exécution, dans son fil. Absent (un sous-agent, une consultation, un collègue IA qui n'est pas
@@ -263,6 +266,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   private readonly steps: RunSteps;
   /** Les jetons de cette exécution, posés sur son événement de fin (#69). Voir `run-usage.ts`. */
   private readonly jetons: CompteurJetons;
+  private readonly silence: SilenceModele | undefined;
   /** Escouade (#428) : les messages remis entre deux pas de cette exécution. Voir `remise.ts`. */
   private readonly remise: RemiseEnCours;
   /** Escouade (#429) : ce que vise une réaction dans cette exécution. Voir `reactions.ts`. */
@@ -291,6 +295,10 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
       remise,
     );
     remise.reagit = offerte !== configuration;
+    const silence = hooks.silence?.ms
+      ? new SilenceModele(hooks.silence)
+      : undefined;
+    const expliquee = explainsInvalidCalls(offerte);
     super(
       toolsWithin(
         // Outermost, so each step is counted once, as the runtime sees it.
@@ -305,7 +313,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
             oneMessagePerStep(
               answersOnLastStep(
                 // Innermost, the last word before the provider: an invalid call says what to fix.
-                explainsInvalidCalls(offerte),
+                silence ? silence.envelopper(expliquee) : expliquee,
                 steps,
                 { unattended: hooks.unattended === true },
               ),
@@ -324,6 +332,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     this.scope = scope;
     this.steps = steps;
     this.jetons = jetons;
+    this.silence = silence;
     this.remise = remise;
     this.reactions = reactions;
     this.offerte = offerte;
@@ -345,8 +354,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     commencerLaRemise(this.remise, input.threadId, input.messages);
     // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
     commencerLesReactions(this.reactions, input.threadId, input.messages);
+    const compte = completerUsage(this.runCounted(input), this.jetons);
     return rendLaRemiseInterrompue(
-      completerUsage(this.runCounted(input), this.jetons),
+      this.silence ? this.silence.surveiller(compte, this.jetons) : compte,
       this.remise,
     );
   }

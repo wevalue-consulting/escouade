@@ -1110,6 +1110,21 @@ describe("deployment configuration", () => {
     expect(loadConfig(baseEnvironment).agentStallTimeoutMs).toBe(0);
   });
 
+  test("le silence du modèle intégré a sa propre limite, désactivable", () => {
+    const lire = (valeur?: string) =>
+      loadConfig({
+        ...baseEnvironment,
+        AGENT_STALL_TIMEOUT_MS: "5678",
+        MODEL_STALL_TIMEOUT_MS: valeur,
+      }).modelStallTimeoutMs;
+    expect(lire()).toBe(60_000);
+    expect(lire(" ")).toBe(60_000);
+    expect(lire("1200")).toBe(1200);
+    expect(lire("0")).toBe(0);
+    for (const valeur of ["-1", "1.5", "non", "2147483648"])
+      expect(() => lire(valeur)).toThrow("MODEL_STALL_TIMEOUT_MS");
+  });
+
   test("takes a timeout in milliseconds, and zero as switching it off", () => {
     expect(
       loadConfig({ ...baseEnvironment, AGENT_STALL_TIMEOUT_MS: "120000" })

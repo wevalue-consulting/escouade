@@ -2466,7 +2466,7 @@ const actorAgentResolver = createActorAgentResolver({
       agentId,
     ),
   loadAgents: loadAgentsForActor,
-  model: runtimeModel,
+  model: { ...runtimeModel, modelStallTimeoutMs: config.modelStallTimeoutMs },
   resolveModelApiKey: resolveRuntimeModelApiKey,
   pickedModelForActor: (actorId, initiator) => (input) =>
     modelChoices.forRun(actorId, input.threadId, {
