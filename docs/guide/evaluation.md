@@ -95,7 +95,7 @@ modèle en sont repris :
 
 - `BOT_PROVIDER`, `BOT_MODEL`, `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ;
 - `COPILOTKIT_OPENAI_API`, `MODEL_ALLOWLIST`, `ROUTER_MODEL` ;
-- `OPENBOT_GENERATIVE_UI`, `AGENT_COMPUTER_POLICY`.
+- `OPENBOT_GENERATIVE_UI`, `OPENBOT_GENERATIVE_UI_HTML`, `AGENT_COMPUTER_POLICY`.
 
 Les autres sont écartés et nommés, jamais leur valeur. Un fournisseur d'identité, une adresse
 publique ou un secret n'y passent donc jamais.

@@ -41,8 +41,12 @@ export const CLOSED_BY_DEFAULT: Readonly<Record<string, string>> =
   Object.freeze({
     // Catalogue des capacités des modèles : models.dev, sauf miroir nommé ici.
     OPENBOT_MODEL_CAPABILITIES_URL: "off",
-    // Interfaces générées : leur HTML peut charger des bibliothèques depuis un CDN public.
+    // Interfaces générées (A2UI) : ouvertes, elles ne chargent aucune adresse écrite par le modèle
+    // (#433, #463), mais restent une décision de l'exploitant.
     OPENBOT_GENERATIVE_UI: "false",
+    // Interfaces générées en HTML : leur cadre charge ce que le modèle a écrit (CDN public, images,
+    // `fetch`, navigation). Elles ne s'ouvrent qu'avec OPENBOT_GENERATIVE_UI=true (#490).
+    OPENBOT_GENERATIVE_UI_HTML: "false",
     // Dictée du navigateur (Web Speech API) sans TRANSCRIPTION_* : ouverte, elle ne reconnaît la
     // parole que sur l'appareil, mais c'est le navigateur qui tient cette promesse, pas le
     // déploiement (#110).

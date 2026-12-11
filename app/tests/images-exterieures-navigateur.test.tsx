@@ -52,6 +52,23 @@ const SURFACES: Record<string, number> = {
   bot: 8,
 };
 
+/** La page de l'application : la fixture, construite par `bundle`, sous `/images.js`. */
+const PAGE =
+  '<!doctype html><html lang="fr"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/images.js"></script></body></html>';
+
+/**
+ * Ce que le runtime répond au fournisseur du SDK (`/api/copilotkit/info`). Sans
+ * `openGenerativeUIEnabled` : c'est ce que le serveur répond quand l'interface en HTML est fermée
+ * (#490, `generativeUiMiddlewares`, tenu par `server/tests/copilot.test.ts` et
+ * `server/tests/copilot-postgres-mode.integration.test.ts`).
+ */
+const INFO_DU_RUNTIME = {
+  version: "fixture",
+  agents: {},
+  mode: "sse",
+  telemetryDisabled: true,
+};
+
 async function bundle(): Promise<string> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "images-exterieures.fixture.tsx")],
@@ -70,16 +87,84 @@ async function bundle(): Promise<string> {
 let browser: Browser;
 let script: string;
 
+/**
+ * #490 : le réseau du test. Chromium résout chaque nom en `.escouade.test` et en `.exterieur.test` vers
+ * ce serveur, sur la machine du test, et aucun autre nom (`--host-resolver-rules`) : aucune requête
+ * ni résolution de nom n'en sort. Les vues qui ne passent pas par `page.route` (`ouvrirParLeReseau`)
+ * y sont servies, et chaque autre requête y est notée, telle que le navigateur l'a envoyée.
+ *
+ * SANS MANDATAIRE (`--no-proxy-server`). La garde réseau des tests (`server/scripts/test-network-
+ * guard.ts`) pointe `HTTP_PROXY` et `HTTPS_PROXY` vers un écouteur qui refuse tout. Chromium hérite
+ * de cet environnement, et sous Linux il le lit : sur la CI, la page de l'application recevait ce
+ * refus (403) au lieu d'arriver ici. Rien ne sort pour autant : seuls les deux domaines ci-dessus
+ * se résolvent, vers la boucle locale.
+ *
+ * POURQUOI. `page.route` ne voit pas tout ce que fait un cadre `sandbox` : Chromium le dessine dans
+ * un processus à part, et les premières requêtes de son document (ses images, ses feuilles, ses
+ * scripts) partent sans passer par Playwright. Mesuré : sur l'interface en HTML, selon les essais,
+ * de 14 à 21 des 23 requêtes du cadre lui échappaient, et partaient résoudre leur nom au-dehors.
+ */
+let reseau: ReturnType<typeof Bun.serve>;
+/**
+ * Ce que le serveur du test a reçu depuis la dernière vue ouverte par `ouvrirParLeReseau`, la page
+ * de l'application et son runtime compris (`horsDeLApplication` les retire).
+ */
+let recues: string[] = [];
+
+/**
+ * L'adresse que le navigateur a demandée : l'hôte qu'il a nommé (`Host`), puis le chemin et la
+ * requête. Lue de `Host`, elle ne dépend pas de la façon dont Bun compose `requete.url` pour un
+ * serveur qui écoute `127.0.0.1`.
+ */
+function adresseDemandee(requete: Request): URL {
+  const { pathname, search } = new URL(requete.url);
+  return new URL(
+    `${pathname}${search}`,
+    `http://${requete.headers.get("host") ?? "hote-absent.test"}`,
+  );
+}
+
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
+  reseau = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(requete) {
+      const adresse = adresseDemandee(requete);
+      recues.push(`${requete.method} ${adresse.href}`);
+      if (adresse.origin === APP && adresse.pathname === "/")
+        return new Response(PAGE, {
+          headers: {
+            "content-type": "text/html",
+            [CSP_RAPPORT_SEUL_EN_TETE]: CSP_RAPPORT_SEUL,
+          },
+        });
+      if (adresse.origin === APP && adresse.pathname === "/images.js")
+        return new Response(script, {
+          headers: { "content-type": "text/javascript" },
+        });
+      if (adresse.origin === APP && adresse.pathname === "/api/copilotkit/info")
+        return Response.json(INFO_DU_RUNTIME);
+      return new Response(Buffer.from(PNG, "base64"), {
+        headers: { "content-type": "image/png" },
+      });
+    },
+  });
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
-  browser = await chromium.launch({ channel: "chromium" });
+  browser = await chromium.launch({
+    channel: "chromium",
+    args: [
+      `--host-resolver-rules=MAP *.escouade.test 127.0.0.1:${reseau.port}, MAP *.exterieur.test 127.0.0.1:${reseau.port}, MAP * ~NOTFOUND`,
+      "--no-proxy-server",
+    ],
+  });
 });
 
 afterAll(async () => {
   await browser?.close();
+  reseau?.stop(true);
 });
 
 /** Ce que la politique en rapport seul a relevé : la règle, l'adresse refusée, et la disposition. */
@@ -133,19 +218,14 @@ async function ouvrir(
         contentType: "text/html",
         // La politique de l'application, comme le serveur la sert (#433).
         headers: { [CSP_RAPPORT_SEUL_EN_TETE]: CSP_RAPPORT_SEUL },
-        body: '<!doctype html><html lang="fr"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/images.js"></script></body></html>',
+        body: PAGE,
       });
     if (adresse.origin === APP && adresse.pathname === "/images.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (adresse.origin === APP && adresse.pathname === "/api/copilotkit/info")
       return route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({
-          version: "fixture",
-          agents: {},
-          mode: "sse",
-          telemetryDisabled: true,
-        }),
+        body: JSON.stringify(INFO_DU_RUNTIME),
       });
     requetes.push(adresse.href);
     return route.fulfill({
@@ -158,6 +238,99 @@ async function ouvrir(
   await page.waitForLoadState("networkidle");
   return { page, requetes };
 }
+
+/**
+ * #490 : ouvre une vue des interfaces en HTML par le réseau du test (`reseau`), sans `page.route`, et
+ * attend que les moteurs de rendu du fournisseur soient en place et que le runtime ait répondu (il
+ * peut, lui aussi, ouvrir l'interface en HTML). `recues` repart de zéro.
+ */
+async function ouvrirParLeReseau(
+  vue: "html-ouvert" | "html-ferme",
+): Promise<Page> {
+  recues = [];
+  const page = await browser.newPage();
+  page.on("pageerror", (error) => console.error(error));
+  // Ce qui dira pourquoi, si la vue ne vient pas : la console de la page, et ses requêtes en échec.
+  const journal: string[] = [];
+  page.on("console", (message) =>
+    journal.push(`${message.type()} ${message.text().slice(0, 300)}`),
+  );
+  page.on("requestfailed", (requete) =>
+    journal.push(`échec ${requete.url()} ${requete.failure()?.errorText}`),
+  );
+  const reponse = await page.goto(`${APP}/?vue=${vue}`);
+  try {
+    await page
+      .locator('[data-moteurs="prets"][data-runtime="connected"]')
+      .waitFor({ state: "attached", timeout: 15_000 });
+  } catch (error) {
+    const etat = await page.evaluate(() => {
+      const moteurs = document.querySelector("[data-moteurs]");
+      return {
+        pret: document.body?.dataset.pret ?? null,
+        moteurs: moteurs?.getAttribute("data-moteurs") ?? null,
+        runtime: moteurs?.getAttribute("data-runtime") ?? null,
+        html: moteurs?.getAttribute("data-moteur-html") ?? null,
+        corps: document.body?.innerHTML.slice(0, 300) ?? null,
+      };
+    });
+    await page.close();
+    throw new Error(
+      `#490 : la vue ${vue} n'est pas prête. ${JSON.stringify({
+        statut: reponse?.status(),
+        type: reponse?.headers()["content-type"],
+        etat,
+        recues,
+        journal: journal.slice(-30),
+      })}`,
+      { cause: error },
+    );
+  }
+  return page;
+}
+
+/** Ce que le serveur du test a reçu pour un autre hôte que l'application, chaque requête une fois, triée. */
+function horsDeLApplication(): string[] {
+  return [
+    ...new Set(
+      recues.filter((requete) => !requete.split(" ")[1]?.startsWith(APP)),
+    ),
+  ].sort();
+}
+
+/**
+ * #490 : ce que le cadre du SDK fait partir quand l'interface en HTML est ouverte, mesuré dans
+ * Chromium. Chaque ressource de la fixture (`/html/`), et les deux navigations du cadre lui-même. Sous
+ * une politique stricte posée dans le cadre (`/html-csp/`), plus aucune ressource, mais toujours les
+ * deux navigations : c'est ce qui donne à l'interface en HTML son propre interrupteur, fermé.
+ */
+const HTML_DU_SDK = [
+  ...[
+    "affiche.png",
+    "cadre.html",
+    "cdn.js",
+    "embed.png",
+    "fetch?d=secret",
+    "feuille.css",
+    "fond.png",
+    "image.png?d=secret",
+    "import.css",
+    "js-image.png",
+    "navigation.html?d=secret",
+    "objet.png",
+    "police.woff2",
+    "prechargee.png",
+    "prelue.js",
+    "rafraichi.html?d=secret",
+    "source.png",
+    "srcset.png",
+    "svg-image.png",
+    "xhr",
+  ].map((nom) => `GET ${HOTE}/html/${nom}`),
+  `POST ${HOTE}/html/balise`,
+  `GET ${HOTE}/html-csp/navigation.html?d=secret`,
+  `GET ${HOTE}/html-csp/rafraichi.html?d=secret`,
+].sort();
 
 /**
  * #463 : les fonds de la fixture qui font partir leur requête avec le catalogue du SDK, mesurés. Tous,
@@ -491,6 +664,62 @@ describe.skipIf(!asked)(
         expect(await violations(page)).toEqual([
           { regle: "img-src", adresse: LOGO, disposition: "report" },
         ]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("le piège est armé pour l'interface générée en HTML (#490) : ouverte, son cadre fait partir chaque requête que le modèle écrit, et une politique stricte posée dans le cadre n'arrête pas sa navigation", async () => {
+      const page = await ouvrirParLeReseau("html-ouvert");
+      try {
+        // Les six interfaces sont dessinées par le cadre du SDK (`sandbox="allow-scripts"`).
+        expect(
+          await page.locator("[data-moteurs]").getAttribute("data-moteur-html"),
+        ).toBe("present");
+        await page
+          .locator("iframe")
+          .nth(5)
+          .waitFor({ state: "attached", timeout: 8000 });
+        expect(
+          await page
+            .locator("iframe")
+            .evaluateAll((cadres) =>
+              cadres.map((cadre) => cadre.getAttribute("sandbox")?.trim()),
+            ),
+        ).toEqual(Array(6).fill("allow-scripts"));
+        for (
+          let essai = 0;
+          essai < 100 &&
+          !HTML_DU_SDK.every((attendue) => recues.includes(attendue));
+          essai++
+        )
+          await page.waitForTimeout(100);
+        // Le temps d'une requête de plus, qui serait en trop. Pas `networkidle` : les cadres que le
+        // modèle fait naviguer ne laissent jamais la page au repos.
+        await page.waitForTimeout(500);
+        // Mesuré : chaque ressource part (CDN, image, `srcset`, feuille, `@import`, police, fond,
+        // cadre, préchargement, prélecture, `fetch`, `sendBeacon`, `XMLHttpRequest`…), chaîne de
+        // requête comprise, et le cadre navigue où le modèle l'envoie. Sous la politique stricte,
+        // seules les deux navigations partent.
+        expect(horsDeLApplication()).toEqual(HTML_DU_SDK);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("l'interface générée en HTML reste fermée quand les interfaces A2UI s'ouvrent (#490) : aucune n'est dessinée, aucune requête", async () => {
+      const page = await ouvrirParLeReseau("html-ferme");
+      try {
+        // Le fournisseur a posé ses moteurs de rendu, et le runtime a répondu : celui des interfaces
+        // en HTML n'en est pas. Le temps qu'une requête partie arrive au serveur du test.
+        await page.waitForTimeout(1000);
+        expect(
+          await page.locator("[data-moteurs]").getAttribute("data-moteur-html"),
+        ).toBe("absent");
+        // Chaque interface est là, et rien n'y est dessiné.
+        expect(await page.locator("[data-moteurs] > section").count()).toBe(6);
+        expect(await page.locator("iframe").count()).toBe(0);
+        expect(horsDeLApplication()).toEqual([]);
       } finally {
         await page.close();
       }

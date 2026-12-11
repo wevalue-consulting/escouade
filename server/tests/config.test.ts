@@ -1473,6 +1473,62 @@ describe("generated interfaces", () => {
   });
 });
 
+/*
+ * Escouade (#490) : l'interface écrite en HTML a son propre interrupteur. Son cadre charge ce que le
+ * modèle a écrit (CDN, images, `fetch`, navigation) : elle ne s'ouvre pas avec les interfaces A2UI,
+ * et seulement par deux `true`.
+ */
+describe("interfaces générées en HTML (#490)", () => {
+  const html = (environment: Record<string, string>) =>
+    loadConfig({ ...baseEnvironment, ...environment }).generativeHtml;
+
+  test("fermées quand rien n'est écrit", () => {
+    expect(loadConfig(baseEnvironment).generativeHtml).toBe(false);
+  });
+
+  test("ne s'ouvrent pas avec les interfaces A2UI", () => {
+    expect(html({ OPENBOT_GENERATIVE_UI: "true" })).toBe(false);
+    expect(
+      loadConfig({ ...baseEnvironment, OPENBOT_GENERATIVE_UI: "true" })
+        .generativeUi,
+    ).toBe(true);
+  });
+
+  test("ne s'ouvrent pas sans les interfaces A2UI", () => {
+    expect(html({ OPENBOT_GENERATIVE_UI_HTML: "true" })).toBe(false);
+    expect(
+      html({
+        OPENBOT_GENERATIVE_UI: "false",
+        OPENBOT_GENERATIVE_UI_HTML: "true",
+      }),
+    ).toBe(false);
+  });
+
+  test.each(["true", " true "])(
+    "s'ouvrent par OPENBOT_GENERATIVE_UI_HTML=%p avec OPENBOT_GENERATIVE_UI=true",
+    (value) => {
+      expect(
+        html({
+          OPENBOT_GENERATIVE_UI: "true",
+          OPENBOT_GENERATIVE_UI_HTML: value,
+        }),
+      ).toBe(true);
+    },
+  );
+
+  test.each(["false", "0", "", "off", "yes", "TRUE", "True", "on", "1"])(
+    "restent fermées pour OPENBOT_GENERATIVE_UI_HTML=%p",
+    (value) => {
+      expect(
+        html({
+          OPENBOT_GENERATIVE_UI: "true",
+          OPENBOT_GENERATIVE_UI_HTML: value,
+        }),
+      ).toBe(false);
+    },
+  );
+});
+
 describe("memory sources and background research", () => {
   test("memory sources are on by default; background research is asked for in a conversation", () => {
     expect(loadConfig(baseEnvironment).memoryDefaults).toEqual({

@@ -3874,17 +3874,33 @@ describe("where an attachment reaches the model, and where it deliberately does 
 });
 
 describe("generativeUiMiddlewares", () => {
+  const ferme = { generativeUi: false, generativeHtml: false };
+  const a2ui = { generativeUi: true, generativeHtml: false };
+  const html = { generativeUi: true, generativeHtml: true };
+
   test("a deployment that opted out refuses render_ui whatever the browser sends", () => {
     // Omitted, the runtime would apply it to any run that carries a catalog.
-    expect(generativeUiMiddlewares(false).generativeUI).toBe(false);
+    expect(generativeUiMiddlewares(ferme).generativeUI).toBe(false);
   });
 
   test("a deployment that opted in applies render_ui to every run", () => {
-    expect(generativeUiMiddlewares(true).generativeUI).toBe(true);
+    expect(generativeUiMiddlewares(a2ui).generativeUI).toBe(true);
   });
 
   test("the A2UI 0.9 middleware is off either way", () => {
-    expect(generativeUiMiddlewares(true).a2ui).toEqual({ enabled: false });
-    expect(generativeUiMiddlewares(false).a2ui).toEqual({ enabled: false });
+    expect(generativeUiMiddlewares(a2ui).a2ui).toEqual({ enabled: false });
+    expect(generativeUiMiddlewares(ferme).a2ui).toEqual({ enabled: false });
+  });
+
+  // Escouade (#490) : l'interface écrite en HTML suit son propre interrupteur. Sans `openGenerativeUI`,
+  // le runtime n'annonce pas `openGenerativeUIEnabled`, et le navigateur ne la dessine pas.
+  test("l'interface en HTML ne s'ouvre pas avec les interfaces A2UI", () => {
+    expect(generativeUiMiddlewares(ferme)).not.toHaveProperty(
+      "openGenerativeUI",
+    );
+    expect(generativeUiMiddlewares(a2ui)).not.toHaveProperty(
+      "openGenerativeUI",
+    );
+    expect(generativeUiMiddlewares(html).openGenerativeUI).toBe(true);
   });
 });

@@ -3287,9 +3287,21 @@ export function createRequestAgents(
  *
  * The older A2UI middleware stays off either way: it streams A2UI 0.9 surfaces, and the browser no
  * longer registers the catalog that drew them.
+ *
+ * Escouade (#490) : l'interface écrite en HTML (`openGenerativeUI`, plus bas) suit son propre
+ * interrupteur, `generativeHtml`, et non celui des interfaces A2UI. Absente, le runtime n'annonce
+ * pas `openGenerativeUIEnabled` au navigateur (`/api/copilotkit/info`), qui ne dessine alors aucune
+ * interface en HTML.
  */
-export function generativeUiMiddlewares(enabled: boolean) {
-  return { generativeUI: enabled, a2ui: { enabled: false } } as const;
+export function generativeUiMiddlewares(config: {
+  generativeUi: boolean;
+  generativeHtml: boolean;
+}) {
+  return {
+    generativeUI: config.generativeUi,
+    a2ui: { enabled: false },
+    ...(config.generativeHtml ? { openGenerativeUI: true } : {}),
+  } as const;
 }
 
 /**
@@ -3400,10 +3412,10 @@ export function mountCopilotRuntime(
      * `true` rather than a list of Bots. The list narrows only the event transform, and the tool
      * stays offered to every Bot regardless, so naming some Bots here would leave the others able to
      * call it and draw nothing. Whether the capability exists at all is the switch this deployment
-     * has; see DeploymentConfig.generativeUi.
+     * has; see DeploymentConfig.generativeHtml (Escouade, #490 : son propre interrupteur, et non
+     * plus celui des interfaces A2UI). `openGenerativeUI` is set by `generativeUiMiddlewares`.
      */
-    ...(config.generativeUi ? { openGenerativeUI: true } : {}),
-    ...generativeUiMiddlewares(config.generativeUi),
+    ...generativeUiMiddlewares(config),
     /*
      * Nothing the person's request carried is passed on to a Bot.
      *
