@@ -19,6 +19,7 @@ import {
   registeredAgentFromRow,
 } from "../src/copilot";
 import { createModelCatalogue } from "../src/model-catalogue";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 /*
  * A Bot is told the framework it runs on by what runs it, whatever its subtitle says.
@@ -61,6 +62,7 @@ function catalogueFor(runtime: RuntimeModel) {
         return Promise.resolve(Response.json(anthropicListing));
       return Promise.resolve(Response.json(openAIListing));
     }) as typeof fetch,
+    now: jourDuReleve,
   });
 }
 
