@@ -38,7 +38,7 @@ import {
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
-import { appelArrete } from "../arret-des-appels";
+import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
 import { accountArgumentFor } from "../account-argument";
 import {
   classifyTool,
@@ -1297,8 +1297,12 @@ export function callMethods(context: StoreContext) {
        */
       // #1044 : respecter un résultat déjà acquis (relecture ci-dessus). Pour
       // un nouvel appel arrêté, garder l'accord et clore la validation en échec.
+      const arretAvantEnvoi = () =>
+        access.transport === "messagerie"
+          ? messagerieAnnulee()
+          : appelArrete("l'application");
       if (input.signal?.aborted) {
-        const { text, isError } = appelArrete("l'application");
+        const { text, isError } = arretAvantEnvoi();
         await recordCallFailed(new Error(text));
         await approval?.complete({ text, isError });
         return { text, isError };
@@ -1381,7 +1385,7 @@ export function callMethods(context: StoreContext) {
           const grist = gristByService ? await gristConnection() : {};
           // Dernier contrôle après les attentes (accord, compte, service), à
           // chaque tentative. Une écriture déjà partie garde son vrai résultat.
-          if (input.signal?.aborted) return appelArrete("l'application");
+          if (input.signal?.aborted) return arretAvantEnvoi();
           return vendor(
             {
               url: effectiveUrl(row, entry),

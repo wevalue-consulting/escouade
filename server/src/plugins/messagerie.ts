@@ -30,6 +30,7 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
+import { messagerieAnnulee } from "./arret-des-appels";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
 import {
@@ -1992,18 +1993,6 @@ export function lectureOccupee({ occupee }: Occupee): McpCallResult {
   return { text: phrases[occupee], isError: true, truncated: false };
 }
 
-/**
- * Un appel annulé (Stop) : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Personne
- * ne lit cette réponse dans la conversation, le tour est arrêté ; le registre la garde.
- */
-function appelAnnule(): McpCallResult {
-  return {
-    text: "L'appel a été annulé avant d'aboutir : la messagerie n'a rien rendu, et rien n'a été écrit ni envoyé.",
-    isError: true,
-    truncated: false,
-  };
-}
-
 /** Les lectures de messages entiers, que l'annulation de l'appel arrête en route (#317). */
 const LECTURES_ENTIERES: ReadonlySet<string> = new Set([
   "read_mail",
@@ -2068,7 +2057,7 @@ export async function callTool(
       );
     // Un appel annulé pendant qu'il attendait son tour dans le tour du collègue IA ne part pas (#317).
     const signal = connection.signal;
-    if (signal?.aborted) return appelAnnule();
+    if (signal?.aborted) return messagerieAnnulee();
     // Les arguments d'une écriture d'abord : un appel refusé ne lit pas le coffre.
     if (toolName === "send_mail" || toolName === "create_draft")
       redactionDansLOrganisation(args, configuration, toolName);
@@ -2108,7 +2097,7 @@ export async function callTool(
           signal,
         );
         if ("lu" in lue) return lue.lu;
-        return "annulee" in lue ? appelAnnule() : lectureOccupee(lue);
+        return "annulee" in lue ? messagerieAnnulee() : lectureOccupee(lue);
       }
       // Les autres outils IMAP : deux connexions à la fois par personne, à part des lectures (#317).
       if (AUTRES_OUTILS_IMAP.has(toolName)) {
@@ -2126,14 +2115,14 @@ export async function callTool(
           signal,
         );
         if ("fait" in faite) return faite.fait;
-        return "annulee" in faite ? appelAnnule() : lectureOccupee(faite);
+        return "annulee" in faite ? messagerieAnnulee() : lectureOccupee(faite);
       }
       return await sendMail(configuration, acces, args);
     } catch (error) {
       if (error instanceof Arret) throw error;
       // Une lecture arrêtée parce que l'appel est annulé : sa connexion fermée la fait échouer.
       if (signal?.aborted && LECTURES_ENTIERES.has(toolName))
-        return appelAnnule();
+        return messagerieAnnulee();
       return echec(error, toolName);
     }
   } catch (error) {

@@ -64,6 +64,18 @@ export function appelArrete(
 }
 
 /**
+ * Un appel annulé (Stop) : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Personne
+ * ne lit cette réponse dans la conversation, le tour est arrêté ; le registre la garde.
+ */
+export function messagerieAnnulee(): McpCallResult {
+  return {
+    text: "L'appel a été annulé avant d'aboutir : la messagerie n'a rien rendu, et rien n'a été écrit ni envoyé.",
+    isError: true,
+    truncated: false,
+  };
+}
+
+/**
  * Un appel d'outil sous l'arrêt du tour.
  *
  * - Arrêté avant de commencer : rien ne part, et la réponse le dit.
