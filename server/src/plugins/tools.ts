@@ -631,23 +631,33 @@ export async function grantedTools(
       const key = tool.read ? `${tool.ref} ${sameArguments(callArgs)}` : null;
       return calls.call(key, async () => {
         try {
-          const result = await withSourceThread(origin, async () =>
-            store.callTool({
+          // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
+          // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
+          const arrete = {
+            text: "Tour arrêté avant l'appel à l'application.",
+            reusable: false,
+          };
+          if (execution?.signal?.aborted) return arrete;
+          const result = await withSourceThread(origin, async () => {
+            const compte = credentialActorFor
+              ? { credentialActorId: await credentialActorFor(tool.ref) }
+              : {};
+            if (execution?.signal?.aborted) return null;
+            return store.callTool({
               ref: tool.ref,
               args: callArgs,
               botId,
               actorId,
               ...(initiator ? { initiator } : {}),
-              ...(credentialActorFor
-                ? { credentialActorId: await credentialActorFor(tool.ref) }
-                : {}),
+              ...compte,
               ...(spendOneTimeConsent
                 ? { beforeVendorCall: () => spendOneTimeConsent(tool.ref) }
                 : {}),
               // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
               ...(execution?.signal ? { signal: execution.signal } : {}),
-            }),
-          );
+            });
+          });
+          if (!result) return arrete;
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {
             text: vendorAnswer(result),

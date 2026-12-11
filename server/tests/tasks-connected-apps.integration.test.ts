@@ -161,6 +161,13 @@ const slowPage = (() => {
   return latch;
 })();
 
+// #535, #1044 : faire arriver la mise à jour chez le fournisseur avant que
+// l'autre appel interrompe le flux pour sa validation. Sans cet ordre, une
+// écriture encore en attente peut légitimement être arrêtée avant de partir.
+let miseAJourEnCours:
+  | ReturnType<typeof Promise.withResolvers<void>>
+  | undefined;
+
 function notionServer() {
   const mcp = new McpServer({ name: "notion", version: "1.0.0" });
   mcp.registerTool(
@@ -234,6 +241,7 @@ function notionServer() {
     },
     async (args) => {
       vendorCalls.push({ tool: UPDATE, args });
+      miseAJourEnCours?.resolve();
       return { content: [{ type: "text", text: "Page updated." }] };
     },
   );
@@ -552,7 +560,11 @@ const plugins = createPluginStore({
   credentials: createCredentialStore(database),
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-  approvalGate: approvalService.gate,
+  approvalGate: async (candidate) => {
+    if (candidate.toolRef === ref(NOTION, COMMENT) && miseAJourEnCours)
+      await miseAJourEnCours.promise;
+    return approvalService.gate(candidate);
+  },
   privateShareCheck: createPrivateShareCheck({ approvals: approvalStore }),
   exchangeRefreshToken: async ({ refreshToken: spent }) => ({
     accessToken: `access-for-${spent}`,
@@ -756,6 +768,7 @@ const callsOf = (tool: string) =>
   vendorCalls.filter((call) => call.tool === tool);
 
 beforeEach(() => {
+  miseAJourEnCours = undefined;
   vendorCalls.length = 0;
   script = () => ({ content: "Done." });
 });
@@ -977,6 +990,7 @@ describe("a task works with the apps the person connected", () => {
   test("in the person's own conversation, a write beside a send that waits ran, and the resume says it may have run (#535)", async () => {
     const { owner, own, item } = await seed();
     expect(await approvalStore.enabled(owner.id)).toBe(false);
+    miseAJourEnCours = Promise.withResolvers<void>();
     const resumed: ChatCompletionRequest[] = [];
     script = (request) => {
       if (answeredSinceAsk(request) === 0)

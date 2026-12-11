@@ -4104,6 +4104,13 @@ attendus de l'instance (dont le journal d'accès coupé) :
 
 ## Ce que coupe le bouton Stop
 
+Si plusieurs appels attendent leur tour, **Stop** empêche ceux qui sont encore dans la file ou
+au choix du compte d'entrer dans le magasin des connecteurs (#1044). Ces appels n'ont donc pas
+de ligne d'appel au registre. Après validation, le magasin vérifie de nouveau l'arrêt avant de
+consommer un accord « Autoriser une fois », puis juste avant de transmettre l'appel au connecteur.
+Si l'arrêt intervient pendant la consommation de l'accord, celui-ci peut être dépensé sans que
+l'écriture parte. Le registre indique alors l'échec. Un résultat déjà enregistré reste acquis.
+
 Quand l'agent arrête un collègue IA (bouton **Stop**), ou que son tour s'arrête autrement (collègue
 IA mis en pause, délai du tour dépassé), l'appel d'application en cours s'arrête avec lui (#379).
 Avant, il allait au bout de son délai, 15 ou 30 secondes par requête, et un appel en fait parfois

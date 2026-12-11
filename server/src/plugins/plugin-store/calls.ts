@@ -38,6 +38,7 @@ import {
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
+import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
 import { accountArgumentFor } from "../account-argument";
 import {
   classifyTool,
@@ -1294,6 +1295,18 @@ export function callMethods(context: StoreContext) {
        * « Autoriser une fois » de la personne est dépensé : un appel qu'un don, une règle ou une
        * validation arrête plus haut le lui laisse, et une écriture validée part encore dessus.
        */
+      // #1044 : respecter un résultat déjà acquis (relecture ci-dessus). Pour
+      // un nouvel appel arrêté, garder l'accord et clore la validation en échec.
+      const arretAvantEnvoi = () =>
+        access.transport === "messagerie"
+          ? messagerieAnnulee()
+          : appelArrete("l'application");
+      if (input.signal?.aborted) {
+        const { text, isError } = arretAvantEnvoi();
+        await recordCallFailed(new Error(text));
+        await approval?.complete({ text, isError });
+        return { text, isError };
+      }
       await input.beforeVendorCall?.();
 
       /*
@@ -1369,13 +1382,17 @@ export function callMethods(context: StoreContext) {
         const callVendor = async () => {
           // Une nouvelle tentative réseau peut suivre un changement de service.
           const currentService = sourceService ? await verifyService() : null;
+          const grist = gristByService ? await gristConnection() : {};
+          // Dernier contrôle après les attentes (accord, compte, service), à
+          // chaque tentative. Une écriture déjà partie garde son vrai résultat.
+          if (input.signal?.aborted) return arretAvantEnvoi();
           return vendor(
             {
               url: effectiveUrl(row, entry),
               token,
               tokenHeader: tokenHeaderFor(entry),
               ...(currentService ? { sourceService: currentService } : {}),
-              ...(gristByService ? await gristConnection() : {}),
+              ...grist,
               ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,
               ...(pinned?.accountId && runsAs !== undefined
