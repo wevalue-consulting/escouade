@@ -413,12 +413,16 @@ test("#628 : sans service, la création du groupe reste fermée", async () => {
 for (const group of [false, true])
   test(`#1098 : la suite reste à envoyer dans le ${group ? "groupe" : "sujet"} qui vient de s'ouvrir`, async () => {
     const ready = Promise.withResolvers<void>();
+    const message = Promise.withResolvers<void>();
+    if (group) memberServices = ["Finances", "RH"];
     const fetchBefore = globalThis.fetch;
     const destination = group ? "/api/groups" : "/api/channels";
     globalThis.fetch = (async (input, init) => {
       const response = await fetchBefore(input, init);
       if (String(input) === destination && init?.method === "POST")
         await ready.promise;
+      if (String(input) === "/api/groups/group-1" && init?.method === "POST")
+        await message.promise;
       return response;
     }) as typeof fetch;
     const confirm = spyOn(window, "confirm").mockReturnValue(false);
@@ -427,6 +431,12 @@ for (const group of [false, true])
       await addToTo(view, "Personal Assistant");
       if (group) await addToTo(view, "Claude Agent SDK");
       const user = userEvent.setup({ document });
+      const service = group
+        ? ((await view.findByLabelText(
+            "Group service (required)",
+          )) as HTMLSelectElement)
+        : null;
+      if (service) await user.selectOptions(service, "Finances");
       await user.click(
         await view.findByRole("textbox", { hidden: true, name: "Message" }),
       );
@@ -434,6 +444,18 @@ for (const group of [false, true])
       await waitFor(() =>
         expect(sent.some((w) => w.path === destination)).toBe(true),
       );
+      const destinataires = () =>
+        view.getByRole("combobox", {
+          hidden: true,
+          name: "",
+        }) as HTMLInputElement;
+      expect(destinataires().disabled).toBe(true);
+      if (service) {
+        expect(service.disabled).toBe(true);
+        await user.selectOptions(service, "RH");
+        expect(service.value).toBe("Finances");
+      }
+      await user.click(view.getByRole("textbox", { name: "Message" }));
       await user.keyboard("suite");
       await waitFor(() =>
         expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
@@ -441,6 +463,15 @@ for (const group of [false, true])
         ),
       );
       ready.resolve();
+      if (service) {
+        await waitFor(() =>
+          expect(sent.some((w) => w.path === "/api/groups/group-1")).toBe(true),
+        );
+        expect(service.disabled).toBe(true);
+        expect(destinataires().disabled).toBe(true);
+        expect(sent[0]?.body).toMatchObject({ service: "Finances" });
+      }
+      message.resolve();
       await waitFor(() =>
         expect(view.router.state.location.pathname).toBe(
           group ? "/group/group-1" : "/channel/channel-1",
@@ -464,6 +495,7 @@ for (const group of [false, true])
       }
     } finally {
       ready.resolve();
+      message.resolve();
       confirm.mockRestore();
       globalThis.fetch = fetchBefore;
     }

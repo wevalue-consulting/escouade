@@ -129,7 +129,8 @@ sujet.
 
 Si vous commencez à écrire la suite pendant la création du sujet ou du groupe, vous
 retrouvez cette suite dans le champ **Message** à l'ouverture. Relisez-la avant d'envoyer.
-Elle ne fait pas partie du premier message.
+Elle ne fait pas partie du premier message. Les destinataires et le service restent fixes
+pendant cette ouverture.
 
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
