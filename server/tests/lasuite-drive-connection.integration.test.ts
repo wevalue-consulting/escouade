@@ -565,6 +565,66 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     expect(uploaded()).toHaveLength(1);
   });
 
+  test("le doublon en 26e position suspend le dépôt avant la carte (#1081)", async () => {
+    const folderId = randomUUID();
+    fake.items.set(folderId, {
+      id: folderId,
+      title: "Devis",
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    const files = Array.from({ length: 26 }, (_, index) => ({
+      id: randomUUID(),
+      parentId: folderId,
+      title: `DEV-FICTIF-${index + 1}.txt`,
+      type: "file" as const,
+      readers: [],
+      editors: [],
+    }));
+    for (const file of files) fake.items.set(file.id, file);
+    try {
+      const first = await call(aliceId, "list_folder", { folderId });
+      expect(first.text).toContain(files[24].title);
+      expect(first.text).not.toContain(files[25].title);
+      const cursor = first.note?.match(/cursor "([^"]+)"/)?.[1];
+      expect(cursor).toBeDefined();
+      const last = await call(aliceId, "list_folder", { folderId, cursor });
+      expect(last.text).toContain(files[25].title);
+      expect(last.note).toBeUndefined();
+
+      const before = fake.requests.length;
+      const beforeStorage = fake.storageRequests.length;
+      const continuation = inConversation("upload_file", {
+        filename: files[25].title,
+        content: "Contenu différent",
+        folderId,
+      });
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain("already exists");
+      expect(
+        (await approvals.list(aliceId)).some(
+          (row) => row.action.toolCallId === continuation.toolCallId,
+        ),
+      ).toBe(false);
+      expect(
+        fake.requests
+          .slice(before)
+          .map(({ method, query, owner }) => ({ method, query, owner })),
+      ).toEqual([
+        { method: "GET", query: {}, owner: "alice" },
+        { method: "GET", query: {}, owner: "alice" },
+        { method: "GET", query: { page: "2" }, owner: "alice" },
+      ]);
+      expect(fake.items.has(files[25].id)).toBe(true);
+      expect(fake.storageRequests).toHaveLength(beforeStorage);
+    } finally {
+      for (const file of files) fake.items.delete(file.id);
+      fake.items.delete(folderId);
+    }
+  });
+
   test("dans un dossier partagé, la carte nomme le dossier et qui le voit", async () => {
     const continuation = inConversation("upload_file", {
       filename: "releve.txt",
