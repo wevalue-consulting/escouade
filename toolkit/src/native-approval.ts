@@ -141,6 +141,19 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
     return new Observable<BaseEvent>((subscriber) => {
       let subscription: Subscription | undefined;
       const captured = new Set<string>();
+      // #1128. AG-UI processes one event at a time. An approval can interrupt a neighbouring
+      // call between START and END. A synthetic END could make a downstream tool execute partial
+      // arguments. Keep streaming normally until a tool can suspend. While it can, publish
+      // overlapping calls together at their last real END, in the order received.
+      const open = new Set<string>();
+      const held: { id: string; event: BaseEvent }[] = [];
+      const heldIds = new Set<string>();
+      const flush = (interrupted = false) => {
+        for (const { id, event } of held)
+          if (!interrupted || !open.has(id)) subscriber.next(event);
+        held.length = 0;
+        heldIds.clear();
+      };
       const awaiting = new Map<
         string,
         {
@@ -156,13 +169,15 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         pending: new Set(),
         abort: () => subscriber.complete(),
         waitForCall(id) {
-          if (captured.has(id)) return Promise.resolve();
+          if (captured.has(id) && !open.size) return Promise.resolve();
           return new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => {
               awaiting.delete(id);
               reject(
                 new Error(
-                  "The native tool call was not emitted through AG-UI.",
+                  captured.has(id)
+                    ? "A parallel tool call is still open in AG-UI."
+                    : "The native tool call was not emitted through AG-UI.",
                 ),
               );
             }, 2_000);
@@ -176,6 +191,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           subscription?.unsubscribe();
           await Promise.allSettled(run.pending);
           if (subscriber.closed) return;
+          flush(true);
           subscriber.next({
             type: EventType.CUSTOM,
             name: "openbot.headless.waiting",
@@ -218,28 +234,64 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       subscription = nativeRuns.run(run, () =>
         this.runNextWithState(input, next).subscribe({
           next({ event, messages, state }) {
+            if (run.waiting) return;
             run.messages = messages;
             run.state = state;
-            if (!run.waiting) subscriber.next(event);
+            const id =
+              event.type === EventType.REASONING_ENCRYPTED_VALUE &&
+              event.subtype === "tool-call"
+                ? event.entityId
+                : event.toolCallId;
+            if (
+              event.type === EventType.TOOL_CALL_START &&
+              typeof id === "string"
+            ) {
+              open.add(id);
+              if (run.pending.size || held.length) heldIds.add(id);
+            }
             if (
               event.type === EventType.TOOL_CALL_END &&
-              typeof event.toolCallId === "string"
+              typeof id === "string"
             ) {
-              captured.add(event.toolCallId);
-              const pending = awaiting.get(event.toolCallId);
-              if (pending) {
+              open.delete(id);
+              captured.add(id);
+            }
+            // Keep independent events (including earlier results) live. Only an interruption
+            // discards incomplete calls. Normal termination still goes through AG-UI checks.
+            if (event.type === EventType.RUN_ERROR) flush();
+            if (event.type === EventType.RUN_FINISHED)
+              flush(
+                (event.outcome as { type?: string } | undefined)?.type ===
+                  "cancelled",
+              );
+            if (typeof id === "string" && heldIds.has(id)) {
+              held.push({ id, event });
+              if (!open.size) flush();
+            } else subscriber.next(event);
+            // Do not admit a tool while a previously streamed neighbour is still open.
+            if (!open.size && event.type === EventType.TOOL_CALL_END) {
+              for (const [callId, pending] of awaiting) {
+                if (!captured.has(callId)) continue;
                 clearTimeout(pending.timer);
-                awaiting.delete(event.toolCallId);
+                awaiting.delete(callId);
                 pending.resolve();
               }
             }
           },
-          error: (error) => subscriber.error(error),
-          complete: () => subscriber.complete(),
+          error: (error) => {
+            flush();
+            subscriber.error(error);
+          },
+          complete: () => {
+            flush();
+            subscriber.complete();
+          },
         }),
       );
       return () => {
         subscription?.unsubscribe();
+        held.length = 0;
+        heldIds.clear();
         for (const pending of awaiting.values()) {
           clearTimeout(pending.timer);
           pending.reject(new Error("The native tool run was stopped."));
