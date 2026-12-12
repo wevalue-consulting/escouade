@@ -1,0 +1,23 @@
+name: Proposer une amélioration
+description: Expliquer le besoin et le résultat qui vous serait utile.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ce ticket sera public. Utilisez un exemple fictif, sans secret ni donnée personnelle.
+        Pour une faille possible, utilisez le [formulaire privé](https://github.com/wevalue-consulting/escouade/security/advisories/new).
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Que souhaitez-vous faire ?
+      description: Décrivez la situation et ce qui vous manque aujourd’hui.
+    validations:
+      required: true
+  - type: textarea
+    id: resultat
+    attributes:
+      label: À quoi verrez-vous que le besoin est satisfait ?
+      description: Donnez un exemple de résultat ou un scénario à vérifier.
+    validations:
+      required: true
