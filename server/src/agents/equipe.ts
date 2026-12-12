@@ -396,6 +396,10 @@ export const refus = {
 
 /** Les échecs du tableau de la spec (§2) : la consultation a tourné et n'a pas abouti. */
 export const echecs = {
+  attenteEpuisee: (nom: string): DeuxTextes => ({
+    modele: `Le délai commun aux consultations de ce tour est écoulé. Aucune réponse de ${nom} pour cet appel. Ne relance aucune consultation. Réponds avec les éléments déjà vérifiés et précise ce qui manque.`,
+    personne: `Le délai des consultations est écoulé. Aucune réponse de ${nom} pour cette demande.`,
+  }),
   /**
    * `raccourci` : le délai a été raccourci par l'échéance du chef. Escouade (#150) : le modèle lit
    * « à temps » quel que soit le délai, pour ne pas répéter « 4 minutes » quand il a été raccourci ;

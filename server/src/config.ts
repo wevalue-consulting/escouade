@@ -393,6 +393,8 @@ export type DeploymentConfig = {
   modelStallTimeoutMs: number;
   /** Temps cumulé attendu du modèle pendant un tour du navigateur. Zéro désactive la limite. */
   modelTurnTimeoutMs: number;
+  /** Attente cumulée des consultations nommées du tour du navigateur. Zéro désactive la limite. */
+  consultationTurnTimeoutMs: number;
   /**
    * How many days of audit trail this deployment keeps, or undefined to keep everything.
    *
@@ -1861,7 +1863,10 @@ function auditRetentionDays(environment: Environment): number | undefined {
 
 function modelTimeoutMs(
   environment: Environment,
-  name: "MODEL_STALL_TIMEOUT_MS" | "MODEL_TURN_TIMEOUT_MS",
+  name:
+    | "MODEL_STALL_TIMEOUT_MS"
+    | "MODEL_TURN_TIMEOUT_MS"
+    | "CONSULTATION_TURN_TIMEOUT_MS",
   fallback: number,
 ): number {
   const raw = optional(environment, name);
@@ -2105,6 +2110,11 @@ export function loadConfig(
       60_000,
     ),
     modelTurnTimeoutMs: modelTimeoutMs(environment, "MODEL_TURN_TIMEOUT_MS", 0),
+    consultationTurnTimeoutMs: modelTimeoutMs(
+      environment,
+      "CONSULTATION_TURN_TIMEOUT_MS",
+      0,
+    ),
     auditRetentionDays: auditRetentionDays(environment),
     oauth: { google },
     auth,

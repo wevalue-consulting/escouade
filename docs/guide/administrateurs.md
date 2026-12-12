@@ -531,6 +531,26 @@ atteinte arrête le tour. Un tour de reprise a son propre compteur. Ce réglage 
 ni les consultations d'autres collègues IA ni le coût total de la demande. Les jetons
 du dernier appel interrompu peuvent manquer au bilan.
 
+**Limiter l'attente des collègues consultés** (#1180). Dans le `.env` du serveur, réglez
+`CONSULTATION_TURN_TIMEOUT_MS` en millisecondes entières puis redémarrez le serveur.
+La valeur `0` ou l'absence de réglage désactive la limite commune. Chaque consultation
+conserve son propre délai, même s'il est plus court.
+
+Escouade compte le temps pendant lequel au moins une consultation de collègue nommé est
+en cours, après vérification des droits. Deux consultations de quatre secondes lancées
+ensemble comptent pour quatre secondes. Lancées l'une après l'autre, elles comptent pour
+huit secondes. Les pauses entre les consultations ne comptent pas. Chaque appel consomme
+ses propres jetons, même en parallèle.
+
+Quand ce délai est écoulé, Escouade arrête les consultations en cours et refuse toute
+nouvelle consultation de ce tour. Le collègue qui les a demandées peut encore répondre
+avec les éléments déjà reçus et signaler ce qui manque. La préparation, la fermeture
+des opérations et la synthèse peuvent prolonger le temps de réponse affiché.
+
+La limite s'applique à un seul tour du navigateur. Une reprise a son propre compteur.
+Les tâches de fond, les copies du collègue demandeur et le délai de son modèle restent
+inchangés. Mesurez la durée et la qualité sur vos parcours avant de choisir une limite.
+
 **Une clé de modèle exige son adresse** (#175). Escouade n'envoie rien à une adresse que personne
 n'a écrite :
 
