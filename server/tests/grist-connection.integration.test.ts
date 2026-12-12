@@ -899,8 +899,10 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
             error: GRIST_RECEIPT_UNAVAILABLE,
           });
           const saved = (await approvals.get(aliceId, request.id)).result;
-          expect(saved?.error).toBeUndefined();
-          expect(saved?.content).toContain("Updated 1 record");
+          if (!saved) throw new Error("Reçu Grist absent après la reprise");
+          expect(saved.error).toBeUndefined();
+          expect(saved.gristUpdate).toBe("confirmed");
+          expect(saved.content).toContain("Updated 1 record");
           restored = true;
           expect((await callIn(continuation, scoped)).text).toContain(
             "Updated 1 record",
