@@ -7,6 +7,7 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/client";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import {
   lastValueFrom,
   type Observable,
@@ -26,6 +27,7 @@ import {
   nativeRunScope,
   withinNativeRun,
 } from "../src/native-approval";
+import { turnMessages } from "../src/run-turn";
 
 const input: RunAgentInput = {
   threadId: "conversation",
@@ -39,7 +41,11 @@ const input: RunAgentInput = {
 
 // #1128. Le premier appel ne livre la suite de ses arguments qu’une fois le second
 // exécuté. Une barrière commune empêcherait le second de partir jusqu’à son délai.
-function entrelaces(avecVoisin = true) {
+function entrelaces(
+  avecVoisin = true,
+  parent: "commun" | "absent" | "distinct" = "commun",
+  ecritureApres = false,
+) {
   const scope = nativeRunScope();
   const flux = new Subject<BaseEvent>();
   const desabonnement = new Subject<void>();
@@ -54,14 +60,27 @@ function entrelaces(avecVoisin = true) {
   const debut = (toolCallId: string, delta: string) => {
     emit("TOOL_CALL_START", {
       toolCallId,
-      toolCallName: toolCallId,
-      parentMessageId: "pas",
+      toolCallName: toolCallId === "ecriture" ? "mcp__mail__send" : toolCallId,
+      ...(parent === "absent"
+        ? {}
+        : {
+            parentMessageId:
+              parent === "commun" || toolCallId === "pret" ? "pas" : "avant",
+          }),
     });
     emit("TOOL_CALL_ARGS", { toolCallId, delta });
   };
   const ids = { threadId: input.threadId, runId: input.runId };
   emit("RUN_STARTED", ids);
   if (avecVoisin) debut("lent", '{"x":');
+  if (parent !== "commun") {
+    if (!ecritureApres) debut("ecriture", "{}");
+    if (parent === "distinct") {
+      emit("TEXT_MESSAGE_START", { messageId: "pas", role: "assistant" });
+      emit("TEXT_MESSAGE_CONTENT", { messageId: "pas", delta: "Je vérifie." });
+      emit("TEXT_MESSAGE_END", { messageId: "pas" });
+    }
+  }
   debut("pret", "{}");
   emit("TOOL_CALL_END", { toolCallId: "pret" });
   return {
@@ -76,8 +95,10 @@ function entrelaces(avecVoisin = true) {
     capture: (id = "pret") => scope.run?.waitForCall(id),
     debut,
     emit,
-    executer: withinNativeRun(scope, (action: () => Promise<void>) =>
-      executeNativeApprovalTool("pret", {}, "pret", undefined, action),
+    executer: withinNativeRun(
+      scope,
+      (action: () => Promise<void>, id = "pret") =>
+        executeNativeApprovalTool(id, {}, id, undefined, action),
     ),
     terminer(raison: "suite" | "annulation" | "incomplet") {
       if (raison === "suite") {
@@ -177,6 +198,57 @@ test("la reprise garde l’écriture devenue complète pendant la validation, sa
     ],
   });
 });
+
+for (const parent of ["absent", "distinct"] as const)
+  for (const apres of [false, true])
+    test(`une écriture parallèle avec parent ${parent} commencée ${apres ? "après" : "avant"} la validation reste signalée à la reprise (#535)`, async () => {
+      const { executer, emit, fin, debut } = entrelaces(true, parent, apres);
+      const entree = Promise.withResolvers<void>();
+      const valider = Promise.withResolvers<void>();
+      let reprise: Message[] = [];
+      const validation = executer(async () => {
+        entree.resolve();
+        await valider.promise;
+        const snapshot = currentApprovalContext();
+        if (!snapshot) throw new Error("Validation hors contexte");
+        expect(
+          snapshot.messages.flatMap((m) =>
+            m.role === "assistant" ? (m.toolCalls?.map((c) => c.id) ?? []) : [],
+          ),
+        ).not.toContain("lent");
+        reprise = turnMessages({
+          seeded: [],
+          historicIds: new Set(),
+          turn: input.messages[0],
+          continuation: {
+            snapshot,
+            messageId: "r",
+            result: { content: "accord" },
+          },
+        }).messages;
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+        });
+      });
+      await entree.promise;
+      if (apres) debut("ecriture", "{}");
+      emit("TOOL_CALL_END", { toolCallId: "ecriture" });
+      let executions = 0;
+      await executer(async () => {
+        executions++;
+      }, "ecriture");
+      valider.resolve();
+      await expect(validation).rejects.toBeInstanceOf(HeadlessToolSuspension);
+      await fin;
+      expect(executions).toBe(1);
+      const reponses = reprise.flatMap((m) =>
+        m.role === "tool" ? [[m.toolCallId, m.content]] : [],
+      );
+      expect(reponses).toHaveLength(2);
+      expect(reponses).toContainEqual(["ecriture", MAYBE_RUN]);
+      expect(reponses).toContainEqual(["pret", "accord"]);
+    });
 
 test("une fin normale avec un appel incomplet reste une erreur de protocole", async () => {
   const { fin, terminer } = entrelaces();

@@ -17,14 +17,48 @@ import { MiddlewareSansPerte } from "./middleware-sans-perte";
 
 export { OPENBOT_WAITING_METADATA };
 
-type Step = Extract<Message, { role: "assistant" }>;
+type Assistant = Extract<Message, { role: "assistant" }>;
+type PendingStep = {
+  messages: Message[];
+  peers: Set<string>;
+  collecting: boolean;
+};
 
 function stepOf(messages: Message[], id: string) {
   return messages.find(
-    (message): message is Step =>
+    (message): message is Assistant =>
       message.role === "assistant" &&
       message.toolCalls?.some((call) => call.id === id) === true,
   );
+}
+
+const orderOf = (messages: Message[]) =>
+  new Map(messages.map((message, index) => [message.id, index]));
+
+// The runtime can change parent when streaming text, or omit it. Restore only
+// the newly completed call, in its original message and in publication order.
+function includeCompletedCall(
+  step: PendingStep,
+  current: Message[],
+  id: string,
+) {
+  const owner = stepOf(current, id);
+  if (!owner) return;
+  const prior = step.messages.find((message) => message.id === owner.id);
+  if (prior?.role === "assistant") {
+    const ids = new Set(prior.toolCalls?.map((call) => call.id));
+    ids.add(id);
+    prior.toolCalls = owner.toolCalls?.filter((call) => ids.has(call.id));
+  } else if (!prior) {
+    step.messages.push({
+      ...owner,
+      toolCalls: owner.toolCalls?.filter((call) => call.id === id),
+    });
+    const rank = orderOf(current);
+    step.messages.sort(
+      (a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size),
+    );
+  }
 }
 
 type NativeRun = {
@@ -33,7 +67,8 @@ type NativeRun = {
   state: unknown;
   waiting?: HeadlessToolSuspension;
   stopped?: Error;
-  pending: Map<Promise<unknown>, Step>;
+  open: ReadonlySet<string>;
+  pending: Map<Promise<unknown>, PendingStep>;
   abort(): void;
   waitForCall(id: string): Promise<void>;
   suspend(error: HeadlessToolSuspension): Promise<void>;
@@ -99,18 +134,24 @@ export async function executeNativeApprovalTool<T>(
     throw new Error(
       "The native tool call was not captured in its AG-UI conversation.",
     );
-  // Keep the messages at admission, including only calls that actually finished
-  // streaming. The same step can still gain a completed sibling while the gate waits.
-  const step = { ...callMessage, toolCalls: callMessage.toolCalls?.slice() };
+  // Keep the admission snapshot. Calls still open, even under a different parent,
+  // can join it at their END. Results that come later stay out of this snapshot.
+  const step: PendingStep = {
+    messages: messages.map((message) =>
+      message.role === "assistant"
+        ? { ...message, toolCalls: message.toolCalls?.slice() }
+        : message,
+    ),
+    peers: new Set(run.open),
+    collecting: true,
+  };
   const continuation = {
     runId: run.input.runId,
     threadId: run.input.threadId,
     toolCallId,
     toolName: name,
     args,
-    messages: messages.map((message) =>
-      message === callMessage ? step : message,
-    ),
+    messages: step.messages,
     state: run.state,
     context: run.input.context,
     forwardedProps: run.input.forwardedProps,
@@ -192,8 +233,6 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       const heldIds = new Set<string>();
       // Text keeps streaming even when it overtakes a held tool call. Use the same
       // message order for a continuation as the client sees when it applies our events.
-      const orderOf = (messages: Message[]) =>
-        new Map(messages.map((message, index) => [message.id, index]));
       let published = orderOf(input.messages);
       let interleaved = false;
       const publish = (event: BaseEvent) => {
@@ -249,6 +288,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           });
         },
         state: input.state,
+        open,
         pending: new Map(),
         abort() {
           run.stopped = new Error("The native tool run was stopped.");
@@ -333,7 +373,19 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
             ) {
               open.add(id);
               heldIds.add(id);
+              for (const step of run.pending.values())
+                if (step.collecting) step.peers.add(id);
             }
+            // CopilotKit does not forward the model's step markers. A result closes
+            // the list of neighbours, but calls already open may still finish.
+            if (
+              event.type === EventType.TOOL_CALL_RESULT ||
+              event.type === EventType.STEP_FINISHED ||
+              event.type === EventType.STEP_STARTED ||
+              (event.type === EventType.TEXT_MESSAGE_START &&
+                event.role === "user")
+            )
+              for (const step of run.pending.values()) step.collecting = false;
             const ended =
               event.type === EventType.TOOL_CALL_END && typeof id === "string";
             if (ended) open.delete(id);
@@ -368,16 +420,9 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
             if (ended) {
               // #535: a parallel write may now run before the gate saves its continuation.
               // Include its call in that step, never a partial call or a later result.
-              if (run.pending.size) {
-                const owner = stepOf(messages, id);
-                if (owner) {
-                  for (const step of run.pending.values())
-                    if (step.id === owner.id)
-                      step.toolCalls = owner.toolCalls?.filter(
-                        (call) => !open.has(call.id),
-                      );
-                }
-              }
+              for (const step of run.pending.values())
+                if (step.peers.delete(id))
+                  includeCompletedCall(step, run.messages(), id);
               captured.add(id);
               const pending = awaiting.get(id);
               if (pending) {
