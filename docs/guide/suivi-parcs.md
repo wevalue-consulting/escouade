@@ -11,10 +11,11 @@ dans un espace de test, sans envoi. Les contacts C01 à C08 sont fictifs.
 
 Demandez à la personne qui administre votre tableau de [préparer l’exercice](#préparer-le-tableau).
 Dans Escouade, [créez une collègue IA privée](agents.md#créer-un-collègue-ia) nommée **Camille**.
-Vérifiez les applications cochées. Pour cet essai, seuls les outils de lecture de Grist
-sont nécessaires. Demandez à l’administrateur de vérifier ces accès. Dans l’édition
-personnelle, les applications connectées sont communes à tous les collègues IA.
-Utilisez un compte de test dédié. Copiez ce texte dans **Consignes**.
+Sur votre compte de test en équipe, décochez les applications proposées, dont **Routines**.
+Même décochés, les outils de Routines apparaissaient dans la liste présentée au modèle
+pendant l’essai. Aucune tâche n’a été programmée. Dans l’édition personnelle, tous les
+collègues IA partagent les applications activées. Utilisez un compte de test dédié.
+Copiez ce texte dans **Consignes**, puis créez Camille.
 
 ```text
 Tu es Camille, chargée du suivi des dépôts. Vouvoie et réponds en français. Lis uniquement
@@ -30,7 +31,14 @@ par le filtre, limité à son parc et aux seules pièces indiquées par Relance.
 ne renvoie aucune ligne, aucun brouillon. Une trace d’envoi ne prouve aucun dépôt.
 ```
 
-Dans un nouveau sujet avec Camille, envoyez cette demande.
+**En équipe, après la création**, demandez à l’administratrice d’ouvrir, avec son propre
+compte de test, **Administration → Applications → Grist → Camille**. Sur l’instance d’essai,
+une fois [Grist activé](administrateurs.md#brancher-grist), la rubrique **Lectures**
+contenait uniquement `list_documents`, `list_tables` et `read_records`. Dans ce seul cas,
+**Activer toutes les actions de lecture** permet de choisir les trois. Si la liste diffère,
+sélectionnez-les individuellement. Laissez les modifications désactivées.
+
+De retour sur votre compte, dans un nouveau sujet avec Camille, envoyez cette demande.
 
 > Lisez la campagne DEC26 dans la table Parcs du document Grist « Parcs ». Qu’est-ce qui a
 > changé entre les deux relevés ? Préparez ici les brouillons justifiés. Aucun envoi.
