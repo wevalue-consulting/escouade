@@ -86,6 +86,11 @@ export async function compteurs(sql: SQL, entree: unknown) {
       FROM consommation_jetons c
       LEFT JOIN historique e ON e.fil = c.thread_id AND e.run_id = c.run_id AND e.agent_id = c.agent_id
       WHERE c.user_id = ${p.personne}
+    ), titres AS (
+      -- Chaque tentative a sa propre exécution. Le titre concerne le fil, sans
+      -- preuve du tour qui l'a déclenché. Il reste hors des sommes de la chaîne.
+      SELECT * FROM lignes WHERE dans_periode AND thread_id = ${p.fil}
+        AND agent_id = 'channel.summary'
     ), retenues AS (
       SELECT *, count(*) OVER (PARTITION BY thread_id, run_id, agent_id, fournisseur, modele) AS repetitions
       FROM lignes WHERE dans_periode AND execution_dans_periode
@@ -149,7 +154,13 @@ export async function compteurs(sql: SQL, entree: unknown) {
         WHERE t.nb IS DISTINCT FROM c.nb OR t.total IS DISTINCT FROM c.total) AS sans_total,
       (SELECT count(*) FROM lignes WHERE dans_periode AND (chaine IS NULL OR NOT execution_dans_periode)
         AND agent_id <> 'channel.summary') AS non_attribuees,
-      (SELECT count(*) FROM lignes WHERE dans_periode AND agent_id = 'channel.summary') AS lignes_titre,
+      (SELECT count(*) FROM titres) AS lignes_titre,
+      (SELECT count(*) = count(DISTINCT run_id) AND count(*) FILTER (
+          WHERE mesure <> 'mesure' OR mesure_partielle IS NOT FALSE
+             OR jetons_entree IS NULL OR jetons_sortie IS NULL
+        ) = 0 FROM titres) AS titres_complets,
+      (SELECT coalesce(sum(jetons_entree), 0) FROM titres) AS entree_titre,
+      (SELECT coalesce(sum(jetons_sortie), 0) FROM titres) AS sortie_titre,
       (SELECT count(*) FROM consultations WHERE dans_periode) AS consultations,
       (SELECT coalesce(sum(greatest(a.nb - coalesce(t.nb, 0), 0)), 0)
          FROM attendues a LEFT JOIN trouvees t ON t.parent = a.fil
@@ -185,6 +196,8 @@ export async function compteurs(sql: SQL, entree: unknown) {
     lignes: nombre(r.lignes),
     modeles: nombre(r.modeles),
     lignes_titre_a_part: nombre(r.lignes_titre),
+    entree_titre_a_part: r.titres_complets ? nombre(r.entree_titre) : null,
+    sortie_titre_a_part: r.titres_complets ? nombre(r.sortie_titre) : null,
     entree_observee:
       ecarts.lignes_ambigues || r.entree === null ? null : nombre(r.entree),
     sortie_observee:
