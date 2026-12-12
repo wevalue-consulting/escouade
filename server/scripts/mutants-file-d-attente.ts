@@ -531,11 +531,19 @@ const MUTANTS: Mutant[] = [
     suites: [BALAYAGE],
   },
   {
-    name: "un balayage en attente peut rendre une prise au départ du tour",
+    name: "le départ oublie de prolonger la prise",
     group: "prise",
     file: SERVEUR,
     from: "    .set({ claimedAt: sql`statement_timestamp()` })",
     to: "    .set({ claimedAt: queuedMessages.claimedAt })",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "un ménage en attente rend une prise sans relire le fil au travail",
+    group: "prise",
+    file: FILE,
+    from: '              .for("no key update");',
+    to: "              .limit(1);",
     suites: [BALAYAGE],
   },
 ];

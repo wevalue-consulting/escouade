@@ -448,44 +448,62 @@ describe("#1139 : le départ du tour appartient à la prise", () => {
     ]);
   });
 
-  test("le départ gagne le verrou, le ménage en attente laisse la prise renouvelée", async () => {
-    const { c, turn, drain } = await unePrise();
-    await database
-      .update(queuedMessages)
-      .set({ claimedAt: sql`clock_timestamp() - interval '119 seconds'` })
-      .where(eq(queuedMessages.threadId, c.threadId));
-    let sweep: Promise<void> | undefined;
-    let blocked = false;
-    await database.transaction(async (tx) => {
-      await turn.reserve(tx, `file:${turn.messageId}`);
-      // Le second serveur voit encore l'ancienne échéance et un fil libre.
-      await Bun.sleep(1000);
-      sweep = drain.tidy();
-      blocked = await waitsForLock(tx);
+  for (const delay of ["court", "plus de deux minutes"] as const) {
+    test(`le ménage attend le départ et respecte le fil au travail (délai ${delay})`, async () => {
+      const { c, turn, drain } = await unePrise();
+      const claim = eq(queuedMessages.messageId, turn.messageId);
+      const old = sql`clock_timestamp() - interval '3 minutes'`;
+      // Le ménage verra une ancienne prise et un fil libre jusqu'au commit.
+      await database
+        .update(queuedMessages)
+        .set({ claimedAt: old })
+        .where(claim);
+      let sweep: Promise<void> | undefined;
+      let blocked = false;
+      await database.transaction(async (tx) => {
+        await tx
+          .update(queuedMessages)
+          .set({ claimedAt: sql`clock_timestamp() - interval '1 minute'` })
+          .where(claim);
+        await turn.reserve(tx, `file:${turn.messageId}`);
+        const [row] = await tx
+          .select({
+            renewed: sql<boolean>`${queuedMessages.claimedAt} >= now()`,
+          })
+          .from(queuedMessages)
+          .where(claim);
+        expect(row?.renewed).toBe(true);
+        // Une activité lente peut retarder le commit au-delà de l'échéance
+        // renouvelée. Seule l'inscription du tour protège alors la prise.
+        if (delay === "plus de deux minutes")
+          await tx.update(queuedMessages).set({ claimedAt: old }).where(claim);
+        sweep = drain.tidy();
+        blocked = await waitsForLock(tx);
+      });
+      await sweep;
+      expect(blocked).toBe(true);
+      expect(await queued(c.threadId)).toMatchObject([
+        { state: "sent", messageId: turn.messageId },
+      ]);
+      const [thread] = await database
+        .select()
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, c.threadId));
+      expect(Object.keys(thread!.workingTurns)).toEqual([
+        `file:${turn.messageId}`,
+      ]);
+      // Arrêt avant le lanceur. La prise redevient disponible à la fin de la fenêtre.
+      await database
+        .update(queuedMessages)
+        .set({ claimedAt: old })
+        .where(claim);
+      await drain.tidy();
+      expect((await queued(c.threadId))[0]?.state).toBe("sent");
+      await endedAgo(c.threadId, 31);
+      await drain.tidy();
+      expect((await queued(c.threadId))[0]?.state).toBe("pending");
     });
-    await sweep;
-    expect(blocked).toBe(true);
-    expect(await queued(c.threadId)).toMatchObject([
-      { state: "sent", messageId: turn.messageId },
-    ]);
-    const [thread] = await database
-      .select()
-      .from(channelThreads)
-      .where(eq(channelThreads.threadId, c.threadId));
-    expect(Object.keys(thread!.workingTurns)).toEqual([
-      `file:${turn.messageId}`,
-    ]);
-    // Arrêt avant le lanceur. La prise redevient disponible à la fin de la fenêtre.
-    await database
-      .update(queuedMessages)
-      .set({ claimedAt: sql`now() - interval '3 minutes'` })
-      .where(eq(queuedMessages.threadId, c.threadId));
-    await drain.tidy();
-    expect((await queued(c.threadId))[0]?.state).toBe("sent");
-    await endedAgo(c.threadId, 31);
-    await drain.tidy();
-    expect((await queued(c.threadId))[0]?.state).toBe("pending");
-  });
+  }
 });
 
 describe("le serveur prend ce que personne n'a pris", () => {

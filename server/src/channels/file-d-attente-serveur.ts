@@ -325,8 +325,8 @@ export class LostClaim extends Error {}
  * Même ordre que take : le fil, puis toutes les lignes de la prise. NO KEY
  * UPDATE laisse la restitution vérifier ses clés étrangères sur le fil. L'UPDATE
  * suivant lit une heure fraîche après les éventuelles attentes des deux verrous.
- * Renouveler les lignes elles-mêmes fait échouer la restitution d'un balayage
- * déjà en attente, même si son instantané du fil le dit encore libre (#1131).
+ * Le balayage reprend le verrou du fil avant restitution : il voit ce tour
+ * même si la prise renouvelée a expiré avant la validation de la transaction.
  */
 export async function reserveQueuedTurn(
   tx: QueueTransaction,
@@ -391,9 +391,8 @@ export function createFileServeur(deps: FileServeurDeps) {
     await database
       .delete(queuedMessages)
       .where(and(eq(queuedMessages.state, "sent"), inHistory));
-    // #1131 : une prise peut être prolongée pendant que le balayage attend
-    // son verrou. PostgreSQL revérifie cette condition dans l'UPDATE qui
-    // la rend à la file, y compris après cette attente.
+    // #1131, #1139 : la prise peut être prolongée ou le fil se mettre au
+    // travail. giveBack revérifie ces conditions après avoir verrouillé le fil.
     const abandoned = and(staleClaim, not(inHistory), not(threadWorking));
     const stale = await database
       .selectDistinct({
