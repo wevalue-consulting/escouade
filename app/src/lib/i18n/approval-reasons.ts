@@ -2,7 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
-import { GRIST_UPDATE, GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
+import {
+  GRIST_ADD,
+  GRIST_UPDATE,
+  GRIST_WRITE_REASON,
+} from "@openbot/shared/grist-update";
 import {
   eventReason,
   MICROSOFT_EVENT,
@@ -89,6 +93,11 @@ export function approvalReasonForPerson(
   },
   action?: { toolRef: string; args?: unknown },
 ): string {
+  if (action?.toolRef === GRIST_ADD && policy.reason === GRIST_WRITE_REASON)
+    return t(
+      "Les lignes seront immédiatement ajoutées au document. Leur visibilité dépend des droits dans Grist. Chaque ajout demande votre accord.",
+      "The rows will be added to the document immediately. Grist permissions determine who can see them. Each addition needs your approval.",
+    );
   if (action?.toolRef === GRIST_UPDATE && policy.reason === GRIST_WRITE_REASON)
     return t(
       "La modification sera immédiatement visible par toutes les personnes qui ont accès au document. Chaque modification demande votre accord.",

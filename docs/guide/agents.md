@@ -2115,6 +2115,16 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
+Sur la carte **Ajouter des lignes dans Grist**, vérifiez les identifiants du document et de
+la table, puis le nombre de lignes à ajouter. Faites défiler le cadre pour relire chaque ligne.
+Au clavier, utilisez Tab pour atteindre le cadre, puis les flèches. Les numéros indiquent
+l'ordre de la proposition. Grist attribuera les identifiants après l'ajout.
+
+Chaque valeur figure près de sa colonne. Les guillemets indiquent du texte, comme dans
+`Dossier = "0012"` ou `Note = ""` pour un texte vide. **Sans valeur** indique une valeur
+absente. Un montant de `0` est bien le nombre zéro. Si la carte affiche **Ajout à vérifier**,
+refusez et demandez une nouvelle proposition.
+
 Sur la carte **Modifier une ligne dans Grist**, vérifiez le document, la table, la ligne et les
 valeurs de chaque colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour
 le montant. Une fois votre décision prise, le fil indique le résultat (#1095).
