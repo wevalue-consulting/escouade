@@ -168,7 +168,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         }
         const id =
           event.type === EventType.TOOL_CALL_START
-            ? event.parentMessageId
+            ? (event.parentMessageId ?? event.toolCallId)
             : event.messageId;
         if (typeof id === "string" && !published.has(id)) {
           if (held.length) interleaved = true;
@@ -312,8 +312,9 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
                 event.type === EventType.RUN_FINISHED &&
                 (event.outcome as { type?: string } | undefined)?.type ===
                   "cancelled";
-              if (cancelled)
-                run.stopped = new Error("The native tool run was stopped.");
+              // The SDK can still call execute from a queued callback. Client tools
+              // dispatched after a step are owned by HeadlessToolsMiddleware instead.
+              run.stopped ??= new Error("The native tool run was stopped.");
               flush();
               if (
                 open.size &&
@@ -353,12 +354,14 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         }),
       );
       return () => {
+        // Unsubscribe, failure or EOF may arrive without any terminal AG-UI event.
+        run.stopped ??= new Error("The native tool run was stopped.");
         subscription?.unsubscribe();
         held.length = 0;
         heldIds.clear();
         for (const pending of awaiting.values()) {
           clearTimeout(pending.timer);
-          pending.reject(new Error("The native tool run was stopped."));
+          pending.reject(run.stopped);
         }
         awaiting.clear();
       };

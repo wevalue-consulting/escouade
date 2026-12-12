@@ -7,7 +7,14 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/client";
-import { lastValueFrom, type Observable, of, Subject, toArray } from "rxjs";
+import {
+  lastValueFrom,
+  type Observable,
+  of,
+  Subject,
+  takeUntil,
+  toArray,
+} from "rxjs";
 import { currentApprovalContext } from "../src/continuation";
 import {
   HeadlessToolSuspension,
@@ -35,8 +42,12 @@ const input: RunAgentInput = {
 function entrelaces() {
   const scope = nativeRunScope();
   const flux = new Subject<BaseEvent>();
+  const desabonnement = new Subject<void>();
   const fin = lastValueFrom(
-    nativeApprovalRun(input, () => flux, scope).pipe(toArray()),
+    nativeApprovalRun(input, () => flux, scope).pipe(
+      takeUntil(desabonnement),
+      toArray(),
+    ),
   );
   const emit = (type: string, champs: Record<string, unknown>) =>
     flux.next({ type, ...champs } as BaseEvent);
@@ -56,6 +67,12 @@ function entrelaces() {
   return {
     fin,
     arreter: () => scope.run?.abort(),
+    desabonner: () => desabonnement.next(),
+    fermer: () => flux.complete(),
+    echouer() {
+      emit("RUN_ERROR", { message: "Flux rompu." });
+      flux.error(new Error("Flux rompu."));
+    },
     capture: () => scope.run?.waitForCall("pret"),
     executer: withinNativeRun(scope, (action: () => Promise<void>) =>
       executeNativeApprovalTool("pret", {}, "pret", undefined, action),
@@ -132,8 +149,8 @@ test("Stop conserve l’appel déjà parti pour signaler ses effets possibles", 
   });
 });
 
-for (const annule of [false, true])
-  test(`sans navigateur, même des arguments valides ne suffisent pas sans END (annulation : ${annule})`, async () => {
+for (const issue of ["appel complet", "appel incomplet", "annulation"] as const)
+  test(`sans navigateur, seul un appel complet est délégué après la fin du pas (${issue})`, async () => {
     let executions = 0;
     const outils = new HeadlessToolsMiddleware([
       {
@@ -144,9 +161,15 @@ for (const annule of [false, true])
         },
       },
     ]);
-    class AppelPartiel extends AbstractAgent {
+    class Pas extends AbstractAgent {
       run(input: RunAgentInput) {
         const ids = { runId: input.runId, threadId: input.threadId };
+        // Une réponse du client permet au modèle de finir au pas suivant.
+        if (input.messages.some((message) => message.role === "tool"))
+          return of(
+            { type: "RUN_STARTED", ...ids },
+            { type: "RUN_FINISHED", ...ids },
+          ) as Observable<BaseEvent>;
         return nativeApprovalRun(
           input,
           () =>
@@ -159,21 +182,36 @@ for (const annule of [false, true])
                 parentMessageId: "pas",
               },
               { type: "TOOL_CALL_ARGS", toolCallId: "lent", delta: "{}" },
+              ...(issue === "appel complet"
+                ? [{ type: "TOOL_CALL_END", toolCallId: "lent" }]
+                : []),
               {
                 type: "RUN_FINISHED",
                 ...ids,
-                ...(annule ? { outcome: { type: "cancelled" } } : {}),
+                ...(issue === "annulation"
+                  ? { outcome: { type: "cancelled" } }
+                  : {}),
               },
             ) as Observable<BaseEvent>,
         );
       }
     }
     const events = await lastValueFrom(
-      outils.run(input, new AppelPartiel()).pipe(toArray()),
+      outils.run(input, new Pas()).pipe(toArray()),
     );
+    if (issue === "appel complet") {
+      expect(executions).toBe(1);
+      expect(
+        events.filter(
+          (e) => e.type === "TOOL_CALL_RESULT" && e.toolCallId === "lent",
+        ),
+      ).toHaveLength(1);
+      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+      return;
+    }
     expect(executions).toBe(0);
     expect(events.some((e) => e.toolCallId === "lent")).toBe(false);
-    if (annule)
+    if (issue === "annulation")
       expect(events.at(-1)).toMatchObject({
         type: "RUN_FINISHED",
         outcome: { type: "cancelled" },
@@ -185,13 +223,33 @@ for (const annule of [false, true])
       });
   });
 
-for (const raison of ["annulation", "Stop"] as const)
+for (const raison of [
+  "annulation",
+  "Stop",
+  "fin normale",
+  "erreur",
+  "fermeture",
+  "désabonnement",
+] as const)
   test(`un appel capturé mais invoqué après ${raison} ne part plus`, async () => {
-    const { executer, terminer, arreter, fin, capture } = entrelaces();
+    const {
+      executer,
+      terminer,
+      arreter,
+      fin,
+      capture,
+      desabonner,
+      fermer,
+      echouer,
+    } = entrelaces();
     await capture();
     if (raison === "Stop") arreter();
-    else terminer("annulation");
-    await fin;
+    else if (raison === "désabonnement") desabonner();
+    else if (raison === "fermeture") fermer();
+    else if (raison === "erreur") echouer();
+    else terminer(raison === "annulation" ? "annulation" : "suite");
+    if (raison === "erreur") await expect(fin).rejects.toThrow("Flux rompu.");
+    else await fin;
     let executions = 0;
     await expect(
       executer(async () => {
@@ -214,62 +272,88 @@ test("Stop entre la capture et la microtâche de l’outil empêche son départ"
   expect(executions).toBe(0);
 });
 
-test("le texte entrelacé passe immédiatement et garde sa place dans la reprise", async () => {
-  const scope = nativeRunScope();
-  const flux = new Subject<BaseEvent>();
-  const pret = Promise.withResolvers<void>();
-  const texte = Promise.withResolvers<void>();
-  class Agent extends AbstractAgent {
-    run(input: RunAgentInput) {
-      return nativeApprovalRun(
-        input,
-        () => {
-          pret.resolve();
-          return flux;
-        },
-        scope,
-      );
+for (const parent of ["pas", undefined])
+  test(`le texte entrelacé passe immédiatement et garde sa place dans la reprise (parent : ${parent ?? "absent"})`, async () => {
+    const scope = nativeRunScope();
+    const flux = new Subject<BaseEvent>();
+    const pret = Promise.withResolvers<void>();
+    const texte = Promise.withResolvers<void>();
+    class Agent extends AbstractAgent {
+      run(input: RunAgentInput) {
+        return nativeApprovalRun(
+          input,
+          () => {
+            pret.resolve();
+            return flux;
+          },
+          scope,
+        );
+      }
     }
-  }
-  const agent = new Agent({ initialMessages: input.messages });
-  agent.threadId = input.threadId;
-  const fin = agent.runAgent(
-    { runId: input.runId },
-    {
-      onEvent: ({ event }) => {
-        if (event.type === "TEXT_MESSAGE_CONTENT") texte.resolve();
+    const agent = new Agent({ initialMessages: input.messages });
+    agent.threadId = input.threadId;
+    const fin = agent.runAgent(
+      { runId: input.runId },
+      {
+        onEvent: ({ event }) => {
+          if (event.type === "TEXT_MESSAGE_CONTENT") texte.resolve();
+        },
       },
-    },
-  );
-  await pret.promise;
-  const ids = { runId: input.runId, threadId: input.threadId };
-  const emit = (event: Record<string, unknown>) =>
-    flux.next(event as BaseEvent);
-  emit({ type: "RUN_STARTED", ...ids });
-  emit({
-    type: "TOOL_CALL_START",
-    toolCallId: "appel",
-    toolCallName: "lire",
-    parentMessageId: "pas",
+    );
+    await pret.promise;
+    const ids = { runId: input.runId, threadId: input.threadId };
+    const emit = (event: Record<string, unknown>) =>
+      flux.next(event as BaseEvent);
+    emit({ type: "RUN_STARTED", ...ids });
+    emit({
+      type: "TOOL_CALL_START",
+      toolCallId: "appel",
+      toolCallName: "lire",
+      ...(parent ? { parentMessageId: parent } : {}),
+    });
+    emit({ type: "TOOL_CALL_ARGS", toolCallId: "appel", delta: "{}" });
+    emit({ type: "TEXT_MESSAGE_START", messageId: "texte", role: "assistant" });
+    emit({
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "texte",
+      delta: "Je lis.",
+    });
+    emit({ type: "TEXT_MESSAGE_END", messageId: "texte" });
+    await texte.promise;
+    emit({ type: "TOOL_CALL_END", toolCallId: "appel" });
+    emit({ type: "TEXT_MESSAGE_START", messageId: "suite", role: "assistant" });
+    emit({
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "suite",
+      delta: "Je poursuis.",
+    });
+    emit({ type: "TEXT_MESSAGE_END", messageId: "suite" });
+    emit({
+      type: "TOOL_CALL_START",
+      toolCallId: "suivant",
+      toolCallName: "lire",
+      parentMessageId: "autre",
+    });
+    emit({ type: "TOOL_CALL_ARGS", toolCallId: "suivant", delta: "{}" });
+    emit({ type: "TOOL_CALL_END", toolCallId: "suivant" });
+    const reprise = await withinNativeRun(scope, () =>
+      executeNativeApprovalTool(
+        "lire",
+        {},
+        "suivant",
+        undefined,
+        async () => currentApprovalContext()?.messages,
+      ),
+    )();
+    emit({ type: "RUN_FINISHED", ...ids });
+    flux.complete();
+    await fin;
+    expect(agent.messages.map((m) => m.id)).toEqual([
+      "q",
+      "texte",
+      parent ?? "appel",
+      "suite",
+      "autre",
+    ]);
+    expect(reprise?.map((m) => m.id)).toEqual(agent.messages.map((m) => m.id));
   });
-  emit({ type: "TOOL_CALL_ARGS", toolCallId: "appel", delta: "{}" });
-  emit({ type: "TEXT_MESSAGE_START", messageId: "texte", role: "assistant" });
-  emit({ type: "TEXT_MESSAGE_CONTENT", messageId: "texte", delta: "Je lis." });
-  emit({ type: "TEXT_MESSAGE_END", messageId: "texte" });
-  await texte.promise;
-  emit({ type: "TOOL_CALL_END", toolCallId: "appel" });
-  const reprise = await withinNativeRun(scope, () =>
-    executeNativeApprovalTool(
-      "lire",
-      {},
-      "appel",
-      undefined,
-      async () => currentApprovalContext()?.messages,
-    ),
-  )();
-  emit({ type: "RUN_FINISHED", ...ids });
-  flux.complete();
-  await fin;
-  expect(agent.messages.map((m) => m.id)).toEqual(["q", "texte", "pas"]);
-  expect(reprise?.map((m) => m.id)).toEqual(agent.messages.map((m) => m.id));
-});
