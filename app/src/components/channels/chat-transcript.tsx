@@ -201,6 +201,8 @@ type ChatTranscriptProps = {
    * offer queueing at all.
    */
   queued?: readonly QueuedMessage[];
+  /** Début de la liste à distinguer quand les deux files sont visibles. */
+  localCount?: number;
   /** Take one back before it runs. Without it a queued line is shown but cannot be undone. */
   onRemoveQueued?: (id: string) => void;
   /** History has been asked for and has not arrived. Drawn only when there is nothing else to draw. */
@@ -582,10 +584,12 @@ function describeParked(
  * hover over the words it is offering to delete.
  */
 function Queued({
+  local,
   attachments,
   text,
   onRemove,
 }: {
+  local: boolean;
   attachments: readonly Attachment[];
   text: string;
   onRemove?: (() => void) | undefined;
@@ -626,7 +630,11 @@ function Queued({
            * to queue something is not being interrupted by the news that it is queued.
            */}
           <span role="status">
-            {online ? t("En attente", "Queued") : waitingForNetwork()}
+            {online
+              ? local
+                ? t("En attente dans cet onglet", "Queued in this tab")
+                : t("En attente", "Queued")
+              : waitingForNetwork()}
           </span>
           {onRemove ? (
             <button
@@ -2461,6 +2469,7 @@ export function ChatTranscript({
   messages,
   onRemoveQueued,
   queued = EMPTY_QUEUE,
+  localCount = 0,
   restoring = false,
   stopped,
   onRetry,
@@ -2925,8 +2934,9 @@ export function ChatTranscript({
            * composer that cleared with nothing appearing reads as a message that vanished, and the
            * person types it again.
            */}
-          {queued.map((message) => (
+          {queued.map((message, index) => (
             <Queued
+              local={index < localCount}
               attachments={message.attachments}
               key={message.id}
               onRemove={
@@ -3227,8 +3237,9 @@ export function ChatTranscript({
                       />
                     ) : null}
                     {working}
-                    {queued.map((message) => (
+                    {queued.map((message, index) => (
                       <Queued
+                        local={index < localCount}
                         attachments={message.attachments}
                         key={message.id}
                         onRemove={

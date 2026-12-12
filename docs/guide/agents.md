@@ -175,7 +175,8 @@ en attente jusqu'à votre prochain clic.
 
 Si vous aviez répondu hors ligne, votre réponse interrompue attend dans cet
 onglet. Revenir au fil depuis l'accueil ne l'envoie pas. Pour la reprendre,
-envoyez la suite dans **Message** une fois le réseau rétabli. Pour la remplacer,
+choisissez **Envoyer les messages de cet onglet** une fois le réseau rétabli.
+Une réponse à une question déjà fermée partira comme un message ordinaire. Pour la remplacer,
 choisissez d'abord **Retirer**. Fermer ou recharger cet onglet perd la réponse
 hors ligne.
 
@@ -489,7 +490,14 @@ vous les avez écrits.
 
 Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
 retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
-l'envoi : il part avec le prochain message que vous y envoyez, ou vous le retirez.
+l'envoi. Choisissez **Envoyer les messages de cet onglet** pour réessayer avec les pièces
+jointes, sans envoyer le brouillon en cours. Vous pouvez aussi retirer le message.
+
+Si des messages attendent aussi sur le serveur, cet onglet présente et envoie d'abord
+ses propres messages. Un autre onglet peut déjà traiter ceux du serveur. Si le serveur
+demande une confirmation, relisez les messages restants puis choisissez **Envoyer les
+messages en attente**. La reprise des messages de cet onglet ne vaut pas confirmation
+pour ceux du serveur (#1127).
 
 Dans une conversation de groupe, votre message n'est pas envoyé non plus : il attend en bas de la
 conversation, pâli, marqué « En attente du réseau ». Il part une seule fois au retour du réseau, même
