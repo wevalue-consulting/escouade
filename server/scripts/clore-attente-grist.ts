@@ -82,7 +82,7 @@ async function examiner(
         and a.action @> '{"toolRef":"grist/update_records","effect":"write","scope":"grist",
           "target":{"serverId":"grist","toolName":"update_records","effect":"write"},
           "continuation":{"toolName":"mcp__grist__update_records"},"policy":{"behaviour":"ask"}}'
-        and not (a.action ?| array['gristOrganizationId','accordUtilisePar','actionRetenue'])
+        and not (a.action ?| array['gristOrganizationId','gristClosedByOperator','accordUtilisePar','actionRetenue'])
         and a.action->'actorId' = to_jsonb(a.owner_user_id)
         and a.action->'runId' = to_jsonb(a.run_id)
         and a.action->'toolCallId' = to_jsonb(a.tool_call_id)
@@ -124,12 +124,13 @@ async function examiner(
     if (choix.length !== 1 || typeof id !== "string") throw new Error();
     const fermees = await tx.execute(sql`
       update approval_requests set status = 'completed', completed_at = now(),
+        action = action || '{"gristClosedByOperator":true}'::jsonb,
         result = jsonb_build_object('content', ${motif}::text, 'error', ${motif}::text)
       where id = ${id} and status = 'pending' and decision is null and decided_at is null
         and consumed_at is null and result is null and completed_at is null
-      returning id
+      returning action->'gristClosedByOperator' = 'true'::jsonb as masquee
     `);
-    if (fermees.length !== 1) throw new Error();
+    if (fermees.length !== 1 || fermees[0]?.masquee !== true) throw new Error();
     await recordAuditEvent(createAuditStore(tx as unknown as Database), {
       eventType: "approval.withdrawn",
       targetType: "approval",

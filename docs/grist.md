@@ -416,7 +416,10 @@ l’action seules ne prouvent pas le mode d’origine. En cas de doute, gardez l
 
    Le code 0 et la référence dans `cloturee` indiquent le succès. La demande et la trace
    `approval.withdrawn` de l’exploitant sont enregistrées ensemble. La personne ne reçoit
-   aucune décision à son nom. La commande n’appelle pas Grist, ne lance aucune reprise et ne
+   aucune décision à son nom. Une marque interne conserve la provenance de cette attente.
+   La carte reste masquée dans les deux modes, même après une bascule. Le même appel ne
+   peut plus relire la ligne. Conservez une version qui prend en charge cette clôture.
+   La commande n’appelle pas Grist, ne lance aucune reprise et ne
    change ni les accords, ni les reçus, ni le mode enregistré.
 4. En cas de refus (code 2) ou d’interruption, vérifiez l’arrêt, les droits, la configuration
    et le journal avant de refaire le diagnostic. Une référence déjà traitée ou devenue

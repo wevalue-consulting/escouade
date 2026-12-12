@@ -3,7 +3,9 @@
 import { expect, test } from "bun:test";
 import { verifierBascule } from "../scripts/verifier-bascule-grist";
 import { controlerModeGrist } from "../src/approvals/bascule-grist";
-import { approvalAction } from "../src/approvals/types";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import { ApprovalRefusedError, approvalAction } from "../src/approvals/types";
 import { createDatabase } from "../src/db/client";
 import { VERROU_INSTANCE } from "../src/verrou-instance";
 import {
@@ -109,6 +111,7 @@ async function scenario() {
     return resultat.attentes as { date: string; reference: string }[];
   };
   return {
+    db,
     sql,
     ouvrir,
     commande,
@@ -122,10 +125,29 @@ async function scenario() {
 }
 
 test("à l’arrêt, une attente Grist sans décision peut être close une fois, même après interruption", async () => {
-  const { sql, ouvrir, commande, diagnostic, fermer, url } = await scenario();
+  const { db, sql, ouvrir, commande, diagnostic, fermer, url } =
+    await scenario();
   try {
     const id = await ouvrir();
     const [carte] = await sql`select * from approval_requests`;
+    const services = createApprovalService(
+      createApprovalStore(db, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      {
+        gristOrganizationsOf: async () => ["RH"],
+      },
+    );
+    const instance = createApprovalService(
+      createApprovalStore(db),
+      undefined,
+      undefined,
+      {
+        gristOrganizationsOf: async () => null,
+      },
+    );
+    const ancienne = (await services.store.get("a", id)).action;
+    expect((await services.inbox("a")).requests).toEqual([]);
     await commande(["--diagnostic"], 2);
     expect(
       await controlerModeGrist(sql, "services", "confirmation"),
@@ -176,6 +198,7 @@ test("à l’arrêt, une attente Grist sans décision peut être close une fois,
     const [terminee] = await sql`select * from approval_requests`;
     expect(terminee).toEqual({
       ...carte,
+      action: { ...carte.action, gristClosedByOperator: true },
       status: "completed",
       completed_at: expect.any(Date),
       result: {
@@ -199,7 +222,24 @@ test("à l’arrêt, une attente Grist sans décision peut être close une fois,
     ).toHaveLength(0);
     expect(await diagnostic()).toEqual([]);
     expect((await verifierBascule(sql)).total).toBe(0);
+    expect((await services.inbox("a")).requests).toEqual([]);
     expect(await controlerModeGrist(sql, "instance", "demarrage")).toBeNull();
+    for (const mode of [
+      instance,
+      createApprovalService(createApprovalStore(db)),
+    ]) {
+      expect((await mode.inbox("a")).requests).toEqual([]);
+      await expect(mode.decide("a", id, "allow_once")).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      await expect(mode.store.open(ancienne)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+    }
+    const normale = await ouvrir();
+    expect((await instance.inbox("a")).requests.map((r) => r.id)).toEqual([
+      normale,
+    ]);
   } finally {
     await fermer();
   }
@@ -210,6 +250,7 @@ test("une clôture Grist laisse intacts les accords, reçus, reprises et cartes 
   try {
     await ouvrir("a", { gristOrganizationId: "b".repeat(64) });
     await ouvrir("a", { gristOrganizationId: null });
+    await ouvrir("a", { gristClosedByOperator: true });
     await ouvrir("a", { actorId: "b" });
     await ouvrir("a", { toolRef: "grist/add_records" });
     await ouvrir("a", { args: { docId: "confidentiel" } });

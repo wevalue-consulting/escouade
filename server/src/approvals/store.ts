@@ -214,6 +214,7 @@ export function createApprovalStore(
           .limit(1);
         if (!row) throw new ApprovalNotFoundError();
         if (
+          row.action.gristClosedByOperator !== undefined ||
           row.actionDigest !== action.actionDigest ||
           gristModeChanged(row.action, action)
         )
