@@ -7,6 +7,7 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
@@ -54,7 +55,6 @@ import {
   calendarBusy,
   calendarPage,
   interval,
-  REPLI_AGENDA,
   unavailableAttendees,
   VIEW_MINUTES,
 } from "./microsoft-calendar";

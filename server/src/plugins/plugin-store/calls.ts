@@ -4,6 +4,7 @@ import {
   HANDLED_BY_PERSON,
 } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -59,7 +60,7 @@ import { inspectToolArguments } from "../content-governance";
 import { prepareWrite as prepareGristWrite } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
-import { type EchecAgenda, REPLI_AGENDA } from "../microsoft-calendar";
+import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
 import { shareTargetOf } from "../share-target";

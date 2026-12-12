@@ -4,6 +4,7 @@ import {
   isMaybeRun,
   notSentAgain,
 } from "@openbot/shared/approval-outcomes";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 
 /**
@@ -72,6 +73,33 @@ export function withoutUntrustedEnvelope(text: string): string {
     (_match, inner: string) =>
       inner.replace(/<\\\/untrusted_data/gi, "</untrusted_data"),
   );
+}
+
+/**
+ * #1044 : garder le statut du résultat original. Seule la consigne ajoutée
+ * par Escouade après l’enveloppe ou au refus de relance est pour le modèle.
+ */
+export function agendaForPerson(name: string, answer: string | undefined) {
+  if (
+    name !== "mcp__microsoft-365__list_events" ||
+    !answer?.endsWith(REPLI_AGENDA)
+  )
+    return undefined;
+
+  const verification = "Les créneaux restent à vérifier.";
+  const cause = answer.slice(0, -REPLI_AGENDA.length).trimEnd();
+  if (cause.startsWith(REFUSAL_MARKER)) {
+    const reason = cause.slice(REFUSAL_MARKER.length).trim();
+    return reason.endsWith(verification) ? reason : `${reason} ${verification}`;
+  }
+  const prefix = "The vendor reported an error:\n";
+  if (!cause.startsWith(prefix) || !cause.endsWith("</untrusted_data>"))
+    return undefined;
+  const message = withoutUntrustedEnvelope(cause.slice(prefix.length)).replace(
+    /^Microsoft 365 refused this request /,
+    "Microsoft 365 a refusé la lecture de l’agenda ",
+  );
+  return `${message}\n\n${verification}`;
 }
 
 /**
