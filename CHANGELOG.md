@@ -4452,6 +4452,343 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   nom y est encore résolu pour être jugé, comme tout nom sous `*`. Le filtre de l'ordinateur, en
   direct ou derrière un proxy amont, résout comme avant. Le banc Docker donne à `sortie` un faux DNS
   et vérifie qu'aucun nom refusé n'y arrive ; banc de mutants `server/scripts/mutants-sortie-dns.ts`.
+- **Slack et Teams : un message envoyé pendant un tour attend au lieu d'échouer** (#430, spec 14
+  §6). Un message écrit à un collègue IA sur Slack ou Teams pendant qu'il travaille butait sur le
+  verrou de la conversation et rendait « The agent turn failed… ». Il est désormais accusé tout de
+  suite, dans la conversation où il a été écrit, et attend dans la file des messages reçus
+  (`delivery_inbox`, la file des SMS) : il part dans un tour à lui quand la conversation est libre,
+  quel que soit le tour qui la tenait (onglet, tâche programmée, relais, autre message). La
+  conversation est libre quand la file des messages écrits pendant un tour la dit libre
+  (`FileDAttente.working`, l'état « travaille » de chaque tour en base) et qu'aucun message reçu
+  avant lui n'attend encore : plusieurs messages partent un par un, dans l'ordre d'arrivée, sur
+  plusieurs réplicas comme après un redémarrage. L'attente ne compte pas d'essai. Sa réponse part
+  par l'envoi après coup (`notify`), selon les préférences de la personne ; sans `OPENTAG_URL`, ou si
+  ces préférences l'envoient ailleurs, l'accusé dit de la lire dans le produit. Un tour qui échoue le
+  dit à la personne au même endroit (la phrase du plafond si le budget l'a refusé) ; un tour arrêté
+  sur une validation n'est plus compté comme un échec, pour un SMS aussi. Pas de lecture entre deux
+  étapes ni de réaction pour Slack et Teams. Un SMS ou un message de l'application sur téléphone
+  arrivé pendant un tour attend de même, sans accusé, au lieu d'échouer sans rien dire, et sa réponse
+  part comme d'habitude. Le tour d'un message reçu sort d'`index.ts`
+  (`server/src/delivery/turn.ts`) : refusé par le verrou, il n'éteint plus le point « au travail »
+  du tour qui tient la conversation. Banc `server/scripts/mutants-message-pendant-tour.ts`
+  (37 mutants, tous tués).
+- **`ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` : une adresse écrite une fois sert au
+  serveur et à `agent-langgraph`** (#486, suite de #438). Le serveur voulait l'adresse avec sa
+  version (`https://api.anthropic.com/v1`), et `@langchain/anthropic`, qui ajoute lui-même
+  `/v1/messages`, partait alors sur `…/v1/v1/messages` ; `@langchain/google-genai` ajoutait de même
+  `/v1beta` à une adresse qui le portait déjà, et une barre finale donnait `…//v1beta`. La règle
+  partagée `apiAddress` (`shared/model-address.ts`) lit maintenant l'adresse une fois, avec ou sans
+  version, avec ou sans barre finale : le serveur la garde avec sa version (`normalizeModelBaseUrls`
+  au démarrage, qui traite aussi `GOOGLE_GENERATIVE_AI_BASE_URL`, et `anthropicMessagesUrl`), et le
+  harnais donne la racine à chaque bibliothèque, avec la version à part pour Google. Une autre
+  version de Google écrite (`/v1`, `/v1alpha`) est gardée des deux côtés, et une barre de trop
+  avant la version (`…/passerelle//v1`) est retirée des deux côtés. Anthropic n'a que `/v1` : un
+  autre segment final (`/v2`), lu avant comme une version par le serveur, reste dans l'adresse et
+  `/v1` s'y ajoute, comme dans le harnais. **Une adresse écrite mais inutilisable refuse le
+  démarrage**, du serveur comme d'`agent-langgraph`, clé ou pas clé, avec un message qui nomme la
+  variable : sans `http://` ou `https://` et un hôte (`/v1beta`, ce que donne
+  `${PASSERELLE}/v1beta` avec `PASSERELLE` vide), d'un autre protocole, ou avec une requête ou un
+  fragment. Sans ce refus, la racine vide menait `@google/generative-ai` à
+  `generativelanguage.googleapis.com` (revue de la PR 1023). **Exploitants, avant la mise à
+  jour** : une telle valeur dans le `.env` empêche maintenant le serveur de démarrer ; écrire
+  l'adresse entière ou vider la variable. Une adresse entière, ou vide, n'est pas touchée. La forme
+  documentée est celle avec version (guide de l'administrateur, guide du RSSI,
+  `docs/configuration.md`, `.env.example`). Vérifié par
+  `server/tests/adresses-modeles-harnais.test.ts`, qui appelle pour chaque forme le modèle du
+  runtime du serveur et le vrai harnais contre le même faux fournisseur, par
+  `tests/harnais-sans-adresse.test.ts`, qui lance le harnais sur une adresse sans hôte derrière un
+  mandataire local qui note toute demande de sortie, et par `server/tests/config.test.ts`. Banc de
+  mutants : `server/scripts/mutants-adresses-modeles.ts`.
+- **Interfaces générées : l'interface écrite en HTML a son propre interrupteur, fermé, et les
+  surcharges d'A2UI sont confrontées au SDK** (#490). `OPENBOT_GENERATIVE_UI=true` n'ouvre plus que
+  les interfaces A2UI, qui ne chargent aucune adresse écrite par le modèle (#433, #463). L'interface
+  que le modèle écrit en HTML (`generateSandboxedUi`) s'ouvre par `OPENBOT_GENERATIVE_UI_HTML=true`,
+  avec la précédente, et `server/src/sovereign-defaults.ts` écrit `false` sans elle : mesuré dans un
+  vrai Chromium, son cadre fait partir chaque requête que le modèle écrit (CDN, image, `srcset`,
+  feuille, `@import`, police, fond, cadre, préchargement, `fetch`, `sendBeacon`,
+  `XMLHttpRequest`), chaîne de requête comprise, et une politique stricte posée dans le cadre
+  arrête ces ressources, pas la navigation du cadre (`location`, `<meta http-equiv="refresh">`).
+  Fermée, le navigateur ne la propose pas au modèle, le runtime ne l'annonce pas
+  (`/api/copilotkit/info`), `/api/capabilities` dit `generativeHtml: false`, et aucune n'est
+  dessinée. Les surcharges d'A2UI ne passent plus par `as never` : chacune est typée par le
+  contrat des propriétés qu'elle lit (`app/src/lib/copilot/a2ui-contrats.ts`), que
+  `app/tests/a2ui-surcharges.test.ts` confronte au manifeste du SDK, dont les types valent `any`
+  dans l'application (Zod 3 dans le SDK, Zod 4 ici). Le lanceur d'évaluation reprend
+  `OPENBOT_GENERATIVE_UI_HTML`. Voir `docs/configuration.md` et le guide du RSSI.
+- **Image tout-en-un : une autorité d'organisation sépare les dossiers des collègues IA, comme un
+  fournisseur d'identité** (#496) : `docker/s6/scripts/separate-workspaces.sh` ne lisait pas
+  `OPENBOT_ORGANIZATION_AUTH_URL`. Avec une autorité d'organisation, `OPENBOT_SINGLE_USER=true` et
+  aucun fournisseur, il coupait la séparation alors que le serveur se considère à plusieurs. Le
+  script ne refait plus la règle : il demande sa décision au serveur
+  (`server/scripts/mode-une-personne.ts`), qui la prend par la fonction qu'il suit lui-même au
+  démarrage (`modeUnePersonne`, `server/src/config.ts`), depuis `/app/server`, sous `apiuser`, avec
+  `DO_NOT_TRACK=1` (#994). Seule la réponse « une personne » coupe la séparation : une décision qui
+  ne se lit pas (le serveur refuserait de démarrer, la commande échoue, répond autre chose ou dépasse
+  60 s) laisse les dossiers séparés, et le journal de l'ordinateur le dit. Une grille de combinaisons
+  (`OPENBOT_SINGLE_USER`, `OPENBOT_DEV_NO_AUTH`, l'autorité d'organisation, chaque fournisseur,
+  l'édition) vérifie que le script répond comme le serveur, et la CI vérifie dans l'image démarrée
+  qu'une personne seule garde un dossier unique. Banc de mutants :
+  `server/scripts/mutants-separation-dossiers.ts`.
+- **Règle des adresses : un VT, un FF ou un autre caractère de contrôle entre un hôte et son port ou
+  son chemin ne laisse plus passer la requête, et deux messages tus à tort sont de nouveau
+  recopiés** (#558, suite de la PR 525). Un message d'erreur qui porte `minio`, un VT, puis
+  `:9000/x?X-Amz-Signature=…` arrivait tel quel au modèle et au registre (`failure` de
+  `mcp.call_failed`) : le nettoyage change ces caractères en U+FFFD, que la règle ne lisait pas
+  comme le début d'un mot. Il compte désormais comme une fin de ligne (LF, CR, CRLF, NEL, LS ou
+  PS), et le message n'est plus recopié. Sont de nouveau recopiés une position
+  `line:12/col:5` et une requête SQL `UPDATE t SET a=?,b=? WHERE id=?`, dont aucune adresse de la
+  même forme ne passe : `minio:9000/jeton:5`, `minio:9000/col5`, `minio:9000/col:5?`,
+  `?,code=?jeton`, `/x?sig=?` (sans virgule devant la clé) et `hôte.fr?,b=?` restent tus. Ces
+  deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse ou la
+  continuer (revues de la PR 995) : `#`, `@`, `&`, `=` devant autre chose qu'un `?`, toute barre
+  sauf celle d'une colonne, barre inverse, tout `%`, leurs sosies pleine chasse et petits, `?` qui
+  ouvre une requête (`hôte.fr?` puis une fin de ligne, ou la valeur `?` d'une autre clé suivie
+  d'un mot, compris). Le registre coupe au moins là où il coupait avant elles.
+  `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, `/1234` ou `minio:9000/1234` et la suite
+  du segment, ou `hôte.fr%2` et `F…` à la ligne, reste tu. À côté d'une exception, restent tus
+  comme avant : `UPDATE t SET a=?,b=? WHERE id=? AND c=?`, et une fraction (`retry:1/3`,
+  `retry:10/20`, `(1/2 done)`), recopiée sans exception. Ce que la règle taisait avant et qu'une
+  exception laisse passer, au modèle comme au registre, est nommé dans le guide du RSSI : un mot
+  autour de l'exception, la valeur de la clé `,b` continuée à la ligne, et les sosies que NFKC ne
+  ramène pas à leur forme simple (`∕`, `⁇`…), qu'aucune adresse réelle ne porte. Restent tus à
+  tort, avec leur raison dans le guide du RSSI : `page 2?x=1`,
+  `retry 10/20?x=1`, `Error 42?code=1` (un nombre au début d'un mot se lit comme le port d'un hôte
+  passé à la ligne) et `UPDATE t SET a=?,b=?,c=? WHERE id=?`. Banc de mutants :
+  `server/scripts/mutants-regle-adresses.ts`.
+- Lecture des documents joints isolée par le noyau, sous Linux (#609) : avant de lire un PDF, un
+  document Word ou OpenDocument ou un classeur, le processus qui le lit retire ses capacités, se
+  relance sous Landlock puis pose un filtre seccomp sur chacun de ses fils, qu'il vérifie
+  (`server/src/documents/kernel-sandbox.ts`). Il ne peut plus ouvrir de connexion (ni `node:net`,
+  ni `Bun.fetch`, ni une paire de sockets en datagramme), lancer un programme, lire
+  `/proc/<pid du serveur>/environ` ou un fichier hors du code et des bibliothèques, ni écrire ou
+  tronquer nulle part, ni changer les droits ou les attributs d'un fichier, ni désigner le serveur
+  pour recevoir des signaux, ni garder une capacité si le serveur tourne en root. Le filtre ferme lui-même ce que Landlock ne couvre qu'à
+  partir de ses versions 3 et 6 (troncature, `F_SETOWN`). Aucun droit n'est ajouté au conteneur (ni
+  `CAP_SYS_ADMIN`, ni `--privileged`, ni seccomp relâché). **Changement de comportement pour
+  l'exploitant** : sans Landlock (noyau antérieur à 5.13, comme RHEL 8 ou Debian 11, Landlock absent
+  de `lsm=`, profil seccomp de conteneur trop ancien), ou sur une architecture autre que x86-64 et
+  arm64, aucun document joint ne se lit plus, et aucune variable ne le rouvre. La personne lit alors
+  que ce déploiement ne peut pas lire les documents joints et qu'elle doit prévenir un
+  administrateur (`attachment.reader_unconfined`), le collègue IA que le fichier n'y est pour rien,
+  et le serveur écrit au journal une ligne `document-reader-unconfined`. La CI le prouve dans
+  l'enfant, voie par voie et règle du filtre par règle, dans l'image tout-en-un et dans celle de la
+  composition, désormais construite (`server/scripts/verifier-lecture-isolee.ts`, aussi pour
+  l'exploitant) ; hors de Linux, le test dit que rien n'est isolé. Le point quitte « À venir » du
+  guide du RSSI.
+- **Cloisonnement : l'essai à deux comptes, à rejouer sur l'instance avant son ouverture** (#632) :
+  le guide du RSSI (« L'essai à deux comptes, avant l'ouverture ») donne la procédure, rejouable sur
+  toute instance à services. A, des finances, et B, des ressources humaines, suivent depuis l'écran
+  chaque chemin de l'inventaire de la spec 17 : un fichier Drive, un tableau Grist, une collection
+  et un serveur ajouté par adresse au jeton du déploiement, l'ordinateur « Isolé », un groupe, la
+  mémoire (un souvenir et une source), une tâche programmée, une consultation et un passage de
+  relais. A lit d'abord un mot témoin tiré pour l'essai ; B ne doit jamais le lire. Suivent le
+  passage d'un administrateur qui n'est pas des finances, le changement de service de A, le
+  contrôle du registre, ce qui fait un écart, le modèle du relevé, rangé hors de ce dépôt, et le
+  ménage après l'essai. Un mutant fait à la main, sur une instance de test, vérifie que la procédure
+  signale l'écart quand le refus `other_service` est retiré ; une consultation, qui ne lit jamais
+  une collection Albert, reste muette. Un essai de plus dans
+  `server/tests/cloisonnement-deux-services.integration.test.ts` tient ces chemins : B refusée en
+  sujet, par une tâche programmée et par un passage de relais, et aucune consultation ne lit la
+  collection, même pour A. Le guide des administrateurs renvoie à la procédure avant l'ouverture à
+  plusieurs services. L'essai sur la première instance reste à jouer.
+- **Exécution du budget : le budget voté et l'export d'exécution en classeurs Excel, chaque montant
+  avec sa feuille et sa cellule** (#653, suite de #578 et #571) : le script du guide
+  « Suivre chaque mois l'exécution du budget » lit aussi un `.xlsx` déposé tel quel sur
+  l'ordinateur du collègue IA, dans la première feuille visible qui a une colonne `Chapitre`, et
+  écrit après chaque montant la cellule qui le porte, et après chaque écart ou taux les cellules dont
+  il vient (`ouverts - voté -15 000,00 (Exécution!F2 - Budget!I2)`), comme `read_file` les cite. La
+  consigne fait reprendre ces cellules dans la source de chaque chiffre. Il refuse un classeur
+  illisible, une formule sans valeur enregistrée, un montant qui n'est pas un nombre à deux décimales
+  au plus ou qui a le format d'une date, et un fichier de plus de 10 000 lignes. Un classeur piégé ne
+  le retient pas : il ne décompresse que les parties qu'il lit, 10 000 000 octets au plus, lit en
+  temps linéaire les balises non fermées, et refuse une archive de plus de 1 000 fichiers, une
+  feuille de plus de 100 000 valeurs, une cellule en double, hors d'ordre, hors de sa ligne ou
+  au-delà de XFD1048576, là où `read_file` la citerait ailleurs. Le guide dit comment préparer un
+  classeur (codes de chapitre en texte, formules enregistrées), pourquoi une formule d'écart
+  enregistrée ne remplace pas la commande, et ce que le script ne voit pas : une valeur périmée qui
+  reste cohérente, une ligne masquée. Deux classeurs d'exemple, faits par les tests à partir des CSV,
+  s'y téléchargent. Les tests, contre un faux OneDrive, vérifient que chaque montant écrit par la
+  commande est à la cellule qu'elle cite, et bornent le temps et la mémoire du script sur des
+  classeurs piégés. L'essai de bout en bout, sur une instance avec un compte Microsoft 365 et le vrai
+  modèle, reste à faire.
+- **Lecture des exports Excel** (#659). Vous pouvez joindre directement les classeurs `.xlsx`
+  qui déclarent le type du classeur par défaut pour les fichiers XML. Escouade retrouve les
+  feuilles, les adresses des cellules et les valeurs enregistrées sans devoir réenregistrer le fichier.
+- **Messagerie de l'organisation** (#737). Une tâche lancée depuis un point de suivi
+  ne peut ni lire la boîte ni envoyer de message, même à la reprise. Pour consulter
+  votre messagerie, ouvrez un sujet ordinaire.
+- **Sujet en cours : un sujet défait avant son premier message rend le sujet en cours d'avant** (#781) :
+  quand le modèle ou le niveau de réflexion choisi pour un nouveau sujet ne s'enregistre pas,
+  l'application supprime le sujet vide, et le sujet en cours redevient celui où la personne écrivait,
+  au lieu du plus récent. `POST /api/channels` rend le pointeur qu'un sujet remplace
+  (`replacedSubject`) ; `DELETE /api/channels/:id?discardFailedStart=true&replacedSubject=…` le rend,
+  s'il désigne encore un sujet de la personne avec ce collègue IA, et le vide sinon. Une suppression
+  ordinaire, un sujet qui a déjà un message ou un pointeur déplacé entre-temps n'y touchent pas. Les
+  suites de la revue de la PR 761 : le branchement de la WebSocket sur le point de **Sujets** et le
+  titre de l'en-tête a son test, comme le refus « trop long » arrivé par l'échec de la demande du tour
+  et la boîte de suppression de **Sujets** pour une tâche confiée ; les deux tests de la file à
+  l'écran attendent jusqu'à cinq secondes ; le guide dit « sujet » là où il disait encore
+  « conversation avec un seul collègue IA » ; le banc `mutants-sujet-en-cours.ts` compte
+  `channel-routes.test.ts` parmi les suites qui demandent une base.
+- **Présence du collègue IA : un groupe ne redessine plus ses en-têtes à chaque lecture de la boîte
+  des validations** (#795) : une ligne passée à `waiting` sous vos yeux suivait chaque lecture de
+  la boîte (toutes les 10 secondes) jusqu'à la fermeture du groupe, même revenue au repos ou
+  terminée, et même pendant qu'elle attendait la réponse à sa question, tête au repos. Elle ne la
+  suit plus que jusqu'à la première relecture après son passage à `waiting`, celle qui dit ce
+  qu'elle attend ; ensuite, seul un changement de ce que la boîte dit d'elle la redessine. Rien ne
+  change à ce que dit la tête. Trois tests de plus ferment des mutants que la revue de #540 avait
+  laissés : la réponse qui suit un message fait d'un fichier seul redit qui répond, et la tête d'un
+  collègue IA, en groupe comme sur une réponse relayée, est celle de sa graine, pas de son
+  identifiant.
+- **Ordinateur des collègues IA : une touche tenue se lit sous tous ses noms** (#978). La porte ne
+  lisait que le nom simple d'une touche tenue : `ControlLeft+Enter` dans la zone « Message »,
+  `AltLeft+Enter` sur le lien « Supprimer » ou `ShiftRight+Enter` sur « Envoyer » passaient sans
+  carte. La touche se lit désormais en un seul point (`shared/touches.ts`), pour la porte, la
+  passerelle et l'ordinateur : chaque côté (`AltLeft`, `AltRight`, `ControlLeft`, `ControlRight`,
+  `MetaLeft`, `MetaRight`, `ShiftLeft`, `ShiftRight`), `ControlOrMeta` et les alias `Ctrl`, `Cmd`,
+  `Command` et `Option`, en majuscules ou en minuscules, se jugent comme la touche simple. Une
+  combinaison dont une partie tenue n'est pas l'un de ces noms (`Enter+a`, `Tab+Enter`,
+  `AltGraph+Enter`), que Playwright presse touche après touche, se juge au plus strict, comme un
+  envoi et un clic sur l'élément, et demande à chaque fois sur une carte fermée.
+- **Sortie réseau : une image rendue par un outil ne fait plus appeler le stockage de Composio sans
+  courtier Composio** (#983) : le serveur téléchargeait, sur toute instance, l'image d'un résultat
+  d'outil qui porte `{ "s3url": …, "mimetype": "image/…" }`, forme que peuvent écrire un courriel,
+  une page ou une commande. Il ne la télécharge plus que si un courtier Composio est construit :
+  clé `composio` dans `OPENBOT_UPSTREAM_FEATURES`, `COMPOSIO_API_KEY` posée, et Composio comme
+  courtier actif. Sinon, le lien reste le texte du résultat et aucune requête ne part. Le guide du
+  RSSI compte ce flux dans la ligne des courtiers.
+- **Rapports de plantage de Bun : coupés au lancement de chaque processus Bun** (#994) : Bun lit
+  `DO_NOT_TRACK` dans l'environnement reçu au lancement (`getenv(3)`), pas dans le `process.env`
+  qu'écrit `sovereign-defaults.ts`, si bien qu'un serveur lancé sous macOS ou Windows envoyait encore
+  son rapport à `bun.report`. `DO_NOT_TRACK=1` est maintenant posé par `ENV` dans chaque image qui
+  lance Bun (serveur, ordinateur, superviseur, collègues IA intégrés, Judilibre, image tout-en-un),
+  écrit en dur dans chaque service Bun de la composition et de celle de Judilibre, reposé par les
+  scripts de lancement du serveur et de `migrate` de l'image tout-en-un, et exporté par
+  `scripts/start.sh`. En production, `server/src/production-entry.ts` charge `sovereign-defaults`
+  avant `eventsource`. `tests/do-not-track.test.ts` lit chaque Dockerfile, chaque composition, les
+  scripts s6 et `scripts/start.sh` ; les mutants de `server/scripts/mutants-rapports-plantage.ts`
+  sont tués. Voir `docs/guide/rssi.md`, « Ce qui sort du déploiement ».
+- **Ordinateur des collègues IA : une touche en échec ne laisse plus Control enfoncée** (#997).
+  Playwright ne relâche rien quand une pression échoue en route : `Control+NomInconnu` enfonçait
+  Control, échouait sur le nom inconnu, et l'Entrée suivante, jugée par la porte comme une Entrée
+  seule, partait en Ctrl+Entrée, le raccourci d'envoi de la page, sans carte. Toute pression de
+  l'ordinateur passe désormais par une seule fonction (`presserTouche`,
+  `agent-computer/src/pression-touche.ts`) : la touche du collègue IA, sans ref, par ref ou sur
+  l'élément au focus, Entrée d'une frappe envoyée, la touche de la personne qui a la main et
+  l'envoi d'une connexion. Une touche dont une partie n'est pas un nom que Playwright connaît est
+  refusée sans rien enfoncer (400, au collègue IA comme à la personne qui a la main,
+  `Unknown key: … Nothing was pressed.`) ; après une pression qui échoue quand même, chaque touche de
+  modification est relâchée, de la dernière à la première, chacune en une seconde au plus quand la
+  page est occupée, puis l'erreur d'origine est rendue. Vérifié dans Chromium, par Playwright seul et
+  par le vrai processus de l'ordinateur, au job « navigateur réel » ; banc
+  `server/scripts/mutants-touches-relachees.ts` (19 mutants, tous tués).
+- **Sortie réseau : aucune requête ne fait plus tomber le mandataire « sortie », et un nom mal écrit
+  n'est plus résolu** (#1000) : une seule requête à une URL invalide (`GET http://a%00b.exemple.fr/`),
+  envoyée du terminal de n'importe quel ordinateur, arrêtait `sortie`, et la sortie réseau de tous les
+  ordinateurs avec lui ; un statut `000` d'un site admis aussi, et un corps découpé qui finissait sur
+  un trailer mal formé. Une requête que le filtre ne lit pas reçoit maintenant un 400, une réponse
+  qu'il ne sait pas réécrire un 502, une réponse qu'un site rompt au milieu est coupée, pas finie, et
+  le processus reste debout ; un proxy de l'administration qui ferme sans répondre donne un 502 au
+  lieu d'un `CONNECT` sans réponse. Un nom qui ne s'écrit pas comme un nom d'hôte (octet nul, caractère de contrôle,
+  espace, étiquette vide ou de plus de 63 octets, nom de plus de 253 octets) n'est ni résolu, ni
+  joint, ni écrit au journal, sur aucune voie : `/resoudre?nom=x.attaquant.test%00.admis.exemple.fr`
+  rendait 200. Une cible `CONNECT` nomme un nom, une adresse IPv4 ou une adresse IPv6 entre crochets,
+  et un port décimal de 1 à 65535. Le filtre de chaque ordinateur, le même code, fait de même. Les
+  tests lancent `sortie` dans son propre processus ; le banc Docker le vérifie sur l'image Linux ;
+  dix-huit mutants de plus dans `server/scripts/mutants-sortie-dns.ts`. Reste, à part : un tunnel
+  sans échéance d'inactivité (#1020).
+- **Règle des adresses : une ancre ou une requête sans clé séparée de son hôte par une fin de
+  ligne, ou une fin de ligne dans le nom, ne passe plus** (#1002, revue de la PR 995). Un message
+  d'erreur qui portait `stockage.ministere.test`, une fin de ligne ou un VT, puis `#jeton`,
+  `/f/ID#clé`, `/f?jeton` ou `/x?=jeton`, ou `stockage`, une fin de ligne, puis
+  `.ministere.test/x?X-Amz-Signature=…`, ou `10.0.`, une fin de ligne, puis
+  `0.5:8443/auth?state=…`, arrivait tel quel au modèle et au registre (`failure` de
+  `mcp.call_failed`) : chaque mot se lisait seul, et aucun ne portait d'adresse. La règle lit
+  désormais une adresse coupée en deux mots, et le registre chaque mot avec celui qui le précède :
+  il garde la cause et l'hôte (`fetch failed: stockage.ministere.test (address removed)`). Sont
+  lus aussi, depuis la revue de la PR 1026 : une fin de ligne suivie d'une indentation ; la zone
+  d'une IPv6 (`[fe80::1%25eth`, une fin de ligne, puis `0]:8443/…`) ; un domaine en punycode coupé
+  après un chiffre ; un nom sans point coupé devant `_` ou `-` ; deux barres coupées, encodées
+  (`%2F%`, une fin de ligne, puis `2Fminio%2F…`) ou inverses, ou suivies, à la ligne, d'un nom sans
+  point et de sa requête (`//`, une fin de ligne, puis `minio?…`) ; un schéma coupé (`http`, une
+  fin de ligne, puis `s:minio/x?…`) ; un bloc suivi d'une ponctuation (`10.0.0.5/12.`, une fin de
+  ligne, puis `#…`). Au registre, un mot fait seulement de contrôles ou d'invisibles ne sépare plus
+  deux mots que le modèle lit ensemble, et 0,4 Mo de blancs ou de contrôles se lisent en moins de
+  50 ms. À côté d'une exception de #558, une barre au milieu d'un mot ouvre aussi devant une
+  colonne : `depot/col:5`, une fin de ligne, puis `jeton at line:12/col:5`, n'est plus recopié. Un
+  blanc ne se distingue pas d'une fin de ligne : `see README.md #installation`, `ERROR: 404?retry`,
+  `Step 1? answer=yes`, `Failed to load .github/workflows/ci.yml#L12`,
+  `error at // src/app.ts#L12` ou `unknown flag --port:3000/x` sont tus à tort, la cause gardée au
+  registre. Ce que la règle ne voit toujours pas est nommé dans le guide du RSSI : un chemin seul,
+  sans requête ni ancre, une question (`hôte.fr?`, une fin de ligne, puis un mot), un compte et son
+  secret séparés de leur hôte, deux fins de ligne ou plus dans une adresse, un nom sans point coupé
+  devant un chiffre (`minio`, une fin de ligne, puis `2:9000/x?…`), une barre encodée deux fois
+  coupée dans son `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`). Le point final
+  d'un nom est lu depuis #1031. Banc de mutants : `server/scripts/mutants-regle-adresses.ts`.
+- **Un fichier désigné par une adresse dans un message ne fait plus rien sortir** (#1008) : une
+  partie d'un message qui désigne un fichier par une adresse plutôt que par une pièce jointe du
+  déploiement (une image, un son, une vidéo ou un document à source `url`, une source `data` qui
+  porte une adresse, l'ancienne partie `binary`) est remplacée avant le modèle par une note, sans
+  l'adresse. Le téléchargeur des collègues IA intégrés refuse en plus toute adresse : un tour qui en
+  porterait une encore échoue sans rien envoyer. Avant, le téléchargeur par défaut de CopilotKit
+  allait chercher une adresse publique écrite par le client, et une image partait au fournisseur du
+  modèle avec son adresse, adresse interne comprise. Notre interface n'écrit jamais de telles
+  parties : seul un client qui écrit son propre message était concerné.
+- **Règle des adresses : un nom suivi de son point final ne fait plus sortir l'adresse** (#1031,
+  revue de la PR 1026). `stockage.ministere.test.` désigne le même hôte que
+  `stockage.ministere.test`, et `fetch` lit `minio.` comme `minio`, `10.0.0.5.` comme `10.0.0.5`.
+  Un message d'erreur qui portait `stockage.ministere.test./x?X-Amz-Signature=…`,
+  `hôte.fr.:8443/x#…`, `hôte.fr.?sig=…`, `hôte.fr.#jeton`, `10.0.0.5./x?…`, `minio.:9000/x?…` ou
+  `nom:secret@proxy.exemple.fr.:3128` arrivait entier au modèle et au registre (`failure` de
+  `mcp.call_failed`), sur `main` comme avant #1002 : le point ne passait ni pour un port ni pour un
+  chemin. Chaque forme qui lit un nom à point, une adresse IPv4 ou un nom sans point lit
+  maintenant son point final, avec ou sans port, avec ou sans fin de ligne, avant ou après le
+  point (`hôte.fr`, une fin de ligne, puis `./x#jeton` ; `minio`, une fin de ligne, puis
+  `.:9000/x#jeton`) ; le registre garde la cause, et à la fin de ligne le mot d'avant. Un point au
+  début d'une ligne n'est lu qu'après un nom à point ou une adresse IPv4 sans port, ou après un
+  segment de chiffres (revue de la PR 1036) : après un port ou une adresse IPv6, il ne peut pas
+  finir un hôte. Restent recopiés : `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`,
+  `Did you mean rapport.pdf?`, un nom à point final seul ou avec son port
+  (`connect ECONNREFUSED minio.:9000`), `listening on minio:9000 ./src/x.ts#L12`, et, limites
+  acceptées, plusieurs points finaux (`hôte.fr../x?sig=…`, qu'aucun hôte ne résout) et un nom sans
+  point suivi de son point sans port (`minio./x?sig=…`, comme `minio/x?sig=…`). Sont tus à tort, la
+  cause gardée au registre : chaque famille d'avant quand le nom porte son point final
+  (`Error in module.ts./x`, `Host localhost.:3000 #2`) ; un nom qui finit une phrase par son
+  point, puis une ancre ou une requête, avec ou sans chemin (`See README.md. #installation`) ; un
+  champ privé de JavaScript (`this.state.#count`) ; un nom à point, une adresse IPv4 ou une
+  version sans port, ou un segment de chiffres, puis un blanc et un chemin relatif à point qui
+  porte une ancre ou une requête (`Error at app.ts ./src/x.ts#L12`,
+  `version 4.2.1.0 ./src/x.ts#L12`, `range 10.0.0.0/8 ./src/x.ts#L12`). Vingt-deux mutants de plus
+  dans `server/scripts/mutants-regle-adresses.ts`, dont R1 à R3 du relecteur de la PR 1036.
+- Arrêter un collègue IA empêche les appels encore en file ou au choix du compte de partir.
+  Après validation, le serveur vérifie aussi l'arrêt avant de consommer l'accord et avant
+  l'envoi au connecteur. Une écriture déjà partie garde son résultat. Si votre compte
+  manque ou que son accès a été retiré, le collègue IA ne vous présente plus la même
+  carte pour une lecture identique pendant ce tour. Escouade vérifie à nouveau vos
+  droits et votre connexion avant de décider de relancer la lecture. Pour une demande
+  envoyée depuis le navigateur à un collègue IA intégré, une minute de silence du modèle
+  arrête le tour et laisse un message dans le sujet. Ce délai est réglable et ne compte
+  ni l'exécution des outils ni l'attente de votre accord (#1044).
+- **Mesurer le budget d'une demande** (#1045). Le guide de l'évaluation propose trois essais
+  reproductibles dans le navigateur. Un script local compare les relevés par réglage du modèle,
+  en distinguant réussite, temps actif, appels, jetons et coût estimé quand le tarif est connu.
+  Si le modèle ne donne que l'entrée ou la sortie, le compteur de secours conserve la
+  quantité connue et laisse l'autre vide, y compris après une interruption.
+- Après une reconnexion, la carte du sujet reconnaît le nouvel accord et cesse de proposer
+  **Reconnecter**. Si Escouade ne peut pas vérifier l'accès du collègue IA, la demande reste
+  en attente. **Vérifier à nouveau** permet de contrôler l'accès sans reconnecter son compte
+  ni accorder de droits (#1046).
+- **Joindre une transcription de réunion** (#1048). Vous pouvez joindre un export VTT ou SRT en
+  UTF-8 et demander au collègue IA de citer les intervenants et les repères temporels présents
+  dans le texte. La lecture se limite à 120 000 caractères par fichier de 1 Mo au maximum.
+  Vous choisissez vous-même le fichier. La liaison directe avec Visio et Transcript reste à faire.
+- **Titre après une interruption** (#1070). Une première demande arrêtée ou échouée sans
+  réponse garde son libellé provisoire. Escouade attend une réponse avant de demander un
+  titre et comptabilise séparément les jetons de chaque tentative.
+- **Joindre un fichier dès le premier message** (#1074). Dans **Nouveau sujet**, choisissez un
+  collègue IA et utilisez **+**. Le fichier reste dans l'onglet jusqu'à l'envoi et se retire si
+  vous changez de destinataire. Un fichier ou un modèle refusé laisse le brouillon à l'écran.
+  Réessayer le même envoi après une coupure retrouve le sujet sans doubler la demande.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
