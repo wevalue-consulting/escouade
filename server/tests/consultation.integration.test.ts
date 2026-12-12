@@ -20,8 +20,11 @@ import {
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
+import {
+  currentApprovalContext,
+  withApprovalContext,
+} from "@openbot/toolkit/continuation";
 import { RUNTIME_STATE_TOOLS } from "@openbot/toolkit/copilotkit/agents";
-import { currentApprovalContext } from "@openbot/toolkit/continuation";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
@@ -67,6 +70,7 @@ import {
   approvalRules,
   auditEvents,
   botLifecycle,
+  brokeredConnections,
   credentials,
   mcpServers,
   mcpTools,
@@ -77,10 +81,11 @@ import {
 } from "../src/db/schema";
 import { setEdition } from "../src/edition";
 import {
+  ALREADY_FETCHED,
   MAX_APP_CALLS_AT_ONCE,
+  type RunCalls,
   runCalls,
   withAppCallsOf,
-  type RunCalls,
 } from "../src/plugins/run-calls";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
@@ -90,6 +95,7 @@ import {
 } from "../src/proactive/restriction";
 import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { stubBroker } from "./support/stub-broker";
 
 // Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
 ouvrirGoogleDriveEtNotion();
@@ -291,7 +297,7 @@ const horsDeToutTour = AsyncLocalStorage.snapshot();
 const approvalStore = createApprovalStore(database);
 const approvalService = createApprovalService(approvalStore);
 let porte = approvalService.gate;
-const plugins = createPluginStore({
+const configuration: Parameters<typeof createPluginStore>[0] = {
   brokerProvider: "composio",
   database,
   auditStore,
@@ -299,6 +305,7 @@ const plugins = createPluginStore({
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
   approvalGate: (candidate) => porte(candidate),
+  mayReuseRead: approvalService.mayReuseRead,
   callVendor: async (connection, toolName) => {
     vendorCalls.push({ url: connection.url, tool: toolName });
     return {
@@ -311,7 +318,8 @@ const plugins = createPluginStore({
   exchangeRefreshToken: async ({ refreshToken }) => ({
     accessToken: `access-for-${refreshToken}`,
   }),
-});
+};
+const plugins = createPluginStore(configuration);
 
 const threads = new Map<string, { userId: string; agentId: string }>();
 const histories = new Map<string, Message[]>();
@@ -1805,4 +1813,357 @@ describe("le spécialiste qui partage la file de son demandeur", () => {
       }
     }, 10_000);
   }
+});
+
+describe("#1193 – nouvelle remise d'une lecture dans le même tour", () => {
+  const cible = ref(NOTION, SEARCH);
+  const retirer = () =>
+    database
+      .delete(pluginGrants)
+      .where(
+        and(
+          eq(pluginGrants.kind, "mcp"),
+          eq(pluginGrants.agentId, SUBVENTIONS),
+          eq(pluginGrants.ref, cible),
+        ),
+      );
+  async function lecteur(store = plugins, reference = cible) {
+    let envois = 0;
+    const outils = await grantedTools({
+      store,
+      actorId: personne,
+      botId: SUBVENTIONS,
+      initiator: PERSON_INITIATOR,
+      credentialActorFor: async () => personne,
+      spendOneTimeConsent: async () => {
+        envois++;
+      },
+    });
+    const outil = outils.find((x) => x.ref === reference);
+    if (!outil) throw Error("Outil de lecture absent");
+    const threadId = randomUUID();
+    const runId = randomUUID();
+    const lire = async (signal?: AbortSignal) => {
+      const toolCallId = randomUUID();
+      const args = { query: "école" };
+      return withApprovalContext(
+        {
+          threadId,
+          runId,
+          toolCallId,
+          toolName: outil.name,
+          args,
+          messages: [],
+          context: [],
+          state: {},
+          forwardedProps: {},
+        },
+        async () =>
+          String(
+            await outil.execute(args, {
+              toolCallId,
+              ...(signal ? { signal } : {}),
+            }),
+          ),
+      );
+    };
+    return { lire, envois: () => envois };
+  }
+  function refuse(reponse: string) {
+    expect(reponse).toContain(REFUSAL_MARKER);
+    expect(reponse).not.toContain("DETR");
+    expect(reponse).not.toContain(ALREADY_FETCHED);
+    expect(reponse).not.toMatch(/connect|recommenc|réessay|select /i);
+  }
+
+  test("règles inchangées, une requête fournisseur et un consentement pour des lectures simultanées puis successives", async () => {
+    let renouvellements = 0;
+    const { lire, envois } = await lecteur(
+      createPluginStore({
+        ...configuration,
+        exchangeRefreshToken: async () => {
+          renouvellements++;
+          return { accessToken: "fictif" };
+        },
+      }),
+    );
+    const [premiere, copie] = await Promise.all([lire(), lire()]);
+    expect(premiere).toContain("DETR");
+    expect(copie).toContain(ALREADY_FETCHED);
+    const sql = spyOn(database.$client, "unsafe");
+    const durees: number[] = [];
+    try {
+      for (let i = 0; i < 20; i++) {
+        const debut = performance.now();
+        const resultat = await lire();
+        durees.push(performance.now() - debut);
+        expect(resultat).toContain(ALREADY_FETCHED);
+        expect(resultat).toContain("DETR");
+      }
+      if (process.env.MESURE_CACHE_1193 === "1")
+        console.info(
+          "mesure #1193",
+          sql.mock.calls.length,
+          durees.toSorted((a, b) => a - b),
+        );
+      expect(sql.mock.calls.length).toBeGreaterThan(0);
+      expect(sql.mock.calls.length).toBeLessThanOrEqual(durees.length * 10);
+    } finally {
+      sql.mockRestore();
+    }
+    expect(envois()).toBe(1);
+    expect(vendorCalls).toHaveLength(1);
+    expect(renouvellements).toBe(1);
+    expect(requests).toHaveLength(0);
+  });
+
+  for (const simultane of [false, true])
+    test(`retrait du droit sur l'outil ${simultane ? "pendant" : "après"} la première lecture`, async () => {
+      const debut = Promise.withResolvers<void>();
+      const fin = Promise.withResolvers<void>();
+      const { lire, envois } = await lecteur(
+        createPluginStore({
+          ...configuration,
+          callVendor: async (...args) => {
+            debut.resolve();
+            await fin.promise;
+            if (!configuration.callVendor) throw Error("Fournisseur absent");
+            return configuration.callVendor(...args);
+          },
+        }),
+      );
+      try {
+        const premiere = lire();
+        await Promise.race([debut.promise, premiere]);
+        if (!simultane) {
+          fin.resolve();
+          await premiere;
+        }
+        const copie = simultane ? lire() : undefined;
+        await retirer();
+        fin.resolve();
+        expect(await premiere).toContain("DETR");
+        refuse(await (copie ?? lire()));
+        expect(envois()).toBe(1);
+        expect(vendorCalls).toHaveLength(1);
+      } finally {
+        fin.resolve();
+        await grantApps(SUBVENTIONS, [cible]);
+      }
+    });
+
+  for (const behaviour of ["ask", "pre_approved"] as const)
+    test(`une règle personnelle (${behaviour}) bloque la copie sans carte ni appel au modèle`, async () => {
+      let revues = 0;
+      const service = createApprovalService(
+        approvalStore,
+        undefined,
+        undefined,
+        {
+          review: async () => {
+            revues++;
+            throw Error("La copie ne demande pas de revue");
+          },
+        },
+      );
+      const { lire } = await lecteur(
+        createPluginStore({
+          ...configuration,
+          approvalGate: service.gate,
+          mayReuseRead: service.mayReuseRead,
+        }),
+      );
+      expect(await lire()).toContain("DETR");
+      const ouverture = spyOn(approvalStore, "open");
+      try {
+        await database.insert(approvalRules).values({
+          id: randomUUID(),
+          ownerUserId: personne,
+          botId: SUBVENTIONS,
+          toolRef: "*",
+          effect: "*",
+          scope: "*",
+          behaviour,
+        });
+        refuse(await lire());
+        expect(revues).toBe(0);
+        expect(ouverture).not.toHaveBeenCalled();
+        expect(vendorCalls).toHaveLength(1);
+        expect(requests).toHaveLength(0);
+      } finally {
+        ouverture.mockRestore();
+      }
+    });
+
+  test("une nouvelle interdiction de l'instance bloque la copie", async () => {
+    let interdit = false;
+    const { lire } = await lecteur(
+      createPluginStore({
+        ...configuration,
+        policy: () => ({
+          mode: "enforce",
+          deny: interdit ? ["true"] : [],
+          allow: ["true"],
+        }),
+      }),
+    );
+    expect(await lire()).toContain("DETR");
+    interdit = true;
+    refuse(await lire());
+    expect(vendorCalls).toHaveLength(1);
+  });
+
+  test("révocation, changement de portée et reconnexion OAuth interdisent la copie", async () => {
+    const compte = and(
+      eq(mcpUserCredentials.serverId, NOTION),
+      eq(mcpUserCredentials.userId, personne),
+    );
+    const [avant] = await database
+      .select()
+      .from(mcpUserCredentials)
+      .where(compte);
+    if (!avant) throw Error("Compte absent");
+    const { lire } = await lecteur();
+    expect(await lire()).toContain("DETR");
+    const acces = eq(credentials.id, avant.credentialId);
+    try {
+      await database
+        .update(credentials)
+        .set({ revokedAt: new Date() })
+        .where(acces);
+      refuse(await lire());
+      await database.update(credentials).set({ revokedAt: null }).where(acces);
+      await database
+        .update(mcpUserCredentials)
+        .set({ scope: "autre" })
+        .where(compte);
+      refuse(await lire());
+      const autreAcces = await secret(
+        {
+          kind: "mcp_user_token",
+          provider: NOTION,
+          keyId: randomUUID(),
+          metadata: {},
+        },
+        "renouvellement",
+      );
+      await database
+        .update(mcpUserCredentials)
+        .set({ scope: avant.scope, credentialId: autreAcces })
+        .where(compte);
+      refuse(await lire());
+      expect(vendorCalls).toHaveLength(1);
+    } finally {
+      await database.update(credentials).set({ revokedAt: null }).where(acces);
+      await database
+        .update(mcpUserCredentials)
+        .set({ scope: avant.scope, credentialId: avant.credentialId })
+        .where(compte);
+    }
+  });
+
+  test("une panne locale ou un arrêt durant le contrôle ne livre aucune copie", async () => {
+    const arret = new AbortController();
+    const { lire } = await lecteur(
+      createPluginStore({
+        ...configuration,
+        mayReuseRead: async () => {
+          arret.abort();
+          return true;
+        },
+      }),
+    );
+    expect(await lire()).toContain("DETR");
+    const panne = spyOn(database.$client, "unsafe").mockImplementation(() => {
+      throw Error("select secret");
+    });
+    try {
+      refuse(await lire());
+    } finally {
+      panne.mockRestore();
+    }
+    expect(await lire(arret.signal)).toContain("Tour arrêté");
+    expect(vendorCalls).toHaveLength(1);
+  });
+
+  test("courtier local, même compte puis retrait sans contacter le courtier", async () => {
+    const app = `mail-${suite}`;
+    const lien = and(
+      eq(brokeredConnections.app, app),
+      eq(brokeredConnections.userId, personne),
+    );
+    await database.insert(brokeredConnections).values({
+      provider: "composio",
+      app,
+      holder: "person",
+      userId: personne,
+      vendorUserId: personne,
+    });
+    try {
+      const courtier = stubBroker({ grantIsLocal: true, authorizations: null });
+      const { lire } = await lecteur(
+        createPluginStore({ ...configuration, broker: courtier.broker }),
+        ref(MAIL, MAIL_FETCH),
+      );
+      expect(await lire()).toContain("DETR");
+      expect(await lire()).toContain(ALREADY_FETCHED);
+      await database.delete(brokeredConnections).where(lien);
+      refuse(await lire());
+      expect(vendorCalls).toHaveLength(1);
+      courtier.expectNothingUnprovidedReached();
+    } finally {
+      await database.delete(brokeredConnections).where(lien);
+    }
+  });
+
+  for (const nature of ["Entra", "courtier distant"])
+    test(`${nature}, une lecture par demande explicite, sans sonde ou incitation à recommencer`, async () => {
+      const entra = nature === "Entra";
+      const serveur = entra ? `entra-${suite}` : MAIL;
+      const reference = ref(serveur, MAIL_FETCH);
+      if (entra) {
+        await server({
+          id: serveur,
+          title: "Annuaire",
+          vendor: "fictif",
+          url: "https://annuaire.example.test",
+          provenance: "custom",
+          entraScope: "api://fictif/.default",
+        });
+        await tool({ serverId: serveur, name: MAIL_FETCH, effect: "read" });
+        await grantApps(SUBVENTIONS, [reference]);
+      }
+      const courtier = stubBroker({
+        grantIsLocal: false,
+        authorizations: null,
+      });
+      let identifications = 0;
+      const { lire, envois } = await lecteur(
+        createPluginStore({
+          ...configuration,
+          broker: courtier.broker,
+          entra: {
+            tokenFor: async () => {
+              identifications++;
+              return "fictif";
+            },
+          },
+        }),
+        reference,
+      );
+      const resultats = await Promise.all([lire(), lire()]);
+      resultats.push(await lire());
+      for (const resultat of resultats) {
+        expect(resultat).toContain("DETR");
+        expect(resultat).not.toContain(ALREADY_FETCHED);
+        expect(resultat).not.toMatch(
+          /\bconnect\b|reconnect|recommenc|réessay|retry|try again/i,
+        );
+      }
+      expect(envois()).toBe(3);
+      expect(vendorCalls).toHaveLength(3);
+      expect(identifications).toBe(entra ? 3 : 0);
+      expect(requests).toHaveLength(0);
+      courtier.expectNothingUnprovidedReached();
+    });
 });

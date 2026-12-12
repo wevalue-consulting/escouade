@@ -38,13 +38,13 @@ test("un appel différé et son contrôle de réutilisation gardent chacun leur 
   const premier = lireEnContexte("premier", () =>
     file.call(null, async () => {
       await liberer.promise;
-      return { text: String(courant()), reusable: false };
+      return { text: String(courant()) };
     }),
   );
   const second = lireEnContexte("second", () =>
     file.call("page", async () => ({
       text: String(courant()),
-      reusable: true,
+      canReuse: async () => courant() === "troisième",
     })),
   );
   const troisieme = lireEnContexte("troisième", () =>
@@ -53,7 +53,7 @@ test("un appel différé et son contrôle de réutilisation gardent chacun leur 
       async () => {
         throw new Error("Lecture déjà faite");
       },
-      async () => (courant() === "troisième" ? null : "mauvaise continuation"),
+      async (canReuse) => ((await canReuse()) ? null : "mauvaise continuation"),
     ),
   );
   liberer.resolve();
@@ -97,7 +97,8 @@ function banc() {
               skills: [],
             }),
             accountChoicesForServers: async () => new Map(),
-            callTool: async ({ beforeVendorCall }) => {
+            callTool: async ({ beforeVendorCall, onReusableRead }) => {
+              onReusableRead?.(async () => true);
               await beforeVendorCall?.();
               return {
                 text: `document de ${acteur} pour ${botId}`,

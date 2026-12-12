@@ -362,6 +362,7 @@ export function createApprovalService(
   /** Safety, rules, auto-review and the person's default, settled once per action and audited. */
   async function evaluate(
     candidate: ApprovalCandidate,
+    localOnly = false,
   ): Promise<ApprovalPolicyOutcome | undefined> {
     const policy = store.policy;
     if (!policy) return undefined;
@@ -372,7 +373,7 @@ export function createApprovalService(
         policy.teamRules(),
         store.rules(candidate.actorId),
         // The admin's guidance for auto-review, which the reviewer reads below the built-in rules.
-        policy.reviewerGuidance?.() ?? null,
+        localOnly ? null : (policy.reviewerGuidance?.() ?? null),
       ]);
     const continuation = candidate.continuation ?? currentApprovalContext();
     // Only this conversation's answers: one given in another conversation never reaches this one.
@@ -394,9 +395,11 @@ export function createApprovalService(
       customRulesEnabled: team.customRulesEnabled,
       autoReview: preferences.autoReview || team.enforceAutoReview,
       askBeforeChanges: preferences.enabled,
-      ...(options.review ? { model: options.review } : {}),
+      ...(!localOnly && options.review ? { model: options.review } : {}),
       ...(guidance ? { guidance } : {}),
     });
+    // Une vérification locale n'est ni une nouvelle action ni une revue par le modèle.
+    if (localOnly) return outcome;
     // An unremarkable read is not a verdict anybody asked for; everything else is on the trail.
     if (
       outcome.review ||
@@ -442,6 +445,23 @@ export function createApprovalService(
       if (await store.asksEveryChange?.(candidate.actorId, thread))
         return false;
       return (await evaluate(candidate))?.behaviour === "allow";
+    },
+    /** #1193. Une copie ne peut ouvrir de carte ni déclencher une revue par modèle. */
+    async mayReuseRead(candidate: ApprovalCandidate): Promise<boolean> {
+      if (
+        candidate.effect !== "read" ||
+        candidate.writesToComputer ||
+        !store.policy
+      )
+        return false;
+      const thread = candidate.continuation?.threadId;
+      if (
+        thread &&
+        !candidate.ownConnectionRead &&
+        (await store.asksEveryChange?.(candidate.actorId, thread))
+      )
+        return false;
+      return (await evaluate(candidate, true))?.behaviour === "allow";
     },
     async frontendAction(
       ownerUserId: string,

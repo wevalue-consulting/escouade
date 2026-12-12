@@ -2053,6 +2053,21 @@ au spécialiste, la personne peut utiliser « Demander à » sur la carte de con
   comprises. Les autres attendent en gardant leur fil et leurs propres droits. Une lecture
   identique peut être réutilisée par les copies du même collègue pour la même personne.
   Un autre collègue doit effectuer sa propre lecture avec ses règles de validation.
+- Avant de remettre une copie, Escouade vérifie à nouveau les droits du collègue,
+  le compte utilisé, les règles de l'instance, de l'équipe et de la personne. Un retrait
+  ou une vérification impossible bloque la copie, y compris si la seconde demande
+  attendait la première réponse. Ce contrôle local ne contacte ni le fournisseur ni
+  le modèle, ne consomme aucun accord et n'ouvre aucune demande de validation.
+  Il ne retire pas les données déjà affichées et ne détecte pas une révocation connue
+  du seul fournisseur. Les sources classées par service gardent leur contrôle à chaque appel.
+- Deux cas nécessitent une nouvelle lecture à chaque demande explicite. Ce sont les
+  serveurs personnalisés qui échangent un jeton Entra pour leur propre périmètre et
+  les courtiers dont le droit est conservé exclusivement chez le fournisseur
+  (`grantIsLocal: false`). Trois demandes identiques peuvent alors produire trois appels
+  réussis et prendre jusqu'à trois fois le temps d'une lecture si elles se succèdent.
+  Il n'y a pas d'appel préalable de vérification. La limite de cinq appels simultanés
+  et les deux nouvelles tentatives au maximum par lecture en cas d'erreur passagère
+  restent les mêmes.
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
   Une seconde consultation du même collègue compte dans les cinq.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,

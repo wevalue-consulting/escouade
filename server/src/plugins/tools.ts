@@ -683,27 +683,33 @@ export async function grantedTools(
         : null;
       const arrete = {
         text: "Tour arrêté avant l'appel à l'application.",
-        reusable: false,
       };
       // Même une lecture déjà obtenue reste soumise au choix du compte et au
       // consentement actuel. Un résultat réutilisé ne déclenche aucun envoi.
-      const refusAvantReemploi = async () => {
+      const nonConfirme = `${REFUSAL_MARKER} Droits de lecture non confirmés. Le résultat précédent reste indisponible pour cette demande.`;
+      const refusAvantReemploi = async (canReuse: () => Promise<boolean>) => {
         if (execution?.signal?.aborted) return arrete.text;
-        if (!credentialActorFor) return null;
         try {
-          const compte = await withSourceThread(origin, () =>
-            credentialActorFor(tool.ref),
+          const compte = credentialActorFor
+            ? await withSourceThread(origin, () => credentialActorFor(tool.ref))
+            : actorId;
+          if (execution?.signal?.aborted) return arrete.text;
+          if (compte !== actorId)
+            return `${REFUSAL_MARKER} Impossible de confirmer votre compte.`;
+          const autorise = await withSourceThread(origin, canReuse).catch(
+            () => false,
           );
           if (execution?.signal?.aborted) return arrete.text;
-          return compte === actorId
-            ? null
-            : `${REFUSAL_MARKER} Impossible de confirmer votre compte.`;
+          return autorise ? null : nonConfirme;
         } catch (error) {
           if (error instanceof HeadlessToolSuspension) throw error;
-          return failedCall(error, botId);
+          return error instanceof PluginRefusedError
+            ? failedCall(error, botId)
+            : nonConfirme;
         }
       };
       const appeler = async () => {
+        let canReuse: (() => Promise<boolean>) | undefined;
         try {
           // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
           // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
@@ -715,6 +721,13 @@ export async function grantedTools(
             if (execution?.signal?.aborted) return null;
             const precedent = empreinte ? refus.get(empreinte) : undefined;
             return store.callTool({
+              ...(key
+                ? {
+                    onReusableRead: (check) => {
+                      canReuse = check;
+                    },
+                  }
+                : {}),
               ...(precedent ? { refusOAuth: precedent } : {}),
               ...(agenda
                 ? {
@@ -744,7 +757,9 @@ export async function grantedTools(
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {
             text: vendorAnswer(result),
-            reusable: !result.isError && !result.recheckSourceService,
+            ...(canReuse && !result.isError && !result.recheckSourceService
+              ? { canReuse }
+              : {}),
           };
         } catch (error) {
           if (empreinte) {
@@ -753,7 +768,7 @@ export async function grantedTools(
             else refus.delete(empreinte);
           }
           if (error instanceof HeadlessToolSuspension) throw error;
-          return { text: failedCall(error, botId), reusable: false };
+          return { text: failedCall(error, botId) };
         }
       };
       if (!agenda) return calls.call(key, appeler, refusAvantReemploi);

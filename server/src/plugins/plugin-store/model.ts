@@ -1582,6 +1582,7 @@ export type PluginStoreOptions = {
   declaredSourceServices?: readonly string[];
   prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;
+  mayReuseRead?: (candidate: ApprovalCandidate) => Promise<boolean>;
   mayReadForApproval?: (candidate: ApprovalCandidate) => Promise<boolean>;
   /**
    * The owner's permission before a connector call sends content to other people.
