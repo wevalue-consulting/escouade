@@ -6,7 +6,7 @@ import { queryClient } from "@/query-client";
 import {
   type ControlState,
   cancelControl,
-  readControl,
+  pollControl,
   releaseControl,
   takeControl,
 } from "./control";
@@ -15,9 +15,15 @@ type Action = "take" | "release" | "cancel";
 type Snapshot = {
   control: ControlState | null;
   busy: boolean;
+  unavailable: boolean;
   problem: string | null;
 };
-const EMPTY: Snapshot = { control: null, busy: false, problem: null };
+const EMPTY: Snapshot = {
+  control: null,
+  busy: false,
+  problem: null,
+  unavailable: false,
+};
 type ControlStore = {
   getSnapshot: () => Snapshot;
   refresh: () => Promise<void>;
@@ -27,6 +33,8 @@ type ControlStore = {
 const stores = new Map<string, ControlStore>();
 /** How many reads in a row may fail before input is paused: two, about two seconds. */
 const MISSED_READS_BEFORE_PAUSE = 2;
+const POLL_MS = 1_000;
+const UNAVAILABLE_MS = 15_000;
 
 /** The problem shown while the browser's owner cannot be read; cleared as soon as it can. */
 const RECONNECTING = t(
@@ -39,6 +47,7 @@ function createControlStore(computerId: string): ControlStore {
   let snapshot = EMPTY;
   let version = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let interval = POLL_MS;
   let reading: AbortController | undefined;
   /** Reads in a row that could not reach the computer. See `refresh`. */
   let failures = 0;
@@ -52,13 +61,17 @@ function createControlStore(computerId: string): ControlStore {
     reading?.abort();
     const abort = new AbortController();
     reading = abort;
-    const control = await readControl(
-      computerId,
-      undefined,
-      abort.signal,
-    ).catch(() => null);
+    const result = await pollControl(computerId, abort.signal).catch(
+      () => null,
+    );
     if (reading === abort) reading = undefined;
     if (abort.signal.aborted || mine !== version || snapshot.busy) return;
+    // Une absence ou un refus retire la main immédiatement. On revérifie
+    // périodiquement pour découvrir un poste devenu accessible dans cet onglet.
+    const denied = result === "unavailable";
+    schedule(denied ? UNAVAILABLE_MS : POLL_MS);
+    const control = denied ? null : result;
+    const unavailable = denied || (!control && snapshot.unavailable);
     /*
      * One read that did not come back is not news. It used to blank the control state at once, which
      * took the wheel off a person mid-sentence: their keyboard stopped being forwarded and every key
@@ -66,7 +79,12 @@ function createControlStore(computerId: string): ControlStore {
      * computer still refuses input from anybody not holding the wheel, whatever this shows.
      */
     failures = control ? 0 : failures + 1;
-    if (!control && failures < MISSED_READS_BEFORE_PAUSE && snapshot.control)
+    if (
+      !unavailable &&
+      !control &&
+      failures < MISSED_READS_BEFORE_PAUSE &&
+      snapshot.control
+    )
       return;
     const problem = control
       ? snapshot.problem === RECONNECTING
@@ -76,11 +94,12 @@ function createControlStore(computerId: string): ControlStore {
     // The same answer as last time changes nothing on screen, so nothing is told. Every view of the
     // computer re-rendered once a second for a state that had not moved.
     if (
+      unavailable === snapshot.unavailable &&
       problem === snapshot.problem &&
       JSON.stringify(control) === JSON.stringify(snapshot.control)
     )
       return;
-    publish({ ...snapshot, control, problem });
+    publish({ ...snapshot, control, problem, unavailable });
   };
   // Keep the same store through Strict Mode resubscriptions and pending mutations.
   const disposeWhenUnused = () =>
@@ -117,8 +136,10 @@ function createControlStore(computerId: string): ControlStore {
               ? await releaseControl(computerId, requestId)
               : await cancelControl(computerId, requestId)
             : null;
+      if (next) schedule(POLL_MS);
       publish({
         control: next ?? control,
+        unavailable: !next && snapshot.unavailable,
         busy: false,
         problem: next
           ? null
@@ -145,6 +166,12 @@ function createControlStore(computerId: string): ControlStore {
   const refreshWhenShown = () => {
     if (!document.hidden && !snapshot.busy && !reading) void refresh();
   };
+  function schedule(ms: number) {
+    if (!listeners.size || (timer !== undefined && interval === ms)) return;
+    clearInterval(timer);
+    interval = ms;
+    timer = setInterval(refreshWhenShown, interval);
+  }
   const store: ControlStore = {
     getSnapshot: () => snapshot,
     refresh,
@@ -152,13 +179,13 @@ function createControlStore(computerId: string): ControlStore {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       if (timer === undefined) {
+        schedule(POLL_MS);
         if (!snapshot.busy) void refresh();
-        // Not while the tab is hidden: nobody is looking, and it is read again the moment they are.
-        timer = setInterval(() => {
-          if (document.hidden) return;
-          if (!snapshot.busy && !reading) void refresh();
-        }, 1000);
         document.addEventListener("visibilitychange", refreshWhenShown);
+        window.addEventListener("online", refreshWhenShown);
+      } else if (interval === UNAVAILABLE_MS) {
+        // Ouverture du panneau ou retour à une conversation du même collègue.
+        refreshWhenShown();
       }
       return () => {
         listeners.delete(listener);
@@ -166,6 +193,7 @@ function createControlStore(computerId: string): ControlStore {
         clearInterval(timer);
         timer = undefined;
         document.removeEventListener("visibilitychange", refreshWhenShown);
+        window.removeEventListener("online", refreshWhenShown);
         reading?.abort();
         version++;
         disposeWhenUnused();
