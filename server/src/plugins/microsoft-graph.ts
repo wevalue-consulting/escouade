@@ -54,6 +54,7 @@ import {
   calendarBusy,
   calendarPage,
   interval,
+  VIEW_MINUTES,
 } from "./microsoft-calendar";
 import {
   MAX_START_LINE,
@@ -780,6 +781,13 @@ async function listMessages(
   };
 }
 
+/** Une lecture partielle (206) peut aussi contenir un JSON bien formé. */
+async function calendarResponse(response: Response) {
+  if (response.status === 200) return json<unknown>(response);
+  await response.body?.cancel().catch(() => {});
+  return null;
+}
+
 /** Les événements d'une fenêtre, en UTC. */
 async function eventsBetween(
   connection: Connection,
@@ -802,7 +810,7 @@ async function eventsBetween(
     prefer: 'outlook.timezone="UTC"',
   });
   if (!result.ok) return result;
-  const page = calendarPage(await json<unknown>(result.response));
+  const page = calendarPage(await calendarResponse(result.response));
   if (!page)
     return {
       ok: false,
@@ -1254,15 +1262,16 @@ async function appeler(
             schedules: people.list,
             startTime: graphDateTime(span.start),
             endTime: graphDateTime(span.end),
-            availabilityViewInterval: 30,
+            availabilityViewInterval: VIEW_MINUTES,
           },
           prefer: 'outlook.timezone="UTC"',
         },
       );
       if (!schedule.ok) return failure(schedule.message);
       const calendars = calendarBusy(
-        await json<unknown>(schedule.response),
+        await calendarResponse(schedule.response),
         people.list,
+        span,
       );
       if (!calendars)
         return failure(

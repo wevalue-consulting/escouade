@@ -60,17 +60,51 @@ export function calendarPage(response: unknown) {
   return { events, more: !!result.data["@odata.nextLink"] };
 }
 
+export const VIEW_MINUTES = 30;
+const viewStep = VIEW_MINUTES * 60_000;
 const schedule = z.object({
   scheduleId: z.string().min(1),
   error: z.object({}).nullish(),
-  scheduleItems: z.array(z.unknown()).optional(),
+  scheduleItems: z.array(z.unknown()).nullish(),
+  availabilityView: z.string().nullish(),
 });
 const item = period.extend({ status: z.string().optional() }).refine(ordered);
+
+// Graph peut aussi fournir une synthèse par demi-heure. Un créneau marqué
+// occupé doit avoir un motif dans le détail de CETTE personne, même si une
+// autre est occupée au même moment. La réciproque est fausse (travail ailleurs).
+// https://learn.microsoft.com/graph/api/resources/scheduleinformation
+function consistent(
+  view: string,
+  start: number,
+  end: number,
+  ranges: [number, number][],
+) {
+  if (
+    view.length !== Math.ceil((end - start) / viewStep) ||
+    /[^0-3]/.test(view)
+  )
+    return false;
+  ranges.sort(([a], [b]) => a - b);
+  let index = 0;
+  for (let i = 0; i < view.length; i++) {
+    if (view[i] === "0") continue;
+    const from = start + i * viewStep;
+    let next = ranges[index];
+    while (next && next[1] <= from) next = ranges[++index];
+    if (!next || next[0] >= Math.min(from + viewStep, end)) return false;
+  }
+  return true;
+}
 
 /** Une erreur explicite sur une personne reste signalée séparément.
  * Une liste tronquée ou mal formée ne permet aucun calcul. On ne reprend
  * jamais une adresse issue de la réponse à la place de l'adresse demandée. */
-export function calendarBusy(response: unknown, requested: string[]) {
+export function calendarBusy(
+  response: unknown,
+  requested: string[],
+  span: { start: Date; end: Date },
+) {
   const result = page.safeParse(response);
   if (
     !result.success ||
@@ -98,11 +132,26 @@ export function calendarBusy(response: unknown, requested: string[]) {
       continue;
     }
     if (!asked || !person.scheduleItems) return null;
+    const ranges: [number, number][] = [];
     for (const entry of person.scheduleItems) {
       const read = item.safeParse(entry);
       if (!read.success) return null;
-      if (read.data.status !== "free") busy.push(interval(read.data));
+      if (read.data.status !== "free") ranges.push(interval(read.data));
     }
+    // graphDateTime envoie les bornes à la seconde.
+    const view = person.availabilityView;
+    if (
+      view === null ||
+      (view !== undefined &&
+        !consistent(
+          view,
+          Math.floor(span.start.getTime() / 1000) * 1000,
+          Math.floor(span.end.getTime() / 1000) * 1000,
+          ranges,
+        ))
+    )
+      return null;
+    for (const range of ranges) busy.push(range);
   }
   return { busy, unknown };
 }

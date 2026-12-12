@@ -23,6 +23,7 @@ const fenetre = {
 let agenda: unknown = vide;
 let invites: unknown = vide;
 let statut = 200;
+let statutInvites = 200;
 const serveur = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -30,7 +31,7 @@ const serveur = Bun.serve({
     const contenu = req.method === "GET" ? agenda : invites;
     return new Response(
       typeof contenu === "string" ? contenu : JSON.stringify(contenu),
-      { status: statut },
+      { status: req.method === "GET" ? statut : statutInvites },
     );
   },
 });
@@ -188,4 +189,79 @@ test("une indisponibilité explicite est distincte d'un calendrier vide", async 
   });
   expect(slots.text).toContain("only the calendars that could be checked");
   expect(slots.text).toContain("Free/busy unknown for: marc@atlas.test");
+});
+
+test("une lecture HTTP partielle avec du JSON valide ne prouve aucune disponibilité", async () => {
+  try {
+    statut = 206;
+    expect((await verifier(vide)).isError).toBe(true);
+    expect((await callTool(connexion, "list_events", fenetre)).isError).toBe(
+      true,
+    );
+    statut = 200;
+    statutInvites = 206;
+    expect(
+      (
+        await verifier(vide, {
+          value: [{ scheduleId: destinataire, scheduleItems: [] }],
+        })
+      ).isError,
+    ).toBe(true);
+  } finally {
+    statut = statutInvites = 200;
+  }
+});
+
+test("l'erreur explicite reste associée à la personne quand ses données sont nulles", async () => {
+  const result = await verifier(vide, {
+    value: [
+      {
+        scheduleId: destinataire,
+        scheduleItems: null,
+        availabilityView: null,
+        error: { message: "inconnu" },
+      },
+    ],
+  });
+  expect(result.text).toContain("Free/busy unknown for: marc@atlas.test");
+});
+
+test("la synthèse par demi-heure ne doit pas masquer une occupation absente du détail", async () => {
+  for (const availabilityView of [
+    "01",
+    "02",
+    "03",
+    "20",
+    "",
+    "0",
+    "000",
+    "0x",
+    null,
+  ]) {
+    const result = await verifier(vide, {
+      value: [
+        { scheduleId: destinataire, availabilityView, scheduleItems: [] },
+      ],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).not.toContain("→");
+  }
+  const reunion = {
+    scheduleId: destinataire,
+    scheduleItems: [{ ...occupe, status: "busy" }],
+  };
+  // La réunion commence à 08 h 30. Elle n'explique pas une occupation à 08 h.
+  expect(
+    (await verifier(vide, { value: [{ ...reunion, availabilityView: "22" }] }))
+      .isError,
+  ).toBe(true);
+  const reponse = await verifier(vide, {
+    value: [{ ...reunion, availabilityView: "02" }],
+  });
+  expect(reponse.isError).toBe(false);
+  expect(reponse.text).not.toContain("→");
+  const libre = await verifier(vide, {
+    value: [{ ...reunion, scheduleItems: [], availabilityView: "00" }],
+  });
+  expect(libre.text).toContain("08:00:00.000Z →");
 });
