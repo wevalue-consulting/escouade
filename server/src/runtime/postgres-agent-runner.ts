@@ -827,14 +827,33 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     // Une reprise serveur utilise sa continuation contrôlée. Un onglet
     // ancien peut en revanche remettre une copie antérieure à la protection.
     if (isServerRun(request)) return super.run(request);
-    const filtre = historiqueGrist(request.input.messages);
+    const scope =
+      request.ownerId === undefined ? undefined : { ownerId: request.ownerId };
+    const filtre = historiqueGrist(
+      request.input.resume?.length
+        ? super.getThreadMessages(request.threadId, scope)
+        : request.input.messages,
+    );
     const state = filtre.instantane(request.input.state);
     const messages = filtre.messages(request.input.messages);
-    if (messages !== request.input.messages || state !== request.input.state) {
+    const resume = request.input.resume?.length
+      ? filtre.reprisesNavigateur(
+          request.input.resume,
+          super.getThreadEvents(request.threadId, scope),
+        )
+      : request.input.resume;
+    if (messages !== request.input.messages)
       request.agent.setMessages(messages);
-      request.agent.setState(state);
-      request = { ...request, input: { ...request.input, messages, state } };
-    }
+    if (state !== request.input.state) request.agent.setState(state);
+    if (
+      messages !== request.input.messages ||
+      state !== request.input.state ||
+      resume !== request.input.resume
+    )
+      request = {
+        ...request,
+        input: { ...request.input, messages, state, resume },
+      };
     return super.run(request).pipe(map(filtre.evenement));
   }
 

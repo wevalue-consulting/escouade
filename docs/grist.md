@@ -331,7 +331,10 @@ afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, 
 valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
 Le fil conserve l'étape et les messages de la personne. Lors de la relecture ou d'une
 reconnexion, les arguments bruts et le reçu de l'outil de modification sont masqués.
-Les détails accessibles proviennent de la carte de validation, après contrôle des droits.
+Une attente laisse un marqueur dans le fil. L'instantané de reprise et les
+réponses aux interruptions restent côté serveur, y compris si un autre outil
+réutilise l'historique de la conversation. Les détails accessibles proviennent
+de la carte de validation, après contrôle des droits.
 Cette protection n'efface pas un texte que la personne a elle-même saisi.
 
 Si un résultat manque, vérifiez la ligne dans Grist avec la personne habilitée et

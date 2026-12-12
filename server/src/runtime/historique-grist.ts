@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import type { BaseEvent, Message } from "@ag-ui/client";
+import type { BaseEvent, Message, RunAgentInput } from "@ag-ui/client";
 import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import { OPENBOT_WAITING_METADATA } from "@openbot/shared/waiting";
 
 // #1175 : seuls les détails de la boîte de validations sont soumis au
 // contrôle des droits actuel. Le fil conserve la liaison avec la carte,
@@ -28,6 +29,30 @@ function nomAppel(appel: unknown): string {
   if (!objet(appel)) return "";
   const nom = objet(appel.function) ? appel.function.name : appel.name;
   return typeof nom === "string" ? nom : "";
+}
+
+function attenteServeur(interruption: unknown) {
+  return (
+    objet(interruption) &&
+    objet(interruption.metadata) &&
+    OPENBOT_WAITING_METADATA in interruption.metadata
+  );
+}
+
+// Une interruption du serveur ne demande au navigateur qu'une chose, savoir
+// qu'il ne doit jamais y répondre (serverOwnedInterrupt). Même une attente
+// pour un autre outil peut contenir tout l'historique Grist dans sa reprise.
+function interruptionPublique(interruption: unknown) {
+  if (!objet(interruption) || !attenteServeur(interruption))
+    return interruption;
+  const { id, reason, toolCallId, subagentRunId } = interruption;
+  return {
+    id,
+    reason,
+    toolCallId,
+    subagentRunId,
+    metadata: { [OPENBOT_WAITING_METADATA]: {} },
+  };
 }
 
 /** Une projection par lecture, sans partager les identifiants entre deux fils. */
@@ -99,8 +124,81 @@ export function historiqueGrist(
     return { ...reste, messages: lignes };
   }
 
+  // À l'entrée d'un tour navigateur, n'accepter que les réponses aux
+  // interruptions qui lui appartiennent. Le tour serveur répond aux autres
+  // avec son propre reçu, après le contrôle des droits.
+  function reprisesNavigateur(
+    resume: RunAgentInput["resume"],
+    historique: readonly BaseEvent[],
+  ) {
+    if (!resume?.length) return resume;
+    const externes = new Set<string>();
+    const internes = new Set(appels);
+    for (const evenement of historique) {
+      const e = evenement as BaseEvent & Record<string, unknown>;
+      if (
+        e.type !== "RUN_FINISHED" ||
+        !objet(e.outcome) ||
+        !Array.isArray(e.outcome.interrupts)
+      )
+        continue;
+      for (const item of e.outcome.interrupts) {
+        if (!objet(item) || typeof item.id !== "string") continue;
+        (attenteServeur(item) ? internes : externes).add(item.id);
+      }
+    }
+    const gardees = resume.filter(
+      ({ interruptId }) =>
+        !internes.has(interruptId) &&
+        (!appels.size || externes.has(interruptId)),
+    );
+    return gardees.length === resume.length
+      ? resume
+      : gardees.length
+        ? gardees
+        : undefined;
+  }
+
   function evenement(source: BaseEvent): BaseEvent {
-    const e = source as BaseEvent & Record<string, unknown>;
+    // Une copie destinée au diagnostic du fournisseur ne fait jamais
+    // partie de la réponse publique.
+    const { rawEvent: _, ...e } = source as BaseEvent & Record<string, unknown>;
+    if (e.type === "RAW") return { type: e.type, event: {} } as BaseEvent;
+    if (e.type === "CUSTOM" && e.name === "openbot.headless.waiting")
+      return { type: e.type, name: e.name, value: {} } as BaseEvent;
+    if (
+      e.type === "RUN_FINISHED" &&
+      objet(e.outcome) &&
+      Array.isArray(e.outcome.interrupts)
+    ) {
+      const { metadata: _, result: _result, ...fin } = e;
+      return {
+        ...fin,
+        outcome: {
+          type: e.outcome.type,
+          interrupts: e.outcome.interrupts.map(interruptionPublique),
+        },
+      } as BaseEvent;
+    }
+    if (e.type === "RUN_STARTED" && objet(e.input)) {
+      // La reprise est déjà effectuée. Ni ses réponses (resume[].payload)
+      // ni les paramètres privés du serveur n'ont à être rejoués au client.
+      const { threadId, runId, parentRunId, messages: lignes, state } = e.input;
+      const { metadata: _, ...debut } = e;
+      return {
+        ...debut,
+        input: {
+          threadId,
+          runId,
+          parentRunId,
+          messages: Array.isArray(lignes) ? messages(lignes) : [],
+          state: instantane(state),
+          context: [],
+          tools: [],
+          forwardedProps: {},
+        },
+      } as BaseEvent;
+    }
     const id = typeof e.toolCallId === "string" ? e.toolCallId : undefined;
     if (e.type === "TOOL_CALL_CHUNK" && (id || e.toolCallName)) fragment = id;
     if (id && estEcritureGrist(e.toolCallName)) appels.add(id);
@@ -130,25 +228,11 @@ export function historiqueGrist(
       return publics;
     }
     if (e.type === "MESSAGES_SNAPSHOT") return instantane(e) as BaseEvent;
-    if (e.type === "RUN_STARTED" || e.type === "STATE_SNAPSHOT") {
-      const champ = e.type === "RUN_STARTED" ? "input" : "snapshot";
-      let resultat = instantane(e[champ]);
-      if (
-        e.type === "RUN_STARTED" &&
-        objet(resultat) &&
-        objet(resultat.state)
-      ) {
-        const state = instantane(resultat.state);
-        if (state !== resultat.state) resultat = { ...resultat, state };
-      }
-      if (resultat !== e[champ]) {
-        const { rawEvent: _, ...reste } = e;
-        return { ...reste, [champ]: resultat };
-      }
-    }
-    return source;
+    if (e.type === "STATE_SNAPSHOT")
+      return { ...e, snapshot: instantane(e.snapshot) } as BaseEvent;
+    return e;
   }
-  return { messages, evenement, instantane };
+  return { messages, evenement, instantane, reprisesNavigateur };
 }
 
 // Un nouveau tour renvoie la copie de lecture. Elle ne doit pas écraser

@@ -103,8 +103,19 @@ test("Grist : flux entrelacés, fragments compacts et identifiants réutilisés 
     rawEvent: prive,
   };
   expect(JSON.stringify(fil(retour))).not.toContain(prive);
-  expect(historiqueGrist().evenement(retour as BaseEvent)).toEqual(
-    retour as BaseEvent,
+  // Dans un autre fil, le résultat légitime de l'autre outil reste lisible.
+  // Sa copie brute de diagnostic n'est jamais destinée au navigateur.
+  const second = historiqueGrist().evenement({
+    ...retour,
+    content: "résultat ordinaire",
+  } as BaseEvent);
+  expect(second).toMatchObject({
+    content: "résultat ordinaire",
+    toolCallId: "a",
+  });
+  expect(second).not.toHaveProperty("rawEvent");
+  expect(JSON.stringify(fil({ type: "RAW", event: retour }))).not.toContain(
+    prive,
   );
   expect(
     JSON.stringify(fil({ ...debut, type: "TOOL_CALL_CHUNK", delta: prive })),
@@ -131,4 +142,105 @@ test("Grist : protéger aussi les appels au format de lecture dans un ancien ét
   expect(JSON.stringify(lecture)).not.toContain(prive);
   expect(JSON.stringify(lecture)).toContain(GRIST_UPDATE_TOOL);
   expect(JSON.stringify(etat)).toContain(prive);
+});
+
+test("une autre attente peut reprendre tout le fil : le navigateur reçoit seulement le marqueur du serveur", () => {
+  const attente = {
+    requestId: prive,
+    message: prive,
+    continuation: {
+      toolName: "autre",
+      args: { cle: prive },
+      messages: initial,
+      state: { messages: initial },
+    },
+  };
+  const externe = {
+    id: "publique",
+    reason: "human_input",
+    message: "Votre choix ?",
+    metadata: { options: [1, 2] },
+  };
+  const interne = (id: string) => ({
+    id,
+    reason: "human_input",
+    message: prive,
+    metadata: { openbotWaiting: attente, copie: prive },
+  });
+  const fin = {
+    type: "RUN_FINISHED",
+    rawEvent: attente,
+    result: prive,
+    outcome: {
+      type: "interrupt",
+      interrupts: [externe, interne("seconde"), interne("troisieme")],
+    },
+  };
+  // Sans événement CUSTOM ni appel d'outil préalable, comme lors d'une reconnexion.
+  const copie = structuredClone(fin);
+  const lecture = historiqueGrist().evenement(fin as BaseEvent);
+  expect(JSON.stringify(lecture)).not.toContain(prive);
+  expect(lecture).toMatchObject({
+    outcome: {
+      interrupts: [
+        externe,
+        { id: "seconde", metadata: { openbotWaiting: {} } },
+        { id: "troisieme", metadata: { openbotWaiting: {} } },
+      ],
+    },
+  });
+  expect(fin).toEqual(copie);
+  const custom = {
+    type: "CUSTOM",
+    name: "openbot.headless.waiting",
+    value: attente,
+    rawEvent: attente,
+  };
+  expect(
+    JSON.stringify(historiqueGrist().evenement(custom as BaseEvent)),
+  ).not.toContain(prive);
+  const autre = { type: "CUSTOM", name: "interface", value: { choix: 1 } };
+  expect(historiqueGrist().evenement(autre as BaseEvent)).toEqual(
+    autre as BaseEvent,
+  );
+
+  const publique = {
+    interruptId: "publique",
+    status: "resolved" as const,
+    payload: "mon choix",
+  };
+  const reprises = [
+    publique,
+    { interruptId: "seconde", status: "resolved" as const, payload: prive },
+  ];
+  expect(
+    historiqueGrist(initial).reprisesNavigateur(reprises, [fin as BaseEvent]),
+  ).toEqual([publique]);
+  expect(
+    historiqueGrist().reprisesNavigateur(reprises, [fin as BaseEvent]),
+  ).toEqual([publique]);
+  expect(
+    historiqueGrist(initial).reprisesNavigateur(reprises, []),
+  ).toBeUndefined();
+});
+
+test("une entrée de reprise sans historique ne restitue aucun reçu, même en deuxième position", () => {
+  const source = {
+    type: "RUN_STARTED",
+    rawEvent: prive,
+    input: {
+      resume: [
+        { interruptId: "autre", status: "resolved", payload: "oui" },
+        { payload: { recu: prive } },
+      ],
+      rawEvent: prive,
+      forwardedProps: { cle: prive },
+      context: [{ description: "reçu", value: prive }],
+    },
+  };
+  const copie = structuredClone(source);
+  const lecture = historiqueGrist().evenement(source as BaseEvent);
+  expect(JSON.stringify(lecture)).not.toContain(prive);
+  expect(lecture).not.toHaveProperty("input.resume");
+  expect(source).toEqual(copie);
 });
