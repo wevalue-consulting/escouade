@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { IconX } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Button } from "@/components/ui/button";
 import {
@@ -175,6 +175,7 @@ function QuestionParts({
   onAnswered: (answer: string, form: HTMLFormElement) => Promise<void>;
 }) {
   const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const several = parts.length > 1;
   return (
@@ -187,6 +188,9 @@ function QuestionParts({
       }))}
       onSubmit={(event) => {
         event.preventDefault();
+        // Entrée appelle requestSubmit même quand le bouton est désactivé.
+        if (inFlight.current) return;
+        inFlight.current = true;
         setSending(true);
         setError(null);
         onAnswered(
@@ -194,7 +198,10 @@ function QuestionParts({
           event.currentTarget,
         )
           .catch((failure: Error) => setError(failure.message))
-          .finally(() => setSending(false));
+          .finally(() => {
+            inFlight.current = false;
+            setSending(false);
+          });
       }}
       shortcuts="numbers"
     >
@@ -282,21 +289,29 @@ function QuestionParts({
  * or several, is answered in the drawer, one decision at a time; a reply sent from the composer
  * instead answers it whole, in the person's own words.
  */
-export function QuestionNotice({
-  question,
-  botName,
-  avatarSeed,
-  onAnswered,
-}: {
+type QuestionNoticeProps = {
   question: WaitingQuestion;
   botName: string;
   avatarSeed: string;
   onAnswered: (answer: string, form: HTMLFormElement) => Promise<void>;
-}) {
+};
+
+export function QuestionNotice(props: QuestionNoticeProps) {
+  if (!useSessionView()) return null;
+  // #1125 : la boîte peut remplacer une question sans passer par un état
+  // vide. Les champs, l’étape, l’envoi et l’abandon appartiennent à son id.
+  return <QuestionDrawer key={props.question.id} {...props} />;
+}
+
+function QuestionDrawer({
+  question,
+  botName,
+  avatarSeed,
+  onAnswered,
+}: QuestionNoticeProps) {
   const dismiss = useMutation(
     dismissPersonQuestionMutationOptions(queryClient),
   );
-  if (!useSessionView()) return null;
   const parts = question.parts?.length ? question.parts : undefined;
   return (
     <section

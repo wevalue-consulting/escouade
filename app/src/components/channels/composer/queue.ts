@@ -60,6 +60,12 @@ import type { ComposerDraft } from "./draft";
 
 /** One message waiting for the Bot to finish, in the words the person typed. */
 export type QueuedMessage = {
+  /** Question affichée lors de la mise en attente hors ligne (#1125). */
+  questionId?: string;
+  /** Suite saisie sous une question déjà fermée dans cet onglet. */
+  followUpTo?: string;
+  /** #1113 : /respond a fermé la question. Seule la personne peut reprendre. */
+  questionClosed?: boolean;
   /**
    * Minted by the caller, because taking one back needs a handle that survives the list changing
    * around it and the text will not do: two identical corrections are two entries.
@@ -88,7 +94,14 @@ export type QueueAction =
    * a send starting and the agent reporting itself as running, which is precisely when somebody
    * typing fast needs the answer to be right.
    */
-  | { type: "submit"; id: string; draft: ComposerDraft; busy: boolean }
+  | {
+      type: "submit";
+      id: string;
+      draft: ComposerDraft;
+      busy: boolean;
+      questionId?: string;
+      followUpTo?: string;
+    }
   /** The turn is over, however it ended: finished, failed, or stopped. */
   | { type: "settle" }
   /**
@@ -285,6 +298,8 @@ export function reduceQueue(
           ...queue,
           {
             id: action.id,
+            ...(action.questionId && { questionId: action.questionId }),
+            ...(action.followUpTo && { followUpTo: action.followUpTo }),
             text: action.draft.text,
             commandIds: [...action.draft.commandIds],
             attachments: [...action.draft.attachments],

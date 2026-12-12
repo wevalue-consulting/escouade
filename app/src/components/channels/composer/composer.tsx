@@ -74,6 +74,7 @@ import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
 import { useDraftGuard } from "./use-draft-guard";
+import { useQuestionDraft } from "./use-question-draft";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
@@ -187,6 +188,8 @@ export type ComposerProps = {
    * structured data instead of something it would have to re-parse out of the text.
    */
   onSubmit?: (draft: ComposerDraft) => void | Promise<void>;
+  /** #1125 : une réponse libre doit garder la question affichée lors de l'envoi. */
+  onAnswer?: ((draft: ComposerDraft) => Promise<void>) | undefined;
   /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
@@ -229,6 +232,8 @@ export type ComposerProps = {
    * say what is missing. Unlike `disabled`, it does not stop anybody writing.
    */
   onSendHeld?: () => void;
+  /** Une réponse précédente attend un retrait. La saisie reste ouverte. */
+  sendBlocked?: boolean;
   /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
   onDraftChange?: (active: boolean) => void;
   /** #1126 : l'envoi attend le contexte du fil et peut encore être annulé. */
@@ -236,7 +241,7 @@ export type ComposerProps = {
   /** #1138 : la réponse peut aussi partir du formulaire, hors du champ. */
   preparingAnswer?: boolean;
   /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
-  restoreQuestionnaire?: Ref<(words: string) => void>;
+  restoreQuestionnaire?: Ref<(words: string, id: string) => void>;
   /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
@@ -261,6 +266,8 @@ export type ComposerProps = {
   };
   /** La conversation déjà créée, où les pièces sont déposées dès le choix. */
   channelId?: string;
+  /** Question à laquelle le texte du champ répond. */
+  questionId?: string | undefined;
   /** Pour la suite du premier message, sans activer les pièces jointes dans un groupe. */
   groupId?: string;
   /**
@@ -422,12 +429,14 @@ export function Composer({
   agents = [],
   commands = NO_COMMANDS,
   onSubmit,
+  onAnswer,
   onQueue,
   onQueueToServer,
   queueBehindServer = false,
   onStop,
   disabled = false,
   onSendHeld,
+  sendBlocked = false,
   onDraftChange,
   preparingMessage = false,
   preparingAnswer = false,
@@ -435,6 +444,7 @@ export function Composer({
   pending = false,
   autoFocus = false,
   channelId,
+  questionId,
   groupId,
   firstFile,
   stoppable,
@@ -449,21 +459,24 @@ export function Composer({
     : groupId
       ? `/group/${encodeURIComponent(groupId)}`
       : undefined;
-  const [value, setValue] = useState<Segment[]>(
+  const { value, setValue, aside } = useQuestionDraft(
+    questionId,
     () =>
       followUpFor(topicPath) ??
       (initialValue ? [{ type: "text", text: initialValue }] : []),
   );
   useImperativeHandle(
     restoreQuestionnaire,
-    () => (words) => {
-      setValue((current) =>
-        isSegmentsEmpty(current)
-          ? [text(words)]
-          : mergeAdjacentTextSegments([text(words), text(" "), ...current]),
+    () => (words, id) => {
+      setValue(
+        (current) =>
+          isSegmentsEmpty(current)
+            ? [text(words)]
+            : mergeAdjacentTextSegments([text(words), text(" "), ...current]),
+        id,
       );
     },
-    [],
+    [setValue],
   );
   useLayoutEffect(() => {
     if (followUpFor(topicPath)) forgetFollowUp();
@@ -471,6 +484,16 @@ export function Composer({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const promptAreaRef = useRef<PromptAreaHandle>(null);
+  // #1125 : PromptArea garde son historique Annuler/Rétablir même quand
+  // value change. Remonter son cadre à chaque changement de question, en
+  // rendant le focus seulement si la personne écrivait encore dans Message.
+  const resumeEditing = useRef(false);
+  const editorFrame = useCallback((frame: HTMLDivElement) => {
+    if (resumeEditing.current) promptAreaRef.current?.focus();
+    return () => {
+      resumeEditing.current = frame.contains(frame.ownerDocument.activeElement);
+    };
+  }, []);
   /**
    * The composer's outer element, and the reason the hook's own `containerRef` is left on the
    * floor.
@@ -509,6 +532,15 @@ export function Composer({
     },
     disabled || voiceCall?.active === true,
   );
+  // Finir la dictée avec sa question, avant que ses mots n'arrivent sous la suivante.
+  const previousQuestion = useRef(questionId);
+  useLayoutEffect(() => {
+    if (previousQuestion.current === questionId) return;
+    previousQuestion.current = questionId;
+    dictation.session.cancel();
+    dictation.live.session.release();
+    sendDictatedDraft.current = false;
+  }, [questionId, dictation.session, dictation.live.session]);
   /** `autoFocus` has been honoured once, and is not owed again for the life of this composer. */
   const claimedAutoFocus = useRef(false);
   /**
@@ -1273,7 +1305,7 @@ export function Composer({
   );
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
   const hasDraft =
-    !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file);
+    !!aside || !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file);
   // #1106 : le champ du groupe se vide dès Entrée. Tant que le serveur
   // peut refuser l'envoi, une erreur de relecture ne doit pas démonter
   // ce champ, seul à pouvoir rendre les mots devant la suite déjà saisie.
@@ -1330,7 +1362,7 @@ export function Composer({
         action();
       }
     },
-    [commands, dictation.live.session],
+    [commands, dictation.live.session, setValue],
   );
 
   /**
@@ -1358,6 +1390,7 @@ export function Composer({
       if (
         (!firstFile?.file && !canSendDraft(submitted)) ||
         overCap(submitted) ||
+        sendBlocked ||
         disabled ||
         dictation.session.getSnapshot().phase !== "idle"
       ) {
@@ -1382,7 +1415,14 @@ export function Composer({
        * borrowing them for a parked message would let the first turn lock out every correction
        * typed while it worked — the exact thing this exists to allow.
        */
-      if (isBusy || (queueBehindServer && onQueueToServer)) {
+      // La file du serveur ne porte pas l'identifiant de la question.
+      // Une réponse libre suit le chemin qui le conserve hors ligne.
+      const answer =
+        !submitted.attachments.length && !submitted.commandIds.length
+          ? onAnswer
+          : undefined;
+      if (answer && isBusy) return;
+      if (!answer && (isBusy || (queueBehindServer && onQueueToServer))) {
         if (onQueueToServer) {
           setValue([]);
           dismissRejections();
@@ -1443,7 +1483,8 @@ export function Composer({
         return;
       }
 
-      if (submitInFlight.current || !onSubmit) {
+      const send = answer ?? onSubmit;
+      if (submitInFlight.current || !send) {
         return;
       }
 
@@ -1464,7 +1505,7 @@ export function Composer({
       const riding = submitted.attachments.map((attachment) => attachment.id);
       setSending(riding);
       try {
-        await onSubmit(submitted);
+        await send(submitted);
         // Only once the send has become a message, and only the ones that rode on it —
         // `consumeAttachments()` would also swallow anything attached while the run was in
         // flight, which belongs to the next message and has never been sent.
@@ -1542,9 +1583,12 @@ export function Composer({
       onQueueToServer,
       queueBehindServer,
       onSendHeld,
+      sendBlocked,
       onSubmit,
+      onAnswer,
       releaseStagedRows,
       removeAttachment,
+      setValue,
       staged,
     ],
   );
@@ -1596,7 +1640,11 @@ export function Composer({
    * Not the same question as "is anything typed" — an empty composer mid-turn can queue nothing,
    * and the button it wants is Stop.
    */
-  const canQueue = Boolean(onQueue || onQueueToServer) && isBusy && !disabled;
+  const canQueue =
+    Boolean(onQueue || onQueueToServer) &&
+    isBusy &&
+    !disabled &&
+    !(onAnswer && !draft.attachments.length && !draft.commandIds.length);
   /**
    * There is a message here to send or to park.
    *
@@ -1610,6 +1658,7 @@ export function Composer({
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
   const canSend =
+    !sendBlocked &&
     !disabled &&
     !dictation.busy &&
     !dictation.live.active &&
@@ -1625,6 +1674,7 @@ export function Composer({
       ? t("Écoute…", "Listening…")
       : t("Confiez une tâche ou posez une question", "Ask anything");
   const canSendRecording =
+    !sendBlocked &&
     !disabled &&
     !tooManyStaged &&
     !draft.attachments.some(
@@ -1807,6 +1857,7 @@ export function Composer({
        */
       <div className="flex flex-col" ref={containerRef} {...dropZone}>
         <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
+        {aside}
         {tooManyStagedNotice}
         <LiveDictationNotice dictation={dictation} />
         <form
@@ -1838,7 +1889,12 @@ export function Composer({
              * and the model on the left, the microphone and send on the right, so the controls
              * keep their place however long the message grows.
              */}
-            <div className="min-w-0" data-slot="composer-input">
+            <div
+              className="min-w-0"
+              data-slot="composer-input"
+              key={questionId}
+              ref={editorFrame}
+            >
               <PromptArea
                 aria-label={t("Message", "Message")}
                 className={cn(
@@ -1915,6 +1971,7 @@ export function Composer({
       {...dropZone}
     >
       <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
+      {aside}
       {tooManyStagedNotice}
       {/*
        * THE NOTICE TAKES ITS OWN ROOM, AND THE BOX STAYS WHERE IT IS. This composer is the one Home
@@ -1944,7 +2001,7 @@ export function Composer({
               images={images}
               onRemove={discardAttachment}
             />
-            <div data-slot="composer-input">
+            <div data-slot="composer-input" key={questionId} ref={editorFrame}>
               <PromptArea
                 aria-label={t("Message", "Message")}
                 autoGrow

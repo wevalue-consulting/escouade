@@ -278,7 +278,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
               {send.error.message}
             </p>
           ) : null}
-          {answer.error ? (
+          {answer.error && answer.variables?.id === question?.id ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
               {answer.error.message}
             </p>
@@ -317,6 +317,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
           ) : null}
           <Composer
             groupId={channelId}
+            questionId={question?.id}
             agents={toAgentOptions(bots)}
             className="relative mt-auto w-full"
             commands={[]}
