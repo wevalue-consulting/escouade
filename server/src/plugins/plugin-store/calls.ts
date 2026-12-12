@@ -26,6 +26,7 @@ import {
 } from "../../approvals/grist-add";
 import {
   confirmedUpdate,
+  GRIST_RECEIPT_UNAVAILABLE,
   isConfirmedUpdate,
   unverifiedGristHistory,
 } from "../../approvals/grist-update";
@@ -417,6 +418,8 @@ export function callMethods(context: StoreContext) {
         }
       };
       const gristByService = scopedGrist && access.transport === "grist";
+      const unauthorizedGristReceipt =
+        "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis.";
       // #1129 : la clôture du permis enregistre le reçu. Elle ne donne pas
       // le droit de le remettre si, entre-temps, le fil a perdu son service.
       // Vérifier toutes les organisations, y compris pour la première remise.
@@ -436,7 +439,7 @@ export function callMethods(context: StoreContext) {
         ) {
           return rejectService(
             current
-              ? "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis."
+              ? unauthorizedGristReceipt
               : "Les accès aux organisations Grist n'ont pas pu être vérifiés. Le résultat n'a pas été remis.",
           );
         }
@@ -1562,6 +1565,12 @@ export function callMethods(context: StoreContext) {
           );
           throw new PluginRefusedError(raison, null);
         }
+        // #696, #1181 : la porte associe les reçus d'ajout vérifiés à leur
+        // carte. Un texte seul ne peut pas hériter de l'organisation actuelle.
+        if (gristAdd && typeof approval.replay === "string") {
+          if (gristByService) return rejectService(unauthorizedGristReceipt);
+          throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+        }
         // #1085 : à la racine aussi, sans lecture de dossier, la reprise garde
         // le reçu de vendorAnswer. Seule son enveloppe de succès fait foi.
         // La porte a déjà refusé les erreurs. Un appel direct garde son objet.
@@ -1569,7 +1578,7 @@ export function callMethods(context: StoreContext) {
         // une écriture déjà exécutée, prepareWrite a revérifié le périmètre
         // de la carte. Seule cette organisation est à contrôler à la sortie.
         const answer = (
-          (depotFichiers || answeredUpdate || gristAdd) &&
+          (depotFichiers || answeredUpdate) &&
           typeof approval.replay === "string"
             ? {
                 text: approval.replay,

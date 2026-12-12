@@ -35,6 +35,7 @@ import {
   withUsedBeforeWarning,
 } from "../proactive/private-share";
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
+import { isMarkedUntrusted } from "../untrusted-content";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
   confirmedContent,
@@ -703,6 +704,25 @@ export function createApprovalService(
           replay = JSON.parse(result.content);
         } catch {
           replay = result.content;
+        }
+        if (action.toolRef === GRIST_ADD) {
+          // #1181 : seul le reçu confirmé de cette carte fait foi. La reprise
+          // enregistre l'enveloppe de vendorAnswer, sans les organisations de
+          // l'objet d'un appel direct. Rétablir celle de la carte d'origine.
+          const scope = request.action.gristAddScope;
+          if (!scope || reviewedAddition(request).gristAdd !== "confirmed")
+            throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+          if (typeof replay === "string") {
+            if (!isMarkedUntrusted(replay, "connector result"))
+              throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+            replay = {
+              text: replay,
+              isError: false,
+              ...(scope.mode === "services"
+                ? { gristOrganizations: [scope.organizationId] }
+                : {}),
+            };
+          }
         }
         return { replay, complete: async () => undefined };
       }

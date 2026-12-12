@@ -2295,6 +2295,72 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   }
 
+  for (const mode of ["instance", "services"] as const) {
+    test(`#1181 : en mode ${mode}, l'enveloppe d'un ajout ne suffit pas à prouver son résultat`, async () => {
+      const scoped = mode === "services";
+      const config = scoped ? pilotage() : {};
+      const previous = Object.keys(config).map(
+        (key) => [key, process.env[key]] as const,
+      );
+      const access = scoped
+        ? {
+            declaredSourceServices: ["Pilotage"],
+            sourceServicesOf: async () => ["Pilotage"],
+          }
+        : {};
+      const content = vendorAnswer({ text: "Added 1 record", isError: false });
+      const before = fake.requests.length;
+      try {
+        Object.assign(process.env, config);
+        // Une chaîne seule, même au format du fournisseur, n'atteste aucune carte.
+        const bare = createPluginStore({
+          ...options,
+          ...access,
+          approvalGate: async () => ({
+            replay: content,
+            complete: async () => undefined,
+          }),
+        });
+        await expect(
+          callIn(inConversation("add_records", PASSATION), bare),
+        ).rejects.toBeInstanceOf(
+          scoped ? PluginRefusedError : ApprovalAlreadyAnsweredError,
+        );
+
+        // Une carte authentique, consommée, ne suffit pas sans les identifiants
+        // que le transport a effectivement reçus pour les lignes ajoutées.
+        const plugins = createPluginStore({ ...options, ...access });
+        const cards = createApprovalStore(database, {
+          servicesEnabled: scoped,
+        });
+        const validations = createApprovalService(cards, undefined, undefined, {
+          gristOrganizationsOf: plugins.gristOrganizationsOf,
+        });
+        const { continuation, request } = await proposeAdd(plugins);
+        await validations.decide(aliceId, request.id, "allow_once");
+        expect(
+          await cards.consume(aliceId, request.id, request.action.actionDigest),
+        ).toBe(true);
+        const incomplete = { content, gristAdd: "confirmed" as const };
+        expect(await cards.saveResult(aliceId, request.id, incomplete)).toBe(
+          true,
+        );
+        await expect(callIn(continuation, plugins)).rejects.toThrow(
+          GRIST_RECEIPT_UNAVAILABLE,
+        );
+        expect((await cards.get(aliceId, request.id)).result).toEqual(
+          incomplete,
+        );
+        expect(writesSince(before)).toEqual([]);
+      } finally {
+        for (const [key, value] of previous) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+  }
+
   test("#1181 : les deux modes refusent les cartes d'ajout de l'autre mode, même pour le même document", async () => {
     const config = pilotage();
     const previous = Object.keys(config).map(
@@ -2342,7 +2408,10 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
         gristAdd: "confirmed",
         gristAddedIds: original.gristAddedIds,
       });
-      expect((await callIn(instance.continuation)).text).toBe(original.content);
+      expect(await callIn(instance.continuation)).toEqual({
+        text: original.content,
+        isError: false,
+      });
 
       Object.assign(process.env, config);
       expect(await scopedCard(instance.request.id)).toBeUndefined();
@@ -2351,7 +2420,9 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       ).rejects.toBeInstanceOf(ApprovalRefusedError);
       const { continuation, request } = await proposeAdd(scoped);
       const { request: blocked } = await proposeAdd(scoped);
-      expect(request.action.gristAddScope?.mode).toBe("services");
+      const scope = request.action.gristAddScope;
+      if (!scope) throw new Error("Périmètre de l'ajout absent");
+      expect(scope.mode).toBe("services");
       expect((await scopedCard(request.id))?.action).not.toHaveProperty(
         "gristAddScope",
       );
@@ -2411,9 +2482,12 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
         },
       });
       allowed = true;
-      expect((await callIn(continuation, scoped)).text).toBe(
-        saved.result.content,
-      );
+      expect(await callIn(continuation, scoped)).toEqual({
+        text: saved.result.content,
+        isError: false,
+        gristOrganizations: [scope.organizationId],
+        recheckSourceService: true,
+      });
       revokeAtGate = true;
       await expect(callIn(continuation, scoped)).rejects.toBeInstanceOf(
         PluginRefusedError,
