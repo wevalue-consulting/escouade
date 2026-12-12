@@ -2307,6 +2307,9 @@ Tu fais de la veille jurisprudentielle avec Judilibre.
 
 ## Recherche sur le web
 
+Pour [préparer deux bulletins avec Veille](veille.md), collez les avis fictifs du guichet mobile
+dans un même sujet. L'exercice se fait sans recherche en ligne.
+
 **Disponible**, quand l'administrateur l'a ouverte. Un collègue IA comme Veille cherche des sources
 récentes sur le web public, ouvre celles qu'il retient et vous répond en citant leurs adresses.
 Exemple : « Fais-moi une veille de la semaine sur la commande publique et l'IA. » La recherche passe
