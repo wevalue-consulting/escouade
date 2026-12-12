@@ -15,6 +15,7 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { waitingForNetwork } from "@/components/channels/offline-notice";
@@ -40,6 +41,7 @@ import {
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useConfirmedSession } from "@/lib/auth/session-watch";
 import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
 import { channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
@@ -121,10 +123,24 @@ function ownedBy(composition: string) {
 
 function RouteComponent() {
   const { composition } = Route.useRouteContext();
-  return <NewConversation composition={composition} key={composition} />;
+  const session = useConfirmedSession();
+  if (session === null) return null;
+  return (
+    <NewConversation
+      composition={composition}
+      session={session}
+      key={JSON.stringify([composition, session])}
+    />
+  );
 }
 
-function NewConversation({ composition }: { composition: string }) {
+function NewConversation({
+  composition,
+  session,
+}: {
+  composition: string;
+  session: number;
+}) {
   const { agent } = Route.useSearch();
   const queryClient = useQueryClient();
   const [hasDraft, setHasDraft] = useState(false);
@@ -228,6 +244,27 @@ function NewConversation({ composition }: { composition: string }) {
   const [first, setFirst] = useState<FirstFile>();
   const [startingSuggestion, setStartingSuggestion] = useState(false);
   const [sendingFile, setSendingFile] = useState(false);
+  const [delivered, setDelivered] = useState<{
+    channelId: string;
+    owner: string;
+  }>();
+  // #1176 : attendre que le champ ait levé sa protection après confirmation.
+  // Une analyse longue peut se terminer après un changement de page ou de compte.
+  useEffect(() => {
+    if (
+      !delivered ||
+      router.state.location.state.newConversation !== composition ||
+      session !== outboxSession() ||
+      queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id !==
+        delivered.owner
+    )
+      return;
+    void navigate({
+      to: "/channel/$channelId",
+      params: { channelId: delivered.channelId },
+      replace: true,
+    });
+  }, [delivered, router, composition, session, queryClient, navigate]);
   // Un changement de compte, de destinataire ou le passage en groupe retire la pièce.
   const changed = Boolean(
     first && (first.owner !== owner || first.agentId !== solo?.id),
@@ -280,6 +317,11 @@ function NewConversation({ composition }: { composition: string }) {
   const submit = async (draft: ComposerDraft, to?: string) => {
     const recipient = recipients[0];
     if (first) {
+      const current = () =>
+        session === outboxSession() &&
+        queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id ===
+          first.owner;
+      if (!current()) return;
       setError(null);
       setSendingFile(true);
       try {
@@ -296,23 +338,16 @@ function NewConversation({ composition }: { composition: string }) {
           draftModel.requested,
           composition,
         );
+        if (!current()) return;
+        setFirst(undefined);
+        setDelivered({ channelId, owner: first.owner });
         void queryClient.invalidateQueries({ queryKey: channelKeys.all });
         void queryClient.invalidateQueries({
           queryKey: [...settingsKeys.all, "preferences"],
         });
-        // Une analyse longue peut se terminer après un changement de page ou de compte.
-        if (
-          router.state.location.state.newConversation !== composition ||
-          queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id !==
-            first.owner
-        )
-          return;
-        await navigate({
-          to: "/channel/$channelId",
-          params: { channelId },
-          replace: true,
-        });
       } catch (caught) {
+        // Un rejet remet les mots dans le champ. Jamais sur le compte suivant.
+        if (!current()) return;
         setError(
           caught instanceof Error
             ? caught.message
@@ -744,6 +779,7 @@ function NewConversation({ composition }: { composition: string }) {
         onDraftChange={setHasDraft}
         onSubmit={submit}
         pending={pending || sendingFile}
+        preparingMessage={sendingFile}
       />
     </div>
   );
