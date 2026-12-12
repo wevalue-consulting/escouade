@@ -472,7 +472,11 @@ exécutions de la même personne à cette chaîne, même dans un autre fil. Elle
 les lignes de consommation et vérifie leur somme avec les événements de fin. Les consultations
 terminées au registre incluent les échecs. Pour chaque réussite, le contrôle cherche un
 sous-fil distinct du spécialiste relié au fil parent avec une fin réussie (`RUN_FINISHED`).
-Une exécution en erreur du même spécialiste ne suffit pas. Un refus peut précéder tout appel.
+Si la fin indique une issue, elle doit être `success`. Une interruption, une annulation
+ou une erreur ne suffit pas, même si les jetons de cette exécution comptent. Un refus peut
+précéder tout appel. Le registre ne donne pas l'identifiant du sous-fil. Le contrôle
+compare donc les nombres par fil parent et spécialiste, sans prouver une correspondance
+individuelle entre chaque ligne du registre et chaque appel.
 Les titres du compte dans la période restent à part.
 Le relevé ne restitue aucun identifiant ni message.
 

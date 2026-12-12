@@ -94,7 +94,11 @@ export async function compteurs(sql: SQL, entree: unknown) {
       -- Si un pas manque, le toolkit garde les jetons connus sans total.
       -- Vérifier la fin de chaque exécution, sans additionner ses jetons à ceux de la table.
       SELECT x.fil, x.run_id, count(f) AS nb,
-        bool_and(f->>'type' = 'RUN_FINISHED') AS reussite, jsonb_agg(f->'usage')->0 AS usage
+        -- AG-UI permet aussi une fin sans outcome. Dès qu'il est présent,
+        -- seule la réussite explicite convient, pas l'attente de validation.
+        bool_and(f->>'type' = 'RUN_FINISHED' AND
+          (NOT (f ? 'outcome') OR f #>> '{outcome,type}' = 'success')) AS reussite,
+        jsonb_agg(f->'usage')->0 AS usage
       FROM executions x JOIN local_thread_runs r ON r.thread_id=x.fil AND r.run_id=x.run_id
       LEFT JOIN LATERAL jsonb_array_elements(r.events) f
         ON f->>'type' IN ('RUN_FINISHED', 'RUN_ERROR') AND coalesce(f->>'subagentRunId','') = ''
