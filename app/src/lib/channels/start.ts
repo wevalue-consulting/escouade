@@ -138,6 +138,11 @@ export function useStartChannel() {
   const signedOut = () => session !== outboxSession();
   const navigate = useNavigate();
   const router = useRouter();
+  // Seule la page qui a lancé la création peut lui passer la suite en cours de saisie.
+  const composition = router.state.location.state.newConversation;
+  const leftPage = () =>
+    composition !== undefined &&
+    router.state.location.state.newConversation !== composition;
   const createChannel = useMutation(createChannelMutationOptions(queryClient));
   const createGroup = useMutation(createGroupMutationOptions(queryClient));
   const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));
@@ -178,6 +183,7 @@ export function useStartChannel() {
         )
           return;
         stashFirstMessage(channelId, text);
+        if (leftPage()) return;
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.
           settlePendingStart(pendingId, channelId);
@@ -186,6 +192,7 @@ export function useStartChannel() {
         }
         await navigate({
           params: { channelId },
+          ...(composition ? { state: { createdFrom: composition } } : {}),
           replace: true,
           to: "/channel/$channelId",
         });
@@ -223,9 +230,10 @@ export function useStartChannel() {
         await deleteChannel.mutateAsync(channelId);
       },
       open: async (channelId) => {
-        if (signedOut()) return;
+        if (signedOut() || leftPage()) return;
         await navigate({
           params: { channelId },
+          ...(composition ? { state: { createdFrom: composition } } : {}),
           replace: true,
           to: "/group/$channelId",
         });

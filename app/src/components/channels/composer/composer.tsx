@@ -23,6 +23,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +39,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { followUpFor, forgetFollowUp } from "@/lib/channels/follow-up";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -249,6 +251,8 @@ export type ComposerProps = {
   };
   /** La conversation déjà créée, où les pièces sont déposées dès le choix. */
   channelId?: string;
+  /** Pour la suite du premier message, sans activer les pièces jointes dans un groupe. */
+  groupId?: string;
   /**
    * There is a run on the wire for Stop to reach.
    *
@@ -417,6 +421,7 @@ export function Composer({
   pending = false,
   autoFocus = false,
   channelId,
+  groupId,
   firstFile,
   stoppable,
   initialValue,
@@ -425,9 +430,19 @@ export function Composer({
   queuedAttachmentCount = 0,
   routine,
 }: ComposerProps) {
+  const topicPath = channelId
+    ? `/channel/${encodeURIComponent(channelId)}`
+    : groupId
+      ? `/group/${encodeURIComponent(groupId)}`
+      : undefined;
   const [value, setValue] = useState<Segment[]>(
-    initialValue ? [{ type: "text", text: initialValue }] : [],
+    () =>
+      followUpFor(topicPath) ??
+      (initialValue ? [{ type: "text", text: initialValue }] : []),
   );
+  useLayoutEffect(() => {
+    if (followUpFor(topicPath)) forgetFollowUp();
+  }, [topicPath]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const promptAreaRef = useRef<PromptAreaHandle>(null);
@@ -1234,6 +1249,9 @@ export function Composer({
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
   const markSent = useDraftGuard(
     !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file),
+    isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
+      ? value
+      : undefined,
   );
 
   /**

@@ -2,7 +2,9 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { useRouter } from "@tanstack/react-router";
+import type { Segment } from "prompt-area/helpers";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { carryFollowUp } from "@/lib/channels/follow-up";
 import {
   cancelDraftDeparture,
   guardDraftNavigation,
@@ -14,15 +16,17 @@ import { outboxSession } from "./offline-outbox";
  * #1098 : seul le champ détient le brouillon. Une copie dans le navigateur, même limitée à
  * l'onglet, pourrait rester accessible à la personne suivante sur un poste partagé.
  */
-export function useDraftGuard(hasDraft: boolean) {
+export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
   const router = useRouter({ warn: false });
   const [session] = useState(outboxSession);
   const sent = useRef(false);
+  const latest = useRef(followUp);
 
   // L'accueil navigue dès l'envoi, avant même que React affiche le champ vide. Ensuite le
   // champ fait foi, y compris si un refus y remet les mots ou si la personne écrit la suite.
   useLayoutEffect(() => {
     sent.current = false;
+    latest.current = followUp;
   });
 
   useLayoutEffect(() => {
@@ -73,12 +77,27 @@ export function useDraftGuard(hasDraft: boolean) {
     window.addEventListener("beforeunload", beforeUnload);
     const unblock = history?.block({
       enableBeforeUnload: false,
-      blockerFn: ({ action, nextLocation }) =>
-        (action === "PUSH" || action === "REPLACE") &&
-        cancelDeparture(
+      blockerFn: ({ action, nextLocation }) => {
+        if (action !== "PUSH" && action !== "REPLACE") return false;
+        const current = history.location;
+        if (
+          action === "REPLACE" &&
+          atRisk() &&
+          latest.current &&
+          current.pathname === "/channel/new" &&
+          current.state.newConversation &&
+          nextLocation.state.createdFrom === current.state.newConversation &&
+          /^\/(channel|group)\/[^/]+$/.test(nextLocation.pathname) &&
+          nextLocation.pathname !== current.pathname
+        ) {
+          carryFollowUp(nextLocation.pathname, latest.current);
+          return false;
+        }
+        return cancelDeparture(
           nextLocation.pathname,
           nextLocation.state.newConversation,
-        ),
+        );
+      },
     });
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Composer } from "@/components/channels/composer";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   type DeploymentCapabilities,
@@ -175,12 +177,22 @@ const testChannelNewRoute = ChannelNewRoute.update({
 const groupRoute = createRoute({
   path: "/group/$channelId",
   getParentRoute: () => appRoute,
-  component: () => <p>The group</p>,
+  component: () => (
+    <>
+      <p>The group</p>
+      <Composer groupId="group-1" />
+    </>
+  ),
 });
 const channelRoute = createRoute({
   path: "/channel/$channelId",
   getParentRoute: () => appRoute,
-  component: () => <p>The conversation</p>,
+  component: () => (
+    <>
+      <p>The conversation</p>
+      <Composer channelId="channel-1" />
+    </>
+  ),
 });
 const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([
@@ -397,3 +409,62 @@ test("#628 : sans service, la création du groupe reste fermée", async () => {
   ).toBe(true);
   expect(sent).toEqual([]);
 });
+
+for (const group of [false, true])
+  test(`#1098 : la suite reste à envoyer dans le ${group ? "groupe" : "sujet"} qui vient de s'ouvrir`, async () => {
+    const ready = Promise.withResolvers<void>();
+    const fetchBefore = globalThis.fetch;
+    const destination = group ? "/api/groups" : "/api/channels";
+    globalThis.fetch = (async (input, init) => {
+      const response = await fetchBefore(input, init);
+      if (String(input) === destination && init?.method === "POST")
+        await ready.promise;
+      return response;
+    }) as typeof fetch;
+    const confirm = spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      const view = renderNewConversation([CLAUDE, ASSISTANT]);
+      await addToTo(view, "Personal Assistant");
+      if (group) await addToTo(view, "Claude Agent SDK");
+      const user = userEvent.setup({ document });
+      await user.click(
+        await view.findByRole("textbox", { hidden: true, name: "Message" }),
+      );
+      await user.keyboard("premier{Enter}");
+      await waitFor(() =>
+        expect(sent.some((w) => w.path === destination)).toBe(true),
+      );
+      await user.keyboard("suite");
+      await waitFor(() =>
+        expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+          "suite",
+        ),
+      );
+      ready.resolve();
+      await waitFor(() =>
+        expect(view.router.state.location.pathname).toBe(
+          group ? "/group/group-1" : "/channel/channel-1",
+        ),
+      );
+      expect(confirm).not.toHaveBeenCalled();
+      expect(JSON.stringify(view.router.state.location.state)).not.toContain(
+        "suite",
+      );
+      expect(JSON.stringify(sent)).not.toContain("suite");
+      const draft = await view.findByRole("textbox", { name: "Message" });
+      await waitFor(() => expect(draft.textContent).toBe("suite"));
+      expect(
+        view
+          .getByRole("button", { name: "Send message" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+      if (!group) {
+        expect(takeFirstMessage("channel-1")?.text).toBe("premier");
+        expect(takeFirstMessage("channel-1")).toBeNull();
+      }
+    } finally {
+      ready.resolve();
+      confirm.mockRestore();
+      globalThis.fetch = fetchBefore;
+    }
+  });

@@ -303,6 +303,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
             </div>
           ) : null}
           <Composer
+            groupId={channelId}
             agents={toAgentOptions(bots)}
             className="relative mt-auto w-full"
             commands={[]}

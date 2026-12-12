@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { forgetFollowUp } from "@/lib/channels/follow-up";
 import { isOnline } from "@/lib/online";
 import type { QueuedMessage } from "./queue";
 
@@ -189,6 +190,7 @@ export function outboxSession(): number {
  */
 export function forgetOfflineOutbox(): void {
   session += 1;
+  forgetFollowUp();
   if (typeof window !== "undefined")
     window.removeEventListener("online", flush);
   waiting.clear();

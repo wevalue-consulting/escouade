@@ -127,6 +127,10 @@ Si vous rechargez ou fermez l'onglet, le navigateur peut aussi vous proposer de 
 Fermer la fenêtre de connexion à une application vous laisse reprendre votre saisie dans le même
 sujet.
 
+Si vous commencez à écrire la suite pendant la création du sujet ou du groupe, vous
+retrouvez cette suite dans le champ **Message** à l'ouverture. Relisez-la avant d'envoyer.
+Elle ne fait pas partie du premier message.
+
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
 nouveau. En cas d'arrêt brutal ou sur mobile, le navigateur peut fermer la page sans avertissement.
