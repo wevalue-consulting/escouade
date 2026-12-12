@@ -786,6 +786,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     "indisponibilité",
     "autre service",
     "lecture seule",
+    "reprise interne",
     "aucun",
   ] as const) {
     test(`#1129 : première remise après l'écriture et la clôture du permis, changement du service : ${change}`, async () => {
@@ -829,6 +830,12 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
           };
         },
         sourceServicesOf: async () => {
+          if (
+            change === "reprise interne" &&
+            !restored &&
+            writesSince(before).length > 0
+          )
+            return [];
           if (change === "autre service" || change === "lecture seule")
             return ["Pilotage", "Finances"];
           if (completed && !restored) {
@@ -863,6 +870,31 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
         const [request] = await cardsFor(continuation);
         if (!request) throw new Error("Carte absente");
         await service.decide(aliceId, request.id, "allow_once");
+        if (change === "reprise interne") {
+          // La reprise doit enregistrer le vrai reçu avant de décider s'il
+          // peut être remis au fil. Il doit rester relisible après le retour des droits.
+          await service.resume(aliceId, request.id, {
+            validate: (action) =>
+              service.validateReentry(action, () =>
+                callIn(parseApprovalContinuation(action.continuation), scoped),
+              ),
+            execute: (action) =>
+              callIn(
+                parseApprovalContinuation(action.continuation),
+                scoped,
+              ).then(vendorAnswer),
+            continue: async () => undefined,
+          });
+          const saved = (await approvals.get(aliceId, request.id)).result;
+          expect(saved?.error).toBeUndefined();
+          expect(saved?.content).toContain("Updated 1 record");
+          restored = true;
+          expect((await callIn(continuation, scoped)).text).toContain(
+            "Updated 1 record",
+          );
+          expect(writesSince(before).map((r) => r.method)).toEqual(["PUT"]);
+          return;
+        }
         const start = (await trail()).length;
         const result = await settled(callIn(continuation, scoped));
         expect(completed).toBe(true);

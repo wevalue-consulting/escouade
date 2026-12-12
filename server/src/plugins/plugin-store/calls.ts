@@ -1750,6 +1750,16 @@ export function callMethods(context: StoreContext) {
          * from in here, the catch would write a second `mcp.call_failed` row about the same call.
          */
         if (!result.accountGone && !result.actionNotAllowed) {
+          // La reprise d'une mise à jour par le service de validation doit
+          // d'abord enregistrer le reçu exact. C'est elle qui en contrôle
+          // ensuite la remise au fil, y compris si elle est interrompue.
+          if (
+            gristByService &&
+            toolName === "update_records" &&
+            !approval &&
+            approvalBeingCarriedOut()
+          )
+            return { ...answer, recheckSourceService: true };
           // Renvoyer la promesse sans l'attendre ici. Un refus de remise
           // ne doit pas inscrire un échec de l'écriture déjà constatée.
           if (gristByService && (!answer.isError || answer.gristOrganizations))
