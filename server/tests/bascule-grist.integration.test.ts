@@ -8,7 +8,8 @@ import { testDatabaseUrl } from "./support/database";
 test("avant la bascule Grist, compter les demandes et les reprises sans les modifier ni sortir leur contenu", async () => {
   // Tables temporaires de la connexion de test, calquées sur le schéma
   // migré pour n'observer aucune ligne d'une autre suite en parallèle.
-  const sql = createDatabase(testDatabaseUrl(), { max: 1 }).$client;
+  const database = createDatabase(testDatabaseUrl(), { max: 1 });
+  const sql = database.$client;
   try {
     await sql`create temporary table approval_requests (like public.approval_requests including defaults)`;
     await sql`create temporary table work_items (like public.work_items including defaults)`;
@@ -87,12 +88,13 @@ test("avant la bascule Grist, compter les demandes et les reprises sans les modi
     await ajouter("illisible", "approved", "");
     await expect(verifierBascule(sql)).rejects.toThrow("Lecture complète");
   } finally {
-    await sql.end();
+    await database.$client.close();
   }
 });
 
 test("une politique qui masque les accords ne donne jamais le feu vert", async () => {
-  const sql = createDatabase(testDatabaseUrl(), { max: 1 }).$client;
+  const database = createDatabase(testDatabaseUrl(), { max: 1 });
+  const sql = database.$client;
   try {
     await sql`create temporary table approval_requests (like public.approval_requests including defaults)`;
     await sql`create temporary table work_items (like public.work_items including defaults)`;
@@ -112,7 +114,7 @@ test("une politique qui masque les accords ne donne jamais le feu vert", async (
       errno: "42501",
     });
   } finally {
-    await sql.end();
+    await database.$client.close();
   }
 });
 
