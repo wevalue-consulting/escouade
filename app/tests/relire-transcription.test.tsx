@@ -93,7 +93,7 @@ test("l'exemple SRT du guide conserve les débuts, les sauts de ligne et les ét
   );
   expect(incomplet).toBe(false);
   expect(passages).toHaveLength(5);
-  expect(passages.map((p) => p.etiquette)).toEqual([
+  expect(passages.map((p) => Boolean(p.paroles[0].voix))).toEqual([
     true,
     false,
     true,
@@ -104,7 +104,7 @@ test("l'exemple SRT du guide conserve les débuts, les sauts de ligne et les ét
   for (const debut of ["00:07", "00:00:07,100", "0:07.100"]) {
     const { trouves, decale } = rechercherPassages(passages, citation, debut);
     expect(trouves).toEqual([passages[1]]);
-    expect(trouves[0].texte).toContain("report\nà septembre");
+    expect(trouves[0].paroles[0].texte).toContain("report\nà septembre");
     expect(decale).toBe(false);
   }
   expect(rechercherPassages(passages, citation, "00:07.101").decale).toBe(true);
@@ -131,7 +131,11 @@ test("VTT, un commentaire est écarté et le même extrait à deux repères rest
   const { passages, incomplet } = passagesDuFichier(vtt, VTT_MIME);
   expect(incomplet).toBe(false);
   expect(passages).toHaveLength(3);
-  expect(passages.map((p) => p.etiquette)).toEqual([true, false, false]);
+  expect(passages.map((p) => Boolean(p.paroles[0].voix))).toEqual([
+    true,
+    false,
+    false,
+  ]);
   expect(rechercherPassages(passages, "Interdit", "").trouves).toHaveLength(0);
   expect(
     rechercherPassages(passages, "Décision reportée.", "00:07").trouves,
@@ -385,4 +389,90 @@ test("chaque page relit les droits et n'affiche qu'un nombre borné de passages"
   await vue.findByText(/Lecture impossible/);
   expect(vue.queryAllByRole("listitem")).toEqual([]);
   expect(appels).toHaveLength(3);
+});
+
+for (const type of [SRT_MIME, VTT_MIME] as const) {
+  test(`${type} : la même citation mise en forme à deux repères reste ambiguë`, () => {
+    const s =
+      type === SRT_MIME
+        ? "1\n00:00:03,000 --> 00:00:04,040\nParticipant 1: Le report à <i>septembre</i> est écarté.\n\n2\n00:00:09,000 --> 00:00:11,000\n<i>Le report à septembre est écarté.</i>"
+        : "WEBVTT\n\n00:03.000 --> 00:04.040\n<v Léa>Le report à <i>septembre</i> est écarté.</v>\n\n00:09.000 --> 00:11.000\n<i>Le report à septembre est écarté.</i>";
+    const { passages, incomplet } = passagesDuFichier(s, type);
+    const citation = "Le report à septembre est écarté.";
+    expect(incomplet).toBe(false);
+    expect(passages).toHaveLength(2);
+    expect(rechercherPassages(passages, citation, "00:03")).toEqual({
+      trouves: passages,
+      decale: false,
+    });
+    expect(rechercherPassages(passages, citation, "00:07")).toEqual({
+      trouves: passages,
+      decale: true,
+    });
+  });
+}
+
+test("chaque voix VTT reste séparée et ne se prolonge ni après sa fermeture ni au passage suivant", () => {
+  const contenu =
+    "<v.equipe Jules>Le <b>site Nord</b></v> reste <c.rouge>fermé</c>.\n<v Ana>Je confirme.</v><v>Sans nom.</v>";
+  const { passages } = passagesDuFichier(
+    `WEBVTT\n\n00:03.000 --> 00:04.040\n${contenu}\n\n00:09.000 --> 00:11.000\nDécision : à confirmer.`,
+    VTT_MIME,
+  );
+  expect(passages[0].original).toBe(contenu);
+  expect(passages[0].paroles.map((p) => [p.voix ?? null, p.texte])).toEqual([
+    ["Jules", "Le site Nord"],
+    [null, "reste fermé."],
+    ["Ana", "Je confirme."],
+    [null, "Sans nom."],
+  ]);
+  expect(passages[1].paroles[0].voix).toBeUndefined();
+  expect(rechercherPassages(passages, "Jules", "").trouves).toHaveLength(0);
+  expect(
+    rechercherPassages(passages, "site Nord reste", "").trouves,
+  ).toHaveLength(0);
+  expect(
+    rechercherPassages(passages, "reste fermé.", "00:03").trouves,
+  ).toHaveLength(1);
+});
+
+test("les participants SRT ne sont pas joints à leur parole, les ponctuations ordinaires ne nomment personne", () => {
+  const { passages } = passagesDuFichier(
+    "1\n00:00:03,000 --> 00:00:04,040\nParticipant 1: En attente.\nParticipant 2: Deux <u>jours</u>.\n\n2\n00:00:09,000 --> 00:00:11,000\nBudget : 2 < 3 et 5 > 4.",
+    SRT_MIME,
+  );
+  expect(passages[0].paroles).toEqual([
+    { voix: "Participant 1", texte: "En attente." },
+    { voix: "Participant 2", texte: "Deux jours." },
+  ]);
+  expect(passages[1].paroles[0].voix).toBeUndefined();
+  expect(rechercherPassages(passages, "2 < 3 et 5 > 4.", "").trouves).toEqual([
+    passages[1],
+  ]);
+  expect(
+    rechercherPassages(passages, "En attente. Deux jours.", "").trouves,
+  ).toHaveLength(0);
+});
+
+test("le texte original se déplie à la demande et les balises étrangères ou encodées ne sont jamais exécutées", async () => {
+  const contenu =
+    '<v Ana>Il reste <i>quatre</i> places.</v>\n<v &lt;img&gt;>&lt;i&gt; &amp;lt; <img src="https://invalid.example"></v>';
+  envoyer = () =>
+    reponse(`WEBVTT\n\n00:03.000 --> 00:04.040\n${contenu}`, VTT_MIME);
+  const vue = render(
+    <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+  );
+  await vue.findByText("Il reste quatre places.");
+  expect(vue.getByText("Ana")).toBeTruthy();
+  expect(vue.getByText("<img>")).toBeTruthy();
+  expect(
+    vue.getByText('<i> &lt; <img src="https://invalid.example">'),
+  ).toBeTruthy();
+  expect(vue.container.textContent).not.toContain("<v Ana>");
+  const original = vue.getByText("Texte original");
+  const user = userEvent.setup({ document });
+  await user.click(original);
+  await waitFor(() => expect(vue.container.textContent).toContain(contenu));
+  expect(vue.container.querySelector("img,i,v")).toBeNull();
+  expect(appels).toHaveLength(1);
 });

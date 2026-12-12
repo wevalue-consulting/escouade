@@ -82,13 +82,66 @@ export async function lireTranscription(source: Source, signal: AbortSignal) {
   return { texte } as const;
 }
 
+type Parole = { voix?: string; texte: string };
+
 export type Passage = {
   numero: number;
   debut: string;
   fin: string;
-  texte: string;
-  etiquette: boolean;
+  paroles: Parole[];
+  original?: string;
 };
+
+// N'interpréter ni HTML ni Markdown. Les comparaisons littérales, les
+// caractères inconnus et les balises étrangères restent du texte. Décoder
+// les entités une seule fois après le balisage pour conserver « &lt;i&gt; ».
+function caracteres(texte: string) {
+  return texte.replace(/&(?:amp|lt|gt|nbsp|quot);/g, (entite) => {
+    switch (entite) {
+      case "&amp;":
+        return "&";
+      case "&lt;":
+        return "<";
+      case "&gt;":
+        return ">";
+      case "&quot;":
+        return '"';
+      default:
+        return "\u00a0";
+    }
+  });
+}
+
+function parolesDuPassage(texte: string, type: Source["type"]) {
+  const vtt = type === VTT_MIME;
+  // Découper les voix avant la mise en forme afin que le retrait d'une
+  // balise ne puisse jamais fabriquer de nouvelle étiquette.
+  const miseEnForme = vtt
+    ? /<(?:\/(?:[biuc]|lang)|[biuc](?:\.[^.<>\s]+)*|lang[ \t]+[\w-]+|(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3})>/g
+    : /<(?:\/?[bius]|\/font|font[ \t]+(?:color|face|size)=[^<>\r\n]+)>/gi;
+  const paroles: Parole[] = [];
+  let debut = 0;
+  let voix: string | undefined;
+  function conserver(fin: number) {
+    const brut = texte.slice(debut, fin);
+    const extrait = (
+      brut.includes("<") ? brut.replace(miseEnForme, "") : brut
+    ).trim();
+    if (extrait) paroles.push({ voix, texte: caracteres(extrait) });
+  }
+  // Dans Transcript, seul le préfixe explicite identifie un participant.
+  // Une phrase contenant « Décision : » ne doit pas nommer une personne.
+  const etiquettes = vtt
+    ? /<\/v>|<v(?:\.[^.<>\s]+)*(?:[ \t]([^<>\r\n]*))?>/g
+    : /^[ \t]*(Participant[ \t]+\d+)[ \t]*:[ \t]*/gim;
+  for (const match of texte.matchAll(etiquettes)) {
+    conserver(match.index);
+    voix = match[1]?.trim() ? caracteres(match[1].trim()) : undefined;
+    debut = match.index + match[0].length;
+  }
+  conserver(texte.length);
+  return paroles;
+}
 
 const ligneDeTemps =
   /^((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})(?:[ \t]|$)/;
@@ -122,19 +175,25 @@ export function passagesDuFichier(texte: string, type: Source["type"]) {
   function terminer() {
     if (!courant) return;
     const { debut, fin, lignes } = courant;
-    const contenu = lignes.join("\n").trim();
-    if (!contenu) incomplet = true;
-    else
-      passages.push({
-        numero: passages.length + 1,
-        debut,
-        fin,
-        texte: contenu,
-        etiquette:
-          /^(?:<v(?:\.[^ >]+)? [^>]+>|[\p{L}\p{M}\d .'-]{1,60}:\s)/u.test(
-            contenu,
-          ),
-      });
+    const contenu = lignes.join("\n");
+    if (!contenu.trim()) {
+      incomplet = true;
+      courant = undefined;
+      return;
+    }
+    const paroles = parolesDuPassage(contenu, type);
+    if (!paroles.length) incomplet = true;
+    passages.push({
+      numero: passages.length + 1,
+      debut,
+      fin,
+      paroles,
+      ...(paroles.length === 1 &&
+      paroles[0].texte === contenu &&
+      !paroles[0].voix
+        ? {}
+        : { original: contenu }),
+    });
     courant = undefined;
   }
   for (const [, ligne] of texte.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
@@ -222,8 +281,12 @@ export function rechercherPassages(
     );
   };
   // Un repère erroné ne doit pas faire disparaître la citation réelle.
+  // Deux interventions ne forment jamais une seule citation, même au
+  // même repère. Une étiquette n'est pas non plus une parole.
   const trouves = citation
-    ? passages.filter((p) => mots(p.texte).includes(citation))
+    ? passages.filter((p) =>
+        p.paroles.some((parole) => mots(parole.texte).includes(citation)),
+      )
     : heure
       ? passages.filter(memeDebut)
       : passages;

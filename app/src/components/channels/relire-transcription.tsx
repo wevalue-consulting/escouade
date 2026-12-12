@@ -18,6 +18,7 @@ import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import {
   lireTranscription,
+  type Passage,
   passagesDuFichier,
   rechercherPassages,
   repere,
@@ -53,6 +54,82 @@ async function relire(
       (recherche.page + 1) * parPage,
     ),
   };
+}
+
+function TexteOriginal({ texte }: { texte: string }) {
+  const [ouvert, changer] = useState(false);
+  return (
+    <details onToggle={(event) => changer(event.currentTarget.open)}>
+      <summary className="cursor-pointer py-1 text-xs text-link underline underline-offset-4">
+        {t("Texte original", "Original text")}
+      </summary>
+      {ouvert && (
+        <p
+          className="whitespace-pre-wrap rounded-md bg-muted p-2 text-sm [overflow-wrap:anywhere]"
+          dir="auto"
+        >
+          {texte}
+        </p>
+      )}
+    </details>
+  );
+}
+
+function Paroles({ passage }: { passage: Passage }) {
+  const { paroles, original } = passage;
+  // Éviter de créer des milliers de contrôles ou de nœuds pour un seul
+  // passage. Le texte original reste consultable en entier.
+  if (paroles.length > 64)
+    return (
+      <>
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">
+          {paroles
+            .map(({ voix, texte }) =>
+              [
+                voix ??
+                  t(
+                    "Aucune étiquette de voix repérée",
+                    "No speaker label detected",
+                  ),
+                texte,
+              ].join("\n"),
+            )
+            .join("\n\n")}
+        </p>
+        {original && <TexteOriginal texte={original} />}
+      </>
+    );
+  if (!paroles.length)
+    return (
+      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">
+        {original}
+      </p>
+    );
+  return (
+    <>
+      {paroles.map((parole, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: liste immuable au sein d'un passage
+        <div key={i} className="space-y-0.5 [overflow-wrap:anywhere]">
+          {parole.voix ? (
+            <p className="text-sm font-medium" dir="auto">
+              {parole.voix}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Aucune étiquette de voix repérée",
+                "No speaker label detected",
+              )}
+            </p>
+          )}
+          <p className="whitespace-pre-wrap" dir="auto">
+            {parole.texte}
+          </p>
+        </div>
+      ))}
+      {original && <TexteOriginal texte={original} />}
+    </>
+  );
 }
 
 function Resultats({
@@ -155,25 +232,10 @@ function Resultats({
         <ol className="divide-y rounded-lg border px-3">
           {page.map((p) => (
             <li key={p.numero} className="space-y-1 py-3">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-                <span className="font-medium tabular-nums">
-                  {p.debut} – {p.fin}
-                </span>
-                {!p.etiquette && (
-                  <span className="text-muted-foreground">
-                    {t(
-                      "Aucune étiquette de voix repérée",
-                      "No speaker label detected",
-                    )}
-                  </span>
-                )}
-              </div>
-              <p
-                className="whitespace-pre-wrap [overflow-wrap:anywhere]"
-                dir="auto"
-              >
-                {p.texte}
+              <p className="text-xs font-medium tabular-nums [overflow-wrap:anywhere]">
+                {p.debut} – {p.fin}
               </p>
+              <Paroles passage={p} />
             </li>
           ))}
         </ol>

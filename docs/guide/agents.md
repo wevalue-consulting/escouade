@@ -731,6 +731,13 @@ Au clavier, appuyez sur Entrée pour ouvrir la pièce, puis sur Échap pour la f
    La recherche porte sur un passage à la fois. Si une phrase chevauche deux passages,
    essayez un extrait plus court. Pour tout relire, videz les deux champs et relancez la recherche.
 
+La recherche tient compte des mots prononcés dans une même intervention. Les marques
+de mise en forme courantes, comme l'italique, ne coupent pas la phrase. Les noms de voix
+WebVTT et les étiquettes « Participant 1 » des exports SRT de Transcript apparaissent
+à part. Une étiquette n'identifie pas forcément la personne qui parle. En son absence,
+aucun nom n'est repris du passage précédent. Pour vérifier le libellé et les marques
+du fichier, ouvrez **Texte original** sous le passage lorsque la présentation a changé.
+
 La recherche reste dans votre navigateur. À chaque recherche, Escouade vérifie à nouveau
 votre accès à la copie jointe. Si la lecture échoue, vérifiez votre accès au fil et votre
 connexion. Si un passage manque ou si la copie semble incomplète, vérifiez le fichier
