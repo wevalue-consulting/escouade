@@ -1,6 +1,7 @@
 import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { GRIST_UPDATE } from "./grist-update";
 import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { REACT_TO_MESSAGE_TOOL } from "./reactions";
@@ -116,6 +117,11 @@ export function appToolName(
    */
   const routines = routinesActionFr(server, tool, language);
   if (routines) return { label: routines };
+  if (`${server}/${tool}` === GRIST_UPDATE)
+    return {
+      label: language === "fr" ? "Modifier une ligne" : "Update a row",
+      detail: connectorName(server),
+    };
   if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
     return { label: "Créer un événement", detail: connectorName(server) };
   const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
@@ -316,7 +322,7 @@ function approvalParts(
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
       place: suite?.place ?? appNameIn(app, language),
-      joiner: suite ? "in" : "on",
+      joiner: suite || action.toolRef === GRIST_UPDATE ? "in" : "on",
     };
   }
   /*
@@ -457,7 +463,7 @@ export function approvalDetails(
   const address = followedAddress(args, toolRef, target);
   const opens = address === undefined ? [] : [{ label: "URL", value: address }];
   if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
-  if (toolRef === "grist/update_records") {
+  if (toolRef === GRIST_UPDATE) {
     const changes = gristUpdateDetails(
       args as Record<string, unknown>,
       language === "fr",

@@ -1,3 +1,4 @@
+import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
@@ -18,6 +19,7 @@ import {
   focusApprovalChoice,
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
+import { GristReview } from "@/components/approvals/grist-review";
 import { ApprovalDetails } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
@@ -158,13 +160,25 @@ function forCall(
       ? matches[0]
       : undefined;
   // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
-  // Une création Outlook, elle, doit correspondre à un unique appel de cet outil précis.
+  // Les cartes relues après décision exigent un seul appel de l'outil précis.
+  if (name === GRIST_UPDATE_TOOL)
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === GRIST_UPDATE &&
+      matches[0].action.scope === "grist" &&
+      matches[0].action.effect === "write"
+      ? matches[0]
+      : undefined;
   if (name === "mcp__microsoft-365__create_event")
     return matches.length === 1 &&
       matches[0]?.action.toolRef === MICROSOFT_EVENT
       ? matches[0]
       : undefined;
-  if (matches.some(({ action }) => action.toolRef === MICROSOFT_EVENT))
+  if (
+    matches.some(
+      ({ action }) =>
+        action.toolRef === MICROSOFT_EVENT || action.toolRef === GRIST_UPDATE,
+    )
+  )
     return undefined;
   const pending = matches.filter((request) => request.status === "pending");
   return pending.length === 1 ? pending[0] : undefined;
@@ -438,7 +452,11 @@ export function InlineApproval({
           </motion.section>
         ) : null}
       </AnimatePresence>
-      {pending ? null : fallback}
+      {pending ? null : request?.action.toolRef === GRIST_UPDATE ? (
+        <GristReview key={request.id} request={request} />
+      ) : (
+        fallback
+      )}
       {request && reviewedEvent(request) ? (
         <EventReview key={request.id} request={request} />
       ) : null}

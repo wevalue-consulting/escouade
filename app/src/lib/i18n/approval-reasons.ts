@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import { GRIST_UPDATE, GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
 import {
   eventReason,
   MICROSOFT_EVENT,
@@ -88,6 +89,11 @@ export function approvalReasonForPerson(
   },
   action?: { toolRef: string; args?: unknown },
 ): string {
+  if (action?.toolRef === GRIST_UPDATE && policy.reason === GRIST_WRITE_REASON)
+    return t(
+      "La modification sera immédiatement visible par toutes les personnes qui ont accès au document. Chaque modification demande votre accord.",
+      "Everyone with access to the document will see the change immediately. Each change needs your approval.",
+    );
   if (action?.toolRef === MICROSOFT_EVENT) {
     // Le profil reçoit la raison déjà corrigée, sans les arguments de la carte.
     const reason = eventReason(policy.reason, action.args);

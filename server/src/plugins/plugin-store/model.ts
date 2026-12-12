@@ -527,6 +527,16 @@ export class PluginRefusedError extends Error {
   }
 }
 
+/** #1095 : au contrôle avant envoi, à la comparaison atomique ou sur refus du PUT. */
+export class GristUpdateRefusal extends PluginRefusedError {
+  constructor(
+    message: string,
+    readonly outcome: "conflict" | "unmatched" | "blocked",
+  ) {
+    super(message, null);
+  }
+}
+
 /**
  * Escouade (#471) : un envoi par application connectée que le partage privé ne refait pas, parce qu'il
  * est déjà parti, ou peut-être parti, sur un « Autoriser une fois » du propriétaire (`sent` dans

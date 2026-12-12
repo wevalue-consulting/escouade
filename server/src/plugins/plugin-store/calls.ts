@@ -2,6 +2,7 @@ import {
   DECLINED_BY_PERSON,
   doneByPerson,
   HANDLED_BY_PERSON,
+  OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
@@ -18,6 +19,10 @@ import {
   notShownWholeRefusal,
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
+import {
+  confirmedUpdate,
+  isConfirmedUpdate,
+} from "../../approvals/grist-update";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
@@ -77,6 +82,7 @@ import type { StoreContext } from "./context";
 import {
   effectiveUrl,
   failureForTheTrail,
+  GristUpdateRefusal,
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
@@ -901,25 +907,28 @@ export function callMethods(context: StoreContext) {
           saved,
         );
       };
-      const prepared =
-        access.transport === "grist" && toolName === "update_records"
-          ? await prepareUpdate()
-          : await refusalBeforeApprovalFor(
-              access.transport,
-              toolName,
-              vendorArgs,
-              gristByService ? await gristConnection() : undefined,
-            );
+      const gristUpdate =
+        access.transport === "grist" && toolName === "update_records";
+      const prepared = gristUpdate
+        ? await prepareUpdate()
+        : await refusalBeforeApprovalFor(
+            access.transport,
+            toolName,
+            vendorArgs,
+            gristByService ? await gristConnection() : undefined,
+          );
       let updateOrganization: string | undefined;
       let early = prepared;
       if (early && typeof early !== "string" && "args" in early) {
         vendorArgs = early.args;
-        if (answeredUpdate && gristByService)
-          updateOrganization = early.organizationId;
+        if (gristByService) updateOrganization = early.organizationId;
         early = null;
       }
       if (early) {
-        const secret = typeof early === "string" ? null : early.inspection;
+        const secret =
+          typeof early !== "string" && "inspection" in early
+            ? early.inspection
+            : null;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -939,6 +948,7 @@ export function callMethods(context: StoreContext) {
               : { refusal: "before_approval" }),
           },
         });
+        if (early instanceof GristUpdateRefusal) throw early;
         throw new PluginRefusedError(
           typeof early === "string" ? early : early.message,
           null,
@@ -1151,6 +1161,9 @@ export function callMethods(context: StoreContext) {
         args: vendorArgs,
         target: { serverId, toolName, url: row.url, effect },
         ...(destination ? { notionDestination: destination } : {}),
+        ...(updateOrganization
+          ? { gristOrganizationId: updateOrganization }
+          : {}),
         /*
          * WHICH MAILBOX, where the person holds more than one. It is part of what the gate
          * compares and stores, so an approval, a denial or "Always allow here" for one account
@@ -1435,9 +1448,28 @@ export function callMethods(context: StoreContext) {
           motif: !compte ? "absente" : compte.retrait ? "revoquee" : null,
         } as const;
       };
+      // #1095 : une fois l'accord pris, la reprise concurrente s'efface.
+      // L'appel direct clôt aussi son permis quand le transport lève. Seul
+      // le refus typé de Grist atteste que l'écriture n'a pas eu lieu.
+      const closeFailedUpdate = async (error: unknown) => {
+        if (gristUpdate && approval && !("replay" in approval))
+          await approval.complete(
+            error instanceof GristUpdateRefusal
+              ? new ApprovalRefusedError(error.message, error.outcome)
+              : new ApprovalRefusedError(OUTCOME_UNKNOWN),
+          );
+      };
+      const beforeSend = async (check: () => Promise<unknown>) => {
+        try {
+          await check();
+        } catch (error) {
+          await closeFailedUpdate(error);
+          throw error;
+        }
+      };
       // La carte a pu rester ouverte pendant un changement de service. Un résultat
       // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
-      if (approval && sourceService) await verifyService();
+      if (approval && sourceService) await beforeSend(verifyService);
       if (approval && "replay" in approval) {
         // À la racine, la lecture du dossier n’a pas ouvert la connexion.
         // Vérifier son retrait localement, sans redemander de jeton.
@@ -1561,11 +1593,16 @@ export function callMethods(context: StoreContext) {
       }
       if (input.signal?.aborted) {
         const { text, isError } = arretAvantEnvoi();
-        await recordCallFailed(new Error(text));
+        await beforeSend(() => recordCallFailed(new Error(text)));
         await approval?.complete({ text, isError });
         return { text, isError };
       }
-      await input.beforeVendorCall?.();
+      try {
+        await input.beforeVendorCall?.();
+      } catch (error) {
+        await closeFailedUpdate(error);
+        throw error;
+      }
 
       /*
        * Attempt first, record second.
@@ -1585,6 +1622,7 @@ export function callMethods(context: StoreContext) {
       let refused: "account" | "action" = "account";
       /** The vendor identity the call went out as, for the broker to be asked about below. */
       let reachedVendorAs: string | undefined;
+      let completing = false;
       try {
         /*
          * Escouade (#73) : le jeton ouvert pour la lecture d'avant la carte ressert s'il a moins
@@ -1725,7 +1763,7 @@ export function callMethods(context: StoreContext) {
           },
         });
         // Escouade (#651) : la note du connecteur suit, quand il en pose une (`McpCallResult.note`).
-        const answer = {
+        const response = {
           text: result.text,
           isError: result.isError,
           ...(result.note ? { note: result.note } : {}),
@@ -1733,6 +1771,11 @@ export function callMethods(context: StoreContext) {
             ? { gristOrganizations: result.gristOrganizations }
             : {}),
         };
+        const answer =
+          gristUpdate && !result.isError && isConfirmedUpdate(result)
+            ? confirmedUpdate(response)
+            : response;
+        completing = true;
         await approval?.complete(answer);
         /*
          * The one answer that leaves this block without returning: see below the catch. Thrown
@@ -1755,7 +1798,13 @@ export function callMethods(context: StoreContext) {
          * Capped like the `isError` branch above, and for the same reason: parts of this sentence
          * came from the vendor, and a failure is not a promise about length.
          */
-        await recordCallFailed(error);
+        try {
+          await recordCallFailed(error);
+        } finally {
+          // Un échec du registre ne laisse pas le permis ouvert. Une panne
+          // de la clôture elle-même ne donne pas une seconde réponse.
+          if (!completing) await closeFailedUpdate(error);
+        }
         throw error;
       }
       /*
