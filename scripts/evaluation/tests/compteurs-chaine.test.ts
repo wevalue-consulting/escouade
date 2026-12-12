@@ -299,6 +299,18 @@ test("les bornes UTC rejettent les dates inexistantes et conservent les microsec
   expect(r.entree_observee).toBe(1);
 });
 
+test("un relevé de secours reste incomplet même si une fin annonce le même sous-total", async () => {
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  await sql`UPDATE pg_temp.consommation_jetons SET mesure_partielle=true,
+    jetons_cache_lu=20, jetons_cache_ecrit=3, jetons_raisonnement=4`;
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.lignes_incompletes).toBe(1);
+  expect(r.entree_observee).toBe(100);
+  expect(r.sortie_observee).toBe(10);
+  expect(r.etat).toBe("incomplet");
+});
+
 test("la somme des pas connus reste partielle si le total manque ou diffère", async () => {
   await execution(racine, [
     depart(racine),

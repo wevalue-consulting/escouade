@@ -32,7 +32,7 @@ const AVEC_USAGE = readFileSync(
 );
 
 /** Seul l'usage du dernier morceau change, jusqu'à son absence complète. */
-function avecUsage(usage?: Record<string, number>): string {
+function avecUsage(usage?: Record<string, unknown>): string {
   return AVEC_USAGE.split("\n")
     .map((ligne) => {
       if (!ligne.startsWith("data: {")) return ligne;
@@ -147,10 +147,42 @@ describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => 
           mesure: "mesure",
           fournisseur: "openai.chat",
           modele: "mistral-small-2603",
+          mesurePartielle: false,
           jetonsEntree: 40,
           jetonsSortie: 5,
         },
       ],
+    ]);
+  });
+
+  test("les détails explicites restent inclus dans le total, même à zéro", async () => {
+    const { ecrites, usage } = await executer(
+      avecUsage({
+        prompt_tokens: 40,
+        completion_tokens: 5,
+        prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 3 },
+        completion_tokens_details: { reasoning_tokens: 2 },
+      }),
+    );
+    expect(usage[0]).toMatchObject({
+      totalTokens: 45,
+      cachedInputTokens: 0,
+      cacheWriteInputTokens: 3,
+      reasoningTokens: 2,
+    });
+    expect(ecrites.flat()).toEqual([
+      {
+        ...base,
+        mesure: "mesure",
+        mesurePartielle: false,
+        fournisseur: "openai.chat",
+        modele: "mistral-small-2603",
+        jetonsEntree: 40,
+        jetonsSortie: 5,
+        jetonsCacheLu: 0,
+        jetonsCacheEcrit: 3,
+        jetonsRaisonnement: 2,
+      },
     ]);
   });
 
@@ -185,6 +217,7 @@ describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => 
             mesure: "mesure",
             fournisseur: "openai.chat",
             modele: "mistral-small-2603",
+            mesurePartielle: jetonsEntree === null || jetonsSortie === null,
             jetonsEntree,
             jetonsSortie,
           },

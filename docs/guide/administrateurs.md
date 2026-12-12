@@ -708,8 +708,9 @@ ou d'une messagerie, il est compté au même endroit.
 
 **Où lire la consommation.** Administration, Fournisseurs, section « Consommation de jetons » : le
 plafond en vigueur, les jetons et les exécutions des dernières 24 heures et des 30 derniers jours, la
-plus forte consommation d'une personne sur 24 heures, le nombre de personnes au plafond, et les
-exécutions sans mesure. Rien n'y est affiché par personne. Le détail, exécution par exécution, reste
+plus forte consommation d'une personne sur 24 heures, le nombre de personnes au plafond et les
+exécutions sans mesure ou avec mesure partielle. « Au moins » indique un minimum connu.
+Si aucune exécution de la période n'a rendu de mesure, l'écran indique « Aucune mesure disponible ». Rien n'y est affiché par personne. Le détail, exécution par exécution, reste
 dans la table `consommation_jetons` de la base, pour un export ou un calcul de coût.
 
 **Poser un budget par personne.** Dans `.env`, puis redémarrez le serveur :
@@ -757,6 +758,23 @@ Une exécution partiellement mesurée reste comptée parmi les exécutions mesur
 Le plafond prend en compte les quantités connues, une seule fois. Si une étape manque, les sommes
 affichées indiquent un minimum. Pour estimer un coût, rapprochez-les des mesures
 du fournisseur comme le décrit le [guide de l'évaluation](evaluation.md).
+
+**Après un arrêt.** Si le flux se ferme sans notification de fin, Escouade conserve
+les jetons déjà reçus du modèle intégré. Chaque consultation a son propre relevé.
+Si le demandeur a reçu 100 jetons d'entrée et 10 de sortie avant l'arrêt et que le
+spécialiste n'a rien mesuré, le plafond retient 110 jetons. L'écran indique au moins
+110 jetons, une exécution avec mesure partielle et une sans mesure. Cette récupération
+suppose que le serveur puisse encore fermer le flux et écrire en base. Elle ne couvre
+ni un arrêt brutal du processus ni une panne de la base.
+
+**Mise à jour.** Appliquez la migration `0111_mesures_interrompues` avant la nouvelle
+version. Les quatre colonnes ajoutées à `consommation_jetons` restent vides sur les
+anciennes lignes. `mesure_partielle` vaut vrai pour une mesure de secours sans fin
+ou si des jetons d'entrée ou de sortie manquent. `jetons_cache_lu`, `jetons_cache_ecrit`
+et `jetons_raisonnement` contiennent les parts communiquées par le modèle, déjà
+comprises dans les entrées et sorties. Une valeur absente reste vide. Si vous devez
+revenir à la version précédente, conservez la migration et son journal. L'ancienne
+version ignore ces colonnes et ne renseigne plus ces détails.
 
 **Titres automatiques.** Après une réponse écrite dans le fil, Escouade peut demander
 un titre à partir de la question correspondante. Une demande arrêtée ou échouée sans

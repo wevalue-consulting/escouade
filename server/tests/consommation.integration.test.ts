@@ -33,7 +33,7 @@ import {
 import { middlewareConsommation } from "../src/consommation/enregistrement";
 import type { ReglesConsommation } from "../src/consommation/regles";
 import { routesConsommation } from "../src/consommation/routes";
-import { enregistrerExecution } from "../src/consommation/store";
+import { enregistrerExecution, jetonsDepuis } from "../src/consommation/store";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
@@ -506,6 +506,51 @@ describe("la règle de l'usage inconnu", () => {
 });
 
 describe("l'écran d'administration", () => {
+  test("un arrêt pendant une consultation compte le demandeur une seule fois et distingue la part inconnue", async () => {
+    regles({ plafondJournalier: 110, usageInconnu: "autoriser" });
+    const lire = async () =>
+      (await (await commeAdmin.request("/api/admin/consommation")).json()).jour;
+    const avant = await lire();
+    const base = {
+      userId: agente.id,
+      runId: randomUUID(),
+      threadId: randomUUID(),
+    };
+    await enregistrerExecution(database, [
+      {
+        ...base,
+        agentId: integre,
+        mesure: "mesure",
+        fournisseur: "simule",
+        modele: "m",
+        jetonsEntree: 100,
+        jetonsSortie: 10,
+        mesurePartielle: true,
+        jetonsCacheLu: 20,
+        jetonsCacheEcrit: 3,
+        jetonsRaisonnement: 4,
+      },
+      {
+        ...base,
+        threadId: randomUUID(),
+        agentId: distant,
+        mesure: "inconnu",
+        fournisseur: null,
+        modele: null,
+        jetonsEntree: null,
+        jetonsSortie: null,
+      },
+    ]);
+    const apres = await lire();
+    expect(apres.executions - avant.executions).toBe(2);
+    expect(apres.partielles - avant.partielles).toBe(1);
+    expect(apres.inconnues - avant.inconnues).toBe(1);
+    expect(apres.jetonsEntree - avant.jetonsEntree).toBe(100);
+    expect(apres.jetonsSortie - avant.jetonsSortie).toBe(10);
+    expect(await jetonsDepuis(database, agente.id, new Date(0))).toBe(110);
+    expect((await tour(commeAgente, integre)).status).toBe(403);
+  });
+
   test("des totaux et le plafond, rien par personne, pour un administrateur seulement", async () => {
     regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
     await consommer(agente.id, 900, 100);

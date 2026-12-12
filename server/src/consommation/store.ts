@@ -15,6 +15,10 @@ export type LigneConsommation = {
   modele: string | null;
   jetonsEntree: number | null;
   jetonsSortie: number | null;
+  mesurePartielle?: boolean;
+  jetonsCacheLu?: number;
+  jetonsCacheEcrit?: number;
+  jetonsRaisonnement?: number;
 };
 
 export async function enregistrerExecution(
@@ -67,6 +71,8 @@ export type Totaux = {
   executions: number;
   /** Exécutions dont l'usage est inconnu, comptées zéro. */
   inconnues: number;
+  /** Exécutions mesurées dont les jetons ne représentent qu'un minimum. */
+  partielles: number;
   jetonsEntree: number;
   jetonsSortie: number;
 };
@@ -76,10 +82,19 @@ export async function totauxDepuis(
   database: Database,
   depuis: Date,
 ): Promise<Totaux> {
+  // Un runId peut être choisi par le navigateur et réutilisé dans un autre fil.
+  const executions = sql`count(distinct (${consommationJetons.userId}, ${consommationJetons.threadId},
+    ${consommationJetons.agentId}, coalesce(${consommationJetons.runId}, ${consommationJetons.id}::text)))`;
   const [ligne] = await database
     .select({
-      executions: sql<number>`count(distinct coalesce(${consommationJetons.runId}, ${consommationJetons.id}::text))::int`,
-      inconnues: sql<number>`count(*) filter (where ${consommationJetons.mesure} = 'inconnu')::int`,
+      executions: sql<number>`${executions}::int`,
+      inconnues: sql<number>`${executions} filter (where ${consommationJetons.mesure} = 'inconnu')::int`,
+      partielles: sql<number>`${executions} filter (
+        where ${consommationJetons.mesure} = 'mesure' and (
+          ${consommationJetons.mesurePartielle} is true
+          or ${consommationJetons.jetonsEntree} is null
+          or ${consommationJetons.jetonsSortie} is null
+        ))::int`,
       jetonsEntree: sql<string>`coalesce(sum(${consommationJetons.jetonsEntree}), 0)`,
       jetonsSortie: sql<string>`coalesce(sum(${consommationJetons.jetonsSortie}), 0)`,
     })
@@ -88,6 +103,7 @@ export async function totauxDepuis(
   return {
     executions: ligne?.executions ?? 0,
     inconnues: ligne?.inconnues ?? 0,
+    partielles: ligne?.partielles ?? 0,
     jetonsEntree: Number(ligne?.jetonsEntree ?? 0),
     jetonsSortie: Number(ligne?.jetonsSortie ?? 0),
   };

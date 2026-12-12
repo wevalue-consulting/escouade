@@ -412,9 +412,9 @@ compte. Seuls les champs prévus sont acceptés.
 ```sql
 SELECT count(*) AS lignes,
        count(DISTINCT (fournisseur, modele)) AS modeles,
-       CASE WHEN bool_and(mesure = 'mesure' AND jetons_entree IS NOT NULL)
+       CASE WHEN bool_and(mesure = 'mesure' AND mesure_partielle IS FALSE AND jetons_entree IS NOT NULL)
             THEN sum(jetons_entree) END AS entree,
-       CASE WHEN bool_and(mesure = 'mesure' AND jetons_sortie IS NOT NULL)
+       CASE WHEN bool_and(mesure = 'mesure' AND mesure_partielle IS FALSE AND jetons_sortie IS NOT NULL)
             THEN sum(jetons_sortie) END AS sortie
 FROM consommation_jetons
 WHERE created_at >= :'debut'::timestamptz
@@ -427,6 +427,13 @@ autre demande a tourné ou si l'attribution est incertaine, laisser les compteur
 à `null`. Ne jamais remplacer une mesure absente par zéro. `cache` et `raisonnement`
 désignent les parts déjà comprises dans l'entrée et la sortie, seulement quand les
 compteurs complets le confirment.
+
+Depuis la migration `0111_mesures_interrompues`, le relevé inclut les parts
+observées de cache lu, de cache écrit et de raisonnement, même si le flux se ferme
+avant la notification de fin. Ne les ajoutez jamais à l'entrée ou à la sortie.
+Leur couverture peut être partielle même quand tous les appels ont fourni les
+deux totaux. La requête ci-dessus laisse à `null` le total d'une période avec
+une ancienne ligne dont la couverture n'est pas renseignée.
 
 **Contrôler le périmètre avant de chiffrer.** La table conserve les jetons connus
 pour le plafond journalier. Elle ne prouve pas que chaque appel a rendu ses deux
@@ -483,7 +490,10 @@ Le relevé ne restitue aucun identifiant ni message.
 - Avec `incomplet`, examiner les écarts. Une reprise après connexion peut ouvrir une autre
   chaîne dans le même fil. Ne pas l'ajouter par simple proximité de temps. Une fin sans
   total concordant peut indiquer qu'un appel a échappé au comptage. Les jetons observés
-  restent partiels. En cas de doublon possible sur une même exécution et un même modèle,
+  restent partiels. Un arrêt pendant une consultation peut laisser une ligne
+  du demandeur avec les deux compteurs et `mesure_partielle = true`, ainsi qu'une
+  ligne sans mesure pour le spécialiste. Le bilan conserve les quantités observées
+  et compte les deux lignes dans `lignes_incompletes`. En cas de doublon possible sur une même exécution et un même modèle,
   les deux sommes sont masquées.
 - Même avec `a_rapprocher_du_fournisseur`, comparer aux compteurs du fournisseur avant
   de chiffrer. Un appel sans aucune trace locale reste indétectable. Une exécution peut

@@ -393,7 +393,10 @@ const MUTANTS: Mutant[] = [
   {
     name: "OpenAI Chat : le zéro de remplacement passe pour une mesure (#1045)",
     file: RUN_USAGE,
-    edits: one("if (entree && sortie) return usage;", "return usage;"),
+    edits: one(
+      "const entree = brut.prompt_tokens != null;",
+      "if (brut) return usage;\n  const entree = brut.prompt_tokens != null;",
+    ),
     suite: FOURNISSEUR,
   },
   {

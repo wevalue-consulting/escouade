@@ -160,7 +160,7 @@ export async function compteurs(sql: SQL, entree: unknown) {
       count(*) AS lignes,
       count(DISTINCT (fournisseur,modele)) FILTER (WHERE mesure='mesure'
         AND btrim(fournisseur) <> '' AND btrim(modele) <> '') AS modeles,
-      count(*) FILTER (WHERE mesure <> 'mesure' OR jetons_entree IS NULL OR jetons_sortie IS NULL
+      count(*) FILTER (WHERE mesure <> 'mesure' OR mesure_partielle IS TRUE OR jetons_entree IS NULL OR jetons_sortie IS NULL
         OR coalesce(btrim(fournisseur),'') = '' OR coalesce(btrim(modele),'') = '') AS incompletes,
       count(*) FILTER (WHERE repetitions > 1) AS ambigues,
       sum(jetons_entree) FILTER (WHERE mesure='mesure') AS entree,

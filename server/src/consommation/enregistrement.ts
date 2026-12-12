@@ -8,8 +8,11 @@ import {
   type TokenUsage,
 } from "@ag-ui/client";
 import {
+  incomplet,
+  retirerCompteur,
   tentativeSansMesure,
   usageDeLErreur,
+  usageDuCompteur,
 } from "@openbot/toolkit/copilotkit/run-usage";
 import { finalize, tap } from "rxjs";
 import type { LigneConsommation } from "./store";
@@ -64,11 +67,15 @@ function compte(valeur: unknown): number | null {
 export function lignesDeLExecution(
   base: Pick<LigneConsommation, "userId" | "agentId" | "threadId" | "runId">,
   usage: readonly TokenUsage[],
+  partielle = false,
 ): LigneConsommation[] {
   const mesurees = usage.flatMap((entree): LigneConsommation[] => {
     const jetonsEntree = compte(entree.inputTokens);
     const jetonsSortie = compte(entree.outputTokens);
     if (jetonsEntree === null && jetonsSortie === null) return [];
+    const jetonsCacheLu = compte(entree.cachedInputTokens);
+    const jetonsCacheEcrit = compte(entree.cacheWriteInputTokens);
+    const jetonsRaisonnement = compte(entree.reasoningTokens);
     return [
       {
         ...base,
@@ -77,6 +84,11 @@ export function lignesDeLExecution(
         modele: entree.model ?? null,
         jetonsEntree,
         jetonsSortie,
+        mesurePartielle:
+          partielle || jetonsEntree === null || jetonsSortie === null,
+        ...(jetonsCacheLu !== null && { jetonsCacheLu }),
+        ...(jetonsCacheEcrit !== null && { jetonsCacheEcrit }),
+        ...(jetonsRaisonnement !== null && { jetonsRaisonnement }),
       },
     ];
   });
@@ -129,9 +141,11 @@ export function middlewareConsommation(
         next: (event) => {
           if (relaye(event)) return;
           if (event.type === EventType.RUN_STARTED) demarree = true;
+          // Deux notifications terminales du même tour ont le même relevé.
           if (
-            event.type === EventType.RUN_FINISHED ||
-            event.type === EventType.RUN_ERROR
+            !finMesuree &&
+            (event.type === EventType.RUN_FINISHED ||
+              event.type === EventType.RUN_ERROR)
           ) {
             const porte = usageDe(event);
             if (porte.length > 0) finMesuree = true;
@@ -152,6 +166,18 @@ export function middlewareConsommation(
         },
       }),
       finalize(() => {
+        // #1186. Stop ou détachement : aucune fin ni erreur n'a forcément
+        // traversé le flux. Ne relire que le compteur de cette exécution,
+        // sans ajouter ses jetons à ceux que la fin ou l'erreur aurait livrés.
+        const compteur = retirerCompteur(input);
+        let partielle = false;
+        if (compteur) {
+          if (compteur.appels > 0) demarree = true;
+          if (!usage.length) {
+            usage.push(...(usageDuCompteur(compteur) ?? []));
+            partielle = compteur.appels > 0;
+          } else partielle = incomplet(compteur);
+        }
         if (!demarree) return;
         const lignes = lignesDeLExecution(
           {
@@ -161,6 +187,7 @@ export function middlewareConsommation(
             runId: input.runId || null,
           },
           usage,
+          partielle,
         );
         void enregistrer(lignes).catch((error: unknown) =>
           console.error(
