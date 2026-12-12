@@ -94,6 +94,8 @@ function network(online: boolean) {
   window.dispatchEvent(new Event(online ? "online" : "offline"));
 }
 
+let lecture = 200;
+let readOnly = false;
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   originalFetch = globalThis.fetch;
@@ -141,9 +143,11 @@ beforeAll(() => {
         await answerHeld;
         return Response.json({ id: body.id, queued: true }, { status: 202 });
       }
+      if (lecture !== 200)
+        return Response.json({ error: "Lecture refusée" }, { status: lecture });
       return Response.json({
         service: null,
-        readOnly: false,
+        readOnly,
         bots: [
           { id: ERRANDS, name: "Errand Helper" },
           { id: BUDGET, name: "Budget Buddy" },
@@ -186,6 +190,8 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 beforeEach(() => {
+  lecture = 200;
+  readOnly = false;
   messages = [];
   groupSends = [];
   answers = [];
@@ -494,3 +500,49 @@ test("online, a message goes at once, and is never marked as waiting", async () 
   await waitFor(() => expect(view.getAllByText(TEXT)).toHaveLength(1));
   expect(view.queryByText(WAITING)).toBeNull();
 });
+
+for (const status of [503, 403, 200])
+  test(`#1098 : le brouillon reste protégé si le groupe devient indisponible (lecture ${status})`, async () => {
+    messages = [line("precedent", null, "Message antérieur")];
+    const { view, user, queryClient } = group();
+    const field = await view.findByRole("textbox", { name: "Message" });
+    await user.type(field, "Brouillon privé");
+    expect(view.getByText("Message antérieur")).toBeTruthy();
+    const reload = async () => {
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: groupKeys.detail(CHANNEL),
+        });
+      });
+    };
+    lecture = status;
+    readOnly = status === 200;
+    await reload();
+    if (readOnly) await view.findByText(/Read-only group/);
+    else {
+      await view.findByRole("alert");
+      expect(view.queryByText("Message antérieur")).toBeNull();
+      expect(view.queryByRole("textbox")).toBeNull();
+    }
+    expect(field.isConnected).toBe(true);
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    await user.keyboard("{Enter}");
+    expect(groupSends).toHaveLength(0);
+    expect(answers).toHaveLength(0);
+    lecture = 200;
+    readOnly = false;
+    if (status === 200) await reload();
+    else await user.click(view.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Send message" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    expect(view.getByRole("textbox", { name: "Message" })).toBe(field);
+    expect(field.textContent).toBe("Brouillon privé");
+    expect(groupSends).toHaveLength(0);
+  });

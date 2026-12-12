@@ -133,6 +133,10 @@ Elle ne fait pas partie du premier message. Les destinataires et le service rest
 pendant cette ouverture. Sur l’accueil et dans un nouveau sujet, les suggestions de tâches
 restent indisponibles tant que le champ contient un brouillon.
 
+Si le groupe ne se charge plus, restez sur la page et choisissez **Réessayer**. Votre
+saisie réapparaît quand le groupe est de nouveau accessible. En lecture seule, vous ne
+pouvez pas l'envoyer.
+
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
 nouveau. En cas d'arrêt brutal ou sur mobile, le navigateur peut fermer la page sans avertissement.
