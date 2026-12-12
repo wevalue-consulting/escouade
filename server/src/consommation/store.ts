@@ -82,24 +82,40 @@ export async function totauxDepuis(
   database: Database,
   depuis: Date,
 ): Promise<Totaux> {
-  // Un runId peut être choisi par le navigateur et réutilisé dans un autre fil.
-  const executions = sql`count(distinct (${consommationJetons.userId}, ${consommationJetons.threadId},
-    ${consommationJetons.agentId}, coalesce(${consommationJetons.runId}, ${consommationJetons.id}::text)))`;
+  // Plusieurs modèles ou tentatives peuvent partager la même exécution.
+  // Une seule ligne mesurée, même à zéro, suffit à sortir des inconnues.
+  const c = consommationJetons;
+  const executions = database
+    .select({
+      mesuree:
+        sql<boolean>`bool_or(${c.jetonsEntree} is not null or ${c.jetonsSortie} is not null)`.as(
+          "mesuree",
+        ),
+      incomplete:
+        sql<boolean>`bool_or(${c.mesurePartielle} is true or ${c.jetonsEntree} is null or ${c.jetonsSortie} is null)`.as(
+          "incomplete",
+        ),
+      entree: sql<string>`sum(${c.jetonsEntree})`.as("entree"),
+      sortie: sql<string>`sum(${c.jetonsSortie})`.as("sortie"),
+    })
+    .from(c)
+    .where(gt(c.createdAt, depuis))
+    .groupBy(
+      c.userId,
+      c.threadId,
+      c.agentId,
+      sql`coalesce(${c.runId}, ${c.id}::text)`,
+    )
+    .as("executions");
   const [ligne] = await database
     .select({
-      executions: sql<number>`${executions}::int`,
-      inconnues: sql<number>`${executions} filter (where ${consommationJetons.mesure} = 'inconnu')::int`,
-      partielles: sql<number>`${executions} filter (
-        where ${consommationJetons.mesure} = 'mesure' and (
-          ${consommationJetons.mesurePartielle} is true
-          or ${consommationJetons.jetonsEntree} is null
-          or ${consommationJetons.jetonsSortie} is null
-        ))::int`,
-      jetonsEntree: sql<string>`coalesce(sum(${consommationJetons.jetonsEntree}), 0)`,
-      jetonsSortie: sql<string>`coalesce(sum(${consommationJetons.jetonsSortie}), 0)`,
+      executions: sql<number>`count(*)::int`,
+      inconnues: sql<number>`count(*) filter (where not ${executions.mesuree})::int`,
+      partielles: sql<number>`count(*) filter (where ${executions.mesuree} and ${executions.incomplete})::int`,
+      jetonsEntree: sql<string>`coalesce(sum(${executions.entree}), 0)`,
+      jetonsSortie: sql<string>`coalesce(sum(${executions.sortie}), 0)`,
     })
-    .from(consommationJetons)
-    .where(gt(consommationJetons.createdAt, depuis));
+    .from(executions);
   return {
     executions: ligne?.executions ?? 0,
     inconnues: ligne?.inconnues ?? 0,

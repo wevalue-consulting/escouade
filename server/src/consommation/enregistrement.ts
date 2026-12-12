@@ -74,31 +74,33 @@ function details(entree: TokenUsage) {
   };
 }
 
-/** Les lignes d'une exécution : une par modèle mesuré, ou une seule, inconnue. */
+/** Une ligne par relevé, même si un modèle ne fournit que ses détails. */
 export function lignesDeLExecution(
   base: Pick<LigneConsommation, "userId" | "agentId" | "threadId" | "runId">,
   usage: readonly TokenUsage[],
   partielle = false,
 ): LigneConsommation[] {
-  const mesurees = usage.flatMap((entree): LigneConsommation[] => {
-    const jetonsEntree = compte(entree.inputTokens);
-    const jetonsSortie = compte(entree.outputTokens);
-    if (jetonsEntree === null && jetonsSortie === null) return [];
-    return [
-      {
+  if (usage.length > 0)
+    return usage.map((entree): LigneConsommation => {
+      const jetonsEntree = compte(entree.inputTokens);
+      const jetonsSortie = compte(entree.outputTokens);
+      const mesure = jetonsEntree !== null || jetonsSortie !== null;
+      // Distinguer les modèles d'une même fin, y compris les détails sans total.
+      const identifier = mesure || usage.length > 1;
+      return {
         ...base,
-        mesure: "mesure",
-        fournisseur: entree.provider ?? null,
-        modele: entree.model ?? null,
+        mesure: mesure ? "mesure" : "inconnu",
+        fournisseur: identifier ? (entree.provider ?? null) : null,
+        modele: identifier ? (entree.model ?? null) : null,
         jetonsEntree,
         jetonsSortie,
-        mesurePartielle:
-          partielle || jetonsEntree === null || jetonsSortie === null,
+        ...(mesure && {
+          mesurePartielle:
+            partielle || jetonsEntree === null || jetonsSortie === null,
+        }),
         ...details(entree),
-      },
-    ];
-  });
-  if (mesurees.length > 0) return mesurees;
+      };
+    });
   return [
     {
       ...base,
@@ -107,8 +109,6 @@ export function lignesDeLExecution(
       modele: null,
       jetonsEntree: null,
       jetonsSortie: null,
-      // Un relevé avec le seul détail ne permet pas de chiffrer le tour.
-      ...(usage.length === 1 && usage[0] && details(usage[0])),
     },
   ];
 }
