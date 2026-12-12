@@ -148,6 +148,21 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
       await offline(false);
       await first.getByText("Reprendre").click();
       await first.getByText("rejected rejected").waitFor();
+      // Reconnexion du même compte, sans nouveau document. Le serveur fictif
+      // renvoie la même question. Seule la nouvelle réponse doit partir.
+      await second.getByText("Relire").click();
+      await second.getByText("Compte B").waitFor();
+      await second.getByRole("textbox").fill("Lyon");
+      const answered = second.waitForResponse(
+        "**/api/approvals/questions/city/respond",
+      );
+      await second
+        .getByRole("button", { name: /Send answer|Envoyer la réponse/ })
+        .click();
+      await answered;
+      expect(ordered(4)).toEqual([
+        ["B", "/api/approvals/questions/city/respond", { response: "Lyon" }],
+      ]);
       // Changement de compte sans signal. Cette fois l'onglet part réellement.
       await first.goto(`${url}?depart`);
       await first.getByText("Relire").waitFor();
@@ -178,7 +193,7 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
         release.resolve();
       }
       await first.waitForURL(provider);
-      expect(writes).toHaveLength(4);
+      expect(writes).toHaveLength(5);
     } finally {
       await browser.close();
     }

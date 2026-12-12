@@ -9,21 +9,27 @@ import {
 import { useState, useSyncExternalStore } from "react";
 import {
   forgetOfflineOutbox,
+  notifySession,
   outboxSession,
   subscribeSession,
 } from "@/components/channels/composer/offline-outbox";
 import { forgetFirstMessages } from "@/components/channels/transcript-messages";
+import { approvalsKey } from "@/lib/approvals";
 import { forgetPendingStarts } from "@/lib/channels/pending-start";
 import { type AuthenticatedUser, authKeys } from "./queries";
 import { checkSession } from "./session-mutation";
 
 let channel: BroadcastChannel | undefined;
+// La fin du POST n'est pas la fin de la navigation. La page conserve sa
+// dernière session reconnue jusqu'à ce que /api/me confirme la suivante.
+const confirmed = new WeakMap<QueryClient, number>();
 
 /** #1098, #1101 : la même purge avant tout départ, y compris vers ProConnect. */
-function forgetSessionMessages() {
+function forgetSessionMessages(client: QueryClient) {
   forgetOfflineOutbox();
   forgetPendingStarts();
   forgetFirstMessages();
+  client.removeQueries({ queryKey: approvalsKey });
 }
 
 // Entre le POST et la fin du départ, /api/me ou un autre onglet peut
@@ -38,13 +44,13 @@ type SignOut = {
 const signingOut = new WeakMap<QueryClient, SignOut>();
 
 /**
- * #1120 : une vue ne peut pas adopter la session suivante en se redessinant.
- * Retirer ses champs et ses choix dès la fermeture, sans attendre une relecture
- * de la boîte. Pendant le départ, même un nouveau volet peut lire son ancien cache.
+ * #1120 : une boîte qui reste montée peut relire les questions de la nouvelle
+ * session, une fois son identité confirmée et les anciennes lectures écartées.
+ * Sans surveillance de la page, rester lié à la session du montage.
  */
-export function useSessionView(): boolean {
+export function useConfirmedSession(): number | null {
   const client = useQueryClient();
-  const [opened] = useState(() => {
+  const [initial] = useState(() => {
     const attempt = signingOut.get(client);
     const session = outboxSession();
     return attempt?.session === session &&
@@ -52,10 +58,18 @@ export function useSessionView(): boolean {
       ? null
       : session;
   });
-  return (
-    useSyncExternalStore(subscribeSession, outboxSession, outboxSession) ===
-    opened
-  );
+  const snapshot = () => {
+    const known = confirmed.get(client) ?? initial;
+    return known === outboxSession() ? known : null;
+  };
+  return useSyncExternalStore(subscribeSession, snapshot, snapshot);
+}
+
+/** Un formulaire ouvert, lui, ne transmet jamais ses champs à la session suivante. */
+export function useSessionView(): boolean {
+  const session = useConfirmedSession();
+  const [opened] = useState(session);
+  return session !== null && session === opened;
 }
 
 /** Deux menus de la même page attendent le même POST et le même départ. */
@@ -76,7 +90,7 @@ export async function signOutOnce(
       check,
       accept() {
         check();
-        forgetSessionMessages();
+        forgetSessionMessages(client);
         attempt.session = outboxSession();
         attempt.accepted = true;
         // Ne pas rediffuser un signal reçu. Seule la déconnexion traverse
@@ -114,7 +128,7 @@ export function watchSession(
   // Garder le dernier compte connu même si TanStack évince la requête.
   // Une page de connexion sans compte n'a pas à se recharger sur un signal.
   let previous = user();
-  let session = outboxSession();
+  confirmed.set(client, outboxSession());
   function localSignOut() {
     const attempt = signingOut.get(client);
     return attempt?.session === outboxSession() ? attempt : undefined;
@@ -126,15 +140,14 @@ export function watchSession(
       // POST déjà transmis décider du départ, sauf s'il échoue.
       if (fromPeer) attempt.notified = true;
       if (attempt.accepted || attempt.leaveIfRefused) return;
-      forgetSessionMessages();
+      forgetSessionMessages(client);
       attempt.session = outboxSession();
       attempt.leaveIfRefused = leave;
       return;
     }
-    if (session !== outboxSession()) return;
-    forgetSessionMessages();
+    if (confirmed.get(client) !== outboxSession()) return;
+    forgetSessionMessages(client);
     if (previous) leave();
-    else session = outboxSession();
   }
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== hash || event.type !== "updated") return;
@@ -144,13 +157,20 @@ export function watchSession(
       if (current && localSignOut()) {
         // La personne suivante invalide aussi le corps du POST en attente
         // et le délai de départ chez le fournisseur. Retirer la vue d'avant.
-        forgetSessionMessages();
+        forgetSessionMessages(client);
         leave();
       } else if (previous) endSession(false);
     }
     // La navigation vers /sign peut rester dans la même page. Une fois le
     // compte relu, surveiller aussi les départs de la session suivante.
-    session = outboxSession();
+    const session = outboxSession();
+    if (current && !localSignOut() && confirmed.get(client) !== session) {
+      // Annuler aussi les lectures parties entre la fermeture et la
+      // confirmation. Aucun ancien résultat ne doit survivre à un 503.
+      client.removeQueries({ queryKey: approvalsKey });
+      confirmed.set(client, session);
+      notifySession();
+    }
     previous = current;
   });
   try {
@@ -163,6 +183,7 @@ export function watchSession(
   }
   return () => {
     unsubscribe();
+    confirmed.delete(client);
     channel?.close();
     channel = undefined;
   };

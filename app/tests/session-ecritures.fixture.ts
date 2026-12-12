@@ -59,20 +59,18 @@ if (location.search === "?concurrent") {
   };
 }
 let user = await client.fetchQuery(currentUserQueryOptions());
-const box = document.createElement("div");
-document.body.append(box);
-const root = createRoot(box);
-function showQuestions() {
-  if (!location.search)
-    root.render(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(WaitingForYou, { key: user?.id }),
-      ),
-    );
+// Une seule liste, sans remontage forcé à la reconnexion.
+if (!location.search) {
+  const box = document.createElement("div");
+  document.body.append(box);
+  createRoot(box).render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(WaitingForYou, {}),
+    ),
+  );
 }
-showQuestions();
 const answer = new MutationObserver(
   client,
   answerPersonQuestionMutationOptions(client),
@@ -129,7 +127,6 @@ button("Relire", async () => {
     ...currentUserQueryOptions(),
     staleTime: 0,
   });
-  showQuestions();
   answer.setOptions(answerPersonQuestionMutationOptions(client));
   decide.setOptions(decideApprovalMutationOptions(client));
   output.textContent = `Compte ${user?.id}`;

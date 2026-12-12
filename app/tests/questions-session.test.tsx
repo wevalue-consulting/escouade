@@ -18,14 +18,19 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QuestionNotice } from "@/components/approvals/question-notice";
 import { useWaitingByBot, WaitingForYou } from "@/components/approvals/waiting";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalInboxOptions, approvalsKey } from "@/lib/approvals";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { authKeys, currentUserQueryOptions } from "@/lib/auth/queries";
+import { watchSession } from "@/lib/auth/session-watch";
+import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import { settleReactWork } from "./settle-react-work";
 
 const original = globalThis.fetch;
+let stop: (() => void) | undefined;
 beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
+  stop?.();
   globalThis.fetch = original;
 });
 afterAll(async () => {
@@ -66,6 +71,12 @@ test.each(["liste", "tableau", "formulaire"])(
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    client.setQueryData(authKeys.currentUser(), { id: "Alice" });
+    client.setQueryData(sharedUseKeys.requests(), [{ id: "shared-Alice" }]);
+    stop = watchSession(client, () => {});
+    let profile = Promise.withResolvers<Response>();
+    const stale = Promise.withResolvers<Response>();
+    let delay = false;
     const body = Promise.withResolvers<unknown>();
     const accepted = Promise.withResolvers<void>();
     let account = "Alice";
@@ -76,6 +87,7 @@ test.each(["liste", "tableau", "formulaire"])(
       init?: RequestInit,
     ) => {
       const path = String(input);
+      if (path === "/api/me") return profile.promise;
       if (path === "/api/auth/sign-out") {
         const response = Response.json({});
         response.json = () => {
@@ -92,6 +104,7 @@ test.each(["liste", "tableau", "formulaire"])(
         ]);
         return Response.json({});
       }
+      if (path === "/api/approvals" && delay) return stale.promise;
       if (path === "/api/approvals")
         return unavailable
           ? Response.json({}, { status: 503 })
@@ -148,7 +161,7 @@ test.each(["liste", "tableau", "formulaire"])(
         await accepted.promise;
       });
       expect(input.isConnected).toBe(false);
-      // La boîte conserve ses données après le 503. Le cookie change dans
+      // La relecture échoue. Le cookie change dans
       // l'autre onglet, avant toute nouvelle lecture du compte dans celui-ci.
       unavailable = true;
       await act(async () => {
@@ -174,15 +187,66 @@ test.each(["liste", "tableau", "formulaire"])(
       body.resolve({});
       await closing;
     }
-    view.unmount();
+    // Le POST est terminé, mais /sign attend encore la réponse de /api/me.
+    let reading = client.ensureQueryData(currentUserQueryOptions());
+    view.rerender(draw("navigation"));
+    const dismiss = view.queryByRole("button", { name: /Dismiss/ });
+    if (dismiss) fireEvent.click(dismiss);
+    await settleReactWork();
+    expect(writes).toEqual([]);
+    expect(view.queryByRole("button")).toBeNull();
+    expect(client.getQueryData(approvalsKey)).toBeUndefined();
+    expect(client.getQueryData(sharedUseKeys.requests())).toBeUndefined();
+
+    // Une lecture intermédiaire ne doit pas passer dans la session suivante.
+    client.setQueryData(approvalsKey, {
+      questions: [question],
+      requests: [request],
+    });
+    if (surface === "tableau") {
+      // Une identité illisible ne confirme personne, même si la boîte répond.
+      profile.resolve(Response.json({}, { status: 503 }));
+      await expect(reading).rejects.toThrow();
+      view.rerender(draw("identité inconnue"));
+      expect(view.queryByRole("button")).toBeNull();
+      profile = Promise.withResolvers<Response>();
+      reading = client.ensureQueryData(currentUserQueryOptions());
+    }
+    delay = true;
+    const pending = client.fetchQuery(approvalInboxOptions()).then(
+      () => "success",
+      () => "cancelled",
+    );
+    delay = false;
+    await act(async () => {
+      profile.resolve(Response.json({ user: { id: account } }));
+      await reading;
+      stale.resolve(
+        Response.json({ questions: [question], requests: [request] }),
+      );
+      expect(await pending).toBe("cancelled");
+    });
+    expect(client.getQueryData(approvalsKey)).toBeUndefined();
+    if (surface === "formulaire") {
+      expect(view.queryByRole("button")).toBeNull();
+      return;
+    }
+    // Le tableau déjà remonté reste sur la même page, sans changer de clé.
+    await act(async () => {
+      await expect(client.fetchQuery(approvalInboxOptions())).rejects.toThrow();
+    });
+    expect(view.queryByRole("button")).toBeNull();
     unavailable = false;
-    if (surface !== "liste") return;
-    const next = render(draw());
-    await next.findByText(/Next city/);
-    const answer = next.getByRole("textbox");
+    await act(async () => {
+      await client.fetchQuery(approvalInboxOptions());
+    });
+    await view.findByText(/Next city/);
+    if (surface === "tableau")
+      fireEvent.click(view.getByRole("button", { name: "Answer" }));
+    const answer = await view.findByRole("textbox");
     expect((answer as HTMLTextAreaElement).value).toBe("");
     await userEvent.type(answer, "Lyon");
-    fireEvent.click(next.getByRole("button", { name: "Send answer" }));
+    fireEvent.click(view.getByRole("button", { name: "Send answer" }));
     await waitFor(() =>
       expect(writes).toEqual([
         ["Bob", "/api/approvals/questions/q-bob/respond", { response: "Lyon" }],

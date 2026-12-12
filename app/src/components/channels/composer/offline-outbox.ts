@@ -60,6 +60,11 @@ const open = new Map<string, (messages: readonly QueuedMessage[]) => void>();
 let session = 0;
 const sessionListeners = new Set<() => void>();
 
+/** Les vues relisent la session à la fermeture puis à la reconnexion. */
+export function notifySession() {
+  for (const listener of sessionListeners) listener();
+}
+
 export function subscribeSession(listener: () => void) {
   sessionListeners.add(listener);
   return () => {
@@ -205,5 +210,5 @@ export function forgetOfflineOutbox(): void {
   waiting.clear();
   sending.clear();
   open.clear();
-  for (const listener of sessionListeners) listener();
+  notifySession();
 }

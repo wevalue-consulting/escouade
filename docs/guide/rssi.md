@@ -4000,7 +4000,12 @@ suspendu.
     choix. Cela vaut aussi pour les réponses libres des conversations individuelles et
     des groupes, les questionnaires, les fenêtres de réponse ouvertes et les décisions
     de compte partagé. Une relecture en échec ne rend pas ces commandes disponibles
-    pendant le départ vers ProConnect.
+    pendant le départ vers ProConnect. Si la page reste ouverte après la déconnexion,
+    même un tableau rouvert attend la confirmation du compte par `/api/me`. Le navigateur
+    vide le cache des validations à la fermeture puis avant la reprise pour écarter les
+    lectures tardives.
+    Après reconnexion sur la même page, les questions sont relues sans reprendre
+    les champs de la session précédente.
   - Une requête déjà transmise peut aboutir côté serveur. Sa réponse tardive ne ferme pas une
     question du compte suivant et ne relance pas le collègue IA dans son fil. Cette protection
     ne supprime pas les messages déjà enregistrés sur le serveur et ne couvre pas toutes les
