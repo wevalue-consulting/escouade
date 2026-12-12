@@ -333,8 +333,8 @@ const MUTANTS: Mutant[] = [
     name: "la zone de saisie n'écoute pas « derrière la file »",
     group: "écran",
     file: SAISIE,
-    from: "      if (isBusy || (queueBehindServer && onQueueToServer)) {",
-    to: "      if (isBusy) {",
+    from: "      if (!answer && (isBusy || (queueBehindServer && onQueueToServer))) {",
+    to: "      if (!answer && isBusy) {",
     suites: [ECRAN],
   },
   {

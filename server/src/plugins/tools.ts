@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { HANDLED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import {
@@ -13,6 +12,7 @@ import {
   type ToolExecution,
 } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { SEARCH_TOOLS, systemOf } from "../agents/tool-search";
 import {
   ApprovalRefusedError,
@@ -29,6 +29,7 @@ import {
   researchRoleFor,
 } from "./catalogue";
 import { reseauDit } from "./markdown-link";
+import type { EchecAgenda } from "./microsoft-calendar";
 import { timeWindow } from "./microsoft-graph";
 import { appCallsOfRun, sameArguments } from "./run-calls";
 import type { SelectableSkill } from "./selection";
@@ -615,9 +616,9 @@ export async function grantedTools(
   const calls = appCallsOfRun();
   // #1044 : ces outils sont ceux d'une personne et d'un collègue IA. Ne pas
   // partager les refus avec les sous-agents qui empruntent la même file.
-  // Par empreinte, le motif OAuth ou la référence de la connexion refusée
-  // par Graph, sans jeton, arguments, carte ni texte du fournisseur.
-  const agendasRefuses = new Map<string, string>();
+  // Par empreinte, le motif OAuth ou l’échec de lecture de l’agenda,
+  // sans jeton, arguments, carte ni texte du fournisseur.
+  const echecsAgenda = new Map<string, EchecAgenda>();
   const agendasEnCours = new Map<string, Promise<void>>();
   const refus = new Map<
     string,
@@ -657,7 +658,7 @@ export async function grantedTools(
         catalogueEntry(tool.ref.split("/")[0] ?? "")?.auth.kind === "user-oauth"
           ? empreinteDuTour(key)
           : null;
-      // #1044 : seul le refus de Graph porte sur les bornes UTC envoyées.
+      // #1044 : seul l’échec de l’agenda porte sur les bornes UTC envoyées.
       // Les contrôles et la réutilisation d'un succès gardent les arguments reçus.
       const periode =
         empreinte && tool.ref === "microsoft-365/list_events"
@@ -687,10 +688,10 @@ export async function grantedTools(
               ...(precedent ? { refusOAuth: precedent } : {}),
               ...(agenda
                 ? {
-                    refusAgenda: {
-                      precedent: agendasRefuses.get(agenda),
-                      retenir: (connexion: string) => {
-                        agendasRefuses.set(agenda, connexion);
+                    echecAgenda: {
+                      precedent: echecsAgenda.get(agenda),
+                      retenir: (echec: EchecAgenda) => {
+                        echecsAgenda.set(agenda, echec);
                       },
                     },
                   }

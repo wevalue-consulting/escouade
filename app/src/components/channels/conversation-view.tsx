@@ -52,6 +52,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  questionId,
   agents = [],
   commands,
   channelId,
@@ -95,6 +96,7 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  questionId?: string | undefined;
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -318,7 +320,10 @@ export function ConversationView({
     const next = reduceQueue(queuedRef.current, action);
     queuedRef.current = next.queue;
     setQueued(next.queue);
-    if (next.queue.length === 0) waitsForNetwork.current = false;
+    if (next.queue.length === 0) {
+      waitsForNetwork.current = false;
+      if (action.type === "remove") heldBack.current = false;
+    }
     // Only on an actual drop, so a settle or a remove that let go of nothing does not hand the
     // composer a fresh empty array it has no reason to react to.
     if (next.droppedAttachments.length > 0) {
@@ -469,12 +474,43 @@ export function ConversationView({
     [channelId, restoreFromOutbox],
   );
 
-  const start = async (draft: ComposerDraft) => {
+  // #1125 : vérifier aussi les messages confiés à l'onglet quand la
+  // conversation a été quittée. Une ancienne réponse reste retirable.
+  const otherQuestion = (message: QueuedMessage) =>
+    message.followUpTo !== undefined
+      ? questionId !== undefined && message.followUpTo !== questionId
+      : message.questionId !== undefined &&
+        message.questionId !== questionId &&
+        !(message.questionClosed && questionId === undefined);
+  const staleAnswer = queued.some(otherQuestion);
+  const start = async (
+    draft: ComposerDraft,
+    carried?: readonly QueuedMessage[],
+    explicit = false,
+  ) => {
     if (outboxFrom !== outboxSession()) return;
+    if (carried?.some(otherQuestion)) throw new Error("Question changed");
+    const followUpTo = carried?.find(
+      (message) => message.followUpTo,
+    )?.followUpTo;
+    if (followUpTo) draft.followUpTo = followUpTo;
+    // Les copies préparées pour une éventuelle restitution suivent la file
+    // même si la vue disparaît avant le retour de /respond.
+    const closed = carried?.some((message) => message.questionClosed);
+    const watch = closed && explicit ? watchAnswer?.() : undefined;
+    if (closed && !watch) throw new Error("Confirmation required");
+    if (watch) draft.checkConfirmedAnswer = watch.check;
+    if (carried?.some((message) => message.questionId)) {
+      draft.onQuestionClosed = (id) => {
+        for (const message of carried)
+          if (message.questionId === id) message.questionClosed = true;
+      };
+    }
     setRunning(true);
     try {
       await onSubmit(draft);
     } finally {
+      watch?.unsubscribe();
       setRunning(false);
     }
   };
@@ -487,10 +523,15 @@ export function ConversationView({
    * whether a turn is in flight, and `reduceQueue` holds what follows from the answer.
    */
   const submit = useCallback(
-    (draft: ComposerDraft, whileBusy: boolean) => {
+    (
+      draft: ComposerDraft,
+      whileBusy: boolean,
+      origin?: Pick<QueuedMessage, "questionId" | "followUpTo">,
+    ) => {
       const writtenOffline = waitsForNetwork.current;
       const next = apply({
         busy: whileBusy,
+        ...origin,
         draft,
         id: newId(),
         type: "submit",
@@ -499,7 +540,10 @@ export function ConversationView({
         if (!isOnline()) waitsForNetwork.current = true;
         return undefined;
       }
-      const started = startRef.current(next.run);
+      // #1113 : la reprise volontaire reste liée à la question fermée,
+      // même si elle part directement ou rejoint une file déjà remplie.
+      if (origin?.followUpTo) next.run.followUpTo = origin.followUpTo;
+      const started = startRef.current(next.run, next.restoreIfRunFails, true);
       /*
        * A SEND THAT TOOK THE QUEUE WITH IT AND THEN FAILED LEAVES THE PARKED HALF HELD BY NOBODY,
        * which is the same shape the drain effect below answers, and with the same line.
@@ -572,14 +616,22 @@ export function ConversationView({
        * to it, a button inside a rendered card — so the retry is always something a person did,
        * never this effect trying again on its own.
        */
-      heldBack.current = false;
+      // La jonction lors de la réouverture peut aussi lever inFlight.
+      // Elle ne confirme jamais une réponse refusée ou interrompue.
+      if (!queuedRef.current.some((message) => message.questionId))
+        heldBack.current = false;
       return;
     }
     // Escouade (#527) : hors ligne, la file attend le réseau ; son retour relance cet effet.
     if (!online || claiming || outboxFrom !== outboxSession()) {
       return;
     }
-    if (disabled || heldBack.current || queuedRef.current.length === 0) {
+    if (
+      disabled ||
+      staleAnswer ||
+      heldBack.current ||
+      queuedRef.current.length === 0
+    ) {
       return;
     }
     const writtenOffline = waitsForNetwork.current;
@@ -588,7 +640,7 @@ export function ConversationView({
       return;
     }
     const carried = next.restoreIfRunFails;
-    void startRef.current(next.run).catch(() => {
+    void startRef.current(next.run, carried).catch(() => {
       /*
        * Swallowed on purpose, and only here. A failed send from the composer throws so the composer
        * can put the words back in the box; the box for these is the queue they came out of, and the
@@ -646,6 +698,7 @@ export function ConversationView({
     online,
     outboxFrom,
     restoreFailedRun,
+    staleAnswer,
   ]);
 
   /*
@@ -855,6 +908,14 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {staleAnswer ? (
+          <p role="status" className="pb-2 text-sm">
+            {t(
+              "Une réponse en attente concerne une autre question. Retirez-la avant de poursuivre.",
+              "A waiting answer belongs to another question. Remove it before continuing.",
+            )}
+          </p>
+        ) : null}
         {serverQueue && confirmation && serverWaiting ? (
           <p className="pb-2 text-sm" role="status">
             {t(
@@ -918,6 +979,8 @@ export function ConversationView({
           starterSuggestions
         )}
         <Composer
+          questionId={questionId}
+          sendBlocked={staleAnswer || !!preparingAnswer}
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
           {...(initialValue ? { initialValue } : {})}
@@ -950,6 +1013,16 @@ export function ConversationView({
               }
             : {})}
           onStop={onStop}
+          onAnswer={
+            questionId
+              ? async (draft) =>
+                  submit(
+                    draft,
+                    parkOffline,
+                    attached ? { questionId } : { followUpTo: questionId },
+                  )
+              : undefined
+          }
           // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.
           onSubmit={(draft) => submit(draft, parkOffline)}
           /*
@@ -1003,7 +1076,10 @@ export function ConversationView({
  * remettre en attente : rien quand l'envoi a réussi, ce qu'il portait quand il a échoué.
  */
 function sendThrough(start: {
-  readonly current: (draft: ComposerDraft) => Promise<void>;
+  readonly current: (
+    draft: ComposerDraft,
+    carried: readonly QueuedMessage[],
+  ) => Promise<void>;
 }): OutboxSend {
   return async (messages) => {
     const next = reduceQueue(messages, { type: "settle" });
@@ -1012,7 +1088,7 @@ function sendThrough(start: {
     }
     if (!next.run) return [];
     try {
-      await start.current(next.run);
+      await start.current(next.run, next.restoreIfRunFails);
       return [];
     } catch {
       return next.restoreIfRunFails;

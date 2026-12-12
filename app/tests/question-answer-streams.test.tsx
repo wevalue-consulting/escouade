@@ -16,10 +16,17 @@ import {
   onlineManager,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { approvalsKey } from "@/lib/approvals";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
@@ -109,6 +116,27 @@ let serverCarriesOn = false;
 let signOutResponse: (() => Promise<Response>) | undefined;
 let answerResponse: Promise<Response> | undefined;
 let questionnaire = false;
+let replaced = false;
+function replaceQuestion() {
+  replaced = true;
+  queryClient.setQueryData(approvalsKey, {
+    requests: [],
+    questions: [replacement()],
+  });
+}
+function replacement() {
+  return {
+    id: "q-2",
+    channelId: channel.id,
+    threadId: channel.threadId,
+    botId: BOT,
+    question: "Prénom ?",
+    parts: questionnaire
+      ? [{ header: "Prénom", question: "Quel prénom ?" }]
+      : undefined,
+    createdAt: "2026-12-10T00:00:00Z",
+  };
+}
 
 function frames(events: unknown[]) {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
@@ -287,27 +315,33 @@ beforeAll(() => {
           requests: [],
           rules: [],
           teamRules: [],
-          questions: open
-            ? [
-                {
-                  id: "q-1",
-                  botId: BOT,
-                  conversationBotId: BOT,
-                  threadId: channel.threadId,
-                  channelId: channel.id,
-                  question: QUESTION,
-                  parts: questionnaire
-                    ? [{ header: "Ville", question: "Ville ?" }]
-                    : undefined,
-                  createdAt: "2026-11-06T00:00:00.000Z",
-                },
-              ]
-            : [],
+          questions: replaced
+            ? [replacement()]
+            : open
+              ? [
+                  {
+                    id: "q-1",
+                    botId: BOT,
+                    conversationBotId: BOT,
+                    threadId: channel.threadId,
+                    channelId: channel.id,
+                    question: QUESTION,
+                    parts: questionnaire
+                      ? [{ header: "Ville", question: "Ville ?" }]
+                      : undefined,
+                    createdAt: "2026-11-06T00:00:00.000Z",
+                  },
+                ]
+              : [],
         });
       /*
        * As the server answers it: a question the person's own turn asked, answered in its
        * conversation, is closed and left to that conversation to run. Anything else is queued.
        */
+      if (url.pathname === "/api/approvals/questions/q-2/respond") {
+        answers.push(await request().json());
+        return NativeResponse.json({ error: "Refus" }, { status: 409 });
+      }
       if (url.pathname === "/api/approvals/questions/q-1/respond") {
         const body = (await request().json()) as { inConversation?: boolean };
         answers.push(body);
@@ -365,6 +399,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetOfflineOutbox();
   queryClient.clear();
   open = true;
   history = ASKED;
@@ -379,6 +414,7 @@ afterEach(() => {
   signOutResponse = undefined;
   answerResponse = undefined;
   questionnaire = false;
+  replaced = false;
   onlineManager.setOnline(true);
 });
 afterAll(() => {
@@ -496,7 +532,7 @@ test("an answer given the moment the Bot asks closes the question, even when its
   await view.findByRole("img", { name: "1 thing needs you" });
 
   // Straight away.
-  await user.type(box, "Chicago");
+  await user.type(view.getByRole("textbox", { name: "Message" }), "Chicago");
   await user.click(view.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(runs).toHaveLength(1));
   expect(runs[0]?.messages.at(-1)?.id).toBe("person-response:q-1");
@@ -785,6 +821,247 @@ test.each([
       }
     } finally {
       stop();
+    }
+  },
+);
+
+test.each([true, false])(
+  "#1125 : un refus tardif dans le fil ne mélange pas deux réponses (formulaire : %s)",
+  async (parts) => {
+    questionnaire = parts;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    const late = Promise.withResolvers<Response>();
+    answerResponse = late.promise;
+    const target = parts ? /Ville/ : "Message";
+    await user.type(
+      await view.findByRole("textbox", { name: target }),
+      "Paris",
+    );
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(answers[0]).toMatchObject({
+      response: parts ? "Ville: Paris" : "Paris",
+    });
+    act(replaceQuestion);
+    await view.findByText("Prénom ?");
+    const next = await view.findByRole("textbox", {
+      name: parts ? /Prénom/ : "Message",
+    });
+    const read = () =>
+      parts ? (next as HTMLInputElement).value : next.textContent;
+    expect(read()).toBe("");
+    await user.type(next, "Ada");
+    late.resolve(
+      NativeResponse.json({ error: "Ville déjà fermée" }, { status: 409 }),
+    );
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    if (!parts) {
+      await user.click(await view.findByText(/View unsent text/));
+      expect(view.getByText("Paris")).toBeTruthy();
+      await user.click(
+        view.getByRole("button", { name: "Discard unsent text" }),
+      );
+    }
+    expect(view.queryByText("Ville déjà fermée")).toBeNull();
+    expect(read()).toBe("Ada");
+    expect(answers).toHaveLength(1);
+    expect(runs).toEqual([]);
+  },
+);
+
+test("#1125 : Annuler et Rétablir restent propres à la question affichée", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  const field = () => view.getByRole("textbox", { name: "Message" });
+  const undo = (shiftKey = false) =>
+    fireEvent.keyDown(field(), { key: "z", metaKey: true, shiftKey });
+  await user.type(field(), "Paris");
+  await Bun.sleep(600);
+  await user.keyboard(" 75000");
+  undo();
+  expect(field().textContent).toBe("Paris");
+
+  // Un Rétablir attend dans l'ancienne question.
+  act(replaceQuestion);
+  await view.findByText("Prénom ?");
+  expect(document.activeElement === field()).toBe(true);
+  undo(true);
+  expect(field().textContent).toBe("");
+  await user.click(view.getByText(/View unsent text/));
+  await user.click(view.getByRole("button", { name: "Discard unsent text" }));
+  field().focus();
+  undo();
+  expect(field().textContent).toBe("");
+  await user.keyboard("{Enter}");
+  expect(answers).toEqual([]);
+
+  await user.type(field(), "Ada");
+  await act(async () =>
+    queryClient.invalidateQueries({ queryKey: approvalsKey }),
+  );
+  undo();
+  expect(field().textContent).toBe("");
+  undo(true);
+  expect(field().textContent).toBe("Ada");
+  expect(answers).toEqual([]);
+  expect(runs).toEqual([]);
+});
+
+function changeNetwork() {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
+  const network = (online: boolean) => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: online,
+    });
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+    onlineManager.setOnline(online);
+  };
+  return {
+    network,
+    restore() {
+      act(() => network(true));
+      if (previous) Object.defineProperty(navigator, "onLine", previous);
+      else Reflect.deleteProperty(navigator, "onLine");
+    },
+  };
+}
+
+test.each(["visible", "relue", "absente"])(
+  "#1125 : suite hors ligne après validation du formulaire (nouvelle question %s)",
+  async (next) => {
+    questionnaire = true;
+    serverCarriesOn = true;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByText("Find weekend plans");
+    const field = () => view.getByRole("textbox", { name: "Message" });
+    const city = await view.findByRole("textbox", { name: /Ville/ });
+    await user.type(field(), "Paris");
+    await user.type(city, "Nice");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(city.isConnected).toBe(false));
+    await user.click(await view.findByText(/View unsent text/));
+    expect(view.getByText("Paris")).toBeTruthy();
+    expect(field().textContent).toBe("");
+    const first = { response: "Ville: Nice", inConversation: true };
+    expect(answers).toEqual([first]);
+    const { network, restore } = changeNetwork();
+    try {
+      act(() => network(false));
+      await user.click(field());
+      await user.keyboard("{Enter}");
+      expect(
+        view.queryByRole("button", { name: "Remove queued message: Paris" }),
+      ).toBeNull();
+      if (next === "visible") {
+        act(replaceQuestion);
+        await view.findByRole("textbox", { name: /Prénom/ });
+      } else if (next === "relue") {
+        replaced = true;
+      } else {
+        await user.type(field(), "Merci{Enter}");
+        await view.findByRole("button", {
+          name: "Remove queued message: Merci",
+        });
+      }
+      await act(async () => {
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      if (next === "absente") {
+        await waitFor(() => expect(runs).toHaveLength(1));
+        await act(async () => finishRun?.());
+        expect(runs[0]?.messages.at(-1)?.content).toBe("Merci");
+        expect(view.getByText("Paris")).toBeTruthy();
+        expect(answers).toEqual([first]);
+        return;
+      }
+      const name = await view.findByRole("textbox", { name: /Prénom/ });
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(answers).toEqual([first]);
+      expect(runs).toEqual([]);
+      expect(field().textContent).toBe("");
+      expect(name).toMatchObject({ value: "" });
+      expect(view.getByText("Paris")).toBeTruthy();
+      await user.type(name, "Ada");
+      expect(answers).toEqual([first]);
+      await user.click(view.getByRole("button", { name: "Send answer" }));
+      await waitFor(() =>
+        expect(answers).toEqual([
+          first,
+          { response: "Prénom: Ada", inConversation: true },
+        ]),
+      );
+      expect(runs).toEqual([]);
+    } finally {
+      restore();
+    }
+  },
+);
+
+test.each(["avant", "après"])(
+  "#1125 : retrait de la réponse remplacée %s le retour du réseau",
+  async (order) => {
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    await view.findByText("Find weekend plans");
+    const field = () => view.getByRole("textbox", { name: "Message" });
+    const { network, restore } = changeNetwork();
+    try {
+      act(() => network(false));
+      await user.type(field(), "Paris{Enter}");
+      await waitFor(() => expect(field().textContent).toBe(""));
+      expect(answers).toEqual([]);
+
+      act(replaceQuestion);
+      await view.findByText("Prénom ?");
+      await user.type(field(), "Ada{Enter}");
+      await view.findByText(/waiting answer belongs to another question/);
+      expect(field().textContent).toBe("Ada");
+      const remove = async () => {
+        await user.click(
+          await view.findByRole("button", {
+            name: "Remove queued message: Paris",
+          }),
+        );
+        expect(
+          view.queryByText(/waiting answer belongs to another question/),
+        ).toBeNull();
+        await user.click(view.getByRole("button", { name: "Send message" }));
+      };
+      if (order === "avant") {
+        await remove();
+        await view.findByText("Ada");
+        expect(answers).toEqual([]);
+      }
+      await act(async () => {
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      if (order === "après") {
+        await view.findByText(/waiting answer belongs to another question/);
+        expect(answers).toEqual([]);
+        expect(field().textContent).toBe("Ada");
+        await remove();
+      }
+      await waitFor(() =>
+        expect(answers).toEqual([{ response: "Ada", inConversation: true }]),
+      );
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await act(async () => {
+        network(false);
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      expect(answers).toHaveLength(1);
+      expect(runs).toEqual([]);
+    } finally {
+      restore();
     }
   },
 );

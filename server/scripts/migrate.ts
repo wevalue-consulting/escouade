@@ -21,7 +21,11 @@
  */
 import { join } from "node:path";
 import postgres, { type Sql } from "postgres";
-import { applyMigrations } from "../src/db/apply-migrations";
+import {
+  applyMigrations,
+  MigrationsOutOfReachError,
+} from "../src/db/apply-migrations";
+import { addressOf } from "../src/db/client";
 
 /**
  * The whole run against one connection, and the connection released afterwards.
@@ -54,12 +58,10 @@ export async function runMigrations(
      * migrations a database walked past would leave as a bare socket error. The release's own
      * failure is reported beside it, and the run's failure is the one that propagates.
      */
-    await client.end({ timeout: 5 }).catch((teardown: unknown) => {
+    await client.end({ timeout: 5 }).catch(() => {
       console.error(
         JSON.stringify({
           type: "migrations-connection-release-failed",
-          error:
-            teardown instanceof Error ? teardown.message : String(teardown),
         }),
       );
     });
@@ -69,20 +71,41 @@ export async function runMigrations(
   await client.end({ timeout: 5 });
 }
 
-if (import.meta.main) {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    throw new Error(
-      "DATABASE_URL must be configured before running a database migration command",
-    );
+// Le verrou et les transactions de applyMigrations utilisent postgres.js.
+// Partager la lecture de DATABASE_URL avec le serveur, sans envoyer les
+// réglages TLS à PostgreSQL comme paramètres de session (#1141).
+export function migrationClient(databaseUrl: string) {
+  const { hostname, database, tls } = addressOf(databaseUrl);
+  const url = new URL(databaseUrl);
+  if (!/^postgres(ql)?:$/u.test(url.protocol)) {
+    throw new TypeError("DATABASE_URL must use postgres:// or postgresql://.");
   }
+  // Conserver les options propres au pilote (connect_timeout, etc.) ainsi
+  // que les paramètres de session, comme application_name.
+  url.searchParams.delete("sslmode");
+  url.searchParams.delete("sslrootcert");
+  return postgres(url.href, {
+    database,
+    // postgres.js omet le SNI pour une IP. La vérification doit quand même
+    // comparer le certificat à cette IP, sans se rabattre sur localhost.
+    ...(tls === undefined ? {} : { ssl: tls && { ...tls, host: hostname } }),
+    max: 1,
+    onnotice: () => {},
+  });
+}
 
-  /*
-   * One connection, and `max: 1`.
-   *
-   * Migrations are a single ordered conversation with the database, and a pool would let two
-   * statements that must be ordered land on different connections.
-   */
-  const client = postgres(databaseUrl, { max: 1, onnotice: () => {} });
-  await runMigrations(client, join(import.meta.dir, "..", "drizzle"));
+if (import.meta.main) {
+  try {
+    const client = migrationClient(process.env.DATABASE_URL ?? "");
+    await runMigrations(client, join(import.meta.dir, "..", "drizzle"));
+  } catch (failure) {
+    // Conserver le diagnostic du journal. Les erreurs brutes du pilote et
+    // du parseur d'URL peuvent exposer les identifiants ou le certificat.
+    console.error(
+      failure instanceof MigrationsOutOfReachError
+        ? failure.message
+        : "Migration impossible. Vérifiez DATABASE_URL, le nom du serveur, le certificat TLS et les droits du rôle PostgreSQL.",
+    );
+    process.exitCode = 1;
+  }
 }

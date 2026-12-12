@@ -1763,12 +1763,20 @@ export function ChannelChat({
    * open, and its card and badge came back after the turn it should have closed. So when the
    * transcript shows the Bot asked since the person last spoke, the inbox is read again first.
    */
-  const waitingQuestion = async () => {
-    if (question || !askedSinceLastMessage(agentRef.current.messages))
+  const waitingQuestion = async (followUpTo?: string) => {
+    // Une suite hors ligne peut avoir été écrite après la fermeture locale :
+    // l’historique ne montre alors plus la question, même si une autre arrive.
+    if (
+      question ||
+      (!followUpTo && !askedSinceLastMessage(agentRef.current.messages))
+    )
       return question;
     const inbox = await queryClient
       .fetchQuery({ ...approvalInboxOptions(), staleTime: 0 })
-      .catch(() => undefined);
+      .catch((error) => {
+        if (followUpTo) throw error;
+        return undefined;
+      });
     return conversationQuestion(inbox, channel.id, channel.threadId);
   };
   // Le cache est mis à jour avant le rendu et reste disponible après une
@@ -1813,7 +1821,21 @@ export function ChannelChat({
   const [closedAnswer, setClosedAnswer] = useState<string>();
   const [preparingMessage, setPreparingMessage] = useState(false);
   const [preparingAnswers, setPreparingAnswers] = useState(0);
-  const restoreQuestionnaire = useRef<(words: string) => void>(null);
+  // #1125 : la fermeture locale met aussi la saisie de Message de côté,
+  // avant toute bifurcation vers la file du serveur ou celle de l'onglet.
+  // Seule la restitution de #1113 garde le champ de départ après fermeture.
+  const [interruptedQuestion, setInterruptedQuestion] = useState<string>();
+  const [lastQuestion, setLastQuestion] = useState(question?.id);
+  if (question && lastQuestion !== question.id) {
+    setLastQuestion(question.id);
+    setInterruptedQuestion(undefined);
+  }
+  const keepDraft =
+    lastQuestion === interruptedQuestion ||
+    (preparingAnswers > 0 && answer.variables?.id === lastQuestion);
+  const draftQuestion = question?.id ?? (keepDraft ? lastQuestion : undefined);
+  const restoreQuestionnaire =
+    useRef<(words: string, id: string) => void>(null);
   // Après un échec, garder le formulaire comme seule source tant qu'il
   // reste affiché. La tentative de lecture en cours peut encore le retirer.
   const failedQuestionnaire = useRef<{
@@ -1831,6 +1853,7 @@ export function ChannelChat({
     failedQuestionnaire.current = null;
     restoreQuestionnaire.current?.(
       partsAnswer(question.parts, new FormData(failed.form)),
+      failed.id,
     );
   }, [question, session, writable]);
   const watchDelivery = (
@@ -1872,6 +1895,7 @@ export function ChannelChat({
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
     queueMessageId?: string,
     form?: HTMLFormElement,
+    onQuestionClosed?: (id: string) => void,
   ) => {
     if (!asked || session !== outboxSession()) return;
     const queued = queueMessageId !== undefined;
@@ -1883,9 +1907,10 @@ export function ChannelChat({
       refused,
       check: verifyAnswer,
       unsubscribe,
-    } = watchAnswer(
-      form ? () => restoreQuestionnaire.current?.(text) : undefined,
-    );
+    } = watchAnswer(() => {
+      if (!queued) setInterruptedQuestion(asked.id);
+      if (form) restoreQuestionnaire.current?.(text, asked.id);
+    });
     failedQuestionnaire.current = null;
     // #1138 : tant que /respond ou la préparation du tour peut échouer,
     // seule cette vue sait rendre la réponse à la personne. Une prise du
@@ -1918,7 +1943,8 @@ export function ChannelChat({
           // Un refus transitoire peut laisser le formulaire et les mots intacts.
           if (form?.isConnected)
             failedQuestionnaire.current = { id: asked.id, form };
-          else if (form && refused()) restoreQuestionnaire.current?.(text);
+          else if (form && refused())
+            restoreQuestionnaire.current?.(text, asked.id);
           throw error;
         });
       if (session !== outboxSession()) return;
@@ -1927,6 +1953,7 @@ export function ChannelChat({
         agent.setMessages([...agent.messages, sent]);
         return;
       }
+      onQuestionClosed?.(asked.id);
       // /respond a fermé la question sans enregistrer le texte. Vérifier
       // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
       verifyAnswer();
@@ -2228,6 +2255,7 @@ export function ChannelChat({
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
               )}
+              questionId={draftQuestion}
               attached={
                 question && writable ? (
                   <QuestionNotice
@@ -2297,7 +2325,7 @@ export function ChannelChat({
                       {closedAnswer}
                     </p>
                   ) : null}
-                  {answer.error ? (
+                  {answer.error && answer.variables?.id === question?.id ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {answer.error.message}
                     </p>
@@ -2351,7 +2379,7 @@ export function ChannelChat({
                     !draft.checkConfirmedAnswer &&
                     draft.attachments.length === 0 &&
                     draft.commandIds.length === 0
-                      ? await waitingQuestion()
+                      ? await waitingQuestion(draft.followUpTo)
                       : undefined;
                   /*
                    * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
@@ -2361,8 +2389,16 @@ export function ChannelChat({
                   const queued = draft.messageId !== undefined;
                   check?.();
                   if (asked) {
+                    // La relecture peut découvrir une question avant son affichage.
+                    if (draft.followUpTo) throw new Error(NOT_SENT);
                     if (protect) setPreparingMessage(false);
-                    await answerTo(draft.text, asked, draft.messageId);
+                    await answerTo(
+                      draft.text,
+                      asked,
+                      draft.messageId,
+                      undefined,
+                      draft.onQuestionClosed,
+                    );
                     return;
                   }
                   /*
@@ -2386,6 +2422,10 @@ export function ChannelChat({
                     queued,
                     () => {
                       check?.();
+                      if (draft.followUpTo)
+                        setInterruptedQuestion((id) =>
+                          id === draft.followUpTo ? undefined : id,
+                        );
                       if (protect) setPreparingMessage(false);
                     },
                   );

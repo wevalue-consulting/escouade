@@ -145,14 +145,39 @@ Dans un groupe, si le serveur refuse entre-temps votre message, son texte revien
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
 En lecture seule, vous ne pouvez pas l'envoyer.
 
+**Si la question change pendant la saisie** (#1125). Dans un fil ou un groupe,
+une actualisation de la même question conserve vos choix, votre texte et l'étape
+en cours. Un nouveau questionnaire commence à la première étape, sans reprendre
+les réponses du précédent. C'est aussi le cas si vous répondez dans un autre
+onglet. Les champs du formulaire disparaissent avec la question.
+
+Si vous écriviez dans **Message**, ouvrez **Voir le texte mis de côté** pour
+relire ou copier le brouillon. Il reste dans cette page tant que vous ne
+l'effacez pas. Si la même question réapparaît, vous retrouvez ce brouillon dans
+son champ. Quand vous validez le formulaire, le texte écrit en parallèle dans
+**Message** est lui aussi mis de côté. Vous pouvez le copier puis le coller
+dans **Message** si vous souhaitez l'envoyer. Les pièces jointes restent dans
+la zone de saisie. Vérifiez-les avant l'envoi.
+
+Si la question a changé dans un fil avant le retour du réseau, l'ancienne
+réponse reste en attente. Vous pouvez déjà écrire la nouvelle
+réponse. Elle reste dans **Message**, même si vous appuyez sur **Entrée**.
+Copiez l'ancienne réponse si besoin, choisissez **Retirer**, puis envoyez la
+nouvelle. Vous pouvez aussi le faire avant le retour du réseau.
+
 En tête-à-tête, il peut arriver que la question se ferme juste avant une coupure.
 Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le précise.
 Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file
-d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente, choisissez
-**Envoyer les messages en attente** pour la renvoyer avec les messages suivants.
-Si le fil redevient inaccessible pendant cet envoi, vos messages restent en attente
-jusqu'à votre prochain clic. Recharger le fil ou l'ouvrir dans un autre onglet ne
-renvoie pas la réponse.
+d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente sur le serveur,
+choisissez **Envoyer les messages en attente** pour la renvoyer avec les messages
+suivants. Si le fil redevient inaccessible pendant cet envoi, vos messages restent
+en attente jusqu'à votre prochain clic.
+
+Si vous aviez répondu hors ligne, votre réponse interrompue attend dans cet
+onglet. Revenir au fil depuis l'accueil ne l'envoie pas. Pour la reprendre,
+envoyez la suite dans **Message** une fois le réseau rétabli. Pour la remplacer,
+choisissez d'abord **Retirer**. Fermer ou recharger cet onglet perd la réponse
+hors ligne.
 
 Si le formulaire reste ouvert après un échec, corrigez votre réponse directement
 dans ce formulaire. Si la coupure masque ensuite le formulaire, vous retrouverez
@@ -751,6 +776,11 @@ Si la réponse confond les passages, demandez « Pour chaque action, recopiez la
 le nom de la personne et l'heure du passage. Signalez les informations manquantes. »
 Relisez les extraits dans la transcription. Une citation exacte peut accompagner une conclusion
 fausse. Corrigez le brouillon avant toute autre étape.
+
+Pour tester aussi le cas d'un absent destinataire et celui d'une destinataire unique,
+utilisez la [grille de relecture des trois comités fictifs](relecture-reunion.md).
+Vérifiez aussi le récapitulatif. Répondre à une question sur les destinataires ne vaut
+jamais accord pour envoyer un courriel.
 
 ### Vérifier la suite sur des comptes de test
 
@@ -2285,10 +2315,14 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   à partir du message d'origine. Si le collègue IA propose aussi des adresses ou un objet, la carte
   précise qu'Outlook les ignore.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
-  collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
-  vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
-  droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
-  réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+  collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
+  dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
+  collègue IA reçoit alors la consigne de proposer une trame sans créer de rendez-vous ou de
+  poser une seule question utile.
+
+  Si le collègue IA redemande la même période pendant ce tour, Escouade vérifie vos droits
+  et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez réessayer
+  après une reconnexion, demander une autre période ou envoyer un nouveau message.
 
   Si la liste est incomplète, demandez une période plus courte. Si un horaire ou une réponse
   de l'agenda est illisible, le collègue IA ne peut pas vérifier les créneaux. Un agenda vide

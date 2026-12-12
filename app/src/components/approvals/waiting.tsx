@@ -9,7 +9,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { PageRows } from "@/components/layout/page-shell";
 import { BoardRow } from "@/components/needs-you/board-row";
@@ -91,6 +91,28 @@ function useWaiting(agentId: string | undefined) {
   };
 }
 
+/** #1125 : deux clics ou Ctrl+Entrée peuvent précéder le rendu de isPending. */
+function useQuestionAnswer(id: string, onSuccess?: () => void) {
+  const [text, setText] = useState("");
+  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const pending = useRef(false);
+  const ready = text.trim().length > 0 && !answer.isPending;
+  const send = () => {
+    if (!ready || pending.current) return;
+    pending.current = true;
+    answer.mutate(
+      { id, response: text },
+      {
+        onSuccess: () => onSuccess?.(),
+        onSettled: () => {
+          pending.current = false;
+        },
+      },
+    );
+  };
+  return { text, setText, answer, ready, send };
+}
+
 /** A question a Bot asked mid-run, answered on the row's own footer line. */
 function QuestionRow({
   question,
@@ -99,8 +121,7 @@ function QuestionRow({
   question: WaitingQuestion;
   botName: string;
 }) {
-  const [text, setText] = useState("");
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const { text, setText, answer, ready, send } = useQuestionAnswer(question.id);
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -124,11 +145,7 @@ function QuestionRow({
           placeholder={t("Votre réponse", "Your answer")}
           value={text}
         />
-        <Button
-          disabled={answer.isPending || !text.trim()}
-          onClick={() => answer.mutate({ id: question.id, response: text })}
-          size="sm"
-        >
+        <Button disabled={!ready} onClick={send} size="sm">
           {t("Envoyer la réponse", "Send answer")}
         </Button>
         {answer.error ? (
@@ -462,20 +479,14 @@ function AnswerDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [text, setText] = useState("");
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const { text, setText, answer, ready, send } = useQuestionAnswer(
+    question.id,
+    () => onOpenChange(false),
+  );
   const agents = useQuery(agentListQueryOptions());
   const asker = question.conversationBotId ?? question.botId;
   const bot = agents.data?.find((agent) => agent.id === asker);
   const name = bot?.name ?? t("Votre collègue IA", "Your Bot");
-  const ready = text.trim().length > 0 && !answer.isPending;
-  const send = () => {
-    if (!ready) return;
-    answer.mutate(
-      { id: question.id, response: text },
-      { onSuccess: () => onOpenChange(false) },
-    );
-  };
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="gap-5 sm:max-w-xl">

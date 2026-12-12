@@ -254,3 +254,61 @@ test.each(["liste", "tableau", "formulaire"])(
     );
   },
 );
+
+test.each(["liste", "tableau"])(
+  "#1125 : la question suivante ne reprend ni le texte ni le retour tardif de l'autre (%s)",
+  async (surface) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity } },
+    });
+    const replace = (next: typeof question) =>
+      client.setQueryData(approvalsKey, { questions: [next], requests: [] });
+    replace(question);
+    const writes: unknown[] = [];
+    const late = Promise.withResolvers<Response>();
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      if (init?.method === "POST") {
+        writes.push([String(input), JSON.parse(String(init.body))]);
+        return late.promise;
+      }
+      return Response.json({ agents: [{ id: "bot", name: "Bot" }] });
+    }) as typeof fetch;
+    const view = render(
+      <QueryClientProvider client={client}>
+        {surface === "liste" ? <WaitingForYou /> : <Board />}
+      </QueryClientProvider>,
+    );
+    const open = async () => {
+      if (surface === "tableau")
+        fireEvent.click(await view.findByRole("button", { name: "Answer" }));
+      return (await view.findByRole("textbox")) as HTMLTextAreaElement;
+    };
+    const field = await open();
+    await userEvent.type(field, "Paris");
+    const submit = view.getByRole("button", { name: "Send answer" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    act(() => {
+      replace({ ...question, id: "q2", question: "Who?" });
+    });
+    await view.findByText(/Who/);
+    const second = await open();
+    expect(second.value).toBe("");
+    await userEvent.type(second, "Ada");
+    await act(async () => {
+      late.resolve(Response.json({ error: "Trop tard" }, { status: 409 }));
+      await late.promise;
+    });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(second.value).toBe("Ada");
+    expect(view.queryByText("Trop tard")).toBeNull();
+    expect(writes).toEqual([
+      ["/api/approvals/questions/q/respond", { response: "Paris" }],
+    ]);
+  },
+);

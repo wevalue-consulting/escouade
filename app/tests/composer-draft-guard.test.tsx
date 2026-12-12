@@ -357,3 +357,35 @@ test("une suppression annulée pour garder le brouillon ne reprend pas au change
     history.destroy();
   }
 }, 10000);
+
+test("#1125 : une fermeture extérieure isole le brouillon, une reprise retrouve seulement le sien", async () => {
+  const submit = mock(() => {});
+  const draw = (questionId?: string) => (
+    <Composer compact questionId={questionId} onSubmit={submit} />
+  );
+  const view = render(draw("ville"));
+  const user = userEvent.setup({ document });
+  const field = () => view.getByRole("textbox", { name: "Message" });
+  await user.type(field(), "Paris");
+  view.rerender(draw());
+  expect(document.activeElement === field()).toBe(true);
+  expect(field().textContent).toBe("");
+  expect(reloadWarns()).toBe(true);
+  await user.keyboard("{Enter}");
+  expect(submit).not.toHaveBeenCalled();
+  field().blur();
+  view.rerender(draw("nom"));
+  expect(document.activeElement === field()).toBe(false);
+  await user.type(field(), "Ada");
+  view.rerender(draw("ville"));
+  expect(field().textContent).toBe("Paris");
+  view.rerender(draw("nom"));
+  expect(field().textContent).toBe("Ada");
+  await user.keyboard("{Enter}");
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: "Ada" }));
+  expect(reloadWarns()).toBe(true);
+  await user.click(view.getByText(/View unsent text/));
+  await user.click(view.getByRole("button", { name: "Discard unsent text" }));
+  expect(reloadWarns()).toBe(false);
+});

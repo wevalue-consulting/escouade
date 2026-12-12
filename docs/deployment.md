@@ -72,6 +72,15 @@ Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` d�
 qui la crée : ne pas l'activer à l'avance en administrateur, sinon les migrations échouent (`must be
 owner of extension vector`, quand `0010` la retire).
 
+Pour vérifier le certificat de PostgreSQL avec une autorité privée, ajouter
+`?sslmode=verify-full&sslrootcert=/certificats/racine.pem` à `DATABASE_URL`. Si l’adresse contient
+déjà des paramètres, utiliser `&` à la place du `?`. Monter le fichier PEM en lecture seule au même
+chemin dans le conteneur de migration et dans les services qui accèdent à la base. Le nom indiqué
+dans l’adresse doit figurer dans le certificat du serveur. Avec Bun 1.4 ou ultérieur, la commande de
+migration et le serveur vérifient la chaîne et le nom. Une autorité inconnue ou un nom incorrect
+bloque la connexion. Le mode `require` chiffre sans vérifier l’identité du serveur et refuse une
+connexion en clair. Réserver `disable` aux essais locaux sans TLS.
+
 **Le registre d'audit, protégé après la première migration** (#549). Une fois la base migrée, le
 registre se protège contre le compte de `DATABASE_URL` par les scripts de `server/sql/registre/`,
 avec la même marche pour une base gérée, la composition et `EMBEDDED_POSTGRES=on` : voir

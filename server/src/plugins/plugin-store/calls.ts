@@ -5,6 +5,7 @@ import {
   OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -64,6 +65,7 @@ import { inspectToolArguments } from "../content-governance";
 import { prepareWrite as prepareGristWrite } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
+import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
 import { shareTargetOf } from "../share-target";
@@ -241,10 +243,10 @@ export function callMethods(context: StoreContext) {
       credentialActorId?: string;
       /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
       refusOAuth?: PluginRefusedError["refusOAuth"];
-      /** #1044 : refus de Graph pour cette lecture dans le tour, par connexion. */
-      refusAgenda?: {
-        precedent: string | undefined;
-        retenir: (connexion: string) => void;
+      /** #1044 : refus ou délai dépassé pour cette lecture dans le tour. */
+      echecAgenda?: {
+        precedent: EchecAgenda | undefined;
+        retenir: (echec: EchecAgenda) => void;
       };
       /**
        * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
@@ -406,6 +408,31 @@ export function callMethods(context: StoreContext) {
         }
       };
       const gristByService = scopedGrist && access.transport === "grist";
+      // #1129 : la clôture du permis enregistre le reçu. Elle ne donne pas
+      // le droit de le remettre si, entre-temps, le fil a perdu son service.
+      // Vérifier toutes les organisations, y compris pour la première remise.
+      const deliverGrist = async <
+        T extends { gristOrganizations?: readonly string[] },
+      >(
+        answer: T,
+      ) => {
+        const current = await gristOrganizationsOf(
+          input.actorId,
+          input.threadId,
+        ).catch(() => null);
+        if (
+          !Array.isArray(answer?.gristOrganizations) ||
+          !answer.gristOrganizations.length ||
+          !answer.gristOrganizations.every((id) => current?.includes(id))
+        ) {
+          return rejectService(
+            current
+              ? "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis."
+              : "Les accès aux organisations Grist n'ont pas pu être vérifiés. Le résultat n'a pas été remis.",
+          );
+        }
+        return { ...answer, recheckSourceService: true as const };
+      };
       const gristConnection = async () => {
         const base = { url: effectiveUrl(row, entry), signal: input.signal };
         const deployment = gristDeploymentFor();
@@ -1508,22 +1535,8 @@ export function callMethods(context: StoreContext) {
           note?: string;
           gristOrganizations?: readonly string[];
         };
-        if (gristByService) {
-          const current = await gristOrganizationsOf(
-            input.actorId,
-            input.threadId,
-          );
-          if (
-            !Array.isArray(answer?.gristOrganizations) ||
-            !answer.gristOrganizations.length ||
-            !answer.gristOrganizations.every((id) => current?.includes(id))
-          ) {
-            return rejectService(
-              "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis.",
-            );
-          }
-        }
-        return sourceService || gristByService
+        if (gristByService) return deliverGrist(answer);
+        return sourceService
           ? { ...answer, recheckSourceService: true }
           : answer;
       }
@@ -1549,7 +1562,7 @@ export function callMethods(context: StoreContext) {
           ? messagerieAnnulee()
           : appelArrete("l'application");
       // #1044 : les droits, la règle et la validation viennent d'être relus.
-      // Aucun accord à terminer ici. Un refus identique ne doit ni consommer
+      // Aucun accord à terminer ici. Un échec identique ne doit ni consommer
       // un accord à usage unique ni ouvrir le coffre. Le compte a pu changer,
       // même si la date de première connexion n'a pas bougé.
       const agenda =
@@ -1557,7 +1570,7 @@ export function callMethods(context: StoreContext) {
         toolName === "list_events" &&
         effect === "read" &&
         access.credential === "person-oauth"
-          ? input.refusAgenda
+          ? input.echecAgenda
           : undefined;
       if (
         (input.refusOAuth || agenda?.precedent) &&
@@ -1570,16 +1583,16 @@ export function callMethods(context: StoreContext) {
         if (
           compte &&
           !compte.retrait &&
-          compte.id === agenda?.precedent &&
+          compte.id === agenda?.precedent?.connexion &&
           !input.signal?.aborted
         ) {
+          const { motif } = agenda.precedent;
           const raison =
-            "Microsoft 365 a déjà refusé cette lecture de l'agenda. Escouade ne l'a pas relancée. Les créneaux restent à vérifier.";
-          await recordAuditEvent(
-            auditStore,
-            refusedRow("calendar_access_denied", raison),
-          );
-          throw new PluginRefusedError(raison, null);
+            motif === "calendar_timeout"
+              ? "La lecture de l’agenda Microsoft 365 a déjà dépassé le délai. Escouade ne l’a pas relancée."
+              : "Microsoft 365 a déjà refusé cette lecture de l'agenda. Escouade ne l'a pas relancée. Les créneaux restent à vérifier.";
+          await recordAuditEvent(auditStore, refusedRow(motif, raison));
+          throw new PluginRefusedError(`${raison} ${REPLI_AGENDA}`, null);
         }
         if (motif === input.refusOAuth && !input.signal?.aborted) {
           const raison =
@@ -1723,8 +1736,20 @@ export function callMethods(context: StoreContext) {
           effect === "read"
             ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
-        if (result.isError && result.calendarAccessDenied && oauthCredentialId)
-          agenda?.retenir(oauthCredentialId);
+        if (
+          agenda &&
+          result.isError &&
+          oauthCredentialId &&
+          !input.signal?.aborted &&
+          (result.calendarAccessDenied || result.calendarTimedOut)
+        ) {
+          agenda.retenir({
+            connexion: oauthCredentialId,
+            motif: result.calendarAccessDenied
+              ? "calendar_access_denied"
+              : "calendar_timeout",
+          });
+        }
         await recordAuditEvent(auditStore, {
           eventType: result.isError ? "mcp.call_failed" : "mcp.call_succeeded",
           targetType: "mcp_tool",
@@ -1782,6 +1807,20 @@ export function callMethods(context: StoreContext) {
          * from in here, the catch would write a second `mcp.call_failed` row about the same call.
          */
         if (!result.accountGone && !result.actionNotAllowed) {
+          // La reprise d'une mise à jour par le service de validation doit
+          // d'abord enregistrer le reçu exact. C'est elle qui en contrôle
+          // ensuite la remise au fil, y compris si elle est interrompue.
+          if (
+            gristByService &&
+            toolName === "update_records" &&
+            !approval &&
+            approvalBeingCarriedOut()
+          )
+            return { ...answer, recheckSourceService: true };
+          // Renvoyer la promesse sans l'attendre ici. Un refus de remise
+          // ne doit pas inscrire un échec de l'écriture déjà constatée.
+          if (gristByService && (!answer.isError || answer.gristOrganizations))
+            return deliverGrist(answer);
           return sourceService || gristByService
             ? { ...answer, recheckSourceService: true }
             : answer;
