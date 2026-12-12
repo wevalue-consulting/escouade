@@ -3256,8 +3256,8 @@ Le détail des variables et des limites est dans
 
 **Ce que le collègue IA fait** : lister les documents des organisations ouvertes à la personne, lister les tables
 d'un document et leurs colonnes (avec celles calculées par une formule), lire des enregistrements
-(100 par appel, filtre par valeurs exactes, tri), ajouter des enregistrements et mettre à jour des
-enregistrements désignés par leur identifiant (20 par appel).
+(100 par appel, filtre par valeurs exactes, tri), ajouter jusqu'à 20 enregistrements par appel et
+mettre à jour une seule ligne désignée par son identifiant.
 **Ce qu'il ne fait pas** : supprimer, toucher aux tables, aux colonnes ou aux formules ; ces outils
 n'existent pas. Chaque lecture et chaque écriture exige que le document appartienne à une organisation
 ouverte à la personne. Cette règle vaut aussi pour un document public ou partagé avec le compte de service.
@@ -3266,9 +3266,19 @@ ouverte à la personne. Cette règle vaut aussi pour un document public ou parta
 Vigilance renforcée désactivée : une carte dans la conversation montre le document, la table, les
 colonnes et chaque valeur, et n'offre que **Autoriser une fois** et **Refuser**. Une écriture que la
 carte ne montrerait pas en entier, ou qui serait refusée ensuite, est refusée avant elle : plus de
-20 enregistrements ou 20 colonnes, un texte de plus de 2 000 caractères, une colonne calculée par une
-formule, un document hors des organisations autorisées. Le collègue IA lit pourquoi, et peut découper
-l'écriture.
+20 ajouts ou 20 colonnes, un texte de plus de 2 000 caractères, une colonne calculée par une
+formule, un document hors des organisations autorisées.
+
+Pour chaque mise à jour, la carte indique la ligne et les valeurs avant et après. Le collègue IA doit
+déjà disposer de `read_records` et de `update_records`. Le connecteur accepte les textes dans
+`Text` et `Choice`, les nombres dans `Numeric` et les entiers dans `Int`. Il refuse les valeurs
+absentes, les conversions de type et les colonnes à formule de déclenchement. Les lots de mises à
+jour restent manuels, car Grist peut n'en appliquer qu'une partie.
+
+Sur Grist 1.7.23, les règles d'accès détaillées peuvent bloquer une mise à jour conditionnelle
+si le compte ne peut pas tout lire ou créer de ligne, même quand la requête interdit tout ajout.
+Conservez les droits actuels. La personne peut vérifier et modifier la ligne dans Grist avec
+son propre compte. Les [limites de la vérification](rssi.md#grist) dépendent de l'API Grist.
 
 **Ce que la conversation montre d'une lecture** : chaque enregistrement en JSON, dans une zone de code
 (#367). Un texte qu'une personne a mis dans une cellule y reste du texte : ni image chargée à
@@ -4232,7 +4242,7 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 | Fichiers | Listes et recherches, 30 s pour cinq pages au plus par lecture (le repli sur le premier niveau a son propre délai). `upload_file` : la lecture du dossier et de ses éléments avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
 | Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
 | Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
-| Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
+| Grist | `add_records`, `update_records` : l'organisation, le document, les tables, la ligne en cas de mise à jour, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
 | SearXNG | une recherche (15 s) | La recherche. Arrêtée avant de partir, elle ne compte pas parmi les 60 de la minute. |
 
 **Ce que le Stop ne coupe pas encore.**

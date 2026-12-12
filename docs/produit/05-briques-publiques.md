@@ -166,7 +166,7 @@ Non-objectifs :
   | `list_tables` | lecture | Les tables d'un document et leurs colonnes, avec pour chacune son type et si c'est une formule. | 100 tables. |
   | `read_records` | lecture | Les enregistrements d'une table, avec un filtre par valeurs exactes et un tri. | 100 enregistrements par appel ; le résultat dit s'il y en a d'autres. |
   | `add_records` | écriture, toujours soumise | Ajoute des enregistrements. | 20 enregistrements par appel, 20 champs chacun, textes de 2 000 caractères au plus. |
-  | `update_records` | écriture, toujours soumise | Met à jour des enregistrements désignés par leur identifiant. | Mêmes limites. |
+  | `update_records` | écriture, toujours soumise | Compare les valeurs vérifiées avant accord et met à jour une ligne par son identifiant. | Une ligne par appel, 20 champs, textes de 2 000 caractères au plus. Les lots restent manuels (#1093). |
 
   Pour tous : délai de 30 secondes par requête, comme Docs ; corps de réponse lu par morceaux et
   arrêté à 2 000 000 de caractères, comme `MAX_DOCS_RESPONSE_CHARS` (`lasuite-docs.ts:192`) ;

@@ -16,7 +16,7 @@
  * - `GET /api/docs/{id}/tables?expand=column` : les tables et leurs colonnes (`isFormula`,
  *   `formula`, `type`, `label`) ;
  * - `GET .../records` avec `filter`, `sort`, `limit` ; `POST .../records` rend les identifiants
- *   créés ; `PATCH .../records` rend `null`. Grist refuse une colonne inconnue (400), comme ici.
+ *   créés ; `PUT .../records` compare une ligne sans ajout. Grist refuse une colonne inconnue (400), comme ici.
  *
  * Tout ce qui arrive est enregistré, y compris ce qui est refusé. Tout autre chemin (suppression,
  * colonnes, tables, SQL…) répond 405 et est gardé à part : aucun test ne doit en voir.
@@ -238,10 +238,10 @@ export function startFakeGrist(input: {
               fields: { tableRef: 1, onDemand: false },
               ...(url.searchParams.get("expand") === "column"
                 ? {
-                    columns: table.columns.map((column) => ({
+                    columns: table.columns.map((column, index) => ({
                       id: column.id,
                       fields: {
-                        colRef: 1,
+                        colRef: index + 1,
                         label: column.label ?? column.id,
                         isFormula: column.isFormula ?? false,
                         type: column.type ?? "Text",
@@ -272,7 +272,9 @@ export function startFakeGrist(input: {
               const wanted = JSON.parse(filter) as Record<string, unknown[]>;
               records = records.filter((recordRow) =>
                 Object.entries(wanted).every(([column, values]) =>
-                  values.includes(recordRow.fields[column]),
+                  values.includes(
+                    column === "id" ? recordRow.id : recordRow.fields[column],
+                  ),
                 ),
               );
             }
@@ -321,17 +323,27 @@ export function startFakeGrist(input: {
             );
             return json(200, { records: created });
           }
-          if (request.method === "PATCH") {
-            for (const item of sent as {
-              id: number;
-              fields: Record<string, unknown>;
-            }[]) {
-              const existing = table.records.find((row) => row.id === item.id);
-              if (!existing)
-                return json(404, { error: `Record ${item.id} not found` });
-              Object.assign(existing.fields, item.fields);
-            }
-            return json(200, null);
+          if (
+            request.method === "PUT" &&
+            sent.length === 1 &&
+            record.query.noadd === "true" &&
+            record.query.onmany === "none" &&
+            record.query.noparse === "true"
+          ) {
+            const item = sent[0];
+            const existing = table.records.find(
+              (row) => row.id === item.require.id,
+            );
+            if (
+              !existing ||
+              !Object.entries(item.require).every(
+                ([name, value]) =>
+                  name === "id" || existing.fields[name] === value,
+              )
+            )
+              return json(200, { recordIds: [[]] });
+            Object.assign(existing.fields, item.fields);
+            return json(200, { recordIds: [[existing.id]] });
           }
         }
       }

@@ -4,7 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { createApprovalService } from "../src/approvals/service";
+import {
+  createApprovalService,
+  OUTCOME_UNKNOWN,
+} from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalContinuation,
@@ -87,6 +90,7 @@ const fake = startFakeGrist({
             { id: "Nom" },
             { id: "Statut", type: "Choice" },
             { id: "Passation" },
+            { id: "Montant", type: "Numeric" },
             {
               id: "Total",
               type: "Numeric",
@@ -97,7 +101,12 @@ const fake = startFakeGrist({
           records: [
             {
               id: 1,
-              fields: { Nom: "Martin", Statut: "Ouvert", Passation: "" },
+              fields: {
+                Nom: "Martin",
+                Statut: "Ouvert",
+                Passation: "",
+                Montant: 30,
+              },
             },
           ],
         },
@@ -568,6 +577,15 @@ describe("écrire passe par la personne, à chaque fois, Vigilance renforcée d�
 
     const [request] = await cardsFor(continuation);
     if (!request) throw new Error("la mise à jour n'a pas été soumise");
+    expect(request.action.args).toMatchObject({
+      verification: {
+        cellules: [
+          { colonne: "Statut", type: "Choice", avant: "Ouvert", apres: "Clos" },
+          { colonne: "Passation", type: "Text", avant: "", apres: "M. Roux" },
+        ],
+      },
+    });
+    expect(JSON.stringify(request.action.args)).not.toContain("Martin");
     expect(request.action.policy).toMatchObject({
       behaviour: "ask",
       closed: true,
@@ -587,11 +605,14 @@ describe("écrire passe par la personne, à chaque fois, Vigilance renforcée d�
     });
     expect(writesSince(before)).toEqual([
       expect.objectContaining({
-        method: "PATCH",
+        method: "PUT",
         path: "/api/docs/Suivi1/tables/Dossiers/records",
         body: {
           records: [
-            { id: 1, fields: { Statut: "Clos", Passation: "M. Roux" } },
+            {
+              require: { id: 1, Statut: "Ouvert", Passation: "" },
+              fields: { Statut: "Clos", Passation: "M. Roux" },
+            },
           ],
         },
       }),
@@ -602,6 +623,8 @@ describe("écrire passe par la personne, à chaque fois, Vigilance renforcée d�
         ?.tables.find((table) => table.id === "Dossiers")
         ?.records.find((record) => record.id === 1)?.fields,
     ).toMatchObject({ Nom: "Martin", Statut: "Clos", Passation: "M. Roux" });
+    expect((await callIn(continuation)).text).toContain("Updated 1 record");
+    expect(writesSince(before)).toHaveLength(1);
     const updated = (await trail()).filter(
       (row) =>
         row.eventType === "mcp.call_succeeded" &&
@@ -728,6 +751,141 @@ describe("refusé avant la carte : la personne ne valide jamais ce qui serait re
       });
       expect(JSON.stringify(row.payload)).not.toContain("Intrus");
     }
+  });
+});
+
+describe("reprise de la mise à jour Grist (#1093)", () => {
+  const update = {
+    docId: "Suivi1",
+    tableId: "Dossiers",
+    columns: ["Montant"],
+    updates: [{ id: 1, values: [35.25] }],
+  };
+
+  async function approve() {
+    const continuation = inConversation("update_records", update);
+    expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("Carte absente");
+    expect(request.action.args).toMatchObject({
+      verification: {
+        cellules: [
+          { colonne: "Montant", type: "Numeric", avant: 30, apres: 35.25 },
+        ],
+      },
+    });
+    expect(request.action.continuation?.args).toEqual(update);
+    return service.decide(aliceId, request.id, "allow_once");
+  }
+
+  // Comme approvals/execute.ts, un refus du magasin termine la reprise.
+  async function execute(continuation: unknown) {
+    try {
+      return await callIn(parseApprovalContinuation(continuation));
+    } catch (error) {
+      if (error instanceof PluginRefusedError)
+        throw new ApprovalRefusedError(error.message);
+      throw error;
+    }
+  }
+
+  async function resume(id: string) {
+    await service.resume(aliceId, id, {
+      validate: (action) =>
+        service.validateReentry(action, () => execute(action.continuation)),
+      execute: (action) => execute(action.continuation),
+      continue: async () => undefined,
+    });
+    return (await approvals.get(aliceId, id)).result;
+  }
+
+  test("un changement depuis la carte bloque la reprise sans divulguer les valeurs au registre", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id } = await approve();
+    const before = fake.requests.length;
+    row.fields.Montant = 32;
+    try {
+      expect((await resume(id))?.error).toContain("nouvel examen");
+      expect(row.fields.Montant).toBe(32);
+      expect(writesSince(before)).toEqual([]);
+      const events = JSON.stringify(await trail());
+      for (const value of ["35.25", "Montant", "Ouvert", "M. Roux"])
+        expect(events).not.toContain(value);
+    } finally {
+      row.fields.Montant = 30;
+    }
+    await resume(id);
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("un autre fil, une cible différente ou une preuve du modèle n'utilisent pas l'accord", async () => {
+    const { action } = await approve();
+    const continuation = parseApprovalContinuation(action.continuation);
+    const before = fake.requests.length;
+    for (const changed of [
+      { ...continuation, threadId: randomUUID() },
+      {
+        ...continuation,
+        args: { ...update, updates: [{ id: 1, values: [37] }] },
+      },
+      { ...continuation, args: action.args },
+    ]) {
+      expect((await settled(callIn(changed))).error).toBeInstanceOf(
+        PluginRefusedError,
+      );
+    }
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("le retrait du droit de lecture arrête la reprise avant toute requête", async () => {
+    const { id } = await approve();
+    const before = fake.requests.length;
+    const ref = "grist/read_records";
+    await database
+      .delete(pluginGrants)
+      .where(and(eq(pluginGrants.agentId, botId), eq(pluginGrants.ref, ref)));
+    try {
+      expect((await resume(id))?.error).toContain("lire la ligne");
+      expect(fake.requests.slice(before)).toEqual([]);
+    } finally {
+      await database
+        .insert(pluginGrants)
+        .values({ agentId: botId, kind: "mcp", ref });
+    }
+  });
+
+  test("interruption après consommation de l'accord, aucune tentative supplémentaire", async () => {
+    const { id, action } = await approve();
+    expect(await approvals.consume(aliceId, id, action.actionDigest)).toBe(
+      true,
+    );
+    const before = fake.requests.length;
+    expect((await resume(id))?.error).toBe(OUTCOME_UNKNOWN);
+    await resume(id);
+    expect(fake.requests.slice(before)).toEqual([]);
+  });
+
+  test("un double accord suivi de deux reprises n'envoie qu'un seul PUT", async () => {
+    const { id } = await approve();
+    expect(
+      (await settled(service.decide(aliceId, id, "allow_once"))).error,
+    ).toBeInstanceOf(ApprovalRefusedError);
+    const before = fake.requests.length;
+    await resume(id);
+    await resume(id);
+    expect(writesSince(before)).toEqual([
+      expect.objectContaining({
+        method: "PUT",
+        body: {
+          records: [
+            { require: { id: 1, Montant: 30 }, fields: { Montant: 35.25 } },
+          ],
+        },
+      }),
+    ]);
   });
 });
 
