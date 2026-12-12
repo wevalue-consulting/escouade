@@ -54,6 +54,7 @@ import {
   calendarBusy,
   calendarPage,
   interval,
+  REPLI_AGENDA,
   unavailableAttendees,
   VIEW_MINUTES,
 } from "./microsoft-calendar";
@@ -506,8 +507,8 @@ async function graph(
     write?: true;
   } = {},
 ): Promise<
-  | { ok: true; response: Response }
-  | { ok: false; message: string; status?: number }
+  | { ok: true; response: Response; signal: AbortSignal }
+  | { ok: false; message: string; status?: number; signal?: AbortSignal }
 > {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
@@ -523,6 +524,9 @@ async function graph(
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.prefer) headers.prefer = options.prefer;
 
+  const signal = options.write
+    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -532,13 +536,12 @@ async function graph(
         ? { body: JSON.stringify(options.body) }
         : {}),
       redirect: "manual",
-      signal: options.write
-        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+      signal,
     });
   } catch (error) {
     return {
       ok: false,
+      signal,
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
@@ -546,7 +549,7 @@ async function graph(
     };
   }
   if (response.status >= 300 && response.status < 400) {
-    return { ok: true, response };
+    return { ok: true, response, signal };
   }
   if (!response.ok) {
     /*
@@ -587,12 +590,13 @@ async function graph(
     return {
       ok: false,
       status: response.status,
+      signal,
       message: detail
         ? `Microsoft 365 refused this request (${statut}): ${detail}`
         : `Microsoft 365 refused this request (${statut}).`,
     };
   }
-  return { ok: true, response };
+  return { ok: true, response, signal };
 }
 
 /**
@@ -797,7 +801,7 @@ async function eventsBetween(
   top: number,
 ): Promise<
   | { ok: true; events: CalendarEvent[]; more: boolean }
-  | { ok: false; message: string; status?: number }
+  | { ok: false; message: string; status?: number; signal?: AbortSignal }
 > {
   const result = await graph(connection, "GET", "/me/calendarView", {
     query: {
@@ -819,6 +823,7 @@ async function eventsBetween(
   if (!page)
     return {
       ok: false,
+      signal: result.signal,
       message:
         "Microsoft 365 returned an unreadable calendar. Availability is not verified. Do not infer free times.",
     };
@@ -1210,10 +1215,25 @@ async function appeler(
       PAGE_SIZE * 2,
     );
     if (!listed.ok) {
-      // #1044 : seul le statut de Graph fait foi, même si sa phrase dit « timeout ».
-      return listed.status === 403
-        ? { ...refusal(listed.message), calendarAccessDenied: true }
-        : failure(listed.message);
+      // #1044 : un 403 reste un refus même si son corps tarde. Le signal
+      // couvre aussi la lecture après les en-têtes, sans se fier au texte.
+      if (listed.status === 403)
+        return {
+          ...refusal(listed.message),
+          calendarAccessDenied: true,
+          note: REPLI_AGENDA,
+        };
+      if (listed.signal?.aborted && !connection.signal?.aborted)
+        return {
+          ...refusal(
+            listed.status
+              ? listed.message
+              : "Le délai de lecture de l’agenda Microsoft 365 est dépassé.",
+          ),
+          calendarTimedOut: true,
+          note: REPLI_AGENDA,
+        };
+      return failure(listed.message);
     }
     const lines = listed.events.map(eventLine);
     if (listed.more)

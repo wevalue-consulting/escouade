@@ -2,6 +2,15 @@
 // Copyright (c) 2026 WeValue Consulting
 import { z } from "zod";
 
+// #1044 : une seule tentative pour ces deux issues, à connexion et période égales.
+export type EchecAgenda = {
+  connexion: string;
+  motif: "calendar_access_denied" | "calendar_timeout";
+};
+
+export const REPLI_AGENDA =
+  "Ne relance pas cette lecture. Ne suppose aucun créneau libre. Propose une trame sans créer de rendez-vous ou pose une seule question utile.";
+
 // #1121 : Graph a été interrogé en UTC. Une date sans suffixe est donc UTC,
 // sauf si la réponse déclare un autre fuseau. Refuser les dates impossibles
 // avant que Date.parse ne les reporte au mois suivant.

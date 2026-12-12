@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { callTool } from "../src/plugins/microsoft-graph";
 
 // #1121 : succès HTTP et résultat de lecture sont deux choses distinctes.
@@ -85,6 +85,7 @@ test("un agenda tronqué, inexploitable ou sans dates fiables ne signifie jamais
     const list = await callTool(connexion, "list_events", fenetre);
     expect(list.isError).toBe(true);
     expect(list.calendarAccessDenied).toBeUndefined();
+    expect(list.calendarTimedOut).toBeUndefined();
   }
 });
 
@@ -213,6 +214,57 @@ test("le contrat du refus Graph ne s'étend pas aux erreurs de lecture", async (
     }
   } finally {
     statut = 200;
+  }
+});
+
+test("#1044 : délai après les en-têtes, refus 403 et arrêt du tour restent distincts", async () => {
+  for (const cas of ["délai", "refus", "arrêt"]) {
+    const tour = new AbortController();
+    const delai = new AbortController();
+    const horloge = spyOn(AbortSignal, "timeout").mockReturnValue(delai.signal);
+    const transport = spyOn(globalThis, "fetch").mockImplementation((async (
+      _url: unknown,
+      init?: RequestInit,
+    ) => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"value":['));
+          init?.signal?.addEventListener("abort", () =>
+            controller.error(init.signal?.reason),
+          );
+        },
+        pull() {
+          // L’arrêt peut lui aussi porter le nom TimeoutError.
+          const source = cas === "arrêt" ? tour : delai;
+          source.abort(new DOMException("Délai", "TimeoutError"));
+        },
+      });
+      return new Response(body, { status: cas === "refus" ? 403 : 200 });
+    }) as typeof fetch);
+    try {
+      const result = await callTool(
+        { ...connexion, signal: tour.signal },
+        "list_events",
+        fenetre,
+      );
+      expect(horloge.mock.calls).toEqual([[30_000]]);
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.calendarTimedOut).toBe(cas === "délai" ? true : undefined);
+      expect(result.calendarAccessDenied).toBe(
+        cas === "refus" ? true : undefined,
+      );
+      if (cas === "arrêt") {
+        expect(result.text).toContain("arrêté");
+        expect(result.note).toBeUndefined();
+      } else {
+        expect(result.note).toContain("Ne suppose aucun créneau libre");
+        expect(result.note).toContain("une seule question utile");
+      }
+    } finally {
+      transport.mockRestore();
+      horloge.mockRestore();
+    }
   }
 });
 

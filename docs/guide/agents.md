@@ -2264,10 +2264,14 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   à partir du message d'origine. Si le collègue IA propose aussi des adresses ou un objet, la carte
   précise qu'Outlook les ignore.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
-  collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
-  vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
-  droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
-  réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+  collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
+  dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
+  collègue IA reçoit alors la consigne de proposer une trame sans créer de rendez-vous ou de
+  poser une seule question utile.
+
+  Si le collègue IA redemande la même période pendant ce tour, Escouade vérifie vos droits
+  et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez réessayer
+  après une reconnexion, demander une autre période ou envoyer un nouveau message.
 
   Si la liste est incomplète, demandez une période plus courte. Si un horaire ou une réponse
   de l'agenda est illisible, le collègue IA ne peut pas vérifier les créneaux. Un agenda vide

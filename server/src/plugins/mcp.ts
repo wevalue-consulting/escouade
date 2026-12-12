@@ -542,6 +542,8 @@ export type McpCallResult = {
   definitive?: true;
   /** #1044 : Graph a refusé la liste des événements (HTTP 403). */
   calendarAccessDenied?: true;
+  /** #1044 : la liste des événements a dépassé le délai local de lecture. */
+  calendarTimedOut?: true;
   /**
    * Ce que l'appel a touché, par identifiants : messages, brouillon, événement, fichiers,
    * destinataires. Jamais un sujet, un corps ou un texte de recherche. Le registre d'audit le garde
@@ -553,8 +555,8 @@ export type McpCallResult = {
    * Escouade (#651) : ce que le connecteur dit de sa propre lecture (où elle s'arrête, l'appel qui
    * lit la suite), posé par `vendorAnswer` (`./tools.ts`) APRÈS l'enveloppe des contenus
    * extérieurs, et non dedans : il vient de nous, pas du tiers. Il n'y met donc rien que le tiers
-   * écrive (ni nom de fichier, ni texte lu) : des nombres, et des arguments déjà vérifiés. Seul
-   * `read_file` de Microsoft 365 le pose, sur un fichier texte (`./text-lines.ts`).
+   * écrive (ni nom de fichier, ni texte lu). Microsoft 365 le pose pour la suite d’un fichier texte
+   * (`./text-lines.ts`) ou le repli sans agenda (#1044).
    */
   note?: string;
 };

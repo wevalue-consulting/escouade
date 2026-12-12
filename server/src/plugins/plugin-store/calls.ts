@@ -59,6 +59,7 @@ import { inspectToolArguments } from "../content-governance";
 import { prepareWrite as prepareGristWrite } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
+import { type EchecAgenda, REPLI_AGENDA } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
 import { shareTargetOf } from "../share-target";
@@ -235,10 +236,10 @@ export function callMethods(context: StoreContext) {
       credentialActorId?: string;
       /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
       refusOAuth?: PluginRefusedError["refusOAuth"];
-      /** #1044 : refus de Graph pour cette lecture dans le tour, par connexion. */
-      refusAgenda?: {
-        precedent: string | undefined;
-        retenir: (connexion: string) => void;
+      /** #1044 : refus ou délai dépassé pour cette lecture dans le tour. */
+      echecAgenda?: {
+        precedent: EchecAgenda | undefined;
+        retenir: (echec: EchecAgenda) => void;
       };
       /**
        * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
@@ -1517,7 +1518,7 @@ export function callMethods(context: StoreContext) {
           ? messagerieAnnulee()
           : appelArrete("l'application");
       // #1044 : les droits, la règle et la validation viennent d'être relus.
-      // Aucun accord à terminer ici. Un refus identique ne doit ni consommer
+      // Aucun accord à terminer ici. Un échec identique ne doit ni consommer
       // un accord à usage unique ni ouvrir le coffre. Le compte a pu changer,
       // même si la date de première connexion n'a pas bougé.
       const agenda =
@@ -1525,7 +1526,7 @@ export function callMethods(context: StoreContext) {
         toolName === "list_events" &&
         effect === "read" &&
         access.credential === "person-oauth"
-          ? input.refusAgenda
+          ? input.echecAgenda
           : undefined;
       if (
         (input.refusOAuth || agenda?.precedent) &&
@@ -1538,16 +1539,16 @@ export function callMethods(context: StoreContext) {
         if (
           compte &&
           !compte.retrait &&
-          compte.id === agenda?.precedent &&
+          compte.id === agenda?.precedent?.connexion &&
           !input.signal?.aborted
         ) {
+          const { motif } = agenda.precedent;
           const raison =
-            "Microsoft 365 a déjà refusé cette lecture de l'agenda. Escouade ne l'a pas relancée. Les créneaux restent à vérifier.";
-          await recordAuditEvent(
-            auditStore,
-            refusedRow("calendar_access_denied", raison),
-          );
-          throw new PluginRefusedError(raison, null);
+            motif === "calendar_timeout"
+              ? "La lecture de l’agenda Microsoft 365 a déjà dépassé le délai. Escouade ne l’a pas relancée."
+              : "Microsoft 365 a déjà refusé cette lecture de l'agenda. Escouade ne l'a pas relancée. Les créneaux restent à vérifier.";
+          await recordAuditEvent(auditStore, refusedRow(motif, raison));
+          throw new PluginRefusedError(`${raison} ${REPLI_AGENDA}`, null);
         }
         if (motif === input.refusOAuth && !input.signal?.aborted) {
           const raison =
@@ -1685,8 +1686,20 @@ export function callMethods(context: StoreContext) {
           effect === "read"
             ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
-        if (result.isError && result.calendarAccessDenied && oauthCredentialId)
-          agenda?.retenir(oauthCredentialId);
+        if (
+          agenda &&
+          result.isError &&
+          oauthCredentialId &&
+          !input.signal?.aborted &&
+          (result.calendarAccessDenied || result.calendarTimedOut)
+        ) {
+          agenda.retenir({
+            connexion: oauthCredentialId,
+            motif: result.calendarAccessDenied
+              ? "calendar_access_denied"
+              : "calendar_timeout",
+          });
+        }
         await recordAuditEvent(auditStore, {
           eventType: result.isError ? "mcp.call_failed" : "mcp.call_succeeded",
           targetType: "mcp_tool",
