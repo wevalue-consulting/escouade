@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { IconFile } from "@tabler/icons-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useSessionView } from "@/lib/auth/session-watch";
+import { t } from "@/lib/i18n";
+import {
+  lireTranscription,
+  passagesDuFichier,
+  rechercherPassages,
+  repere,
+  type Source,
+} from "./transcription";
+
+type Recherche = { citation: string; debut: string; page: number };
+const parPage = 8;
+
+async function relire(
+  source: Source,
+  recherche: Recherche,
+  signal: AbortSignal,
+) {
+  const contenu = await lireTranscription(source, signal);
+  if (contenu.erreur) return contenu;
+  const { passages, incomplet, limiteModele } = passagesDuFichier(
+    contenu.texte,
+    source.type,
+  );
+  const { trouves, decale } = rechercherPassages(
+    passages,
+    recherche.citation,
+    recherche.debut,
+  );
+  return {
+    incomplet,
+    limiteModele,
+    decale,
+    nombre: trouves.length,
+    page: trouves.slice(
+      recherche.page * parPage,
+      (recherche.page + 1) * parPage,
+    ),
+  };
+}
+
+function Resultats({
+  source,
+  recherche,
+  changerPage,
+}: {
+  source: Source;
+  recherche: Recherche;
+  changerPage: (page: number) => void;
+}) {
+  const [lecture, afficher] = useState<Awaited<
+    ReturnType<typeof relire>
+  > | null>(null);
+  useEffect(() => {
+    const controle = new AbortController();
+    const { signal } = controle;
+    const delai = window.setTimeout(() => {
+      controle.abort();
+      afficher({ erreur: "indisponible" });
+    }, 15_000);
+    void relire(source, recherche, signal)
+      .then((reponse) => {
+        if (!signal.aborted) afficher(reponse);
+      })
+      .catch(() => {
+        if (!signal.aborted) afficher({ erreur: "indisponible" });
+      })
+      .finally(() => window.clearTimeout(delai));
+    return () => {
+      controle.abort();
+      window.clearTimeout(delai);
+    };
+  }, [source, recherche]);
+
+  if (!lecture)
+    return <p role="status">{t("Lecture en cours…", "Reading…")}</p>;
+  if ("erreur" in lecture)
+    return (
+      <p role="status">
+        {lecture.erreur === "partielle"
+          ? t(
+              "Copie incomplète. Relancez la recherche ou vérifiez le fichier d'origine.",
+              "Incomplete copy. Try the search again or check the original file.",
+            )
+          : t(
+              "Lecture impossible. Vérifiez votre connexion et votre accès à la pièce, puis relancez la recherche.",
+              "Cannot read the file. Check your connection and access, then try the search again.",
+            )}
+      </p>
+    );
+  const { nombre, page, incomplet, limiteModele, decale } = lecture;
+  const filtre = Boolean(recherche.citation || recherche.debut);
+  return (
+    <>
+      <div role="status" className="space-y-1">
+        {incomplet && (
+          <p className="font-medium">
+            {t(
+              "La transcription semble incomplète. Vérifiez le fichier d'origine.",
+              "The transcript appears incomplete. Check the original file.",
+            )}
+          </p>
+        )}
+        {limiteModele && (
+          <p>
+            {t(
+              "La copie jointe dépasse 120 000 caractères. Le collègue a pu ne lire que le début.",
+              "The attached copy exceeds 120,000 characters. The agent may only have read the beginning.",
+            )}
+          </p>
+        )}
+        <p className="font-medium">
+          {nombre === 0
+            ? recherche.citation
+              ? t(
+                  "Citation introuvable dans les passages lus.",
+                  "Quote not found in the passages read.",
+                )
+              : t("Aucun passage à ce repère.", "No passage at this timestamp.")
+            : nombre === 1
+              ? t("Un passage retrouvé", "One matching passage")
+              : filtre
+                ? t(
+                    `${nombre} passages possibles. Comparez leurs repères et leur contenu.`,
+                    `${nombre} possible passages. Compare the times and text.`,
+                  )
+                : t(`${nombre} passages`, `${nombre} passages`)}
+        </p>
+        {decale && (
+          <p>
+            {t(
+              "Le début indiqué ne correspond pas à la citation.",
+              "The start time does not match the quote.",
+            )}
+          </p>
+        )}
+      </div>
+      {page.length > 0 && (
+        <ol className="divide-y rounded-lg border px-3">
+          {page.map((p) => (
+            <li key={p.numero} className="space-y-1 py-3">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
+                <span className="font-medium tabular-nums">
+                  {p.debut} – {p.fin}
+                </span>
+                {!p.etiquette && (
+                  <span className="text-muted-foreground">
+                    {t(
+                      "Aucune étiquette de voix repérée",
+                      "No speaker label detected",
+                    )}
+                  </span>
+                )}
+              </div>
+              <p
+                className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                dir="auto"
+              >
+                {p.texte}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+      {nombre > parPage && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!recherche.page}
+            onClick={() => changerPage(recherche.page - 1)}
+          >
+            {t("Précédent", "Previous")}
+          </Button>
+          <span>
+            {recherche.page + 1} / {Math.ceil(nombre / parPage)}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={(recherche.page + 1) * parPage >= nombre}
+            onClick={() => changerPage(recherche.page + 1)}
+          >
+            {t("Suivant", "Next")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// Un montage par ouverture. Ni le fichier ni la recherche ne passent
+// par le cache des requêtes, le fil ou le modèle.
+export function RechercheTranscription({ source }: { source: Source }) {
+  const id = useId();
+  const bouton = useRef<HTMLButtonElement>(null);
+  const [citation, saisir] = useState("");
+  const [debut, placer] = useState("");
+  const [recherche, chercher] = useState<Recherche>({
+    citation,
+    debut,
+    page: 0,
+  });
+  const [lecture, relancer] = useState(0);
+  const [visible, montrer] = useState(() => !document.hidden);
+  function actualiser() {
+    relancer((n) => n + 1);
+  }
+  useEffect(() => {
+    const masquer = () => montrer(false);
+    const reprendre = () => {
+      montrer(!document.hidden);
+      relancer((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", reprendre);
+    window.addEventListener("pagehide", masquer);
+    window.addEventListener("pageshow", reprendre);
+    window.addEventListener("focus", reprendre);
+    window.addEventListener("online", reprendre);
+    return () => {
+      document.removeEventListener("visibilitychange", reprendre);
+      window.removeEventListener("pagehide", masquer);
+      window.removeEventListener("pageshow", reprendre);
+      window.removeEventListener("focus", reprendre);
+      window.removeEventListener("online", reprendre);
+    };
+  }, []);
+
+  const incorrect = !!debut.trim() && !repere(debut);
+  return (
+    <>
+      <form
+        className="space-y-3"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (incorrect) return;
+          chercher({ citation: citation.trim(), debut: debut.trim(), page: 0 });
+          actualiser();
+        }}
+      >
+        <label className="block space-y-1" htmlFor={id}>
+          {t("Citation ou extrait", "Quote or excerpt")}
+          <Input
+            id={id}
+            spellCheck={false}
+            value={citation}
+            onChange={(e) => saisir(e.target.value)}
+          />
+        </label>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-0 flex-1 space-y-1" htmlFor={`${id}-temps`}>
+            {t("Début du passage", "Passage start")}
+            <Input
+              id={`${id}-temps`}
+              placeholder="00:07"
+              spellCheck={false}
+              aria-invalid={incorrect}
+              aria-describedby={incorrect ? `${id}-format` : undefined}
+              value={debut}
+              onChange={(e) => placer(e.target.value)}
+            />
+          </label>
+          <Button ref={bouton} type="submit">
+            {t("Rechercher", "Search")}
+          </Button>
+        </div>
+        {incorrect && (
+          <p id={`${id}-format`}>
+            {t(
+              "Saisissez un repère comme 00:07 ou 00:00:07,100.",
+              "Enter a timestamp such as 00:07 or 00:00:07,100.",
+            )}
+          </p>
+        )}
+      </form>
+      {visible &&
+        recherche.citation === citation.trim() &&
+        recherche.debut === debut.trim() && (
+          <Resultats
+            key={lecture}
+            source={source}
+            recherche={recherche}
+            changerPage={(page) => {
+              bouton.current?.focus();
+              chercher({ ...recherche, page });
+              actualiser();
+            }}
+          />
+        )}
+    </>
+  );
+}
+
+export function RelireTranscription({
+  source,
+  nom,
+}: {
+  source: Source;
+  nom: string;
+}) {
+  const [ouverte, ouvrir] = useState(false);
+  if (!useSessionView()) return null;
+  return (
+    <Dialog open={ouverte} onOpenChange={ouvrir}>
+      <DialogTrigger
+        className="flex h-32 w-44 cursor-pointer flex-col justify-between rounded-xl border border-border bg-muted/40 p-3 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        render={
+          <button
+            aria-label={t(
+              `Relire la transcription ${nom}`,
+              `Read transcript ${nom}`,
+            )}
+            type="button"
+          />
+        }
+      >
+        <IconFile className="size-6 text-muted-foreground" />
+        <span className="w-full truncate text-sm font-medium" title={nom}>
+          {nom}
+        </span>
+        <span className="text-sm text-link underline underline-offset-4">
+          {t("Relire", "Read transcript")}
+        </span>
+      </DialogTrigger>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle
+            className="line-clamp-2 [overflow-wrap:anywhere]"
+            title={nom}
+          >
+            {nom}
+          </DialogTitle>
+          <DialogDescription>
+            {t(
+              "Recherchez des mots ou un repère de début. Vérifiez qui parle, le sens et les destinataires dans la source.",
+              "Search for words or a start time. Check the speaker, meaning and recipients against the source.",
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {ouverte && <RechercheTranscription source={source} />}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+}

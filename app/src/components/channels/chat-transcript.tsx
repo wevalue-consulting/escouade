@@ -138,6 +138,7 @@ import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
+import { RelireTranscription } from "./relire-transcription";
 import { ResearchResults } from "./research-results";
 import {
   LiveSpeaker,
@@ -179,6 +180,7 @@ import {
   type Turn,
   turnsOf,
 } from "./transcript-turns";
+import { type Source, sourceDeTranscription } from "./transcription";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -1230,7 +1232,7 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
     <MessageRow align="end">
       <MessageContent>
         <Arriving>
-          <AttachmentTiles attachments={attachments} />
+          <AttachmentTiles attachments={attachments} sent />
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -1250,10 +1252,12 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
  * `Bubble` escapes this because it carries its own `group-data-[align=end]/message:self-end`.
  */
 function AttachmentTiles({
+  sent = false,
   attachments,
   className,
 }: {
   attachments: readonly SentAttachment[];
+  sent?: boolean;
   className?: string;
 }) {
   return (
@@ -1265,7 +1269,7 @@ function AttachmentTiles({
     >
       {attachments.map((attachment) => (
         <li key={attachment.id}>
-          <SentAttachmentTile attachment={attachment} />
+          <SentAttachmentTile attachment={attachment} sent={sent} />
         </li>
       ))}
     </ul>
@@ -1318,25 +1322,27 @@ function AttachmentTiles({
  * comment below names. That was the argument then and it is the whole argument now. Holding onto
  * "this file is GONE" is sound, deletion being terminal, but it buys nothing worth the branch.
  */
-const probesInFlight = new Map<string, Promise<boolean>>();
+const probesInFlight = new Map<string, Promise<Response>>();
 
 /**
  * Asks the route whether this file is missing, and answers the SAME question only once at a time.
  *
- * Resolves true for 404 and false for every other answer; a fetch that never arrives rejects, and
- * the caller declines to draw a conclusion from it.
+ * Only 404 means missing. Successful probes also identify transcript files.
  */
-function probeDocument(url: string): Promise<boolean> {
+function probeDocument(url: string): Promise<Response> {
   const existing = probesInFlight.get(url);
   if (existing) return existing;
 
-  const probe = fetch(url, { method: "HEAD", credentials: "include" })
-    .then((response) => response.status === 404)
-    .finally(() => {
-      // Cleared however it settled, so the next mount asks again rather than inheriting an answer
-      // that has had time to stop being true.
-      probesInFlight.delete(url);
-    });
+  const probe = fetch(url, {
+    method: "HEAD",
+    credentials: "include",
+    redirect: "error",
+    mode: "same-origin",
+  }).finally(() => {
+    // Cleared however it settled, so the next mount asks again rather than inheriting an answer
+    // that has had time to stop being true.
+    probesInFlight.delete(url);
+  });
 
   probesInFlight.set(url, probe);
   return probe;
@@ -1390,8 +1396,13 @@ function probeDocument(url: string): Promise<boolean> {
  * also puts a document back in step with the picture beside it — an `<img>` handed a 401 shows a
  * broken image, not a sentence swearing the file was deleted.
  */
-function useDocumentIsGone(url: string, ask: boolean): boolean {
-  const [gone, setGone] = useState(false);
+function useDocumentProbe(url: string, id: string, ask: boolean) {
+  const [probe, setProbe] = useState<{
+    url: string;
+    id: string;
+    gone: boolean;
+    source?: Source;
+  }>();
 
   useEffect(() => {
     if (!ask) {
@@ -1399,14 +1410,18 @@ function useDocumentIsGone(url: string, ask: boolean): boolean {
     }
     // A tile reused at the same position for a different file starts the question over rather than
     // inheriting the previous file's answer.
-    setGone(false);
+    setProbe(undefined);
 
     let cancelled = false;
     void probeDocument(url)
-      .then((missing) => {
-        if (!cancelled && missing) {
-          setGone(true);
-        }
+      .then((response) => {
+        if (cancelled) return;
+        const gone = response.status === 404;
+        const source =
+          response.status === 200
+            ? sourceDeTranscription(id, url, response.headers)
+            : undefined;
+        if (gone || source) setProbe({ url, id, gone, source });
       })
       .catch(() => {
         // Deliberately nothing: see above. Not knowing is not the same as knowing it is gone.
@@ -1415,12 +1430,18 @@ function useDocumentIsGone(url: string, ask: boolean): boolean {
     return () => {
       cancelled = true;
     };
-  }, [ask, url]);
+  }, [ask, url, id]);
 
-  return gone;
+  return ask && probe?.url === url && probe.id === id ? probe : undefined;
 }
 
-function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
+function SentAttachmentTile({
+  attachment,
+  sent,
+}: {
+  attachment: SentAttachment;
+  sent: boolean;
+}) {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const { filename, modality, url } = attachment;
   /*
@@ -1440,13 +1461,17 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
    * announces the reader exactly as fetching it would. An off-site url is already unavailable
    * without anybody being asked.
    */
-  const gone = useDocumentIsGone(url, servable && modality === "document");
-  const unavailable = failedToLoad || gone || !servable;
+  const probe = useDocumentProbe(
+    url,
+    attachment.attachmentId,
+    servable && modality === "document",
+  );
+  const unavailable = failedToLoad || probe?.gone || !servable;
 
   /*
    * ABSENCE IS DECIDED BEFORE MODALITY IS, and that ordering is the whole point of this block
    * sitting above the document card rather than below it. A document whose url is not ours to
-   * serve, or whose row `useDocumentIsGone` found deleted, drew as an intact card naming a file
+   * serve, or whose row `useDocumentProbe` found deleted, drew as an intact card naming a file
    * that is not there. A missing picture at least looked missing; a missing document looked
    * present. Whether the file can be shown at all is the first question either kind asks.
    */
@@ -1475,6 +1500,14 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   }
 
   if (modality === "document") {
+    if (sent && probe?.source)
+      return (
+        <RelireTranscription
+          key={url}
+          source={probe.source}
+          nom={filename ?? t("Transcription", "Transcript")}
+        />
+      );
     return (
       <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
         <IconFile className="size-6 text-muted-foreground" />
@@ -1538,7 +1571,7 @@ function unavailableSentence(filename?: string): string {
  *
  * THE TILE CANNOT COVER THIS ONE. Its own `<img>` has already loaded by the time there is anything
  * to click, and a loaded image does not fire `error` again because the file behind it went away; the
- * request that finds out is this one. Nor can the probe beside it: `useDocumentIsGone` deliberately
+ * request that finds out is this one. Nor can the probe beside it: `useDocumentProbe` deliberately
  * never asks about a picture, because a picture's own load is supposed to be the answer — and this
  * is the load it meant.
  *

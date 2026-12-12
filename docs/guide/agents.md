@@ -719,6 +719,23 @@ et demandez une relecture seule.
 > indiqué ». Signale les mots inaudibles. Distingue une demande d’envoi citée d’une décision de
 > diffusion. Ne crée aucun document et n’envoie rien.
 
+Dans le fil, retrouvez **la bonne pièce envoyée** au format SRT ou VTT et choisissez **Relire**.
+Au clavier, appuyez sur Entrée pour ouvrir la pièce, puis sur Échap pour la fermer.
+
+1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
+   et les accents. Essayez « La proposition de report à septembre est écartée. »
+2. Dans **Début du passage**, indiquez le repère du brouillon, par exemple `00:04`, puis
+   choisissez **Rechercher**. Le texte est retrouvé à `00:00:07,100`. Escouade vous signale
+   le décalage. Un repère sans millisecondes désigne toute la seconde de début.
+3. Vous pouvez aussi remplir un seul champ. Si plusieurs passages conviennent, comparez-les.
+   La recherche porte sur un passage à la fois. Si une phrase chevauche deux passages,
+   essayez un extrait plus court. Pour tout relire, videz les deux champs et relancez la recherche.
+
+La recherche reste dans votre navigateur. À chaque recherche, Escouade vérifie à nouveau
+votre accès à la copie jointe. Si la lecture échoue, vérifiez votre accès au fil et votre
+connexion. Si un passage manque ou si la copie semble incomplète, vérifiez le fichier
+d'origine. Une coupure dans l'export peut passer inaperçue.
+
 Comparez le brouillon au fichier. Dans un SRT de Transcript, le numéro du participant peut
 n'apparaître qu'au changement de voix. Les horaires peuvent être estimés.
 
@@ -736,7 +753,8 @@ que le comité ait décidé de la diffusion et cette phrase n'autorise aucun env
 Le budget est en partie inaudible au passage 4. Escouade ne peut pas retrouver les passages
 absents de l'export ni en garantir l'exhaustivité.
 
-**Limites** — 1 Mo par fichier texte joint et 120 000 caractères lus au maximum par fichier.
+**Limites** — 1 Mo par fichier texte joint. La recherche parcourt la copie jointe,
+même si le collègue IA ne reçoit que les 120 000 premiers caractères du texte nettoyé.
 Pour une réunion longue, préparez des extraits successifs sans couper de prise de parole.
 Gardez les numéros, les horaires d'origine et l'en-tête de chaque extrait VTT. Pour reprendre,
 vérifiez le dernier passage traité et joignez uniquement la suite. Un nouvel envoi du même fichier

@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TranscriptAttachments } from "@/components/channels/chat-transcript";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import { RechercheTranscription } from "@/components/channels/relire-transcription";
+import {
+  lireTranscription,
+  passagesDuFichier,
+  rechercherPassages,
+  repere,
+  sourceDeTranscription,
+} from "@/components/channels/transcription";
+import { attachmentUrl, MAX_FILE_BYTES } from "@/lib/channels/attachments";
+import { setLocale } from "@/lib/i18n";
+import { settleReactWork } from "./settle-react-work";
+
+const srt = readFileSync(
+  new URL(
+    "../../docs/guide/exemples/reunion/comite-accueil.srt",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const vtt = `WEBVTT
+
+NOTE Ne pas prendre ce commentaire pour une intervention
+00:00.000 --> 00:01.000
+Interdit
+
+00:04.010 --> 00:06.010 align:start
+<v Léa>Décision reportée.</v>
+
+identifiant
+00:00:07.000 --> 00:00:11.350
+Décision reportée.
+
+00:00:12.000 --> 00:00:14.000
+<img src="https://invalid.example">L'essai continue.`;
+const id = "11b84cec-bd3b-41fd-a506-994a95d73db3";
+const source = { id, type: SRT_MIME } as const;
+const url = attachmentUrl(id);
+let realFetch: typeof fetch;
+function reponse(texte = srt, type: string = SRT_MIME, status = 200) {
+  return new Response(texte, {
+    status,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(new TextEncoder().encode(texte).length),
+    },
+  });
+}
+let envoyer: (init?: RequestInit) => Response | Promise<Response>;
+let appels: Array<{ url: string; init?: RequestInit }> = [];
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  setLocale("fr");
+  realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    appels.push({ url: String(input), init });
+    return envoyer(init);
+  }) as typeof fetch;
+});
+
+afterEach(() => {
+  cleanup();
+  appels = [];
+});
+afterAll(async () => {
+  globalThis.fetch = realFetch;
+  setLocale("en");
+  await settleReactWork();
+  await GlobalRegistrator.unregister();
+});
+
+test("l'exemple SRT du guide conserve les débuts, les sauts de ligne et les étiquettes de voix", () => {
+  const { passages, incomplet } = passagesDuFichier(
+    srt.replaceAll("\n", "\r\n"),
+    SRT_MIME,
+  );
+  expect(incomplet).toBe(false);
+  expect(passages).toHaveLength(5);
+  expect(passages.map((p) => p.etiquette)).toEqual([
+    true,
+    false,
+    true,
+    false,
+    true,
+  ]);
+  const citation = "« La proposition de report à septembre est écartée. »";
+  for (const debut of ["00:07", "00:00:07,100", "0:07.100"]) {
+    const { trouves, decale } = rechercherPassages(passages, citation, debut);
+    expect(trouves).toEqual([passages[1]]);
+    expect(trouves[0].texte).toContain("report\nà septembre");
+    expect(decale).toBe(false);
+  }
+  expect(rechercherPassages(passages, citation, "00:07.101").decale).toBe(true);
+  expect(rechercherPassages(passages, citation, "00:04").decale).toBe(true);
+  expect(rechercherPassages(passages, "", "00:11").trouves).toEqual([
+    passages[2],
+  ]);
+  expect(
+    rechercherPassages(passages, "proposition adoptée", "00:07").trouves,
+  ).toHaveLength(0);
+  for (const valeur of [
+    "-1:00",
+    "00:60",
+    "07:60:03",
+    "4",
+    "03:00.1234",
+    "1:00:5",
+    "00:03,012 mauvais",
+  ])
+    expect(repere(valeur)).toBeUndefined();
+});
+
+test("VTT, un commentaire est écarté et le même extrait à deux repères reste ambigu", () => {
+  const { passages, incomplet } = passagesDuFichier(vtt, VTT_MIME);
+  expect(incomplet).toBe(false);
+  expect(passages).toHaveLength(3);
+  expect(passages.map((p) => p.etiquette)).toEqual([true, false, false]);
+  expect(rechercherPassages(passages, "Interdit", "").trouves).toHaveLength(0);
+  expect(
+    rechercherPassages(passages, "Décision reportée.", "00:07").trouves,
+  ).toEqual(passages.slice(0, 2));
+  expect(
+    rechercherPassages(passages, "L\u2019essai continue.", "").trouves,
+  ).toEqual([passages[2]]);
+});
+
+test("un passage vide ou douteux et la limite de lecture du modèle sont signalés séparément", () => {
+  for (const fin of [
+    "00:00:25,000 --> 00:00:28,000",
+    "00:13 -->",
+    "[transcription tronquée]",
+    "6",
+    "6\n00:00:25,000 --> 00:00:24,000\nFin",
+  ]) {
+    expect(passagesDuFichier(`${srt}\n\n${fin}`, SRT_MIME).incomplet).toBe(
+      true,
+    );
+  }
+  const longue = passagesDuFichier(
+    `${vtt + "x".repeat(120_000)}Suite`,
+    VTT_MIME,
+  );
+  expect(longue.limiteModele).toBe(true);
+  expect(longue.incomplet).toBe(false);
+  expect(rechercherPassages(longue.passages, "Suite", "").trouves).toHaveLength(
+    1,
+  );
+});
+
+test("seuls un identifiant local concordant et un format de sous-titres servi ouvrent la relecture", () => {
+  const h = reponse().headers;
+  expect(sourceDeTranscription(id, url, h)?.type).toBe(SRT_MIME);
+  expect(
+    sourceDeTranscription(
+      id,
+      url,
+      reponse(vtt, "text/vtt;charset=utf-8").headers,
+    )?.type,
+  ).toBe(VTT_MIME);
+  for (const autre of [
+    `https://invalid.example/${id}`,
+    `${url}?fichier`,
+    `${url}/../`,
+    attachmentUrl(crypto.randomUUID()),
+  ])
+    expect(sourceDeTranscription(id, autre, h)).toBeUndefined();
+  expect(
+    sourceDeTranscription("../autre", attachmentUrl("../autre"), h),
+  ).toBeUndefined();
+  expect(
+    sourceDeTranscription(id, url, reponse(srt, "text/html").headers),
+  ).toBeUndefined();
+});
+
+test("pas de lecture partielle, mal encodée, hors limite ni d'autre format", async () => {
+  const lire = () => lireTranscription(source, new AbortController().signal);
+  for (const status of [401, 403, 404, 500, 503]) {
+    envoyer = () => reponse(srt, SRT_MIME, status);
+    expect((await lire()).erreur).toBe("indisponible");
+  }
+  envoyer = () => reponse(vtt, VTT_MIME);
+  expect((await lire()).erreur).toBe("indisponible");
+  envoyer = () => reponse(srt, SRT_MIME, 206);
+  expect((await lire()).erreur).toBe("partielle");
+  envoyer = () => reponse(srt);
+  expect(
+    (
+      await lireTranscription(
+        { ...source, taille: 12 },
+        new AbortController().signal,
+      )
+    ).erreur,
+  ).toBe("partielle");
+  envoyer = () => reponse("x".repeat(MAX_FILE_BYTES + 1));
+  expect((await lire()).erreur).toBe("partielle");
+  envoyer = () =>
+    new Response(Uint8Array.from([0xff]), {
+      headers: { "Content-Type": SRT_MIME },
+    });
+  await expect(lire()).rejects.toThrow();
+});
+
+test("la tuile envoyée réutilise le HEAD et perd la commande à la déconnexion", async () => {
+  envoyer = () => reponse();
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <TranscriptAttachments
+        attachments={[
+          {
+            id: "tour:1",
+            attachmentId: id,
+            url,
+            filename: "comité.srt",
+            modality: "document",
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    await vue.findByRole("button", {
+      name: "Relire la transcription comité.srt",
+    }),
+  ).toBeTruthy();
+  expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "HEAD"]]);
+  act(() => forgetOfflineOutbox());
+  expect(vue.queryByRole("button")).toBeNull();
+  client.clear();
+});
+
+test("le texte n'est pas envoyé. Un nouveau contrôle d'accès retire la lecture avant une réponse 404", async () => {
+  envoyer = () => reponse();
+  const vue = render(<RechercheTranscription source={source} />);
+  await vue.findByText(/Le comité retient/);
+  const citation = vue.getByLabelText("Citation ou extrait");
+  const temps = vue.getByLabelText("Début du passage");
+  const user = userEvent.setup({ document });
+  await user.type(citation, "report à septembre");
+  await user.type(temps, "00:04");
+  expect(vue.queryByText(/Le comité retient/)).toBeNull();
+  fireEvent.click(vue.getByRole("button", { name: "Rechercher" }));
+  await vue.findByText("Le début indiqué ne correspond pas à la citation.");
+  expect(vue.getByText("Aucune étiquette de voix repérée")).toBeTruthy();
+  expect(vue.getByText(/La proposition de report/)).toBeTruthy();
+  expect(vue.queryByText(/Participant 1/)).toBeNull();
+  let liberer!: (r: Response) => void;
+  envoyer = () =>
+    new Promise((resolve) => {
+      liberer = resolve;
+    });
+  fireEvent.click(vue.getByRole("button", { name: "Rechercher" }));
+  expect(vue.queryByText(/La proposition de report/)).toBeNull();
+  await act(async () => liberer(reponse(srt, SRT_MIME, 404)));
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryByText(/La proposition de report/)).toBeNull();
+  expect(appels).toHaveLength(3);
+  for (const a of appels) {
+    expect(a.url).toBe(url);
+    expect(a.init).toMatchObject({
+      method: "GET",
+      cache: "no-store",
+      mode: "same-origin",
+      redirect: "error",
+      credentials: "same-origin",
+    });
+    if (!a.init) throw new Error("Options de lecture absentes.");
+    expect(a.init.body).toBeUndefined();
+  }
+});
+
+test("un retour au premier plan vérifie les droits, même si une ancienne lecture réussit plus tard", async () => {
+  let liberer!: (r: Response) => void;
+  envoyer = () =>
+    new Promise((resolve) => {
+      liberer = resolve;
+    });
+  const vue = render(<RechercheTranscription source={source} />);
+  await waitFor(() => expect(appels).toHaveLength(1));
+  envoyer = () => reponse(srt, SRT_MIME, 403);
+  fireEvent(window, new Event("focus"));
+  await vue.findByText(/Lecture impossible/);
+  expect(appels[0].init?.signal?.aborted).toBe(true);
+  await act(async () => liberer(reponse()));
+  expect(vue.queryByText(/Le comité retient/)).toBeNull();
+  envoyer = () => reponse();
+  fireEvent(window, new Event("online"));
+  await vue.findByText(/Le comité retient/);
+});
+
+test("VTT, les deux passages identiques restent visibles et les balises ne sont pas interprétées", async () => {
+  envoyer = () => reponse(vtt, VTT_MIME);
+  const vue = render(
+    <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+  );
+  await vue.findByText(/L'essai continue/);
+  expect(vue.container.querySelector("img")).toBeNull();
+  const user = userEvent.setup({ document });
+  const champ = vue.getByLabelText("Citation ou extrait");
+  await user.type(champ, "Décision reportée");
+  fireEvent.click(vue.getByRole("button"));
+  await vue.findByText(/2 passages possibles/);
+  expect(vue.getByText(/00:04.010/)).toBeTruthy();
+  expect(vue.getByText(/00:00:07.000/)).toBeTruthy();
+  await user.clear(champ);
+  await user.type(champ, "Décision validée");
+  fireEvent.click(vue.getByRole("button"));
+  await vue.findByText(/Citation introuvable/);
+});
+
+test("l'ouverture au clavier recharge la pièce, et fermer puis rouvrir oublie la première réponse", async () => {
+  const fichier = reponse();
+  envoyer = (init) =>
+    init?.method === "HEAD"
+      ? new Response(null, { headers: fichier.headers })
+      : reponse();
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <TranscriptAttachments
+        attachments={[
+          {
+            id: "tour:1",
+            attachmentId: id,
+            url,
+            filename: "comité.srt",
+            modality: "document",
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  const tuile = await vue.findByRole("button", {
+    name: "Relire la transcription comité.srt",
+  });
+  tuile.focus();
+  await user.keyboard("{Enter}");
+  await vue.findByText(/Le comité retient/);
+  const champ = vue.getByLabelText("Citation ou extrait");
+  await user.type(champ, "site Nord{Enter}");
+  await vue.findByText("Un passage retrouvé");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(vue.queryByText(/Le comité retient/)).toBeNull());
+  envoyer = () => reponse(srt, SRT_MIME, 404);
+  await user.click(tuile);
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryByText(/Le comité retient/)).toBeNull();
+  expect(
+    (vue.getByLabelText("Citation ou extrait") as HTMLInputElement).value,
+  ).toBe("");
+  client.clear();
+});
+
+test("chaque page relit les droits et n'affiche qu'un nombre borné de passages", async () => {
+  envoyer = () => reponse(srt.repeat(3));
+  const vue = render(<RechercheTranscription source={source} />);
+  await vue.findByText(/15 passages/);
+  expect(vue.getAllByRole("listitem")).toHaveLength(8);
+  fireEvent.click(vue.getByRole("button", { name: "Suivant" }));
+  await vue.findByText("2 / 2");
+  expect(vue.getAllByRole("listitem")).toHaveLength(7);
+  expect(document.activeElement).toBe(
+    vue.getByRole("button", { name: "Rechercher" }),
+  );
+  envoyer = () => reponse(srt, SRT_MIME, 401);
+  fireEvent.click(vue.getByRole("button", { name: "Précédent" }));
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryAllByRole("listitem")).toEqual([]);
+  expect(appels).toHaveLength(3);
+});

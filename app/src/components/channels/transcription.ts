@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
+import {
+  attachmentUrl,
+  MAX_EXTRACTED_CHARACTERS,
+  MAX_FILE_BYTES,
+  mediaTypeOf,
+} from "@/lib/channels/attachments";
+
+export type Source = {
+  id: string;
+  type: typeof VTT_MIME | typeof SRT_MIME;
+  taille?: number;
+};
+
+// La tuile reçoit l'URL et le nom du message. Seule la route de la pièce
+// jointe atteste du format (HEAD), puis donne accès au texte (GET).
+export function sourceDeTranscription(
+  id: string,
+  url: string,
+  entetes: Headers,
+): Source | undefined {
+  if (
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ||
+    url !== attachmentUrl(id)
+  )
+    return;
+  const type = mediaTypeOf(entetes.get("Content-Type") ?? "");
+  if (type !== VTT_MIME && type !== SRT_MIME) return;
+  const taille = entetes.has("Content-Encoding")
+    ? null
+    : entetes.get("Content-Length");
+  return { id, type, ...(taille !== null ? { taille: Number(taille) } : {}) };
+}
+
+export async function lireTranscription(source: Source, signal: AbortSignal) {
+  const url = attachmentUrl(source.id);
+  const reponse = await fetch(url, {
+    method: "GET",
+    credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    signal,
+  });
+  const piece = sourceDeTranscription(source.id, url, reponse.headers);
+  if (reponse.status === 206 || reponse.headers.has("Content-Range"))
+    return { erreur: "partielle" } as const;
+  if (
+    reponse.status !== 200 ||
+    reponse.redirected ||
+    !reponse.body ||
+    piece?.type !== source.type
+  )
+    return { erreur: "indisponible" } as const;
+
+  // Content-Length du GET peut être la longueur compressée. La comparer
+  // uniquement sans encodage. Le HEAD du serveur donne la taille stockée.
+  const taille =
+    source.taille ??
+    (reponse.headers.has("Content-Encoding") ? undefined : piece.taille);
+  const lecteur = reponse.body.getReader();
+  const decodeur = new TextDecoder("utf-8", { fatal: true });
+  let longueur = 0;
+  let texte = "";
+  try {
+    for (;;) {
+      const { done, value } = await lecteur.read();
+      if (done) break;
+      longueur += value.byteLength;
+      if (longueur > MAX_FILE_BYTES) return { erreur: "partielle" } as const;
+      texte += decodeur.decode(value, { stream: true });
+    }
+    texte += decodeur.decode();
+  } finally {
+    await lecteur.cancel().catch(() => undefined);
+  }
+  if (taille !== undefined && taille !== longueur)
+    return { erreur: "partielle" } as const;
+  return { texte } as const;
+}
+
+export type Passage = {
+  numero: number;
+  debut: string;
+  fin: string;
+  texte: string;
+  etiquette: boolean;
+};
+
+const ligneDeTemps =
+  /^((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})(?:[ \t]|$)/;
+
+export function repere(valeur: string) {
+  const lu = /^(?:(\d{1,6}):)?([0-5]?\d):([0-5]\d)(?:[.,](\d{3}))?$/.exec(
+    valeur.trim(),
+  );
+  if (!lu) return;
+  const secondes =
+    Number(lu[1] ?? 0) * 3600 + Number(lu[2]) * 60 + Number(lu[3]);
+  return { secondes, millisecondes: lu[4] };
+}
+
+function mots(texte: string) {
+  return texte
+    .normalize("NFC")
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+// Lire chaque passage séparément. Ne jamais reporter une étiquette depuis
+// la prise de parole précédente ni confondre un commentaire VTT avec une voix.
+export function passagesDuFichier(texte: string, type: Source["type"]) {
+  const passages: Passage[] = [];
+  let incomplet = type === VTT_MIME && !/^WEBVTT(?:[ \t]|[\r\n])/.test(texte);
+  let courant: { debut: string; fin: string; lignes: string[] } | undefined;
+  let ignorer = false;
+  let identifiantSeul = false;
+  function terminer() {
+    if (!courant) return;
+    const { debut, fin, lignes } = courant;
+    const contenu = lignes.join("\n").trim();
+    if (!contenu) incomplet = true;
+    else
+      passages.push({
+        numero: passages.length + 1,
+        debut,
+        fin,
+        texte: contenu,
+        etiquette:
+          /^(?:<v(?:\.[^ >]+)? [^>]+>|[\p{L}\p{M}\d .'-]{1,60}:\s)/u.test(
+            contenu,
+          ),
+      });
+    courant = undefined;
+  }
+  for (const [, ligne] of texte.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
+    const valeur = ligne.trim();
+    if (!valeur) {
+      if (identifiantSeul) incomplet = true;
+      identifiantSeul = false;
+      terminer();
+      ignorer = false;
+      continue;
+    }
+    if (ignorer) continue;
+    if (
+      !courant &&
+      type === VTT_MIME &&
+      /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(valeur)
+    ) {
+      ignorer = true;
+      continue;
+    }
+    const temps = ligneDeTemps.exec(valeur);
+    if (temps) {
+      identifiantSeul = false;
+      const debut = repere(temps[1]);
+      const fin = repere(temps[2]);
+      if (
+        !debut ||
+        !fin ||
+        fin.secondes < debut.secondes ||
+        (debut.secondes === fin.secondes &&
+          Number(fin.millisecondes) <= Number(debut.millisecondes))
+      )
+        incomplet = true;
+      if (courant) {
+        // Si un séparateur manque, le numéro du prochain SRT ne
+        // constitue pas une parole à la fin du précédent.
+        if (
+          type === SRT_MIME &&
+          /^\d+$/.test(courant.lignes.at(-1)?.trim() ?? "")
+        )
+          courant.lignes.pop();
+        incomplet = true;
+        terminer();
+      }
+      courant = { debut: temps[1], fin: temps[2], lignes: [] };
+    } else if (valeur.includes("-->")) {
+      incomplet = true;
+      terminer();
+    } else if (courant) courant.lignes.push(ligne);
+    else if (type !== VTT_MIME || !/^WEBVTT(?:[ \t]|$)/.test(valeur)) {
+      if (identifiantSeul) incomplet = true;
+      identifiantSeul = true;
+    }
+  }
+  terminer();
+  return {
+    passages,
+    incomplet:
+      incomplet ||
+      identifiantSeul ||
+      !passages.length ||
+      /\[(?:attachment truncated|transcription tronquée|fin manquante)/iu.test(
+        texte,
+      ),
+    limiteModele: texte.length > MAX_EXTRACTED_CHARACTERS,
+  };
+}
+
+export function rechercherPassages(
+  passages: Passage[],
+  extrait: string,
+  debut: string,
+) {
+  const citation = mots(extrait)
+    .replace(/^(?:«(.+)»|“(.+)”|"(.+)")$/u, "$1$2$3")
+    .trim();
+  const heure = repere(debut);
+  const memeDebut = (p: Passage) => {
+    const position = repere(p.debut);
+    return (
+      heure &&
+      heure.secondes === position?.secondes &&
+      (heure.millisecondes === undefined ||
+        heure.millisecondes === position.millisecondes)
+    );
+  };
+  // Un repère erroné ne doit pas faire disparaître la citation réelle.
+  const trouves = citation
+    ? passages.filter((p) => mots(p.texte).includes(citation))
+    : heure
+      ? passages.filter(memeDebut)
+      : passages;
+  return {
+    trouves,
+    decale: Boolean(
+      citation && heure && trouves.length && !trouves.some(memeDebut),
+    ),
+  };
+}
