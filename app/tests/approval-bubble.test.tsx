@@ -3,8 +3,13 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { DEFAULT_USER_PREFERENCES } from "@openbot/shared/user-preferences";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -17,6 +22,7 @@ import {
   ConversationApprovals,
   InlineApproval,
 } from "@/components/approvals/inline-approval";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ApprovalCard, ChoiceCard } from "@/components/gallery/decisions";
 import { settleReactWork } from "./settle-react-work";
 
@@ -342,6 +348,55 @@ test("a bubble shown and lost to a reload, without an answer, shows again", asyn
 
   const again = draw(<InlineApproval approvalId="r0" fallback={null} />);
   expect(await bubbleOf(again)).toBeTruthy();
+});
+
+test("un choix avant déconnexion ne peut plus être confirmé pendant le départ", async () => {
+  const state = serving(["ordinary"]);
+  const card = () => <InlineApproval approvalId="r0" fallback={null} />;
+  const view = draw(card());
+  await bubbleOf(view);
+  fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
+  expect(
+    view.getByRole("radio", { name: "Allow once", checked: true }),
+  ).toBeTruthy();
+  forgetOfflineOutbox();
+  view.rerender(
+    <QueryClientProvider client={view.client}>{card()}</QueryClientProvider>,
+  );
+  fireEvent.click(view.getByRole("button", { name: "Allow once" }));
+  expect(view.client.getMutationCache().getAll()).toHaveLength(0);
+  expect(state.decisions).toEqual([]);
+  expect(state.patches).toEqual([]);
+  fireEvent.click(view.getByRole("button", { name: "Close the explanation" }));
+  await settleReactWork();
+  expect(state.patches).toEqual([]);
+});
+
+test("la décision suspendue sur la carte ne part pas au retour du réseau après déconnexion", async () => {
+  const state = serving(["ordinary"]);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
+  await bubbleOf(view);
+  try {
+    act(() => onlineManager.setOnline(false));
+    fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
+    fireEvent.click(view.getByRole("button", { name: "Allow once" }));
+    await waitFor(() => expect(view.client.isMutating()).toBe(1));
+    forgetOfflineOutbox();
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <InlineApproval approvalId="r0" fallback={null} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await view.client.resumePausedMutations();
+    });
+    expect(state.decisions).toEqual([]);
+    expect(state.patches).toEqual([]);
+    expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
 
 for (const shiftKey of [true, false]) {

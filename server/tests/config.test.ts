@@ -1125,6 +1125,21 @@ describe("deployment configuration", () => {
       expect(() => lire(valeur)).toThrow("MODEL_STALL_TIMEOUT_MS");
   });
 
+  test("la durée cumulée reste facultative et indépendante du silence", () => {
+    const lire = (valeur?: string) =>
+      loadConfig({
+        ...baseEnvironment,
+        MODEL_STALL_TIMEOUT_MS: "0",
+        MODEL_TURN_TIMEOUT_MS: valeur,
+      }).modelTurnTimeoutMs;
+    expect(lire()).toBe(0);
+    expect(lire(" ")).toBe(0);
+    expect(lire("90000")).toBe(90_000);
+    expect(lire("0")).toBe(0);
+    for (const valeur of ["-1", "1.5", "non", "2147483648"])
+      expect(() => lire(valeur)).toThrow("MODEL_TURN_TIMEOUT_MS");
+  });
+
   test("takes a timeout in milliseconds, and zero as switching it off", () => {
     expect(
       loadConfig({ ...baseEnvironment, AGENT_STALL_TIMEOUT_MS: "120000" })

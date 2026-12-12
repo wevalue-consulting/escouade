@@ -3987,6 +3987,32 @@ suspendu.
   - Pas `"cookies"` : cette directive efface les cookies de tout le domaine enregistré (par exemple
     `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
     session d'Escouade, lui, est déjà effacé par la réponse.
+- **Les écritures en attente de réseau (#1101).** Dès que le serveur accepte la déconnexion,
+  même si le départ vers ProConnect attend, l'onglet écarte les réponses aux questions, les
+  décisions de validation, les demandes de compte partagé et les modifications de conversations
+  encore en pause dans TanStack Query. Cela couvre notamment la création et la suppression
+  d'un sujet ou d'un groupe, les membres du groupe et la mise en file d'un message. La file
+  vérifie la session avant l'envoi et au retour, même si la vue a changé. Un refus de
+  déconnexion laisse les opérations reprendre une fois le réseau revenu.
+  - Une requête déjà transmise peut aboutir côté serveur. Sa réponse tardive ne ferme pas une
+    question du compte suivant et ne relance pas le collègue IA dans son fil. Cette protection
+    ne supprime pas les messages déjà enregistrés sur le serveur et ne couvre pas toutes les
+    écritures de l'application.
+  - Quand le navigateur le permet, les autres onglets de même origine reçoivent par
+    `BroadcastChannel` un signal sans identifiant ni texte de la personne. Les onglets
+    connectés ferment leur file et chargent la page de connexion. Le même nettoyage a lieu
+    si `/api/me` ne reconnaît plus la personne ou indique un autre compte. Chaque onglet
+    oublie aussi les premiers messages encore en mémoire et les créations de sujet en attente.
+    Une déconnexion elle-même en pause ne ferme pas le compte suivant.
+    Si un autre compte est reconnu pendant la déconnexion, Escouade retire l'ancien
+    écran avant de relire la session sur la page de connexion. Une réponse tardive
+    ne déclenche pas le départ vers le fournisseur du compte précédent.
+    Un onglet suspendu ou privé du signal peut ignorer le changement jusqu'à cette
+    relecture. Une requête partie avant réception du signal reste soumise aux contrôles
+    du serveur.
+  - Vérifications avec comptes fictifs et requêtes interceptées dans
+    `app/tests/question-answer-streams.test.tsx`, `app/tests/session-ecritures.test.ts`
+    et, pour deux onglets Chromium, `app/tests/session-ecritures-navigateur.test.ts`.
 - **Seul ProConnect envoie le navigateur chez lui à la déconnexion.** Okta a une adresse de
   déconnexion, que la configuration écarte (`disableProviderLogout`) ; Google et Microsoft n'en ont pas
   dans Better Auth 1.7.1. Un test configure les quatre et vérifie que seul ProConnect rend une adresse :

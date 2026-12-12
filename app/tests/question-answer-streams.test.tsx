@@ -23,6 +23,8 @@ import { ChannelChat } from "@/components/channels/channel-chat";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { approvalsKey } from "@/lib/approvals";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { authKeys, currentUserQueryOptions } from "@/lib/auth/queries";
+import { watchSession } from "@/lib/auth/session-watch";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   type AgentChannel,
@@ -96,7 +98,9 @@ let nextRunAsks = false;
 let answers: unknown[] = [];
 let runs: RunAgentInput[] = [];
 let stopRequests: string[] = [];
-let finishRun: (() => void) | null = null;
+let finishRun: ((failure?: boolean) => void) | null = null;
+let appendReply: ((delta: string) => void) | undefined;
+let activity: string[] = [];
 /**
  * Escouade (#435) : the server carries the answer on itself, as it does for a question a routine or
  * a goal asked, whatever the screen says about the conversation.
@@ -187,18 +191,27 @@ function run(input: RunAgentInput): Response {
     start(controller) {
       const encoder = new TextEncoder();
       controller.enqueue(encoder.encode(frames(opening)));
-      finishRun = () => {
+      appendReply = (delta) => {
+        controller.enqueue(
+          encoder.encode(
+            frames([{ type: "TEXT_MESSAGE_CONTENT", messageId, delta }]),
+          ),
+        );
+      };
+      finishRun = (failure = false) => {
         finishRun = null;
         controller.enqueue(
           encoder.encode(
             frames([
               { type: "TEXT_MESSAGE_END", messageId },
-              {
-                type: "RUN_FINISHED",
-                threadId: input.threadId,
-                runId: input.runId,
-                outcome: { type: "cancelled" },
-              },
+              failure
+                ? { type: "RUN_ERROR", message: "Échec du tour précédent" }
+                : {
+                    type: "RUN_FINISHED",
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    outcome: { type: "cancelled" },
+                  },
             ]),
           ),
         );
@@ -226,6 +239,15 @@ beforeAll(() => {
       );
       const request = () =>
         input instanceof Request ? input : new Request(url, init);
+      if (url.pathname === "/api/me")
+        return NativeResponse.json({
+          user: { id: "bob", email: "bob@example.test" },
+        });
+      if (url.pathname === `/api/channels/${channel.id}/activity`) {
+        const body = (await request().json()) as { text: string };
+        activity.push(body.text);
+        return new NativeResponse(null, { status: 204 });
+      }
       if (url.pathname === "/api/auth/sign-out" && signOutResponse)
         return signOutResponse();
       if (url.pathname === "/api/agents")
@@ -351,6 +373,8 @@ afterEach(() => {
   runs = [];
   stopRequests = [];
   finishRun = null;
+  appendReply = undefined;
+  activity = [];
   serverCarriesOn = false;
   signOutResponse = undefined;
   answerResponse = undefined;
@@ -652,5 +676,91 @@ test.each([true, false])(
     expect(view.queryByText("Testville")).toBeNull();
     expect(view.queryByText(/is reading your answer/)).toBeNull();
     expect(runs).toEqual([]);
+  },
+);
+
+test.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])(
+  "la fin du tour d'Alice ne publie aucune activité sous Bob après un nouveau rendu (hors ligne : %s, écran retiré : %s)",
+  async (offline, disposer) => {
+    const key = authKeys.currentUser();
+    queryClient.setQueryData(key, { id: "alice", email: "alice@example.test" });
+    const departures: string[] = [];
+    const view = conversation();
+    const stop = watchSession(queryClient, () => {
+      departures.push("sign");
+      if (disposer) view.unmount();
+    });
+    try {
+      const user = userEvent.setup({ document });
+      await view.findByRole("region", { name: /waiting on your answer/ });
+      await view.findByText("Find weekend plans");
+      await user.type(
+        await view.findByRole("textbox", { name: "Message" }),
+        "Chicago",
+      );
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await view.findByText(WORKING);
+      expect(activity).toEqual(["Chicago"]);
+
+      const reading = Promise.withResolvers<void>();
+      const body = Promise.withResolvers<unknown>();
+      const response = new NativeResponse();
+      response.json = () => {
+        reading.resolve();
+        return body.promise;
+      };
+      signOutResponse = async () => response;
+      await act(async () => {
+        const ending = new MutationObserver(
+          queryClient,
+          signOutMutationOptions(queryClient),
+        ).mutate();
+        await reading.promise;
+        await queryClient.fetchQuery({
+          ...currentUserQueryOptions(),
+          staleTime: 0,
+        });
+        body.resolve({});
+        await expect(ending).rejects.toThrow();
+      });
+      expect(departures).toEqual(["sign"]);
+      if (disposer) {
+        expect(view.queryByRole("textbox")).toBeNull();
+        expect(view.queryByText("Chicago")).toBeNull();
+      }
+      expect(queryClient.getQueryData<{ id: string }>(key)?.id).toBe("bob");
+
+      // Le fragment force le rendu qui remplace les options de la mutation.
+      const extra = " for Alice";
+      await act(async () => appendReply?.(extra));
+      if (!disposer) await view.findByText(WORKING + extra);
+      await act(async () => {
+        if (offline) onlineManager.setOnline(false);
+        finishRun?.(disposer && offline);
+      });
+      if (!disposer)
+        await waitFor(() => expect(turns.at(-1)?.working).toBe(false));
+      const paused = queryClient
+        .getMutationCache()
+        .findAll({ predicate: (m) => m.state.isPaused });
+      await act(async () => {
+        onlineManager.setOnline(true);
+        await queryClient.resumePausedMutations();
+      });
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(activity).toEqual(["Chicago"]);
+      expect(paused).toHaveLength(0);
+      if (disposer) {
+        expect(view.queryByRole("textbox")).toBeNull();
+        expect(view.container.textContent).toBe("");
+      }
+    } finally {
+      stop();
+    }
   },
 );

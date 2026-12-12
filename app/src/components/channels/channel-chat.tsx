@@ -1172,6 +1172,9 @@ export function ChannelChat({
   const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
 
   const report = (text: string, agentId: string | null, queued = false) => {
+    // #1101 : un dernier fragment peut rafraîchir la mutation après reconnexion.
+    // Les mots du tour restent ceux de la session qui a ouvert cette vue.
+    if (session !== outboxSession()) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toISOString();
@@ -1202,7 +1205,9 @@ export function ChannelChat({
   ): Promise<boolean> => {
     for (const delayMs of READ_BACK_DELAYS_MS) {
       await afterMs(delayMs);
+      if (session !== outboxSession()) return false;
       const stored = await readThreadMessages(channel.threadId, runtimeAgentId);
+      if (session !== outboxSession()) return false;
       if (stored.availability !== "ready") continue;
       const merged = mergeStoredMessages(target.messages, stored.messages, {
         readBack: true,
@@ -1461,6 +1466,7 @@ export function ChannelChat({
         streamBroke.current = false;
         awaitingReply.current = false;
         const whole = await readBackFromThread(target, existingMessageIds);
+        if (session !== outboxSession()) return "";
         if (whole) reportReadBack(target);
         const unrun = unansweredToolCalls(target.messages).size > 0;
         if (whole && !unrun) break;
@@ -1483,7 +1489,7 @@ export function ChannelChat({
      * coupé : ce que montre le fil enregistré revient à l'écran, par la même fusion qu'à l'ouverture,
      * et la raison le dit. Un fil illisible garde la phrase du serveur, qui ne parle pas de l'écran.
      */
-    if (redoRefused.current) {
+    if (redoRefused.current && session === outboxSession()) {
       const stored = await readThreadMessages(
         channel.threadId,
         runtimeAgentId,
@@ -1535,6 +1541,9 @@ export function ChannelChat({
     if (turnFailure.current !== null) {
       throw new Error(turnFailure.current);
     }
+    // Une file dont la vue a disparu doit apprendre l'échec ci-dessus.
+    // Ne jamais rendre le contenu du tour à une autre session.
+    if (session !== outboxSession()) return "";
     return target.messages
       .filter(
         (message) =>
@@ -1576,6 +1585,7 @@ export function ChannelChat({
    * way of sending.
    */
   const takeTurn = async (work: () => Promise<string>) => {
+    if (session !== outboxSession()) return "";
     // Voice and typed requests share this turn boundary, including gaps between frontend tools.
     if (turnsRef.current > 0 || agentRef.current.isRunning) {
       throw new Error(
@@ -1613,7 +1623,8 @@ export function ChannelChat({
       // does not, and the last turn out is what takes the roster's working indicator down.
       if (turnsRef.current === 0) turnSignals.end();
       // And the conversation open now, if the person came back, reads what this turn stored.
-      if (!onScreen.current) turnFinishedAway(channel.id);
+      if (!onScreen.current && session === outboxSession())
+        turnFinishedAway(channel.id);
     }
   };
 
@@ -2095,6 +2106,7 @@ export function ChannelChat({
                       agent={agent}
                       ready={isReady && !restoring && writable}
                       run={async () => {
+                        if (session !== outboxSession()) return;
                         setRunsInFlight((count) => count + 1);
                         try {
                           await whileObserved(agent, () =>

@@ -22,6 +22,7 @@ import {
 import { GristReview } from "@/components/approvals/grist-review";
 import { ApprovalDetails } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
@@ -32,6 +33,7 @@ import {
   decideApproval,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
@@ -238,6 +240,9 @@ export function InlineApproval({
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
    * what came of it.
    */
+  // Le choix peut précéder la déconnexion et sa confirmation arriver
+  // pendant le départ, après un nouveau rendu de la même carte.
+  const [session] = useState(outboxSession);
   const scope = useContext(ApprovalScopeContext);
   const resolveRequest = (requests: readonly ApprovalRequest[]) =>
     approvalId
@@ -251,32 +256,34 @@ export function InlineApproval({
   type Answer = { id: string; choice: ApprovalDecision };
   const [answer, setAnswer] = useState<Answer>();
   const answered = answer?.id === pendingId ? answer?.choice : undefined;
-  const decision = useMutation({
-    mutationFn: async ({ id, choice }: Answer) => {
-      // La boîte peut déjà avoir changé avant que React n'actualise la carte.
-      // Ne jamais appliquer le choix à une autre demande du même appel.
-      const current = resolveRequest(
-        cache.getQueryData(approvalInboxOptions().queryKey)?.requests ?? [],
-      );
-      if (
-        !id ||
-        answer?.id === id ||
-        current?.id !== id ||
-        current.status !== "pending"
-      )
-        return null;
-      await decideApproval(id, choice);
-      return { toolCallId: current.action.toolCallId };
-    },
-    onSuccess: (action, sent) => {
-      if (!action) return;
-      setAnswer(sent);
-      if (notYetExplained) explained.mutate();
-      // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
-      if (action.toolCallId) noteWatched(action.toolCallId);
-      return cache.invalidateQueries({ queryKey: ["approvals"] });
-    },
-  });
+  const decision = useMutation(
+    sessionMutationOptions({
+      mutationFn: async ({ id, choice }: Answer) => {
+        // La boîte peut déjà avoir changé avant que React n'actualise la carte.
+        // Ne jamais appliquer le choix à une autre demande du même appel.
+        const current = resolveRequest(
+          cache.getQueryData(approvalInboxOptions().queryKey)?.requests ?? [],
+        );
+        if (
+          !id ||
+          answer?.id === id ||
+          current?.id !== id ||
+          current.status !== "pending"
+        )
+          return null;
+        await decideApproval(id, choice);
+        return { toolCallId: current.action.toolCallId };
+      },
+      onSuccess: (action, sent) => {
+        if (!action) return;
+        setAnswer(sent);
+        if (notYetExplained) explained.mutate();
+        // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
+        if (action.toolCallId) noteWatched(action.toolCallId);
+        return cache.invalidateQueries({ queryKey: ["approvals"] });
+      },
+    }),
+  );
   /*
    * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
    * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
@@ -317,6 +324,7 @@ export function InlineApproval({
   );
   /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
+    if (session !== outboxSession()) return;
     setBubbleClosed(true);
     explained.mutate();
     focusApprovalChoice(section.current);
@@ -402,12 +410,13 @@ export function InlineApproval({
                   : null
               }
               pickFirst={false}
-              onSubmit={(value) =>
+              onSubmit={(value) => {
+                if (session !== outboxSession()) return;
                 decision.mutate({
                   id: request.id,
                   choice: value as ApprovalDecision,
-                })
-              }
+                });
+              }}
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
