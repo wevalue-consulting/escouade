@@ -49,7 +49,7 @@ export type FollowEvent =
    * input; at the end, where nothing scrolls, only a scroll to the end puts it back.
    */
   | { type: "down"; atEnd: boolean }
-  /* A mark on the rail: they went to a turn of their choosing, so stay with what they chose. */
+  /* The reader chose a turn on the rail or opened a command. Stay where they chose. */
   | { type: "jump" }
   | { type: "send"; preview?: boolean }
   /* A message parked under the conversation: they are looking at the end, so go there. */
@@ -159,6 +159,7 @@ export type FollowRequest = { behavior: ScrollBehavior; tick: number };
 type ViewportHandlers = Pick<
   React.ComponentProps<"div">,
   | "onWheel"
+  | "onClickCapture"
   | "onKeyDown"
   | "onTouchStart"
   | "onTouchMove"
@@ -254,6 +255,15 @@ export function useFollowIntent(
     });
 
   const viewportHandlers: ViewportHandlers = {
+    onClickCapture: (event) => {
+      // #1217. Avant que la sortie ne s'ouvre, arrêter le suivi de la fin
+      // du fil. Sinon, le bouton et le début du résultat sortent de l'écran.
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-read-command]")
+      )
+        dispatch({ type: "jump" });
+    },
     onWheel: (event) => {
       dispatch({ type: "wheel", deltaY: event.deltaY });
       if (event.deltaY > 0) down(event.currentTarget);

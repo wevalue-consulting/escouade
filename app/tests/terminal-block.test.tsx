@@ -129,3 +129,62 @@ test("the Activity pane draws a command as the same terminal block", () => {
       ?.getAttribute("style"),
   ).toContain("#0b0a10");
 });
+
+test("dans le fil, une seule ouverture montre toutes les lignes disponibles et la limite", () => {
+  const view = render(
+    <TerminalBlock
+      command="bilan"
+      compactSuccess
+      output={OUTPUT}
+      status={{ state: "exited", exitCode: 0 }}
+      truncated
+    />,
+  );
+  const details = view.getByRole("button", { name: "Command details" });
+  const pre = view.container.querySelector("pre");
+  expect(pre?.closest("[hidden]")).toBeTruthy();
+  expect(
+    view
+      .getByText("Only the end of the output is available.")
+      .closest("[hidden]"),
+  ).toBeNull();
+  act(() => details.click());
+  expect(pre?.closest("[hidden]")).toBeNull();
+  expect(pre?.textContent).toBe(OUTPUT);
+  expect(
+    view.getByText("Long output. This is the end of it.").closest("[hidden]"),
+  ).toBeNull();
+  expect(view.getByText("Exit 0").closest("[hidden]")).toBeNull();
+});
+
+test("une sortie courte, un refus, un échec ou une interruption restent visibles", () => {
+  const diagnostic = "résultat ".repeat(80).trim();
+  for (const status of [
+    { state: "exited", exitCode: 0 },
+    { state: "exited", exitCode: 0, timedOut: true },
+    { state: "exited", exitCode: 1 },
+    { state: "declined" },
+    { state: "blocked" },
+    { state: "maybe-done" },
+    { state: "failed" },
+    { state: "running" },
+  ] as const) {
+    const output =
+      status.state === "exited" &&
+      status.exitCode === 0 &&
+      !("timedOut" in status)
+        ? "15 copies"
+        : diagnostic;
+    const view = render(
+      <TerminalBlock
+        command="bilan"
+        compactSuccess
+        output={output}
+        status={status}
+      />,
+    );
+    expect(view.queryByRole("button", { name: "Command details" })).toBeNull();
+    expect(view.getByText(output).closest("[hidden]")).toBeNull();
+    cleanup();
+  }
+});
