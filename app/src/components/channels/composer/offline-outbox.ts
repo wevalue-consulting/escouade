@@ -58,6 +58,20 @@ const open = new Map<string, (messages: readonly QueuedMessage[]) => void>();
  * Sans cela, l'un comme l'autre redéposerait ici ce que la déconnexion venait d'oublier.
  */
 let session = 0;
+const sessionListeners = new Set<() => void>();
+
+/** Les vues relisent la session à la fermeture puis à la reconnexion. */
+export function notifySession() {
+  for (const listener of sessionListeners) listener();
+}
+
+export function subscribeSession(listener: () => void) {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
 /**
  * Écoute le retour du réseau sur la fenêtre d'aujourd'hui. Une même fonction n'est inscrite qu'une
  * fois par fenêtre : la rappeler à chaque dépôt ne double rien.
@@ -196,4 +210,5 @@ export function forgetOfflineOutbox(): void {
   waiting.clear();
   sending.clear();
   open.clear();
+  notifySession();
 }

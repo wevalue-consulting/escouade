@@ -1,5 +1,6 @@
+import { textesReunis } from "@openbot/shared/file-d-attente";
 import { personError } from "@openbot/shared/person-messages";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { questionPartSchema } from "../agents/escalation";
 import {
@@ -8,6 +9,7 @@ import {
   submitGroupTurn,
 } from "../channels/group";
 import type { Database } from "../db/client";
+import { queuedMessages } from "../db/schema/file-d-attente";
 import { groupBotThreads } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import { ApprovalNotFoundError, ApprovalRefusedError } from "./types";
@@ -147,7 +149,15 @@ export function createApprovalQuestions(
       owner: string,
       id: string,
       response: string,
-      { inConversation = false }: { inConversation?: boolean } = {},
+      {
+        inConversation = false,
+        queueMessageId,
+        queueSource = "tab",
+      }: {
+        inConversation?: boolean;
+        queueMessageId?: string;
+        queueSource?: "tab" | "server";
+      } = {},
     ): Promise<
       { id: string; queued: true } | { id: string; continueHere: true }
     > {
@@ -181,6 +191,59 @@ export function createApprovalQuestions(
           throw new ApprovalRefusedError(
             personError("approval.question_answered"),
           );
+        const continueHere =
+          !group &&
+          inConversation &&
+          questionContinuesInConversation(parsed.data);
+        if (queueMessageId) {
+          // #1124 : une seule réponse pour cette prise, dans le fil de la
+          // personne. Ne retirer ni des mots différents ni une pièce jointe.
+          const claim = and(
+            eq(queuedMessages.userId, owner),
+            eq(queuedMessages.threadId, parsed.data.threadId),
+            parsed.data.channelId
+              ? eq(queuedMessages.channelId, parsed.data.channelId)
+              : undefined,
+            eq(queuedMessages.state, "sent"),
+            eq(queuedMessages.messageId, queueMessageId),
+            isNull(queuedMessages.answerMessageId),
+          );
+          const held = await tx
+            .select({
+              text: queuedMessages.text,
+              files: queuedMessages.attachmentIds,
+              commands: queuedMessages.commandIds,
+            })
+            .from(queuedMessages)
+            .where(claim)
+            .orderBy(asc(queuedMessages.arrival))
+            .for("update");
+          if (
+            !held.length ||
+            held.some((m) => m.files.length || m.commands.length) ||
+            textesReunis(held).trim() !== answer
+          )
+            throw new ApprovalRefusedError(personError("queue.not_found"));
+          if (continueHere) {
+            // #1113, #1131 : après interruption, attendre une confirmation.
+            // Le serveur écrit sous l'identifiant de la prise, l'onglet sous
+            // celui de la réponse. Dans les deux cas, la prise est déjà liée.
+            await tx
+              .update(queuedMessages)
+              .set({
+                requiresConfirmation: true,
+                answerMessageId:
+                  queueSource === "server"
+                    ? queueMessageId
+                    : `person-response:${id}`,
+              })
+              .where(claim);
+          } else {
+            // Le groupe ou la boucle des réponses reçoit les mots dans cette
+            // même transaction. Une erreur restitue aussi la prise.
+            await tx.delete(queuedMessages).where(claim);
+          }
+        }
         if (group) {
           if (
             parsed.data.sourceThreadId &&
@@ -226,14 +289,14 @@ export function createApprovalQuestions(
           });
           return { id, queued: true as const };
         }
-        if (inConversation && questionContinuesInConversation(parsed.data)) {
+        if (continueHere) {
           await tx
             .update(workItems)
             .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })
             .where(owned(owner, id));
           return { id, continueHere: true as const };
         }
-        await tx
+        const [created] = await tx
           .insert(workItems)
           .values({
             kind: "person.response",
@@ -244,7 +307,14 @@ export function createApprovalQuestions(
               response: answer,
             },
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ key: workItems.key });
+        // Un travail antérieur ne porte pas nécessairement cette saisie.
+        // Annuler aussi la suppression de la prise dans ce cas.
+        if (!created)
+          throw new ApprovalRefusedError(
+            personError("approval.question_answered"),
+          );
         await tx
           .update(workItems)
           .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })

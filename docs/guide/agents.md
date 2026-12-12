@@ -140,6 +140,19 @@ Dans un groupe, si le serveur refuse entre-temps votre message, son texte revien
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
 En lecture seule, vous ne pouvez pas l'envoyer.
 
+En tête-à-tête, il peut arriver que la question se ferme juste avant une coupure.
+Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le précise.
+Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file
+d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente, choisissez
+**Envoyer les messages en attente** pour la renvoyer avec les messages suivants.
+Si le fil redevient inaccessible pendant cet envoi, vos messages restent en attente
+jusqu'à votre prochain clic. Recharger le fil ou l'ouvrir dans un autre onglet ne
+renvoie pas la réponse.
+
+Si le formulaire reste ouvert après un échec, corrigez votre réponse directement
+dans ce formulaire. Si la coupure masque ensuite le formulaire, vous retrouverez
+la réponse dans la zone de saisie, devant votre brouillon.
+
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
 nouveau. En cas d'arrêt brutal ou sur mobile, le navigateur peut fermer la page sans avertissement.
@@ -370,12 +383,16 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
 - **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
   renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
   met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
+  Si l'envoi interrompu a fermé une question, la file attend votre clic sur
+  **Envoyer les messages en attente**, même dans un autre onglet.
 - **Un tour qui a eu lieu ne repart pas.** S'il s'est arrêté sur une validation à donner, une
   question, un arrêt, une échéance ou une erreur du modèle, vos messages sont déjà dans la
   conversation : ils n'y sont pas envoyés une seconde fois.
 - **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
   une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
-  conversation.
+  conversation. Si le serveur ne peut pas transmettre votre réponse, vos messages restent
+  en attente. Vérifiez la question avant de choisir **Envoyer les messages en attente**.
+  Ce bouton les envoie comme un message ordinaire dans le fil.
 - Un collègue IA externe les reçoit de la même façon, après son tour.
 - **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
   8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
@@ -2257,12 +2274,22 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   début de ligne ou après une espace. Ainsi, un chemin `C:\Users\<nom>` devient `C:\Users<nom>`,
   une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
-  déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
+  déjà tel qu'il s'écrira. **Enregistrer un brouillon** le place dans Outlook. Pour une réponse,
+  la carte indique l'identifiant du message d'origine. Ouvrez le brouillon dans Outlook et vérifiez
+  le destinataire et le texte cité avant de l'envoyer. Outlook détermine les destinataires et l'objet
+  à partir du message d'origine. Si le collègue IA propose aussi des adresses ou un objet, la carte
+  précise qu'Outlook les ignore.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
   vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
   droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
   réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+
+  Si la liste est incomplète, demandez une période plus courte. Si un horaire ou une réponse
+  de l'agenda est illisible, le collègue IA ne peut pas vérifier les créneaux. Un agenda vide
+  et un agenda impossible à lire sont deux situations différentes. Quand Microsoft 365 indique
+  qu'il ne peut pas consulter l'agenda d'une personne, les propositions ne tiennent compte
+  que des agendas vérifiés. Confirmez le créneau avec cette personne avant de l'inviter.
 
   Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
@@ -2407,7 +2434,11 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   passe 200 caractères, vous est montré nettoyé ou coupé, avec une mention, et le collègue IA ne
   l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
-  votre organisation ; vous l'envoyez vous-même depuis votre messagerie. Un sujet qu'il reprend
+  votre organisation. Si une carte **Enregistrer un brouillon** apparaît, vérifiez les lignes
+  **Destinataires**, **En copie**, **Objet** et **Message**. Si vous avez un doute sur une adresse,
+  choisissez **Refuser** et précisez le nom et l'adresse à utiliser. Après validation, ouvrez le
+  brouillon dans votre messagerie pour vérifier toutes les adresses et le texte avant de l'envoyer.
+  Un aperçu long peut être coupé. Un sujet qu'il reprend
   d'un courriel s'y écrit tel qu'il était, sans les barres obliques qu'il lit devant `[`, `&` ou `<`
   (#367). Un brouillon perd les mêmes barres obliques que dans Microsoft 365 (plus haut), même
   écrites par le collègue IA : un chemin `C:\Users\<nom>` y devient `C:\Users<nom>`. La carte, si
@@ -2415,9 +2446,11 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
-  validation, à chaque fois. La carte montre les destinataires, le sujet et le texte en entier ;
-  **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, vous écrivez vous-même depuis
-  votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe. Un envoi perd les mêmes barres
+  validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
+  l'envoi immédiatement. Vérifiez aussi les personnes en copie. Si le résultat est incertain,
+  contrôlez l'envoi auprès de votre messagerie avant de recommencer. Vers une adresse extérieure, vous
+  écrivez vous-même depuis votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
+  Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
 

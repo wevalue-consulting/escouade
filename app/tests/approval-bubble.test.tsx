@@ -359,15 +359,19 @@ test("un choix avant déconnexion ne peut plus être confirmé pendant le dépar
   expect(
     view.getByRole("radio", { name: "Allow once", checked: true }),
   ).toBeTruthy();
-  forgetOfflineOutbox();
+  const confirm = view.getByRole("button", { name: "Allow once" });
+  const close = view.getByRole("button", { name: "Close the explanation" });
+  act(forgetOfflineOutbox);
+  expect(confirm.isConnected).toBe(false);
+  expect(close.isConnected).toBe(false);
   view.rerender(
     <QueryClientProvider client={view.client}>{card()}</QueryClientProvider>,
   );
-  fireEvent.click(view.getByRole("button", { name: "Allow once" }));
+  fireEvent.click(confirm);
   expect(view.client.getMutationCache().getAll()).toHaveLength(0);
   expect(state.decisions).toEqual([]);
   expect(state.patches).toEqual([]);
-  fireEvent.click(view.getByRole("button", { name: "Close the explanation" }));
+  fireEvent.click(close);
   await settleReactWork();
   expect(state.patches).toEqual([]);
 });
@@ -381,7 +385,7 @@ test("la décision suspendue sur la carte ne part pas au retour du réseau aprè
     fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
     fireEvent.click(view.getByRole("button", { name: "Allow once" }));
     await waitFor(() => expect(view.client.isMutating()).toBe(1));
-    forgetOfflineOutbox();
+    act(forgetOfflineOutbox);
     view.rerender(
       <QueryClientProvider client={view.client}>
         <InlineApproval approvalId="r0" fallback={null} />
@@ -393,7 +397,7 @@ test("la décision suspendue sur la carte ne part pas au retour du réseau aprè
     });
     expect(state.decisions).toEqual([]);
     expect(state.patches).toEqual([]);
-    expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
+    expect(view.queryByRole("radio", { name: "Allow once" })).toBeNull();
   } finally {
     onlineManager.setOnline(true);
   }

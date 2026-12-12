@@ -397,6 +397,46 @@ test.each([true, false])(
   },
 );
 
+test.each([true, false])(
+  "#1113 : une reprise manuelle ne change pas de session (déconnexion avant le clic : %s)",
+  async (beforeClick) => {
+    const claim = Promise.withResolvers<ClaimWire>();
+    const claims: (string | undefined)[] = [];
+    const { queue, finished } = fakeQueue({
+      messages: [waiting("q1", "Mardi")],
+      confirmation: "q1",
+      claim: (confirmation) => {
+        claims.push(confirmation);
+        return claim.promise;
+      },
+    });
+    let starts = 0;
+    const { getByRole } = render(
+      <ConversationView
+        channelId="c1"
+        messages={[]}
+        onSubmit={async () => {
+          starts++;
+        }}
+        queueWhileBusy
+        serverQueue={queue}
+      />,
+    );
+    const confirm = getByRole("button", { name: "Send waiting messages" });
+    expect(claims).toEqual([]);
+    if (beforeClick) forgetOfflineOutbox();
+    fireEvent.click(confirm);
+    if (!beforeClick) forgetOfflineOutbox();
+    await act(async () => {
+      claim.resolve({ messageId: "prise", messages: [] });
+      await settleReactWork();
+    });
+    expect(claims).toEqual(beforeClick ? [] : ["q1"]);
+    expect(starts).toBe(0);
+    expect(finished).toEqual([]);
+  },
+);
+
 // #1103 : le premier message avec pièce arrive dans la file. Aucun évènement
 // WebSocket ici : l'onglet doit tenir compte de sa propre prise.
 const premier: QueuedMessageWire = {

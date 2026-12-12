@@ -789,7 +789,11 @@ describe("un message pris dans la file", () => {
       await waitFor(
         () =>
           expect(responses).toEqual([
-            { response: "2027, please.", inConversation: true },
+            {
+              response: "2027, please.",
+              inConversation: true,
+              queueMessageId: "prise-1",
+            },
           ]),
         TURN,
       );

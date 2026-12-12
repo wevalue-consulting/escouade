@@ -2,7 +2,7 @@ import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { ownApprovalTool } from "@openbot/shared/tool-name";
+import { isMailDraft, ownApprovalTool } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -34,6 +34,7 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
@@ -295,7 +296,8 @@ export function InlineApproval({
    */
   const live = useArrivedLive(request?.createdAt);
   const { entered, onTransitionEnd } = useEntrance();
-  const pending = Boolean(pendingId);
+  const active = useSessionView();
+  const pending = active && Boolean(pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -343,6 +345,7 @@ export function InlineApproval({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [bubble]);
+  if (!active) return null;
   return (
     <>
       {/* Seule une vraie réponse garde la carte pendant son repli. Toute
@@ -426,6 +429,7 @@ export function InlineApproval({
               // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
               // Escouade (#819) : l'adresse d'un lien suivi aussi, tirée de sa cible.
               {...(!offersStandingRule(request.action) ||
+              isMailDraft(request.action.toolRef) ||
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)
                 ? {

@@ -8,7 +8,7 @@ import {
 } from "@openbot/shared/file-d-attente";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
 import {
@@ -215,13 +215,14 @@ export type FileServeurDeps = {
   /**
    * Répond à la question avec ces mots. `"resumed"` : la boucle des réponses reprend le tour qui
    * l'a posée. `"here"` : la question est close, la réponse part comme le tour suivant de la
-   * conversation. Lève quand la réponse est refusée (trop longue, déjà répondue) : les messages
-   * partent alors comme un tour ordinaire.
+   * conversation. En cas de refus ou d'accusé perdu, seule la personne peut renvoyer les
+   * messages encore en file.
    */
   answer: (
     thread: QueueThread,
     question: OpenQuestion,
     text: string,
+    queueMessageId: string,
   ) => Promise<"resumed" | "here">;
   runTurn: (turn: QueueTurn) => Promise<void>;
   /**
@@ -268,10 +269,12 @@ export function answersFromQueue(
       );
       return found ? { id: found.id, question: found.question } : null;
     },
-    answer: async (thread, question, text) =>
+    answer: async (thread, question, text, queueMessageId) =>
       "continueHere" in
       (await questions.respond(thread.userId, question.id, text, {
         inConversation: true,
+        queueMessageId,
+        queueSource: "server",
       }))
         ? "here"
         : "resumed",
@@ -279,13 +282,14 @@ export function answersFromQueue(
 }
 
 /** Le message dont l'identifiant est déjà dans l'historique enregistré du fil. */
-const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${queuedMessages.messageId})))`;
+const historyId = sql`coalesce(${queuedMessages.answerMessageId}, ${queuedMessages.messageId})`;
+const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${historyId})))`;
 
 /** Le fil de la ligne travaille, d'après la base. */
 const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channelThreads.threadId} = ${queuedMessages.threadId} and ${travailleEnBase})`;
 
-/** Escouade (#428) : la ligne a été lue entre deux pas il y a plus de {@link STALE_CLAIM_MS}. */
-const readLongAgo = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
+/** La prise ou la lecture entre deux pas date de plus de {@link STALE_CLAIM_MS}. */
+const staleClaim = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
 
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
@@ -298,6 +302,10 @@ export function createFileServeur(deps: FileServeurDeps) {
     await database
       .delete(queuedMessages)
       .where(and(eq(queuedMessages.state, "sent"), inHistory));
+    // #1131 : une prise peut être prolongée pendant que le balayage attend
+    // son verrou. PostgreSQL revérifie cette condition dans l'UPDATE qui
+    // la rend à la file, y compris après cette attente.
+    const abandoned = and(staleClaim, not(inHistory), not(threadWorking));
     const stale = await database
       .selectDistinct({
         threadId: queuedMessages.threadId,
@@ -306,20 +314,13 @@ export function createFileServeur(deps: FileServeurDeps) {
         messageId: queuedMessages.messageId,
       })
       .from(queuedMessages)
-      .where(
-        and(
-          eq(queuedMessages.state, "sent"),
-          sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`,
-          not(inHistory),
-          not(threadWorking),
-        ),
-      );
+      .where(and(eq(queuedMessages.state, "sent"), abandoned));
     for (const { messageId, ...thread } of stale) {
       // Un run de ce processus la porte peut-être encore : il l'écrira dans le fil en finissant.
       if (!messageId || deps.running(thread.threadId)) continue;
       // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
       // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
-      await file.afterFailure(thread, messageId, "same");
+      await file.afterFailure(thread, messageId, "same", abandoned);
     }
     await tidyRead();
   };
@@ -344,7 +345,7 @@ export function createFileServeur(deps: FileServeurDeps) {
         and(
           eq(queuedMessages.state, "read"),
           not(threadWorking),
-          or(inHistory, readLongAgo),
+          or(inHistory, staleClaim),
         ),
       );
     const byThread = new Map<
@@ -417,6 +418,7 @@ export function createFileServeur(deps: FileServeurDeps) {
       )
       .having(
         and(
+          sql`not bool_or(${queuedMessages.requiresConfirmation})`,
           sql`max(${queuedMessages.serverAttempts}) < ${MAX_SERVER_ATTEMPTS}`,
           sql`greatest(coalesce(${channelThreads.turnEndedAt}, '-infinity'::timestamptz), coalesce(${channelThreads.workingUntil}, '-infinity'::timestamptz), min(${queuedMessages.createdAt})) < now() - make_interval(secs => ${SERVER_DRAIN_DELAY_MS / 1000})`,
         ),
@@ -437,16 +439,49 @@ export function createFileServeur(deps: FileServeurDeps) {
     if (joined.attachments.length === 0 && joined.commandIds.length === 0) {
       const question = await deps.openQuestion(thread);
       if (question) {
-        const answered = await deps
-          .answer(thread, question, joined.text)
-          .catch(() => null);
+        // #1131 : un refus, même suivi d'un arrêt avant restitution, ne doit
+        // jamais transformer une réponse en tour ordinaire. Le balayage et
+        // les onglets attendront la personne si la prise revient en file.
+        const claim = and(
+          eq(queuedMessages.threadId, thread.threadId),
+          eq(queuedMessages.userId, thread.userId),
+          eq(queuedMessages.channelId, thread.channelId),
+          eq(queuedMessages.messageId, claimed.messageId),
+          eq(queuedMessages.state, "sent"),
+        );
+        const [held] = await database
+          .update(queuedMessages)
+          .set({ requiresConfirmation: true })
+          .where(and(claim, isNull(queuedMessages.answerMessageId)))
+          .returning({ id: queuedMessages.id });
+        if (!held) return;
+        const answered = await deps.answer(
+          thread,
+          question,
+          joined.text,
+          claimed.messageId,
+        );
         if (answered === "resumed") return;
-        if (answered === "here")
-          said = questionResponseMessage(
-            question,
-            joined.text,
-            claimed.messageId,
-          ).content;
+        // Pendant l'attente de l'accusé, un autre processus a pu rendre
+        // cette prise. Ne prolonger qu'une prise encore valide. Le balayage
+        // revérifie son expiration à la restitution.
+        const [active] = await database
+          .update(queuedMessages)
+          .set({ claimedAt: sql`now()` })
+          .where(
+            and(
+              claim,
+              eq(queuedMessages.answerMessageId, claimed.messageId),
+              not(staleClaim),
+            ),
+          )
+          .returning({ id: queuedMessages.id });
+        if (!active) return;
+        said = questionResponseMessage(
+          question,
+          joined.text,
+          claimed.messageId,
+        ).content;
       }
     }
     await deps.runTurn({
@@ -459,6 +494,8 @@ export function createFileServeur(deps: FileServeurDeps) {
       content: turnContent(said, joined.attachments),
       ...(signal ? { signal } : {}),
     });
+    // La boucle des réponses consomme elle-même sa prise dans respond.
+    await file.drop(thread, claimed.messageId);
   };
 
   /**
@@ -474,7 +511,6 @@ export function createFileServeur(deps: FileServeurDeps) {
   ): Promise<void> => {
     try {
       await deliver(thread, agentId, claimed, signal);
-      await file.drop(thread, claimed.messageId);
     } catch (error) {
       const after = await file.afterFailure(
         thread,

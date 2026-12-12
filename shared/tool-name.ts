@@ -1,3 +1,4 @@
+import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GRIST_UPDATE } from "./grist-update";
@@ -7,6 +8,9 @@ import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
+  MAIL_FIELDS_FR,
+  MAIL_WRITES_FR,
+  OUTLOOK_REPLY_FIELDS_FR,
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
   ROUTINES_APP_FR,
@@ -120,6 +124,8 @@ export function appToolName(
     };
   if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
     return { label: "Créer un événement", detail: connectorName(server) };
+  const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
+  if (mail) return { label: mail, detail: connectorName(server) };
   const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
   if (suite)
     return {
@@ -414,6 +420,14 @@ function gristUpdateDetails(args: Record<string, unknown>, fr: boolean) {
   return details;
 }
 
+/** Un brouillon à vérifier avant l’envoi depuis la boîte de la personne. */
+export function isMailDraft(toolRef: string) {
+  return (
+    toolRef === "messagerie/create_draft" ||
+    toolRef === "microsoft-365/create_draft"
+  );
+}
+
 /** Handles the model cites and the run carries, which name nothing a person could check. */
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
@@ -460,7 +474,41 @@ export function approvalDetails(
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
   const suite =
     language === "fr" && toolRef ? SUITE_WRITES_FR.get(toolRef) : undefined;
+  const mail =
+    language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
   let entries = Object.entries(args);
+  let labels = suite?.labels;
+  if (mail) {
+    const fields = new Map(entries);
+    // Dans une réponse Outlook, les destinataires viennent du message d'origine.
+    // Ne jamais les déduire de son identifiant ou des champs absents.
+    const reply =
+      toolRef === "microsoft-365/create_draft" &&
+      fields.get("replyToMessageId") != null;
+    labels = reply ? OUTLOOK_REPLY_FIELDS_FR : MAIL_FIELDS_FR;
+    const cc = fields.get("cc");
+    // Au plafond de l'aperçu, une ligne absente peut avoir été coupée.
+    if (
+      isMailDraft(toolRef) &&
+      (fields.size >= APPROVAL_CARD_ENTRIES ||
+        [fields.get("to"), cc].some(
+          (v) => Array.isArray(v) && v.length >= APPROVAL_CARD_ENTRIES,
+        ))
+    )
+      opens.push({
+        label: "Aperçu",
+        value:
+          "Des adresses ou des champs peuvent manquer. Vérifiez le brouillon dans votre messagerie avant l'envoi.",
+      });
+    else if (
+      !reply &&
+      Array.isArray(fields.get("to")) &&
+      (cc === undefined || (Array.isArray(cc) && cc.length === 0))
+    )
+      fields.set("cc", "Aucune adresse indiquée");
+    const keys = new Set([...MAIL_FIELDS_FR.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
   if (suite) {
     const fields = new Map(entries);
     // Comme les deux connecteurs, seul un identifiant absent, nul ou vide désigne la racine.
@@ -498,8 +546,17 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
-    const suiteLabel = suite?.labels.get(key);
-    if (suiteLabel) return [{ label: suiteLabel, value: text }];
+    // Un champ ajouté par le modèle, par exemple « destinataires », ne doit
+    // pas emprunter le libellé d'une adresse effectivement prise en compte.
+    if (
+      mail &&
+      (!labels?.has(key) ||
+        (key === "replyToMessageId" &&
+          toolRef !== "microsoft-365/create_draft"))
+    )
+      return [{ label: `Autre champ « ${key} »`, value: text }];
+    const fieldLabel = labels?.get(key);
+    if (fieldLabel) return [{ label: fieldLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour

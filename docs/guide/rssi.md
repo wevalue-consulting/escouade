@@ -3994,6 +3994,18 @@ suspendu.
   d'un sujet ou d'un groupe, les membres du groupe et la mise en file d'un message. La file
   vérifie la session avant l'envoi et au retour, même si la vue a changé. Un refus de
   déconnexion laisse les opérations reprendre une fois le réseau revenu.
+  - Les questions et les validations encore affichées suivent la session qui a ouvert
+    leur vue (#1120). Dès la fermeture de cette session, les listes, tableaux et cartes
+    du fil ne permettent plus de répondre, d'écarter la question ou de confirmer un
+    choix. Cela vaut aussi pour les réponses libres des conversations individuelles et
+    des groupes, les questionnaires, les fenêtres de réponse ouvertes et les décisions
+    de compte partagé. Une relecture en échec ne rend pas ces commandes disponibles
+    pendant le départ vers ProConnect. Si la page reste ouverte après la déconnexion,
+    même un tableau rouvert attend la confirmation du compte par `/api/me`. Le navigateur
+    vide le cache des validations à la fermeture puis avant la reprise pour écarter les
+    lectures tardives.
+    Après reconnexion sur la même page, les questions sont relues sans reprendre
+    les champs de la session précédente.
   - Une requête déjà transmise peut aboutir côté serveur. Sa réponse tardive ne ferme pas une
     question du compte suivant et ne relance pas le collègue IA dans son fil. Cette protection
     ne supprime pas les messages déjà enregistrés sur le serveur et ne couvre pas toutes les
@@ -4011,7 +4023,8 @@ suspendu.
     relecture. Une requête partie avant réception du signal reste soumise aux contrôles
     du serveur.
   - Vérifications avec comptes fictifs et requêtes interceptées dans
-    `app/tests/question-answer-streams.test.tsx`, `app/tests/session-ecritures.test.ts`
+    `app/tests/questions-session.test.tsx`, `app/tests/question-answer-streams.test.tsx`,
+    `app/tests/groupe-hors-ligne.test.tsx`, `app/tests/session-ecritures.test.ts`
     et, pour deux onglets Chromium, `app/tests/session-ecritures-navigateur.test.ts`.
 - **Seul ProConnect envoie le navigateur chez lui à la déconnexion.** Okta a une adresse de
   déconnexion, que la configuration écarte (`disableProviderLogout`) ; Google et Microsoft n'en ont pas

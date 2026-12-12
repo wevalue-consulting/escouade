@@ -1,5 +1,6 @@
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { isMailDraft } from "@openbot/shared/tool-name";
 import {
   IconDots,
   IconHandStop,
@@ -53,6 +54,7 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useConfirmedSession } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalDetails, approvalWords } from "@/lib/i18n/tool-words";
@@ -69,9 +71,16 @@ type WaitingRequest = ApprovalInboxData["requests"][number];
  * the Bot whose conversation it is.
  */
 function useWaiting(agentId: string | undefined) {
-  const inbox = useQuery(approvalInboxOptions());
+  const session = useConfirmedSession();
+  const inbox = useQuery({
+    ...approvalInboxOptions(),
+    enabled: session !== null,
+  });
+  if (session === null)
+    return { session, error: null, questions: [], pending: [] };
   const ours = (botId: string) => agentId === undefined || botId === agentId;
   return {
+    session,
     error: inbox.error,
     questions: (inbox.data?.questions ?? []).filter((question) =>
       ours(question.conversationBotId ?? question.botId),
@@ -165,9 +174,11 @@ export function ApprovalDetails({
   return (
     <section
       aria-label={
-        toolRef === MICROSOFT_EVENT
-          ? t("Détails de l'événement", "What it would send")
-          : t("Ce qui serait envoyé", "What it would send")
+        isMailDraft(toolRef)
+          ? t("Détails du brouillon", "Draft details")
+          : toolRef === MICROSOFT_EVENT
+            ? t("Détails de l'événement", "What it would send")
+            : t("Ce qui serait envoyé", "What it would send")
       }
       className={cn(
         "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
@@ -333,13 +344,19 @@ export function useWaitingByBot(agentId: string | undefined) {
   for (const question of waiting.questions)
     add(
       question.conversationBotId ?? question.botId,
-      <QuestionBoardRow key={`question-${question.id}`} question={question} />,
+      <QuestionBoardRow
+        key={`${waiting.session}-question-${question.id}`}
+        question={question}
+      />,
       question.createdAt,
     );
   for (const request of waiting.pending)
     add(
       request.action.botId,
-      <RequestBoardRow key={`request-${request.id}`} request={request} />,
+      <RequestBoardRow
+        key={`${waiting.session}-request-${request.id}`}
+        request={request}
+      />,
       request.createdAt,
     );
   return { error: waiting.error, byBot };
@@ -653,14 +670,14 @@ export function useWaitingRows(agentId: string | undefined) {
       ...waiting.questions.map((question) => (
         <QuestionRow
           botName={botName(question.botId)}
-          key={`question-${question.id}`}
+          key={`${waiting.session}-question-${question.id}`}
           question={question}
         />
       )),
       ...waiting.pending.map((request) => (
         <RequestRow
           botName={botName(request.action.botId)}
-          key={`request-${request.id}`}
+          key={`${waiting.session}-request-${request.id}`}
           request={request}
         />
       )),

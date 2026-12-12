@@ -23,6 +23,7 @@ import {
   approvalInboxOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
@@ -171,7 +172,7 @@ function QuestionParts({
   onAnswered,
 }: {
   parts: readonly QuestionPart[];
-  onAnswered: (answer: string) => Promise<void>;
+  onAnswered: (answer: string, form: HTMLFormElement) => Promise<void>;
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +189,10 @@ function QuestionParts({
         event.preventDefault();
         setSending(true);
         setError(null);
-        onAnswered(partsAnswer(parts, new FormData(event.currentTarget)))
+        onAnswered(
+          partsAnswer(parts, new FormData(event.currentTarget)),
+          event.currentTarget,
+        )
           .catch((failure: Error) => setError(failure.message))
           .finally(() => setSending(false));
       }}
@@ -287,11 +291,12 @@ export function QuestionNotice({
   question: WaitingQuestion;
   botName: string;
   avatarSeed: string;
-  onAnswered: (answer: string) => Promise<void>;
+  onAnswered: (answer: string, form: HTMLFormElement) => Promise<void>;
 }) {
   const dismiss = useMutation(
     dismissPersonQuestionMutationOptions(queryClient),
   );
+  if (!useSessionView()) return null;
   const parts = question.parts?.length ? question.parts : undefined;
   return (
     <section

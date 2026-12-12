@@ -5,7 +5,11 @@ import {
   MutationObserver,
   onlineManager,
   QueryClient,
+  QueryClientProvider,
 } from "@tanstack/react-query";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { WaitingForYou } from "@/components/approvals/waiting";
 import {
   leaveOffline,
   outboxSession,
@@ -55,6 +59,18 @@ if (location.search === "?concurrent") {
   };
 }
 let user = await client.fetchQuery(currentUserQueryOptions());
+// Une seule liste, sans remontage forcé à la reconnexion.
+if (!location.search) {
+  const box = document.createElement("div");
+  document.body.append(box);
+  createRoot(box).render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(WaitingForYou, {}),
+    ),
+  );
+}
 const answer = new MutationObserver(
   client,
   answerPersonQuestionMutationOptions(client),

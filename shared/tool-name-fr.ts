@@ -251,3 +251,26 @@ export function ownToolWords(
 ): string {
   return language === "fr" ? (table.get(english) ?? english) : english;
 }
+
+/** #1050 : les écritures de courrier dont le produit définit les arguments. */
+export const MAIL_WRITES_FR: ReadonlyMap<string, string> = new Map([
+  ["messagerie/create_draft", "Enregistrer un brouillon"],
+  ["messagerie/send_mail", "Envoyer un courriel"],
+  ["microsoft-365/create_draft", "Enregistrer un brouillon"],
+]);
+
+export const MAIL_FIELDS_FR: ReadonlyMap<string, string> = new Map([
+  ["replyToMessageId", "Identifiant du message d'origine"],
+  ["to", "Destinataires"],
+  ["cc", "En copie"],
+  ["subject", "Objet"],
+  ["body", "Message"],
+]);
+
+/** La commande createReply ne transmet que le commentaire sur le message d'origine. */
+export const OUTLOOK_REPLY_FIELDS_FR: ReadonlyMap<string, string> = new Map([
+  ...MAIL_FIELDS_FR,
+  ["to", "Destinataires proposés (ignorés par Outlook)"],
+  ["cc", "Copie proposée (ignorée par Outlook)"],
+  ["subject", "Objet proposé (ignoré par Outlook)"],
+]);

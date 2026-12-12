@@ -21,8 +21,10 @@ import {
   type DragEvent,
   type FormEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -229,6 +231,8 @@ export type ComposerProps = {
   onSendHeld?: () => void;
   /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
   onDraftChange?: (active: boolean) => void;
+  /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
+  restoreQuestionnaire?: Ref<(words: string) => void>;
   /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
@@ -421,6 +425,7 @@ export function Composer({
   disabled = false,
   onSendHeld,
   onDraftChange,
+  restoreQuestionnaire,
   pending = false,
   autoFocus = false,
   channelId,
@@ -442,6 +447,17 @@ export function Composer({
     () =>
       followUpFor(topicPath) ??
       (initialValue ? [{ type: "text", text: initialValue }] : []),
+  );
+  useImperativeHandle(
+    restoreQuestionnaire,
+    () => (words) => {
+      setValue((current) =>
+        isSegmentsEmpty(current)
+          ? [text(words)]
+          : mergeAdjacentTextSegments([text(words), text(" "), ...current]),
+      );
+    },
+    [],
   );
   useLayoutEffect(() => {
     if (followUpFor(topicPath)) forgetFollowUp();

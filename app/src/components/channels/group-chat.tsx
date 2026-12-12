@@ -22,6 +22,7 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useSessionView } from "@/lib/auth/session-watch";
 import {
   answerGroupQuestionMutationOptions,
   type GroupMessage,
@@ -176,7 +177,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
   // #1098 : une relecture peut échouer pendant la saisie. Ne pas démonter
   // le champ et sa protection, ni exposer le dernier résultat en cache.
   const [hasDraft, setHasDraft] = useState(false);
-  if (group.isPending) return null;
+  if (!useSessionView() || group.isPending) return null;
   const unavailable = group.isError || readOnly;
   const transcript = group.isError ? (
     <div className="p-8" role="alert">
