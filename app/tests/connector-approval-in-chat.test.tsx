@@ -438,6 +438,7 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
   const view = gristThread([pending("Premier")], "update_records", false);
   await settleReactWork();
   try {
+    expect(view.getByText(/Premier/)).toBeTruthy();
     act(() => onlineManager.setOnline(false));
     fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
     fireEvent.click(view.getByRole("button", { name: "Allow once" }));
@@ -448,21 +449,32 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
       id: "corriger-thread-1",
       choice: "allow_once",
     });
-    // Même fil, même identifiant de carte. Laisser TanStack notifier la
-    // carte et React actualiser les options de la mutation avant la reprise.
-    forgetOfflineOutbox();
-    await updateInbox([pending("Second")]);
-    expect(view.getByText(/Second/)).toBeTruthy();
+    // #1120 : la vue d'origine se ferme dès la déconnexion. Même si la
+    // boîte reçoit une carte de même identifiant, elle ne la rouvre pas.
+    act(forgetOfflineOutbox);
     expect(view.queryByText(/Premier/)).toBeNull();
+    await updateInbox([pending("Second")]);
+    expect(view.queryByText(/Second/)).toBeNull();
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
     await act(async () => {
       onlineManager.setOnline(true);
       await queryClient.resumePausedMutations();
     });
     await settleReactWork();
     expect(decision?.state.error?.message).toBe("The session has ended.");
-    expect(view.queryByText("The session has ended.")).toBeNull();
     expect(decisions).toEqual([]);
-    expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
+    expect(view.queryByText(/Premier|Second/)).toBeNull();
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+
+    view.unmount();
+    const next = gristThread(inbox, "update_records", false);
+    await settleReactWork();
+    expect(next.getByText(/Second/)).toBeTruthy();
+    expect(next.queryByText(/Premier/)).toBeNull();
+    expect(next.queryByText("The session has ended.")).toBeNull();
+    expect(
+      next.getByRole("radio", { name: "Allow once", checked: false }),
+    ).toBeTruthy();
   } finally {
     onlineManager.setOnline(true);
   }
