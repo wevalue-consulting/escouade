@@ -616,6 +616,30 @@ for (const surface of ["canal", "groupe", "/bot", "panneau"]) {
           })),
     );
   }
+  test(`${surface} : le refus au clavier reste sur la nouvelle carte quand le bouton de la précédente a le focus`, async () => {
+    const view = await openPair([first]);
+    await settleReactWork();
+    const user = userEvent.setup({ document });
+    await user.keyboard("1");
+    const button = view.getByRole("button", {
+      name: /Allow once|Autoriser une fois/,
+    });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await updateInbox([first, second]);
+    await user.keyboard(surface === "/bot" ? "4" : "2");
+    expect(
+      view
+        .getAllByRole("radio", { checked: true })
+        .map((x) => x.getAttribute("value")),
+    ).toContain("deny");
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      { path: "/api/approvals/second/decision", decision: "deny" },
+    ]);
+  });
+
   for (const together of [false, true]) {
     test(`${surface} : Entrée après un refus ne confirme pas une autre demande (${together ? "cartes simultanées" : "appels distincts"})`, async () => {
       const view = await openPair([together ? second : first]);
@@ -653,3 +677,27 @@ for (const surface of ["canal", "groupe", "/bot", "panneau"]) {
     });
   }
 }
+
+test("depuis les détails, seul le chiffre 2 choisit le refus, y compris avec Maj en AZERTY", async () => {
+  const view = transcript([event("thread-1", "first", "pending")]);
+  await settleReactWork();
+  const details = view.getByRole("region", { name: /Détails de l.événement/ });
+  details.focus();
+  for (const [key, shiftKey] of [
+    ["é", false],
+    ["@", true],
+  ] as const) {
+    fireEvent.keyDown(details, { key, code: "Digit2", shiftKey });
+    fireEvent.keyUp(details, { key, code: "Digit2", shiftKey });
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  }
+  fireEvent.keyDown(details, { key: "2", code: "Digit2", shiftKey: true });
+  await settleReactWork();
+  expect(
+    view.getByRole("radio", { checked: true }).getAttribute("value"),
+  ).toEqual("deny");
+  expect(document.activeElement).toBe(
+    view.getByRole("radio", { checked: true }),
+  );
+  expect(decisions).toEqual([]);
+});

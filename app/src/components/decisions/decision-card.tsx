@@ -126,9 +126,21 @@ export function DecisionCard({
     if (value === OTHER) field.current?.focus();
   };
 
+  // Un bouton de validation précédent peut encore avoir le focus. Si le
+  // raccourci choisit sur une autre carte, Entrée ne doit jamais cliquer
+  // sur ce bouton par le comportement natif du navigateur.
+  const pickByNumber = (value: string, index: number) => {
+    pick(value);
+    if (value !== OTHER && document.activeElement !== document.body) {
+      card.current
+        ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+        [index]?.focus();
+    }
+  };
+
   // TanStack ignore les champs, boutons radio compris. Après la fermeture
   // de la bulle, garder les raccourcis sur la réponse qui a reçu le focus.
-  const approvalKey = (event: KeyboardEvent<HTMLInputElement>) => {
+  const optionKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (
       !keyed ||
       event.altKey ||
@@ -146,18 +158,30 @@ export function DecisionCard({
     const option = options[index];
     if (!option) return;
     event.preventDefault();
-    pick(option.value);
-    card.current
-      ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
-      [index]?.focus();
+    pickByNumber(option.value, index);
   };
 
   useHotkeys(
     [
-      ...values.slice(0, 9).map((value, index) => ({
-        hotkey: String(index + 1) as RegisterableHotkey,
-        callback: () => pick(value),
-      })),
+      ...values.slice(0, 9).flatMap((value, index) => {
+        // Maj produit les chiffres en AZERTY. Le code physique Digit2
+        // peut aussi donner « é » ou « @ » : seul le chiffre choisit.
+        const digit = String(index + 1);
+        return [digit, `Shift+${digit}`].map((hotkey) => ({
+          hotkey: hotkey as RegisterableHotkey,
+          callback: (event: globalThis.KeyboardEvent) => {
+            if (
+              event.key !== digit ||
+              event.isComposing ||
+              event.keyCode === 229
+            )
+              return;
+            event.preventDefault();
+            pickByNumber(value, index);
+          },
+          options: { preventDefault: false },
+        }));
+      }),
       {
         hotkey: "Enter" as RegisterableHotkey,
         /*
@@ -264,7 +288,7 @@ export function DecisionCard({
                     disabled={submitting}
                     name={id}
                     onChange={() => pick(option.value)}
-                    onKeyDown={pickFirst ? undefined : approvalKey}
+                    onKeyDown={optionKey}
                     type="radio"
                     value={option.value}
                   />
