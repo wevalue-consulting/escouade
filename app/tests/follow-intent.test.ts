@@ -124,6 +124,17 @@ test("a send resumes without scrolling", () => {
   });
 });
 
+test("un aperçu garde le début de la réponse jusqu'à un geste vers la fin", () => {
+  const { state } = nextFollow(FOLLOWING, { type: "send", preview: true });
+  expect(state.following).toBe(false);
+  // L'envoi lui-même défile vers le bas avant que la réponse arrive.
+  expect(nextFollow(state, scroll(400, 0, 0)).state).toBe(state);
+  const reading = nextFollow(state, { type: "down", atEnd: false });
+  expect(nextFollow(reading.state, scroll(900, 400, 40)).state).toBe(FOLLOWING);
+  expect(nextFollow(state, scroll(900, 400, 40, true)).state).toBe(FOLLOWING);
+  expect(nextFollow(state, { type: "send" }).state).toBe(FOLLOWING);
+});
+
 test("a queued message resumes at the end", () => {
   expect(nextFollow(PAUSED, { type: "queued" })).toEqual({
     state: FOLLOWING,

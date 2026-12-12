@@ -25,7 +25,7 @@ export const RESUME_PX = 80;
 
 export type FollowState = {
   following: boolean;
-  pausedBy: "scroll" | "selection" | null;
+  pausedBy: "scroll" | "selection" | "preview" | null;
 };
 
 export const FOLLOWING: FollowState = { following: true, pausedBy: null };
@@ -51,7 +51,7 @@ export type FollowEvent =
   | { type: "down"; atEnd: boolean }
   /* A mark on the rail: they went to a turn of their choosing, so stay with what they chose. */
   | { type: "jump" }
-  | { type: "send" }
+  | { type: "send"; preview?: boolean }
   /* A message parked under the conversation: they are looking at the end, so go there. */
   | { type: "queued" };
 
@@ -60,6 +60,10 @@ export type FollowStep = {
   scrollToEnd: ScrollBehavior | null;
 };
 
+const PAUSED_BY_PREVIEW: FollowState = {
+  following: false,
+  pausedBy: "preview",
+};
 const PAUSED_BY_SCROLL: FollowState = { following: false, pausedBy: "scroll" };
 const PAUSED_BY_SELECTION: FollowState = {
   following: false,
@@ -101,7 +105,8 @@ export function nextFollow(state: FollowState, event: FollowEvent): FollowStep {
 
   switch (event.type) {
     case "scroll":
-      return state.pausedBy === "scroll" &&
+      return (state.pausedBy === "scroll" ||
+        (state.pausedBy === "preview" && event.pointerDown)) &&
         event.top > event.previousTop &&
         event.fromEnd <= RESUME_PX
         ? { state: FOLLOWING, scrollToEnd: "auto" }
@@ -115,13 +120,23 @@ export function nextFollow(state: FollowState, event: FollowEvent): FollowStep {
       }
       return same;
     case "down":
+      // Le défilement d'envoi atteint aussi le bas du fil. Seul un geste
+      // vers le bas reprend le suivi après un long collage (#1210).
+      if (state.pausedBy === "preview") {
+        return event.atEnd
+          ? { state: FOLLOWING, scrollToEnd: "auto" }
+          : { state: PAUSED_BY_SCROLL, scrollToEnd: null };
+      }
       return state.following && event.atEnd
         ? { state, scrollToEnd: "auto" }
         : same;
     case "button":
       return { state: FOLLOWING, scrollToEnd: "smooth" };
     case "send":
-      return { state: FOLLOWING, scrollToEnd: null };
+      return {
+        state: event.preview ? PAUSED_BY_PREVIEW : FOLLOWING,
+        scrollToEnd: null,
+      };
     case "queued":
       return { state: FOLLOWING, scrollToEnd: "auto" };
     default:

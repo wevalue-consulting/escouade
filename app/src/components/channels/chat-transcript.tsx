@@ -929,6 +929,10 @@ function ResponsibilityFiring({
   );
 }
 
+function isPreviewCut(element: HTMLElement) {
+  return element.scrollHeight > element.clientHeight + 1;
+}
+
 /**
  * #1210. Le début de la demande reste en haut du fil (#530). Un long
  * collage laisse aussi voir le début de la réponse. Le texte reste entier
@@ -945,13 +949,12 @@ function SentText({
   const content = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const [open, setOpen] = useState(false);
-  // Éviter un observateur sur chaque courte question de l’historique.
+  // Éviter un observateur sur chaque courte question de l'historique.
   const preview = text.length > 160 || text.includes("\n");
   useLayoutEffect(() => {
     const element = content.current;
     if (!element || !preview || open) return;
-    const measure = () =>
-      setCut(element.scrollHeight > element.clientHeight + 1);
+    const measure = () => setCut(isPreviewCut(element));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -982,6 +985,7 @@ function SentText({
           "whitespace-pre-wrap",
           preview && !open && "line-clamp-6",
         )}
+        data-sent-preview={preview && !open ? "" : undefined}
         id={id}
         ref={content}
       >
@@ -2374,7 +2378,7 @@ function useSmoothSendScroll(
   viewport: React.RefObject<HTMLDivElement | null>,
   newestUserMessageId: string | null,
   restoring: boolean,
-  onSend: () => void,
+  onSend: (preview: boolean) => void,
 ) {
   const reducedMotion = useReducedMotion();
   const seenRef = useRef<string | null>(null);
@@ -2393,14 +2397,19 @@ function useSmoothSendScroll(
     seenRef.current = restoring ? null : newestUserMessageId;
     openRef.current = !restoring;
 
-    // A send picks following back up whatever the motion setting; only the glide depends on it.
+    // Seul le glissement dépend du réglage de mouvement.
     if (
       wasOpen &&
       !restoring &&
       newestUserMessageId !== null &&
       newestUserMessageId !== previous
     ) {
-      onSend();
+      // #1210. La demande ancrée laisse voir le début de la réponse. Quand celle-ci
+      // dépasse l'écran, le suivi automatique sauterait à sa dernière ligne.
+      const preview = element?.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(newestUserMessageId)}"] [data-sent-preview]`,
+      );
+      onSend(preview ? isPreviewCut(preview) : false);
     }
 
     if (
@@ -2685,7 +2694,7 @@ export function ChatTranscript({
   const follow = useFollowIntent(viewportRef, restoring);
   const { dispatch: dispatchFollow } = follow;
   const followOnSend = useCallback(
-    () => dispatchFollow({ type: "send" }),
+    (preview: boolean) => dispatchFollow({ type: "send", preview }),
     [dispatchFollow],
   );
   const followOnQueued = useCallback(

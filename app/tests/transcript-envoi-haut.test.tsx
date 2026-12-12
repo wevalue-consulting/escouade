@@ -186,14 +186,17 @@ describe.skipIf(!asked)(
             "Dernière source.";
           await page.evaluate((texte) => window.envoyer(texte), demande);
           await where(page, "u1", '[data-testid="intro"]');
-          await page.evaluate(() =>
-            window.repondre(
-              `## Partial report\n\n${"Details.\n".repeat(60)}`,
-              false,
-            ),
+          const details =
+            "Le guichet des Aulnes ouvre le mardi matin.\n\n".repeat(24);
+          await page.evaluate(
+            (texte) => window.repondre(texte, false),
+            `## Partial report\n\n${details}Fin du bulletin.`,
           );
           const titre = page.getByRole("heading", { name: "Partial report" });
-          await titre.waitFor({ timeout: 8000 });
+          await page.getByText("Fin du bulletin.").waitFor({ timeout: 8000 });
+          const final = await where(page, "u1", '[data-testid="intro"]');
+          expect(final.offset).toBeGreaterThanOrEqual(0);
+          expect(final.offset).toBeLessThanOrEqual(MARGE);
           const position = await titre.boundingBox();
           if (!position) throw new Error("Titre absent");
           expect(position.y).toBeGreaterThanOrEqual(0);
@@ -218,6 +221,23 @@ describe.skipIf(!asked)(
           await page.keyboard.press("Space");
           await bouton.waitFor({ timeout: 3000 });
           expect(await texte.evaluate((el) => el.clientHeight)).toBe(apercu);
+
+          // Lire la fin est un choix. Le deuxième envoi garde à nouveau le début.
+          await page.getByRole("button", { name: "Scroll to end" }).click();
+          await where(page, "u1", '[data-testid="intro"]');
+          const fin = await page.getByText("Fin du bulletin.").boundingBox();
+          if (!fin) throw new Error("Fin absente");
+          expect(fin.y + fin.height).toBeLessThanOrEqual(height);
+          await page.evaluate((texte) => window.envoyer(texte), demande);
+          await where(page, "u3", '[data-message-id="a2"]');
+          await page.evaluate(
+            (texte) => window.repondre(texte, false),
+            `## Deuxième aperçu, partiel\n\n${details}Fin de semaine.`,
+          );
+          await page.getByText("Fin de semaine.").waitFor({ timeout: 8000 });
+          const second = await where(page, "u3", '[data-message-id="a2"]');
+          expect(second.offset).toBe(final.offset);
+          expect(second.aboveBottom).toBeLessThanOrEqual(0);
         } finally {
           await page.close();
         }
