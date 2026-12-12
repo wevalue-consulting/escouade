@@ -23,8 +23,9 @@ import {
   channelThreads,
   localThreads,
   queuedMessages,
+  userRoles,
 } from "../db/schema";
-import type { EcartDeLaPersonne } from "../people/ecart";
+import { type EcartDeLaPersonne, SansRole } from "../people/ecart";
 import {
   type FileDAttente,
   MAX_SERVER_ATTEMPTS,
@@ -127,6 +128,8 @@ export type QueueTurn = {
   messageId: string;
   /** Vérifie la prise et inscrit ce tour dans la transaction de son activité. */
   reserve: (tx: QueueTransaction, name: string) => Promise<void>;
+  /** Avant la validation de l'activité puis juste avant le lanceur. */
+  checkAccess: (tx?: QueueTransaction) => Promise<void>;
   /** Durée pendant laquelle le tour de cette prise reste protégé après le commit. */
   remainingMs: (name: string) => Promise<number>;
   /** Les mots, pour la ligne de la conversation et l'instruction du tour. */
@@ -158,7 +161,10 @@ export function queueTurn(deps: {
   runner: LanceurDesReprises;
 }): (turn: QueueTurn) => Promise<void> {
   return async (turn) => {
-    const actor = await deps.actorFor(turn.ownerUserId);
+    const actor = await deps.actorFor(turn.ownerUserId).catch((error) => {
+      if (error instanceof SansRole) throw new OwnerExcluded();
+      throw new OwnerUnchecked("queue-owner-unchecked", { cause: error });
+    });
     if (actor.id !== turn.ownerUserId) throw new LostClaim();
     const busyTurn = `file:${turn.messageId}`;
     let reserved = false;
@@ -170,6 +176,7 @@ export function queueTurn(deps: {
         id: `queue-input:${turn.messageId}`,
         startTurn: {
           threadId: turn.threadId,
+          checkAccess: turn.checkAccess,
           reserve: async (tx) => {
             await turn.reserve(tx, busyTurn);
             reserved = true;
@@ -196,6 +203,8 @@ export function queueTurn(deps: {
     const deadline = AbortSignal.timeout(budget);
     let refused = false;
     try {
+      await turn.checkAccess();
+      deadline.throwIfAborted();
       const result = await deps.runner({
         ownerUserId: turn.ownerUserId,
         routineId: `queue:${turn.messageId}`,
@@ -372,6 +381,20 @@ export async function remainingTurnMs(
 /** Abandonne le départ sans consommer ni rendre la prise. */
 export class LostClaim extends Error {}
 
+class OwnerExcluded extends Error {}
+class OwnerUnchecked extends Error {}
+
+async function checkOwner(
+  ecart: EcartDeLaPersonne,
+  userId: string,
+  tx?: QueueTransaction,
+) {
+  const reason = await ecart(userId, tx).catch((error) => {
+    throw new OwnerUnchecked("queue-owner-unchecked", { cause: error });
+  });
+  if (reason) throw new OwnerExcluded(reason);
+}
+
 /**
  * #1139 : après la résolution de la personne, dans la transaction de son activité.
  * Même ordre que take : le fil, puis toutes les lignes de la prise. NO KEY
@@ -412,6 +435,15 @@ export async function reserveQueuedTurn(
     rows.some(({ id }, i) => id !== claimed.messages[i]?.id)
   )
     throw new LostClaim();
+
+  // #1144 : attendre tout changement de rôle en cours avant de dater le
+  // renouvellement. Garder les rôles jusqu'à la validation de l'activité,
+  // où checkAccess relit la personne après les éventuelles attentes.
+  await tx
+    .select({ role: userRoles.role })
+    .from(userRoles)
+    .where(eq(userRoles.userId, thread.userId))
+    .for("share");
 
   const renewed = await tx
     .update(queuedMessages)
@@ -590,6 +622,7 @@ export function createFileServeur(deps: FileServeurDeps) {
           .where(and(claim, isNull(queuedMessages.answerMessageId)))
           .returning({ id: queuedMessages.id });
         if (!held) return;
+        await checkOwner(deps.ecart, thread.userId);
         const answered = await deps.answer(
           thread,
           question,
@@ -627,6 +660,7 @@ export function createFileServeur(deps: FileServeurDeps) {
       messageId: claimed.messageId,
       reserve: (tx, name) =>
         reserveQueuedTurn(tx, thread, claimed, answering, name),
+      checkAccess: (tx) => checkOwner(deps.ecart, thread.userId, tx),
       remainingMs: (name) =>
         remainingTurnMs(database, thread, claimed.messageId, name),
       text: joined.text,
@@ -652,6 +686,17 @@ export function createFileServeur(deps: FileServeurDeps) {
       await deliver(thread, agentId, claimed, signal);
     } catch (error) {
       if (error instanceof LostClaim) return;
+      if (error instanceof OwnerExcluded || error instanceof OwnerUnchecked) {
+        const excluded = error instanceof OwnerExcluded;
+        await file.afterFailure(
+          thread,
+          claimed.messageId,
+          excluded ? "held" : "same",
+        );
+        if (!excluded)
+          log({ type: "queue-owner-unchecked", threadId: thread.threadId });
+        return;
+      }
       const after = await file.afterFailure(
         thread,
         claimed.messageId,
