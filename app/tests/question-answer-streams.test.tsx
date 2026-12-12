@@ -98,7 +98,7 @@ let nextRunAsks = false;
 let answers: unknown[] = [];
 let runs: RunAgentInput[] = [];
 let stopRequests: string[] = [];
-let finishRun: (() => void) | null = null;
+let finishRun: ((failure?: boolean) => void) | null = null;
 let appendReply: ((delta: string) => void) | undefined;
 let activity: string[] = [];
 /**
@@ -198,18 +198,20 @@ function run(input: RunAgentInput): Response {
           ),
         );
       };
-      finishRun = () => {
+      finishRun = (failure = false) => {
         finishRun = null;
         controller.enqueue(
           encoder.encode(
             frames([
               { type: "TEXT_MESSAGE_END", messageId },
-              {
-                type: "RUN_FINISHED",
-                threadId: input.threadId,
-                runId: input.runId,
-                outcome: { type: "cancelled" },
-              },
+              failure
+                ? { type: "RUN_ERROR", message: "Échec du tour précédent" }
+                : {
+                    type: "RUN_FINISHED",
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    outcome: { type: "cancelled" },
+                  },
             ]),
           ),
         );
@@ -677,15 +679,23 @@ test.each([true, false])(
   },
 );
 
-test.each([true, false])(
-  "la fin du tour d’Alice ne publie aucune activité sous Bob après un nouveau rendu (hors ligne : %s)",
-  async (offline) => {
+test.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])(
+  "la fin du tour d'Alice ne publie aucune activité sous Bob après un nouveau rendu (hors ligne : %s, écran retiré : %s)",
+  async (offline, disposer) => {
     const key = authKeys.currentUser();
     queryClient.setQueryData(key, { id: "alice", email: "alice@example.test" });
     const departures: string[] = [];
-    const stop = watchSession(queryClient, () => departures.push("sign"));
+    const view = conversation();
+    const stop = watchSession(queryClient, () => {
+      departures.push("sign");
+      if (disposer) view.unmount();
+    });
     try {
-      const view = conversation();
       const user = userEvent.setup({ document });
       await view.findByRole("region", { name: /waiting on your answer/ });
       await view.findByText("Find weekend plans");
@@ -718,18 +728,23 @@ test.each([true, false])(
         body.resolve({});
         await expect(ending).rejects.toThrow();
       });
-      expect(departures).toEqual([]);
+      expect(departures).toEqual(["sign"]);
+      if (disposer) {
+        expect(view.queryByRole("textbox")).toBeNull();
+        expect(view.queryByText("Chicago")).toBeNull();
+      }
       expect(queryClient.getQueryData<{ id: string }>(key)?.id).toBe("bob");
 
       // Le fragment force le rendu qui remplace les options de la mutation.
       const extra = " for Alice";
       await act(async () => appendReply?.(extra));
-      await view.findByText(WORKING + extra);
+      if (!disposer) await view.findByText(WORKING + extra);
       await act(async () => {
         if (offline) onlineManager.setOnline(false);
-        finishRun?.();
+        finishRun?.(disposer && offline);
       });
-      await waitFor(() => expect(turns.at(-1)?.working).toBe(false));
+      if (!disposer)
+        await waitFor(() => expect(turns.at(-1)?.working).toBe(false));
       const paused = queryClient
         .getMutationCache()
         .findAll({ predicate: (m) => m.state.isPaused });
@@ -740,6 +755,10 @@ test.each([true, false])(
       await waitFor(() => expect(queryClient.isMutating()).toBe(0));
       expect(activity).toEqual(["Chicago"]);
       expect(paused).toHaveLength(0);
+      if (disposer) {
+        expect(view.queryByRole("textbox")).toBeNull();
+        expect(view.container.textContent).toBe("");
+      }
     } finally {
       stop();
     }

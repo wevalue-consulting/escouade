@@ -4004,6 +4004,9 @@ suspendu.
     si `/api/me` ne reconnaît plus la personne ou indique un autre compte. Chaque onglet
     oublie aussi les premiers messages encore en mémoire et les créations de sujet en attente.
     Une déconnexion elle-même en pause ne ferme pas le compte suivant.
+    Si un autre compte est reconnu pendant la déconnexion, Escouade retire l'ancien
+    écran avant de relire la session sur la page de connexion. Une réponse tardive
+    ne déclenche pas le départ vers le fournisseur du compte précédent.
     Un onglet suspendu ou privé du signal peut ignorer le changement jusqu'à cette
     relecture. Une requête partie avant réception du signal reste soumise aux contrôles
     du serveur.

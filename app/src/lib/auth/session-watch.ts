@@ -97,7 +97,12 @@ export function watchSession(
       if (local && (attempt.accepted || attempt.leaveIfRefused)) {
         // Après la fermeture, une reconnexion invalide aussi le corps du
         // POST en attente et le délai de départ chez le fournisseur.
-        if (current) forgetSessionMessages();
+        if (current) {
+          forgetSessionMessages();
+          // Net changement de compte, même si le départ précédent est
+          // encore suspendu. /sign relit le profil avec un cache neuf.
+          leave();
+        }
       } else if (local && !current) {
         // Le 401 ferme les écritures tout de suite. Laisser le POST décider
         // du départ (ProConnect ou /sign), sauf s'il échoue.

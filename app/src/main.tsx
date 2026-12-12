@@ -14,8 +14,17 @@ if (!rootElement) {
   throw new Error("OpenBot could not find the application root element.");
 }
 
-watchSession(queryClient);
-createRoot(rootElement).render(
+const root = createRoot(rootElement);
+watchSession(queryClient, () => {
+  // La navigation peut attendre le réseau. Retirer tout de suite la vue
+  // de l'ancien compte, y compris les brouillons et les volets ouverts.
+  try {
+    root.unmount();
+  } finally {
+    window.location.replace("/sign");
+  }
+});
+root.render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} context={{ queryClient }} />

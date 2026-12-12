@@ -390,7 +390,9 @@ test.each(["corps", "délai"])(
       await client.fetchQuery({ ...currentUserQueryOptions(), staleTime: 0 });
       if (phase === "corps") body.resolve(provider);
       await expect(ending).rejects.toThrow();
-      expect(departures).toEqual(phase === "corps" ? [] : [provider.url]);
+      expect(departures).toEqual(
+        phase === "corps" ? ["sign"] : [provider.url, "sign"],
+      );
       expect(client.getQueryData<{ id: string }>(key)?.id).toBe("bob");
     } finally {
       stop();
