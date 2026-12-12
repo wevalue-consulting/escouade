@@ -223,3 +223,30 @@ describe("les validations Docs et Fichiers (#1049)", () => {
     expect(approvalDetails(args, "fr", "autre/upload_file")).toEqual(original);
   });
 });
+
+test("Grist montre les valeurs contrôlées et proposées sur la ligne de chaque colonne", () => {
+  const args = {
+    docId: "Suivi1",
+    tableId: "Dossiers",
+    columns: ["Montant", "Nom"],
+    updates: [{ id: 1, values: [35.25, "Martin"] }],
+    verification: {
+      perimetre: "interne",
+      cellules: [
+        { colonne: "Montant", type: "Numeric", avant: 30, apres: 35.25 },
+        { colonne: "Nom", type: "Text", avant: "", apres: "Martin" },
+      ],
+    },
+  };
+  expect(approvalDetails(args, "fr", "grist/update_records")).toEqual([
+    { label: "Document", value: "Suivi1" },
+    { label: "Table", value: "Dossiers" },
+    { label: "Ligne", value: "1" },
+    { label: "Montant (Numeric)", value: "Avant  30\nAprès  35,25" },
+    { label: "Nom (Text)", value: 'Avant  ""\nAprès  "Martin"' },
+  ]);
+  const changed = { ...args, updates: [{ id: 1, values: [762, "Martin"] }] };
+  expect(
+    JSON.stringify(approvalDetails(changed, "fr", "grist/update_records")),
+  ).toContain("762");
+});

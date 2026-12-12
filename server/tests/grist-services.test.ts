@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
   callTool,
   GRIST_REFUSALS,
+  prepareWrite,
   refusalBeforeApproval,
 } from "../src/plugins/grist";
 import { gristOrganizationId } from "../src/plugins/grist-config";
@@ -62,18 +63,35 @@ function inventaire() {
         if (chemin === "/api/docs/Exercice")
           return Response.json({
             id: "Exercice",
-            workspace: { org: { id: 12 } },
+            access: "editors",
+            workspace: { id: 2, org: { id: 12 } },
           });
         if (chemin === "/api/docs/Exercice/tables")
           return Response.json({
             tables: [
               {
                 id: "Liste",
+                fields: { tableRef: 1 },
                 columns: [
-                  { id: "Objet", fields: { type: "Text", isFormula: false } },
+                  {
+                    id: "Objet",
+                    fields: {
+                      colRef: 2,
+                      type: "Text",
+                      isFormula: false,
+                      formula: "",
+                    },
+                  },
                 ],
               },
             ],
+          });
+        if (
+          chemin === "/api/docs/Exercice/tables/Liste/records" &&
+          requete.method === "GET"
+        )
+          return Response.json({
+            records: [{ id: 1, fields: { Objet: "Initial" } }],
           });
         if (
           chemin === "/api/docs/Exercice/tables/Liste/records" &&
@@ -163,6 +181,48 @@ test("l'écriture vérifie l'inventaire avant la carte et de nouveau à l'exécu
   await expect(callTool(connexion, "add_records", args, env)).rejects.toThrow(
     GRIST_REFUSALS.outsideSpace(),
   );
+  expect(traces).toEqual([
+    `${organisation} GET /api/orgs/${organisation}/workspaces`,
+    `${commune} GET /api/orgs/${commune}/workspaces`,
+  ]);
+});
+
+test("une mise à jour en attente perd son accès quand le service ou le document est retiré", async () => {
+  const { traces, retirerDocument } = inventaire();
+  const connexion = { url, gristServices: ["Service un"] };
+  const carte = await prepareWrite(
+    "update_records",
+    {
+      docId: "Exercice",
+      tableId: "Liste",
+      columns: ["Objet"],
+      updates: [{ id: 1, values: ["Révisé"] }],
+    },
+    env,
+    1000,
+    connexion,
+  );
+  if (!carte || typeof carte === "string" || !("args" in carte))
+    throw new Error("La carte Grist manque.");
+  expect(carte.organizationId).toBe(
+    gristOrganizationId({
+      org: organisation,
+      origin: origine,
+      apiUrl: url,
+      apiKey: "",
+    }),
+  );
+  expect(carte.args).not.toHaveProperty("organizationId");
+  traces.length = 0;
+  await expect(
+    callTool({ url, gristServices: [] }, "update_records", carte.args, env),
+  ).rejects.toThrow(GRIST_REFUSALS.outsideSpace());
+  expect(traces).toEqual([`${commune} GET /api/orgs/${commune}/workspaces`]);
+  retirerDocument();
+  traces.length = 0;
+  await expect(
+    callTool(connexion, "update_records", carte.args, env),
+  ).rejects.toThrow(GRIST_REFUSALS.outsideSpace());
   expect(traces).toEqual([
     `${organisation} GET /api/orgs/${organisation}/workspaces`,
     `${commune} GET /api/orgs/${commune}/workspaces`,

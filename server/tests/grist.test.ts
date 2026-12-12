@@ -13,6 +13,7 @@ import {
   GRIST_SECRET_REFUSAL,
   GRIST_TIMEOUT_MS,
   MAX_GRIST_RESPONSE_CHARS,
+  prepareWrite,
   refusalBeforeApproval,
   tableIdOf,
   writePlan,
@@ -246,6 +247,20 @@ async function refusalOf(call: Promise<unknown>): Promise<string> {
     throw error;
   }
   throw new Error("l'appel n'a pas été refusé");
+}
+
+const amountUpdate = {
+  docId: "Suivi1",
+  tableId: "Dossiers",
+  columns: ["Montant"],
+  updates: [{ id: 3, values: [35.25] }],
+};
+
+async function preparedUpdate(args: Record<string, unknown> = amountUpdate) {
+  const result = await prepareWrite("update_records", args, ENVIRONMENT);
+  if (!result || typeof result === "string" || !("args" in result))
+    throw new Error("La mise à jour n'a pas été préparée.");
+  return result.args;
 }
 
 const requestsSince = (before: number) => fake.requests.slice(before);
@@ -650,12 +665,15 @@ describe("écrire, avec les règles de la carte", () => {
 
   test("update_records : les enregistrements désignés, rien d'autre", async () => {
     const before = fake.requests.length;
-    const result = await run("update_records", {
-      docId: "Suivi1",
-      tableId: "Dossiers",
-      columns: ["Statut", "Passation"],
-      updates: [{ id: 3, values: ["Clos", "Mme Leroy"] }],
-    });
+    const result = await run(
+      "update_records",
+      await preparedUpdate({
+        docId: "Suivi1",
+        tableId: "Dossiers",
+        columns: ["Statut", "Passation"],
+        updates: [{ id: 3, values: ["Clos", "Mme Leroy"] }],
+      }),
+    );
     expect(result.isError).toBe(false);
     expect(result.text).toBe(
       "Updated 1 record in table Dossiers of document Suivi1: id 3.",
@@ -666,10 +684,15 @@ describe("écrire, avec les règles de la carte", () => {
       recordIds: ["3"],
     });
     const write = requestsSince(before).find(
-      (request) => request.method === "PATCH",
+      (request) => request.method === "PUT",
     );
     expect(write?.body).toEqual({
-      records: [{ id: 3, fields: { Statut: "Clos", Passation: "Mme Leroy" } }],
+      records: [
+        {
+          require: { id: 3, Statut: "Ouvert", Passation: "" },
+          fields: { Statut: "Clos", Passation: "Mme Leroy" },
+        },
+      ],
     });
     expect(
       fake.documents
@@ -716,7 +739,7 @@ describe("écrire, avec les règles de la carte", () => {
           })),
         }),
       ),
-    ).toBe(refusal);
+    ).toContain("Ne découpe pas le lot");
     expect(requestsSince(before)).toEqual([]);
   });
 
@@ -1136,6 +1159,363 @@ describe("avant la carte", () => {
     } finally {
       statut.isFormula = false;
       statut.formula = "";
+    }
+  });
+});
+
+describe("mise à jour conditionnelle d'une seule ligne (#1093)", () => {
+  test("entre la lecture et le PUT, la nouvelle valeur de l'autre personne reste en place", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[2];
+    if (!row) throw new Error("Ligne manquante");
+    const before = fake.requests.length;
+    const args = await preparedUpdate();
+    expect(args.verification).toMatchObject({
+      cellules: [
+        { colonne: "Montant", type: "Numeric", avant: 30, apres: 35.25 },
+      ],
+    });
+    fake.answerFirst((request) => {
+      if (request.method === "PUT") row.fields.Montant = 32;
+      return undefined;
+    });
+    try {
+      expect(await refusalOf(run("update_records", args))).toContain(
+        "nouvel examen",
+      );
+      expect(row.fields.Montant).toBe(32);
+      expect(
+        requestsSince(before).filter((request) => request.method !== "GET"),
+      ).toEqual([
+        expect.objectContaining({
+          method: "PUT",
+          query: { noadd: "true", onmany: "none", noparse: "true" },
+          body: {
+            records: [
+              { require: { id: 3, Montant: 30 }, fields: { Montant: 35.25 } },
+            ],
+          },
+        }),
+      ]);
+    } finally {
+      fake.answerFirst(null);
+      row.fields.Montant = 30;
+    }
+  });
+
+  test("aucun envoi sans preuve ou si la ligne, le périmètre, le type ou une valeur change", async () => {
+    const args = await preparedUpdate();
+    const before = fake.requests.length;
+    expect(await refusalOf(run("update_records", amountUpdate))).toContain(
+      "nouvel examen",
+    );
+    expect(
+      await refusalBeforeApproval("update_records", args, ENVIRONMENT),
+    ).toContain("elle-même");
+    for (const [path, body] of [
+      ["/records", { records: [] }],
+      ["/records", { records: [{ id: 2, fields: { Montant: 30 } }] }],
+      ["/records", { records: [{ id: 3, fields: { Montant: 32 } }] }],
+      ["/records", { records: [{ id: 3, fields: { Montant: "30" } }] }],
+      ["/records", { records: [{ id: 3, fields: {} }] }],
+      ["/records", { records: [{ id: 3, fields: { Montant: ["C"] } }] }],
+      [
+        "/Suivi1",
+        {
+          id: "Suivi1",
+          workspace: { id: 2, org: { id: 7 } },
+          access: "editors",
+        },
+      ],
+      [
+        "/Suivi1",
+        {
+          id: "Suivi1",
+          workspace: { id: 1, org: { id: 7 } },
+          access: "viewers",
+        },
+      ],
+      [
+        "/tables",
+        {
+          tables: [
+            {
+              id: "Dossiers",
+              fields: { tableRef: 1 },
+              columns: [
+                {
+                  id: "Montant",
+                  fields: {
+                    type: "Int",
+                    colRef: 4,
+                    isFormula: false,
+                    formula: "",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      [
+        "/tables",
+        {
+          tables: [
+            {
+              id: "Dossiers",
+              fields: { tableRef: 1 },
+              columns: [
+                {
+                  id: "Montant",
+                  fields: {
+                    type: "Numeric",
+                    colRef: 14,
+                    isFormula: false,
+                    formula: "",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    ] as const) {
+      fake.answerFirst((request) =>
+        request.path.endsWith(path) ? Response.json(body) : undefined,
+      );
+      try {
+        expect(await refusalOf(run("update_records", args))).toContain(
+          "Rien n'a été écrit",
+        );
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+    expect(
+      requestsSince(before).filter((request) => request.method !== "GET"),
+    ).toEqual([]);
+  });
+
+  test("le lot entier et les colonnes réservées sont refusés avant tout appel", async () => {
+    const before = fake.requests.length;
+    for (const args of [
+      {
+        ...amountUpdate,
+        updates: [...amountUpdate.updates, { id: 1, values: [45] }],
+      },
+      ...["id", "self", "order_by", "sort_by", "manualSort"].map((column) => ({
+        ...amountUpdate,
+        columns: [column],
+      })),
+    ]) {
+      expect(
+        await refusalBeforeApproval("update_records", args, ENVIRONMENT),
+      ).toContain("Rien n'a été écrit");
+      expect(await refusalOf(run("update_records", args))).toContain(
+        "Rien n'a été écrit",
+      );
+    }
+    expect(requestsSince(before)).toEqual([]);
+  });
+
+  test("la condition ne convertit ni le type ni la valeur et ne recopie aucun secret", async () => {
+    for (const [column, value] of [
+      ["Montant", "30"],
+      ["Montant", null],
+      ["Montant", true],
+      ["Nom", 1],
+      ["Horodatage", "2026-03-01"],
+    ]) {
+      expect(
+        await refusalBeforeApproval(
+          "update_records",
+          {
+            ...amountUpdate,
+            columns: [column],
+            updates: [{ id: 3, values: [value] }],
+          },
+          ENVIRONMENT,
+        ),
+      ).toContain("elle-même");
+    }
+    const secret = "Bearer tmtest-1234567890";
+    fake.answerFirst((request) =>
+      request.path.endsWith("/records")
+        ? Response.json({ records: [{ id: 3, fields: { Nom: secret } }] })
+        : undefined,
+    );
+    try {
+      const refusal = await refusalBeforeApproval(
+        "update_records",
+        {
+          ...amountUpdate,
+          columns: ["Nom"],
+          updates: [{ id: 3, values: ["A"] }],
+        },
+        ENVIRONMENT,
+      );
+      expect(refusal).toMatchObject({ message: GRIST_SECRET_REFUSAL });
+      expect(JSON.stringify(refusal)).not.toContain(secret);
+    } finally {
+      fake.answerFirst(null);
+    }
+  });
+
+  test("un reçu contradictoire ne prouve ni le succès ni l’absence d’écriture", async () => {
+    const args = await preparedUpdate();
+    const confirme = {
+      recordIds: [[3]],
+      addRecordIds: [],
+      updateRecordIds: [[3]],
+    };
+    for (const receipt of [
+      { recordIds: [[3]] },
+      { recordIds: [[]] },
+      { ...confirme, addRecordIds: [[3]] },
+      { ...confirme, updateRecordIds: [[2]] },
+      { ...confirme, recordIds: [[]] },
+      { ...confirme, updateRecordIds: [] },
+    ]) {
+      const before = fake.requests.length;
+      fake.answerFirst((req) =>
+        req.method === "PUT" ? Response.json(receipt) : undefined,
+      );
+      try {
+        const result = await run("update_records", args);
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Ne la relance pas");
+        expect(
+          requestsSince(before)
+            .map((req) => req.method)
+            .filter((method) => method !== "GET"),
+        ).toEqual(["PUT"]);
+        expect(requestsSince(before).at(-1)?.method).toBe("PUT");
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
+  test("le PUT a abouti mais la réponse est perdue ou illisible, sans invitation à recommencer", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[2];
+    if (!row) throw new Error("Ligne absente");
+    const args = await preparedUpdate();
+    for (const mode of ["tronqué", "vide", "délai"]) {
+      const before = fake.requests.length;
+      fake.setSilentOnWrite(mode === "délai");
+      fake.answerFirst((req) => {
+        if (req.method !== "PUT") return undefined;
+        row.fields.Montant = 35.25;
+        if (mode === "délai") return undefined;
+        return mode === "vide"
+          ? new Response(null, { status: 204 })
+          : new Response('{"recordIds":');
+      });
+      try {
+        const result = await run("update_records", args, { timeoutMs: 300 });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Ne la relance pas");
+        expect(result.text).not.toContain("réessayer");
+        expect(row.fields.Montant).toBe(35.25);
+        expect(
+          requestsSince(before)
+            .map((req) => req.method)
+            .filter((method) => method !== "GET"),
+        ).toEqual(["PUT"]);
+      } finally {
+        fake.answerFirst(null);
+        fake.setSilentOnWrite(false);
+        row.fields.Montant = 30;
+      }
+    }
+  });
+
+  test("un reçu complet ne suffit pas si la relecture diverge ou échoue", async () => {
+    const args = await preparedUpdate();
+    for (const mode of ["valeur", "accès", "périmètre", "interruption"]) {
+      const before = fake.requests.length;
+      let sent = false;
+      fake.answerFirst((req) => {
+        if (req.method === "PUT") {
+          sent = true;
+          return Response.json({
+            recordIds: [[3]],
+            addRecordIds: [],
+            updateRecordIds: [[3]],
+          });
+        }
+        if (!sent) return undefined;
+        if (mode === "accès")
+          return Response.json({ error: "confidentiel" }, { status: 403 });
+        if (mode === "interruption") return new Response("lecture coupée");
+        if (mode === "périmètre") {
+          if (req.path.endsWith("/Suivi1"))
+            return Response.json({
+              id: "Suivi1",
+              workspace: { id: 2, org: { id: 7 } },
+              access: "editors",
+            });
+          if (req.path.endsWith("/records"))
+            return Response.json({
+              records: [{ id: 3, fields: { Montant: 35.25 } }],
+            });
+        }
+        return undefined;
+      });
+      try {
+        const result = await run("update_records", args);
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Ne la relance pas");
+        expect(result.text).not.toContain("confidentiel");
+        expect(
+          requestsSince(before)
+            .map((req) => req.method)
+            .filter((method) => method !== "GET"),
+        ).toEqual(["PUT"]);
+        expect(requestsSince(before).at(-1)?.method).toBe("GET");
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
+  test("aucun fractionnement proposé même si le lot dépasse aussi la limite de colonnes", async () => {
+    const before = fake.requests.length;
+    const args = {
+      ...amountUpdate,
+      columns: Array.from({ length: 21 }, (_, i) => `C${i}`),
+      updates: [...amountUpdate.updates, { id: 1, values: [45] }],
+    };
+    expect(
+      await refusalBeforeApproval("update_records", args, ENVIRONMENT),
+    ).toContain("Ne découpe pas");
+    expect(requestsSince(before)).toEqual([]);
+  });
+
+  test("un reçu absent, ambigu ou pour une autre ligne ne vaut pas succès et ne déclenche aucun repli", async () => {
+    const args = await preparedUpdate();
+    const before = fake.requests.length;
+    try {
+      for (const recordIds of [[], null, [[2]], [[3], []], [[3, 4]], [["3"]]]) {
+        fake.answerFirst((request) =>
+          request.method === "PUT" ? Response.json({ recordIds }) : undefined,
+        );
+        expect((await run("update_records", args)).isError).toBe(true);
+      }
+      fake.answerFirst((request) =>
+        request.method === "PUT"
+          ? Response.json({ error: "Valeur confidentielle" }, { status: 403 })
+          : undefined,
+      );
+      const refusal = await refusalOf(run("update_records", args));
+      expect(refusal).toContain("elle-même");
+      expect(refusal).not.toContain("confidentielle");
+      expect(
+        requestsSince(before)
+          .filter((request) => request.method !== "GET")
+          .map((request) => request.method),
+      ).toEqual(Array(7).fill("PUT"));
+    } finally {
+      fake.answerFirst(null);
     }
   });
 });

@@ -210,6 +210,7 @@ import {
   resolveModelApiKey,
 } from "./credentials";
 import { createDatabase } from "./db/client";
+import { reasonWithoutStatement } from "./db/query-failure";
 import { brokeredConnections, recorderConnections, users } from "./db/schema";
 import { createDeliveryRouter, DELIVERY_WORK_KINDS } from "./delivery/router";
 import { configuredDeliveryProviders } from "./delivery/routes";
@@ -389,7 +390,6 @@ import { createVoiceSummarizer } from "./voice/summary";
 import { readAuditEvent, readWhatIfVocabulary } from "./what-if";
 import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
-import { reasonWithoutStatement } from "./db/query-failure";
 
 const config = loadServerConfig();
 const servicesEnabled = Boolean(config.services?.length);
@@ -1357,6 +1357,7 @@ const pluginStore = withPersonalDefaults(
     credentials: credentialStore,
     encryptionKey: config.keyEncryptionKey,
     policy: () => policyStore.get(),
+    mayReadForApproval: approvalService.mayReadForApproval,
     approvalGate: approvalService.gate,
     sharedUse: createSharedUseGate(sharedUseStore, bootAuditStore),
     // A connector send to other people asks the owner first. See plugins/share-target.ts.

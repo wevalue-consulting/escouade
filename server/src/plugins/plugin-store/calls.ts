@@ -19,6 +19,7 @@ import {
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
+import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
   ApprovalAlreadyAnsweredError,
   ApprovalNeedsConversationError,
@@ -55,6 +56,7 @@ import {
 } from "../catalogue";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
+import { prepareWrite as prepareGristWrite } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import { notionDestinationReader } from "../notion-destination";
@@ -813,12 +815,109 @@ export function callMethods(context: StoreContext) {
        * `sensitive_tool_arguments`, avec ses chemins et catégories : un RSSI trouve au registre tous
        * les refus pour secret sous une seule catégorie (#144).
        */
-      const early = await refusalBeforeApprovalFor(
-        access.transport,
-        toolName,
-        vendorArgs,
-        gristByService ? await gristConnection() : undefined,
-      );
+      let answeredUpdate = false;
+      const prepareUpdate = async () => {
+        // #1093 : afficher les anciennes valeurs exige aussi le droit de les lire.
+        const ref = `${serverId}/read_records`;
+        const read = await this.decide("mcp", ref, input.botId);
+        const permitted =
+          read.allowed &&
+          evaluateActionPolicy(
+            options.policy(),
+            appCallPolicyContext({ ...input, ref, effect: "read" }),
+          ).forward;
+        const call = currentApprovalContext();
+        if (
+          !permitted ||
+          !options.approvalGate ||
+          !call ||
+          (input.threadId && input.threadId !== call.threadId)
+        )
+          return "Impossible de lire la ligne pour vérifier la mise à jour. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
+        // La continuation contient les arguments du modèle. La preuve vient de la
+        // carte du même appel. La porte contrôle ensuite l'empreinte complète.
+        const [saved] = await database
+          .select({
+            id: approvalRequests.id,
+            status: approvalRequests.status,
+            verification: sql<unknown>`${approvalRequests.action}->'args'->'verification'`,
+            sameCall: sql<boolean>`${approvalRequests.action}->>'threadId' = ${call.threadId}
+              AND ${approvalRequests.action}->>'botId' = ${input.botId}
+              AND ${approvalRequests.action}->>'toolRef' = ${input.ref}`,
+            answered: sql<boolean>`${approvalRequests.result} IS NOT NULL OR ${approvalRequests.decision} IS NOT DISTINCT FROM 'handled'`,
+          })
+          .from(approvalRequests)
+          .where(
+            and(
+              eq(approvalRequests.ownerUserId, input.actorId),
+              eq(approvalRequests.runId, call.runId),
+              eq(approvalRequests.toolCallId, call.toolCallId),
+            ),
+          )
+          .limit(1);
+        if (saved && !saved.sameCall)
+          return "Cette carte Grist concerne un autre appel. Ne relance pas la modification. Demande un nouvel examen.";
+        if (
+          saved?.status === "consumed" &&
+          !saved.answered &&
+          approvalBeingCarriedOut()?.approvalId !== saved.id
+        )
+          return "Le résultat de la mise à jour Grist est inconnu. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
+        // La lecture de contrôle passe aussi par les règles de la personne,
+        // du service et de la tâche. Aucun contenu de cellule ne leur est transmis.
+        const updates = vendorArgs.updates;
+        const id = Array.isArray(updates) ? updates[0]?.id : undefined;
+        if (
+          !(await options.mayReadForApproval?.({
+            actorId: input.actorId,
+            botId: input.botId,
+            toolRef: ref,
+            effect: "read",
+            scope: serverId,
+            args: {
+              docId: vendorArgs.docId,
+              tableId: vendorArgs.tableId,
+              filter: { id: [id] },
+            },
+            target: {
+              serverId,
+              toolName: "read_records",
+              url: row.url,
+              effect: "read",
+            },
+            continuation: call,
+          }))
+        )
+          return "Impossible de lire la ligne sans une autorisation distincte. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
+        answeredUpdate = saved?.answered === true;
+        return prepareGristWrite(
+          toolName,
+          vendorArgs,
+          undefined,
+          undefined,
+          gristByService
+            ? await gristConnection()
+            : { url: effectiveUrl(row, entry), signal: input.signal },
+          saved,
+        );
+      };
+      const prepared =
+        access.transport === "grist" && toolName === "update_records"
+          ? await prepareUpdate()
+          : await refusalBeforeApprovalFor(
+              access.transport,
+              toolName,
+              vendorArgs,
+              gristByService ? await gristConnection() : undefined,
+            );
+      let updateOrganization: string | undefined;
+      let early = prepared;
+      if (early && typeof early !== "string" && "args" in early) {
+        vendorArgs = early.args;
+        if (answeredUpdate && gristByService)
+          updateOrganization = early.organizationId;
+        early = null;
+      }
       if (early) {
         const secret = typeof early === "string" ? null : early.inspection;
         await recordAuditEvent(auditStore, {
@@ -1354,10 +1453,17 @@ export function callMethods(context: StoreContext) {
         // #1085 : à la racine aussi, sans lecture de dossier, la reprise garde
         // le reçu de vendorAnswer. Seule son enveloppe de succès fait foi.
         // La porte a déjà refusé les erreurs. Un appel direct garde son objet.
+        // #1093 : la chaîne de vendorAnswer ne porte pas l’organisation. Pour
+        // une mise à jour déjà exécutée, prepareWrite a revérifié le périmètre
+        // de la carte. Seule cette organisation est à contrôler à la sortie.
         const answer = (
-          depotFichiers && typeof approval.replay === "string"
+          (depotFichiers || answeredUpdate) &&
+          typeof approval.replay === "string"
             ? {
                 text: approval.replay,
+                ...(updateOrganization
+                  ? { gristOrganizations: [updateOrganization] }
+                  : {}),
                 isError: !isMarkedUntrusted(
                   approval.replay,
                   "connector result",
@@ -1390,6 +1496,10 @@ export function callMethods(context: StoreContext) {
           : answer;
       }
 
+      if (answeredUpdate)
+        throw new ApprovalAlreadyAnsweredError(
+          "La mise à jour Grist a déjà reçu une réponse. Elle n'a pas été répétée.",
+        );
       if (answeredUpload)
         throw new ApprovalAlreadyAnsweredError(
           "This upload has already been answered. It was not repeated.",

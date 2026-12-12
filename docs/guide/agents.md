@@ -1822,6 +1822,17 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
+Pour une mise à jour, vérifiez le document, la table, la ligne et les deux valeurs de chaque
+colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour le montant. Si une
+autre personne inscrit 32 entre-temps, la proposition s'arrête et le montant reste à 32.
+Relisez la ligne dans Grist avant de demander une nouvelle proposition. Un accord donné pour
+l'ancienne valeur ne vaut pas pour la nouvelle.
+
+Une mise à jour concerne une seule ligne et jusqu'à 20 colonnes. Pour modifier plusieurs lignes
+ensemble, ou si Escouade ne peut pas vérifier une valeur, faites la modification dans Grist.
+Après une correction, Escouade relit les cellules. Si la vérification échoue, l’écriture a pu
+avoir lieu. Vérifiez le résultat dans Grist avant toute autre action.
+
 Si une règle « Vous laisser la main » vise ces écritures, la carte vous les laisse : vous les faites
 vous-même dans Grist, puis vous choisissez **Je l'ai fait moi-même** (#696). Le collègue IA n'écrit
 rien et reprend à partir de là. La conversation indique « Vous l'avez fait vous-même. », et le

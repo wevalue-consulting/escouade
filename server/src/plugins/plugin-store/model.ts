@@ -1,9 +1,11 @@
-import type { SourceGroupReader } from "../group-source";
-import type { SourceServiceScope } from "./source-scopes";
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import type { PersonMessageCode } from "@openbot/shared/person-messages";
 import { and, eq, sql } from "drizzle-orm";
-import { type ApprovalGate, ApprovalRefusedError } from "../../approvals/types";
+import {
+  type ApprovalCandidate,
+  type ApprovalGate,
+  ApprovalRefusedError,
+} from "../../approvals/types";
 import {
   type AuditInitiator,
   type AuditStore,
@@ -44,11 +46,13 @@ import type {
   PrepareComputerFile,
   SaveFileToComputer,
 } from "../fichier-ordinateur";
+import type { SourceGroupReader } from "../group-source";
 import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
 import type { TransportKind } from "../transport";
+import type { SourceServiceScope } from "./source-scopes";
 
 /**
  * The plugin store's model: its record types, errors, how a tool schema is stored, the token
@@ -1568,6 +1572,7 @@ export type PluginStoreOptions = {
   declaredSourceServices?: readonly string[];
   prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;
+  mayReadForApproval?: (candidate: ApprovalCandidate) => Promise<boolean>;
   /**
    * The owner's permission before a connector call sends content to other people.
    * See plugins/share-target.ts and proactive/private-share.ts. Absent asks nothing.

@@ -2196,6 +2196,26 @@ le déploiement (`server/src/plugins/grist.ts`), par l'API REST de Grist, sans s
   Une écriture que la carte ne montrerait pas en entier (plus de 20 enregistrements ou de 20
   colonnes, un texte de plus de 2 000 caractères) est refusée avant elle. Les lectures ne demandent
   rien.
+- **Mise à jour d'une ligne** (#1093). La validation conserve les valeurs initiales et proposées des
+  seules cellules visées, leur type et une empreinte du périmètre. La reprise contrôle la même carte,
+  les droits de lecture et d'écriture, l'organisation, le dossier, le document, les références internes
+  de la table et des colonnes et les valeurs relues. Un ancien accord sans cette vérification exige
+  une nouvelle proposition.
+- **Ce que Grist garantit.** Pour une seule ligne, le `PUT` sur `records` avec `noadd=true`,
+  `onmany=none` et `noparse=true` compare l'identifiant et toutes les valeurs initiales dans
+  `require` au moment d'appliquer les nouvelles valeurs de `fields`. Grist 1.7.23 renvoie
+  `recordIds: [[]]` avec deux listes vides pour les ajouts et modifications en cas de conflit.
+  Pour annoncer un succès, Escouade vérifie que `recordIds` et `updateRecordIds` désignent la seule
+  ligne attendue, que `addRecordIds` est vide, puis relit le périmètre et les cellules modifiées.
+  Un reçu ambigu, une interruption de la relecture ou une différence impose une vérification manuelle.
+  Aucun nouvel essai automatique ni écriture de secours. La mise à jour de plusieurs lignes est
+  refusée car Grist peut en appliquer une partie.
+- **Limites.** La comparaison porte sur les cellules visées. Elle ne détecte pas un aller-retour à
+  la même valeur ni le remplacement d'une ligne sous le même identifiant et avec ces mêmes valeurs.
+  Grist convertit les conditions selon le type de la colonne. Escouade n'accepte que des valeurs
+  du type attendu et vérifie le schéma et les droits avant l'envoi. Ces contrôles ne sont pas
+  atomiques avec l'écriture. Si le schéma ou les accès sont en cours de modification, demandez à la
+  personne de reprendre la main dans Grist.
 - **Le registre** d'Escouade dit qui a demandé chaque appel, par quel collègue IA, la décision et les
   identifiants touchés, jamais les valeurs. Celui de Grist ne voit que le compte de service.
 - **Le réseau** : quand Grist tourne sur la même machine, le serveur d'Escouade rejoint le réseau

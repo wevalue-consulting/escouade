@@ -328,8 +328,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "le document appelé n'est pas celui que Grist a vérifié",
     file: GRIST,
-    from: "  return canonical;",
-    to: "  return docId;",
+    from: "  return {\n    canonical,",
+    to: "  return {\n    canonical: docId,",
     suite: TRANSPORT_SUITE,
   },
   {
@@ -574,7 +574,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "une mise à jour désigne un enregistrement par autre chose qu'un entier positif",
     file: GRIST,
-    from: '      if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {',
+    from: '      if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {',
     to: '      if (typeof id !== "number") {',
     suite: TRANSPORT_SUITE,
   },
