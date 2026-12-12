@@ -43,6 +43,7 @@ const SAISIE = "app/src/components/channels/composer/composer.tsx";
 const CHAT = "app/src/components/channels/channel-chat.tsx";
 const BATTEMENT = "app/src/components/channels/composer/server-queue.ts";
 const LECTURES = "app/src/lib/channels/queries.ts";
+const ENVOIS = "app/src/lib/channels/mutations.ts";
 const EVENEMENTS = "app/src/lib/channels/use-channel-events.ts";
 
 const MUTANTS: Mutant[] = [
@@ -131,8 +132,8 @@ const MUTANTS: Mutant[] = [
     name: "l'onglet prend la file pendant un tour du serveur",
     group: "écran",
     file: VUE,
-    from: "    if (!queue || serverWorking || !online || disabled) return;",
-    to: "    if (!queue || !online || disabled) return;",
+    from: "    if (inFlight || serverWorking || !online || disabled || !serverWaiting) {",
+    to: "    if (inFlight || !online || disabled || !serverWaiting) {",
     suites: [ECRAN],
   },
   {
@@ -232,8 +233,8 @@ const MUTANTS: Mutant[] = [
     name: "l'écran ne relit pas la file pendant un tour",
     group: "onglet fermé",
     file: LECTURES,
-    from: "      query.state.data?.working ? QUEUE_REREAD_WHILE_WORKING_MS : false,",
-    to: "      false,",
+    from: "      query.state.data?.working ||\n",
+    to: "",
     suites: [ECRAN],
   },
   {
@@ -324,7 +325,7 @@ const MUTANTS: Mutant[] = [
     name: "après un envoi raté, ce que la personne écrit part avant ce qui attend",
     group: "écran",
     file: VUE,
-    from: "                queueBehindServer: serverWaiting > 0,\n",
+    from: "                queueBehindServer: claiming || serverWaiting.length > 0,\n",
     to: "",
     suites: [ECRAN],
   },
@@ -340,7 +341,7 @@ const MUTANTS: Mutant[] = [
     name: "écrire ne relance pas ce qui attend après un envoi raté",
     group: "écran",
     file: VUE,
-    from: "      setQueueRefusal(undefined);\n      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.\n      serverHeldBack.current = false;\n",
+    from: "      setQueueRefusal(undefined);\n      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.\n      setServerHeldBack(false);\n",
     to: "      setQueueRefusal(undefined);\n",
     suites: [ECRAN],
   },
@@ -461,6 +462,57 @@ const MUTANTS: Mutant[] = [
     from: "      files + row.attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE\n",
     to: "      files + row.attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE * 2\n",
     suites: [ROUTE, BASE],
+  },
+
+  // #1103 : les messages pris quittent l'attente. Après une coupure, la
+  // restitution doit être confirmée avant qu'une relance soit possible.
+  {
+    name: "un message déjà pris reste affiché en attente",
+    group: "prise",
+    file: BATTEMENT,
+    from: "      remember(claimed);\n",
+    to: "",
+    suites: [ECRAN],
+  },
+  {
+    name: "la relecture périodique s'arrête pendant une restitution incertaine",
+    group: "prise",
+    file: LECTURES,
+    from: '      query.state.data?.messages?.some((m) => m.state === "sent")',
+    to: "      false",
+    suites: [ECRAN],
+  },
+  {
+    name: "une réponse 504 vaut accusé de restitution",
+    group: "prise",
+    file: ENVOIS,
+    from: "  return response?.status === 204;",
+    to: "  return response !== undefined;",
+    suites: [ECRAN],
+  },
+  {
+    name: "une lecture vide suffit à oublier une restitution incertaine",
+    group: "prise",
+    file: LECTURES,
+    from: "      if (!previous?.release) return fresh;",
+    to: "      if (!previous?.release || !fresh.messages.length) return fresh;",
+    suites: [ECRAN],
+  },
+  {
+    name: "la seconde demande de restitution change de prise",
+    group: "prise",
+    file: BATTEMENT,
+    from: "        const confirmed = await finishQueueClaim(channelId, messageId, false);",
+    to: "        const confirmed = await finishQueueClaim(channelId, newId(), false);",
+    suites: [ECRAN],
+  },
+  {
+    name: "la prise reste bloquée même après confirmation de la restitution",
+    group: "prise",
+    file: BATTEMENT,
+    from: "            ? { messages: current.messages, working: current.working }",
+    to: "            ? current",
+    suites: [ECRAN],
   },
 ];
 
