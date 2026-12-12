@@ -1320,6 +1320,12 @@ test.each(["sur place", "après navigation", "retour tardif hors du fil"])(
     const pending = Promise.withResolvers<void>();
     question = pending.promise;
     outcome = "continueHere";
+    const previous = window.confirm;
+    let confirmations = 0;
+    window.confirm = () => {
+      confirmations++;
+      return true;
+    };
     function network(online: boolean) {
       Object.defineProperty(window.navigator, "onLine", {
         configurable: true,
@@ -1362,6 +1368,7 @@ test.each(["sur place", "après navigation", "retour tardif hors du fil"])(
         await view.findByText("Compte rendu confidentiel");
         await waitFor(() => expect(joins).toBe(2));
       }
+      expect(confirmations).toBe(where === "retour tardif hors du fil" ? 1 : 0);
       expect(await view.findByText("Mardi")).toBeTruthy();
       expect(
         view.queryByText(/waiting answer belongs to another question/),
@@ -1381,6 +1388,7 @@ test.each(["sur place", "après navigation", "retour tardif hors du fil"])(
       expect(lastWords).toBe("Mardi\nmatin");
       expect(answers).toHaveLength(1);
     } finally {
+      window.confirm = previous;
       pending.resolve();
       network(true);
     }
