@@ -73,7 +73,9 @@ function entrelaces(avecVoisin = true) {
       emit("RUN_ERROR", { message: "Flux rompu." });
       flux.error(new Error("Flux rompu."));
     },
-    capture: () => scope.run?.waitForCall("pret"),
+    capture: (id = "pret") => scope.run?.waitForCall(id),
+    debut,
+    emit,
     executer: withinNativeRun(scope, (action: () => Promise<void>) =>
       executeNativeApprovalTool("pret", {}, "pret", undefined, action),
     ),
@@ -130,6 +132,51 @@ for (const raison of ["suite", "annulation", "validation"] as const)
       });
     }
   });
+
+test("la reprise garde l’écriture devenue complète pendant la validation, sans réponse tardive ni voisin partiel (#535)", async () => {
+  const { executer, fin, debut, emit, capture } = entrelaces();
+  const entree = Promise.withResolvers<void>();
+  const valider = Promise.withResolvers<void>();
+  let reprise: Message[] | undefined;
+  const action = executer(async () => {
+    entree.resolve();
+    await valider.promise;
+    reprise = currentApprovalContext()?.messages;
+    throw new HeadlessToolSuspension("Valider ?", {
+      kind: "approval",
+      requestId: "carte",
+    });
+  });
+  await entree.promise;
+  debut("partiel", '{"y":');
+  emit("TOOL_CALL_ARGS", { toolCallId: "lent", delta: "1}" });
+  emit("TOOL_CALL_END", { toolCallId: "lent" });
+  emit("TOOL_CALL_RESULT", {
+    toolCallId: "lent",
+    role: "tool",
+    messageId: "resultat",
+    content: "fait",
+  });
+  // Un autre pas sert de repère après le résultat et ne rejoint pas la reprise.
+  emit("TOOL_CALL_START", {
+    toolCallId: "autre",
+    toolCallName: "autre",
+    parentMessageId: "autre-pas",
+  });
+  emit("TOOL_CALL_ARGS", { toolCallId: "autre", delta: "{}" });
+  emit("TOOL_CALL_END", { toolCallId: "autre" });
+  await capture("autre");
+  valider.resolve();
+  await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  await fin;
+  expect(reprise?.map((message) => message.id)).toEqual(["q", "pas"]);
+  expect(reprise?.[1]).toMatchObject({
+    toolCalls: [
+      { id: "lent", function: { arguments: '{"x":1}' } },
+      { id: "pret", function: { arguments: "{}" } },
+    ],
+  });
+});
 
 test("une fin normale avec un appel incomplet reste une erreur de protocole", async () => {
   const { fin, terminer } = entrelaces();

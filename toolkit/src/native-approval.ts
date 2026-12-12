@@ -17,13 +17,23 @@ import { MiddlewareSansPerte } from "./middleware-sans-perte";
 
 export { OPENBOT_WAITING_METADATA };
 
+type Step = Extract<Message, { role: "assistant" }>;
+
+function stepOf(messages: Message[], id: string) {
+  return messages.find(
+    (message): message is Step =>
+      message.role === "assistant" &&
+      message.toolCalls?.some((call) => call.id === id) === true,
+  );
+}
+
 type NativeRun = {
   input: RunAgentInput;
   messages(): Message[];
   state: unknown;
   waiting?: HeadlessToolSuspension;
   stopped?: Error;
-  pending: Set<Promise<unknown>>;
+  pending: Map<Promise<unknown>, Step>;
   abort(): void;
   waitForCall(id: string): Promise<void>;
   suspend(error: HeadlessToolSuspension): Promise<void>;
@@ -84,22 +94,23 @@ export async function executeNativeApprovalTool<T>(
   await run.waitForCall(toolCallId);
   if (run.waiting) throw run.waiting;
   const messages = run.messages();
-  const callMessage = messages.find(
-    (message) =>
-      message.role === "assistant" &&
-      message.toolCalls?.some((call) => call.id === toolCallId),
-  );
+  const callMessage = stepOf(messages, toolCallId);
   if (!callMessage)
     throw new Error(
       "The native tool call was not captured in its AG-UI conversation.",
     );
+  // Keep the messages at admission, including only calls that actually finished
+  // streaming. The same step can still gain a completed sibling while the gate waits.
+  const step = { ...callMessage, toolCalls: callMessage.toolCalls?.slice() };
   const continuation = {
     runId: run.input.runId,
     threadId: run.input.threadId,
     toolCallId,
     toolName: name,
     args,
-    messages,
+    messages: messages.map((message) =>
+      message === callMessage ? step : message,
+    ),
     state: run.state,
     context: run.input.context,
     forwardedProps: run.input.forwardedProps,
@@ -110,7 +121,7 @@ export async function executeNativeApprovalTool<T>(
     if (run.stopped) throw run.stopped;
     return withApprovalContext(continuation, execute);
   });
-  run.pending.add(pending);
+  run.pending.set(pending, step);
   try {
     return await pending;
   } catch (error) {
@@ -238,7 +249,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           });
         },
         state: input.state,
-        pending: new Set(),
+        pending: new Map(),
         abort() {
           run.stopped = new Error("The native tool run was stopped.");
           flush();
@@ -263,7 +274,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           // Unsubscribing alone cannot cancel a database transaction: another call may still be
           // opening an approval. A subagent withdraws those requests after this terminal event.
           subscription?.unsubscribe();
-          await Promise.allSettled(run.pending);
+          await Promise.allSettled(run.pending.keys());
           if (subscriber.closed) return;
           flush();
           subscriber.next({
@@ -355,6 +366,18 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
               if (!open.size) flush();
             } else publish(event);
             if (ended) {
+              // #535: a parallel write may now run before the gate saves its continuation.
+              // Include its call in that step, never a partial call or a later result.
+              if (run.pending.size) {
+                const owner = stepOf(messages, id);
+                if (owner) {
+                  for (const step of run.pending.values())
+                    if (step.id === owner.id)
+                      step.toolCalls = owner.toolCalls?.filter(
+                        (call) => !open.has(call.id),
+                      );
+                }
+              }
               captured.add(id);
               const pending = awaiting.get(id);
               if (pending) {
