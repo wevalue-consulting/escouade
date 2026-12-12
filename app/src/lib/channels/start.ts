@@ -4,6 +4,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useState } from "react";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   createGroupMutationOptions,
@@ -64,12 +66,13 @@ export async function startWithChosen(input: {
 export async function startGroupWith(input: {
   agentIds: string[];
   text: string;
-  create: (agentIds: string[]) => Promise<{ id: string }>;
+  create: (agentIds: string[]) => Promise<{ id: string } | null>;
   send: (channelId: string, text: string) => Promise<void>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const group = await input.create(input.agentIds);
+  if (!group) return;
   try {
     await input.send(group.id, input.text);
   } catch (error) {
@@ -92,7 +95,7 @@ export async function startGroupWith(input: {
 export async function startWithModel<Created extends { id: string }>(input: {
   /** Null, or both halves null, when everything is the default and nothing needs saving. */
   pick: ConversationModel | null;
-  create: () => Promise<Created>;
+  create: () => Promise<Created | null>;
   save: (channelId: string, pick: ConversationModel) => Promise<unknown>;
   /**
    * Given what `create` returned, so the discard undoes all the creation did. Escouade (#781) : a
@@ -102,6 +105,7 @@ export async function startWithModel<Created extends { id: string }>(input: {
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const channel = await input.create();
+  if (!channel) return;
   const { pick } = input;
   if (pick && (pick.model !== null || pick.effort !== null)) {
     try {
@@ -128,6 +132,10 @@ export async function startWithModel<Created extends { id: string }>(input: {
  */
 export function useStartChannel() {
   const queryClient = useQueryClient();
+  // #1098 : la création peut se terminer après la déconnexion, même sans passage
+  // par /start. Le premier message et le choix du modèle appartiennent à cette session.
+  const [session] = useState(outboxSession);
+  const signedOut = () => session !== outboxSession();
   const navigate = useNavigate();
   const router = useRouter();
   const createChannel = useMutation(createChannelMutationOptions(queryClient));
@@ -151,18 +159,24 @@ export function useStartChannel() {
         const { channel, replacedSubject } = await createChannel.mutateAsync([
           agentId,
         ]);
+        if (signedOut()) return null;
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return { id: channel.id, replacedSubject };
       },
       save: saveConversationModel,
       discard: async ({ id, replacedSubject }) => {
+        if (signedOut()) return;
         await discardFailedStart.mutateAsync({
           channelId: id,
           replacedSubject,
         });
       },
       open: async (channelId) => {
-        if (pendingId !== undefined && !readPendingStart(pendingId)) return;
+        if (
+          signedOut() ||
+          (pendingId !== undefined && !readPendingStart(pendingId))
+        )
+          return;
         stashFirstMessage(channelId, text);
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.
@@ -193,6 +207,7 @@ export function useStartChannel() {
           agentIds: ids,
           service,
         });
+        if (signedOut()) return null;
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
@@ -204,14 +219,17 @@ export function useStartChannel() {
           sendGroupMessageMutationOptions(queryClient, channelId),
         ).mutate({ id: newId(), text: message, agentId }),
       discard: async (channelId) => {
+        if (signedOut()) return;
         await deleteChannel.mutateAsync(channelId);
       },
-      open: (channelId) =>
-        navigate({
+      open: async (channelId) => {
+        if (signedOut()) return;
+        await navigate({
           params: { channelId },
           replace: true,
           to: "/group/$channelId",
-        }),
+        });
+      },
     });
 
   return {

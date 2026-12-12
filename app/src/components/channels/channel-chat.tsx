@@ -24,6 +24,7 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import {
   tabTurnSignals,
   useServerQueue,
@@ -618,6 +619,7 @@ export function ChannelChat({
    * First-message seed from the compose screen. It is taken once per mount and retained until the
    * agent has its own messages because joining a fresh thread can temporarily empty the agent.
    */
+  const [session] = useState(outboxSession);
   const [first] = useState(() => {
     const pending = takeFirstMessage(channel.id);
     return pending ? { seed: seedMessage(pending.text, newId()) } : null;
@@ -1347,6 +1349,9 @@ export function ChannelChat({
         if (answered !== target.messages) target.setMessages(answered);
       }
     }
+    // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
+    // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
+    if (session !== outboxSession()) return "";
     const existingMessageIds = new Set(
       target.messages.map((message) => message.id),
     );

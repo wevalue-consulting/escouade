@@ -18,6 +18,7 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { GroupChat } from "@/components/channels/group-chat";
 import { type GroupMessage, groupKeys } from "@/lib/groups";
 import { settleReactWork } from "./settle-react-work";
@@ -335,6 +336,20 @@ test("a message written offline in a group the person has left goes once the net
   expect(groupSends[0]?.text).toBe(TEXT);
   await settleReactWork();
   expect(groupSends).toHaveLength(1);
+});
+
+test("la déconnexion avant le retour du réseau empêche l'envoi du message au groupe", async () => {
+  const { view, wrap, user, queryClient } = group();
+  const box = await view.findByRole("textbox", { name: "Message" });
+  act(() => network(false));
+  await user.type(box, TEXT);
+  await user.keyboard("{Enter}");
+  await view.findByText(WAITING);
+  view.rerender(wrap(<p>Se connecter</p>));
+  forgetOfflineOutbox();
+  act(() => network(true));
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(groupSends).toHaveLength(0);
 });
 
 test("an answer to a Bot's question, written offline, waits on screen too, and is answered once", async () => {

@@ -138,6 +138,7 @@ function RouteComponent() {
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
     // instructions, only if the Bot holds it (server/src/plugins/picked-skill.ts).
     try {
+      if (!readPendingStart(pendingId)) return;
       if (draft.agentId) {
         // Recorded and started as one sequence, shared with `/channel/new`: the person already
         // decided, and the trail has to say so wherever they decided it.
@@ -166,6 +167,7 @@ function RouteComponent() {
       if (!readPendingStart(pendingId)) return;
       await start(agentId, draft.text, undefined, pendingId);
     } catch (caught) {
+      if (!readPendingStart(pendingId)) return;
       stashFailedStart(pendingId, {
         text: draft.text,
         error:

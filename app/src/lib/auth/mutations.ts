@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import { forgetFirstMessages } from "@/components/channels/transcript-messages";
 import { forgetPendingStarts } from "@/lib/channels/pending-start";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -51,6 +52,7 @@ async function signOut(leave: LeaveForProviderLogout, departureMs: number) {
   // oublier la file hors ligne et ne plus retenir la page pour un brouillon.
   forgetOfflineOutbox();
   forgetPendingStarts();
+  forgetFirstMessages();
   const providerLogout = providerLogoutUrl(
     await response.json().catch(() => null),
   );

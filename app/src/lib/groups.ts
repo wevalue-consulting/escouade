@@ -5,6 +5,7 @@ import {
   queryOptions,
   useMutationState,
 } from "@tanstack/react-query";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
@@ -158,9 +159,12 @@ export function sendGroupMessageMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const session = outboxSession();
   return mutationOptions({
     mutationKey: groupKeys.send(channelId),
     mutationFn: async (input: GroupMessageInput) => {
+      // #1098 : le réseau peut revenir après la fermeture de cette session.
+      if (session !== outboxSession()) return;
       await client(`/api/groups/${encodeURIComponent(channelId)}`, {
         method: "POST",
         body: input,

@@ -29,29 +29,54 @@ export function useDraftGuard(hasDraft: boolean) {
       event.preventDefault();
       event.returnValue = true;
     };
+    const history = router?.history;
+    const cancelDeparture = (pathname: string, composition?: string) => {
+      if (!history || !atRisk()) return false;
+      // Un panneau ou un changement de destinataire conserve le champ. « Nouveau sujet »
+      // le remplace même à adresse identique (voir channel/new.tsx).
+      const current = history.location;
+      if (
+        current.pathname === pathname &&
+        current.state.newConversation === composition
+      )
+        return false;
+      return !window.confirm(
+        t(
+          "Quitter cette page ? Votre message non envoyé et ses éventuelles pièces jointes seront perdus.",
+          "Leave this page? Your unsent message and any attachments will be lost.",
+        ),
+      );
+    };
+
+    // @tanstack/history 1.162.1 annule tout popstate par go(1), même « Suivant » ou un
+    // saut de plusieurs pages. Intervenir avant son écouteur : le navigateur a déjà changé
+    // d'entrée, le routeur est encore sur le sujet d'origine. Le retour ne quitte pas ce sujet.
+    const pop = (event: PopStateEvent) => {
+      if (!history) return;
+      const back =
+        history.location.state.__TSR_index - event.state?.__TSR_index;
+      if (!Number.isSafeInteger(back) || back === 0) return;
+      if (
+        !cancelDeparture(window.location.pathname, event.state.newConversation)
+      )
+        return;
+      event.stopImmediatePropagation();
+      window.history.go(back);
+    };
     window.addEventListener("beforeunload", beforeUnload);
-    const unblock = router?.history.block({
+    window.addEventListener("popstate", pop, true);
+    const unblock = history?.block({
       enableBeforeUnload: false,
-      blockerFn: ({ currentLocation, nextLocation }) => {
-        if (!atRisk()) return false;
-        // Ouvrir un panneau ou choisir un destinataire conserve le champ. En revanche,
-        // « Nouveau sujet » le remplace même à adresse identique (voir channel/new.tsx).
-        if (
-          currentLocation.pathname === nextLocation.pathname &&
-          currentLocation.state.newConversation ===
-            nextLocation.state.newConversation
-        )
-          return false;
-        return !window.confirm(
-          t(
-            "Quitter cette page ? Votre message non envoyé et ses éventuelles pièces jointes seront perdus.",
-            "Leave this page? Your unsent message and any attachments will be lost.",
-          ),
-        );
-      },
+      blockerFn: ({ action, nextLocation }) =>
+        (action === "PUSH" || action === "REPLACE") &&
+        cancelDeparture(
+          nextLocation.pathname,
+          nextLocation.state.newConversation,
+        ),
     });
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
+      window.removeEventListener("popstate", pop, true);
       unblock?.();
     };
   }, [hasDraft, router, session]);

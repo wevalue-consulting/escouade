@@ -3,22 +3,33 @@
 
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterContextProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "@/components/channels/composer";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import {
   beginPendingStart,
   readPendingStart,
+  startedChannelFor,
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
+import { useStartChannel } from "@/lib/channels/start";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -184,4 +195,99 @@ test("seule une déconnexion réussie libère la page, dès le départ vers ProC
   const other = render(<Composer compact />);
   expect(other.getByRole("textbox").textContent).toBe("");
   expect(reloadWarns()).toBe(false);
+});
+
+test("annuler Précédent, Suivant ou un saut rétablit l'adresse du sujet et permet de repartir", async () => {
+  const confirm = mock(() => false);
+  window.confirm = confirm;
+  const history = createBrowserHistory();
+  try {
+    const router = createRouter({ routeTree: createRootRoute(), history });
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      history.push(`/channel/${id}`);
+      history.flush();
+    }
+    await act(async () => window.history.go(-2));
+    const view = render(
+      <RouterContextProvider router={router}>
+        <Composer channelId="c" initialValue="résumé" />
+      </RouterContextProvider>,
+    );
+    for (const delta of [-1, 1, -2, 2]) {
+      await act(async () => window.history.go(delta));
+      expect(window.location.pathname).toBe("/channel/c");
+      expect(history.location.pathname).toBe("/channel/c");
+      expect(view.getByRole("textbox").textContent).toBe("résumé");
+    }
+    expect(confirm).toHaveBeenCalledTimes(4);
+    confirm.mockReturnValue(true);
+    await act(async () => window.history.forward());
+    expect(confirm).toHaveBeenCalledTimes(5);
+    expect(window.location.pathname).toBe("/channel/d");
+    expect(history.location.pathname).toBe("/channel/d");
+  } finally {
+    history.destroy();
+  }
+});
+
+test("la déconnexion oublie le premier message d'un sujet créé en arrière-plan et écarte les créations tardives", async () => {
+  const { router, history } = navigation("/channel/new");
+  const client = new QueryClient();
+  const pending = Promise.withResolvers<Response>();
+  const calls: string[] = [];
+  global.fetch = Object.assign(
+    async (url: RequestInfo | URL) => {
+      const path = String(url);
+      calls.push(path);
+      if (path === "/api/auth/sign-out")
+        return Response.json({ success: true });
+      if (path === "/api/route") return Response.json({ agentId: "a" });
+      if (path === "/api/channels" && calls.length === 1)
+        return Response.json({ channel: { id: "ancien" } });
+      if (path === "/api/channels" || path === "/api/groups")
+        return (await pending.promise).clone();
+      throw new Error(path);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { result } = renderHook(useStartChannel, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <RouterContextProvider router={router}>
+          {children}
+        </RouterContextProvider>
+      </QueryClientProvider>
+    ),
+  });
+  beginPendingStart("accueil", { text: "note", agentId: null });
+  await act(async () =>
+    result.current.start("a", "note", undefined, "accueil"),
+  );
+  expect(startedChannelFor("accueil")).toBe("ancien");
+  expect(history.location.pathname).toBe("/channel/new");
+  const creating = result.current.startChosen("a", "premier message privé");
+  const group = result.current.startGroup(
+    ["a", "b"],
+    "message au service",
+    null,
+    "budget",
+  );
+  await settleReactWork();
+  expect(calls).toEqual([
+    "/api/channels",
+    "/api/route",
+    "/api/channels",
+    "/api/groups",
+  ]);
+  const options = signOutMutationOptions(client);
+  await options.mutationFn?.(undefined as never, undefined as never);
+  expect(startedChannelFor("accueil")).toBeNull();
+  expect(takeFirstMessage("ancien")).toBeNull();
+  await act(async () => {
+    pending.resolve(Response.json({ channel: { id: "tardif" } }));
+    await Promise.all([creating, group]);
+  });
+  expect(takeFirstMessage("tardif")).toBeNull();
+  expect(history.location.pathname).toBe("/channel/new");
+  expect(calls.at(-1)).toBe("/api/auth/sign-out");
 });
