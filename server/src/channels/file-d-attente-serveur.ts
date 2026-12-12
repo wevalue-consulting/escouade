@@ -7,7 +7,7 @@ import {
   type QueuedAttachmentWire,
 } from "@openbot/shared/file-d-attente";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { isThreadBusy } from "@openbot/toolkit/lease";
+import { isThreadBusy, ThreadBusyError } from "@openbot/toolkit/lease";
 import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
@@ -28,6 +28,7 @@ import {
   type FileDAttente,
   MAX_SERVER_ATTEMPTS,
   type QueueThread,
+  recordTurnState,
   SERVER_DRAIN_DELAY_MS,
   travailleEnBase,
 } from "./file-d-attente";
@@ -114,6 +115,8 @@ export function turnContent(
   return text ? [{ type: "text" as const, text }, ...parts] : parts;
 }
 
+type QueueTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 /** Le tour qu'une prise du serveur lance : le message de la personne, sous l'identifiant de la prise. */
 export type QueueTurn = {
   ownerUserId: string;
@@ -121,6 +124,8 @@ export type QueueTurn = {
   threadId: string;
   agentId: string;
   messageId: string;
+  /** Vérifie la prise et inscrit ce tour dans la transaction de son activité. */
+  reserve: (tx: QueueTransaction, name: string) => Promise<void>;
   /** Les mots, pour la ligne de la conversation et l'instruction du tour. */
   text: string;
   content: TurnContent;
@@ -151,15 +156,26 @@ export function queueTurn(deps: {
 }): (turn: QueueTurn) => Promise<void> {
   return async (turn) => {
     const actor = await deps.actorFor(turn.ownerUserId);
+    if (actor.id !== turn.ownerUserId) throw new LostClaim();
+    const busyTurn = `file:${turn.messageId}`;
+    let reserved = false;
     await deps.channels.recordActivity(
       actor,
       turn.channelId,
       { text: turn.text, agentId: null, at: new Date() },
-      { id: `queue-input:${turn.messageId}` },
+      {
+        id: `queue-input:${turn.messageId}`,
+        startTurn: {
+          threadId: turn.threadId,
+          reserve: async (tx) => {
+            await turn.reserve(tx, busyTurn);
+            reserved = true;
+          },
+        },
+      },
     );
-    // Sous son propre nom : sa fin, ou son refus, ne retire que lui (`recordTurnState`).
-    const busyTurn = `file:${turn.messageId}`;
-    await deps.channels.signalBusy(turn.threadId, true, busyTurn);
+    // Un adaptateur d'activité qui omettrait la réservation ne peut rien lancer.
+    if (!reserved) throw new LostClaim();
     let refused = false;
     try {
       const result = await deps.runner({
@@ -290,6 +306,79 @@ const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channe
 
 /** La prise ou la lecture entre deux pas date de plus de {@link STALE_CLAIM_MS}. */
 const staleClaim = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
+
+function sentClaim(thread: QueueThread, messageId: string) {
+  return and(
+    eq(queuedMessages.threadId, thread.threadId),
+    eq(queuedMessages.channelId, thread.channelId),
+    eq(queuedMessages.userId, thread.userId),
+    eq(queuedMessages.messageId, messageId),
+    eq(queuedMessages.state, "sent"),
+  );
+}
+
+/** Annule la transaction d'activité sans consommer ni rendre la prise. */
+export class LostClaim extends Error {}
+
+/**
+ * #1139 : après la résolution de la personne, dans la transaction de son activité.
+ * Même ordre que take : le fil, puis toutes les lignes de la prise. NO KEY
+ * UPDATE laisse la restitution vérifier ses clés étrangères sur le fil. L'UPDATE
+ * suivant lit une heure fraîche après les éventuelles attentes des deux verrous.
+ * Renouveler les lignes elles-mêmes fait échouer la restitution d'un balayage
+ * déjà en attente, même si son instantané du fil le dit encore libre (#1131).
+ */
+export async function reserveQueuedTurn(
+  tx: QueueTransaction,
+  thread: QueueThread,
+  claimed: ClaimWire,
+  answering: boolean,
+  busyTurn: string,
+) {
+  const [state] = await tx
+    .select({ working: travailleEnBase })
+    .from(channelThreads)
+    .where(
+      and(
+        eq(channelThreads.threadId, thread.threadId),
+        eq(channelThreads.channelId, thread.channelId),
+        eq(channelThreads.userId, thread.userId),
+      ),
+    )
+    .for("no key update");
+  if (!state) throw new LostClaim();
+  const claim = sentClaim(thread, claimed.messageId);
+  const rows = await tx
+    .select({ id: queuedMessages.id })
+    .from(queuedMessages)
+    .where(claim)
+    .orderBy(queuedMessages.arrival)
+    .for("update");
+  if (
+    !rows.length ||
+    rows.length !== claimed.messages.length ||
+    rows.some(({ id }, i) => id !== claimed.messages[i]?.id)
+  )
+    throw new LostClaim();
+
+  const renewed = await tx
+    .update(queuedMessages)
+    .set({ claimedAt: sql`statement_timestamp()` })
+    .where(
+      and(
+        claim,
+        answering
+          ? eq(queuedMessages.answerMessageId, claimed.messageId)
+          : isNull(queuedMessages.answerMessageId),
+        sql`${queuedMessages.claimedAt} >= statement_timestamp() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`,
+        not(inHistory),
+      ),
+    )
+    .returning({ id: queuedMessages.id });
+  if (renewed.length !== rows.length) throw new LostClaim();
+  if (state.working) throw new ThreadBusyError(thread.threadId);
+  await recordTurnState(tx, thread.threadId, true, busyTurn);
+}
 
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
@@ -435,6 +524,7 @@ export function createFileServeur(deps: FileServeurDeps) {
   ): Promise<void> => {
     const joined = messagesReunis(claimed.messages);
     let said = joined.text;
+    let answering = false;
     // Une réponse est faite de mots seuls, comme dans la conversation (`channel-chat.tsx`).
     if (joined.attachments.length === 0 && joined.commandIds.length === 0) {
       const question = await deps.openQuestion(thread);
@@ -442,13 +532,7 @@ export function createFileServeur(deps: FileServeurDeps) {
         // #1131 : un refus, même suivi d'un arrêt avant restitution, ne doit
         // jamais transformer une réponse en tour ordinaire. Le balayage et
         // les onglets attendront la personne si la prise revient en file.
-        const claim = and(
-          eq(queuedMessages.threadId, thread.threadId),
-          eq(queuedMessages.userId, thread.userId),
-          eq(queuedMessages.channelId, thread.channelId),
-          eq(queuedMessages.messageId, claimed.messageId),
-          eq(queuedMessages.state, "sent"),
-        );
+        const claim = sentClaim(thread, claimed.messageId);
         const [held] = await database
           .update(queuedMessages)
           .set({ requiresConfirmation: true })
@@ -462,12 +546,11 @@ export function createFileServeur(deps: FileServeurDeps) {
           claimed.messageId,
         );
         if (answered === "resumed") return;
-        // Pendant l'attente de l'accusé, un autre processus a pu rendre
-        // cette prise. Ne prolonger qu'une prise encore valide. Le balayage
-        // revérifie son expiration à la restitution.
+        // Éviter la résolution de la personne si la prise est déjà perdue.
+        // Seul le départ sous verrou peut prolonger la prise.
         const [active] = await database
-          .update(queuedMessages)
-          .set({ claimedAt: sql`now()` })
+          .select({ id: queuedMessages.id })
+          .from(queuedMessages)
           .where(
             and(
               claim,
@@ -475,8 +558,9 @@ export function createFileServeur(deps: FileServeurDeps) {
               not(staleClaim),
             ),
           )
-          .returning({ id: queuedMessages.id });
+          .limit(1);
         if (!active) return;
+        answering = true;
         said = questionResponseMessage(
           question,
           joined.text,
@@ -490,6 +574,8 @@ export function createFileServeur(deps: FileServeurDeps) {
       threadId: thread.threadId,
       agentId,
       messageId: claimed.messageId,
+      reserve: (tx, name) =>
+        reserveQueuedTurn(tx, thread, claimed, answering, name),
       text: joined.text,
       content: turnContent(said, joined.attachments),
       ...(signal ? { signal } : {}),
@@ -512,6 +598,7 @@ export function createFileServeur(deps: FileServeurDeps) {
     try {
       await deliver(thread, agentId, claimed, signal);
     } catch (error) {
+      if (error instanceof LostClaim) return;
       const after = await file.afterFailure(
         thread,
         claimed.messageId,

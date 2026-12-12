@@ -314,7 +314,7 @@ export async function recordTurnState(
   turn: string,
   windowMs: number = ABANDONED_TURN_MS,
 ): Promise<void> {
-  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), now() + make_interval(secs => ${windowMs / 1000}))`;
+  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), statement_timestamp() + make_interval(secs => ${windowMs / 1000}))`;
   await database
     .update(channelThreads)
     .set(

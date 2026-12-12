@@ -65,6 +65,7 @@ describe("queueTurn", () => {
     threadId: "thread-1",
     agentId: "bot-1",
     messageId: "m1",
+    reserve: async () => {},
     text: "Et le budget",
     content: "Et le budget",
   };
@@ -75,6 +76,10 @@ describe("queueTurn", () => {
       channels: {
         recordActivity: async (_actor, channelId, activity, source) => {
           events.push(["activity", channelId, activity.text, source?.id]);
+          if (source?.startTurn) {
+            await source.startTurn.reserve({} as never);
+            events.push(["reserve", source.startTurn.threadId]);
+          }
         },
         signalBusy: async (threadId, busy, name) => {
           events.push(["busy", threadId, busy, name]);
@@ -101,7 +106,7 @@ describe("queueTurn", () => {
       "Et le budget",
       "queue-input:m1",
     ]);
-    expect(events[1]).toEqual(["busy", "thread-1", true, "file:m1"]);
+    expect(events[1]).toEqual(["reserve", "thread-1"]);
     const input = (events[2] as [string, Record<string, unknown>])[1];
     expect(input).toMatchObject({
       ownerUserId: "user-1",
@@ -150,7 +155,12 @@ describe("queueTurn refusé par le verrou", () => {
     const events: unknown[][] = [];
     const run = queueTurn({
       channels: {
-        recordActivity: async () => {},
+        recordActivity: async (_actor, _channelId, _activity, source) => {
+          if (source?.startTurn) {
+            await source.startTurn.reserve({} as never);
+            events.push(["reserve", source.startTurn.threadId]);
+          }
+        },
         signalBusy: async (threadId, busy, name) => {
           events.push(["busy", threadId, busy, name]);
         },
@@ -170,12 +180,13 @@ describe("queueTurn refusé par le verrou", () => {
         threadId: "thread-1",
         agentId: "bot-1",
         messageId: "m1",
+        reserve: async () => {},
         text: "Et le budget",
         content: "Et le budget",
       }),
     ).rejects.toBeInstanceOf(ThreadBusyError);
     expect(events).toEqual([
-      ["busy", "thread-1", true, "file:m1"],
+      ["reserve", "thread-1"],
       ["forget", "thread-1", "file:m1"],
     ]);
   });
