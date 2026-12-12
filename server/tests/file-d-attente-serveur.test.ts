@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { attachmentUrl } from "@openbot/shared/attachments";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
@@ -65,6 +65,8 @@ describe("queueTurn", () => {
     threadId: "thread-1",
     agentId: "bot-1",
     messageId: "m1",
+    reserve: async () => {},
+    remainingMs: async () => 600_000,
     text: "Et le budget",
     content: "Et le budget",
   };
@@ -75,6 +77,10 @@ describe("queueTurn", () => {
       channels: {
         recordActivity: async (_actor, channelId, activity, source) => {
           events.push(["activity", channelId, activity.text, source?.id]);
+          if (source?.startTurn) {
+            await source.startTurn.reserve({} as never);
+            events.push(["reserve", source.startTurn.threadId]);
+          }
         },
         signalBusy: async (threadId, busy, name) => {
           events.push(["busy", threadId, busy, name]);
@@ -101,7 +107,7 @@ describe("queueTurn", () => {
       "Et le budget",
       "queue-input:m1",
     ]);
-    expect(events[1]).toEqual(["busy", "thread-1", true, "file:m1"]);
+    expect(events[1]).toEqual(["reserve", "thread-1"]);
     const input = (events[2] as [string, Record<string, unknown>])[1];
     expect(input).toMatchObject({
       ownerUserId: "user-1",
@@ -118,6 +124,31 @@ describe("queueTurn", () => {
     ]);
     expect(events[4]).toEqual(["busy", "thread-1", false, "file:m1"]);
   });
+
+  for (const reason of ["échéance", "arrêt du serveur"] as const) {
+    test(`la préparation peut être interrompue par ${reason}`, async () => {
+      const stop = new AbortController();
+      const deadline = new AbortController();
+      const timer = spyOn(AbortSignal, "timeout").mockReturnValue(
+        deadline.signal,
+      );
+      try {
+        const { run } = harness(async (input) => {
+          const { signal } = input as { signal: AbortSignal };
+          expect(signal.aborted).toBe(false);
+          (reason === "échéance" ? deadline : stop).abort();
+          expect(signal.aborted).toBe(true);
+          return { replyText: "" };
+        });
+        await run({ ...turn, signal: stop.signal });
+        const delay = timer.mock.calls[0]![0];
+        expect(delay).toBeGreaterThan(300_000);
+        expect(delay).toBeLessThanOrEqual(595_000);
+      } finally {
+        timer.mockRestore();
+      }
+    });
+  }
 
   test("un refus de la porte d'admission lève, et le fil ne reste pas « au travail »", async () => {
     const { run, events } = harness(async () => {
@@ -150,7 +181,12 @@ describe("queueTurn refusé par le verrou", () => {
     const events: unknown[][] = [];
     const run = queueTurn({
       channels: {
-        recordActivity: async () => {},
+        recordActivity: async (_actor, _channelId, _activity, source) => {
+          if (source?.startTurn) {
+            await source.startTurn.reserve({} as never);
+            events.push(["reserve", source.startTurn.threadId]);
+          }
+        },
         signalBusy: async (threadId, busy, name) => {
           events.push(["busy", threadId, busy, name]);
         },
@@ -170,12 +206,14 @@ describe("queueTurn refusé par le verrou", () => {
         threadId: "thread-1",
         agentId: "bot-1",
         messageId: "m1",
+        reserve: async () => {},
+        remainingMs: async () => 600_000,
         text: "Et le budget",
         content: "Et le budget",
       }),
     ).rejects.toBeInstanceOf(ThreadBusyError);
     expect(events).toEqual([
-      ["busy", "thread-1", true, "file:m1"],
+      ["reserve", "thread-1"],
       ["forget", "thread-1", "file:m1"],
     ]);
   });

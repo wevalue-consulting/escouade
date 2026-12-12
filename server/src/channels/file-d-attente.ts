@@ -314,7 +314,7 @@ export async function recordTurnState(
   turn: string,
   windowMs: number = ABANDONED_TURN_MS,
 ): Promise<void> {
-  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), now() + make_interval(secs => ${windowMs / 1000}))`;
+  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), statement_timestamp() + make_interval(secs => ${windowMs / 1000}))`;
   await database
     .update(channelThreads)
     .set(
@@ -591,30 +591,48 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     attempts: "same" | "counted" | "held" = "same",
     onlyIf?: SQL,
   ): Promise<void> => {
-    const back = await database
-      .update(queuedMessages)
-      .set({
-        state: "pending",
-        messageId: null,
-        answerMessageId: null,
-        claimedAt: null,
-        ...(attempts === "counted"
-          ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
-          : attempts === "held"
-            ? {
-                serverAttempts: sql`greatest(${queuedMessages.serverAttempts}, ${MAX_SERVER_ATTEMPTS})`,
-              }
-            : {}),
-      })
-      .where(
-        and(
-          eq(queuedMessages.threadId, thread.threadId),
-          eq(queuedMessages.messageId, messageId),
-          eq(queuedMessages.state, "sent"),
-          onlyIf,
-        ),
-      )
-      .returning({ id: queuedMessages.id });
+    const restore = (connection: Pick<Database, "update">) =>
+      connection
+        .update(queuedMessages)
+        .set({
+          state: "pending",
+          messageId: null,
+          answerMessageId: null,
+          claimedAt: null,
+          ...(attempts === "counted"
+            ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
+            : attempts === "held"
+              ? {
+                  serverAttempts: sql`greatest(${queuedMessages.serverAttempts}, ${MAX_SERVER_ATTEMPTS})`,
+                }
+              : {}),
+        })
+        .where(
+          and(
+            eq(queuedMessages.threadId, thread.threadId),
+            eq(queuedMessages.messageId, messageId),
+            eq(queuedMessages.state, "sent"),
+            onlyIf,
+          ),
+        )
+        .returning({ id: queuedMessages.id });
+    // #1139 : le balayage a pu choisir cette prise avant le départ du tour.
+    // Verrouiller le fil avant ses lignes, comme take et reserveQueuedTurn.
+    // En READ COMMITTED, l'UPDATE suivant relit l'état du fil après l'attente,
+    // même si la prise renouvelée a déjà expiré au moment du commit.
+    const back = onlyIf
+      ? await database.transaction(
+          async (tx) => {
+            await tx
+              .select({ threadId: channelThreads.threadId })
+              .from(channelThreads)
+              .where(eq(channelThreads.threadId, thread.threadId))
+              .for("no key update");
+            return restore(tx);
+          },
+          { isolationLevel: "read committed" },
+        )
+      : await restore(database);
     if (back.length > 0) await announce(thread);
   };
 
