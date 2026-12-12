@@ -1497,7 +1497,7 @@ async function currentServices(connection: Connection, timeoutMs: number) {
 // de non-envoi, qui ne peut pas provenir du JSON de Grist.
 const blockedBeforeSend = Symbol("Grist write blocked before dispatch");
 
-export function isBlockedGristWrite(result: McpCallResult) {
+export function isBlockedGristWrite(result: Pick<McpCallResult, "isError">) {
   return result.isError && Object.hasOwn(result, blockedBeforeSend);
 }
 
