@@ -7,6 +7,7 @@ import tls from "node:tls";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type AddressObject, simpleParser } from "mailparser";
+import { withSourceThread } from "../src/agents/source-thread";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -26,6 +27,9 @@ import { createDatabase } from "../src/db/client";
 import {
   agents,
   auditEvents,
+  botTasks,
+  channels,
+  channelThreads,
   credentials,
   mcpServers,
   mcpTools,
@@ -2439,6 +2443,83 @@ describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
         store: credentialStore,
         encryptionKey: ENCRYPTION_KEY,
       });
+    }
+  });
+
+  test("un point de suivi ne donne pas accès à la boîte, même après reprise ou délégation", async () => {
+    const channelId = randomUUID();
+    const threadId = randomUUID();
+    const args = { query: "budget" };
+    const before = messagerie.authentificationsImap();
+    await database
+      .insert(channels)
+      .values({ id: channelId, name: "Tâche", description: "Essai" });
+    try {
+      await database
+        .insert(channelThreads)
+        .values({ userId: aliceId, channelId, threadId });
+      await database.insert(botTasks).values({
+        id: randomUUID(),
+        ownerUserId: aliceId,
+        agentId: botId,
+        channelId,
+        title: "Essai",
+        origin: "check_in",
+      });
+      expect(await approvals.asksEveryChange?.(aliceId, threadId)).toBe(true);
+      const resume = inConversation("search_mail", args, threadId);
+      const actions = [
+        () =>
+          withApprovalContext(resume, () =>
+            call("search_mail", args, aliceId, { kind: "person" }),
+          ),
+        () =>
+          withSourceThread(threadId, () =>
+            callIn(inConversation("search_mail", args)),
+          ),
+        () =>
+          withSourceThread(threadId, () =>
+            call("search_mail", args, aliceId, {
+              kind: "handoff",
+              id: "relais",
+              origin: { kind: "person" },
+            }),
+          ),
+        () =>
+          store.callTool({
+            ref: `${serverId}/search_mail`,
+            botId,
+            actorId: aliceId,
+            initiator: { kind: "person" },
+            threadId,
+            args,
+          }),
+        () =>
+          withSourceThread(threadId, () =>
+            call("send_mail", {}, aliceId, { kind: "person" }),
+          ),
+      ];
+      for (const action of actions) {
+        const previous = (await trail()).length;
+        const { error } = await settled(action());
+        expect(error).toBeInstanceOf(PluginRefusedError);
+        expect((error as Error).message).toContain(
+          "ne sert que pendant la session",
+        );
+        expect((await trail()).slice(previous)).toContainEqual(
+          expect.objectContaining({
+            eventType: "mcp.call_rejected",
+            payload: expect.objectContaining({ refusal: "outside_session" }),
+          }),
+        );
+      }
+      expect(await cardsFor(resume)).toHaveLength(0);
+      expect(messagerie.authentificationsImap()).toBe(before);
+      const normal = await callIn(inConversation("search_mail", args));
+      expect(normal.isError).toBeFalsy();
+      expect(messagerie.authentificationsImap()).toBe(before + 1);
+    } finally {
+      await database.delete(channels).where(eq(channels.id, channelId));
     }
   });
 

@@ -4060,7 +4060,10 @@ comme Dovecot (dix par personne et par adresse).
 **L'accès, jamais montré.** Le collègue IA ne voit ni l'identifiant ni le mot de passe : aucun outil
 ne les prend ni ne les rend. Il n'ouvre que la boîte de l'agent qui lui parle, jamais celle du
 propriétaire d'un collègue IA d'équipe, et seulement pendant sa session : une routine ou une
-responsabilité lancée sans l'agent ne l'ouvre pas.
+responsabilité lancée sans l'agent ne l'ouvre pas. La conversation d'une tâche lancée depuis un
+point de suivi reste aussi sans accès à la messagerie, y compris à la reprise. Pour consulter sa
+boîte, l'agent ouvre un sujet ordinaire. Le registre indique `outside_session` en cas de refus
+hors session, avant toute demande de validation.
 
 **Le registre** inscrit chaque lecture et chaque écriture avec le dossier, l'identifiant du message
 (uid, Message-ID), le nom et le numéro d'une pièce jointe lue et, pour un envoi ou un brouillon, les
