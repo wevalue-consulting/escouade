@@ -75,6 +75,8 @@ test("un agenda tronqué, inexploitable ou sans dates fiables ne signifie jamais
       ],
     },
     { value: [{ ...occupe, attendees: {} }] },
+    { value: [{ ...occupe, subject: 42 }] },
+    { value: [], "@odata.count": 1 },
     { value: [], "@odata.nextLink": 42 },
   ]) {
     const slots = await verifier(lecture);
@@ -86,9 +88,40 @@ test("un agenda tronqué, inexploitable ou sans dates fiables ne signifie jamais
   }
 });
 
+test("les champs descriptifs nuls ne masquent ni la réunion ni les créneaux restants", async () => {
+  for (const details of [
+    {
+      subject: null,
+      location: null,
+      organizer: null,
+      attendees: null,
+      webLink: null,
+    },
+    {
+      location: { displayName: null },
+      organizer: { emailAddress: null },
+      attendees: [{ emailAddress: { name: null, address: destinataire } }],
+    },
+  ]) {
+    agenda = { value: [{ ...occupe, ...details }], "@odata.count": 1 };
+    const list = await callTool(connexion, "list_events", fenetre);
+    expect(list.isError).toBe(false);
+    expect(list.text).toContain("(no title)");
+    expect(list.text).toContain("08:30:00");
+    const slots = await callTool(connexion, "find_free_slots", {
+      ...fenetre,
+      durationMinutes: 30,
+    });
+    expect(slots.isError).toBe(false);
+    expect(slots.text).toContain("08:00:00.000Z →");
+    expect(slots.text).not.toContain("08:30:00.000Z →");
+  }
+});
+
 test("une première page permet une liste signalée comme partielle, aucun calcul de disponibilités", async () => {
   const slots = await verifier({
     value: [{ ...occupe, isCancelled: true }],
+    "@odata.count": 2,
     "@odata.nextLink": "https://suite.invalid",
   });
   expect(slots.isError).toBe(true);
@@ -112,6 +145,16 @@ test("ne pas inventer la disponibilité d'un invité omis ou mal lu", async () =
     { value: [{ ...personne, scheduleId: "autre@atlas.test" }] },
     { value: [{ ...personne, scheduleItems: [{ start: occupe.start }] }] },
     { value: [{ ...personne, scheduleItems: [null] }] },
+    { value: [{ ...personne, "scheduleItems@odata.count": 1 }] },
+    {
+      value: [
+        {
+          ...personne,
+          "scheduleItems@odata.nextLink": "https://suite.invalid",
+        },
+      ],
+    },
+    { value: [personne], "@odata.count": 2 },
     { value: [personne], "@odata.nextLink": "https://suite.invalid" },
   ]) {
     const slots = await verifier(vide, reponse);
@@ -264,4 +307,55 @@ test("la synthèse par demi-heure ne doit pas masquer une occupation absente du 
     value: [{ ...reunion, scheduleItems: [], availabilityView: "00" }],
   });
   expect(libre.text).toContain("08:00:00.000Z →");
+});
+
+test("chaque occupation annoncée doit correspondre au statut du détail de cette personne", async () => {
+  agenda = vide;
+  async function verifierStatuts(
+    availabilityView: string,
+    ...statuts: string[]
+  ) {
+    const scheduleItems = statuts.map((status) => ({
+      start: date("08:20:00"),
+      end: date("08:25:00"),
+      status,
+    }));
+    invites = {
+      value: [{ scheduleId: destinataire, availabilityView, scheduleItems }],
+    };
+    return callTool(connexion, "find_free_slots", {
+      ...fenetre,
+      attendees: [destinataire],
+      durationMinutes: 15,
+    });
+  }
+  for (const status of [
+    "workingElsewhere",
+    "tentative",
+    "oof",
+    "unknown",
+    "free",
+  ]) {
+    const slots = await verifierStatuts("20", status);
+    expect(slots.isError).toBe(true);
+    expect(slots.text).not.toContain("→");
+  }
+  for (const [view, status] of [
+    ["00", "workingElsewhere"],
+    ["10", "tentative"],
+    ["20", "busy"],
+    ["30", "oof"],
+  ]) {
+    const slots = await verifierStatuts(view, status);
+    expect(slots.isError).toBe(false);
+    expect(slots.text).toContain("08:00:00.000Z →");
+  }
+  const simultanes = await verifierStatuts(
+    "20",
+    "workingElsewhere",
+    "tentative",
+    "busy",
+  );
+  expect(simultanes.isError).toBe(false);
+  expect(simultanes.text).toContain("08:00:00.000Z →");
 });

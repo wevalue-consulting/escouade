@@ -22,29 +22,42 @@ function ordered(p: Period) {
   return from < to;
 }
 
+// Graph peut rendre null pour les champs descriptifs d'une invitation.
+// Les traiter comme absents sans relâcher la validation de ses horaires.
+function metadata<T extends z.ZodType>(schema: T) {
+  return schema.nullish().transform((value) => value ?? undefined);
+}
+const label = metadata(z.string());
 const recipient = z.object({
-  emailAddress: z
-    .object({ name: z.string().optional(), address: z.string().optional() })
-    .optional(),
+  emailAddress: metadata(z.object({ name: label, address: label })),
 });
 const event = period
   .extend({
     id: z.string().optional(),
-    subject: z.string().optional(),
-    location: z.object({ displayName: z.string().optional() }).optional(),
-    organizer: recipient.optional(),
-    attendees: z.array(recipient).optional(),
+    subject: label,
+    location: metadata(z.object({ displayName: label })),
+    organizer: metadata(recipient),
+    attendees: metadata(z.array(recipient)),
     showAs: z.string().optional(),
     isCancelled: z.boolean().optional(),
-    webLink: z.string().optional(),
+    webLink: label,
   })
   .refine(ordered);
 
-const page = z.object({
-  value: z.array(z.unknown()),
-  "@odata.nextLink": z.string().trim().min(1).nullish(),
-  error: z.null().optional(),
-});
+const count = z.int().nonnegative().optional();
+const page = z
+  .object({
+    value: z.array(z.unknown()),
+    "@odata.count": count,
+    "@odata.nextLink": z.string().trim().min(1).nullish(),
+    error: z.null().optional(),
+  })
+  .refine(
+    (p) =>
+      p["@odata.count"] === undefined ||
+      p["@odata.count"] === p.value.length ||
+      !!p["@odata.nextLink"],
+  );
 
 export type CalendarEvent = z.infer<typeof event>;
 
@@ -66,33 +79,42 @@ const schedule = z.object({
   scheduleId: z.string().min(1),
   error: z.object({}).nullish(),
   scheduleItems: z.array(z.unknown()).nullish(),
+  "scheduleItems@odata.count": count,
+  "scheduleItems@odata.nextLink": z.null().optional(),
   availabilityView: z.string().nullish(),
 });
 const item = period.extend({ status: z.string().optional() }).refine(ordered);
 
-// Graph peut aussi fournir une synthèse par demi-heure. Un créneau marqué
-// occupé doit avoir un motif dans le détail de CETTE personne, même si une
-// autre est occupée au même moment. La réciproque est fausse (travail ailleurs).
+// Chaque code non nul doit être expliqué par un événement du même statut
+// chez cette personne. Graph regroupe le travail ailleurs et le temps libre
+// sous le code 0. Le travail ailleurs reste bloquant pour nos propositions.
 // https://learn.microsoft.com/graph/api/resources/scheduleinformation
+const viewCodes = { tentative: "1", busy: "2", oof: "3" };
 function consistent(
   view: string,
   start: number,
   end: number,
-  ranges: [number, number][],
+  entries: z.infer<typeof item>[],
 ) {
   if (
     view.length !== Math.ceil((end - start) / viewStep) ||
     /[^0-3]/.test(view)
   )
     return false;
-  ranges.sort(([a], [b]) => a - b);
-  let index = 0;
-  for (let i = 0; i < view.length; i++) {
-    if (view[i] === "0") continue;
-    const from = start + i * viewStep;
-    let next = ranges[index];
-    while (next && next[1] <= from) next = ranges[++index];
-    if (!next || next[0] >= Math.min(from + viewStep, end)) return false;
+  for (const [status, code] of Object.entries(viewCodes)) {
+    if (!view.includes(code)) continue;
+    const ranges = entries
+      .filter((entry) => entry.status === status)
+      .map(interval)
+      .sort(([a], [b]) => a - b);
+    let index = 0;
+    for (let i = 0; i < view.length; i++) {
+      if (view[i] !== code) continue;
+      const from = start + i * viewStep;
+      let next = ranges[index];
+      while (next && next[1] <= from) next = ranges[++index];
+      if (!next || next[0] >= Math.min(from + viewStep, end)) return false;
+    }
   }
   return true;
 }
@@ -132,11 +154,14 @@ export function calendarBusy(
       continue;
     }
     if (!asked || !person.scheduleItems) return null;
-    const ranges: [number, number][] = [];
+    const expected = person["scheduleItems@odata.count"];
+    if (expected !== undefined && expected !== person.scheduleItems.length)
+      return null;
+    const entries: z.infer<typeof item>[] = [];
     for (const entry of person.scheduleItems) {
       const read = item.safeParse(entry);
       if (!read.success) return null;
-      if (read.data.status !== "free") ranges.push(interval(read.data));
+      if (read.data.status !== "free") entries.push(read.data);
     }
     // graphDateTime envoie les bornes à la seconde.
     const view = person.availabilityView;
@@ -147,11 +172,11 @@ export function calendarBusy(
           view,
           Math.floor(span.start.getTime() / 1000) * 1000,
           Math.floor(span.end.getTime() / 1000) * 1000,
-          ranges,
+          entries,
         ))
     )
       return null;
-    for (const range of ranges) busy.push(range);
+    for (const entry of entries) busy.push(interval(entry));
   }
   return { busy, unknown };
 }
