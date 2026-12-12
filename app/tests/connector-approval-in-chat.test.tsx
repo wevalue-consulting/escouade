@@ -7,7 +7,14 @@ import {
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
@@ -29,11 +36,12 @@ import { settleReactWork } from "./settle-react-work";
 const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
+const decisions: { path: string; decision: string }[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.fetch = Object.assign(
-    async (input: Parameters<typeof fetch>[0]) => {
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(
         typeof input === "string"
           ? input
@@ -42,6 +50,13 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (init?.method === "POST" && url.pathname.endsWith("/decision")) {
+        decisions.push({
+          path: url.pathname,
+          decision: JSON.parse(String(init.body)).decision,
+        });
+        return Response.json({});
+      }
       if (url.pathname === "/api/approvals")
         return Response.json({
           enabled: false,
@@ -60,6 +75,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   inbox = [];
+  decisions.length = 0;
   setLocale("en");
 });
 
@@ -469,3 +485,72 @@ test("/bot écarte une demande du fil portant sur un autre outil", async () => {
   const view = await direct([request]);
   expect(view.queryAllByRole("radio")).toHaveLength(0);
 });
+
+// Les appels ne changent pas. Seule la boîte de validations est actualisée.
+async function updateInbox(requests: unknown[], beforeRender?: () => void) {
+  inbox = requests;
+  await act(async () => {
+    queryClient.setQueryData(["approvals"], { requests });
+    beforeRender?.();
+    // Laisser TanStack Query notifier ses abonnés.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+for (const surface of ["canal", "groupe", "/bot"]) {
+  const request = (id: string) =>
+    surface !== "/bot"
+      ? event("thread-1", id, "pending")
+      : command("thread-1", id);
+  const open = async () => {
+    const view =
+      surface !== "/bot"
+        ? transcript([request("first")], "create_event", surface === "groupe")
+        : await direct([request("first")]);
+    await settleReactWork();
+    return view;
+  };
+
+  test(`${surface} : aucune décision au clavier pendant le retrait d'une carte devenue ambiguë`, async () => {
+    const view = await open();
+    const user = userEvent.setup({ document });
+    expect(view.getAllByRole("radio").length).toBeGreaterThan(0);
+    await updateInbox([request("first"), request("second")]);
+    await user.keyboard("1{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+  });
+
+  test(`${surface} : une actualisation juste avant Entrée invalide le choix affiché`, async () => {
+    await open();
+    const user = userEvent.setup({ document });
+    await user.keyboard("2");
+    await updateInbox([request("first"), request("second")], () => {
+      fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
+    });
+    expect(decisions).toEqual([]);
+  });
+
+  test(`${surface} : le choix précédent ne passe pas à la demande de remplacement`, async () => {
+    const view = await open();
+    const user = userEvent.setup({ document });
+    await user.keyboard("2");
+    expect((view.getAllByRole("radio")[1] as HTMLInputElement).checked).toBe(
+      true,
+    );
+    await updateInbox([request("second")]);
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(decisions).toEqual([]);
+    await user.keyboard("1{Enter}");
+    await view.findAllByText(/Allowed once|Autorisé une fois/);
+    await updateInbox([]);
+    // La carte qui vient de recevoir une réponse se replie sans accepter de nouvelle décision.
+    await user.keyboard("2{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      { path: "/api/approvals/second/decision", decision: "allow_once" },
+    ]);
+  });
+}

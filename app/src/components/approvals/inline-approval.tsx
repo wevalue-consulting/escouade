@@ -223,26 +223,51 @@ export function InlineApproval({
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
    * what came of it.
    */
-  const [answered, setAnswered] = useState<ApprovalDecision | null>(null);
+  const scope = useContext(ApprovalScopeContext);
+  const resolveRequest = (requests: readonly ApprovalRequest[]) =>
+    approvalId
+      ? requests.find(
+          (candidate) =>
+            candidate.id === approvalId && candidate.status === "pending",
+        )
+      : forCall(requests, scope, toolCallId);
+  const request = resolveRequest(inbox.data?.requests ?? []);
+  const pendingId = request?.status === "pending" ? request.id : undefined;
+  // Si une carte en remplace une autre, Entrée seule ne doit confirmer ni
+  // le choix précédent, ni le premier choix de la nouvelle demande.
+  const [lastPendingId, setLastPendingId] = useState(pendingId);
+  useEffect(() => {
+    if (pendingId) setLastPendingId(pendingId);
+  }, [pendingId]);
+  type Answer = { id: string; choice: ApprovalDecision };
+  const [answer, setAnswer] = useState<Answer>();
+  const answered = answer?.id === pendingId ? answer?.choice : undefined;
   const decision = useMutation({
-    mutationFn: (choice: ApprovalDecision) =>
-      decideApproval(request?.id ?? "", choice),
-    onSuccess: (_, choice) => {
-      setAnswered(choice);
+    mutationFn: async ({ id, choice }: Answer) => {
+      // La boîte peut déjà avoir changé avant que React n'actualise la carte.
+      // Ne jamais appliquer le choix à une autre demande du même appel.
+      const current = resolveRequest(
+        cache.getQueryData(approvalInboxOptions().queryKey)?.requests ?? [],
+      );
+      if (
+        !id ||
+        answer?.id === id ||
+        current?.id !== id ||
+        current.status !== "pending"
+      )
+        return null;
+      await decideApproval(id, choice);
+      return { toolCallId: current.action.toolCallId };
+    },
+    onSuccess: (action, sent) => {
+      if (!action) return;
+      setAnswer(sent);
       if (notYetExplained) explained.mutate();
       // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
-      if (request?.action.toolCallId) noteWatched(request.action.toolCallId);
+      if (action.toolCallId) noteWatched(action.toolCallId);
       return cache.invalidateQueries({ queryKey: ["approvals"] });
     },
   });
-  const scope = useContext(ApprovalScopeContext);
-  const requests = inbox.data?.requests ?? [];
-  const request = approvalId
-    ? requests.find(
-        (candidate) =>
-          candidate.id === approvalId && candidate.status === "pending",
-      )
-    : forCall(requests, scope, toolCallId);
   /*
    * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
    * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
@@ -254,7 +279,7 @@ export function InlineApproval({
    */
   const live = useArrivedLive(request?.createdAt);
   const { entered, onTransitionEnd } = useEntrance();
-  const pending = request?.status === "pending";
+  const pending = Boolean(pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -303,14 +328,11 @@ export function InlineApproval({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [bubble]);
-  // Un appel devenu ambigu perd aussitôt ses choix. AnimatePresence les
-  // laisserait encore accessibles pendant le repli normal après une décision.
-  if (!approvalId && (!toolCallId || !scope?.tools.has(toolCallId)))
-    return fallback;
   return (
     <>
-      {/* The card leaves by folding away; what is left behind is the tool's own line. */}
-      <AnimatePresence initial={false}>
+      {/* Seule une vraie réponse garde la carte pendant son repli. Toute
+          autre disparition ou substitution retire ses raccourcis aussitôt. */}
+      <AnimatePresence key={pendingId ?? answer?.id} initial={false}>
         {pending && request ? (
           <motion.section
             aria-label={t(
@@ -366,8 +388,18 @@ export function InlineApproval({
                   : undefined)
               }
               describedBy={bubble ? bubbleId : undefined}
-              error={decision.error?.message ?? null}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              error={
+                decision.variables?.id === request.id
+                  ? decision.error?.message
+                  : null
+              }
+              pickFirst={!lastPendingId || lastPendingId === request.id}
+              onSubmit={(value) =>
+                decision.mutate({
+                  id: request.id,
+                  choice: value as ApprovalDecision,
+                })
+              }
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
@@ -391,7 +423,9 @@ export function InlineApproval({
                   }
                 : {})}
               options={options}
-              submitting={decision.isPending}
+              submitting={
+                decision.isPending && decision.variables.id === request.id
+              }
               title={title.charAt(0).toUpperCase() + title.slice(1)}
             />
           </motion.section>
@@ -445,13 +479,7 @@ export function PendingApprovals({
     if (reviewedEvent(request))
       return [<EventReview key={request.id} request={request} />];
     return request.status === "pending"
-      ? [
-          <InlineApproval
-            key={request.id}
-            approvalId={request.id}
-            fallback={null}
-          />,
-        ]
+      ? [<InlineApproval key={id} toolCallId={id} fallback={null} />]
       : [];
   });
   return cards.length ? <div className="mt-2 space-y-2">{cards}</div> : null;

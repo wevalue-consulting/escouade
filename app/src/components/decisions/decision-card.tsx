@@ -61,6 +61,7 @@ export function DecisionCard({
   other,
   answer,
   onSubmit,
+  pickFirst = true,
   submitting = false,
   error,
   describedBy,
@@ -76,6 +77,8 @@ export function DecisionCard({
   /** Set once answered. */
   answer?: DecisionAnswer;
   onSubmit: (value: string, text: string) => void;
+  /** A replacement approval needs a fresh choice before Enter can submit it. */
+  pickFirst?: boolean;
   /** An answer is on its way: everything holds still. */
   submitting?: boolean;
   error?: string | null;
@@ -87,7 +90,9 @@ export function DecisionCard({
 }) {
   const id = useId();
   const reduceMotion = useReducedMotion();
-  const [picked, setPicked] = useState(options[0]?.value ?? OTHER);
+  const [picked, setPicked] = useState(
+    pickFirst ? (options[0]?.value ?? OTHER) : undefined,
+  );
   const [text, setText] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLElement>(null);
@@ -97,7 +102,10 @@ export function DecisionCard({
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
   const pickedOption = options.find((option) => option.value === picked);
-  const canSend = !submitting && (picked !== OTHER || text.trim().length > 0);
+  const canSend =
+    !submitting &&
+    picked !== undefined &&
+    (picked !== OTHER || text.trim().length > 0);
   const send = () => {
     if (canSend) onSubmit(picked, picked === OTHER ? text.trim() : "");
   };
