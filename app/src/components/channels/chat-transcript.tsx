@@ -108,6 +108,7 @@ import {
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
 import {
+  agendaForPerson,
   asText,
   doneByYou,
   forDisplay,
@@ -2009,7 +2010,7 @@ export function ServerToolLine({
    * times over by the end of the sentence. Stripped here rather than on the server, because the
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
-  const body = refused ? reason : answer;
+  const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
   const consent = refused ? readTeamBotConsent(body) : null;
   if (consent) return <TeamBotConsentCard {...consent} />;

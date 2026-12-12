@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -694,6 +694,96 @@ describe("chacun sa boîte, avec son propre jeton", () => {
     expect(fake.requests.length).toBe(graph + 6);
   });
 
+  test("#1044 : le délai de l’agenda ne se paie qu’une fois par période, connexion et tour", async () => {
+    const ref = `${serverId}/list_events`;
+    const args = { start: "2026-12-07T08:00:00Z", end: "2026-12-12T18:00:00Z" };
+    const contexte = inConversation("list_events", args);
+    let depenses = 0;
+    const outils = await grantedTools({
+      store,
+      botId,
+      actorId: aliceId,
+      credentialActorFor: async () => aliceId,
+      spendOneTimeConsent: async () => {
+        depenses++;
+      },
+    });
+    const agenda = outils.find((outil) => outil.ref === ref);
+    if (!agenda) throw new Error("Lecture de l'agenda absente");
+    const lire = (periode = args, runId = contexte.runId) =>
+      withApprovalContext(
+        { ...contexte, args: periode, runId, toolCallId: randomUUID() },
+        () => agenda.execute(periode),
+      );
+    const avant = (await trail()).length;
+    const graph = fake.requests.length;
+    const entra = fake.tokenRequests.length;
+    // Déclencher le délai de Graph dès l’arrivée du GET local, sans
+    // raccourcir le délai du jeton ni attendre 30 secondes sur la machine.
+    const delai = new AbortController();
+    const timeout = AbortSignal.timeout;
+    const horloge = spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+      ms === 30_000 ? delai.signal : timeout(ms),
+    );
+    fake.answerCalendarWith(() => {
+      delai.abort(new DOMException("Délai", "TimeoutError"));
+      return new Response(null, { status: 504 });
+    });
+    try {
+      const [premier, second] = await Promise.all([
+        lire(),
+        lire({ ...args, start: "2026-12-07T09:00:00+01:00" }),
+      ]);
+      expect(premier).toContain("délai de lecture");
+      expect(premier).toContain("Propose une trame");
+      expect(second).toContain("déjà dépassé le délai");
+      expect(second).not.toContain("a déjà refusé");
+      expect(await lire()).toBe(second);
+      expect(depenses).toBe(1);
+      expect(fake.requests.length).toBe(graph + 1);
+      expect(fake.tokenRequests.length).toBe(entra + 1);
+      const lignes = (await trail()).slice(avant);
+      expect(lignes.map((ligne) => ligne.eventType)).toEqual([
+        "mcp.call_failed",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+      ]);
+      for (const ligne of lignes.slice(1))
+        expect(ligne.payload).toMatchObject({
+          refusal: "calendar_timeout",
+          decision: { carriedOut: false },
+        });
+    } finally {
+      fake.answerCalendarWith();
+      horloge.mockRestore();
+    }
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await lire()).toContain("has not been given");
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await lire({ ...args, end: "2026-12-10T18:00:00Z" })).toContain(
+      'source="connector result"',
+    );
+    // Autre tour sur la même période. Sa lecture réussie ne doit pas
+    // servir au contrôle de reconnexion ci-dessous (autre écriture ISO).
+    expect(
+      await lire({ ...args, end: "2026-12-12T19:00:00+01:00" }, randomUUID()),
+    ).toContain('source="connector result"');
+    expect(await lire()).toContain("déjà dépassé le délai");
+    await store.recordConnection({
+      serverId,
+      userId: aliceId,
+      refreshToken: fake.issueRefreshToken("alice"),
+      scope:
+        "offline_access Mail.Read Mail.ReadWrite Calendars.ReadWrite Files.Read.All",
+    });
+    expect(await lire()).toContain('source="connector result"');
+    expect(fake.requests.length).toBe(graph + 4);
+    expect(fake.tokenRequests.length).toBe(entra + 4);
+  });
+
   test("#1044 : une erreur temporaire qui cite un 403 ne bloque pas la lecture suivante", async () => {
     const outils = await grantedTools({ store, botId, actorId: aliceId });
     const lecture = outils.find(
@@ -702,7 +792,10 @@ describe("chacun sa boîte, avec son propre jeton", () => {
     if (!lecture) throw new Error("Lecture de l'agenda absente");
     const args = { start: "2026-12-07T08:00:00Z", end: "2026-12-12T18:00:00Z" };
     const avant = fake.tokenRequests.length;
-    fake.answerCalendarWith({ status: 503, message: "Accès refusé (403)." });
+    fake.answerCalendarWith({
+      status: 503,
+      message: "Délai de lecture dépassé, accès refusé (403).",
+    });
     try {
       expect(await lecture.execute(args)).toContain("(503)");
     } finally {

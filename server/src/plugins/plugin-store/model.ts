@@ -1644,6 +1644,7 @@ export type PluginStoreOptions = {
     accountGone?: true;
     actionNotAllowed?: true;
     calendarAccessDenied?: true;
+    calendarTimedOut?: true;
     /** Les identifiants touchés, gardés par l'audit ; voir `McpCallResult.identifiers`. */
     identifiers?: Readonly<Record<string, string | readonly string[]>>;
     /** La note du connecteur, hors de l'enveloppe ; voir `McpCallResult.note`. */
