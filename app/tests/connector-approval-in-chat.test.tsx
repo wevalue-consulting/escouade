@@ -18,6 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ApprovalCard } from "@/components/gallery/decisions";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
@@ -894,3 +895,77 @@ test("à date identique avec deux numéros de refus, il faut cibler une carte", 
     { path: "/api/approvals/invitation/decision", decision: "deny" },
   ]);
 });
+
+for (const shiftKey of [true, false])
+  test(`une ancienne invitation n'attribue pas le raccourci de refus de la galerie à une commande (Maj ${shiftKey})`, async () => {
+    setLocale("fr");
+    const answers: unknown[] = [];
+    const old = event("thread-1", "invitation", "pending");
+    old.action.toolCallId = old.id;
+    const recent = {
+      ...command("thread-1", "commande"),
+      createdAt: "2026-12-12T10:01:00Z",
+    };
+    await updateInbox([recent]);
+    const run = commandMessage("first");
+    if (run.role !== "assistant") throw new Error("Commande absente");
+    run.content = "Commande";
+    const invite: Message = {
+      id: "second",
+      role: "assistant",
+      content: "Réunion",
+      toolCalls: [
+        {
+          id: old.id,
+          type: "function",
+          function: {
+            name: "mcp__microsoft-365__create_event",
+            arguments: "{}",
+          },
+        },
+      ],
+    };
+    const app = (showQuestion: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider>
+          <ChatTranscript
+            threadId="thread-1"
+            busy={false}
+            messages={[invite, run]}
+            restoring={false}
+          />
+          {showQuestion ? (
+            <ApprovalCard
+              status="executing"
+              result={undefined}
+              args={{ title: "Rembourser ?", summary: "Confirmer." }}
+              respond={async (a) => {
+                answers.push(a);
+              }}
+            />
+          ) : null}
+        </CopilotKitProvider>
+      </QueryClientProvider>
+    );
+    const view = render(app(false));
+    await settleReactWork();
+    view.rerender(app(true));
+    await settleReactWork();
+    await updateInbox([recent, old]);
+    await settleReactWork();
+    expect(view.getAllByRole("radio")).toHaveLength(9);
+    expect(document.activeElement).toBe(document.body);
+    const digit = { key: "2", code: "Digit2", shiftKey };
+    fireEvent.keyDown(document.body, digit);
+    fireEvent.keyUp(document.body, digit);
+    const user = userEvent.setup({ document });
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(answers).toEqual([]);
+    view.getByRole("radio", { name: "Valider" }).focus();
+    await user.keyboard("2{Enter}");
+    await settleReactWork();
+    expect(answers).toEqual([{ decision: "declined" }]);
+    expect(decisions).toEqual([]);
+  });

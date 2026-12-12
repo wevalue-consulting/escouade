@@ -22,9 +22,17 @@ function subscribe(listener: () => void) {
 }
 
 // Une ancienne demande peut apparaître tard dans le fil. L'heure de la
-// demande prime sur son arrivée dans React. Les questions sans date
-// gardent leur priorité à leur arrivée.
+// demande prime sur son arrivée dans React. Entre questions sans date,
+// l'ordre d'apparition reste la seule information disponible.
 function newest() {
+  // Impossible de classer une question sans date par rapport à une
+  // validation datée. Un même chiffre peut refuser la première et
+  // autoriser la seconde. Dans ce cas il faut viser une carte.
+  if (
+    waiting.some((card) => card.createdAt !== undefined) &&
+    waiting.some((card) => !Number.isFinite(card.createdAt))
+  )
+    return undefined;
   let latest = waiting.at(-1);
   if (latest?.createdAt === undefined) return latest;
   let time = latest.createdAt;
