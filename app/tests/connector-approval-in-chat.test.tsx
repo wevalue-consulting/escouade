@@ -442,26 +442,25 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
     fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
     fireEvent.click(view.getByRole("button", { name: "Allow once" }));
     await settleReactWork();
-    expect(
-      queryClient
-        .getMutationCache()
-        .getAll()
-        .some((m) => m.state.isPaused),
-    ).toBe(true);
-    // Même fil, même identifiant de carte. Un nouveau rendu peut actualiser
-    // les options de la mutation suspendue avant la reprise de la connexion.
-    forgetOfflineOutbox();
-    inbox = [pending("Second")];
-    act(() => {
-      queryClient.setQueryData(["approvals"], { requests: inbox });
+    const [decision] = queryClient.getMutationCache().getAll();
+    expect(decision?.state.isPaused).toBe(true);
+    expect(decision?.state.variables).toEqual({
+      id: "corriger-thread-1",
+      choice: "allow_once",
     });
-    await settleReactWork();
-    expect(await view.findByText(/Second/)).toBeTruthy();
+    // Même fil, même identifiant de carte. Laisser TanStack notifier la
+    // carte et React actualiser les options de la mutation avant la reprise.
+    forgetOfflineOutbox();
+    await updateInbox([pending("Second")]);
+    expect(view.getByText(/Second/)).toBeTruthy();
+    expect(view.queryByText(/Premier/)).toBeNull();
     await act(async () => {
       onlineManager.setOnline(true);
       await queryClient.resumePausedMutations();
     });
     await settleReactWork();
+    expect(decision?.state.error?.message).toBe("The session has ended.");
+    expect(view.queryByText("The session has ended.")).toBeNull();
     expect(decisions).toEqual([]);
     expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
   } finally {
