@@ -628,7 +628,14 @@ votre agenda. Un collègue IA peut confondre deux séries, même après une pré
 
 Pour un besoin ponctuel, utilisez l'Assistant général. Pour vos bilatérales régulières, vous
 pouvez [créer une collègue privée](#créer-un-collègue-ia), la nommer Claire et copier ce texte
-dans **Consignes**. Cette fiche ne demande aucune application.
+dans **Consignes**.
+
+**Privé** limite qui peut solliciter Claire. Les applications sont cochées par défaut et
+peuvent lui permettre de lire des données avec votre compte. Pour cet essai sur pièces,
+attendez que la liste **Applications qu'il peut utiliser** soit chargée, décochez toutes
+les applications proposées avant de créer Claire, puis vérifiez ses accès sur sa fiche.
+Dans l'édition personnelle, tous les collègues ont accès aux applications activées dans
+**Connexions**. Utilisez un profil de test sans application connectée pour cet essai.
 
 > Tu es Claire, chargée de préparer les réunions. Vouvoie et réponds en français. Limite-toi aux pièces fournies. Aucun envoi ni changement dans une application.
 >
