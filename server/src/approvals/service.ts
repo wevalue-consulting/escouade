@@ -33,6 +33,7 @@ import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
 } from "../proactive/private-share";
+import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import {
   confirmedContent,
   GRIST_RECEIPT_UNAVAILABLE,
@@ -230,20 +231,41 @@ export function createApprovalService(
 ) {
   // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
   // Laisser ce reçu intact, sans le transmettre au fil après un retrait.
-  async function continuationResult(
+  async function continuationForThread(
     request: ApprovalRecord,
+    continuation: ApprovalContinuation,
     result: ApprovalResult,
   ) {
     const canRead = gristAccess(
       request.ownerUserId,
       options.gristOrganizationsOf,
     );
-    return (await canRead(request.action, request.status))
-      ? parseApprovalResult(result)
-      : {
-          content: GRIST_RECEIPT_UNAVAILABLE,
-          error: GRIST_RECEIPT_UNAVAILABLE,
-        };
+    const allowed = await canRead(request.action, request.status);
+    // La reprise conserve les arguments de l'appel autorisé, mais ne rend
+    // pas au modèle une autre modification présente dans son instantané.
+    const current =
+      allowed &&
+      estEcritureGrist(continuation.toolName, request.action.toolRef) &&
+      continuation.toolCallId === request.action.toolCallId &&
+      continuation.threadId === request.action.threadId &&
+      continuation.runId === request.action.runId
+        ? continuation.toolCallId
+        : undefined;
+    const filtre = historiqueGrist([], current);
+    return {
+      continuation: {
+        ...continuation,
+        ...(!allowed ? { args: {} } : {}),
+        messages: filtre.messages(continuation.messages),
+        state: filtre.instantane(continuation.state),
+      },
+      result: allowed
+        ? parseApprovalResult(result)
+        : {
+            content: GRIST_RECEIPT_UNAVAILABLE,
+            error: GRIST_RECEIPT_UNAVAILABLE,
+          },
+    };
   }
 
   function ecritureDuPoste(candidate: ApprovalCandidate): ApprovalCandidate {
@@ -1132,14 +1154,12 @@ export function createApprovalService(
         if (!(await store.saveResult(ownerUserId, id, result, expectedStatus)))
           return;
       }
-      // Seul le texte destiné à la continuation quitte la validation.
-      const finalResult = await continuationResult(request, result);
+      const suite = await continuationForThread(request, continuation, result);
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
           messageId: `approval:${id}`,
-          continuation,
-          result: finalResult,
+          ...suite,
         }),
       );
       await store.finish(ownerUserId, id);
@@ -1184,17 +1204,20 @@ export function createApprovalService(
           return;
         result = { content: text, error: text };
       }
-      // Seul le texte destiné à la continuation quitte la validation.
-      const finalResult = await continuationResult(request, result);
-      if (continuation)
+      if (continuation) {
+        const suite = await continuationForThread(
+          request,
+          continuation,
+          result,
+        );
         await inSource(() =>
           dependencies.continue({
             approvalId: id,
             messageId: `approval:${id}`,
-            continuation,
-            result: finalResult,
+            ...suite,
           }),
         );
+      }
       await store.finish(ownerUserId, id);
     },
   };

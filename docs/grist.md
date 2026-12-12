@@ -329,6 +329,11 @@ d'origine. Pour les anciennes demandes déjà traitées sans preuve individuelle
 ne reçoit que leur nombre parmi les 100 dernières demandes de la personne. Elle peut
 afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, date,
 valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
+Le fil conserve l'étape et les messages de la personne. Lors de la relecture ou d'une
+reconnexion, les arguments bruts et le reçu de l'outil de modification sont masqués.
+Les détails accessibles proviennent de la carte de validation, après contrôle des droits.
+Cette protection n'efface pas un texte que la personne a elle-même saisi.
+
 Si un résultat manque, vérifiez la ligne dans Grist avec la personne habilitée et
 consultez le registre avant toute autre action. Ne relancez pas la modification pour
 reconstituer l'historique. Une ancienne version peut réafficher ces données après un

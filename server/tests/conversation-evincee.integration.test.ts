@@ -67,6 +67,8 @@ const runners: PostgresAgentRunner[] = [];
 let bot: ReturnType<typeof Bun.serve>;
 /** Le dernier message de chaque run que le Bot factice a reçu, dans l'ordre : ce qu'il a fait. */
 const heard: string[] = [];
+let dernierHistorique: RunAgentInput["messages"] = [];
+let dernierEtat: RunAgentInput["state"];
 
 /** Un Bot AG-UI factice : il répond « Reçu : » suivi du dernier message. */
 beforeAll(() => {
@@ -75,6 +77,8 @@ beforeAll(() => {
     port: 0,
     async fetch(request) {
       const input = (await request.json()) as RunAgentInput;
+      dernierHistorique = input.messages;
+      dernierEtat = input.state;
       const last = input.messages.at(-1);
       const said = last && typeof last.content === "string" ? last.content : "";
       heard.push(said);
@@ -201,6 +205,7 @@ async function say(
   threadId: string,
   text: string,
   prior: unknown[] = [],
+  state: RunAgentInput["state"] = {},
 ) {
   const runId = `run-${randomUUID()}`;
   const response = await handler.fetch(
@@ -213,7 +218,7 @@ async function say(
       body: JSON.stringify({
         threadId,
         runId,
-        state: {},
+        state,
         messages: [
           ...(prior as RunAgentInput["messages"]),
           { id: `m-${runId}`, role: "user", content: text },
@@ -2156,3 +2161,140 @@ describe("« Réessayer » et « Régénérer » après une action du collègue 
     expect(await stored(threadId)).toEqual(before);
   }, 30_000);
 });
+
+test("Grist : relire le fil sans arguments ni reçu bruts, même à la reconnexion, puis le poursuivre sans perdre les preuves", async () => {
+  const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+  runners.push(runner);
+  const threadId = randomUUID();
+  const runId = randomUUID();
+  const ownerId = randomUUID();
+  const { handler } = mount(runner, { id: ownerId });
+  const toolCallId = randomUUID();
+  const nom = "mcp__grist__update_records";
+  const args = JSON.stringify({
+    docId: "prive-doc",
+    tableId: "prive-table",
+    columns: ["prive-colonne"],
+    updates: [{ id: 1, values: ["prive-valeur"] }],
+  });
+  const demande = {
+    id: randomUUID(),
+    role: "user",
+    content: "Ma demande initiale, document Atlas.",
+  };
+  const appel = {
+    id: randomUUID(),
+    role: "assistant",
+    toolCalls: [
+      {
+        id: toolCallId,
+        type: "function",
+        function: { name: nom, arguments: args },
+      },
+    ],
+  };
+  const resultat = {
+    id: randomUUID(),
+    role: "tool",
+    toolCallId,
+    content: "prive-recu",
+  };
+  const messages = [demande, appel, resultat];
+  const events = [
+    {
+      type: "RUN_STARTED",
+      threadId,
+      runId,
+      input: {
+        threadId,
+        runId,
+        messages: [demande],
+        state: {},
+        context: [],
+        tools: [],
+        forwardedProps: {},
+      },
+    },
+    {
+      type: "TOOL_CALL_START",
+      toolCallName: nom,
+      toolCallId,
+      parentMessageId: appel.id,
+    },
+    { type: "TOOL_CALL_ARGS", toolCallId, delta: args },
+    { type: "TOOL_CALL_END", toolCallId },
+    {
+      type: "TOOL_CALL_RESULT",
+      toolCallId,
+      messageId: resultat.id,
+      content: resultat.content,
+    },
+    { type: "RUN_FINISHED", threadId, runId },
+  ];
+  try {
+    await database.insert(localThreads).values({
+      id: threadId,
+      ownerId,
+      agentId: "echo",
+      messages,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await database.insert(localThreadRuns).values({
+      threadId,
+      runId,
+      agentId: "echo",
+      events,
+      createdAt: new Date(),
+    });
+    const shown = await screen(handler, threadId);
+    expect(JSON.stringify(shown)).not.toContain("prive-");
+    expect(shown[0]).toEqual(demande);
+    expect(shown[1]).toMatchObject({
+      role: "assistant",
+      toolCalls: [{ id: toolCallId, name: nom, args: "{}" }],
+    });
+    for (const lecture of [
+      await call(handler, `threads/${threadId}/events?agentId=echo`),
+      await connect(handler, threadId),
+    ]) {
+      expect(lecture.status).toBe(200);
+      expect(lecture.body).toContain(nom);
+      expect(lecture.body).not.toContain("prive-");
+    }
+    const autre = mount(runner, { id: randomUUID() });
+    expect(await screen(autre.handler, threadId)).toEqual([]);
+    expect((await connect(autre.handler, threadId)).body).not.toContain(
+      demande.content,
+    );
+    expect(await stored(threadId)).toEqual(messages);
+    expect(ɵGLOBAL_STORE.peek(threadId)?.messagesSnapshot).toEqual(
+      messages as RunAgentInput["messages"],
+    );
+
+    // Un ancien onglet renvoie les valeurs brutes. Ni l'écho HTTP ni le modèle ne les reçoivent.
+    const suite = await say(handler, threadId, "La suite", messages, {
+      messages,
+    });
+    expect(suite.status).toBe(200);
+    expect(suite.body).toContain("Reçu : La suite");
+    expect(suite.body).not.toContain("prive-");
+    expect(JSON.stringify(dernierHistorique)).not.toContain("prive-");
+    expect(JSON.stringify(dernierEtat)).not.toContain("prive-");
+    expect(JSON.stringify(dernierEtat)).toContain(demande.content);
+    expect(JSON.stringify(dernierHistorique)).toContain(demande.content);
+    await runner.flush();
+    expect((await stored(threadId)).slice(0, 3)).toEqual(messages);
+    expect(
+      (
+        await database
+          .select()
+          .from(localThreadRuns)
+          .where(eq(localThreadRuns.runId, runId))
+      )[0]?.events,
+    ).toEqual(events);
+  } finally {
+    await runner.flush();
+    await forget([threadId]);
+  }
+}, 30000);
