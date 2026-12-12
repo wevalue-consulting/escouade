@@ -744,9 +744,14 @@ crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
 
-**À l'essai.** Dans un même sujet, vous pouvez demander à Nora de préparer un compte rendu,
-le relire puis décider, étape par étape, de le déposer, d'en envoyer le lien ou de noter
-une échéance. Vous pouvez aussi vous arrêter au brouillon.
+Depuis l'accueil ou un nouveau sujet, joignez une transcription **SRT** ou **VTT**.
+Si le champ est vide, cliquez sur **Préparer le compte rendu**. Ce bouton remplit le
+message sans l'envoyer. Relisez la demande, adaptez-la et vérifiez le collègue IA choisi
+avant de l'envoyer. Vous pouvez commencer avec l'Assistant général.
+
+La demande propose de rédiger un brouillon dans le fil. Elle ne modifie pas les droits du
+collègue IA. Vérifiez les extraits dans la transcription avant de décider du dépôt dans
+Docs, des destinataires ou des échéances à inscrire dans l'agenda.
 
 ### Nora, secrétaire de séance dans une collectivité
 
