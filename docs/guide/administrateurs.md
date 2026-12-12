@@ -3687,13 +3687,25 @@ est refusé sur l'hôte de `LASUITE_DRIVE_URL` et sur celui de `LASUITE_DRIVE_ST
 propose de connecter son compte (ou **Connexions → Fichiers**), même si elle a déjà connecté Docs.
 Elle doit s'être déjà connectée une fois à Fichiers lui-même : Fichiers ne crée pas de compte depuis
 son API externe. À chaque dépôt, la carte **Déposer un fichier dans Fichiers** montre la destination,
-le nom du fichier et son contenu. Elle indique **À la racine de Fichiers** ou le nom du **Dossier de
+le nom du fichier et son contenu. Elle indique **À la racine de Fichiers** ou le chemin du **Dossier de
 destination**, les **Accès au dossier** et son identifiant. Quand Fichiers les fournit, la carte précise
 le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le dossier par son lien.
 Escouade lit ce dossier avec le compte de la personne juste avant la carte. Un dossier illisible, un fichier
 pris pour un dossier ou un dossier où elle ne peut pas déposer est refusé avant la carte
 (`mcp.call_rejected`, `refusal: before_approval_read`). La carte n'offre que **Autoriser une fois**
 et **Refuser**.
+
+**Vérifier le chemin.** Pour un dépôt dans un dossier, Escouade lit les identifiants de
+`path` et demande le nom de chaque parent avec le même compte (`retrieve`). Aucun accès
+supplémentaire à ouvrir. « Atlas › Culture › Devis » nécessite deux lectures de parents par
+vérification. Le dossier et ses parents partagent un délai de 30 secondes, dans la limite de
+12 niveaux. Si un nom est absent ou contient le séparateur « › », si le chemin est incomplet
+ou si un dossier restreint forme une arborescence séparée, le dépôt s'arrête. Vérifiez alors
+la destination directement dans Fichiers.
+
+À la reprise, les noms et les identifiants doivent toujours correspondre à la carte. Pour une
+ancienne carte sans chemin dans un sous-dossier, refaites la demande. Ces lectures ne verrouillent
+pas le dossier dans Fichiers. Un déplacement après le dernier contrôle reste possible.
 
 **Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
 et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par

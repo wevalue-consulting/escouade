@@ -182,6 +182,8 @@ export type ApprovalCandidate = {
   writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
   notionDestination?: NotionDestination;
+  /** #1182 : le chemin des identifiants Fichiers reste hors des arguments publics. */
+  driveFolderDigest?: string;
   /** #1095 : déjà liée à l'empreinte par verification.perimetre. Hors des arguments publics. */
   gristOrganizationId?: string;
   /** #1175 : preuve explicite du mode instance fournie par le connecteur.
@@ -867,6 +869,9 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.driveFolderDigest
+          ? { driveFolderDigest: candidate.driveFolderDigest }
+          : {}),
         ...(candidate.gristAddScope
           ? { gristAddScope: candidate.gristAddScope }
           : {}),

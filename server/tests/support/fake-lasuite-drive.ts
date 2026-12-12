@@ -507,6 +507,11 @@ export function startFakeLaSuiteDrive(input: {
         if (segments.length === 2) {
           return json(200, {
             ...summary(item),
+            path: lineage(item)
+              .reverse()
+              .map(({ id }) => id)
+              .join("."),
+            is_restricted: false,
             abilities: {
               retrieve: true,
               children_create: item.type === "folder" && canEdit(item, owner),

@@ -1269,6 +1269,9 @@ export function callMethods(context: StoreContext) {
         args: vendorArgs,
         target: { serverId, toolName, url: row.url, effect },
         ...(destination ? { notionDestination: destination } : {}),
+        ...(depotFichiers && shownRead?.driveFolderDigest
+          ? { driveFolderDigest: shownRead.driveFolderDigest }
+          : {}),
         ...(gristAddScope ? { gristAddScope } : {}),
         ...(gristUpdate && writeOrganization
           ? { gristOrganizationId: writeOrganization }

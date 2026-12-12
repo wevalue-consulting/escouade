@@ -810,6 +810,105 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     expect(fake.storageRequests).toHaveLength(storage);
   });
 
+  test("Fichiers distingue les dossiers Devis et vérifie leur chemin avant dépôt (#1182)", async () => {
+    const racine = randomUUID();
+    const culture = randomUUID();
+    const finances = randomUUID();
+    const devis = randomUUID();
+    const autreDevis = randomUUID();
+    const dossier = (id: string, title: string, parentId?: string) => {
+      const item = {
+        id,
+        title,
+        type: "folder" as const,
+        readers: ["alice"],
+        editors: ["alice"],
+        ...(parentId ? { parentId } : {}),
+      };
+      fake.items.set(id, item);
+      return item;
+    };
+    const atlas = dossier(racine, "Classement Atlas");
+    const premier = dossier(culture, "Culture", racine);
+    const second = dossier(finances, "Finances", racine);
+    const cible = dossier(devis, "Devis", culture);
+    dossier(autreDevis, "Devis", finances);
+    const demande = (folderId: string) =>
+      inConversation("upload_file", {
+        filename: "copie.txt",
+        content: "Proposition",
+        folderId,
+        folderTitle: "Chemin proposé",
+        driveFolderDigest: "invention",
+      });
+    const carte = async (folderId: string, chemin: string) => {
+      const continuation = demande(folderId);
+      const avant = fake.requests.length;
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const request = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      expect(request?.action.args).toMatchObject({ folderTitle: chemin });
+      expect(request?.action.args).not.toHaveProperty("driveFolderDigest");
+      const lectures = fake.requests.slice(avant);
+      expect(lectures).toHaveLength(4);
+      expect(
+        lectures.every((r) => r.method === "GET" && r.owner === "alice"),
+      ).toBe(true);
+      return continuation;
+    };
+    try {
+      const chemin = "Classement Atlas › Culture › Devis";
+      for (const changement of ["renommage", "déplacement", "retrait"]) {
+        const appel = await carte(devis, chemin);
+        const avant = fake.requests.length;
+        if (changement === "renommage") premier.title = "Tourisme";
+        if (changement === "déplacement") {
+          // Un autre parent de même nom : le texte seul ne suffit pas.
+          second.title = "Culture";
+          cible.parentId = finances;
+        }
+        if (changement === "retrait") atlas.readers = [];
+        const request = await approveOnce(
+          aliceId,
+          appel.toolCallId,
+          executeApproved,
+        );
+        const refus = (await approvals.get(aliceId, request.id)).result?.error;
+        expect(refus).toBeTruthy();
+        expect(
+          fake.requests.slice(avant).every((r) => r.method === "GET"),
+        ).toBe(true);
+        if (changement === "retrait") {
+          expect(refus).not.toContain("Classement Atlas");
+          const sansAcces = await settled(callIn(aliceId, demande(devis)));
+          expect(sansAcces.error).toBeInstanceOf(PluginRefusedError);
+          expect(String(sansAcces.error)).toContain("Vérifiez");
+          expect(String(sansAcces.error)).not.toContain("Classement Atlas");
+        }
+        premier.title = "Culture";
+        second.title = "Finances";
+        cible.parentId = culture;
+        atlas.readers = ["alice"];
+      }
+      const ok = await carte(autreDevis, "Classement Atlas › Finances › Devis");
+      await approveOnce(aliceId, ok.toolCallId, executeApproved);
+      await callIn(aliceId, ok);
+      expect(uploaded().filter((item) => item.parentId === devis)).toHaveLength(
+        0,
+      );
+      expect(
+        uploaded().filter((item) => item.parentId === autreDevis),
+      ).toHaveLength(1);
+    } finally {
+      for (const item of fake.items.values())
+        if (item.parentId === autreDevis) fake.items.delete(item.id);
+      for (const id of [devis, autreDevis, culture, finances, racine])
+        fake.items.delete(id);
+    }
+  });
+
   test("un homonyme apparu pendant la validation arrête la reprise (#1081)", async () => {
     const filename = "nouveau.txt";
     const continuation = inConversation("upload_file", {
