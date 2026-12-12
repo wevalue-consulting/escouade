@@ -68,6 +68,16 @@ function serving() {
         teamRules: [],
         questions: [],
         requests: [
+          request(
+            "reponse",
+            "microsoft-365/create_draft",
+            {
+              body: "Bonjour",
+              replyToMessageId: "AB12",
+              to: ["lea@atlas.test"],
+            },
+            { behaviour: "ask", source: "personal_rule" },
+          ),
           ...["create_draft", "send_mail"].map((tool) =>
             request(
               tool,
@@ -348,7 +358,10 @@ test("courriel en français : différencier le brouillon de l'envoi avant de val
     );
     await view.findByText("Enregistrer un brouillon sur Messagerie");
     await view.findByText("Envoyer un courriel sur Messagerie");
-    const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    const cards = [
+      view.getByLabelText("Détails du brouillon"),
+      view.getByLabelText("Ce qui serait envoyé"),
+    ];
     expect(cards).toHaveLength(2);
     for (const card of cards) {
       expect(
@@ -358,11 +371,29 @@ test("courriel en français : différencier le brouillon de l'envoi avant de val
         ]),
       ).toEqual([
         ["Destinataires", "camille@atlas.test"],
-        ["En copie", "Personne"],
+        ["En copie", "Aucune adresse indiquée"],
         ["Objet", "Comité Atlas"],
         ["Message", "Bonjour Camille"],
       ]);
     }
+    expect(view.getAllByRole("radio")).toHaveLength(4);
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("une carte avec choix permanent montre aussi la réponse Outlook", async () => {
+  serving();
+  setLocale("fr");
+  try {
+    const view = draw(<InlineApproval approvalId="reponse" fallback={null} />);
+    const card = within(await view.findByLabelText("Détails du brouillon"));
+    expect(card.getByText("AB12")).toBeTruthy();
+    expect(
+      card.getByText("Destinataires proposés (ignorés par Outlook)"),
+    ).toBeTruthy();
+    expect(card.getByText("lea@atlas.test")).toBeTruthy();
+    expect(card.queryByText("Destinataires")).toBeNull();
     expect(view.getAllByRole("radio")).toHaveLength(4);
   } finally {
     setLocale("en");

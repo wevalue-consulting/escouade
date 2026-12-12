@@ -2241,7 +2241,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
   déjà tel qu'il s'écrira. **Enregistrer un brouillon** le place dans Outlook. Pour une réponse,
   la carte indique l'identifiant du message d'origine. Ouvrez le brouillon dans Outlook et vérifiez
-  le destinataire et le texte cité avant de l'envoyer.
+  le destinataire et le texte cité avant de l'envoyer. Outlook détermine les destinataires et l'objet
+  à partir du message d'origine. Si le collègue IA propose aussi des adresses ou un objet, la carte
+  précise qu'Outlook les ignore.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
   vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
@@ -2394,7 +2396,8 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   votre organisation. Si une carte **Enregistrer un brouillon** apparaît, vérifiez les lignes
   **Destinataires**, **En copie**, **Objet** et **Message**. Si vous avez un doute sur une adresse,
   choisissez **Refuser** et précisez le nom et l'adresse à utiliser. Après validation, ouvrez le
-  brouillon dans votre messagerie pour le relire et l'envoyer vous-même. Un sujet qu'il reprend
+  brouillon dans votre messagerie pour vérifier toutes les adresses et le texte avant de l'envoyer.
+  Un aperçu long peut être coupé. Un sujet qu'il reprend
   d'un courriel s'y écrit tel qu'il était, sans les barres obliques qu'il lit devant `[`, `&` ou `<`
   (#367). Un brouillon perd les mêmes barres obliques que dans Microsoft 365 (plus haut), même
   écrites par le collègue IA : un chemin `C:\Users\<nom>` y devient `C:\Users<nom>`. La carte, si

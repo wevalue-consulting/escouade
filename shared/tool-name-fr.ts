@@ -266,3 +266,11 @@ export const MAIL_FIELDS_FR: ReadonlyMap<string, string> = new Map([
   ["subject", "Objet"],
   ["body", "Message"],
 ]);
+
+/** La commande createReply ne transmet que le commentaire sur le message d'origine. */
+export const OUTLOOK_REPLY_FIELDS_FR: ReadonlyMap<string, string> = new Map([
+  ...MAIL_FIELDS_FR,
+  ["to", "Destinataires proposés (ignorés par Outlook)"],
+  ["cc", "Copie proposée (ignorée par Outlook)"],
+  ["subject", "Objet proposé (ignoré par Outlook)"],
+]);

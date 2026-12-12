@@ -1,3 +1,4 @@
+import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
@@ -8,6 +9,7 @@ import { SUBAGENT_TOOL } from "./subagent";
 import {
   MAIL_FIELDS_FR,
   MAIL_WRITES_FR,
+  OUTLOOK_REPLY_FIELDS_FR,
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
   ROUTINES_APP_FR,
@@ -412,6 +414,14 @@ function gristUpdateDetails(args: Record<string, unknown>, fr: boolean) {
   return details;
 }
 
+/** Un brouillon à vérifier avant l’envoi depuis la boîte de la personne. */
+export function isMailDraft(toolRef: string) {
+  return (
+    toolRef === "messagerie/create_draft" ||
+    toolRef === "microsoft-365/create_draft"
+  );
+}
+
 /** Handles the model cites and the run carries, which name nothing a person could check. */
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
@@ -461,17 +471,35 @@ export function approvalDetails(
   const mail =
     language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
   let entries = Object.entries(args);
+  let labels = suite?.labels;
   if (mail) {
     const fields = new Map(entries);
     // Dans une réponse Outlook, les destinataires viennent du message d'origine.
     // Ne jamais les déduire de son identifiant ou des champs absents.
+    const reply =
+      toolRef === "microsoft-365/create_draft" &&
+      fields.get("replyToMessageId") != null;
+    labels = reply ? OUTLOOK_REPLY_FIELDS_FR : MAIL_FIELDS_FR;
     const cc = fields.get("cc");
+    // Au plafond de l'aperçu, une ligne absente peut avoir été coupée.
     if (
-      !fields.has("replyToMessageId") &&
+      isMailDraft(toolRef) &&
+      (fields.size >= APPROVAL_CARD_ENTRIES ||
+        [fields.get("to"), cc].some(
+          (v) => Array.isArray(v) && v.length >= APPROVAL_CARD_ENTRIES,
+        ))
+    )
+      opens.push({
+        label: "Aperçu",
+        value:
+          "Des adresses ou des champs peuvent manquer. Vérifiez le brouillon dans votre messagerie avant l'envoi.",
+      });
+    else if (
+      !reply &&
       Array.isArray(fields.get("to")) &&
       (cc === undefined || (Array.isArray(cc) && cc.length === 0))
     )
-      fields.set("cc", "Personne");
+      fields.set("cc", "Aucune adresse indiquée");
     const keys = new Set([...MAIL_FIELDS_FR.keys(), ...fields.keys()]);
     entries = Array.from(keys, (key) => [key, fields.get(key)]);
   }
@@ -512,7 +540,7 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
-    const fieldLabel = mail ? MAIL_FIELDS_FR.get(key) : suite?.labels.get(key);
+    const fieldLabel = labels?.get(key);
     if (fieldLabel) return [{ label: fieldLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];

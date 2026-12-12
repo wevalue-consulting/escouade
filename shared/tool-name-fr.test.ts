@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import { describe, expect, test } from "bun:test";
+import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { RESEARCH_ROLE_LABELS } from "./research";
 import {
   approvalDetails,
@@ -358,7 +360,7 @@ describe("la validation d'un courriel (#1050)", () => {
       ),
     ).toEqual([
       { label: "Destinataires", value: "a@atlas.test" },
-      { label: "En copie", value: "Personne" },
+      { label: "En copie", value: "Aucune adresse indiquée" },
       { label: "Message", value: "Texte" },
       { label: "Custom", value: "42" },
     ]);
@@ -378,7 +380,51 @@ describe("la validation d'un courriel (#1050)", () => {
         "fr",
         "messagerie/create_draft",
       )[1],
-    ).toEqual({ label: "En copie", value: "Personne" });
+    ).toEqual({ label: "En copie", value: "Aucune adresse indiquée" });
+  });
+
+  test("Outlook choisit les adresses et l'objet de la réponse", () => {
+    const ref = "microsoft-365/create_draft";
+    expect(
+      approvalDetails({ ...args, replyToMessageId: "AB12" }, "fr", ref),
+    ).toEqual([
+      { label: "Identifiant du message d'origine", value: "AB12" },
+      {
+        label: "Destinataires proposés (ignorés par Outlook)",
+        value: "a@atlas.test, b@atlas.test",
+      },
+      { label: "Copie proposée (ignorée par Outlook)", value: "c@atlas.test" },
+      { label: "Objet proposé (ignoré par Outlook)", value: args.subject },
+      { label: "Message", value: args.body },
+    ]);
+    expect(
+      approvalDetails({ ...args, replyToMessageId: null }, "fr", ref),
+    ).toEqual(approvalDetails(args, "fr", ref));
+    expect(
+      approvalDetails(
+        { ...args, replyToMessageId: "AB12" },
+        "fr",
+        "messagerie/create_draft",
+      ).find((d) => d.label === "Destinataires"),
+    ).toBeTruthy();
+  });
+
+  test("ne pas donner une liste de destinataires potentiellement coupée pour complète", () => {
+    const details = approvalDetails(
+      {
+        to: Array.from(
+          { length: APPROVAL_CARD_ENTRIES },
+          (_, i) => `${i}@atlas.test`,
+        ),
+        body: "Bonjour",
+      },
+      "fr",
+      "microsoft-365/create_draft",
+    );
+    expect(details[0]?.value).toContain(
+      "Des adresses ou des champs peuvent manquer",
+    );
+    expect(details.some((d) => d.label === "En copie")).toBe(false);
   });
 
   test("pas de traduction pour le connecteur d'un tiers, un autre outil ou l'anglais", () => {
