@@ -4,9 +4,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
+  ApprovalAlreadyAnsweredError,
   type ApprovalContinuation,
   ApprovalRefusedError,
   approvalPreview,
@@ -30,6 +32,7 @@ import {
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import { vendorAnswer } from "../src/plugins/tools";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import {
   ADRESSE_DE_RECONNEXION,
@@ -193,7 +196,27 @@ const settled = <T>(promise: Promise<T>) =>
     (error: unknown) => ({ value: undefined, error }),
   );
 
-async function approveOnce(actorId: string, toolCallId: string) {
+const executeApproved = createApprovedActionExecutor({
+  sourceFor: async () => true,
+  gate: service.gate,
+  computerTools: async () => [],
+  hostTools: () => [],
+  callTool: (input) => store.callTool(input),
+  credentialActorFor: async (id) => id,
+  spendOneTimeConsent: async () => undefined,
+  coordinationCall: async () => null,
+  answer: vendorAnswer,
+  privateShareToolRef: "bot/private_share",
+  refusalMarker: "Refused.",
+  personInitiator: { kind: "person" },
+});
+
+async function approveOnce(
+  actorId: string,
+  toolCallId: string,
+  execute: typeof executeApproved = (action) =>
+    callIn(actorId, parseApprovalContinuation(action.continuation)),
+) {
   const [request] = (await approvals.list(actorId)).filter(
     (row) => row.action.toolCallId === toolCallId,
   );
@@ -204,11 +227,8 @@ async function approveOnce(actorId: string, toolCallId: string) {
   validees.push(request.id);
   await service.resume(actorId, request.id, {
     validate: (action) =>
-      service.validateReentry(action, () =>
-        callIn(actorId, parseApprovalContinuation(action.continuation)),
-      ),
-    execute: (action) =>
-      callIn(actorId, parseApprovalContinuation(action.continuation)),
+      service.validateReentry(action, () => execute(action)),
+    execute,
     continue: async () => undefined,
   });
   return request;
@@ -565,6 +585,167 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     expect(uploaded()).toHaveLength(1);
   });
 
+  test("à la racine, seul le même appel encore autorisé retrouve le reçu texte (#1085)", async () => {
+    const args = { filename: "reprise.txt", content: "Décision du comité." };
+    const continuation = inConversation("upload_file", args);
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const before = fake.storageRequests.length;
+    const request = await approveOnce(
+      aliceId,
+      continuation.toolCallId,
+      executeApproved,
+    );
+    const receipt = (await approvals.get(aliceId, request.id)).result;
+    const writes = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+    const replay = await callIn(aliceId, continuation);
+    expect(replay.isError).toBe(false);
+    expect(vendorAnswer(replay)).toBe(receipt?.content ?? "");
+    const files = uploaded().filter((file) => file.title === args.filename);
+    expect(files).toHaveLength(1);
+    expect(files[0].readers).toEqual(["alice"]);
+    expect(replay.text).toContain(files[0].id);
+    const changed = await settled(
+      callIn(aliceId, {
+        ...continuation,
+        args: { ...args, content: "Décision modifiée." },
+      }),
+    );
+    expect(changed.error).toBeInstanceOf(ApprovalRefusedError);
+    const ref = `${serverId}/upload_file`;
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      const denied = await settled(callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    const active = (await vaultRowsOf(aliceId)).find((row) => !row.revokedAt);
+    if (!active) throw new Error("Connexion de test absente.");
+    await createCredentialStore(database).revoke(active.id);
+    try {
+      const denied = await settled(callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+      expect(String(denied.error)).toContain("reçu");
+    } finally {
+      await store.recordConnection({
+        serverId,
+        userId: aliceId,
+        refreshToken: fake.issueRefreshToken("alice"),
+        scope: "openid offline_access",
+      });
+    }
+    expect(fake.requests).toHaveLength(writes);
+    expect(fake.tokenRequests).toHaveLength(tokens);
+    expect(fake.storageRequests).toHaveLength(before + 1);
+    const read = await call(aliceId, "read_file", { fileId: files[0].id });
+    expect(read.isError).toBe(false);
+    expect(read.text).toContain(args.content);
+  });
+
+  // L’exécuteur de reprise lève l’erreur. Couvrir aussi un appel direct
+  // et le cas où seul le texte de vendorAnswer a été conservé.
+  const executeText: typeof executeApproved = (action) =>
+    callIn(aliceId, parseApprovalContinuation(action.continuation)).then(
+      vendorAnswer,
+    );
+  for (const [mode, execute] of [
+    ["reprise", executeApproved],
+    ["objet", undefined],
+    ["texte", executeText],
+  ] as const) {
+    test(`à la racine, l’échec du dépôt reste un échec au rejeu (${mode}, #1085)`, async () => {
+      const continuation = inConversation("upload_file", REPORT);
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const before = fake.requests.length;
+      const storage = fake.storageRequests.length;
+      fake.refuseWith({ status: 403, body: { error: "Dépôt refusé." } });
+      try {
+        const request = await approveOnce(
+          aliceId,
+          continuation.toolCallId,
+          execute,
+        );
+        const replay = await settled(callIn(aliceId, continuation));
+        if (mode === "reprise") {
+          const receipt = (await approvals.get(aliceId, request.id)).result;
+          expect(receipt?.error).toContain("403");
+          expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+          expect((replay.error as Error).message).toBe(receipt?.error ?? "");
+        } else {
+          expect(replay.value?.isError).toBe(true);
+          expect(replay.value?.text).toContain("403");
+        }
+        expect(fake.requests).toHaveLength(before + 1);
+        expect(fake.storageRequests).toHaveLength(storage);
+      } finally {
+        fake.refuseWith(null);
+      }
+    });
+  }
+
+  test("le doublon en 26e position suspend le dépôt avant la carte (#1081)", async () => {
+    const folderId = randomUUID();
+    fake.items.set(folderId, {
+      id: folderId,
+      title: "Devis",
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    const files = Array.from({ length: 26 }, (_, index) => ({
+      id: randomUUID(),
+      parentId: folderId,
+      title: `DEV-FICTIF-${index + 1}.txt`,
+      type: "file" as const,
+      readers: [],
+      editors: [],
+    }));
+    for (const file of files) fake.items.set(file.id, file);
+    try {
+      const first = await call(aliceId, "list_folder", { folderId });
+      expect(first.text).toContain(files[24].title);
+      expect(first.text).not.toContain(files[25].title);
+      const cursor = first.note?.match(/cursor "([^"]+)"/)?.[1];
+      expect(cursor).toBeDefined();
+      const last = await call(aliceId, "list_folder", { folderId, cursor });
+      expect(last.text).toContain(files[25].title);
+      expect(last.note).toBeUndefined();
+
+      const before = fake.requests.length;
+      const beforeStorage = fake.storageRequests.length;
+      const continuation = inConversation("upload_file", {
+        filename: files[25].title,
+        content: "Contenu différent",
+        folderId,
+      });
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain("already exists");
+      expect(
+        (await approvals.list(aliceId)).some(
+          (row) => row.action.toolCallId === continuation.toolCallId,
+        ),
+      ).toBe(false);
+      expect(
+        fake.requests
+          .slice(before)
+          .map(({ method, query, owner }) => ({ method, query, owner })),
+      ).toEqual([
+        { method: "GET", query: {}, owner: "alice" },
+        { method: "GET", query: {}, owner: "alice" },
+        { method: "GET", query: { page: "2" }, owner: "alice" },
+      ]);
+      expect(fake.items.has(files[25].id)).toBe(true);
+      expect(fake.storageRequests).toHaveLength(beforeStorage);
+    } finally {
+      for (const file of files) fake.items.delete(file.id);
+      fake.items.delete(folderId);
+    }
+  });
+
   test("dans un dossier partagé, la carte nomme le dossier et qui le voit", async () => {
     const continuation = inConversation("upload_file", {
       filename: "releve.txt",
@@ -590,6 +771,131 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       (item) => item.parentId === SHARED_FOLDER,
     );
     expect(inFolder).toHaveLength(1);
+    // #1081 : perte du retour après un dépôt réussi. Le même appel retrouve
+    // son reçu. Même nom et mêmes arguments dans un nouvel appel : doublon.
+    const writes = fake.requests.length;
+    const storage = fake.storageRequests.length;
+    const replay = await callIn(aliceId, continuation);
+    expect(replay.isError).toBe(false);
+    expect(replay.text).toContain(inFolder[0].id);
+    const changed = await settled(
+      callIn(aliceId, {
+        ...continuation,
+        args: {
+          ...(request?.action.args as object),
+          content: "Contenu modifié",
+        },
+      }),
+    );
+    expect(changed.error).toBeInstanceOf(ApprovalRefusedError);
+    const again = await settled(
+      callIn(aliceId, { ...continuation, toolCallId: randomUUID() }),
+    );
+    expect(again.error).toBeInstanceOf(PluginRefusedError);
+    expect(String(again.error)).toContain("already exists");
+    const folder = fake.items.get(SHARED_FOLDER);
+    if (!folder) throw new Error("Dossier partagé absent.");
+    const editors = folder.editors;
+    try {
+      folder.editors = [];
+      const denied = await settled(callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+      expect(String(denied.error)).toContain("cannot add files");
+    } finally {
+      folder.editors = editors;
+    }
+    expect(fake.requests.slice(writes).every((r) => r.method === "GET")).toBe(
+      true,
+    );
+    expect(fake.storageRequests).toHaveLength(storage);
+  });
+
+  test("un homonyme apparu pendant la validation arrête la reprise (#1081)", async () => {
+    const filename = "nouveau.txt";
+    const continuation = inConversation("upload_file", {
+      filename,
+      content: "Texte",
+      folderId: SHARED_FOLDER,
+    });
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const before = fake.requests.length;
+    const id = randomUUID();
+    fake.items.set(id, {
+      id,
+      title: filename,
+      parentId: SHARED_FOLDER,
+      type: "file",
+      readers: [],
+      editors: [],
+    });
+    try {
+      const request = await approveOnce(
+        aliceId,
+        continuation.toolCallId,
+        executeApproved,
+      );
+      expect(
+        (await approvals.get(aliceId, request.id)).result?.error,
+      ).toContain("already exists");
+      expect(fake.requests.slice(before).every((r) => r.method === "GET")).toBe(
+        true,
+      );
+      expect(uploaded().some((item) => item.title === filename)).toBe(false);
+    } finally {
+      fake.items.delete(id);
+    }
+  });
+
+  test("le reçu texte de la reprise reste lisible même si le dossier atteint la borne (#1081)", async () => {
+    const folderId = randomUUID();
+    fake.items.set(folderId, {
+      id: folderId,
+      title: "Grand dossier",
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    const ids = Array.from({ length: 100 }, () => randomUUID());
+    for (const id of ids)
+      fake.items.set(id, {
+        id,
+        title: id,
+        parentId: folderId,
+        type: "file",
+        readers: [],
+        editors: [],
+      });
+    try {
+      const continuation = inConversation("upload_file", {
+        filename: "devis.txt",
+        content: "Texte",
+        folderId,
+      });
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const request = await approveOnce(
+        aliceId,
+        continuation.toolCallId,
+        executeApproved,
+      );
+      const receipt = (await approvals.get(aliceId, request.id)).result;
+      expect(receipt?.content).toContain("Uploaded");
+      const before = fake.requests.length;
+      const replay = await callIn(aliceId, continuation);
+      expect(replay.isError).toBe(false);
+      expect(vendorAnswer(replay)).toBe(receipt?.content ?? "");
+      expect(fake.requests.slice(before).every((r) => r.method === "GET")).toBe(
+        true,
+      );
+      expect(
+        uploaded().filter((item) => item.parentId === folderId),
+      ).toHaveLength(1);
+    } finally {
+      for (const item of fake.items.values())
+        if (item.parentId === folderId) fake.items.delete(item.id);
+      fake.items.delete(folderId);
+    }
   });
 
   test("dans un dossier, ce que la carte ne montrerait pas en entier est refusé avant elle", async () => {

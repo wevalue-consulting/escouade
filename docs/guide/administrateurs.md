@@ -3441,12 +3441,13 @@ l'hôte de `LASUITE_DOCS_URL`.
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
 propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
 d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
-dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
-titre, le contenu et, sous un document parent, l'identifiant de ce parent, son titre (« Parent
-title ») et qui le voit (« Parent access » : le nombre d'accès nommés, personnes ou équipes, et qui
-d'autre l'ouvre par son lien). Ce nombre compte des accès, pas des personnes distinctes : Docs compte
-ceux du parent et de ses ancêtres, et une personne nommée à deux niveaux y compte deux fois. Escouade lit ce parent avec le compte de la personne juste avant la
-carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
+dit. À chaque création, la carte **Créer un document dans Docs** montre la destination, le titre et
+le contenu. Elle indique **À la racine de Docs** ou, sous un document existant, le titre du
+**Document parent**, les **Accès au document parent** et son identifiant. Quand Docs les fournit,
+la carte précise le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le
+document par son lien. Docs compte les accès du parent et de ses ancêtres. Une personne nommée
+à deux niveaux compte donc deux fois. Escouade lit ce parent avec le compte de la personne juste
+avant la carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
 refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). Elle n'offre que
 **Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
@@ -3567,13 +3568,45 @@ est refusé sur l'hôte de `LASUITE_DRIVE_URL` et sur celui de `LASUITE_DRIVE_ST
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Fichiers, une carte lui
 propose de connecter son compte (ou **Connexions → Fichiers**), même si elle a déjà connecté Docs.
 Elle doit s'être déjà connectée une fois à Fichiers lui-même : Fichiers ne crée pas de compte depuis
-son API externe. À chaque dépôt, une carte lui montre le nom du fichier et son contenu et, dans un
-dossier, l'identifiant de ce dossier, son nom (« Folder title ») et qui le voit (« Folder access » :
-le nombre d'accès nommés, personnes ou équipes, et qui d'autre l'ouvre par son lien). Escouade lit ce
-dossier avec le compte de la personne juste avant la carte ; un dossier qui ne se lit pas, un fichier
+son API externe. À chaque dépôt, la carte **Déposer un fichier dans Fichiers** montre la destination,
+le nom du fichier et son contenu. Elle indique **À la racine de Fichiers** ou le nom du **Dossier de
+destination**, les **Accès au dossier** et son identifiant. Quand Fichiers les fournit, la carte précise
+le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le dossier par son lien.
+Escouade lit ce dossier avec le compte de la personne juste avant la carte. Un dossier illisible, un fichier
 pris pour un dossier ou un dossier où elle ne peut pas déposer est refusé avant la carte
 (`mcp.call_rejected`, `refusal: before_approval_read`). La carte n'offre que **Autoriser une fois**
 et **Refuser**.
+
+**Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
+et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par
+appel et s’arrêtent sur une ligne entière. Si la liste continue, une note invite le collègue IA à
+reprendre le même appel avec le repère `cursor`. Une recherche limitée au premier niveau le reste.
+Chaque reprise relit le début avec le compte courant. Si le nombre de résultats change ou si le
+début de la liste n’est plus le même, il faut recommencer. Escouade demande lui-même les pages
+numérotées à Fichiers et ne suit aucune adresse de suite.
+
+Chaque lecture s’arrête à 100 éléments ou cinq pages du service, selon la première limite atteinte.
+La note signale ce qui reste à vérifier dans Fichiers. Un accès refusé, une coupure ou une réponse
+incohérente donne une erreur. Une liste partielle ne permet jamais de conclure à l’absence d’un fichier.
+
+**Vérifier le nom avant le dépôt.** Dans un dossier, avant la carte et à la reprise après accord,
+Escouade lit aussi les noms visibles directement dans ce dossier avec les mêmes limites
+(`GET children`, droit `children_list`). Il compare les noms sur place, sans envoyer le nom proposé
+ni le contenu. Un nom identique, y compris la casse et l’extension, ou une erreur de lecture arrête
+le dépôt. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
+Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
+Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
+
+Ce contrôle ne porte ni sur les références dans les textes, ni sur les éléments que Fichiers ne liste
+pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation. Au premier niveau,
+il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
+jusqu’au bout et suspendez le dépôt au moindre doute.
+
+**Après une interruption.** Si Escouade a enregistré le reçu du dépôt, la reprise du même appel
+peut le retrouver sans renvoyer le fichier. Au premier niveau, Escouade vérifie le droit du
+collègue IA et la connexion de la personne dans Escouade, sans interroger Fichiers. Le reçu
+atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
+dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
 
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
@@ -4019,6 +4052,27 @@ Courier-IMAP), jamais un dossier rangé sous un autre (#335). Une messagerie qui
 plus bas sans déclarer `\Drafts` n'a donc pas de brouillons pour le collègue IA : déclarez-le
 (SPECIAL-USE, RFC 6154).
 
+**Recherche dans un dossier.** `search_mail` exige au moins un critère et les combine tous.
+Le serveur IMAP cherche le texte (`query`) dans le sujet, l’expéditeur ou le corps. Il filtre aussi
+sur l’expéditeur (`sender` pour le champ De), un destinataire (`to`), une copie (`cc`) et les jours
+d’envoi (`since` inclus, `before` exclu, au format `AAAA-MM-JJ`). Les critères IMAP `SENTSINCE` et
+`SENTBEFORE` portent sur le jour de l’en-tête `Date`, sans conversion de fuseau. L’horodatage
+affiché est en UTC. Une date absente ou mal formée dépend du traitement du serveur.
+
+IMAP peut trouver une adresse dans un nom affiché ou une adresse plus longue. Escouade vérifie
+donc les adresses complètes dans les enveloppes des 25 premiers candidats au plus, par uid
+décroissant, sans télécharger le corps pour cette recherche. Chaque filtre attend une seule
+adresse sans nom, avec la casse exacte avant le `@`. Pour un domaine internationalisé, la recherche
+IMAP accepte les deux écritures, par exemple `école.example` et `xn--cole-9oa.example`.
+Le filtre `sender` écarte les messages qui déclarent plusieurs expéditeurs. Ces en-têtes ne
+permettent pas d’authentifier une personne.
+
+La recherche affiche 10 messages par défaut, au plus 25. Elle signale un résultat partiel lorsque
+des candidats restent à vérifier ou des résultats à afficher. Le dossier et l’uid servent ensemble
+à relire le message dans cette boîte tant que la validité des uid du dossier (`UIDVALIDITY`) reste
+la même. Après déplacement ou recréation du dossier, relancez la recherche. Le `Message-ID`
+lu dans le message peut manquer ou être réutilisé. Il ne garantit pas l’unicité d’un échange.
+
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
 texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,
 pas seulement quand l'agent le demande, et un courriel peut l'y inviter. Un PDF passe par le lecteur
@@ -4181,7 +4235,7 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 |---|---|---|
 | Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF ou d'un document | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
 | Docs | `create_document` sous un parent : la lecture du parent avant la carte, puis la création (30 s chacune) | Les lectures, celle du parent comprise. Pas une création partie. |
-| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
+| Fichiers | Listes et recherches, 30 s pour cinq pages au plus par lecture (le repli sur le premier niveau a son propre délai). `upload_file` : la lecture du dossier et de ses éléments avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
 | Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
 | Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
 | Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |

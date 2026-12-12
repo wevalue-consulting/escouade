@@ -1911,13 +1911,13 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   les plus récents, lit un document et ses sous-pages, sans vous déranger. Une sous-page se trouve en
   listant les sous-pages de son parent.
 - **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
-  un document existant. Il s'arrête **à chaque fois** sur une carte qui montre le titre et le contenu ;
-  seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier niveau, vous seul ouvrez le
-  document jusqu'à ce que vous le partagiez : relisez-le dans Docs, car la carte coupe un texte long.
-  Sous un document existant, le nouveau est aussitôt visible de ceux qui y ont accès : la carte
-  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Elle nomme aussi ce document
-  parent par son titre (« Parent title ») et dit qui le voit (« Parent access ») : vérifiez-les avant
-  d'autoriser. Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
+  un document existant. Il s'arrête **à chaque fois** sur la carte **Créer un document dans Docs**.
+  Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.
+  Si la carte indique **À la racine de Docs**, relisez le document dans Docs avant de le partager,
+  car la carte coupe un texte long. Sous un document existant, le nouveau est aussitôt visible des
+  personnes qui y ont accès. Vérifiez **Document parent**, **Accès au document parent** et
+  l'identifiant du parent. Escouade montre alors le contenu en entier ou renonce à proposer la création.
+  Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
   le titre que vous avez validé (#637). Si votre Docs ne permet pas de le renommer, son titre finit
@@ -1953,17 +1953,17 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   du premier niveau et vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de
   regarder dans un dossier.
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
-  à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur une carte qui
-  montre le nom et le contenu ; seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier
-  niveau, vous seul ouvrez le fichier jusqu'à ce que vous le partagiez : relisez-le dans Fichiers,
-  car la carte coupe un texte long. Dans un dossier, le fichier est aussitôt visible de ceux qui y ont
-  accès : la carte le montre alors en entier, sinon il n'est pas proposé. Elle nomme aussi le dossier
-  (« Folder title ») et dit qui le voit (« Folder access ») : vérifiez-les avant d'autoriser. Un
-  dossier où vous ne pouvez pas déposer n'est pas proposé. Fichiers vérifie un fichier déposé avant de
-  l'ouvrir : il est lisible quelques instants après. Le nom perd les barres obliques que le collègue
-  IA lit devant certains signes (voir « Valider ou refuser une action »), et une barre `/` ou `\` y
-  devient un tiret (`Relevé 2026/12.md` s'écrit `Relevé 2026-12.md`) : la carte montre le nom tel que
-  Fichiers l'écrira (#412).
+  à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
+  **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu
+  avant de choisir **Autoriser une fois** ou **Refuser**. Si la carte indique **À la racine de
+  Fichiers**, relisez le fichier dans Fichiers avant de le partager, car la carte coupe un texte long.
+  Dans un dossier, le fichier est aussitôt visible des personnes qui y ont accès. Vérifiez **Dossier
+  de destination**, **Accès au dossier** et l'identifiant du dossier. Escouade montre alors le contenu
+  en entier ou renonce à proposer le dépôt. Un dossier où vous ne pouvez pas déposer n'est pas
+  proposé. Fichiers vérifie le fichier après le dépôt. Vous pouvez l'ouvrir quelques instants plus tard.
+  Le nom perd les barres obliques que le collègue IA lit devant certains signes (voir « Valider ou
+  refuser une action »). Une barre `/` ou `\` y devient un tiret (`Relevé 2026/12.md` s'écrit
+  `Relevé 2026-12.md`). La carte montre le nom tel que Fichiers l'écrira (#412).
 - **Jamais** : il ne modifie, ne renomme, ne déplace, ne partage ni ne supprime un fichier.
 
 Exemple : « Cherche le planning du projet Pivot dans Fichiers, et dépose le compte rendu d'hier dans
@@ -2114,6 +2114,14 @@ site) et que l'exploitant a posé votre accès dans le coffre d'Escouade. Le col
 votre identifiant ni votre mot de passe, et n'ouvre votre boîte que quand vous lui parlez : une
 tâche programmée lancée sans vous ne l'ouvre pas.
 
+- **Retrouver un échange.** Si deux courriels ont le même objet, précisez le dossier, la date
+  d’envoi et les adresses des personnes. Par exemple, « Dans le dossier Projets, retrouve les
+  messages sur l’arbitrage envoyés le 1er décembre 2026 par lea@partenaire.example à
+  paul@ministere.example, avec direction@ministere.example en copie. » Le jour retenu est celui
+  inscrit par l’expéditeur. L’heure affichée en UTC peut tomber la veille ou le lendemain.
+  Une adresse indiquée dans un courriel ne prouve pas l’identité de son auteur. Si la recherche
+  est partielle, précisez la période ou ajoutez un mot. Pour relire un message après l’avoir
+  déplacé, cherchez-le dans son nouveau dossier.
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
   les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le

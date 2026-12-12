@@ -9,6 +9,7 @@ import {
   ownToolWords,
   ROUTINES_APP_FR,
   ROUTINES_TOOLS_FR,
+  SUITE_WRITES_FR,
   type ToolLanguage,
 } from "./tool-name-fr";
 import { lowerFirst, nameInWords } from "./tool-name-words";
@@ -106,10 +107,16 @@ export function appToolName(
 ): ToolName {
   /*
    * Escouade (#196) : les actions de l'application du produit, Tâches programmées, dans la langue de
-   * l'interface (`ROUTINES_TOOLS_FR`). Le nom de l'action d'une autre application reste le sien.
+   * l'interface (`ROUTINES_TOOLS_FR`). De même pour les écritures de Docs et Fichiers (#1049).
    */
   const routines = routinesActionFr(server, tool, language);
   if (routines) return { label: routines };
+  const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
+  if (suite)
+    return {
+      label: suite.action.charAt(0).toUpperCase() + suite.action.slice(1),
+      detail: suite.place,
+    };
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -278,8 +285,10 @@ function approvalParts(
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
     const tool = action.toolRef.slice(slash + 1);
-    const { label } = appToolName(app, tool, language);
-    const words = lowerFirst(label);
+    const suite =
+      language === "fr" ? SUITE_WRITES_FR.get(action.toolRef) : undefined;
+    const words =
+      suite?.action ?? lowerFirst(appToolName(app, tool, language).label);
     /*
      * Escouade (#196) : « créer une tâche programmée », et non « Create routine sur Routines ».
      * L'action nomme déjà l'application du produit : la phrase ne la répète pas, et la ligne qui
@@ -297,8 +306,8 @@ function approvalParts(
       action: action.account
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
-      place: appNameIn(app, language),
-      joiner: "on",
+      place: suite?.place ?? appNameIn(app, language),
+      joiner: suite ? "in" : "on",
     };
   }
   /*
@@ -376,7 +385,33 @@ export function approvalDetails(
   if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
-  const lines = Object.entries(args).flatMap(([key, value]) => {
+  const suite =
+    language === "fr" && toolRef ? SUITE_WRITES_FR.get(toolRef) : undefined;
+  let entries = Object.entries(args);
+  if (suite) {
+    const fields = new Map(entries);
+    // Comme les deux connecteurs, seul un identifiant absent, nul ou vide désigne la racine.
+    // Ne rien déduire des accès, ni annoncer la racine sur une carte incomplète ou contradictoire.
+    const id = `${suite.container}Id`;
+    const name = fields.get(suite.nameKey);
+    if (
+      typeof name === "string" &&
+      name.trim() &&
+      (fields.get(id) ?? "") === "" &&
+      !fields.has(`${suite.container}Title`) &&
+      !fields.has(`${suite.container}Access`)
+    ) {
+      opens.push({
+        label: "Destination",
+        value: `À la racine de ${suite.place}`,
+      });
+      fields.delete(id);
+    }
+    // Les éventuels champs supplémentaires restent visibles après les champs connus.
+    const keys = new Set([...suite.labels.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
+  const lines = entries.flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
     const text =
@@ -390,6 +425,8 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
+    const suiteLabel = suite?.labels.get(key);
+    if (suiteLabel) return [{ label: suiteLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour

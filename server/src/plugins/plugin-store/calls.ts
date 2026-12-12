@@ -6,7 +6,7 @@ import {
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import {
   isConsultationInitiator,
   luEnConsultation,
@@ -30,6 +30,7 @@ import {
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
 import {
+  approvalRequests,
   brokeredAccounts,
   brokeredConnections,
   credentials as credentialRows,
@@ -41,6 +42,7 @@ import {
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
 import { inCheckInTask } from "../../tasks/check-in-thread";
+import { isMarkedUntrusted } from "../../untrusted-content";
 import { accountArgumentFor } from "../account-argument";
 import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
 import {
@@ -925,6 +927,9 @@ export function callMethods(context: StoreContext) {
           >
         | undefined;
       let destination: NotionDestination | undefined;
+      const depotFichiers =
+        access.transport === "lasuite-drive" && toolName === "upload_file";
+      let answeredUpload: { partial: boolean } | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -941,7 +946,29 @@ export function callMethods(context: StoreContext) {
             null,
           );
           earlyToken = { ...opened, at: Date.now() };
+          // #1081 : après un dépôt, la liste contient le fichier que cet appel
+          // vient de créer. Pour un appel déjà répondu, ne reprendre que la
+          // présence de l’avertissement sur la carte. La porte reste seule à
+          // comparer l’empreinte et à restituer le résultat. Aucun envoi permis.
+          const call = currentApprovalContext();
+          if (options.approvalGate && depotFichiers && call) {
+            [answeredUpload] = await database
+              .select({
+                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  isNotNull(approvalRequests.result),
+                ),
+              )
+              .limit(1);
+          }
           return {
+            ...(answeredUpload ? { answeredUpload } : {}),
             url: effectiveUrl(row, entry),
             ...(opened.token ? { token: opened.token } : {}),
             ...(currentService ? { sourceService: currentService } : {}),
@@ -1285,11 +1312,59 @@ export function callMethods(context: StoreContext) {
           isError: false,
           handledByPerson: true,
         };
+      const connexionLocale = async () => {
+        const [compte] = await database
+          .select({ id: credentialRows.id, retrait: credentialRows.revokedAt })
+          .from(mcpUserCredentials)
+          .innerJoin(
+            credentialRows,
+            eq(credentialRows.id, mcpUserCredentials.credentialId),
+          )
+          .where(
+            and(
+              eq(mcpUserCredentials.serverId, serverId),
+              eq(mcpUserCredentials.userId, opensAs),
+            ),
+          )
+          .limit(1)
+          .catch(async (error: unknown) => {
+            await recordCallFailed(error);
+            throw error;
+          });
+        return {
+          compte,
+          motif: !compte ? "absente" : compte.retrait ? "revoquee" : null,
+        } as const;
+      };
       // La carte a pu rester ouverte pendant un changement de service. Un résultat
       // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
       if (approval && sourceService) await verifyService();
       if (approval && "replay" in approval) {
-        const answer = approval.replay as {
+        // À la racine, la lecture du dossier n’a pas ouvert la connexion.
+        // Vérifier son retrait localement, sans redemander de jeton.
+        if (depotFichiers && !earlyToken && (await connexionLocale()).motif) {
+          const raison =
+            "La connexion à Fichiers a été retirée. Le reçu reste indisponible. Le dépôt n’a pas été répété.";
+          await recordAuditEvent(
+            auditStore,
+            refusedRow("connection_removed", raison),
+          );
+          throw new PluginRefusedError(raison, null);
+        }
+        // #1085 : à la racine aussi, sans lecture de dossier, la reprise garde
+        // le reçu de vendorAnswer. Seule son enveloppe de succès fait foi.
+        // La porte a déjà refusé les erreurs. Un appel direct garde son objet.
+        const answer = (
+          depotFichiers && typeof approval.replay === "string"
+            ? {
+                text: approval.replay,
+                isError: !isMarkedUntrusted(
+                  approval.replay,
+                  "connector result",
+                ),
+              }
+            : approval.replay
+        ) as {
           text: string;
           isError: boolean;
           note?: string;
@@ -1314,6 +1389,11 @@ export function callMethods(context: StoreContext) {
           ? { ...answer, recheckSourceService: true }
           : answer;
       }
+
+      if (answeredUpload)
+        throw new ApprovalAlreadyAnsweredError(
+          "This upload has already been answered. It was not repeated.",
+        );
 
       /*
        * Escouade (#601) : la porte est passée, l'appel part. C'est seulement ici que l'accord
@@ -1344,24 +1424,7 @@ export function callMethods(context: StoreContext) {
         effect === "read" &&
         access.credential === "person-oauth"
       ) {
-        const [compte] = await database
-          .select({ id: credentialRows.id, retrait: credentialRows.revokedAt })
-          .from(mcpUserCredentials)
-          .innerJoin(
-            credentialRows,
-            eq(credentialRows.id, mcpUserCredentials.credentialId),
-          )
-          .where(
-            and(
-              eq(mcpUserCredentials.serverId, serverId),
-              eq(mcpUserCredentials.userId, opensAs),
-            ),
-          )
-          .limit(1)
-          .catch(async (error: unknown) => {
-            await recordCallFailed(error);
-            throw error;
-          });
+        const { compte, motif } = await connexionLocale();
         if (
           compte &&
           !compte.retrait &&
@@ -1376,7 +1439,6 @@ export function callMethods(context: StoreContext) {
           );
           throw new PluginRefusedError(raison, null);
         }
-        const motif = !compte ? "absente" : compte.retrait ? "revoquee" : null;
         if (motif === input.refusOAuth && !input.signal?.aborted) {
           const raison =
             "La connexion reste nécessaire. Escouade n'a pas relancé cette lecture.";
