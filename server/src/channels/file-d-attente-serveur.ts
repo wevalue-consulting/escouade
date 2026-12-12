@@ -7,7 +7,8 @@ import {
   type QueuedAttachmentWire,
 } from "@openbot/shared/file-d-attente";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { isThreadBusy } from "@openbot/toolkit/lease";
+import { isThreadBusy, ThreadBusyError } from "@openbot/toolkit/lease";
+import { TURN_LIMITS } from "@openbot/toolkit/limits";
 import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
@@ -28,6 +29,7 @@ import {
   type FileDAttente,
   MAX_SERVER_ATTEMPTS,
   type QueueThread,
+  recordTurnState,
   SERVER_DRAIN_DELAY_MS,
   travailleEnBase,
 } from "./file-d-attente";
@@ -114,6 +116,8 @@ export function turnContent(
   return text ? [{ type: "text" as const, text }, ...parts] : parts;
 }
 
+type QueueTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 /** Le tour qu'une prise du serveur lance : le message de la personne, sous l'identifiant de la prise. */
 export type QueueTurn = {
   ownerUserId: string;
@@ -121,6 +125,10 @@ export type QueueTurn = {
   threadId: string;
   agentId: string;
   messageId: string;
+  /** Vérifie la prise et inscrit ce tour dans la transaction de son activité. */
+  reserve: (tx: QueueTransaction, name: string) => Promise<void>;
+  /** Durée pendant laquelle le tour de cette prise reste protégé après le commit. */
+  remainingMs: (name: string) => Promise<number>;
   /** Les mots, pour la ligne de la conversation et l'instruction du tour. */
   text: string;
   content: TurnContent;
@@ -151,15 +159,41 @@ export function queueTurn(deps: {
 }): (turn: QueueTurn) => Promise<void> {
   return async (turn) => {
     const actor = await deps.actorFor(turn.ownerUserId);
+    if (actor.id !== turn.ownerUserId) throw new LostClaim();
+    const busyTurn = `file:${turn.messageId}`;
+    let reserved = false;
     await deps.channels.recordActivity(
       actor,
       turn.channelId,
       { text: turn.text, agentId: null, at: new Date() },
-      { id: `queue-input:${turn.messageId}` },
+      {
+        id: `queue-input:${turn.messageId}`,
+        startTurn: {
+          threadId: turn.threadId,
+          reserve: async (tx) => {
+            await turn.reserve(tx, busyTurn);
+            reserved = true;
+          },
+        },
+      },
     );
-    // Sous son propre nom : sa fin, ou son refus, ne retire que lui (`recordTurnState`).
-    const busyTurn = `file:${turn.messageId}`;
-    await deps.channels.signalBusy(turn.threadId, true, busyTurn);
+    // Un adaptateur d'activité qui omettrait la réservation ne peut rien lancer.
+    if (!reserved) throw new LostClaim();
+    // L'activité peut avoir duré plus longtemps que le tour inscrit. Relire
+    // après le commit et déduire aussi le temps de l'aller-retour en base.
+    // Si la fenêtre ne suffit plus, laisser le ménage reprendre la prise
+    // comme après une interruption, sans toucher au tour de son successeur.
+    const before = performance.now();
+    const remaining = await turn.remainingMs(busyTurn);
+    // LanceurDesReprises impose les limites du toolkit (5 min puis 5 s
+    // pour l'arrêt). Son minuteur ne couvre pas l'admission ni la préparation.
+    // Borner aussi ces étapes : le lanceur vérifie le signal immédiatement
+    // avant le run (#665), même si une attente n'a pas pu être interrompue.
+    const budget = Math.floor(
+      remaining - (performance.now() - before) - TURN_LIMITS.abortGraceMs,
+    );
+    if (!(budget > TURN_LIMITS.turnTimeoutMs)) throw new LostClaim();
+    const deadline = AbortSignal.timeout(budget);
     let refused = false;
     try {
       const result = await deps.runner({
@@ -175,7 +209,9 @@ export function queueTurn(deps: {
           content: turn.content,
         },
         initiator: PERSON_INITIATOR,
-        ...(turn.signal ? { signal: turn.signal } : {}),
+        signal: turn.signal
+          ? AbortSignal.any([turn.signal, deadline])
+          : deadline,
       });
       if (result.replyText)
         await deps.channels.recordActivity(
@@ -291,6 +327,111 @@ const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channe
 /** La prise ou la lecture entre deux pas date de plus de {@link STALE_CLAIM_MS}. */
 const staleClaim = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
 
+function sentClaim(thread: QueueThread, messageId: string) {
+  return and(
+    eq(queuedMessages.threadId, thread.threadId),
+    eq(queuedMessages.channelId, thread.channelId),
+    eq(queuedMessages.userId, thread.userId),
+    eq(queuedMessages.messageId, messageId),
+    eq(queuedMessages.state, "sent"),
+  );
+}
+
+/** Le ménage respecte working_until. Vérifier aussi l'échéance du tour précis :
+ * un autre tour peut garder le fil au travail après l'expiration du nôtre. */
+export async function remainingTurnMs(
+  database: Database,
+  thread: QueueThread,
+  messageId: string,
+  name: string,
+): Promise<number> {
+  const until = sql`(${channelThreads.workingTurns} ->> ${name}::text)::timestamptz`;
+  const [row] = await database
+    .select({
+      ms: sql`extract(epoch from (least(${channelThreads.workingUntil}, ${until}) - statement_timestamp())) * 1000`.mapWith(
+        Number,
+      ),
+    })
+    .from(channelThreads)
+    .innerJoin(
+      queuedMessages,
+      eq(queuedMessages.threadId, channelThreads.threadId),
+    )
+    .where(
+      and(
+        sentClaim(thread, messageId),
+        sql`${channelThreads.workingUntil} is not null`,
+        sql`${until} is not null`,
+        not(inHistory),
+      ),
+    )
+    .limit(1);
+  return row?.ms ?? 0;
+}
+
+/** Abandonne le départ sans consommer ni rendre la prise. */
+export class LostClaim extends Error {}
+
+/**
+ * #1139 : après la résolution de la personne, dans la transaction de son activité.
+ * Même ordre que take : le fil, puis toutes les lignes de la prise. NO KEY
+ * UPDATE laisse la restitution vérifier ses clés étrangères sur le fil. L'UPDATE
+ * suivant lit une heure fraîche après les éventuelles attentes des deux verrous.
+ * Le balayage reprend le verrou du fil avant restitution : il voit ce tour
+ * même si la prise renouvelée a expiré avant la validation de la transaction.
+ */
+export async function reserveQueuedTurn(
+  tx: QueueTransaction,
+  thread: QueueThread,
+  claimed: ClaimWire,
+  answering: boolean,
+  busyTurn: string,
+) {
+  const [state] = await tx
+    .select({ working: travailleEnBase })
+    .from(channelThreads)
+    .where(
+      and(
+        eq(channelThreads.threadId, thread.threadId),
+        eq(channelThreads.channelId, thread.channelId),
+        eq(channelThreads.userId, thread.userId),
+      ),
+    )
+    .for("no key update");
+  if (!state) throw new LostClaim();
+  const claim = sentClaim(thread, claimed.messageId);
+  const rows = await tx
+    .select({ id: queuedMessages.id })
+    .from(queuedMessages)
+    .where(claim)
+    .orderBy(queuedMessages.arrival)
+    .for("update");
+  if (
+    !rows.length ||
+    rows.length !== claimed.messages.length ||
+    rows.some(({ id }, i) => id !== claimed.messages[i]?.id)
+  )
+    throw new LostClaim();
+
+  const renewed = await tx
+    .update(queuedMessages)
+    .set({ claimedAt: sql`statement_timestamp()` })
+    .where(
+      and(
+        claim,
+        answering
+          ? eq(queuedMessages.answerMessageId, claimed.messageId)
+          : isNull(queuedMessages.answerMessageId),
+        sql`${queuedMessages.claimedAt} >= statement_timestamp() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`,
+        not(inHistory),
+      ),
+    )
+    .returning({ id: queuedMessages.id });
+  if (renewed.length !== rows.length) throw new LostClaim();
+  if (state.working) throw new ThreadBusyError(thread.threadId);
+  await recordTurnState(tx, thread.threadId, true, busyTurn);
+}
+
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
   const log = deps.log ?? ((entry) => console.error(JSON.stringify(entry)));
@@ -302,9 +443,8 @@ export function createFileServeur(deps: FileServeurDeps) {
     await database
       .delete(queuedMessages)
       .where(and(eq(queuedMessages.state, "sent"), inHistory));
-    // #1131 : une prise peut être prolongée pendant que le balayage attend
-    // son verrou. PostgreSQL revérifie cette condition dans l'UPDATE qui
-    // la rend à la file, y compris après cette attente.
+    // #1131, #1139 : la prise peut être prolongée ou le fil se mettre au
+    // travail. giveBack revérifie ces conditions après avoir verrouillé le fil.
     const abandoned = and(staleClaim, not(inHistory), not(threadWorking));
     const stale = await database
       .selectDistinct({
@@ -435,6 +575,7 @@ export function createFileServeur(deps: FileServeurDeps) {
   ): Promise<void> => {
     const joined = messagesReunis(claimed.messages);
     let said = joined.text;
+    let answering = false;
     // Une réponse est faite de mots seuls, comme dans la conversation (`channel-chat.tsx`).
     if (joined.attachments.length === 0 && joined.commandIds.length === 0) {
       const question = await deps.openQuestion(thread);
@@ -442,13 +583,7 @@ export function createFileServeur(deps: FileServeurDeps) {
         // #1131 : un refus, même suivi d'un arrêt avant restitution, ne doit
         // jamais transformer une réponse en tour ordinaire. Le balayage et
         // les onglets attendront la personne si la prise revient en file.
-        const claim = and(
-          eq(queuedMessages.threadId, thread.threadId),
-          eq(queuedMessages.userId, thread.userId),
-          eq(queuedMessages.channelId, thread.channelId),
-          eq(queuedMessages.messageId, claimed.messageId),
-          eq(queuedMessages.state, "sent"),
-        );
+        const claim = sentClaim(thread, claimed.messageId);
         const [held] = await database
           .update(queuedMessages)
           .set({ requiresConfirmation: true })
@@ -462,12 +597,11 @@ export function createFileServeur(deps: FileServeurDeps) {
           claimed.messageId,
         );
         if (answered === "resumed") return;
-        // Pendant l'attente de l'accusé, un autre processus a pu rendre
-        // cette prise. Ne prolonger qu'une prise encore valide. Le balayage
-        // revérifie son expiration à la restitution.
+        // Éviter la résolution de la personne si la prise est déjà perdue.
+        // Seul le départ sous verrou peut prolonger la prise.
         const [active] = await database
-          .update(queuedMessages)
-          .set({ claimedAt: sql`now()` })
+          .select({ id: queuedMessages.id })
+          .from(queuedMessages)
           .where(
             and(
               claim,
@@ -475,8 +609,9 @@ export function createFileServeur(deps: FileServeurDeps) {
               not(staleClaim),
             ),
           )
-          .returning({ id: queuedMessages.id });
+          .limit(1);
         if (!active) return;
+        answering = true;
         said = questionResponseMessage(
           question,
           joined.text,
@@ -490,6 +625,10 @@ export function createFileServeur(deps: FileServeurDeps) {
       threadId: thread.threadId,
       agentId,
       messageId: claimed.messageId,
+      reserve: (tx, name) =>
+        reserveQueuedTurn(tx, thread, claimed, answering, name),
+      remainingMs: (name) =>
+        remainingTurnMs(database, thread, claimed.messageId, name),
       text: joined.text,
       content: turnContent(said, joined.attachments),
       ...(signal ? { signal } : {}),
@@ -512,6 +651,7 @@ export function createFileServeur(deps: FileServeurDeps) {
     try {
       await deliver(thread, agentId, claimed, signal);
     } catch (error) {
+      if (error instanceof LostClaim) return;
       const after = await file.afterFailure(
         thread,
         claimed.messageId,

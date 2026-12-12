@@ -514,6 +514,46 @@ const MUTANTS: Mutant[] = [
     to: "            ? current",
     suites: [ECRAN],
   },
+  {
+    name: "un ancien serveur lance un tour sans réserver sa prise",
+    group: "prise",
+    file: SERVEUR,
+    from: "            await turn.reserve(tx, busyTurn);",
+    to: "            await Promise.resolve();",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "le départ prolonge une prise expirée pendant l'attente du verrou",
+    group: "prise",
+    file: SERVEUR,
+    from: " >= statement_timestamp() - make_interval(",
+    to: " >= now() - make_interval(",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "le départ oublie de prolonger la prise",
+    group: "prise",
+    file: SERVEUR,
+    from: "    .set({ claimedAt: sql`statement_timestamp()` })",
+    to: "    .set({ claimedAt: queuedMessages.claimedAt })",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "un ménage en attente rend une prise sans relire le fil au travail",
+    group: "prise",
+    file: FILE,
+    from: '              .for("no key update");',
+    to: "              .limit(1);",
+    suites: [BALAYAGE],
+  },
+  {
+    name: "un tour part après une activité qui a épuisé sa fenêtre",
+    group: "prise",
+    file: SERVEUR,
+    from: "const remaining = await turn.remainingMs(busyTurn);",
+    to: "const remaining = 600_000;",
+    suites: [BALAYAGE],
+  },
 ];
 
 /**

@@ -450,6 +450,11 @@ export type ChannelStore = {
       id: string;
       /** Enrich this source's preview at the same timestamp only while this text still matches. */
       enrichFrom?: string;
+      /** File du serveur : le départ et l'activité sont validés ensemble (#1139). */
+      startTurn?: {
+        threadId: string;
+        reserve: (tx: ChannelTransaction) => Promise<void>;
+      };
     },
   ): Promise<void>;
   /**
@@ -1504,7 +1509,15 @@ export function createChannelStore(
     recordActivity(actor, channelId, activity, source) {
       return database.transaction(
         async (transaction) => {
-          const [membership] = await transaction
+          // Comme la suppression et les contrôles de service, verrouiller le
+          // canal avant le membre. Puis la file verrouillera le fil et la prise.
+          if (source?.startTurn)
+            await transaction
+              .select({ id: channels.id })
+              .from(channels)
+              .where(eq(channels.id, channelId))
+              .for("no key update");
+          const check = transaction
             .select({ channelId: channelMemberships.channelId })
             .from(channelMemberships)
             // Joined rather than checked on the membership alone, so a deleted channel is refused
@@ -1524,6 +1537,9 @@ export function createChannelStore(
                 eq(channelMemberships.userId, actor.id),
               ),
             );
+          const [membership] = await (source?.startTurn
+            ? check.for("share", { of: channelMemberships })
+            : check);
           // Not a member, no such channel, or a deleted one: the same answer every way, so belonging
           // to a channel is not something an outsider can probe for.
           if (!membership) throw new ChannelNotFoundError(channelId);
@@ -1545,6 +1561,17 @@ export function createChannelStore(
                 ),
               );
             if (!linked) throw new AgentNotFoundError(activity.agentId);
+          }
+
+          if (source?.startTurn) {
+            const { threadId, reserve } = source.startTurn;
+            await reserve(transaction);
+            await announceWork(
+              channelId,
+              { threadId, userId: actor.id },
+              true,
+              transaction,
+            );
           }
 
           // A person's message and the agent's reply are reported separately, so they can arrive out
