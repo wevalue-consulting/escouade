@@ -16,7 +16,11 @@ import { outboxSession } from "./offline-outbox";
  * #1098 : seul le champ détient le brouillon. Une copie dans le navigateur, même limitée à
  * l'onglet, pourrait rester accessible à la personne suivante sur un poste partagé.
  */
-export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
+export function useDraftGuard(
+  hasDraft: boolean,
+  followUp?: Segment[],
+  preparing = false,
+) {
   const router = useRouter({ warn: false });
   const [session] = useState(outboxSession);
   const sent = useRef(false);
@@ -52,10 +56,15 @@ export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
       )
         return false;
       const cancel = !window.confirm(
-        t(
-          "Quitter cette page ? Votre message non envoyé et ses éventuelles pièces jointes seront perdus.",
-          "Leave this page? Your unsent message and any attachments will be lost.",
-        ),
+        preparing
+          ? t(
+              "Quitter cette page ? Votre message est en cours de préparation. Si l'envoi échoue, vous perdrez le message et ses pièces jointes.",
+              "Leave this page? Your message is being prepared. If sending fails, you'll lose the message and its attachments.",
+            )
+          : t(
+              "Quitter cette page ? Votre message non envoyé et ses éventuelles pièces jointes seront perdus.",
+              "Leave this page? Your unsent message and any attachments will be lost.",
+            ),
       );
       if (cancel) cancelDraftDeparture();
       return cancel;
@@ -132,7 +141,7 @@ export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
     return () => {
       if (!transferredTo) dispose();
     };
-  }, [hasDraft, router, session]);
+  }, [hasDraft, router, session, preparing]);
 
   return useCallback(() => {
     sent.current = true;

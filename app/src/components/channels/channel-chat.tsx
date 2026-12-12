@@ -7,7 +7,12 @@ import {
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
 import type { RefusalPlace } from "@openbot/shared/provider-refusal";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
@@ -1806,6 +1811,8 @@ export function ChannelChat({
     heard: number;
   } | null>(null);
   const [closedAnswer, setClosedAnswer] = useState<string>();
+  const [preparingMessage, setPreparingMessage] = useState(false);
+  const [preparingAnswers, setPreparingAnswers] = useState(0);
   const restoreQuestionnaire = useRef<(words: string) => void>(null);
   // Après un échec, garder le formulaire comme seule source tant qu'il
   // reste affiché. La tentative de lecture en cours peut encore le retirer.
@@ -1826,27 +1833,39 @@ export function ChannelChat({
       partsAnswer(question.parts, new FormData(failed.form)),
     );
   }, [question, session, writable]);
-  const watchAnswer = (onBlocked?: () => void) => {
+  const watchDelivery = (
+    kind: "message" | "answer",
+    onBlocked?: () => void,
+  ) => {
     // #1113 : une nouvelle invalidation efface fetchFailureReason dès le
     // départ du GET, même avant sa réussite. Garder le premier refus pour
     // cet envoi seul, de sa mise en pause jusqu'à sa remise au collègue.
     const cache = queries.getQueryCache();
-    const detail = cache.find({ queryKey: channelKeys.detail(channel.id) });
-    let refusal = closedAnswerReason();
+    const key = channelKeys.detail(channel.id);
+    // #1126 : la création d'un sujet peut précéder sa première lecture.
+    // Une fois le sujet chargé, une perte d'accès bloque cet envoi même
+    // si un autre GET réussit avant la fin du chargement du contexte vocal.
+    const detail = cache.find({ queryKey: key });
+    const hash = detail?.queryHash ?? hashKey(key);
+    let refusal =
+      kind === "message" && !detail ? undefined : closedAnswerReason();
     const unsubscribe = cache.subscribe(({ query }) => {
-      if (query === detail) refusal ??= closedAnswerReason();
+      if (query.queryHash === hash) refusal ??= closedAnswerReason();
     });
     return {
       unsubscribe,
       refused: () => Boolean(refusal),
       check: () => {
         if (!refusal) return;
-        setClosedAnswer(refusal);
+        const reason = kind === "message" ? NOT_SENT : refusal;
+        setClosedAnswer(reason);
         onBlocked?.();
-        throw new Error(refusal);
+        throw new Error(reason);
       },
     };
   };
+  const watchAnswer = (onBlocked?: () => void) =>
+    watchDelivery("answer", onBlocked);
   const answerTo = async (
     text: string,
     asked = question,
@@ -1862,12 +1881,26 @@ export function ChannelChat({
     const heard = botLinesHeard;
     const {
       refused,
-      check: checkAnswer,
+      check: verifyAnswer,
       unsubscribe,
     } = watchAnswer(
       form ? () => restoreQuestionnaire.current?.(text) : undefined,
     );
     failedQuestionnaire.current = null;
+    // #1138 : tant que /respond ou la préparation du tour peut échouer,
+    // seule cette vue sait rendre la réponse à la personne. Une prise du
+    // serveur, elle, est déjà conservée en file.
+    let protectedAnswer = !queued;
+    if (protectedAnswer) setPreparingAnswers((count) => count + 1);
+    const release = () => {
+      if (!protectedAnswer) return;
+      protectedAnswer = false;
+      setPreparingAnswers((count) => count - 1);
+    };
+    const checkAnswer = () => {
+      verifyAnswer();
+      release();
+    };
     try {
       const continueHere = await answer
         .mutateAsync({
@@ -1896,9 +1929,10 @@ export function ChannelChat({
       }
       // /respond a fermé la question sans enregistrer le texte. Vérifier
       // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
-      checkAnswer();
+      verifyAnswer();
       await say(text, [], sent, queued, checkAnswer);
     } finally {
+      release();
       unsubscribe();
     }
   };
@@ -2188,6 +2222,8 @@ export function ChannelChat({
               disabled={!writable}
               restoreQuestionnaire={restoreQuestionnaire}
               watchAnswer={watchAnswer}
+              preparingMessage={preparingMessage}
+              preparingAnswer={preparingAnswers > 0}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
@@ -2283,60 +2319,80 @@ export function ChannelChat({
                 // Une prise de file déjà partie peut revenir pendant l'erreur.
                 if (!writable) throw new Error(NOT_SENT);
                 setClosedAnswer(undefined);
-                draft.checkConfirmedAnswer?.();
-                await runModel.beforeSend();
-                if (session !== outboxSession()) return;
-                // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
-                // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
-                // per-message mention is a change to that binding, not to the composer.
-                //
-                // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
-                // skill stays at the start of the words as `/<command>`, where the server finds it and
-                // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
-                // #1113 : un autre onglet peut encore afficher la question que la
-                // prise a déjà fermée. La relire sans jamais y répondre deux fois.
-                draft.checkConfirmedAnswer?.();
-                if (draft.checkConfirmedAnswer && question)
-                  void queries.invalidateQueries({
-                    queryKey: approvalInboxOptions().queryKey,
-                  });
-                const asked =
-                  !draft.checkConfirmedAnswer &&
-                  draft.attachments.length === 0 &&
-                  draft.commandIds.length === 0
-                    ? await waitingQuestion()
-                    : undefined;
-                /*
-                 * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
-                 * mise en attente a posé le sujet en cours quand la personne l'a écrit : son envoi ne
-                 * le reprend pas, même si elle a écrit ailleurs depuis, dans un autre onglet.
-                 */
-                const queued = draft.messageId !== undefined;
-                if (asked) {
-                  await answerTo(draft.text, asked, draft.messageId);
-                  return;
+                const watch = draft.checkConfirmedAnswer
+                  ? undefined
+                  : watchDelivery("message");
+                const check = draft.checkConfirmedAnswer ?? watch?.check;
+                // #1126 : le champ paraît vide, mais détient encore les mots
+                // à restituer si une lecture échoue avant le départ du tour.
+                // Une question affichée n'est pas forcément la destination
+                // du message. Seule la branche answerTo ci-dessous le sait.
+                const protect = draft.messageId === undefined;
+                if (protect) setPreparingMessage(true);
+                try {
+                  check?.();
+                  await runModel.beforeSend();
+                  if (session !== outboxSession()) return;
+                  // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
+                  // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
+                  // per-message mention is a change to that binding, not to the composer.
+                  //
+                  // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
+                  // skill stays at the start of the words as `/<command>`, where the server finds it and
+                  // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+                  // #1113 : un autre onglet peut encore afficher la question que la
+                  // prise a déjà fermée. La relire sans jamais y répondre deux fois.
+                  check?.();
+                  if (draft.checkConfirmedAnswer && question)
+                    void queries.invalidateQueries({
+                      queryKey: approvalInboxOptions().queryKey,
+                    });
+                  const asked =
+                    !draft.checkConfirmedAnswer &&
+                    draft.attachments.length === 0 &&
+                    draft.commandIds.length === 0
+                      ? await waitingQuestion()
+                      : undefined;
+                  /*
+                   * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
+                   * mise en attente a posé le sujet en cours quand la personne l'a écrit : son envoi ne
+                   * le reprend pas, même si elle a écrit ailleurs depuis, dans un autre onglet.
+                   */
+                  const queued = draft.messageId !== undefined;
+                  check?.();
+                  if (asked) {
+                    if (protect) setPreparingMessage(false);
+                    await answerTo(draft.text, asked, draft.messageId);
+                    return;
+                  }
+                  /*
+                   * Escouade (#427) : un message pris dans la file du serveur part sous l'identifiant
+                   * de la prise, que le serveur retrouve dans le fil enregistré si cet onglet se ferme
+                   * avant d'avoir dit qu'il est parti.
+                   */
+                  await say(
+                    draft.text,
+                    draft.attachments,
+                    draft.messageId
+                      ? {
+                          id: draft.messageId,
+                          role: "user",
+                          content: toMessageContent(
+                            draft.text.trim(),
+                            draft.attachments,
+                          ),
+                        }
+                      : undefined,
+                    queued,
+                    () => {
+                      check?.();
+                      if (protect) setPreparingMessage(false);
+                    },
+                  );
+                } finally {
+                  watch?.unsubscribe();
+                  if (protect) setPreparingMessage(false);
                 }
-                /*
-                 * Escouade (#427) : un message pris dans la file du serveur part sous l'identifiant
-                 * de la prise, que le serveur retrouve dans le fil enregistré si cet onglet se ferme
-                 * avant d'avoir dit qu'il est parti.
-                 */
-                await say(
-                  draft.text,
-                  draft.attachments,
-                  draft.messageId
-                    ? {
-                        id: draft.messageId,
-                        role: "user",
-                        content: toMessageContent(
-                          draft.text.trim(),
-                          draft.attachments,
-                        ),
-                      }
-                    : undefined,
-                  queued,
-                  draft.checkConfirmedAnswer,
-                );
               }}
               /**
                * Stop through the core so the abort signal reaches frontend tools; `say` repairs any

@@ -5,6 +5,7 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
+import { GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -204,7 +205,9 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    * registry cannot say so. Never folded — not even while its answer is still on the way, or the
    * card would land inside a group and then jump out of it.
    */
-  if (name === SHOW_APP_ACCESS_TOOL) return false;
+  // #1095 : le résultat de la mise à jour doit rester visible, même
+  // entre deux lectures. Son détail vient de la carte privée du fil.
+  if (name === SHOW_APP_ACCESS_TOOL || name === GRIST_UPDATE_TOOL) return false;
   return !asksThePerson(item.result);
 }
 
@@ -256,7 +259,11 @@ function asksThePerson(result: string | undefined): boolean {
 
 /** The app a tool item draws a card for, or null when it draws none. */
 function cardApp(item: ToolItem): string | null {
-  if (item.result === undefined) return null;
+  if (
+    item.result === undefined ||
+    item.toolCall.function.name === GRIST_UPDATE_TOOL
+  )
+    return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
     ? readConnectPrompt(answer.slice(REFUSAL_MARKER.length).trim())

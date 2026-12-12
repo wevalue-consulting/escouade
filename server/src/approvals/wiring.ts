@@ -10,6 +10,7 @@ import { type AuditInitiator, PERSON_INITIATOR } from "../audit";
 import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
 import type { DeliveryScope } from "../delivery/types";
+import type { GristOrganizationsOf } from "./grist-update";
 import type { ReviewModel } from "./policy";
 import { createApprovalQuestions, type PersonQuestion } from "./questions";
 import { createApprovalService } from "./service";
@@ -71,6 +72,7 @@ export async function savedToolCall(
  */
 export function createServerApprovalService(deps: {
   storedApprovals: ApprovalStore;
+  gristOrganizationsOf: GristOrganizationsOf;
   config: Pick<DeploymentConfig, "keyEncryptionKey" | "services">;
   sourceForCoordinationRun: (
     run: RunAssertion,
@@ -105,8 +107,11 @@ export function createServerApprovalService(deps: {
   return createApprovalService(
     {
       ...storedApprovals,
-      open: async (action) => {
-        const request = await storedApprovals.open(action);
+      open: async (action, replacesGristRequestId) => {
+        const request = await storedApprovals.open(
+          action,
+          replacesGristRequestId,
+        );
         if (request.status === "pending") {
           const forwarded = action.continuation?.forwardedProps;
           const signed =
@@ -195,6 +200,6 @@ export function createServerApprovalService(deps: {
         signal: new AbortController().signal,
       });
     },
-    { review: deps.review },
+    { review: deps.review, gristOrganizationsOf: deps.gristOrganizationsOf },
   );
 }

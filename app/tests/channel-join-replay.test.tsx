@@ -216,7 +216,10 @@ beforeAll(() => {
       if (url.pathname === "/api/agents")
         return NativeResponse.json({ agents: [] });
       if (url.pathname === "/api/plugins/for/join-bot")
-        return NativeResponse.json({ skills: [], tools: [] });
+        return NativeResponse.json({
+          skills: [{ slug: "tally", title: "tally", summary: "Compter" }],
+          tools: [],
+        });
       if (url.pathname === "/api/agents/join-bot") {
         await attenteProfil;
         return NativeResponse.json({ agent: profile });
@@ -768,6 +771,52 @@ for (const status of [403, 503])
     }
   });
 
+for (const source of ["Message", "Date"] as const) {
+  test(`#1138 : quitter pendant la réponse de ${source} après un refus de lecture demande confirmation`, async () => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    questionnaire = source === "Date";
+    outcome = "continueHere";
+    const previous = window.confirm;
+    const warnings: string[] = [];
+    window.confirm = (text) => {
+      warnings.push(String(text));
+      return false;
+    };
+    try {
+      const { view, router, user, field, masquer, reessayer } =
+        await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      if (questionnaire) {
+        await user.type(
+          await view.findByRole("textbox", { name: /Date/ }),
+          "Samedi",
+        );
+        await user.click(view.getByRole("button", { name: "Send answer" }));
+      } else {
+        await user.type(field, "Samedi{Enter}");
+      }
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await masquer(403);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
+      await act(async () => router.history.push("/"));
+      expect(warnings).toHaveLength(1);
+      expect(view.queryByText("Home page")).toBeNull();
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toContain("Samedi"));
+      const again = await reessayer();
+      expect(again.textContent).toContain("Samedi");
+      expect(answers).toHaveLength(1);
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    } finally {
+      pending.resolve();
+      window.confirm = previous;
+    }
+  });
+}
+
 for (const reprise of [
   "deuxième invalidation",
   "nouvel essai automatique",
@@ -844,6 +893,71 @@ for (const reprise of [
     }
   });
 }
+
+for (const status of [403, 503]) {
+  test(`#1126 : la lecture échoue (${status}) pendant le contexte vocal d'un envoi ordinaire`, async () => {
+    const voice = Promise.withResolvers<void>();
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      voiceHeld = voice.promise;
+      queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+      await user.type(field, "Version confidentielle{Enter}");
+      await waitFor(() => expect(starts).toBe(1));
+      await masquer(status);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
+      if (status === 403) await reessayer();
+      voice.resolve();
+      await waitFor(() =>
+        expect(field.textContent).toBe("Version confidentielle"),
+      );
+      if (status !== 403) await reessayer();
+      expect([runs, activities]).toEqual([0, 0]);
+      expect(answers).toHaveLength(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Version confidentielle");
+    } finally {
+      voice.resolve();
+    }
+  });
+}
+
+test("#1126 : une commande reste un envoi ordinaire quand une question est visible", async () => {
+  question = Promise.resolve();
+  const voice = Promise.withResolvers<void>();
+  const rect = Object.getOwnPropertyDescriptor(
+    Range.prototype,
+    "getBoundingClientRect",
+  );
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    voiceHeld = voice.promise;
+    queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    // Happy DOM ne place pas le menu des compétences au niveau du curseur.
+    Range.prototype.getBoundingClientRect = () => new DOMRect(8, 8, 1, 16);
+    await user.click(field);
+    await user.keyboard("/tally");
+    await user.click(await view.findByRole("option", { name: /tally/ }));
+    await user.keyboard(" Mon envoi{Enter}");
+    await waitFor(() => expect(starts).toBe(1));
+    await masquer(403);
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    await reessayer();
+    voice.resolve();
+    await waitFor(() => expect(field.textContent).toContain("Mon envoi"));
+    expect([runs, activities, answers.length]).toEqual([0, 0, 0]);
+  } finally {
+    voice.resolve();
+    if (rect)
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", rect);
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  }
+});
 
 test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contexte vocal", async () => {
   const voice = Promise.withResolvers<void>();
@@ -931,6 +1045,9 @@ test("#1113 : en file, seule la personne peut renvoyer la réponse depuis un aut
       await Promise.all([refresh(queryClient), refresh(other)]);
     });
     expect(otherView.getByText("Mardi")).toBeTruthy();
+    expect(
+      otherView.getByText(/Your answer is still waiting.*regular message/i),
+    ).toBeTruthy();
     expect(claims).toEqual([{}]);
     expect([runs, starts]).toEqual([0, 0]);
     // Refus pendant la prise, déjà levé quand la réponse revient.
@@ -1242,6 +1359,12 @@ test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", 
   const pending = Promise.withResolvers<void>();
   question = pending.promise;
   outcome = "continueHere";
+  const previous = window.confirm;
+  let confirmations = 0;
+  window.confirm = () => {
+    confirmations++;
+    return true;
+  };
   try {
     const { view, router, user, field } = await sujetOuvert();
     await view.findByText("Quelle date ?");
@@ -1249,6 +1372,7 @@ test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", 
     await waitFor(() => expect(answers).toHaveLength(1));
     await act(() => router.navigate({ to: "/" }));
     await view.findByText("Home page");
+    expect(confirmations).toBe(1);
     pending.resolve();
     await waitFor(() => expect(runs).toBe(1));
     expect(lastWords).toBe(
@@ -1257,6 +1381,7 @@ test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", 
     expect(answers).toHaveLength(1);
   } finally {
     pending.resolve();
+    window.confirm = previous;
   }
 });
 

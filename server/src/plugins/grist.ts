@@ -3,6 +3,10 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { de } from "@openbot/shared/elision";
+import {
+  confirmedUpdate,
+  GRIST_RECEIPT_UNAVAILABLE,
+} from "../approvals/grist-update";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
@@ -27,7 +31,7 @@ import {
   messageDuReseau,
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
-import { PluginRefusedError } from "./plugin-store/model";
+import { GristUpdateRefusal, PluginRefusedError } from "./plugin-store/model";
 import type { SecretRefusal } from "./transport";
 
 /**
@@ -1007,6 +1011,7 @@ export async function refusalBeforeApproval(
     timeoutMs,
     connection,
   );
+  if (result instanceof GristUpdateRefusal) return result.message;
   return result && typeof result !== "string" && "args" in result
     ? null
     : result;
@@ -1023,6 +1028,7 @@ export async function prepareWrite(
 ): Promise<
   | string
   | SecretRefusal
+  | GristUpdateRefusal
   | { args: Record<string, unknown>; organizationId?: string }
   | null
 > {
@@ -1056,10 +1062,9 @@ export async function prepareWrite(
       // des cellules. Même lui ne traverse pas un changement de périmètre.
       if (saved && !isDeepStrictEqual(saved.verification, plan.verification)) {
         const previous = saved.verification as Partial<Verification> | null;
-        if (
-          !saved.answered ||
-          previous?.perimetre !== plan.verification.perimetre
-        )
+        if (!saved.answered)
+          return new GristUpdateRefusal(CONFLICT, "conflict");
+        if (previous?.perimetre !== plan.verification.perimetre)
           return refuse(CONFLICT);
       }
       return {
@@ -1076,7 +1081,7 @@ export async function prepareWrite(
       // Une consultation ultérieure du reçu ne prouve rien sur l’écriture
       // d’origine, même si la ligne ou l’accès ont disparu depuis.
       const message = saved?.answered
-        ? "Le reçu Grist est indisponible. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist."
+        ? GRIST_RECEIPT_UNAVAILABLE
         : error.message;
       // Un secret : consigné en `sensitive_tool_arguments`, comme sur les autres connecteurs (#144).
       return error.inspection
@@ -1441,7 +1446,7 @@ async function writeRecords(
     const id = plan.ids[0];
     const verification = plan.verification;
     if (!verification || !isDeepStrictEqual(args.verification, verification))
-      return refuse(CONFLICT);
+      throw new GristUpdateRefusal(CONFLICT, "conflict");
     const require = {
       id,
       ...Object.fromEntries(
@@ -1464,8 +1469,9 @@ async function writeRecords(
     if (!answer) return fail(uncertain);
     // Aucun détail du fournisseur au registre : il peut reprendre les valeurs de require.
     if (answer.status === 403)
-      return refuse(
+      throw new GristUpdateRefusal(
         "Grist refuse la mise à jour protégée avec les droits actuels. Demande à la personne de vérifier la ligne dans Grist et de la modifier elle-même.",
+        "blocked",
       );
     const receipt = answer.body as {
       recordIds?: unknown;
@@ -1478,7 +1484,7 @@ async function writeRecords(
       isDeepStrictEqual(receipt?.recordIds, [[]]) &&
       isDeepStrictEqual(receipt?.updateRecordIds, [])
     )
-      return refuse(CONFLICT);
+      throw new GristUpdateRefusal(CONFLICT, "unmatched");
     if (
       !isDeepStrictEqual(receipt?.recordIds, [[id]]) ||
       !isDeepStrictEqual(receipt?.updateRecordIds, [[id]]) ||
@@ -1504,7 +1510,7 @@ async function writeRecords(
     };
     if (!isDeepStrictEqual(relecture?.verification, attendu))
       return fail(uncertain);
-    return {
+    return confirmedUpdate({
       ...asResult(
         `Updated 1 record in table ${plan.tableId} of document ${plan.docId}: id ${id}.`,
       ),
@@ -1513,7 +1519,7 @@ async function writeRecords(
         tableId: plan.tableId,
         recordIds: [String(id)],
       },
-    };
+    });
   }
   const answer = await grist(call, "POST", path, {
     body: { records },

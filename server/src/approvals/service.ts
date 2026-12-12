@@ -12,6 +12,10 @@ import {
   WITHDRAWN_APPROVALS_OFF,
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
+import {
+  GRIST_UPDATE,
+  type GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -27,6 +31,16 @@ import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
 } from "../proactive/private-share";
+import {
+  confirmedContent,
+  GRIST_RECEIPT_UNAVAILABLE,
+  type GristOrganizationsOf,
+  gristAccess,
+  gristModeChanged,
+  isConfirmedUpdate,
+  reviewedUpdate,
+  updateResult,
+} from "./grist-update";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -50,6 +64,7 @@ import {
   type ApprovalPreferences,
   type ApprovalRecord,
   ApprovalRefusedError,
+  type ApprovalResult,
   type ApprovalRule,
   type ApprovalRuleAuthoring,
   type ApprovalRuleInput,
@@ -61,6 +76,7 @@ import {
   currentApprovalContext,
   type HostCommandPolicy,
   parseApprovalContinuation,
+  parseApprovalResult,
   WHOLE_TEXT_LIMITS,
   withApprovalContext,
 } from "./types";
@@ -205,8 +221,27 @@ export function createApprovalService(
   options: {
     /** The deployment's configured model, for auto-review and pre-approval checks. */
     review?: ReviewModel;
+    gristOrganizationsOf?: GristOrganizationsOf;
   } = {},
 ) {
+  // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
+  // Laisser ce reçu intact, sans le transmettre au fil après un retrait.
+  async function continuationResult(
+    request: ApprovalRecord,
+    result: ApprovalResult,
+  ) {
+    const canRead = gristAccess(
+      request.ownerUserId,
+      options.gristOrganizationsOf,
+    );
+    return (await canRead(request.action))
+      ? parseApprovalResult(result)
+      : {
+          content: GRIST_RECEIPT_UNAVAILABLE,
+          error: GRIST_RECEIPT_UNAVAILABLE,
+        };
+  }
+
   function ecritureDuPoste(candidate: ApprovalCandidate): ApprovalCandidate {
     return {
       ...candidate,
@@ -514,6 +549,7 @@ export function createApprovalService(
           ? equivalenceOf(candidate)
           : undefined;
       const userTurns = userTurnsOf(continuation);
+      let replacesGristRequestId: string | undefined;
       if (policy && equivalence && continuation) {
         const prior = await policy.findEquivalent({
           ownerUserId: candidate.actorId,
@@ -521,8 +557,13 @@ export function createApprovalService(
           equivalence,
           excludeToolCallId: continuation.toolCallId,
         });
-        if (prior?.status === "pending")
-          throw new ApprovalRefusedError(ALREADY_WAITING);
+        if (prior?.status === "pending") {
+          // #1095 : seule une proposition vérifiée dans l'autre mode
+          // peut remplacer une attente devenue invisible.
+          if (!gristModeChanged(prior.action, candidate))
+            throw new ApprovalRefusedError(ALREADY_WAITING);
+          replacesGristRequestId = prior.id;
+        }
         if (
           prior?.decision === "deny" &&
           (prior.action.userTurns ?? 0) >= userTurns
@@ -619,7 +660,7 @@ export function createApprovalService(
         ...(outcome ? { policy: outcome } : {}),
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
-      const request = await store.open(action);
+      const request = await store.open(action, replacesGristRequestId);
       if (request.decision === "handled")
         return { replay: HANDLED_BY_PERSON, complete: async () => undefined };
       if (request.result) {
@@ -645,11 +686,27 @@ export function createApprovalService(
       )
         return {
           complete: async (output) => {
+            // Le magasin transmet une exception interne, jamais le texte
+            // ou la forme JSON d'une réponse du fournisseur.
+            const failure =
+              action.toolRef === GRIST_UPDATE &&
+              output instanceof ApprovalRefusedError
+                ? output
+                : undefined;
             const content =
-              typeof output === "string" ? output : JSON.stringify(output);
+              failure?.message ??
+              (typeof output === "string" ? output : JSON.stringify(output));
             if (content === undefined)
               throw new ApprovalRefusedError(personError("approval.no_result"));
-            await store.saveResult(action.actorId, request.id, { content });
+            await store.saveResult(action.actorId, request.id, {
+              content,
+              ...(failure ? { error: content } : {}),
+              ...updateResult(
+                action,
+                failure?.gristUpdate ??
+                  (isConfirmedUpdate(output) ? "confirmed" : "uncertain"),
+              ),
+            });
             await store.finish(action.actorId, request.id);
           },
         };
@@ -676,6 +733,16 @@ export function createApprovalService(
         throw new ApprovalRefusedError(
           "Choose allow once, allow for this conversation, always allow, deny, or done.",
         );
+      // Un onglet ouvert peut encore porter une carte que la boîte ne
+      // remet plus. Relire le périmètre avant la transaction de décision.
+      if (options.gristOrganizationsOf) {
+        const { action } = await store.get(ownerUserId, id);
+        const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
+        if (!(await canRead(action)))
+          throw new ApprovalRefusedError(
+            personError("approval.no_longer_available"),
+          );
+      }
       return store.decide(ownerUserId, id, decision);
     },
     revoke: (ownerUserId: string, id: string) => store.revoke(ownerUserId, id),
@@ -708,6 +775,7 @@ export function createApprovalService(
     },
     async inbox(ownerUserId: string) {
       const requests = await store.list(ownerUserId);
+      const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
       const policy = store.policy;
       const [preferences, team, teamRules] = policy
         ? await Promise.all([
@@ -725,18 +793,21 @@ export function createApprovalService(
          * partage en attente qu'elles n'avertissent pas, sur celles du même contenu que le magasin
          * retrouve au-delà (`servedLike`).
          */
-        requests: await Promise.all(
-          requests.map(async (request) =>
-            publicApproval(
-              await withUsedBeforeWarning(
-                store,
-                ownerUserId,
-                request,
-                requests,
-              ),
-            ),
-          ),
-        ),
+        requests: (
+          await Promise.all(
+            requests.map(async (request) => {
+              if (!(await canRead(request.action))) return null;
+              return publicApproval(
+                await withUsedBeforeWarning(
+                  store,
+                  ownerUserId,
+                  request,
+                  requests,
+                ),
+              );
+            }),
+          )
+        ).filter((request) => request !== null),
         rules: await store.rules(ownerUserId),
         teamRules,
         conversationGrants: (
@@ -891,10 +962,15 @@ export function createApprovalService(
       if (refused) {
         // Only the process that saves the refusal ends the request.
         if (
-          !(await store.saveResult(ownerUserId, id, {
-            content: refused,
-            error: refused,
-          }))
+          !(await store.saveResult(
+            ownerUserId,
+            id,
+            {
+              content: refused,
+              error: refused,
+            },
+            request.status,
+          ))
         )
           return;
         await store.finish(ownerUserId, id);
@@ -916,6 +992,9 @@ export function createApprovalService(
           return;
         result = { content: reason, error: reason };
       } else if (!result) {
+        // #1095 : un refus avant envoi n'est valable que si personne n'a
+        // pris l'accord entre la lecture de la demande et son enregistrement.
+        let expectedStatus: ApprovalRecord["status"] = request.status;
         if (request.status === "denied")
           result = { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON };
         else if (request.decision === "handled")
@@ -929,6 +1008,7 @@ export function createApprovalService(
            */
           let current: ApprovalAction | undefined;
           let refusal: string | undefined;
+          let refusedUpdate: GristUpdateOutcome = "blocked";
           let retenue: { approvalId: string; digest: string } | undefined;
           try {
             current = await inSource(() =>
@@ -936,6 +1016,7 @@ export function createApprovalService(
             );
             if (
               current.actorId !== ownerUserId ||
+              gristModeChanged(request.action, current) ||
               current.actionDigest !== request.action.actionDigest
             )
               throw new ApprovalRefusedError(
@@ -952,10 +1033,10 @@ export function createApprovalService(
               continuation,
             );
             if (!(await store.consume(ownerUserId, id, current.actionDigest))) {
-              // Still `approved`: an "Always allow" whose rule was revoked before it ran. Anything
-              // else means another replica took the request, and it continues the conversation.
-              if ((await store.get(ownerUserId, id)).status !== "approved")
-                return;
+              // Un autre processus a pris l'accord ou a déjà répondu.
+              // Seul un accord intact peut avoir perdu sa règle.
+              const latest = await store.get(ownerUserId, id);
+              if (latest.status !== "approved" || latest.result) return;
               throw new ApprovalRefusedError(
                 personError("approval.rule_removed"),
               );
@@ -963,6 +1044,8 @@ export function createApprovalService(
           } catch (error) {
             if (!(error instanceof ApprovalRefusedError) && !isPermanent(error))
               throw error;
+            if (error instanceof ApprovalRefusedError && error.gristUpdate)
+              refusedUpdate = error.gristUpdate;
             refusal = notDoneOnRecheck(
               error instanceof ApprovalRefusedError
                 ? error.message
@@ -971,8 +1054,13 @@ export function createApprovalService(
           }
           if (refusal !== undefined || !current) {
             const reason = refusal ?? NOT_DONE;
-            result = { content: reason, error: reason };
+            result = {
+              content: reason,
+              error: reason,
+              ...updateResult(request.action, refusedUpdate),
+            };
           } else {
+            expectedStatus = "consumed";
             const approved = current;
             try {
               const output = await withApprovalContext(continuation, () =>
@@ -990,22 +1078,41 @@ export function createApprovalService(
                     ),
                 ),
               );
+              const verified = confirmedContent(output);
               const content =
-                typeof output === "string" ? output : JSON.stringify(output);
+                verified ??
+                (typeof output === "string" ? output : JSON.stringify(output));
               if (content === undefined)
                 throw new Error("The approved action returned no result.");
-              result = { content };
+              result = {
+                content,
+                ...updateResult(
+                  request.action,
+                  verified !== undefined ? "confirmed" : "uncertain",
+                ),
+              };
             } catch (error) {
               const reason =
                 error instanceof Error ? error.message : String(error);
-              result = { content: reason, error: reason };
+              result = {
+                content: reason,
+                error: reason,
+                ...updateResult(
+                  request.action,
+                  error instanceof ApprovalRefusedError && error.gristUpdate
+                    ? error.gristUpdate
+                    : "uncertain",
+                ),
+              };
             }
           }
         }
         // Saved by one process only: whichever saves the answer is the one that continues.
-        if (!(await store.saveResult(ownerUserId, id, result))) return;
+        if (!(await store.saveResult(ownerUserId, id, result, expectedStatus)))
+          return;
       }
-      const finalResult = result;
+      // Seul le texte destiné à la continuation quitte la validation.
+      const finalResult = await continuationResult(request, result);
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
@@ -1017,9 +1124,9 @@ export function createApprovalService(
       await store.finish(ownerUserId, id);
     },
     /**
-     * The work item carrying this resume ran out of tries. Left alone, the request stayed approved
-     * and the conversation waited forever, so the Bot is told the action could not be carried out
-     * and the conversation continues. Only the process that saves that answer continues it.
+     * La reprise a épuisé ses essais. Une action commencée a pu aboutir,
+     * même sans résultat enregistré. Le processus qui enregistre la réponse
+     * reprend le fil.
      */
     async abandon(
       ownerUserId: string,
@@ -1038,17 +1145,26 @@ export function createApprovalService(
         );
       let result = request.result;
       if (!result) {
-        const text = notCarriedOut(reason);
+        const text =
+          request.status === "consumed"
+            ? OUTCOME_UNKNOWN
+            : notCarriedOut(reason);
         if (
-          !(await store.saveResult(ownerUserId, id, {
-            content: text,
-            error: text,
-          }))
+          !(await store.saveResult(
+            ownerUserId,
+            id,
+            {
+              content: text,
+              error: text,
+            },
+            request.status,
+          ))
         )
           return;
         result = { content: text, error: text };
       }
-      const finalResult = result;
+      // Seul le texte destiné à la continuation quitte la validation.
+      const finalResult = await continuationResult(request, result);
       if (continuation)
         await inSource(() =>
           dependencies.continue({
@@ -1102,7 +1218,11 @@ function publicApproval(request: ApprovalRecord) {
   const { action, ...record } = request;
   return {
     ...record,
-    result: request.result ? { error: request.result.error } : null,
+    result: request.result
+      ? action.toolRef === GRIST_UPDATE
+        ? reviewedUpdate(request)
+        : { error: request.result.error }
+      : null,
     action: {
       botId: action.botId,
       toolRef: action.toolRef,

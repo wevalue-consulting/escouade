@@ -18,6 +18,7 @@
  * forgery primitive pointed at the deployment's own network.
  */
 
+import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
 import type { GuideRef } from "@openbot/shared/guide";
 import { productName } from "@openbot/shared/product-name";
 import {
@@ -622,8 +623,7 @@ export function researchRoleFor(ref: string): ResearchRole | null {
 }
 
 /** Escouade : la phrase de la carte d'une écriture Grist (spec 05). */
-export const GRIST_WRITE_REASON =
-  "L'enregistrement est écrit dans Grist et aussitôt visible de toutes les personnes qui ont accès au document. Chaque écriture vous est soumise.";
+export { GRIST_WRITE_REASON };
 
 /** Exa's research and multi-step agent tools spend credits, so only the three that read are reads. */
 const EXA_READ_TOOLS = Object.freeze([

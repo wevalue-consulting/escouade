@@ -4,12 +4,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { withSourceThread } from "../src/agents/source-thread";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
+import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
 import {
   createApprovalService,
   OUTCOME_UNKNOWN,
 } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
+  ApprovalAlreadyAnsweredError,
   type ApprovalContinuation,
   ApprovalRefusedError,
   parseApprovalContinuation,
@@ -153,6 +157,7 @@ const store = createPluginStore(options);
 
 const environmentBefore: Record<string, string | undefined> = {};
 let serverExisted = false;
+const replaced: string[] = [];
 
 async function trail() {
   return database
@@ -326,9 +331,9 @@ afterAll(async () => {
    * personne ne les emporte (#327).
    */
   const tranchees = await demandesTranchees(database, [aliceId]);
-  // Un retrait met aussi une reprise en file, sans décision (#355) : le fichier n'en fait aucun.
+  // Les anciennes cartes Grist remplacées sont closes sans reprise du fil.
   const retirees = await demandesRetirees(database, [aliceId]);
-  const enFile = await reprisesEnFile(database, tranchees);
+  const enFile = await reprisesEnFile(database, [...tranchees, ...retirees]);
   await database
     .delete(workItems)
     .where(
@@ -361,7 +366,7 @@ afterAll(async () => {
     ).length,
   }).toEqual({
     decisions: true,
-    retirees: [],
+    retirees: replaced.sort(),
     enFile: tranchees,
     laissees: [],
     interdites: [],
@@ -957,14 +962,391 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   }
 
+  // L'exécuteur de production transforme les réponses du magasin pour
+  // le modèle. La preuve du résultat ne doit jamais dépendre de ces textes.
+  const executorFor = (plugins: typeof store) =>
+    createApprovedActionExecutor({
+      sourceFor: async () => true,
+      gate: service.gate,
+      computerTools: async () => [],
+      hostTools: () => [],
+      callTool: (input) => plugins.callTool(input),
+      credentialActorFor: async (id) => id,
+      spendOneTimeConsent: async () => undefined,
+      coordinationCall: async () => null,
+      answer: vendorAnswer,
+      privateShareToolRef: "bot/private_share",
+      refusalMarker: "Refused.",
+      personInitiator: { kind: "person" },
+    });
+
+  const executeApproved = executorFor(store);
+
   async function resume(id: string) {
     await service.resume(aliceId, id, {
       validate: (action) =>
-        service.validateReentry(action, () => execute(action.continuation)),
-      execute: (action) => execute(action.continuation),
-      continue: async () => undefined,
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: executeApproved,
+      continue: async ({ result }) => {
+        expect(result).not.toHaveProperty("gristUpdate");
+      },
     });
     return (await approvals.get(aliceId, id)).result;
+  }
+
+  async function reviewed(id: string) {
+    const reloaded = createApprovalService(createApprovalStore(database));
+    const request = (await reloaded.inbox(aliceId)).requests.find(
+      (r) => r.id === id,
+    );
+    if (!request) throw new Error("Carte absente");
+    expect(request.status).toBe("completed");
+    return request;
+  }
+
+  test("le refus explicite garde la décision, sans résultat du fournisseur", async () => {
+    const continuation = inConversation("update_records", update);
+    expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("Carte absente");
+    await service.decide(aliceId, request.id, "deny");
+    const before = fake.requests.length;
+    await resume(request.id);
+    expect(await reviewed(request.id)).toMatchObject({
+      decision: "deny",
+      result: {},
+    });
+    expect(fake.requests.slice(before)).toEqual([]);
+  });
+
+  test("le reçu du PUT peut signaler une comparaison manquée, un refus ou un résultat incertain", async () => {
+    for (const [status, response, outcome] of [
+      [
+        200,
+        { recordIds: [[]], updateRecordIds: [], addRecordIds: [] },
+        "unmatched",
+      ],
+      [403, { message: "Updated 1 record" }, "blocked"],
+      [
+        200,
+        { gristUpdate: "confirmed", text: "Updated 1 record" },
+        "uncertain",
+      ],
+      // Le reçu seul ne suffit pas si les valeurs relues ne concordent pas.
+      [
+        200,
+        { recordIds: [[1]], updateRecordIds: [[1]], addRecordIds: [] },
+        "uncertain",
+      ],
+    ] as const) {
+      const { id } = await approve();
+      const before = fake.requests.length;
+      fake.answerFirst((request) =>
+        request.method === "PUT"
+          ? Response.json(response, { status })
+          : undefined,
+      );
+      try {
+        expect((await resume(id))?.error).toBeTruthy();
+        expect((await reviewed(id)).result).toEqual({ gristUpdate: outcome });
+        await resume(id);
+        expect(writesSince(before)).toHaveLength(1);
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
+  test("la forme ou le texte d'un reçu imité ne confirme jamais une écriture", async () => {
+    const { id } = await approve();
+    const before = fake.requests.length;
+    const forged = {
+      content: vendorAnswer({ text: "Updated 1 record", isError: false }),
+      gristUpdate: "confirmed",
+    };
+    await service.resume(aliceId, id, {
+      validate: (action) =>
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: async () => forged,
+      continue: async () => undefined,
+    });
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("une ancienne réponse est à vérifier, même si le texte annonce le succès", async () => {
+    const { id, action } = await approve();
+    expect(await approvals.consume(aliceId, id, action.actionDigest)).toBe(
+      true,
+    );
+    await approvals.saveResult(aliceId, id, {
+      content: vendorAnswer({ text: "Updated 1 record", isError: false }),
+    });
+    const before = fake.requests.length;
+    await resume(id);
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
+    expect(fake.requests.slice(before)).toEqual([]);
+  });
+
+  test("un appel direct confirmé garde son résultat et ne répète pas la modification", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id, action } = await approve();
+    const continuation = parseApprovalContinuation(action.continuation);
+    const before = fake.requests.length;
+    try {
+      const first = await callIn(continuation);
+      expect(first.isError).toBe(false);
+      expect((await reviewed(id)).result).toEqual({ gristUpdate: "confirmed" });
+      expect((await callIn(continuation)).text).toBe(first.text);
+      expect(writesSince(before)).toHaveLength(1);
+    } finally {
+      row.fields.Montant = 30;
+    }
+  });
+
+  test("un dernier contrôle interrompu après l'accord direct clôt la carte sans PUT", async () => {
+    const { id, action } = await approve();
+    const before = fake.requests.length;
+    const continuation = parseApprovalContinuation(action.continuation);
+    const interrupted = withApprovalContext(continuation, () =>
+      store.callTool({
+        ref: action.toolRef,
+        args: update,
+        actorId: aliceId,
+        botId,
+        beforeVendorCall: async () => {
+          throw new Error("contrôle interrompu");
+        },
+      }),
+    );
+    await expect(interrupted).rejects.toThrow("contrôle interrompu");
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
+    expect((await approvals.get(aliceId, id)).result?.error).toBe(
+      OUTCOME_UNKNOWN,
+    );
+    await resume(id);
+    expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+      ApprovalAlreadyAnsweredError,
+    );
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  // #1095 : le même accord peut être pris par l'appel d'origine ou la
+  // reprise. Les deux relisent les mêmes lignes PostgreSQL, sans temporisation.
+  const scenarios = [
+    ["succès", "confirmed"],
+    ["ligne modifiée", "conflict"],
+    ["403", "blocked"],
+    ["comparaison manquée", "unmatched"],
+    ["reçu imité", "uncertain"],
+  ] as const;
+  function simulatePut(scenario: string) {
+    fake.answerFirst((request) => {
+      if (request.method !== "PUT") return;
+      if (scenario === "403" || scenario === "403 et journal indisponible")
+        return Response.json(
+          { message: "détail confidentiel" },
+          { status: 403 },
+        );
+      if (scenario === "comparaison manquée")
+        return Response.json({
+          recordIds: [[]],
+          updateRecordIds: [],
+          addRecordIds: [],
+        });
+      if (scenario === "reçu imité")
+        return Response.json({
+          gristUpdate: "confirmed",
+          text: "Updated 1 record",
+        });
+    });
+  }
+
+  for (const [scenario, outcome] of [
+    ...scenarios,
+    ["succès après relecture", "confirmed"],
+    ["exception", "uncertain"],
+    ["403 et journal indisponible", "blocked"],
+  ] as const) {
+    test(`l'appel direct a pris l'accord et le clôt lui-même (${scenario})`, async () => {
+      const afterRead = scenario === "succès après relecture";
+      const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+      if (!row) throw new Error("Ligne absente");
+      const { id, action } = await approve();
+      const before = fake.requests.length;
+      const paused = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const pause = async () => {
+        paused.resolve();
+        await release.promise;
+      };
+      const competing = createPluginStore({
+        ...options,
+        auditStore: {
+          insert: async (event) => {
+            if (
+              scenario === "403 et journal indisponible" &&
+              event.eventType === "mcp.call_failed"
+            )
+              throw new Error("journal indisponible");
+            await options.auditStore.insert(event);
+          },
+        },
+        ...(scenario === "exception"
+          ? {
+              callVendor: async () => {
+                throw Object.assign(new Error("détail confidentiel"), {
+                  outcome: "blocked",
+                });
+              },
+            }
+          : {}),
+        approvalGate: async (candidate) => {
+          const permit = await service.gate(candidate);
+          if (!permit || "replay" in permit) throw new Error("Accord absent");
+          if (!afterRead) await pause();
+          return {
+            complete: async (answer) => {
+              if (afterRead) await pause();
+              await permit.complete(answer);
+            },
+          };
+        },
+      });
+      const run = () =>
+        settled(
+          callIn(parseApprovalContinuation(action.continuation), competing),
+        );
+      let direct: ReturnType<typeof run> | undefined;
+      let continued = false;
+      try {
+        try {
+          await service.resume(aliceId, id, {
+            validate: async (candidate) => {
+              direct = run();
+              expect(
+                await Promise.race([paused.promise, direct]),
+              ).toBeUndefined();
+              expect(row.fields.Montant).toBe(afterRead ? 35.25 : 30);
+              return service.validateReentry(candidate, () =>
+                executeApproved(candidate),
+              );
+            },
+            execute: executeApproved,
+            continue: async () => {
+              continued = true;
+            },
+          });
+          if (outcome === "conflict") row.fields.Montant = 32;
+          simulatePut(scenario);
+        } finally {
+          release.resolve();
+          await direct;
+        }
+        const answer = await direct;
+        if (outcome === "confirmed") expect(answer?.value?.isError).toBe(false);
+        else if (scenario === "reçu imité")
+          expect(answer?.value?.isError).toBe(true);
+        else if (scenario === "exception")
+          expect(answer?.error).toMatchObject({
+            message: "détail confidentiel",
+          });
+        else if (scenario === "403 et journal indisponible")
+          expect(answer?.error).toMatchObject({
+            message: "journal indisponible",
+          });
+        else expect(answer?.error).toBeInstanceOf(PluginRefusedError);
+        expect(continued).toBe(false);
+        expect((await reviewed(id)).result).toEqual({ gristUpdate: outcome });
+        const stored = (await approvals.get(aliceId, id)).result;
+        expect(JSON.stringify(stored)).not.toContain("détail confidentiel");
+        if (scenario === "exception")
+          expect(stored?.error).toBe(OUTCOME_UNKNOWN);
+        if (answer?.error) expect(stored?.error).toBeTruthy();
+        expect(row.fields.Montant).toBe(
+          outcome === "confirmed" ? 35.25 : outcome === "conflict" ? 32 : 30,
+        );
+        await resume(id);
+        const replay = await settled(
+          callIn(parseApprovalContinuation(action.continuation)),
+        );
+        if (answer?.error)
+          expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+        else expect(replay.value?.isError).toBe(answer?.value?.isError);
+        expect(writesSince(before).map((r) => r.method)).toEqual(
+          outcome === "conflict" || scenario === "exception" ? [] : ["PUT"],
+        );
+      } finally {
+        fake.answerFirst(null);
+        row.fields.Montant = 30;
+      }
+    });
+  }
+
+  for (const [scenario, outcome] of scenarios) {
+    test(`la reprise a répondu, l'appel direct ne peut plus prendre l'accord (${scenario})`, async () => {
+      const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+      if (!row) throw new Error("Ligne absente");
+      const { id, action } = await approve();
+      const before = fake.requests.length;
+      const paused = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      // La porte a déjà lu la carte approuvée quand la reprise répond.
+      // Elle tente de la consommer avant la clôture du fil.
+      const competing = createApprovalService({
+        ...approvals,
+        consume: async (...args) => {
+          paused.resolve();
+          await release.promise;
+          return approvals.consume(...args);
+        },
+      });
+      const direct = settled(
+        callIn(
+          parseApprovalContinuation(action.continuation),
+          createPluginStore({ ...options, approvalGate: competing.gate }),
+        ),
+      );
+      try {
+        expect(await Promise.race([paused.promise, direct])).toBeUndefined();
+        if (outcome === "conflict") row.fields.Montant = 32;
+        simulatePut(scenario);
+        await service.resume(aliceId, id, {
+          validate: (candidate) =>
+            service.validateReentry(candidate, () =>
+              executeApproved(candidate),
+            ),
+          execute: executeApproved,
+          continue: async () => {
+            const request = await approvals.get(aliceId, id);
+            expect(request.status).toBe(
+              outcome === "conflict" ? "approved" : "consumed",
+            );
+            expect(request.result?.gristUpdate).toBe(outcome);
+            // Même si le montant retrouve sa valeur initiale, l'accord est clos.
+            if (outcome === "conflict") row.fields.Montant = 30;
+            release.resolve();
+            await direct;
+          },
+        });
+        expect(writesSince(before).map((r) => r.method)).toEqual(
+          outcome === "conflict" ? [] : ["PUT"],
+        );
+        expect((await direct).error).toBeInstanceOf(
+          ApprovalAlreadyAnsweredError,
+        );
+        expect(row.fields.Montant).toBe(outcome === "confirmed" ? 35.25 : 30);
+        expect((await reviewed(id)).result).toEqual({ gristUpdate: outcome });
+      } finally {
+        release.resolve();
+        await direct;
+        fake.answerFirst(null);
+        row.fields.Montant = 30;
+      }
+    });
   }
 
   test("un changement depuis la carte bloque la reprise sans divulguer les valeurs au registre", async () => {
@@ -975,6 +1357,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     row.fields.Montant = 32;
     try {
       expect((await resume(id))?.error).toContain("nouvel examen");
+      expect((await reviewed(id)).result).toEqual({ gristUpdate: "conflict" });
       expect(row.fields.Montant).toBe(32);
       expect(writesSince(before)).toEqual([]);
       const events = JSON.stringify(await trail());
@@ -1087,13 +1470,14 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       row.fields.Montant = 30;
     }
     expect((await resume(id))?.error).toBe(OUTCOME_UNKNOWN);
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
     await resume(id);
     expect(fake.requests.slice(before)).toEqual([]);
   });
 
-  test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
+  const pilotage = () => {
     const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
-    const config = {
+    return {
       OPENBOT_SERVICES: "Pilotage",
       LASUITE_GRIST_SERVICES: JSON.stringify({
         services: [
@@ -1104,15 +1488,258 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       LASUITE_GRIST_ORG: "",
       LASUITE_GRIST_API_KEY: "",
     };
+  };
+
+  test("après mise à jour, la nouvelle proposition remplace uniquement l'ancienne attente Grist sans organisation", async () => {
+    const config = pilotage();
     const previous = Object.keys(config).map(
       (key) => [key, process.env[key]] as const,
     );
+    let legacy = true;
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => ["Pilotage"],
+      // Le magasin précédent ne transmettait pas l'organisation à la porte.
+      approvalGate: (candidate) =>
+        legacy
+          ? service.gate({ ...candidate, gristOrganizationId: undefined })
+          : upgraded.gate(candidate),
+    });
+    const upgraded = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: scoped.gristOrganizationsOf },
+    );
+    const first = inConversation("update_records", update);
+    const retry = () =>
+      inConversation("update_records", update, first.threadId);
+    const before = fake.requests.length;
+    try {
+      Object.assign(process.env, config);
+      expect((await settled(callIn(first, scoped))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [old] = await cardsFor(first);
+      if (!old) throw new Error("Ancienne carte absente");
+      expect(old.action.gristOrganizationId).toBeUndefined();
+      const different = inConversation("update_records", update);
+      expect((await settled(callIn(different, scoped))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [unrelated] = await cardsFor(different);
+      if (!unrelated) throw new Error("Carte de l'autre fil absente");
+      legacy = false;
+      const cards = async () =>
+        (await upgraded.inbox(aliceId)).requests.filter(
+          (r) => r.action.threadId === first.threadId,
+        );
+      expect(await cards()).toEqual([]);
+      const next = retry();
+      expect((await settled(callIn(next, scoped))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [fresh] = await cardsFor(next);
+      if (!fresh) throw new Error("Nouvelle carte absente");
+      replaced.push(old.id);
+      expect((await cards()).map((r) => r.id)).toEqual([fresh.id]);
+      expect(await approvals.get(aliceId, old.id)).toMatchObject({
+        status: "completed",
+        decision: null,
+        consumedAt: null,
+      });
+      expect((await approvals.get(aliceId, unrelated.id)).status).toBe(
+        "pending",
+      );
+      await expect(
+        upgraded.decide(aliceId, unrelated.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      await expect(
+        upgraded.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      await expect(callIn(retry(), scoped)).rejects.toThrow(
+        "identical request",
+      );
+      await expect(callIn(first, scoped)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      const unexpected = async (): Promise<never> => {
+        throw new Error(
+          "Une ancienne attente ne doit ni agir ni reprendre le fil",
+        );
+      };
+      await upgraded.resume(aliceId, old.id, {
+        validate: unexpected,
+        execute: unexpected,
+        continue: unexpected,
+      });
+      expect(writesSince(before)).toEqual([]);
+      expect((await approvals.get(aliceId, fresh.id)).status).toBe("pending");
+      await upgraded.decide(aliceId, fresh.id, "deny");
+
+      // Une ancienne réplique vient d'enregistrer un refus entre la lecture
+      // de l'attente et la création de la nouvelle carte. Sa décision prime.
+      const concurrent = inConversation(
+        "update_records",
+        update,
+        different.threadId,
+      );
+      const open = upgraded.store.open;
+      upgraded.store.open = async (action, replaces) => {
+        await service.decide(aliceId, unrelated.id, "deny");
+        return open(action, replaces);
+      };
+      await expect(callIn(concurrent, scoped)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      expect(await cardsFor(concurrent)).toEqual([]);
+      expect(await approvals.get(aliceId, unrelated.id)).toMatchObject({
+        status: "denied",
+        decision: "deny",
+      });
+      const withdrawals = (await trail()).filter(
+        (e) => e.eventType === "approval.withdrawn",
+      );
+      expect(withdrawals).toHaveLength(1);
+      expect(JSON.stringify(withdrawals)).not.toContain("Montant");
+      expect(writesSince(before)).toEqual([]);
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test("le retour au mode instance ferme les anciennes cartes de service sans les exécuter", async () => {
+    const config = pilotage();
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => ["Pilotage"],
+    });
+    const pilotageService = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: scoped.gristOrganizationsOf },
+    );
+    const instance = createApprovalService(
+      createApprovalStore(database),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: store.gristOrganizationsOf },
+    );
+    const first = inConversation("update_records", update);
+    const approved = inConversation("update_records", update);
+    const retry = () =>
+      inConversation("update_records", update, first.threadId);
+    const before = fake.requests.length;
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    try {
+      Object.assign(process.env, config);
+      for (const call of [first, approved])
+        expect((await settled(callIn(call, scoped))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+      const [old] = await cardsFor(first);
+      const [agreed] = await cardsFor(approved);
+      if (!old || !agreed) throw new Error("Ancienne carte absente");
+      expect(old.action.gristOrganizationId).toBeTruthy();
+      await pilotageService.decide(aliceId, agreed.id, "allow_once");
+
+      // Le nom du service est inchangé mais il ne donne plus accès à l'organisation.
+      process.env.LASUITE_GRIST_SERVICES =
+        config.LASUITE_GRIST_SERVICES.replace("escouade", "autre");
+      await expect(
+        pilotageService.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+
+      Object.assign(process.env, CONFIGURATION, {
+        OPENBOT_SERVICES: "instance",
+        LASUITE_GRIST_SERVICES: "",
+        LASUITE_GRIST_ORG: "autre",
+      });
+      const cards = async () =>
+        (await instance.inbox(aliceId)).requests.filter(
+          (r) => r.action.threadId === first.threadId,
+        );
+      expect(await cards()).toEqual([]);
+      // Un autre espace ne peut pas reprendre la carte de Pilotage.
+      expect((await settled(callIn(retry()))).error).toBeInstanceOf(
+        PluginRefusedError,
+      );
+      expect((await approvals.get(aliceId, old.id)).status).toBe("pending");
+
+      process.env.LASUITE_GRIST_ORG = "escouade";
+      expect(await cards()).toEqual([]);
+      await expect(
+        instance.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      await expect(
+        instance.store.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      // Même origine et même ligne, mais la carte de service n'est plus lisible.
+      await expect(callIn(approved)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      await resume(agreed.id);
+      expect(await approvals.get(aliceId, agreed.id)).toMatchObject({
+        status: "completed",
+        decision: "allow_once",
+        consumedAt: null,
+      });
+      const next = retry();
+      expect((await settled(callIn(next))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [fresh] = await cardsFor(next);
+      if (!fresh) throw new Error("Nouvelle carte absente");
+      replaced.push(old.id);
+      expect((await cards()).map((r) => r.id)).toEqual([fresh.id]);
+      expect(await approvals.get(aliceId, old.id)).toMatchObject({
+        status: "completed",
+        decision: null,
+        consumedAt: null,
+      });
+      expect(writesSince(before)).toEqual([]);
+      expect(row.fields.Montant).toBe(30);
+      await instance.decide(aliceId, fresh.id, "allow_once");
+      await resume(fresh.id);
+      expect((await cards())[0]?.result).toEqual({ gristUpdate: "confirmed" });
+      expect(row.fields.Montant).toBe(35.25);
+      expect(writesSince(before).map((req) => req.method)).toEqual(["PUT"]);
+    } finally {
+      row.fields.Montant = 30;
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
+    const config = pilotage();
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    const origin = randomUUID();
     let authorized = true;
+    let readOnly = false;
     let revokeAtGate = false;
     const scoped = createPluginStore({
       ...options,
       declaredSourceServices: ["Pilotage"],
       sourceServicesOf: async () => (authorized ? ["Pilotage"] : []),
+      sourceGroupOfThread: async (threadId) =>
+        threadId === origin && readOnly
+          ? { service: null, readOnly: true }
+          : null,
       approvalGate: async (candidate) => {
         const result = await service.gate(candidate);
         if (revokeAtGate) authorized = false;
@@ -1128,27 +1755,101 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     try {
       Object.assign(process.env, config);
       expect(
-        (await settled(callIn(continuation, scoped))).error,
+        (
+          await withSourceThread(origin, () =>
+            settled(callIn(continuation, scoped)),
+          )
+        ).error,
       ).toBeInstanceOf(HeadlessToolSuspension);
       const [request] = await cardsFor(continuation);
       if (!request) throw new Error("Carte absente");
       expect(request.action.args).not.toHaveProperty("organizationId");
-      await service.decide(aliceId, request.id, "allow_once");
-      await service.resume(aliceId, request.id, {
-        validate: (action) =>
-          service.validateReentry(action, () =>
-            callIn(parseApprovalContinuation(action.continuation), scoped),
-          ),
-        execute: (action) =>
-          callIn(parseApprovalContinuation(action.continuation), scoped).then(
-            vendorAnswer,
-          ),
-        continue: async () => undefined,
-      });
+      const reload = () =>
+        createApprovalService(
+          createApprovalStore(database, { servicesEnabled: true }),
+          undefined,
+          undefined,
+          {
+            gristOrganizationsOf: scoped.gristOrganizationsOf,
+          },
+        );
+      const card = async () =>
+        (await reload().inbox(aliceId)).requests.find(
+          (r) => r.id === request.id,
+        );
+      const execute = executorFor(scoped);
+      const validate = (action: typeof request.action) =>
+        service.validateReentry(action, () => execute(action));
+      await reload().decide(aliceId, request.id, "allow_once");
+      let firstDelivery: unknown;
+      await expect(
+        reload().resume(aliceId, request.id, {
+          validate,
+          execute,
+          continue: async ({ result }) => {
+            firstDelivery = result;
+            throw new Error("interruption du fil");
+          },
+        }),
+      ).rejects.toThrow("interruption du fil");
       const receipt = (await approvals.get(aliceId, request.id)).result
         ?.content;
       if (!receipt) throw new Error("Reçu Grist absent");
       expect(receipt).toContain("Updated 1 record");
+
+      expect(firstDelivery).toEqual({ content: receipt });
+      const afterWrite = fake.requests.length;
+      authorized = false;
+      await expect(callIn(continuation, scoped)).rejects.toThrow(
+        "Aucune organisation Grist",
+      );
+      expect(await card()).toBeUndefined();
+      authorized = true;
+      const visible = await card();
+      expect(visible).toMatchObject({
+        status: "consumed",
+        result: { gristUpdate: "confirmed" },
+        action: {
+          args: {
+            verification: {
+              cellules: [
+                expect.objectContaining({
+                  colonne: "Passation",
+                  apres: "Suivi",
+                }),
+              ],
+            },
+          },
+        },
+      });
+      expect(visible?.action).not.toHaveProperty("gristOrganizationId");
+      // Un groupe devenu inaccessible prime sur les droits individuels du propriétaire.
+      readOnly = true;
+      expect(await card()).toBeUndefined();
+      readOnly = false;
+      authorized = false;
+      let delivered: unknown;
+      await reload().resume(aliceId, request.id, {
+        validate,
+        execute,
+        continue: async ({ result }) => {
+          delivered = result;
+        },
+      });
+      expect(delivered).toEqual({
+        content: GRIST_RECEIPT_UNAVAILABLE,
+        error: GRIST_RECEIPT_UNAVAILABLE,
+      });
+      expect(await card()).toBeUndefined();
+      authorized = true;
+      expect(await card()).toEqual(
+        expect.objectContaining({
+          status: "completed",
+          result: visible?.result,
+          action: visible?.action,
+        }),
+      );
+      expect(fake.requests).toHaveLength(afterWrite);
       const replay = await callIn(continuation, scoped);
       const gristOrganizations = await scoped.gristOrganizationsOf(aliceId);
       if (!gristOrganizations?.length)
@@ -1234,14 +1935,48 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   });
 
+  test("une interruption après le reçu conserve la confirmation sans renvoyer la modification", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id } = await approve();
+    const before = fake.requests.length;
+    try {
+      await expect(
+        service.resume(aliceId, id, {
+          validate: (action) =>
+            service.validateReentry(action, () => executeApproved(action)),
+          execute: executeApproved,
+          continue: async () => {
+            throw new Error("interruption du fil");
+          },
+        }),
+      ).rejects.toThrow("interruption du fil");
+      const during = (await service.inbox(aliceId)).requests.find(
+        (r) => r.id === id,
+      );
+      if (!during) throw new Error("Carte absente pendant la reprise");
+      expect(during.status).toBe("consumed");
+      expect(during.result).toEqual({ gristUpdate: "confirmed" });
+      expect(row.fields.Montant).toBe(35.25);
+      await resume(id);
+      expect((await reviewed(id)).result).toEqual(during.result);
+      expect(writesSince(before)).toHaveLength(1);
+    } finally {
+      row.fields.Montant = 30;
+    }
+  });
+
   test("un double accord suivi de deux reprises n'envoie qu'un seul PUT", async () => {
     const { id } = await approve();
     expect(
       (await settled(service.decide(aliceId, id, "allow_once"))).error,
     ).toBeInstanceOf(ApprovalRefusedError);
     const before = fake.requests.length;
+    const saved = await resume(id);
+    expect(saved?.content).toContain("Updated 1 record");
+    expect(saved?.content).not.toContain("gristUpdate");
     await resume(id);
-    await resume(id);
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "confirmed" });
     expect(writesSince(before)).toEqual([
       expect.objectContaining({
         method: "PUT",

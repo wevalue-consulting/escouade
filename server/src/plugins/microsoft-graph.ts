@@ -50,6 +50,14 @@ import {
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
+  type CalendarEvent,
+  calendarBusy,
+  calendarPage,
+  interval,
+  unavailableAttendees,
+  VIEW_MINUTES,
+} from "./microsoft-calendar";
+import {
   MAX_START_LINE,
   readLines,
   START_LINE_SCHEMA,
@@ -472,11 +480,6 @@ const graphDateTime = (date: Date) => ({
   timeZone: "UTC",
 });
 
-/** Une date renvoyée par Graph en UTC (sans `Z`), relue comme un instant. */
-function fromGraph(value: { dateTime?: string } | undefined): Date | null {
-  return value?.dateTime ? instant(value.dateTime) : null;
-}
-
 /** Un texte non vide, ou null. */
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -647,19 +650,6 @@ type Message = {
   webLink?: string;
   parentFolderId?: string;
 };
-type Event = {
-  id?: string;
-  subject?: string;
-  start?: { dateTime?: string };
-  end?: { dateTime?: string };
-  location?: { displayName?: string };
-  organizer?: Recipient;
-  attendees?: (Recipient & { status?: { response?: string } })[];
-  showAs?: string;
-  isCancelled?: boolean;
-  webLink?: string;
-};
-
 /*
  * CE QU'UN TIERS A ÉCRIT ET QUE LE MODÈLE LIT (#328). Un courriel, une invitation, un fichier
  * partagé viennent de n'importe qui. Leur texte passe par `cleanText`, la règle des PDF (#111) et de
@@ -747,13 +737,13 @@ function messageLine(message: Message): string {
   return `- ${parts.join(" · ")}${preview ? `\n  ${markdownLine(preview.slice(0, PREVIEW_CHARS).toWellFormed())}` : ""}`;
 }
 
-function eventLine(event: Event): string {
+function eventLine(event: CalendarEvent): string {
   const subject = cleanField(event.subject) || "(no title)";
   const parts = [
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
+    `${event.start.dateTime}Z → ${event.end.dateTime}Z`,
   ];
   const location = cleanField(event.location?.displayName);
   if (location) parts.push(`at ${markdownText(location)}`);
@@ -792,6 +782,13 @@ async function listMessages(
   };
 }
 
+/** Une lecture partielle (206) peut aussi contenir un JSON bien formé. */
+async function calendarResponse(response: Response) {
+  if (response.status === 200) return json<unknown>(response);
+  await response.body?.cancel().catch(() => {});
+  return null;
+}
+
 /** Les événements d'une fenêtre, en UTC. */
 async function eventsBetween(
   connection: Connection,
@@ -799,7 +796,7 @@ async function eventsBetween(
   end: Date,
   top: number,
 ): Promise<
-  | { ok: true; events: Event[]; more: boolean }
+  | { ok: true; events: CalendarEvent[]; more: boolean }
   | { ok: false; message: string; status?: number }
 > {
   const result = await graph(connection, "GET", "/me/calendarView", {
@@ -814,14 +811,18 @@ async function eventsBetween(
     prefer: 'outlook.timezone="UTC"',
   });
   if (!result.ok) return result;
-  const body = await json<{ value?: Event[]; "@odata.nextLink"?: string }>(
-    result.response,
+  const page = calendarPage(
+    await calendarResponse(result.response),
+    start,
+    end,
   );
-  return {
-    ok: true,
-    events: body?.value ?? [],
-    more: typeof body?.["@odata.nextLink"] === "string",
-  };
+  if (!page)
+    return {
+      ok: false,
+      message:
+        "Microsoft 365 returned an unreadable calendar. Availability is not verified. Do not infer free times.",
+    };
+  return { ok: true, ...page };
 }
 
 type Interval = [number, number];
@@ -1245,12 +1246,14 @@ async function appeler(
       BUSY_PAGE_SIZE,
     );
     if (!own.ok) return failure(own.message);
+    if (own.more)
+      return failure(
+        "The calendar has more events than were read. Ask for a shorter window before checking free times.",
+      );
     const busy: Interval[] = [];
     for (const event of own.events) {
       if (event.isCancelled || event.showAs === "free") continue;
-      const from = fromGraph(event.start);
-      const to = fromGraph(event.end);
-      if (from && to) busy.push([from.getTime(), to.getTime()]);
+      busy.push(interval(event));
     }
 
     const unknown: string[] = [];
@@ -1264,59 +1267,50 @@ async function appeler(
             schedules: people.list,
             startTime: graphDateTime(span.start),
             endTime: graphDateTime(span.end),
-            availabilityViewInterval: 30,
+            availabilityViewInterval: VIEW_MINUTES,
           },
           prefer: 'outlook.timezone="UTC"',
         },
       );
       if (!schedule.ok) return failure(schedule.message);
-      const body = await json<{
-        value?: {
-          scheduleId?: string;
-          error?: unknown;
-          scheduleItems?: {
-            status?: string;
-            start?: { dateTime?: string };
-            end?: { dateTime?: string };
-          }[];
-        }[];
-      }>(schedule.response);
-      for (const person of body?.value ?? []) {
-        if (person.error) {
-          /*
-           * `scheduleId` est l'écho, par Graph, d'une adresse demandée (#346, point 5). Le résultat
-           * ne redit que l'adresse telle qu'elle a été demandée, déjà vérifiée par `addresses`, et
-           * jamais l'écho : ce que Graph en rendrait d'autre n'arrive pas au modèle.
-           */
-          const asked = people.list.find(
-            (address) =>
-              address.toLowerCase() === person.scheduleId?.toLowerCase(),
-          );
-          unknown.push(asked ? markdownText(asked) : "(someone)");
-          continue;
-        }
-        for (const item of person.scheduleItems ?? []) {
-          if (item.status === "free") continue;
-          const from = fromGraph(item.start);
-          const to = fromGraph(item.end);
-          if (from && to) busy.push([from.getTime(), to.getTime()]);
-        }
+      const response = await calendarResponse(schedule.response);
+      const calendars = calendarBusy(response, people.list, span);
+      if (!calendars) {
+        const failed = unavailableAttendees(response, people.list);
+        const detail = failed.length
+          ? ` Free/busy unknown for: ${failed.map((i) => `attendee #${i}`).join(", ")}.`
+          : "";
+        return failure(
+          `Microsoft 365 did not return usable availability for all requested calendars. Do not propose a time.${detail}`,
+        );
       }
+      for (const range of calendars.busy) busy.push(range);
+      for (const address of calendars.unknown)
+        unknown.push(address ? markdownText(address) : "(someone)");
     }
 
-    const slots = freeSlots(span.start, span.end, minutes * 60_000, busy);
+    // Une erreur non attribuable ne permet même pas de savoir quel calendrier manque.
+    const unidentified = unknown.includes("(someone)");
+    const slots = unidentified
+      ? []
+      : freeSlots(span.start, span.end, minutes * 60_000, busy);
     const lines = slots.map(
       ([from, to]) =>
         `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
     );
-    if (slots.length === 0)
-      lines.push("No slot in this window suits everybody.");
-    if (own.more)
+    if (unidentified)
       lines.push(
-        "[the person's calendar has more events than were read: check the slots before proposing them]",
+        "The calendar error could not be matched to an attendee. Do not propose a time.",
       );
-    if (unknown.length > 0)
+    else if (slots.length === 0)
+      lines.push("No slot in this window suits everybody.");
+    if (unknown.length > 0) {
+      if (slots.length)
+        lines.unshift(
+          "These times cover only the calendars that could be checked. Do not claim that everybody is available.",
+        );
       lines.push(`Free/busy unknown for: ${unknown.join(", ")}.`);
+    }
     return {
       text: lines.join("\n"),
       isError: false,
@@ -1355,7 +1349,9 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
-    const event = await jsonApresEcriture<Event>(result.response);
+    const event = await jsonApresEcriture<{ id?: string; webLink?: string }>(
+      result.response,
+    );
     const link = markdownAutolink(event?.webLink);
     return {
       text: `Event created${link ? `: ${link}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,

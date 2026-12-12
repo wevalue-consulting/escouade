@@ -20,7 +20,16 @@ import type {
   RemiseEntreDeuxPas,
 } from "@openbot/toolkit/copilotkit/remise";
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
@@ -447,14 +456,31 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
   ): Promise<boolean> => {
-    if (deps.inMemory?.(thread.threadId, messageId)) return true;
+    // #1124 : la réponse reprise dans l'onglet garde l'identifiant de la question
+    // dans le fil. L'accusé, lui, désigne toujours la prise. Une restitution
+    // enlève ce lien avant qu'une nouvelle prise puisse porter les mêmes mots.
+    const [claim] = await database
+      .select({ answer: queuedMessages.answerMessageId })
+      .from(queuedMessages)
+      .where(
+        and(
+          eq(queuedMessages.userId, thread.userId),
+          eq(queuedMessages.threadId, thread.threadId),
+          eq(queuedMessages.channelId, thread.channelId),
+          eq(queuedMessages.state, "sent"),
+          eq(queuedMessages.messageId, messageId),
+        ),
+      )
+      .limit(1);
+    const historyId = claim?.answer ?? messageId;
+    if (deps.inMemory?.(thread.threadId, historyId)) return true;
     const [found] = await database
       .select({ id: localThreads.id })
       .from(localThreads)
       .where(
         and(
           eq(localThreads.id, thread.threadId),
-          sql`${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${messageId}::text))`,
+          sql`${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${historyId}::text))`,
         ),
       )
       .limit(1);
@@ -563,12 +589,14 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
     attempts: "same" | "counted" | "held" = "same",
+    onlyIf?: SQL,
   ): Promise<void> => {
     const back = await database
       .update(queuedMessages)
       .set({
         state: "pending",
         messageId: null,
+        answerMessageId: null,
         claimedAt: null,
         ...(attempts === "counted"
           ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
@@ -583,6 +611,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
           eq(queuedMessages.threadId, thread.threadId),
           eq(queuedMessages.messageId, messageId),
           eq(queuedMessages.state, "sent"),
+          onlyIf,
         ),
       )
       .returning({ id: queuedMessages.id });
@@ -614,13 +643,14 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
     attempts: "same" | "counted" | "held",
+    onlyIf?: SQL,
   ): Promise<"dropped" | "back"> => {
     if (await delivered(thread, messageId)) {
       await drop(thread, messageId);
       await announce(thread);
       return "dropped";
     }
-    await giveBack(thread, messageId, attempts);
+    await giveBack(thread, messageId, attempts, onlyIf);
     return "back";
   };
 

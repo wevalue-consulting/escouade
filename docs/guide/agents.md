@@ -133,6 +133,11 @@ Elle ne fait pas partie du premier message. Les destinataires et le service rest
 pendant cette ouverture. Sur l’accueil et dans un nouveau sujet, les suggestions de tâches
 restent indisponibles tant que le champ contient un brouillon.
 
+Si vous venez de répondre à une question en tête-à-tête et qu'Escouade vous
+avertit en quittant le sujet, choisissez **Annuler**. Vous pourrez ainsi
+récupérer votre réponse en cas d'échec, que vous ayez utilisé le formulaire
+ou le champ **Message**. Quitter la page n'annule pas une réponse déjà reçue.
+
 Si la conversation ne se charge plus, restez sur la page et choisissez **Recharger le fil**.
 Cette commande relit la conversation sans relancer le collègue IA.
 Le fil et la zone de saisie réapparaissent quand la conversation est de nouveau accessible.
@@ -390,7 +395,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   conversation : ils n'y sont pas envoyés une seconde fois.
 - **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
   une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
-  conversation.
+  conversation. Si le serveur ne peut pas transmettre votre réponse, vos messages restent
+  en attente. Vérifiez la question avant de choisir **Envoyer les messages en attente**.
+  Ce bouton les envoie comme un message ordinaire dans le fil.
 - Un collègue IA externe les reçoit de la même façon, après son tour.
 - **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
   8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
@@ -2066,11 +2073,27 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
-Pour une mise à jour, vérifiez le document, la table, la ligne et les deux valeurs de chaque
-colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour le montant. Si une
-autre personne inscrit 32 entre-temps, la proposition s'arrête et le montant reste à 32.
-Relisez la ligne dans Grist avant de demander une nouvelle proposition. Un accord donné pour
-l'ancienne valeur ne vaut pas pour la nouvelle.
+Sur la carte **Modifier une ligne dans Grist**, vérifiez le document, la table, la ligne et les
+valeurs de chaque colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour
+le montant. Une fois votre décision prise, le fil indique le résultat (#1095).
+
+- **Vous avez refusé la modification dans Grist**. Aucune modification n'est envoyée.
+- **Conflit dans Grist, modification non envoyée**. Si une autre personne a inscrit 32 avant le
+  dernier contrôle, le montant reste à 32. Si Grist constate la différence à réception, le fil
+  indique **Conflit dans Grist, modification non appliquée**. Relisez la ligne et demandez une
+  nouvelle proposition, cette fois de 32 à 35,25. Elle nécessite votre accord.
+- **Modification bloquée dans Grist**. Vérifiez la ligne et vos droits dans Grist.
+- **Modification confirmée dans Grist**. Grist a confirmé la modification et Escouade a retrouvé
+  les valeurs proposées en relisant la ligne. Elles ont pu changer depuis.
+- **Résultat à vérifier dans Grist**. La modification a pu avoir lieu. Ne la relancez pas.
+  Contrôlez la ligne dans Grist.
+
+Ouvrez l'étape avec un clic ou la touche Entrée pour relire la proposition initiale. Après
+rechargement, cette relecture reste disponible parmi vos 100 dernières demandes, si une seule
+carte correspond à cet appel dans cette conversation. Sur une instance à services, la carte et
+son résultat restent visibles uniquement si Escouade peut vérifier que cette conversation a
+toujours accès à l'organisation Grist de la proposition. Si la carte manque ou si un ancien
+résultat ne permet pas de confirmer la modification, vérifiez la ligne dans Grist.
 
 Une mise à jour concerne une seule ligne et jusqu'à 20 colonnes. Pour modifier plusieurs lignes
 ensemble, ou si Escouade ne peut pas vérifier une valeur, faites la modification dans Grist.
@@ -2266,6 +2289,12 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
   droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
   réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+
+  Si la liste est incomplète, demandez une période plus courte. Si un horaire ou une réponse
+  de l'agenda est illisible, le collègue IA ne peut pas vérifier les créneaux. Un agenda vide
+  et un agenda impossible à lire sont deux situations différentes. Quand Microsoft 365 indique
+  qu'il ne peut pas consulter l'agenda d'une personne, les propositions ne tiennent compte
+  que des agendas vérifiés. Confirmez le créneau avec cette personne avant de l'inviter.
 
   Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
