@@ -396,6 +396,57 @@ rétablissez la configuration d'origine et ne redémarrez qu'une fois les repris
 Le démarrage normal peut traiter immédiatement les accords en file. Pour changer ensuite
 de mode, refaites le contrôle à l'arrêt.
 
+#### Clore une ancienne demande devenue inaccessible en mode services
+
+Certaines anciennes demandes de **modification** n’indiquent pas l’organisation Grist.
+En mode services, même leur auteur ne peut plus les consulter ni les refuser. Si la personne
+souhaite toujours la modification, une nouvelle proposition équivalente, vérifiée et demandée
+dans le même fil peut remplacer cette attente. Ne provoquez jamais une écriture pour
+débloquer la bascule.
+
+Quand la demande a été abandonnée, **seul l’exploitant, à l’arrêt**, peut la clore avec la
+procédure suivante. La clôture est définitive. Sauvegardez la base et la configuration,
+puis appliquez le contrôle à l’arrêt décrit plus haut et gardez les traitements arrêtés.
+Vérifiez dans l’historique de déploiement que les cartes en cours proviennent du mode services
+et que ce mode a été confirmé comme indiqué ci-dessus. La date de création et l’empreinte de
+l’action seules ne prouvent pas le mode d’origine. En cas de doute, gardez la bascule suspendue.
+
+1. Fournissez au processus le `DATABASE_URL` du serveur avec le nom de la base principale
+   et le `OPENBOT_SERVICES` **d’origine**. Vérifiez aussi l’hôte et le déploiement, car deux
+   installations peuvent avoir des copies identiques de la même base. Utilisez le schéma
+   standard `public` et le compte de maintenance habilité à lire toutes les lignes, verrouiller
+   les tables, clore la demande et inscrire sa trace. Aucune clé Grist n’est nécessaire.
+2. Depuis la racine du dépôt, lancez le diagnostic en lecture seule.
+
+   ```sh
+   bun --no-env-file server/scripts/clore-attente-grist.ts --diagnostic
+   ```
+
+   Chaque entrée de `attentes` contient uniquement la date UTC et une référence opaque.
+   Rapprochez la date des éléments d’exploitation et faites confirmer l’abandon de cette
+   demande précise. Si plusieurs demandes restent possibles, ne choisissez pas au hasard.
+   La commande écarte notamment les demandes récentes ou mal formées, celles liées à un
+   traitement et toute trace de décision, consommation, résultat ou reprise, même terminée.
+3. Pour **une seule** demande identifiée sans ambiguïté, remplacez `REFERENCE` par les
+   64 caractères de sa référence, sur le même déploiement, sans redémarrage intermédiaire.
+
+   ```sh
+   bun --no-env-file server/scripts/clore-attente-grist.ts --clore REFERENCE
+   ```
+
+   Le code 0 et la référence dans `cloturee` indiquent le succès. La demande et la trace
+   `approval.withdrawn` de l’exploitant sont enregistrées ensemble. La personne ne reçoit
+   aucune décision à son nom. Une marque interne conserve la provenance de cette attente.
+   La carte reste masquée dans les deux modes, même après une bascule. Le même appel ne
+   peut plus relire la ligne. Conservez une version qui prend en charge cette clôture.
+   La commande n’appelle pas Grist, ne lance aucune reprise et ne
+   change ni les accords, ni les reçus, ni le mode enregistré.
+4. En cas de refus (code 2) ou d’interruption, vérifiez l’arrêt, les droits, la configuration
+   et le journal avant de refaire le diagnostic. Une référence déjà traitée ou devenue
+   obsolète est refusée. N’éditez pas la base. **Même si la liste est vide**, refaites
+   `bun --no-env-file server/scripts/verifier-bascule-grist.ts`. Seul ce contrôle avec
+   le code 0 et `total` à zéro permet de changer de mode.
+
 #### Retour à une ancienne version ou restauration
 
 Sauvegardez ensemble la base complète, y compris `enterprise_settings` (clé

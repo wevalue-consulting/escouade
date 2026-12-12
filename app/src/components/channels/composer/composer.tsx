@@ -262,7 +262,7 @@ export type ComposerProps = {
   firstFile?: {
     destination: string;
     file?: File;
-    change: (file: File | undefined) => void;
+    change: (file: File | undefined, mention?: string | null) => void;
   };
   /** La conversation déjà créée, où les pièces sont déposées dès le choix. */
   channelId?: string;
@@ -907,7 +907,7 @@ export function Composer({
             })),
           ]);
         } else {
-          firstFile.change(screened.accepted[0]);
+          firstFile.change(screened.accepted[0], toDraft(value).agentId);
         }
         return;
       }
@@ -921,7 +921,7 @@ export function Composer({
         staging.current -= screened.accepted.length;
       }
     },
-    [disabled, firstFile, processFiles, queuedAttachmentCount],
+    [disabled, firstFile, processFiles, queuedAttachmentCount, value],
   );
 
   /**

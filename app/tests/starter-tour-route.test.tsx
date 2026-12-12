@@ -23,6 +23,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { queryClient } from "@/query-client";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
@@ -31,6 +32,13 @@ import { settleReactWork } from "./settle-react-work";
 
 /** Real home/new routes hand the selected starter prompt to real ChannelChat and its HTTP run. */
 const NativeResponse = globalThis.Response;
+const person: AuthenticatedUser = {
+  id: "person",
+  name: "Sam",
+  email: "sam@example.com",
+  role: "admin",
+  onboarding: null,
+};
 const BOT = "picked-harness";
 /** Escouade (#84) : un spécialiste qui porte sa propre proposition. */
 const SPECIALIST = "subventions";
@@ -138,15 +146,7 @@ beforeAll(() => {
       const method =
         init?.method ?? (input instanceof Request ? input.method : "GET");
       if (url.pathname === "/api/me")
-        return NativeResponse.json({
-          user: {
-            id: "person",
-            name: "Sam",
-            email: "sam@example.com",
-            role: "admin",
-            onboarding: null,
-          },
-        });
+        return NativeResponse.json({ user: person });
       if (url.pathname === "/api/settings/preferences")
         return NativeResponse.json({ preferences });
       if (url.pathname === "/api/accueil")
@@ -385,6 +385,8 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 function draw(path: string) {
+  // Comme beforeLoad de _authed, attendre l'identité avant de monter le champ.
+  queryClient.setQueryData(authKeys.currentUser(), person);
   queryClient.setQueryData(agentKeys.list(false), [bot]);
   const router = createRouter({
     routeTree,

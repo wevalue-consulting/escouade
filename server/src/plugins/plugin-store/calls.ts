@@ -874,6 +874,7 @@ export function callMethods(context: StoreContext) {
           .select({
             id: approvalRequests.id,
             status: approvalRequests.status,
+            closedByOperator: sql<boolean>`${approvalRequests.action} ? 'gristClosedByOperator'`,
             verification: sql<unknown>`${approvalRequests.action}->'args'->'verification'`,
             gristInstance: sql<unknown>`${approvalRequests.action}->'gristInstance'`,
             gristOrganizationId: sql<unknown>`${approvalRequests.action}->'gristOrganizationId'`,
@@ -893,6 +894,10 @@ export function callMethods(context: StoreContext) {
           .limit(1);
         if (saved && !saved.sameCall)
           return "Cette carte Grist concerne un autre appel. Ne relance pas la modification. Demande un nouvel examen.";
+        // Un ancien appel peut revenir après une bascule. Ne jamais relire
+        // la ligne Grist ni réutiliser sa vérification après clôture à l'arrêt.
+        if (saved?.closedByOperator)
+          return "Cette demande Grist a été close sans modification. Ne relance pas cet appel.";
         if (saved && unverifiedGristHistory(saved.status, saved))
           throw new ApprovalRefusedError(
             "Impossible de vérifier l'origine de cette ancienne demande Grist. Ne relance pas cet appel.",

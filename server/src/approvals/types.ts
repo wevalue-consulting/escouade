@@ -240,6 +240,9 @@ export type ApprovalCandidate = {
   ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
+  /** #1167 : seule la clôture à l'arrêt marque cette demande du mode services.
+   * Son organisation reste inconnue, même après un retour au mode instance. */
+  gristClosedByOperator?: true;
   /** Fil d'origine retenu par le serveur pour un relais ou un sous-agent. */
   sourceThreadId?: string;
   /** Une autorisation du seul connecteur ne retire pas la demande que le poste exige encore. */

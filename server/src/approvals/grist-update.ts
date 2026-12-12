@@ -57,6 +57,9 @@ export function gristAccess(
 ) {
   const byThread = new Map<string, ReturnType<GristOrganizationsOf>>();
   return async (action: ApprovalAction, status: ApprovalRecord["status"]) => {
+    // Une attente close par l'exploitant n'est jamais une carte du mode
+    // instance, même si elle ne porte pas d'organisation vérifiable.
+    if (action.gristClosedByOperator !== undefined) return false;
     if (action.toolRef !== GRIST_UPDATE) return true;
     if (unverifiedGristHistory(status, action)) return false;
     const thread = action.sourceThreadId ?? action.threadId;
