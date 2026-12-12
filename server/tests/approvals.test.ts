@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AbstractAgent } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
+import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { readSubagentResult } from "@openbot/shared/subagent";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
@@ -9,6 +10,7 @@ import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
 import { createSubagents } from "../src/agents/subagent";
+import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import * as serviceModule from "../src/approvals/service";
 import {
@@ -697,6 +699,57 @@ test("owner inbox exposes sanitized context and rejects another owner's decision
     requests: [],
     rules: [],
   });
+});
+
+test("la boîte et la fin des reprises Grist exigent l'organisation exacte, y compris pour les anciennes cartes", async () => {
+  const store = storeFixture();
+  const open = (toolCallId: string, gristOrganizationId?: string) =>
+    store.open(
+      approvalAction({
+        ...candidate,
+        toolRef: GRIST_UPDATE,
+        scope: "grist",
+        gristOrganizationId,
+        continuation: { ...context, toolName: GRIST_UPDATE_TOOL, toolCallId },
+      }),
+    );
+  const visible = await open("accessible", "pilotage");
+  const other = await open("autre", "finances");
+  await open("ancienne");
+  await store.decide("owner", other.id, "allow_once");
+  await store.consume("owner", other.id, other.action.actionDigest);
+  await store.saveResult("owner", other.id, {
+    content: "reçu réservé aux finances",
+    gristUpdate: "confirmed",
+  });
+
+  const reads: string[] = [];
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    {
+      gristOrganizationsOf: async (owner, thread) => {
+        reads.push(`${owner}/${thread}`);
+        return ["pilotage"];
+      },
+    },
+  );
+  const { requests } = await service.inbox("owner");
+  expect(requests.map((request) => request.id)).toEqual([visible.id]);
+  expect(reads).toEqual(["owner/thread"]);
+  await service.abandon("owner", other.id, "interruption", {
+    continue: async ({ result }) => {
+      expect(result).toEqual({
+        content: GRIST_RECEIPT_UNAVAILABLE,
+        error: GRIST_RECEIPT_UNAVAILABLE,
+      });
+    },
+  });
+  expect(reads).toEqual(["owner/thread", "owner/thread"]);
+  expect((await store.get("owner", other.id)).result?.gristUpdate).toBe(
+    "confirmed",
+  );
 });
 
 test("an approved action whose re-check refuses tells the Bot and continues the conversation", async () => {

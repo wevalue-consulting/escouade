@@ -33,6 +33,9 @@ import {
 } from "../proactive/private-share";
 import {
   confirmedContent,
+  GRIST_RECEIPT_UNAVAILABLE,
+  type GristOrganizationsOf,
+  gristAccess,
   isConfirmedUpdate,
   reviewedUpdate,
   updateResult,
@@ -60,6 +63,7 @@ import {
   type ApprovalPreferences,
   type ApprovalRecord,
   ApprovalRefusedError,
+  type ApprovalResult,
   type ApprovalRule,
   type ApprovalRuleAuthoring,
   type ApprovalRuleInput,
@@ -216,8 +220,27 @@ export function createApprovalService(
   options: {
     /** The deployment's configured model, for auto-review and pre-approval checks. */
     review?: ReviewModel;
+    gristOrganizationsOf?: GristOrganizationsOf;
   } = {},
 ) {
+  // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
+  // Laisser ce reçu intact, sans le transmettre au fil après un retrait.
+  async function continuationResult(
+    request: ApprovalRecord,
+    result: ApprovalResult,
+  ) {
+    const canRead = gristAccess(
+      request.ownerUserId,
+      options.gristOrganizationsOf,
+    );
+    return (await canRead(request.action))
+      ? parseApprovalResult(result)
+      : {
+          content: GRIST_RECEIPT_UNAVAILABLE,
+          error: GRIST_RECEIPT_UNAVAILABLE,
+        };
+  }
+
   function ecritureDuPoste(candidate: ApprovalCandidate): ApprovalCandidate {
     return {
       ...candidate,
@@ -735,6 +758,7 @@ export function createApprovalService(
     },
     async inbox(ownerUserId: string) {
       const requests = await store.list(ownerUserId);
+      const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
       const policy = store.policy;
       const [preferences, team, teamRules] = policy
         ? await Promise.all([
@@ -752,18 +776,21 @@ export function createApprovalService(
          * partage en attente qu'elles n'avertissent pas, sur celles du même contenu que le magasin
          * retrouve au-delà (`servedLike`).
          */
-        requests: await Promise.all(
-          requests.map(async (request) =>
-            publicApproval(
-              await withUsedBeforeWarning(
-                store,
-                ownerUserId,
-                request,
-                requests,
-              ),
-            ),
-          ),
-        ),
+        requests: (
+          await Promise.all(
+            requests.map(async (request) => {
+              if (!(await canRead(request.action))) return null;
+              return publicApproval(
+                await withUsedBeforeWarning(
+                  store,
+                  ownerUserId,
+                  request,
+                  requests,
+                ),
+              );
+            }),
+          )
+        ).filter((request) => request !== null),
         rules: await store.rules(ownerUserId),
         teamRules,
         conversationGrants: (
@@ -1067,7 +1094,7 @@ export function createApprovalService(
           return;
       }
       // Seul le texte destiné à la continuation quitte la validation.
-      const finalResult = parseApprovalResult(result);
+      const finalResult = await continuationResult(request, result);
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
@@ -1119,7 +1146,7 @@ export function createApprovalService(
         result = { content: text, error: text };
       }
       // Seul le texte destiné à la continuation quitte la validation.
-      const finalResult = parseApprovalResult(result);
+      const finalResult = await continuationResult(request, result);
       if (continuation)
         await inSource(() =>
           dependencies.continue({

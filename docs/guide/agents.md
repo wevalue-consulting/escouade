@@ -2068,7 +2068,9 @@ le montant. Une fois votre décision prise, le fil indique le résultat (#1095).
 
 Ouvrez l'étape avec un clic ou la touche Entrée pour relire la proposition initiale. Après
 rechargement, cette relecture reste disponible parmi vos 100 dernières demandes, si une seule
-carte correspond à cet appel dans cette conversation. Si la carte manque ou si un ancien
+carte correspond à cet appel dans cette conversation. Sur une instance à services, la carte et
+son résultat restent visibles uniquement si Escouade peut vérifier que cette conversation a
+toujours accès à l'organisation Grist de la proposition. Si la carte manque ou si un ancien
 résultat ne permet pas de confirmer la modification, vérifiez la ligne dans Grist.
 
 Une mise à jour concerne une seule ligne et jusqu'à 20 colonnes. Pour modifier plusieurs lignes

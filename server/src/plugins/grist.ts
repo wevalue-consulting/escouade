@@ -3,7 +3,10 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { de } from "@openbot/shared/elision";
-import { confirmedUpdate } from "../approvals/grist-update";
+import {
+  confirmedUpdate,
+  GRIST_RECEIPT_UNAVAILABLE,
+} from "../approvals/grist-update";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
@@ -1078,7 +1081,7 @@ export async function prepareWrite(
       // Une consultation ultérieure du reçu ne prouve rien sur l’écriture
       // d’origine, même si la ligne ou l’accès ont disparu depuis.
       const message = saved?.answered
-        ? "Le reçu Grist est indisponible. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist."
+        ? GRIST_RECEIPT_UNAVAILABLE
         : error.message;
       // Un secret : consigné en `sensitive_tool_arguments`, comme sur les autres connecteurs (#144).
       return error.inspection

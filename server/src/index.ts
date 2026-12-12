@@ -995,6 +995,8 @@ const approvalComputerTools = async (
 };
 
 const approvalService = createServerApprovalService({
+  gristOrganizationsOf: (owner, thread) =>
+    pluginStore.gristOrganizationsOf(owner, thread),
   storedApprovals,
   config,
   sourceForCoordinationRun,

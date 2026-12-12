@@ -921,8 +921,7 @@ export function callMethods(context: StoreContext) {
       let early = prepared;
       if (early && typeof early !== "string" && "args" in early) {
         vendorArgs = early.args;
-        if (answeredUpdate && gristByService)
-          updateOrganization = early.organizationId;
+        if (gristByService) updateOrganization = early.organizationId;
         early = null;
       }
       if (early) {
@@ -1162,6 +1161,9 @@ export function callMethods(context: StoreContext) {
         args: vendorArgs,
         target: { serverId, toolName, url: row.url, effect },
         ...(destination ? { notionDestination: destination } : {}),
+        ...(updateOrganization
+          ? { gristOrganizationId: updateOrganization }
+          : {}),
         /*
          * WHICH MAILBOX, where the person holds more than one. It is part of what the gate
          * compares and stores, so an approval, a denial or "Always allow here" for one account

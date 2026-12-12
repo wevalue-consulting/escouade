@@ -179,6 +179,8 @@ export type ApprovalCandidate = {
   writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
   notionDestination?: NotionDestination;
+  /** #1095 : déjà liée à l'empreinte par verification.perimetre. Hors des arguments publics. */
+  gristOrganizationId?: string;
   actorId: string;
   botId: string;
   toolRef: string;

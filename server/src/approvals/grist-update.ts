@@ -7,6 +7,43 @@ import {
 } from "@openbot/shared/grist-update";
 import type { ApprovalAction, ApprovalRecord } from "./types";
 
+export const GRIST_RECEIPT_UNAVAILABLE =
+  "Le reçu Grist est indisponible. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
+
+export type GristOrganizationsOf = (
+  ownerUserId: string,
+  threadId: string,
+) => Promise<readonly string[] | null>;
+
+// Le périmètre de la carte lie déjà l'organisation à l'action, mais son
+// empreinte seule ne permet pas de retrouver cette organisation à la lecture.
+// Un seul contrôle par fil pour cette lecture de la boîte, jamais entre deux lectures.
+export function gristAccess(
+  ownerUserId: string,
+  organizationsOf?: GristOrganizationsOf,
+) {
+  const byThread = new Map<string, ReturnType<GristOrganizationsOf>>();
+  return async (action: ApprovalAction) => {
+    if (action.toolRef !== GRIST_UPDATE) return true;
+    const thread = action.sourceThreadId ?? action.threadId;
+    if (action.actorId !== ownerUserId || !thread) return false;
+    const organization = action.gristOrganizationId;
+    if (!organizationsOf) return organization === undefined;
+    let lookup = byThread.get(thread);
+    if (!lookup) {
+      // Un groupe devenu inaccessible ferme sa carte, sans bloquer les autres.
+      lookup = organizationsOf(ownerUserId, thread).catch(() => []);
+      byThread.set(thread, lookup);
+    }
+    const current = await lookup;
+    // null désigne une instance sans services. En mode services, les
+    // anciennes cartes sans organisation vérifiable restent privées.
+    return current === null
+      ? organization === undefined
+      : !!organization && current.includes(organization);
+  };
+}
+
 // #1095 : seul le transport marque sa relecture réussie. Ni le JSON du
 // fournisseur, ni les arguments, ni le texte d'un outil ne portent ce symbole.
 // Il suit la réponse dans le processus et disparaît à la sérialisation.

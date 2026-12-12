@@ -4,7 +4,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { withSourceThread } from "../src/agents/source-thread";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
+import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
 import {
   createApprovalService,
   OUTCOME_UNKNOWN,
@@ -814,20 +816,23 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
 
   // L'exécuteur de production transforme les réponses du magasin pour
   // le modèle. La preuve du résultat ne doit jamais dépendre de ces textes.
-  const executeApproved = createApprovedActionExecutor({
-    sourceFor: async () => true,
-    gate: service.gate,
-    computerTools: async () => [],
-    hostTools: () => [],
-    callTool: (input) => store.callTool(input),
-    credentialActorFor: async (id) => id,
-    spendOneTimeConsent: async () => undefined,
-    coordinationCall: async () => null,
-    answer: vendorAnswer,
-    privateShareToolRef: "bot/private_share",
-    refusalMarker: "Refused.",
-    personInitiator: { kind: "person" },
-  });
+  const executorFor = (plugins: typeof store) =>
+    createApprovedActionExecutor({
+      sourceFor: async () => true,
+      gate: service.gate,
+      computerTools: async () => [],
+      hostTools: () => [],
+      callTool: (input) => plugins.callTool(input),
+      credentialActorFor: async (id) => id,
+      spendOneTimeConsent: async () => undefined,
+      coordinationCall: async () => null,
+      answer: vendorAnswer,
+      privateShareToolRef: "bot/private_share",
+      refusalMarker: "Refused.",
+      personInitiator: { kind: "person" },
+    });
+
+  const executeApproved = executorFor(store);
 
   async function resume(id: string) {
     await service.resume(aliceId, id, {
@@ -1338,12 +1343,18 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     const previous = Object.keys(config).map(
       (key) => [key, process.env[key]] as const,
     );
+    const origin = randomUUID();
     let authorized = true;
+    let readOnly = false;
     let revokeAtGate = false;
     const scoped = createPluginStore({
       ...options,
       declaredSourceServices: ["Pilotage"],
       sourceServicesOf: async () => (authorized ? ["Pilotage"] : []),
+      sourceGroupOfThread: async (threadId) =>
+        threadId === origin && readOnly
+          ? { service: null, readOnly: true }
+          : null,
       approvalGate: async (candidate) => {
         const result = await service.gate(candidate);
         if (revokeAtGate) authorized = false;
@@ -1359,27 +1370,101 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     try {
       Object.assign(process.env, config);
       expect(
-        (await settled(callIn(continuation, scoped))).error,
+        (
+          await withSourceThread(origin, () =>
+            settled(callIn(continuation, scoped)),
+          )
+        ).error,
       ).toBeInstanceOf(HeadlessToolSuspension);
       const [request] = await cardsFor(continuation);
       if (!request) throw new Error("Carte absente");
       expect(request.action.args).not.toHaveProperty("organizationId");
+      const reload = () =>
+        createApprovalService(
+          createApprovalStore(database),
+          undefined,
+          undefined,
+          {
+            gristOrganizationsOf: scoped.gristOrganizationsOf,
+          },
+        );
+      const card = async () =>
+        (await reload().inbox(aliceId)).requests.find(
+          (r) => r.id === request.id,
+        );
+      const execute = executorFor(scoped);
+      const validate = (action: typeof request.action) =>
+        service.validateReentry(action, () => execute(action));
       await service.decide(aliceId, request.id, "allow_once");
-      await service.resume(aliceId, request.id, {
-        validate: (action) =>
-          service.validateReentry(action, () =>
-            callIn(parseApprovalContinuation(action.continuation), scoped),
-          ),
-        execute: (action) =>
-          callIn(parseApprovalContinuation(action.continuation), scoped).then(
-            vendorAnswer,
-          ),
-        continue: async () => undefined,
-      });
+      let firstDelivery: unknown;
+      await expect(
+        reload().resume(aliceId, request.id, {
+          validate,
+          execute,
+          continue: async ({ result }) => {
+            firstDelivery = result;
+            throw new Error("interruption du fil");
+          },
+        }),
+      ).rejects.toThrow("interruption du fil");
       const receipt = (await approvals.get(aliceId, request.id)).result
         ?.content;
       if (!receipt) throw new Error("Reçu Grist absent");
       expect(receipt).toContain("Updated 1 record");
+
+      expect(firstDelivery).toEqual({ content: receipt });
+      const afterWrite = fake.requests.length;
+      authorized = false;
+      await expect(callIn(continuation, scoped)).rejects.toThrow(
+        "Aucune organisation Grist",
+      );
+      expect(await card()).toBeUndefined();
+      authorized = true;
+      const visible = await card();
+      expect(visible).toMatchObject({
+        status: "consumed",
+        result: { gristUpdate: "confirmed" },
+        action: {
+          args: {
+            verification: {
+              cellules: [
+                expect.objectContaining({
+                  colonne: "Passation",
+                  apres: "Suivi",
+                }),
+              ],
+            },
+          },
+        },
+      });
+      expect(visible?.action).not.toHaveProperty("gristOrganizationId");
+      // Un groupe devenu inaccessible prime sur les droits individuels du propriétaire.
+      readOnly = true;
+      expect(await card()).toBeUndefined();
+      readOnly = false;
+      authorized = false;
+      let delivered: unknown;
+      await reload().resume(aliceId, request.id, {
+        validate,
+        execute,
+        continue: async ({ result }) => {
+          delivered = result;
+        },
+      });
+      expect(delivered).toEqual({
+        content: GRIST_RECEIPT_UNAVAILABLE,
+        error: GRIST_RECEIPT_UNAVAILABLE,
+      });
+      expect(await card()).toBeUndefined();
+      authorized = true;
+      expect(await card()).toEqual(
+        expect.objectContaining({
+          status: "completed",
+          result: visible?.result,
+          action: visible?.action,
+        }),
+      );
+      expect(fake.requests).toHaveLength(afterWrite);
       const replay = await callIn(continuation, scoped);
       const gristOrganizations = await scoped.gristOrganizationsOf(aliceId);
       if (!gristOrganizations?.length)
