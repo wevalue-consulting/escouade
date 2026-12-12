@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { settleReactWork } from "./settle-react-work";
@@ -207,6 +208,8 @@ test("the bubble does not block the card: answering without closing it marks it 
   const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
   await bubbleOf(view);
 
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
   fireEvent.click(view.getByRole("button", { name: "Allow once" }));
 
   await waitFor(() => expect(state.decisions).toEqual(["r0"]));
@@ -240,7 +243,29 @@ test("Escape closes the bubble, gives focus back to the card, and it is seen", a
   );
   // The card is still there, waiting for an answer.
   expect(state.decisions).toEqual([]);
-  expect(view.getByRole("button", { name: "Allow once" })).toBeTruthy();
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  expect(
+    view
+      .getByRole("button", { name: "Choose an answer" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});
+
+test("après Échap, Entrée seule ne décide rien, le numéro puis Entrée confirment", async () => {
+  const state = serving(["closed"]);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
+  await bubbleOf(view);
+  const user = userEvent.setup({ document });
+  view.getByRole("button", { name: "Close the explanation" }).focus();
+  await user.keyboard("{Escape}{Enter}");
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  expect(state.decisions).toEqual([]);
+  await user.keyboard("2");
+  expect(document.activeElement).toBe(
+    view.getByRole("radio", { name: "Deny", checked: true }),
+  );
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(state.decisions).toEqual(["r0"]));
 });
 
 test("its button closes it too", async () => {
@@ -256,6 +281,19 @@ test("its button closes it too", async () => {
   expect(document.activeElement?.getAttribute("aria-label")).toBe(
     "I did it myself",
   );
+});
+
+test("fermer la bulle rend le focus au refus déjà choisi sans l'envoyer", async () => {
+  const state = serving(["ordinary"]);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
+  await bubbleOf(view);
+  const deny = view.getByRole("radio", { name: "Deny" });
+  fireEvent.click(deny);
+  fireEvent.click(view.getByRole("button", { name: "Close the explanation" }));
+  expect(document.activeElement).toBe(deny);
+  expect(view.getByRole("radio", { checked: true })).toBe(deny);
+  await waitFor(() => expect(state.explained).toBe(true));
+  expect(state.decisions).toEqual([]);
 });
 
 test("once seen, no card shows it again", async () => {

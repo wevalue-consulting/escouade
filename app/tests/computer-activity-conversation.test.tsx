@@ -603,8 +603,9 @@ test("a command that waits for approval shows once the person allows it and its 
 
   // Waiting on the person: nothing has run, so nothing is in Activity.
   await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+    await view.findByRole("radio", { name: "Allow once" }, { timeout: 5000 }),
   );
+  await user.click(view.getByRole("button", { name: "Allow once" }));
   expect(
     activityOf(view).getByText(
       "Nothing yet. Pages the Bot opens, commands it runs and files it reads appear here.",
@@ -802,11 +803,12 @@ test("a command the person did themselves shows as done by them, not as refused,
 
   await user.click(
     await view.findByRole(
-      "button",
+      "radio",
       { name: "I did it myself" },
       { timeout: 5000 },
     ),
   );
+  await user.click(view.getByRole("button", { name: "I did it myself" }));
   act(() => {
     queryClient.setQueryData<InfiniteData<ChannelPage>>(
       channelKeys.list(),
@@ -1377,8 +1379,9 @@ test("a step held for the person before a reload, allowed on the opened page, sa
   const view = render(app());
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+    await view.findByRole("radio", { name: "Allow once" }, { timeout: 5000 }),
   );
+  await user.click(view.getByRole("button", { name: "Allow once" }));
   act(() => {
     queryClient.setQueryData<InfiniteData<ChannelPage>>(
       channelKeys.list(),

@@ -15,6 +15,7 @@ import {
 } from "react";
 import {
   ApprovalBubble,
+  focusApprovalChoice,
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
 import { ApprovalDetails } from "@/components/approvals/waiting";
@@ -233,12 +234,6 @@ export function InlineApproval({
       : forCall(requests, scope, toolCallId);
   const request = resolveRequest(inbox.data?.requests ?? []);
   const pendingId = request?.status === "pending" ? request.id : undefined;
-  // Si une carte en remplace une autre, Entrée seule ne doit confirmer ni
-  // le choix précédent, ni le premier choix de la nouvelle demande.
-  const [lastPendingId, setLastPendingId] = useState(pendingId);
-  useEffect(() => {
-    if (pendingId) setLastPendingId(pendingId);
-  }, [pendingId]);
   type Answer = { id: string; choice: ApprovalDecision };
   const [answer, setAnswer] = useState<Answer>();
   const answered = answer?.id === pendingId ? answer?.choice : undefined;
@@ -306,13 +301,11 @@ export function InlineApproval({
     bubbleId,
     pending && Boolean(request) && notYetExplained && !bubbleClosed,
   );
-  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient au choix de la carte. */
+  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
     setBubbleClosed(true);
     explained.mutate();
-    section.current
-      ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
-      ?.focus();
+    focusApprovalChoice(section.current);
   };
   const closeRef = useRef(closeBubble);
   closeRef.current = closeBubble;
@@ -393,7 +386,7 @@ export function InlineApproval({
                   ? decision.error?.message
                   : null
               }
-              pickFirst={!lastPendingId || lastPendingId === request.id}
+              pickFirst={false}
               onSubmit={(value) =>
                 decision.mutate({
                   id: request.id,

@@ -1,7 +1,14 @@
 import { IconCheck } from "@tabler/icons-react";
 import { type RegisterableHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
@@ -39,7 +46,7 @@ const COLLAPSE_SECONDS = 0.22;
  * asking before a Bot uses an app.
  *
  * Laid out as T3 Code lays out its questions: the answers are rows, each with what it does under
- * it, the first picked to start with, and one button at the bottom right that sends the picked one
+ * it, the first picked only for questions, and one button at the bottom right that sends the picked one
  * and is named for it, so it always says what pressing it will do. Where the Bot can take words
  * instead of a choice, the last row is a field for them.
  *
@@ -77,7 +84,7 @@ export function DecisionCard({
   /** Set once answered. */
   answer?: DecisionAnswer;
   onSubmit: (value: string, text: string) => void;
-  /** A replacement approval needs a fresh choice before Enter can submit it. */
+  /** Questions start on the first answer. Approvals always require an explicit choice. */
   pickFirst?: boolean;
   /** An answer is on its way: everything holds still. */
   submitting?: boolean;
@@ -98,6 +105,11 @@ export function DecisionCard({
   const card = useRef<HTMLElement>(null);
   const waiting = !answer;
   const keyed = useNewestDecision(id, waiting && !submitting);
+  // Si deux validations se côtoient, Entrée destinée à celle qui vient de
+  // disparaître ne doit pas confirmer un ancien choix sur celle qui reste.
+  useEffect(() => {
+    if (!pickFirst && keyed) setPicked(undefined);
+  }, [pickFirst, keyed]);
 
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
@@ -112,6 +124,32 @@ export function DecisionCard({
   const pick = (value: string) => {
     setPicked(value);
     if (value === OTHER) field.current?.focus();
+  };
+
+  // TanStack ignore les champs, boutons radio compris. Après la fermeture
+  // de la bulle, garder les raccourcis sur la réponse qui a reçu le focus.
+  const approvalKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      !keyed ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      isComposing(event)
+    )
+      return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.currentTarget.checked && !event.repeat) send();
+      return;
+    }
+    const index = Number(event.key) - 1;
+    const option = options[index];
+    if (!option) return;
+    event.preventDefault();
+    pick(option.value);
+    card.current
+      ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      [index]?.focus();
   };
 
   useHotkeys(
@@ -226,6 +264,7 @@ export function DecisionCard({
                     disabled={submitting}
                     name={id}
                     onChange={() => pick(option.value)}
+                    onKeyDown={pickFirst ? undefined : approvalKey}
                     type="radio"
                     value={option.value}
                   />
@@ -293,8 +332,8 @@ export function DecisionCard({
               <Button disabled={!canSend} onClick={send}>
                 {submitting
                   ? t("Envoi…", "Sending…")
-                  : picked === OTHER
-                    ? t("Envoyer", "Send")
+                  : picked === undefined
+                    ? t("Choisir une réponse", "Choose an answer")
                     : (pickedOption?.label ?? t("Envoyer", "Send"))}
               </Button>
             </div>

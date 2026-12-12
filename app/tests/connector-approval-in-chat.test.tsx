@@ -15,6 +15,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
@@ -363,13 +364,13 @@ const command = (threadId: string, id: string) => ({
   },
 });
 
-const commandMessage = (id: string): Message => ({
+const commandMessage = (id: string, callId = CALL): Message => ({
   id,
   role: "assistant",
   content: "",
   toolCalls: [
     {
-      id: CALL,
+      id: callId,
       type: "function",
       function: {
         name: "computer_run_command",
@@ -532,25 +533,123 @@ for (const surface of ["canal", "groupe", "/bot"]) {
     expect(decisions).toEqual([]);
   });
 
-  test(`${surface} : le choix précédent ne passe pas à la demande de remplacement`, async () => {
-    const view = await open();
-    const user = userEvent.setup({ document });
-    await user.keyboard("2");
-    expect((view.getAllByRole("radio")[1] as HTMLInputElement).checked).toBe(
-      true,
+  for (const transition of ["directe", "boîte vide", "ambiguïté"]) {
+    test(`${surface} : un refus ne passe pas à la carte suivante (transition ${transition})`, async () => {
+      const view = await open();
+      const user = userEvent.setup({ document });
+      await user.keyboard(surface === "/bot" ? "4" : "2");
+      expect(
+        (view.getByRole("radio", { checked: true }) as HTMLInputElement).value,
+      ).toBe("deny");
+      if (transition !== "directe") {
+        await updateInbox(
+          transition === "boîte vide"
+            ? []
+            : [request("first"), request("second")],
+        );
+        expect(view.queryAllByRole("radio")).toHaveLength(0);
+      }
+      await updateInbox([request("second")]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      await user.keyboard("{Enter}");
+      expect(decisions).toEqual([]);
+      await user.keyboard("1{Enter}");
+      await view.findAllByText(/Allowed once|Autorisé une fois/);
+      await updateInbox([]);
+      // La carte qui vient de recevoir une réponse se replie sans accepter de nouvelle décision.
+      await user.keyboard("2{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { path: "/api/approvals/second/decision", decision: "allow_once" },
+      ]);
+    });
+  }
+}
+
+for (const surface of ["canal", "groupe", "/bot", "panneau"]) {
+  const request = (id: string) => {
+    const item =
+      surface === "/bot"
+        ? command("thread-1", id)
+        : event("thread-1", id, "pending");
+    item.action.toolCallId = id;
+    return item;
+  };
+  const first = request("first");
+  const second = request("second");
+  async function openPair(requests: unknown[]) {
+    const ids = ["first", "second"];
+    if (surface === "/bot")
+      return direct(
+        requests,
+        ids.map((id) => commandMessage(id, id)),
+      );
+    setLocale("fr");
+    inbox = requests;
+    queryClient.setQueryData(["approvals"], { requests });
+    if (surface === "panneau")
+      return render(
+        <QueryClientProvider client={queryClient}>
+          <ConversationApprovals threadId="thread-1" />
+        </QueryClientProvider>,
+      );
+    const call = (id: string) => ({
+      id,
+      type: "function" as const,
+      function: { name: "mcp__microsoft-365__create_event", arguments: "{}" },
+    });
+    return draw(
+      surface === "groupe"
+        ? [
+            {
+              id: "m",
+              role: "assistant",
+              content: "",
+              toolCalls: ids.map(call),
+            },
+          ]
+        : ids.map((id) => ({
+            id,
+            role: "assistant",
+            content: id,
+            toolCalls: [call(id)],
+          })),
     );
-    await updateInbox([request("second")]);
-    expect(view.queryByRole("radio", { checked: true })).toBeNull();
-    await user.keyboard("{Enter}");
-    expect(decisions).toEqual([]);
-    await user.keyboard("1{Enter}");
-    await view.findAllByText(/Allowed once|Autorisé une fois/);
-    await updateInbox([]);
-    // La carte qui vient de recevoir une réponse se replie sans accepter de nouvelle décision.
-    await user.keyboard("2{Enter}");
-    await settleReactWork();
-    expect(decisions).toEqual([
-      { path: "/api/approvals/second/decision", decision: "allow_once" },
-    ]);
-  });
+  }
+  for (const together of [false, true]) {
+    test(`${surface} : Entrée après un refus ne confirme pas une autre demande (${together ? "cartes simultanées" : "appels distincts"})`, async () => {
+      const view = await openPair([together ? second : first]);
+      await settleReactWork();
+      const user = userEvent.setup({ document });
+      if (together) {
+        // Même si une réponse était déjà cochée sur la carte qui reprendra les raccourcis.
+        await user.keyboard("1");
+        expect(
+          (view.getByRole("radio", { checked: true }) as HTMLInputElement)
+            .value,
+        ).toBe("allow_once");
+        await updateInbox([first, second]);
+        expect(view.getAllByRole("radio")).toHaveLength(
+          surface === "/bot" ? 8 : 4,
+        );
+      }
+      await user.keyboard(surface === "/bot" ? "4" : "2");
+      expect(
+        view
+          .getAllByRole("radio", { checked: true })
+          .map((r) => r.getAttribute("value")),
+      ).toContain("deny");
+      await updateInbox([{ ...first, status: "completed" }, second]);
+      expect(view.getAllByRole("radio").length).toBeGreaterThan(0);
+      await user.keyboard("{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      await user.keyboard("1{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { path: "/api/approvals/second/decision", decision: "allow_once" },
+      ]);
+    });
+  }
 }

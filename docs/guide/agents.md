@@ -952,6 +952,11 @@ que vous démarrez depuis un point de suivi (#740, voir [Notifications](#notific
 toujours concernés : supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier un
 mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist.
 
+Dans la conversation, aucune réponse n'est cochée à l'avance. Sélectionnez une réponse, puis
+confirmez-la avec le bouton qui reprend son nom. Au clavier, tapez le numéro de votre réponse
+puis appuyez sur **Entrée**. Si plusieurs cartes attendent, les raccourcis s'appliquent à la
+plus récente. Quand elle disparaît, choisissez à nouveau votre réponse sur la carte suivante.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/validation-sequence-sombre.svg">
   <img src="../assets/validation-sequence-clair.svg" alt="Une tâche avec validation : lectures et rédaction autorisées par les règles, envoi soumis à l'accord de l'agent." width="100%">

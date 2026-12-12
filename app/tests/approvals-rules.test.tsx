@@ -447,6 +447,7 @@ test("a pending change is drawn in the conversation where the action was, and de
   // Another call's line is left to its own renderer.
   expect(view.getByText("Filled in field")).toBeTruthy();
   expect(view.queryByText("Clicked on page")).toBeNull();
+  fireEvent.click(view.getByRole("radio", { name: "I did it myself" }));
   fireEvent.click(view.getByRole("button", { name: "I did it myself" }));
   await waitFor(() =>
     expect(sent).toContainEqual({
@@ -520,7 +521,9 @@ test("in the real transcript shape a waiting click is folded into browser activi
   expect(
     view.getAllByRole("region", { name: "Waiting for your approval" }),
   ).toHaveLength(1);
-  expect(view.getByRole("button", { name: "I did it myself" })).toBeTruthy();
+  expect(
+    view.getByRole("radio", { name: "I did it myself", checked: false }),
+  ).toBeTruthy();
 });
 
 test("personal approvals keep the person's controls without team-only explanations or shared Bots", async () => {
