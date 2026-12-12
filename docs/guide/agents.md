@@ -2002,13 +2002,27 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
   déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
-- **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues. Pour
-  créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
-  invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
-  la montre en entier : 20 invités au plus, un texte de 2 000 caractères au plus. Au-delà, il ne la
-  propose pas. Un sujet, un lieu ou un texte qu'il reprend d'un événement ou d'un courriel s'y écrit
-  sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
-  (#381) : la carte montre l'invitation telle qu'elle partira.
+- **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
+  collègues. Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
+  votre accord. Vérifiez l’objet et les adresses des invités. **Outlook envoie l’invitation dès la
+  création de l’événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
+  l’événement à votre agenda.
+
+  Vérifiez le jour et le décalage par rapport à UTC au début et à la fin, surtout si la réunion
+  passe minuit. Par exemple, **14 décembre 2026 à 09:25 (UTC+01:00)** reste affiché à cette heure
+  même si vous voyagez. Si une date reste en format brut ou sans fuseau, refusez la proposition et
+  demandez au collègue de préciser le créneau. Relisez aussi le lieu, le choix du lien Teams et la
+  description, quand ils sont indiqués.
+
+  Dans la conversation, utilisez **Tab** pour atteindre **Détails de l’événement**, puis les flèches
+  pour faire défiler la carte. Sur la dernière carte en attente, **1** sélectionne **Autoriser une
+  fois** et **2** sélectionne **Refuser**. Vérifiez le bouton avant d’appuyer sur **Entrée**.
+  Un refus laisse votre agenda inchangé. Après la décision, **Relire l’événement proposé** permet
+  de retrouver les détails dans le fil tant que la demande figure parmi vos 100 dernières validations.
+
+  Avec des invités, la carte montre toute l’invitation, dans la limite de 20 adresses et de
+  2 000 caractères par texte. Au-delà, le collègue ne la propose pas. L’objet, le lieu et la
+  description perdent les mêmes barres obliques qu’un brouillon (#381) avant la validation.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
@@ -2326,8 +2340,8 @@ Sur une carte de validation, dans **Vous attendent** et sur la ligne de ce que v
 dans la conversation, la demande et sa raison sont en français (#255) : « Enregistrer un fichier
 todo.txt dans share », « Cliquer sur le lien « Python » sur fr.wikipedia.org », et dessous, par
 exemple, « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre
-administrateur l'a réglé ainsi. » Le nom de l'action d'une application reste celui qu'elle lui
-donne : « Create event sur Microsoft 365 ». Les actions de **Tâches programmées**, l'application du
+administrateur l'a réglé ainsi. » Certaines opérations ont un nom français, comme « Créer un
+événement sur Microsoft 365 » (#1087). Les actions de **Tâches programmées**, l'application du
 produit, sont en français (#196) : la carte dit « Créer une tâche programmée », et non plus
 « Create routine sur Routines », comme l'étape dans la conversation et la règle enregistrée depuis
 la carte ; de même pour un objectif (« Clore un objectif ») ou un déclencheur. Une carte ouverte
@@ -2336,8 +2350,8 @@ ferme la liste des collègues IA s'annonce « Fermer la liste » à un lecteur d
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
 cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
-« Contenu », « Oui » et « Non ». Un argument d'une application garde le nom qu'elle lui donne,
-comme ses actions : « Subject », « To ». Dans **Paramètres**, section **Validations**, une règle
+« Contenu », « Oui » et « Non ». D’autres applications gardent leurs propres
+intitulés, comme « Subject » ou « To ». Dans **Paramètres**, section **Validations**, une règle
 est titrée comme sa carte : « Cliquer », « Send email sur Gmail », « Toute action sur Gmail ». La
 ligne d'une tâche qui attend votre validation (« Waiting for your approval: … ») reste en anglais :
 elle sera traduite avec les autres lignes des tâches (#196).

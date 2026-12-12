@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/** #1087 : uniquement l'outil Outlook dont Escouade définit les arguments. */
+export const MICROSOFT_EVENT = "microsoft-365/create_event";
+
+/** Le texte historique de la porte, parfois suivi d'un avertissement sur un site externe. */
+export const INVITATION_REASON =
+  "Une invitation part chez les invités dès que l'événement est créé : elle vous est soumise à chaque fois.";
+
+/** Comme addresses() dans microsoft-graph.ts. Une valeur illisible ne vaut pas une liste vide. */
+export function withoutGuests(args: unknown): boolean {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  const guests = Object.hasOwn(args, "attendees")
+    ? (args as Record<string, unknown>).attendees
+    : undefined;
+  return (
+    guests === undefined ||
+    guests === null ||
+    (Array.isArray(guests) && guests.length === 0)
+  );
+}
+
+const fields = new Map([
+  ["subject", "Objet"],
+  ["attendees", "Invités"],
+  ["start", "Début"],
+  ["end", "Fin"],
+  ["location", "Lieu"],
+  ["teams", "Lien Teams"],
+  ["body", "Description"],
+]);
+
+/**
+ * Lire la date civile et le décalage écrits, sans les convertir dans le fuseau du navigateur.
+ * UTC ne sert qu'à vérifier et nommer le jour. Un jour impossible, une heure sans fuseau ou
+ * un décalage inconnu (-00:00) restent tels quels.
+ */
+function eventTime(value: string): string {
+  const match =
+    /^(\d{4}-\d{2}-\d{2})[Tt]((?:[01]\d|2[0-3]):[0-5]\d)(:[0-5]\d(?:\.\d+)?)?([Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.exec(
+      value,
+    );
+  if (!match) return value;
+  const [, date, time, seconds, zone] = match;
+  const day = new Date(`${date}T00:00:00Z`);
+  if (
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== date ||
+    date.startsWith("0000") ||
+    /^-00:?00$/.test(zone)
+  )
+    return value;
+  const offset =
+    zone.length === 1 ? "" : zone.replace(/(\d\d)(\d\d)$/, "$1:$2");
+  const clock = time + (seconds && seconds !== ":00" ? seconds : "");
+  return `${day.toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "UTC" })} à ${clock} (UTC${offset})`;
+}
+
+function fieldText(key: string, value: unknown): string {
+  if (typeof value === "string")
+    return key === "start" || key === "end" ? eventTime(value) : value;
+  if (key === "teams" && typeof value === "boolean")
+    return value ? "Oui" : "Non";
+  if (
+    key === "attendees" &&
+    Array.isArray(value) &&
+    value.every((guest) => typeof guest === "string" && guest.trim())
+  )
+    return value.join("\n");
+  return JSON.stringify(value, null, 2);
+}
+
+/** La carte et l'étape relue partagent les mêmes intitulés. Ne réordonner qu'une copie. */
+export function eventDetailsFr(
+  args: unknown,
+): { label: string; value: string }[] {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return [];
+  const values = new Map(Object.entries(args));
+  if (!values.size) return [];
+  if (withoutGuests(args)) values.set("attendees", "Aucun");
+  const keys = new Set([...fields.keys(), ...values.keys()]);
+  return Array.from(keys).flatMap((key) => {
+    const value = values.get(key);
+    if (value === undefined) return [];
+    return [
+      {
+        label: fields.get(key) ?? `Autre champ « ${key} »`,
+        value: fieldText(key, value),
+      },
+    ];
+  });
+}

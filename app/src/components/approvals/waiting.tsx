@@ -1,3 +1,4 @@
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import {
   IconDots,
@@ -163,7 +164,11 @@ export function ApprovalDetails({
   if (details.length === 0) return null;
   return (
     <section
-      aria-label={t("Ce qui serait envoyé", "What it would send")}
+      aria-label={
+        toolRef === MICROSOFT_EVENT
+          ? t("Détails de l’événement", "What it would send")
+          : t("Ce qui serait envoyé", "What it would send")
+      }
       className={cn(
         "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
         className,
@@ -218,7 +223,7 @@ function RequestRow({
             {request.action.policy.behaviour === "hand_off"
               ? t("Confié à vous : ", "Handed to you: ")
               : ""}
-            {approvalReasonForPerson(request.action.policy)}
+            {approvalReasonForPerson(request.action.policy, request.action)}
           </p>
         ) : null}
         <ApprovalDetails
@@ -613,7 +618,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
         request.action.policy ? (
           <span key="why">
             {handOff ? t("Confié à vous : ", "Handed to you: ") : ""}
-            {approvalReasonForPerson(request.action.policy)}
+            {approvalReasonForPerson(request.action.policy, request.action)}
           </span>
         ) : null,
         decision.error ? (

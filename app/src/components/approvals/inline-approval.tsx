@@ -1,3 +1,4 @@
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { ownApprovalTool } from "@openbot/shared/tool-name";
@@ -15,6 +16,7 @@ import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
   type ApprovalDecision,
+  type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
 } from "@/lib/approvals";
@@ -22,7 +24,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
@@ -113,6 +115,31 @@ export const SUBJECT_CHOICE_WORDS: typeof CHOICE_WORDS = {
     tone: "positive",
   },
 };
+
+// #1087 : après la décision, relire seulement l'aperçu conservé par le serveur,
+// jamais l'appel brut du modèle (avant masquage et préparation du texte).
+type ApprovalRequest = ApprovalInboxData["requests"][number];
+
+function reviewedEvent(request: ApprovalRequest) {
+  return (
+    request.status === "completed" &&
+    request.action.toolRef === MICROSOFT_EVENT &&
+    locale() === "fr"
+  );
+}
+
+function EventReview({ request }: { request: ApprovalRequest }) {
+  return (
+    <details className="my-1.5 min-w-0 text-sm">
+      <summary className="cursor-pointer">Relire l’événement proposé</summary>
+      <ApprovalDetails
+        args={request.action.args}
+        toolRef={request.action.toolRef}
+        className="mt-1"
+      />
+    </details>
+  );
+}
 
 export function InlineApproval({
   toolCallId,
@@ -271,7 +298,10 @@ export function InlineApproval({
               }
               caption={
                 (request.action.policy
-                  ? approvalReasonForPerson(request.action.policy)
+                  ? approvalReasonForPerson(
+                      request.action.policy,
+                      request.action,
+                    )
                   : undefined) ??
                 (handOff
                   ? t("C'est à vous de le faire.", "This one is yours to do.")
@@ -310,6 +340,9 @@ export function InlineApproval({
         ) : null}
       </AnimatePresence>
       {pending ? null : fallback}
+      {request && reviewedEvent(request) ? (
+        <EventReview request={request} />
+      ) : null}
     </>
   );
 }
@@ -342,7 +375,7 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
  * The pending approvals for a group of tool calls, for a transcript that draws those calls itself
  * rather than through each tool's renderer: the browser-activity group folds every click and field
  * into one collapsed line, so a card inside a step would never be seen. Drawn beside the group,
- * outside the fold, one card per waiting call; nothing at all when none is waiting.
+ * outside the fold, one card per waiting call. A completed Outlook proposal can be reread here too.
  */
 export function PendingApprovals({
   toolCallIds,
@@ -358,11 +391,20 @@ export function PendingApprovals({
       ),
   );
   const ids = toolCallIds.filter((id) => waiting.has(id));
-  if (ids.length === 0) return null;
+  const events = (inbox.data?.requests ?? []).filter(
+    (request) =>
+      reviewedEvent(request) &&
+      request.action.toolCallId &&
+      toolCallIds.includes(request.action.toolCallId),
+  );
+  if (!ids.length && !events.length) return null;
   return (
     <div className="mt-2 space-y-2">
       {ids.map((id) => (
         <InlineApproval key={id} toolCallId={id} fallback={null} />
+      ))}
+      {events.map((request) => (
+        <EventReview key={request.id} request={request} />
       ))}
     </div>
   );

@@ -2,6 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import {
+  INVITATION_REASON,
+  MICROSOFT_EVENT,
+  withoutGuests,
+} from "@openbot/shared/microsoft-event";
 import type { ActionKind } from "@/lib/approvals";
 import { locale } from "./index";
 
@@ -73,13 +78,28 @@ const estUneCategorie = (kind: unknown): kind is ActionKind =>
  * la relecture automatique, ou déjà en français), ou sans la catégorie que la phrase nomme : `reason`
  * tel quel, pour ne jamais rien cacher de ce que la personne doit lire avant de valider.
  */
-export function approvalReasonForPerson(policy: {
-  reason: string;
-  reasonId?: unknown;
-  reasonMore?: unknown;
-  kind?: unknown;
-}): string {
-  if (locale() !== "fr" || !estUneRaison(policy.reasonId)) return policy.reason;
+export function approvalReasonForPerson(
+  policy: {
+    reason: string;
+    reasonId?: unknown;
+    reasonMore?: unknown;
+    kind?: unknown;
+  },
+  action?: { toolRef: string; args?: unknown },
+): string {
+  if (locale() !== "fr") return policy.reason;
+  // #1087 : garder la raison de la porte et tout avertissement ajouté. La phrase fixe
+  // présuppose des invités, y compris pour un simple bloc de travail dans l'agenda.
+  if (
+    action?.toolRef === MICROSOFT_EVENT &&
+    policy.reason?.startsWith(INVITATION_REASON) &&
+    withoutGuests(action.args)
+  )
+    return policy.reason.replace(
+      INVITATION_REASON,
+      "Chaque création d’événement demande votre accord. Outlook n'enverra aucune invitation.",
+    );
+  if (!estUneRaison(policy.reasonId)) return policy.reason;
   const texte = RAISONS_FR[policy.reasonId];
   let phrase: string;
   if (typeof texte === "string") phrase = texte;

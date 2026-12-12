@@ -2,12 +2,22 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  INVITATION_REASON,
+  MICROSOFT_EVENT,
+} from "@openbot/shared/microsoft-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  InlineApproval,
+  PendingApprovals,
+} from "@/components/approvals/inline-approval";
 import { WaitingForYou } from "@/components/approvals/waiting";
+import { ServerToolLine } from "@/components/channels/chat-transcript";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
@@ -382,8 +392,8 @@ test("le titre de la carte relie l'action à là où elle se fait en français",
   const card = await cards(["agenda", "notion", "dossier", "clic"]);
   const title = (id: string, words: string) =>
     expect(within(card(id).card).getByText(words)).toBeTruthy();
-  // Le nom d'une action d'application reste celui que l'application lui donne (spec 11).
-  title("agenda", "Create event sur Microsoft 365");
+  // L'événement Outlook a son propre intitulé, les autres applications gardent le leur.
+  title("agenda", "Créer un événement sur Microsoft 365");
   title("notion", "Create pages sur Notion");
   title("dossier", "Enregistrer un fichier todo.txt dans share");
   title("clic", "Cliquer sur le lien « Python » sur fr.wikipedia.org");
@@ -554,7 +564,10 @@ test("ce qu'une action enverrait se lit en français, Oui et Non compris", async
     }),
   ]);
   const view = draw(<WaitingForYou />);
-  const lists = await view.findAllByLabelText("Ce qui serait envoyé");
+  await view.findByLabelText("Détails de l’événement");
+  const lists = view.getAllByRole("region", {
+    name: /Ce qui serait envoyé|Détails de l’événement/,
+  });
   const lines = lists.map((list) =>
     [...list.querySelectorAll("dt")].map((term) => [
       term.textContent,
@@ -571,8 +584,10 @@ test("ce qu'une action enverrait se lit en français, Oui et Non compris", async
       ["Contenu", "lait"],
       ["Ajouter à la fin", "Non"],
     ],
-    // L'argument d'une application garde son nom, comme l'action « Create event ».
-    [["Subject", "Point d'équipe"]],
+    [
+      ["Objet", "Point d'équipe"],
+      ["Invités", "Aucun"],
+    ],
     // Même nommé comme un argument de l'ordinateur ; « Oui » reste une valeur, en français.
     [
       ["Key", "factures/2026.pdf"],
@@ -597,5 +612,149 @@ test("ce que la personne a autorisé pour la conversation se lit aussi en franç
     ],
   );
   const view = draw(<ConversationAllowances threadId="thread-allowed" />);
-  expect(await view.findByText("Create event sur Microsoft 365")).toBeTruthy();
+  expect(
+    await view.findByText("Créer un événement sur Microsoft 365"),
+  ).toBeTruthy();
+});
+
+const event = (args: object) =>
+  request(
+    "agenda",
+    {
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      kind: "sending",
+      reason: `${INVITATION_REASON} Vérifiez aussi le site indiqué.`,
+    },
+    { toolRef: MICROSOFT_EVENT, scope: "microsoft-365", args },
+  );
+
+test("sans invités, la carte ne promet aucun envoi et garde les autres avertissements", async () => {
+  serving([event({ subject: "Travail individuel", attendees: [] })]);
+  const { text } = (await cards(["agenda"]))("agenda");
+  expect(text).toContain("Outlook n'enverra aucune invitation.");
+  expect(text).toContain("Vérifiez aussi le site indiqué.");
+  expect(text).not.toContain("Une invitation part");
+});
+
+for (const [key, decision, result] of [
+  ["2", "deny", DECLINED_BY_PERSON],
+  ["1", "allow_once", "Event created."],
+] as const) {
+  test(`invitation au clavier, ${decision} puis relecture de l'étape`, async () => {
+    const guests = Array.from(
+      { length: 20 },
+      (_, i) => `Personne+${i}@exemple.test`,
+    );
+    const args = {
+      end: "2026-12-15T00:15:00+01:00",
+      body: "Ligne 1\nLigne 2",
+      start: "2026-12-14T23:45:00+01:00",
+      teams: true,
+      subject: "Point de nuit",
+      attendees: guests,
+      location: "Bureau 2",
+    };
+    const agenda = event(args);
+    const sent: unknown[] = [];
+    serving([agenda]);
+    const serve = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        String(input) === "/api/approvals/agenda/decision" &&
+        init?.method === "POST"
+      ) {
+        sent.push(JSON.parse(String(init.body)));
+        agenda.status = "completed";
+        return Response.json({});
+      }
+      return serve(input, init);
+    }) as typeof fetch;
+    const view = draw(
+      <InlineApproval
+        toolCallId="agenda-call"
+        fallback={<p>Étape terminée</p>}
+      />,
+    );
+    const details = await view.findByRole("region", {
+      name: "Détails de l’événement",
+    });
+    expect(view.getByText(agenda.action.policy.reason)).toBeTruthy();
+    expect(
+      view.getAllByRole("radio").map((el) => el.getAttribute("value")),
+    ).toEqual(["allow_once", "deny"]);
+    const rows = [...details.querySelectorAll("dt")].map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.textContent,
+    ]);
+    expect(rows).toEqual([
+      ["Objet", args.subject],
+      ["Invités", guests.join("\n")],
+      ["Début", "14 décembre 2026 à 23:45 (UTC+01:00)"],
+      ["Fin", "15 décembre 2026 à 00:15 (UTC+01:00)"],
+      ["Lieu", args.location],
+      ["Lien Teams", "Oui"],
+      ["Description", args.body],
+    ]);
+    const user = userEvent.setup({ document });
+    await user.tab();
+    expect(document.activeElement).toBe(details);
+    await user.keyboard(`{End}${key}`);
+    expect(sent).toEqual([]);
+    await user.keyboard("{Enter}");
+    await view.findByText("Relire l’événement proposé");
+    view.unmount();
+    expect(sent).toEqual([{ decision }]);
+    const reopened = draw(
+      <InlineApproval
+        toolCallId="agenda-call"
+        fallback={
+          <ServerToolLine
+            name="mcp__microsoft-365__create_event"
+            args='{"subject":"Avant préparation"}'
+            result={result}
+          />
+        }
+      />,
+    );
+    const summary = await reopened.findByText("Relire l’événement proposé");
+    expect(reopened.queryAllByRole("radio")).toHaveLength(0);
+    expect(
+      reopened.getByText(
+        decision === "deny"
+          ? "Bloqué : Créer un événement"
+          : "Créer un événement",
+      ),
+    ).toBeTruthy();
+    expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+    await user.click(summary);
+    const reviewed = reopened.getByRole("region", {
+      name: "Détails de l’événement",
+    });
+    expect(
+      [...reviewed.querySelectorAll("dt")].map((dt) => [
+        dt.textContent,
+        dt.nextElementSibling?.textContent,
+      ]),
+    ).toEqual(rows);
+    expect(sent).toEqual([{ decision }]);
+  });
+}
+
+test("la relecture d’un groupe se limite aux propositions terminées de ce groupe", async () => {
+  const page = event({ subject: "Travail individuel" });
+  page.status = "completed";
+  const other = event({ subject: "Hors du groupe" });
+  other.status = "completed";
+  other.action.toolCallId = "autre";
+  serving([page, other]);
+  const view = draw(
+    <PendingApprovals toolCallIds={["agenda-call", "recherche"]} />,
+  );
+  await view.findByText("Relire l’événement proposé");
+  expect(view.getByText("Travail individuel")).toBeTruthy();
+  expect(view.getByText("Aucun")).toBeTruthy();
+  expect(view.queryByText("Hors du groupe")).toBeNull();
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
 });
