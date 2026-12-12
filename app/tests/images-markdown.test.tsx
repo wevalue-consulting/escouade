@@ -19,8 +19,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
-import { ServerToolLine } from "../src/components/channels/chat-transcript";
 import { BOT_MESSAGE_VIEW } from "../src/components/channels/bot-chat-view";
+import { ServerToolLine } from "../src/components/channels/chat-transcript";
 import { StepOutput } from "../src/components/channels/tool-activity";
 import { GalleryMarkdown } from "../src/components/gallery/markdown";
 import { A2UIMarkdown } from "../src/lib/copilot/a2ui-markdown";
@@ -370,18 +370,14 @@ describe("chaque rendu Markdown de l'interface reçoit les greffons qui retirent
       });
   });
 
-  test("chaque chat du SDK (`<CopilotChat>`, `<CopilotChatMessageView>`) reçoit `BOT_MESSAGE_VIEW`", () => {
-    const sites = compter(
-      /<(CopilotChat|CopilotChatMessageView)\s/g,
-      "BOT_MESSAGE_VIEW}",
-    );
-    // Un aujourd'hui : la page `/bot`.
-    expect(Object.keys(sites)).toEqual(["routes/_authed/_app/bot.tsx"]);
-    for (const [fichier, site] of Object.entries(sites))
-      expect({ fichier, ...site }).toEqual({
-        fichier,
-        rendus: site.rendus,
-        reglages: site.rendus,
-      });
+  test("chaque chat du SDK reçoit les rendus Markdown d'Escouade par BotMessageView", () => {
+    expect(compter(/<CopilotChat\s/g, "messageView={BotMessageView}")).toEqual({
+      "routes/_authed/_app/bot.tsx": { rendus: 1, reglages: 1 },
+    });
+    expect(
+      compter(/<CopilotChatMessageView\s/g, "{...BOT_MESSAGE_VIEW}"),
+    ).toEqual({
+      "components/channels/bot-chat-view.tsx": { rendus: 1, reglages: 1 },
+    });
   });
 });

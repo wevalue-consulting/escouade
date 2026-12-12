@@ -303,6 +303,10 @@ export function InlineApproval({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [bubble]);
+  // Un appel devenu ambigu perd aussitôt ses choix. AnimatePresence les
+  // laisserait encore accessibles pendant le repli normal après une décision.
+  if (!approvalId && (!toolCallId || !scope?.tools.has(toolCallId)))
+    return fallback;
   return (
     <>
       {/* The card leaves by folding away; what is left behind is the tool's own line. */}

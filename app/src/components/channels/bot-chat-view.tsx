@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import type { Message } from "@ag-ui/core";
 import {
+  CopilotChatMessageView,
   CopilotChatReasoningMessage,
-  messageGroup,
-  messageRow,
+  useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, useMemo } from "react";
 import { Streamdown } from "streamdown";
+import { ApprovalScopeContext } from "@/components/approvals/inline-approval";
 import { TranscriptReasoning } from "@/components/channels/chat-transcript";
-import {
-  TelemetryAssistantMessage,
-  uniqueBotCalls,
-} from "@/components/channels/telemetry-assistant-message";
+import { TelemetryAssistantMessage } from "@/components/channels/telemetry-assistant-message";
 import {
   markdownComponents,
   markdownPlugins,
@@ -110,42 +107,49 @@ export const BotReasoningMessage = Object.assign(
   CopilotChatReasoningMessage,
 );
 
-// Le SDK mémorise chaque réponse sans tenir compte des appels des autres
-// messages. Si un nouvel appel reprend une clé, remonter les seules lignes
-// concernées pour que leur portée de validation soit à jour, sans changer
-// le rendu ni la virtualisation des messages.
-function AmbiguousRow({ children }: { children: ReactNode }) {
-  return children;
-}
-
-function botRows(messages: Message[]) {
-  const unique = uniqueBotCalls(messages);
-  return messages.map((message) => {
-    if (message.role !== "assistant") return messageRow(message);
-    const duplicates = message.toolCalls?.filter(
-      (call) => !unique.has(call.id),
-    );
-    if (!duplicates?.length) return messageRow(message);
-    return messageGroup({
-      key: JSON.stringify([message.id, ...duplicates.map((call) => call.id)]),
-      messages: [message],
-      wrapper: AmbiguousRow,
-    });
-  });
-}
-
 /**
  * Escouade (#387) : ce que le chat du SDK dessine avec les rendus d'Escouade, sur la page `/bot`. La
  * réponse (`TelemetryAssistantMessage`) et le raisonnement (`BotReasoningMessage`, qui passe son
  * texte par `BotReasoningContent`) passent par le rendu Markdown de l'application, et aucun par
- * celui du SDK. Chaque `<CopilotChat>` et chaque `<CopilotChatMessageView>` de l'interface le reçoit
- * (`app/tests/images-markdown.test.tsx`).
+ * celui du SDK. La page les reçoit par `BotMessageView` (`app/tests/images-markdown.test.tsx`).
  */
 export const BOT_MESSAGE_VIEW = {
-  groupMessages: botRows,
   userMessage: {
     messageRenderer: { className: "conversation-person-message" },
   },
   assistantMessage: TelemetryAssistantMessage,
   reasoningMessage: BotReasoningMessage,
 };
+
+// #1087 : le SDK dédoublonne les appels de chaque réponse puis mémorise ses
+// lignes. Calculer la portée avant ces deux opérations pour que la carte
+// réagisse même si le seul changement est l'arrivée ou le retrait d'un doublon.
+function ScopedMessageView(
+  props: ComponentProps<typeof CopilotChatMessageView>,
+) {
+  const threadId = useCopilotChatConfiguration()?.threadId;
+  const scope = useMemo(() => {
+    if (!threadId) return undefined;
+    const tools = new Map<string, string>();
+    const seen = new Set<string>();
+    for (const message of props.messages ?? []) {
+      if (message.role !== "assistant") continue;
+      for (const call of message.toolCalls ?? []) {
+        if (seen.has(call.id)) tools.delete(call.id);
+        else tools.set(call.id, call.function.name);
+        seen.add(call.id);
+      }
+    }
+    return { threadId, tools };
+  }, [threadId, props.messages]);
+  return (
+    <ApprovalScopeContext.Provider value={scope}>
+      <CopilotChatMessageView {...props} {...BOT_MESSAGE_VIEW} />
+    </ApprovalScopeContext.Provider>
+  );
+}
+
+export const BotMessageView = Object.assign(
+  ScopedMessageView,
+  CopilotChatMessageView,
+);

@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
   CopilotChatConfigurationProvider,
-  CopilotChatMessageView,
+  CopilotChatView,
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
-import { BOT_MESSAGE_VIEW } from "@/components/channels/bot-chat-view";
+import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { chatLabels } from "@/lib/copilot/chat-labels";
@@ -373,10 +373,10 @@ function bot(messages: Message[]) {
             labels={chatLabels()}
             threadId="thread-1"
           >
-            <CopilotChatMessageView
+            <CopilotChatView
               isRunning={false}
               messages={messages}
-              {...BOT_MESSAGE_VIEW}
+              messageView={BotMessageView}
             />
           </CopilotChatConfigurationProvider>
         </ActiveBotProvider>
@@ -435,16 +435,33 @@ test("/bot écarte deux demandes pour le même appel dans le fil", async () => {
   expect(view.queryAllByRole("radio")).toHaveLength(0);
 });
 
-test("/bot écarte un doublon dans un même message avant le dédoublonnage du SDK", async () => {
+// Le SDK dédoublonne les appels d'un même message avant de mémoriser sa ligne.
+// Elle semble inchangée, mais la carte doit suivre les appels du fil d'origine.
+for (const args of ["", JSON.stringify({ command: "echo autre" })]) {
   const message = commandMessage("first");
-  if (message.role !== "assistant" || !message.toolCalls)
-    throw new Error("Appel manquant");
-  const view = await direct(
-    [command("thread-1", "ici")],
-    [{ ...message, toolCalls: [...message.toolCalls, ...message.toolCalls] }],
-  );
-  expect(view.queryAllByRole("radio")).toHaveLength(0);
-});
+  const call = message.role === "assistant" && message.toolCalls?.[0];
+  if (!call) throw new Error("Appel manquant");
+  const extra = { ...call, function: { ...call.function, arguments: args } };
+  const duplicate: Message = { ...message, toolCalls: [call, extra] };
+
+  test(`/bot retire les choix dès qu'un doublon rejoint le même message (${args || "rejeu"})`, async () => {
+    const view = await direct([command("thread-1", "ici")], [message]);
+    expect(view.queryAllByRole("radio")).toHaveLength(4);
+    view.rerender(bot([duplicate]));
+    await settleReactWork();
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    expect(view.queryByText("echo ici")).toBeNull();
+  });
+
+  test(`/bot rétablit les choix dès que le doublon disparaît du même message (${args || "rejeu"})`, async () => {
+    const view = await direct([command("thread-1", "ici")], [duplicate]);
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    view.rerender(bot([message]));
+    await settleReactWork();
+    expect(view.queryAllByRole("radio")).toHaveLength(4);
+    expect(view.getByText("echo ici")).toBeTruthy();
+  });
+}
 
 test("/bot écarte une demande du fil portant sur un autre outil", async () => {
   const request = command("thread-1", "ici");
