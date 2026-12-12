@@ -6,6 +6,8 @@ import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
+  MAIL_FIELDS_FR,
+  MAIL_WRITES_FR,
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
   ROUTINES_APP_FR,
@@ -114,6 +116,8 @@ export function appToolName(
   if (routines) return { label: routines };
   if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
     return { label: "Créer un événement", detail: connectorName(server) };
+  const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
+  if (mail) return { label: mail, detail: connectorName(server) };
   const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
   if (suite)
     return {
@@ -454,7 +458,23 @@ export function approvalDetails(
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
   const suite =
     language === "fr" && toolRef ? SUITE_WRITES_FR.get(toolRef) : undefined;
+  const mail =
+    language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
   let entries = Object.entries(args);
+  if (mail) {
+    const fields = new Map(entries);
+    // Dans une réponse Outlook, les destinataires viennent du message d'origine.
+    // Ne jamais les déduire de son identifiant ou des champs absents.
+    const cc = fields.get("cc");
+    if (
+      !fields.has("replyToMessageId") &&
+      Array.isArray(fields.get("to")) &&
+      (cc === undefined || (Array.isArray(cc) && cc.length === 0))
+    )
+      fields.set("cc", "Personne");
+    const keys = new Set([...MAIL_FIELDS_FR.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
   if (suite) {
     const fields = new Map(entries);
     // Comme les deux connecteurs, seul un identifiant absent, nul ou vide désigne la racine.
@@ -492,8 +512,8 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
-    const suiteLabel = suite?.labels.get(key);
-    if (suiteLabel) return [{ label: suiteLabel, value: text }];
+    const fieldLabel = mail ? MAIL_FIELDS_FR.get(key) : suite?.labels.get(key);
+    if (fieldLabel) return [{ label: fieldLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour

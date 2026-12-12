@@ -68,6 +68,23 @@ function serving() {
         teamRules: [],
         questions: [],
         requests: [
+          ...["create_draft", "send_mail"].map((tool) =>
+            request(
+              tool,
+              `messagerie/${tool}`,
+              {
+                body: "Bonjour Camille",
+                subject: "Comité Atlas",
+                to: ["camille@atlas.test"],
+              },
+              {
+                behaviour: "ask",
+                source: "safety",
+                closed: true,
+                reason: "Vérifiez les adresses.",
+              },
+            ),
+          ),
           request(
             "docs",
             "lasuite-docs/create_document",
@@ -313,6 +330,39 @@ test("les cartes françaises présentent la destination et les accès avant le c
         ["Contenu", "Ligne 1\nLigne 2"],
       ],
     ]);
+    expect(view.getAllByRole("radio")).toHaveLength(4);
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("courriel en français : différencier le brouillon de l'envoi avant de valider", async () => {
+  serving();
+  setLocale("fr");
+  try {
+    const view = draw(
+      <>
+        <InlineApproval toolCallId="create_draft-call" fallback={null} />
+        <InlineApproval toolCallId="send_mail-call" fallback={null} />
+      </>,
+    );
+    await view.findByText("Enregistrer un brouillon sur Messagerie");
+    await view.findByText("Envoyer un courriel sur Messagerie");
+    const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(
+        Array.from(card.querySelectorAll("dt"), (dt) => [
+          dt.textContent,
+          dt.nextElementSibling?.textContent,
+        ]),
+      ).toEqual([
+        ["Destinataires", "camille@atlas.test"],
+        ["En copie", "Personne"],
+        ["Objet", "Comité Atlas"],
+        ["Message", "Bonjour Camille"],
+      ]);
+    }
     expect(view.getAllByRole("radio")).toHaveLength(4);
   } finally {
     setLocale("en");

@@ -315,3 +315,85 @@ test("Grist montre les valeurs contrôlées et proposées sur la ligne de chaque
     JSON.stringify(approvalDetails(changed, "fr", "grist/update_records")),
   ).toContain("762");
 });
+
+describe("la validation d'un courriel (#1050)", () => {
+  const args = {
+    body: "Bonjour,\nVoici le compte rendu.",
+    subject: "Décisions [Atlas]",
+    cc: ["c@atlas.test"],
+    to: ["a@atlas.test", "b@atlas.test"],
+  };
+
+  test.each([
+    ["messagerie", "create_draft", "Enregistrer un brouillon"],
+    ["microsoft-365", "create_draft", "Enregistrer un brouillon"],
+    ["messagerie", "send_mail", "Envoyer un courriel"],
+  ])("%s/%s : les adresses avant le texte", (scope, tool, title) => {
+    const toolRef = `${scope}/${tool}`;
+    const account = "d@atlas.test";
+    expect(approvalPhrase({ toolRef, scope, account }, "fr")).toBe(
+      title.toLowerCase() +
+        " depuis " +
+        account +
+        " sur " +
+        (scope === "messagerie" ? "Messagerie" : "Microsoft 365"),
+    );
+    expect(readToolName(`mcp__${scope}__${tool}`, false, "fr").label).toBe(
+      title,
+    );
+    expect(approvalDetails(Object.freeze(args), "fr", toolRef)).toEqual([
+      { label: "Destinataires", value: "a@atlas.test, b@atlas.test" },
+      { label: "En copie", value: "c@atlas.test" },
+      { label: "Objet", value: args.subject },
+      { label: "Message", value: args.body },
+    ]);
+  });
+
+  test("brouillon sans copie, champ inconnu et réponse Outlook", () => {
+    expect(
+      approvalDetails(
+        { body: "Texte", cc: [], to: ["a@atlas.test"], custom: 42 },
+        "fr",
+        "messagerie/create_draft",
+      ),
+    ).toEqual([
+      { label: "Destinataires", value: "a@atlas.test" },
+      { label: "En copie", value: "Personne" },
+      { label: "Message", value: "Texte" },
+      { label: "Custom", value: "42" },
+    ]);
+    expect(
+      approvalDetails(
+        { body: "Texte", replyToMessageId: "AAB85" },
+        "fr",
+        "microsoft-365/create_draft",
+      ),
+    ).toEqual([
+      { label: "Identifiant du message d'origine", value: "AAB85" },
+      { label: "Message", value: "Texte" },
+    ]);
+    expect(
+      approvalDetails(
+        { to: ["a@atlas.test"], body: "Texte" },
+        "fr",
+        "messagerie/create_draft",
+      )[1],
+    ).toEqual({ label: "En copie", value: "Personne" });
+  });
+
+  test("pas de traduction pour le connecteur d'un tiers, un autre outil ou l'anglais", () => {
+    for (const [language, ref] of [
+      ["fr", "externe/send_mail"],
+      ["fr", "messagerie/move_mail"],
+      ["fr", "microsoft-365/send_mail"],
+      ["en", "messagerie/send_mail"],
+    ] as const) {
+      expect(approvalDetails(args, language, ref).map((d) => d.label)).toEqual([
+        "Body",
+        "Subject",
+        "Cc",
+        "To",
+      ]);
+    }
+  });
+});
