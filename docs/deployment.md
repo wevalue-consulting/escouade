@@ -107,13 +107,21 @@ appliqué. Un administrateur crée alors l'extension dans la base avant la mise 
 (`CREATE EXTENSION vector;`), et la migration passe : l'extension existe déjà. L'image
 `pgvector/pgvector` donne à `POSTGRES_USER` le rôle de superutilisateur : rien à faire.
 
-**Un pgvector plus ancien que 0.8 tourne dégradé, avec un simple avertissement.** Sur une connexion
-qui n'a pas encore chargé `vector`, Postgres retire le réglage inconnu `hnsw.iterative_scan` avec un
-avertissement (`WARNING` … `removing it`), et la recherche part sans lui. Quand le planificateur
-prend l'index HNSW, une personne peut alors retrouver moins de mémoires par le sens, jamais celles
-d'une autre : le filtre de la personne reste dans la requête. Sur une connexion qui a déjà chargé
-`vector`, la requête échoue (SQLSTATE 42602) : le rappel se fait par mots, et le journal le dit.
-Rien ne vérifie la version au démarrage : montez pgvector avant cette version.
+**Vérifier pgvector sur un volume existant** (#1166). L'image intégrée fournit pgvector 0.8.7,
+compilé pour PostgreSQL 16 à partir des [sources archivées par PostgreSQL](https://apt-archive.postgresql.org/).
+Sur un volume neuf, la migration active cette version. Sur un volume déjà migré, remplacer l'image
+change la bibliothèque disponible. La version SQL de l'extension reste celle du volume. Le message
+`pgvector-verification-required` au démarrage de la base embarquée signale une version insuffisante,
+absente ou impossible à vérifier. Le serveur peut répondre sur `/health` dans ces trois cas.
+
+Avec une ancienne **bibliothèque** sans `hnsw.iterative_scan`, PostgreSQL peut ignorer le réglage
+avec un avertissement, ou renvoyer le code 42602 quand la connexion a déjà chargé `vector`.
+Une recherche filtrée peut alors rapporter moins de résultats, ou le rappel se limiter aux mots.
+Le filtre par personne reste en place. Une recherche réussie avec une nouvelle bibliothèque
+ne garantit pas que le catalogue SQL du volume est à jour.
+
+[Contrôler la version et mettre à niveau un ancien volume à l'arrêt](pgvector.md)
+avant de rouvrir le service. Sauvegarder et vérifier la restauration avant toute modification.
 
 **Pas dedans :**
 

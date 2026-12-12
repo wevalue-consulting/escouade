@@ -27,6 +27,32 @@ import {
 } from "../src/db/apply-migrations";
 import { addressOf } from "../src/db/client";
 
+// #1166 : le paquet de l'image et le catalogue d'un ancien volume peuvent
+// différer. Le démarrage ne vaut pas validation du rappel par sens.
+export function supportsFilteredRecall(version: unknown): boolean {
+  if (typeof version !== "string") return false;
+  const parts = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.[0-9]+$/u.exec(version);
+  return !!parts && (Number(parts[1]) > 0 || Number(parts[2]) >= 8);
+}
+
+async function checkEmbeddedVector(client: Sql) {
+  try {
+    const [vector] = await client`
+      select extversion from pg_catalog.pg_extension where extname = 'vector'
+    `;
+    if (supportsFilteredRecall(vector?.extversion)) return;
+  } catch {
+    // Diagnostic après migration. Ne pas exposer l'erreur brute de connexion.
+  }
+  console.warn(
+    JSON.stringify({
+      type: "pgvector-verification-required",
+      message:
+        "Rappel des mémoires potentiellement dégradé. Vérifiez la version active de pgvector (0.8 minimum) dans la base embarquée avant ouverture, voir docs/deployment.md.",
+    }),
+  );
+}
+
 /**
  * The whole run against one connection, and the connection released afterwards.
  *
@@ -49,6 +75,8 @@ export async function runMigrations(
      * unguarded migrator walks past them and prints the line below anyway.
      */
     await apply(client, migrationsFolder);
+    if (process.env.EMBEDDED_POSTGRES === "on")
+      await checkEmbeddedVector(client);
     console.info(JSON.stringify({ type: "migrations-applied", status: "ok" }));
   } catch (failure) {
     /*
