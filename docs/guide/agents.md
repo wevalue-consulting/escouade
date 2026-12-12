@@ -709,13 +709,18 @@ Pour le parcours complet, utilisez des comptes de test avec les applications dé
 Préparez dans la boîte de test un courriel « Comité Atlas du 8 décembre 2026 » contenant les
 six interventions. Retrouvez-le par son objet, vérifiez l'expéditeur et la date de la réunion.
 Reprenez la demande de brouillon avec ce texte dans un sujet neuf avec Nora. Gardez ensuite
-ce sujet. Vous pouvez **Refuser** à chaque étape. **Autoriser une fois** ne vaut que pour
-l'opération affichée. Si une application manque, laissez l'étape en attente.
+ce sujet. Si une application manque, laissez l'étape en attente. Pour le dépôt dans Docs,
+l'envoi par la messagerie IMAP et la création d'un événement Outlook, vous pouvez choisir
+**Refuser**. **Autoriser une fois** ne vaut que pour l'opération affichée.
 
-1. **Dépôt dans [Docs](#docs).** Après correction, donnez à Nora le lien du parent choisi.
-   « Créez uniquement le compte rendu relu sous ce document. » Contrôlez l'identifiant du
-   parent, ses accès, le titre et le texte entier. Les lecteurs du parent voient aussitôt
-   le compte rendu. Si les accès ne conviennent pas, refusez le dépôt.
+1. **Dépôt dans [Docs](#docs).** Ouvrez d'abord le document parent dans Docs. Vérifiez qui
+   peut le lire, y compris les équipes, les accès hérités et la portée du lien. Les lecteurs
+   du parent voient aussitôt le compte rendu. En cas de doute, renoncez au dépôt.
+   Après correction, donnez à Nora le lien du parent choisi. « Créez uniquement le compte
+   rendu relu sous ce document. » Avant d'autoriser, contrôlez l'identifiant du parent,
+   le titre, le texte entier et les accès. La carte résume les accès par un nombre et une
+   portée, sans nommer les personnes. Deux accès peuvent inclure une équipe entière.
+   Refusez si ces informations diffèrent de ce que vous avez vérifié dans Docs.
 2. **Coupure après le dépôt.** Coupez le réseau du navigateur de test puis rétablissez-le.
    Rouvrez le même sujet. Dans Docs, retrouvez un seul compte rendu sous le parent choisi
    et ouvrez-le. Relisez le texte et testez le lien avec les comptes d'Inès et de Marc,
@@ -725,9 +730,11 @@ l'opération affichée. Si une application manque, laissez l'étape en attente.
 3. **Courriel.** « Préparez ici un message avec le lien vérifié pour Inès et Marc seulement. »
    Confirmez leurs deux adresses internes de test, l'objet, le lien et le texte, sans copie.
    Choisissez **un seul** mode d'envoi. Avec la [messagerie IMAP](#messagerie-imap), demandez
-   l'envoi et vérifiez la carte. Avec Microsoft 365, demandez un **brouillon** et envoyez-le
-   vous-même depuis Outlook après relecture. Un brouillon ne prouve aucun envoi. Vérifiez
-   la réception d'un seul message par boîte prévue et son absence chez Lina et Samir.
+   l'envoi et vérifiez la carte. Avec Microsoft 365, demandez un **brouillon** une fois
+   le texte relu. Selon les règles de votre organisation, il peut être enregistré directement
+   dans Outlook sans carte de validation. Rouvrez-le dans Outlook et vérifiez-le avant
+   de l'envoyer vous-même. Un brouillon ne prouve aucun envoi. Vérifiez la réception d'un
+   seul message par boîte prévue et son absence chez Lina et Samir.
 4. **Agenda.** Seule la fiche de Marc a une date. L'heure et la durée restent à convenir.
    Vérifiez le compte et les disponibilités dans Outlook. Pour tester un refus, demandez par
    exemple une invitation pour le 14 décembre 2026 de 9 h à 9 h 15, heure de Paris, avec le
