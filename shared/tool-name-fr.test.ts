@@ -362,7 +362,7 @@ describe("la validation d'un courriel (#1050)", () => {
       { label: "Destinataires", value: "a@atlas.test" },
       { label: "En copie", value: "Aucune adresse indiquée" },
       { label: "Message", value: "Texte" },
-      { label: "Custom", value: "42" },
+      { label: "Autre champ « custom »", value: "42" },
     ]);
     expect(
       approvalDetails(
@@ -426,6 +426,43 @@ describe("la validation d'un courriel (#1050)", () => {
     );
     expect(details.some((d) => d.label === "En copie")).toBe(false);
   });
+
+  test.each([
+    "messagerie/create_draft",
+    "messagerie/send_mail",
+    "microsoft-365/create_draft",
+  ])(
+    "%s : les champs supplémentaires ne se confondent pas avec les données du courriel",
+    (ref) => {
+      const extra = {
+        destinataires: "lea@atlas.test",
+        en_copie: "adrien@atlas.test",
+        objet: "autre",
+        message: "reliquat",
+      };
+      const details = approvalDetails({ ...args, ...extra }, "fr", ref);
+      expect(details.slice(0, 4)).toEqual(approvalDetails(args, "fr", ref));
+      expect(details.slice(4)).toEqual(
+        Object.entries(extra).map(([key, value]) => ({
+          label: `Autre champ « ${key} »`,
+          value,
+        })),
+      );
+      const mixed = approvalDetails(
+        { ...args, ...extra, replyToMessageId: "AB12" },
+        "fr",
+        ref,
+      );
+      expect(
+        mixed.filter(({ label }) => label === "Destinataires"),
+      ).toHaveLength(ref === "microsoft-365/create_draft" ? 0 : 1);
+      expect(mixed.find((d) => d.value === "AB12")?.label).toBe(
+        ref === "microsoft-365/create_draft"
+          ? "Identifiant du message d'origine"
+          : "Autre champ « replyToMessageId »",
+      );
+    },
+  );
 
   test("pas de traduction pour le connecteur d'un tiers, un autre outil ou l'anglais", () => {
     for (const [language, ref] of [

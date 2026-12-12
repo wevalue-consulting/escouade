@@ -540,6 +540,15 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
+    // Un champ ajouté par le modèle, par exemple « destinataires », ne doit
+    // pas emprunter le libellé d'une adresse effectivement prise en compte.
+    if (
+      mail &&
+      (!labels?.has(key) ||
+        (key === "replyToMessageId" &&
+          toolRef !== "microsoft-365/create_draft"))
+    )
+      return [{ label: `Autre champ « ${key} »`, value: text }];
     const fieldLabel = labels?.get(key);
     if (fieldLabel) return [{ label: fieldLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
