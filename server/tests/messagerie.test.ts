@@ -489,6 +489,22 @@ describe("les outils", () => {
     }
   });
 
+  test("seule la recherche filtre par expéditeur, avec ou sans texte (#1050)", async () => {
+    for (const outil of await listTools()) {
+      const proprietes = outil.inputSchema.properties as Record<
+        string,
+        unknown
+      >;
+      if (outil.name !== "search_mail") {
+        expect(proprietes).not.toHaveProperty("sender");
+        continue;
+      }
+      expect(outil.inputSchema.required ?? []).toEqual([]);
+      for (const cle of ["query", "sender", "to", "cc", "since", "before"])
+        expect(proprietes[cle]).toMatchObject({ type: "string" });
+    }
+  });
+
   test("le nom d'une pièce jointe, choisi par l'expéditeur : une ligne, sans rien d'invisible, bornée (#295, #310)", () => {
     // Les fins de ligne deviennent une espace : le nom ne peut pas écrire une ligne de plus dans le
     // résultat ni dans le registre. Un caractère nul devient U+FFFD, comme dans tout texte que

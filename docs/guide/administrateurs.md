@@ -4019,6 +4019,27 @@ Courier-IMAP), jamais un dossier rangé sous un autre (#335). Une messagerie qui
 plus bas sans déclarer `\Drafts` n'a donc pas de brouillons pour le collègue IA : déclarez-le
 (SPECIAL-USE, RFC 6154).
 
+**Recherche dans un dossier.** `search_mail` exige au moins un critère et les combine tous.
+Le serveur IMAP cherche le texte (`query`) dans le sujet, l’expéditeur ou le corps. Il filtre aussi
+sur l’expéditeur (`sender` pour le champ De), un destinataire (`to`), une copie (`cc`) et les jours
+d’envoi (`since` inclus, `before` exclu, au format `AAAA-MM-JJ`). Les critères IMAP `SENTSINCE` et
+`SENTBEFORE` portent sur le jour de l’en-tête `Date`, sans conversion de fuseau. L’horodatage
+affiché est en UTC. Une date absente ou mal formée dépend du traitement du serveur.
+
+IMAP peut trouver une adresse dans un nom affiché ou une adresse plus longue. Escouade vérifie
+donc les adresses complètes dans les enveloppes des 25 premiers candidats au plus, par uid
+décroissant, sans télécharger le corps pour cette recherche. Chaque filtre attend une seule
+adresse sans nom, avec la casse exacte avant le `@`. Pour un domaine internationalisé, la recherche
+IMAP accepte les deux écritures, par exemple `école.example` et `xn--cole-9oa.example`.
+Le filtre `sender` écarte les messages qui déclarent plusieurs expéditeurs. Ces en-têtes ne
+permettent pas d’authentifier une personne.
+
+La recherche affiche 10 messages par défaut, au plus 25. Elle signale un résultat partiel lorsque
+des candidats restent à vérifier ou des résultats à afficher. Le dossier et l’uid servent ensemble
+à relire le message dans cette boîte tant que la validité des uid du dossier (`UIDVALIDITY`) reste
+la même. Après déplacement ou recréation du dossier, relancez la recherche. Le `Message-ID`
+lu dans le message peut manquer ou être réutilisé. Il ne garantit pas l’unicité d’un échange.
+
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
 texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,
 pas seulement quand l'agent le demande, et un courriel peut l'y inviter. Un PDF passe par le lecteur
