@@ -401,6 +401,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
    */
   const commeLeMagasin = async (args: Record<string, unknown>) => {
     const avantLaCarte = await readBeforeApproval("create_draft", args);
+    if (avantLaCarte && "refusal" in avantLaCarte)
+      throw new Error(avantLaCarte.refusal);
     return callTool(eve, "create_draft", avantLaCarte?.args ?? args);
   };
 
@@ -514,6 +516,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
         body: `Reprise de > Comité (${LIEU_PIEGE}), voir \\\\serveur\\partage.`,
       },
     });
+    if (carte && "refusal" in carte) throw new Error(carte.refusal);
     const cree = await callTool(eve, "create_event", carte?.args ?? args);
     expect(cree.isError).toBe(false);
     // Graph reçoit ce que la carte montre : rien ne change plus après elle.
@@ -525,6 +528,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     // Rien à retirer : aucun argument rendu, la carte montre ceux du modèle.
     expect(
       await readBeforeApproval("create_event", {
+        start: args.start,
+        end: args.end,
         subject: "Point budget",
         location: "Salle 4",
         body: "Voir \\\\serveur\\partage.",

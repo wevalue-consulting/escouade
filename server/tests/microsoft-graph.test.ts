@@ -541,6 +541,38 @@ describe("l'agenda", () => {
     );
   });
 
+  test("une période de 800 ms se lit telle quelle et ne devient jamais une invitation de durée nulle", async () => {
+    const span = {
+      start: "2026-12-08T01:00:00.100+01:00",
+      end: "2026-12-08T00:00:00.900Z",
+    };
+    const read = await callTool(alice, "list_events", span);
+    expect(read.isError).toBe(false);
+    expect(fake.requests.at(-1)?.query).toMatchObject({
+      startDateTime: "2026-12-08T00:00:00.100Z",
+      endDateTime: span.end,
+    });
+    const before = fake.requests.length;
+    const slots = await callTool(alice, "find_free_slots", {
+      ...span,
+      durationMinutes: 5,
+    });
+    expect(slots.text).not.toContain("→");
+    for (const window of [
+      span,
+      { ...span, start: "2026-12-08T00:00:00Z" },
+      { ...span, end: "2026-12-08T01:00:00Z" },
+    ]) {
+      const created = await callTool(alice, "create_event", {
+        ...window,
+        subject: "Point",
+      });
+      expect(created.isError).toBe(true);
+      expect(created.text).toContain("whole seconds");
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
   test("crée une invitation dans le calendrier de la personne, en UTC", async () => {
     const result = await callTool(alice, "create_event", {
       subject: "Point budget",

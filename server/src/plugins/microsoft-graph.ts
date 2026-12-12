@@ -128,17 +128,16 @@ const MAX_AUDITED_IDS = 50;
  */
 const MAX_GRAPH_ERROR_BODY_CHARS = 20_000;
 
-const windowFields = {
+const windowFields = (precision: "millisecond" | "second") => ({
   start: {
     type: "string",
-    description:
-      "Start, ISO 8601 with Z or an explicit offset, e.g. 2026-12-07T08:00:00+01:00. At most millisecond precision.",
+    description: `Start, ISO 8601 with Z or an explicit offset, e.g. 2026-12-07T08:00:00+01:00. At most ${precision} precision.`,
   },
   end: {
     type: "string",
-    description: `End, ISO 8601 with Z or an explicit offset, at most millisecond precision. Must be after start and within ${MAX_WINDOW_DAYS} days.`,
+    description: `End, ISO 8601 with Z or an explicit offset, at most ${precision} precision. Must be after start and within ${MAX_WINDOW_DAYS} days.`,
   },
-};
+});
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -213,7 +212,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
-        ...windowFields,
+        ...windowFields("millisecond"),
       },
       required: ["start", "end"],
     },
@@ -225,7 +224,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
-        ...windowFields,
+        ...windowFields("millisecond"),
         durationMinutes: {
           type: "integer",
           minimum: 5,
@@ -249,7 +248,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       type: "object",
       properties: {
         subject: { type: "string", description: "The event's title." },
-        ...windowFields,
+        ...windowFields("second"),
         attendees: {
           type: "array",
           items: { type: "string" },
@@ -488,6 +487,22 @@ export function timeWindow(
     };
   }
   return { ok: true, start, end };
+}
+
+// Une invitation doit partir aux heures validées, à la seconde exacte.
+// Même contrôle avant la carte et à la reprise de l’écriture.
+function eventWindow(
+  args: Record<string, unknown>,
+): ReturnType<typeof timeWindow> {
+  const span = timeWindow(args);
+  if (!span.ok) return span;
+  if (span.start.getUTCMilliseconds() || span.end.getUTCMilliseconds())
+    return {
+      ok: false,
+      message:
+        "create_event requires whole seconds for start and end. Fractional seconds cannot be sent.",
+    };
+  return span;
 }
 
 /** Une date pour Graph : sans fuseau ni millisecondes, accompagnée de `timeZone: "UTC"`. */
@@ -1002,7 +1017,11 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-): Promise<{ args: Record<string, unknown> } | null> {
+): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+  if (toolName === "create_event") {
+    const span = eventWindow(args);
+    if (!span.ok) return { refusal: span.message };
+  }
   const ecrits =
     toolName === "create_draft"
       ? brouillonSansEchappement(args)
@@ -1350,7 +1369,7 @@ async function appeler(
   if (toolName === "create_event") {
     const subject = text(args.subject);
     if (!subject) return failure("An event needs a subject.");
-    const span = timeWindow(args);
+    const span = eventWindow(args);
     if (!span.ok) return failure(span.message);
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);

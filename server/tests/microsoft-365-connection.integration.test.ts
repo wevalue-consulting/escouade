@@ -1130,6 +1130,28 @@ test("une tâche programmée dépose le fichier de sa connexion directe et le re
 });
 
 describe("l'invitation passe par la personne, à chaque fois", () => {
+  test("une invitation aux horaires tronqués est refusée avant la carte et avant tout échange de jeton", async () => {
+    const before = {
+      graph: fake.requests.length,
+      entra: fake.tokenRequests.length,
+    };
+    const continuation = inConversation("create_event", {
+      ...INVITATION,
+      start: "2026-12-08T00:00:00.100Z",
+      end: "2026-12-08T00:00:00.900Z",
+    });
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("whole seconds");
+    expect(
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    expect(fake.requests.length).toBe(before.graph);
+    expect(fake.tokenRequests.length).toBe(before.entra);
+  });
+
   test("refusée tant que la personne n'a pas validé, envoyée après « Autoriser une fois »", async () => {
     const continuation = inConversation("create_event", INVITATION);
     const before = {
@@ -1178,7 +1200,13 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     });
     expect(fake.createdEvents).toHaveLength(1);
     expect(fake.createdEvents[0]?.owner).toBe("alice");
+    expect(approvalPreview(request.action.args)).toMatchObject({
+      start: INVITATION.start,
+      end: INVITATION.end,
+    });
     expect(fake.createdEvents[0]?.body).toMatchObject({
+      start: { dateTime: "2026-12-08T09:00:00", timeZone: "UTC" },
+      end: { dateTime: "2026-12-08T09:30:00", timeZone: "UTC" },
       subject: "Point budget",
     });
   });
