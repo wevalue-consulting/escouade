@@ -1264,3 +1264,80 @@ test.each([
     expect(typeof allowed?.complete).toBe("function");
   },
 );
+
+test("la reprise remet au modèle la seule modification Grist autorisée sans exposer celle d'un autre service", async () => {
+  for (const autorise of [true, false]) {
+    const store = storeFixture();
+    const appel = (id: string, valeur: string) => ({
+      id,
+      role: "assistant" as const,
+      toolCalls: [
+        {
+          id,
+          type: "function" as const,
+          function: {
+            name: GRIST_UPDATE_TOOL,
+            arguments: JSON.stringify({ docId: valeur }),
+          },
+        },
+      ],
+    });
+    const action = approvalAction({
+      ...candidate,
+      toolRef: GRIST_UPDATE,
+      scope: "grist",
+      gristOrganizationId: "RH",
+      continuation: {
+        ...context,
+        toolName: GRIST_UPDATE_TOOL,
+        args: { docId: "doc-actuel" },
+        messages: [
+          { id: "personne", role: "user", content: "Ma demande" },
+          appel("autre", "doc-précédent"),
+          {
+            id: "réponse",
+            role: "tool",
+            toolCallId: "autre",
+            content: "reçu-précédent",
+          },
+          appel(context.toolCallId, "doc-actuel"),
+        ],
+      },
+    });
+    const { id } = await store.open(action);
+    await store.decide("owner", id, "allow_once");
+    await store.consume("owner", id, action.actionDigest);
+    await store.saveResult("owner", id, {
+      content: "reçu-actuel",
+      gristUpdate: "confirmed",
+    });
+    const service = serviceModule.createApprovalService(
+      store,
+      undefined,
+      undefined,
+      {
+        gristOrganizationsOf: async () => (autorise ? ["RH"] : ["Autre"]),
+      },
+    );
+    const interdit = async (): Promise<never> => {
+      throw new Error("Un reçu enregistré ne se rejoue pas");
+    };
+    const suites: string[] = [];
+    await service.resume("owner", id, {
+      validate: interdit,
+      execute: interdit,
+      continue: async (suite) => {
+        suites.push(JSON.stringify(suite));
+      },
+    });
+    expect(suites).toHaveLength(1);
+    expect(suites[0]).toContain("Ma demande");
+    expect(suites[0]).not.toContain("doc-précédent");
+    expect(suites[0]).not.toContain("reçu-précédent");
+    expect(suites[0]?.includes("doc-actuel")).toBe(autorise);
+    expect(suites[0]?.includes("reçu-actuel")).toBe(autorise);
+    const saved = await store.get("owner", id);
+    expect(saved.action).toEqual(action);
+    expect(saved.result?.content).toBe("reçu-actuel");
+  }
+});

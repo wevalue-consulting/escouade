@@ -59,6 +59,8 @@ export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
 };
 export type ApprovalInboxData = {
   enabled: boolean;
+  /** #1175 : nombre de demandes historiques sans provenance vérifiable dans cette page. */
+  gristHistoryUnavailableCount?: number;
   requests: {
     id: string;
     status: string;

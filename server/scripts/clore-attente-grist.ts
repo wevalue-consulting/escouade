@@ -82,7 +82,7 @@ async function examiner(
         and a.action @> '{"toolRef":"grist/update_records","effect":"write","scope":"grist",
           "target":{"serverId":"grist","toolName":"update_records","effect":"write"},
           "continuation":{"toolName":"mcp__grist__update_records"},"policy":{"behaviour":"ask"}}'
-        and not (a.action ?| array['gristOrganizationId','gristClosedByOperator','accordUtilisePar','actionRetenue'])
+        and not (a.action ?| array['gristOrganizationId','gristInstance','gristClosedByOperator','accordUtilisePar','actionRetenue'])
         and a.action->'actorId' = to_jsonb(a.owner_user_id)
         and a.action->'runId' = to_jsonb(a.run_id)
         and a.action->'toolCallId' = to_jsonb(a.tool_call_id)

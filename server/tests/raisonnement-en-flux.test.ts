@@ -999,23 +999,15 @@ describe("un collègue IA intégré, par le runtime : le raisonnement en SSE ava
       runId: "id-2",
       state: {},
       messages: [{ id: "q-id-1", role: "user", content: "Quel devis ?" }],
-      tools: [
-        {
-          name: "computer_navigate",
-          description: "Ouvrir une adresse dans le navigateur.",
-          parameters: {
-            type: "object",
-            properties: { url: { type: "string" } },
-            required: ["url"],
-          },
-        },
-      ],
+      // #1175 Le serveur reçoit les outils et les paramètres du tour.
+      // Leur écho public est vide, même en cas d'erreur après du texte.
+      tools: [],
       context: [],
-      forwardedProps: { openbotAskedRun: true },
+      forwardedProps: {},
     },
   };
 
-  test("#344 une erreur dans le flux après du texte : le SSE est celui d'avant, et le journal reste muet", async () => {
+  test("#344 une erreur dans le flux après du texte : le SSE conserve le texte et son erreur, et le journal reste muet", async () => {
     const SMALL = "mistral-small-2603";
     const { sse, enforce } = await releve(
       () =>

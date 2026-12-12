@@ -181,6 +181,9 @@ export type ApprovalCandidate = {
   notionDestination?: NotionDestination;
   /** #1095 : déjà liée à l'empreinte par verification.perimetre. Hors des arguments publics. */
   gristOrganizationId?: string;
+  /** #1175 : preuve explicite du mode instance fournie par le connecteur.
+   * L'absence d'organisation ne permet pas de reconnaître une ancienne carte. */
+  gristInstance?: true;
   actorId: string;
   botId: string;
   toolRef: string;

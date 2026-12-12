@@ -23,6 +23,7 @@ import {
 import {
   confirmedUpdate,
   isConfirmedUpdate,
+  unverifiedGristHistory,
 } from "../../approvals/grist-update";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
@@ -875,6 +876,8 @@ export function callMethods(context: StoreContext) {
             status: approvalRequests.status,
             closedByOperator: sql<boolean>`${approvalRequests.action} ? 'gristClosedByOperator'`,
             verification: sql<unknown>`${approvalRequests.action}->'args'->'verification'`,
+            gristInstance: sql<unknown>`${approvalRequests.action}->'gristInstance'`,
+            gristOrganizationId: sql<unknown>`${approvalRequests.action}->'gristOrganizationId'`,
             sameCall: sql<boolean>`${approvalRequests.action}->>'threadId' = ${call.threadId}
               AND ${approvalRequests.action}->>'botId' = ${input.botId}
               AND ${approvalRequests.action}->>'toolRef' = ${input.ref}`,
@@ -895,6 +898,10 @@ export function callMethods(context: StoreContext) {
         // la ligne Grist ni réutiliser sa vérification après clôture à l'arrêt.
         if (saved?.closedByOperator)
           return "Cette demande Grist a été close sans modification. Ne relance pas cet appel.";
+        if (saved && unverifiedGristHistory(saved.status, saved))
+          throw new ApprovalRefusedError(
+            "Impossible de vérifier l'origine de cette ancienne demande Grist. Ne relance pas cet appel.",
+          );
         if (
           saved?.status === "consumed" &&
           !saved.answered &&
@@ -1195,6 +1202,9 @@ export function callMethods(context: StoreContext) {
         ...(destination ? { notionDestination: destination } : {}),
         ...(updateOrganization
           ? { gristOrganizationId: updateOrganization }
+          : {}),
+        ...(gristUpdate && !gristByService
+          ? { gristInstance: true as const }
           : {}),
         /*
          * WHICH MAILBOX, where the person holds more than one. It is part of what the gate
