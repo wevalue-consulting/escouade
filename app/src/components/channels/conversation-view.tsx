@@ -854,8 +854,8 @@ export function ConversationView({
         {serverQueue && confirmation && serverWaiting ? (
           <p className="pb-2 text-sm" role="status">
             {t(
-              "La question est fermée. Votre réponse reste en attente.",
-              "The question is closed. Your answer is still waiting.",
+              "Votre réponse reste en attente. Si vous l'envoyez ici, elle partira comme un message ordinaire.",
+              "Your answer is still waiting. Sending it here will post it as a regular message.",
             )}{" "}
             <button
               type="button"

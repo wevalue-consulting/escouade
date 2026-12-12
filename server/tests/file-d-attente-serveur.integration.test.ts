@@ -777,6 +777,188 @@ describe("après un tour fini sur une question", () => {
     expect(response?.payload).toMatchObject({ response: "Le second" });
   });
 
+  const replies = (key: string) =>
+    database
+      .select({ payload: workItems.payload })
+      .from(workItems)
+      .where(
+        and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
+      );
+
+  for (const stop of ["resumed", "here", "history"] as const) {
+    test(`#1131 : arrêt du processus avant nettoyage de la prise (${stop})`, async () => {
+      const c = await conversation();
+      const key = await question(
+        c,
+        stop === "resumed" ? { kind: "routine", id: "r1" } : { kind: "person" },
+      );
+      const questions = createApprovalQuestions(database, async () => {});
+      const { file, turns, drain } = serveur(answersFromQueue(questions));
+      await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+      await file.add(c.userId, c.channelId, words(c.threadId, "Merci"));
+      await endedAgo(c.threadId, 31);
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "--no-env-file",
+          `${import.meta.dir}/fixtures/file-d-attente-arret.ts`,
+          stop,
+          c.threadId,
+        ],
+        { env: { TEST_DATABASE_URL: testDatabaseUrl() }, stderr: "inherit" },
+      );
+      expect(await child.exited).toBe(0);
+      expect(await questions.list(c.userId)).toEqual([]);
+      const held = await queued(c.threadId);
+      if (stop === "resumed") {
+        expect(held).toEqual([]);
+        expect(await replies(key)).toMatchObject([
+          { payload: { response: "Le second\nMerci" } },
+        ]);
+      } else {
+        expect(await replies(key)).toEqual([]);
+        expect(held).toHaveLength(2);
+        expect(held[0]?.messageId).toBeTruthy();
+        expect(held[0]?.answerMessageId).toBe(held[0]?.messageId);
+      }
+      await database
+        .update(queuedMessages)
+        .set({ claimedAt: sql`now() - interval '3 minutes'` })
+        .where(eq(queuedMessages.threadId, c.threadId));
+      expect(await passe(drain)).toBe(0);
+      expect(turns).toEqual([]);
+      if (stop !== "here") {
+        expect(await queued(c.threadId)).toEqual([]);
+        return;
+      }
+      // La question a été fermée mais aucun tour n'a reçu les mots.
+      const waiting = await file.list(c.userId, c.channelId);
+      expect(waiting.messages.map((m) => m.text)).toEqual([
+        "Le second",
+        "Merci",
+      ]);
+      expect(waiting.confirmation).toBeDefined();
+      expect(await file.claim(c.userId, c.channelId)).toBeNull();
+      const next = await file.claim(
+        c.userId,
+        c.channelId,
+        waiting.confirmation,
+      );
+      if (!next || !held[0]?.messageId) throw new Error("Prise absente");
+      await file.release(c.userId, c.channelId, held[0].messageId);
+      expect((await queued(c.threadId)).map((row) => row.messageId)).toEqual([
+        next.messageId,
+        next.messageId,
+      ]);
+    });
+  }
+
+  test("#1131 : une prise remplacée avant le retour de la réponse ne lance pas de tour", async () => {
+    const c = await conversation();
+    await question(c, { kind: "person" });
+    const answers = answersFromQueue(
+      createApprovalQuestions(database, async () => {}),
+    );
+    const other = serveur();
+    let nextId: string | undefined;
+    const { file, turns, drain } = serveur({
+      ...answers,
+      answer: async (...args) => {
+        const result = await answers.answer(...args);
+        await database
+          .update(queuedMessages)
+          .set({ claimedAt: sql`now() - interval '3 minutes'` })
+          .where(eq(queuedMessages.threadId, c.threadId));
+        await other.drain.tidy();
+        const { confirmation } = await other.file.list(c.userId, c.channelId);
+        nextId = (await other.file.claim(c.userId, c.channelId, confirmation))
+          ?.messageId;
+        return result;
+      },
+    });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+    await endedAgo(c.threadId, 31);
+    expect(await passe(drain)).toBe(1);
+    if (!nextId) throw new Error("Nouvelle prise absente");
+    expect(turns).toEqual([]);
+    expect((await queued(c.threadId)).map((row) => row.messageId)).toEqual([
+      nextId,
+    ]);
+  });
+
+  test("#1131 : accusé perdu après validation, pas de tour de secours", async () => {
+    const c = await conversation();
+    const key = await question(c, { kind: "routine", id: "r1" });
+    const answers = answersFromQueue(
+      createApprovalQuestions(database, async () => {}),
+    );
+    const { file, turns, drain } = serveur({
+      ...answers,
+      answer: async (...args) => {
+        await answers.answer(...args);
+        throw new Error("Accusé perdu");
+      },
+    });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+    await endedAgo(c.threadId, 31);
+    expect(await passe(drain)).toBe(1);
+    expect(await passe(drain)).toBe(0);
+    expect(turns).toEqual([]);
+    expect(await queued(c.threadId)).toEqual([]);
+    expect(await replies(key)).toMatchObject([
+      { payload: { response: "Le second" } },
+    ]);
+  });
+
+  for (const reason of [
+    "droits",
+    "réponse concurrente",
+    "conflit de travail",
+    "prise restituée",
+  ] as const) {
+    test(`#1131 : la saisie refusée reste à confirmer (${reason})`, async () => {
+      const c = await conversation();
+      const key = await question(c, { kind: "routine", id: "r1" });
+      const other = createApprovalQuestions(database, async () => {});
+      const questions = createApprovalQuestions(database, async () => {
+        if (reason === "droits") throw new Error("Accès retiré");
+        if (reason === "réponse concurrente")
+          await other.respond(c.userId, key, "Le premier");
+        if (reason === "conflit de travail")
+          await database.insert(workItems).values({
+            kind: "person.response",
+            key,
+            payload: { response: "Le premier" },
+          });
+        if (reason === "prise restituée") {
+          await database
+            .update(queuedMessages)
+            .set({ claimedAt: sql`now() - interval '3 minutes'` })
+            .where(eq(queuedMessages.threadId, c.threadId));
+          await serveur().drain.tidy();
+        }
+      });
+      const { file, turns, drain } = serveur(answersFromQueue(questions));
+      await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+      await endedAgo(c.threadId, 31);
+      expect(await passe(drain)).toBe(1);
+      expect(await passe(drain)).toBe(0);
+      expect(turns).toEqual([]);
+      const waiting = await file.list(c.userId, c.channelId);
+      expect(waiting.messages.map((m) => m.text)).toEqual(["Le second"]);
+      expect(waiting.confirmation).toBeDefined();
+      expect(await file.claim(c.userId, c.channelId)).toBeNull();
+      expect((await questions.list(c.userId)).map((q) => q.id)).toEqual(
+        reason === "réponse concurrente" ? [] : [key],
+      );
+      if (reason === "réponse concurrente" || reason === "conflit de travail")
+        expect(await replies(key)).toMatchObject([
+          { payload: { response: "Le premier" } },
+        ]);
+      else expect(await replies(key)).toEqual([]);
+    });
+  }
+
   test("une question du tour de la personne : close, et les messages partent comme sa réponse", async () => {
     const c = await conversation();
     const key = await question(c, { kind: "person" });

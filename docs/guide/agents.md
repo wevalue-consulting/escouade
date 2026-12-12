@@ -390,7 +390,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   conversation : ils n'y sont pas envoyés une seconde fois.
 - **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
   une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
-  conversation.
+  conversation. Si le serveur ne peut pas transmettre votre réponse, vos messages restent
+  en attente. Vérifiez la question avant de choisir **Envoyer les messages en attente**.
+  Ce bouton les envoie comme un message ordinaire dans le fil.
 - Un collègue IA externe les reçoit de la même façon, après son tour.
 - **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
   8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
