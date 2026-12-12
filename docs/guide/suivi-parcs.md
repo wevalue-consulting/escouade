@@ -11,11 +11,10 @@ dans un espace de test, sans envoi. Les contacts C01 à C08 sont fictifs.
 
 Demandez à la personne qui administre votre tableau de [préparer l’exercice](#préparer-le-tableau).
 Dans Escouade, [créez une collègue IA privée](agents.md#créer-un-collègue-ia) nommée **Camille**.
-Sur votre compte de test en équipe, décochez les applications proposées, dont **Routines**.
-Même décochés, les outils de Routines apparaissaient dans la liste présentée au modèle
-pendant l’essai. Aucune tâche n’a été programmée. Dans l’édition personnelle, tous les
-collègues IA partagent les applications activées. Utilisez un compte de test dédié.
-Copiez ce texte dans **Consignes**, puis créez Camille.
+Vérifiez les applications proposées. **Routines** reste disponible pour chaque collègue.
+Ne programmez rien pour cet exercice. Dans l’édition personnelle, tous les collègues IA
+partagent les applications activées. Utilisez un compte de test dédié. Copiez ce texte
+dans **Consignes**, puis créez Camille.
 
 ```text
 Tu es Camille, chargée du suivi des dépôts. Vouvoie et réponds en français. Lis uniquement
