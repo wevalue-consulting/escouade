@@ -132,6 +132,7 @@ RUN set -eu; \
 
 
 FROM base AS runtime
+LABEL org.opencontainers.image.source="https://github.com/wevalue-consulting/escouade"
 
 # Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
 # l'environnement reçu au lancement, pas dans `process.env`. s6 le passe au serveur et à `migrate`
@@ -190,6 +191,8 @@ RUN install -d -m 1777 /tmp/.X11-unix
 COPY docker/x11/XKeysymDB /usr/share/X11/XKeysymDB
 
 WORKDIR /app
+COPY LICENSE NOTICE LICENCE.md ./
+COPY LICENSES/ ./LICENSES/
 
 # BOTH HALVES OF THE TREE COME FROM /prod. A workspace install is two directories, not one: the
 # packages it could hoist go to the root `node_modules`, and a per-workspace `node_modules` sits
