@@ -61,6 +61,7 @@ import type { ProductSurface } from "../telemetry/product";
 import { propsAvecSousFil } from "../channels/subthreads";
 import { markUntrusted } from "../untrusted-content";
 import { attenteConsultations, delaiDepasse } from "./attente-consultations";
+import { consultationEnCours } from "./retrait-consultation";
 import { consultationInitiator } from "./consultation";
 import {
   type Coequipier,
@@ -540,9 +541,8 @@ export function createSubagents(options: {
           echu?.unref?.();
           try {
             periode?.verifier();
-            const { replyText } = await withSourceThread(
-              sourceThreadId() ?? parent.threadId,
-              () =>
+            const lancer = () =>
+              withSourceThread(sourceThreadId() ?? parent.threadId, () =>
                 runTurn({
                   ownerUserId: parent.actorId,
                   // Il poursuit le tour du collègue qui l'a lancé, déjà admis (#69, #562).
@@ -582,7 +582,19 @@ export function createSubagents(options: {
                   ...(chaine ? { chain: chaine } : {}),
                   ...(signal ? { signal } : {}),
                 }),
-            );
+              );
+            const { replyText } = await (collegue
+              ? consultationEnCours.run(
+                  {
+                    actorId: parent.actorId,
+                    botId: collegue.id,
+                    runId,
+                    threadId,
+                    retrait: echecs.demandeRetiree(collegue.name),
+                  },
+                  lancer,
+                )
+              : lancer());
             // Un fournisseur peut avoir terminé sans écouter l'arrêt, avant le réveil du minuteur.
             periode?.verifier();
             if (periode) signal?.throwIfAborted();

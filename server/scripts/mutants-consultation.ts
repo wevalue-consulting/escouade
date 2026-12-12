@@ -544,7 +544,7 @@ const MUTANTS: Mutant[] = [
     name: "une consultation arrêtée par son minuteur passe pour une autre erreur",
     group: "délai",
     file: SUBAGENT,
-    from: "error instanceof TurnTimedOutError || minuterie?.signal.aborted",
+    from: "error instanceof TurnTimedOutError ||\n                minuterie?.signal.aborted",
     to: "error instanceof TurnTimedOutError",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -643,7 +643,7 @@ const MUTANTS: Mutant[] = [
     name: "une consultation qui échoue est rendue comme un sous-agent",
     group: "retour",
     file: SUBAGENT,
-    from: "if (collegue && !(error instanceof HeadlessToolSuspension)) {",
+    from: "if (collegue && (epuisee || !suspension)) {",
     to: "if (false) {",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -1341,17 +1341,9 @@ const MUTANTS: Mutant[] = [
     file: SUBAGENT,
     from:
       '            await inscrire({ reason: "approval_needed", tool });\n' +
-      "            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.\n" +
-      "            const retrait = collegue\n" +
-      "              ? echecs.demandeRetiree(collegue.name)\n" +
-      "              : SUBAGENT_HANDED_BACK;\n" +
-      "            await options.withdrawApprovals(parent.actorId, runId, retrait);\n",
+      "            await retirer(error);\n",
     to:
-      "            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.\n" +
-      "            const retrait = collegue\n" +
-      "              ? echecs.demandeRetiree(collegue.name)\n" +
-      "              : SUBAGENT_HANDED_BACK;\n" +
-      "            await options.withdrawApprovals(parent.actorId, runId, retrait);\n" +
+      "            await retirer(error);\n" +
       '            await inscrire({ reason: "approval_needed", tool });\n',
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -1362,6 +1354,14 @@ const MUTANTS: Mutant[] = [
     from: "if (!collegue || !registre) return;",
     to: "if (!registre) return;",
     suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une demande de consultation peut s'ouvrir après son retrait",
+    group: "retour",
+    file: "server/src/approvals/service.ts",
+    from: "const retrait = retraitDeConsultation(action);",
+    to: "const retrait = undefined;",
+    suites: [INTEGRATION],
   },
 ];
 

@@ -54,6 +54,7 @@ import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { hasReadOutsideContent } from "../src/approvals/outside-content";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
+import { createServerApprovalService } from "../src/approvals/wiring";
 import { auditSink, createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { type RegisteredAgent, registeredAgentFromRow } from "../src/copilot";
 import { createCredentialStore, sealCredential } from "../src/credentials";
@@ -282,6 +283,7 @@ const registre = auditSink(auditStore);
 const horsDeToutTour = AsyncLocalStorage.snapshot();
 const approvalStore = createApprovalStore(database);
 const approvalService = createApprovalService(approvalStore);
+let porte = approvalService.gate;
 const plugins = createPluginStore({
   brokerProvider: "composio",
   database,
@@ -289,7 +291,7 @@ const plugins = createPluginStore({
   credentials: createCredentialStore(database),
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-  approvalGate: approvalService.gate,
+  approvalGate: (candidate) => porte(candidate),
   callVendor: async (connection, toolName) => {
     vendorCalls.push({ url: connection.url, tool: toolName });
     return {
@@ -1407,7 +1409,7 @@ describe("arrêté avant une lecture à valider", () => {
   /*
    * Escouade (#854) : la ligne au registre s'écrit avant le retrait des demandes en cours. Un retrait
    * qui lève (la base qui tombe entre deux requêtes) ne laisse pas la consultation lancée sans ligne.
-   * Le retrait se fait ici, puis lève : aucune demande ne reste ouverte derrière le test.
+   * #980 : le retrait de secours échoue avant de toucher la base. La demande doit être déjà retirée.
    */
   test("un retrait qui lève ne laisse pas la consultation lancée sans sa ligne au registre", async () => {
     await database.insert(approvalRules).values({
@@ -1421,10 +1423,8 @@ describe("arrêté avant une lecture à valider", () => {
     });
     const politique = approvalStore.policy;
     if (!politique) throw new Error("Pas de magasin de règles.");
-    const retirer = politique.withdrawPending.bind(politique);
     const retrait = spyOn(politique, "withdrawPending").mockImplementation(
-      async (...args) => {
-        await retirer(...args);
+      async () => {
         throw new Error("connexion à la base perdue");
       },
     );
@@ -1445,6 +1445,11 @@ describe("arrêté avant une lecture à valider", () => {
     };
     try {
       const { runId } = await ask("Quels dispositifs pour l'école ?");
+      expect(
+        (await approvalStore.list(personne)).filter(
+          (demande) => demande.status === "pending",
+        ),
+      ).toEqual([]);
       expect(retrait).toHaveBeenCalledTimes(1);
       expect(vendorCalls).toEqual([]);
       const consultations = await consultationsDu(runId);
@@ -1464,6 +1469,181 @@ describe("arrêté avant une lecture à valider", () => {
       retrait.mockRestore();
     }
   }, 30_000);
+});
+
+// #1180 : le fournisseur d'outil a déjà atteint la porte quand le tour s'arrête.
+// Le retour de l'outil au chef précède volontairement l'insertion en base.
+describe("une validation de consultation dont l'ouverture se termine après l'arrêt", () => {
+  for (const cause of ["délai commun", "délai individuel", "arrêt manuel"]) {
+    test(cause, async () => {
+      await database.insert(approvalRules).values({
+        id: randomUUID(),
+        ownerUserId: personne,
+        botId: SUBVENTIONS,
+        toolRef: "*",
+        effect: "*",
+        scope: "*",
+        behaviour: "ask",
+      });
+      script = () => ({
+        toolCalls: [
+          {
+            name: modelName(NOTION, SEARCH),
+            arguments: JSON.stringify({ query: "école" }),
+          },
+        ],
+      });
+      const debut = Promise.withResolvers<void>();
+      const liberer = Promise.withResolvers<void>();
+      const ouvert =
+        Promise.withResolvers<Awaited<ReturnType<typeof approvalStore.open>>>();
+      const ouvrir = approvalStore.open.bind(approvalStore);
+      const retard = spyOn(approvalStore, "open").mockImplementation(
+        async (...args) => {
+          debut.resolve();
+          await liberer.promise;
+          // Le magasin peut finir hors du contexte du tour. Un rejeu du même appel
+          // doit retrouver la trace unique, sans ouvrir de demande supplémentaire.
+          const insertion = horsDeToutTour(async () => {
+            await ouvrir(...args);
+            return ouvrir(...args);
+          });
+          ouvert.resolve(insertion);
+          return insertion;
+        },
+      );
+      const notifications: string[] = [];
+      const serveur = createServerApprovalService({
+        storedApprovals: approvalStore,
+        gristOrganizationsOf: async () => null,
+        config: { keyEncryptionKey: KEY },
+        sourceForCoordinationRun: async (run) => ({
+          channelId: randomUUID(),
+          botId: run.botId,
+        }),
+        actorFor: async (id) => ({ id, role: "user" }),
+        agentProfileStore: profiles,
+        database,
+        authoriseQuestion: async () => undefined,
+        threadPlatform: { getThreadMessages: async () => ({ messages: [] }) },
+        approvalComputerTools: async () => [],
+        review: async () => {
+          throw new Error("aucun modèle de revue");
+        },
+        notify: async (_scope, demande) => {
+          notifications.push(demande.id);
+        },
+      });
+      porte = serveur.gate;
+      const arret = new AbortController();
+      if (cause === "délai individuel") limites.consultationTimeoutMs = 1_000;
+      const outil = subagents.toolForRun({
+        actorId: personne,
+        botId: CHEF,
+        threadId: randomUUID(),
+        runId: randomUUID(),
+        initiator: PERSON_INITIATOR,
+        consultationTurnTimeoutMs: cause === "délai commun" ? 1_000 : 0,
+      });
+      try {
+        const appel = Promise.resolve(
+          outil.execute(
+            {
+              task: "Quels dispositifs ?",
+              answer: "Une liste.",
+              colleague: SUBVENTIONS,
+            },
+            { toolCallId: randomUUID(), signal: arret.signal },
+          ),
+        ).then(
+          (resultat) => String(resultat),
+          () => "arrêté",
+        );
+        expect(await Promise.race([debut.promise, appel])).toBeUndefined();
+        if (cause === "arrêt manuel") arret.abort();
+        const rendu = await appel;
+        if (cause === "arrêt manuel") expect(rendu).toBe("arrêté");
+        else
+          expect(rendu).toContain(
+            cause === "délai commun" ? "délai commun" : "à temps",
+          );
+        liberer.resolve();
+        // L'état rendu par open est aussi celui qui déclenche la notification si pending.
+        const carte = await ouvert.promise;
+        expect(carte).toMatchObject({
+          status: "denied",
+          decision: null,
+          consumedAt: null,
+          result: { error: echecs.demandeRetiree(NOMS[SUBVENTIONS] ?? "") },
+        });
+        expect((await approvalStore.get(personne, carte.id)).status).toBe(
+          "denied",
+        );
+        await expect(
+          approvalService.decide(personne, carte.id, "allow_once"),
+        ).rejects.toThrow();
+        expect(
+          await database
+            .select()
+            .from(workItems)
+            .where(
+              and(
+                eq(workItems.kind, "approval.resume"),
+                eq(workItems.key, carte.id),
+              ),
+            ),
+        ).toEqual([]);
+        expect(vendorCalls).toEqual([]);
+        expect(retard).toHaveBeenCalledTimes(1);
+        const traces = await database
+          .select()
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.actorUserId, personne),
+              eq(auditEvents.targetId, carte.id),
+            ),
+          );
+        expect(traces).toEqual([
+          expect.objectContaining({
+            eventType: "approval.withdrawn",
+            initiatorKind: "consultation",
+            payload: expect.objectContaining({
+              bot: SUBVENTIONS,
+              tool: carte.action.toolRef,
+              reason: carte.result?.error,
+            }),
+          }),
+        ]);
+        // Une continuation recopiée, y compris son initiateur, ne confère pas cette portée.
+        const continuation = carte.action.continuation;
+        if (!continuation) throw new Error("Continuation absente");
+        const runId = randomUUID();
+        await expect(
+          serveur.gate({
+            ...carte.action,
+            continuation: { ...continuation, runId },
+          }),
+        ).rejects.toThrow("waiting for your approval");
+        const ordinaire = (await approvalStore.list(personne)).find(
+          (demande) => demande.action.runId === runId,
+        );
+        if (!ordinaire) throw new Error("Validation ordinaire absente");
+        expect(ordinaire.status).toBe("pending");
+        expect(notifications).toEqual([ordinaire.id]);
+        await approvalStore.policy?.withdrawPending(
+          personne,
+          "Fin du test.",
+          (action) => action.runId === ordinaire.action.runId,
+          { resume: false },
+        );
+      } finally {
+        liberer.resolve();
+        porte = approvalService.gate;
+        retard.mockRestore();
+      }
+    }, 10_000);
+  }
 });
 
 /*

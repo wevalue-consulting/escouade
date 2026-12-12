@@ -2041,10 +2041,11 @@ recherche sur le web (Veille ne cherche pas sur le web pendant une consultation)
 relais, ni consultation. Cette liste est appliquée deux fois : aux outils proposés, revérifiés à
 chaque exécution, puis à la porte de chaque appel, qui refuse tout autre appel avant la règle, le
 coffre et le fournisseur, et l'inscrit au registre (`mcp.call_rejected`, raison
-`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste, et sa
-demande est retirée : la personne ne reçoit pas de carte de validation, et le collègue qui consulte lui dit
-qu'il s'est arrêté. Une action que le spécialiste propose revient à la personne comme une
-proposition.
+`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste.
+Escouade enregistre la demande déjà retirée, même si son enregistrement finit après l'arrêt
+du tour. Aucune carte à valider, notification ou reprise n'est créée. Le registre conserve
+une trace `approval.withdrawn` attribuée à la consultation. Pour confier la lecture directement
+au spécialiste, la personne peut utiliser « Demander à » sur la carte de consultation.
 
 **Limites.**
 
@@ -2055,6 +2056,8 @@ proposition.
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
   alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le collègue qui consulte dit
   dans le même tour qui n'a pas répondu.
+- Dans le navigateur, `CONSULTATION_TURN_TIMEOUT_MS` permet aussi de limiter l'attente de
+  l'ensemble des consultations d'un tour. Ce délai commun est désactivé par défaut.
 - Un refus du fournisseur pour quota rend la consultation en échec.
 - Pas de plafond de consultations pour toute l'instance.
 
@@ -2086,8 +2089,8 @@ forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un
 peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
 pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
 pas ne change rien à ce que reçoit le collègue qui consulte. Arrêtée avant une lecture à valider,
-la consultation écrit sa ligne avant de retirer sa demande : un retrait qui échoue ne la prive pas
-de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
+la consultation écrit sa ligne avant le retrait de secours des demandes encore ouvertes.
+Un échec de ce retrait ne la prive pas de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
 
 **Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
 paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
