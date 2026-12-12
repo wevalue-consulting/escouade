@@ -8,6 +8,7 @@ import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
+  ApprovalAlreadyAnsweredError,
   type ApprovalContinuation,
   ApprovalRefusedError,
   approvalPreview,
@@ -583,6 +584,107 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(uploaded()).toHaveLength(1);
   });
+
+  test("à la racine, seul le même appel encore autorisé retrouve le reçu texte (#1085)", async () => {
+    const args = { filename: "reprise.txt", content: "Décision du comité." };
+    const continuation = inConversation("upload_file", args);
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const before = fake.storageRequests.length;
+    const request = await approveOnce(
+      aliceId,
+      continuation.toolCallId,
+      executeApproved,
+    );
+    const receipt = (await approvals.get(aliceId, request.id)).result;
+    const writes = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+    const replay = await callIn(aliceId, continuation);
+    expect(replay.isError).toBe(false);
+    expect(vendorAnswer(replay)).toBe(receipt?.content ?? "");
+    const files = uploaded().filter((file) => file.title === args.filename);
+    expect(files).toHaveLength(1);
+    expect(files[0].readers).toEqual(["alice"]);
+    expect(replay.text).toContain(files[0].id);
+    const changed = await settled(
+      callIn(aliceId, {
+        ...continuation,
+        args: { ...args, content: "Décision modifiée." },
+      }),
+    );
+    expect(changed.error).toBeInstanceOf(ApprovalRefusedError);
+    const ref = `${serverId}/upload_file`;
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      const denied = await settled(callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    const active = (await vaultRowsOf(aliceId)).find((row) => !row.revokedAt);
+    if (!active) throw new Error("Connexion de test absente.");
+    await createCredentialStore(database).revoke(active.id);
+    try {
+      const denied = await settled(callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+      expect(String(denied.error)).toContain("reçu");
+    } finally {
+      await store.recordConnection({
+        serverId,
+        userId: aliceId,
+        refreshToken: fake.issueRefreshToken("alice"),
+        scope: "openid offline_access",
+      });
+    }
+    expect(fake.requests).toHaveLength(writes);
+    expect(fake.tokenRequests).toHaveLength(tokens);
+    expect(fake.storageRequests).toHaveLength(before + 1);
+    const read = await call(aliceId, "read_file", { fileId: files[0].id });
+    expect(read.isError).toBe(false);
+    expect(read.text).toContain(args.content);
+  });
+
+  // L’exécuteur de reprise lève l’erreur. Couvrir aussi un appel direct
+  // et le cas où seul le texte de vendorAnswer a été conservé.
+  const executeText: typeof executeApproved = (action) =>
+    callIn(aliceId, parseApprovalContinuation(action.continuation)).then(
+      vendorAnswer,
+    );
+  for (const [mode, execute] of [
+    ["reprise", executeApproved],
+    ["objet", undefined],
+    ["texte", executeText],
+  ] as const) {
+    test(`à la racine, l’échec du dépôt reste un échec au rejeu (${mode}, #1085)`, async () => {
+      const continuation = inConversation("upload_file", REPORT);
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const before = fake.requests.length;
+      const storage = fake.storageRequests.length;
+      fake.refuseWith({ status: 403, body: { error: "Dépôt refusé." } });
+      try {
+        const request = await approveOnce(
+          aliceId,
+          continuation.toolCallId,
+          execute,
+        );
+        const replay = await settled(callIn(aliceId, continuation));
+        if (mode === "reprise") {
+          const receipt = (await approvals.get(aliceId, request.id)).result;
+          expect(receipt?.error).toContain("403");
+          expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+          expect((replay.error as Error).message).toBe(receipt?.error ?? "");
+        } else {
+          expect(replay.value?.isError).toBe(true);
+          expect(replay.value?.text).toContain("403");
+        }
+        expect(fake.requests).toHaveLength(before + 1);
+        expect(fake.storageRequests).toHaveLength(storage);
+      } finally {
+        fake.refuseWith(null);
+      }
+    });
+  }
 
   test("le doublon en 26e position suspend le dépôt avant la carte (#1081)", async () => {
     const folderId = randomUUID();
