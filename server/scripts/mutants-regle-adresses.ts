@@ -26,6 +26,9 @@
  * avec ou sans fin de ligne, avant ou après le point. Depuis la revue de la PR 1036 : un point au
  * début de la ligne n'est lu qu'après un nom à point ou une adresse IPv4 sans port, ou un segment
  * de chiffres, et les mutants R1 à R3 du relecteur.
+ * Depuis #1040, les lettres et chiffres pleine chasse se lisent aussi en ASCII. Un nom à
+ * plusieurs étiquettes précédé d'un point est lu devant une requête, une ancre ou le port
+ * d'un compte avec secret.
  *
  * Sans mutant : la borne du registre, qui ne coupe en morceaux que les `2 * MAX_LU` premières
  * unités (`messageDuReseau`). Le premier morceau qui porte une adresse commence avant `MAX_LU`, et
@@ -869,9 +872,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${NOM_D_HOTE}${POINT_FINAL}",
+    from: "${DEBUT_D_HOTE}${NOM_D_HOTE}${POINT_FINAL}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "${NOM_D_HOTE}",
+    to: "${DEBUT_D_HOTE}${NOM_D_HOTE}",
     suites: [PORTE_TESTS],
   },
   {
@@ -963,7 +966,7 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "suite à la ligne : le reste d'un nom passé à la ligne avant un point ne finit plus par son point final, et `stockage`, une fin de ligne, puis `.ministere.test./x#jeton`, est recopié",
+    name: "suite à la ligne : le reste d'un nom passé à la ligne avant un point ne finit plus par son point final, et `stockage`, une fin de ligne, puis `.test./x#jeton`, est recopié",
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
@@ -1042,9 +1045,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:",
+    from: "(?:\\.?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "(?:${NOM_D_HOTE}${POINT_FINAL}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):",
+    to: "(?:\\.?${NOM_D_HOTE}${POINT_FINAL}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):",
     suites: [PORTE_TESTS],
   },
   {
@@ -1071,6 +1074,104 @@ const MUTANTS: Mutant[] = [
     file: REGLE,
     from: "const POINT_FINAL = String.raw`\\.?`;",
     to: "const POINT_FINAL = String.raw`\\.{0,2}`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "les lettres minuscules de ｓｔｏｃｋａｇｅ et de .ｔｅｓｔ ne sont plus lues",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    from: "/[Ａ-Ｚａ-ｚ０-９]/g",
+    to: "/[Ａ-Ｚ０-９]/g",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "l'étiquette ＭＩＮＩＳＴＥＲＥ n'est plus lue",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    from: "/[Ａ-Ｚａ-ｚ０-９]/g",
+    to: "/[ａ-ｚ０-９]/g",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le chiffre de sto１ et les chiffres d'une IPv4 ne sont plus lus",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    from: "/[Ａ-Ｚａ-ｚ０-９]/g",
+    to: "/[Ａ-Ｚａ-ｚ]/g",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "seule la lecture ASCII reste, et ａhttps:secret est recopié",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    from: "if (regle.test(texte)) return true;",
+    to: "if (!/[Ａ-Ｚａ-ｚ０-９]/.test(texte)) return regle.test(texte);",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le registre ne reconnaît plus l'hôte en pleine chasse coupé avant #jeton",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    from: "avecPleineChasse(SUITE_A_LA_LIGNE)",
+    to: 'new RegExp(SUITE_A_LA_LIGNE, "i")',
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le registre ne reconnaît plus la colonne après ｍｉｎｉｏ:9000 et garde un jeton",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    from: "avecPleineChasse(EXCEPTION)",
+    to: 'new RegExp(EXCEPTION, "i")',
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom à point initial et sa requête sont recopiés",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${DEBUT_D_HOTE}\\.${NOM_D_HOTE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${DEBUT_D_HOTE}${NOM_D_HOTE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom à point initial et port vide est recopié",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{1,5})?",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un chemin seul après un nom à point initial fait taire .config.local/build",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?${REQUETE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le point initial se lit même après une barre et /tmp/.config.local/build#L12 est tu",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${DEBUT_D_HOTE}\\.${NOM_D_HOTE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?<![\\w.-])\\.${NOM_D_HOTE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le compte et son secret devant .proxy.test:3128 sont recopiés",
+    group: "noms en pleine chasse ou à point initial (#1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${COMPTE_ET_SECRET}(?:\\.?",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${COMPTE_ET_SECRET}(?:",
     suites: [PORTE_TESTS],
   },
 ];

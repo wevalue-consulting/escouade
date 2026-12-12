@@ -1343,6 +1343,9 @@ describe("un nom suivi de son point final : tu (#1031)", () => {
       ["minio.:9000", "/x#jeton-nu"],
       ["minio", ".:9000/x#jeton-nu"],
       ["minio.", ":9000/x#jeton-nu"],
+      // La seconde partie seule n’est pas un nom à plusieurs étiquettes
+      // (#1040). C’est bien la lecture à travers la coupure qui protège ici.
+      ["stockage", ".test./x#jeton-nu"],
       ["stockage", ".ministere.test./x#jeton-nu"],
       ["stockage.ministere.", "test./x#jeton-nu"],
       ["stockage.ministere.tes", "t./x#jeton-nu"],
@@ -1566,6 +1569,12 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `x ${suite("a:99 .")} y`,
       `x ${suite("[::1] .")} y`,
       `x ${suite("1.2.3.4/5 .")} y`,
+      // #1040. Longues étiquettes, points initiaux et coupures, sans requête.
+      suite("ａ.Ｂ2.３."),
+      suite("ａ"),
+      suite(".ａ.test/chemin "),
+      suite(" .ａ.ｔｅｓｔ "),
+      `.stockage.ｔｅｓｔ\n#jeton ${suite("ｂ.１. ")}`,
     ]) {
       const erreur = new TypeError(texte);
       for (const siAdresse of ["taire", "couper"] as const) {
@@ -1640,6 +1649,10 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       "a:99 .".repeat(3_400),
       "[::1] .".repeat(2_900),
       "1.2.3.4/5 .".repeat(1_900),
+      // #1040. Ne pas essayer chaque lettre pleine chasse comme un nouveau début de nom.
+      "aｂ.１.".repeat(4_000),
+      ".ａ.test/chemin ".repeat(1_500),
+      "ａ".repeat(20_000),
       // Plus long que la coupe : seul le début est lu.
       "(/".repeat(1_500_000),
     ]) {
@@ -1728,6 +1741,104 @@ describe("messages de panne protégés avant copie (#1038)", () => {
       "module.ts\\export",
       "module.ts:/tmp/x",
       "./guide.md?mode=texte",
+    ])
+      nonRecopie("error:", texte);
+  });
+});
+
+describe("lettres et chiffres pleine chasse, point initial du nom (#1040)", () => {
+  test("URL lit les mêmes lettres et chiffres et garde le point initial", () => {
+    expect(
+      new URL("http://ｓｔｏｃｋａｇｅ.ministere.ｔｅｓｔ/x").hostname,
+    ).toBe(HOTE);
+    expect(new URL("http://.Ｓto９.test/x").hostname).toBe(".sto9.test");
+  });
+
+  test("une étiquette, la terminaison ou un chiffre du nom en pleine chasse", () => {
+    for (const nom of [
+      "ｓｔｏｃｋａｇｅ.ministere.test",
+      "stockage.ministere.ｔｅｓｔ",
+      "stockage.ＭＩＮＩＳＴＥＲＥ.test",
+      "sto１.ministere.test",
+      "１０.0.0.５",
+      "ｍｉｎｉｏ:9000",
+    ])
+      nonRecopie("fetch failed:", `${nom}/x?${SIGNATURE}`);
+    nonRecopie("fetch failed:", "stockage.ｔｅｓｔ.:\\partage");
+    nonRecopie("fetch failed:", "nom:secret@proxy.ｔｅｓｔ:3128");
+  });
+
+  test("un point devant le nom à plusieurs étiquettes, y compris devant un port vide", () => {
+    for (const adresse of [
+      `.${HOTE}/x?${SIGNATURE}`,
+      ".stockage.test#jeton",
+      ".stockage.test.:/x#jeton",
+      ".stockage.ｔｅｓｔ:8443%2Fx%3Fsig%3Dvaleur",
+      "nom:secret@.proxy.test:3128",
+    ])
+      nonRecopie("fetch failed:", adresse);
+  });
+
+  test("le registre garde les caractères d’origine avant la coupure", () => {
+    for (const [avant, apres] of [
+      [".stockage.ｔｅｓｔ", "#jeton"],
+      ["stockage.ｍｉ", "ｎｉｓｔｅｒｅ.test/x#jeton"],
+      ["１０.0.0.５", "/x#jeton"],
+    ] as const) {
+      const message = `fetch failed: ${avant}\n${apres}`;
+      expect(messageDuReseau(message)).toBe("");
+      expect(failureForTheTrail(new TypeError(message))).toBe(
+        `fetch failed: ${avant} ${ADRESSE_RETIREE}`,
+      );
+    }
+    nonRecopie("échec Ａ１", ".stockage.ｔｅｓｔ/x?sig=valeur");
+  });
+
+  test("une lettre devant une adresse déjà lue ne la cache pas", () => {
+    nonRecopie("fetch failed:", "/ａstockage.test/x?sig=valeur");
+    nonRecopie("fetch failed:", "ａhttps:secret");
+    nonRecopie("fetch failed:", "ｍｉｎｉｏ:9000/col:5 ?=jeton");
+    nonRecopie("fetch failed:", "?=jeton ｍｉｎｉｏ:9000/col:5");
+  });
+
+  test("les erreurs de Docs et de Fichiers gardent les autres champs tels quels", () => {
+    expect(
+      laSuiteErrorDetail({
+        detail: "fetch failed: ｓｔｏｃｋａｇｅ.ministere.test/x?sig=valeur",
+        value: [".stockage.test/x?sig=valeur"],
+        title: ["Échec Ａ１"],
+      }),
+    ).toBe("title: Échec Ａ１");
+  });
+
+  test("limites acceptées, un nom seul et un chemin caché sans requête restent lisibles", () => {
+    for (const message of [
+      "getaddrinfo ENOTFOUND ｓｔｏｃｋａｇｅ.ministere.ｔｅｓｔ",
+      "connect ECONNREFUSED .stockage.test:8443",
+      "file missing .github/workflows/ci.yml",
+      "file missing .config.local/build",
+      "fetch failed: .stockage/x?sig=valeur",
+      "file missing /tmp/.config.local/build#L12",
+      "retry:１０/２０",
+      "version ｖ１.２.３/x64",
+    ])
+      recopie(message);
+  });
+
+  test("après le point initial, le chemin est lu jusqu'à 2 048 caractères après la barre", () => {
+    const debut = ".stockage.test/";
+    nonRecopie("fetch failed:", `${debut}${"x".repeat(2048)}?sig=valeur`);
+    expect(porte(`${debut}${"x".repeat(2049)}?sig=valeur`)).toBe(false);
+  });
+
+  test("coût accepté pour les fichiers, versions, codes d’erreur et préfixes ambigus", () => {
+    for (const texte of [
+      "module.ｔｓ/export",
+      "４.２.１.０/x64",
+      "Ｅｒｒｏｒ:５００/Internal",
+      "ｗｗｗ.test",
+      "ｈｔｔｐｓ:",
+      ".config.local/build#L12",
     ])
       nonRecopie("error:", texte);
   });

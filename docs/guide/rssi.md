@@ -793,6 +793,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         continue (revue de la PR 1036) : après un port ou une adresse IPv6, il ne peut pas finir
         un hôte (`URL` refuse `minio:9000./x` et `[fd00::1]./x`), et
         `listening on minio:9000 ./src/x.ts#L12` reste recopié ;
+      - depuis #1040, les lettres et chiffres pleine chasse se lisent aussi comme leurs
+        équivalents ASCII, par exemple dans `ｓｔｏｃｋａｇｅ.ministere.ｔｅｓｔ/x?sig=…`, `sto１.test#jeton`
+        ou `１０.0.0.５/x`. Escouade vérifie d'abord le texte d'origine pour détecter les adresses
+        qu'une conversion seule rendrait invisibles, comme `ａhttps:…`. Le registre conserve l'écriture
+        d'origine de la cause. Un point peut aussi précéder un nom à plusieurs étiquettes
+        devant une requête ou une ancre (`.stockage.ministere.test/x?sig=…`, `.stockage.test#jeton`)
+        ou dans l'adresse d'un mandataire avec son compte, son secret et son port
+        (`nom:secret@.proxy.test:3128`) ;
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -946,6 +954,12 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     `module.ts:/tmp/x` et `./guide.md?mode=texte`. Le lecteur garde les chemins de lecteur
     Windows ordinaires (`C:\Users\x`) et les numéros de ligne seuls (`./src/x.ts#L12`).
 
+    Depuis #1040, un fichier caché suivi d'une ancre (`.config.local/build#L12`) peut passer
+    pour un domaine précédé d'un point. La lecture en ASCII s'applique à tout le message.
+    Les mêmes ambiguïtés se retrouvent donc avec des lettres ou des chiffres pleine chasse
+    dans un fichier (`module.ｔｓ/export`), une version (`４.２.１.０/x64`) ou un code d'erreur
+    (`Ｅｒｒｏｒ:５００/Internal`). Les préfixes `ｗｗｗ.` et `ｈｔｔｐｓ:` suffisent aussi à faire taire le message.
+
     Mesuré sur 300 000 messages tirés au hasard de mots ordinaires et de mots d'adresse, 15 223 que
     `main` recopie sont tus ; sur 54 messages réels d'une panne, 7. Le point final (#1031) n'en tait
     aucun de plus sur ces corpus ; sur 300 000 messages tirés au hasard où des noms finissent une
@@ -962,6 +976,12 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       `:9000/x`), ou coupé dans son nom (`stockage` puis `.ministere.test/depot/x`, #1002) : un
       chemin seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`,
       `.github/workflows/ci.yml`). Le secret vit dans la requête ou l'ancre, reconnue ;
+    - un nom précédé d'un point et suivi d'un chemin seul (`.config.local/build`, #1040).
+      Il peut désigner un fichier caché. Pour cette forme, la règle cherche une requête ou
+      une ancre jusqu'à 2 048 caractères après la barre. Une suite encodée comme `%2F`
+      suffit également. Elle exige au moins deux étiquettes après le point initial
+      pour laisser lisibles les chemins comme `.github/workflows/ci.yml`. Ainsi,
+      `.stockage/x?sig=…` seul reste lisible ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
       qu'aucun signe ne distingue de `ERROR:chef@ministere.test`, ou séparés de leur hôte par une
       fin de ligne (`nom`, une fin de ligne, puis `:secret@proxy.exemple.fr:3128`, #1002) ;
@@ -997,7 +1017,7 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
 
     Vérifié par `server/tests/porte-une-adresse.test.ts` et `server/tests/registre-echec-outil.test.ts` ;
-    banc de mutants des cas de #558, de #1002 et de #1031 :
+    banc de mutants des cas de #558, #1002, #1031, #1038 et #1040 :
     `server/scripts/mutants-regle-adresses.ts`.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
