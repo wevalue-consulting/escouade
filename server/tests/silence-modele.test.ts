@@ -568,30 +568,39 @@ test("cumuler les pas sans imputer le temps de l'outil au modèle", async () => 
   expect(t.temps.actifs()).toBe(0);
 });
 
-test("une écriture livrée à la limite ne devance pas une minuterie retardée", async () => {
-  let ecrire!: ReadableStreamDefaultController;
-  const t = tour(
-    async () =>
-      new ReadableStream({
+for (const entetes of [false, true]) {
+  for (const [totalMs, retard, code] of [
+    [500, 500, "conversation.model_turn_timeout"],
+    [0, 1000, "conversation.model_stalled"],
+    [2000, 1500, "conversation.model_stalled"],
+    [2000, 2000, "conversation.model_stalled"],
+    [2000, 2600, "conversation.model_stalled"],
+    [1000, 1000, "conversation.model_turn_timeout"],
+  ] as const) {
+    test(`minuterie retardée : écriture à ${retard} ms, cumul ${totalMs} ms, en-têtes tardifs ${entetes}`, async () => {
+      const livraison = Promise.withResolvers<ReadableStream>();
+      let ecrire!: ReadableStreamDefaultController;
+      const fluxOuvert = new ReadableStream({
         start(sortie) {
           ecrire = sortie;
           sortie.enqueue(debut);
         },
-      }),
-    { totalMs: 500 },
-  );
-  await attendre(() => t.temps.armements() >= 3);
-  t.temps.sansReveil(500);
-  ecrire.enqueue(appel);
-  ecrire.enqueue(fin("tool-calls"));
-  ecrire.close();
-  await attendre(() => t.fins().length > 0 || t.executions() > 0);
-  expect(t.executions()).toBe(0);
-  expect(t.fins()).toMatchObject([
-    { type: "RUN_ERROR", code: "conversation.model_turn_timeout" },
-  ]);
-  expect(t.temps.actifs()).toBe(0);
-});
+      });
+      const t = tour(() => livraison.promise, { totalMs, silenceMs: 1000 });
+      if (!entetes) livraison.resolve(fluxOuvert);
+      await attendre(() => t.temps.armements() >= (entetes ? 1 : 3));
+      t.temps.sansReveil(retard);
+      ecrire.enqueue(appel);
+      ecrire.enqueue(fin("tool-calls"));
+      ecrire.close();
+      if (entetes) livraison.resolve(fluxOuvert);
+      await attendre(() => t.fins().length > 0 || t.executions() > 0);
+      expect(t.executions()).toBe(0);
+      expect(t.fins()).toMatchObject([{ type: "RUN_ERROR", code }]);
+      expect(t.temps.actifs()).toBe(0);
+    });
+  }
+}
 
 test("deux tours indépendants, le premier délai atteint décide du motif", async () => {
   const silencieux = tour(() => new Promise(() => {}), {

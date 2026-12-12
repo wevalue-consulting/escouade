@@ -38,7 +38,7 @@ function apres(ms: number, reveil: () => void) {
  */
 export class SilenceModele {
   private expirer?: (cumul: boolean) => void;
-  private debut?: number;
+  private intervalle?: { debut: number; delai: number; cumul: boolean };
   private consomme = 0;
   private expire = false;
   private annuler?: () => void;
@@ -56,21 +56,26 @@ export class SilenceModele {
     const instant = maintenant ? maintenant() : performance.now();
     // Un fragment peut arriver avant le rappel de la minuterie alors que
     // le temps est déjà écoulé. Vérifier la durée avant de le transmettre.
-    if (this.debut !== undefined) {
-      this.consomme += instant - this.debut;
-      this.debut = undefined;
-      if (totalMs && this.consomme >= totalMs) {
-        this.expirer(true);
+    if (this.intervalle) {
+      const { debut, delai, cumul } = this.intervalle;
+      this.intervalle = undefined;
+      const ecoule = instant - debut;
+      this.consomme += ecoule;
+      if (ecoule >= delai) {
+        this.expirer(cumul);
         return;
       }
     }
     if (!attend || this.outils) return;
-    this.debut = instant;
+    // Choisir le motif dès l'armement. Même si les deux limites sont
+    // franchies au retour, la première échéance reste celle qui arrête.
     const reste = totalMs ? totalMs - this.consomme : Infinity;
     const silence = ms || Infinity;
-    const delai = Math.ceil(Math.min(reste, silence));
-    this.annuler = (this.limite.apres ?? apres)(delai, () =>
-      this.expirer?.(reste <= silence),
+    const cumul = reste <= silence;
+    const delai = Math.min(reste, silence);
+    this.intervalle = { debut: instant, delai, cumul };
+    this.annuler = (this.limite.apres ?? apres)(Math.ceil(delai), () =>
+      this.expirer?.(cumul),
     );
   }
 
