@@ -478,6 +478,16 @@ export function Composer({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const promptAreaRef = useRef<PromptAreaHandle>(null);
+  // #1125 : PromptArea garde son historique Annuler/Rétablir même quand
+  // value change. Remonter son cadre à chaque changement de question, en
+  // rendant le focus seulement si la personne écrivait encore dans Message.
+  const resumeEditing = useRef(false);
+  const editorFrame = useCallback((frame: HTMLDivElement) => {
+    if (resumeEditing.current) promptAreaRef.current?.focus();
+    return () => {
+      resumeEditing.current = frame.contains(frame.ownerDocument.activeElement);
+    };
+  }, []);
   /**
    * The composer's outer element, and the reason the hook's own `containerRef` is left on the
    * floor.
@@ -1871,7 +1881,12 @@ export function Composer({
              * and the model on the left, the microphone and send on the right, so the controls
              * keep their place however long the message grows.
              */}
-            <div className="min-w-0" data-slot="composer-input">
+            <div
+              className="min-w-0"
+              data-slot="composer-input"
+              key={questionId}
+              ref={editorFrame}
+            >
               <PromptArea
                 aria-label={t("Message", "Message")}
                 className={cn(
@@ -1978,7 +1993,7 @@ export function Composer({
               images={images}
               onRemove={discardAttachment}
             />
-            <div data-slot="composer-input">
+            <div data-slot="composer-input" key={questionId} ref={editorFrame}>
               <PromptArea
                 aria-label={t("Message", "Message")}
                 autoGrow

@@ -16,7 +16,13 @@ import {
   onlineManager,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
@@ -526,7 +532,7 @@ test("an answer given the moment the Bot asks closes the question, even when its
   await view.findByRole("img", { name: "1 thing needs you" });
 
   // Straight away.
-  await user.type(box, "Chicago");
+  await user.type(view.getByRole("textbox", { name: "Message" }), "Chicago");
   await user.click(view.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(runs).toHaveLength(1));
   expect(runs[0]?.messages.at(-1)?.id).toBe("person-response:q-1");
@@ -865,6 +871,45 @@ test.each([true, false])(
   },
 );
 
+test("#1125 : Annuler et Rétablir restent propres à la question affichée", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  const field = () => view.getByRole("textbox", { name: "Message" });
+  const undo = (shiftKey = false) =>
+    fireEvent.keyDown(field(), { key: "z", metaKey: true, shiftKey });
+  await user.type(field(), "Paris");
+  await Bun.sleep(600);
+  await user.keyboard(" 75000");
+  undo();
+  expect(field().textContent).toBe("Paris");
+
+  // Un Rétablir attend dans l'ancienne question.
+  act(replaceQuestion);
+  await view.findByText("Prénom ?");
+  expect(document.activeElement === field()).toBe(true);
+  undo(true);
+  expect(field().textContent).toBe("");
+  await user.click(view.getByText(/View unsent text/));
+  await user.click(view.getByRole("button", { name: "Discard unsent text" }));
+  field().focus();
+  undo();
+  expect(field().textContent).toBe("");
+  await user.keyboard("{Enter}");
+  expect(answers).toEqual([]);
+
+  await user.type(field(), "Ada");
+  await act(async () =>
+    queryClient.invalidateQueries({ queryKey: approvalsKey }),
+  );
+  undo();
+  expect(field().textContent).toBe("");
+  undo(true);
+  expect(field().textContent).toBe("Ada");
+  expect(answers).toEqual([]);
+  expect(runs).toEqual([]);
+});
+
 test.each(["avant", "après"])(
   "#1125 : retrait de la réponse remplacée %s le retour du réseau",
   async (order) => {
@@ -872,7 +917,7 @@ test.each(["avant", "après"])(
     const user = userEvent.setup({ document });
     await view.findByRole("region", { name: /waiting on your answer/ });
     await view.findByText("Find weekend plans");
-    const field = view.getByRole("textbox", { name: "Message" });
+    const field = () => view.getByRole("textbox", { name: "Message" });
     const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
     const network = (online: boolean) => {
       Object.defineProperty(navigator, "onLine", {
@@ -884,15 +929,15 @@ test.each(["avant", "après"])(
     };
     try {
       act(() => network(false));
-      await user.type(field, "Paris{Enter}");
-      await waitFor(() => expect(field.textContent).toBe(""));
+      await user.type(field(), "Paris{Enter}");
+      await waitFor(() => expect(field().textContent).toBe(""));
       expect(answers).toEqual([]);
 
       act(replaceQuestion);
       await view.findByText("Prénom ?");
-      await user.type(field, "Ada{Enter}");
+      await user.type(field(), "Ada{Enter}");
       await view.findByText(/waiting answer belongs to another question/);
-      expect(field.textContent).toBe("Ada");
+      expect(field().textContent).toBe("Ada");
       const remove = async () => {
         await user.click(
           await view.findByRole("button", {
@@ -916,7 +961,7 @@ test.each(["avant", "après"])(
       if (order === "après") {
         await view.findByText(/waiting answer belongs to another question/);
         expect(answers).toEqual([]);
-        expect(field.textContent).toBe("Ada");
+        expect(field().textContent).toBe("Ada");
         await remove();
       }
       await waitFor(() =>

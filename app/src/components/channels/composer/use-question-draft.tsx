@@ -9,7 +9,7 @@ import { toDraft } from "./draft";
 const empty: Segment[] = [];
 
 /**
- * #1125 : le champ reste monté quand la boîte change. Une restitution
+ * #1125 : les brouillons survivent au remplacement de l'éditeur. Une restitution
  * asynchrone doit écrire dans le brouillon de départ, même après une autre
  * saisie. Les mots restent dans cette vue seule, sans stockage navigateur.
  */

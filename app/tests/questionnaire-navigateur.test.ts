@@ -90,16 +90,40 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
       const city = group.getByRole("textbox", { name: /Ville/ });
       await city.fill("Paris");
       const free = group.getByRole("textbox", { name: "Message" });
-      await free.fill("Brouillon de ville");
+      await free.focus();
+      await group.keyboard.insertText("Paris");
+      // PromptArea regroupe les frappes rapprochées dans une seule annulation.
+      await Bun.sleep(600);
+      await group.keyboard.insertText(" 75000");
+      const undo = "Meta+z";
+      const redo = "Meta+Shift+z";
+      await free.press(undo);
+      expect(await free.textContent()).toBe("Paris");
+      await free.press(redo);
+      expect(await free.textContent()).toBe("Paris 75000");
       await list.getByRole("textbox").fill("Lyon");
       await list.getByRole("button", { name: "Envoyer la réponse" }).click();
       await list.getByText(/Prénom/).waitFor();
       expect(await list.getByRole("textbox").inputValue()).toBe("");
-      await group.getByText("Relire").click();
+      // Actualisation extérieure, sans détourner le focus de Message.
+      await group.getByText("Relire").dispatchEvent("click");
       await group.getByText("Prénom ?").waitFor();
       expect(await france.isChecked()).toBe(false);
       expect(await free.textContent()).toBe("");
+      expect(await free.evaluate((el) => el === document.activeElement)).toBe(
+        true,
+      );
+      await group.getByText(/Voir le texte mis de côté/).click();
+      await group.getByText("Paris 75000").waitFor();
+      await group
+        .getByRole("button", { name: "Effacer le texte mis de côté" })
+        .click();
+      await free.focus();
+      await free.press(undo);
       await free.press("Enter");
+      expect(await free.textContent()).toBe("");
+      await free.press(redo);
+      expect(await free.textContent()).toBe("");
       await france.focus();
       await group.keyboard.press("2");
       await group.keyboard.press("Enter");
