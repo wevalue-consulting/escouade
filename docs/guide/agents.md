@@ -2530,6 +2530,12 @@ vérifier. Si le collègue IA redemande la même lecture pendant ce tour, Escoua
 et votre connexion. Tant que le même problème de connexion persiste, cette lecture ne repart pas
 et sa carte ne se répète pas.
 
+Si vous choisissez **Connecter** sur la carte, gardez le sujet ouvert. Terminez la
+connexion dans le nouvel onglet. Quand la fiche du compte indique **Connecté**,
+choisissez **Fermer cet onglet** si le bouton apparaît ou revenez à l'onglet de
+la conversation. Vous y retrouvez votre demande et votre brouillon éventuel.
+Vérifiez la réponse ou la carte avant de renvoyer quoi que ce soit.
+
 Si l'application a retiré votre accès, choisissez **Reconnecter**. Terminez la connexion
 dans l'autre onglet, puis revenez au sujet. Si le sujet est resté ouvert et que vous n'avez
 rien demandé depuis, Escouade envoie un seul message pour reprendre votre demande dès que

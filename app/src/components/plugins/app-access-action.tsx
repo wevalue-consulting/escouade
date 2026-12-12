@@ -201,7 +201,9 @@ function disabledSentence(
 export function AppAccessAction({
   agentId,
   access,
+  fromConversation = false,
 }: {
+  fromConversation?: boolean;
   agentId: string;
   access: AppAccess;
 }) {
@@ -218,7 +220,10 @@ export function AppAccessAction({
    * `ConnectAction` while the sign-in is still being asked for. Held here, the tab survives the
    * swap: it is navigated, and the button that replaced the first one goes on waiting for it.
    */
-  const tab = useConnectInNewTab();
+  const tab = useConnectInNewTab({
+    fromConversation:
+      fromConversation && !personal && access.connect === "oauth",
+  });
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
   if (

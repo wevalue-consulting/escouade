@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { takeConversationTab } from "@/lib/connections/conversation-tab";
 import {
   type ConnectionRow,
   connectionRows,
@@ -351,6 +352,11 @@ const markFor = (key: string) => keyedLookup(MARKS, key);
 
 function RouteComponent() {
   const { connected: outcome, authorized, linked } = Route.useSearch();
+  // #1046 : un refus arrive sur la liste. Une visite ultérieure de la fiche
+  // depuis cette liste ne doit pas proposer de fermer l'onglet.
+  React.useEffect(() => {
+    takeConversationTab();
+  }, []);
   /*
    * ALL THREE READ ONCE HERE, AND ALL THREE DROPPED FROM THE URL BELOW — not just `?linked=`.
    *

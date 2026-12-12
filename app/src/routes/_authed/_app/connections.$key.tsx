@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { takeConversationTab } from "@/lib/connections/conversation-tab";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { intlLocale, t } from "@/lib/i18n";
@@ -183,6 +184,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
   });
   const { action } = Route.useSearch();
   const paths = useManagePaths();
+  const [conversationApp, setConversationApp] = useState<string | null>(null);
+  useEffect(() => {
+    if (takeConversationTab() === key) setConversationApp(key);
+  }, [key]);
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
@@ -683,6 +688,23 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
         <p className="break-words text-sm" role="status">
           {disconnected.said}
         </p>
+      ) : null}
+
+      {conversationApp === key &&
+      enabled &&
+      connection &&
+      !connection.revoked ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-muted p-4">
+          <p className="text-sm" role="status">
+            {t(
+              "Retrouvez votre demande dans l'onglet de la conversation.",
+              "Switch back to the conversation tab to find your request.",
+            )}
+          </p>
+          <Button onClick={() => window.close()} size="sm" type="button">
+            {t("Fermer cet onglet", "Close this tab")}
+          </Button>
+        </div>
       ) : null}
 
       {/* One decision, so no heading: it would only repeat the row's own title. */}
