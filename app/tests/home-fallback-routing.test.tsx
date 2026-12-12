@@ -14,9 +14,12 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+
+const NativeResponse = globalThis.Response;
 
 beforeAll(() => {
   GlobalRegistrator.register();
@@ -88,6 +91,11 @@ function renderHome(queryClient: QueryClient, entry = "/") {
       getParentRoute: () => rootRoute,
       path: "/start/$startId",
       component: () => <p>Starting</p>,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/channel/$channelId",
+      component: () => <p>Opened</p>,
     }),
   ]);
   const router = createRouter({
@@ -423,3 +431,177 @@ for (const status of [409, 500]) {
     ).toContain("/first");
   });
 }
+
+async function homeWithFile(
+  respond: () => Promise<Response> = async () =>
+    NativeResponse.json({ channelId: "topic" }),
+) {
+  const posts: string[] = [];
+  const sends: FormData[] = [];
+  global.fetch = (async (input, init) => {
+    if (init?.method === "POST") {
+      posts.push(String(input));
+      if (String(input) === "/api/channels/first-message") {
+        sends.push(init.body as FormData);
+        return respond();
+      }
+    }
+    return NativeResponse.json({}, { status: 404 });
+  }) as typeof fetch;
+  const alpha = agent({ id: "a", name: "Alpha", visibility: "public" });
+  const query = queryClientWithAgents([
+    alpha,
+    agent({ id: "b", name: "Bravo" }),
+  ]);
+  query.setQueryData(authKeys.currentUser(), { id: "owner" });
+  query.setQueryData(pluginKeys.forAgent("a"), {
+    tools: [],
+    skills: [
+      { slug: "first", title: "First skill", instructions: "Use first" },
+    ],
+  });
+  const view = renderHome(query);
+  const user = userEvent.setup({ document });
+  const box = await view.findByRole("textbox", { name: "Message" });
+  const attach = async () => {
+    await user.upload(
+      await view.findByLabelText("File to attach"),
+      new File(
+        ["WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello."],
+        "meeting.vtt",
+        { type: "text/vtt" },
+      ),
+    );
+    await view.findByText("meeting.vtt");
+    return view.findByRole("combobox", { name: "File recipient" });
+  };
+  const send = async () =>
+    user.click(await view.findByRole("button", { name: "Send message" }));
+  return { query, view, user, box, attach, send, alpha, posts, sends };
+}
+
+test("accueil avec pièce : choix obligatoire puis reprise du même envoi direct après une réponse perdue", async () => {
+  let lost = true;
+  const { view, user, box, attach, send, posts, sends } = await homeWithFile(
+    async () => {
+      if (lost) {
+        lost = false;
+        throw new Error("offline");
+      }
+      return NativeResponse.json({ channelId: "topic" });
+    },
+  );
+  await user.type(box, "Summarise.");
+  const recipient = await attach();
+  await user.click(box);
+  await user.keyboard("{Enter}");
+  await view.findByText(/Choose the Bot to receive/);
+  expect(document.activeElement).toBe(recipient);
+  await user.selectOptions(recipient, "b");
+  expect(posts).toEqual([]);
+  expect(box.textContent).toBe("Summarise.");
+  await send();
+  await view.findByText(/Couldn't confirm/);
+  expect(box.textContent).toBe("Summarise.");
+  expect(view.getByText("meeting.vtt")).toBeTruthy();
+  await send();
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/topic"),
+  );
+  expect(posts).toEqual([
+    "/api/channels/first-message",
+    "/api/channels/first-message",
+  ]);
+  expect(sends[0].get("requestId")).toBeTruthy();
+  expect(sends[1].get("requestId")).toBe(sends[0].get("requestId"));
+  for (const body of sends) {
+    expect(body.get("owner")).toBe("owner");
+    expect(body.get("text")).toBe("Summarise.");
+    expect(body.get("agentId")).toBe("b");
+    expect((body.get("file") as File).name).toBe("meeting.vtt");
+  }
+});
+
+test("accueil : retrait du droit sans repli et suppression du brouillon au changement de compte", async () => {
+  const { query, view, user, box, attach, send, alpha, posts } =
+    await homeWithFile();
+  await user.type(box, "Summarise.");
+  const recipient = await attach();
+  await user.selectOptions(recipient, "b");
+  query.setQueryData(agentKeys.list(false), [alpha]);
+  await view.findByText(/This Bot is no longer available/);
+  query.setQueryData(agentKeys.list(false), [
+    alpha,
+    agent({ id: "b", name: "Bravo" }),
+  ]);
+  await view.findByRole("option", { name: /Bravo/ });
+  expect((recipient as HTMLSelectElement).value).toBe("");
+  await send();
+  expect(posts).toEqual([]);
+  expect(box.textContent).toBe("Summarise.");
+  expect(view.getByText("meeting.vtt")).toBeTruthy();
+  query.setQueryData(authKeys.currentUser(), { id: "other" });
+  await waitFor(() => expect(view.queryByText("meeting.vtt")).toBeNull());
+  expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe("");
+  expect(posts).toEqual([]);
+});
+
+test("accueil : une mention choisit le destinataire, un choix contradictoire ne transmet rien", async () => {
+  const { view, user, box, attach, send, posts } = await homeWithFile();
+  await user.click(box);
+  await user.keyboard("@Bravo");
+  await user.click(await view.findByRole("option", { name: /Bravo/ }));
+  await user.keyboard("Summarise.");
+  const recipient = await attach();
+  expect((recipient as HTMLSelectElement).value).toBe("b");
+  await user.selectOptions(recipient, "a");
+  await send();
+  await view.findByText(/Check the file recipient/);
+  await user.click(await view.findByLabelText("Remove meeting.vtt"));
+  expect(view.queryByText("meeting.vtt")).toBeNull();
+  expect(box.textContent).toContain("Summarise.");
+  expect(posts).toEqual([]);
+});
+
+test("accueil : une compétence ne redirige jamais la pièce vers un autre collègue", async () => {
+  const { view, user, box, attach, send, posts, sends } = await homeWithFile();
+  await user.click(box);
+  await user.keyboard("/first");
+  await user.click(await view.findByRole("option", { name: /First skill/ }));
+  const recipient = await attach();
+  await user.selectOptions(recipient, "b");
+  await send();
+  await view.findByText(/doesn't offer the selected skill/);
+  expect(posts).toEqual([]);
+  await user.selectOptions(recipient, "a");
+  await send();
+  await view.findByText("Opened");
+  expect(posts).toEqual(["/api/channels/first-message"]);
+  expect(sends[0].get("text")).toBe("/first");
+  expect(sends[0].get("agentId")).toBe("a");
+});
+
+test("accueil : une réponse tardive n'ouvre pas le sujet dans le compte suivant", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const { query, view, user, box, attach, send, posts } = await homeWithFile(
+    () => pending.promise,
+  );
+  await user.type(box, "Summarise.");
+  await user.selectOptions(await attach(), "b");
+  await send();
+  await view.findByText(/Checking and sending your file/);
+  query.setQueryData(authKeys.currentUser(), { id: "other" });
+  await waitFor(() =>
+    expect(view.queryByText(/Checking and sending your file/)).toBeNull(),
+  );
+  pending.resolve(NativeResponse.json({ channelId: "old-account" }));
+  await user.type(
+    view.getByRole("textbox", { name: "Message" }),
+    "Other request.",
+  );
+  expect(view.router.state.location.pathname).toBe("/");
+  expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+    "Other request.",
+  );
+  expect(posts).toEqual(["/api/channels/first-message"]);
+});
