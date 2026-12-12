@@ -845,6 +845,33 @@ for (const reprise of [
   });
 }
 
+for (const status of [403, 503]) {
+  test(`#1126 : la lecture échoue (${status}) pendant le contexte vocal d'un envoi ordinaire`, async () => {
+    const voice = Promise.withResolvers<void>();
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      voiceHeld = voice.promise;
+      queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+      await user.type(field, "Version confidentielle{Enter}");
+      await waitFor(() => expect(starts).toBe(1));
+      await masquer(status);
+      if (status === 403) await reessayer();
+      voice.resolve();
+      await waitFor(() =>
+        expect(field.textContent).toBe("Version confidentielle"),
+      );
+      if (status !== 403) await reessayer();
+      expect([runs, activities]).toEqual([0, 0]);
+      expect(answers).toHaveLength(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Version confidentielle");
+    } finally {
+      voice.resolve();
+    }
+  });
+}
+
 test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contexte vocal", async () => {
   const voice = Promise.withResolvers<void>();
   question = Promise.resolve();
