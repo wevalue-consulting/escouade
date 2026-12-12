@@ -52,6 +52,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  questionId,
   agents = [],
   commands,
   channelId,
@@ -93,6 +94,7 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  questionId?: string | undefined;
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -465,8 +467,16 @@ export function ConversationView({
     [channelId, restoreFromOutbox],
   );
 
-  const start = async (draft: ComposerDraft) => {
+  // #1125 : vérifier aussi les messages confiés à l'onglet quand la
+  // conversation a été quittée. Une ancienne réponse reste retirable.
+  const otherQuestion = (message: QueuedMessage) =>
+    message.questionId !== undefined && message.questionId !== questionId;
+  const start = async (
+    draft: ComposerDraft,
+    carried?: readonly QueuedMessage[],
+  ) => {
     if (outboxFrom !== outboxSession()) return;
+    if (carried?.some(otherQuestion)) throw new Error("Question changed");
     setRunning(true);
     try {
       await onSubmit(draft);
@@ -483,10 +493,11 @@ export function ConversationView({
    * whether a turn is in flight, and `reduceQueue` holds what follows from the answer.
    */
   const submit = useCallback(
-    (draft: ComposerDraft, whileBusy: boolean) => {
+    (draft: ComposerDraft, whileBusy: boolean, answering?: string) => {
       const writtenOffline = waitsForNetwork.current;
       const next = apply({
         busy: whileBusy,
+        ...(answering && { questionId: answering }),
         draft,
         id: newId(),
         type: "submit",
@@ -495,7 +506,7 @@ export function ConversationView({
         if (!isOnline()) waitsForNetwork.current = true;
         return undefined;
       }
-      const started = startRef.current(next.run);
+      const started = startRef.current(next.run, next.restoreIfRunFails);
       /*
        * A SEND THAT TOOK THE QUEUE WITH IT AND THEN FAILED LEAVES THE PARKED HALF HELD BY NOBODY,
        * which is the same shape the drain effect below answers, and with the same line.
@@ -584,7 +595,7 @@ export function ConversationView({
       return;
     }
     const carried = next.restoreIfRunFails;
-    void startRef.current(next.run).catch(() => {
+    void startRef.current(next.run, carried).catch(() => {
       /*
        * Swallowed on purpose, and only here. A failed send from the composer throws so the composer
        * can put the words back in the box; the box for these is the queue they came out of, and the
@@ -851,6 +862,14 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {queued.some(otherQuestion) ? (
+          <p role="status" className="pb-2 text-sm">
+            {t(
+              "Une réponse en attente concerne une autre question. Retirez-la avant de poursuivre.",
+              "A waiting answer belongs to another question. Remove it before continuing.",
+            )}
+          </p>
+        ) : null}
         {serverQueue && confirmation && serverWaiting ? (
           <p className="pb-2 text-sm" role="status">
             {t(
@@ -914,6 +933,7 @@ export function ConversationView({
           starterSuggestions
         )}
         <Composer
+          questionId={questionId}
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
           {...(initialValue ? { initialValue } : {})}
@@ -944,6 +964,11 @@ export function ConversationView({
               }
             : {})}
           onStop={onStop}
+          onAnswer={
+            questionId && attached
+              ? async (draft) => submit(draft, parkOffline, questionId)
+              : undefined
+          }
           // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.
           onSubmit={(draft) => submit(draft, parkOffline)}
           /*
@@ -997,7 +1022,10 @@ export function ConversationView({
  * remettre en attente : rien quand l'envoi a réussi, ce qu'il portait quand il a échoué.
  */
 function sendThrough(start: {
-  readonly current: (draft: ComposerDraft) => Promise<void>;
+  readonly current: (
+    draft: ComposerDraft,
+    carried: readonly QueuedMessage[],
+  ) => Promise<void>;
 }): OutboxSend {
   return async (messages) => {
     const next = reduceQueue(messages, { type: "settle" });
@@ -1006,7 +1034,7 @@ function sendThrough(start: {
     }
     if (!next.run) return [];
     try {
-      await start.current(next.run);
+      await start.current(next.run, next.restoreIfRunFails);
       return [];
     } catch {
       return next.restoreIfRunFails;

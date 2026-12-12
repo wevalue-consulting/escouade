@@ -140,6 +140,19 @@ Dans un groupe, si le serveur refuse entre-temps votre message, son texte revien
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
 En lecture seule, vous ne pouvez pas l'envoyer.
 
+**Si la question change pendant la saisie** (#1125). Dans un fil ou un groupe,
+une actualisation de la même question conserve vos choix, votre texte et l'étape
+en cours. Un nouveau questionnaire commence à la première étape, sans reprendre
+les réponses du précédent. C'est aussi le cas si vous répondez dans un autre
+onglet. Les champs du formulaire disparaissent avec la question.
+
+Si vous écriviez dans **Message**, ouvrez **Voir le texte mis de côté** pour
+relire ou copier le brouillon. Il reste dans cette page tant que vous ne
+l'effacez pas. Si la même question réapparaît, vous retrouvez ce brouillon dans
+son champ. Si la question a changé dans un fil avant le retour du réseau,
+l'ancienne réponse reste en attente. Copiez-la si besoin, puis choisissez
+**Retirer** avant d'envoyer votre nouvelle réponse.
+
 En tête-à-tête, il peut arriver que la question se ferme juste avant une coupure.
 Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le précise.
 Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file

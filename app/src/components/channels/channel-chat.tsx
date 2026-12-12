@@ -1806,7 +1806,18 @@ export function ChannelChat({
     heard: number;
   } | null>(null);
   const [closedAnswer, setClosedAnswer] = useState<string>();
-  const restoreQuestionnaire = useRef<(words: string) => void>(null);
+  // #1125 : si cet onglet vient de répondre, garder la suite déjà tapée
+  // et la reprise de #1113 dans le même champ. Une fermeture extérieure
+  // ou une autre question met le brouillon de côté.
+  const [lastQuestion, setLastQuestion] = useState(question?.id);
+  if (question && lastQuestion !== question.id) setLastQuestion(question.id);
+  const draftQuestion =
+    question?.id ??
+    (answer.variables?.id === lastQuestion && !answer.isError
+      ? lastQuestion
+      : undefined);
+  const restoreQuestionnaire =
+    useRef<(words: string, id: string) => void>(null);
   // Après un échec, garder le formulaire comme seule source tant qu'il
   // reste affiché. La tentative de lecture en cours peut encore le retirer.
   const failedQuestionnaire = useRef<{
@@ -1824,6 +1835,7 @@ export function ChannelChat({
     failedQuestionnaire.current = null;
     restoreQuestionnaire.current?.(
       partsAnswer(question.parts, new FormData(failed.form)),
+      failed.id,
     );
   }, [question, session, writable]);
   const watchAnswer = (onBlocked?: () => void) => {
@@ -1865,7 +1877,7 @@ export function ChannelChat({
       check: checkAnswer,
       unsubscribe,
     } = watchAnswer(
-      form ? () => restoreQuestionnaire.current?.(text) : undefined,
+      form ? () => restoreQuestionnaire.current?.(text, asked.id) : undefined,
     );
     failedQuestionnaire.current = null;
     try {
@@ -1885,7 +1897,8 @@ export function ChannelChat({
           // Un refus transitoire peut laisser le formulaire et les mots intacts.
           if (form?.isConnected)
             failedQuestionnaire.current = { id: asked.id, form };
-          else if (form && refused()) restoreQuestionnaire.current?.(text);
+          else if (form && refused())
+            restoreQuestionnaire.current?.(text, asked.id);
           throw error;
         });
       if (session !== outboxSession()) return;
@@ -2192,6 +2205,7 @@ export function ChannelChat({
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
               )}
+              questionId={draftQuestion}
               attached={
                 question && writable ? (
                   <QuestionNotice
@@ -2261,7 +2275,7 @@ export function ChannelChat({
                       {closedAnswer}
                     </p>
                   ) : null}
-                  {answer.error ? (
+                  {answer.error && answer.variables?.id === question?.id ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {answer.error.message}
                     </p>
