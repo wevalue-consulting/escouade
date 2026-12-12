@@ -54,6 +54,7 @@ import {
   approvalInboxOptions,
   carryingOnAfterApproval,
 } from "@/lib/approvals";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
   keepTurnAlive,
@@ -563,7 +564,7 @@ export function ChannelChat({
   channel,
   computerId,
   runtimeAgentId,
-  unavailable = false,
+  unavailable: readFailed = false,
   onTurn,
 }: {
   channel: AgentChannel;
@@ -580,6 +581,7 @@ export function ChannelChat({
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
+  const unavailable = !useSessionView() || readFailed;
   const writable = !unavailable && channel.active;
   // Mentions are scoped to the channel's permitted agents.
   const { data: agentProfiles } = useQuery(agentListQueryOptions());
@@ -2230,7 +2232,7 @@ export function ChannelChat({
               reactions={reactions}
               // #1106 : retirer les cartes et leurs raccourcis globaux. Le champ et
               // sa garde restent montés, sans rejouer la jonction ni vider les files.
-              restoring={unavailable || historyLoading}
+              restoring={readFailed || historyLoading}
               /*
                * The run, not the turn. Stop reaches a run through the core's abort controller, and that
                * controller does not exist until `say` has finished waiting for the runtime agent — so

@@ -5,7 +5,11 @@ import {
   MutationObserver,
   onlineManager,
   QueryClient,
+  QueryClientProvider,
 } from "@tanstack/react-query";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { WaitingForYou } from "@/components/approvals/waiting";
 import {
   leaveOffline,
   outboxSession,
@@ -55,6 +59,20 @@ if (location.search === "?concurrent") {
   };
 }
 let user = await client.fetchQuery(currentUserQueryOptions());
+const box = document.createElement("div");
+document.body.append(box);
+const root = createRoot(box);
+function showQuestions() {
+  if (!location.search)
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(WaitingForYou, { key: user?.id }),
+      ),
+    );
+}
+showQuestions();
 const answer = new MutationObserver(
   client,
   answerPersonQuestionMutationOptions(client),
@@ -111,6 +129,7 @@ button("Relire", async () => {
     ...currentUserQueryOptions(),
     staleTime: 0,
   });
+  showQuestions();
   answer.setOptions(answerPersonQuestionMutationOptions(client));
   decide.setOptions(decideApprovalMutationOptions(client));
   output.textContent = `Compte ${user?.id}`;

@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
-import { hashKey, type QueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  type QueryClient,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useState, useSyncExternalStore } from "react";
 import {
   forgetOfflineOutbox,
   outboxSession,
+  subscribeSession,
 } from "@/components/channels/composer/offline-outbox";
 import { forgetFirstMessages } from "@/components/channels/transcript-messages";
 import { forgetPendingStarts } from "@/lib/channels/pending-start";
@@ -30,6 +36,27 @@ type SignOut = {
   result?: Promise<void>;
 };
 const signingOut = new WeakMap<QueryClient, SignOut>();
+
+/**
+ * #1120 : une vue ne peut pas adopter la session suivante en se redessinant.
+ * Retirer ses champs et ses choix dès la fermeture, sans attendre une relecture
+ * de la boîte. Pendant le départ, même un nouveau volet peut lire son ancien cache.
+ */
+export function useSessionView(): boolean {
+  const client = useQueryClient();
+  const [opened] = useState(() => {
+    const attempt = signingOut.get(client);
+    const session = outboxSession();
+    return attempt?.session === session &&
+      (attempt.accepted || attempt.leaveIfRefused)
+      ? null
+      : session;
+  });
+  return (
+    useSyncExternalStore(subscribeSession, outboxSession, outboxSession) ===
+    opened
+  );
+}
 
 /** Deux menus de la même page attendent le même POST et le même départ. */
 export async function signOutOnce(

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import {
   decideSharedUseMutationOptions,
@@ -51,7 +52,7 @@ export function SharedUseRequests() {
   const isAdmin = me?.role === "admin";
   const requests = useQuery(sharedUseRequestsQueryOptions(isAdmin));
   const decide = useMutation(decideSharedUseMutationOptions(queryClient));
-  if (!isAdmin || !requests.data?.length) return null;
+  if (!useSessionView() || !isAdmin || !requests.data?.length) return null;
 
   return (
     <PageSection

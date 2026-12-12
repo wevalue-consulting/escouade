@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 // OPENBOT_APP_BROWSER=1 bun test app/tests/session-ecritures-navigateur.test.ts
 test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
-  "deux onglets à la même adresse : seule une déconnexion réussie écarte les écritures suspendues",
+  "deux onglets à la même adresse : seule une déconnexion réussie écarte les saisies et les écritures suspendues",
   async () => {
     const build = await Bun.build({
       entrypoints: [join(import.meta.dir, "session-ecritures.fixture.ts")],
@@ -50,6 +50,25 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
           });
         if (path === "/api/me")
           return route.fulfill({ json: { user: { id: account } } });
+        if (path === "/api/agents")
+          return route.fulfill({
+            json: { agents: [{ id: "bot", name: "Bot" }] },
+          });
+        if (path === "/api/approvals")
+          return route.fulfill({
+            json: {
+              requests: [],
+              questions: [
+                {
+                  id: "city",
+                  botId: "bot",
+                  threadId: "t",
+                  question: "Ville ?",
+                  createdAt: "2026-10-09T10:00:00Z",
+                },
+              ],
+            },
+          });
         if (path === "/api/auth/sign-out")
           return route.fulfill({ status: refuse ? 503 : 200, json: {} });
         writes.push([account, path, request.postDataJSON()]);
@@ -71,6 +90,8 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
         });
       for (const accepted of [false, true]) {
         refuse = !accepted;
+        for (const page of [first, second])
+          await page.getByRole("textbox").fill("Paris");
         await offline(true);
         await first.getByText("Suspendre").click();
         await first.getByText("En pause").waitFor();
@@ -79,6 +100,13 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
         if (accepted) {
           await first.getByText("Déconnexion reçue").waitFor();
           account = "B";
+        }
+        // Le premier onglet est hors ligne. Aucun des deux brouillons n'a été soumis.
+        for (const page of [first, second]) {
+          const field = page.getByRole("textbox");
+          if (accepted)
+            await field.waitFor({ state: "detached", timeout: 3000 });
+          else expect(await field.inputValue()).toBe("Paris");
         }
         await first.getByText("Vérifier").click();
         await first
@@ -98,6 +126,7 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
       for (const page of [first, second]) {
         await page.getByText("Relire").click();
         await page.getByText("Compte B").waitFor();
+        expect(await page.getByRole("textbox").inputValue()).toBe("");
       }
       await offline(true);
       await first.getByText("Suspendre").click();

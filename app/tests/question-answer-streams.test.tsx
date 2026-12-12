@@ -571,6 +571,29 @@ test("an answer the server carries on is read until the Bot says where it stands
   expect(turns.at(-1)?.working).toBe(false);
 });
 
+test("une réponse libre non envoyée dans le fil devient inaccessible à la déconnexion", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "Paris",
+  );
+  const send = view.getByRole("button", { name: "Send message" });
+  signOutResponse = async () => NativeResponse.json({});
+  await act(async () => {
+    await new MutationObserver(
+      queryClient,
+      signOutMutationOptions(queryClient),
+    ).mutate();
+  });
+  expect(view.queryByRole("textbox")).toBeNull();
+  expect(view.queryByRole("button", { name: "Dismiss question" })).toBeNull();
+  await user.click(send);
+  expect(answers).toEqual([]);
+  expect(runs).toEqual([]);
+});
+
 // #1101 : l'application est encore affichée quand la déconnexion locale se termine.
 test.each([
   [true, true],

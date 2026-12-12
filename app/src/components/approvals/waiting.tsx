@@ -53,6 +53,7 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalDetails, approvalWords } from "@/lib/i18n/tool-words";
@@ -70,6 +71,7 @@ type WaitingRequest = ApprovalInboxData["requests"][number];
  */
 function useWaiting(agentId: string | undefined) {
   const inbox = useQuery(approvalInboxOptions());
+  if (!useSessionView()) return { error: null, questions: [], pending: [] };
   const ours = (botId: string) => agentId === undefined || botId === agentId;
   return {
     error: inbox.error,

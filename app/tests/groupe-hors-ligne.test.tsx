@@ -436,6 +436,22 @@ test.each([true, false])(
   },
 );
 
+test("la fermeture retire la réponse libre du groupe avant tout nouvel envoi", async () => {
+  questionOpen = true;
+  const { view, wrap, user, queryClient } = group();
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  const box = view.getByRole("textbox", { name: "Message" });
+  await user.type(box, ANSWER);
+  const send = view.getByRole("button", { name: "Send message" });
+  act(forgetOfflineOutbox);
+  view.rerender(wrap(<GroupChat channelId={CHANNEL} />));
+  await user.click(send);
+  expect(box.isConnected).toBe(false);
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+  expect(answers).toEqual([]);
+  expect(groupSends).toEqual([]);
+});
+
 test("an answer to a Bot's question, written offline, waits on screen too, and is answered once", async () => {
   questionOpen = true;
   const { view, user } = group();
