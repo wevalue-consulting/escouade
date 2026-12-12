@@ -3602,6 +3602,12 @@ pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation
 il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
 jusqu’au bout et suspendez le dépôt au moindre doute.
 
+**Après une interruption.** Si Escouade a enregistré le reçu du dépôt, la reprise du même appel
+peut le retrouver sans renvoyer le fichier. Au premier niveau, Escouade vérifie le droit du
+collègue IA et la connexion de la personne dans Escouade, sans interroger Fichiers. Le reçu
+atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
+dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
+
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),
