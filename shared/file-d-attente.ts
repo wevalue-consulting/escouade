@@ -72,6 +72,8 @@ export type QueuedMessageWire = {
 
 /** Ce que rend la lecture de la file d'une conversation. */
 export type QueueWire = {
+  /** À rendre uniquement sur envoi explicite des messages affichés après une réponse interrompue. */
+  confirmation?: string;
   messages: QueuedMessageWire[];
   /**
    * Le serveur sait qu'un tour tourne dans ce fil : un tour qu'il fait tourner, ou celui d'un onglet

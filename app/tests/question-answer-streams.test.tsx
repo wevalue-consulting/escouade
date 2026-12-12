@@ -391,6 +391,7 @@ let turns: ConversationTurn[] = [];
 
 function conversation() {
   turns = [];
+  queryClient.setQueryData(channelKeys.detail(channel.id), channel);
   queryClient.setQueryData<ChannelCache>(channelKeys.list(), {
     pages: [
       {

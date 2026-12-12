@@ -15,6 +15,7 @@ import {
   answerMessage,
   askedSinceLastMessage,
   conversationQuestion,
+  partsAnswer,
   QuestionNotice,
   shownAnswer,
   stillReadingAnswer,
@@ -1255,6 +1256,7 @@ export function ChannelChat({
      * en cours, quand la personne l'a écrit ; son envoi, plus tard, ne le refait pas (`report`).
      */
     queued = false,
+    checkAnswer?: () => void,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1363,6 +1365,8 @@ export function ChannelChat({
     // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
     // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
     if (session !== outboxSession()) return "";
+    // La lecture a pu être refusée pendant la jonction ou la reprise du contexte.
+    checkAnswer?.();
     const existingMessageIds = new Set(
       target.messages.map((message) => message.id),
     );
@@ -1571,13 +1575,16 @@ export function ChannelChat({
     sent?: Message,
     /** Escouade (#505) : pris dans la file du serveur (`deliver`). */
     queued = false,
+    checkAnswer?: () => void,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
-    return takeTurn(() => deliver(trimmed, attachments, sent, false, queued));
+    return takeTurn(() =>
+      deliver(trimmed, attachments, sent, false, queued, checkAnswer),
+    );
   };
 
   /**
@@ -1759,41 +1766,141 @@ export function ChannelChat({
       .catch(() => undefined);
     return conversationQuestion(inbox, channel.id, channel.threadId);
   };
+  // Le cache est mis à jour avant le rendu et reste disponible après une
+  // navigation. Pendant une nouvelle tentative, la première erreur compte déjà.
+  const closedAnswerReason = () => {
+    const detail = queries.getQueryState<AgentChannel>(
+      channelKeys.detail(channel.id),
+    );
+    const latest = detail?.data;
+    if (
+      detail?.status === "success" &&
+      !detail.fetchFailureReason &&
+      latest?.active &&
+      latest.id === channel.id &&
+      latest.threadId === channel.threadId &&
+      latest.agentIds.length === 1 &&
+      latest.agentIds[0] === runtimeAgentId
+    )
+      return;
+    const error = detail?.error ?? detail?.fetchFailureReason;
+    return error && "status" in error && error.status === 403
+      ? t(
+          "La question est fermée. L'accès au fil a été refusé avant l'envoi de votre réponse au collègue IA.",
+          "The question is closed. Conversation access was denied before your answer could be sent to the Bot.",
+        )
+      : error
+        ? t(
+            "La question est fermée. Le fil n'a pas pu être chargé et votre réponse n'a pas été envoyée au collègue IA.",
+            "The question is closed. The conversation couldn't be loaded and your answer wasn't sent to the Bot.",
+          )
+        : t(
+            "La question est fermée. Ce fil ne pouvait plus recevoir votre réponse.",
+            "The question is closed. This conversation could no longer receive your answer.",
+          );
+  };
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   /** The answer sent for the server to carry on, and how many of the Bot's lines were heard then. */
   const [answered, setAnswered] = useState<{
     id: string;
     heard: number;
   } | null>(null);
+  const [closedAnswer, setClosedAnswer] = useState<string>();
+  const restoreQuestionnaire = useRef<(words: string) => void>(null);
+  // Après un échec, garder le formulaire comme seule source tant qu'il
+  // reste affiché. La tentative de lecture en cours peut encore le retirer.
+  const failedQuestionnaire = useRef<{
+    id: string;
+    form: HTMLFormElement;
+  } | null>(null);
+  useEffect(() => {
+    const failed = failedQuestionnaire.current;
+    if (!failed) return;
+    if (session !== outboxSession() || failed.id !== question?.id) {
+      failedQuestionnaire.current = null;
+      return;
+    }
+    if (writable || !question.parts) return;
+    failedQuestionnaire.current = null;
+    restoreQuestionnaire.current?.(
+      partsAnswer(question.parts, new FormData(failed.form)),
+    );
+  }, [question, session, writable]);
+  const watchAnswer = (onBlocked?: () => void) => {
+    // #1113 : une nouvelle invalidation efface fetchFailureReason dès le
+    // départ du GET, même avant sa réussite. Garder le premier refus pour
+    // cet envoi seul, de sa mise en pause jusqu'à sa remise au collègue.
+    const cache = queries.getQueryCache();
+    const detail = cache.find({ queryKey: channelKeys.detail(channel.id) });
+    let refusal = closedAnswerReason();
+    const unsubscribe = cache.subscribe(({ query }) => {
+      if (query === detail) refusal ??= closedAnswerReason();
+    });
+    return {
+      unsubscribe,
+      refused: () => Boolean(refusal),
+      check: () => {
+        if (!refusal) return;
+        setClosedAnswer(refusal);
+        onBlocked?.();
+        throw new Error(refusal);
+      },
+    };
+  };
   const answerTo = async (
     text: string,
     asked = question,
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
-    queued = false,
+    queueMessageId?: string,
+    form?: HTMLFormElement,
   ) => {
     if (!asked || session !== outboxSession()) return;
+    const queued = queueMessageId !== undefined;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     // Counted before it goes: a line the server writes once it has the answer comes after this.
     const heard = botLinesHeard;
-    const continueHere = await answer
-      .mutateAsync({
-        id: asked.id,
-        response: text,
-        inConversation: idle,
-      })
-      .catch((error) => {
-        // #1101 : ne pas rendre la réponse au champ après la déconnexion.
-        if (session !== outboxSession()) return;
-        throw error;
-      });
-    if (session !== outboxSession()) return;
-    if (continueHere) {
-      await say(text, [], sent, queued);
-      return;
+    const {
+      refused,
+      check: checkAnswer,
+      unsubscribe,
+    } = watchAnswer(
+      form ? () => restoreQuestionnaire.current?.(text) : undefined,
+    );
+    failedQuestionnaire.current = null;
+    try {
+      const continueHere = await answer
+        .mutateAsync({
+          id: asked.id,
+          response: text,
+          inConversation: idle,
+          ...(queueMessageId && { queueMessageId }),
+          beforeRespond: () => {
+            if (refused()) throw new Error(NOT_SENT);
+          },
+        })
+        .catch((error) => {
+          // #1101 : ne pas rendre la réponse au champ après la déconnexion.
+          if (session !== outboxSession()) return;
+          // Un refus transitoire peut laisser le formulaire et les mots intacts.
+          if (form?.isConnected)
+            failedQuestionnaire.current = { id: asked.id, form };
+          else if (form && refused()) restoreQuestionnaire.current?.(text);
+          throw error;
+        });
+      if (session !== outboxSession()) return;
+      if (!continueHere) {
+        setAnswered({ id: sent.id, heard });
+        agent.setMessages([...agent.messages, sent]);
+        return;
+      }
+      // /respond a fermé la question sans enregistrer le texte. Vérifier
+      // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
+      checkAnswer();
+      await say(text, [], sent, queued, checkAnswer);
+    } finally {
+      unsubscribe();
     }
-    setAnswered({ id: sent.id, heard });
-    agent.setMessages([...agent.messages, sent]);
   };
   // Until the Bot says something after the answer, here or as the conversation's last line.
   const readingAnswer = stillReadingAnswer({
@@ -1943,6 +2050,7 @@ export function ChannelChat({
     (runError === null || runError.retryable === true) &&
     writable &&
     !question &&
+    !closedAnswer &&
     !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
     lastRequestIndex(agent.messages) !== -1 &&
     !actedSinceLastRequest(agent.messages);
@@ -2078,6 +2186,8 @@ export function ChannelChat({
                 )
               }
               disabled={!writable}
+              restoreQuestionnaire={restoreQuestionnaire}
+              watchAnswer={watchAnswer}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
@@ -2087,7 +2197,9 @@ export function ChannelChat({
                   <QuestionNotice
                     avatarSeed={botSeed}
                     botName={botName}
-                    onAnswered={answerTo}
+                    onAnswered={(text, form) =>
+                      answerTo(text, question, undefined, form)
+                    }
                     question={question}
                   />
                 ) : undefined
@@ -2144,6 +2256,11 @@ export function ChannelChat({
                       {historyNotice}
                     </p>
                   ) : null}
+                  {closedAnswer ? (
+                    <p className="pb-2 text-sm text-destructive" role="alert">
+                      {closedAnswer}
+                    </p>
+                  ) : null}
                   {answer.error ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {answer.error.message}
@@ -2165,7 +2282,10 @@ export function ChannelChat({
               onSubmit={async (draft) => {
                 // Une prise de file déjà partie peut revenir pendant l'erreur.
                 if (!writable) throw new Error(NOT_SENT);
+                setClosedAnswer(undefined);
+                draft.checkConfirmedAnswer?.();
                 await runModel.beforeSend();
+                if (session !== outboxSession()) return;
                 // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
                 // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
                 // per-message mention is a change to that binding, not to the composer.
@@ -2173,7 +2293,15 @@ export function ChannelChat({
                 // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
                 // skill stays at the start of the words as `/<command>`, where the server finds it and
                 // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+                // #1113 : un autre onglet peut encore afficher la question que la
+                // prise a déjà fermée. La relire sans jamais y répondre deux fois.
+                draft.checkConfirmedAnswer?.();
+                if (draft.checkConfirmedAnswer && question)
+                  void queries.invalidateQueries({
+                    queryKey: approvalInboxOptions().queryKey,
+                  });
                 const asked =
+                  !draft.checkConfirmedAnswer &&
                   draft.attachments.length === 0 &&
                   draft.commandIds.length === 0
                     ? await waitingQuestion()
@@ -2185,7 +2313,7 @@ export function ChannelChat({
                  */
                 const queued = draft.messageId !== undefined;
                 if (asked) {
-                  await answerTo(draft.text, asked, queued);
+                  await answerTo(draft.text, asked, draft.messageId);
                   return;
                 }
                 /*
@@ -2207,6 +2335,7 @@ export function ChannelChat({
                       }
                     : undefined,
                   queued,
+                  draft.checkConfirmedAnswer,
                 );
               }}
               /**

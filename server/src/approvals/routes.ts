@@ -1,7 +1,7 @@
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { enTeteDecode as runNommeDe, RUN_HEADER } from "../agents/chaine";
+import { RUN_HEADER, enTeteDecode as runNommeDe } from "../agents/chaine";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import { ANSWER_LIMIT } from "./questions";
 import type { ApprovalService } from "./service";
@@ -201,6 +201,7 @@ export function createApprovalRoutes(
          * where it belongs, live and stoppable, rather than waiting on a turn run out of its sight.
          */
         inConversation: z.boolean().optional(),
+        queueMessageId: z.uuid().optional(),
       })
       .parse(await context.req.json());
     /*
@@ -217,7 +218,10 @@ export function createApprovalRoutes(
         context.var.actor.id,
         context.req.param("id"),
         input.response,
-        { inConversation: input.inConversation ?? false },
+        {
+          inConversation: input.inConversation ?? false,
+          ...(input.queueMessageId && { queueMessageId: input.queueMessageId }),
+        },
       ),
     );
   });

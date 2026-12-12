@@ -42,6 +42,7 @@ import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
+import { t } from "@/lib/i18n";
 import { isOnline, useOnline } from "@/lib/online";
 import { newId } from "../../lib/new-id";
 
@@ -58,6 +59,8 @@ export function ConversationView({
   disabled = false,
   onSendHeld,
   onDraftChange,
+  restoreQuestionnaire,
+  watchAnswer,
   pending = false,
   autoFocus = false,
   stopped,
@@ -101,6 +104,9 @@ export function ConversationView({
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
   onDraftChange?: ComposerProps["onDraftChange"];
+  restoreQuestionnaire?: ComposerProps["restoreQuestionnaire"];
+  /** Dès le clic, avant même que le serveur ne rende la prise. */
+  watchAnswer?: () => { check: () => void; unsubscribe: () => void };
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -695,8 +701,43 @@ export function ConversationView({
   useEffect(() => {
     if (!inFlight && !serverBusy) setQueueRefusal(undefined);
   }, [inFlight, serverBusy]);
+  const confirmation = serverQueue?.confirmation;
+  const takeQueue = useCallback(
+    (queue: ServerQueue, explicit?: string) => {
+      // Une confirmation manuelle appartient elle aussi à la session qui a ouvert cette vue.
+      if (outboxFrom !== outboxSession()) return;
+      const watch = explicit ? watchAnswer?.() : undefined;
+      setTaking(true);
+      void (async () => {
+        try {
+          const claimed = await queue.claim(explicit);
+          if (!claimed || outboxFrom !== outboxSession()) return;
+          let settled = false;
+          try {
+            const draft = claimedDraft(claimed);
+            if (watch) draft.checkConfirmedAnswer = watch.check;
+            await startRef.current(draft);
+            settled = true;
+          } catch {
+            if (outboxFrom !== outboxSession()) return;
+            // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
+            setServerHeldBack(true);
+          }
+          // Une prise de la session fermée sera récupérée par le serveur.
+          if (outboxFrom !== outboxSession()) return;
+          await queue.finish(claimed, settled);
+        } catch {
+          if (outboxFrom === outboxSession()) setServerHeldBack(true);
+        } finally {
+          watch?.unsubscribe();
+          if (outboxFrom === outboxSession()) setTaking(false);
+        }
+      })();
+    },
+    [outboxFrom, watchAnswer],
+  );
   useEffect(() => {
-    if (claiming || outboxFrom !== outboxSession()) return;
+    if (claiming || confirmation || outboxFrom !== outboxSession()) return;
     if (inFlight || serverWorking || !online || disabled || !serverWaiting) {
       lastClaim.current = "";
       if (inFlight) setServerHeldBack(false);
@@ -706,31 +747,11 @@ export function ConversationView({
     if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
     if (queuedRef.current.length > 0) return;
     lastClaim.current = serverWaiting;
-    setTaking(true);
-    void (async () => {
-      try {
-        const claimed = await queue.claim();
-        if (!claimed || outboxFrom !== outboxSession()) return;
-        let settled = false;
-        try {
-          await startRef.current(claimedDraft(claimed));
-          settled = true;
-        } catch {
-          if (outboxFrom !== outboxSession()) return;
-          // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
-          setServerHeldBack(true);
-        }
-        // Une prise de la session fermée sera récupérée par le serveur.
-        if (outboxFrom !== outboxSession()) return;
-        await queue.finish(claimed, settled);
-      } catch {
-        if (outboxFrom === outboxSession()) setServerHeldBack(true);
-      } finally {
-        if (outboxFrom === outboxSession()) setTaking(false);
-      }
-    })();
+    takeQueue(queue);
   }, [
     claiming,
+    confirmation,
+    takeQueue,
     disabled,
     inFlight,
     online,
@@ -830,6 +851,29 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {serverQueue && confirmation && serverWaiting ? (
+          <p className="pb-2 text-sm" role="status">
+            {t(
+              "La question est fermée. Votre réponse reste en attente.",
+              "The question is closed. Your answer is still waiting.",
+            )}{" "}
+            <button
+              type="button"
+              className="underline disabled:opacity-50"
+              disabled={
+                disabled ||
+                claiming ||
+                inFlight ||
+                serverWorking ||
+                !online ||
+                queued.length > 0
+              }
+              onClick={() => takeQueue(serverQueue, confirmation)}
+            >
+              {t("Envoyer les messages en attente", "Send waiting messages")}
+            </button>
+          </p>
+        ) : null}
         {queueRefusal ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
             {queueRefusal}
@@ -884,6 +928,7 @@ export function ConversationView({
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
           {...(onDraftChange ? { onDraftChange } : {})}
+          restoreQuestionnaire={restoreQuestionnaire}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy

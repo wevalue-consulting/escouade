@@ -4,7 +4,17 @@ import { eq } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { createRuntimeAgentLoader } from "../src/agents/runtime-agents";
+import { createQuestionAuthority } from "../src/approvals/question-authority";
+import {
+  createApprovalQuestions,
+  type PersonQuestion,
+} from "../src/approvals/questions";
+import {
+  ApprovalNotFoundError,
+  ApprovalRefusedError,
+} from "../src/approvals/types";
 import { createChannelStore } from "../src/channels/routes";
+import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { standingRoleMessage } from "../src/copilot";
 import {
@@ -22,6 +32,7 @@ import {
   channelThreads,
   userRoles,
   users,
+  workItems,
 } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -248,6 +259,69 @@ describe("runtime agent loading", () => {
     });
 
     expect(idsOf(await loadAgents(otherUser))).toContain(profile.id);
+  });
+
+  test("#1113 : fermer la question ne donne aucun droit sur le tour suivant", async () => {
+    const owner = await createUser();
+    const person = await createUser();
+    const bot = await createCoworker(owner, { visibility: "public" });
+    const channel = await channelStore.create(person, [bot.id]);
+    createdChannelIds.push(channel.id);
+    const questions = createApprovalQuestions(
+      database,
+      createQuestionAuthority({
+        ...createRunSources(database),
+        botAvailable: async (id, botId) =>
+          Boolean(await profileStore.get({ id, role: "user" }, botId)),
+      }),
+    );
+    const key = randomUUID();
+    const payload: PersonQuestion = {
+      actorId: person.id,
+      botId: bot.id,
+      channelId: channel.id,
+      threadId: channel.threadId,
+      runId: randomUUID(),
+      question: "Quel jour ?",
+      mode: "completed_question",
+    };
+    await database
+      .insert(workItems)
+      .values({ kind: "person.question", key, payload });
+    try {
+      const answer = (id: string) =>
+        questions.respond(id, key, "Lundi", { inConversation: true });
+      // Le propriétaire du collègue n'est pas le destinataire de la question.
+      await expect(answer(owner.id)).rejects.toBeInstanceOf(
+        ApprovalNotFoundError,
+      );
+      expect(idsOf(await loadAgents(person))).toContain(bot.id);
+      expect(await answer(person.id)).toEqual({ id: key, continueHere: true });
+      // La question est fermée, sans copie des mots ni reprise en file.
+      const rows = await database
+        .select()
+        .from(workItems)
+        .where(eq(workItems.key, key));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.finishedAt).toBeInstanceOf(Date);
+      expect(rows[0]?.payload).toEqual(payload);
+      await profileStore.update(owner, bot.id, {
+        name: bot.name,
+        title: "Agenda",
+        roleDescription: "Organiser la réunion.",
+        visibility: "private",
+      });
+      // Le chargeur du runtime relit les droits même si la personne peut encore lire le fil.
+      expect(idsOf(await loadAgents(person))).not.toContain(bot.id);
+      expect(idsOf(await loadAgents(owner))).toContain(bot.id);
+      expect(await channelStore.get(owner, channel.id)).toBeNull();
+      expect(await channelStore.get(person, channel.id)).not.toBeNull();
+      await expect(answer(person.id)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+    } finally {
+      await database.delete(workItems).where(eq(workItems.key, key));
+    }
   });
 
   test("drops a deleted coworker that has no history to restore", async () => {

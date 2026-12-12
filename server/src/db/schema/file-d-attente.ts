@@ -7,6 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -78,6 +79,10 @@ export const queuedMessages = pgTable(
      * `SERVER_DRAIN_ATTEMPTS`, le serveur ne le reprend plus : il attend l'onglet de la personne.
      */
     serverAttempts: integer("server_attempts").notNull().default(0),
+    /** Une question a été fermée pour cette prise. Après restitution, seule la personne peut la renvoyer. */
+    requiresConfirmation: boolean("requires_confirmation")
+      .notNull()
+      .default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

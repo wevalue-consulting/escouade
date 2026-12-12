@@ -136,6 +136,16 @@ export type QueueInput = {
 
 type Row = typeof queuedMessages.$inferSelect;
 
+// #1113 : le clic vaut pour les lignes affichées. Vérifier la même liste sous
+// verrou à la prise, y compris si un autre onglet affiche encore une ancienne file.
+function confirmationFor(
+  waiting: readonly Pick<Row, "id" | "requiresConfirmation">[],
+) {
+  return waiting.some((row) => row.requiresConfirmation)
+    ? waiting.map((row) => row.id).join(",")
+    : undefined;
+}
+
 /**
  * Lit et valide le corps d'un ajout. Rend l'entrée, ou le refus à rendre tel quel. Pur, pour que la
  * route et ses tests partagent la même règle.
@@ -486,7 +496,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
    */
   const take = async (
     thread: QueueThread,
-    options: { server?: boolean } = {},
+    options: { server?: boolean; confirmation?: string } = {},
   ): Promise<ClaimWire | null> => {
     const messageId = crypto.randomUUID();
     const taken = await database.transaction(async (tx) => {
@@ -502,6 +512,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
           id: queuedMessages.id,
           attachmentIds: queuedMessages.attachmentIds,
           serverAttempts: queuedMessages.serverAttempts,
+          requiresConfirmation: queuedMessages.requiresConfirmation,
         })
         .from(queuedMessages)
         .where(
@@ -516,6 +527,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         waiting.some((row) => row.serverAttempts >= MAX_SERVER_ATTEMPTS)
       )
         return [];
+      if (confirmationFor(waiting) !== options.confirmation) return [];
       const ids = oneMessage(waiting);
       if (ids.length === 0) return [];
       return tx
@@ -680,6 +692,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             commandIds: queuedMessages.commandIds,
             attachmentIds: queuedMessages.attachmentIds,
             serverAttempts: queuedMessages.serverAttempts,
+            requiresConfirmation: queuedMessages.requiresConfirmation,
           })
           .from(queuedMessages)
           .where(
@@ -695,6 +708,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
           if (
             message.attachmentIds.length > 0 ||
             message.commandIds.length > 0 ||
+            message.requiresConfirmation ||
             message.serverAttempts >= MAX_SERVER_ATTEMPTS ||
             !message.text.trim()
           )
@@ -716,6 +730,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             and(
               deCettePersonne(fil),
               inArray(queuedMessages.id, [...ids]),
+              eq(queuedMessages.requiresConfirmation, false),
               eq(queuedMessages.state, "pending"),
             ),
           )
@@ -768,7 +783,11 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         )
         .orderBy(asc(queuedMessages.arrival));
       const files = await filesFor(rows);
+      const confirmation = confirmationFor(
+        rows.filter((row) => row.state === "pending"),
+      );
       return {
+        ...(confirmation && { confirmation }),
         messages: rows.map((row) => wire(row, files)),
         working: await working(thread.threadId),
       };
@@ -931,11 +950,17 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
      * sur un autre réplica, ou un tour n'a pas fini entre deux exécutions (relu au moment de
      * prendre, `take`). L'onglet reprend quand l'évènement « a fini » lui fait relire la file.
      */
-    async claim(actorId: string, channelId: string): Promise<ClaimWire | null> {
+    async claim(
+      actorId: string,
+      channelId: string,
+      confirmation?: string,
+    ): Promise<ClaimWire | null> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
       if (running(thread.threadId)) return null;
-      const claimed = await take(thread);
+      const claimed = await take(thread, {
+        ...(confirmation && { confirmation }),
+      });
       if (claimed) await announce(thread);
       return claimed;
     },
@@ -1085,14 +1110,18 @@ export function createFileDAttenteRoutes(
     return context.json({ message }, 201);
   });
 
-  routes.post("/:channelId/queue/claim", async (context) =>
-    context.json({
+  routes.post("/:channelId/queue/claim", async (context) => {
+    const body = await context.req
+      .json<{ confirmation?: unknown }>()
+      .catch(() => null);
+    return context.json({
       claimed: await file.claim(
         context.var.actor.id,
         context.req.param("channelId"),
+        typeof body?.confirmation === "string" ? body.confirmation : undefined,
       ),
-    }),
-  );
+    });
+  });
 
   routes.post("/:channelId/queue/release", async (context) => {
     await file.release(
