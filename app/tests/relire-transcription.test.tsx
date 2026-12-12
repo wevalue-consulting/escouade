@@ -476,3 +476,50 @@ test("le texte original se déplie à la demande et les balises étrangères ou 
   expect(vue.container.querySelector("img,i,v")).toBeNull();
   expect(appels).toHaveLength(1);
 });
+
+for (const ligne of [
+  "Participant 2: Non.",
+  "<i>Participant 2: Non.</i>",
+  "<i>Participant 2:</i> Non.",
+  "<b>Participant 2</b>: Non.",
+  '<font color="red"><b>Participant 2</b></font>: <i>Non.</i>',
+]) {
+  test(`deux voix SRT au même repère, changement explicite avec ${ligne}`, () => {
+    const contenu = `Participant 1: Présent.\n${ligne}`;
+    const { passages, incomplet } = passagesDuFichier(
+      `1\n00:00:03,000 --> 00:00:06,000\n${contenu}`,
+      SRT_MIME,
+    );
+    expect(incomplet).toBe(false);
+    expect(passages[0].original).toBe(contenu);
+    expect(passages[0].paroles).toEqual([
+      { voix: "Participant 1", texte: "Présent." },
+      { voix: "Participant 2", texte: "Non." },
+    ]);
+    expect(rechercherPassages(passages, "Non.", "00:03")).toEqual({
+      trouves: passages,
+      decale: false,
+    });
+    expect(
+      rechercherPassages(passages, "Présent. Non.", "").trouves,
+    ).toHaveLength(0);
+  });
+}
+
+test("les balises étrangères ou encodées du SRT ne nomment personne et ne prolongent pas la première voix", () => {
+  const contenu =
+    "Participant 1: Présent.\n&lt;i&gt;Participant 2: Non.&lt;/i&gt;\n<x>Participant 3: 2 < 3 et 5 > 4.</x>";
+  const { passages } = passagesDuFichier(
+    `1\n00:00:03,000 --> 00:00:06,000\n${contenu}`,
+    SRT_MIME,
+  );
+  expect(passages[0].original).toBe(contenu);
+  expect(passages[0].paroles.map((p) => [p.voix ?? null, p.texte])).toEqual([
+    ["Participant 1", "Présent."],
+    [null, "<i>Participant 2: Non.</i>"],
+    [null, "<x>Participant 3: 2 < 3 et 5 > 4.</x>"],
+  ]);
+  expect(
+    rechercherPassages(passages, "2 < 3 et 5 > 4.", "00:03").trouves,
+  ).toHaveLength(1);
+});

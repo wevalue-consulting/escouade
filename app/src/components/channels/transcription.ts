@@ -114,32 +114,45 @@ function caracteres(texte: string) {
 
 function parolesDuPassage(texte: string, type: Source["type"]) {
   const vtt = type === VTT_MIME;
-  // Découper les voix avant la mise en forme afin que le retrait d'une
-  // balise ne puisse jamais fabriquer de nouvelle étiquette.
-  const miseEnForme = vtt
-    ? /<(?:\/(?:[biuc]|lang)|[biuc](?:\.[^.<>\s]+)*|lang[ \t]+[\w-]+|(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3})>/g
-    : /<(?:\/?[bius]|\/font|font[ \t]+(?:color|face|size)=[^<>\r\n]+)>/gi;
+  // En SRT, la mise en forme peut entourer l'étiquette elle-même ou
+  // s'arrêter juste avant les deux-points. Ne retirer que les marques
+  // reconnues, une seule fois et avant tout décodage des caractères.
+  // En VTT, la voix est une balise et doit se lire sur le texte brut.
+  const source =
+    vtt || !texte.includes("<")
+      ? texte
+      : texte.replace(
+          /<(?:\/?[bius]|\/font|font[ \t]+(?:color|face|size)=[^<>\r\n]+)>/gi,
+          "",
+        );
   const paroles: Parole[] = [];
   let debut = 0;
   let voix: string | undefined;
   function conserver(fin: number) {
-    const brut = texte.slice(debut, fin);
+    const brut = source.slice(debut, fin);
     const extrait = (
-      brut.includes("<") ? brut.replace(miseEnForme, "") : brut
+      vtt && brut.includes("<")
+        ? brut.replace(
+            /<(?:\/(?:[biuc]|lang)|[biuc](?:\.[^.<>\s]+)*|lang[ \t]+[\w-]+|(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3})>/g,
+            "",
+          )
+        : brut
     ).trim();
     if (extrait) paroles.push({ voix, texte: caracteres(extrait) });
   }
   // Dans Transcript, seul le préfixe explicite identifie un participant.
-  // Une phrase contenant « Décision : » ne doit pas nommer une personne.
+  // Devant un balisage inconnu ou encodé suivi d'un numéro de participant,
+  // cesser d'attribuer le texte à la voix précédente et garder la ligne
+  // entière sans la nommer (seconde branche sans capture ni consommation).
   const etiquettes = vtt
     ? /<\/v>|<v(?:\.[^.<>\s]+)*(?:[ \t]([^<>\r\n]*))?>/g
-    : /^[ \t]*(Participant[ \t]+\d+)[ \t]*:[ \t]*/gim;
-  for (const match of texte.matchAll(etiquettes)) {
+    : /^(?:[ \t]*(Participant[ \t]+\d+)[ \t]*:[ \t]*|(?=[ \t]*(?:(?:<|&lt;)[^\r\n]*)?\bParticipant(?:[ \t]+|&nbsp;)\d+\b))/gim;
+  for (const match of source.matchAll(etiquettes)) {
     conserver(match.index);
     voix = match[1]?.trim() ? caracteres(match[1].trim()) : undefined;
     debut = match.index + match[0].length;
   }
-  conserver(texte.length);
+  conserver(source.length);
   return paroles;
 }
 
