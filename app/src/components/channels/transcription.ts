@@ -140,14 +140,16 @@ function parolesDuPassage(texte: string, type: Source["type"]) {
     ).trim();
     if (extrait) paroles.push({ voix, texte: caracteres(extrait) });
   }
-  // Dans Transcript, seul le préfixe explicite identifie un participant.
-  // Devant un balisage inconnu ou encodé suivi d'un numéro de participant,
-  // cesser d'attribuer le texte à la voix précédente et garder la ligne
-  // entière sans la nommer (seconde branche sans capture ni consommation).
+  // En SRT, repérer les étiquettes après un éventuel tiret de dialogue.
+  // Les deux espaces insécables occupent chacun une unité UTF-16. Les
+  // positions restent donc celles du texte à conserver, sans le modifier.
+  const reperes = vtt ? source : source.replace(/[\u00a0\u202f]/g, " ");
+  // Seul le préfixe explicite « Participant N: » nomme une voix. En cas
+  // de doute, garder la ligne entière sans prolonger la voix précédente.
   const etiquettes = vtt
     ? /<\/v>|<v(?:\.[^.<>\s]+)*(?:[ \t]([^<>\r\n]*))?>/g
-    : /^(?:[ \t]*(Participant[ \t]+\d+)[ \t]*:[ \t]*|(?=[ \t]*(?:(?:<|&lt;)[^\r\n]*)?\bParticipant(?:[ \t]+|&nbsp;)\d+\b))/gim;
-  for (const match of source.matchAll(etiquettes)) {
+    : /^(?:[ \t]*(?:[-–—][ \t]*)?(Participant[ \t]+\d+)[ \t]*:[ \t]*|(?=[ \t]*(?:[-–—][ \t]*)?(?:(?:<|&lt;)[^\r\n]*)?\bParticipant(?:[ \t]+|&nbsp;)\d+\b))/gim;
+  for (const match of reperes.matchAll(etiquettes)) {
     conserver(match.index);
     voix = match[1]?.trim() ? caracteres(match[1].trim()) : undefined;
     debut = match.index + match[0].length;

@@ -479,6 +479,14 @@ test("le texte original se déplie à la demande et les balises étrangères ou 
 
 for (const ligne of [
   "Participant 2: Non.",
+  "- Participant 2 : Non.",
+  "— Participant 2 : Non.",
+  "Participant\u00a02 : Non.",
+  "Participant\u202f2 : Non.",
+  "Participant 2\u00a0: Non.",
+  "Participant 2\u202f: Non.",
+  "<i>Participant 2\u00a0: Non.</i>",
+  "–\u00a0<b>Participant\u202f2</b>\u202f:\u00a0Non.",
   "<i>Participant 2: Non.</i>",
   "<i>Participant 2:</i> Non.",
   "<b>Participant 2</b>: Non.",
@@ -522,4 +530,21 @@ test("les balises étrangères ou encodées du SRT ne nomment personne et ne pro
   expect(
     rechercherPassages(passages, "2 < 3 et 5 > 4.", "00:03").trouves,
   ).toHaveLength(1);
+});
+
+test("SRT, les espaces et tirets du propos restent littéraux même si un autre participant est mentionné", () => {
+  const contenu =
+    "Participant 1 : Budget\u202f: 5\u00a0€.\n— Le Participant 2 est absent.\n— Participant\u00a03 est attendu.";
+  const { passages } = passagesDuFichier(
+    `1\n00:00:03,000 --> 00:00:06,000\n${contenu}`,
+    SRT_MIME,
+  );
+  expect(passages[0].original).toBe(contenu);
+  expect(passages[0].paroles.map((p) => [p.voix ?? null, p.texte])).toEqual([
+    [
+      "Participant 1",
+      "Budget\u202f: 5\u00a0€.\n— Le Participant 2 est absent.",
+    ],
+    [null, "— Participant\u00a03 est attendu."],
+  ]);
 });
