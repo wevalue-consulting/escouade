@@ -483,6 +483,11 @@ export function ConversationView({
         message.questionId !== questionId &&
         !(message.questionClosed && questionId === undefined);
   const staleAnswer = queued.some(otherQuestion);
+  // Ne pas joindre la réponse en cours à un ancien message ordinaire.
+  const separateAnswer =
+    queued.some(ordinaryMessage) &&
+    (questionId !== undefined ||
+      queued.some((message) => !ordinaryMessage(message)));
   const start = async (
     draft: ComposerDraft,
     carried?: readonly QueuedMessage[],
@@ -490,6 +495,8 @@ export function ConversationView({
   ) => {
     if (outboxFrom !== outboxSession()) return;
     if (carried?.some(otherQuestion)) throw new Error("Question changed");
+    if (carried?.length && carried.every(ordinaryMessage))
+      draft.ordinaryLocalMessage = true;
     const followUpTo = carried?.find(
       (message) => message.followUpTo,
     )?.followUpTo;
@@ -853,13 +860,21 @@ export function ConversationView({
             )}
           </p>
         ) : null}
+        {separateAnswer && !staleAnswer ? (
+          <p role="status" className="pb-2 text-sm">
+            {t(
+              "Le message en attente dans cet onglet partira séparément. Vous pourrez envoyer votre réponse ensuite.",
+              "The message queued in this tab will go separately. You can send your answer afterwards.",
+            )}
+          </p>
+        ) : null}
         {localWaiting &&
         heldBack.current &&
         online &&
         !inFlight &&
         !staleAnswer ? (
           <p className="pb-2 text-sm" role="status">
-            {queued.some((message) => message.questionClosed)
+            {queued[0]?.questionClosed
               ? t(
                   "La question est fermée. Votre réponse partira comme un message ordinaire.",
                   "The question is closed. Your answer will be sent as a regular message.",
@@ -945,7 +960,7 @@ export function ConversationView({
         )}
         <Composer
           questionId={questionId}
-          sendBlocked={staleAnswer || !!preparingAnswer}
+          sendBlocked={staleAnswer || separateAnswer || !!preparingAnswer}
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
           {...(initialValue ? { initialValue } : {})}
@@ -1035,6 +1050,10 @@ export function ConversationView({
   );
 }
 
+function ordinaryMessage(message: QueuedMessage) {
+  return message.questionId === undefined && message.followUpTo === undefined;
+}
+
 /**
  * Escouade (#555) : l'envoi que fera `offline-outbox.ts` pour une vue, par le chemin de cette vue
  * (`start`, donc `onSubmit`), réuni en un seul message comme le fait la file. Rend ce qu'il faut
@@ -1054,9 +1073,9 @@ function sendThrough(start: {
     if (!next.run) return [];
     try {
       await start.current(next.run, next.restoreIfRunFails);
-      return [];
+      return next.queue;
     } catch {
-      return next.restoreIfRunFails;
+      return [...next.restoreIfRunFails, ...next.queue];
     }
   };
 }

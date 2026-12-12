@@ -344,18 +344,22 @@ export function reduceQueue(
        * minutes ago into a conversation already pinned to one coworker — so there is no mention
        * here to honour and none is invented.
        */
-      const joined = joinQueued(queue, null);
+      // #1127 : une restitution tardive peut précéder une réponse écrite
+      // depuis. Ne réunir que le premier groupe de même destination.
+      const first = queue[0];
+      const boundary = queue.findIndex(
+        (message) =>
+          message.questionId !== first?.questionId ||
+          message.followUpTo !== first?.followUpTo ||
+          message.questionClosed !== first?.questionClosed,
+      );
+      const batch = boundary < 0 ? queue : queue.slice(0, boundary);
+      const joined = joinQueued(batch, null);
       return {
-        queue: [],
+        queue: boundary < 0 ? [] : queue.slice(boundary),
         run: joined.draft,
         droppedAttachments: joined.dropped,
-        /*
-         * ALL OF THEM. Every message in this drain was parked, which means the composer let go of
-         * its words and its attachments at the time, and the queue has just emptied itself to build
-         * this. There is no box for a failed drain to put anything back into — so the queue is the
-         * box, and a failure puts them back in it.
-         */
-        restoreIfRunFails: carrying(queue, joined.draft.attachments),
+        restoreIfRunFails: carrying(batch, joined.draft.attachments),
       };
     }
 

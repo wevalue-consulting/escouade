@@ -493,6 +493,10 @@ retenté tout seul. Le message vous attend dans sa conversation, même si vous l
 l'envoi. Choisissez **Envoyer les messages de cet onglet** pour réessayer avec les pièces
 jointes, sans envoyer le brouillon en cours. Vous pouvez aussi retirer le message.
 
+Un message écrit hors ligne avant une nouvelle question reste un message ordinaire.
+Vous pouvez préparer votre réponse dans **Message** et l'envoyer une fois le premier
+message parti. Si les deux attendent une reprise, confirmez chaque envoi séparément.
+
 Si des messages attendent aussi sur le serveur, cet onglet présente et envoie d'abord
 ses propres messages. Un autre onglet peut déjà traiter ceux du serveur. Si le serveur
 demande une confirmation, relisez les messages restants puis choisissez **Envoyer les
