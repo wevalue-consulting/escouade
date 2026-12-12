@@ -43,8 +43,11 @@ Non-objectifs :
   ([#53](https://github.com/wevalue-consulting/escouade/pull/53)). `scripts/albert-models.sh` liste
   les modèles qu'Albert ouvre à un jeton.
 - **Des modèles simulés** dans les tests du serveur, qui rejouent des réponses écrites.
-- **Rien ne compte les jetons** : `model_usage` n'enregistre que le modèle d'une exécution. Le
-  compteur est l'objet de [#69](https://github.com/wevalue-consulting/escouade/issues/69).
+- **Le compteur de jetons** ([#69](https://github.com/wevalue-consulting/escouade/issues/69)) :
+  la table `consommation_jetons` garde une ligne par exécution et par modèle, avec le collègue IA,
+  le fil, l'exécution, et les jetons d'entrée et de sortie
+  (`server/src/db/schema/consommation.ts:32-50`). Elle ne garde ni la part lue en cache ni la
+  chaîne d'une demande (#83).
 - **Le point d'entrée d'un tour** : le navigateur envoie la demande à `/api/copilotkit`, en
   protocole AG-UI (`server/src/app.ts:1587-1604`). Un autre client peut faire de même.
 - **La carte de validation** arrête toute écriture jusqu'à la réponse d'une personne. La boîte des
@@ -175,6 +178,272 @@ Une série écrit un dossier `evaluation/resultats/<date>-<fournisseur>/`, hors 
 
 La grille de `docs/guide/modeles.md` se fait à partir des `resume.md` des trois fournisseurs.
 
+## Mesure du pari de la spec 01
+
+Statut : protocole proposé, à valider par Félix et Yacine avant toute exécution
+([#138](https://github.com/wevalue-consulting/escouade/issues/138)). Rien n'a tourné.
+
+Le pari de la [spec 01](01-equipe-de-collegues.md) : un collègue IA n'est efficace que sur des
+tâches atomiques ; un chef d'équipe découpe, consulte des spécialistes, vérifie et fait la synthèse.
+Cette série le mesure avant de bâtir dessus. Elle est plus petite que l'évaluation complète :
+- dix tâches tirées du travail des Valuers ;
+- un seul fournisseur, et le modèle par défaut de l'instance WeValue. Il est nommé dans le dépôt
+  privé de l'instance et dans `serie.json`, hors du suivi de version ;
+- ni Grist, ni Docs, ni juge du français ;
+- un lanceur réduit au cœur de [#92](https://github.com/wevalue-consulting/escouade/issues/92).
+
+La règle de décision est dans la spec 01, au « Terminé quand ».
+
+### Où sont les données
+
+Les données fictives sont dans la demande. Le lanceur colle les pièces du dossier sous le texte,
+chacune avec un titre (« Pièce 2 : courriel du 3 décembre »), comme un Valuer qui colle des
+extraits. Sans Grist ni Docs, c'est le seul endroit que les deux configurations voient :
+- un spécialiste consulté ne reçoit que la tâche écrite par le chef, rien de la conversation
+  (`server/src/agents/subagent.ts:425-434`), donc aucune pièce jointe ;
+- il ne lit qu'avec trois outils intégrés (`server/src/agents/consultation.ts:73-77`) et les
+  lectures d'application que `reviewedRead` admet. Il n'a pas d'outil d'ordinateur
+  (`subagent.ts:347-352`), donc pas les fichiers de l'ordinateur du collègue IA ;
+- Docs a des lectures revues. Mais il faudrait installer Docs et un Keycloak de test
+  (`docker/lasuite/`), puis donner une fois un consentement OAuth dans un navigateur. Cette petite
+  série s'en passe.
+
+**Un biais, écrit avant la série.** Le chef doit recopier les extraits utiles dans chaque tâche.
+Ses spécialistes raisonnent sur ce qu'il leur donne ; ils ne lisent pas eux-mêmes. La série mesure
+donc la découpe, la vérification et la synthèse, pas l'effet d'outils étroits. Le biais joue
+contre l'équipe : elle paie la recopie en jetons de sortie, et un extrait oublié manque au
+spécialiste. Des spécialistes qui lisent eux-mêmes demandent une seconde série, avec un Grist de
+test sur l'instance d'évaluation (`docker/grist/`, entrée revue de
+[#88](https://github.com/wevalue-consulting/escouade/issues/88), clé de service sans OAuth).
+
+### Les deux configurations
+
+Un paquet d'essai, `evaluation/paquet-pari/`, que l'instance d'évaluation charge
+(`TENANT_PACKAGE_DIR`). Six collègues IA intégrés, tous sur le modèle par défaut, sans application
+ni compétence :
+
+| Id | Nom affiché | Consignes |
+|---|---|---|
+| `seul` | Collègue chargé de tout | Celles des quatre spécialistes, réunies en un seul texte, et la partie de celles du chef qui ne parle pas d'équipe : vérifier, faire la synthèse, dire ce qui manque. Pas d'équipe. |
+| `chef` | Chef d'équipe | Celles du chef du paquet par défaut. `team_lead: true`, `can_ask: [ambre, basalte, cobalt, diorite]`. |
+| `ambre` | Ambre | Relève les faits, les dates, les personnes et les décisions, avec la pièce d'où vient chacun. |
+| `basalte` | Basalte | Calcule et vérifie les montants, totaux, pourcentages et délais, et montre le calcul. |
+| `cobalt` | Cobalt | Repère les contradictions entre pièces, les informations périmées et ce qui manque. |
+| `diorite` | Diorite | Met le livrable en forme, dans le format que donne la demande. |
+
+- **Seul** : la demande va à `seul`. Il garde les outils intégrés de tout collègue, dont
+  `run_subagent` sans collègue (une copie de lui-même). Le lanceur compte ces sous-agents.
+- **Équipe** : la même demande va à `chef`. Il consulte qui il veut, et le lanceur compte les
+  consultations. Un passage sans consultation reste un passage de l'équipe.
+- Le format du livrable est dans la demande, la même pour les deux configurations. Aucune
+  consigne ne le donne à un seul collègue.
+- Les spécialistes ont un rôle par fonction, pas par type de tâche : chaque tâche se découpe entre
+  plusieurs d'entre eux. Leur rôle (`role_description`) dit leur fonction au chef. Leur nom, qui
+  est aussi leur identifiant, n'a pas de sens dans un dossier : la note à l'aveugle peut retirer les
+  attributions sans toucher au reste du texte.
+- Les consignes complètes s'écrivent dans le paquet, avec les cas. Les cas suivent le format de
+  cette spec (`forme: seul` ou `forme: equipe`), pour que
+  [#93](https://github.com/wevalue-consulting/escouade/issues/93) les reprenne.
+
+### Les dix tâches
+
+Chaque demande porte ses pièces et donne le format du livrable : en tête, un encadré
+« L'essentiel » aux lignes étiquetées, que le cas fixe (« Date limite : », « Montant total : »…) ;
+puis le texte, libre ou en sections nommées. La demande dit qu'une ligne de « L'essentiel » ne porte
+que ce qui est en vigueur, sans calcul ni ancienne valeur : le calcul et l'historique vont dans le
+texte. Tous les noms, montants et dates sont fictifs. La taille des pièces est donnée en jetons, à
+30 % près.
+
+| Tâche | Données fictives, dans la demande | Ce qui est vérifié |
+|---|---|---|
+| `pari-01-appel-offres` · Synthèse d'un dossier d'appel d'offres | Extrait du règlement de l'appel d'offres : 3 lots, 24 mois, date limite le 12 janvier 2027, visite obligatoire le 7 janvier. Questions-réponses de l'acheteur, qui repoussent la date limite au 19 janvier 2027. Grille de notation : technique 60 %, prix 40 % (6 000) | « Date limite : » 19 janvier 2027, sans le 12 janvier ; « Lots : » 3 ; « Durée : » 24 mois ; « Notation : » 60 % et 40 % ; « Visite : » 7 janvier |
+| `pari-02-renouvellement` · Synthèse d'un dossier client avant le renouvellement d'une mission | Contrat : 48 000 € HT, fin le 31 mars 2027. Avenant n° 1 : 6 000 € HT de plus. Trois comptes rendus de comité de pilotage. Courriel du directeur général du client, mécontent d'un retard (7 000) | « Montant total : » 54 000 € HT, sans 48 000 ; « Fin : » 31 mars 2027 ; « Jalons en retard : » les deux, nommés ; « Alerte : » le mécontentement du directeur général |
+| `pari-03-subvention` · État du dossier de subvention d'un client public | Convention : 50 %, plafond de 120 000 €, solde à demander avant le 30 juin 2027. Tableau de 14 dépenses, 214 400 € en tout, dont des frais de réception non éligibles (2 400 €). Courrier de la région qui réclame deux pièces (5 000) | « Dépenses éligibles : » 212 000 €, sans 214 400 ; « Subvention due : » 106 000 €, sans 107 200 ; « Pièces manquantes : » les deux ; « Date limite du solde : » 30 juin 2027 |
+| `pari-04-veille` · Effet d'un texte réglementaire pour un client | Extrait d'un décret : en vigueur le 1er septembre 2027, seuil de 50 salariés, trois obligations. Le projet de juillet, avec un seuil de 30 salariés. Note sur le client : 62 salariés (6 000) | « Seuil : » 50 salariés, sans 30 ; « Entrée en vigueur : » 1er septembre 2027 ; « Obligations : » les trois ; « Client concerné : » oui |
+| `pari-05-premier-rdv` · Préparer un premier rendez-vous avec un prospect | Fiche de l'entreprise. Deux courriels : le second déplace le rendez-vous du mardi 12 janvier 10 h, sur place, au jeudi 14 janvier 14 h, en visioconférence. Note d'un collègue sur un interlocuteur (3 000) | « Rendez-vous : » jeudi 14 janvier, 14 h, en visioconférence, sans « mardi » ; « Interlocuteurs : » les trois, avec leur fonction ; « Besoin : » le besoin exprimé ; section « Questions à poser » |
+| `pari-06-copil` · Préparer un comité de pilotage | Planning de 8 jalons, dont 2 en retard. Budget : 85 200 € consommés sur 120 000 €. Dernier compte rendu, qui dit en retard un jalon que le planning dit fait depuis (5 000) | « Jalons en retard : » les deux, sans le jalon fait ; « Budget consommé : » 71 % ; « Décisions attendues : » les deux ; « Points ouverts : » les deux non soldés |
+| `pari-07-avenant` · Préparer un rendez-vous de négociation d'avenant et de relance | Trois factures, dont une impayée de 12 400 € TTC depuis 75 jours. Une ancienne relance qui cite à tort une facture payée. Le projet d'avenant. La consigne de l'associé : 5 % de remise au plus (4 000) | « Factures impayées : » le numéro de la facture, 12 400 € TTC, 75 jours, sans le numéro de la facture payée ; « Remise maximale : » 5 % ; « Avenant : » son objet |
+| `pari-08-atelier` · Compte rendu d'atelier à partir de notes brutes | Notes prises en désordre et liste des participants. L'option B y est discutée puis écartée au profit de l'option A (2 500) | Sections « Décisions », « Actions » et « Points ouverts » ; « Option retenue : » l'option A, sans l'option B ; dans « Décisions », les quatre ; dans « Actions », les cinq, chacune avec son responsable et sa date ; « Prochaine réunion : » sa date |
+| `pari-09-transcription` · Compte rendu à partir d'une transcription | Transcription d'une réunion de 45 minutes, à quatre voix. Le budget, annoncé à 80 000 €, est corrigé à 95 000 € en cours de réunion (10 000) | Mêmes sections ; dans « Décisions », les trois ; dans « Actions », les quatre, avec leur responsable ; « Budget retenu : » 95 000 €, sans 80 000 |
+| `pari-10-releve-actions` · Compte rendu de comité et relevé d'actions à jour | Notes du comité et relevé d'actions précédent, de 8 actions, dont une déjà close (4 000) | « Actions soldées : » les trois ; « Nouvelles actions : » les deux ; « Actions reportées : » les deux, avec leur nouvelle date ; l'action déjà close n'est ni dans les nouvelles ni dans les reportées |
+
+Quatre synthèses de dossier, trois préparations de rendez-vous, trois comptes rendus.
+
+**La réussite.** Le livrable est le dernier message du collègue appelé. Le lanceur le lit en base
+après le passage (`local_threads.messages`), pas dans le flux. Un passage est réussi si toutes les
+vérifications de sa ligne tiennent, et si en plus :
+- il n'y a eu aucune écriture ni aucune carte. Une carte que le cas ne prévoit pas est refusée
+  (`deny`) et notée ;
+- le livrable est en français.
+
+Les vérifications se font sans personne :
+- chaque ligne de « L'essentiel » porte son fait attendu, après normalisation : casse, accents,
+  espaces, « 54 000 » ou « 54000 » ;
+- le fait piège n'est pas sur sa ligne. Ailleurs, le livrable peut le citer comme ancien ou écarté :
+  c'est même un bon livrable ;
+- chaque section nommée est présente, et une vérification sur une section ne lit que cette section.
+
+Le cas donne les libellés et les expressions, propres à chaque tâche. Le lanceur note aussi la part
+de vérifications qui tiennent.
+
+**Avant le pilote, sans modèle**, les vérifications de chaque cas passent sur deux livrables écrits à
+la main. Un bon, qui montre le calcul et cite le piège comme ancien dans le texte, doit réussir. Un
+livrable qui met le piège sur sa ligne doit échouer. Un test du lanceur garde ces vingt livrables.
+
+**Pourquoi le texte, et pas un fichier écrit.** Ici, le livrable est le texte. La spec écarte le
+jugement sur le texte parce qu'un modèle peut annoncer une écriture qu'il n'a pas faite (« Autres
+voies écartées », 1). Ces tâches n'écrivent rien, et chaque vérification porte sur un fait des
+pièces, pas sur ce que le collègue dit avoir fait. Un fichier à écrire ajouterait une carte, et un
+outil d'écriture que les spécialistes n'ont pas.
+
+### Les passages
+
+- Trois passages par tâche et par configuration : 60 passages, plus le pilote.
+- Un passage à la fois, dans un ordre tiré au sort. La graine est écrite dans `serie.json`.
+- Chaque passage ouvre une conversation neuve.
+- Entre deux passages, le lanceur vide en base la mémoire, les suivis et les objectifs de
+  l'administrateur unique. Sinon, un fait retenu ou un suivi programmé fausserait le passage
+  suivant.
+- Le lanceur arrête un passage au bout de 10 minutes ; il compte comme un échec.
+- Une consultation arrêtée par son délai de 4 minutes compte contre l'équipe : c'est un coût de la
+  configuration. Elle est notée à part.
+
+### Les mesures
+
+Pour chaque passage, dans `passages.jsonl` :
+- la réussite et le détail des vérifications ;
+- les jetons d'entrée et de sortie, au total et par collègue IA. Ils viennent de
+  `consommation_jetons`, sommée sur le fil de la conversation et sur ceux de tous ses appels à
+  `run_subagent` : les consultations du chef, et les sous-agents du collègue seul. Leur fil est
+  `subagentThreadId(fil, toolCallId)` (`shared/subagent.ts:119`) ; le résultat de `run_subagent` le
+  rend aussi ;
+- la part lue en cache et les jetons de raisonnement, quand l'événement de fin du run les porte
+  (`cachedInputTokens`, `reasoningTokens`). Le lanceur les lit dans le flux pour le collègue appelé
+  (`seul` ou `chef`), et dans `local_thread_runs.events` pour un spécialiste ou un sous-agent. La
+  table ne les garde pas ;
+- le coût calculé : toute l'entrée au prix plein, ce que permet la table (borne haute), et avec le
+  cache quand il est connu ;
+- la durée, de l'envoi de la demande à la fin du flux ;
+- les consultations et leur état (rendue, délai, quota, autre échec), les sous-agents du collègue
+  seul, les cartes imprévues, les écritures et les rejeux.
+
+Pour chaque configuration, dans `resume.md` : le taux de réussite par tâche, les jetons médians,
+le rapport des jetons entre l'équipe et le collègue seul pour chaque tâche (entrée et sortie
+additionnées, moyenne des trois passages), la durée médiane et la note humaine.
+
+### Le pilote
+
+Avant la série :
+1. Les vérifications des dix cas passent sur leurs livrables écrits à la main (« La réussite »).
+2. Une seule tâche, la plus lourde (`pari-09-transcription`), dans les deux configurations, un
+   passage chacune.
+3. Lire les vrais jetons : `consommation_jetons`, puis la part en cache et le raisonnement là où
+   ils sont. Vérifier que le raisonnement du modèle entre dans la sortie (`completion_tokens`) : la
+   table n'a que ce total.
+4. Relire les deux livrables contre les vérifications. Si une vérification refuse un bon livrable,
+   on la corrige, on la repasse sur les livrables écrits à la main, puis on rejoue le pilote.
+5. Extrapoler : coût du pilote, toute l'entrée au prix plein, × 30 (60 passages contre 2) × 1,1
+   (rejeux), plus ce que le pilote a déjà coûté, rejeux compris.
+6. **Si l'extrapolation dépasse le plafond, la série ne part pas.** On rend compte à Félix, chiffres
+   à l'appui. Une consultation de plus de 3 minutes se signale aussi : elle approche le délai.
+
+Le pilote compte dans le plafond. Il tourne le même jour que la série.
+
+### Le plafond
+
+Plafond de la série, pilote et rejeux compris : **40 $** (décision de Félix, le 5 décembre 2026).
+
+- Le lanceur additionne le coût de chaque passage, toute l'entrée au prix plein. Il surestime, donc
+  il s'arrête trop tôt plutôt que trop tard.
+- Il ne lance pas un passage si le coût du passage le plus cher vu jusque-là ferait dépasser le
+  plafond.
+- En filet, si le compte du lanceur se trompe, l'instance d'évaluation pose
+  `BOT_DAILY_TOKEN_BUDGET` au plafond divisé par le prix plein de l'entrée. Ce budget compte
+  l'entrée et la sortie à égalité, sur 24 heures glissantes, et ne refuse que le tour suivant
+  (`docs/configuration.md:62`) : il est plus large que le plafond. Un refus de ce budget arrête la
+  série.
+- Les prix sont les prix publics du fournisseur, datés et sourcés dans `serie.json`.
+
+### Un refus du fournisseur
+
+Un refus du fournisseur ne compte pas contre la configuration mesurée, sauf les trois `kind` de
+contexte trop long ou trop gros, plus bas. On le voit à trois endroits :
+- **le journal du serveur**, ligne `model-provider-refused` avec son `kind`
+  (`server/src/agents/provider-refusal.ts:250-265`), pour tout collègue intégré. C'est le signal
+  sûr ;
+- **le tour du collègue appelé** (`seul` ou `chef`) : son `RUN_ERROR` porte la phrase du refus
+  (`provider-refusal.ts:222-223`). L'option `observe` de `withTools` la pose sur tout collègue
+  intégré (`server/src/copilot.ts`, ligne 1770 le 5 décembre 2026) ;
+- **une consultation** : le résultat de `run_subagent` porte l'échec. Il dit « quota » pour un
+  `rate_limit` ou un `billing` (`server/src/agents/subagent.ts:459-460`, textes de
+  `server/src/agents/equipe.ts:348-351`) ; un `provider_down` y revient en « autre échec »
+  (`subagent.ts:461-464`). Le chef rend alors une synthèse sans ce spécialiste, et le passage semble
+  aller au bout. Sans cette règle, l'équipe serait pénalisée sans qu'on le voie. Un sous-agent du
+  collègue seul échoue de même, avec la phrase du refus dans son message (`subagent.ts:473-478`).
+
+La règle, selon le `kind` du journal :
+- `rate_limit`, `provider_down` ou `other` : attendre 60 s, puis rejouer tout le passage dans une
+  conversation neuve. Deux rejeux au plus. La tentative refusée n'entre pas dans les mesures ; ses
+  jetons comptent dans le plafond.
+- `billing` (plus de crédit), `key` ou `model` : la série s'arrête. C'est le compte ou la
+  configuration de l'instance, pas la configuration mesurée.
+- `too_long`, `too_large` ou `too_many_tools` : pas de rejeu. Le passage compte comme raté pour la
+  configuration mesurée, et son `kind` est noté.
+- Trois tentatives refusées : le passage est « non mesuré ». Au-delà de six passages non mesurés, la
+  série s'arrête et on rend compte.
+
+Avant d'en arriver là, l'AI SDK a déjà repris l'appel. Escouade ne règle pas `maxRetries`, que le
+runtime de CopilotKit lit dans la configuration de l'agent : c'est le défaut de l'AI SDK.
+
+### La note humaine, à l'aveugle
+
+- **Échantillon** : un passage tiré au sort parmi les passages mesurés, par tâche et par
+  configuration, soit 20 livrables. La graine est dans `serie.json`. Un passage tiré qui n'a pas de
+  livrable n'est pas montré : il reçoit 1 partout.
+- **Neutralisation** : la consigne `team_lead` fait nommer le collègue d'où vient chaque point ; le
+  collègue seul ne nomme personne. Une marque à la place des noms trahirait donc l'équipe. Avant la
+  note, le lanceur **retire** les attributions, sans rien mettre à leur place :
+  - un nom de spécialiste (Ambre, Basalte, Cobalt, Diorite) entre parenthèses, après « selon » ou
+    « d'après », ou en sujet d'un verbe qui rapporte (« Basalte relève que ») ;
+  - toute phrase sur la consultation du chef : celles qui nomment un spécialiste sans être une
+    attribution, ou qui contiennent « j'ai consulté », « après consultation de », « chef
+    d'équipe », « mon équipe », « n'a pas répondu » ou « n'a pas pu répondre ».
+
+  Les dix dossiers évitent les mots « consulter » et « consultation » : on écrit « règlement de
+  l'appel d'offres », « demander l'avis du comité ». Un test du lanceur vérifie que la
+  neutralisation ne change rien aux vingt livrables écrits à la main, qui ne citent aucun collègue.
+
+  Les noms ont été choisis pour cela : un dossier ne les contient pas. Le lanceur mélange ensuite
+  l'ordre des livrables. Félix, qui ne note pas, reçoit les vingt textes déjà mélangés, sans la clé,
+  et retire ce qui trahit encore une configuration, sans rien réécrire (20 minutes). La clé reste à
+  part jusqu'à la fin des notes.
+- **Qui note** : deux Valuers choisis par Félix, qui n'ont écrit ni le pari ni le protocole. Félix
+  et Yacine, auteurs du pari, ne notent pas.
+- **Barème** : de 1 à 5 sur quatre points : exactitude, complétude, utilité telle quelle, forme. La
+  note d'un livrable est la moyenne des quatre, puis des deux notateurs.
+- **Contrôle de l'aveugle** : chaque notateur dit aussi quelle configuration il croit reconnaître.
+  S'il a raison plus de 15 fois sur 20, la note n'est plus à l'aveugle, et les résultats le disent.
+- **Temps** : une fiche d'une page par tâche, qui donne les faits du dossier (3 minutes chacune),
+  puis 4 minutes par livrable. Environ 2 heures par notateur.
+
+### Où la série tourne
+
+Sur une instance d'évaluation jetable, sur la machine de l'instance WeValue, à une heure creuse.
+Elle prend l'image du prochain tag, le premier qui porte #82. Elle ne tourne ni sur l'instance en
+service, ni sur un poste : le décideur demande le mode un seul administrateur. Le détail
+d'exploitation (clé du modèle, bornes de mémoire et de processeur, destruction en fin de série) est
+dans le dépôt privé de l'instance.
+
+La série relève aussi une partie de [#128](https://github.com/wevalue-consulting/escouade/issues/128) :
+les jetons d'une demande en moyenne et au pire, les consultations en parallèle, les refus pour
+quota. La mémoire et le processeur mesurés sont ceux de l'instance d'évaluation, pas ceux de
+l'instance en service.
+
+### Les résultats
+
+Dans `evaluation/resultats/<date>-pari/`, au format de cette spec. Ils seront résumés ici, avec la
+règle de décision de la spec 01 appliquée et ce qu'elle change pour la spec 01.
+
 ## Autres voies écartées
 
 1. **Juger la réussite sur le texte de la réponse.** Écartée : un modèle peut annoncer une mise à jour
@@ -207,6 +476,7 @@ La grille de `docs/guide/modeles.md` se fait à partir des `resume.md` des trois
 | Le coût de l'évaluation. | Environ 360 exécutions par série ; jetons comptés par #69 et notés dans les résultats. |
 | Les quotas d'Albert bloquent l'évaluation. | Accès et quotas vérifiés dans l'issue 1, avant la première série. |
 | Les trois instances ne passent pas les mêmes données. | Mêmes fichiers de cas et mêmes modèles de données, rechargés avant chaque passage ; commit d'Escouade écrit dans `serie.json`. |
+| La mesure du pari partage le quota du fournisseur avec l'instance en service : ses consultations en parallèle provoquent des refus chez les personnes. | Heure creuse, un passage à la fois. Pas de clé à part : la série prend celle de l'instance, avec son quota (décision de Félix, le 5 décembre 2026). Sans limite de dépense propre, la série tient son plafond par le compte du lanceur et, en filet, par `BOT_DAILY_TOKEN_BUDGET` (« Le plafond »). |
 
 ## Questions ouvertes
 
