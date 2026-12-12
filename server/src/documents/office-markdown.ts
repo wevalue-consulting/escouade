@@ -1093,6 +1093,11 @@ function resolvePart(folder: string, target: string): string {
   return parts.join("/");
 }
 
+const OFFICE_DOCUMENT_RELATIONS = new Set([
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+  "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument",
+]);
+
 /** Une relation interne d'une partie : son identifiant, son type (le dernier mot) et sa cible. */
 type Relation = { id: string; type: string; target: string };
 
@@ -1112,6 +1117,13 @@ function readRelations(zip: ZipArchive, partName: string): Relation[] {
     visit((name, attributes) => {
       if (name !== "pr:Relationship") return;
       if ((attributes.TargetMode ?? "").toLowerCase() === "external") return;
+      // À la racine du paquet (_rels/.rels), seule la partie principale nous intéresse.
+      if (
+        partName === "" &&
+        (!OFFICE_DOCUMENT_RELATIONS.has(attributes.Type) ||
+          (attributes.TargetMode ?? "Internal").toLowerCase() !== "internal")
+      )
+        return;
       const type = (attributes.Type ?? "").split("/").at(-1) ?? "";
       const target = attributes.Target ?? "";
       if (type === "" || target === "") return;
@@ -1137,20 +1149,64 @@ function readRelationships(
   return byType;
 }
 
-/** La partie principale d'un document Word ou d'un classeur, d'après `[Content_Types].xml`, ou null. */
-function mainPart(zip: ZipArchive, types: ReadonlySet<string>): string | null {
+/**
+ * La relation officeDocument désigne la partie principale. Seul son Override compte, même
+ * lorsqu'il exclut le type de classeur déclaré par défaut pour les XML (#659). Sans _rels/.rels,
+ * on conserve la lecture des archives minimales par déclaration explicite uniquement.
+ */
+function mainPart(
+  zip: ZipArchive,
+): { name: string; format: "docx" | "xlsx" } | null {
   const typesName = entryName(zip, "[Content_Types].xml");
   if (!typesName) return null;
-  let main: string | null = null;
+  let target: string | null = null;
+  if (entryName(zip, "_rels/.rels")) {
+    const roots = readRelations(zip, "");
+    if (roots.length !== 1) return null;
+    target = entryName(zip, roots[0].target);
+    if (!target || !/\.xml$/i.test(target)) return null;
+  }
+
+  const wanted = target?.toLowerCase();
+  // undefined : déclaration absente. Une déclaration vide ou en double ("") ne donne
+  // aucun type valable et, pour Override, interdit de reprendre le type par défaut.
+  let override: string | undefined;
+  let xmlDefault: string | undefined;
+  let word: string | undefined;
+  let book: string | undefined;
   parseXml(
     readXml(zip, typesName) ?? new Uint8Array(),
     visit((name, attributes) => {
-      if (name !== "ct:Override" || main !== null) return;
-      if (types.has((attributes.ContentType ?? "").trim()))
-        main = attributes.PartName ?? null;
+      const type = (attributes.ContentType ?? "").trim();
+      if (
+        name === "ct:Default" &&
+        attributes.Extension?.toLowerCase() === "xml"
+      ) {
+        xmlDefault = xmlDefault === undefined ? type : "";
+      }
+      if (name !== "ct:Override" || !attributes.PartName) return;
+      if (wanted === undefined) {
+        if (WORD_MAIN_TYPES.has(type)) word ??= attributes.PartName;
+        if (SHEET_MAIN_TYPES.has(type)) book ??= attributes.PartName;
+      } else if (
+        attributes.PartName.replace(/^\/+/, "").toLowerCase() === wanted
+      ) {
+        override = override === undefined ? type : "";
+      }
     }),
   );
-  return main === null ? null : entryName(zip, main);
+
+  if (target === null) {
+    const document = word && entryName(zip, word);
+    if (document) return { name: document, format: "docx" };
+    const workbook = book && entryName(zip, book);
+    return workbook ? { name: workbook, format: "xlsx" } : null;
+  }
+  if (WORD_MAIN_TYPES.has(override ?? ""))
+    return { name: target, format: "docx" };
+  if (SHEET_MAIN_TYPES.has(override ?? xmlDefault ?? ""))
+    return { name: target, format: "xlsx" };
+  return null;
 }
 
 /**
@@ -3294,17 +3350,11 @@ export function readOfficeDocument(
         ({ cut, stop } = readOds(zip, writer));
       }
     } else {
-      const main = mainPart(zip, WORD_MAIN_TYPES);
-      const book = main === null ? mainPart(zip, SHEET_MAIN_TYPES) : null;
-      if (main !== null) {
-        format = "docx";
-        cut = readWord(zip, main, writer);
-      } else if (book !== null) {
-        format = "xlsx";
-        ({ cut, stop } = readXlsx(zip, book, writer));
-      } else {
-        return { ok: false, reason: "not-office" };
-      }
+      const main = mainPart(zip);
+      if (!main) return { ok: false, reason: "not-office" };
+      format = main.format;
+      if (format === "docx") cut = readWord(zip, main.name, writer);
+      else ({ cut, stop } = readXlsx(zip, main.name, writer));
     }
     return {
       ok: true,

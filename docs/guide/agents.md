@@ -552,6 +552,10 @@ sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vou
 'Budget 2027'!D2 = 0.15 (15 %)
 ```
 
+Vous pouvez joindre directement les exports `.xlsx` qui déclarent le type du classeur par défaut
+pour les fichiers XML (#659). Si le fichier déclare un type particulier pour sa partie principale,
+cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suffit donc pas.
+
 - **Une formule n'est jamais recalculée.** La valeur lue est celle que le classeur a enregistrée la
   dernière fois qu'il a été calculé, suivie de la formule telle qu'elle est écrite. Une formule sans
   valeur enregistrée est dite « valeur non enregistrée » : ouvrez le classeur, laissez-le se
