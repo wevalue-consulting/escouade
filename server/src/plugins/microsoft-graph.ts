@@ -502,7 +502,10 @@ async function graph(
     prefer?: string;
     write?: true;
   } = {},
-): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; response: Response }
+  | { ok: false; message: string; status?: number }
+> {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
   }
@@ -580,6 +583,7 @@ async function graph(
     const statut = code ? `${response.status}, ${code}` : `${response.status}`;
     return {
       ok: false,
+      status: response.status,
       message: detail
         ? `Microsoft 365 refused this request (${statut}): ${detail}`
         : `Microsoft 365 refused this request (${statut}).`,
@@ -795,7 +799,8 @@ async function eventsBetween(
   end: Date,
   top: number,
 ): Promise<
-  { ok: true; events: Event[]; more: boolean } | { ok: false; message: string }
+  | { ok: true; events: Event[]; more: boolean }
+  | { ok: false; message: string; status?: number }
 > {
   const result = await graph(connection, "GET", "/me/calendarView", {
     query: {
@@ -1203,7 +1208,12 @@ async function appeler(
       span.end,
       PAGE_SIZE * 2,
     );
-    if (!listed.ok) return failure(listed.message);
+    if (!listed.ok) {
+      // #1044 : seul le statut de Graph fait foi, même si sa phrase dit « timeout ».
+      return listed.status === 403
+        ? { ...refusal(listed.message), calendarAccessDenied: true }
+        : failure(listed.message);
+    }
     const lines = listed.events.map(eventLine);
     if (listed.more)
       lines.push("[more events exist in this window: ask for a shorter one]");

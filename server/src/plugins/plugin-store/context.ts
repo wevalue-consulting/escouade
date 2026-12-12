@@ -606,7 +606,11 @@ export function createStoreContext(options: PluginStoreOptions) {
      * {@link accountRefFor} below. Absent for a path with no such gate, the tool refresh.
      */
     gatedMode?: AccountMode | null,
-  ): Promise<{ token?: string; vendorUserId?: string }> {
+  ): Promise<{
+    token?: string;
+    vendorUserId?: string;
+    oauthCredentialId?: string;
+  }> {
     /*
      * A brokered app, where the deployment holds one key and Composio keeps the accounts apart.
      *
@@ -1216,7 +1220,12 @@ export function createStoreContext(options: PluginStoreOptions) {
             );
           }
 
-          return { token: minted.accessToken };
+          // #1044 : la connexion réellement utilisée, sous verrou. Une reconnexion
+          // change son identifiant, un renouvellement silencieux le conserve.
+          return {
+            token: minted.accessToken,
+            oauthCredentialId: current.credentialId,
+          };
         });
       } catch (error) {
         /*

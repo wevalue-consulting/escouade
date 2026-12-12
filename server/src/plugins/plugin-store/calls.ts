@@ -231,6 +231,11 @@ export function callMethods(context: StoreContext) {
       credentialActorId?: string;
       /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
       refusOAuth?: PluginRefusedError["refusOAuth"];
+      /** #1044 : refus de Graph pour cette lecture dans le tour, par connexion. */
+      refusAgenda?: {
+        precedent: string | undefined;
+        retenir: (connexion: string) => void;
+      };
       /**
        * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
        * person's validation have let it through, and before anything reaches the vendor: spending
@@ -904,7 +909,7 @@ export function callMethods(context: StoreContext) {
        * plus bas. Son jeton resservira à l'appel lui-même s'il est encore frais (`earlyToken`).
        */
       let earlyToken:
-        | { token?: string; vendorUserId?: string; at: number }
+        | (Awaited<ReturnType<typeof connectionTokenFor>> & { at: number })
         | undefined;
       /*
        * Ce qui lève ici (la personne n'a pas connecté son compte, le fournisseur d'identité refuse ou
@@ -1325,15 +1330,22 @@ export function callMethods(context: StoreContext) {
       // Aucun accord à terminer ici. Un refus identique ne doit ni consommer
       // un accord à usage unique ni ouvrir le coffre. Le compte a pu changer,
       // même si la date de première connexion n'a pas bougé.
+      const agenda =
+        access.transport === "microsoft-graph" &&
+        toolName === "list_events" &&
+        effect === "read" &&
+        access.credential === "person-oauth"
+          ? input.refusAgenda
+          : undefined;
       if (
-        input.refusOAuth &&
+        (input.refusOAuth || agenda?.precedent) &&
         !approval &&
         !input.signal?.aborted &&
         effect === "read" &&
         access.credential === "person-oauth"
       ) {
         const [compte] = await database
-          .select({ retrait: credentialRows.revokedAt })
+          .select({ id: credentialRows.id, retrait: credentialRows.revokedAt })
           .from(mcpUserCredentials)
           .innerJoin(
             credentialRows,
@@ -1350,6 +1362,20 @@ export function callMethods(context: StoreContext) {
             await recordCallFailed(error);
             throw error;
           });
+        if (
+          compte &&
+          !compte.retrait &&
+          compte.id === agenda?.precedent &&
+          !input.signal?.aborted
+        ) {
+          const raison =
+            "Microsoft 365 a déjà refusé cette lecture de l'agenda. Escouade ne l'a pas relancée. Les créneaux restent à vérifier.";
+          await recordAuditEvent(
+            auditStore,
+            refusedRow("calendar_access_denied", raison),
+          );
+          throw new PluginRefusedError(raison, null);
+        }
         const motif = !compte ? "absente" : compte.retrait ? "revoquee" : null;
         if (motif === input.refusOAuth && !input.signal?.aborted) {
           const raison =
@@ -1395,7 +1421,7 @@ export function callMethods(context: StoreContext) {
          * appel (elle le suspend, et la reprise rouvre le jeton), donc il a toujours quelques
          * millisecondes ; si un jour elle s'y attendait, un jeton plus vieux serait rouvert.
          */
-        const { token, vendorUserId } =
+        const { token, vendorUserId, oauthCredentialId } =
           earlyToken && Date.now() - earlyToken.at < EARLY_TOKEN_MAX_AGE_MS
             ? earlyToken
             : await connectionTokenFor(
@@ -1487,6 +1513,8 @@ export function callMethods(context: StoreContext) {
           effect === "read"
             ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
+        if (result.isError && result.calendarAccessDenied && oauthCredentialId)
+          agenda?.retenir(oauthCredentialId);
         await recordAuditEvent(auditStore, {
           eventType: result.isError ? "mcp.call_failed" : "mcp.call_succeeded",
           targetType: "mcp_tool",

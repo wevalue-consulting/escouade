@@ -614,7 +614,9 @@ export async function grantedTools(
   const calls = appCallsOfRun();
   // #1044 : ces outils sont ceux d'une personne et d'un collègue IA. Ne pas
   // partager les refus avec les sous-agents qui empruntent la même file.
-  // Une empreinte et un motif seulement, sans les arguments ni la carte.
+  // Par empreinte, le motif OAuth ou la référence de la connexion refusée
+  // par Graph, sans jeton, arguments, carte ni texte du fournisseur.
+  const agendasRefuses = new Map<string, string>();
   const refus = new Map<
     string,
     NonNullable<PluginRefusedError["refusOAuth"]>
@@ -670,6 +672,16 @@ export async function grantedTools(
             const precedent = empreinte ? refus.get(empreinte) : undefined;
             return store.callTool({
               ...(precedent ? { refusOAuth: precedent } : {}),
+              ...(empreinte && tool.ref === "microsoft-365/list_events"
+                ? {
+                    refusAgenda: {
+                      precedent: agendasRefuses.get(empreinte),
+                      retenir: (connexion: string) => {
+                        agendasRefuses.set(empreinte, connexion);
+                      },
+                    },
+                  }
+                : {}),
               ref: tool.ref,
               args: callArgs,
               botId,

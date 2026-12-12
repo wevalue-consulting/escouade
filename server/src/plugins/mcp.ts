@@ -540,6 +540,8 @@ export type McpCallResult = {
    * (`read_attachment`, #295) le posent, sur un `isError`.
    */
   definitive?: true;
+  /** #1044 : Graph a refusé la liste des événements (HTTP 403). */
+  calendarAccessDenied?: true;
   /**
    * Ce que l'appel a touché, par identifiants : messages, brouillon, événement, fichiers,
    * destinataires. Jamais un sujet, un corps ou un texte de recherche. Le registre d'audit le garde

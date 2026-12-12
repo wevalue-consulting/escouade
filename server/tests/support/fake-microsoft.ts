@@ -193,6 +193,7 @@ export function startFakeMicrosoft(input: {
    * exactement ce nombre de caractères, par un champ de remplissage que Graph n'écrit pas.
    */
   let padSuccessTo: number | null = null;
+  let calendarError: { status: number; message: string } | undefined;
   const json = (
     status: number,
     body: unknown,
@@ -422,6 +423,10 @@ export function startFakeMicrosoft(input: {
         });
       }
       if (request.method === "GET" && path === "/me/calendarView") {
+        if (calendarError)
+          return json(calendarError.status, {
+            error: { message: calendarError.message },
+          });
         const from = at(url.searchParams.get("startDateTime") ?? "");
         const to = at(url.searchParams.get("endDateTime") ?? "");
         const select = url.searchParams.get("$select")?.split(",") ?? null;
@@ -579,6 +584,9 @@ export function startFakeMicrosoft(input: {
     ) {
       notFoundMessage = message;
       notFoundCode = code;
+    },
+    answerCalendarWith(error?: { status: number; message: string }) {
+      calendarError = error;
     },
     /** Escouade (#519, point 2) : la taille des réponses réussies qui suivent ; null l'enlève. */
     padSuccessfulAnswersTo(chars: number | null) {
