@@ -342,8 +342,8 @@ test("courriel en français : différencier le brouillon de l'envoi avant de val
   try {
     const view = draw(
       <>
-        <InlineApproval toolCallId="create_draft-call" fallback={null} />
-        <InlineApproval toolCallId="send_mail-call" fallback={null} />
+        <InlineApproval approvalId="create_draft" fallback={null} />
+        <InlineApproval approvalId="send_mail" fallback={null} />
       </>,
     );
     await view.findByText("Enregistrer un brouillon sur Messagerie");
