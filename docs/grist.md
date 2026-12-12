@@ -295,6 +295,47 @@ curl -fsS -H "Authorization: Bearer <clé du compte>" "$GRIST/api/orgs"
 Les personnes qui travaillent dans ces documents y sont ajoutées par l'administrateur, depuis
 l'organisation (**Gérer les membres**).
 
+### Avant de passer du mode services au mode instance ou inversement
+
+**Suspendez la bascule tant que des écritures Grist restent en attente.** Certaines anciennes
+cartes ne permettent pas de distinguer un accord donné pour un service d'un accord donné pour
+l'instance, même si l'organisation et la clé restent identiques. Ce contrôle manuel s'applique
+dans les deux sens, y compris au retour en arrière. Un redémarrage sans changement de mode
+n'exige aucune intervention. Le serveur ne lance pas ce contrôle au démarrage.
+
+1. Bloquez les nouvelles demandes et décisions, puis arrêtez tous les serveurs et processus
+   d'Escouade qui peuvent créer ou reprendre des actions. Gardez PostgreSQL disponible.
+2. Depuis la racine du dépôt avec les dépendances installées, utilisez le `DATABASE_URL`
+   du serveur, fourni par le gestionnaire de secrets. Vérifiez qu'il désigne **la base principale
+   d'Escouade** et que le compte voit toutes les lignes de `approval_requests` et `work_items`.
+   Exécutez cette commande sans passer l'adresse en argument.
+
+   ```sh
+   bun --no-env-file server/scripts/verifier-bascule-grist.ts
+   ```
+
+3. **Seul le code de sortie 0 avec `total` à zéro permet de continuer.** Changez alors la
+   configuration avant de redémarrer les serveurs. Si les traitements repartent entre-temps,
+   recommencez le contrôle à l'arrêt.
+
+Le script travaille en lecture seule, sans appel à Grist. Il compte chaque carte d'ajout ou de
+modification encore ouverte, ancienne ou récente, une seule fois. Les compteurs peuvent se
+recouper. Une carte close ou refusée ne compte que si sa reprise reste en file.
+
+| Code | Conduite à tenir |
+|---|---|
+| 0 | Aucune carte bloquante sur la base interrogée. |
+| 1 | Gardez le mode actuel. Examinez avec les personnes habilitées les demandes en attente (`attentes`), les décisions enregistrées (`accords`) et les reprises non terminées (`reprises`). |
+| 2 ou contrôle interrompu | Reportez la bascule. Vérifiez la connexion, la base, les droits de lecture et les cartes illisibles avec l'exploitant. |
+
+Un accord consommé sans reçu (`sansRecu`) peut déjà avoir produit une écriture. Un résultat
+enregistré (`avecRecu`) peut aussi signaler un échec. Vérifiez la ligne dans Grist et les reçus
+avec la personne concernée. Conservez les décisions, les reçus et la file. Ne modifiez pas les
+tables à la main et ne relancez aucune action pour faire baisser les compteurs. Si l'origine
+d'un accord ou l'issue de l'écriture reste incertaine, laissez la bascule suspendue et convenez
+du traitement avec l'exploitant **avant toute reprise** dans le mode initial. Une fois les cas
+réglés, refaites le contrôle à l'arrêt.
+
 ### Changer la clé du compte dédié
 
 Seule la personne qui a créé le compte de service peut changer sa clé.
