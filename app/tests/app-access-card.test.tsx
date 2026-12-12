@@ -68,6 +68,8 @@ function serving(live: AppAccess | null) {
   global.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     asked.push(url);
+    if (url.endsWith("/connect?returnTo=settings"))
+      return Response.json({ authorizationUrl: "https://connexion.test/" });
     if (url.startsWith("/api/agents/"))
       return Response.json({ agent: { name: "Expenses" } });
     if (url.includes("/apps/"))
@@ -131,6 +133,54 @@ test("asks about the app on the Bot that refused, not on another", async () => {
     expect(asked).toContain("/api/plugins/for/expenses/apps/composio-gmail"),
   );
 });
+
+test.each([true, false])(
+  "connexion OAuth lancée depuis le fil (%s) et témoin du nouvel onglet",
+  async (inChat) => {
+    serving(
+      appAccess({
+        provider: "catalogue",
+        connect: "oauth",
+        state: "not_connected",
+      }),
+    );
+    const original = window.open;
+    let destination = "";
+    const stored: string[][] = [];
+    const tab = {
+      opener: {} as unknown,
+      closed: false,
+      sessionStorage: {
+        setItem: (key: string, value: string) => stored.push([key, value]),
+      },
+      location: {
+        replace: (url: string) => {
+          destination = url;
+        },
+      },
+    };
+    window.open = (() => tab as unknown as Window) as typeof window.open;
+    try {
+      const place = inChat
+        ? { place: { toolCallId: "appel", latest: true } }
+        : {};
+      const view = mount(<AppAccessCard prompt={prompt()} {...place} />);
+      fireEvent.click(
+        await view.findByRole("button", { name: "Connect Gmail" }),
+      );
+      await waitFor(() => expect(destination).toBe("https://connexion.test/"));
+      expect(tab.opener).toBeNull();
+      expect(stored).toEqual(
+        inChat ? [["escouade:connection-from-chat", "composio-gmail"]] : [],
+      );
+      expect(
+        window.sessionStorage.getItem("escouade:connection-from-chat"),
+      ).toBeNull();
+    } finally {
+      window.open = original;
+    }
+  },
+);
 
 test("not connected: names the app and offers Connect", async () => {
   serving(appAccess({ state: "not_connected" }));

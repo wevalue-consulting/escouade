@@ -157,7 +157,11 @@ function LiveAppAccessCard({
         </div>
       ) : access && access.state !== "ready" ? (
         <div className="flex justify-end">
-          <AppAccessAction access={access} agentId={agentId} />
+          <AppAccessAction
+            access={access}
+            agentId={agentId}
+            fromConversation={place !== undefined}
+          />
         </div>
       ) : offer ? (
         <div className="flex justify-end">

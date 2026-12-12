@@ -21,6 +21,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { markConversationTab } from "@/lib/connections/conversation-tab";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { locale, setLocale } from "@/lib/i18n";
 import { serverWords } from "@/lib/i18n/server-words";
@@ -223,6 +224,56 @@ async function askToDisconnect(
   );
   return view.findByRole("dialog");
 }
+
+describe("Retour au sujet après connexion (#1046)", () => {
+  test("le bouton ferme seulement le nouvel onglet et ne relance rien", async () => {
+    const before = locale();
+    const close = window.close;
+    let closed = 0;
+    window.close = () => {
+      closed++;
+    };
+    setLocale("fr");
+    try {
+      markConversationTab(window, "notion");
+      const { view, user } = draw("notion");
+      const button = await view.findByRole("button", {
+        name: "Fermer cet onglet",
+      });
+      expect(view.getByRole("status").textContent).toContain(
+        "l'onglet de la conversation",
+      );
+      expect(closed).toBe(0);
+      await user.click(button);
+      expect(closed).toBe(1);
+      expect(writes).toEqual([]);
+      view.unmount();
+      const direct = draw("notion").view;
+      await direct.findByRole("button", { name: "Connecté" });
+      expect(
+        direct.queryByRole("button", { name: "Fermer cet onglet" }),
+      ).toBeNull();
+    } finally {
+      window.close = close;
+      setLocale(before);
+    }
+  });
+
+  test("une autre application déjà connectée ne propose pas de fermer son onglet", async () => {
+    markConversationTab(window, "lasuite-docs");
+    const { view } = draw("notion");
+    await view.findByRole("button", { name: "Connected" });
+    expect(view.queryByRole("button", { name: "Close this tab" })).toBeNull();
+  });
+
+  test("le témoin seul ne confirme pas la connexion", async () => {
+    markConversationTab(window, "lasuite-docs");
+    const { view } = draw("lasuite-docs");
+    await view.findByRole("button", { name: "Connect" });
+    expect(view.queryByRole("button", { name: "Close this tab" })).toBeNull();
+    expect(writes).toEqual([]);
+  });
+});
 
 describe("Première connexion à Docs", () => {
   test("lien vers l'instance avant de connecter le compte, sans lancer la connexion", async () => {
