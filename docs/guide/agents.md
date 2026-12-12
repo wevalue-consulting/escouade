@@ -614,9 +614,9 @@ un lien ou un export que vous pouvez utiliser.
 ### Joindre le fichier
 
 Vérifiez qui peut lire la conversation. La pièce jointe est une **copie** accessible à ses membres
-après l'envoi. Les droits de l'application d'origine ne la suivent pas. Cliquez sur **+**, puis sur
-**Joindre un fichier**. Précisez la date, l'organisateur et, si vous pouvez le communiquer, le lien
-vers la source.
+après l'envoi. Les droits de l'application d'origine ne la suivent pas. Dans un nouveau sujet, sélectionnez un seul
+collègue IA. Cliquez sur **+** (**Joindre un fichier**) et choisissez le fichier. Précisez la
+date, l'organisateur et, si vous pouvez le communiquer, le lien vers la source.
 
 Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8. Il faut au moins
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
