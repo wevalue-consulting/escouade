@@ -22,6 +22,7 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
+import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
 import { GrantList } from "@/components/plugins/grant-list";
 import { RoutinesConnectionPage } from "@/components/routines/routines-connection-page";
 import { Button } from "@/components/ui/button";
@@ -664,6 +665,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     );
   }
 
+  const firstDocsConnection = enabled && !connection && key === "lasuite-docs";
   return (
     <PageShell
       backButton={back}
@@ -687,28 +689,36 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       <PageSection>
         <PageRows className="mt-0">
           <Item size="sm">
-            <ItemContent>
+            <ItemContent
+              className={firstDocsConnection ? "basis-60" : undefined}
+            >
               {/* Not "Connect your account": the row is also the connected state, and a title has to
                   read for both. */}
               <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-              <ItemDescription>
-                {!enabled
-                  ? t(
-                      "Pas encore disponible. L'administrateur doit d'abord l'activer.",
-                      "Not available yet. An admin has to turn this on first.",
-                    )
-                  : connection
+              {firstDocsConnection ? (
+                <DocsFirstConnection origin={entry.docsOrigin} />
+              ) : (
+                <ItemDescription>
+                  {!enabled
                     ? t(
-                        "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
-                        "Bots you allow use this as you, and see only what you can see.",
+                        "Pas encore disponible. L'administrateur doit d'abord l'activer.",
+                        "Not available yet. An admin has to turn this on first.",
                       )
-                    : t(
-                        `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
-                        `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
-                      )}
-              </ItemDescription>
+                    : connection
+                      ? t(
+                          "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+                          "Bots you allow use this as you, and see only what you can see.",
+                        )
+                      : t(
+                          `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
+                          `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
+                        )}
+                </ItemDescription>
+              )}
             </ItemContent>
-            <ItemActions>
+            <ItemActions
+              className={firstDocsConnection ? "ml-auto" : undefined}
+            >
               {connection ? (
                 /*
                  * A state and a menu, not a switch. Connected is a fact about a grant that lives at

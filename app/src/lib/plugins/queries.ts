@@ -191,6 +191,8 @@ export type DisconnectRevocation =
   | "expires";
 
 export type CatalogueItem = {
+  /** Origine de navigation de Docs, si configurée. */
+  docsOrigin?: string;
   key: string;
   title: string;
   vendor: string;

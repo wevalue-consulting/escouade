@@ -82,7 +82,10 @@ function entry(
 const CATALOGUE = [
   entry("notion", "Notion", "Notion", "revoked"),
   entry("microsoft-365", "Microsoft 365", "Microsoft", "consent_page"),
-  entry("lasuite-docs", "Docs", "La Suite numérique", "revoked_session"),
+  {
+    ...entry("lasuite-docs", "Docs", "La Suite numérique", "revoked_session"),
+    docsOrigin: "https://docs.ministere.test",
+  },
 ];
 
 function server(key: string): PluginServer {
@@ -220,6 +223,34 @@ async function askToDisconnect(
   );
   return view.findByRole("dialog");
 }
+
+describe("Première connexion à Docs", () => {
+  test("lien vers l'instance avant de connecter le compte, sans lancer la connexion", async () => {
+    const before = locale();
+    setLocale("fr");
+    try {
+      const { view } = draw("lasuite-docs");
+      const link = await view.findByRole("link", { name: /Ouvrir Docs/ });
+      expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(
+        view.getByText(/Si vous n'avez jamais utilisé Docs/).textContent,
+      ).toContain(`compte de travail, puis revenez dans ${PRODUCT}`);
+      expect(view.getByRole("button", { name: "Connecter" })).toBeTruthy();
+      expect(writes).toEqual([]);
+    } finally {
+      setLocale(before);
+    }
+  });
+
+  test("la consigne disparaît une fois Docs connecté", async () => {
+    connected = ["lasuite-docs"];
+    const { view } = draw("lasuite-docs");
+    await view.findByRole("button", { name: "Connected" });
+    expect(view.queryByRole("link", { name: /Open Docs/ })).toBeNull();
+    expect(view.queryByText(/used Docs before/)).toBeNull();
+  });
+});
 
 describe("Déconnecter un compte OAuth personnel", () => {
   test("rien ne part avant la confirmation, et le dialogue dit ce que le fournisseur révoque", async () => {

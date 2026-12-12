@@ -142,6 +142,8 @@ export type AppProvider = BrokerProvider | "catalogue" | "custom";
 
 /** One app as the Bot page and the chat card draw it. */
 export type AppAccess = {
+  /** Origine de navigation de Docs, si configurée. */
+  docsOrigin?: string;
   /** The server id the app has, or the one enabling it would mint. What a request names. */
   key: string;
   /**

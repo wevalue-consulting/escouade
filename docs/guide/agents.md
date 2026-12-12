@@ -2298,10 +2298,12 @@ et seulement si la politique réseau des ordinateurs, fermée par défaut, admet
 
 ## Docs
 
-**Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
-besoin, une carte vous propose de connecter votre compte Docs : vous passez par l'écran de connexion
-habituel de votre administration. Vous devez vous être déjà connecté une fois à Docs lui-même. Le
-collègue IA ne voit ensuite que les documents que vous pouvez ouvrir. Escouade vérifie que le compte
+**Disponible en test**, si votre administration l'a branché. Si vous n'avez jamais utilisé Docs,
+ouvrez-le avec votre compte de travail. Le lien **Ouvrir Docs**, s'il est proposé,
+ouvre l'instance de votre administration dans un nouvel onglet. Revenez dans Escouade, cliquez sur
+**Connecter** et validez l'accès avec ce même compte.
+
+Le collègue IA ne voit ensuite que les documents que vous pouvez ouvrir. Escouade vérifie que le compte
 connecté est bien le vôtre : si une autre personne était restée connectée dans ce navigateur, la
 connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs avec le vôtre.
 

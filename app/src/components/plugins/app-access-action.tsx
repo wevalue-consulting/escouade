@@ -6,6 +6,10 @@ import {
   type ConnectInNewTab,
   useConnectInNewTab,
 } from "@/components/plugins/connect-in-new-tab";
+import {
+  firstDocsConnectionHint,
+  OpenDocsLink,
+} from "@/components/plugins/docs-first-connection";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import {
@@ -86,6 +90,7 @@ export function appAccessSentence(
         );
       return t("Prêt à l'emploi.", "Ready to use.");
     case "not_connected":
+      if (access.key === "lasuite-docs") return firstDocsConnectionHint();
       return t(
         `Vous n'avez pas encore connecté votre compte ${name}.`,
         `You haven't connected your ${name} account yet.`,
@@ -743,6 +748,11 @@ function ConnectAction({
             "Finish in the tab that opened.",
           )}
         </p>
+      ) : null}
+      {access.state === "not_connected" &&
+      access.key === "lasuite-docs" &&
+      !waiting ? (
+        <OpenDocsLink origin={access.docsOrigin} />
       ) : null}
       <Button
         // Named for the app while it is idle; otherwise the visible words say what is happening.
