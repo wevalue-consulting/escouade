@@ -241,7 +241,7 @@ const MUTANTS: Mutant[] = [
     name: "usage inconnu : un fournisseur qui ne rend pas l'usage compte zéro jeton",
     file: RUN_USAGE,
     edits: one(
-      "  if (entree === undefined && sortie === undefined) return;\n",
+      "  if (entree === undefined && sortie === undefined && !detail) return;\n",
       // Depuis #1045, effacer le seul retour laisse aussi les deux côtés vides.
       "  if (entree === undefined && sortie === undefined) { compteur.mesures += 1; return; }\n",
     ),

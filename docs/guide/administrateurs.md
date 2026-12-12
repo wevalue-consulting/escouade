@@ -772,7 +772,9 @@ version. Les quatre colonnes ajoutées à `consommation_jetons` restent vides su
 anciennes lignes. `mesure_partielle` vaut vrai pour une mesure de secours sans fin
 ou si des jetons d'entrée ou de sortie manquent. `jetons_cache_lu`, `jetons_cache_ecrit`
 et `jetons_raisonnement` contiennent les parts communiquées par le modèle, déjà
-comprises dans les entrées et sorties. Une valeur absente reste vide. Si vous devez
+comprises dans les entrées et sorties. Une valeur absente reste vide. Si le modèle
+ne fournit que ces détails, ils restent consultables en base et le total demeure
+inconnu. Si vous devez
 revenir à la version précédente, conservez la migration et son journal. L'ancienne
 version ignore ces colonnes et ne renseigne plus ces détails.
 

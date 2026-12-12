@@ -155,6 +155,33 @@ describe("ce qu'un fournisseur compatible OpenAI rend, jusqu'à la base", () => 
     ]);
   });
 
+  test("un détail seul ne complète jamais une entrée ou sortie absente", async () => {
+    const { ecrites, usage } = await executer(
+      avecUsage({
+        prompt_tokens_details: { cached_tokens: 15, cache_write_tokens: 2 },
+        completion_tokens_details: { reasoning_tokens: 8 },
+      }),
+    );
+    expect(usage[0]).toMatchObject({
+      cachedInputTokens: 15,
+      cacheWriteInputTokens: 2,
+      reasoningTokens: 8,
+    });
+    expect(ecrites.flat()).toEqual([
+      {
+        ...base,
+        mesure: "inconnu",
+        fournisseur: null,
+        modele: null,
+        jetonsEntree: null,
+        jetonsSortie: null,
+        jetonsCacheLu: 15,
+        jetonsCacheEcrit: 2,
+        jetonsRaisonnement: 8,
+      },
+    ]);
+  });
+
   test("les détails explicites restent inclus dans le total, même à zéro", async () => {
     const { ecrites, usage } = await executer(
       avecUsage({

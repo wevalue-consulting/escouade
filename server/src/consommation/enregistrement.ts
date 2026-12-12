@@ -63,6 +63,17 @@ function compte(valeur: unknown): number | null {
     : null;
 }
 
+function details(entree: TokenUsage) {
+  const jetonsCacheLu = compte(entree.cachedInputTokens);
+  const jetonsCacheEcrit = compte(entree.cacheWriteInputTokens);
+  const jetonsRaisonnement = compte(entree.reasoningTokens);
+  return {
+    ...(jetonsCacheLu !== null && { jetonsCacheLu }),
+    ...(jetonsCacheEcrit !== null && { jetonsCacheEcrit }),
+    ...(jetonsRaisonnement !== null && { jetonsRaisonnement }),
+  };
+}
+
 /** Les lignes d'une exécution : une par modèle mesuré, ou une seule, inconnue. */
 export function lignesDeLExecution(
   base: Pick<LigneConsommation, "userId" | "agentId" | "threadId" | "runId">,
@@ -73,9 +84,6 @@ export function lignesDeLExecution(
     const jetonsEntree = compte(entree.inputTokens);
     const jetonsSortie = compte(entree.outputTokens);
     if (jetonsEntree === null && jetonsSortie === null) return [];
-    const jetonsCacheLu = compte(entree.cachedInputTokens);
-    const jetonsCacheEcrit = compte(entree.cacheWriteInputTokens);
-    const jetonsRaisonnement = compte(entree.reasoningTokens);
     return [
       {
         ...base,
@@ -86,9 +94,7 @@ export function lignesDeLExecution(
         jetonsSortie,
         mesurePartielle:
           partielle || jetonsEntree === null || jetonsSortie === null,
-        ...(jetonsCacheLu !== null && { jetonsCacheLu }),
-        ...(jetonsCacheEcrit !== null && { jetonsCacheEcrit }),
-        ...(jetonsRaisonnement !== null && { jetonsRaisonnement }),
+        ...details(entree),
       },
     ];
   });
@@ -101,6 +107,8 @@ export function lignesDeLExecution(
       modele: null,
       jetonsEntree: null,
       jetonsSortie: null,
+      // Un relevé avec le seul détail ne permet pas de chiffrer le tour.
+      ...(usage.length === 1 && usage[0] && details(usage[0])),
     },
   ];
 }

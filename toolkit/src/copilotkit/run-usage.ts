@@ -150,18 +150,21 @@ function ajouter(compteur: CompteurJetons, usage: unknown) {
     | { cacheRead?: unknown; cacheWrite?: unknown }
     | undefined;
   const sortieDetail = outputTokens as { reasoning?: unknown } | undefined;
+  let detail = false;
   for (const [nom, valeur] of [
     ["cachedInputTokens", entreeDetail?.cacheRead],
     ["cacheWriteInputTokens", entreeDetail?.cacheWrite],
     ["reasoningTokens", sortieDetail?.reasoning],
   ] as const) {
     const n = total(valeur);
-    if (n !== undefined && Number.isSafeInteger(n))
-      compteur.details[nom] = (compteur.details[nom] ?? 0) + n;
+    if (n === undefined || !Number.isSafeInteger(n)) continue;
+    detail = true;
+    compteur.details[nom] = (compteur.details[nom] ?? 0) + n;
   }
   const entree = total(inputTokens);
   const sortie = total(outputTokens);
-  if (entree === undefined && sortie === undefined) return;
+  // Un sous-compteur seul indique une activité, jamais un total.
+  if (entree === undefined && sortie === undefined && !detail) return;
   compteur.mesures += 1;
   if (entree === undefined) compteur.sansEntree += 1;
   else compteur.entree += entree;
