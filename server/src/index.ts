@@ -299,7 +299,7 @@ import {
   createSharedUseStore,
 } from "./plugins/shared-use-store";
 import { ensureSingleUserIdentity } from "./plugins/single-user-identity";
-import { createPluginStore } from "./plugins/store";
+import { createServerPluginStore } from "./plugins/store";
 import {
   connectedSystems,
   grantedSkills,
@@ -1363,7 +1363,8 @@ await ensureSingleUserIdentity(database, {
 // In the personal edition, every tool an app lists goes to every Bot; in every edition, Routines
 // is given to every Bot. See personal-defaults.ts.
 const pluginStore = withPersonalDefaults(
-  createPluginStore({
+  createServerPluginStore({
+    singleUser: config.singleUser,
     sourceServicesOf: serviceDirectory.servicesOf,
     sourceGroupOfThread: groupScopeOfThread,
     declaredSourceServices: config.services,
@@ -1977,6 +1978,7 @@ const memoryIngestion = createMemoryIngestion({
 /** Team Bots: published Bots, their audiences, and teammates' consent to their own accounts. */
 const teamBots = createTeamBots({
   database,
+  singleUser: config.singleUser,
   connectedServers: async (userId) =>
     new Set(
       [

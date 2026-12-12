@@ -118,6 +118,11 @@ import {
   sourceThreadId,
 } from "../src/plugins/group-source";
 import {
+  ALREADY_FETCHED,
+  runCalls,
+  withAppCallsOf,
+} from "../src/plugins/run-calls";
+import {
   createPluginStore,
   type PluginStoreOptions,
 } from "../src/plugins/store";
@@ -186,6 +191,7 @@ const store = createPluginStore({
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny, allow: ["true"] }),
   approvalGate: (candidate) => approvalService.gate(candidate),
+  mayReuseRead: approvalService.mayReuseRead,
   exchangeRefreshToken: async ({ refreshToken }) => {
     presented.push(refreshToken);
     return { accessToken: `at-${refreshToken}` };
@@ -1220,6 +1226,74 @@ describe("Google Drive : un collègue IA d'équipe ne lit jamais avec le compte 
       `at-${refreshTokenOf(rhB)}`,
     ]);
     expect(await onceOf(rhB)).toEqual([]);
+  });
+
+  test("#1197 : retirer le partage bloque la copie, la lecture en attente et la reprise déjà validée", async () => {
+    const owner = { id: financesA, role: "user" } as const;
+    const member = { id: rhB, role: "user" } as const;
+    await teamBots.consent(member, bot, DRIVE, "allow_always");
+    const calls = runCalls(1);
+    const reader = await withAppCallsOf(calls, () => toolOf(rhB, REF));
+    const read = (query: string) => reader.execute({ query });
+    expect(await read("budget")).toContain(refreshTokenOf(rhB));
+    expect(await read("budget")).toContain(ALREADY_FETCHED);
+    const continuation = inConversation(`mcp__${DRIVE}__${CREATE}`, {
+      name: "note",
+    });
+    const create = await toolOf(rhB, CREATE_REF);
+    await expect(
+      withApprovalContext(continuation, () =>
+        create.execute(continuation.args),
+      ),
+    ).rejects.toThrow(HeadlessToolSuspension);
+    const request = (await approvals.list(rhB)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("validation absente");
+    await approvalService.decide(rhB, request.id, "allow_once");
+    const sent = sentToDrive.length;
+    const opened = presented.length;
+    const gate = Promise.withResolvers<void>();
+    const block = calls.call(null, async () => {
+      await gate.promise;
+      return { text: "" };
+    });
+    try {
+      const queued = read("factures");
+      await teamBots.unpublish(owner, bot);
+      gate.resolve();
+      await block;
+      for (const result of [
+        await queued,
+        await read("budget"),
+        await read("bilan"),
+      ]) {
+        expect(result).toStartWith(REFUSAL_MARKER);
+        expect(result).toContain("plus accès à ce collègue");
+        expect(result).not.toContain(refreshTokenOf(rhB));
+      }
+      await approvalService.resume(rhB, request.id, {
+        validate: (action) =>
+          approvalService.validateReentry(action, () =>
+            executeApproved(action),
+          ),
+        execute: (action) => executeApproved(action),
+        continue: async () => undefined,
+      });
+      expect((await approvals.get(rhB, request.id)).result?.error).toContain(
+        "plus accès à ce collègue",
+      );
+      expect(sentToDrive.slice(sent)).toEqual([]);
+      expect(presented.slice(opened)).toEqual([]);
+    } finally {
+      gate.resolve();
+      await teamBots.publish(owner, bot, {
+        audience: "team",
+        emails: [],
+        groups: [],
+      });
+      await teamBots.consent(member, bot, DRIVE, "skip");
+    }
   });
 
   test("un appel qui nommerait le compte de A pour B est refusé avant Google", async () => {

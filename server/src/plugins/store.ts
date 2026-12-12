@@ -1,5 +1,6 @@
 import { droitsDuPaquetMethods } from "../agents/droits-du-paquet";
 import { accountMethods } from "./plugin-store/accounts";
+import { connectorActorAccess } from "./plugin-store/actor-access";
 import { appAccessMethods } from "./plugin-store/app-access";
 import { callMethods } from "./plugin-store/calls";
 import { connectionMethods } from "./plugin-store/connections";
@@ -49,6 +50,17 @@ export {
   toolNameFor,
   unlistedAdvertisedTools,
 } from "./plugin-store/model";
+
+/** Le serveur doit explicitement désigner son mode d'admission. */
+export function createServerPluginStore({
+  singleUser,
+  ...options
+}: Omit<PluginStoreOptions, "actorAccess"> & { singleUser: boolean }) {
+  return createPluginStore({
+    ...options,
+    actorAccess: connectorActorAccess(options.database, singleUser),
+  });
+}
 
 export function createPluginStore(options: PluginStoreOptions) {
   const context = createStoreContext(options);
