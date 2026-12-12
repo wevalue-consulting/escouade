@@ -7,6 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import {
+  cataloguePourAccueil,
+  installationsVisibles,
+} from "../src/accueil/catalogue";
+import { createAccueil } from "../src/accueil/propositions";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { createApp } from "../src/app";
 import { createApprovalService } from "../src/approvals/service";
@@ -950,6 +955,35 @@ describe("l'installation", () => {
         ),
     ).toEqual([]);
     expect(await installationsDe(FICHE)).toHaveLength(4);
+  });
+
+  test("l'accueil reprend les deux installations visibles par leurs identifiants, sans créer de droits (#895)", async () => {
+    const avant = await accordesDuCatalogue();
+    const accueil = await createAccueil({
+      paquet: [],
+      collegues: (actor) => profils.list(actor),
+      connexions: async () => new Set(),
+      serveurs: async () => [],
+      catalogue: cataloguePourAccueil({
+        catalogue,
+        installations: installationsVisibles(database),
+        enPause: async () => false,
+        equipes: {
+          equipe: async () => {
+            throw Error("Aucune délégation sur cette tâche.");
+          },
+        },
+      }),
+    }).pour({ id: PERSONNE, role: "user" });
+    expect(accueil.collegues.filter((c) => c.catalogue)).toHaveLength(4);
+    expect(accueil.retenues).toHaveLength(2);
+    expect(accueil.retenues.map((c) => c.agentId)).toContain(
+      premiere.redaction,
+    );
+    expect(accueil.propositions).toHaveLength(1);
+    expect(accueil.propositions[0]?.title).toBe("Résumer un texte joint");
+    expect(accueil.propositions[0]?.agentId).not.toBe(premiere.redaction);
+    expect(await accordesDuCatalogue()).toBe(avant);
   });
 
   test("le redémarrage laisse le collègue installé tel quel ; un collègue du paquet au même rôle démarre à côté", async () => {

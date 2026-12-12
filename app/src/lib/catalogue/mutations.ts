@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { accueilKey } from "@/lib/accueil/queries";
 import { agentApiPath, agentKeys } from "@/lib/agents/queries";
 import { catalogueKeys } from "@/lib/catalogue/queries";
 import { client } from "@/lib/client";
@@ -31,6 +32,7 @@ function invalidate(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: catalogueKeys.all }),
     queryClient.invalidateQueries({ queryKey: agentKeys.all }),
+    queryClient.invalidateQueries({ queryKey: accueilKey }),
   ]);
 }
 
@@ -109,6 +111,7 @@ export function mettreAJourMutationOptions(queryClient: QueryClient) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: catalogueKeys.ecran() }),
         queryClient.invalidateQueries({ queryKey: agentKeys.all }),
+        queryClient.invalidateQueries({ queryKey: accueilKey }),
       ]),
   });
 }

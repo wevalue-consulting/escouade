@@ -4,27 +4,47 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ColleagueFace } from "@/components/agents/colleague-face";
 import { Button } from "@/components/ui/button";
-import { type Accueil, accueilQueryOptions } from "@/lib/accueil/queries";
+import {
+  type Accueil,
+  accueilQueryOptions,
+  nomAccueil,
+} from "@/lib/accueil/queries";
 import { t } from "@/lib/i18n";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
 
-// #1055. Une sélection courte parmi les seuls collègues de l'accueil.
-// La cible par défaut et le choix de la personne restent toujours visibles.
-// Les premières tâches disponibles départagent les autres, sans modifier
-// l'ordre du paquet ni créer d'épingle.
+// #1055, #895. Garder la cible, le choix et l'assistant. Réserver ensuite
+// une place au catalogue, si possible à un collègue qui a une première tâche.
 const SHORT_LIST_SIZE = 4;
 function shortList(accueil: Accueil, choice?: string) {
-  const available = new Set(accueil.collegues.map((c) => c.id));
+  const available = new Map(accueil.collegues.map((c) => [c.id, c]));
+  const installed = accueil.collegues.filter((c) => c.catalogue);
+  const offered = accueil.propositions.map((p) => p.agentId);
+  const firstInstalled =
+    offered.find((id) => available.get(id)?.catalogue) ?? installed[0]?.id;
   const shown = new Set<string>();
+  const names = new Set<string>();
   for (const id of [
     choice,
     accueil.cible,
     "general-assistant",
-    ...accueil.propositions.map((p) => p.agentId),
-    ...available,
+    firstInstalled,
+    ...offered,
+    ...available.keys(),
   ]) {
-    if (id && available.has(id)) shown.add(id);
+    const colleague = id && available.get(id);
+    if (!colleague) continue;
+    // Un homonyme reste accessible dans la liste complète. Une sélection
+    // explicite ou la cible du service ne disparaît jamais à la réduction.
+    if (
+      names.has(colleague.name) &&
+      id !== choice &&
+      id !== accueil.cible &&
+      id !== "general-assistant"
+    )
+      continue;
+    shown.add(colleague.id);
+    names.add(colleague.name);
     if (shown.size === SHORT_LIST_SIZE) break;
   }
   return accueil.collegues.filter((c) => shown.has(c.id));
@@ -57,11 +77,11 @@ export function useColleaguesStep({
     : collegues.find(
         (collegue) => collegue.id === (choice ?? accueil.data?.cible),
       );
-  const shortened = !preview && collegues.length > SHORT_LIST_SIZE;
-  const shown =
-    shortened && !expanded && accueil.data
-      ? shortList(accueil.data, choice)
-      : collegues;
+  const selection =
+    !preview && accueil.data ? shortList(accueil.data, choice) : collegues;
+  const shortened = selection.length < collegues.length;
+  const shown = expanded ? collegues : selection;
+  const name = cible ? nomAccueil(cible, collegues) : null;
   return {
     id: "colleagues",
     title: t("Vos collègues IA", "Your Bots"),
@@ -98,6 +118,7 @@ export function useColleaguesStep({
         )}
         <ColleagueList
           collegues={shown}
+          tous={collegues}
           failed={accueil.isError}
           loading={accueil.isPending}
           selected={cible?.id}
@@ -108,8 +129,8 @@ export function useColleaguesStep({
     ),
     primaryLabel: finished
       ? t("C'est prêt", "All set")
-      : cible
-        ? t(`Écrire à ${cible.name}`, `Message ${cible.name}`)
+      : name
+        ? t(`Écrire à ${name}`, `Message ${name}`)
         : t("Commencer", "Get started"),
     primaryDone: finished,
     primaryPending: pending,
@@ -126,6 +147,7 @@ export function useColleaguesStep({
  */
 function ColleagueList({
   collegues,
+  tous,
   loading,
   failed,
   selected,
@@ -136,6 +158,7 @@ function ColleagueList({
   onSelect?: (id: string) => void;
   disabled: boolean;
   collegues: Accueil["collegues"];
+  tous: Accueil["collegues"];
   loading: boolean;
   failed: boolean;
 }) {
@@ -174,7 +197,9 @@ function ColleagueList({
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-sm">{collegue.name}</span>
+                <span className="font-medium text-sm">
+                  {nomAccueil(collegue, tous)}
+                </span>
               </span>
               {collegue.roleDescription ? (
                 <span className="mt-0.5 block text-muted-foreground text-sm">

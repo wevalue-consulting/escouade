@@ -233,6 +233,40 @@ test("each proposition shows its colleague's face and name, in the server's orde
     expect(row.textContent).not.toContain(retired);
 });
 
+test("une proposition de Veille du catalogue part à l'installation désignée, même avec un homonyme", async () => {
+  const id = "agent_42";
+  const task = {
+    agentId: id,
+    title: "Synthétiser un texte publié",
+    message: "Utilisez le texte fourni.",
+  };
+  server(
+    {},
+    {
+      ...ACCUEIL,
+      collegues: [
+        ...ACCUEIL.collegues,
+        { ...collegue(id, "Veille"), catalogue: true },
+      ],
+      propositions: [task],
+      retenues: [...ACCUEIL.retenues, task],
+      depart: [...ACCUEIL.depart, id],
+    },
+  );
+  const sent: [string, string][] = [];
+  const view = draw({
+    home: true,
+    agentId: undefined,
+    onSelect: (text, target) => sent.push([text, target]),
+  });
+  const button = await view.findByRole("button", {
+    name: "Synthétiser un texte publié with Veille (catalogue)",
+  });
+  expect(view.getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(button);
+  await waitFor(() => expect(sent).toEqual([[task.message, id]]));
+});
+
 test("a specialist's proposition goes to that specialist, not to the colleague of the conversation", async () => {
   server();
   const sent: [string, string][] = [];
