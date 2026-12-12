@@ -121,6 +121,28 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+**Avant d'envoyer votre message** (#1098). Si vous changez de sujet ou de page, choisissez
+**Annuler** pour garder votre brouillon, y compris avec **Précédent** et **Suivant**.
+Si vous rechargez ou fermez l'onglet, le navigateur peut aussi vous proposer de rester sur la page.
+Fermer la fenêtre de connexion à une application vous laisse reprendre votre saisie dans le même
+sujet.
+
+Si vous commencez à écrire la suite pendant la création du sujet ou du groupe, vous
+retrouvez cette suite dans le champ **Message** à l'ouverture. Relisez-la avant d'envoyer.
+Elle ne fait pas partie du premier message. Les destinataires et le service restent fixes
+pendant cette ouverture. Sur l’accueil et dans un nouveau sujet, les suggestions de tâches
+restent indisponibles tant que le champ contient un brouillon.
+
+Si le groupe ne se charge plus, restez sur la page et choisissez **Réessayer**. Votre
+saisie réapparaît quand le groupe est de nouveau accessible. En lecture seule, vous ne
+pouvez pas l'envoyer.
+
+Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
+confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
+nouveau. En cas d'arrêt brutal ou sur mobile, le navigateur peut fermer la page sans avertissement.
+Si vous vous déconnectez pendant la création d'un sujet, Escouade oublie aussi le premier message
+qui attendait encore dans cet onglet. La déconnexion ne rappelle pas un message déjà parti.
+
 **Chaque réponse dit qui répond** : la tête du collègue IA et son nom, sur une ligne au-dessus de
 sa réponse, en tête-à-tête comme en groupe. Ses étapes et ses phrases d'une même réponse n'en
 répètent pas : la tête revient au-dessus de sa réponse suivante, après votre message. Quand un autre

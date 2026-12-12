@@ -173,93 +173,105 @@ export function GroupChat({ channelId }: { channelId: string }) {
     }
   }, [lastKey, newestIsMine]);
 
+  // #1098 : une relecture peut échouer pendant la saisie. Ne pas démonter
+  // le champ et sa protection, ni exposer le dernier résultat en cache.
+  const [hasDraft, setHasDraft] = useState(false);
   if (group.isPending) return null;
-  if (group.isError)
-    return (
-      <p className="p-8 text-sm text-destructive" role="alert">
-        {group.error.message}
-      </p>
-    );
-
+  const unavailable = group.isError || readOnly;
+  const transcript = group.isError ? (
+    <div className="p-8" role="alert">
+      <p className="text-sm text-destructive">{group.error.message}</p>
+      <button
+        className="mt-2 text-sm underline"
+        disabled={group.isFetching}
+        type="button"
+        onClick={() => void group.refetch()}
+      >
+        {t("Réessayer", "Retry")}
+      </button>
+    </div>
+  ) : (
+    <div
+      className="min-h-0 flex-1 overflow-y-auto"
+      onScroll={(event) => {
+        atBottom.current = isNearBottom(event.currentTarget);
+      }}
+      ref={viewportRef}
+    >
+      <div
+        className="mx-auto flex w-full max-w-3xl flex-col gap-5 py-6"
+        data-transcript-column
+      >
+        {group.data.service ? (
+          <p className="text-sm text-muted-foreground">
+            {t(
+              `Service du groupe : ${group.data.service}`,
+              `Group service: ${group.data.service}`,
+            )}
+          </p>
+        ) : null}
+        {readOnly ? (
+          <p className="text-sm" role="status">
+            {group.data.service
+              ? t(
+                  "Vous ne faites plus partie du service de ce groupe. Vous pouvez relire la conversation.",
+                  "You no longer belong to this group's service. You can still read the conversation.",
+                )
+              : t(
+                  "Ce groupe n'a pas de service commun à tous ses membres. Vous pouvez relire la conversation.",
+                  "This group has no service shared by all its members. You can still read the conversation.",
+                )}{" "}
+            {t("Groupe en lecture seule.", "Read-only group.")}{" "}
+            {/* Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter. */}
+            {readOnlyGroupNotice(group.data, me?.id)}
+          </p>
+        ) : null}
+        {messages.length === 0 && outgoing.length === 0 && !readOnly ? (
+          <p className="text-sm text-muted-foreground">
+            {t(
+              `Écrivez à ${bots.map((bot) => bot.name).join(" et ")}. Chaque collègue IA répond à son tour ; commencez par @Nom pour ne vous adresser qu'à un seul.`,
+              `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`,
+            )}
+          </p>
+        ) : null}
+        {messages.map((message) => (
+          <GroupLine
+            key={message.id}
+            message={message}
+            name={
+              message.agentId
+                ? (names.get(message.agentId) ??
+                  t("Un collègue IA qui n'est plus là", "A Bot no longer here"))
+                : message.ownerUserId === me?.id
+                  ? t("Vous", "You")
+                  : t("Un membre de l'équipe", "A teammate")
+            }
+            answeredBy={
+              message.answeredBy
+                ? (names.get(message.answeredBy) ??
+                  t("un autre collègue IA", "another Bot"))
+                : undefined
+            }
+            mine={message.ownerUserId === me?.id}
+            queued={queued.has(message.id)}
+            readOnly={readOnly}
+          />
+        ))}
+        {outgoing.map((line) => (
+          <OutgoingLine key={line.id} line={line} queued={working} />
+        ))}
+      </div>
+    </div>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        className="min-h-0 flex-1 overflow-y-auto"
-        onScroll={(event) => {
-          atBottom.current = isNearBottom(event.currentTarget);
-        }}
-        ref={viewportRef}
-      >
-        <div
-          className="mx-auto flex w-full max-w-3xl flex-col gap-5 py-6"
-          data-transcript-column
-        >
-          {group.data.service ? (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                `Service du groupe : ${group.data.service}`,
-                `Group service: ${group.data.service}`,
-              )}
-            </p>
-          ) : null}
-          {readOnly ? (
-            <p className="text-sm" role="status">
-              {group.data.service
-                ? t(
-                    "Vous ne faites plus partie du service de ce groupe. Vous pouvez relire la conversation.",
-                    "You no longer belong to this group's service. You can still read the conversation.",
-                  )
-                : t(
-                    "Ce groupe n'a pas de service commun à tous ses membres. Vous pouvez relire la conversation.",
-                    "This group has no service shared by all its members. You can still read the conversation.",
-                  )}{" "}
-              {t("Groupe en lecture seule.", "Read-only group.")}{" "}
-              {/* Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter. */}
-              {readOnlyGroupNotice(group.data, me?.id)}
-            </p>
-          ) : null}
-          {messages.length === 0 && outgoing.length === 0 && !readOnly ? (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                `Écrivez à ${bots.map((bot) => bot.name).join(" et ")}. Chaque collègue IA répond à son tour ; commencez par @Nom pour ne vous adresser qu'à un seul.`,
-                `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`,
-              )}
-            </p>
-          ) : null}
-          {messages.map((message) => (
-            <GroupLine
-              key={message.id}
-              message={message}
-              name={
-                message.agentId
-                  ? (names.get(message.agentId) ??
-                    t(
-                      "Un collègue IA qui n'est plus là",
-                      "A Bot no longer here",
-                    ))
-                  : message.ownerUserId === me?.id
-                    ? t("Vous", "You")
-                    : t("Un membre de l'équipe", "A teammate")
-              }
-              answeredBy={
-                message.answeredBy
-                  ? (names.get(message.answeredBy) ??
-                    t("un autre collègue IA", "another Bot"))
-                  : undefined
-              }
-              mine={message.ownerUserId === me?.id}
-              queued={queued.has(message.id)}
-              readOnly={readOnly}
-            />
-          ))}
-          {outgoing.map((line) => (
-            <OutgoingLine key={line.id} line={line} queued={working} />
-          ))}
-        </div>
-      </div>
+      {transcript}
       {/* The same column and the same compact composer as a conversation with one Bot. */}
-      {readOnly ? null : (
-        <div className="mx-auto w-full max-w-2xl shrink-0 pb-4">
+      {unavailable && !hasDraft ? null : (
+        <div
+          hidden={group.isError}
+          className="mx-auto w-full max-w-2xl shrink-0 pb-4"
+        >
           {send.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
               {send.error.message}
@@ -285,7 +297,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
               .map((message) => message.id)}
           />
           {/* The same drawer a conversation with one Bot draws its question in. */}
-          {question ? (
+          {!unavailable && question ? (
             <div
               className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
               data-slot="composer-drawer"
@@ -303,11 +315,13 @@ export function GroupChat({ channelId }: { channelId: string }) {
             </div>
           ) : null}
           <Composer
+            groupId={channelId}
             agents={toAgentOptions(bots)}
             className="relative mt-auto w-full"
             commands={[]}
             compact
-            disabled={bots.length === 0}
+            disabled={unavailable || bots.length === 0}
+            onDraftChange={setHasDraft}
             /*
              * Escouade (#556) : `sending`, et non l'envoi de cette vue seule. Un message parti d'une
              * vue de ce groupe fermée depuis, qui attend le réseau, retient aussi l'envoi suivant,

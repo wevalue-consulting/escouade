@@ -75,7 +75,9 @@ let failedStart: FailedStart | null = null;
  */
 const failedStartListeners = new Set<() => void>();
 
-export function stashFailedStart(failed: FailedStart): void {
+export function stashFailedStart(id: string, failed: FailedStart): void {
+  // #1098 : un refus arrivé après la déconnexion ne repeuple pas le prochain accueil.
+  if (!pendingStarts.has(id)) return;
   failedStart = failed;
   for (const listener of failedStartListeners) listener();
 }
@@ -92,4 +94,11 @@ export function takeFailedStart(): FailedStart | null {
   const taken = failedStart;
   failedStart = null;
   return taken;
+}
+
+/** #1098 : la session se ferme avant que l'accueil ait repris un éventuel premier message refusé. */
+export function forgetPendingStarts(): void {
+  pendingStarts.clear();
+  startedChannels.clear();
+  failedStart = null;
 }

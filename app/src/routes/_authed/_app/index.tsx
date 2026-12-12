@@ -28,6 +28,7 @@ import {
   endPendingStart,
   onFailedStart,
   pendingStartPath,
+  readPendingStart,
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
@@ -87,6 +88,7 @@ function RouteComponent() {
   // Read once, as the box reads its words once: the words a link handed over (`ask`).
   const ask = useSearch({ strict: false }).ask;
   const [asked] = useState(ask);
+  const [hasDraft, setHasDraft] = useState(false);
   const [restores, setRestores] = useState(0);
   const [error, setError] = useState<string | null>(restored?.error ?? null);
   /*
@@ -137,6 +139,7 @@ function RouteComponent() {
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
     // instructions, only if the Bot holds it (server/src/plugins/picked-skill.ts).
     try {
+      if (!readPendingStart(pendingId)) return;
       if (draft.agentId) {
         // Recorded and started as one sequence, shared with `/channel/new`: the person already
         // decided, and the trail has to say so wherever they decided it.
@@ -162,9 +165,11 @@ function RouteComponent() {
             "There's no Bot to send this to. Reload the page.",
           ),
         );
+      if (!readPendingStart(pendingId)) return;
       await start(agentId, draft.text, undefined, pendingId);
     } catch (caught) {
-      stashFailedStart({
+      if (!readPendingStart(pendingId)) return;
+      stashFailedStart(pendingId, {
         text: draft.text,
         error:
           caught instanceof Error
@@ -207,7 +212,7 @@ function RouteComponent() {
         >
           <StarterSuggestions
             agentId={fallback?.id}
-            disabled={pending}
+            disabled={pending || hasDraft}
             home
             // Escouade (#84) : la proposition part au collègue IA qui la porte, dans une conversation avec lui seul.
             onSelect={async (message, agentId) => {
@@ -218,7 +223,8 @@ function RouteComponent() {
             agents={toAgentOptions(agents)}
             commands={skillCommands}
             className="w-full max-w-2xl"
-            disabled={!fallback}
+            onDraftChange={setHasDraft}
+            disabled={!fallback || pending}
             // The box reads its words once, when it mounts; a start that fails while this page is
             // open is a new box with them in it.
             key={restores}

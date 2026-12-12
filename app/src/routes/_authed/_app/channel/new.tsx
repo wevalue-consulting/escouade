@@ -127,6 +127,7 @@ function RouteComponent() {
 function NewConversation({ composition }: { composition: string }) {
   const { agent } = Route.useSearch();
   const queryClient = useQueryClient();
+  const [hasDraft, setHasDraft] = useState(false);
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState<boolean | undefined>(undefined);
   const navigate = Route.useNavigate();
@@ -225,6 +226,7 @@ function NewConversation({ composition }: { composition: string }) {
   // La garde de connexion a déjà chargé ce compte, y compris pour un collègue seul.
   const owner = me.data?.id;
   const [first, setFirst] = useState<FirstFile>();
+  const [startingSuggestion, setStartingSuggestion] = useState(false);
   const [sendingFile, setSendingFile] = useState(false);
   // Un changement de compte, de destinataire ou le passage en groupe retire la pièce.
   const changed = Boolean(
@@ -240,7 +242,13 @@ function NewConversation({ composition }: { composition: string }) {
       ),
     );
   }, [changed]);
-  const services = me.data?.services;
+  // #1098 : la suite arrive dans le groupe effectivement créé. Figé jusqu’au
+  // retour de son premier message, même si les services sont actualisés.
+  const [creatingGroup, setCreatingGroup] = useState<{
+    services: readonly string[] | undefined;
+  }>();
+  const destinationLocked = Boolean(sent || sendingFile || creatingGroup);
+  const services = creatingGroup ? creatingGroup.services : me.data?.services;
   const [pickedService, setPickedService] = useState("");
   const service =
     services?.length === 1
@@ -319,6 +327,7 @@ function NewConversation({ composition }: { composition: string }) {
     if (!recipient || !canSend(recipients, draft.text)) return;
     if (group) {
       if (groupUnavailable) return;
+      setCreatingGroup({ services });
       setError(null);
       try {
         // An `@` addresses one Bot, as it does in every later message of the group.
@@ -338,6 +347,8 @@ function NewConversation({ composition }: { composition: string }) {
               ),
         );
         throw caught;
+      } finally {
+        setCreatingGroup(undefined);
       }
       return;
     }
@@ -372,6 +383,15 @@ function NewConversation({ composition }: { composition: string }) {
     }
   };
 
+  const suggest = async (draft: ComposerDraft, to?: string) => {
+    if (hasDraft || destinationLocked || startingSuggestion) return;
+    setStartingSuggestion(true);
+    try {
+      await submit(draft, to);
+    } finally {
+      setStartingSuggestion(false);
+    }
+  };
   if (profiles === undefined && !rosterError) return null;
 
   return (
@@ -383,7 +403,7 @@ function NewConversation({ composition }: { composition: string }) {
         <SidebarToggle className="mr-1" />
         <span className="text-sm text-muted-foreground">{t("À :", "To:")}</span>
         <Combobox
-          disabled={sendingFile}
+          disabled={destinationLocked}
           // Do not auto-open when a recipient is already chosen; the field is already answered.
           open={pickerOpen ?? (!chosen && !loadError && !waitingForUrlAgent)}
           onOpenChange={setPickerOpen}
@@ -396,6 +416,7 @@ function NewConversation({ composition }: { composition: string }) {
           itemToStringLabel={(item: AgentProfile) => item.name}
           itemToStringValue={(item: AgentProfile) => item.id}
           onValueChange={(next: AgentProfile[], details) => {
+            if (destinationLocked) return;
             const kept = toFieldChange(selected, next, details.reason);
             setPicked(kept);
             setAskedForBot(false);
@@ -514,8 +535,11 @@ function NewConversation({ composition }: { composition: string }) {
               <select
                 className="rounded-md border border-input bg-background px-2 py-1"
                 required
+                disabled={destinationLocked}
                 value={service ?? ""}
-                onChange={(event) => setPickedService(event.target.value)}
+                onChange={(event) => {
+                  if (!destinationLocked) setPickedService(event.target.value);
+                }}
               >
                 <option value="" disabled>
                   {t("Choisir un service", "Choose a service")}
@@ -576,7 +600,7 @@ function NewConversation({ composition }: { composition: string }) {
         commands={skillCommands}
         modelPicker={
           <ModelPicker
-            catalogue={pickable && !sendingFile ? models.data : undefined}
+            catalogue={pickable && !destinationLocked ? models.data : undefined}
             onChange={draftModel.choose}
             value={draftModel.value}
           />
@@ -597,6 +621,7 @@ function NewConversation({ composition }: { composition: string }) {
         }
         disabled={
           sendingFile ||
+          startingSuggestion ||
           Boolean(loadError) ||
           waitingForUrlAgent ||
           groupUnavailable
@@ -631,11 +656,11 @@ function NewConversation({ composition }: { composition: string }) {
                    * Rien à désactiver : les amorces ne sont là qu'avant l'envoi (`sent`, posé avant
                    * que l'envoi ne parte), et seulement pour un collègue IA chargé (`solo`).
                    */}
-                  {sent || first ? null : (
+                  {sent || first || hasDraft ? null : (
                     <AmorcesDuCollegue
                       agentId={solo.id}
                       onSelect={(text) =>
-                        submit({
+                        suggest({
                           text,
                           commandIds: [],
                           attachments: [],
@@ -661,14 +686,16 @@ function NewConversation({ composition }: { composition: string }) {
           !group && !sent && !first ? (
             <StarterSuggestions
               agentId={recipients[0]?.id}
-              disabled={pending || Boolean(loadError) || waitingForUrlAgent}
+              disabled={
+                hasDraft || pending || Boolean(loadError) || waitingForUrlAgent
+              }
               onSelect={(text, agentId) => {
                 const porteur = profiles?.find(
                   (profile) => profile.id === agentId,
                 );
                 if (porteur && agentId !== recipients[0]?.id)
                   setPicked([porteur]);
-                return submit(
+                return suggest(
                   {
                     text,
                     commandIds: [],
@@ -714,6 +741,7 @@ function NewConversation({ composition }: { composition: string }) {
             </p>
           ) : null
         }
+        onDraftChange={setHasDraft}
         onSubmit={submit}
         pending={pending || sendingFile}
       />

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -11,7 +11,11 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Composer } from "@/components/channels/composer";
+import { GroupChat } from "@/components/channels/group-chat";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { followUpFor } from "@/lib/channels/follow-up";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
@@ -172,15 +176,33 @@ const testChannelNewRoute = ChannelNewRoute.update({
   getParentRoute: () => appRoute,
 } as TestFileRouteWiring);
 /** Where a started conversation opens. Only that it was opened matters here. */
+let waitForGroup = false;
 const groupRoute = createRoute({
   path: "/group/$channelId",
   getParentRoute: () => appRoute,
-  component: () => <p>The group</p>,
+  component: () => {
+    const { channelId } = groupRoute.useParams();
+    return (
+      <>
+        <p>The group</p>
+        {waitForGroup ? (
+          <GroupChat channelId={channelId} />
+        ) : (
+          <Composer groupId={channelId} />
+        )}
+      </>
+    );
+  },
 });
 const channelRoute = createRoute({
   path: "/channel/$channelId",
   getParentRoute: () => appRoute,
-  component: () => <p>The conversation</p>,
+  component: () => (
+    <>
+      <p>The conversation</p>
+      <Composer channelId="channel-1" />
+    </>
+  ),
 });
 const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([
@@ -396,4 +418,211 @@ test("#628 : sans service, la création du groupe reste fermée", async () => {
       .hasAttribute("disabled"),
   ).toBe(true);
   expect(sent).toEqual([]);
+});
+
+for (const mode of ["sujet", "groupe", "groupe lent", "abandon"])
+  test(`#1098 : la suite reste protégée à l'ouverture (${mode})`, async () => {
+    const group = mode !== "sujet";
+    waitForGroup = mode === "groupe lent" || mode === "abandon";
+    const loaded = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    const message = Promise.withResolvers<void>();
+    if (group) memberServices = ["Finances", "RH"];
+    const fetchBefore = globalThis.fetch;
+    const destination = group ? "/api/groups" : "/api/channels";
+    globalThis.fetch = (async (input, init) => {
+      const response = await fetchBefore(input, init);
+      if (
+        waitForGroup &&
+        String(input) === "/api/groups/group-1" &&
+        init?.method !== "POST"
+      ) {
+        await loaded.promise;
+        return NativeResponse.json({
+          bots: [CLAUDE, ASSISTANT],
+          messages: [],
+          service: "Finances",
+        });
+      }
+      if (String(input) === destination && init?.method === "POST")
+        await ready.promise;
+      if (String(input) === "/api/groups/group-1" && init?.method === "POST")
+        await message.promise;
+      return response;
+    }) as typeof fetch;
+    const confirm = spyOn(window, "confirm").mockClear().mockReturnValue(false);
+    try {
+      const view = renderNewConversation([CLAUDE, ASSISTANT]);
+      await addToTo(view, "Personal Assistant");
+      if (group) await addToTo(view, "Claude Agent SDK");
+      const user = userEvent.setup({ document });
+      const service = group
+        ? ((await view.findByLabelText(
+            "Group service (required)",
+          )) as HTMLSelectElement)
+        : null;
+      if (service) await user.selectOptions(service, "Finances");
+      await user.click(
+        await view.findByRole("textbox", { hidden: true, name: "Message" }),
+      );
+      await user.keyboard("premier{Enter}");
+      await waitFor(() =>
+        expect(sent.some((w) => w.path === destination)).toBe(true),
+      );
+      const destinataires = () =>
+        view.getByRole("combobox", {
+          hidden: true,
+          name: "",
+        }) as HTMLInputElement;
+      expect(destinataires().disabled).toBe(true);
+      if (service) {
+        expect(service.disabled).toBe(true);
+        await user.selectOptions(service, "RH");
+        expect(service.value).toBe("Finances");
+      }
+      await user.click(view.getByRole("textbox", { name: "Message" }));
+      await user.keyboard("suite");
+      await waitFor(() =>
+        expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+          "suite",
+        ),
+      );
+      ready.resolve();
+      if (service) {
+        await waitFor(() =>
+          expect(sent.some((w) => w.path === "/api/groups/group-1")).toBe(true),
+        );
+        expect(service.disabled).toBe(true);
+        expect(destinataires().disabled).toBe(true);
+        expect(sent[0]?.body).toMatchObject({ service: "Finances" });
+      }
+      message.resolve();
+      await waitFor(() =>
+        expect(view.router.state.location.pathname).toBe(
+          group ? "/group/group-1" : "/channel/channel-1",
+        ),
+      );
+      expect(confirm).not.toHaveBeenCalled();
+      expect(JSON.stringify(view.router.state.location.state)).not.toContain(
+        "suite",
+      );
+      expect(JSON.stringify(sent)).not.toContain("suite");
+      if (waitForGroup) {
+        await settleReactWork();
+        expect(view.queryByRole("textbox")).toBeNull();
+        const warns = () =>
+          !window.dispatchEvent(
+            new Event("beforeunload", { cancelable: true }),
+          );
+        expect(warns()).toBe(true);
+        expect(followUpFor("/group/group-1")).toBeDefined();
+        void view.router.navigate({ to: "/channel/new" });
+        await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+        expect(view.router.history.location.pathname).toBe("/group/group-1");
+        expect(warns()).toBe(true);
+        if (mode === "abandon") {
+          confirm.mockReturnValue(true);
+          await view.router.navigate({ to: "/channel/new" });
+          expect(confirm).toHaveBeenCalledTimes(2);
+          expect(followUpFor("/group/group-1")).toBeUndefined();
+          expect(warns()).toBe(false);
+          expect(
+            (
+              await view.findByRole("textbox", {
+                name: "Message",
+                hidden: true,
+              })
+            ).textContent,
+          ).toBe("");
+          return;
+        }
+        loaded.resolve();
+      }
+      const draft = await view.findByRole("textbox", { name: "Message" });
+      expect(followUpFor("/group/group-1")).toBeUndefined();
+      await waitFor(() => expect(draft.textContent).toBe("suite"));
+      expect(
+        view
+          .getByRole("button", { name: "Send message" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+      if (!group) {
+        expect(takeFirstMessage("channel-1")?.text).toBe("premier");
+        expect(takeFirstMessage("channel-1")).toBeNull();
+      }
+    } finally {
+      waitForGroup = false;
+      loaded.resolve();
+      ready.resolve();
+      message.resolve();
+      confirm.mockRestore();
+      globalThis.fetch = fetchBefore;
+    }
+  });
+
+test("#1098 : Précédent puis création RH, le retour de Finances ne prend pas la suite", async () => {
+  memberServices = ["Finances", "RH"];
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  let count = 0;
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input, init) => {
+    const response = await before(input, init);
+    if (init?.method !== "POST") return response;
+    if (input === "/api/groups/group-2")
+      return new NativeResponse(null, { status: 202 });
+    if (input !== "/api/groups") return response;
+    const id = ++count;
+    await (id === 1 ? first : second).promise;
+    const result = (await response.json()) as { channel: { id: string } };
+    result.channel.id = `group-${id}`;
+    return NativeResponse.json(result, { status: 201 });
+  }) as typeof fetch;
+  try {
+    const view = renderNewConversation([ASSISTANT, CLAUDE]);
+    const user = userEvent.setup({ document });
+    const editor = () => view.getByRole("textbox", { name: "Message" });
+    const send = async (service: string, order: number) => {
+      await addToTo(view, "Claude Agent SDK");
+      await user.selectOptions(
+        await view.findByLabelText("Group service (required)"),
+        service,
+      );
+      await user.click(editor());
+      await user.keyboard(`pour ${service}{Enter}`);
+      await waitFor(() => expect(count).toBe(order));
+    };
+    await addToTo(view, "Personal Assistant");
+    await send("Finances", 1);
+    await view.router.navigate({
+      to: "/channel/$channelId",
+      params: { channelId: "ailleurs" },
+    });
+    await view.findByText("The conversation");
+    view.router.history.back();
+    await view.findByRole("button", {
+      name: "Remove Personal Assistant",
+      hidden: true,
+    });
+    await send("RH", 2);
+    await user.click(editor());
+    await user.keyboard("suite RH");
+    first.resolve();
+    await waitFor(() =>
+      expect(sent.some((w) => w.path === "/api/groups/group-1")).toBe(true),
+    );
+    await settleReactWork();
+    expect(view.router.state.location.pathname).toBe("/channel/new");
+    expect(editor().textContent).toBe("suite RH");
+    second.resolve();
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/group/group-2"),
+    );
+    await waitFor(() => expect(editor().textContent).toBe("suite RH"));
+    expect(JSON.stringify(sent)).not.toContain("suite RH");
+  } finally {
+    first.resolve();
+    second.resolve();
+    globalThis.fetch = before;
+  }
 });

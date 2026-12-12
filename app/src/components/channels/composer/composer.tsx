@@ -23,6 +23,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +39,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { followUpFor, forgetFollowUp } from "@/lib/channels/follow-up";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -69,6 +71,7 @@ import { screenPickedFiles } from "./picked-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
+import { useDraftGuard } from "./use-draft-guard";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
@@ -224,6 +227,8 @@ export type ComposerProps = {
    * say what is missing. Unlike `disabled`, it does not stop anybody writing.
    */
   onSendHeld?: () => void;
+  /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
+  onDraftChange?: (active: boolean) => void;
   /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
@@ -248,6 +253,8 @@ export type ComposerProps = {
   };
   /** La conversation déjà créée, où les pièces sont déposées dès le choix. */
   channelId?: string;
+  /** Pour la suite du premier message, sans activer les pièces jointes dans un groupe. */
+  groupId?: string;
   /**
    * There is a run on the wire for Stop to reach.
    *
@@ -413,9 +420,11 @@ export function Composer({
   onStop,
   disabled = false,
   onSendHeld,
+  onDraftChange,
   pending = false,
   autoFocus = false,
   channelId,
+  groupId,
   firstFile,
   stoppable,
   initialValue,
@@ -424,9 +433,19 @@ export function Composer({
   queuedAttachmentCount = 0,
   routine,
 }: ComposerProps) {
+  const topicPath = channelId
+    ? `/channel/${encodeURIComponent(channelId)}`
+    : groupId
+      ? `/group/${encodeURIComponent(groupId)}`
+      : undefined;
   const [value, setValue] = useState<Segment[]>(
-    initialValue ? [{ type: "text", text: initialValue }] : [],
+    () =>
+      followUpFor(topicPath) ??
+      (initialValue ? [{ type: "text", text: initialValue }] : []),
   );
+  useLayoutEffect(() => {
+    if (followUpFor(topicPath)) forgetFollowUp();
+  }, [topicPath]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const promptAreaRef = useRef<PromptAreaHandle>(null);
@@ -1231,6 +1250,17 @@ export function Composer({
     [agents, commands],
   );
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
+  const hasDraft =
+    !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file);
+  useLayoutEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
+  const markSent = useDraftGuard(
+    hasDraft,
+    isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
+      ? value
+      : undefined,
+  );
 
   /**
    * MORE FILES ON THIS STRIP THAN ONE MESSAGE MAY CARRY — a state the screening is supposed to make
@@ -1392,6 +1422,7 @@ export function Composer({
       submitInFlight.current = true;
       setIsSubmitting(true);
       // Clear optimistically; restore if the send fails before becoming a message.
+      markSent();
       setValue([]);
       /*
        * The refusals go with them, and do NOT come back if the send fails. They are about files
@@ -1478,6 +1509,7 @@ export function Composer({
       dismissRejections,
       firstFile,
       isBusy,
+      markSent,
       onQueue,
       onQueueToServer,
       queueBehindServer,

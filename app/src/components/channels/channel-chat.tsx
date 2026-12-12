@@ -24,6 +24,7 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import {
   tabTurnSignals,
   useServerQueue,
@@ -618,6 +619,7 @@ export function ChannelChat({
    * First-message seed from the compose screen. It is taken once per mount and retained until the
    * agent has its own messages because joining a fresh thread can temporarily empty the agent.
    */
+  const [session] = useState(outboxSession);
   const [first] = useState(() => {
     const pending = takeFirstMessage(channel.id);
     return pending ? { seed: seedMessage(pending.text, newId()) } : null;
@@ -1347,6 +1349,9 @@ export function ChannelChat({
         if (answered !== target.messages) target.setMessages(answered);
       }
     }
+    // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
+    // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
+    if (session !== outboxSession()) return "";
     const existingMessageIds = new Set(
       target.messages.map((message) => message.id),
     );
@@ -1749,16 +1754,23 @@ export function ChannelChat({
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
     queued = false,
   ) => {
-    if (!asked) return;
+    if (!asked || session !== outboxSession()) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     // Counted before it goes: a line the server writes once it has the answer comes after this.
     const heard = botLinesHeard;
-    const continueHere = await answer.mutateAsync({
-      id: asked.id,
-      response: text,
-      inConversation: idle,
-    });
+    const continueHere = await answer
+      .mutateAsync({
+        id: asked.id,
+        response: text,
+        inConversation: idle,
+      })
+      .catch((error) => {
+        // #1101 : ne pas rendre la réponse au champ après la déconnexion.
+        if (session !== outboxSession()) return;
+        throw error;
+      });
+    if (session !== outboxSession()) return;
     if (continueHere) {
       await say(text, [], sent, queued);
       return;
