@@ -618,16 +618,23 @@ describe("chacun sa boîte, avec son propre jeton", () => {
         { ...contexte, args, runId, toolCallId: randomUUID() },
         () => agenda.execute(args),
       );
+    const memePeriode = {
+      start: "2026-12-07T09:00:00+01:00",
+      end: "2026-12-12T13:00:00-05:00",
+    };
     // Le texte peut faire croire à une panne. Seul le statut HTTP fait foi.
     fake.answerCalendarWith({ status: 403, message: "Service Unavailable" });
     try {
-      const [premier, second] = await Promise.all([
+      const [premier, second, simultane] = await Promise.all([
         lire(),
         lire({ end, start }),
+        lire(memePeriode),
       ]);
       expect(premier).toContain("(403)");
       expect(second).toStartWith("Refused. Microsoft 365");
       expect(second).not.toContain("Service Unavailable");
+      expect(simultane).toBe(second);
+      expect(await lire({ start: memePeriode.start, end })).toBe(second);
       expect(await lire()).toBe(second);
       expect(depenses).toBe(1);
       expect(fake.requests.length).toBe(graph + 1);
@@ -635,6 +642,8 @@ describe("chacun sa boîte, avec son propre jeton", () => {
       const lignes = (await trail()).slice(avant);
       expect(lignes.map((ligne) => ligne.eventType)).toEqual([
         "mcp.call_failed",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
         "mcp.call_rejected",
         "mcp.call_rejected",
       ]);
@@ -670,6 +679,19 @@ describe("chacun sa boîte, avec son propre jeton", () => {
     expect(fake.requests.length).toBe(graph + 5);
     expect(fake.tokenRequests.length).toBe(entra + 5);
     expect(depenses).toBe(5);
+    // Seul le refus de Graph est commun à ces deux formes. Un succès ne doit
+    // pas court-circuiter les droits d'une demande écrite autrement.
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await lire(memePeriode)).toContain("has not been given");
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await lire(memePeriode)).toContain("Bilan de Camille");
+    expect(await lire({ start: "invalide", end })).toContain(
+      "start and end must be ISO 8601",
+    );
+    expect(fake.requests.length).toBe(graph + 6);
   });
 
   test("#1044 : une erreur temporaire qui cite un 403 ne bloque pas la lecture suivante", async () => {

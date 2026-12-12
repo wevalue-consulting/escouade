@@ -29,6 +29,7 @@ import {
   researchRoleFor,
 } from "./catalogue";
 import { reseauDit } from "./markdown-link";
+import { timeWindow } from "./microsoft-graph";
 import { appCallsOfRun, sameArguments } from "./run-calls";
 import type { SelectableSkill } from "./selection";
 import {
@@ -617,6 +618,7 @@ export async function grantedTools(
   // Par empreinte, le motif OAuth ou la référence de la connexion refusée
   // par Graph, sans jeton, arguments, carte ni texte du fournisseur.
   const agendasRefuses = new Map<string, string>();
+  const agendasEnCours = new Map<string, Promise<void>>();
   const refus = new Map<
     string,
     NonNullable<PluginRefusedError["refusOAuth"]>
@@ -646,16 +648,27 @@ export async function grantedTools(
       // Only a read is answered again from earlier in the run: a write asked twice is done twice.
       const key = tool.read ? `${tool.ref} ${sameArguments(callArgs)}` : null;
       const contexte = currentApprovalContext();
+      const empreinteDuTour = (cle: string) =>
+        createHash("sha256")
+          .update(JSON.stringify([contexte?.threadId, contexte?.runId, cle]))
+          .digest("hex");
       const empreinte =
         key &&
         catalogueEntry(tool.ref.split("/")[0] ?? "")?.auth.kind === "user-oauth"
-          ? createHash("sha256")
-              .update(
-                JSON.stringify([contexte?.threadId, contexte?.runId, key]),
-              )
-              .digest("hex")
+          ? empreinteDuTour(key)
           : null;
-      return calls.call(key, async () => {
+      // #1044 : seul le refus de Graph porte sur les bornes UTC envoyées.
+      // Les contrôles et la réutilisation d'un succès gardent les arguments reçus.
+      const periode =
+        empreinte && tool.ref === "microsoft-365/list_events"
+          ? timeWindow(callArgs)
+          : null;
+      const agenda = periode?.ok
+        ? empreinteDuTour(
+            `${periode.start.toISOString()} ${periode.end.toISOString()}`,
+          )
+        : null;
+      const appeler = async () => {
         try {
           // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
           // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
@@ -672,12 +685,12 @@ export async function grantedTools(
             const precedent = empreinte ? refus.get(empreinte) : undefined;
             return store.callTool({
               ...(precedent ? { refusOAuth: precedent } : {}),
-              ...(empreinte && tool.ref === "microsoft-365/list_events"
+              ...(agenda
                 ? {
                     refusAgenda: {
-                      precedent: agendasRefuses.get(empreinte),
+                      precedent: agendasRefuses.get(agenda),
                       retenir: (connexion: string) => {
-                        agendasRefuses.set(empreinte, connexion);
+                        agendasRefuses.set(agenda, connexion);
                       },
                     },
                   }
@@ -711,7 +724,21 @@ export async function grantedTools(
           if (error instanceof HeadlessToolSuspension) throw error;
           return { text: failedCall(error, botId), reusable: false };
         }
-      });
+      };
+      if (!agenda) return calls.call(key, appeler);
+      // Deux écritures ISO peuvent arriver ensemble. Attendre la fin de la
+      // précédente avant d'entrer dans la file, sans reprendre sa réponse.
+      const precedent = agendasEnCours.get(agenda);
+      const fin = Promise.withResolvers<void>();
+      agendasEnCours.set(agenda, fin.promise);
+      try {
+        if (precedent) await precedent;
+        return await calls.call(key, appeler);
+      } finally {
+        fin.resolve();
+        if (agendasEnCours.get(agenda) === fin.promise)
+          agendasEnCours.delete(agenda);
+      }
     },
   }));
 }

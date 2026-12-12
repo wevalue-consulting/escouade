@@ -446,7 +446,7 @@ function instant(value: unknown): Date | null {
 }
 
 /** Une fenêtre de temps valide, ou l'erreur à rendre au modèle. */
-function timeWindow(
+export function timeWindow(
   args: Record<string, unknown>,
 ): { ok: true; start: Date; end: Date } | { ok: false; message: string } {
   const start = instant(args.start);
