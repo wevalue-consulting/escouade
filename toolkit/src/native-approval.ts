@@ -22,6 +22,7 @@ type NativeRun = {
   messages(): Message[];
   state: unknown;
   waiting?: HeadlessToolSuspension;
+  stopped?: Error;
   pending: Set<Promise<unknown>>;
   abort(): void;
   waitForCall(id: string): Promise<void>;
@@ -76,7 +77,9 @@ export async function executeNativeApprovalTool<T>(
   execute: () => Promise<T>,
 ): Promise<T> {
   const run = nativeRuns.getStore();
-  if (!run || !toolCallId) return execute();
+  if (!run) return execute();
+  if (run.stopped) throw run.stopped;
+  if (!toolCallId) return execute();
   if (run.waiting) throw run.waiting;
   await run.waitForCall(toolCallId);
   if (run.waiting) throw run.waiting;
@@ -102,9 +105,11 @@ export async function executeNativeApprovalTool<T>(
     forwardedProps: run.input.forwardedProps,
     initiator,
   };
-  const pending = Promise.resolve().then(() =>
-    withApprovalContext(continuation, execute),
-  );
+  const pending = Promise.resolve().then(() => {
+    // Stop can land after capture, while this callback is still queued.
+    if (run.stopped) throw run.stopped;
+    return withApprovalContext(continuation, execute);
+  });
   run.pending.add(pending);
   try {
     return await pending;
@@ -150,12 +155,32 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       const open = new Set<string>();
       let held: { id: string; event: BaseEvent }[] = [];
       const heldIds = new Set<string>();
+      // Text keeps streaming even when it overtakes a held tool call. Use the same
+      // message order for a continuation as the client sees when it applies our events.
+      const orderOf = (messages: Message[]) =>
+        new Map(messages.map((message, index) => [message.id, index]));
+      let published = orderOf(input.messages);
+      let interleaved = false;
+      const publish = (event: BaseEvent) => {
+        if (event.type === EventType.MESSAGES_SNAPSHOT) {
+          published = orderOf(messages);
+          interleaved = false;
+        }
+        const id =
+          event.type === EventType.TOOL_CALL_START
+            ? event.parentMessageId
+            : event.messageId;
+        if (typeof id === "string" && !published.has(id)) {
+          if (held.length) interleaved = true;
+          published.set(id, published.size);
+        }
+        subscriber.next(event);
+      };
       const flush = () => {
         const parts = held;
         held = [];
         heldIds.clear();
-        for (const { id, event } of parts)
-          if (!open.has(id)) subscriber.next(event);
+        for (const { id, event } of parts) if (!open.has(id)) publish(event);
       };
       const awaiting = new Map<
         string,
@@ -169,8 +194,15 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         input,
         messages() {
           // A continuation must not retain an unfinished call that an interruption drops.
-          if (!open.size) return messages;
-          return messages.flatMap((message): Message[] => {
+          const ordered = interleaved
+            ? messages.toSorted(
+                (a, b) =>
+                  (published.get(a.id) ?? published.size) -
+                  (published.get(b.id) ?? published.size),
+              )
+            : messages;
+          if (!open.size) return ordered;
+          return ordered.flatMap((message): Message[] => {
             if (message.role !== "assistant" || !message.toolCalls?.length)
               return [message];
             const toolCalls = message.toolCalls.filter(
@@ -184,6 +216,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         state: input.state,
         pending: new Set(),
         abort() {
+          run.stopped = new Error("The native tool run was stopped.");
           flush();
           subscriber.complete();
         },
@@ -275,12 +308,17 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
               event.type === EventType.RUN_ERROR ||
               event.type === EventType.RUN_FINISHED
             ) {
+              const cancelled =
+                event.type === EventType.RUN_FINISHED &&
+                (event.outcome as { type?: string } | undefined)?.type ===
+                  "cancelled";
+              if (cancelled)
+                run.stopped = new Error("The native tool run was stopped.");
               flush();
               if (
                 open.size &&
                 event.type === EventType.RUN_FINISHED &&
-                (event.outcome as { type?: string } | undefined)?.type !==
-                  "cancelled"
+                !cancelled
               ) {
                 subscriber.error(
                   new Error(
@@ -293,7 +331,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
             if (typeof id === "string" && heldIds.has(id)) {
               held.push({ id, event });
               if (!open.size) flush();
-            } else subscriber.next(event);
+            } else publish(event);
             if (ended) {
               captured.add(id);
               const pending = awaiting.get(id);

@@ -56,6 +56,7 @@ function entrelaces() {
   return {
     fin,
     arreter: () => scope.run?.abort(),
+    capture: () => scope.run?.waitForCall("pret"),
     executer: withinNativeRun(scope, (action: () => Promise<void>) =>
       executeNativeApprovalTool("pret", {}, "pret", undefined, action),
     ),
@@ -183,3 +184,92 @@ for (const annule of [false, true])
         message: expect.stringContaining("lent"),
       });
   });
+
+for (const raison of ["annulation", "Stop"] as const)
+  test(`un appel capturé mais invoqué après ${raison} ne part plus`, async () => {
+    const { executer, terminer, arreter, fin, capture } = entrelaces();
+    await capture();
+    if (raison === "Stop") arreter();
+    else terminer("annulation");
+    await fin;
+    let executions = 0;
+    await expect(
+      executer(async () => {
+        executions++;
+      }),
+    ).rejects.toThrow("stopped");
+    expect(executions).toBe(0);
+  });
+
+test("Stop entre la capture et la microtâche de l’outil empêche son départ", async () => {
+  const { executer, arreter, fin, capture } = entrelaces();
+  await capture();
+  let executions = 0;
+  const lancement = executer(async () => {
+    executions++;
+  });
+  queueMicrotask(arreter);
+  await expect(lancement).rejects.toThrow("stopped");
+  await fin;
+  expect(executions).toBe(0);
+});
+
+test("le texte entrelacé passe immédiatement et garde sa place dans la reprise", async () => {
+  const scope = nativeRunScope();
+  const flux = new Subject<BaseEvent>();
+  const pret = Promise.withResolvers<void>();
+  const texte = Promise.withResolvers<void>();
+  class Agent extends AbstractAgent {
+    run(input: RunAgentInput) {
+      return nativeApprovalRun(
+        input,
+        () => {
+          pret.resolve();
+          return flux;
+        },
+        scope,
+      );
+    }
+  }
+  const agent = new Agent({ initialMessages: input.messages });
+  agent.threadId = input.threadId;
+  const fin = agent.runAgent(
+    { runId: input.runId },
+    {
+      onEvent: ({ event }) => {
+        if (event.type === "TEXT_MESSAGE_CONTENT") texte.resolve();
+      },
+    },
+  );
+  await pret.promise;
+  const ids = { runId: input.runId, threadId: input.threadId };
+  const emit = (event: Record<string, unknown>) =>
+    flux.next(event as BaseEvent);
+  emit({ type: "RUN_STARTED", ...ids });
+  emit({
+    type: "TOOL_CALL_START",
+    toolCallId: "appel",
+    toolCallName: "lire",
+    parentMessageId: "pas",
+  });
+  emit({ type: "TOOL_CALL_ARGS", toolCallId: "appel", delta: "{}" });
+  emit({ type: "TEXT_MESSAGE_START", messageId: "texte", role: "assistant" });
+  emit({ type: "TEXT_MESSAGE_CONTENT", messageId: "texte", delta: "Je lis." });
+  emit({ type: "TEXT_MESSAGE_END", messageId: "texte" });
+  await texte.promise;
+  emit({ type: "TOOL_CALL_END", toolCallId: "appel" });
+  const reprise = await withinNativeRun(scope, () =>
+    executeNativeApprovalTool(
+      "lire",
+      {},
+      "appel",
+      undefined,
+      async () => currentApprovalContext()?.messages,
+    ),
+  )();
+  emit({ type: "RUN_FINISHED", ...ids });
+  flux.complete();
+  await fin;
+  expect(agent.messages.map((m) => m.id)).toEqual(["q", "texte", "pas"]);
+  expect(reprise?.map((m) => m.id)).toEqual(agent.messages.map((m) => m.id));
+});
