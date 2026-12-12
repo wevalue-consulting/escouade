@@ -282,7 +282,8 @@ test("une indisponibilité explicite est distincte d'un calendrier vide", async 
   const slots = await verifier(vide, {
     value: [{ scheduleId: destinataire, error: { message: "indisponible" } }],
   });
-  expect(slots.text).toContain("only the calendars that could be checked");
+  expect(slots.text).not.toContain("→");
+  expect(slots.text).toContain("Do not propose a time");
   expect(slots.text).toContain("Free/busy unknown for: marc@atlas.test");
 });
 
@@ -540,6 +541,27 @@ test("une fin après la demi-heure, même de moins d'une milliseconde, la bloque
       expect(slots.text.includes("08:30:00.000Z →")).toBe(
         fraction === "0000000",
       );
+    }
+  }
+});
+
+test("seul le statut exact free libère une occurrence, même avec une synthèse à zéro", async () => {
+  for (const status of ["free", "Free", "FREE"]) {
+    const personnel = await verifier({
+      value: [{ ...occupe, showAs: status }],
+    });
+    const invite = await verifier(vide, {
+      value: [
+        {
+          scheduleId: destinataire,
+          availabilityView: "00",
+          scheduleItems: [{ ...occupe, status }],
+        },
+      ],
+    });
+    for (const result of [personnel, invite]) {
+      expect(result.isError).toBe(false);
+      expect(result.text.includes("→")).toBe(status === "free");
     }
   }
 });
