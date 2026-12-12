@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { pipeline, type Readable } from "node:stream";
+import { domainToUnicode } from "node:url";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
@@ -1067,15 +1068,15 @@ function criteresDe(args: Record<string, unknown>): SearchObject {
   for (const [champ, cle] of Object.entries(CHAMPS_IMAP)) {
     const valeur = args[champ];
     if (valeur === undefined) continue;
-    if (
-      typeof valeur !== "string" ||
-      !estAdresseNue(valeur) ||
-      !adresseLue(valeur)
-    )
+    const adresse =
+      typeof valeur === "string" && estAdresseNue(valeur)
+        ? adresseComparable(valeur)
+        : null;
+    if (!adresse)
       return refuser(
         `${champ} attend une adresse nue, comme agent@ministere.example.`,
       );
-    criteres[cle] = valeur;
+    criteres[cle] = adresse;
   }
   if (args.since !== undefined)
     criteres.sentSince = jourDe(args.since, "since");
@@ -1104,6 +1105,30 @@ function adresseComparable(brute: string | undefined): string | null {
 }
 
 /**
+ * SEARCH compare le texte avant que l'on puisse vérifier l'enveloppe. Un domaine peut y être
+ * écrit en punycode ou en UTF-8. Les trois champs peuvent même mêler les deux écritures.
+ * Une seule recherche, au plus huit combinaisons, avec les mêmes critères de texte et de date.
+ */
+function criteresImap(criteres: SearchObject): SearchObject {
+  let variantes = [criteres];
+  for (const cle of Object.values(CHAMPS_IMAP)) {
+    const adresse = criteres[cle];
+    if (!adresse) continue;
+    const debut = adresse.indexOf("@") + 1;
+    const domaine = adresse.slice(debut);
+    if (!domaine.includes("xn--")) continue;
+    const unicode = domainToUnicode(domaine);
+    if (!unicode || unicode === domaine) continue;
+    const autre = adresse.slice(0, debut) + unicode;
+    variantes = variantes.flatMap((variante) => [
+      variante,
+      { ...variante, [cle]: autre },
+    ]);
+  }
+  return variantes.length === 1 ? criteres : { or: variantes };
+}
+
+/**
  * IMAP cherche une sous-chaîne, y compris dans le nom affiché. Seule compte ici l'adresse
  * complète du champ demandé. On écarte les expéditeurs multiples quand on filtre par expéditeur.
  */
@@ -1113,11 +1138,9 @@ function participantsConformes(
 ): boolean {
   if (criteres.from && enveloppe.from?.length !== 1) return false;
   return Object.values(CHAMPS_IMAP).every((cle) => {
-    const valeur = criteres[cle];
-    if (!valeur) return true;
-    const demandee = adresseComparable(valeur);
+    const demandee = criteres[cle];
     return (
-      demandee !== null &&
+      !demandee ||
       enveloppe[cle]?.some(
         ({ address }) => adresseComparable(address) === demandee,
       )
@@ -1194,7 +1217,7 @@ async function searchMail(
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      const trouves = await client.search(criteres, {
+      const trouves = await client.search(criteresImap(criteres), {
         uid: true,
         strict: true,
       });

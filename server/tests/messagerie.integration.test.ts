@@ -147,6 +147,9 @@ const echange = {
   cc: "direction@ministere.test",
 };
 
+const adresseAscii = "Lea@xn--cole-9oa.example";
+const adresseUnicode = "Lea@école.example";
+
 function courriel(champs: Record<string, string>, texte = "Autre dossier") {
   const entetes = {
     From: echange.sender,
@@ -180,6 +183,23 @@ const messagerie = await demarrerMessagerieDeTest({
         courriel({ Cc: `${echange.cc}.ailleurs.test` }),
         courriel({ Subject: "Calendrier" }),
       ],
+    },
+    Ecole: {
+      // hoodiecrow reçoit les octets bruts des en-têtes, y compris les domaines en UTF-8.
+      messages: [
+        courriel({ From: adresseAscii, To: adresseAscii, Cc: adresseAscii }),
+        courriel({
+          From: adresseUnicode,
+          To: adresseUnicode,
+          Cc: adresseUnicode,
+        }),
+        courriel({ From: adresseAscii, To: adresseUnicode, Cc: adresseAscii }),
+        courriel({
+          From: adresseAscii.toLowerCase(),
+          To: adresseUnicode.toLowerCase(),
+          Cc: adresseAscii.toLowerCase(),
+        }),
+      ].map((texte) => Buffer.from(texte, "utf8").toString("binary")),
     },
     Nombreux: {
       messages: [
@@ -627,6 +647,30 @@ describe("lire, sans demander", () => {
     expect(partiel.text).toContain("Partial search");
     expect(partiel.text).not.toContain("No message");
     expect(partiel.text).not.toContain("- uid");
+  });
+
+  test("les deux écritures du domaine retrouvent les mêmes échanges sans changer la casse avant @ (#1050)", async () => {
+    const chercher = async (args: Record<string, string>) => {
+      const lu = await callIn(
+        inConversation("search_mail", { folder: "Ecole", ...args }),
+      );
+      expect(lu.isError).toBe(false);
+      return lu.text.match(/- uid \d+/g);
+    };
+    const attendus = ["- uid 3", "- uid 2", "- uid 1"];
+    for (const champ of ["sender", "to", "cc"]) {
+      expect(await chercher({ [champ]: adresseAscii })).toEqual(attendus);
+      expect(await chercher({ [champ]: adresseUnicode })).toEqual(attendus);
+    }
+    const ensemble = {
+      sender: adresseUnicode,
+      to: adresseAscii,
+      cc: adresseUnicode,
+      query: echange.query,
+    };
+    expect(await chercher(ensemble)).toEqual(attendus);
+    expect(await chercher({ ...ensemble, query: "Absent" })).toBeNull();
+    expect(await chercher({ ...ensemble, before: echange.since })).toBeNull();
   });
 
   test("aucun critère, date impossible ou adresse ambiguë : refus avant toute connexion IMAP (#1050)", async () => {

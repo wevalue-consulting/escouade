@@ -4020,8 +4020,10 @@ affiché est en UTC. Une date absente ou mal formée dépend du traitement du se
 IMAP peut trouver une adresse dans un nom affiché ou une adresse plus longue. Escouade vérifie
 donc les adresses complètes dans les enveloppes des 25 premiers candidats au plus, par uid
 décroissant, sans télécharger le corps pour cette recherche. Chaque filtre attend une seule
-adresse sans nom, avec la casse exacte avant le `@`. Le filtre `sender` écarte les messages qui
-déclarent plusieurs expéditeurs. Ces en-têtes ne permettent pas d’authentifier une personne.
+adresse sans nom, avec la casse exacte avant le `@`. Pour un domaine internationalisé, la recherche
+IMAP accepte les deux écritures, par exemple `école.example` et `xn--cole-9oa.example`.
+Le filtre `sender` écarte les messages qui déclarent plusieurs expéditeurs. Ces en-têtes ne
+permettent pas d’authentifier une personne.
 
 La recherche affiche 10 messages par défaut, au plus 25. Elle signale un résultat partiel lorsque
 des candidats restent à vérifier ou des résultats à afficher. Le dossier et l’uid servent ensemble
