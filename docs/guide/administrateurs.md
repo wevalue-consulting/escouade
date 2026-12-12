@@ -1699,8 +1699,10 @@ après un contenu tiers, ne s'y autorise que si son adresse y tient en entier.
 
 ### Vigilance renforcée par défaut
 
-**Disponible.** **Vigilance renforcée** fait demander une validation avant toute modification, et
-plus seulement avant les actions sensibles. Chaque agent la règle pour lui-même, sur l'écran
+**Vigilance renforcée** exige un accord ponctuel avant chaque modification, même si une règle
+d'équipe, une règle personnelle ou une autorisation du sujet l'autorise déjà. Ces autorisations
+restent enregistrées et reprennent effet à la désactivation. Les lectures, les refus et les actions
+laissées à la personne restent inchangés. Chaque agent règle la vigilance pour lui-même, sur l'écran
 Bienvenue ou dans **Paramètres → Validations**. La variable `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe
 sa valeur pour qui ne l'a pas encore réglée. Le profil souverain (`.env.souverain.example`) l'active :
 
@@ -2407,8 +2409,8 @@ toutes les personnes. Avant d'écrire, l'installation revérifie chaque règle, 
 
 **Une fiche ne peut que resserrer.** `behaviour` vaut `ask` (demander une validation) ou `hand_off`
 (la personne le fait elle-même), écrit tel quel. `allow` et `pre_approved` élargiraient : une règle
-de l'équipe qui autorise fait passer sans carte une écriture ordinaire, même pour une personne qui a
-activé « Vigilance renforcée ». Une règle qui porte un autre champ (`bot_id`, `account`…) est
+de l'équipe qui autorise fait passer sans carte une écriture ordinaire quand la vigilance
+renforcée est désactivée. Une règle qui porte un autre champ (`bot_id`, `account`…) est
 refusée aussi.
 
 ### Une fiche écartée

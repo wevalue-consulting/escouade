@@ -275,12 +275,17 @@ describe("un clic sur une page dont l'adresse porte un jeton, devant la vraie po
       requests,
     );
 
-    // Les deux demandes ne demanderaient plus, et la personne avait refusé l'une d'elles.
+    // Avec la vigilance, les deux demandes resteraient nécessaires, y compris celle refusée (#810).
     expect(report).toMatchObject({
       matched: 2,
-      removedAsks: 2,
-      removedDenied: 1,
+      fixed: 2,
+      removedAsks: 0,
+      removedDenied: 0,
     });
+    expect(report.changes.map((change) => change.person).sort()).toEqual([
+      "allow_once",
+      "deny",
+    ]);
     expect(report.changes.map((change) => change.subject)).toEqual([
       { page: PAGE_MASQUEE },
       { page: PAGE_MASQUEE },

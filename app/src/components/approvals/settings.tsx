@@ -122,7 +122,7 @@ export function ApprovalSettings() {
            * first sentence says so (Escouade, #213).
            */
           <>
-            {alwaysAsks(rulesOff)}{" "}
+            {alwaysAsks(rulesOff || inbox.data?.enabled === true)}{" "}
             {t(
               "Ils demandent aussi avant chaque modification ou commande dans un dossier de votre propre ordinateur.",
               "They also ask before every edit or command in a folder on your own computer.",

@@ -292,9 +292,9 @@ export function createApprovalService(
       ownerUserId,
       WITHDRAWN_RULE_ALLOWS,
       (action) =>
+        !action.policy?.closed &&
         (!action.demandeDuPoste ||
-          (!action.policy?.closed &&
-            ruleMatches(rule, ecritureDuPoste(action)))) &&
+          ruleMatches(rule, ecritureDuPoste(action))) &&
         (!action.policy ||
           action.policy.source === "default" ||
           action.policy.source === "personal_rule") &&

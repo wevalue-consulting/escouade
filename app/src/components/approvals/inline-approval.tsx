@@ -434,7 +434,7 @@ export function InlineApproval({
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
               // Escouade (#804) : de même toute carte d'une action d'un ordinateur, même quand elle
-              // offre une réponse permanente (« Vigilance renforcée », une règle « Demander ») : la
+              // offre une réponse permanente (relecture automatique) : la
               // commande, l'adresse, le texte tapé ou le fichier, en entier, comme le serveur les
               // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
               // Escouade (#819) : l'adresse d'un lien suivi aussi, tirée de sa cible.

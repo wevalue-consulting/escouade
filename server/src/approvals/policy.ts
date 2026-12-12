@@ -1,8 +1,8 @@
 import type { Message } from "@ag-ui/client";
-import { z } from "zod";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import { DEFAULT_ACTION_KIND_POLICY } from "@openbot/shared/standing-rule";
 import { ENTER_NAMES, readKey, SPACE_NAMES } from "@openbot/shared/touches";
+import { z } from "zod";
 import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
 import { outsideContentAsks } from "./outside-content";
@@ -1908,6 +1908,22 @@ export async function decideAction(
   input: Parameters<typeof decideLayers>[0],
 ): Promise<ApprovalPolicyOutcome> {
   const outcome = await decideLayers(input);
+  // #810 : la vigilance exige un accord ponctuel, même après une autorisation
+  // de l'équipe, de la personne, du sujet ou de la relecture. Garder les
+  // refus, les reprises en main et le motif des demandes plus spécifiques.
+  if (input.askBeforeChanges && input.candidate.effect !== "read") {
+    if (outcome.behaviour === "allow")
+      return {
+        behaviour: "ask",
+        source: "default",
+        closed: true,
+        reason: "You asked to review changes before they happen.",
+        reasonId: "review_changes",
+        ...(outcome.review ? { review: outcome.review } : {}),
+        ...(outcome.kind ? { kind: outcome.kind } : {}),
+      };
+    if (outcome.behaviour === "ask") return { ...outcome, closed: true };
+  }
   if (outcome.behaviour !== "ask" || outcome.closed) return outcome;
   if (!input.customRulesEnabled) return { ...outcome, closed: true };
   /*
@@ -2190,14 +2206,6 @@ async function decideLayers(input: {
       kind: safety.id,
       reason: safety.reason,
       reasonId: safety.reasonId,
-      ...(review ? { review } : {}),
-    };
-  if (input.askBeforeChanges && candidate.effect !== "read")
-    return {
-      behaviour: "ask",
-      source: "default",
-      reason: "You asked to review changes before they happen.",
-      reasonId: "review_changes",
       ...(review ? { review } : {}),
     };
   return {

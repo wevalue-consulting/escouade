@@ -101,6 +101,12 @@ const notAsked = reviewer({
   reason: "Rien dans la demande ne parle de cette étiquette.",
 });
 
+const demander = reviewer({
+  verdict: "needs_approval",
+  preApproved: false,
+  reason: "Vérifier cette étiquette.",
+});
+
 describe("une règle d'équipe qui demande", () => {
   test("ouvre une carte fermée, même quand la personne a autorisé l'action", async () => {
     for (const extra of [
@@ -174,9 +180,10 @@ describe("une règle d'équipe qui demande", () => {
       ...base,
       candidate: candidate({ toolRef: "mcp/docs/create_label", scope: "docs" }),
       team: [teamRule("ask")],
-      askBeforeChanges: true,
+      autoReview: true,
+      model: demander,
     });
-    expect(outcome).toMatchObject({ behaviour: "ask", source: "default" });
+    expect(outcome).toMatchObject({ behaviour: "ask", source: "auto_review" });
     expect(outcome.closed).toBeUndefined();
     expect(offersStandingRule({ policy: outcome })).toBe(true);
   });
@@ -405,9 +412,10 @@ describe("une règle d'équipe « Agir si c'est déjà autorisé »", () => {
       ...base,
       candidate: candidate({ toolRef: "mcp/docs/create_label", scope: "docs" }),
       team: [teamRule("pre_approved")],
-      askBeforeChanges: true,
+      autoReview: true,
+      model: demander,
     });
-    expect(outcome).toMatchObject({ behaviour: "ask", source: "default" });
+    expect(outcome).toMatchObject({ behaviour: "ask", source: "auto_review" });
     expect(outcome.closed).toBeUndefined();
     expect(offersStandingRule({ policy: outcome })).toBe(true);
   });
@@ -511,10 +519,10 @@ describe("une règle personnelle, ou les règles personnelles désactivées (#16
       ...base,
       candidate: candidate({ account }),
       personal: [rule("pre_approved")],
-      askBeforeChanges: true,
-      model: notAsked,
+      autoReview: true,
+      model: demander,
     });
-    expect(card).toMatchObject({ behaviour: "ask", source: "default" });
+    expect(card).toMatchObject({ behaviour: "ask", source: "auto_review" });
     expect(card.closed).toBeUndefined();
     expect(offersStandingRule({ policy: card })).toBe(true);
     expect(
@@ -525,7 +533,6 @@ describe("une règle personnelle, ou les règles personnelles désactivées (#16
           rule("pre_approved"),
           rule("allow", { id: "personnelle-toujours", account }),
         ],
-        askBeforeChanges: true,
         model: notAsked,
       }),
     ).toMatchObject({ behaviour: "allow", source: "personal_rule" });
@@ -559,10 +566,13 @@ describe("une règle personnelle, ou les règles personnelles désactivées (#16
           ...base,
           candidate: candidate(),
           personal: [rule(behaviour, over)],
-          askBeforeChanges: true,
-          model: notAsked,
+          autoReview: true,
+          model: demander,
         });
-        expect(outcome).toMatchObject({ behaviour: "ask", source: "default" });
+        expect(outcome).toMatchObject({
+          behaviour: "ask",
+          source: "auto_review",
+        });
         expect(outcome.closed).toBeUndefined();
         expect(offersStandingRule({ policy: outcome })).toBe(true);
       }
@@ -574,7 +584,8 @@ describe("une règle personnelle, ou les règles personnelles désactivées (#16
         ...base,
         candidate: asked,
         customRulesEnabled: false,
-        askBeforeChanges: true,
+        autoReview: true,
+        model: demander,
         personal: [rule("allow"), rule("allow", { kind: "deleting" })],
         conversation: [grant()],
       });
@@ -616,14 +627,74 @@ describe("hors d'une règle qui bat les réponses durables", () => {
     expect(outcome).toMatchObject({ behaviour: "ask", source: "auto_review" });
     expect(outcome.closed).toBeUndefined();
   });
+});
 
-  test("une règle d'équipe qui autorise laisse passer", async () => {
-    const outcome = await decideAction({
-      ...base,
-      candidate: candidate(),
-      team: [teamRule("allow")],
-      askBeforeChanges: true,
+describe("Vigilance renforcée (#810)", () => {
+  test("chaque modification demande malgré une autorisation, qui reprend effet à la désactivation", async () => {
+    const accord = reviewer({
+      verdict: "proceed",
+      preApproved: true,
+      reason: "Demande explicite.",
     });
-    expect(outcome).toMatchObject({ behaviour: "allow", source: "team_rule" });
+    for (const extra of [
+      {},
+      { team: [teamRule("allow")] },
+      { personal: [rule("allow")] },
+      { conversation: [grant()] },
+      { team: [teamRule("pre_approved")], model: accord },
+      { personal: [rule("pre_approved")], model: accord },
+      {
+        autoReview: true,
+        model: reviewer({
+          verdict: "proceed",
+          preApproved: false,
+          safety: "payments",
+          reason: "Paiement.",
+        }),
+        personal: [rule("allow", { kind: "payments" })],
+      },
+    ]) {
+      const input = { ...base, candidate: candidate(), ...extra };
+      const outcome = await decideAction({ ...input, askBeforeChanges: true });
+      expect(outcome).toMatchObject({
+        behaviour: "ask",
+        source: "default",
+        reasonId: "review_changes",
+        closed: true,
+      });
+      expect(offersStandingRule({ policy: outcome })).toBe(false);
+      expect((await decideAction(input)).behaviour).toBe("allow");
+    }
+  });
+
+  test("une catégorie ouverte ou une relecture qui demande garde son motif et ne propose qu'un accord ponctuel", async () => {
+    const input = { ...base, askBeforeChanges: true };
+    expect(
+      await decideAction({ ...input, candidate: removal() }),
+    ).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "deleting",
+      closed: true,
+    });
+    expect(
+      await decideAction({
+        ...input,
+        candidate: candidate(),
+        autoReview: true,
+        model: demander,
+      }),
+    ).toMatchObject({ behaviour: "ask", source: "auto_review", closed: true });
+  });
+
+  test("la vigilance ne change ni les lectures ni les reprises en main", async () => {
+    for (const action of [
+      { candidate: candidate({ effect: "read" }), team: [teamRule("allow")] },
+      { candidate: candidate(), team: [teamRule("hand_off")] },
+    ]) {
+      expect(
+        await decideAction({ ...base, ...action, askBeforeChanges: true }),
+      ).toEqual(await decideAction({ ...base, ...action }));
+    }
   });
 });

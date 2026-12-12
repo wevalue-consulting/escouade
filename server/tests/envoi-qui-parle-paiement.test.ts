@@ -543,7 +543,7 @@ const decide = (
     conversation: answers.conversation ?? [],
     customRulesEnabled: true,
     autoReview: false,
-    askBeforeChanges: true,
+    askBeforeChanges: false,
     ...(actionKinds ? { actionKinds } : {}),
   });
 

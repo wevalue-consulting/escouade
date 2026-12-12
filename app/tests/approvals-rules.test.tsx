@@ -313,6 +313,16 @@ test("with personal rules switched off by the team, they are shown as not applyi
   expect(view.queryByText(/, or always/)).toBeNull();
 });
 
+test("la vigilance active ne promet aucune autorisation durable (#810)", async () => {
+  inboxOverride = { enabled: true };
+  const view = draw(<ApprovalSettings />);
+  await view.findByText("Rules for every Bot");
+  expect(
+    view.getByText(/You can allow each one once, or deny it/),
+  ).toBeTruthy();
+  expect(view.queryByText(/for a conversation, or always/)).toBeNull();
+});
+
 test("with personal rules on, what always asks says it asks every time unless the admin opened it (#177)", async () => {
   const view = draw(<ApprovalSettings />);
   expect(
@@ -629,7 +639,7 @@ test.each(["team", "personal"] as const)(
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
-      "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+      "Require your approval for every change to your apps, websites, and files, even if a rule already allows it.",
     ])
       expect(said.replace(/\s+/g, " ")).toContain(sentence);
     expect(said).not.toContain(

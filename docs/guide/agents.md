@@ -29,7 +29,11 @@ navigateur.
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
 collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
 accès, et vous rend compte. Son interrupteur **Vigilance renforcée** fait demander votre accord avant
-chaque modification. Votre administration choisit s'il est activé tant que vous n'avez rien choisi.
+chaque modification, même si une règle ou une autorisation du sujet la permet déjà. Vous pouvez
+**Autoriser une fois** ou **Refuser**. Si vous désactivez la vigilance, vos autorisations
+enregistrées reprennent effet. La vigilance ne change rien aux lectures.
+
+Votre administration choisit si cet interrupteur est activé tant que vous n'avez rien choisi.
 Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre choix est gardé et c'est lui
 qui compte. Changer un autre réglage des validations le fige aussi : la valeur du moment devient
 votre choix, et un changement ultérieur de votre administration ne la touche plus.
