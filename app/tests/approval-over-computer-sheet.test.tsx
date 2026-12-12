@@ -340,7 +340,9 @@ for (const recent of [invitation, terminal]) {
         .getByRole("region", { name: "Ce qui serait envoyé" })
         .focus();
       await user.keyboard("4{Enter}");
-      await within(sheet).findByRole("button", { name: "Envoi…" });
+      await within(sheet).findByRole("button", {
+        name: "Enregistrement de la décision…",
+      });
       await user.click(within(sheet).getByText("Invitation"));
       if (recent === terminal) {
         // La commande la plus récente est en cours d'envoi. Le raccourci

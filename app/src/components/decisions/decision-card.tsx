@@ -107,6 +107,7 @@ export function DecisionCard({
   );
   const [text, setText] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const choices = useRef<HTMLFieldSetElement>(null);
   const card = useRef<HTMLElement>(null);
   const waiting = !answer;
   const denyIndex = options.findIndex((option) => option.value === "deny");
@@ -182,6 +183,10 @@ export function DecisionCard({
     if (!canSend) return;
     localChoice.current = undefined;
     shortcutChoice.current = undefined;
+    // Les contrôles vont se désactiver. Garder le focus dans la validation
+    // pour que Tab retrouve le premier choix si la décision échoue.
+    if (!pickFirst && card.current?.contains(document.activeElement))
+      choices.current?.focus({ preventScroll: true });
     onSubmit(picked, picked === OTHER ? text.trim() : "");
     // Même en cas d'erreur immédiate, une nouvelle tentative exige un choix.
     if (!pickFirst) setPicked(undefined);
@@ -399,6 +404,11 @@ export function DecisionCard({
              */}
             {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
             <fieldset
+              ref={choices}
+              tabIndex={pickFirst ? undefined : -1}
+              onKeyDown={(event) => {
+                if (event.target === event.currentTarget) optionKey(event);
+              }}
               aria-describedby={describedBy}
               aria-label={title}
               className="min-w-0 border-border border-t"
@@ -508,13 +518,17 @@ export function DecisionCard({
             ) : null}
             <div className="flex justify-end px-4 py-2.5">
               <Button
+                aria-live="polite"
+                className="h-auto min-h-9 max-w-full whitespace-normal"
                 data-decision-submit=""
                 disabled={!canSend}
                 onClick={send}
                 onKeyDown={optionKey}
               >
                 {submitting
-                  ? t("Envoi…", "Sending…")
+                  ? pickFirst
+                    ? t("Enregistrement de la réponse…", "Saving answer…")
+                    : t("Enregistrement de la décision…", "Saving decision…")
                   : picked === undefined
                     ? t("Choisir une réponse", "Choose an answer")
                     : (pickedOption?.label ?? t("Envoyer", "Send"))}
