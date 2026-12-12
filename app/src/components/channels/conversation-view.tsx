@@ -46,6 +46,38 @@ import { t } from "@/lib/i18n";
 import { isOnline, useOnline } from "@/lib/online";
 import { newId } from "../../lib/new-id";
 
+// #1044 : une seule lecture en cours. Arrêter coupe toute la réponse,
+// on ne le suggère pas pendant des actions parallèles.
+function aideAgenda(dernier: Message | undefined) {
+  if (dernier?.role !== "assistant" || dernier.toolCalls?.length !== 1)
+    return null;
+  const appel = dernier.toolCalls[0];
+  return typeof appel?.id === "string" &&
+    appel.function?.name === "mcp__microsoft-365__list_events" ? (
+    <AttenteAgenda key={appel.id} />
+  ) : null;
+}
+
+function AttenteAgenda() {
+  const [lent, afficher] = useState(false);
+  useEffect(() => {
+    const delai = window.setTimeout(() => afficher(true), 10_000);
+    return () => window.clearTimeout(delai);
+  }, []);
+  return (
+    <div role="status">
+      {lent && (
+        <p className="pb-2 text-sm text-muted-foreground">
+          {t(
+            "La lecture de votre agenda prend du temps. Vous pouvez patienter ou choisir « Arrêter le collègue IA » pour interrompre la réponse, puis demander une trame sans agenda.",
+            "Reading your calendar is taking a while. You can wait or choose “Stop the Bot” to interrupt the response, then ask for an outline without using your calendar.",
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ConversationView({
   messages,
   threadId,
@@ -993,6 +1025,7 @@ export function ConversationView({
               }
             : {})}
           onStop={onStop}
+          stopHint={busy && !restoring && aideAgenda(messages.at(-1))}
           onAnswer={
             questionId
               ? async (draft) =>

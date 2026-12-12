@@ -2444,6 +2444,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   collègue IA reçoit alors la consigne de proposer une trame sans créer de rendez-vous ou de
   poser une seule question utile.
 
+  Si la liste tarde à arriver, vous pouvez patienter. Après dix secondes de lecture,
+  un conseil apparaît lorsque le bouton **Arrêter le collègue IA** est disponible.
+  Ce bouton interrompt la réponse entière. Pour avancer, écrivez ensuite dans le même fil
+  « Proposez une trame sans consulter mon agenda ». Les créneaux resteront à vérifier.
+
   Si le collègue IA redemande la même période pendant ce tour, Escouade vérifie vos droits
   et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez réessayer
   après une reconnexion, demander une autre période ou envoyer un nouveau message.

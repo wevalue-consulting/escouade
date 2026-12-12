@@ -223,6 +223,8 @@ export type ComposerProps = {
   queueBehindServer?: boolean;
   /** Stop the Bot mid-answer; while pending, the send button becomes a stop button. */
   onStop?: () => void;
+  /** Aide du fil, seulement quand la commande Arrêter est bien à l'écran. */
+  stopHint?: ReactNode;
   /**
    * The conversation cannot take another message at all, which is a property of the conversation
    * rather than of the moment: a channel whose coworker was deleted. This is the only thing that
@@ -437,6 +439,7 @@ export function Composer({
   onQueueToServer,
   queueBehindServer = false,
   onStop,
+  stopHint,
   disabled = false,
   onSendHeld,
   sendBlocked = false,
@@ -1716,6 +1719,7 @@ export function Composer({
   const primaryAction = canStop ? (
     <Button
       aria-label={t("Arrêter le collègue IA", "Stop the Bot")}
+      title={t("Arrêter le collègue IA", "Stop the Bot")}
       className={actionClassName}
       data-slot="composer-stop"
       data-testid="composer-stop"
@@ -1901,6 +1905,7 @@ export function Composer({
         <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
         {aside}
         {tooManyStagedNotice}
+        {canStop && !dictation.busy && stopHint}
         <LiveDictationNotice dictation={dictation} />
         <form
           aria-busy={isBusy}
