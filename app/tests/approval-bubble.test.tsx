@@ -184,7 +184,7 @@ test.each([
   "on a first %s card, the bubble explains exactly the choices the card shows",
   async (kind, lines, deny) => {
     serving([kind]);
-    const view = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+    const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
     const bubble = await bubbleOf(view);
 
     expect(explained(bubble)).toEqual([...lines]);
@@ -204,7 +204,7 @@ test.each([
 
 test("the bubble does not block the card: answering without closing it marks it seen", async () => {
   const state = serving(["ordinary"]);
-  const view = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
   await bubbleOf(view);
 
   fireEvent.click(view.getByRole("button", { name: "Allow once" }));
@@ -222,7 +222,7 @@ test("the bubble does not block the card: answering without closing it marks it 
 
 test("Escape closes the bubble, gives focus back to the card, and it is seen", async () => {
   const state = serving(["closed"]);
-  const view = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
   await bubbleOf(view);
   const close = view.getByRole("button", { name: "Close the explanation" });
   close.focus();
@@ -245,7 +245,7 @@ test("Escape closes the bubble, gives focus back to the card, and it is seen", a
 
 test("its button closes it too", async () => {
   const state = serving(["hand_off"]);
-  const view = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
   await bubbleOf(view);
 
   fireEvent.click(view.getByRole("button", { name: "Close the explanation" }));
@@ -260,7 +260,7 @@ test("its button closes it too", async () => {
 
 test("once seen, no card shows it again", async () => {
   serving(["ordinary"], true);
-  const view = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  const view = draw(<InlineApproval approvalId="r0" fallback={null} />);
   await view.findByRole("region", { name: "Waiting for your approval" });
   await settleReactWork();
   expect(
@@ -272,8 +272,8 @@ test("two cards waiting at once: only one shows the bubble", async () => {
   serving(["ordinary", "closed"]);
   const view = draw(
     <>
-      <InlineApproval toolCallId="r0-call" fallback={null} />
-      <InlineApproval toolCallId="r1-call" fallback={null} />
+      <InlineApproval approvalId="r0" fallback={null} />
+      <InlineApproval approvalId="r1" fallback={null} />
     </>,
   );
   await bubbleOf(view);
@@ -285,11 +285,11 @@ test("two cards waiting at once: only one shows the bubble", async () => {
 
 test("a bubble shown and lost to a reload, without an answer, shows again", async () => {
   const state = serving(["ordinary"]);
-  const first = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  const first = draw(<InlineApproval approvalId="r0" fallback={null} />);
   await bubbleOf(first);
   first.unmount();
   expect(state.patches).toEqual([]);
 
-  const again = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  const again = draw(<InlineApproval approvalId="r0" fallback={null} />);
   expect(await bubbleOf(again)).toBeTruthy();
 });

@@ -4,7 +4,15 @@ import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { ownApprovalTool } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import {
   ApprovalBubble,
   useBubbleClaim,
@@ -120,6 +128,38 @@ export const SUBJECT_CHOICE_WORDS: typeof CHOICE_WORDS = {
 // jamais l'appel brut du modèle (avant masquage et préparation du texte).
 type ApprovalRequest = ApprovalInboxData["requests"][number];
 
+// L'identifiant fourni par le modèle peut être réutilisé dans un autre fil ou une
+// autre exécution. Le fil identifie ses appels et écarte les doublons avant tout affichage.
+type ApprovalScope = { threadId: string; tools: ReadonlyMap<string, string> };
+export const ApprovalScopeContext = createContext<ApprovalScope | undefined>(
+  undefined,
+);
+
+function forCall(
+  requests: readonly ApprovalRequest[],
+  scope: ApprovalScope | undefined,
+  toolCallId: string | undefined,
+) {
+  if (!toolCallId || !scope?.threadId) return undefined;
+  const name = scope.tools.get(toolCallId);
+  if (!name) return undefined;
+  const matches = requests.filter(
+    ({ action }) =>
+      action.threadId === scope.threadId && action.toolCallId === toolCallId,
+  );
+  // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
+  // Une création Outlook, elle, doit correspondre à un unique appel de cet outil précis.
+  if (name === "mcp__microsoft-365__create_event")
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === MICROSOFT_EVENT
+      ? matches[0]
+      : undefined;
+  if (matches.some(({ action }) => action.toolRef === MICROSOFT_EVENT))
+    return undefined;
+  const pending = matches.filter((request) => request.status === "pending");
+  return pending.length === 1 ? pending[0] : undefined;
+}
+
 function reviewedEvent(request: ApprovalRequest) {
   return (
     request.status === "completed" &&
@@ -131,7 +171,7 @@ function reviewedEvent(request: ApprovalRequest) {
 function EventReview({ request }: { request: ApprovalRequest }) {
   return (
     <details className="my-1.5 min-w-0 text-sm">
-      <summary className="cursor-pointer">Relire l’événement proposé</summary>
+      <summary className="cursor-pointer">Relire l'événement proposé</summary>
       <ApprovalDetails
         args={request.action.args}
         toolRef={request.action.toolRef}
@@ -142,9 +182,12 @@ function EventReview({ request }: { request: ApprovalRequest }) {
 }
 
 export function InlineApproval({
+  approvalId,
   toolCallId,
   fallback,
 }: {
+  /** Une demande explicitement choisie dans la liste d'attente, hors du fil. */
+  approvalId?: string;
   toolCallId?: string;
   fallback: ReactNode;
 }) {
@@ -180,15 +223,18 @@ export function InlineApproval({
       setAnswered(choice);
       if (notYetExplained) explained.mutate();
       // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
-      if (toolCallId) noteWatched(toolCallId);
+      if (request?.action.toolCallId) noteWatched(request.action.toolCallId);
       return cache.invalidateQueries({ queryKey: ["approvals"] });
     },
   });
-  const request = toolCallId
-    ? inbox.data?.requests.find(
-        (candidate) => candidate.action.toolCallId === toolCallId,
+  const scope = useContext(ApprovalScopeContext);
+  const requests = inbox.data?.requests ?? [];
+  const request = approvalId
+    ? requests.find(
+        (candidate) =>
+          candidate.id === approvalId && candidate.status === "pending",
       )
-    : undefined;
+    : forCall(requests, scope, toolCallId);
   /*
    * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
    * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
@@ -341,7 +387,7 @@ export function InlineApproval({
       </AnimatePresence>
       {pending ? null : fallback}
       {request && reviewedEvent(request) ? (
-        <EventReview request={request} />
+        <EventReview key={request.id} request={request} />
       ) : null}
     </>
   );
@@ -354,18 +400,15 @@ export function InlineApproval({
  */
 export function ConversationApprovals({ threadId }: { threadId: string }) {
   const inbox = useQuery(approvalInboxOptions());
-  const ids = (inbox.data?.requests ?? []).flatMap((request) =>
-    request.status === "pending" &&
-    request.action.threadId === threadId &&
-    request.action.toolCallId
-      ? [request.action.toolCallId]
-      : [],
+  const waiting = (inbox.data?.requests ?? []).filter(
+    ({ status, action }) =>
+      status === "pending" && action.threadId === threadId && action.toolCallId,
   );
-  if (ids.length === 0) return null;
+  if (!waiting.length) return null;
   return (
     <div className="space-y-2">
-      {ids.map((id) => (
-        <InlineApproval key={id} toolCallId={id} fallback={null} />
+      {waiting.map(({ id }) => (
+        <InlineApproval key={id} approvalId={id} fallback={null} />
       ))}
     </div>
   );
@@ -383,29 +426,21 @@ export function PendingApprovals({
   toolCallIds: readonly string[];
 }) {
   const inbox = useQuery(approvalInboxOptions());
-  const waiting = new Set(
-    (inbox.data?.requests ?? [])
-      .filter((request) => request.status === "pending")
-      .flatMap((request) =>
-        request.action.toolCallId ? [request.action.toolCallId] : [],
-      ),
-  );
-  const ids = toolCallIds.filter((id) => waiting.has(id));
-  const events = (inbox.data?.requests ?? []).filter(
-    (request) =>
-      reviewedEvent(request) &&
-      request.action.toolCallId &&
-      toolCallIds.includes(request.action.toolCallId),
-  );
-  if (!ids.length && !events.length) return null;
-  return (
-    <div className="mt-2 space-y-2">
-      {ids.map((id) => (
-        <InlineApproval key={id} toolCallId={id} fallback={null} />
-      ))}
-      {events.map((request) => (
-        <EventReview key={request.id} request={request} />
-      ))}
-    </div>
-  );
+  const scope = useContext(ApprovalScopeContext);
+  const cards = toolCallIds.flatMap((id) => {
+    const request = forCall(inbox.data?.requests ?? [], scope, id);
+    if (!request) return [];
+    if (reviewedEvent(request))
+      return [<EventReview key={request.id} request={request} />];
+    return request.status === "pending"
+      ? [
+          <InlineApproval
+            key={request.id}
+            approvalId={request.id}
+            fallback={null}
+          />,
+        ]
+      : [];
+  });
+  return cards.length ? <div className="mt-2 space-y-2">{cards}</div> : null;
 }

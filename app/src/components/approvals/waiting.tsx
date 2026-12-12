@@ -166,7 +166,7 @@ export function ApprovalDetails({
     <section
       aria-label={
         toolRef === MICROSOFT_EVENT
-          ? t("Détails de l’événement", "What it would send")
+          ? t("Détails de l'événement", "What it would send")
           : t("Ce qui serait envoyé", "What it would send")
       }
       className={cn(

@@ -9,7 +9,7 @@ export const INVITATION_REASON =
   "Une invitation part chez les invités dès que l'événement est créé : elle vous est soumise à chaque fois.";
 
 /** Comme addresses() dans microsoft-graph.ts. Une valeur illisible ne vaut pas une liste vide. */
-export function withoutGuests(args: unknown): boolean {
+function withoutGuests(args: unknown): boolean {
   if (!args || typeof args !== "object" || Array.isArray(args)) return false;
   const guests = Object.hasOwn(args, "attendees")
     ? (args as Record<string, unknown>).attendees
@@ -18,6 +18,16 @@ export function withoutGuests(args: unknown): boolean {
     guests === undefined ||
     guests === null ||
     (Array.isArray(guests) && guests.length === 0)
+  );
+}
+
+/** Affichage seul. Une raison de la porte peut comporter un avertissement supplémentaire. */
+export function eventReason(reason: string, args: unknown): string {
+  if (!reason?.startsWith(INVITATION_REASON) || !withoutGuests(args))
+    return reason;
+  return reason.replace(
+    INVITATION_REASON,
+    "Chaque création d'événement demande votre accord. Outlook n'enverra aucune invitation.",
   );
 }
 

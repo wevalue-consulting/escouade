@@ -23,7 +23,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  ApprovalScopeContext,
+  InlineApproval,
+} from "@/components/approvals/inline-approval";
 import { ApprovalSettings } from "@/components/approvals/settings";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import {
@@ -419,11 +422,24 @@ test("a pending change is drawn in the conversation where the action was, and de
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <InlineApproval toolCallId="pay-call" fallback={<p>Clicked on page</p>} />
-      <InlineApproval
-        toolCallId="other-call"
-        fallback={<p>Filled in field</p>}
-      />
+      <ApprovalScopeContext.Provider
+        value={{
+          threadId: "thread",
+          tools: new Map([
+            ["pay-call", "computer_click"],
+            ["other-call", "computer_type"],
+          ]),
+        }}
+      >
+        <InlineApproval
+          toolCallId="pay-call"
+          fallback={<p>Clicked on page</p>}
+        />
+        <InlineApproval
+          toolCallId="other-call"
+          fallback={<p>Filled in field</p>}
+        />
+      </ApprovalScopeContext.Provider>
     </QueryClientProvider>,
   );
   await view.findByRole("region", { name: "Waiting for your approval" });
@@ -489,7 +505,14 @@ test("in the real transcript shape a waiting click is folded into browser activi
       }
     >
       {/* ToolActivity mounts the waiting cards beside its folded line itself. */}
-      <ToolActivity group={group} active={false} />
+      <ApprovalScopeContext.Provider
+        value={{
+          threadId: "thread",
+          tools: new Map([["pay-call", "computer_click"]]),
+        }}
+      >
+        <ToolActivity group={group} active={false} />
+      </ApprovalScopeContext.Provider>
     </QueryClientProvider>,
   );
   await view.findByRole("region", { name: "Waiting for your approval" });

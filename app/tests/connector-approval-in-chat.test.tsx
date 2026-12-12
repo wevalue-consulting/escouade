@@ -5,6 +5,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -51,6 +52,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   inbox = [];
+  setLocale("en");
 });
 
 afterAll(async () => {
@@ -86,11 +88,16 @@ const invited: Message[] = [
   },
 ];
 
-function draw() {
+function draw(messages: Message[] = invited, threadId = "thread-1") {
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider>
-        <ChatTranscript busy={false} messages={invited} restoring={false} />
+        <ChatTranscript
+          threadId={threadId}
+          busy={false}
+          messages={messages}
+          restoring={false}
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -181,4 +188,136 @@ test("with nothing waiting, the call is the line it always was", async () => {
   expect(
     view.queryByRole("region", { name: "Waiting for your approval" }),
   ).toBeNull();
+});
+
+// #1087 : l'identifiant d'appel n'est unique qu'au sein d'une exécution.
+const event = (threadId: string, subject: string, status = "completed") => ({
+  id: subject,
+  status,
+  createdAt: "2026-12-12T10:00:00Z",
+  action: {
+    threadId,
+    toolCallId: CALL,
+    toolRef: "microsoft-365/create_event",
+    scope: "microsoft-365",
+    args: { subject, attendees: ["alice@example.test"] },
+    policy: { behaviour: "ask", closed: true, reason: "Invitation" },
+  },
+});
+
+function transcript(
+  requests: unknown[],
+  tool = "create_event",
+  grouped = false,
+  threadId = "thread-1",
+) {
+  setLocale("fr");
+  inbox = requests;
+  queryClient.setQueryData(["approvals"], { requests });
+  return draw(
+    [
+      {
+        id: "m",
+        role: "assistant",
+        content: "",
+        toolCalls: [tool, ...(grouped ? ["list_events"] : [])].map(
+          (name, index) => ({
+            id: index ? "other" : CALL,
+            type: "function",
+            function: { name: `mcp__microsoft-365__${name}`, arguments: "{}" },
+          }),
+        ),
+      },
+    ],
+    threadId,
+  );
+}
+
+test("un groupe ne relit que l'événement de son fil malgré un même identifiant d'appel", () => {
+  const view = transcript(
+    [event("thread-2", "Autre fil"), event("thread-1", "Ce fil")],
+    "create_event",
+    true,
+  );
+  expect(view.getByText("Ce fil")).toBeTruthy();
+  expect(view.queryByText("Autre fil")).toBeNull();
+});
+
+for (const status of ["pending", "completed"]) {
+  for (const [thread, tool] of [
+    ["thread-2", "create_event"],
+    ["thread-1", "list_events"],
+    ["thread-2", "list_events"],
+  ]) {
+    test(`pas de carte ${status} d'un autre fil ou outil (${thread}, ${tool})`, () => {
+      const view = transcript([event(thread, "Réservé", status)], tool);
+      expect(view.queryByText("Réservé")).toBeNull();
+      expect(view.queryAllByRole("radio")).toHaveLength(0);
+    });
+  }
+}
+test("deux validations d'un même appel dans le même fil ne sont pas départagées au hasard", () => {
+  const view = transcript([
+    event("thread-1", "Première"),
+    event("thread-1", "Seconde"),
+  ]);
+  expect(view.queryByText("Relire l'événement proposé")).toBeNull();
+});
+
+test("un fil absent ne permet aucune relecture", () => {
+  const view = transcript(
+    [event("thread-1", "Confidentiel")],
+    "create_event",
+    false,
+    "",
+  );
+  expect(view.queryByText("Confidentiel")).toBeNull();
+});
+
+test("une carte en attente se rattache à la bonne création dans le groupe", () => {
+  const view = transcript(
+    [
+      event("thread-2", "Autre fil", "pending"),
+      event("thread-1", "Ce fil", "pending"),
+    ],
+    "create_event",
+    true,
+  );
+  expect(view.getByText("Ce fil")).toBeTruthy();
+  expect(view.queryByText("Autre fil")).toBeNull();
+  expect(view.getAllByRole("radio")).toHaveLength(2);
+});
+
+test("une même étape répétée dans le fil ne peut pas recevoir une carte sans ambiguïté", () => {
+  setLocale("fr");
+  inbox = [event("thread-1", "Confidentiel")];
+  queryClient.setQueryData(["approvals"], { requests: inbox });
+  const view = draw(
+    ["premier", "second"].map(
+      (id): Message => ({
+        id,
+        role: "assistant",
+        content: id,
+        toolCalls: [
+          {
+            id: `list-${id}`,
+            type: "function",
+            function: {
+              name: "mcp__microsoft-365__list_events",
+              arguments: "{}",
+            },
+          },
+          {
+            id: CALL,
+            type: "function",
+            function: {
+              name: "mcp__microsoft-365__create_event",
+              arguments: "{}",
+            },
+          },
+        ],
+      }),
+    ),
+  );
+  expect(view.queryByText("Confidentiel")).toBeNull();
 });

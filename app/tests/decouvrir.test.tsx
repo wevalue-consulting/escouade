@@ -350,7 +350,7 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
   queryClient.removeQueries({ queryKey: ["approvals"] });
   const card = render(
     <QueryClientProvider client={queryClient}>
-      <InlineApproval fallback={null} toolCallId="r0-call" />
+      <InlineApproval fallback={null} approvalId="r0" />
     </QueryClientProvider>,
   );
   expect(

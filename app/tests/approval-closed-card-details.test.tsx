@@ -191,16 +191,16 @@ test("a card with no standing answer shows what it would create; an ordinary app
   const view = draw(
     <>
       <section aria-label="docs">
-        <InlineApproval toolCallId="docs-call" fallback={null} />
+        <InlineApproval approvalId="docs" fallback={null} />
       </section>
       <section aria-label="task">
-        <InlineApproval toolCallId="task-call" fallback={null} />
+        <InlineApproval approvalId="task" fallback={null} />
       </section>
       <section aria-label="file">
-        <InlineApproval toolCallId="file-call" fallback={null} />
+        <InlineApproval approvalId="file" fallback={null} />
       </section>
       <section aria-label="tableur">
-        <InlineApproval toolCallId="tableur-call" fallback={null} />
+        <InlineApproval approvalId="tableur" fallback={null} />
       </section>
     </>,
   );
@@ -242,9 +242,7 @@ test("a card with no standing answer shows what it would create; an ordinary app
 
 test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", async () => {
   serving();
-  const view = draw(
-    <InlineApproval toolCallId="notion-call" fallback={null} />,
-  );
+  const view = draw(<InlineApproval approvalId="notion" fallback={null} />);
   const details = within(await view.findByLabelText("What it would send"));
   expect(details.getByText("In database “Synthèses”")).toBeTruthy();
   expect(details.getByText("Note de service")).toBeTruthy();
@@ -257,14 +255,14 @@ test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", as
  * d'argument, jamais la destination.
  */
 test.each([
-  ["notion-move-call", "Under page “Direction”"],
-  ["notion-copy-call", "Chosen by Notion for the copy of page “Budget”"],
+  ["notion-move", "Under page “Direction”"],
+  ["notion-copy", "Chosen by Notion for the copy of page “Budget”"],
 ])(
   "la carte Notion %s dit la destination lue avant l'accord",
-  async (toolCallId, words) => {
+  async (approvalId, words) => {
     serving();
     const view = draw(
-      <InlineApproval toolCallId={toolCallId} fallback={null} />,
+      <InlineApproval approvalId={approvalId} fallback={null} />,
     );
     const details = await view.findByLabelText("What it would send");
     const destinations = within(details).getAllByText("Destination", {
@@ -282,8 +280,8 @@ test("les cartes françaises présentent la destination et les accès avant le c
   try {
     const view = draw(
       <>
-        <InlineApproval toolCallId="docs-call" fallback={null} />
-        <InlineApproval toolCallId="drive-call" fallback={null} />
+        <InlineApproval approvalId="docs" fallback={null} />
+        <InlineApproval approvalId="drive" fallback={null} />
       </>,
     );
     await view.findByText("Créer un document dans Docs");

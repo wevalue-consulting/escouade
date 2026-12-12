@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
+  ApprovalScopeContext,
   InlineApproval,
   PendingApprovals,
 } from "@/components/approvals/inline-approval";
@@ -274,7 +275,7 @@ async function cards(ids: readonly string[]) {
   const view = draw(
     ids.map((id) => (
       <section aria-label={id} key={id}>
-        <InlineApproval toolCallId={`${id}-call`} fallback={null} />
+        <InlineApproval approvalId={id} fallback={null} />
       </section>
     )),
   );
@@ -324,9 +325,7 @@ test("en anglais, la carte garde la phrase du serveur, mot pour mot", async () =
   setLocale("en");
   try {
     serving([request(cas.id, cas.policy)]);
-    const view = draw(
-      <InlineApproval toolCallId={`${cas.id}-call`} fallback={null} />,
-    );
+    const view = draw(<InlineApproval approvalId={cas.id} fallback={null} />);
     expect(await view.findByText(cas.policy.reason)).toBeTruthy();
     expect(view.getByText("Create event on Microsoft 365")).toBeTruthy();
   } finally {
@@ -564,9 +563,9 @@ test("ce qu'une action enverrait se lit en français, Oui et Non compris", async
     }),
   ]);
   const view = draw(<WaitingForYou />);
-  await view.findByLabelText("Détails de l’événement");
+  await view.findByLabelText("Détails de l'événement");
   const lists = view.getAllByRole("region", {
-    name: /Ce qui serait envoyé|Détails de l’événement/,
+    name: /Ce qui serait envoyé|Détails de l'événement/,
   });
   const lines = lists.map((list) =>
     [...list.querySelectorAll("dt")].map((term) => [
@@ -616,6 +615,11 @@ test("ce que la personne a autorisé pour la conversation se lit aussi en franç
     await view.findByText("Créer un événement sur Microsoft 365"),
   ).toBeTruthy();
 });
+
+const eventScope = {
+  threadId: "thread-agenda",
+  tools: new Map([["agenda-call", "mcp__microsoft-365__create_event"]]),
+};
 
 const event = (args: object) =>
   request(
@@ -672,13 +676,15 @@ for (const [key, decision, result] of [
       return serve(input, init);
     }) as typeof fetch;
     const view = draw(
-      <InlineApproval
-        toolCallId="agenda-call"
-        fallback={<p>Étape terminée</p>}
-      />,
+      <ApprovalScopeContext.Provider value={eventScope}>
+        <InlineApproval
+          toolCallId="agenda-call"
+          fallback={<p>Étape terminée</p>}
+        />
+      </ApprovalScopeContext.Provider>,
     );
     const details = await view.findByRole("region", {
-      name: "Détails de l’événement",
+      name: "Détails de l'événement",
     });
     expect(view.getByText(agenda.action.policy.reason)).toBeTruthy();
     expect(
@@ -703,22 +709,24 @@ for (const [key, decision, result] of [
     await user.keyboard(`{End}${key}`);
     expect(sent).toEqual([]);
     await user.keyboard("{Enter}");
-    await view.findByText("Relire l’événement proposé");
+    await view.findByText("Relire l'événement proposé");
     view.unmount();
     expect(sent).toEqual([{ decision }]);
     const reopened = draw(
-      <InlineApproval
-        toolCallId="agenda-call"
-        fallback={
-          <ServerToolLine
-            name="mcp__microsoft-365__create_event"
-            args='{"subject":"Avant préparation"}'
-            result={result}
-          />
-        }
-      />,
+      <ApprovalScopeContext.Provider value={eventScope}>
+        <InlineApproval
+          toolCallId="agenda-call"
+          fallback={
+            <ServerToolLine
+              name="mcp__microsoft-365__create_event"
+              args='{"subject":"Avant préparation"}'
+              result={result}
+            />
+          }
+        />
+      </ApprovalScopeContext.Provider>,
     );
-    const summary = await reopened.findByText("Relire l’événement proposé");
+    const summary = await reopened.findByText("Relire l'événement proposé");
     expect(reopened.queryAllByRole("radio")).toHaveLength(0);
     expect(
       reopened.getByText(
@@ -730,7 +738,7 @@ for (const [key, decision, result] of [
     expect(summary.parentElement?.hasAttribute("open")).toBe(false);
     await user.click(summary);
     const reviewed = reopened.getByRole("region", {
-      name: "Détails de l’événement",
+      name: "Détails de l'événement",
     });
     expect(
       [...reviewed.querySelectorAll("dt")].map((dt) => [
@@ -742,7 +750,7 @@ for (const [key, decision, result] of [
   });
 }
 
-test("la relecture d’un groupe se limite aux propositions terminées de ce groupe", async () => {
+test("la relecture d'un groupe se limite aux propositions terminées de ce groupe", async () => {
   const page = event({ subject: "Travail individuel" });
   page.status = "completed";
   const other = event({ subject: "Hors du groupe" });
@@ -750,9 +758,11 @@ test("la relecture d’un groupe se limite aux propositions terminées de ce gro
   other.action.toolCallId = "autre";
   serving([page, other]);
   const view = draw(
-    <PendingApprovals toolCallIds={["agenda-call", "recherche"]} />,
+    <ApprovalScopeContext.Provider value={eventScope}>
+      <PendingApprovals toolCallIds={["agenda-call", "recherche"]} />
+    </ApprovalScopeContext.Provider>,
   );
-  await view.findByText("Relire l’événement proposé");
+  await view.findByText("Relire l'événement proposé");
   expect(view.getByText("Travail individuel")).toBeTruthy();
   expect(view.getByText("Aucun")).toBeTruthy();
   expect(view.queryByText("Hors du groupe")).toBeNull();

@@ -136,7 +136,7 @@ function draw() {
         waiting={<ConversationApprovals threadId="thread-here" />}
       >
         <section aria-label="Conversation">
-          <InlineApproval fallback={null} toolCallId="delete-call" />
+          <InlineApproval fallback={null} approvalId="delete-request" />
         </section>
       </DetailPanel>
     </QueryClientProvider>,

@@ -2004,9 +2004,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
-  votre accord. Vérifiez l’objet et les adresses des invités. **Outlook envoie l’invitation dès la
-  création de l’événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
-  l’événement à votre agenda.
+  votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
+  création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
+  l'événement à votre agenda.
 
   Vérifiez le jour et le décalage par rapport à UTC au début et à la fin, surtout si la réunion
   passe minuit. Par exemple, **14 décembre 2026 à 09:25 (UTC+01:00)** reste affiché à cette heure
@@ -2014,15 +2014,16 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   demandez au collègue de préciser le créneau. Relisez aussi le lieu, le choix du lien Teams et la
   description, quand ils sont indiqués.
 
-  Dans la conversation, utilisez **Tab** pour atteindre **Détails de l’événement**, puis les flèches
+  Dans la conversation, utilisez **Tab** pour atteindre **Détails de l'événement**, puis les flèches
   pour faire défiler la carte. Sur la dernière carte en attente, **1** sélectionne **Autoriser une
-  fois** et **2** sélectionne **Refuser**. Vérifiez le bouton avant d’appuyer sur **Entrée**.
-  Un refus laisse votre agenda inchangé. Après la décision, **Relire l’événement proposé** permet
-  de retrouver les détails dans le fil tant que la demande figure parmi vos 100 dernières validations.
+  fois** et **2** sélectionne **Refuser**. Vérifiez le bouton avant d'appuyer sur **Entrée**.
+  Un refus laisse votre agenda inchangé. Après la décision, **Relire l'événement proposé** permet
+  de retrouver les détails dans le fil si la demande figure parmi vos 100 dernières validations
+  et correspond sans ambiguïté à une seule étape de ce fil.
 
-  Avec des invités, la carte montre toute l’invitation, dans la limite de 20 adresses et de
-  2 000 caractères par texte. Au-delà, le collègue ne la propose pas. L’objet, le lieu et la
-  description perdent les mêmes barres obliques qu’un brouillon (#381) avant la validation.
+  Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de
+  2 000 caractères par texte. Au-delà, le collègue ne la propose pas. L'objet, le lieu et la
+  description perdent les mêmes barres obliques qu'un brouillon (#381) avant la validation.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
@@ -2350,7 +2351,7 @@ ferme la liste des collègues IA s'annonce « Fermer la liste » à un lecteur d
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
 cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
-« Contenu », « Oui » et « Non ». D’autres applications gardent leurs propres
+« Contenu », « Oui » et « Non ». D'autres applications gardent leurs propres
 intitulés, comme « Subject » ou « To ». Dans **Paramètres**, section **Validations**, une règle
 est titrée comme sa carte : « Cliquer », « Send email sur Gmail », « Toute action sur Gmail ». La
 ligne d'une tâche qui attend votre validation (« Waiting for your approval: … ») reste en anglais :

@@ -932,7 +932,7 @@ describe("les mots d'un sujet", () => {
         <QueryClientProvider client={freshClient()}>
           <SujetContext.Provider value={inSubject}>
             <ConversationAllowances threadId="thread-1" />
-            <InlineApproval fallback={null} toolCallId="r0-call" />
+            <InlineApproval fallback={null} approvalId="r0" />
           </SujetContext.Provider>
         </QueryClientProvider>,
       );
@@ -953,7 +953,7 @@ describe("les mots d'un sujet", () => {
     servingApproval();
     const view = render(
       <QueryClientProvider client={freshClient()}>
-        <InlineApproval fallback={null} toolCallId="r0-call" />
+        <InlineApproval fallback={null} approvalId="r0" />
       </QueryClientProvider>,
     );
     await view.findAllByRole("radio");
