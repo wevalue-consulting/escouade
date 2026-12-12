@@ -1,3 +1,4 @@
+import type { Message } from "@ag-ui/core";
 import {
   CopilotChatAssistantMessage,
   type CopilotChatAssistantMessageProps,
@@ -5,7 +6,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
 import { Streamdown } from "streamdown";
-import { cn } from "@/lib/utils";
+import { ApprovalScopeContext } from "@/components/approvals/inline-approval";
 import {
   markdownComponents,
   markdownPlugins,
@@ -18,6 +19,7 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { cn } from "@/lib/utils";
 
 const ResultContext = createContext<{
   reference?: ResultReference;
@@ -83,10 +85,36 @@ function ResultMarkdownRenderer(
   );
 }
 
+// #1087 : un seul index par liste du SDK, partagé par les réponses du fil.
+// Conserver les clés répétées comme ambiguës même au troisième appel.
+const indexed = new WeakMap<readonly Message[], ReadonlyMap<string, string>>();
+export function uniqueBotCalls(messages: readonly Message[]) {
+  const cached = indexed.get(messages);
+  if (cached) return cached;
+  const tools = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) {
+      if (seen.has(call.id)) tools.delete(call.id);
+      else tools.set(call.id, call.function.name);
+      seen.add(call.id);
+    }
+  }
+  indexed.set(messages, tools);
+  return tools;
+}
+
 /** The packaged direct Bot chat shares the same condition as OpenBot's channel transcript. */
 function ResultAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const configuration = useCopilotChatConfiguration();
   const threadId = configuration?.threadId;
+  // Le SDK dédoublonne les appels d’un même message avant de le rendre.
+  // C’est la liste d’origine qui permet encore d’en repérer les ambiguïtés.
+  const scope =
+    threadId && props.messages && props.message.toolCalls?.length
+      ? { threadId, tools: uniqueBotCalls(props.messages) }
+      : undefined;
   const reference = threadId
     ? { threadId, messageId: props.message.id }
     : undefined;
@@ -105,11 +133,13 @@ function ResultAssistantMessage(props: CopilotChatAssistantMessageProps) {
       ));
   return (
     <ResultContext.Provider value={{ reference, settled }}>
-      <CopilotChatAssistantMessage
-        {...props}
-        copyButton={props.copyButton ?? ResultCopyButton}
-        markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
-      />
+      <ApprovalScopeContext.Provider value={scope}>
+        <CopilotChatAssistantMessage
+          {...props}
+          copyButton={props.copyButton ?? ResultCopyButton}
+          markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
+        />
+      </ApprovalScopeContext.Provider>
     </ResultContext.Provider>
   );
 }

@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { CopilotChatReasoningMessage } from "@copilotkit/react-core/v2";
-import type { ComponentProps } from "react";
+import type { Message } from "@ag-ui/core";
+import {
+  CopilotChatReasoningMessage,
+  messageGroup,
+  messageRow,
+} from "@copilotkit/react-core/v2";
+import type { ComponentProps, ReactNode } from "react";
 import { Streamdown } from "streamdown";
 import { TranscriptReasoning } from "@/components/channels/chat-transcript";
-import { TelemetryAssistantMessage } from "@/components/channels/telemetry-assistant-message";
+import {
+  TelemetryAssistantMessage,
+  uniqueBotCalls,
+} from "@/components/channels/telemetry-assistant-message";
 import {
   markdownComponents,
   markdownPlugins,
@@ -102,6 +110,30 @@ export const BotReasoningMessage = Object.assign(
   CopilotChatReasoningMessage,
 );
 
+// Le SDK mémorise chaque réponse sans tenir compte des appels des autres
+// messages. Si un nouvel appel reprend une clé, remonter les seules lignes
+// concernées pour que leur portée de validation soit à jour, sans changer
+// le rendu ni la virtualisation des messages.
+function AmbiguousRow({ children }: { children: ReactNode }) {
+  return children;
+}
+
+function botRows(messages: Message[]) {
+  const unique = uniqueBotCalls(messages);
+  return messages.map((message) => {
+    if (message.role !== "assistant") return messageRow(message);
+    const duplicates = message.toolCalls?.filter(
+      (call) => !unique.has(call.id),
+    );
+    if (!duplicates?.length) return messageRow(message);
+    return messageGroup({
+      key: JSON.stringify([message.id, ...duplicates.map((call) => call.id)]),
+      messages: [message],
+      wrapper: AmbiguousRow,
+    });
+  });
+}
+
 /**
  * Escouade (#387) : ce que le chat du SDK dessine avec les rendus d'Escouade, sur la page `/bot`. La
  * réponse (`TelemetryAssistantMessage`) et le raisonnement (`BotReasoningMessage`, qui passe son
@@ -110,6 +142,7 @@ export const BotReasoningMessage = Object.assign(
  * (`app/tests/images-markdown.test.tsx`).
  */
 export const BOT_MESSAGE_VIEW = {
+  groupMessages: botRows,
   userMessage: {
     messageRenderer: { className: "conversation-person-message" },
   },

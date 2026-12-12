@@ -642,6 +642,23 @@ test("sans invités, la carte ne promet aucun envoi et garde les autres avertiss
   expect(text).not.toContain("Une invitation part");
 });
 
+test("en anglais aussi, la carte sans invités reprend la raison du profil et son avertissement", async () => {
+  setLocale("en");
+  try {
+    serving([event({ subject: "Travail individuel" })]);
+    const view = draw(<InlineApproval approvalId="agenda" fallback={null} />);
+    const card = await view.findByRole("region", {
+      name: "Waiting for your approval",
+    });
+    expect(card.textContent).toContain(
+      "Outlook won't send any invitations. Vérifiez aussi le site indiqué.",
+    );
+    expect(card.textContent).not.toContain("Une invitation part");
+  } finally {
+    setLocale("fr");
+  }
+});
+
 for (const [key, decision, result] of [
   ["2", "deny", DECLINED_BY_PERSON],
   ["1", "allow_once", "Event created."],

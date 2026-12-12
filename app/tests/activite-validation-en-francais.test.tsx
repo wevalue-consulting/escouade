@@ -2,6 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  MICROSOFT_EVENT,
+  NO_INVITATION_REASON,
+} from "@openbot/shared/microsoft-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -133,6 +137,27 @@ test("en anglais, la ligne s'écrit aussi avec ce que le serveur joint, mot pour
     const text = view.container.textContent ?? "";
     expect(text).toContain(REASON);
     expect(text).not.toContain("Ancien titre du serveur");
+  } finally {
+    setLocale("fr");
+  }
+});
+
+test("en anglais, le profil conserve l’avertissement du bloc sans invités", async () => {
+  setLocale("en");
+  try {
+    const reason = `${NO_INVITATION_REASON} Vérifiez aussi le site indiqué.`;
+    const view = await drawn([
+      pending({
+        detail: reason,
+        approval: {
+          action: { toolRef: MICROSOFT_EVENT, scope: "microsoft-365" },
+          policy: { reason },
+        },
+      }),
+    ]);
+    expect(view.container.textContent).toContain(
+      "Outlook won't send any invitations. Vérifiez aussi le site indiqué.",
+    );
   } finally {
     setLocale("fr");
   }

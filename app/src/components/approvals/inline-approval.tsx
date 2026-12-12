@@ -147,6 +147,12 @@ function forCall(
     ({ action }) =>
       action.threadId === scope.threadId && action.toolCallId === toolCallId,
   );
+  if (name.startsWith("computer_"))
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === name &&
+      matches[0].status === "pending"
+      ? matches[0]
+      : undefined;
   // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
   // Une création Outlook, elle, doit correspondre à un unique appel de cet outil précis.
   if (name === "mcp__microsoft-365__create_event")
@@ -171,7 +177,9 @@ function reviewedEvent(request: ApprovalRequest) {
 function EventReview({ request }: { request: ApprovalRequest }) {
   return (
     <details className="my-1.5 min-w-0 text-sm">
-      <summary className="cursor-pointer">Relire l'événement proposé</summary>
+      <summary className="cursor-pointer">
+        {t("Relire l'événement proposé", "Review the proposed event")}
+      </summary>
       <ApprovalDetails
         args={request.action.args}
         toolRef={request.action.toolRef}

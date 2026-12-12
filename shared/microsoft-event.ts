@@ -8,6 +8,9 @@ export const MICROSOFT_EVENT = "microsoft-365/create_event";
 export const INVITATION_REASON =
   "Une invitation part chez les invités dès que l'événement est créé : elle vous est soumise à chaque fois.";
 
+export const NO_INVITATION_REASON =
+  "Chaque création d'événement demande votre accord. Outlook n'enverra aucune invitation.";
+
 /** Comme addresses() dans microsoft-graph.ts. Une valeur illisible ne vaut pas une liste vide. */
 function withoutGuests(args: unknown): boolean {
   if (!args || typeof args !== "object" || Array.isArray(args)) return false;
@@ -25,10 +28,7 @@ function withoutGuests(args: unknown): boolean {
 export function eventReason(reason: string, args: unknown): string {
   if (!reason?.startsWith(INVITATION_REASON) || !withoutGuests(args))
     return reason;
-  return reason.replace(
-    INVITATION_REASON,
-    "Chaque création d'événement demande votre accord. Outlook n'enverra aucune invitation.",
-  );
+  return reason.replace(INVITATION_REASON, NO_INVITATION_REASON);
 }
 
 const fields = new Map([

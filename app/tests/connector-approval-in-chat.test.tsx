@@ -1,10 +1,18 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
-import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import {
+  CopilotChatConfigurationProvider,
+  CopilotChatMessageView,
+  CopilotKitProvider,
+} from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
+import { BOT_MESSAGE_VIEW } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ActiveBotProvider } from "@/lib/copilot/active-bot";
+import { chatLabels } from "@/lib/copilot/chat-labels";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -320,4 +328,127 @@ test("une même étape répétée dans le fil ne peut pas recevoir une carte san
     ),
   );
   expect(view.queryByText("Confidentiel")).toBeNull();
+});
+
+// /bot confie les appels au SDK, sans passer par les lignes de ChatTranscript.
+const command = (threadId: string, id: string) => ({
+  id,
+  status: "pending",
+  createdAt: "2026-12-11T00:00:00Z",
+  action: {
+    threadId,
+    toolCallId: CALL,
+    toolRef: "computer_run_command",
+    botId: "assistant",
+    scope: "workspace",
+    effect: "write",
+    args: { command: `echo ${id}` },
+    policy: { behaviour: "ask", source: "default", reason: "Review required" },
+  },
+});
+
+const commandMessage = (id: string): Message => ({
+  id,
+  role: "assistant",
+  content: "",
+  toolCalls: [
+    {
+      id: CALL,
+      type: "function",
+      function: {
+        name: "computer_run_command",
+        arguments: JSON.stringify({ command: "echo hello" }),
+      },
+    },
+  ],
+});
+
+function bot(messages: Message[]) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <ActiveBotProvider>
+          <ComputerTools />
+          <CopilotChatConfigurationProvider
+            labels={chatLabels()}
+            threadId="thread-1"
+          >
+            <CopilotChatMessageView
+              isRunning={false}
+              messages={messages}
+              {...BOT_MESSAGE_VIEW}
+            />
+          </CopilotChatConfigurationProvider>
+        </ActiveBotProvider>
+      </CopilotKitProvider>
+    </QueryClientProvider>
+  );
+}
+
+async function direct(
+  requests: unknown[],
+  messages = [commandMessage("first")],
+) {
+  inbox = requests;
+  queryClient.setQueryData(["approvals"], { requests });
+  // Enregistrer les outils avant de restituer les messages du fil.
+  const view = render(bot([]));
+  await settleReactWork();
+  view.rerender(bot(messages));
+  await settleReactWork();
+  return view;
+}
+
+test("/bot propose les quatre réponses de son fil puis écarte un appel devenu ambigu", async () => {
+  const view = await direct([
+    command("thread-2", "privé"),
+    command("thread-1", "ici"),
+  ]);
+  expect(
+    view.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
+  ).toEqual([
+    "Allow once",
+    "Allow for this conversation",
+    "Always allow here",
+    "Deny",
+  ]);
+  expect(view.getByText("echo ici")).toBeTruthy();
+  expect(view.queryByText("echo privé")).toBeNull();
+
+  view.rerender(bot([commandMessage("first"), commandMessage("second")]));
+  await settleReactWork();
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.queryByText("echo ici")).toBeNull();
+});
+
+test("/bot ne reprend jamais la seule demande d'un autre fil", async () => {
+  const view = await direct([command("thread-2", "privé")]);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.queryByText("echo privé")).toBeNull();
+});
+
+test("/bot écarte deux demandes pour le même appel dans le fil", async () => {
+  const view = await direct([
+    command("thread-1", "un"),
+    command("thread-1", "deux"),
+  ]);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+});
+
+test("/bot écarte un doublon dans un même message avant le dédoublonnage du SDK", async () => {
+  const message = commandMessage("first");
+  if (message.role !== "assistant" || !message.toolCalls)
+    throw new Error("Appel manquant");
+  const view = await direct(
+    [command("thread-1", "ici")],
+    [{ ...message, toolCalls: [...message.toolCalls, ...message.toolCalls] }],
+  );
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+});
+
+test("/bot écarte une demande du fil portant sur un autre outil", async () => {
+  const request = command("thread-1", "ici");
+  request.action.toolRef = "computer_click";
+  const view = await direct([request]);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
 });
