@@ -5242,3 +5242,489 @@ describe("#775 : la compétence de B ne passe pas aux finances par son collègue
     }
   });
 });
+
+describe("#630 : une compétence partagée au service des finances", () => {
+  let applications: typeof import("../src/plugins/routes");
+  let outils: typeof import("../src/plugins/tools");
+  let choisie: typeof import("../src/plugins/picked-skill");
+  let tables: typeof import("../src/db/schema");
+  let routesApprentissage: typeof import("../src/apprentissage/routes");
+  let magasinApprentissage: typeof import("../src/apprentissage/store");
+  let configApprentissage: typeof import("../src/apprentissage/config");
+  let honoModule: typeof import("hono");
+
+  const tag = `630-${suite}`;
+  /** La compétence apprise de A, que l'administrateur partage au service des finances. */
+  const SKILL = `ecarts-${suite}`;
+  const TITRE = `Écarts budgétaires ${suite}`;
+  /** Ce que ses consignes nomment : une donnée des finances. */
+  const CONSIGNE = `${tag}-comparer le compte 6042 au budget voté de la direction`;
+  /** Une seconde compétence de A, partagée commune. */
+  const COMMUNE = `relances-${suite}`;
+  const CONSIGNE_COMMUNE = `${tag}-consigne commune des relances`;
+  /** Un administrateur des ressources humaines : il n'est pas des finances. */
+  const adminRH = `cloison-admin-rh-${tag}`;
+  const A: AgentActor = { id: financesA, role: "user" };
+  const B: AgentActor = { id: rhB, role: "user" };
+  const ADMIN: AgentActor = { id: adminRH, role: "admin" };
+
+  /** Les services branchés comme dans `index.ts` : déclarés, et relus à chaque appel. */
+  const annuaire = createServiceDirectory(database, names, false);
+  const magasin = createPluginStore({
+    brokerProvider: "composio",
+    database,
+    auditStore: createAuditStore(database),
+    credentials: createCredentialStore(database),
+    encryptionKey: KEY,
+    policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    declaredSourceServices: annuaire.declared,
+    sourceServicesOf: (personne: string) => annuaire.servicesOf(personne),
+    sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
+  });
+
+  /** Un collègue IA public, de l'administrateur : il sert chaque service. */
+  let collegePublic = "";
+  /** Le collègue IA privé de A : il sert les finances. */
+  let deA = "";
+  /** Le collègue IA privé de B : il ne sert que les ressources humaines. */
+  let deB = "";
+  /** Un collègue IA de l'administrateur, publié au groupe « Finances » : il sert les deux. */
+  let publieAuxFinances = "";
+
+  function routes(
+    magasinDe: ReturnType<typeof createPluginStore>,
+    actor: AgentActor,
+  ) {
+    return applications.createPluginRoutes(
+      magasinDe as never,
+      async (context, next) => {
+        context.set("actor", {
+          ...actor,
+          email: `${actor.id}@example.test`,
+        } as never);
+        await next();
+      },
+      async (qui, agentId) => (await profiles.get(qui, agentId)) !== null,
+    );
+  }
+
+  /** Les routes de l'apprentissage, branchées comme dans `index.ts`, avec les services déclarés. */
+  function apprentissage(actor: AgentActor) {
+    const config = configApprentissage.lireConfig({});
+    const app = new honoModule.Hono();
+    app.route(
+      "/",
+      routesApprentissage.apprentissageRoutes({
+        requireUser: async (context, next) => {
+          context.set("actor", {
+            ...actor,
+            email: `${actor.id}@example.test`,
+          } as never);
+          await next();
+        },
+        magasin: magasinApprentissage.creerMagasin(
+          database,
+          createAuditStore(database),
+          config,
+          annuaire.declared,
+        ),
+        config,
+        partage: true,
+      }),
+    );
+    return app;
+  }
+
+  const json = (corps: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(corps),
+  });
+
+  /** A écrit sa compétence apprise, puis en demande le partage. Rend l'identifiant de la demande. */
+  async function demander(slug: string, titre: string, consignes: string) {
+    await database.insert(tables.skills).values({
+      id: slug,
+      slug,
+      ownerUserId: financesA,
+      title: titre,
+      summary: "Une méthode apprise.",
+      instructions: consignes,
+      origin: "apprentissage",
+    });
+    const reponse = await apprentissage(A).request(
+      "/partages",
+      json({
+        slug,
+        titre,
+        resume: "Une méthode apprise.",
+        consignes,
+        confirmation: true,
+      }),
+    );
+    expect(reponse.status).toBe(201);
+    return ((await reponse.json()) as { demande: { id: string } }).demande.id;
+  }
+
+  /** Ce que la page des applications rend à cette personne (`GET /api/plugins`). */
+  async function page(
+    actor: AgentActor,
+    magasinDe: ReturnType<typeof createPluginStore> = magasin,
+  ) {
+    const reponse = await routes(magasinDe, actor).request("/");
+    expect(reponse.status).toBe(200);
+    const texte = await reponse.text();
+    const { skills } = JSON.parse(texte) as {
+      skills: {
+        slug: string;
+        instructions: string;
+        instructionsWithheld?: true;
+        service?: string;
+      }[];
+    };
+    return { texte, lue: skills.find((skill) => skill.slug === SKILL) };
+  }
+
+  /** Ce que reçoit le tour de cette personne avec ce collègue IA quand elle choisit la compétence. */
+  async function tour(
+    actorId: string,
+    botId: string,
+    commande = SKILL,
+    magasinDe: ReturnType<typeof createPluginStore> = magasin,
+  ) {
+    const tenues = await outils.grantedSkills({
+      store: magasinDe,
+      botId,
+      actorId,
+    });
+    return {
+      commandes: tenues.map((competence) => competence.slug),
+      texte: JSON.stringify(tenues),
+      consignes: choisie.pickedSkillGuidance(
+        {
+          messages: [
+            {
+              id: "m1",
+              role: "user",
+              content: `/${commande} Prépare la note du mois.`,
+            },
+          ],
+          forwardedProps: {},
+        },
+        tenues,
+      ),
+    };
+  }
+
+  beforeAll(async () => {
+    applications = await import("../src/plugins/routes");
+    outils = await import("../src/plugins/tools");
+    choisie = await import("../src/plugins/picked-skill");
+    tables = await import("../src/db/schema");
+    routesApprentissage = await import("../src/apprentissage/routes");
+    magasinApprentissage = await import("../src/apprentissage/store");
+    configApprentissage = await import("../src/apprentissage/config");
+    honoModule = await import("hono");
+
+    // A est des finances, B des ressources humaines, quoi qu'aient fait les essais d'avant.
+    for (const [id, service] of serviceAccounts)
+      await database
+        .update(users)
+        .set({ groups: ["Lecteurs", service] })
+        .where(eq(users.id, id));
+    await database.insert(users).values({
+      id: adminRH,
+      groups: ["Lecteurs", "Ressources humaines"],
+      email: `${adminRH}@example.test`,
+      name: adminRH,
+      emailVerified: true,
+    });
+
+    const creer = async (
+      actor: AgentActor,
+      nom: string,
+      visibility: "public" | "private",
+    ) =>
+      (
+        await profiles.create(actor, {
+          name: `${nom} ${suite}`,
+          title: nom,
+          roleDescription: `${nom}, pour l'essai.`,
+          visibility,
+        })
+      ).id;
+    collegePublic = await creer(ADMIN, "Accueil public", "public");
+    deA = await creer(A, "Budget de A", "private");
+    deB = await creer(B, "Recrutement de B", "private");
+    publieAuxFinances = await creer(ADMIN, "Publié aux finances", "private");
+    await database.insert(teamBotPublications).values({
+      agentId: publieAuxFinances,
+      publishedBy: adminRH,
+      audience: "people",
+    });
+    await database.insert(tables.teamBotAudience).values({
+      agentId: publieAuxFinances,
+      kind: "group",
+      value: "Finances",
+    });
+  });
+
+  afterAll(async () => {
+    if (tables) {
+      await database
+        .delete(tables.apprentissagePartages)
+        .where(
+          inArray(tables.apprentissagePartages.skillSlug, [SKILL, COMMUNE]),
+        );
+      await database
+        .delete(tables.skills)
+        .where(inArray(tables.skills.slug, [SKILL, COMMUNE]));
+    }
+    const bots = [collegePublic, deA, deB, publieAuxFinances].filter(Boolean);
+    if (bots.length) {
+      await database
+        .delete(pluginGrants)
+        .where(inArray(pluginGrants.agentId, bots));
+      await database
+        .delete(agentProfiles)
+        .where(inArray(agentProfiles.agentId, bots));
+      await database.delete(agents).where(inArray(agents.id, bots));
+    }
+    await database.delete(users).where(eq(users.id, adminRH));
+  });
+
+  test("à la validation : le service est exigé et déclaré, et la compétence ne s'accorde qu'aux collègues IA qui le servent", async () => {
+    const demande = await demander(SKILL, TITRE, CONSIGNE);
+    const valider = async (corps: Record<string, unknown>) => {
+      const reponse = await apprentissage(ADMIN).request(
+        `/admin/partages/${demande}/valider`,
+        json(corps),
+      );
+      return {
+        status: reponse.status,
+        corps: (await reponse.json()) as {
+          code?: string;
+          params?: Record<string, string>;
+        },
+      };
+    };
+    const enBase = async () =>
+      (
+        await database
+          .select({
+            owner: tables.skills.ownerUserId,
+            service: tables.skills.serviceName,
+          })
+          .from(tables.skills)
+          .where(eq(tables.skills.slug, SKILL))
+      )[0];
+
+    // Les services à choisir, et les collègues IA qui servent chacun.
+    const services = await apprentissage(ADMIN).request("/admin/services");
+    expect(services.status).toBe(200);
+    const { services: offerts } = (await services.json()) as {
+      services: { nom: string; collegues: string[] }[];
+    };
+    expect(offerts.map((service) => service.nom)).toEqual(names);
+    const servent = (nom: string) =>
+      offerts.find((service) => service.nom === nom)?.collegues ?? [];
+    for (const bot of [collegePublic, deA, publieAuxFinances])
+      expect(servent("Finances")).toContain(bot);
+    expect(servent("Finances")).not.toContain(deB);
+    for (const bot of [collegePublic, deB, publieAuxFinances])
+      expect(servent("Ressources humaines")).toContain(bot);
+    expect(servent("Ressources humaines")).not.toContain(deA);
+    // Personne d'autre que l'administrateur ne lit cette liste.
+    expect((await apprentissage(A).request("/admin/services")).status).toBe(
+      403,
+    );
+
+    // Sans service : refusée. Une compétence ne devient pas commune par oubli.
+    const sansService = await valider({ collegues: [collegePublic] });
+    expect(sansService.status).toBe(400);
+    expect(sansService.corps.code).toBe("apprentissage.service_required");
+    // Un service qui n'est pas déclaré : refusée.
+    const inconnu = await valider({
+      collegues: [collegePublic],
+      service: "Archives",
+    });
+    expect(inconnu.status).toBe(400);
+    expect(inconnu.corps.code).toBe("apprentissage.service_unknown");
+    // Le collègue IA privé de B ne sert pas les finances : refusée, et rien n'est écrit.
+    const horsService = await valider({
+      collegues: [collegePublic, deB],
+      service: "Finances",
+    });
+    expect(horsService.status).toBe(400);
+    expect(horsService.corps.code).toBe("skill.service_not_served");
+    expect(horsService.corps.params).toEqual({
+      service: "Finances",
+      bot: `Recrutement de B ${suite}`,
+    });
+    expect(await enBase()).toEqual({ owner: financesA, service: null });
+
+    // Au service des finances, sur le collègue IA public et sur celui de A : validée.
+    const validee = await valider({
+      collegues: [collegePublic, deA],
+      service: "Finances",
+    });
+    expect(validee.status).toBe(200);
+    expect(await enBase()).toEqual({ owner: null, service: "Finances" });
+    // Le registre note le service choisi avec la validation.
+    const lignes = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetId, SKILL),
+          sql`${auditEvents.payload} ->> 'change' = 'apprentissage_partage_valide'`,
+        ),
+      );
+    expect(lignes.map((ligne) => ligne.payload)).toEqual([
+      expect.objectContaining({
+        service: "Finances",
+        bots: [collegePublic, deA],
+      }),
+    ]);
+  });
+
+  test("essai à deux comptes : B, des ressources humaines, ne lit le texte ni dans la page des applications, ni dans le prompt d'aucun de ses collègues IA", async () => {
+    // A, des finances, lit la compétence et ses consignes, avec son service.
+    const deLaPageDeA = await page(A);
+    expect(deLaPageDeA.lue?.instructions).toBe(CONSIGNE);
+    expect(deLaPageDeA.lue?.service).toBe("Finances");
+    expect(deLaPageDeA.lue?.instructionsWithheld).toBeUndefined();
+    // Son tour la reçoit, par le collègue IA public comme par le sien.
+    for (const bot of [collegePublic, deA])
+      expect((await tour(financesA, bot)).consignes).toContain(CONSIGNE);
+
+    // B ne la voit pas dans la page des applications : ni sa commande, ni son titre, ni ses consignes.
+    const deLaPageDeB = await page(B);
+    expect(deLaPageDeB.lue).toBeUndefined();
+    expect(deLaPageDeB.texte).not.toContain(SKILL);
+    expect(deLaPageDeB.texte).not.toContain(TITRE);
+    expect(deLaPageDeB.texte).not.toContain(CONSIGNE);
+
+    // Aucun collègue IA que B joint ne la lui donne, le public compris ; son menu `/` non plus.
+    const siens = [
+      ...(await profiles.list(B)),
+      ...(await profiles.list(B, true)),
+    ].map((bot) => bot.id);
+    expect(siens).toContain(collegePublic);
+    for (const bot of siens) {
+      const deB = await tour(rhB, bot);
+      expect(deB.commandes).not.toContain(SKILL);
+      expect(deB.texte).not.toContain(CONSIGNE);
+      expect(deB.consignes).toBeUndefined();
+    }
+    const menu = await routes(magasin, B).request(`/for/${collegePublic}`);
+    expect(menu.status).toBe(200);
+    const menuDeB = await menu.text();
+    expect(menuDeB).not.toContain(SKILL);
+    expect(menuDeB).not.toContain(CONSIGNE);
+
+    /*
+     * L'administrateur des ressources humaines garde la configuration : il voit la compétence et son
+     * service, pas ses consignes. Son tour ne les reçoit pas non plus.
+     */
+    const deLAdmin = await page(ADMIN);
+    expect(deLAdmin.lue).toMatchObject({
+      instructions: "",
+      instructionsWithheld: true,
+      service: "Finances",
+    });
+    expect(deLAdmin.texte).not.toContain(CONSIGNE);
+    const tourDeLAdmin = await tour(adminRH, collegePublic);
+    expect(tourDeLAdmin.consignes).toBeUndefined();
+    expect(tourDeLAdmin.texte).not.toContain(CONSIGNE);
+  });
+
+  test("une lecture des services qui casse ne rend pas la compétence, même à A", async () => {
+    const sansAnnuaire = createPluginStore({
+      brokerProvider: "composio",
+      database,
+      auditStore: createAuditStore(database),
+      credentials: createCredentialStore(database),
+      encryptionKey: KEY,
+      policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+      declaredSourceServices: annuaire.declared,
+      sourceServicesOf: async () => {
+        throw new Error("annuaire illisible");
+      },
+      sourceGroupOfThread: groupScopeForThread(database, annuaire.declared),
+    });
+    const deLaPageDeA = await page(A, sansAnnuaire);
+    expect(deLaPageDeA.lue).toBeUndefined();
+    expect(deLaPageDeA.texte).not.toContain(CONSIGNE);
+    expect(
+      (await tour(financesA, collegePublic, SKILL, sansAnnuaire)).texte,
+    ).not.toContain(CONSIGNE);
+  });
+
+  test("l'accord : l'administrateur ne pose la compétence que sur un collègue IA qui sert les finances", async () => {
+    const asAdmin = routes(magasin, ADMIN);
+    const poser = (agentId: string) =>
+      asAdmin.request("/grants", json({ kind: "skill", ref: SKILL, agentId }));
+    // Le collègue IA privé de B : refusé, et rien n'est posé.
+    const refuse = await poser(deB);
+    expect(refuse.status).toBe(403);
+    expect(await refuse.json()).toMatchObject({
+      code: "skill.service_not_served",
+      params: { service: "Finances", bot: `Recrutement de B ${suite}` },
+    });
+    const [poseSurB] = await database
+      .select({ ref: pluginGrants.ref })
+      .from(pluginGrants)
+      .where(and(eq(pluginGrants.agentId, deB), eq(pluginGrants.ref, SKILL)));
+    expect(poseSurB).toBeUndefined();
+
+    // Publié au groupe « Finances » : accepté. Il la donne au tour de A, pas à celui de B.
+    expect((await poser(publieAuxFinances)).status).toBe(200);
+    expect((await tour(financesA, publieAuxFinances)).consignes).toContain(
+      CONSIGNE,
+    );
+    expect((await tour(rhB, publieAuxFinances)).texte).not.toContain(CONSIGNE);
+  });
+
+  test("les services sont relus à chaque appel : B passe aux finances, puis revient aux ressources humaines", async () => {
+    expect(
+      await annuaire.setByAdmin(rhB, adminRH, [
+        "Finances",
+        "Ressources humaines",
+      ]),
+    ).toBe("ok");
+    expect((await page(B)).lue?.instructions).toBe(CONSIGNE);
+    expect((await tour(rhB, collegePublic)).consignes).toContain(CONSIGNE);
+
+    expect(
+      await annuaire.setByAdmin(rhB, adminRH, ["Ressources humaines"]),
+    ).toBe("ok");
+    expect((await page(B)).lue).toBeUndefined();
+    expect((await tour(rhB, collegePublic)).texte).not.toContain(CONSIGNE);
+  });
+
+  test("une compétence partagée commune va à tout le monde, B compris", async () => {
+    const demande = await demander(
+      COMMUNE,
+      `Relances ${suite}`,
+      CONSIGNE_COMMUNE,
+    );
+    const reponse = await apprentissage(ADMIN).request(
+      `/admin/partages/${demande}/valider`,
+      json({ collegues: [collegePublic, deB], service: null }),
+    );
+    expect(reponse.status).toBe(200);
+    expect((await tour(rhB, collegePublic, COMMUNE)).consignes).toContain(
+      CONSIGNE_COMMUNE,
+    );
+    expect((await page(B)).texte).toContain(CONSIGNE_COMMUNE);
+  });
+
+  test("témoin sans services : B lisait le texte de la compétence des finances", async () => {
+    // `store` est le magasin du haut du fichier : aucun service déclaré.
+    expect((await page(B, store)).lue?.instructions).toBe(CONSIGNE);
+    expect((await tour(rhB, collegePublic, SKILL, store)).consignes).toContain(
+      CONSIGNE,
+    );
+  });
+});

@@ -1760,6 +1760,8 @@ const apprentissage = cablerApprentissage({
   modele: runtimeModel,
   resolveApiKey: resolveRuntimeModelApiKey,
   owner: workOwner("apprentissage"),
+  // Escouade (#630) : une compétence se partage à un service déclaré, ou commune.
+  services: config.services,
 });
 const balayageApprentissage = demarrerBalayage(apprentissage.passe);
 // Arrêtée avec les autres boucles : ce gestionnaire passe avant celui du bas de ce fichier, qui sort.

@@ -919,6 +919,16 @@ export const skills = pgTable(
     instructions: text("instructions").notNull(),
     /** Where it came from: `catalogue` for one we ship, `yours` for one somebody wrote here. */
     origin: text("origin").notNull().default("yours"),
+    /**
+     * Escouade (#630) : le service d'une compétence partagée, choisi par l'administrateur quand il
+     * valide la demande de partage (`validerPartage` de `apprentissage/store.ts`). Sur une instance à
+     * services, son texte n'est rendu qu'aux personnes de ce service, et elle n'est donnée qu'aux
+     * tours de ce service (`plugins/competence-service.ts`).
+     *
+     * Null : commune, offerte à tout le monde comme avant. C'est le cas de toute compétence
+     * d'avant cette colonne, de celles du paquet et de celles qu'un administrateur écrit.
+     */
+    serviceName: text("service_name"),
     installedBy: text("installed_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

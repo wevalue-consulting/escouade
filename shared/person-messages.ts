@@ -1029,6 +1029,29 @@ const CATALOGUE = {
       "Another person wrote this skill. Only that person can offer it on a Bot.",
   } satisfies Entry<Record<never, never>>,
 
+  // Escouade (#630) : une compétence partagée à un service (`server/src/plugins/route-groups/grants.ts`,
+  // `server/src/apprentissage/store.ts`).
+  "skill.service_not_served": {
+    params: { service: "string", bot: "string" },
+    fr: ({ service, bot }) =>
+      `Aucune personne du service ${service} ne peut utiliser « ${bot} ». Cette compétence ne s'accorde qu'à un collègue IA de ce service.`,
+    en: ({ service, bot }) =>
+      `Nobody in the ${service} service can use "${bot}". This skill can only be given to a Bot of that service.`,
+  } satisfies Entry<{ service: string; bot: string }>,
+  "apprentissage.service_required": {
+    params: {},
+    fr: () =>
+      "Choisissez le service de cette compétence, ou « Commune à tous les services ».",
+    en: () => "Choose this skill's service, or Shared by all services.",
+  } satisfies Entry<Record<never, never>>,
+  "apprentissage.service_unknown": {
+    params: { service: "string" },
+    fr: ({ service }) =>
+      `${service} n'est pas un service déclaré. Choisissez un service de la liste, ou « Commune à tous les services ».`,
+    en: ({ service }) =>
+      `${service} isn't a declared service. Choose a service from the list, or Shared by all services.`,
+  } satisfies Entry<{ service: string }>,
+
   // Escouade (#97) : l'installation d'une fiche du catalogue (`server/src/catalogue/routes.ts`).
   "catalogue.entry_unknown": {
     params: {},

@@ -77,10 +77,15 @@ export function EditSkill({ slug }: { slug: string }) {
          * arrivent vides. Un formulaire les montrerait vides, et l'enregistrer les effacerait.
          */}
         <p className="text-muted-foreground text-sm">
-          {t(
-            "Une autre personne a écrit cette compétence, et vous ne voyez pas ses consignes : elle ne se modifie pas ici.",
-            "Another person wrote this skill, and you can't see its instructions, so it can't be edited here.",
-          )}
+          {skill.service
+            ? t(
+                `Cette compétence est au service ${skill.service}, et vous ne voyez pas ses consignes : elle ne se modifie pas ici.`,
+                `This skill belongs to the ${skill.service} service, and you can't see its instructions, so it can't be edited here.`,
+              )
+            : t(
+                "Une autre personne a écrit cette compétence, et vous ne voyez pas ses consignes : elle ne se modifie pas ici.",
+                "Another person wrote this skill, and you can't see its instructions, so it can't be edited here.",
+              )}
         </p>
       </div>
     );

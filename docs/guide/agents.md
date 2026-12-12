@@ -2397,6 +2397,12 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
   L'administrateur lit ce texte et lui seul ; il ne voit pas la conversation d'origine. S'il valide,
   la compétence devient celle de l'équipe et vous ne la modifiez plus. S'il refuse, vous lisez son
   motif dans **Demandes de partage**. L'édition personnelle n'a pas de partage.
+- **Une compétence partagée à un service.** Sur une instance à services, l'administrateur qui valide
+  le partage choisit le service de la compétence, ou **Commune à tous les services**. Une compétence
+  d'un service n'est proposée qu'aux personnes de ce service : les autres ne la voient pas dans
+  **Capacités**, et aucun collègue IA ne la leur donne, même un collègue IA public. Si vous changez de
+  service, elle vous suit ou vous quitte dès l'appel suivant. Une compétence commune va à tout le
+  monde.
 - **Limites.** Cinq analyses par personne et par jour au plus ; l'administrateur peut changer ce
   nombre ou couper l'apprentissage pour tout le monde.
 

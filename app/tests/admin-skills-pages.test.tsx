@@ -388,6 +388,49 @@ describe("a skill's page", () => {
     );
   });
 
+  // Escouade (#630) : une compétence du service des finances, chez un administrateur d'un autre
+  // service. Pas de formulaire, mais ses interrupteurs restent : le serveur refuse un collègue IA
+  // qui ne sert pas ce service, et l'erreur le dit.
+  test("a service's skill whose instructions are withheld: no form, and its switches still grant", async () => {
+    skills = [
+      skill({
+        ownerUserId: null,
+        instructions: "",
+        instructionsWithheld: true,
+        service: "Finances",
+      }),
+    ];
+    const { view } = renderAt("/admin/skills/triage");
+
+    expect(
+      await view.findByText(
+        "This skill belongs to the Finances service, which you're not part of. You can see its title, summary and tools, but not its instructions.",
+      ),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(
+      view.getByText(
+        "It belongs to the Finances service: it can only be offered on a Bot someone in that service can use.",
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    const grace = view.getByRole("switch", {
+      name: "Grace offers Triage the inbox",
+    });
+    expect(grace.hasAttribute("data-disabled")).toBe(false);
+    fireEvent.click(grace);
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          method: "POST",
+          path: "/api/plugins/grants",
+          body: { kind: "skill", ref: "triage", agentId: "bot-grace" },
+        },
+      ]),
+    );
+  });
+
   // Escouade (#631) : le panneau de modification (`/capabilities/skills?edit=`) a la même garde.
   test("the edit panel shows no form for a skill whose instructions are withheld", async () => {
     skills = [

@@ -223,8 +223,11 @@ export function describeSkill(skill: PluginSkill): string {
      * personne ne sont pas rendues. Le dire, pour que le modèle ne prenne pas un texte vide pour une
      * compétence sans consignes, et ne la réécrive pas sans l'avoir lue.
      */
+    // Escouade (#630) : ou une compétence d'un service dont la personne n'est pas.
     skill.instructionsWithheld
-      ? "(withheld: another person wrote this skill, and this deployment does not show its instructions to anyone else. It cannot be improved from here: say so, and do not rewrite it.)"
+      ? skill.service
+        ? `(withheld: this skill belongs to the ${skill.service} service, and this deployment shows its instructions only to people in that service. It cannot be improved from here: say so, and do not rewrite it.)`
+        : "(withheld: another person wrote this skill, and this deployment does not show its instructions to anyone else. It cannot be improved from here: say so, and do not rewrite it.)"
       : skill.instructions,
   ].join("\n");
 }

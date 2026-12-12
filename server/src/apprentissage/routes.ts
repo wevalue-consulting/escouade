@@ -47,6 +47,11 @@ const schemaValider = z.strictObject({
   resume: texte.resume.optional(),
   consignes: texte.consignes.optional(),
   collegues: z.array(z.string().min(1).max(200)).min(1).max(50),
+  /**
+   * Escouade (#630) : le service de la compétence, ou null pour « commune ». Exigé sur une instance
+   * à services (`serviceChoisi` du magasin).
+   */
+  service: z.string().min(1).max(200).nullable().optional(),
 });
 const schemaRefuser = z.strictObject({ motif: z.string().max(1_000) });
 /** Ce que l'admin peut filtrer. Une demande retirée n'est plus à lui (`magasin.demandes`). */
@@ -101,7 +106,10 @@ export function apprentissageRoutes(options: ApprentissageRoutesOptions) {
 
   app.onError((error, context) => {
     if (error instanceof RefusApprentissage)
-      return context.json({ error: error.message }, error.status);
+      return context.json(
+        error.codee ?? { error: error.message },
+        error.status,
+      );
     throw error;
   });
 
@@ -243,6 +251,16 @@ export function apprentissageRoutes(options: ApprentissageRoutesOptions) {
     return context.json({
       demandes: await magasin.demandes(statut as StatutPartage | undefined),
     });
+  });
+
+  /**
+   * Escouade (#630) : les services à choisir à la validation, et les collègues IA qui servent
+   * chacun. Vide sans services déclarés.
+   */
+  app.get("/admin/services", async (context) => {
+    const refus = requireAdmin(context) ?? sansPartage(context);
+    if (refus) return refus;
+    return context.json({ services: await magasin.servicesDuPartage() });
   });
 
   app.post("/admin/partages/:id/valider", async (context) => {

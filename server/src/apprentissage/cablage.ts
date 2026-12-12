@@ -57,10 +57,17 @@ export function cablerApprentissage(options: {
   fetchImpl?: typeof fetch;
   queue?: WorkQueue;
   config?: ApprentissageConfig;
+  /** Escouade (#630) : les services déclarés, pour le partage à un service. */
+  services?: readonly string[];
 }) {
   const environment = options.environment ?? process.env;
   const config = options.config ?? lireConfig(environment);
-  const magasin = creerMagasin(options.database, options.auditStore, config);
+  const magasin = creerMagasin(
+    options.database,
+    options.auditStore,
+    config,
+    options.services,
+  );
   const queue = options.queue ?? createWorkQueue(options.database);
   const modele = options.modele.plan
     ? null
