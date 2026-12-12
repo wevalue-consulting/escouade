@@ -32,7 +32,10 @@ import {
   outboxSession,
   waitingIn,
 } from "@/components/channels/composer/offline-outbox";
-import type { ServerQueue } from "@/components/channels/composer/server-queue";
+import {
+  claimedDraft,
+  type ServerQueue,
+} from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
 import type { TranscriptSpeaker } from "@/components/channels/speaker";
 import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
@@ -270,6 +273,10 @@ export function ConversationView({
    */
   const [running, setRunning] = useState(false);
   const inFlight = pending || running;
+  // #1103 : les lignes prises ne sont plus retirables. Le tour garde sa place
+  // de la demande de prise jusqu'à la relecture qui suit sa fin ou sa restitution.
+  const [taking, setTaking] = useState(false);
+  const claiming = taking || serverQueue?.reconciling === true;
 
   /*
    * Escouade (#527) : HORS LIGNE, UN MESSAGE ATTEND DANS LA FILE AU LIEU DE PARTIR. Envoyé, il
@@ -558,7 +565,7 @@ export function ConversationView({
       return;
     }
     // Escouade (#527) : hors ligne, la file attend le réseau ; son retour relance cet effet.
-    if (!online) {
+    if (!online || claiming) {
       return;
     }
     if (disabled || heldBack.current || queuedRef.current.length === 0) {
@@ -622,6 +629,7 @@ export function ConversationView({
   }, [
     apply,
     channelId,
+    claiming,
     disabled,
     inFlight,
     online,
@@ -653,9 +661,11 @@ export function ConversationView({
    */
   const serverQueueRef = useRef(serverQueue);
   serverQueueRef.current = serverQueue;
-  const claiming = useRef(false);
-  const serverHeldBack = useRef(false);
-  const serverWaiting = serverQueue?.messages.length ?? 0;
+  const [serverHeldBack, setServerHeldBack] = useState(false);
+  // Une prise vide ne se redemande pas en boucle. Une nouvelle ligne, même
+  // avec le même texte et le même nombre de messages, change cette liste.
+  const lastClaim = useRef("");
+  const serverWaiting = serverQueue?.messages.map((m) => m.id).join(",") ?? "";
   const serverWorking = serverQueue?.working ?? false;
   const serverBusy = online && serverWorking;
   /** Le refus du serveur pour le dernier message mis en attente (dix déjà, trop long), dit sous la conversation. */
@@ -667,7 +677,7 @@ export function ConversationView({
       await queue.add(draft);
       setQueueRefusal(undefined);
       // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.
-      serverHeldBack.current = false;
+      setServerHeldBack(false);
     } catch (error) {
       setQueueRefusal(error instanceof Error ? error.message : undefined);
       throw error;
@@ -678,36 +688,45 @@ export function ConversationView({
     if (!inFlight && !serverBusy) setQueueRefusal(undefined);
   }, [inFlight, serverBusy]);
   useEffect(() => {
-    if (inFlight) {
-      serverHeldBack.current = false;
+    if (claiming) return;
+    if (inFlight || serverWorking || !online || disabled || !serverWaiting) {
+      lastClaim.current = "";
+      if (inFlight) setServerHeldBack(false);
       return;
     }
     const queue = serverQueueRef.current;
-    if (!queue || serverWorking || !online || disabled) return;
-    if (serverWaiting === 0 || claiming.current || serverHeldBack.current)
-      return;
+    if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
     if (queuedRef.current.length > 0) return;
-    claiming.current = true;
+    lastClaim.current = serverWaiting;
+    setTaking(true);
     void (async () => {
       try {
         const claimed = await queue.claim();
         if (!claimed) return;
         let settled = false;
         try {
-          await startRef.current(claimed.draft);
+          await startRef.current(claimedDraft(claimed));
           settled = true;
-        } finally {
-          if (!settled) serverHeldBack.current = true;
-          await queue.finish(claimed.messageId, settled);
+        } catch {
+          // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
+          setServerHeldBack(true);
         }
+        await queue.finish(claimed, settled);
       } catch {
-        // Le tour raté est dit par l'écran ; les messages sont de nouveau en file.
-        serverHeldBack.current = true;
+        setServerHeldBack(true);
       } finally {
-        claiming.current = false;
+        setTaking(false);
       }
     })();
-  }, [disabled, inFlight, online, serverWaiting, serverWorking]);
+  }, [
+    claiming,
+    disabled,
+    inFlight,
+    online,
+    serverHeldBack,
+    serverWaiting,
+    serverWorking,
+  ]);
 
   /** Ce que le transcript dessine en attente : la file du serveur, puis ce qui attend le réseau ici. */
   const onScreen = serverQueue ? [...serverQueue.messages, ...queued] : queued;
@@ -722,7 +741,7 @@ export function ConversationView({
    * Pas hors ligne non plus : elle échouerait aussitôt, et le bandeau dit déjà quoi attendre.
    */
   const retry =
-    onRetry && online && onScreen.length === 0
+    onRetry && online && !claiming && onScreen.length === 0
       ? () => {
           onRetry();
           // The composer's editor: the last text box of its column, under any drawer above it.
@@ -864,7 +883,7 @@ export function ConversationView({
           {...(queueWhileBusy && serverQueue && online
             ? {
                 onQueueToServer: queueOnServer,
-                queueBehindServer: serverWaiting > 0,
+                queueBehindServer: claiming || serverWaiting.length > 0,
               }
             : {})}
           onStop={onStop}
@@ -877,7 +896,7 @@ export function ConversationView({
            * as long as the drained run took to start, and the next thing typed would open a third
            * turn instead of joining the queue.
            */
-          pending={inFlight || serverBusy}
+          pending={inFlight || serverBusy || claiming}
           /*
            * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
            *
