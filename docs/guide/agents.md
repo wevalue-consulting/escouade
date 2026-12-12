@@ -2248,6 +2248,12 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
   réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
 
+  Si la liste est incomplète, demandez une période plus courte. Si un horaire ou une réponse
+  de l'agenda est illisible, le collègue IA ne peut pas vérifier les créneaux. Un agenda vide
+  et un agenda impossible à lire sont deux situations différentes. Quand Microsoft 365 indique
+  qu'il ne peut pas consulter l'agenda d'une personne, les propositions ne tiennent compte
+  que des agendas vérifiés. Confirmez le créneau avec cette personne avant de l'inviter.
+
   Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
   création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
