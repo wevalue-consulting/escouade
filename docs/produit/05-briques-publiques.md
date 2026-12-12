@@ -186,10 +186,14 @@ Non-objectifs :
     été lu ni écrit. N'utilise que les documents que donne list_documents. » ;
   - colonne de formule : « La colonne <colonne> est calculée par une formule : un collègue IA n'y
     écrit pas. Rien n'a été écrit. » ;
-  - trop d'enregistrements : « Au plus 20 enregistrements par écriture, pour que la personne les lise
+  - trop d'enregistrements à ajouter : « Au plus 20 enregistrements par écriture, pour que la personne les lise
     tous sur la carte. Rien n'a été écrit. Découpe l'écriture. » ;
-  - Grist ne répond pas : « Grist n'a pas répondu en 30 secondes. Rien ne dit que l'écriture a eu
+  - Grist ne répond pas à un ajout : « Grist n'a pas répondu en 30 secondes. Rien ne dit que l'écriture a eu
     lieu : relis les enregistrements avant de réessayer. »
+  - Pour les mises à jour, refuser les lots sans proposer de les découper. Si le reçu est perdu
+    ou si la vérification échoue, demander à la personne de vérifier dans Grist sans relancer.
+    La lecture de contrôle doit être autorisée sans autre accord avant de montrer les valeurs
+    et de reprendre la correction. Sinon, la personne garde la main dans Grist (#1093).
 - **Une clé de service limitée à l'espace Grist réservé** à Escouade (même arbitrage). Dans Grist,
   une clé appartient à un compte et porte tous ses droits : c'est donc la clé d'un compte de service,
   membre éditeur de cette seule organisation, créé par un administrateur durable de Grist, avec une

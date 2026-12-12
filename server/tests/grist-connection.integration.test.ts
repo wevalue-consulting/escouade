@@ -146,6 +146,7 @@ const options: PluginStoreOptions = {
   encryptionKey: ENCRYPTION_KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
   approvalGate: (candidate) => service.gate(candidate),
+  mayReadForApproval: service.mayReadForApproval,
   // Aucun `callVendor` : le transport est celui que le registre choisit pour l'entrée.
 };
 const store = createPluginStore(options);
@@ -875,12 +876,69 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   });
 
+  test("une lecture soumise à accord ou réservée à la personne bloque aussi la carte de correction", async () => {
+    for (const behaviour of ["hand_off", "ask"] as const) {
+      const rule = await service.createRule(aliceId, {
+        botId,
+        toolRef: "grist/read_records",
+        effect: "read",
+        scope: "*",
+        behaviour,
+      });
+      try {
+        const before = fake.requests.length;
+        const continuation = inConversation("update_records", update);
+        const { error } = await settled(callIn(continuation));
+        expect(error).toBeInstanceOf(PluginRefusedError);
+        expect((error as Error).message).toContain("lire la ligne");
+        expect(await cardsFor(continuation)).toEqual([]);
+        expect(fake.requests.slice(before)).toEqual([]);
+      } finally {
+        await service.revoke(aliceId, rule.id);
+      }
+    }
+  });
+
+  test("la règle de lecture instaurée après accord reste prioritaire à la reprise", async () => {
+    const { id } = await approve();
+    const before = fake.requests.length;
+    const rule = await service.createRule(aliceId, {
+      botId,
+      toolRef: "grist/read_records",
+      effect: "read",
+      scope: "*",
+      behaviour: "hand_off",
+    });
+    try {
+      expect((await resume(id))?.error).toContain("lire la ligne");
+      expect(fake.requests.slice(before)).toEqual([]);
+    } finally {
+      await service.revoke(aliceId, rule.id);
+    }
+  });
+
   test("interruption après consommation de l'accord, aucune tentative supplémentaire", async () => {
     const { id, action } = await approve();
     expect(await approvals.consume(aliceId, id, action.actionDigest)).toBe(
       true,
     );
     const before = fake.requests.length;
+    // La carte est consommée, mais aucun reçu n’est encore enregistré.
+    // La ligne a pu changer avant que le serveur ne redémarre.
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    row.fields.Montant = 35.25;
+    try {
+      const { error } = await settled(
+        callIn(parseApprovalContinuation(action.continuation)),
+      );
+      expect((error as Error).message).toContain("Ne relance pas");
+      expect((error as Error).message).not.toContain("Rien n'a été écrit");
+      expect(row.fields.Montant).toBe(35.25);
+      expect(fake.requests.slice(before)).toEqual([]);
+    } finally {
+      row.fields.Montant = 30;
+    }
     expect((await resume(id))?.error).toBe(OUTCOME_UNKNOWN);
     await resume(id);
     expect(fake.requests.slice(before)).toEqual([]);

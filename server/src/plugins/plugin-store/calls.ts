@@ -19,6 +19,7 @@ import {
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
+import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
   ApprovalAlreadyAnsweredError,
   ApprovalNeedsConversationError,
@@ -832,6 +833,8 @@ export function callMethods(context: StoreContext) {
         // carte du même appel. La porte contrôle ensuite l'empreinte complète.
         const [saved] = await database
           .select({
+            id: approvalRequests.id,
+            status: approvalRequests.status,
             verification: sql<unknown>`${approvalRequests.action}->'args'->'verification'`,
             sameCall: sql<boolean>`${approvalRequests.action}->>'threadId' = ${call.threadId}
               AND ${approvalRequests.action}->>'botId' = ${input.botId}
@@ -849,6 +852,38 @@ export function callMethods(context: StoreContext) {
           .limit(1);
         if (saved && !saved.sameCall)
           return "Cette carte Grist concerne un autre appel. Ne relance pas la modification. Demande un nouvel examen.";
+        if (
+          saved?.status === "consumed" &&
+          !saved.answered &&
+          approvalBeingCarriedOut()?.approvalId !== saved.id
+        )
+          return "Le résultat de la mise à jour Grist est inconnu. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
+        // La lecture de contrôle passe aussi par les règles de la personne,
+        // du service et de la tâche. Aucun contenu de cellule ne leur est transmis.
+        const updates = vendorArgs.updates;
+        const id = Array.isArray(updates) ? updates[0]?.id : undefined;
+        if (
+          !(await options.mayReadForApproval?.({
+            actorId: input.actorId,
+            botId: input.botId,
+            toolRef: ref,
+            effect: "read",
+            scope: serverId,
+            args: {
+              docId: vendorArgs.docId,
+              tableId: vendorArgs.tableId,
+              filter: { id: [id] },
+            },
+            target: {
+              serverId,
+              toolName: "read_records",
+              url: row.url,
+              effect: "read",
+            },
+            continuation: call,
+          }))
+        )
+          return "Impossible de lire la ligne sans une autorisation distincte. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
         answeredUpdate = saved?.answered === true;
         return prepareGristWrite(
           toolName,

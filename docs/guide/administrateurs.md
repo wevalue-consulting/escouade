@@ -3275,6 +3275,11 @@ déjà disposer de `read_records` et de `update_records`. Le connecteur accepte 
 absentes, les conversions de type et les colonnes à formule de déclenchement. Les lots de mises à
 jour restent manuels, car Grist peut n'en appliquer qu'une partie.
 
+La lecture des valeurs avant correction respecte aussi les règles individuelles et celles de
+l’équipe. Si la lecture exige un accord ou doit être faite par la personne, Escouade ne lit
+pas la ligne pour préparer la carte. La même vérification s’applique après l’accord. Une tâche
+qui demande une validation avant chaque lecture ne peut donc pas corriger cette ligne.
+
 Sur Grist 1.7.23, les règles d'accès détaillées peuvent bloquer une mise à jour conditionnelle
 si le compte ne peut pas tout lire ou créer de ligne, même quand la requête interdit tout ajout.
 Conservez les droits actuels. La personne peut vérifier et modifier la ligne dans Grist avec
