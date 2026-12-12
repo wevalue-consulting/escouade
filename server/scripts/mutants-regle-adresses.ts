@@ -596,7 +596,7 @@ const MUTANTS: Mutant[] = [
     name: "suite à la ligne : un bloc ou une fraction n'est plus lu après l'hôte, et `10.0.0.5/12`, une fin de ligne, puis `#jeton`, est recopié",
     group: "suite à la ligne",
     file: REGLE,
-    from: "(?::\\d{0,5})?(?:/\\d{1,5}[.,;:!)\\]}'\"]*)?`;",
+    from: "(?::\\d{0,5})?(?:[/\\\\]\\d{1,5}[.,;:!)\\]}'\"]*)?`;",
     to: "(?::\\d{0,5})?`;",
     suites: [PORTE_TESTS],
   },
@@ -674,8 +674,8 @@ const MUTANTS: Mutant[] = [
     name: "un bloc ou une fraction suivis d'une ponctuation ne finissent plus l'hôte, et `10.0.0.5/12.`, une fin de ligne, puis `#jeton`, est recopié",
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
-    from: "(?:/\\d{1,5}[.,;:!)\\]}'\"]*)?",
-    to: "(?:/\\d{1,5})?",
+    from: "(?:[/\\\\]\\d{1,5}[.,;:!)\\]}'\"]*)?",
+    to: "(?:[/\\\\]\\d{1,5})?",
     suites: [PORTE_TESTS],
   },
   {
@@ -775,6 +775,22 @@ const MUTANTS: Mutant[] = [
     from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "barre inverse et segment numérique coupé, avant un point final",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "(?<=[/\\\\]\\d{1,5})",
+    to: "(?<=/\\d{1,5})",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "barre inverse et segment numérique coupé, fin de l’hôte",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "(?:[/\\\\]\\d{1,5}[.,;",
+    to: "(?:/\\d{1,5}[.,;",
     suites: [PORTE_TESTS],
   },
   {
@@ -1007,7 +1023,7 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|${FIN_D_HOTE}(?<=/\\d{1,5}))",
+    from: "|${FIN_D_HOTE}(?<=[/\\\\]\\d{1,5}))",
     to: ")",
     suites: [PORTE_TESTS],
   },
@@ -1016,7 +1032,7 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${FIN_D_HOTE}(?<=/\\d{1,5})",
+    from: "${FIN_D_HOTE}(?<=[/\\\\]\\d{1,5})",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "${FIN_D_HOTE}",
     suites: [PORTE_TESTS],

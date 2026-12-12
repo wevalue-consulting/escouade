@@ -411,12 +411,12 @@ const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\s.,;:)\]}'"?\uFFFD]|
  * ligne), une adresse IPv4 ou IPv6, un nom sans point suivi de son port, même commencé avant la
  * fin de ligne (`minio:9000`, `minio:9`, `minio:`), ou un port au début d'un mot (`:9000`). Puis un port,
  * même commencé (`hote.fr:`, `hote.fr:84`), et un segment de chiffres seuls, qu'un bloc ou une
- * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12`), suivi ou non d'une
+ * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12` ou `minio:9000\12`), suivi ou non d'une
  * ponctuation, comme un bloc (`10.0.0.5/12.`, revue de la PR 1026). Un nom à point, une adresse
  * IPv4 ou un nom sans point peuvent finir par leur point final ({@link POINT_FINAL}, #1031) :
  * `stockage.ministere.test.`, `10.0.0.5.`, `minio.:9000`.
  */
-const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5}[.,;:!)\]}'"]*)?`;
+const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:[/\\]\d{1,5}[.,;:!)\]}'"]*)?`;
 
 /**
  * Ce après quoi un point passé à la ligne continue l'adresse (#1031, revue de la PR 1036) : la
@@ -428,7 +428,7 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|
  * (un point, une lettre, un chiffre, `[` ou `:`) : une suite de blancs ne relit pas
  * {@link FIN_D_HOTE} à chacune de ses places.
  */
-const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=/\d{1,5}))`;
+const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=[/\\]\d{1,5}))`;
 
 /**
  * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en

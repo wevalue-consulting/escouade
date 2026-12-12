@@ -1708,6 +1708,21 @@ describe("messages de panne protégés avant copie (#1038)", () => {
     }
   });
 
+  test("un segment numérique séparé par une barre inverse ne laisse pas passer l’ancre à la ligne suivante", () => {
+    for (const hote of ["10.0.0.1", "10.0.0.1.", "minio:9000"]) {
+      for (const suite of ["#fragment", "./x#fragment"]) {
+        for (const barre of ["/", "\\"]) {
+          const debut = `fetch failed: ${hote}${barre}12`;
+          const erreur = new TypeError(`${debut}\n${suite}`);
+          expect(messageDuReseau(erreur)).toBe("");
+          expect(failureForTheTrail(erreur)).toBe(
+            `${markdownText(debut)} ${ADRESSE_RETIREE}`,
+          );
+        }
+      }
+    }
+  });
+
   test("coût accepté pour les chemins locaux ou les noms de fichier ambigus", () => {
     for (const texte of [
       "module.ts\\export",
