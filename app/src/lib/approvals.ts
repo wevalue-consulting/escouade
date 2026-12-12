@@ -301,13 +301,16 @@ export const answerPersonQuestion = async (
   id: string,
   response: string,
   inConversation = false,
+  queueMessageId?: string,
 ) =>
   (await client<boolean | undefined>(
     `/api/approvals/questions/${encodeURIComponent(id)}/respond`,
     "continueHere",
     {
       method: "POST",
-      body: inConversation ? { response, inConversation } : { response },
+      body: inConversation
+        ? { response, inConversation, queueMessageId }
+        : { response },
       fallback: t(
         "Votre réponse n'a pas pu être enregistrée.",
         "Your answer could not be saved.",
@@ -422,16 +425,18 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
       id,
       response,
       inConversation,
+      queueMessageId,
       beforeRespond,
     }: {
       id: string;
       response: string;
       inConversation?: boolean;
+      queueMessageId?: string;
       /** Lié à cet envoi, même quand TanStack le reprend après un nouveau rendu. */
       beforeRespond?: () => void;
     }) => {
       beforeRespond?.();
-      return answerPersonQuestion(id, response, inConversation);
+      return answerPersonQuestion(id, response, inConversation, queueMessageId);
     },
     /*
      * Answered is answered, whatever the turn that carries the answer comes to: the question's card

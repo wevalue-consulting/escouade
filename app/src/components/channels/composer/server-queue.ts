@@ -54,7 +54,8 @@ export type ServerQueue = {
   /** **Retirer**, tant qu'il attend. Lève s'il est parti entre-temps, refus que l'écran dit. */
   remove: (id: string) => Promise<void>;
   /** Prend ce qui attend pour un seul tour, ou rien. */
-  claim: () => Promise<ClaimWire | null>;
+  claim: (confirmation?: string) => Promise<ClaimWire | null>;
+  confirmation?: string;
   /** Le tour de la prise est parti (`true`) ou a échoué : la prise s'efface ou revient en file. */
   finish: (claim: ClaimWire, settled: boolean) => Promise<void>;
 };
@@ -292,6 +293,7 @@ export function useServerQueue(
     messages,
     read,
     working: queue.data.working,
+    ...(queue.data.confirmation && { confirmation: queue.data.confirmation }),
     reconciling: queue.data.messages.some((m) => m.state === "sent"),
     add: async (draft) => {
       await add.mutateAsync({
@@ -308,9 +310,9 @@ export function useServerQueue(
     remove: async (id) => {
       await remove.mutateAsync({ channelId, id });
     },
-    claim: async () => {
+    claim: async (confirmation) => {
       if (session !== outboxSession()) return null;
-      const claimed = await claimQueue(channelId);
+      const claimed = await claimQueue(channelId, confirmation);
       if (session !== outboxSession()) return null;
       if (!claimed) {
         // Un autre onglet a pu les prendre, ou un tour commencer entre-temps.

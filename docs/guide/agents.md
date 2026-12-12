@@ -143,7 +143,9 @@ En lecture seule, vous ne pouvez pas l'envoyer.
 En tête-à-tête, il peut arriver que la question se ferme juste avant une coupure.
 Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le précise.
 Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file
-d'attente. Relisez-les avant de poursuivre. Recharger le fil ne renvoie pas la réponse.
+d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente, choisissez
+**Envoyer les messages en attente** pour la renvoyer avec les messages suivants.
+Recharger le fil ou l'ouvrir dans un autre onglet ne renvoie pas la réponse.
 
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
@@ -373,6 +375,8 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
 - **Si l'envoi échoue depuis la page**, vos messages restent en attente, et le serveur ne les
   renvoie pas de lui-même. Ils repartent quand vous écrivez de nouveau : votre nouveau message se
   met derrière eux, et tous partent ensemble, dans l'ordre. Vous pouvez aussi les retirer.
+  Si l'envoi interrompu a fermé une question, la file attend votre clic sur
+  **Envoyer les messages en attente**, même dans un autre onglet.
 - **Un tour qui a eu lieu ne repart pas.** S'il s'est arrêté sur une validation à donner, une
   question, un arrêt, une échéance ou une erreur du modèle, vos messages sont déjà dans la
   conversation : ils n'y sont pas envoyés une seconde fois.

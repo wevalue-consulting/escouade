@@ -8,6 +8,7 @@ import {
   submitGroupTurn,
 } from "../channels/group";
 import type { Database } from "../db/client";
+import { queuedMessages } from "../db/schema/file-d-attente";
 import { groupBotThreads } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import { ApprovalNotFoundError, ApprovalRefusedError } from "./types";
@@ -147,7 +148,10 @@ export function createApprovalQuestions(
       owner: string,
       id: string,
       response: string,
-      { inConversation = false }: { inConversation?: boolean } = {},
+      {
+        inConversation = false,
+        queueMessageId,
+      }: { inConversation?: boolean; queueMessageId?: string } = {},
     ): Promise<
       { id: string; queued: true } | { id: string; continueHere: true }
     > {
@@ -227,6 +231,25 @@ export function createApprovalQuestions(
           return { id, queued: true as const };
         }
         if (inConversation && questionContinuesInConversation(parsed.data)) {
+          // #1113 : si le tour est interrompu, aucun autre onglet ne doit reprendre
+          // cette réponse comme un nouveau message. Dès la fermeture de la question,
+          // même si la prise expire avant que l'onglet puisse la restituer.
+          if (queueMessageId) {
+            const held = await tx
+              .update(queuedMessages)
+              .set({ requiresConfirmation: true })
+              .where(
+                and(
+                  eq(queuedMessages.userId, owner),
+                  eq(queuedMessages.threadId, parsed.data.threadId),
+                  eq(queuedMessages.state, "sent"),
+                  eq(queuedMessages.messageId, queueMessageId),
+                ),
+              )
+              .returning({ id: queuedMessages.id });
+            if (!held.length)
+              throw new ApprovalRefusedError(personError("queue.not_found"));
+          }
           await tx
             .update(workItems)
             .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })

@@ -411,10 +411,13 @@ export function removeQueuedMessageMutationOptions(queryClient: QueryClient) {
  * seule fois même avec deux onglets. Rien quand il n'y a rien, ou que le fil travaille encore. Une
  * étape d'un envoi, pas une lecture : pas de clé de cache.
  */
-export async function claimQueue(channelId: string): Promise<ClaimWire | null> {
+export async function claimQueue(
+  channelId: string,
+  confirmation?: string,
+): Promise<ClaimWire | null> {
   return client<ClaimWire | null>(`${queuePath(channelId)}/claim`, "claimed", {
     method: "POST",
-    body: {},
+    body: { confirmation },
     fallback: QUEUE_FALLBACK,
   });
 }

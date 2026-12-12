@@ -3,13 +3,21 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type ClaimWire,
   MAX_QUEUED_PER_THREAD,
   TAB_TURN_WINDOW_MS,
 } from "@openbot/shared/file-d-attente";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { MiddlewareHandler } from "hono";
 import { cullStagedAttachments } from "../scripts/cull-staged-attachments";
+import { createApprovalQuestions } from "../src/approvals/questions";
+import { createApprovalRoutes } from "../src/approvals/routes";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import type { AppVariables } from "../src/auth/guards";
 import {
   createFileDAttente,
+  createFileDAttenteRoutes,
   MAX_SERVER_ATTEMPTS,
   QueueRefusedError,
   recordTurnState,
@@ -26,6 +34,7 @@ import {
   queuedMessages,
   users,
 } from "../src/db/schema";
+import { workItems } from "../src/db/schema/work";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
@@ -486,6 +495,113 @@ describe("la file des messages, en base", () => {
       "Arrivé pendant le tour",
     ]);
   });
+
+  for (const reason of ["restitution", "expiration"] as const) {
+    test(`#1113 : une réponse interrompue attend une confirmation après ${reason}, même dans un autre onglet`, async () => {
+      const owner = await person();
+      const { channelId, threads } = await conversation([owner]);
+      const threadId = threads[owner] as string;
+      const thread = { channelId, threadId, userId: owner };
+      const file = createFileDAttente({ database });
+      const asOwner: MiddlewareHandler<{ Variables: AppVariables }> = async (
+        context,
+        next,
+      ) => {
+        context.set("actor", {
+          id: owner,
+          email: `${owner}@exemple.test`,
+          role: "user",
+        });
+        await next();
+      };
+      const approvals = createApprovalRoutes(
+        createApprovalService(
+          createApprovalStore(database),
+          createApprovalQuestions(database, async () => undefined),
+        ),
+        asOwner,
+      );
+      const queue = createFileDAttenteRoutes(file, asOwner);
+      const id = randomUUID();
+      const post = (body: unknown) => ({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const respond = (queueMessageId: string) =>
+        approvals.request(
+          `/questions/${id}/respond`,
+          post({ response: "Mardi", inConversation: true, queueMessageId }),
+        );
+      const claimFromTab = async (confirmation?: string) => {
+        const response = await queue.request(
+          `/${channelId}/queue/claim`,
+          post({ confirmation }),
+        );
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { claimed: ClaimWire | null })
+          .claimed;
+      };
+      await database.insert(workItems).values({
+        kind: "person.question",
+        key: id,
+        payload: {
+          actorId: owner,
+          botId: createdAgents.at(-1),
+          threadId,
+          channelId,
+          runId: randomUUID(),
+          mode: "completed_question",
+          question: "Quel jour ?",
+        },
+      });
+      try {
+        const first = await file.add(
+          owner,
+          channelId,
+          input(threadId, "Mardi"),
+        );
+        const claim = await file.claim(owner, channelId);
+        if (!claim) throw new Error("Prise absente");
+        // Une prise périmée ne doit pas refermer la question sans retenir la réponse.
+        expect((await respond(randomUUID())).status).toBe(400);
+        expect(await (await respond(claim.messageId)).json()).toEqual({
+          id,
+          continueHere: true,
+        });
+        if (reason === "restitution")
+          await file.release(owner, channelId, claim.messageId);
+        else await file.afterFailure(thread, claim.messageId, "same");
+        expect((await rows(threadId))[0]?.serverAttempts).toBe(
+          reason === "restitution" ? MAX_SERVER_ATTEMPTS : 0,
+        );
+        const waiting = await file.list(owner, channelId);
+        expect(waiting.messages.map((m) => m.text)).toEqual(["Mardi"]);
+        expect(waiting.confirmation).toBeDefined();
+        expect(await claimFromTab()).toBeNull();
+        expect(await file.take(thread, { server: true })).toBeNull();
+        const between = file.remiseEntreDeuxPas(owner);
+        expect(await between.aRemettre(threadId)).toEqual([]);
+        expect(await between.prendre(threadId, [first.id])).toEqual([]);
+        await file.add(owner, channelId, input(threadId, "matin"));
+        expect(await claimFromTab(waiting.confirmation)).toBeNull();
+        const { confirmation } = await file.list(owner, channelId);
+        const confirm = () => claimFromTab(confirmation);
+        const taken = (await Promise.all([confirm(), confirm()])).filter(
+          Boolean,
+        );
+        expect(taken).toHaveLength(1);
+        expect(taken[0]?.messages.map((m) => m.text)).toEqual([
+          "Mardi",
+          "matin",
+        ]);
+        await file.settle(owner, channelId, taken[0]?.messageId as string);
+        expect(await rows(threadId)).toEqual([]);
+      } finally {
+        await database.delete(workItems).where(eq(workItems.key, id));
+      }
+    });
+  }
 
   test("un envoi raté dont le message est entré dans le fil : la prise s'efface, rien ne repart", async () => {
     const owner = await person();

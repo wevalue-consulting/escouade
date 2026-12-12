@@ -41,6 +41,8 @@ export type ComposerDraft = {
    * enregistré un message parti avant que l'onglet ait pu le dire. Absent d'un message tapé.
    */
   messageId?: string;
+  /** Reprise manuelle d'une réponse dont la question est déjà fermée. */
+  confirmedAnswer?: boolean;
 };
 
 export function toDraft(

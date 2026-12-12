@@ -417,6 +417,7 @@ export function createFileServeur(deps: FileServeurDeps) {
       )
       .having(
         and(
+          sql`not bool_or(${queuedMessages.requiresConfirmation})`,
           sql`max(${queuedMessages.serverAttempts}) < ${MAX_SERVER_ATTEMPTS}`,
           sql`greatest(coalesce(${channelThreads.turnEndedAt}, '-infinity'::timestamptz), coalesce(${channelThreads.workingUntil}, '-infinity'::timestamptz), min(${queuedMessages.createdAt})) < now() - make_interval(secs => ${SERVER_DRAIN_DELAY_MS / 1000})`,
         ),

@@ -42,6 +42,7 @@ import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
+import { t } from "@/lib/i18n";
 import { isOnline, useOnline } from "@/lib/online";
 import { newId } from "../../lib/new-id";
 
@@ -689,25 +690,18 @@ export function ConversationView({
   useEffect(() => {
     if (!inFlight && !serverBusy) setQueueRefusal(undefined);
   }, [inFlight, serverBusy]);
-  useEffect(() => {
-    if (claiming) return;
-    if (inFlight || serverWorking || !online || disabled || !serverWaiting) {
-      lastClaim.current = "";
-      if (inFlight) setServerHeldBack(false);
-      return;
-    }
-    const queue = serverQueueRef.current;
-    if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
-    if (queuedRef.current.length > 0) return;
-    lastClaim.current = serverWaiting;
+  const confirmation = serverQueue?.confirmation;
+  const takeQueue = useCallback((queue: ServerQueue, explicit?: string) => {
     setTaking(true);
     void (async () => {
       try {
-        const claimed = await queue.claim();
+        const claimed = await queue.claim(explicit);
         if (!claimed) return;
         let settled = false;
         try {
-          await startRef.current(claimedDraft(claimed));
+          const draft = claimedDraft(claimed);
+          if (explicit) draft.confirmedAnswer = true;
+          await startRef.current(draft);
           settled = true;
         } catch {
           // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
@@ -720,8 +714,23 @@ export function ConversationView({
         setTaking(false);
       }
     })();
+  }, []);
+  useEffect(() => {
+    if (claiming || confirmation) return;
+    if (inFlight || serverWorking || !online || disabled || !serverWaiting) {
+      lastClaim.current = "";
+      if (inFlight) setServerHeldBack(false);
+      return;
+    }
+    const queue = serverQueueRef.current;
+    if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
+    if (queuedRef.current.length > 0) return;
+    lastClaim.current = serverWaiting;
+    takeQueue(queue);
   }, [
     claiming,
+    confirmation,
+    takeQueue,
     disabled,
     inFlight,
     online,
@@ -820,6 +829,29 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {serverQueue && confirmation && serverWaiting ? (
+          <p className="pb-2 text-sm" role="status">
+            {t(
+              "La question est fermée. Votre réponse reste en attente.",
+              "The question is closed. Your answer is still waiting.",
+            )}{" "}
+            <button
+              type="button"
+              className="underline disabled:opacity-50"
+              disabled={
+                disabled ||
+                claiming ||
+                inFlight ||
+                serverWorking ||
+                !online ||
+                queued.length > 0
+              }
+              onClick={() => takeQueue(serverQueue, confirmation)}
+            >
+              {t("Envoyer les messages en attente", "Send waiting messages")}
+            </button>
+          </p>
+        ) : null}
         {queueRefusal ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
             {queueRefusal}

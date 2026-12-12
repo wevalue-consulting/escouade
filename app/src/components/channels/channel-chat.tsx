@@ -1797,10 +1797,11 @@ export function ChannelChat({
     text: string,
     asked = question,
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
-    queued = false,
-    fromQuestionnaire = false,
+    queueMessageId?: string,
+    form?: HTMLFormElement,
   ) => {
     if (!asked || session !== outboxSession()) return;
+    const queued = queueMessageId !== undefined;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     // Counted before it goes: a line the server writes once it has the answer comes after this.
@@ -1820,6 +1821,7 @@ export function ChannelChat({
           id: asked.id,
           response: text,
           inConversation: idle,
+          ...(queueMessageId && { queueMessageId }),
           beforeRespond: () => {
             if (refusal) throw new Error(NOT_SENT);
           },
@@ -1827,7 +1829,8 @@ export function ChannelChat({
         .catch((error) => {
           // #1101 : ne pas rendre la réponse au champ après la déconnexion.
           if (session !== outboxSession()) return;
-          if (fromQuestionnaire && refusal)
+          // Un refus transitoire peut laisser le formulaire et les mots intacts.
+          if (form && !form.isConnected && refusal)
             restoreQuestionnaire.current?.(text);
           throw error;
         });
@@ -1844,7 +1847,7 @@ export function ChannelChat({
         setClosedAnswer(refusal);
         // Le champ et les files reprennent leurs mots sur rejet. Seul le
         // questionnaire a disparu avec la question et n'a plus de champ.
-        if (fromQuestionnaire) restoreQuestionnaire.current?.(text);
+        if (form) restoreQuestionnaire.current?.(text);
         throw new Error(refusal);
       };
       checkAnswer();
@@ -2147,7 +2150,9 @@ export function ChannelChat({
                   <QuestionNotice
                     avatarSeed={botSeed}
                     botName={botName}
-                    onAnswered={(text) => answerTo(text, question, false, true)}
+                    onAnswered={(text, form) =>
+                      answerTo(text, question, undefined, form)
+                    }
                     question={question}
                   />
                 ) : undefined
@@ -2238,7 +2243,14 @@ export function ChannelChat({
                 // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
                 // skill stays at the start of the words as `/<command>`, where the server finds it and
                 // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+                // #1113 : un autre onglet peut encore afficher la question que la
+                // prise a déjà fermée. La relire sans jamais y répondre deux fois.
+                if (draft.confirmedAnswer && question)
+                  void queries.invalidateQueries({
+                    queryKey: approvalInboxOptions().queryKey,
+                  });
                 const asked =
+                  !draft.confirmedAnswer &&
                   draft.attachments.length === 0 &&
                   draft.commandIds.length === 0
                     ? await waitingQuestion()
@@ -2250,7 +2262,7 @@ export function ChannelChat({
                  */
                 const queued = draft.messageId !== undefined;
                 if (asked) {
-                  await answerTo(draft.text, asked, queued);
+                  await answerTo(draft.text, asked, draft.messageId);
                   return;
                 }
                 /*
