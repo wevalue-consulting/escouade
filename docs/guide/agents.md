@@ -2338,10 +2338,13 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu
   avant de choisir **Autoriser une fois** ou **Refuser**. Si la carte indique **À la racine de
   Fichiers**, relisez le fichier dans Fichiers avant de le partager, car la carte coupe un texte long.
-  Dans un dossier, le fichier est aussitôt visible des personnes qui y ont accès. Vérifiez **Dossier
-  de destination**, **Accès au dossier** et l'identifiant du dossier. Escouade montre alors le contenu
-  en entier ou renonce à proposer le dépôt. Un dossier où vous ne pouvez pas déposer n'est pas
-  proposé. Fichiers vérifie le fichier après le dépôt. Vous pouvez l'ouvrir quelques instants plus tard.
+  Dans un dossier, le fichier est aussitôt visible des personnes qui y ont accès. Vérifiez le chemin
+  sous **Dossier de destination**. Par exemple, pour une demande du service Culture, choisissez
+  **Refuser** si la carte indique « Atlas › Finances › Devis » au lieu de « Atlas › Culture › Devis ».
+  Vérifiez aussi **Accès au dossier** et l'identifiant du dossier. Si le chemin est invérifiable ou
+  a changé depuis la demande, le dépôt s'arrête. Ouvrez le dossier dans Fichiers, vérifiez son
+  emplacement, puis refaites la demande. Escouade montre le contenu en entier ou renonce à proposer
+  le dépôt. Fichiers vérifie le fichier après le dépôt. Vous pouvez l'ouvrir quelques instants plus tard.
   Le nom perd les barres obliques que le collègue IA lit devant certains signes (voir « Valider ou
   refuser une action »). Une barre `/` ou `\` y devient un tiret (`Relevé 2026/12.md` s'écrit
   `Relevé 2026-12.md`). La carte montre le nom tel que Fichiers l'écrira (#412).

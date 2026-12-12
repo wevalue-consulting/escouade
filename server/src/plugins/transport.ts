@@ -213,7 +213,11 @@ export type VendorTransport = {
       token?: string;
       signal?: AbortSignal;
     }>,
-  ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null>;
+  ): Promise<
+    | { args: Record<string, unknown>; driveFolderDigest?: string }
+    | { refusal: string }
+    | null
+  >;
 };
 
 /**

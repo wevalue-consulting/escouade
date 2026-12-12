@@ -940,12 +940,79 @@ export function folderAccessLine(folder: {
   return `${visible} ; Fichiers n'a pas dit qui d'autre a accès par le lien.`;
 }
 
+type DriveFolder = {
+  id?: unknown;
+  title?: unknown;
+  type?: unknown;
+  path?: unknown;
+  is_restricted?: unknown;
+  deleted_at?: unknown;
+  computed_link_reach?: unknown;
+  nb_accesses?: unknown;
+  abilities?: { children_create?: unknown; retrieve?: unknown };
+};
+
+/**
+ * #1182. Drive 1.2 renvoie dans path les UUID séparés par des points, dossier
+ * compris. L'action breadcrumb n'est pas ouverte par défaut à l'API externe.
+ * Ne montrer que les noms lus via retrieve avec les droits de la personne.
+ * Un dossier restreint peut démarrer un arbre détaché du chemin visible.
+ */
+async function folderPath(
+  connection: Connection,
+  environment: Environment,
+  folderId: string,
+  folder: DriveFolder,
+) {
+  if (typeof folder.path !== "string") return null;
+  const ids = folder.path.split(".");
+  if (
+    ids.length > 12 ||
+    ids.at(-1) !== folderId ||
+    ids.some((id) => documentIdSegment(id) !== id) ||
+    new Set(ids).size !== ids.length
+  )
+    return null;
+
+  const titles: string[] = [];
+  for (const [index, id] of ids.entries()) {
+    let item = folder;
+    if (id !== folderId) {
+      const read = await drive(connection, environment, "GET", `/items/${id}/`);
+      if (!read.ok) return null;
+      item = read.body as DriveFolder;
+    }
+    const name = cleanName(item?.title, "");
+    if (
+      item?.id !== id ||
+      item.type !== "folder" ||
+      item.path !== ids.slice(0, index + 1).join(".") ||
+      item.abilities?.retrieve === false ||
+      item.is_restricted !== false ||
+      item.deleted_at != null ||
+      !name ||
+      name.includes("›")
+    )
+      return null;
+    titles.push(name);
+  }
+  return {
+    title: titles.join(" › "),
+    // La carte porte déjà le dossier final. Lier aussi les identités de
+    // ses parents à l'accord, même si deux chemins ont des noms identiques.
+    digest:
+      ids.length > 1
+        ? createHash("sha256").update(folder.path).digest("hex")
+        : undefined,
+  };
+}
+
 /**
  * Escouade : les arguments d'un dépôt tels que la carte de validation les montre, lus avant elle,
  * comme pour une création Docs sous un parent (#73).
  *
  * Dans un dossier, le fichier est aussitôt visible de ceux qui y ont accès : la carte montre le nom du
- * dossier (« Folder title ») et qui le voit (« Folder access »), lus avec le jeton de la personne
+ * dossier et de ses parents (« Folder title ») et qui le voit (« Folder access »), lus avec le jeton de la personne
  * (`GET /items/{id}/`, l'action `retrieve`, ouverte par défaut). Les arguments sont reconstruits à
  * partir des seules clés que l'outil lit, suivies de ce qui a été lu : une ligne « Folder title »
  * écrite par le modèle n'arrive jamais sur la carte. Ces lignes entrent dans l'empreinte de l'action :
@@ -959,7 +1026,11 @@ export async function readBeforeApproval(
   args: Record<string, unknown>,
   connection: () => Promise<Connection>,
   environment: Environment = process.env,
-): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+): Promise<
+  | { args: Record<string, unknown>; driveFolderDigest?: string }
+  | { refusal: string }
+  | null
+> {
   if (toolName !== "upload_file") return null;
   const shown: Record<string, unknown> = {};
   for (const key of UPLOAD_KEYS) if (key in args) shown[key] = args[key];
@@ -987,20 +1058,18 @@ export async function readBeforeApproval(
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé.
   const ouverte = await connection();
-  const read = await drive(ouverte, environment, "GET", `/items/${folderId}/`);
+  const bounded = {
+    ...ouverte,
+    signal: delaiOuArret(REQUEST_TIMEOUT_MS, ouverte.signal),
+  };
+  const read = await drive(bounded, environment, "GET", `/items/${folderId}/`);
   if (!read.ok && ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
   if (!read.ok)
     return {
       refusal: `The folder could not be read with the person's account, so nothing was asked or uploaded: ${read.message} Check the folderId with a search or a list, or put the file at the top level.`,
     };
-  const folder = (read.body ?? {}) as {
-    title?: unknown;
-    type?: unknown;
-    computed_link_reach?: unknown;
-    nb_accesses?: unknown;
-    abilities?: { children_create?: unknown };
-  };
+  const folder = (read.body ?? {}) as DriveFolder;
   if (folder.type !== "folder")
     return {
       refusal:
@@ -1011,8 +1080,20 @@ export async function readBeforeApproval(
       refusal:
         "The person can open this folder but cannot add files to it, so nothing was asked or uploaded. Put the file at the top level instead, or in a folder they can edit.",
     };
-  shown.folderTitle = cleanName(folder.title, "(sans titre)");
+  const path = await folderPath(bounded, environment, folderId, folder);
+  if (ouverte.signal?.aborted)
+    return { refusal: phraseAppelArrete("Fichiers") };
+  if (!path)
+    return {
+      refusal:
+        "Chemin du dossier non vérifiable. Aucun fichier déposé. Vérifiez le dossier dans Fichiers ou choisissez une autre destination.",
+    };
+  shown.folderTitle = path.title;
   shown.folderAccess = folderAccessLine(folder);
+  const card = {
+    args: shown,
+    ...(path.digest ? { driveFolderDigest: path.digest } : {}),
+  };
 
   const warning =
     "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.";
@@ -1020,7 +1101,7 @@ export async function readBeforeApproval(
   // carte, sans prendre le nouveau fichier pour un doublon de lui-même.
   if (ouverte.answeredUpload) {
     if (ouverte.answeredUpload.partial) shown.folderCheck = warning;
-    return { args: shown };
+    return card;
   }
 
   // #1081 : même lecture avant la carte et à la reprise. Ne pas envoyer le nom
@@ -1048,7 +1129,7 @@ export async function readBeforeApproval(
   if (children.limited || names.includes(null)) {
     shown.folderCheck = warning;
   }
-  return { args: shown };
+  return card;
 }
 
 /**
