@@ -88,6 +88,7 @@ function RouteComponent() {
   // Read once, as the box reads its words once: the words a link handed over (`ask`).
   const ask = useSearch({ strict: false }).ask;
   const [asked] = useState(ask);
+  const [hasDraft, setHasDraft] = useState(false);
   const [restores, setRestores] = useState(0);
   const [error, setError] = useState<string | null>(restored?.error ?? null);
   /*
@@ -211,7 +212,7 @@ function RouteComponent() {
         >
           <StarterSuggestions
             agentId={fallback?.id}
-            disabled={pending}
+            disabled={pending || hasDraft}
             home
             // Escouade (#84) : la proposition part au collègue IA qui la porte, dans une conversation avec lui seul.
             onSelect={async (message, agentId) => {
@@ -222,7 +223,8 @@ function RouteComponent() {
             agents={toAgentOptions(agents)}
             commands={skillCommands}
             className="w-full max-w-2xl"
-            disabled={!fallback}
+            onDraftChange={setHasDraft}
+            disabled={!fallback || pending}
             // The box reads its words once, when it mounts; a start that fails while this page is
             // open is a new box with them in it.
             key={restores}

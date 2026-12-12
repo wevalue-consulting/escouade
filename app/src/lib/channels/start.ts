@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
@@ -139,10 +139,20 @@ export function useStartChannel() {
   const navigate = useNavigate();
   const router = useRouter();
   // Seule la page qui a lancé la création peut lui passer la suite en cours de saisie.
+  // Précédent peut rouvrir l'entrée avec le même identifiant dans une autre
+  // instance du formulaire. Une ancienne création n'en prend jamais la suite.
   const composition = router.state.location.state.newConversation;
+  const active = useRef(true);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const leftPage = () =>
     composition !== undefined &&
-    router.state.location.state.newConversation !== composition;
+    (!active.current ||
+      router.state.location.state.newConversation !== composition);
   const createChannel = useMutation(createChannelMutationOptions(queryClient));
   const createGroup = useMutation(createGroupMutationOptions(queryClient));
   const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));

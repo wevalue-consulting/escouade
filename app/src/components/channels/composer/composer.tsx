@@ -227,6 +227,8 @@ export type ComposerProps = {
    * say what is missing. Unlike `disabled`, it does not stop anybody writing.
    */
   onSendHeld?: () => void;
+  /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
+  onDraftChange?: (active: boolean) => void;
   /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
@@ -418,6 +420,7 @@ export function Composer({
   onStop,
   disabled = false,
   onSendHeld,
+  onDraftChange,
   pending = false,
   autoFocus = false,
   channelId,
@@ -1247,8 +1250,13 @@ export function Composer({
     [agents, commands],
   );
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
+  const hasDraft =
+    !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file);
+  useLayoutEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
   const markSent = useDraftGuard(
-    !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file),
+    hasDraft,
     isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
       ? value
       : undefined,

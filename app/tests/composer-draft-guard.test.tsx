@@ -35,14 +35,17 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
+let previousConfirm: typeof window.confirm;
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  previousConfirm = window.confirm;
   queryClient.setQueryData(deploymentKeys.capabilities(), {});
 });
 const originalFetch = global.fetch;
 afterEach(() => {
   cleanup();
   global.fetch = originalFetch;
+  window.confirm = previousConfirm;
 });
 afterAll(async () => {
   await settleReactWork();

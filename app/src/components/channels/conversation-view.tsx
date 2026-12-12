@@ -54,6 +54,7 @@ export function ConversationView({
   firstFile,
   disabled = false,
   onSendHeld,
+  onDraftChange,
   pending = false,
   autoFocus = false,
   stopped,
@@ -96,6 +97,7 @@ export function ConversationView({
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
+  onDraftChange?: ComposerProps["onDraftChange"];
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -850,6 +852,7 @@ export function ConversationView({
           voiceCall={voiceCall}
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
+          {...(onDraftChange ? { onDraftChange } : {})}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy

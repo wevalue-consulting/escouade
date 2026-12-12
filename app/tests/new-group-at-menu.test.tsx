@@ -180,7 +180,7 @@ const groupRoute = createRoute({
   component: () => (
     <>
       <p>The group</p>
-      <Composer groupId="group-1" />
+      <Composer groupId={groupRoute.useParams().channelId} />
     </>
   ),
 });
@@ -425,7 +425,7 @@ for (const group of [false, true])
         await message.promise;
       return response;
     }) as typeof fetch;
-    const confirm = spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = spyOn(window, "confirm").mockClear().mockReturnValue(false);
     try {
       const view = renderNewConversation([CLAUDE, ASSISTANT]);
       await addToTo(view, "Personal Assistant");
@@ -500,3 +500,70 @@ for (const group of [false, true])
       globalThis.fetch = fetchBefore;
     }
   });
+
+test("#1098 : Précédent puis création RH, le retour de Finances ne prend pas la suite", async () => {
+  memberServices = ["Finances", "RH"];
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  let count = 0;
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input, init) => {
+    const response = await before(input, init);
+    if (init?.method !== "POST") return response;
+    if (input === "/api/groups/group-2")
+      return new NativeResponse(null, { status: 202 });
+    if (input !== "/api/groups") return response;
+    const id = ++count;
+    await (id === 1 ? first : second).promise;
+    const result = (await response.json()) as { channel: { id: string } };
+    result.channel.id = `group-${id}`;
+    return NativeResponse.json(result, { status: 201 });
+  }) as typeof fetch;
+  try {
+    const view = renderNewConversation([ASSISTANT, CLAUDE]);
+    const user = userEvent.setup({ document });
+    const editor = () => view.getByRole("textbox", { name: "Message" });
+    const send = async (service: string, order: number) => {
+      await addToTo(view, "Claude Agent SDK");
+      await user.selectOptions(
+        await view.findByLabelText("Group service (required)"),
+        service,
+      );
+      await user.click(editor());
+      await user.keyboard(`pour ${service}{Enter}`);
+      await waitFor(() => expect(count).toBe(order));
+    };
+    await addToTo(view, "Personal Assistant");
+    await send("Finances", 1);
+    await view.router.navigate({
+      to: "/channel/$channelId",
+      params: { channelId: "ailleurs" },
+    });
+    await view.findByText("The conversation");
+    view.router.history.back();
+    await view.findByRole("button", {
+      name: "Remove Personal Assistant",
+      hidden: true,
+    });
+    await send("RH", 2);
+    await user.click(editor());
+    await user.keyboard("suite RH");
+    first.resolve();
+    await waitFor(() =>
+      expect(sent.some((w) => w.path === "/api/groups/group-1")).toBe(true),
+    );
+    await settleReactWork();
+    expect(view.router.state.location.pathname).toBe("/channel/new");
+    expect(editor().textContent).toBe("suite RH");
+    second.resolve();
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/group/group-2"),
+    );
+    await waitFor(() => expect(editor().textContent).toBe("suite RH"));
+    expect(JSON.stringify(sent)).not.toContain("suite RH");
+  } finally {
+    first.resolve();
+    second.resolve();
+    globalThis.fetch = before;
+  }
+});

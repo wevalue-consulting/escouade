@@ -557,3 +557,21 @@ for (const path of ["/", `/channel/new?agent=${BOT}`]) {
     );
   });
 }
+
+for (const path of ["/", `/channel/new?agent=${BOT}`])
+  test(`#1098 : une proposition de spécialiste ne détourne pas le brouillon sur ${path}`, async () => {
+    const view = draw(path);
+    const user = userEvent.setup({ document });
+    const field = await view.findByRole("textbox", { name: "Message" });
+    const suggestion = await view.findByRole("button", named(1));
+    await user.type(field, "pour A");
+    expect(suggestion.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(suggestion);
+    await settleReactWork();
+    expect(creates).toHaveLength(0);
+    expect(field.textContent).toBe("pour A");
+    await user.clear(field);
+    await waitFor(() =>
+      expect(suggestion.hasAttribute("disabled")).toBe(false),
+    );
+  });
