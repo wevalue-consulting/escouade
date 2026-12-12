@@ -329,3 +329,28 @@ test("un autre spécialiste ou une reprise ne remplacent pas une consultation ab
   expect(r.ecarts.consultations_sans_sous_fil).toBe(2);
   expect(r.etat).toBe("incomplet");
 });
+
+test("le sous-fil en erreur ne justifie pas une réussite du même spécialiste", async () => {
+  await execution(racine, [depart(racine), finMesuree(11)]);
+  await execution(a, [depart(a), { ...finMesuree(11), type: "RUN_ERROR" }]);
+  await mesure(racine, 10, 1);
+  await mesure(a, 10, 1);
+  const charge = JSON.stringify({ chaine, run: racine.id, to: a.agent });
+  await sql`INSERT INTO pg_temp.audit_events (actor_user_id,event_type,payload,created_at) VALUES
+    (${personne},'agent.consulted',${charge}::text::jsonb,${debut}::timestamptz),
+    (${personne},'agent.consultation_failed',${charge}::text::jsonb,${debut}::timestamptz)`;
+  const partiel = await compteurs(sql, passage);
+  expect(partiel.ecarts.consultations_sans_sous_fil).toBe(1);
+  expect(partiel.etat).toBe("incomplet");
+  expect(partiel.entree_observee).toBe(20);
+  expect(partiel.sortie_observee).toBe(2);
+
+  const autreFil = { ...b, agent: a.agent };
+  await execution(autreFil, [depart(autreFil), finMesuree(33)]);
+  await mesure(autreFil, 30, 3);
+  const complet = await compteurs(sql, passage);
+  expect(complet.ecarts.consultations_sans_sous_fil).toBe(0);
+  expect(complet.etat).toBe("a_rapprocher_du_fournisseur");
+  expect(complet.entree_observee).toBe(50);
+  expect(complet.sortie_observee).toBe(5);
+});

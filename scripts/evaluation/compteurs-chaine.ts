@@ -93,7 +93,8 @@ export async function compteurs(sql: SQL, entree: unknown) {
     ), fins AS (
       -- Si un pas manque, le toolkit garde les jetons connus sans total.
       -- Vérifier la fin de chaque exécution, sans additionner ses jetons à ceux de la table.
-      SELECT x.fil, x.run_id, count(f) AS nb, jsonb_agg(f->'usage')->0 AS usage
+      SELECT x.fil, x.run_id, count(f) AS nb,
+        bool_and(f->>'type' = 'RUN_FINISHED') AS reussite, jsonb_agg(f->'usage')->0 AS usage
       FROM executions x JOIN local_thread_runs r ON r.thread_id=x.fil AND r.run_id=x.run_id
       LEFT JOIN LATERAL jsonb_array_elements(r.events) f
         ON f->>'type' IN ('RUN_FINISHED', 'RUN_ERROR') AND coalesce(f->>'subagentRunId','') = ''
@@ -124,7 +125,8 @@ export async function compteurs(sql: SQL, entree: unknown) {
       GROUP BY p.fil, c.specialiste
     ), trouvees AS (
       SELECT parent, agent_id, count(DISTINCT fil) AS nb
-      FROM executions WHERE chaine = (SELECT chaine FROM racine)
+      FROM executions JOIN fins USING (fil,run_id)
+      WHERE fins.nb = 1 AND fins.reussite AND chaine = (SELECT chaine FROM racine)
         AND parent <> fil AND fil <> ${p.fil}
       GROUP BY parent, agent_id
     )
