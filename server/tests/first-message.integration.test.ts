@@ -200,6 +200,26 @@ test("première pièce : deux envois concurrents et une réponse perdue donnent 
   expect((await store.list(owner)).channels).toHaveLength(1);
 });
 
+test("seul un premier envoi déplace le pointeur du sujet en cours, jamais sa reprise", async () => {
+  const { owner, bot, send } = await setup();
+  const first = await send();
+  expect(first.status).toBe(201);
+  const { channelId } = (await first.json()) as { channelId: string };
+  // Sans pointeur, currentSubject se rabattrait sur le dernier sujet créé.
+  expect(await store.subjectPointer(owner, bot.id)).toBe(channelId);
+
+  const next = await send(owner, (form) => form.set("requestId", randomUUID()));
+  expect(next.status).toBe(201);
+  const { channelId: newer } = (await next.json()) as { channelId: string };
+  expect(newer).not.toBe(channelId);
+  expect(await store.subjectPointer(owner, bot.id)).toBe(newer);
+
+  const retry = await send();
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toEqual({ channelId });
+  expect(await store.subjectPointer(owner, bot.id)).toBe(newer);
+});
+
 test("une session remplacée, un collègue privé ou un accès retiré pendant la lecture refusent le dépôt", async () => {
   const { owner, other, bot, send, none } = await setup();
   expect((await send(other)).status).toBe(403);

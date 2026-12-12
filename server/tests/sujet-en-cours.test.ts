@@ -8,11 +8,11 @@ import { join } from "node:path";
  *
  * Le pointeur s'écrit par `markCurrentSubject`. Ses seuls appels sont les routes où la personne crée un
  * sujet pour y écrire ou y écrit (`POST /api/channels` avec `writing`, `POST /:id/activity`,
- * `POST /:id/queue`). Une demande dite pendant un appel vocal en est une : l'onglet l'envoie et la
- * rapporte comme un message de la personne (`POST /:id/activity`), et c'est voulu, puisqu'elle parle
- * dans ce sujet. Un tour du serveur (tâche programmée, relais, relance, reprise, remise d'une
- * messagerie) passe par `recordActivity`, qui ne le touche pas, et la conversation qu'un formulaire de
- * tâche programmée crée n'envoie pas `writing` : la suite d'intégration le prouve sur une vraie base.
+ * `POST /:id/queue`, `POST /api/channels/first-message` avec une pièce). Pendant un appel vocal,
+ * l'onglet rapporte aussi la demande orale comme un message de la personne (`POST /:id/activity`),
+ * puisqu'elle parle dans ce sujet. Un tour du serveur (tâche programmée, relais, relance, reprise,
+ * remise d'une messagerie) passe par `recordActivity`, qui ne le touche pas. Un formulaire de
+ * tâche programmée n'envoie pas `writing` quand il crée sa conversation.
  * Cette garde dit où l'appel a le droit d'être, pour qu'un nouvel appel ailleurs se voie à la relecture.
  *
  * Escouade (#781) : le pointeur se rend aussi, par `restoreCurrentSubject`, quand un sujet créé pour y
@@ -25,12 +25,15 @@ test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", 
     new Bun.Glob("**/*.ts").scan({ cwd: source }),
   );
   const callers: Record<string, number> = {};
+  const firstMessages: Record<string, number> = {};
   const restorers: Record<string, number> = {};
   for (const file of files) {
     const text = await Bun.file(join(source, file)).text();
     // Un appel, pas une mention dans un commentaire (`markCurrentSubject`) ni la déclaration du type.
     const calls = text.match(/markCurrentSubject\(\s*(?!actor: AgentActor)/g);
     if (calls) callers[file] = calls.length;
+    const sends = text.match(/sendFirstMessage\(/g);
+    if (sends) firstMessages[file] = sends.length;
     const restores = text.match(
       /restoreCurrentSubject\((?!\s*actor: AgentActor)/g,
     );
@@ -39,10 +42,17 @@ test("le pointeur ne s'écrit que depuis les routes d'un geste de la personne", 
   expect(callers).toEqual({
     // Le branchement de la file des messages en attente sur la route `POST /:id/queue`.
     "app.ts": 1,
+    // La mise en file du premier message avec sa pièce, dans la transaction de création.
+    "channels/first-message.ts": 1,
     // La définition, et celle du magasin qui la relaie.
     "channels/sujet-en-cours.ts": 1,
     // Le magasin, puis l'unique appel des routes, dans `markSubject`.
     "channels/routes.ts": 2,
+  });
+  // La définition et un seul appel, depuis la route de la pièce jointe (#1074).
+  expect(firstMessages).toEqual({
+    "channels/first-message.ts": 1,
+    "channels/attachments.ts": 1,
   });
 
   const routes = await Bun.file(join(source, "channels/routes.ts")).text();
