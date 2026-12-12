@@ -141,6 +141,48 @@ describe("les actions de l'application Tâches programmées", () => {
   });
 });
 
+describe("les lectures du compte rendu et des échanges préparatoires (#1220)", () => {
+  test.each([
+    ["lasuite-docs", "search_documents", "Rechercher des documents", "Docs"],
+    [
+      "lasuite-docs",
+      "list_recent_documents",
+      "Voir les documents récents",
+      "Docs",
+    ],
+    ["lasuite-docs", "read_document", "Lire un document", "Docs"],
+    ["lasuite-docs", "list_child_documents", "Voir les sous-pages", "Docs"],
+    ["messagerie", "list_folders", "Voir les dossiers", "Messagerie"],
+    ["messagerie", "search_mail", "Rechercher des courriels", "Messagerie"],
+    ["messagerie", "read_mail", "Lire un courriel", "Messagerie"],
+    ["messagerie", "read_attachment", "Lire une pièce jointe", "Messagerie"],
+    [
+      "messagerie",
+      "summarize_mail",
+      "Consulter les derniers courriels",
+      "Messagerie",
+    ],
+  ])("%s/%s dans le fil", (app, tool, label, detail) => {
+    const name = `mcp__${app}__${tool}`;
+    for (const running of [true, false]) {
+      expect(readToolName(name, running, "fr")).toEqual({ label, detail });
+    }
+  });
+
+  test("l'anglais et les outils homonymes gardent leur libellé", () => {
+    expect(readToolName("mcp__lasuite-docs__read_document")).toEqual({
+      label: "Read document",
+      detail: "lasuite-docs",
+    });
+    for (const name of [
+      "mcp__autre__read_document",
+      "mcp__autre__read_attachment",
+    ]) {
+      expect(readToolName(name, false, "fr")).toEqual(readToolName(name));
+    }
+  });
+});
+
 describe("les validations Docs et Fichiers (#1049)", () => {
   const docs = {
     toolRef: "lasuite-docs/create_document",
