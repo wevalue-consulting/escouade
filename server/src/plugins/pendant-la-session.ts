@@ -14,7 +14,11 @@ import type { AuditInitiator } from "../audit";
  */
 export function pendantLaSession(
   initiator: AuditInitiator | undefined,
+  inTask = false,
 ): boolean {
+  // La tâche d'un point de suivi garde les droits de la personne, mais son
+  // initiateur « person » ne signifie pas que la personne suit son exécution.
+  if (inTask) return false;
   if (!initiator || initiator.kind === "person") return true;
   if (initiator.kind === "consultation" || initiator.kind === "handoff") {
     const racine = initiator.origin;

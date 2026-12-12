@@ -1,4 +1,3 @@
-import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import {
   DECLINED_BY_PERSON,
   doneByPerson,
@@ -13,6 +12,7 @@ import {
   luEnConsultation,
   refusHorsConsultation,
 } from "../../agents/consultation";
+import { sourceThreadId } from "../../agents/source-thread";
 import {
   CUT_ON_CARD,
   notShownWholeRefusal,
@@ -40,8 +40,9 @@ import {
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
-import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
+import { inCheckInTask } from "../../tasks/check-in-thread";
 import { accountArgumentFor } from "../account-argument";
+import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
 import {
   classifyTool,
   closedEntryRefusal,
@@ -50,15 +51,15 @@ import {
   reviewedRead,
   tokenHeaderFor,
 } from "../catalogue";
-import { gristForServices, gristOrganizationId } from "../grist-config";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
+import { gristForServices, gristOrganizationId } from "../grist-config";
+import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
-import { decideSourceService } from "../source-service";
-import { readSourceServiceScope } from "./source-scopes";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
+import { decideSourceService } from "../source-service";
 import { withReadRetries } from "../transient";
 import {
   refusalBeforeApprovalFor,
@@ -81,6 +82,7 @@ import {
   UNATTRIBUTED_ACTOR,
   withoutEmptyOptionals,
 } from "./model";
+import { readSourceServiceScope } from "./source-scopes";
 
 /**
  * Escouade (#73) : l'âge au-delà duquel le jeton ouvert pour la lecture d'avant la carte n'est plus
@@ -502,7 +504,21 @@ export function callMethods(context: StoreContext) {
        * pendant que la personne parle au collègue IA. Une routine, une responsabilité, la mémoire ou
        * un relais lancé sans elle est refusé ici, avant la règle, le coffre et le serveur.
        */
-      if (entry?.sessionOnly && !pendantLaSession(input.initiator)) {
+      if (
+        entry?.sessionOnly &&
+        !pendantLaSession(
+          input.initiator,
+          // Fil de la demande d'origine, de la reprise ou du tour distant signé.
+          // La présence d'un fil enfant n'efface pas l'origine de la tâche.
+          await inCheckInTask(
+            database,
+            input.actorId,
+            sourceThreadId(),
+            currentApprovalContext()?.threadId,
+            input.threadId,
+          ),
+        )
+      ) {
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",

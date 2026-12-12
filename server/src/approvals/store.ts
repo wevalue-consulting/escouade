@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import {
   and,
   desc,
@@ -21,10 +22,9 @@ import {
   approvalTeamSettings,
 } from "../db/schema/approvals";
 import { channels, channelThreads } from "../db/schema/core";
-import { botTasks } from "../db/schema/tasks";
-import { personError } from "@openbot/shared/person-messages";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
+import { inCheckInTask } from "../tasks/check-in-thread";
 import {
   type ApprovalAction,
   ApprovalNotFoundError,
@@ -441,25 +441,7 @@ export function createApprovalStore(
      * but a read of their own connected app (see `gate` in approvals/service.ts).
      */
     async asksEveryChange(owner, threadId) {
-      const [row] = await database
-        .select({ id: botTasks.id })
-        .from(botTasks)
-        .innerJoin(
-          channelThreads,
-          and(
-            eq(channelThreads.channelId, botTasks.channelId),
-            eq(channelThreads.userId, owner),
-          ),
-        )
-        .where(
-          and(
-            eq(botTasks.ownerUserId, owner),
-            eq(botTasks.origin, "check_in"),
-            eq(channelThreads.threadId, threadId),
-          ),
-        )
-        .limit(1);
-      return Boolean(row);
+      return inCheckInTask(database, owner, threadId);
     },
     async revoke(owner, id) {
       const rows = await database
