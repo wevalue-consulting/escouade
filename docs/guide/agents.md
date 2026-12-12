@@ -133,9 +133,12 @@ Elle ne fait pas partie du premier message. Les destinataires et le service rest
 pendant cette ouverture. Sur l’accueil et dans un nouveau sujet, les suggestions de tâches
 restent indisponibles tant que le champ contient un brouillon.
 
-Si le groupe ne se charge plus, restez sur la page et choisissez **Réessayer**. Votre
-saisie réapparaît quand le groupe est de nouveau accessible. En lecture seule, vous ne
-pouvez pas l'envoyer.
+Si la conversation ne se charge plus, restez sur la page et choisissez **Recharger le fil**.
+Cette commande relit la conversation sans relancer le collègue IA.
+Le fil et la zone de saisie réapparaissent quand la conversation est de nouveau accessible.
+Dans un groupe, si le serveur refuse entre-temps votre message, son texte revient devant
+la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
+En lecture seule, vous ne pouvez pas l'envoyer.
 
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de

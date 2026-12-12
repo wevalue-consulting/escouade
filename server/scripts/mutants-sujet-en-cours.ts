@@ -691,7 +691,7 @@ const MUTANTS: Mutant[] = [
     name: "l'écran d'un sujet ne lit pas la liste des sujets pour le marquer lu",
     group: "lu",
     file: ECRAN,
-    from: "    channel.data?.agentIds.length === 1 ? agentId : undefined,\n  );",
+    from: "    channel?.agentIds.length === 1 ? agentId : undefined,\n  );",
     to: "    undefined,\n  );",
     suites: [APP_ECRAN],
   },
@@ -749,8 +749,8 @@ const MUTANTS: Mutant[] = [
     name: "le panneau d'un sujet nomme sa suppression par son collègue IA, pas par son titre",
     group: "mots",
     file: ECRAN,
-    from: "                      subject && channel.data.title\n                        ? channel.data.title\n                        : channel.data.name\n",
-    to: "                      channel.data.name\n",
+    from: "subject && channel.title ? channel.title : channel.name",
+    to: "channel.name",
     suites: [APP_ECRAN],
   },
   {
@@ -806,6 +806,14 @@ const MUTANTS: Mutant[] = [
     from: "        inscrireLaSuppression(context, channelId),\n",
     to: "        discardFailedStart\n          ? undefined\n          : inscrireLaSuppression(context, channelId),\n",
     suites: [ROUTES_SUITE],
+  },
+  {
+    name: "un signal de travail rend le sujet accessible après une erreur de lecture",
+    group: "sujet inaccessible",
+    file: EVENEMENTS,
+    from: '  if (queryClient.getQueryState(key)?.status !== "success") return;',
+    to: "",
+    suites: ["app/tests/channel-join-replay.test.tsx"],
   },
 ];
 
