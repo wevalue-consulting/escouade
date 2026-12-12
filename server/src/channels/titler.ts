@@ -3,7 +3,7 @@
  * not part of the conversation it names, so there is no runtime work and no thread to hold.
  */
 import type { TokenUsage } from "@ag-ui/client";
-import { type PlanModelConfig, PlanModel } from "../agents/plan-model";
+import { PlanModel, type PlanModelConfig } from "../agents/plan-model";
 import { chatContentText } from "../chat-completions-content";
 import type { RuntimeModel } from "../copilot";
 import { anthropicMessagesUrl, chatCompletionsUrl } from "../routing/model";
@@ -50,7 +50,7 @@ export type TitlerOptions = {
 export function createChannelTitler(options: TitlerOptions) {
   const call = options.fetchImpl ?? fetch;
 
-  return async (
+  const title = async (
     excerpt: string,
     record?: (usage: TokenUsage) => Promise<void>,
   ): Promise<string | null> => {
@@ -155,6 +155,7 @@ export function createChannelTitler(options: TitlerOptions) {
       await record?.(usage);
     }
   };
+  return Object.assign(title, { mesure: !options.plan });
 }
 
 function tokens(value: unknown): number | undefined {

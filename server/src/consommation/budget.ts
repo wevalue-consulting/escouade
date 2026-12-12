@@ -13,6 +13,9 @@ import { estMesure, jetonsDepuis } from "./store";
  * tâches programmées, points de suivi, passages de relais, groupes, messageries. Aucune des deux ne
  * voit les tours de l'autre.
  *
+ * Le titre automatique est une demande distincte (#1070). Il consulte ce même budget avant
+ * chaque tentative, y compris si la réponse qui précède a franchi le plafond.
+ *
  * LE TOUR SUIVANT, PAS LE TOUR EN COURS. Décision de Yacine, mainteneur, le 4 décembre 2026 : rien
  * n'est contrôlé à chaque pas en v1. Un tour admis va au bout, même s'il franchit le plafond ; c'est
  * le tour suivant qui est refusé. Ce qui poursuit un tour déjà admis passe donc sans contrôle : la
@@ -108,15 +111,30 @@ export function decision(situation: {
   return null;
 }
 
-/**
- * La fonction commune aux deux portes : la phrase qui refuse ce tour, ou `null` pour l'admettre.
- */
-export async function refusDeConsommation(entree: {
+type Demande = {
   personneId: string;
   agentId: string;
   /** Le tour poursuit un tour déjà admis : il n'est pas coupé. */
   enCours?: boolean;
-}): Promise<string | null> {
+};
+
+/** La phrase qui refuse ce tour, ou `null` pour l'admettre. */
+export function refusDeConsommation(entree: Demande) {
+  return verifierConsommation(entree);
+}
+
+/** Le titreur n'est pas un agent enregistré. Lui seul sait s'il rend des compteurs. */
+export function refusDeTitrage(personneId: string, mesure: boolean) {
+  return verifierConsommation(
+    { personneId, agentId: "channel.summary" },
+    mesure,
+  );
+}
+
+async function verifierConsommation(
+  entree: Demande,
+  titreMesure?: boolean,
+): Promise<string | null> {
   const installe = installation;
   if (!installe || entree.enCours) return null;
   const { regles, database } = installe;
@@ -124,7 +142,7 @@ export async function refusDeConsommation(entree: {
   try {
     const mesure =
       regles.usageInconnu === "refuser"
-        ? await estMesure(database, entree.agentId)
+        ? (titreMesure ?? (await estMesure(database, entree.agentId)))
         : true;
     const consommes =
       regles.plafondJournalier === null

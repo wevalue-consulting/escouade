@@ -24,6 +24,10 @@ import {
 } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createChannelTitler } from "../src/channels/titler";
+import {
+  desinstallerConsommation,
+  installerConsommation,
+} from "../src/consommation/budget";
 import { jetonsDepuis } from "../src/consommation/store";
 import { createDatabase } from "../src/db/client";
 import {
@@ -380,6 +384,110 @@ describe("a new conversation in the sidebar", () => {
       }
     });
   }
+});
+
+describe("le plafond avant le titre automatique (#1070)", () => {
+  afterEach(desinstallerConsommation);
+
+  for (const consommes of [109, 110, 111]) {
+    test(`après ${consommes} jetons pour un plafond de 110, le sujet reste retrouvable`, async () => {
+      const { person, botId, channel } = await personWithBot();
+      const browser = browserFor(person);
+      const transcript = threadOf(channel.threadId, STATUS);
+      await browser.report(channel.id, {
+        text: STATUS.asked,
+        agentId: null,
+        at: new Date(Date.now() - 5000),
+      });
+      await browser.report(channel.id, {
+        text: STATUS.answered,
+        agentId: botId,
+        at: new Date(),
+      });
+      await database.insert(consommationJetons).values({
+        userId: person.id,
+        agentId: botId,
+        threadId: channel.threadId,
+        runId: randomUUID(),
+        mesure: "mesure",
+        jetonsEntree: 100,
+        jetonsSortie: consommes - 100,
+      });
+      installerConsommation({
+        database,
+        regles: { plafondJournalier: 110, usageInconnu: "refuser" },
+      });
+      const excerpt = `Asked: ${STATUS.asked}`;
+      const endpoint = startRecordedEndpoint([
+        { excerpt, body: recorded(STATUS.recording) },
+      ]);
+      try {
+        const title = createChannelTitler({
+          model: "gpt-5.6-terra",
+          resolveApiKey: async () => "test-key",
+          environment: { OPENAI_BASE_URL: endpoint.baseUrl },
+        });
+        const report = await nameIt(channel.id, transcript, title);
+        const row = await browser.row(channel.id);
+        const admis = consommes < 110;
+        expect(report.written).toEqual(admis ? [channel.id] : []);
+        expect(row.summary).toBe(admis ? STATUS.named : null);
+        expect(sidebarLine(row)).toBe(
+          admis ? STATUS.named : STATUS.asked.slice(0, 59).concat("…"),
+        );
+        expect((await nameIt(channel.id, transcript, title)).considered).toBe(
+          0,
+        );
+        expect(endpoint.asked).toEqual(admis ? [excerpt] : []);
+        const usages = await database
+          .select()
+          .from(consommationJetons)
+          .where(eq(consommationJetons.userId, person.id));
+        expect(usages).toHaveLength(admis ? 2 : 1);
+        expect(await jetonsDepuis(database, person.id, new Date(0))).toBe(
+          consommes + (admis ? 179 : 0),
+        );
+      } finally {
+        await endpoint.stop();
+      }
+    });
+  }
+
+  test("le refus des usages inconnus écarte le titre sur abonnement", async () => {
+    const { person, channel } = await personWithBot();
+    installerConsommation({
+      database,
+      regles: { plafondJournalier: null, usageInconnu: "refuser" },
+    });
+    const endpoint = startRecordedEndpoint([]);
+    try {
+      const title = createChannelTitler({
+        model: "gpt-test",
+        plan: {
+          provider: "chatgpt",
+          endpoint: new URL(endpoint.baseUrl),
+          token: "test",
+        },
+        resolveApiKey: async () => null,
+      });
+      const report = await nameIt(
+        channel.id,
+        threadOf(channel.threadId, STATUS),
+        title,
+      );
+      expect(report.skipped).toEqual([
+        { channelId: channel.id, reason: "title budget refused" },
+      ]);
+      expect(
+        await database
+          .select()
+          .from(consommationJetons)
+          .where(eq(consommationJetons.userId, person.id)),
+      ).toHaveLength(0);
+    } finally {
+      await endpoint.stop();
+    }
+  });
 });
 
 describe("le relevé du titre, distinct du tour", () => {

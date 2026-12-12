@@ -781,11 +781,17 @@ version ignore ces colonnes et ne renseigne plus ces détails.
 **Titres automatiques.** Après une réponse écrite dans le fil, Escouade peut demander
 un titre à partir de la question correspondante. Une demande arrêtée ou échouée sans
 réponse garde son libellé provisoire. Vous pouvez aussi donner un titre au sujet.
-Chaque tentative de titre ajoute une exécution aux totaux, y compris une relance après
-un refus. Dans `consommation_jetons`, elle porte `agent_id = 'channel.summary'`, le
+Avant chaque appel pour un titre, même une relance, Escouade vérifie le budget de la
+personne propriétaire du fil. Si le plafond est déjà atteint ou ne peut pas être vérifié,
+le sujet garde son libellé provisoire, sans appel ni consommation supplémentaire.
+Un appel admis peut lui-même faire franchir le plafond. Comme pour les tours, Escouade
+compte les jetons déjà enregistrés et ne réserve rien pour les appels en cours.
+
+Chaque appel de titre ajoute une exécution aux totaux, même en cas de refus du fournisseur.
+Dans `consommation_jetons`, elle porte `agent_id = 'channel.summary'`, le
 `thread_id` du sujet, la personne propriétaire du fil et son propre `run_id`. Le relevé
 ne contient ni la question ni le titre. Les jetons connus entrent dans le plafond de
-la personne pour les tours suivants. L'appel de titre lui-même ne vérifie pas ce plafond.
+la personne pour les tours et les titres suivants.
 
 **Ce qui n'est pas compté.** Les autres appels hors d'un tour comprennent
 le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),

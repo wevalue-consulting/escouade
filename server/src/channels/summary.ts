@@ -11,6 +11,7 @@
 import type { TokenUsage } from "@ag-ui/client";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { and, asc, eq, isNotNull, isNull, notExists, sql } from "drizzle-orm";
+import { refusDeTitrage } from "../consommation/budget";
 import { lignesDeLExecution } from "../consommation/enregistrement";
 import { enregistrerExecution } from "../consommation/store";
 import type { Database } from "../db/client";
@@ -36,10 +37,10 @@ const MAX_TITLE_WORDS = 8;
 const MAX_EXCERPT_GRAPHEMES = 600;
 
 /** A seam, so a test drives every path with no key and no network. Null means nothing worth writing. */
-export type ChannelTitler = (
+export type ChannelTitler = ((
   excerpt: string,
   record: (usage: TokenUsage) => Promise<void>,
-) => Promise<string | null>;
+) => Promise<string | null>) & { mesure?: boolean };
 
 /** The one method of the Intelligence client this file uses. Narrowed for the same reason. */
 export type ThreadTranscript = {
@@ -230,7 +231,11 @@ export async function summariseClaimedChannels(
   return report;
 }
 
-type Attempt = "written" | "nothing to name it with" | { readAt: string };
+type Attempt =
+  | "written"
+  | "nothing to name it with"
+  | "title budget refused"
+  | { readAt: string };
 
 async function summariseOne(
   options: ChannelSummaryOptions,
@@ -275,6 +280,11 @@ async function summariseOne(
 
   const excerpt = await openingOf(options.transcript, owner);
   if (!excerpt) return { readAt: existing.readAt };
+
+  // Le titre est un nouvel appel, même après une réponse admise. Un refus garde le
+  // libellé provisoire et clôt cette tâche sans relance ni relevé de jetons fictif.
+  if (await refusDeTitrage(owner.userId, options.title.mesure === true))
+    return "title budget refused";
 
   // Final, unlike the two above: no key or nothing usable does not change a minute later.
   const answer = await options.title(excerpt, async (usage) => {
