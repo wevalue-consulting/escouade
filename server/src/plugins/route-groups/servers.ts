@@ -3,7 +3,7 @@ import { reasonWithoutStatement } from "../../db/query-failure";
 import { BROKERED_PROFILE } from "../access";
 import { disconnectRevocation } from "../account-check";
 import { brokerSentence, schemeKind } from "../broker";
-import { offeredCatalogue, summaryFor } from "../catalogue";
+import { laSuiteFor, offeredCatalogue, summaryFor } from "../catalogue";
 import { vendorSentence } from "../composio";
 import { redirectUriFor } from "../oauth";
 import { ALWAYS_ON_REFUSAL, isAlwaysOn } from "../personal-defaults";
@@ -79,6 +79,10 @@ export function mountServerRoutes({
         vendor: entry.vendor,
         summary: summaryFor(entry),
         docsUrl: entry.docsUrl,
+        // Seule l'origine validée de l'instance actuelle, jamais la documentation ni une ancienne URL en base.
+        ...(entry.transport === "lasuite-docs"
+          ? { docsOrigin: laSuiteFor()?.docsOrigin }
+          : {}),
         guide: entry.guide,
         /*
          * The kind, not the whole thing. The page needs to know what to ask an administrator for;

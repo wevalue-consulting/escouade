@@ -236,6 +236,27 @@ test("ready offers nothing to press", async () => {
   expect(view.queryByRole("link")).toBeNull();
 });
 
+test("Docs sign-in card gives the first-use hint without guessing an address", async () => {
+  const docs = appAccess({
+    key: "lasuite-docs",
+    displayName: "Docs",
+    provider: "catalogue",
+    connect: "oauth",
+    state: "not_connected",
+  });
+  const { view, sent, swap } = mounted(docs);
+  await view.findByText(/used Docs before/);
+  expect(view.queryByRole("link")).toBeNull();
+  swap({ ...docs, docsOrigin: "https://docs.ministere.test" });
+  const link = await view.findByRole("link", { name: /Open Docs/ });
+  expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+  expect(view.getByRole("button", { name: "Connect Docs" })).toBeTruthy();
+  expect(sent.filter((call) => call.method !== "GET")).toEqual([]);
+  swap({ ...docs, state: "reconnect" });
+  await view.findByRole("button", { name: "Reconnect Docs" });
+  expect(view.queryByText(/used Docs before/)).toBeNull();
+});
+
 test("not connected offers Connect, which starts the person's own consent in a new tab", async () => {
   const { view, sent, opened } = mounted(appAccess({ state: "not_connected" }));
   fireEvent.click(await view.findByRole("button", { name: "Connect Gmail" }));

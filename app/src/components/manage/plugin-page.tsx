@@ -25,6 +25,7 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
+import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import {
   SourceServices,
@@ -1365,27 +1366,31 @@ export function PluginPage({
                   <Item size="sm">
                     <ItemContent>
                       <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-                      <ItemDescription>
-                        {personal
-                          ? youConnected
-                            ? t(
-                                `Connecté. Vos collègues IA utilisent votre ${title} en votre nom.`,
-                                `Connected. Your Bots use your ${title} as you.`,
-                              )
-                            : t(
-                                `Connectez votre compte ${title} pour que vos collègues IA puissent l'utiliser.`,
-                                `Connect your ${title} account so your Bots can use it.`,
-                              )
-                          : youConnected
-                            ? t(
-                                `Connecté. Un collègue IA qui a ces outils utilise votre ${title} en votre nom. Chaque autre personne connecte le sien.`,
-                                `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`,
-                              )
-                            : t(
-                                `Connectez votre propre compte pour essayer cette application. ${reassurance}`,
-                                `Connect your own account to try this connector. ${reassurance}`,
-                              )}
-                      </ItemDescription>
+                      {!youConnected && entry?.key === "lasuite-docs" ? (
+                        <DocsFirstConnection origin={entry.docsOrigin} />
+                      ) : (
+                        <ItemDescription>
+                          {personal
+                            ? youConnected
+                              ? t(
+                                  `Connecté. Vos collègues IA utilisent votre ${title} en votre nom.`,
+                                  `Connected. Your Bots use your ${title} as you.`,
+                                )
+                              : t(
+                                  `Connectez votre compte ${title} pour que vos collègues IA puissent l'utiliser.`,
+                                  `Connect your ${title} account so your Bots can use it.`,
+                                )
+                            : youConnected
+                              ? t(
+                                  `Connecté. Un collègue IA qui a ces outils utilise votre ${title} en votre nom. Chaque autre personne connecte le sien.`,
+                                  `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`,
+                                )
+                              : t(
+                                  `Connectez votre propre compte pour essayer cette application. ${reassurance}`,
+                                  `Connect your own account to try this connector. ${reassurance}`,
+                                )}
+                        </ItemDescription>
+                      )}
                     </ItemContent>
                     <ItemActions>
                       {youConnected ? (

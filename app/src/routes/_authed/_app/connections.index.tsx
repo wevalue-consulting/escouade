@@ -19,6 +19,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { RowMark } from "@/components/layout/row-mark";
+import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
 import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
 import { providerIcon } from "@/components/settings/linked-accounts";
 import {
@@ -778,7 +779,7 @@ function ConnectionItem({
   onPress?: () => void;
   pending?: boolean;
 }) {
-  return (
+  const tile = (
     <Item
       className="min-h-14 min-w-0 flex-nowrap gap-3 bg-card px-3 py-1.5 text-left"
       data-testid={`account-${row.key}`}
@@ -811,6 +812,19 @@ function ConnectionItem({
       </ItemActions>
     </Item>
   );
+  // Le lien vers Docs reste hors de la tuile cliquable.
+  if (
+    row.state === "available" &&
+    row.mark.kind === "catalogue" &&
+    row.key === "lasuite-docs"
+  )
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        {tile}
+        <DocsFirstConnection origin={row.docsOrigin} />
+      </div>
+    );
+  return tile;
 }
 
 function ConnectionMark({

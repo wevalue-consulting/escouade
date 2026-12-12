@@ -45,6 +45,7 @@ export type ConnectionRow = {
    * Connect, so an app that is on never reads as ready before anybody has signed in to it.
    */
   notConnected?: boolean;
+  docsOrigin?: string;
   /** What draws the row's mark: a catalogue icon, an app's logo, or an identity provider's icon. */
   mark:
     | { kind: "catalogue"; key: string }
@@ -154,6 +155,7 @@ export function connectionRows(input: {
         key: entry.key,
         title: entry.title,
         summary: entry.summary,
+        docsOrigin: entry.docsOrigin,
         state: input.connected.has(entry.key) ? "connected" : "available",
         notConnected: !input.connected.has(entry.key),
         mark: { kind: "catalogue", key: entry.key },
@@ -277,6 +279,7 @@ function personalAppRow(
       ...base,
       state: input.connected.has(entry.key) ? "connected" : "available",
       action: "connect",
+      docsOrigin: entry.docsOrigin,
       notConnected:
         input.added.has(entry.key) && !input.connected.has(entry.key),
     };

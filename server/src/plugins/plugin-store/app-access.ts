@@ -1,4 +1,3 @@
-import { hiddenSourceServers } from "./source-scopes";
 import { randomUUID } from "node:crypto";
 import {
   and,
@@ -55,10 +54,12 @@ import {
   catalogueOffered,
   classifyTool,
   closedEntryRefusal,
+  laSuiteFor,
   offeredCatalogue,
 } from "../catalogue";
 import type { StoreContext } from "./context";
 import { DEPLOYMENT_ACTOR, iso } from "./model";
+import { hiddenSourceServers } from "./source-scopes";
 
 /**
  * One app as this module resolves it before anybody's connection is asked about: which rows are
@@ -896,6 +897,10 @@ export function appAccessMethods(context: StoreContext) {
         return {
           access: {
             key: app.key,
+            ...(state === "not_connected" &&
+            app.entry?.transport === "lasuite-docs"
+              ? { docsOrigin: laSuiteFor()?.docsOrigin }
+              : {}),
             displayName: app.title,
             logo: app.logo,
             provider: app.provider,
