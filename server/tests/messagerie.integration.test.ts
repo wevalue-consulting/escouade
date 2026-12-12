@@ -650,7 +650,9 @@ describe("lire, sans demander", () => {
   });
 
   test("les deux écritures du domaine retrouvent les mêmes échanges sans changer la casse avant @ (#1050)", async () => {
-    const chercher = async (args: Record<string, string>) => {
+    const chercher = async (
+      args: Record<string, string>,
+    ): Promise<string[] | null> => {
       const lu = await callIn(
         inConversation("search_mail", { folder: "Ecole", ...args }),
       );
