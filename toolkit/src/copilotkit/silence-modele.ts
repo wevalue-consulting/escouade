@@ -18,6 +18,9 @@ type Partie = Flux["stream"] extends ReadableStream<infer P> ? P : never;
 
 export type LimiteSilence = {
   ms: number;
+  /** Durée cumulée des appels au modèle au cours de cette exécution. */
+  totalMs?: number;
+  maintenant?: () => number;
   /** L'horloge des tests, qui rend de quoi annuler son réveil. */
   apres?: (ms: number, reveil: () => void) => () => void;
 };
@@ -34,7 +37,10 @@ function apres(ms: number, reveil: () => void) {
  * au modèle. Le SDK peut lancer un outil avant la fin du flux du fournisseur.
  */
 export class SilenceModele {
-  private expirer?: () => void;
+  private expirer?: (cumul: boolean) => void;
+  private debut?: number;
+  private consomme = 0;
+  private expire = false;
   private annuler?: () => void;
   private outils = 0;
   private attend = false;
@@ -45,9 +51,27 @@ export class SilenceModele {
     this.annuler?.();
     this.annuler = undefined;
     this.attend = attend;
-    if (attend && !this.outils && this.expirer) {
-      this.annuler = (this.limite.apres ?? apres)(this.limite.ms, this.expirer);
+    if (!this.expirer || this.expire) return;
+    const { ms, totalMs, maintenant } = this.limite;
+    const instant = maintenant ? maintenant() : performance.now();
+    // Un fragment peut arriver avant le rappel de la minuterie alors que
+    // le temps est déjà écoulé. Vérifier la durée avant de le transmettre.
+    if (this.debut !== undefined) {
+      this.consomme += instant - this.debut;
+      this.debut = undefined;
+      if (totalMs && this.consomme >= totalMs) {
+        this.expirer(true);
+        return;
+      }
     }
+    if (!attend || this.outils) return;
+    this.debut = instant;
+    const reste = totalMs ? totalMs - this.consomme : Infinity;
+    const silence = ms || Infinity;
+    const delai = Math.ceil(Math.min(reste, silence));
+    this.annuler = (this.limite.apres ?? apres)(delai, () =>
+      this.expirer?.(reste <= silence),
+    );
   }
 
   /** Une attente de validation coupe la source native et son signal. */
@@ -55,6 +79,7 @@ export class SilenceModele {
     this.outils++;
     this.attendre(this.attend);
     try {
+      if (this.expire) throw new DOMException("Tour terminé", "AbortError");
       return await executer();
     } finally {
       this.outils--;
@@ -80,6 +105,7 @@ export class SilenceModele {
       doStream: async (options) => {
         const signal = options.abortSignal;
         signal?.throwIfAborted();
+        if (this.expire) throw new DOMException("Tour terminé", "AbortError");
         this.attendre(true);
         let reponse: Flux;
         try {
@@ -89,9 +115,10 @@ export class SilenceModele {
         }
         // Un fournisseur peut avoir ignoré l'annulation jusqu'ici. Ne laisser
         // aucun appel tardif parvenir au SDK, même si le tour est déjà clos.
-        if (signal?.aborted) {
+        if (signal?.aborted || this.expire) {
           void reponse.stream.cancel().catch(() => {});
-          signal.throwIfAborted();
+          signal?.throwIfAborted();
+          throw new DOMException("Tour terminé", "AbortError");
         }
         const lecteur = reponse.stream.getReader();
         const arret = () => {
@@ -109,15 +136,14 @@ export class SilenceModele {
               this.attendre(true);
               try {
                 const { done, value } = await lecteur.read();
-                if (done || signal?.aborted) {
+                this.attendre(false);
+                if (done || signal?.aborted || this.expire) {
                   retirer();
                   sortie.close();
                 } else sortie.enqueue(value);
               } catch (error) {
                 retirer();
                 throw error;
-              } finally {
-                this.attendre(false);
               }
             },
             cancel: (raison) => {
@@ -156,10 +182,13 @@ export class SilenceModele {
    */
   surveiller(source: Observable<BaseEvent>, compteur: CompteurJetons) {
     return new Observable<BaseEvent>((sortie) => {
-      this.expirer = () => {
-        if (sortie.closed) return;
+      this.expirer = (cumul) => {
+        if (sortie.closed || this.expire) return;
+        this.expire = true;
         subscription.unsubscribe();
-        const code = "conversation.model_stalled";
+        const code = cumul
+          ? "conversation.model_turn_timeout"
+          : "conversation.model_stalled";
         // Aucun jeton connu n'est pas un zéro. Les pas précédents restent
         // imputés, sans prétendre connaître le total du tour interrompu.
         const usage = compteur.mesures

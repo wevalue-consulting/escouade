@@ -295,9 +295,10 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
       remise,
     );
     remise.reagit = offerte !== configuration;
-    const silence = hooks.silence?.ms
-      ? new SilenceModele(hooks.silence)
-      : undefined;
+    const silence =
+      hooks.silence?.ms || hooks.silence?.totalMs
+        ? new SilenceModele(hooks.silence)
+        : undefined;
     // #1045 : compter chaque requête avant que le pas additionne les relances.
     // Le compteur peut encore vider le premier flux lorsque le suivant commence.
     // Le délai surveille donc la lecture du pas, sans lecture anticipée entre eux.

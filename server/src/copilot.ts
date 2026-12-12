@@ -459,6 +459,8 @@ function answersOwnRunsHere(
 export type RuntimeModel = {
   /** Silence du modèle intégré pendant les demandes explicites du navigateur (#1044). */
   modelStallTimeoutMs?: number;
+  /** Temps cumulé des appels au modèle intégré dans un tour du navigateur (#1044). */
+  modelTurnTimeoutMs?: number;
   provider: "openai" | "anthropic";
   defaultModel: string;
   plan?: PlanModelConfig;
@@ -1898,8 +1900,15 @@ async function buildAgent(
     return new BuiltInAgentWithSaneHistory(configuration, {
       // Seul le navigateur passe holdsTools. Sa demande est marquée par le serveur,
       // à la différence du titre du sujet et des suggestions que le runtime lance aussi.
-      ...(input && holdsTools?.(input) && runModel.modelStallTimeoutMs
-        ? { silence: { ms: runModel.modelStallTimeoutMs } }
+      ...(input &&
+      holdsTools?.(input) &&
+      (runModel.modelStallTimeoutMs || runModel.modelTurnTimeoutMs)
+        ? {
+            silence: {
+              ms: runModel.modelStallTimeoutMs ?? 0,
+              totalMs: runModel.modelTurnTimeoutMs,
+            },
+          }
         : {}),
       ...(unattended ? { unattended } : {}),
       /*
@@ -2012,7 +2021,10 @@ async function buildAgent(
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
         // Le délai appartient à ce tour. Ne pas le partager avec les autres clones de whole.
-        !(holdsTools && runModel.modelStallTimeoutMs) &&
+        !(
+          holdsTools &&
+          (runModel.modelStallTimeoutMs || runModel.modelTurnTimeoutMs)
+        ) &&
         runModel === model &&
         tools.length === granted.length &&
         passing.length === 0 &&
