@@ -1252,9 +1252,13 @@ export function Composer({
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
   const hasDraft =
     !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file);
+  // #1106 : le champ du groupe se vide dès Entrée. Tant que le serveur
+  // peut refuser l'envoi, une erreur de relecture ne doit pas démonter
+  // ce champ, seul à pouvoir rendre les mots devant la suite déjà saisie.
+  const retainDraft = hasDraft || (Boolean(groupId) && isSubmitting);
   useLayoutEffect(() => {
-    onDraftChange?.(hasDraft);
-  }, [hasDraft, onDraftChange]);
+    onDraftChange?.(retainDraft);
+  }, [retainDraft, onDraftChange]);
   const markSent = useDraftGuard(
     hasDraft,
     isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
