@@ -237,6 +237,24 @@ export function DecisionCard({
               event.keyCode === 229
             )
               return;
+            // Le chiffre global n’appartient qu’au fond du fil ou au volet
+            // qui porte cette carte. Un lien ou une bulle garde son clavier.
+            // optionKey ne laisse passer du bouton que le refus commun.
+            const focus = document.activeElement;
+            const surface = focus?.matches('[data-slot="sheet-close"]')
+              ? focus.closest('[data-slot="sheet-content"]')
+              : focus;
+            if (
+              focus &&
+              focus !== document.body &&
+              !(
+                surface?.matches(
+                  '[data-slot="sheet-content"],[data-slot="message-scroller-viewport"]',
+                ) && surface.contains(card.current)
+              ) &&
+              !(focus.hasAttribute("data-decision-submit") && digit === denyKey)
+            )
+              return;
             event.preventDefault();
             pickByNumber(digit);
           },
@@ -254,7 +272,10 @@ export function DecisionCard({
           if (
             focused &&
             focused !== document.body &&
-            !card.current?.contains(focused)
+            (!card.current?.contains(focused) ||
+              focused.closest(
+                "a,button,input,textarea,select,[contenteditable=true]",
+              ))
           )
             return;
           event.preventDefault();
@@ -422,7 +443,12 @@ export function DecisionCard({
               </p>
             ) : null}
             <div className="flex justify-end px-4 py-2.5">
-              <Button disabled={!canSend} onClick={send} onKeyDown={optionKey}>
+              <Button
+                data-decision-submit=""
+                disabled={!canSend}
+                onClick={send}
+                onKeyDown={optionKey}
+              >
                 {submitting
                   ? t("Envoi…", "Sending…")
                   : picked === undefined

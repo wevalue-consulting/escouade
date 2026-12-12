@@ -13,7 +13,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  ConversationApprovals,
+  InlineApproval,
+} from "@/components/approvals/inline-approval";
+import { ApprovalCard, ChoiceCard } from "@/components/gallery/decisions";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -331,3 +335,116 @@ test("a bubble shown and lost to a reload, without an answer, shows again", asyn
   const again = draw(<InlineApproval approvalId="r0" fallback={null} />);
   expect(await bubbleOf(again)).toBeTruthy();
 });
+
+for (const shiftKey of [true, false]) {
+  for (const delayed of [true, false])
+    test(
+      "bulle d'une invitation avant la commande Maj=" +
+        shiftKey +
+        " différée=" +
+        delayed,
+      async () => {
+        serving(["closed", "ordinary"]);
+        const baseFetch = global.fetch;
+        const posts: string[] = [];
+        const first = request("invitation", "closed");
+        const second = request("commande", "ordinary");
+        const invitation = {
+          ...first,
+          action: {
+            ...first.action,
+            threadId: "thread",
+            toolRef: "microsoft-365/create_event",
+            scope: "microsoft-365",
+            args: { subject: "Réunion", attendees: ["alice@example.test"] },
+          },
+        };
+        const command = {
+          ...second,
+          createdAt: "2026-12-04T10:01:00Z",
+          action: {
+            ...second.action,
+            threadId: "thread",
+            toolRef: "computer_run_command",
+            args: { command: "echo test" },
+          },
+        };
+        let requests = delayed ? [invitation] : [command, invitation];
+        global.fetch = (async (input, init) => {
+          if (String(input) === "/api/approvals")
+            return Response.json({
+              enabled: true,
+              rules: [],
+              teamRules: [],
+              questions: [],
+              requests,
+            });
+          if (init?.method === "POST")
+            posts.push(`${String(input)} ${String(init.body)}`);
+          return baseFetch(input, init);
+        }) as typeof fetch;
+        const view = draw(<ConversationApprovals threadId="thread" />);
+        const bubble = await bubbleOf(view);
+        const close = within(bubble).getByRole("button");
+        const user = userEvent.setup({ document });
+        await user.tab();
+        expect(document.activeElement).toBe(close);
+        if (delayed) {
+          requests = [command, invitation];
+          await view.client.invalidateQueries({ queryKey: ["approvals"] });
+          await settleReactWork();
+        }
+        expect(document.activeElement).toBe(close);
+        await waitFor(() => expect(view.getAllByRole("radio")).toHaveLength(6));
+        expect(document.activeElement).toBe(close);
+        expect(explained(bubble).length).toEqual(2);
+        const digit = { key: "2", code: "Digit2", shiftKey };
+        fireEvent.keyDown(close, digit);
+        fireEvent.keyUp(close, digit);
+        await user.keyboard("{Enter}");
+        await settleReactWork();
+        expect(posts.filter((x) => x.includes("commande"))).toEqual([]);
+      },
+    );
+  test(`lien de la question A avant B Maj=${shiftKey}`, async () => {
+    const answers: unknown[] = [];
+    const view = draw(
+      <>
+        <ChoiceCard
+          status="executing"
+          result={undefined}
+          args={{
+            title: "Transmettre ?",
+            summary: "[Fiche](https://example.test/fiche)",
+            options: [
+              { id: "no", label: "Ne pas transmettre" },
+              { id: "yes", label: "Transmettre" },
+            ],
+          }}
+          respond={async (x) => {
+            answers.push(x);
+          }}
+        />
+        <ApprovalCard
+          status="executing"
+          result={undefined}
+          args={{ title: "Rembourser ?", summary: "Confirmer." }}
+          respond={async (x) => {
+            answers.push(x);
+          }}
+        />
+      </>,
+    );
+    const user = userEvent.setup({ document });
+    await user.tab();
+    const link = view.getByRole("link");
+    expect(document.activeElement).toBe(link);
+    link.addEventListener("click", (e) => e.preventDefault());
+    const digit = { key: "1", code: "Digit1", shiftKey };
+    fireEvent.keyDown(link, digit);
+    fireEvent.keyUp(link, digit);
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(answers).toEqual([]);
+  });
+}
