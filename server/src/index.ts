@@ -74,6 +74,10 @@ import {
 } from "./agents/wake-up";
 import { createApp } from "./app";
 import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
+import {
+  CONTROLE_IMPOSSIBLE,
+  controlerModeGrist,
+} from "./approvals/bascule-grist";
 import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
@@ -457,6 +461,17 @@ setEdition(config.edition);
 // `serverPort` in config.ts for what `process.env.PORT ?? …` did with `PORT=` instead.
 const port = config.port;
 const database = createDatabase(config.databaseUrl);
+const refusGrist = await controlerModeGrist(
+  database.$client,
+  servicesEnabled ? "services" : "instance",
+  "demarrage",
+).catch(() => CONTROLE_IMPOSSIBLE);
+if (refusGrist) {
+  console.error(
+    JSON.stringify({ type: "mode-grist-refuse", message: refusGrist }),
+  );
+  process.exit(78); // EX_CONFIG : s6 arrête le conteneur au lieu de relancer les reprises.
+}
 /*
  * Fork souverain : les conversations sont tenues par ce runner, en base, et en mémoire dans les
  * bornes ci-dessous. C'est le seul mode : CopilotKit Intelligence est retiré d'Escouade.

@@ -12,7 +12,8 @@
  * sur une connexion à lui qu'il garde ouverte tant qu'il tourne, et refuse de démarrer si un autre
  * le tient. #13 (plusieurs réplicas) remplacera ce verrou.
  *
- * Seul `src/index.ts` le prend. Les scripts (`scripts/migrate.ts`, `fire-routines.ts`,
+ * `src/index.ts` le prend pour sa session. La confirmation du mode Grist (#1137) le prend
+ * pour une transaction seulement, serveur arrêté. Les autres scripts (`scripts/migrate.ts`, `fire-routines.ts`,
  * `cull-staged-attachments.ts`) et le planificateur (`worker/`) tournent à côté du serveur et ne le
  * prennent pas.
  *
@@ -40,7 +41,7 @@ import postgres from "postgres";
 export const VERROU_INSTANCE = { cle1: 4_192_198, cle2: 1 } as const;
 
 /**
- * Le code de sortie du serveur refusé, et de lui seul.
+ * Le code de sortie du serveur refusé, également utilisé si le contrôle Grist bloque le démarrage.
  *
  * Dans l'image, le serveur est le service s6 `api` : s6 relance tout service qui sort. Sur ce code,
  * le script `finish` du service (`docker/s6/s6-rc.d/api/finish`) arrête le conteneur au lieu de

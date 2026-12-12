@@ -297,30 +297,47 @@ l'organisation (**Gérer les membres**).
 
 ### Avant de passer du mode services au mode instance ou inversement
 
-**Suspendez la bascule tant que des écritures Grist restent en attente.** Certaines anciennes
-cartes ne permettent pas de distinguer un accord donné pour un service d'un accord donné pour
-l'instance, même si l'organisation et la clé restent identiques. Ce contrôle manuel s'applique
-dans les deux sens, y compris au retour en arrière. Un redémarrage sans changement de mode
-n'exige aucune intervention. Le serveur ne lance pas ce contrôle au démarrage.
+Certaines anciennes cartes ne permettent pas de distinguer un accord donné pour un service
+d'un accord donné pour l'instance, même si l'organisation et la clé restent identiques.
+Le serveur conserve le mode accepté dans la base principale d'Escouade. Il le vérifie avant
+de démarrer les reprises, même quand le connecteur est désactivé.
+
+- `instance` correspond à `OPENBOT_SERVICES=instance` ou à une personne seule sans service déclaré.
+- `services` correspond à un ou plusieurs noms dans `OPENBOT_SERVICES`. Renommer ou réordonner
+  ces services ne change pas de mode.
+
+**Lors de la première mise à jour**, relevez le mode d'origine dans la configuration qui
+a produit les accords. Si la base est neuve ou si le contrôle ne trouve aucune carte à traiter,
+le serveur enregistre automatiquement le mode configuré. Sinon, il s'arrête et demande une
+confirmation unique. Pour une base déjà initialisée, il accepte un redémarrage dans le même mode
+sans recompter les cartes. À chaque changement, retour compris, il refuse de démarrer tant
+que le contrôle n'est pas vide. Un refus (`mode-grist-refuse`, sortie 78) laisse le mode,
+les décisions, les reçus et la file intacts. Suspendez les relances automatiques de l'hébergeur.
+
+#### Contrôle à l'arrêt
 
 1. Bloquez les nouvelles demandes et décisions, puis arrêtez tous les serveurs et processus
    d'Escouade qui peuvent créer ou reprendre des actions. Gardez PostgreSQL disponible.
 2. Depuis la racine du dépôt avec les dépendances installées, utilisez le `DATABASE_URL`
    du serveur, fourni par le gestionnaire de secrets. Vérifiez qu'il désigne **la base principale
    d'Escouade** et que le compte voit toutes les lignes de `approval_requests` et `work_items`.
+   Pour la base embarquée, démarrez uniquement PostgreSQL sur le volume existant, avec la
+   même version de PostgreSQL, sans lancer l'API ni ouvrir de port public.
    Exécutez cette commande sans passer l'adresse en argument.
 
    ```sh
    bun --no-env-file server/scripts/verifier-bascule-grist.ts
    ```
 
-3. **Seul le code de sortie 0 avec `total` à zéro permet de continuer.** Changez alors la
+3. **Seul le code de sortie 0 avec `total` à zéro permet de changer de mode.** Changez alors la
    configuration avant de redémarrer les serveurs. Si les traitements repartent entre-temps,
    recommencez le contrôle à l'arrêt.
 
 Le script travaille en lecture seule, sans appel à Grist. Il compte chaque carte d'ajout ou de
 modification encore ouverte, ancienne ou récente, une seule fois. Les compteurs peuvent se
-recouper. Une carte close ou refusée ne compte que si sa reprise reste en file.
+recouper. Une carte close ou refusée ne compte que si sa reprise reste en file. Par précaution,
+même les cartes récentes dont le service est connu peuvent suspendre la bascule. Une carte dont
+l'outil est illisible empêche de conclure, même si elle concerne un autre connecteur.
 
 | Code | Conduite à tenir |
 |---|---|
@@ -335,6 +352,45 @@ tables à la main et ne relancez aucune action pour faire baisser les compteurs.
 d'un accord ou l'issue de l'écriture reste incertaine, laissez la bascule suspendue et convenez
 du traitement avec l'exploitant **avant toute reprise** dans le mode initial. Une fois les cas
 réglés, refaites le contrôle à l'arrêt.
+
+#### Confirmer une seule fois le mode d'origine
+
+Uniquement si le serveur le demande ou avant son premier démarrage sur une base historique
+avec des cartes en cours, utilisez la même base et le même arrêt que ci-dessus. Vérifiez
+l'origine des cartes avec l'exploitant. **Si elle est incertaine ou si plusieurs modes ont
+déjà servi pour ces cartes, ne confirmez rien.** Une mauvaise confirmation pourrait autoriser
+la reprise d'un accord dans le mauvais contexte.
+
+Si les cartes proviennent du mode services, exécutez la commande suivante. Si elles proviennent
+du mode instance, remplacez `services` par `instance`. Indiquez le mode **d'origine**, même
+si vous avez déjà préparé une autre configuration.
+
+```sh
+bun --no-env-file server/scripts/confirmer-mode-grist.ts services
+```
+
+La commande prend le verrou du serveur et écrit uniquement le mode initial. Elle ne lance
+aucune reprise. Elle refuse un serveur actif, un mode déjà enregistré ou un contrôle vide.
+En cas de refus, gardez les traitements arrêtés et vérifiez le diagnostic. Après succès,
+rétablissez la configuration d'origine et ne redémarrez qu'une fois les reprises autorisées.
+Le démarrage normal peut traiter immédiatement les accords en file. Pour changer ensuite
+de mode, refaites le contrôle à l'arrêt.
+
+#### Retour à une ancienne version ou restauration
+
+Sauvegardez ensemble la base complète, y compris `enterprise_settings` (clé
+`grist_approval_mode`), les demandes et la file, et conservez la configuration correspondante.
+Après restauration à l'arrêt, vérifiez que le mode de la sauvegarde correspond bien à celui
+des cartes. Rapprochez les reçus des écritures effectives dans Grist depuis la sauvegarde
+avant toute reprise. Une sauvegarde antérieure au contrôle peut demander la confirmation
+initiale. En cas de valeur illisible ou incohérente, gardez les traitements arrêtés et
+retrouvez une sauvegarde cohérente avec l'exploitant. Ne supprimez pas la clé.
+
+Une ancienne version ignore ce contrôle. Vérifiez sa compatibilité avec la base et gardez
+le dernier mode accepté pendant toute son utilisation. Avant de revenir à la version protégée,
+refaites le contrôle à l'arrêt et vérifiez l'historique de configuration. Si le mode a changé
+entre-temps, la clé peut être périmée même si elle correspond au mode prévu. Ne redémarrez
+alors qu'avec un contrôle vide et après vérification des écritures avec l'exploitant.
 
 ### Changer la clé du compte dédié
 
