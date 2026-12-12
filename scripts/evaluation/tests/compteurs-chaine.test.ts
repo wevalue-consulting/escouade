@@ -83,8 +83,8 @@ async function mesure(
   auteur = personne,
 ) {
   await sql`INSERT INTO pg_temp.consommation_jetons
-    (thread_id, run_id, agent_id, user_id, mesure, jetons_entree, jetons_sortie, fournisseur, modele, created_at)
-    VALUES (${r.fil}, ${r.id}, ${r.agent}, ${auteur}, 'mesure', ${entree}, ${sortie}, 'privé-fournisseur', ${modele}, ${date})`;
+    (thread_id, run_id, agent_id, user_id, mesure, jetons_entree, jetons_sortie, fournisseur, modele, created_at, mesure_partielle)
+    VALUES (${r.fil}, ${r.id}, ${r.agent}, ${auteur}, 'mesure', ${entree}, ${sortie}, 'privé-fournisseur', ${modele}, ${date}, false)`;
 }
 
 test("deux consultations parallèles et une reprise après accord, sans doubler les événements relayés", async () => {
@@ -128,6 +128,54 @@ test("deux consultations parallèles et une reprise après accord, sans doubler 
   expect(r.etat).toBe("a_rapprocher_du_fournisseur");
   expect(JSON.stringify(r)).not.toContain("privé-");
   expect(JSON.stringify(r)).not.toContain(chaine);
+});
+
+test("un titre différé dans un autre fil ne compte pas pour ce sujet", async () => {
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  const titre = { ...racine, id: "titre", agent: "channel.summary" };
+  await mesure({ ...titre, fil: b.fil }, 100, 5);
+  await mesure(titre, 100, 5, "modèle", fin);
+  await mesure(titre, 100, 5, "modèle", debut, "tiers");
+  const sansTitre = await compteurs(sql, passage);
+  expect(sansTitre.lignes_titre_a_part).toBe(0);
+  expect(sansTitre.entree_titre_a_part).toBe(0);
+  expect(sansTitre.sortie_titre_a_part).toBe(0);
+
+  await mesure(titre, 100, 5);
+  const avecTitre = await compteurs(sql, passage);
+  expect(avecTitre.lignes_titre_a_part).toBe(1);
+  expect(avecTitre.entree_titre_a_part).toBe(100);
+  expect(avecTitre.sortie_titre_a_part).toBe(5);
+  expect(avecTitre.entree_observee).toBe(100);
+  expect(avecTitre.sortie_observee).toBe(10);
+  expect(avecTitre.etat).toBe("a_rapprocher_du_fournisseur");
+});
+
+test("une tentative de titre incomplète masque les deux sommes de titre seulement", async () => {
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  const titre = { ...racine, id: "titre", agent: "channel.summary" };
+  await mesure(titre, 100, 5);
+  await mesure({ ...titre, id: "relance" }, 80, 2);
+  const complet = await compteurs(sql, passage);
+  expect(complet.lignes_titre_a_part).toBe(2);
+  expect(complet.entree_titre_a_part).toBe(180);
+  expect(complet.sortie_titre_a_part).toBe(7);
+
+  await sql`UPDATE pg_temp.consommation_jetons SET mesure_partielle=true WHERE run_id='titre'`;
+  const partiel = await compteurs(sql, passage);
+  expect(partiel.lignes_titre_a_part).toBe(2);
+  expect(partiel.entree_titre_a_part).toBeNull();
+  expect(partiel.sortie_titre_a_part).toBeNull();
+  expect(partiel.entree_observee).toBe(100);
+  expect(partiel.sortie_observee).toBe(10);
+  expect(partiel.etat).toBe("a_rapprocher_du_fournisseur");
+
+  await sql`UPDATE pg_temp.consommation_jetons SET mesure_partielle=false, jetons_sortie=NULL WHERE run_id='titre'`;
+  const sansSortie = await compteurs(sql, passage);
+  expect(sansSortie.entree_titre_a_part).toBeNull();
+  expect(sansSortie.sortie_titre_a_part).toBeNull();
 });
 
 test("zéro mesuré, sans les compteurs et audits d’un tiers ni les audits étrangers à la consultation", async () => {

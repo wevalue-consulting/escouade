@@ -484,8 +484,16 @@ ou une erreur ne suffit pas, même si les jetons de cette exécution comptent. U
 précéder tout appel. Le registre ne donne pas l'identifiant du sous-fil. Le contrôle
 compare donc les nombres par fil parent et spécialiste, sans prouver une correspondance
 individuelle entre chaque ligne du registre et chaque appel.
-Les titres du compte dans la période restent à part.
 Le relevé ne restitue aucun identifiant ni message.
+
+**Titres du fil.** Dans la période indiquée, `lignes_titre_a_part` compte les lignes de
+titre de cette personne sur le seul fil fourni. `entree_titre_a_part` et
+`sortie_titre_a_part` additionnent les jetons des tentatives, relances comprises.
+Sans ligne, les trois nombres valent zéro. Cela ne prouve pas qu'aucun appel n'a eu lieu.
+Si une mesure est incomplète, si son caractère complet est inconnu ou si l'identifiant
+d'une tentative manque ou se répète, les deux sommes valent `null`.
+Ces valeurs restent séparées du tour. Elles ne changent ni les jetons observés de la
+chaîne ni son état.
 
 - Avec `incomplet`, examiner les écarts. Une reprise après connexion peut ouvrir une autre
   chaîne dans le même fil. Ne pas l'ajouter par simple proximité de temps. Une fin sans
