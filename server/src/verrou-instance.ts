@@ -12,8 +12,9 @@
  * sur une connexion à lui qu'il garde ouverte tant qu'il tourne, et refuse de démarrer si un autre
  * le tient. #13 (plusieurs réplicas) remplacera ce verrou.
  *
- * `src/index.ts` le prend pour sa session. La confirmation du mode Grist (#1137) le prend
- * pour une transaction seulement, serveur arrêté. Les autres scripts (`scripts/migrate.ts`, `fire-routines.ts`,
+ * `src/index.ts` le prend pour sa session. La confirmation du mode Grist (#1137) et la
+ * clôture d’une ancienne attente (#1167) le prennent pour une transaction seulement, serveur arrêté.
+ * Les autres scripts (`scripts/migrate.ts`, `fire-routines.ts`,
  * `cull-staged-attachments.ts`) et le planificateur (`worker/`) tournent à côté du serveur et ne le
  * prennent pas.
  *
