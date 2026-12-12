@@ -91,20 +91,20 @@ test("la commande respecte le mode TLS demandé et ne rejoue aucune migration", 
         expect(code).toBe(1);
         expect(output).not.toContain(ca);
         expect(output).not.toMatch(/postgres(?:ql)?:\/\/|migrations-applied/);
-        const server = createDatabase(invalid.href).$client;
+        const server = createDatabase(invalid.href);
         try {
-          await expect(async () => await server`select 1`).toThrow();
+          await expect(async () => await server.$client`select 1`).toThrow();
         } finally {
-          await server.end();
+          await server.$client.end();
         }
       }
-      const server = createDatabase(url.href).$client;
+      const server = createDatabase(url.href);
       try {
         const [row] =
-          await server`select ssl from pg_stat_ssl where pid = pg_backend_pid()`;
+          await server.$client`select ssl from pg_stat_ssl where pid = pg_backend_pid()`;
         expect(row.ssl).toBe(true);
       } finally {
-        await server.end();
+        await server.$client.end();
       }
     } else if (session.tls === "off") {
       for (const mode of ["require", "verify-full"]) {
