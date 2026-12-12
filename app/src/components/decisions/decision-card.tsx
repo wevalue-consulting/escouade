@@ -124,10 +124,18 @@ export function DecisionCard({
   // Un changement de largeur peut rendre le focus à une radio cochée.
   // Seul un choix fait depuis ce focus permet de répondre avec Entrée.
   const localChoice = useRef<string | undefined>(undefined);
+  // #1112 : le volet peut rendre le focus au champ après un choix sur
+  // une autre carte. Retrouver son texte ne suffit pas pour l'envoyer.
+  const editing = useRef(false);
   const shortcutChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
     shortcutChoice.current = undefined;
-    if (!pickFirst && (keyed || !newest)) setPicked(undefined);
+    if (!pickFirst && (keyed || !newest))
+      setPicked((choice) =>
+        choice === OTHER && field.current === document.activeElement
+          ? OTHER
+          : undefined,
+      );
     if (!keyed) return;
     // Le focus peut partir sur une carte plus ancienne puis retomber sur
     // le document si elle disparaît, sans que la plus récente ait changé.
@@ -162,7 +170,10 @@ export function DecisionCard({
   };
   const pick = (value: string) => {
     setPicked(value);
-    if (value === OTHER) field.current?.focus();
+    if (value === OTHER) {
+      field.current?.focus();
+      editing.current = true;
+    }
   };
 
   const focusChoice = (index: number) => {
@@ -445,12 +456,23 @@ export function DecisionCard({
                     aria-label={t("Votre réponse", "Your answer")}
                     className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                     disabled={submitting}
-                    onChange={(event) => setText(event.target.value)}
+                    onChange={(event) => {
+                      editing.current = true;
+                      setPicked(OTHER);
+                      setText(event.target.value);
+                    }}
+                    onClick={() => {
+                      editing.current = true;
+                      setPicked(OTHER);
+                    }}
+                    onBlur={() => {
+                      editing.current = false;
+                    }}
                     onFocus={() => setPicked(OTHER)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !isComposing(event)) {
                         event.preventDefault();
-                        if (!event.repeat) send();
+                        if (!event.repeat && editing.current) send();
                       }
                     }}
                     placeholder={other.placeholder}
