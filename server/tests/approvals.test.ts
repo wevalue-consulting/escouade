@@ -135,7 +135,7 @@ function storeFixture() {
       const row = require(owner, id);
       if (row.action.actionDigest !== digest)
         throw new ApprovalRefusedError("The approved action has changed.");
-      if (row.status !== "approved") return false;
+      if (row.status !== "approved" || row.result !== null) return false;
       if (
         row.decision === "allow_always" &&
         !rules.some(
@@ -150,9 +150,10 @@ function storeFixture() {
       row.consumedAt = new Date();
       return true;
     },
-    saveResult: async (owner, id, result) => {
+    saveResult: async (owner, id, result, expectedStatus) => {
       const row = require(owner, id);
-      if (row.result) return false;
+      if (row.result || (expectedStatus && row.status !== expectedStatus))
+        return false;
       row.result = result;
       return true;
     },
@@ -898,6 +899,32 @@ test("an approved action the deployment no longer allows is not carried out, and
   expect(stored.result?.error).toContain("Use Bots is turned off");
 });
 
+test("un refus de déploiement ne clôt pas un accord pris pendant la vérification", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(service.gate(candidate)).rejects.toThrow();
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("missing request");
+  await service.decide("owner", row.id, "allow_once");
+  const unexpected = async () => {
+    throw new Error("La reprise doit laisser la main à l'appel en cours.");
+  };
+  await service.resume("owner", row.id, {
+    refusal: async () => {
+      expect(
+        await store.consume("owner", row.id, row.action.actionDigest),
+      ).toBe(true);
+      return "Use Bots is turned off for you.";
+    },
+    validate: unexpected,
+    execute: unexpected,
+    continue: unexpected,
+  });
+  const stored = await store.get("owner", row.id);
+  expect(stored.status).toBe("consumed");
+  expect(stored.result).toBeNull();
+});
+
 test("a permanent failure during the re-check is an answer for the Bot, not a retry", async () => {
   const store = storeFixture();
   const service = serviceModule.createApprovalService(store);
@@ -953,6 +980,28 @@ test("an approved action that ran out of tries tells the Bot once, across replic
   expect(continued).toHaveLength(1);
   expect(continued[0]?.result.error).toContain("could not be carried out");
   expect((await store.get("owner", row.id)).status).toBe("completed");
+});
+
+test("après consommation de l'accord, l'abandon signale un résultat inconnu", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(service.gate(candidate)).rejects.toThrow();
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("missing request");
+  await service.decide("owner", row.id, "allow_once");
+  expect(await store.consume("owner", row.id, row.action.actionDigest)).toBe(
+    true,
+  );
+  const continued: unknown[] = [];
+  await service.abandon("owner", row.id, "the platform was unreachable", {
+    continue: async ({ result }) => {
+      continued.push(result);
+    },
+  });
+  const stored = await store.get("owner", row.id);
+  expect(stored.status).toBe("completed");
+  expect(stored.result?.error).toBe(serviceModule.OUTCOME_UNKNOWN);
+  expect(continued).toEqual([stored.result]);
 });
 
 test.each([

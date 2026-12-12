@@ -11,6 +11,7 @@ import {
 } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
+  ApprovalAlreadyAnsweredError,
   type ApprovalContinuation,
   ApprovalRefusedError,
   parseApprovalContinuation,
@@ -949,6 +950,128 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       expect((await callIn(continuation)).text).toBe(first.text);
       expect(writesSince(before)).toHaveLength(1);
     } finally {
+      row.fields.Montant = 30;
+    }
+  });
+
+  // #1095 : le même accord peut être pris par l'appel d'origine ou la
+  // reprise. Les deux relisent les mêmes lignes PostgreSQL, sans temporisation.
+  for (const point of ["avant envoi", "après relecture"]) {
+    test(`l'appel direct a pris l'accord, la reprise ne le clôt pas (${point})`, async () => {
+      const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+      if (!row) throw new Error("Ligne absente");
+      const { id, action } = await approve();
+      const before = fake.requests.length;
+      const paused = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const pause = async () => {
+        paused.resolve();
+        await release.promise;
+      };
+      const competing = createPluginStore({
+        ...options,
+        approvalGate: async (candidate) => {
+          const permit = await service.gate(candidate);
+          if (!permit || "replay" in permit) throw new Error("Accord absent");
+          if (point === "avant envoi") await pause();
+          return {
+            complete: async (answer) => {
+              if (point === "après relecture") await pause();
+              await permit.complete(answer);
+            },
+          };
+        },
+      });
+      const run = () =>
+        settled(
+          callIn(parseApprovalContinuation(action.continuation), competing),
+        );
+      let direct: ReturnType<typeof run> | undefined;
+      let continued = false;
+      try {
+        try {
+          await service.resume(aliceId, id, {
+            validate: async (candidate) => {
+              direct = run();
+              expect(
+                await Promise.race([paused.promise, direct]),
+              ).toBeUndefined();
+              expect(row.fields.Montant).toBe(
+                point === "avant envoi" ? 30 : 35.25,
+              );
+              return service.validateReentry(candidate, () =>
+                executeApproved(candidate),
+              );
+            },
+            execute: executeApproved,
+            continue: async () => {
+              continued = true;
+            },
+          });
+        } finally {
+          release.resolve();
+          await direct;
+        }
+        expect((await direct)?.value?.isError).toBe(false);
+        expect(writesSince(before).map((r) => r.method)).toEqual(["PUT"]);
+        expect(row.fields.Montant).toBe(35.25);
+        expect((await reviewed(id)).result).toEqual({
+          gristUpdate: "confirmed",
+        });
+        expect(continued).toBe(false);
+      } finally {
+        row.fields.Montant = 30;
+      }
+    });
+  }
+
+  test("la reprise a enregistré le conflit, l'appel direct ne peut plus prendre l'accord", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id, action } = await approve();
+    const before = fake.requests.length;
+    const paused = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    // La porte a déjà lu la carte approuvée quand la reprise constate
+    // le conflit. Elle tente de la consommer avant la clôture du fil.
+    const competing = createApprovalService({
+      ...approvals,
+      consume: async (...args) => {
+        paused.resolve();
+        await release.promise;
+        return approvals.consume(...args);
+      },
+    });
+    const direct = settled(
+      callIn(
+        parseApprovalContinuation(action.continuation),
+        createPluginStore({ ...options, approvalGate: competing.gate }),
+      ),
+    );
+    try {
+      expect(await Promise.race([paused.promise, direct])).toBeUndefined();
+      row.fields.Montant = 32;
+      await service.resume(aliceId, id, {
+        validate: (candidate) =>
+          service.validateReentry(candidate, () => executeApproved(candidate)),
+        execute: executeApproved,
+        continue: async () => {
+          const request = await approvals.get(aliceId, id);
+          expect(request.status).toBe("approved");
+          expect(request.result?.gristUpdate).toBe("conflict");
+          // Même si le montant retrouve sa valeur initiale, l'accord est clos.
+          row.fields.Montant = 30;
+          release.resolve();
+          await direct;
+        },
+      });
+      expect(writesSince(before).map((r) => r.method)).toEqual([]);
+      expect((await direct).error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect(row.fields.Montant).toBe(30);
+      expect((await reviewed(id)).result).toEqual({ gristUpdate: "conflict" });
+    } finally {
+      release.resolve();
+      await direct;
       row.fields.Montant = 30;
     }
   });

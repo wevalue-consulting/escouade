@@ -346,7 +346,10 @@ export function createApprovalStore(
           throw new ApprovalRefusedError(
             personError("approval.action_changed"),
           );
-        if (request.status !== "approved") return false;
+        // #1095 : le refus peut déjà être enregistré alors que la reprise
+        // continue le fil. Vérifier les deux sous le verrou de la demande.
+        if (request.status !== "approved" || request.result !== null)
+          return false;
         if (request.decision === "allow_always") {
           const [rule] = await tx
             .select()
@@ -404,11 +407,19 @@ export function createApprovalStore(
         return "claimed";
       });
     },
-    async saveResult(owner, id, result) {
+    async saveResult(owner, id, result, expectedStatus) {
       const rows = await database
         .update(approvalRequests)
         .set({ result })
-        .where(and(owned(owner, id), isNull(approvalRequests.result)))
+        .where(
+          and(
+            owned(owner, id),
+            isNull(approvalRequests.result),
+            expectedStatus
+              ? eq(approvalRequests.status, expectedStatus)
+              : undefined,
+          ),
+        )
         .returning({ id: approvalRequests.id });
       if (!rows.length) await get(owner, id);
       return rows.length > 0;

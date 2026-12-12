@@ -908,10 +908,15 @@ export function createApprovalService(
       if (refused) {
         // Only the process that saves the refusal ends the request.
         if (
-          !(await store.saveResult(ownerUserId, id, {
-            content: refused,
-            error: refused,
-          }))
+          !(await store.saveResult(
+            ownerUserId,
+            id,
+            {
+              content: refused,
+              error: refused,
+            },
+            request.status,
+          ))
         )
           return;
         await store.finish(ownerUserId, id);
@@ -933,6 +938,9 @@ export function createApprovalService(
           return;
         result = { content: reason, error: reason };
       } else if (!result) {
+        // #1095 : un refus avant envoi n'est valable que si personne n'a
+        // pris l'accord entre la lecture de la demande et son enregistrement.
+        let expectedStatus: ApprovalRecord["status"] = request.status;
         if (request.status === "denied")
           result = { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON };
         else if (request.decision === "handled")
@@ -970,10 +978,10 @@ export function createApprovalService(
               continuation,
             );
             if (!(await store.consume(ownerUserId, id, current.actionDigest))) {
-              // Still `approved`: an "Always allow" whose rule was revoked before it ran. Anything
-              // else means another replica took the request, and it continues the conversation.
-              if ((await store.get(ownerUserId, id)).status !== "approved")
-                return;
+              // Un autre processus a pris l'accord ou a déjà répondu.
+              // Seul un accord intact peut avoir perdu sa règle.
+              const latest = await store.get(ownerUserId, id);
+              if (latest.status !== "approved" || latest.result) return;
               throw new ApprovalRefusedError(
                 personError("approval.rule_removed"),
               );
@@ -997,6 +1005,7 @@ export function createApprovalService(
               ...updateResult(request.action, refusedUpdate),
             };
           } else {
+            expectedStatus = "consumed";
             const approved = current;
             try {
               const output = await withApprovalContext(continuation, () =>
@@ -1044,7 +1053,8 @@ export function createApprovalService(
           }
         }
         // Saved by one process only: whichever saves the answer is the one that continues.
-        if (!(await store.saveResult(ownerUserId, id, result))) return;
+        if (!(await store.saveResult(ownerUserId, id, result, expectedStatus)))
+          return;
       }
       // Seul le texte destiné à la continuation quitte la validation.
       const finalResult = parseApprovalResult(result);
@@ -1059,9 +1069,9 @@ export function createApprovalService(
       await store.finish(ownerUserId, id);
     },
     /**
-     * The work item carrying this resume ran out of tries. Left alone, the request stayed approved
-     * and the conversation waited forever, so the Bot is told the action could not be carried out
-     * and the conversation continues. Only the process that saves that answer continues it.
+     * La reprise a épuisé ses essais. Une action commencée a pu aboutir,
+     * même sans résultat enregistré. Le processus qui enregistre la réponse
+     * reprend le fil.
      */
     async abandon(
       ownerUserId: string,
@@ -1080,12 +1090,20 @@ export function createApprovalService(
         );
       let result = request.result;
       if (!result) {
-        const text = notCarriedOut(reason);
+        const text =
+          request.status === "consumed"
+            ? OUTCOME_UNKNOWN
+            : notCarriedOut(reason);
         if (
-          !(await store.saveResult(ownerUserId, id, {
-            content: text,
-            error: text,
-          }))
+          !(await store.saveResult(
+            ownerUserId,
+            id,
+            {
+              content: text,
+              error: text,
+            },
+            request.status,
+          ))
         )
           return;
         result = { content: text, error: text };

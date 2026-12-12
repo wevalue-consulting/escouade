@@ -536,11 +536,15 @@ export type ApprovalStore = {
     id: string,
     decision: ApprovalDecision,
   ): Promise<ApprovalRecord>;
+  /** Seul un accord encore approuvé et sans résultat peut être consommé. */
   consume(ownerUserId: string, id: string, digest: string): Promise<boolean>;
+  /** Le premier résultat gagne. Si un statut est requis, il est vérifié
+   * dans la même écriture, notamment face à une consommation concurrente. */
   saveResult(
     ownerUserId: string,
     id: string,
     result: ApprovalResult,
+    expectedStatus?: ApprovalRecord["status"],
   ): Promise<boolean>;
   finish(ownerUserId: string, id: string): Promise<void>;
   rules(ownerUserId: string): Promise<ApprovalRule[]>;
