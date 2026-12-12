@@ -724,8 +724,17 @@ Le plafond prend en compte les quantités connues, une seule fois. Si une étape
 affichées indiquent un minimum. Pour estimer un coût, rapprochez-les des mesures
 du fournisseur comme le décrit le [guide de l'évaluation](evaluation.md).
 
-**Ce qui n'est pas compté.** Les appels au modèle faits hors d'un tour, sans collègue IA : le titre
-d'une nouvelle conversation, le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
+**Titres automatiques.** Après une réponse écrite dans le fil, Escouade peut demander
+un titre à partir de la question correspondante. Une demande arrêtée ou échouée sans
+réponse garde son libellé provisoire. Vous pouvez aussi donner un titre au sujet.
+Chaque tentative de titre ajoute une exécution aux totaux, y compris une relance après
+un refus. Dans `consommation_jetons`, elle porte `agent_id = 'channel.summary'`, le
+`thread_id` du sujet, la personne propriétaire du fil et son propre `run_id`. Le relevé
+ne contient ni la question ni le titre. Les jetons connus entrent dans le plafond de
+la personne pour les tours suivants. L'appel de titre lui-même ne vérifie pas ce plafond.
+
+**Ce qui n'est pas compté.** Les autres appels hors d'un tour comprennent
+le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
 la relecture automatique des validations et le choix des outils proposés. Ce sont des appels courts,
 qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analyses de l'apprentissage
 n'y comptent pas non plus : elles ont leurs propres plafonds et leur propre compteur (voir

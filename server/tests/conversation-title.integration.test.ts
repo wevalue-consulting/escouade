@@ -24,12 +24,14 @@ import {
 } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createChannelTitler } from "../src/channels/titler";
+import { jetonsDepuis } from "../src/consommation/store";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
   agents,
   channels,
   channelThreads,
+  consommationJetons,
   users,
   workItems,
 } from "../src/db/schema";
@@ -85,6 +87,9 @@ afterEach(async () => {
     await database.delete(agents).where(eq(agents.id, agentId));
   }
   for (const userId of createdUserIds.splice(0)) {
+    await database
+      .delete(consommationJetons)
+      .where(eq(consommationJetons.userId, userId));
     await database.delete(users).where(eq(users.id, userId));
   }
 });
@@ -99,7 +104,7 @@ afterAll(async () => {
  * Recorded 2026-11-05 from `api.openai.com/v1/chat/completions` with `gpt-5.6-terra`, the model a
  * vanilla install names conversations with, by `createChannelTitler` itself sending these excerpts.
  */
-type Recording = { excerpt: string; body: string };
+type Recording = { excerpt: string; body: string; status?: number };
 
 /** OpenAI's body as it arrived, byte for byte: the fixture is the response, not a rewrite of it. */
 const recorded = (name: string) =>
@@ -135,6 +140,7 @@ function startRecordedEndpoint(recordings: Recording[]) {
           { status: 500 },
         );
       return new Response(recording.body, {
+        status: recording.status ?? 200,
         headers: { "content-type": "application/json" },
       });
     },
@@ -374,6 +380,108 @@ describe("a new conversation in the sidebar", () => {
       }
     });
   }
+});
+
+describe("le relevé du titre, distinct du tour", () => {
+  test("deux sujets concurrents, un refus puis une relance sans mesure", async () => {
+    const first = await personWithBot();
+    const second = await personWithBot();
+    const refused = {
+      excerpt: `Asked: ${KUBECTL.asked}`,
+      status: 429,
+      body: "Contenu privé du fournisseur",
+    };
+    const endpoint = startRecordedEndpoint([
+      { excerpt: `Asked: ${STATUS.asked}`, body: recorded(STATUS.recording) },
+      refused,
+    ]);
+    const title = createChannelTitler({
+      model: "gpt-5.6-terra",
+      resolveApiKey: async () => "test-key",
+      environment: { OPENAI_BASE_URL: endpoint.baseUrl },
+    });
+    const pass = () =>
+      summariseClaimedChannels({
+        database,
+        queue,
+        title,
+        owner: randomUUID(),
+        limit: 1,
+        transcript: {
+          getThreadMessages: async (params) => {
+            const { threadId } = params;
+            return threadOf(
+              threadId,
+              threadId === first.channel.threadId ? STATUS : KUBECTL,
+            ).getThreadMessages(params);
+          },
+        },
+      });
+    const rows = (id: string) =>
+      database
+        .select()
+        .from(consommationJetons)
+        .where(eq(consommationJetons.userId, id));
+    try {
+      for (const { channel } of [first, second]) {
+        await queue.offer({ kind: CHANNEL_SUMMARY_KIND, key: channel.id });
+      }
+      await Promise.all([pass(), pass()]);
+      expect(endpoint.asked.sort()).toEqual(
+        [`Asked: ${STATUS.asked}`, refused.excerpt].sort(),
+      );
+      const measured = await rows(first.person.id);
+      expect(measured).toHaveLength(1);
+      expect(measured[0]).toMatchObject({
+        threadId: first.channel.threadId,
+        agentId: CHANNEL_SUMMARY_KIND,
+        mesure: "mesure",
+        fournisseur: "openai",
+        modele: "gpt-5.6-terra",
+        jetonsEntree: 145,
+        jetonsSortie: 34,
+      });
+      expect(await jetonsDepuis(database, first.person.id, new Date(0))).toBe(
+        179,
+      );
+      expect(JSON.stringify(measured)).not.toContain(STATUS.asked);
+      const failures = await rows(second.person.id);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatchObject({
+        threadId: second.channel.threadId,
+        agentId: CHANNEL_SUMMARY_KIND,
+        mesure: "inconnu",
+        jetonsEntree: null,
+        jetonsSortie: null,
+      });
+      const [item] = await database
+        .select()
+        .from(workItems)
+        .where(eq(workItems.key, second.channel.id));
+      expect(item?.lastError).toContain("429");
+      expect(JSON.stringify([failures, item])).not.toContain(refused.body);
+
+      refused.status = 200;
+      refused.body = JSON.stringify({
+        choices: [{ message: { content: "Version de kubectl" } }],
+      });
+      await database
+        .update(workItems)
+        .set({ runAt: new Date(0) })
+        .where(eq(workItems.key, second.channel.id));
+      expect((await pass()).written).toEqual([second.channel.id]);
+      const retried = await rows(second.person.id);
+      expect(retried.map((row) => row.mesure)).toEqual(["inconnu", "inconnu"]);
+      expect(
+        new Set(
+          [...measured, ...retried].map((row) => row.runId).filter(Boolean),
+        ).size,
+      ).toBe(3);
+      expect(endpoint.asked).toHaveLength(3);
+    } finally {
+      await endpoint.stop();
+    }
+  });
 });
 
 describe("what the namer answers", () => {

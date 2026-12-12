@@ -417,7 +417,8 @@ SELECT count(*) AS lignes,
        CASE WHEN bool_and(mesure = 'mesure' AND jetons_sortie IS NOT NULL)
             THEN sum(jetons_sortie) END AS sortie
 FROM consommation_jetons
-WHERE created_at >= :'debut'::timestamptz;
+WHERE created_at >= :'debut'::timestamptz
+  AND agent_id <> 'channel.summary';
 ```
 
 Cette fenêtre englobe les consultations parallèles et les reprises. Elle ne permet
@@ -435,10 +436,14 @@ fournisseur sur le banc. Sans confirmation, laisser à `null` la quantité incer
 même si la requête SQL renvoie un nombre. Le bilan ne calculera pas de coût pour
 ce passage.
 
-Comparer des périmètres identiques. Garder à part les appels hors du tour, comme
-celui qui produit le titre du sujet même après un arrêt. Ils peuvent être facturés
-sans apparaître dans `consommation_jetons`. Ne pas les compter dans `appels_modele`
-du tour et ne pas présenter le coût des tours comme la facture du fournisseur.
+**Relever les titres à part.** La requête et le banc excluent les titres du coût du
+tour. Pour leurs jetons, refaire la requête avec `agent_id = 'channel.summary'`
+et filtrer sur le `thread_id` du sujet de test. Attendre la fin du titrage et de
+ses éventuelles relances. Chaque tentative a son propre `run_id`, même si le
+fournisseur refuse ou ne rend aucune mesure. Le fil identifie le sujet, sans
+désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels aux
+`appels_modele` du tour. D'autres appels annexes, dont le routage, restent hors
+du relevé. Seul le fournisseur peut confirmer la facturation.
 
 Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
 avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder

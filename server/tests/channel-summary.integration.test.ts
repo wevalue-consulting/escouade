@@ -9,6 +9,7 @@ import {
   CHANNEL_ACTIVITY_TOPIC,
   type ChannelActivityEvent,
 } from "../src/channels/events";
+import { createGroupStore } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
 import {
   CHANNEL_SUMMARY_KIND,
@@ -95,15 +96,21 @@ async function createAgent(owner: AgentActor) {
 }
 
 /** A channel somebody has actually said something in, which is the only kind worth naming. */
-async function createUsedChannel(owner: AgentActor) {
+async function createUsedChannel(owner: AgentActor, answered = true) {
   const agentId = await createAgent(owner);
   const channel = await store.create(owner, [agentId]);
   createdChannelIds.push(channel.id);
   await store.recordActivity(owner, channel.id, {
     text: "Which of these receipts count as travel?",
     agentId: null,
-    at: new Date(),
+    at: new Date(Date.now() - 500),
   });
+  if (answered)
+    await store.recordActivity(owner, channel.id, {
+      text: "The hotel counts.",
+      agentId,
+      at: new Date(),
+    });
   return channel;
 }
 
@@ -151,7 +158,8 @@ const options = (overrides: {
 }) => ({
   database,
   queue,
-  transcript: overrides.transcript ?? transcriptOf("Which receipts?"),
+  transcript:
+    overrides.transcript ?? transcriptOf("Which receipts?", "The hotel."),
   title: overrides.title ?? titler("Travel receipt rules"),
   owner: overrides.owner ?? `test-${randomUUID()}`,
 });
@@ -168,6 +176,27 @@ describe("offering conversations to be named", () => {
     });
 
     expect(offered).toContain(channel.id);
+  });
+
+  test("un arrêt avant la réponse garde l'ouverture sans occuper la file, puis la réponse suivante permet un titre", async () => {
+    const owner = await createUser();
+    const channel = await createUsedChannel(owner, false);
+    const sweep = () =>
+      offerChannelsAwaitingSummary({ database, queue, limit: 200 });
+    expect((await sweep()).offered).not.toContain(channel.id);
+    const [before] = await database
+      .select()
+      .from(channels)
+      .where(eq(channels.id, channel.id));
+    expect(before?.opening).toBe("Which of these receipts count as travel?");
+    expect(before?.summary).toBeNull();
+
+    await store.recordActivity(owner, channel.id, {
+      text: "The hotel counts.",
+      agentId: channel.agentIds[0] ?? null,
+      at: new Date(),
+    });
+    expect((await sweep()).offered).toContain(channel.id);
   });
 
   test("does not offer a channel nobody has said anything in", async () => {
@@ -288,6 +317,96 @@ describe("a backlog of unnamed conversations", () => {
 });
 
 describe("naming a claimed conversation", () => {
+  test("échec, outil, raisonnement et avis de délai sans réponse ne déclenchent pas le titre", async () => {
+    const owner = await createUser();
+    const channel = await createUsedChannel(owner);
+    await offer(channel.id);
+    const messages: Awaited<
+      ReturnType<ThreadTranscript["getThreadMessages"]>
+    >["messages"] = [
+      { role: "assistant", content: "Avant la demande" },
+      { role: "user", content: "Demande interrompue" },
+      { role: "assistant", content: "  " },
+      { role: "tool", content: "Erreur" },
+      {
+        id: "approval:validation:deadline",
+        role: "assistant",
+        content: "Le délai est écoulé.",
+      },
+      {
+        id: "person-response:question:deadline",
+        role: "assistant",
+        content: "The reply timed out.",
+      },
+      { role: "assistant", content: [{ type: "reasoning", text: "En cours" }] },
+    ];
+    const calls: string[] = [];
+    const run = () =>
+      summariseClaimedChannels(
+        options({
+          transcript: { getThreadMessages: async () => ({ messages }) },
+          title: async (excerpt) => {
+            calls.push(excerpt);
+            return "Trajet en train";
+          },
+        }),
+      );
+    const advance = () =>
+      database
+        .update(workItems)
+        .set({ runAt: sql`now()` })
+        .where(eq(workItems.key, channel.id));
+    await run();
+    await advance();
+    await run();
+    await advance();
+    expect((await run()).considered).toBe(0);
+    const [item] = await database
+      .select()
+      .from(workItems)
+      .where(eq(workItems.key, channel.id));
+    expect(item?.attempts).toBe(0);
+    expect(calls).toEqual([]);
+    expect((await summaryOf(channel.id))?.summary).toBeNull();
+    messages.push(
+      { role: "user", content: "Quels trains demain ?" },
+      {
+        id: "answer:deadline",
+        role: "assistant",
+        content: [{ type: "text", text: "Un train à neuf heures." }],
+      },
+    );
+    await store.recordActivity(owner, channel.id, {
+      text: "Un train à neuf heures.",
+      agentId: channel.agentIds[0] ?? null,
+      at: new Date(),
+    });
+    await run();
+    expect(calls).toEqual(["Asked: Quels trains demain ?"]);
+    expect((await summaryOf(channel.id))?.summary).toBe("Trajet en train");
+  });
+
+  test("un nom choisi pendant l'attente évite aussi l'appel", async () => {
+    const owner = await createUser();
+    const channel = await createUsedChannel(owner);
+    await offer(channel.id);
+    await database
+      .update(channels)
+      .set({ title: "Voyage" })
+      .where(eq(channels.id, channel.id));
+    let calls = 0;
+    await summariseClaimedChannels(
+      options({
+        title: async () => {
+          calls++;
+          return "Autre";
+        },
+      }),
+    );
+    expect(calls).toBe(0);
+    expect((await summaryOf(channel.id))?.summary).toBeNull();
+  });
+
   test("writes the title and stamps when it was written", async () => {
     const owner = await createUser();
     const channel = await createUsedChannel(owner);
@@ -309,6 +428,47 @@ describe("naming a claimed conversation", () => {
     expect(row?.summaryAt).toBeInstanceOf(Date);
   });
 
+  test("un groupe ne fait pas titrer les fils privés de ses collègues", async () => {
+    const owner = await createUser();
+    const bot = await createAgent(owner);
+    const channel = await store.create(owner, [bot, await createAgent(owner)]);
+    createdChannelIds.push(channel.id);
+    const group = createGroupStore(database, () => randomUUID());
+    const privateThread = await group.thread(owner.id, channel.id, bot);
+    await store.recordActivity(owner, channel.id, {
+      text: "Réponse au groupe",
+      agentId: bot,
+      at: new Date(),
+    });
+    await offer(channel.id);
+    const threads: string[] = [];
+    let calls = 0;
+    await summariseClaimedChannels(
+      options({
+        transcript: {
+          getThreadMessages: async ({ threadId }) => {
+            threads.push(threadId);
+            return {
+              messages:
+                threadId === privateThread
+                  ? [
+                      { role: "user", content: "Privé" },
+                      { role: "assistant", content: "Réponse" },
+                    ]
+                  : [],
+            };
+          },
+        },
+        title: async () => {
+          calls++;
+          return "Privé";
+        },
+      }),
+    );
+    expect(threads).toEqual([channel.threadId]);
+    expect(calls).toBe(0);
+  });
+
   test("titles a routine-opened channel from the instruction, not the firing frame", async () => {
     const owner = await createUser();
     const channel = await createUsedChannel(owner);
@@ -319,7 +479,10 @@ describe("naming a claimed conversation", () => {
       options({
         // A channel a routine opened has its first message framed, not typed by a person: see
         // `shared/routine-firing.ts`. The title has to come from the instruction inside the frame.
-        transcript: transcriptOf(frameFiring("Post the standup summary.")),
+        transcript: transcriptOf(
+          frameFiring("Post the standup summary."),
+          "Standup summary.",
+        ),
         title: async (excerpt) => {
           excerptSeen = excerpt;
           return "Standup summary";
