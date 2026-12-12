@@ -22,7 +22,10 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
-import { applyChannelEvent } from "@/lib/channels/use-channel-events";
+import {
+  applyChannelEvent,
+  followChannelWork,
+} from "@/lib/channels/use-channel-events";
 import { forgetHandoff } from "@/lib/computers/handoff";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
@@ -535,11 +538,65 @@ async function sujetOuvert() {
   return { view, user, field, masquer, reessayer };
 }
 
+function signalActivite(busy: boolean) {
+  followChannelWork(queryClient, {
+    channelId: channel.id,
+    lastMessage: null,
+    lastMessageAt: null,
+    lastMessageAgentId: null,
+    busy,
+    work: busy
+      ? [
+          {
+            kind: "handoff",
+            key: "hop-1",
+            botId: "ana",
+            botName: "Ana",
+            since: "2026-10-26T10:00:00.000Z",
+          },
+        ]
+      : [],
+  });
+}
+
+test("#1111 : la fin du travail ne relance pas la file locale après un refus de lecture", async () => {
+  const pending = Promise.withResolvers<void>();
+  runHeld = pending.promise;
+  try {
+    const { view, user, field, masquer } = await sujetOuvert();
+    await user.type(field, "Brouillon initial{Enter}");
+    await waitFor(() => expect(runs).toBe(1));
+    await user.type(field, "Correction en file{Enter}");
+    await view.findByText("Correction en file");
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Brouillon initial"));
+    await act(async () => {
+      signalActivite(false);
+    });
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByText("Compte rendu confidentiel")).toBeNull();
+    expect(
+      queryClient.getQueryState(channelKeys.detail(channel.id))?.status,
+    ).toBe("error");
+    expect(runs).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
 for (const status of [503, 403])
   test(`#1106 : brouillon protégé et sujet masqué après une relecture ${status}`, async () => {
-    const { user, field, masquer, reessayer } = await sujetOuvert();
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
     await user.type(field, "Brouillon privé");
     await masquer(status);
+    await act(async () => {
+      signalActivite(true);
+    });
+    expect(
+      queryClient.getQueryState(channelKeys.detail(channel.id))?.status,
+    ).toBe("error");
+    expect(view.queryByRole("textbox")).toBeNull();
     expect(
       window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
     ).toBe(false);
