@@ -42,7 +42,7 @@ export type ComposerDraft = {
    */
   messageId?: string;
   /** Reprise manuelle d'une réponse dont la question est déjà fermée. */
-  confirmedAnswer?: boolean;
+  checkConfirmedAnswer?: () => void;
 };
 
 export function toDraft(

@@ -106,6 +106,7 @@ const originalRow = {
 let queueState: "empty" | "pending" | "sent" | undefined;
 const claims: unknown[] = [];
 let releases = 0;
+let claimHeld: Promise<void> | undefined;
 let lastWords: unknown;
 let runHeld: Promise<void> | undefined;
 const answers: unknown[] = [];
@@ -236,6 +237,7 @@ beforeAll(() => {
         if (queueState !== "pending")
           return NativeResponse.json({ claimed: null });
         queueState = "sent";
+        await claimHeld;
         return NativeResponse.json({
           claimed: {
             messageId: `claim${claims.length}`,
@@ -344,6 +346,7 @@ afterEach(() => {
   runs = 0;
   claims.length = 0;
   releases = 0;
+  claimHeld = undefined;
   queueState = undefined;
   lastWords = undefined;
   runHeld = undefined;
@@ -867,6 +870,8 @@ test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contex
 
 test("#1113 : en file, seule la personne peut renvoyer la réponse depuis un autre onglet", async () => {
   const pending = Promise.withResolvers<void>();
+  const holdClaim = Promise.withResolvers<void>();
+  const holdVoice = Promise.withResolvers<void>();
   question = pending.promise;
   outcome = "continueHere";
   queueState = "empty";
@@ -928,34 +933,65 @@ test("#1113 : en file, seule la personne peut renvoyer la réponse depuis un aut
     expect(otherView.getByText("Mardi")).toBeTruthy();
     expect(claims).toEqual([{}]);
     expect([runs, starts]).toEqual([0, 0]);
+    // Refus pendant la prise, déjà levé quand la réponse revient.
+    claimHeld = holdClaim.promise;
+    await user.click(button);
+    await waitFor(() => expect(claims).toHaveLength(2));
+    await read(403);
+    await read(200);
+    holdClaim.resolve();
+    await waitFor(() => expect(releases).toBe(2));
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    // Refus pendant la préparation de la remise, après la prise.
+    voiceHeld = holdVoice.promise;
+    for (const client of [queryClient, other])
+      client.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    const sendWaiting = () =>
+      otherView.findByRole("button", { name: "Send waiting messages" });
+    await user.click(await sendWaiting());
+    await waitFor(() => expect(starts).toBe(1));
+    await read(403);
+    await otherView.findByRole("alert");
+    holdVoice.resolve();
+    await waitFor(() => expect(releases).toBe(3));
+    expect([runs, activities]).toEqual([0, 0]);
+    await read(200);
+    await sendWaiting();
+    expect(claims).toHaveLength(3);
+    expect(answers).toHaveLength(1);
     // Une ancienne lecture des questions peut arriver après celle de la file.
     act(() => {
       other.setQueryData(["approvals"], staleInbox);
     });
     await otherView.findByText("Quelle date ?");
-    await user.click(button);
-    // Le transport de test refuse ce tour. La seconde restitution reste elle aussi manuelle.
-    await waitFor(() => expect(releases).toBe(2));
+    await user.click(await sendWaiting());
+    // Le transport de test refuse ce tour. La restitution reste elle aussi manuelle.
+    await waitFor(() => expect(releases).toBe(4));
     await act(async () => {
       await refresh(queryClient);
     });
-    expect(claims).toEqual([{}, { confirmation: originalRow.id }]);
+    expect(claims).toEqual([
+      {},
+      ...Array(3).fill({ confirmation: originalRow.id }),
+    ]);
     expect(runs).toBe(1);
     expect(lastWords).toBe("Mardi");
     expect(otherView.queryByText("Quelle date ?")).toBeNull();
     expect(answers).toHaveLength(1);
   } finally {
     pending.resolve();
+    holdClaim.resolve();
+    holdVoice.resolve();
     other.clear();
   }
-}, 10000);
+}, 15000);
 
 test("#1113 : après une relecture réussie et un 503, seul le questionnaire conserve la réponse", async () => {
   const pending = Promise.withResolvers<void>();
   question = pending.promise;
   questionnaire = true;
   try {
-    const { view, user, field } = await sujetOuvert();
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
     const form = await view.findByRole("textbox", {
       name: /Date/,
     });
@@ -996,7 +1032,53 @@ test("#1113 : après une relecture réussie et un 503, seul le questionnaire con
       expect(view.queryByRole("textbox", { name: /Date/ })).toBeNull(),
     );
     expect(field.textContent).toBe("soir");
+    await masquer(403);
+    expect((await reessayer()).textContent).toBe("soir");
     expect(answers).toHaveLength(2);
+    expect(runs).toBe(0);
+  } finally {
+    pending.resolve();
+  }
+}, 10000);
+
+test("#1113 : après le 503, un second refus de lecture rend la réponse au brouillon une seule fois", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  questionnaire = true;
+  try {
+    const { view, user, field, reessayer, masquer } = await sujetOuvert();
+    const form = await view.findByRole("textbox", { name: /Date/ });
+    await user.type(form, "Samedi");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.type(field, "soir");
+    lecture = 403;
+    followSubjects(queryClient, {
+      channelId: channel.id,
+      lastMessage: null,
+      lastMessageAt: null,
+      lastMessageAgentId: null,
+      summary: "Sujet",
+    });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(channelKeys.detail(channel.id))
+          ?.fetchFailureReason,
+      ).toMatchObject({ status: 403 }),
+    );
+    pending.resolve();
+    await view.findAllByText(refused);
+    expect(form).toMatchObject({ value: "Samedi" });
+    expect(field.textContent).toBe("soir");
+    await view.findByRole(
+      "button",
+      { name: "Reload conversation" },
+      { timeout: 3000 },
+    );
+    expect((await reessayer()).textContent).toBe("Date: Samedi soir");
+    await masquer(403);
+    expect((await reessayer()).textContent).toBe("Date: Samedi soir");
+    expect(answers).toHaveLength(1);
     expect(runs).toBe(0);
   } finally {
     pending.resolve();

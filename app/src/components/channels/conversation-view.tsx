@@ -60,6 +60,7 @@ export function ConversationView({
   onSendHeld,
   onDraftChange,
   restoreQuestionnaire,
+  watchAnswer,
   pending = false,
   autoFocus = false,
   stopped,
@@ -104,6 +105,8 @@ export function ConversationView({
   onSendHeld?: () => void;
   onDraftChange?: ComposerProps["onDraftChange"];
   restoreQuestionnaire?: ComposerProps["restoreQuestionnaire"];
+  /** Dès le clic, avant même que le serveur ne rende la prise. */
+  watchAnswer?: () => { check: () => void; unsubscribe: () => void };
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -703,6 +706,7 @@ export function ConversationView({
     (queue: ServerQueue, explicit?: string) => {
       // Une confirmation manuelle appartient elle aussi à la session qui a ouvert cette vue.
       if (outboxFrom !== outboxSession()) return;
+      const watch = explicit ? watchAnswer?.() : undefined;
       setTaking(true);
       void (async () => {
         try {
@@ -711,7 +715,7 @@ export function ConversationView({
           let settled = false;
           try {
             const draft = claimedDraft(claimed);
-            if (explicit) draft.confirmedAnswer = true;
+            if (watch) draft.checkConfirmedAnswer = watch.check;
             await startRef.current(draft);
             settled = true;
           } catch {
@@ -725,11 +729,12 @@ export function ConversationView({
         } catch {
           if (outboxFrom === outboxSession()) setServerHeldBack(true);
         } finally {
+          watch?.unsubscribe();
           if (outboxFrom === outboxSession()) setTaking(false);
         }
       })();
     },
-    [outboxFrom],
+    [outboxFrom, watchAnswer],
   );
   useEffect(() => {
     if (claiming || confirmation || outboxFrom !== outboxSession()) return;

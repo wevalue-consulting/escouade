@@ -145,7 +145,13 @@ Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le pr�
 Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file
 d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente, choisissez
 **Envoyer les messages en attente** pour la renvoyer avec les messages suivants.
-Recharger le fil ou l'ouvrir dans un autre onglet ne renvoie pas la réponse.
+Si le fil redevient inaccessible pendant cet envoi, vos messages restent en attente
+jusqu'à votre prochain clic. Recharger le fil ou l'ouvrir dans un autre onglet ne
+renvoie pas la réponse.
+
+Si le formulaire reste ouvert après un échec, corrigez votre réponse directement
+dans ce formulaire. Si la coupure masque ensuite le formulaire, vous retrouverez
+la réponse dans la zone de saisie, devant votre brouillon.
 
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
