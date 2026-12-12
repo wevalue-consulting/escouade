@@ -68,7 +68,10 @@ import {
 } from "../catalogue";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
-import { prepareWrite as prepareGristWrite } from "../grist";
+import {
+  isBlockedGristWrite,
+  prepareWrite as prepareGristWrite,
+} from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import type { EchecAgenda } from "../microsoft-calendar";
@@ -1808,6 +1811,8 @@ export function callMethods(context: StoreContext) {
           effect === "read"
             ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
+        if ((gristAdd || gristUpdate) && isBlockedGristWrite(result))
+          throw new GristWriteRefusal(result.text, "blocked");
         if (
           agenda &&
           result.isError &&

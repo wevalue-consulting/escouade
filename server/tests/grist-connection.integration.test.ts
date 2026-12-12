@@ -2079,9 +2079,15 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
         "changement en instance",
         "services vers instance",
         "instance vers services",
-        ...(route === "direct"
-          ? ["Stop pendant le contrôle", "Stop après envoi"]
-          : []),
+        "Stop pendant le contrôle",
+        "Stop après envoi",
+        "Stop pendant les colonnes",
+        "403 inventaire",
+        "403 document",
+        "403 colonnes",
+        "réponse illisible",
+        "réponse incomplète",
+        ...(tool === "update_records" ? ["403 relecture"] : []),
       ]) {
         test(`#1191 : ${tool}, ${route}, ${moment}`, async () => {
           const scoped =
@@ -2170,9 +2176,24 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
               if (
                 gate &&
                 req.method === "GET" &&
+                ((moment === "403 inventaire" &&
+                  req.path.endsWith("/workspaces")) ||
+                  (moment === "403 document" &&
+                    req.path.endsWith("/docs/Suivi1")))
+              )
+                return Response.json({}, { status: 403 });
+              if (
+                gate &&
+                req.method === "GET" &&
                 req.path.endsWith("/tables")
               ) {
                 controls = true;
+                if (moment === "Stop pendant les colonnes") controller.abort();
+                if (
+                  moment === "403 colonnes" ||
+                  (moment === "403 relecture" && sent)
+                )
+                  return Response.json({}, { status: 403 });
                 if (moment === "changement en instance")
                   process.env.LASUITE_GRIST_ORG = "autre";
                 if (moment === "instance vers services")
@@ -2186,21 +2207,32 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
               if (req.method === method) {
                 sent = true;
                 if (moment === "Stop après envoi") controller.abort();
+                if (moment === "réponse illisible")
+                  return new Response('{"records":');
+                if (moment === "réponse incomplète")
+                  return Response.json({ records: [] });
               }
               return undefined;
             });
-            const expected = [
-              "témoin",
-              "après envoi",
-              "Stop après envoi",
+            const uncertain = [
+              "réponse illisible",
+              "réponse incomplète",
+              "403 relecture",
             ].includes(moment);
+            const expected =
+              uncertain ||
+              ["témoin", "après envoi", "Stop après envoi"].includes(moment);
             if (route === "direct") {
               const attempt = await settled(invoke());
               if (expected && moment !== "après envoi")
-                expect(attempt.value?.isError).toBe(false);
+                expect(attempt.value?.isError).toBe(uncertain);
               else expect(attempt.error).toBeInstanceOf(PluginRefusedError);
             } else {
-              const execute = executorFor(plugins);
+              const execute = executorFor({
+                ...plugins,
+                callTool: (input) =>
+                  plugins.callTool({ ...input, signal: controller.signal }),
+              });
               await approvalsService.resume(aliceId, request.id, {
                 validate: (action) =>
                   service.validateReentry(action, () => execute(action)),
@@ -2212,16 +2244,41 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
               });
             }
             expect(gate).toBe(true);
-            expect(controls).toBe(moment !== "avant transport");
+            expect(controls).toBe(
+              !["avant transport", "403 inventaire", "403 document"].includes(
+                moment,
+              ),
+            );
             expect(writesSince(before).map((r) => r.method)).toEqual(
               expected ? [method] : [],
             );
             const saved = await approvals.get(aliceId, request.id);
             expect(saved.status).toBe("completed");
             expect(saved.decision).toBe("allow_once");
-            expect(
-              adding ? saved.result?.gristAdd : saved.result?.gristUpdate,
-            ).toBe(expected ? "confirmed" : "blocked");
+            const outcome = uncertain
+              ? "uncertain"
+              : expected
+                ? "confirmed"
+                : "blocked";
+            const field = adding ? "gristAdd" : "gristUpdate";
+            expect(saved.result?.[field]).toBe(outcome);
+            if (
+              [
+                "Stop pendant le contrôle",
+                "Stop après envoi",
+                "Stop pendant les colonnes",
+                "403 inventaire",
+                "403 document",
+                "403 colonnes",
+                "témoin",
+              ].includes(moment) ||
+              uncertain
+            ) {
+              const card = (
+                await approvalsService.inbox(aliceId)
+              ).requests.find((r) => r.id === request.id);
+              expect(card?.result).toMatchObject({ [field]: outcome });
+            }
             expect(JSON.stringify(saved.result)).not.toContain("panne privée");
             expect(controller.signal.aborted).toBe(moment.startsWith("Stop"));
             if (!expected) expect(row.fields.Passation).toBe(original);

@@ -1492,6 +1492,15 @@ async function currentServices(connection: Connection, timeoutMs: number) {
   }
 }
 
+// #1191 : une erreur de lecture dans la préparation garde la forme attendue
+// par les appelants du transport. Seul le magasin reçoit cette preuve interne
+// de non-envoi, qui ne peut pas provenir du JSON de Grist.
+const blockedBeforeSend = Symbol("Grist write blocked before dispatch");
+
+export function isBlockedGristWrite(result: McpCallResult) {
+  return result.isError && Object.hasOwn(result, blockedBeforeSend);
+}
+
 async function writeRecords(
   configuration: GristConfiguration,
   toolName: "add_records" | "update_records",
@@ -1500,6 +1509,7 @@ async function writeRecords(
   connection: Connection,
   environment: Environment,
   scoped: boolean,
+  onSend: () => void,
 ): Promise<McpCallResult> {
   const { signal: arret, gristAddScope: addScope } = connection;
   const plan = await checkedWrite(
@@ -1555,6 +1565,7 @@ async function writeRecords(
     if (arret?.aborted) return fail(phraseAppelArrete("Grist"));
     const uncertain =
       "La mise à jour dans Grist reste à vérifier. Ne la relance pas. Demande à la personne de contrôler la ligne dans Grist.";
+    onSend();
     const answer = await grist(call, "PUT", path, {
       body,
       write: true,
@@ -1626,6 +1637,7 @@ async function writeRecords(
       "Le document de destination a changé. Rien n'a été ajouté.",
       "blocked",
     );
+  onSend();
   const answer = await grist(call, "POST", path, {
     body: { records },
     write: true,
@@ -1683,6 +1695,7 @@ async function appeler(
   timeoutMs: number,
 ): Promise<McpCallResult> {
   const arret = connection.signal;
+  let preparing = isWrite(toolName);
   try {
     const spaces = spacesFor(connection, environment);
     if (toolName === "list_documents")
@@ -1729,6 +1742,9 @@ async function appeler(
                 connection,
                 environment,
                 spaces.scoped,
+                () => {
+                  preparing = false;
+                },
               );
       return spaces.scoped
         ? {
@@ -1744,8 +1760,15 @@ async function appeler(
     };
   } catch (error) {
     if (error instanceof Stop) {
+      if (preparing && error.refusal)
+        throw new GristWriteRefusal(error.message, "blocked");
       if (error.refusal) throw new PluginRefusedError(error.message, null);
-      return { text: error.message, isError: true, truncated: false };
+      return {
+        text: error.message,
+        isError: true,
+        truncated: false,
+        ...(preparing ? { [blockedBeforeSend]: true } : {}),
+      };
     }
     throw error;
   }
