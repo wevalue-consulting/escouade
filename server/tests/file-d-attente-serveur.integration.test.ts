@@ -853,6 +853,71 @@ describe("après un tour fini sur une question", () => {
     });
   }
 
+  test("#1131 : le balayage ne rend pas une prise renouvelée pendant la restitution", async () => {
+    const c = await conversation();
+    const key = await question(c, { kind: "person" });
+    const answers = answersFromQueue(
+      createApprovalQuestions(database, async () => {}),
+    );
+    const { file, drain } = serveur(answers);
+    await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+    const claim = await file.take(c, { server: true });
+    if (!claim) throw new Error("Prise absente");
+    expect(
+      await answers.answer(
+        c,
+        { id: key, question: "Quel dossier ?" },
+        "Le second",
+        claim.messageId,
+      ),
+    ).toBe("here");
+    await database
+      .update(queuedMessages)
+      .set({ claimedAt: sql`now() - interval '3 minutes'` })
+      .where(eq(queuedMessages.messageId, claim.messageId));
+
+    // La prolongation du premier serveur n'est pas encore visible. Le second
+    // voit une prise périmée puis attend le verrou au moment de la rendre.
+    let sweep: Promise<void> | undefined;
+    let blocked = false;
+    await database.transaction(async (tx) => {
+      await tx
+        .update(queuedMessages)
+        .set({ claimedAt: sql`now()` })
+        .where(eq(queuedMessages.messageId, claim.messageId));
+      sweep = drain.tidy();
+      const until = Date.now() + 2000;
+      while (Date.now() < until) {
+        const waiting = await tx.execute(sql`
+          select pid from pg_locks
+          where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))
+        `);
+        if (waiting.length) {
+          blocked = true;
+          break;
+        }
+        await Bun.sleep(10);
+      }
+    });
+    await sweep;
+    expect(blocked).toBe(true);
+    expect(await queued(c.threadId)).toMatchObject([
+      {
+        state: "sent",
+        messageId: claim.messageId,
+        answerMessageId: claim.messageId,
+      },
+    ]);
+    await database
+      .update(localThreads)
+      .set({
+        messages: [{ id: claim.messageId, role: "user", content: "Le second" }],
+      })
+      .where(eq(localThreads.id, c.threadId));
+    await drain.tidy();
+    expect(await queued(c.threadId)).toEqual([]);
+  });
+
   test("#1131 : une prise remplacée avant le retour de la réponse ne lance pas de tour", async () => {
     const c = await conversation();
     await question(c, { kind: "person" });

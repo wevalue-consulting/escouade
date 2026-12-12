@@ -302,6 +302,10 @@ export function createFileServeur(deps: FileServeurDeps) {
     await database
       .delete(queuedMessages)
       .where(and(eq(queuedMessages.state, "sent"), inHistory));
+    // #1131 : une prise peut être prolongée pendant que le balayage attend
+    // son verrou. PostgreSQL revérifie cette condition dans l'UPDATE qui
+    // la rend à la file, y compris après cette attente.
+    const abandoned = and(staleClaim, not(inHistory), not(threadWorking));
     const stale = await database
       .selectDistinct({
         threadId: queuedMessages.threadId,
@@ -310,20 +314,13 @@ export function createFileServeur(deps: FileServeurDeps) {
         messageId: queuedMessages.messageId,
       })
       .from(queuedMessages)
-      .where(
-        and(
-          eq(queuedMessages.state, "sent"),
-          staleClaim,
-          not(inHistory),
-          not(threadWorking),
-        ),
-      );
+      .where(and(eq(queuedMessages.state, "sent"), abandoned));
     for (const { messageId, ...thread } of stale) {
       // Un run de ce processus la porte peut-être encore : il l'écrira dans le fil en finissant.
       if (!messageId || deps.running(thread.threadId)) continue;
       // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
       // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
-      await file.afterFailure(thread, messageId, "same");
+      await file.afterFailure(thread, messageId, "same", abandoned);
     }
     await tidyRead();
   };
@@ -466,8 +463,8 @@ export function createFileServeur(deps: FileServeurDeps) {
         );
         if (answered === "resumed") return;
         // Pendant l'attente de l'accusé, un autre processus a pu rendre
-        // cette prise. Ne prolonger que celle que le balayage ne peut pas
-        // déjà avoir retenue comme périmée.
+        // cette prise. Ne prolonger qu'une prise encore valide. Le balayage
+        // revérifie son expiration à la restitution.
         const [active] = await database
           .update(queuedMessages)
           .set({ claimedAt: sql`now()` })
