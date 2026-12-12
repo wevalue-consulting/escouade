@@ -340,7 +340,10 @@ function inOrder(rows: readonly Row[]): Row[] {
 }
 
 export type FileDAttenteDeps = {
-  database: Database;
+  database: Pick<
+    Database,
+    "select" | "execute" | "update" | "delete" | "transaction"
+  >;
   /**
    * Vrai quand une exécution tourne en ce moment dans ce fil, dans ce processus : le verrou d'un tour
    * du serveur, ou le run du navigateur dans le store du runtime. La base ne le sait pas : le verrou

@@ -240,17 +240,13 @@ export type ComposerProps = {
    * caret, because that one they asked for.
    */
   autoFocus?: boolean;
-  /**
-   * The channel a picked file is uploaded to, and the one switch for the whole attachment feature.
-   *
-   * WITH NO `channelId` THIS COMPOSER BEHAVES EXACTLY AS IT DID BEFORE ATTACHMENTS EXISTED, which
-   * is what keeps `/channel/new`, the home screen and the onboarding poster working untouched. No
-   * config reaches `useAttachments`, so it installs no paste listener at all; the form takes no
-   * drag handlers, no file input is rendered, and the `+` button goes on saying it has nothing to
-   * offer. That is the right answer rather than a degraded one for a screen with nowhere to put an
-   * upload: the compose screen creates its channel on send, so a file staged there would belong to
-   * a channel that does not exist yet.
-   */
+  /** #1074 : une seule pièce locale avant la création du sujet, sans transfert au choix. */
+  firstFile?: {
+    destination: string;
+    file?: File;
+    change: (file: File | undefined) => void;
+  };
+  /** La conversation déjà créée, où les pièces sont déposées dès le choix. */
   channelId?: string;
   /**
    * There is a run on the wire for Stop to reach.
@@ -420,6 +416,7 @@ export function Composer({
   pending = false,
   autoFocus = false,
   channelId,
+  firstFile,
   stoppable,
   initialValue,
   droppedAttachments,
@@ -615,7 +612,7 @@ export function Composer({
    */
   const {
     attachments,
-    enabled: attachmentsEnabled,
+    enabled: uploadsEnabled,
     fileInputRef,
     processFiles,
     handleDragOver,
@@ -624,7 +621,7 @@ export function Composer({
   } = useAttachments({ config: attachmentsConfig });
 
   /**
-   * THERE IS A CHANNEL TO UPLOAD TO **AND** THIS CONVERSATION CAN STILL TAKE A MESSAGE.
+   * #1074 : une destination connue qui peut encore recevoir le message.
    *
    * `disabled` used to gate sending and nothing else, so every one of the three doors — the drop,
    * the paste, and the `+` button with its input — went on accepting files for a channel whose
@@ -635,6 +632,7 @@ export function Composer({
    * Every door reads this rather than `attachmentsEnabled`, and `stageFiles` re-asks it besides:
    * `onImagePaste` is PromptArea's call and not ours, so the choke point has to answer for itself.
    */
+  const attachmentsEnabled = uploadsEnabled || Boolean(firstFile);
   const canAttach = attachmentsEnabled && !disabled;
 
   /**
@@ -692,8 +690,9 @@ export function Composer({
   const discardAttachment = useCallback(
     // Unconditional: the person asked for the chip to be gone, and nothing here is allowed to make
     // that wait on a round trip.
-    (id: string) => removeAttachment(id),
-    [removeAttachment],
+    (id: string) =>
+      firstFile ? firstFile.change(undefined) : removeAttachment(id),
+    [firstFile, removeAttachment],
   );
 
   /**
@@ -821,6 +820,24 @@ export function Composer({
       if (screened.accepted.length === 0) {
         return;
       }
+      if (firstFile) {
+        if (firstFile.file || picked.length > 1) {
+          setRejected((current) => [
+            ...current,
+            ...screened.accepted.map((file) => ({
+              id: newId(),
+              name: file.name,
+              reason: t(
+                "non joint. Vous pouvez joindre un seul fichier au premier message.",
+                "not attached. You can attach one file to the first message.",
+              ),
+            })),
+          ]);
+        } else {
+          firstFile.change(screened.accepted[0]);
+        }
+        return;
+      }
       // Both bumps happen BEFORE the await, so a second gesture in this same tick screens against
       // a number that already includes these.
       stagedCount.current += screened.accepted.length;
@@ -831,7 +848,7 @@ export function Composer({
         staging.current -= screened.accepted.length;
       }
     },
-    [disabled, processFiles, queuedAttachmentCount],
+    [disabled, firstFile, processFiles, queuedAttachmentCount],
   );
 
   /**
@@ -990,9 +1007,8 @@ export function Composer({
    * stay orphaned until the 24-hour sweep. The person sees their raw PNG on a blank page and
    * presses Back.
    *
-   * ALWAYS INSTALLED; ONLY THE ACCEPTANCE IS CONDITIONAL. The states that reach here are the three
-   * the `channelId` docblock names — `/channel/new`, the home screen, the onboarding poster — plus
-   * every channel whose composer is `disabled`.
+   * ALWAYS INSTALLED; ONLY THE ACCEPTANCE IS CONDITIONAL. This includes a new conversation
+   * without a single recipient, home, the onboarding poster and every disabled composer.
    *
    * THE APP-WIDE GUARD NOW EXISTS, AND THIS IS STILL NOT REDUNDANT. `useUnclaimedDropGuard` in
    * `routes/__root.tsx` refuses any drop nobody claimed, which covers the transcript, the sidebar,
@@ -1148,7 +1164,7 @@ export function Composer({
    * card, so both halves must ask the same question of the same field or an attachment lands in
    * both strips or in neither.
    */
-  const files = useMemo(
+  const uploadedFiles = useMemo(
     () =>
       staged
         .filter((attachment) => stagedModality(attachment) !== "image")
@@ -1195,6 +1211,19 @@ export function Composer({
         })),
     [pdfOcr, staged],
   );
+  const files = firstFile?.file
+    ? [
+        {
+          id: "local",
+          name: firstFile.file.name,
+          size: firstFile.file.size,
+          loading: false,
+          mayTruncate:
+            classifyAttachment(firstFile.file.type) === "text" &&
+            mayBeTruncatedForModel(firstFile.file.size),
+        },
+      ]
+    : uploadedFiles;
 
   const isBusy = pending || isSubmitting;
   const triggers = useMemo(
@@ -1269,7 +1298,7 @@ export function Composer({
       // drawn on the button alone would refuse the press and accept the keystroke.
       const submitted = toDraft(segments, staged);
       if (
-        !canSendDraft(submitted) ||
+        (!firstFile?.file && !canSendDraft(submitted)) ||
         overCap(submitted) ||
         disabled ||
         dictation.session.getSnapshot().phase !== "idle"
@@ -1447,6 +1476,7 @@ export function Composer({
       dictation.session,
       dictation.live.session,
       dismissRejections,
+      firstFile,
       isBusy,
       onQueue,
       onQueueToServer,
@@ -1515,7 +1545,8 @@ export function Composer({
    * one yet. Both buttons read it, so Send and Queue can never disagree about whether there is
    * anything to do.
    */
-  const sendable = canSendDraft(draft) && !tooManyStaged;
+  const sendable =
+    (Boolean(firstFile?.file) || canSendDraft(draft)) && !tooManyStaged;
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
   const canSend =
@@ -1644,7 +1675,9 @@ export function Composer({
   const dropZone = canAttach
     ? {
         onDragLeave: handleDragLeave,
-        onDragOver: handleDragOver,
+        onDragOver: firstFile
+          ? (event: DragEvent<HTMLDivElement>) => event.preventDefault()
+          : handleDragOver,
         onDrop: handleDrop,
       }
     : {
@@ -1653,8 +1686,7 @@ export function Composer({
       };
 
   /**
-   * Rendered only with a channel behind it: without one there is nothing to upload to, and a file
-   * dialog that leads nowhere is worse than no button.
+   * #1074 : une pièce locale pour un nouveau sujet individuel, ou les pièces de la conversation.
    *
    * `FILE_PICKER_ACCEPT` RATHER THAN `attachmentsConfig?.accept`, WHICH THESE TWO NO LONGER SHARE.
    * The config's `accept` is a GATE the SDK enforces on every file we hand it, and it is a wildcard
@@ -1666,12 +1698,14 @@ export function Composer({
    */
   const filePicker = attachmentsEnabled ? (
     <input
+      key={firstFile?.destination}
       accept={FILE_PICKER_ACCEPT}
       className="sr-only"
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
       disabled={disabled}
-      multiple
+      multiple={!firstFile}
+      aria-label={t("Fichier à joindre", "File to attach")}
       onChange={handlePickedFiles}
       ref={fileInputRef}
       type="file"

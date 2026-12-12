@@ -47,6 +47,17 @@ import {
 } from "../trace-obligatoire";
 import type { UserPreferencesStore } from "../user-preferences";
 import {
+  ACCENTED,
+  type AloneConversation,
+  type ColleagueProfile,
+  type ColleagueRow,
+  colleagueRows,
+  colleaguesNamed,
+  folded,
+  PLAIN,
+  searchPattern,
+} from "./collegues";
+import {
   CHANNEL_ACTIVITY_TOPIC,
   type ChannelActivityEvent,
   type ChannelEventHub,
@@ -59,17 +70,6 @@ import {
   serviceForNewGroup,
 } from "./group-service";
 import { upgradeWebSocket } from "./socket";
-import {
-  ACCENTED,
-  type AloneConversation,
-  type ColleagueProfile,
-  type ColleagueRow,
-  colleagueRows,
-  colleaguesNamed,
-  folded,
-  PLAIN,
-  searchPattern,
-} from "./collegues";
 import {
   currentSubject,
   currentSubjects,
@@ -325,6 +325,8 @@ export type ChannelStore = {
     agentIds: string[],
     transaction?: ChannelTransaction,
     service?: string,
+    /** Identifiant dérivé sur le serveur pour une reprise du premier message (#1074). */
+    firstChannelId?: string,
   ): Promise<AgentChannel>;
   /**
    * The one conversation this person has with this Bot alone, made if they have not had one yet.
@@ -512,7 +514,7 @@ function previewOf(text: string) {
  * What a person's message says, as the conversation's name until it has one. A routine's framed
  * instruction is its instruction, the same as the summary sweep reads it.
  */
-function openingOf(text: string) {
+export function openingOf(text: string) {
   return plainLine(readFiring(text) ?? text, MAX_TITLE_GRAPHEMES);
 }
 
@@ -585,6 +587,7 @@ export function createChannelStore(
     actor: AgentActor,
     agentIds: string[],
     selectedService?: string,
+    id = `channel_${crypto.randomUUID()}`,
   ): Promise<AgentChannel> => {
     // Validated on this transaction, not through `profileStore.get`: the read has to share
     // the connection this transaction already holds, and has to hold the profile so an agent
@@ -599,7 +602,6 @@ export function createChannelStore(
       profilesById.set(agentId, profile);
     }
 
-    const id = `channel_${crypto.randomUUID()}`;
     // Minted rather than a bare random id, so the thread says which deployment it belongs to
     // in a project that may hold more than one. See thread-identity.ts.
     const threadId = threadIdentity.mint();
@@ -715,12 +717,18 @@ export function createChannelStore(
   };
 
   const store: ChannelStore = {
-    create(actor, agentIds, transaction, service) {
+    create(actor, agentIds, transaction, service, firstChannelId) {
       if (transaction)
-        return makeChannel(transaction, actor, agentIds, service);
+        return makeChannel(
+          transaction,
+          actor,
+          agentIds,
+          service,
+          firstChannelId,
+        );
       return database.transaction(
         async (transaction) =>
-          makeChannel(transaction, actor, agentIds, service),
+          makeChannel(transaction, actor, agentIds, service, firstChannelId),
         { isolationLevel: "read committed" },
       );
     },
@@ -1935,6 +1943,38 @@ function openedToWrite(body: unknown): boolean {
   );
 }
 
+export async function claimStarter(
+  actor: AgentActor,
+  channel: AgentChannel,
+  preferences?: Pick<UserPreferencesStore, "claimStarterTour">,
+  depart?: (actor: {
+    id: string;
+    role: "admin" | "user";
+  }) => Promise<readonly string[]>,
+) {
+  if (preferences && channel.agentIds.length === 1) {
+    try {
+      const { id, role } = actor;
+      if (
+        isStarterTourAgent(
+          channel.agentIds[0] ?? "",
+          depart ? await depart({ id, role }) : undefined,
+        )
+      )
+        await preferences.claimStarterTour(id, channel.id);
+    } catch (error) {
+      // Creation already succeeded. A preference failure must not invite a duplicate retry.
+      console.error(
+        JSON.stringify({
+          type: "starter-tour-claim-failed",
+          channelId: channel.id,
+          error: String(error),
+        }),
+      );
+    }
+  }
+}
+
 export function createChannelRoutes(
   store: ChannelStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
@@ -2236,27 +2276,7 @@ export function createChannelRoutes(
         ? await pointerBefore(context, channel.agentIds[0] ?? "")
         : undefined;
       if (writing) await markSubject(context, channel.id, "channel-create");
-      if (preferences && channel.agentIds.length === 1) {
-        try {
-          const { id, role } = context.var.actor;
-          if (
-            isStarterTourAgent(
-              channel.agentIds[0] ?? "",
-              depart ? await depart({ id, role }) : undefined,
-            )
-          )
-            await preferences.claimStarterTour(id, channel.id);
-        } catch (error) {
-          // Creation already succeeded. A preference failure must not invite a duplicate retry.
-          console.error(
-            JSON.stringify({
-              type: "starter-tour-claim-failed",
-              channelId: channel.id,
-              error: String(error),
-            }),
-          );
-        }
-      }
+      await claimStarter(context.var.actor, channel, preferences, depart);
       return context.json(
         {
           channel: channelDto(channel),

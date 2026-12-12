@@ -183,7 +183,8 @@ function frameLetGo(stream: StreamData) {
  * requêtes qui demandent un flux d'événements ; les autres gardent celui de Bun.
  */
 /** L'envoi d'une pièce jointe dans une conversation (`channels/attachments.ts`). */
-const CHANNEL_ATTACHMENT_UPLOAD = /^\/api\/channels\/[^/]+\/attachments$/;
+const CHANNEL_ATTACHMENT_UPLOAD =
+  /^\/api\/channels\/(?:first-message|[^/]+\/attachments)$/;
 
 /**
  * Escouade (#108) : combien de secondes garder ouverte une requête, pour l'OCR des PDF scannés, ou
