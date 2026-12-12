@@ -13,8 +13,9 @@ de publier un ticket, une branche ou une demande de fusion.
 
 1. Cherchez dans les [tickets](https://github.com/wevalue-consulting/escouade/issues) et
    [demandes de fusion](https://github.com/wevalue-consulting/escouade/pulls), y compris les sujets clos.
-2. Si le sujet est libre, indiquez en commentaire ce que vous souhaitez faire. Sinon,
-   [ouvrez un ticket](https://github.com/wevalue-consulting/escouade/issues/new/choose).
+2. Si un ticket existe, indiquez en commentaire ce que vous souhaitez faire et coordonnez-vous
+   avec les personnes déjà engagées. Si aucun ticket ne couvre le sujet,
+   [ouvrez-en un](https://github.com/wevalue-consulting/escouade/issues/new/choose).
    Pour un changement important, discutez d’abord du besoin et de la manière de le vérifier.
 3. Créez une copie du dépôt sur GitHub (*Fork*), clonez votre copie et créez une branche à
    partir de la version actuelle de `main`. Pour une correction de texte, l’éditeur de GitHub
@@ -25,7 +26,7 @@ de publier un ticket, une branche ou une demande de fusion.
 Pour la documentation, relisez le rendu et ouvrez les liens modifiés. Pour le code, la
 [procédure de développement](docs/development.md) décrit les services, les migrations et la
 base de test dédiée. Utilisez des données fictives. Pour commencer comme dans la
-[CI](.github/workflows/ci.yml), depuis la racine avec Bun 1.4.3 et sans clé de modèle :
+[CI](.github/workflows/ci.yml), depuis la racine avec Bun 1.4.3, exécutez les commandes suivantes sans clé de modèle.
 
 ```sh
 bun install --frozen-lockfile

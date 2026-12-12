@@ -125,14 +125,14 @@ Le fonctionnement détaillé est décrit dans le [guide](docs/guide/README.md).
 
 ## Démarrer en local (essai)
 
-Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, une clé Albert (ou un modèle local compatible
-OpenAI, par exemple Ollama, pour un essai).
+Pour cet essai, installez Docker et [Bun](https://bun.sh) 1.4.3 comme en CI. Prévoyez une clé
+Albert ou un modèle local compatible OpenAI, par exemple Ollama.
 
 ```sh
 git clone https://github.com/wevalue-consulting/escouade.git
 cd escouade
-bun install
-cp .env.example .env
+bun install --frozen-lockfile
+cp -n .env.example .env
 ```
 
 Reporter dans `.env` les lignes du profil souverain [`.env.souverain.example`](.env.souverain.example)
