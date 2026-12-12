@@ -6,7 +6,7 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/client";
-import { Observable, type Subscription } from "rxjs";
+import { Observable, type Subscription, tap } from "rxjs";
 import { withApprovalContext } from "./continuation";
 import {
   HeadlessToolSuspension,
@@ -17,12 +17,58 @@ import { MiddlewareSansPerte } from "./middleware-sans-perte";
 
 export { OPENBOT_WAITING_METADATA };
 
+type Assistant = Extract<Message, { role: "assistant" }>;
+type PendingStep = {
+  messages: Message[];
+  peers: Set<string>;
+  collecting: boolean;
+};
+
+function stepOf(messages: Message[], id: string) {
+  return messages.find(
+    (message): message is Assistant =>
+      message.role === "assistant" &&
+      message.toolCalls?.some((call) => call.id === id) === true,
+  );
+}
+
+const orderOf = (messages: Message[]) =>
+  new Map(messages.map((message, index) => [message.id, index]));
+
+// The runtime can change parent when streaming text, or omit it. Restore only
+// the newly completed call, in its original message and in publication order.
+function includeCompletedCall(
+  step: PendingStep,
+  current: Message[],
+  id: string,
+) {
+  const owner = stepOf(current, id);
+  if (!owner) return;
+  const prior = step.messages.find((message) => message.id === owner.id);
+  if (prior?.role === "assistant") {
+    const ids = new Set(prior.toolCalls?.map((call) => call.id));
+    ids.add(id);
+    prior.toolCalls = owner.toolCalls?.filter((call) => ids.has(call.id));
+  } else if (!prior) {
+    step.messages.push({
+      ...owner,
+      toolCalls: owner.toolCalls?.filter((call) => call.id === id),
+    });
+    const rank = orderOf(current);
+    step.messages.sort(
+      (a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size),
+    );
+  }
+}
+
 type NativeRun = {
   input: RunAgentInput;
-  messages: Message[];
+  messages(): Message[];
   state: unknown;
   waiting?: HeadlessToolSuspension;
-  pending: Set<Promise<unknown>>;
+  stopped?: Error;
+  open: ReadonlySet<string>;
+  pending: Map<Promise<unknown>, PendingStep>;
   abort(): void;
   waitForCall(id: string): Promise<void>;
   suspend(error: HeadlessToolSuspension): Promise<void>;
@@ -76,39 +122,55 @@ export async function executeNativeApprovalTool<T>(
   execute: () => Promise<T>,
 ): Promise<T> {
   const run = nativeRuns.getStore();
-  if (!run || !toolCallId) return execute();
+  if (!run) return execute();
+  if (run.stopped) throw run.stopped;
+  if (!toolCallId) return execute();
   if (run.waiting) throw run.waiting;
   await run.waitForCall(toolCallId);
   if (run.waiting) throw run.waiting;
-  const callMessage = run.messages.find(
-    (message) =>
-      message.role === "assistant" &&
-      message.toolCalls?.some((call) => call.id === toolCallId),
-  );
+  const messages = run.messages();
+  const callMessage = stepOf(messages, toolCallId);
   if (!callMessage)
     throw new Error(
       "The native tool call was not captured in its AG-UI conversation.",
     );
+  // Keep the admission snapshot. Calls still open, even under a different parent,
+  // can join it at their END. Results that come later stay out of this snapshot.
+  const step: PendingStep = {
+    messages: messages.map((message) =>
+      message.role === "assistant"
+        ? { ...message, toolCalls: message.toolCalls?.slice() }
+        : message,
+    ),
+    peers: new Set(run.open),
+    collecting: true,
+  };
   const continuation = {
     runId: run.input.runId,
     threadId: run.input.threadId,
     toolCallId,
     toolName: name,
     args,
-    messages: run.messages,
+    messages: step.messages,
     state: run.state,
     context: run.input.context,
     forwardedProps: run.input.forwardedProps,
     initiator,
   };
-  const pending = Promise.resolve().then(() =>
-    withApprovalContext(continuation, execute),
-  );
-  run.pending.add(pending);
+  const pending = Promise.resolve().then(() => {
+    // Stop can land after capture, while this callback is still queued.
+    if (run.stopped) throw run.stopped;
+    return withApprovalContext(continuation, execute);
+  });
+  run.pending.set(pending, step);
   try {
     return await pending;
   } catch (error) {
-    if (error instanceof HeadlessToolSuspension && !run.waiting) {
+    if (
+      error instanceof HeadlessToolSuspension &&
+      !run.waiting &&
+      !run.stopped
+    ) {
       run.waiting = error;
       await run.suspend(error);
     }
@@ -126,7 +188,27 @@ class NativeStream extends AbstractAgent {
     super({ initialMessages: input.messages, initialState: input.state });
   }
   run() {
-    return this.source();
+    // Capture the run here, synchronously inside nativeRuns.run. The provider may lose
+    // async context. Stop admitting tools at the source, before runNextWithState queues
+    // the terminal event, while still letting AG-UI drain every event already emitted.
+    const run = nativeRuns.getStore();
+    if (!run) throw new Error("Missing native tool run.");
+    const stop = () => {
+      run.stopped ??= new Error("The native tool run was stopped.");
+    };
+    return this.source().pipe(
+      tap({
+        next(event) {
+          if (
+            event.type === EventType.RUN_FINISHED ||
+            event.type === EventType.RUN_ERROR
+          )
+            stop();
+        },
+        error: stop,
+        complete: stop,
+      }),
+    );
   }
 }
 /**
@@ -141,6 +223,39 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
     return new Observable<BaseEvent>((subscriber) => {
       let subscription: Subscription | undefined;
       const captured = new Set<string>();
+      // #1128. An approval can interrupt a neighbouring call between START and END.
+      // Even the first START can belong to the slower call. Publish overlapping calls
+      // together in START order (click before typing), without delaying execution of a
+      // native tool past its own END. Never invent an END for incomplete arguments.
+      let messages = input.messages;
+      const open = new Set<string>();
+      let held: { id: string; event: BaseEvent }[] = [];
+      const heldIds = new Set<string>();
+      // Text keeps streaming even when it overtakes a held tool call. Use the same
+      // message order for a continuation as the client sees when it applies our events.
+      let published = orderOf(input.messages);
+      let interleaved = false;
+      const publish = (event: BaseEvent) => {
+        if (event.type === EventType.MESSAGES_SNAPSHOT) {
+          published = orderOf(messages);
+          interleaved = false;
+        }
+        const id =
+          event.type === EventType.TOOL_CALL_START
+            ? (event.parentMessageId ?? event.toolCallId)
+            : event.messageId;
+        if (typeof id === "string" && !published.has(id)) {
+          if (held.length) interleaved = true;
+          published.set(id, published.size);
+        }
+        subscriber.next(event);
+      };
+      const flush = () => {
+        const parts = held;
+        held = [];
+        heldIds.clear();
+        for (const { id, event } of parts) if (!open.has(id)) publish(event);
+      };
       const awaiting = new Map<
         string,
         {
@@ -151,10 +266,35 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       >();
       const run: NativeRun = {
         input,
-        messages: input.messages,
+        messages() {
+          // A continuation must not retain an unfinished call that an interruption drops.
+          const ordered = interleaved
+            ? messages.toSorted(
+                (a, b) =>
+                  (published.get(a.id) ?? published.size) -
+                  (published.get(b.id) ?? published.size),
+              )
+            : messages;
+          if (!open.size) return ordered;
+          return ordered.flatMap((message): Message[] => {
+            if (message.role !== "assistant" || !message.toolCalls?.length)
+              return [message];
+            const toolCalls = message.toolCalls.filter(
+              (call) => !open.has(call.id),
+            );
+            if (toolCalls.length === message.toolCalls.length) return [message];
+            if (!toolCalls.length && !message.content) return [];
+            return [{ ...message, toolCalls }];
+          });
+        },
         state: input.state,
-        pending: new Set(),
-        abort: () => subscriber.complete(),
+        open,
+        pending: new Map(),
+        abort() {
+          run.stopped = new Error("The native tool run was stopped.");
+          flush();
+          subscriber.complete();
+        },
         waitForCall(id) {
           if (captured.has(id)) return Promise.resolve();
           return new Promise<void>((resolve, reject) => {
@@ -174,8 +314,9 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           // Unsubscribing alone cannot cancel a database transaction: another call may still be
           // opening an approval. A subagent withdraws those requests after this terminal event.
           subscription?.unsubscribe();
-          await Promise.allSettled(run.pending);
+          await Promise.allSettled(run.pending.keys());
           if (subscriber.closed) return;
+          flush();
           subscriber.next({
             type: EventType.CUSTOM,
             name: "openbot.headless.waiting",
@@ -217,32 +358,99 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       if (this.scope) this.scope.run = run;
       subscription = nativeRuns.run(run, () =>
         this.runNextWithState(input, next).subscribe({
-          next({ event, messages, state }) {
-            run.messages = messages;
+          next({ event, messages: updated, state }) {
+            if (run.waiting) return;
+            messages = updated;
             run.state = state;
-            if (!run.waiting) subscriber.next(event);
+            const id =
+              event.type === EventType.REASONING_ENCRYPTED_VALUE &&
+              event.subtype === "tool-call"
+                ? event.entityId
+                : event.toolCallId;
             if (
-              event.type === EventType.TOOL_CALL_END &&
-              typeof event.toolCallId === "string"
+              event.type === EventType.TOOL_CALL_START &&
+              typeof id === "string"
             ) {
-              captured.add(event.toolCallId);
-              const pending = awaiting.get(event.toolCallId);
+              open.add(id);
+              heldIds.add(id);
+              for (const step of run.pending.values())
+                if (step.collecting) step.peers.add(id);
+            }
+            // CopilotKit does not forward the model's step markers. A result closes
+            // the list of neighbours, but calls already open may still finish.
+            if (
+              event.type === EventType.TOOL_CALL_RESULT ||
+              event.type === EventType.STEP_FINISHED ||
+              event.type === EventType.STEP_STARTED ||
+              (event.type === EventType.TEXT_MESSAGE_START &&
+                event.role === "user")
+            )
+              for (const step of run.pending.values()) step.collecting = false;
+            const ended =
+              event.type === EventType.TOOL_CALL_END && typeof id === "string";
+            if (ended) open.delete(id);
+            // Non-tool events still pass immediately. A malformed successful finish must
+            // fail here, before a headless client could dispatch an incomplete call.
+            if (
+              event.type === EventType.RUN_ERROR ||
+              event.type === EventType.RUN_FINISHED
+            ) {
+              const cancelled =
+                event.type === EventType.RUN_FINISHED &&
+                (event.outcome as { type?: string } | undefined)?.type ===
+                  "cancelled";
+              flush();
+              if (
+                open.size &&
+                event.type === EventType.RUN_FINISHED &&
+                !cancelled
+              ) {
+                subscriber.error(
+                  new Error(
+                    `Cannot send 'RUN_FINISHED' while tool calls are still active: ${[...open].join(", ")}`,
+                  ),
+                );
+                return;
+              }
+            }
+            if (typeof id === "string" && heldIds.has(id)) {
+              held.push({ id, event });
+              if (!open.size) flush();
+            } else publish(event);
+            if (ended) {
+              // #535: a parallel write may now run before the gate saves its continuation.
+              // Include its call in that step, never a partial call or a later result.
+              for (const step of run.pending.values())
+                if (step.peers.delete(id))
+                  includeCompletedCall(step, run.messages(), id);
+              captured.add(id);
+              const pending = awaiting.get(id);
               if (pending) {
                 clearTimeout(pending.timer);
-                awaiting.delete(event.toolCallId);
+                awaiting.delete(id);
                 pending.resolve();
               }
             }
           },
-          error: (error) => subscriber.error(error),
-          complete: () => subscriber.complete(),
+          error: (error) => {
+            flush();
+            subscriber.error(error);
+          },
+          complete: () => {
+            flush();
+            subscriber.complete();
+          },
         }),
       );
       return () => {
+        // Unsubscribe, failure or EOF may arrive without any terminal AG-UI event.
+        run.stopped ??= new Error("The native tool run was stopped.");
         subscription?.unsubscribe();
+        held.length = 0;
+        heldIds.clear();
         for (const pending of awaiting.values()) {
           clearTimeout(pending.timer);
-          pending.reject(new Error("The native tool run was stopped."));
+          pending.reject(run.stopped);
         }
         awaiting.clear();
       };

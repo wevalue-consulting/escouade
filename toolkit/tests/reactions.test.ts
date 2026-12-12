@@ -8,7 +8,7 @@ import {
   QUEUED_MESSAGE_NOTICE,
   QUEUED_MESSAGE_NOTICE_WITH_REACTION,
 } from "@openbot/shared/run-notices";
-import { tap } from "rxjs";
+import { concat, concatMap, of, takeWhile, tap } from "rxjs";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
 import {
   avecLaReaction,
@@ -436,16 +436,25 @@ describe("aucune carte", () => {
 
 describe("à côté d'une action qui demande une validation", () => {
   /**
-   * Les deux appels d'un pas, la réaction et une action à valider, dans cet ordre. `attente` : ce que
+   * Les deux appels d'un pas, la réaction et une action à valider. `attendre` : ce que
    * la porte de l'action attend avant d'ouvrir sa carte. La vraie passe par la base d'abord
    * (`server/src/approvals/service.ts`), et les appels d'un même pas partent ensemble.
    */
   async function aCoteDeLaCarte(
     ordre: "avant" | "après",
-    attente?: () => Promise<void>,
+    attendre?: "début" | "arguments" | "réaction" | "entrelacés" | "annulation",
   ) {
     const appels: Appel[] = [];
     const { reactions, posees } = serveur();
+    const attente = Promise.withResolvers<void>();
+    const porteEntree = Promise.withResolvers<void>();
+    let runId: unknown;
+    const poser = reactions.poser;
+    reactions.poser = async (cible) => {
+      const resultat = await poser(cible);
+      if (attendre === "réaction") attente.resolve();
+      return resultat;
+    };
     let porte = 0;
     const reaction = {
       nom: REACT_TO_MESSAGE_TOOL,
@@ -466,7 +475,8 @@ describe("à côté d'une action qui demande une validation", () => {
         true,
         async () => {
           porte += 1;
-          await attente?.();
+          porteEntree.resolve();
+          if (attendre) await attente.promise;
           throw new HeadlessToolSuspension("En attente de la personne.", {
             kind: "approval",
             requestId: "carte",
@@ -474,18 +484,77 @@ describe("à côté d'une action qui demande une validation", () => {
         },
       ),
       {
-        observe: (run) => run,
+        // Le repère traverse la même file AG-UI que les morceaux de la réaction. À sa
+        // lecture, le morceau choisi a été traité et la fin est encore dans la file.
+        observe: (run) =>
+          run.pipe(
+            concatMap((event) => {
+              if (event.type === "RUN_STARTED") runId = event.runId;
+              if (event.toolCallId !== "appel-2-1") return of(event);
+              if (attendre === "annulation" && event.type === "TOOL_CALL_ARGS")
+                // L'action a déjà atteint la porte quand la source annonce l'arrêt.
+                return concat(
+                  of(event),
+                  porteEntree.promise.then(
+                    () =>
+                      ({
+                        type: "RUN_FINISHED",
+                        threadId: "conversation",
+                        runId,
+                        outcome: { type: "cancelled" },
+                      }) as BaseEvent,
+                  ),
+                );
+              const repere = {
+                type: "CUSTOM",
+                name: "repère",
+                value: true,
+              } as BaseEvent;
+              if (attendre === "début" && event.type === "TOOL_CALL_START")
+                return of(event, repere);
+              if (event.type !== "TOOL_CALL_ARGS") return of(event);
+              if (attendre === "arguments") return of(event, repere);
+              if (attendre !== "entrelacés") return of(event);
+              // Deux appels partiels encadrent un appel complet du même pas.
+              const debut = (toolCallId: string) =>
+                ({
+                  type: "TOOL_CALL_START",
+                  toolCallId,
+                  toolCallName: "computer_click",
+                }) as BaseEvent;
+              return of(
+                event,
+                debut("partiel"),
+                { ...event, toolCallId: "partiel", delta: '{"x":' },
+                debut("complet"),
+                { ...event, toolCallId: "complet", delta: '{"x":1}' },
+                { type: "TOOL_CALL_END", toolCallId: "complet" } as BaseEvent,
+                repere,
+              );
+            }),
+            takeWhile((event) => event.type !== "RUN_FINISHED", true),
+          ),
         remise: file({ 2: [{ id: "m-ok", text: "Oui, envoie-le." }] }),
         reactions,
       },
     );
+    agent.use((input, next) =>
+      next.run(input).pipe(
+        tap((event) => {
+          if (event.type === "CUSTOM" && event.name === "repère")
+            attente.resolve();
+        }),
+      ),
+    );
     const { messages, events, erreur } = await lancer(agent);
+    attente.resolve();
     const reponse = (id: string) =>
       messages.some(
         (message) => message.role === "tool" && message.toolCallId === id,
       );
     return {
       erreur,
+      messages,
       porte,
       appels,
       events,
@@ -506,13 +575,19 @@ describe("à côté d'une action qui demande une validation", () => {
     expect(issue.envoiRepondu).toBe(false);
     expect(issue.appels).toHaveLength(2);
     expect(
-      issue.events.some(
+      issue.events.filter(
         (event) =>
           String(event.type) === "CUSTOM" &&
           (event as { name?: string }).name === "openbot.headless.waiting",
       ),
-    ).toBe(true);
-    expect(String(issue.events.at(-1)?.type)).toBe("RUN_FINISHED");
+    ).toHaveLength(1);
+    expect(
+      issue.events.filter((event) => event.type === "RUN_FINISHED"),
+    ).toHaveLength(1);
+    expect(issue.events.at(-1)).toMatchObject({
+      type: "RUN_FINISHED",
+      outcome: { type: "interrupt", interrupts: [{ id: "carte" }] },
+    });
   }
 
   for (const ordre of ["avant", "après"] as const)
@@ -531,12 +606,54 @@ describe("à côté d'une action qui demande une validation", () => {
     });
 
   for (const ordre of ["avant", "après"] as const)
-    test(`appelée ${ordre} l'action, la porte passant d'abord par la base : posée ou non, la réaction ne décide pas la carte`, async () => {
-      // Comme la vraie porte, qui lit et écrit en base avant d'ouvrir sa carte. La réaction peut alors
-      // être posée dans les deux ordres, et son résultat arriver : seul l'invariant est vérifié.
-      const issue = await aCoteDeLaCarte(ordre, () => Bun.sleep(5));
+    test(`appelée ${ordre} l'action, la réaction est posée avant l'ouverture de la carte`, async () => {
+      const issue = await aCoteDeLaCarte(ordre, "réaction");
       laCarteDecide(issue);
-      expect(issue.posees.length).toBeLessThanOrEqual(1);
+      expect(issue.posees).toHaveLength(1);
+    });
+
+  test("l’annulation pendant les arguments ne valide rien et ne crée pas de carte", async () => {
+    const issue = await aCoteDeLaCarte("après", "annulation");
+    expect(issue.erreur).toBeUndefined();
+    expect(issue.porte).toBe(1);
+    expect(issue.appels).toHaveLength(2);
+    expect(issue.envoiRepondu).toBe(false);
+    expect(issue.posees).toEqual([]);
+    expect(
+      issue.events.some(
+        (event) =>
+          event.name === "openbot.headless.waiting" ||
+          event.toolCallId === "appel-2-1",
+      ),
+    ).toBe(false);
+    expect(issue.events.at(-1)).toMatchObject({
+      type: "RUN_FINISHED",
+      outcome: { type: "cancelled" },
+    });
+  });
+
+  for (const etape of ["début", "arguments", "entrelacés"] as const)
+    test(`la carte s'ouvre pendant la réaction (${etape})`, async () => {
+      const issue = await aCoteDeLaCarte("après", etape);
+      laCarteDecide(issue);
+      expect(issue.posees).toEqual([]);
+      expect(issue.reactionRepondue).toBe(false);
+      expect(
+        issue.events.some(
+          (event) =>
+            event.toolCallId === "appel-2-1" || event.toolCallId === "partiel",
+        ),
+      ).toBe(false);
+      const ids = issue.messages.flatMap((message) =>
+        message.role === "assistant"
+          ? (message.toolCalls?.map((call) => call.id) ?? [])
+          : [],
+      );
+      expect(ids).toEqual(
+        etape === "entrelacés"
+          ? ["appel-1-0", "appel-2-0", "complet"]
+          : ["appel-1-0", "appel-2-0"],
+      );
     });
 });
 

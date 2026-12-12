@@ -1,0 +1,523 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { expect, test } from "bun:test";
+import {
+  AbstractAgent,
+  type BaseEvent,
+  type Message,
+  type RunAgentInput,
+} from "@ag-ui/client";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import {
+  lastValueFrom,
+  type Observable,
+  of,
+  Subject,
+  takeUntil,
+  toArray,
+} from "rxjs";
+import { currentApprovalContext } from "../src/continuation";
+import {
+  HeadlessToolSuspension,
+  HeadlessToolsMiddleware,
+} from "../src/headless-tools";
+import {
+  executeNativeApprovalTool,
+  nativeApprovalRun,
+  nativeRunScope,
+  withinNativeRun,
+} from "../src/native-approval";
+import { turnMessages } from "../src/run-turn";
+
+const input: RunAgentInput = {
+  threadId: "conversation",
+  runId: "tour",
+  state: {},
+  messages: [{ id: "q", role: "user", content: "Lis les deux." }],
+  tools: [],
+  context: [],
+  forwardedProps: {},
+};
+
+// #1128. Le premier appel ne livre la suite de ses arguments qu’une fois le second
+// exécuté. Une barrière commune empêcherait le second de partir jusqu’à son délai.
+function entrelaces(
+  avecVoisin = true,
+  parent: "commun" | "absent" | "distinct" = "commun",
+  ecritureApres = false,
+) {
+  const scope = nativeRunScope();
+  const flux = new Subject<BaseEvent>();
+  const desabonnement = new Subject<void>();
+  const fin = lastValueFrom(
+    nativeApprovalRun(input, () => flux, scope).pipe(
+      takeUntil(desabonnement),
+      toArray(),
+    ),
+  );
+  const emit = (type: string, champs: Record<string, unknown>) =>
+    flux.next({ type, ...champs } as BaseEvent);
+  const debut = (toolCallId: string, delta: string) => {
+    emit("TOOL_CALL_START", {
+      toolCallId,
+      toolCallName: toolCallId === "ecriture" ? "mcp__mail__send" : toolCallId,
+      ...(parent === "absent"
+        ? {}
+        : {
+            parentMessageId:
+              parent === "commun" || toolCallId === "pret" ? "pas" : "avant",
+          }),
+    });
+    emit("TOOL_CALL_ARGS", { toolCallId, delta });
+  };
+  const ids = { threadId: input.threadId, runId: input.runId };
+  emit("RUN_STARTED", ids);
+  if (avecVoisin) debut("lent", '{"x":');
+  if (parent !== "commun") {
+    if (!ecritureApres) debut("ecriture", "{}");
+    if (parent === "distinct") {
+      emit("TEXT_MESSAGE_START", { messageId: "pas", role: "assistant" });
+      emit("TEXT_MESSAGE_CONTENT", { messageId: "pas", delta: "Je vérifie." });
+      emit("TEXT_MESSAGE_END", { messageId: "pas" });
+    }
+  }
+  debut("pret", "{}");
+  emit("TOOL_CALL_END", { toolCallId: "pret" });
+  return {
+    fin,
+    arreter: () => scope.run?.abort(),
+    desabonner: () => desabonnement.next(),
+    fermer: () => flux.complete(),
+    echouer() {
+      emit("RUN_ERROR", { message: "Flux rompu." });
+      flux.error(new Error("Flux rompu."));
+    },
+    capture: (id = "pret") => scope.run?.waitForCall(id),
+    debut,
+    emit,
+    executer: withinNativeRun(
+      scope,
+      (action: () => Promise<void>, id = "pret") =>
+        executeNativeApprovalTool(id, {}, id, undefined, action),
+    ),
+    terminer(raison: "suite" | "annulation" | "incomplet") {
+      if (raison === "suite") {
+        emit("TOOL_CALL_ARGS", { toolCallId: "lent", delta: "1}" });
+        emit("TOOL_CALL_END", { toolCallId: "lent" });
+      }
+      emit(
+        "RUN_FINISHED",
+        raison === "annulation"
+          ? { ...ids, outcome: { type: "cancelled" } }
+          : ids,
+      );
+      flux.complete();
+    },
+  };
+}
+
+for (const raison of ["suite", "annulation", "validation"] as const)
+  test(`un voisin lent ne bloque ni l'outil prêt ni la fin du tour (${raison})`, async () => {
+    const { executer, terminer, fin } = entrelaces();
+    let reprise: Message[] | undefined;
+    const action = executer(async () => {
+      reprise = currentApprovalContext()?.messages;
+      if (raison === "validation")
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+        });
+    });
+    if (raison === "validation")
+      await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
+    else {
+      await action;
+      terminer(raison);
+    }
+    const events = await fin;
+    expect(
+      reprise?.flatMap((m) =>
+        m.role === "assistant" ? (m.toolCalls?.map((c) => c.id) ?? []) : [],
+      ),
+    ).toEqual(["pret"]);
+    expect(
+      events
+        .filter((e) => e.type === "TOOL_CALL_START")
+        .map((e) => e.toolCallId),
+    ).toEqual(raison === "suite" ? ["lent", "pret"] : ["pret"]);
+    expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+    if (raison !== "suite") {
+      expect(events.some((e) => e.toolCallId === "lent")).toBe(false);
+      expect(events.at(-1)?.outcome).toMatchObject({
+        type: raison === "validation" ? "interrupt" : "cancelled",
+      });
+    }
+  });
+
+test("la reprise garde l’écriture devenue complète pendant la validation, sans réponse tardive ni voisin partiel (#535)", async () => {
+  const { executer, fin, debut, emit, capture } = entrelaces();
+  const entree = Promise.withResolvers<void>();
+  const valider = Promise.withResolvers<void>();
+  let reprise: Message[] | undefined;
+  const action = executer(async () => {
+    entree.resolve();
+    await valider.promise;
+    reprise = currentApprovalContext()?.messages;
+    throw new HeadlessToolSuspension("Valider ?", {
+      kind: "approval",
+      requestId: "carte",
+    });
+  });
+  await entree.promise;
+  debut("partiel", '{"y":');
+  emit("TOOL_CALL_ARGS", { toolCallId: "lent", delta: "1}" });
+  emit("TOOL_CALL_END", { toolCallId: "lent" });
+  emit("TOOL_CALL_RESULT", {
+    toolCallId: "lent",
+    role: "tool",
+    messageId: "resultat",
+    content: "fait",
+  });
+  // Un autre pas sert de repère après le résultat et ne rejoint pas la reprise.
+  emit("TOOL_CALL_START", {
+    toolCallId: "autre",
+    toolCallName: "autre",
+    parentMessageId: "autre-pas",
+  });
+  emit("TOOL_CALL_ARGS", { toolCallId: "autre", delta: "{}" });
+  emit("TOOL_CALL_END", { toolCallId: "autre" });
+  await capture("autre");
+  valider.resolve();
+  await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  await fin;
+  expect(reprise?.map((message) => message.id)).toEqual(["q", "pas"]);
+  expect(reprise?.[1]).toMatchObject({
+    toolCalls: [
+      { id: "lent", function: { arguments: '{"x":1}' } },
+      { id: "pret", function: { arguments: "{}" } },
+    ],
+  });
+});
+
+for (const parent of ["absent", "distinct"] as const)
+  for (const apres of [false, true])
+    test(`une écriture parallèle avec parent ${parent} commencée ${apres ? "après" : "avant"} la validation reste signalée à la reprise (#535)`, async () => {
+      const { executer, emit, fin, debut } = entrelaces(true, parent, apres);
+      const entree = Promise.withResolvers<void>();
+      const valider = Promise.withResolvers<void>();
+      let reprise: Message[] = [];
+      const validation = executer(async () => {
+        entree.resolve();
+        await valider.promise;
+        const snapshot = currentApprovalContext();
+        if (!snapshot) throw new Error("Validation hors contexte");
+        expect(
+          snapshot.messages.flatMap((m) =>
+            m.role === "assistant" ? (m.toolCalls?.map((c) => c.id) ?? []) : [],
+          ),
+        ).not.toContain("lent");
+        reprise = turnMessages({
+          seeded: [],
+          historicIds: new Set(),
+          turn: input.messages[0],
+          continuation: {
+            snapshot,
+            messageId: "r",
+            result: { content: "accord" },
+          },
+        }).messages;
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+        });
+      });
+      await entree.promise;
+      if (apres) debut("ecriture", "{}");
+      emit("TOOL_CALL_END", { toolCallId: "ecriture" });
+      let executions = 0;
+      await executer(async () => {
+        executions++;
+      }, "ecriture");
+      valider.resolve();
+      await expect(validation).rejects.toBeInstanceOf(HeadlessToolSuspension);
+      await fin;
+      expect(executions).toBe(1);
+      const reponses = reprise.flatMap((m) =>
+        m.role === "tool" ? [[m.toolCallId, m.content]] : [],
+      );
+      expect(reponses).toHaveLength(2);
+      expect(reponses).toContainEqual(["ecriture", MAYBE_RUN]);
+      expect(reponses).toContainEqual(["pret", "accord"]);
+    });
+
+test("une fin normale avec un appel incomplet reste une erreur de protocole", async () => {
+  const { fin, terminer } = entrelaces();
+  terminer("incomplet");
+  await expect(fin).rejects.toThrow("lent");
+});
+
+test("Stop conserve l’appel déjà parti pour signaler ses effets possibles", async () => {
+  const { fin, executer, arreter } = entrelaces();
+  await executer(async () => {});
+  arreter();
+  const events = await fin;
+  expect(events.some((e) => e.toolCallId === "lent")).toBe(false);
+  expect(events.at(-1)).toMatchObject({
+    type: "TOOL_CALL_END",
+    toolCallId: "pret",
+  });
+});
+
+for (const issue of ["appel complet", "appel incomplet", "annulation"] as const)
+  test(`sans navigateur, seul un appel complet est délégué après la fin du pas (${issue})`, async () => {
+    let executions = 0;
+    const outils = new HeadlessToolsMiddleware([
+      {
+        definition: { name: "clic", description: "Cliquer", parameters: {} },
+        execute: async () => {
+          executions++;
+          return "fait";
+        },
+      },
+    ]);
+    class Pas extends AbstractAgent {
+      run(input: RunAgentInput) {
+        const ids = { runId: input.runId, threadId: input.threadId };
+        // Une réponse du client permet au modèle de finir au pas suivant.
+        if (input.messages.some((message) => message.role === "tool"))
+          return of(
+            { type: "RUN_STARTED", ...ids },
+            { type: "RUN_FINISHED", ...ids },
+          ) as Observable<BaseEvent>;
+        return nativeApprovalRun(
+          input,
+          () =>
+            of(
+              { type: "RUN_STARTED", ...ids },
+              {
+                type: "TOOL_CALL_START",
+                toolCallId: "lent",
+                toolCallName: "clic",
+                parentMessageId: "pas",
+              },
+              { type: "TOOL_CALL_ARGS", toolCallId: "lent", delta: "{}" },
+              ...(issue === "appel complet"
+                ? [{ type: "TOOL_CALL_END", toolCallId: "lent" }]
+                : []),
+              {
+                type: "RUN_FINISHED",
+                ...ids,
+                ...(issue === "annulation"
+                  ? { outcome: { type: "cancelled" } }
+                  : {}),
+              },
+            ) as Observable<BaseEvent>,
+        );
+      }
+    }
+    const events = await lastValueFrom(
+      outils.run(input, new Pas()).pipe(toArray()),
+    );
+    if (issue === "appel complet") {
+      expect(executions).toBe(1);
+      expect(
+        events.filter(
+          (e) => e.type === "TOOL_CALL_RESULT" && e.toolCallId === "lent",
+        ),
+      ).toHaveLength(1);
+      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+      return;
+    }
+    expect(executions).toBe(0);
+    expect(events.some((e) => e.toolCallId === "lent")).toBe(false);
+    if (issue === "annulation")
+      expect(events.at(-1)).toMatchObject({
+        type: "RUN_FINISHED",
+        outcome: { type: "cancelled" },
+      });
+    else
+      expect(events.at(-1)).toMatchObject({
+        type: "RUN_ERROR",
+        message: expect.stringContaining("lent"),
+      });
+  });
+
+for (const raison of [
+  "annulation",
+  "Stop",
+  "fin normale",
+  "erreur",
+  "fermeture",
+  "désabonnement",
+] as const)
+  test(`un appel capturé mais invoqué après ${raison} ne part plus`, async () => {
+    const {
+      executer,
+      terminer,
+      arreter,
+      fin,
+      capture,
+      desabonner,
+      fermer,
+      echouer,
+    } = entrelaces();
+    await capture();
+    if (raison === "Stop") arreter();
+    else if (raison === "désabonnement") desabonner();
+    else if (raison === "fermeture") fermer();
+    else if (raison === "erreur") echouer();
+    else terminer(raison === "annulation" ? "annulation" : "suite");
+    if (raison === "erreur") await expect(fin).rejects.toThrow("Flux rompu.");
+    else await fin;
+    let executions = 0;
+    await expect(
+      executer(async () => {
+        executions++;
+      }),
+    ).rejects.toThrow("stopped");
+    expect(executions).toBe(0);
+  });
+
+for (const voisin of [false, true])
+  test(`dès l’annulation à la source, aucun départ pendant le traitement de la file AG-UI (voisin : ${voisin})`, async () => {
+    const { executer, terminer, fin, capture } = entrelaces(voisin);
+    await capture();
+    terminer("annulation");
+    let executions = 0;
+    // Invoquer l'outil immédiatement, sans attendre la consommation du RUN_FINISHED.
+    const action = executer(async () => {
+      executions++;
+    });
+    await expect(action).rejects.toThrow("stopped");
+    const events = await fin;
+    expect(events.at(-1)).toMatchObject({
+      type: "RUN_FINISHED",
+      outcome: { type: "cancelled" },
+    });
+    expect(executions).toBe(0);
+  });
+
+test("une validation déjà partie ne remplace pas l’annulation en file", async () => {
+  const { executer, terminer, fin } = entrelaces();
+  const entree = Promise.withResolvers<void>();
+  const retour = Promise.withResolvers<void>();
+  const action = executer(async () => {
+    entree.resolve();
+    await retour.promise;
+    throw new HeadlessToolSuspension("Valider ?", {
+      kind: "approval",
+      requestId: "carte",
+    });
+  });
+  await entree.promise;
+  terminer("annulation");
+  retour.resolve();
+  await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  const events = await fin;
+  expect(
+    events.some((event) => event.name === "openbot.headless.waiting"),
+  ).toBe(false);
+  expect(events.at(-1)).toMatchObject({
+    type: "RUN_FINISHED",
+    outcome: { type: "cancelled" },
+  });
+});
+
+test("Stop entre la capture et la microtâche de l’outil empêche son départ", async () => {
+  const { executer, arreter, fin, capture } = entrelaces();
+  await capture();
+  let executions = 0;
+  const lancement = executer(async () => {
+    executions++;
+  });
+  queueMicrotask(arreter);
+  await expect(lancement).rejects.toThrow("stopped");
+  await fin;
+  expect(executions).toBe(0);
+});
+
+for (const parent of ["pas", undefined])
+  test(`le texte entrelacé passe immédiatement et garde sa place dans la reprise (parent : ${parent ?? "absent"})`, async () => {
+    const scope = nativeRunScope();
+    const flux = new Subject<BaseEvent>();
+    const pret = Promise.withResolvers<void>();
+    const texte = Promise.withResolvers<void>();
+    class Agent extends AbstractAgent {
+      run(input: RunAgentInput) {
+        return nativeApprovalRun(
+          input,
+          () => {
+            pret.resolve();
+            return flux;
+          },
+          scope,
+        );
+      }
+    }
+    const agent = new Agent({ initialMessages: input.messages });
+    agent.threadId = input.threadId;
+    const fin = agent.runAgent(
+      { runId: input.runId },
+      {
+        onEvent: ({ event }) => {
+          if (event.type === "TEXT_MESSAGE_CONTENT") texte.resolve();
+        },
+      },
+    );
+    await pret.promise;
+    const ids = { runId: input.runId, threadId: input.threadId };
+    const emit = (event: Record<string, unknown>) =>
+      flux.next(event as BaseEvent);
+    emit({ type: "RUN_STARTED", ...ids });
+    emit({
+      type: "TOOL_CALL_START",
+      toolCallId: "appel",
+      toolCallName: "lire",
+      ...(parent ? { parentMessageId: parent } : {}),
+    });
+    emit({ type: "TOOL_CALL_ARGS", toolCallId: "appel", delta: "{}" });
+    emit({ type: "TEXT_MESSAGE_START", messageId: "texte", role: "assistant" });
+    emit({
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "texte",
+      delta: "Je lis.",
+    });
+    emit({ type: "TEXT_MESSAGE_END", messageId: "texte" });
+    await texte.promise;
+    emit({ type: "TOOL_CALL_END", toolCallId: "appel" });
+    emit({ type: "TEXT_MESSAGE_START", messageId: "suite", role: "assistant" });
+    emit({
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "suite",
+      delta: "Je poursuis.",
+    });
+    emit({ type: "TEXT_MESSAGE_END", messageId: "suite" });
+    emit({
+      type: "TOOL_CALL_START",
+      toolCallId: "suivant",
+      toolCallName: "lire",
+      parentMessageId: "autre",
+    });
+    emit({ type: "TOOL_CALL_ARGS", toolCallId: "suivant", delta: "{}" });
+    emit({ type: "TOOL_CALL_END", toolCallId: "suivant" });
+    const reprise = await withinNativeRun(scope, () =>
+      executeNativeApprovalTool(
+        "lire",
+        {},
+        "suivant",
+        undefined,
+        async () => currentApprovalContext()?.messages,
+      ),
+    )();
+    emit({ type: "RUN_FINISHED", ...ids });
+    flux.complete();
+    await fin;
+    expect(agent.messages.map((m) => m.id)).toEqual([
+      "q",
+      "texte",
+      parent ?? "appel",
+      "suite",
+      "autre",
+    ]);
+    expect(reprise?.map((m) => m.id)).toEqual(agent.messages.map((m) => m.id));
+  });
