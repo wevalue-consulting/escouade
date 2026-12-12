@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import postgres, { type Sql } from "postgres";
+import { createDatabase, type Database } from "../src/db/client";
 
 // #1137 : les anciennes cartes ne portent pas toujours leur organisation.
 // Compter dans PostgreSQL, sans sortir de la base les demandes, leur contenu,
 // leur propriétaire ni les résultats. Même vérification dans les deux sens.
-export async function verifierBascule(client: Sql) {
-  return client.begin("read only", async (tx) => {
+export async function verifierBascule(client: Database["$client"]) {
+  return client.begin(async (tx) => {
+    await tx`set transaction read only`;
     await tx`set local statement_timeout = '15s'`;
     // Si une politique de sécurité filtre les lignes pour ce rôle, PostgreSQL
     // doit refuser le SELECT. Ce réglage ne donne aucun droit supplémentaire.
@@ -60,23 +61,11 @@ async function verifier() {
   const url = process.env.DATABASE_URL?.trim();
   if (!url || process.argv.length !== 2)
     throw new Error("Configuration invalide.");
-  // Sans base explicite, le pilote pourrait se rabattre sur une autre base.
-  const adresse = new URL(url);
-  const database = decodeURIComponent(adresse.pathname.slice(1));
-  if (
-    !/^postgres(ql)?:$/.test(adresse.protocol) ||
-    !adresse.hostname ||
-    !database ||
-    adresse.port === "0"
-  )
+  if (!/^postgres(ql)?:$/.test(new URL(url).protocol))
     throw new Error("Adresse de la base invalide.");
-  const client = postgres(url, {
-    database,
-    port: Number(adresse.port || 5432),
-    max: 1,
-    connect_timeout: 5,
-    onnotice: () => {},
-  });
+  // Même adresse, même pilote et même vérification du certificat racine
+  // que le serveur, y compris pour sslmode=verify-full avec sslrootcert.
+  const client = createDatabase(url, { max: 1 }).$client;
   try {
     const rapport = await verifierBascule(client);
     console.log(JSON.stringify(rapport));

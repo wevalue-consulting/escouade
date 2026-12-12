@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { expect, test } from "bun:test";
-import postgres from "postgres";
 import { verifierBascule } from "../scripts/verifier-bascule-grist";
+import { createDatabase } from "../src/db/client";
 import { testDatabaseUrl } from "./support/database";
 
 test("avant la bascule Grist, compter les demandes et les reprises sans les modifier ni sortir leur contenu", async () => {
   // Tables temporaires de la connexion de test, calquées sur le schéma
   // migré pour n'observer aucune ligne d'une autre suite en parallèle.
-  const sql = postgres(testDatabaseUrl(), { max: 1 });
+  const sql = createDatabase(testDatabaseUrl(), { max: 1 }).$client;
   try {
     await sql`create temporary table approval_requests (like public.approval_requests including defaults)`;
     await sql`create temporary table work_items (like public.work_items including defaults)`;
@@ -40,7 +40,7 @@ test("avant la bascule Grist, compter les demandes et les reprises sans les modi
           : {}),
       };
       await sql`insert into approval_requests (id,owner_user_id,run_id,tool_call_id,action_digest,status,action,result) values
-        (${id},'exemple@atlas.test','run',${id},'test',${status},${sql.json(action)},${result ? sql.json({ content: "reçu privé" }) : null})`;
+        (${id},'exemple@atlas.test','run',${id},'test',${status},${JSON.stringify(action)}::text::jsonb,${result ? JSON.stringify({ content: "reçu privé" }) : null}::text::jsonb)`;
     };
     await ajouter("terminee", "completed", undefined, true);
     await ajouter("refusee", "denied");
@@ -92,7 +92,7 @@ test("avant la bascule Grist, compter les demandes et les reprises sans les modi
 });
 
 test("une politique qui masque les accords ne donne jamais le feu vert", async () => {
-  const sql = postgres(testDatabaseUrl(), { max: 1 });
+  const sql = createDatabase(testDatabaseUrl(), { max: 1 }).$client;
   try {
     await sql`create temporary table approval_requests (like public.approval_requests including defaults)`;
     await sql`create temporary table work_items (like public.work_items including defaults)`;
@@ -108,7 +108,9 @@ test("une politique qui masque les accords ne donne jamais le feu vert", async (
     const [lecture] =
       await sql`select count(*)::int as visibles from approval_requests`;
     expect(lecture?.visibles).toBe(0);
-    await expect(verifierBascule(sql)).rejects.toMatchObject({ code: "42501" });
+    await expect(verifierBascule(sql)).rejects.toMatchObject({
+      errno: "42501",
+    });
   } finally {
     await sql.end();
   }
@@ -120,6 +122,8 @@ test("une vérification impossible suspend la bascule, sans afficher la connexio
     "postgres://usager:valeur-privee@127.0.0.1:0/base-interne",
     "postgres://usager:valeur-privee@127.0.0.1/",
     "https://usager:valeur-privee@127.0.0.1/base-interne",
+    "postgres://usager:valeur-privee@127.0.0.1/base-interne?sslmode=verify-full&sslrootcert=/inexistant/valeur-privee",
+    "postgres://usager:valeur-privee@127.0.0.1/base-interne?sslmode=prefer",
   ]) {
     const run = Bun.spawn(
       [
