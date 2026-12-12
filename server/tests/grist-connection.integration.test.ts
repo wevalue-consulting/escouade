@@ -637,6 +637,7 @@ describe("écrire passe par la personne, à chaque fois, Vigilance renforcée d�
         ?.records.find((record) => record.id === 1)?.fields,
     ).toMatchObject({ Nom: "Martin", Statut: "Clos", Passation: "M. Roux" });
     const receipt = (await approvals.get(aliceId, request.id)).result?.content;
+    if (!receipt) throw new Error("Reçu Grist absent");
     expect(receipt).toContain("Updated 1 record");
     const replay = await callIn(continuation);
     expect(replay).toEqual({ text: receipt, isError: false });
@@ -941,12 +942,16 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       });
       const receipt = (await approvals.get(aliceId, request.id)).result
         ?.content;
+      if (!receipt) throw new Error("Reçu Grist absent");
       expect(receipt).toContain("Updated 1 record");
       const replay = await callIn(continuation, scoped);
+      const gristOrganizations = await scoped.gristOrganizationsOf(aliceId);
+      if (!gristOrganizations?.length)
+        throw new Error("Organisation Grist absente");
       expect(replay).toEqual({
         text: receipt,
         isError: false,
-        gristOrganizations: await scoped.gristOrganizationsOf(aliceId),
+        gristOrganizations,
         recheckSourceService: true,
       });
       revokeAtGate = true;
@@ -966,6 +971,61 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
+    }
+  });
+
+  test("après le PUT, ni le retrait de lecture ni une ligne absente ne justifient un nouvel envoi", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id, action } = await approve();
+    const continuation = parseApprovalContinuation(action.continuation);
+    const before = fake.requests.length;
+    try {
+      await service.resume(aliceId, id, {
+        validate: (next) =>
+          service.validateReentry(next, () => execute(next.continuation)),
+        execute: (next) => execute(next.continuation).then(vendorAnswer),
+        continue: async () => undefined,
+      });
+      expect(row.fields.Montant).toBe(35.25);
+      expect((await callIn(continuation)).text).toContain("Updated 1 record");
+      // Un reçu inaccessible après une écriture confirmée ne doit pas faire
+      // croire qu'il faut refaire la modification.
+      const ref = "grist/read_records";
+      const indisponible = async () => {
+        const { error } = await settled(callIn(continuation));
+        expect(error).toBeInstanceOf(PluginRefusedError);
+        const message = (error as Error).message;
+        expect(message).toContain("Ne relance pas");
+        expect(message).not.toContain("Rien n'a été écrit");
+        expect(message).not.toContain("Updated 1 record");
+        expect(message).not.toContain("M. Roux");
+      };
+      await database
+        .delete(pluginGrants)
+        .where(and(eq(pluginGrants.agentId, botId), eq(pluginGrants.ref, ref)));
+      try {
+        const previous = fake.requests.length;
+        await indisponible();
+        expect(fake.requests).toHaveLength(previous);
+      } finally {
+        await database
+          .insert(pluginGrants)
+          .values({ agentId: botId, kind: "mcp", ref });
+      }
+      fake.answerFirst((req) =>
+        req.path.endsWith("/records")
+          ? Response.json({ records: [] })
+          : undefined,
+      );
+      try {
+        await indisponible();
+      } finally {
+        fake.answerFirst(null);
+      }
+      expect(writesSince(before).map((req) => req.method)).toEqual(["PUT"]);
+    } finally {
+      row.fields.Montant = 30;
     }
   });
 

@@ -827,7 +827,7 @@ export function callMethods(context: StoreContext) {
           !call ||
           (input.threadId && input.threadId !== call.threadId)
         )
-          return "Impossible de lire la ligne et de faire vérifier sa mise à jour. Rien n'a été écrit. Demande à la personne de la modifier elle-même dans Grist.";
+          return "Impossible de lire la ligne pour vérifier la mise à jour. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
         // La continuation contient les arguments du modèle. La preuve vient de la
         // carte du même appel. La porte contrôle ensuite l'empreinte complète.
         const [saved] = await database
@@ -848,7 +848,7 @@ export function callMethods(context: StoreContext) {
           )
           .limit(1);
         if (saved && !saved.sameCall)
-          return "Cette carte Grist concerne un autre appel. Rien n'a été écrit. Demande un nouvel examen.";
+          return "Cette carte Grist concerne un autre appel. Ne relance pas la modification. Demande un nouvel examen.";
         answeredUpdate = saved?.answered === true;
         return prepareGristWrite(
           toolName,

@@ -1073,10 +1073,15 @@ export async function prepareWrite(
     return null;
   } catch (error) {
     if (error instanceof Stop) {
+      // Une consultation ultérieure du reçu ne prouve rien sur l’écriture
+      // d’origine, même si la ligne ou l’accès ont disparu depuis.
+      const message = saved?.answered
+        ? "Le reçu Grist est indisponible. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist."
+        : error.message;
       // Un secret : consigné en `sensitive_tool_arguments`, comme sur les autres connecteurs (#144).
       return error.inspection
-        ? { message: error.message, inspection: error.inspection }
-        : error.message;
+        ? { message, inspection: error.inspection }
+        : message;
     }
     throw error;
   }
@@ -1447,11 +1452,16 @@ async function writeRecords(
     const inspection = inspectToolArguments(body);
     if (!inspection.safe) return refuse(GRIST_SECRET_REFUSAL);
     if (arret?.aborted) return fail(phraseAppelArrete("Grist"));
+    const uncertain =
+      "La mise à jour dans Grist reste à vérifier. Ne la relance pas. Demande à la personne de contrôler la ligne dans Grist.";
     const answer = await grist(call, "PUT", path, {
       body,
       write: true,
       query: { noadd: "true", onmany: "none", noparse: "true" },
-    });
+    }).catch(() => null);
+    // Le serveur peut avoir appliqué le PUT avant une coupure, une réponse
+    // illisible ou l’expiration du délai. Même règle que pour un reçu ambigu.
+    if (!answer) return fail(uncertain);
     // Aucun détail du fournisseur au registre : il peut reprendre les valeurs de require.
     if (answer.status === 403)
       return refuse(
@@ -1462,8 +1472,6 @@ async function writeRecords(
       addRecordIds?: unknown;
       updateRecordIds?: unknown;
     } | null;
-    const uncertain =
-      "La mise à jour dans Grist reste à vérifier. Ne la relance pas. Demande à la personne de contrôler la ligne dans Grist.";
     if (answer.status !== 200 || !isDeepStrictEqual(receipt?.addRecordIds, []))
       return fail(uncertain);
     if (

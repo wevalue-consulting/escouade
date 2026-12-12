@@ -1395,6 +1395,40 @@ describe("mise à jour conditionnelle d'une seule ligne (#1093)", () => {
     }
   });
 
+  test("le PUT a abouti mais la réponse est perdue ou illisible, sans invitation à recommencer", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[2];
+    if (!row) throw new Error("Ligne absente");
+    const args = await preparedUpdate();
+    for (const mode of ["tronqué", "vide", "délai"]) {
+      const before = fake.requests.length;
+      fake.setSilentOnWrite(mode === "délai");
+      fake.answerFirst((req) => {
+        if (req.method !== "PUT") return undefined;
+        row.fields.Montant = 35.25;
+        if (mode === "délai") return undefined;
+        return mode === "vide"
+          ? new Response(null, { status: 204 })
+          : new Response('{"recordIds":');
+      });
+      try {
+        const result = await run("update_records", args, { timeoutMs: 300 });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Ne la relance pas");
+        expect(result.text).not.toContain("réessayer");
+        expect(row.fields.Montant).toBe(35.25);
+        expect(
+          requestsSince(before)
+            .map((req) => req.method)
+            .filter((method) => method !== "GET"),
+        ).toEqual(["PUT"]);
+      } finally {
+        fake.answerFirst(null);
+        fake.setSilentOnWrite(false);
+        row.fields.Montant = 30;
+      }
+    }
+  });
+
   test("un reçu complet ne suffit pas si la relecture diverge ou échoue", async () => {
     const args = await preparedUpdate();
     for (const mode of ["valeur", "accès", "périmètre", "interruption"]) {
