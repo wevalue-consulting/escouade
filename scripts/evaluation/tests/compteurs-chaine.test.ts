@@ -130,6 +130,101 @@ test("deux consultations parallèles et une reprise après accord, sans doubler 
   expect(JSON.stringify(r)).not.toContain(chaine);
 });
 
+test("après connexion, seule la reprise identifiée complète la demande sans doubler une validation ni le titre", async () => {
+  const retour = { ...racine, id: "privé-connexion" };
+  const accord = { ...racine, id: "privé-accord" };
+  await execution(racine, [depart(racine), finMesuree(11)]);
+  await execution(retour, [depart(retour, autre), finMesuree(22)]);
+  await execution(accord, [depart(accord, autre), finMesuree(33)]);
+  await mesure(racine, 10, 1);
+  await mesure(retour, 20, 2);
+  await mesure({ ...racine, id: "titre", agent: "channel.summary" }, 100, 5);
+
+  const premier = await compteurs(sql, passage);
+  expect(premier.entree_observee).toBe(10);
+  expect(premier.ecarts.executions_hors_chaine).toBe(2);
+  expect(premier.etat).toBe("incomplet");
+  expect(await compteurs(sql, { ...passage, reprises: [] })).toEqual(premier);
+
+  const demande = { ...passage, reprises: [retour.id] };
+  const partiel = await compteurs(sql, demande);
+  expect(partiel.entree_observee).toBe(30);
+  expect(partiel.ecarts.executions_sans_compteur).toBe(1);
+  expect(partiel.etat).toBe("incomplet");
+
+  await mesure(accord, 30, 3);
+  const complet = await compteurs(sql, demande);
+  expect(complet.executions).toBe(3);
+  expect(complet.lignes).toBe(3);
+  expect(complet.entree_observee).toBe(60);
+  expect(complet.sortie_observee).toBe(6);
+  expect(complet.lignes_titre_a_part).toBe(1);
+  expect(complet.entree_titre_a_part).toBe(100);
+  expect(complet.sortie_titre_a_part).toBe(5);
+  expect(complet.etat).toBe("a_rapprocher_du_fournisseur");
+  expect(JSON.stringify(complet)).not.toContain("privé-");
+  expect(JSON.stringify(complet)).not.toContain(autre);
+  expect(
+    await compteurs(sql, { ...passage, reprises: [retour.id, accord.id] }),
+  ).toEqual(complet);
+
+  const voisin = { ...racine, id: "demande-indépendante" };
+  await execution(voisin, [
+    depart(voisin, crypto.randomUUID()),
+    finMesuree(99),
+  ]);
+  await mesure(voisin, 90, 9);
+  const sansVoisin = await compteurs(sql, demande);
+  expect(sansVoisin.entree_observee).toBe(60);
+  expect(sansVoisin.ecarts.executions_hors_chaine).toBe(1);
+  expect(sansVoisin.etat).toBe("incomplet");
+});
+
+test("la reprise doit identifier une exécution du fil, de la personne et de la période", async () => {
+  const hors = { ...racine, id: "hors" };
+  const tiers = { ...racine, id: "tiers", fil: "privé-tiers" };
+  const ambigu = { ...racine, id: "ambigu" };
+  await execution(racine);
+  await execution(a, [depart(a, autre)]);
+  await execution(tiers, [depart(tiers, autre)]);
+  await execution(hors, [depart(hors, autre)], fin);
+  await execution(ambigu, [depart(ambigu), depart(ambigu, autre)]);
+  for (const id of ["absent", a.id, tiers.id, hors.id, ambigu.id]) {
+    await expect(
+      compteurs(sql, { ...passage, reprises: [id] }),
+    ).rejects.toThrow("Chaîne absente ou ambiguë.");
+  }
+  for (const reprises of [racine.id, [racine.id], [a.id, a.id], [" "]]) {
+    await expect(compteurs(sql, { ...passage, reprises })).rejects.toThrow(
+      "Passage invalide.",
+    );
+  }
+});
+
+test("une consultation de la reprise ne peut pas emprunter le sous-fil du premier tour", async () => {
+  const retour = { ...racine, id: "retour" };
+  await execution(racine, [depart(racine), finMesuree(11)]);
+  await execution(retour, [depart(retour, autre), finMesuree(11)]);
+  await execution(a, [depart(a), finMesuree(11)]);
+  for (const r of [racine, retour, a]) await mesure(r, 10, 1);
+  const charge = JSON.stringify({ chaine: autre, run: retour.id, to: a.agent });
+  await sql`INSERT INTO pg_temp.audit_events (actor_user_id,event_type,payload,created_at)
+    VALUES (${personne},'agent.consulted',${charge}::text::jsonb,${debut})`;
+  const demande = { ...passage, reprises: [retour.id] };
+  const partiel = await compteurs(sql, demande);
+  expect(partiel.consultations_terminees).toBe(1);
+  expect(partiel.ecarts.consultations_sans_sous_fil).toBe(1);
+  expect(partiel.etat).toBe("incomplet");
+
+  const suite = { ...b, agent: a.agent };
+  await execution(suite, [depart(suite, autre), finMesuree(11)]);
+  await mesure(suite, 10, 1);
+  const complet = await compteurs(sql, demande);
+  expect(complet.entree_observee).toBe(40);
+  expect(complet.ecarts.consultations_sans_sous_fil).toBe(0);
+  expect(complet.etat).toBe("a_rapprocher_du_fournisseur");
+});
+
 test("un titre différé dans un autre fil ne compte pas pour ce sujet", async () => {
   await execution(racine, [depart(racine), finMesuree(110)]);
   await mesure(racine, 100, 10);

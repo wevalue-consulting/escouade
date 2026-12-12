@@ -452,7 +452,7 @@ désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels a
 `appels_modele` du tour. D'autres appels annexes, dont le routage, restent hors
 du relevé. Seul le fournisseur peut confirmer la facturation.
 
-### Vérifier qu'une seule chaîne couvre le passage
+### Compter les appels d'une demande et de ses reprises
 
 Sur une petite instance de test réservée au passage, on peut contrôler la somme précédente.
 Le script lit l'historique du compte fictif pour repérer les bornes trop courtes. L'utiliser
@@ -474,15 +474,29 @@ bun --no-env-file scripts/evaluation/compteurs-chaine.ts <<'JSON'
 JSON
 ```
 
-La commande s'arrête si elle ne retrouve pas une chaîne unique au départ. Elle rattache les
-exécutions de la même personne à cette chaîne, même dans un autre fil. Elle compte uniquement
+**Après une connexion à une application**, la carte peut envoyer un nouveau message
+dans le même fil pour reprendre la demande. Ce message peut ouvrir une nouvelle chaîne.
+Si le banc observe directement cet envoi, relever son identifiant d'exécution et ajouter
+`"reprises": ["tour-apres-connexion"]` à l'objet ci-dessus, avec l'identifiant relevé.
+Inclure chaque reprise confirmée une seule fois. La proximité des horaires, le texte du
+message et la présence dans le même fil ne suffisent pas à établir ce lien. En cas de
+doute, omettre la reprise et garder le bilan incomplet.
+
+La commande exige pour chaque identifiant distinct une exécution de la même personne,
+dans le fil et la période indiqués, avec une seule chaîne identifiable. Elle refuse les
+identifiants répétés, introuvables ou ambigus. Sans `reprises`, seule la chaîne de
+l'exécution initiale est retenue. Les exécutions qui partagent déjà cette chaîne, par
+exemple après un accord, sont incluses automatiquement.
+
+Le contrôle compte chaque chaîne retenue une seule fois. Il rattache les exécutions
+de la même personne à ces chaînes, même dans un autre fil. Il additionne uniquement
 les lignes de consommation et vérifie leur somme avec les événements de fin. Les consultations
 terminées au registre incluent les échecs. Pour chaque réussite, le contrôle cherche un
 sous-fil distinct du spécialiste relié au fil parent avec une fin réussie (`RUN_FINISHED`).
 Si la fin indique une issue, elle doit être `success`. Une interruption, une annulation
 ou une erreur ne suffit pas, même si les jetons de cette exécution comptent. Un refus peut
 précéder tout appel. Le registre ne donne pas l'identifiant du sous-fil. Le contrôle
-compare donc les nombres par fil parent et spécialiste, sans prouver une correspondance
+compare donc les nombres par chaîne, fil parent et spécialiste, sans prouver une correspondance
 individuelle entre chaque ligne du registre et chaque appel.
 Le relevé ne restitue aucun identifiant ni message.
 
@@ -492,11 +506,11 @@ titre de cette personne sur le seul fil fourni. `entree_titre_a_part` et
 Sans ligne, les trois nombres valent zéro. Cela ne prouve pas qu'aucun appel n'a eu lieu.
 Si une mesure est incomplète, si son caractère complet est inconnu ou si l'identifiant
 d'une tentative manque ou se répète, les deux sommes valent `null`.
-Ces valeurs restent séparées du tour. Elles ne changent ni les jetons observés de la
-chaîne ni son état.
+Ces valeurs sont comptées une seule fois pour le fil, quel que soit le nombre de
+reprises. Elles restent séparées du total de la demande et ne changent pas son état.
 
-- Avec `incomplet`, examiner les écarts. Une reprise après connexion peut ouvrir une autre
-  chaîne dans le même fil. Ne pas l'ajouter par simple proximité de temps. Une fin sans
+- Avec `incomplet`, examiner les écarts. Les exécutions sur une chaîne non retenue sont
+  signalées dans `executions_hors_chaine` et leurs jetons sont exclus. Une fin sans
   total concordant peut indiquer qu'un appel a échappé au comptage. Les jetons observés
   restent partiels. Un arrêt pendant une consultation peut laisser une ligne
   du demandeur avec les deux compteurs et `mesure_partielle = true`, ainsi qu'une
