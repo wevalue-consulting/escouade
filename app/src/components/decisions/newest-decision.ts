@@ -8,7 +8,12 @@ import {
 /** Le volet étroit recouvre le fil et y répète ses validations. */
 export const DecisionsCovered = createContext(false);
 
-type WaitingDecision = { id: string; denyKey?: string; createdAt?: number };
+type WaitingDecision = {
+  id: string;
+  approval: boolean;
+  denyKey?: string;
+  createdAt?: number;
+};
 let waiting: readonly WaitingDecision[] = [];
 const listeners = new Set<() => void>();
 
@@ -34,7 +39,14 @@ function newest() {
   )
     return undefined;
   let latest = waiting.at(-1);
-  if (latest?.createdAt === undefined) return latest;
+  if (latest?.createdAt === undefined) {
+    // Une validation de galerie peut devenir active au-dessus d'une
+    // question déjà affichée. Ne se fier à l'ordre de montage qu'entre
+    // questions ordinaires, même si aucune carte n'a de touche « deny ».
+    if (waiting.length > 1 && waiting.some((card) => card.approval))
+      return undefined;
+    return latest;
+  }
   let time = latest.createdAt;
   for (const card of waiting) {
     if (card.createdAt !== undefined && card.createdAt >= time) {
@@ -56,14 +68,18 @@ function newest() {
 export function useNewestDecision(
   id: string,
   active: boolean,
-  denyKey?: string,
-  createdAt?: string,
+  {
+    approval,
+    denyKey,
+    createdAt,
+  }: { approval: boolean; denyKey?: string; createdAt?: string },
 ) {
   const covered = useContext(DecisionsCovered);
   useLayoutEffect(() => {
     if (!active || covered) return;
     const card = {
       id,
+      approval,
       denyKey,
       createdAt: createdAt ? Date.parse(createdAt) : undefined,
     };
@@ -73,6 +89,6 @@ export function useNewestDecision(
       waiting = waiting.filter((each) => each !== card);
       emit();
     };
-  }, [id, active, covered, denyKey, createdAt]);
+  }, [id, active, covered, approval, denyKey, createdAt]);
   return useSyncExternalStore(subscribe, newest, newest);
 }

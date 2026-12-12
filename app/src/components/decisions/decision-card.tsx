@@ -112,7 +112,11 @@ export function DecisionCard({
     !pickFirst && denyIndex >= 0 ? String(denyIndex + 1) : undefined;
   // Pendant l'envoi, garder sa place sans transmettre ses raccourcis à
   // une autre carte dont le même chiffre peut autoriser une action.
-  const newest = useNewestDecision(id, waiting, denyKey, createdAt);
+  const newest = useNewestDecision(id, waiting, {
+    approval: !pickFirst,
+    denyKey,
+    createdAt,
+  });
   const keyed = waiting && !submitting && newest?.id === id;
   // La première réponse d'une question peut être cochée par défaut. Depuis
   // le document, Entrée ne confirme que le chiffre tapé sur cette carte,

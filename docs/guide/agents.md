@@ -957,9 +957,11 @@ confirmez-la avec le bouton qui reprend son nom. Au clavier, tapez le numéro de
 puis appuyez sur **Entrée**. Si plusieurs cartes attendent, les chiffres s'appliquent à la plus
 récente par défaut. Si un volet recouvre le fil, seules les cartes du volet reçoivent ces
 raccourcis. Pour répondre à une autre carte, placez le focus dans ses détails ou sur l'un de
-ses choix avec **Tab**. Faites de même si une question accompagne une demande de validation,
-si une date manque pour les départager ou si deux demandes simultanées ont des numéros
-de refus différents. Un numéro absent ou ambigu décoche la réponse. Le bouton
+ses choix avec **Tab**. Cette étape est nécessaire si plusieurs cartes attendent, dont une
+validation, et qu'une date manque pour les départager. Même si toutes sont sans date, les
+chiffres tapés depuis la zone **Messages** ou le fond de la page restent alors sans effet.
+Visez aussi la carte si deux demandes simultanées ont des numéros de refus différents.
+Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante.
 
