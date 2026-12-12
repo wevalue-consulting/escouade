@@ -774,6 +774,52 @@ for (const status of [403, 503])
     }
   });
 
+for (const source of ["Message", "Date"] as const) {
+  test(`#1138 : quitter pendant la réponse de ${source} après un refus de lecture demande confirmation`, async () => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    questionnaire = source === "Date";
+    outcome = "continueHere";
+    const previous = window.confirm;
+    const warnings: string[] = [];
+    window.confirm = (text) => {
+      warnings.push(String(text));
+      return false;
+    };
+    try {
+      const { view, router, user, field, masquer, reessayer } =
+        await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      if (questionnaire) {
+        await user.type(
+          await view.findByRole("textbox", { name: /Date/ }),
+          "Samedi",
+        );
+        await user.click(view.getByRole("button", { name: "Send answer" }));
+      } else {
+        await user.type(field, "Samedi{Enter}");
+      }
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await masquer(403);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
+      await act(async () => router.history.push("/"));
+      expect(warnings).toHaveLength(1);
+      expect(view.queryByText("Home page")).toBeNull();
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toContain("Samedi"));
+      const again = await reessayer();
+      expect(again.textContent).toContain("Samedi");
+      expect(answers).toHaveLength(1);
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    } finally {
+      pending.resolve();
+      window.confirm = previous;
+    }
+  });
+}
+
 for (const reprise of [
   "deuxième invalidation",
   "nouvel essai automatique",
@@ -1388,6 +1434,12 @@ test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", 
   const pending = Promise.withResolvers<void>();
   question = pending.promise;
   outcome = "continueHere";
+  const previous = window.confirm;
+  let confirmations = 0;
+  window.confirm = () => {
+    confirmations++;
+    return true;
+  };
   try {
     const { view, router, user, field } = await sujetOuvert();
     await view.findByText("Quelle date ?");
@@ -1395,6 +1447,7 @@ test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", 
     await waitFor(() => expect(answers).toHaveLength(1));
     await act(() => router.navigate({ to: "/" }));
     await view.findByText("Home page");
+    expect(confirmations).toBe(1);
     pending.resolve();
     await waitFor(() => expect(runs).toBe(1));
     expect(lastWords).toBe(
@@ -1403,6 +1456,7 @@ test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", 
     expect(answers).toHaveLength(1);
   } finally {
     pending.resolve();
+    window.confirm = previous;
   }
 });
 

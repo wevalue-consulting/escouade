@@ -819,8 +819,8 @@ const MUTANTS: Mutant[] = [
     name: "une réponse lance un tour malgré le refus de lecture arrivé pendant la fermeture de la question",
     group: "sujet inaccessible",
     file: CHAT,
-    from: "      checkAnswer();",
-    to: "",
+    from: "      verifyAnswer();\n      await say(",
+    to: "      await say(",
     suites: ["app/tests/channel-join-replay.test.tsx"],
   },
   {

@@ -238,6 +238,8 @@ export type ComposerProps = {
   onDraftChange?: (active: boolean) => void;
   /** #1126 : l'envoi attend le contexte du fil et peut encore être annulé. */
   preparingMessage?: boolean;
+  /** #1138 : la réponse peut aussi partir du formulaire, hors du champ. */
+  preparingAnswer?: boolean;
   /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
   restoreQuestionnaire?: Ref<(words: string, id: string) => void>;
   /**
@@ -437,6 +439,7 @@ export function Composer({
   sendBlocked = false,
   onDraftChange,
   preparingMessage = false,
+  preparingAnswer = false,
   restoreQuestionnaire,
   pending = false,
   autoFocus = false,
@@ -1310,12 +1313,13 @@ export function Composer({
   useLayoutEffect(() => {
     onDraftChange?.(retainDraft);
   }, [retainDraft, onDraftChange]);
+  const preparing = preparingAnswer || (isSubmitting && preparingMessage);
   const markSent = useDraftGuard(
-    hasDraft || (isSubmitting && preparingMessage),
+    hasDraft || preparing,
     isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
       ? value
       : undefined,
-    isSubmitting && preparingMessage,
+    preparing,
   );
 
   /**
