@@ -249,8 +249,8 @@ export type ApprovalCandidate = {
   ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
-  /** #1167 : seule la clôture à l'arrêt marque cette demande du mode services.
-   * Son organisation reste inconnue, même après un retour au mode instance. */
+  /** #1167, #1183. Seule la clôture à l'arrêt marque une demande historique
+   * de modification ou d'ajout. Elle reste masquée après un changement de mode. */
   gristClosedByOperator?: true;
   /** Fil d'origine retenu par le serveur pour un relais ou un sous-agent. */
   sourceThreadId?: string;

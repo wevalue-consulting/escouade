@@ -364,8 +364,8 @@ GROUP BY status;
 Le décompte inclut les cartes terminées. Seul le contrôle de bascule ci-dessous
 tient compte des reprises en file et fait foi pour le redémarrage dans un autre
 mode. Si une ancienne attente (`pending`) reste indécidable, gardez le mode
-d'origine et signalez son nombre à l'exploitant. La commande de clôture des
-modifications ne traite aucun ajout. Ne modifiez ni la base ni la file à la main.
+d'origine. Seul l'exploitant peut [clore un ancien ajout](#clore-un-ancien-ajout)
+abandonné. Ne modifiez ni la base ni la file à la main.
 Laissez le changement de mode suspendu tant que le contrôle n'est pas à zéro.
 
 #### Anciennes modifications déjà traitées
@@ -461,8 +461,9 @@ n'y figurent plus. **Seul le total général fait foi.** Par exemple, `ajouts.to
 Si une attente sans périmètre subsiste, suspendez la mise à jour. Avec la personne habilitée,
 vérifiez si elle peut encore la traiter dans la version et le contexte d'origine. Une fois la
 nouvelle version installée, cette carte peut ne plus être accessible pour un refus.
-Aucun de ces compteurs n'autorise une clôture. La commande de clôture des modifications
-ne couvre aucun ajout. En cas de doute, conservez la sauvegarde et les traitements à l'arrêt.
+Aucun de ces compteurs n'autorise une clôture. Utilisez le diagnostic propre aux
+[anciens ajouts](#clore-un-ancien-ajout). En cas de doute, conservez la sauvegarde
+et les traitements à l'arrêt.
 
 #### Confirmer une seule fois le mode d'origine
 
@@ -486,6 +487,44 @@ En cas de refus, gardez les traitements arrêtés et vérifiez le diagnostic. Ap
 rétablissez la configuration d'origine et ne redémarrez qu'une fois les reprises autorisées.
 Le démarrage normal peut traiter immédiatement les accords en file. Pour changer ensuite
 de mode, refaites le contrôle à l'arrêt.
+
+#### Clore un ancien ajout
+
+En mode instance comme en mode services, l’exploitant peut clore **une ancienne demande
+d’ajout abandonnée** que son auteur ne peut plus refuser. La clôture est définitive.
+Sauvegardez la base et la configuration. Gardez le serveur et les traitements arrêtés
+pendant toute la procédure. Vérifiez le déploiement, la base principale et le mode
+d’origine enregistré. S’il manque, suivez la procédure de confirmation ci-dessus.
+
+Fournissez au processus le `DATABASE_URL` du serveur avec le nom de la base principale
+et `OPENBOT_SERVICES` d’origine (`instance` ou liste de services). Le compte de maintenance
+doit pouvoir lire toutes les lignes du schéma `public`, verrouiller les tables, clore la
+demande et inscrire la trace. Depuis la racine du dépôt, lancez le diagnostic en lecture seule.
+
+```sh
+bun --no-env-file server/scripts/clore-ajout-grist.ts --diagnostic
+```
+
+La liste `attentes` contient uniquement la date UTC et une référence par demande éligible.
+L’empreinte doit correspondre à un ancien ajout sans preuve de destination, même si le mode
+avait déjà été enregistré lors de la demande. Toute trace de décision, de consommation,
+de reçu ou de reprise, même terminée, exclut la demande. Faites confirmer son abandon.
+En cas de doute sur son identité, gardez la bascule suspendue.
+
+Remplacez `REFERENCE` par les 64 caractères de la référence choisie sur cette même base.
+Gardez les traitements arrêtés et vérifiez ensuite le contrôle général.
+
+```sh
+bun --no-env-file server/scripts/clore-ajout-grist.ts --clore REFERENCE
+bun --no-env-file server/scripts/verifier-bascule-grist.ts --ajouts
+```
+
+Le code 0 de la clôture et la référence dans `cloturee` confirment l’enregistrement
+de la clôture et de sa trace `approval.withdrawn` dans une même transaction. Aucun appel
+à Grist, aucune reprise et aucune décision au nom de l’auteur. La demande reste masquée
+dans les deux modes. En cas de refus (code 2) ou d’interruption, vérifiez le journal
+puis refaites le diagnostic. Une référence déjà utilisée est refusée. Seul le contrôle
+général avec le code 0 et `total` à zéro permet de changer de mode.
 
 #### Clore une ancienne demande devenue inaccessible en mode services
 
