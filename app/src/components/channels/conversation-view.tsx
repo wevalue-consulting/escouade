@@ -58,6 +58,7 @@ export function ConversationView({
   disabled = false,
   onSendHeld,
   onDraftChange,
+  restoreQuestionnaire,
   pending = false,
   autoFocus = false,
   stopped,
@@ -101,6 +102,7 @@ export function ConversationView({
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
   onDraftChange?: ComposerProps["onDraftChange"];
+  restoreQuestionnaire?: ComposerProps["restoreQuestionnaire"];
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -872,6 +874,7 @@ export function ConversationView({
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
           {...(onDraftChange ? { onDraftChange } : {})}
+          restoreQuestionnaire={restoreQuestionnaire}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy

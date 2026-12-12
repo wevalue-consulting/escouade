@@ -1248,6 +1248,7 @@ export function ChannelChat({
      * en cours, quand la personne l'a écrit ; son envoi, plus tard, ne le refait pas (`report`).
      */
     queued = false,
+    checkAnswer?: () => void,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1356,6 +1357,8 @@ export function ChannelChat({
     // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
     // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
     if (session !== outboxSession()) return "";
+    // La lecture a pu être refusée pendant la jonction ou la reprise du contexte.
+    checkAnswer?.();
     const existingMessageIds = new Set(
       target.messages.map((message) => message.id),
     );
@@ -1560,13 +1563,16 @@ export function ChannelChat({
     sent?: Message,
     /** Escouade (#505) : pris dans la file du serveur (`deliver`). */
     queued = false,
+    checkAnswer?: () => void,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
-    return takeTurn(() => deliver(trimmed, attachments, sent, false, queued));
+    return takeTurn(() =>
+      deliver(trimmed, attachments, sent, false, queued, checkAnswer),
+    );
   };
 
   /**
@@ -1746,17 +1752,58 @@ export function ChannelChat({
       .catch(() => undefined);
     return conversationQuestion(inbox, channel.id, channel.threadId);
   };
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  // Le cache est mis à jour avant le rendu et reste disponible après une
+  // navigation. Pendant une nouvelle tentative, la première erreur compte déjà.
+  const closedAnswerReason = () => {
+    const detail = queries.getQueryState<AgentChannel>(
+      channelKeys.detail(channel.id),
+    );
+    const latest = detail?.data;
+    if (
+      detail?.status === "success" &&
+      !detail.fetchFailureReason &&
+      latest?.active &&
+      latest.id === channel.id &&
+      latest.threadId === channel.threadId &&
+      latest.agentIds.length === 1 &&
+      latest.agentIds[0] === runtimeAgentId
+    )
+      return;
+    const error = detail?.error ?? detail?.fetchFailureReason;
+    return error && "status" in error && error.status === 403
+      ? t(
+          "La question est fermée. L’accès au fil a été refusé avant l’envoi de votre réponse au collègue IA.",
+          "The question is closed. Conversation access was denied before your answer could be sent to the Bot.",
+        )
+      : error
+        ? t(
+            "La question est fermée. Le fil n’a pas pu être chargé et votre réponse n’a pas été envoyée au collègue IA.",
+            "The question is closed. The conversation couldn't be loaded and your answer wasn't sent to the Bot.",
+          )
+        : t(
+            "La question est fermée. Ce fil ne pouvait plus recevoir votre réponse.",
+            "The question is closed. This conversation could no longer receive your answer.",
+          );
+  };
+  const answer = useMutation(
+    answerPersonQuestionMutationOptions(queryClient, () => {
+      // Une réponse mise en pause hors ligne peut ne pas avoir quitté le navigateur.
+      if (closedAnswerReason()) throw new Error(NOT_SENT);
+    }),
+  );
   /** The answer sent for the server to carry on, and how many of the Bot's lines were heard then. */
   const [answered, setAnswered] = useState<{
     id: string;
     heard: number;
   } | null>(null);
+  const [closedAnswer, setClosedAnswer] = useState<string>();
+  const restoreQuestionnaire = useRef<(words: string) => void>(null);
   const answerTo = async (
     text: string,
     asked = question,
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
     queued = false,
+    fromQuestionnaire = false,
   ) => {
     if (!asked || session !== outboxSession()) return;
     const sent = answerMessage(asked, text);
@@ -1772,11 +1819,26 @@ export function ChannelChat({
       .catch((error) => {
         // #1101 : ne pas rendre la réponse au champ après la déconnexion.
         if (session !== outboxSession()) return;
+        if (fromQuestionnaire && closedAnswerReason())
+          restoreQuestionnaire.current?.(text);
         throw error;
       });
     if (session !== outboxSession()) return;
     if (continueHere) {
-      await say(text, [], sent, queued);
+      // #1113 : /respond a fermé la question sans enregistrer le texte. Le
+      // tour reste à lancer. Relire le détail avant de le signaler, puis
+      // avant d'ajouter la réponse au fil et de l'envoyer.
+      const checkAnswer = () => {
+        const notice = closedAnswerReason();
+        if (!notice) return;
+        setClosedAnswer(notice);
+        // Le champ et les files reprennent leurs mots sur rejet. Seul le
+        // questionnaire a disparu avec la question et n'a plus de champ.
+        if (fromQuestionnaire) restoreQuestionnaire.current?.(text);
+        throw new Error(notice);
+      };
+      checkAnswer();
+      await say(text, [], sent, queued, checkAnswer);
       return;
     }
     setAnswered({ id: sent.id, heard });
@@ -1930,6 +1992,7 @@ export function ChannelChat({
     (runError === null || runError.retryable === true) &&
     writable &&
     !question &&
+    !closedAnswer &&
     !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
     lastRequestIndex(agent.messages) !== -1 &&
     !actedSinceLastRequest(agent.messages);
@@ -2065,6 +2128,7 @@ export function ChannelChat({
                 )
               }
               disabled={!writable}
+              restoreQuestionnaire={restoreQuestionnaire}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
@@ -2074,7 +2138,7 @@ export function ChannelChat({
                   <QuestionNotice
                     avatarSeed={botSeed}
                     botName={botName}
-                    onAnswered={answerTo}
+                    onAnswered={(text) => answerTo(text, question, false, true)}
                     question={question}
                   />
                 ) : undefined
@@ -2130,6 +2194,11 @@ export function ChannelChat({
                       {historyNotice}
                     </p>
                   ) : null}
+                  {closedAnswer ? (
+                    <p className="pb-2 text-sm text-destructive" role="alert">
+                      {closedAnswer}
+                    </p>
+                  ) : null}
                   {answer.error ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {answer.error.message}
@@ -2151,6 +2220,7 @@ export function ChannelChat({
               onSubmit={async (draft) => {
                 // Une prise de file déjà partie peut revenir pendant l'erreur.
                 if (!writable) throw new Error(NOT_SENT);
+                setClosedAnswer(undefined);
                 await runModel.beforeSend();
                 // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
                 // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a

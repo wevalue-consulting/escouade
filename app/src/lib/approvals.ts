@@ -416,7 +416,10 @@ export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
     onSuccess: settle(queryClient),
   });
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
-export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
+export const answerPersonQuestionMutationOptions = (
+  queryClient: QueryClient,
+  beforeRespond?: () => void,
+) =>
   sessionMutationOptions({
     mutationFn: ({
       id,
@@ -426,7 +429,10 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
       id: string;
       response: string;
       inConversation?: boolean;
-    }) => answerPersonQuestion(id, response, inConversation),
+    }) => {
+      beforeRespond?.();
+      return answerPersonQuestion(id, response, inConversation);
+    },
     /*
      * Answered is answered, whatever the turn that carries the answer comes to: the question's card
      * goes at once, and the badge that counted it is read again rather than on its next poll.

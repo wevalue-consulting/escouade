@@ -140,6 +140,11 @@ Dans un groupe, si le serveur refuse entre-temps votre message, son texte revien
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
 En lecture seule, vous ne pouvez pas l'envoyer.
 
+En tête-à-tête, il peut arriver que la question se ferme juste avant une coupure.
+Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le précise.
+Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file
+d'attente. Relisez-les avant de poursuivre. Recharger le fil ne renvoie pas la réponse.
+
 Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
 confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
 nouveau. En cas d'arrêt brutal ou sur mobile, le navigateur peut fermer la page sans avertissement.

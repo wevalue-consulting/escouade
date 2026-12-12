@@ -88,7 +88,7 @@ export async function failureOf(
   // Escouade (#187) : un code connu est dit dans la langue de l'interface, par le catalogue
   // (`lib/i18n/person-messages`). Sinon, une phrase du serveur connue est montrée en français
   // (`lib/i18n/server-words`).
-  return new Error(
+  const failure = new Error(
     personMessage(body) ??
       serverWords(
         message ??
@@ -96,6 +96,7 @@ export async function failureOf(
           t("La requête a échoué.", "That request failed."),
       ),
   );
+  return Object.assign(failure, { status: response.status });
 }
 
 /**

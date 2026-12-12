@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  onlineManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -89,9 +93,15 @@ let history: () => Response;
 let historyReads = 0;
 let lecture = 200;
 let runs = 0;
+let lastWords: unknown;
 let runHeld: Promise<void> | undefined;
 const answers: unknown[] = [];
 let question: Promise<void> | undefined;
+let outcome: "continueHere" | "queued" | undefined;
+let questionnaire = false;
+let voiceHeld: Promise<void> | undefined;
+let activities = 0;
+let starts = 0;
 const refused = "The answer was refused.";
 const initialProfile = {
   id: "join-bot",
@@ -216,6 +226,9 @@ beforeAll(() => {
                   threadId: channel.threadId,
                   channelId: channel.id,
                   question: "Quelle date ?",
+                  parts: questionnaire
+                    ? [{ header: "Date", question: "Quel jour ?" }]
+                    : undefined,
                   createdAt: "2026-12-08T09:00:00.000Z",
                 },
               ]
@@ -224,6 +237,10 @@ beforeAll(() => {
       if (url.pathname === "/api/approvals/questions/q/respond") {
         answers.push(JSON.parse(String(init?.body)));
         await question;
+        if (outcome) {
+          question = undefined;
+          return NativeResponse.json({ id: "q", [outcome]: true });
+        }
         return NativeResponse.json({ error: refused }, { status: 503 });
       }
       if (url.pathname.endsWith("/info"))
@@ -244,10 +261,15 @@ beforeAll(() => {
             topic: TOPIC,
           },
         });
+      if (url.pathname.endsWith("/activity")) activities++;
+      if (url.pathname.endsWith("/busy") && JSON.parse(String(init?.body)).busy)
+        starts++;
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
-      if (url.pathname === "/api/voice/sessions")
+      if (url.pathname === "/api/voice/sessions") {
+        await voiceHeld;
         return NativeResponse.json({ sessions: [], nextCursor: null });
+      }
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
         historyReads += 1;
         return history();
@@ -259,6 +281,7 @@ beforeAll(() => {
           : new NativeResponse(null, { status: lecture });
       if (url.pathname.endsWith("/run")) {
         runs++;
+        lastWords = JSON.parse(String(init?.body)).messages.at(-1)?.content;
         await runHeld;
         return NativeResponse.json({ error: refused }, { status: 503 });
       }
@@ -273,13 +296,21 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  // La file d’une réponse écrite hors ligne survit au démontage de la route.
+  forgetOfflineOutbox();
   queryClient.clear();
   historyReads = 0;
   lecture = 200;
   runs = 0;
+  lastWords = undefined;
   runHeld = undefined;
   answers.length = 0;
   question = undefined;
+  outcome = undefined;
+  questionnaire = false;
+  voiceHeld = undefined;
+  activities = 0;
+  starts = 0;
   appelsPoste.length = 0;
   attenteProfil = null;
   forgetHandoff("join-bot", "relais-fictif");
@@ -511,7 +542,7 @@ async function sujetOuvert() {
     NativeResponse.json({
       messages: [{ id: "ancien", role: "user", content: precedent }],
     });
-  const { view } = drawConversation();
+  const { view, router } = drawConversation();
   const user = userEvent.setup({ document });
   await view.findByText(precedent);
   const field = view.getByRole("textbox", { name: "Message" });
@@ -535,7 +566,7 @@ async function sujetOuvert() {
     await view.findByText(precedent);
     return view.getByRole("textbox", { name: "Message" });
   };
-  return { view, user, field, masquer, reessayer };
+  return { view, user, field, masquer, reessayer, router };
 }
 
 function signalActivite(busy: boolean) {
@@ -649,6 +680,216 @@ test("#1106 : réponse refusée après la relecture 503, sans effacer la suite",
     expect(answers).toEqual([{ response: "Mercredi", inConversation: true }]);
     expect(runs).toBe(0);
     expect(joins).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+for (const status of [403, 503])
+  test(`#1113 : question fermée pendant une relecture ${status}, reprise par la personne seule`, async () => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    outcome = "continueHere";
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      await user.type(field, "Mercredi{Enter}");
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await user.type(field, "matin");
+      await masquer(status);
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toBe("Mercredi matin"));
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+      await act(async () => signalActivite(false));
+      const again = await reessayer();
+      expect(again.textContent).toBe("Mercredi matin");
+      expect(view.queryByText("Quelle date ?")).toBeNull();
+      expect(
+        await view.findByText(
+          status === 403
+            ? /question is closed.*access was denied/i
+            : /question is closed.*couldn't be loaded/i,
+        ),
+      ).toBeTruthy();
+      expect(runs).toBe(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Mercredi matin");
+      expect(answers).toEqual([{ response: "Mercredi", inConversation: true }]);
+      expect(view.queryByText(/question is closed/i)).toBeNull();
+    } finally {
+      pending.resolve();
+    }
+  });
+
+test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contexte vocal", async () => {
+  const voice = Promise.withResolvers<void>();
+  question = Promise.resolve();
+  outcome = "continueHere";
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    voiceHeld = voice.promise;
+    queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    await user.type(field, "Jeudi{Enter}");
+    await waitFor(() => expect(starts).toBe(1));
+    await masquer(403);
+    voice.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Jeudi"));
+    await reessayer();
+    expect(view.queryByText("Quelle date ?")).toBeNull();
+    expect([runs, activities]).toEqual([0, 0]);
+    expect(answers).toHaveLength(1);
+  } finally {
+    voice.resolve();
+  }
+});
+
+test("#1113 : le questionnaire fermé rend lui aussi les mots si le sujet devient inactif", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  questionnaire = true;
+  try {
+    const { view, user, field } = await sujetOuvert();
+    await user.type(
+      await view.findByRole("textbox", { name: /Date/ }),
+      "Samedi",
+    );
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.type(field, "soir");
+    await act(async () => {
+      queryClient.setQueryData(channelKeys.detail(channel.id), {
+        ...channel,
+        active: false,
+      });
+      pending.resolve();
+    });
+    await waitFor(() => expect(field.textContent).toBe("Date: Samedi soir"));
+    expect(view.getByText(/question is closed/i)).toBeTruthy();
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1113 : une réponse encore en pause ne ferme pas la question sur un fil devenu inactif", async () => {
+  question = Promise.resolve();
+  outcome = "continueHere";
+  try {
+    const { view, user, field } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    act(() => onlineManager.setOnline(false));
+    await user.type(field, "Dimanche{Enter}");
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .some((m) => m.state.isPaused),
+      ).toBe(true),
+    );
+    await act(async () => {
+      queryClient.setQueryData(channelKeys.detail(channel.id), {
+        ...channel,
+        active: false,
+      });
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+    });
+    await waitFor(() => expect(field.textContent).toBe("Dimanche"));
+    expect(answers).toHaveLength(0);
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    expect(view.queryByText(/question is closed/i)).toBeNull();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+test("#1113 : une réponse déjà en file sur le serveur ne repart pas au retour de l’accès", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "queued";
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Vendredi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(question).toBeUndefined());
+    const again = await reessayer();
+    expect(again.textContent).toBe("");
+    expect(await view.findByText("Vendredi")).toBeTruthy();
+    expect(view.queryByText(/question is closed/i)).toBeNull();
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1113 : une réponse partie au retour du réseau reste en attente après un refus de lecture", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  function network(online: boolean) {
+    Object.defineProperty(window.navigator, "onLine", {
+      configurable: true,
+      get: () => online,
+    });
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+  }
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await act(async () => network(false));
+    await user.type(field, "Mardi{Enter}");
+    await view.findByText("Mardi");
+    expect(answers).toHaveLength(0);
+    await act(async () => network(true));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() =>
+      expect(view.container.textContent).toContain("The question is closed"),
+    );
+    await reessayer();
+    expect(await view.findByText("Mardi")).toBeTruthy();
+    await act(async () => {
+      signalActivite(false);
+      network(false);
+      network(true);
+    });
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    expect(answers).toHaveLength(1);
+    await user.type(field, "matin{Enter}");
+    await waitFor(() => expect(runs).toBe(1));
+    expect(lastWords).toBe("Mardi\nmatin");
+    expect(answers).toHaveLength(1);
+  } finally {
+    pending.resolve();
+    network(true);
+  }
+});
+
+test("#1113 : quitter un sujet encore accessible n’interrompt pas la réponse", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  try {
+    const { view, router, user, field } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Lundi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(() => router.navigate({ to: "/" }));
+    await view.findByText("Home page");
+    pending.resolve();
+    await waitFor(() => expect(runs).toBe(1));
+    expect(lastWords).toBe(
+      "In response to your question: Quelle date ?\n\nLundi",
+    );
+    expect(answers).toHaveLength(1);
   } finally {
     pending.resolve();
   }
