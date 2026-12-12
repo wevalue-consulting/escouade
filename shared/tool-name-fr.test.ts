@@ -302,7 +302,17 @@ test("seule la mise à jour Grist propose de modifier une ligne", () => {
   expect(readToolName("mcp__autre__update_records", false, "fr").label).toBe(
     "Update records",
   );
-  expect(readToolName("mcp__grist__add_records", false, "fr").label).toBe(
+});
+
+test("l'ajout de lignes ne renomme que l'outil de Grist", () => {
+  const add = { toolRef: "grist/add_records", scope: "grist" };
+  expect(approvalPhrase(add, "fr")).toBe("ajouter des lignes dans Grist");
+  expect(approvalPhrase(add, "en")).toBe("add rows in Grist");
+  expect(readToolName("mcp__grist__add_records", false, "fr")).toEqual({
+    label: "Ajouter des lignes",
+    detail: "Grist",
+  });
+  expect(readToolName("mcp__autre__add_records", false, "fr").label).toBe(
     "Add records",
   );
 });

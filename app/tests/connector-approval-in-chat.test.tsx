@@ -481,6 +481,74 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
 });
 
 for (const language of ["fr", "en"] as const) {
+  test(`Grist (${language}) associe chaque valeur à sa colonne avant l'ajout et permet un refus`, async () => {
+    setLocale(language);
+    const add = (thread: string, doc: string) => ({
+      id: `ajout-${thread}`,
+      status: "pending",
+      action: {
+        ...gristRequest(thread).action,
+        toolRef: "grist/add_records",
+        args: {
+          docId: doc,
+          tableId: "Suivi",
+          columns: ["Dossier", "Nom", "Montant", "Note"],
+          rows: [
+            ["0012", "Églantine", 1234.5, ""],
+            ["0100", "<img src='interdit'>", 0, null],
+          ],
+        },
+      },
+    });
+    const view = gristThread(
+      [add("thread-2", "Autre"), add("thread-1", "Dossiers")],
+      "add_records",
+      false,
+    );
+    await settleReactWork();
+    const fr = language === "fr";
+    expect(
+      view.getByText(
+        fr ? "Ajouter des lignes dans Grist" : "Add rows in Grist",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        fr ? /Les lignes seront immédiatement/ : /Everyone with access/,
+      ),
+    ).toBeTruthy();
+    const details = view.getByRole("region", {
+      name: fr ? "Ce qui serait envoyé" : "What it would send",
+    });
+    expect(details.tabIndex).toBe(0);
+    expect(
+      [...details.querySelectorAll("dt")].map((e) => e.textContent),
+    ).toEqual([
+      "Document",
+      "Table",
+      fr ? "Lignes à ajouter" : "Rows to add",
+      fr ? "Ligne 1" : "Row 1",
+      fr ? "Ligne 2" : "Row 2",
+    ]);
+    expect(
+      [...details.querySelectorAll("dd")].map((e) => e.textContent),
+    ).toEqual([
+      "Dossiers",
+      "Suivi",
+      "2",
+      `Dossier = "0012"\nNom = "Églantine"\nMontant = ${fr ? "1234,5" : "1234.5"}\nNote = ""`,
+      `Dossier = "0100"\nNom = "<img src='interdit'>"\nMontant = 0\nNote = ${fr ? "Sans valeur" : "No value"}`,
+    ]);
+    expect(details.querySelector("img")).toBeNull();
+    expect(view.getAllByRole("radio")).toHaveLength(2);
+    details.focus();
+    await userEvent.setup({ document }).keyboard("2{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      { path: "/api/approvals/ajout-thread-1/decision", decision: "deny" },
+    ]);
+  });
+
   test(`Grist (${language}) affiche les valeurs vérifiées et permet de refuser au clavier`, async () => {
     setLocale(language);
     const view = gristThread(

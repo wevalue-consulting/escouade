@@ -350,8 +350,8 @@ export function DecisionCard({
       className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
       data-slot="decision-card"
     >
-      <figcaption className="flex items-start gap-4 px-4 pt-3 pb-2">
-        <div className="min-w-0 flex-1">
+      <figcaption className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 pt-3 pb-2">
+        <div className="min-w-0 flex-1 basis-56 break-words">
           <p className="font-medium text-sm">{title}</p>
           {caption ? (
             <p className="mt-0.5 text-muted-foreground text-xs">{caption}</p>
