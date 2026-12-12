@@ -1034,11 +1034,9 @@ describe("la mesure", () => {
    * elle reste linéaire. Seule la lecture refaite pour chaque conversation rend la route
    * quadratique.
    *
-   * Le plan se lit avec `enable_seqscan` coupé. Sur un millier de lignes, Postgres choisit à bon
-   * droit une lecture séquentielle ou un index selon ses statistiques du moment, et le test
-   * suivrait ce choix. Coupée, la lecture séquentielle ne reste que là où aucun index ne peut
-   * servir : le plan dit alors si l'index existe et si la requête peut s'en servir, quel que soit
-   * l'état de la base. `explain analyze` exécute la requête : la transaction est annulée.
+   * Même sur mille lignes, Postgres peut préférer une lecture séquentielle. On coupe
+   * `enable_seqscan` pour voir comment la requête se sert des index disponibles.
+   * `explain analyze` exécute la requête dans une transaction qu'on annule ensuite.
    */
   async function unguidedRepeatedScans(statements: Sent[], times: number) {
     type Node = {
@@ -1112,6 +1110,12 @@ describe("la mesure", () => {
     for (const agentId of bots)
       await manySubjects(owner, agentId, 100, new Date());
 
+    // Si Postgres a analysé les tables vides entre deux tests, il peut parcourir un index
+    // entier pour chacune des mille conversations (#1116). On actualise les statistiques
+    // des quatre tables remplies par manySubjects avant de mesurer les deux lectures.
+    await database.execute(
+      sql`analyze ${channels}, ${channelAgents}, ${channelMemberships}, ${channelThreads}`,
+    );
     const one = await read(single);
     const thousand = await read(owner);
     // Le temps se consigne pour qui suit la route ; il ne décide de rien.
