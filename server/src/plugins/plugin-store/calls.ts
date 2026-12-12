@@ -90,7 +90,7 @@ import type { StoreContext } from "./context";
 import {
   effectiveUrl,
   failureForTheTrail,
-  GristUpdateRefusal,
+  GristWriteRefusal,
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
@@ -439,14 +439,14 @@ export function callMethods(context: StoreContext) {
         }
         return { ...answer, recheckSourceService: true as const };
       };
+      // Même personne et même fil source à chaque lecture, sans réutiliser
+      // les appartenances obtenues avant les lectures réseau du transport.
+      const reloadGristServices = () =>
+        sourceMemberships(options, input.actorId, input.threadId);
       const gristConnection = async () => {
         const base = { url: effectiveUrl(row, entry), signal: input.signal };
+        const gristServices = await reloadGristServices();
         const deployment = gristDeploymentFor();
-        const gristServices = await sourceMemberships(
-          options,
-          input.actorId,
-          input.threadId,
-        );
         if (
           !input.actorId ||
           deployment?.mode !== "services" ||
@@ -1006,7 +1006,7 @@ export function callMethods(context: StoreContext) {
               : { refusal: "before_approval" }),
           },
         });
-        if (early instanceof GristUpdateRefusal) throw early;
+        if (early instanceof GristWriteRefusal) throw early;
         throw new PluginRefusedError(
           typeof early === "string" ? early : early.message,
           null,
@@ -1531,7 +1531,7 @@ export function callMethods(context: StoreContext) {
       const closeFailedGristWrite = async (error: unknown) => {
         if ((gristUpdate || gristAdd) && approval && !("replay" in approval))
           await approval.complete(
-            error instanceof GristUpdateRefusal
+            error instanceof GristWriteRefusal
               ? new ApprovalRefusedError(error.message, error.outcome)
               : new ApprovalRefusedError(OUTCOME_UNKNOWN),
           );
@@ -1657,6 +1657,11 @@ export function callMethods(context: StoreContext) {
       if (input.signal?.aborted) {
         const { text, isError } = arretAvantEnvoi();
         await beforeSend(() => recordCallFailed(new Error(text)));
+        if (gristAdd || gristUpdate) {
+          const refusal = new GristWriteRefusal(text, "blocked");
+          await closeFailedGristWrite(refusal);
+          throw refusal;
+        }
         await approval?.complete({ text, isError });
         return { text, isError };
       }
@@ -1741,10 +1746,23 @@ export function callMethods(context: StoreContext) {
         const callVendor = async () => {
           // Une nouvelle tentative réseau peut suivre un changement de service.
           const currentService = sourceService ? await verifyService() : null;
-          const grist = gristByService ? await gristConnection() : {};
+          const grist = gristByService
+            ? await gristConnection().catch((error) => {
+                if (gristUpdate || gristAdd)
+                  throw new GristWriteRefusal(
+                    "Les droits Grist ne sont plus vérifiables. Rien n'a été écrit.",
+                    "blocked",
+                  );
+                throw error;
+              })
+            : {};
           // Dernier contrôle après les attentes (accord, compte, service), à
           // chaque tentative. Une écriture déjà partie garde son vrai résultat.
-          if (input.signal?.aborted) return arretAvantEnvoi();
+          if (input.signal?.aborted) {
+            if (gristAdd || gristUpdate)
+              throw new GristWriteRefusal(arretAvantEnvoi().text, "blocked");
+            return arretAvantEnvoi();
+          }
           return vendor(
             {
               url: effectiveUrl(row, entry),
@@ -1752,6 +1770,9 @@ export function callMethods(context: StoreContext) {
               tokenHeader: tokenHeaderFor(entry),
               ...(currentService ? { sourceService: currentService } : {}),
               ...grist,
+              ...(gristByService && (gristUpdate || gristAdd)
+                ? { reloadGristServices }
+                : {}),
               ...(gristAddScope ? { gristAddScope } : {}),
               ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,

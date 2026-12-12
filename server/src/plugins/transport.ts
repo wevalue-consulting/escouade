@@ -107,6 +107,7 @@ export type VendorTransport = {
       /** Périmètre vérifié pour la personne de cet appel. */
       sourceService?: SourceServiceScope;
       gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
       gristAddScope?: ApprovalCandidate["gristAddScope"];
       saveFileToComputer?: SaveFileToComputer;
       url: string;

@@ -792,6 +792,27 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     updates: [{ id: 1, values: [35.25] }],
   };
 
+  function twoServices() {
+    const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
+    return {
+      OPENBOT_SERVICES: "Pilotage,Finances",
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: [
+          { service: "Pilotage", organisation: "escouade", variableCle },
+          {
+            service: "Finances",
+            organisation: "finances",
+            variableCle: "LASUITE_GRIST_CLE_FINANCES",
+          },
+        ],
+      }),
+      [variableCle]: SERVICE_KEY,
+      LASUITE_GRIST_CLE_FINANCES: `${SERVICE_KEY}01`,
+      LASUITE_GRIST_ORG: "",
+      LASUITE_GRIST_API_KEY: "",
+    };
+  }
+
   for (const change of [
     "retrait",
     "indisponibilité",
@@ -801,24 +822,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     "aucun",
   ] as const) {
     test(`#1129 : première remise après l'écriture et la clôture du permis, changement du service : ${change}`, async () => {
-      const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
-      const config = {
-        OPENBOT_SERVICES: "Pilotage,Finances",
-        LASUITE_GRIST_SERVICES: JSON.stringify({
-          services: [
-            { service: "Pilotage", organisation: "escouade", variableCle },
-            {
-              service: "Finances",
-              organisation: "finances",
-              variableCle: "LASUITE_GRIST_CLE_FINANCES",
-            },
-          ],
-        }),
-        [variableCle]: SERVICE_KEY,
-        LASUITE_GRIST_CLE_FINANCES: `${SERVICE_KEY}01`,
-        LASUITE_GRIST_ORG: "",
-        LASUITE_GRIST_API_KEY: "",
-      };
+      const config = twoServices();
       const previous = Object.keys(config).map(
         (key) => [key, process.env[key]] as const,
       );
@@ -2062,6 +2066,178 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     return { continuation, request };
   }
 
+  for (const tool of ["add_records", "update_records"] as const) {
+    for (const route of ["direct", "reprise"] as const) {
+      for (const moment of [
+        "témoin",
+        "avant transport",
+        "retrait total",
+        "autre service conservé",
+        "groupe en lecture seule",
+        "annuaire indisponible",
+        "après envoi",
+        "changement en instance",
+        "services vers instance",
+        "instance vers services",
+        ...(route === "direct"
+          ? ["Stop pendant le contrôle", "Stop après envoi"]
+          : []),
+      ]) {
+        test(`#1191 : ${tool}, ${route}, ${moment}`, async () => {
+          const scoped =
+            moment !== "changement en instance" &&
+            moment !== "instance vers services";
+          const config = twoServices();
+          const previous = Object.keys(config).map(
+            (key) => [key, process.env[key]] as const,
+          );
+          const origin = randomUUID();
+          const controller = new AbortController();
+          const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+          if (!row) throw new Error("Ligne absente");
+          const original = row.fields.Passation;
+          const adding = tool === "add_records";
+          const method = adding ? "POST" : "PUT";
+          const args = adding
+            ? PASSATION
+            : {
+                ...update,
+                columns: ["Passation"],
+                updates: [{ id: 1, values: [randomUUID()] }],
+              };
+          const continuation = inConversation(tool, args);
+          let gate = false;
+          let controls = false;
+          let sent = false;
+          const plugins = createPluginStore({
+            ...options,
+            declaredSourceServices: scoped ? ["Pilotage", "Finances"] : [],
+            sourceGroupOfThread: async (thread, actor) => {
+              if (
+                moment !== "groupe en lecture seule" ||
+                thread !== origin ||
+                actor !== aliceId
+              )
+                return null;
+              return { service: "Pilotage", readOnly: controls };
+            },
+            sourceServicesOf: async () => {
+              if (gate && moment === "avant transport") return [];
+              if (controls && moment === "retrait total") return [];
+              if (controls && moment === "autre service conservé")
+                return ["Finances"];
+              if (controls && moment === "annuaire indisponible")
+                throw new Error("panne privée");
+              if (controls && moment === "Stop pendant le contrôle")
+                controller.abort();
+              if (sent && moment === "après envoi") return [];
+              return ["Pilotage", "Finances"];
+            },
+            approvalGate: async (candidate) => {
+              const permit = await service.gate(candidate);
+              gate = true;
+              return permit;
+            },
+          });
+          const approvalsService = createApprovalService(
+            createApprovalStore(database, { servicesEnabled: scoped }),
+            undefined,
+            undefined,
+            { gristOrganizationsOf: plugins.gristOrganizationsOf },
+          );
+          const invoke = () =>
+            withSourceThread(origin, () =>
+              withApprovalContext(continuation, () =>
+                plugins.callTool({
+                  ref: `grist/${tool}`,
+                  args,
+                  botId,
+                  actorId: aliceId,
+                  signal: controller.signal,
+                }),
+              ),
+            );
+          try {
+            if (scoped) Object.assign(process.env, config);
+            await expect(invoke()).rejects.toBeInstanceOf(
+              HeadlessToolSuspension,
+            );
+            const [request] = await cardsFor(continuation);
+            if (!request) throw new Error("Carte absente");
+            await approvalsService.decide(aliceId, request.id, "allow_once");
+            const before = fake.requests.length;
+            fake.answerFirst((req) => {
+              if (
+                gate &&
+                req.method === "GET" &&
+                req.path.endsWith("/tables")
+              ) {
+                controls = true;
+                if (moment === "changement en instance")
+                  process.env.LASUITE_GRIST_ORG = "autre";
+                if (moment === "instance vers services")
+                  Object.assign(process.env, config);
+                if (moment === "services vers instance")
+                  Object.assign(process.env, CONFIGURATION, {
+                    OPENBOT_SERVICES: "instance",
+                    LASUITE_GRIST_SERVICES: "",
+                  });
+              }
+              if (req.method === method) {
+                sent = true;
+                if (moment === "Stop après envoi") controller.abort();
+              }
+              return undefined;
+            });
+            const expected = [
+              "témoin",
+              "après envoi",
+              "Stop après envoi",
+            ].includes(moment);
+            if (route === "direct") {
+              const attempt = await settled(invoke());
+              if (expected && moment !== "après envoi")
+                expect(attempt.value?.isError).toBe(false);
+              else expect(attempt.error).toBeInstanceOf(PluginRefusedError);
+            } else {
+              const execute = executorFor(plugins);
+              await approvalsService.resume(aliceId, request.id, {
+                validate: (action) =>
+                  service.validateReentry(action, () => execute(action)),
+                execute,
+                continue: async ({ result }) => {
+                  if (moment === "après envoi")
+                    expect(result.content).toBe(GRIST_RECEIPT_UNAVAILABLE);
+                },
+              });
+            }
+            expect(gate).toBe(true);
+            expect(controls).toBe(moment !== "avant transport");
+            expect(writesSince(before).map((r) => r.method)).toEqual(
+              expected ? [method] : [],
+            );
+            const saved = await approvals.get(aliceId, request.id);
+            expect(saved.status).toBe("completed");
+            expect(saved.decision).toBe("allow_once");
+            expect(
+              adding ? saved.result?.gristAdd : saved.result?.gristUpdate,
+            ).toBe(expected ? "confirmed" : "blocked");
+            expect(JSON.stringify(saved.result)).not.toContain("panne privée");
+            expect(controller.signal.aborted).toBe(moment.startsWith("Stop"));
+            if (!expected) expect(row.fields.Passation).toBe(original);
+          } finally {
+            fake.answerFirst(null);
+            row.fields.Passation = original;
+            for (const [key, value] of previous) {
+              if (value === undefined) delete process.env[key];
+              else process.env[key] = value;
+            }
+          }
+        });
+      }
+    }
+  }
+
   test("#1181 : les deux modes refusent les cartes d'ajout de l'autre mode, même pour le même document", async () => {
     const config = pilotage();
     const previous = Object.keys(config).map(
@@ -2504,7 +2680,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       );
       expect(writesSince(before)).toEqual([]);
       expect((await reviewed(request.id)).result).toEqual({
-        gristAdd: "uncertain",
+        gristAdd: "blocked",
       });
     } finally {
       fake.answerFirst(null);

@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
 import {
-  GristUpdateRefusal,
+  GristWriteRefusal,
   PluginRefusedError,
 } from "../plugins/plugin-store/model";
 import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
@@ -236,7 +236,7 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
         threadId: action.threadId,
       });
     } catch (error) {
-      if (error instanceof GristUpdateRefusal)
+      if (error instanceof GristWriteRefusal)
         throw new ApprovalRefusedError(error.message, error.outcome);
       if (error instanceof PluginRefusedError)
         throw new ApprovalRefusedError(error.message);

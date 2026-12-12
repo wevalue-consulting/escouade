@@ -632,7 +632,7 @@ export class ApprovalRefusedError extends Error {
   readonly body: PersonError;
   constructor(
     refusal: string | PersonError,
-    readonly gristUpdate?: "conflict" | "unmatched" | "blocked",
+    readonly gristWrite?: "conflict" | "unmatched" | "blocked",
   ) {
     const body =
       typeof refusal === "string" ? invalidRequest(refusal) : refusal;

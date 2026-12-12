@@ -295,6 +295,22 @@ curl -fsS -H "Authorization: Bearer <clé du compte>" "$GRIST/api/orgs"
 Les personnes qui travaillent dans ces documents y sont ajoutées par l'administrateur, depuis
 l'organisation (**Gérer les membres**).
 
+### Retrait des droits pendant une écriture
+
+La boîte et la décision vérifient l'accès de la personne et du fil à l'organisation
+de la demande. Le connecteur contrôle ensuite le document, la table et les colonnes
+auprès de Grist. En mode services, il relit les droits du fil après ces lectures,
+juste avant d'envoyer un ajout ou une modification. La perte du service concerné
+bloque l'envoi même si une autre organisation reste accessible. Un changement
+de mode, d'organisation ou de compte technique pendant la préparation bloque
+également l'envoi. Si l'annuaire ne répond pas, l'écriture est bloquée.
+
+Ce contrôle et l'écriture distante sont deux opérations distinctes. Un retrait ou
+un arrêt après le départ de la requête ne peut pas l'annuler. Escouade conserve
+le reçu et termine la vérification d'une modification déjà envoyée. Une personne
+ayant perdu l'accès ne reçoit plus ce résultat. Si le reçu reste incertain, faites
+contrôler les lignes dans Grist par une personne habilitée avant toute autre action.
+
 ### Avant de passer du mode services au mode instance ou inversement
 
 Certaines anciennes cartes ne permettent pas de distinguer un accord donné pour un service

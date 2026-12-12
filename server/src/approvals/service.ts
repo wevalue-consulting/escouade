@@ -733,7 +733,7 @@ export function createApprovalService(
               ...additionResult(action, output),
               ...updateResult(
                 action,
-                failure?.gristUpdate ??
+                failure?.gristWrite ??
                   (isConfirmedUpdate(output) ? "confirmed" : "uncertain"),
               ),
             });
@@ -1103,8 +1103,8 @@ export function createApprovalService(
           } catch (error) {
             if (!(error instanceof ApprovalRefusedError) && !isPermanent(error))
               throw error;
-            if (error instanceof ApprovalRefusedError && error.gristUpdate)
-              refusedUpdate = error.gristUpdate;
+            if (error instanceof ApprovalRefusedError && error.gristWrite)
+              refusedUpdate = error.gristWrite;
             refusal = notDoneOnRecheck(
               error instanceof ApprovalRefusedError
                 ? error.message
@@ -1160,10 +1160,11 @@ export function createApprovalService(
               result = {
                 content: reason,
                 error: reason,
+                ...additionResult(request.action, error),
                 ...updateResult(
                   request.action,
-                  error instanceof ApprovalRefusedError && error.gristUpdate
-                    ? error.gristUpdate
+                  error instanceof ApprovalRefusedError && error.gristWrite
+                    ? error.gristWrite
                     : "uncertain",
                 ),
               };

@@ -8,6 +8,7 @@ import {
 import {
   type ApprovalAction,
   type ApprovalRecord,
+  ApprovalRefusedError,
   type ApprovalResult,
   approvalAction,
 } from "./types";
@@ -69,7 +70,16 @@ function receipt(action: ApprovalAction, ids: unknown): Receipt {
     : { gristAdd: "uncertain" };
 }
 
-export function additionResult(action: ApprovalAction, output: unknown) {
+export function additionResult(
+  action: ApprovalAction,
+  output: unknown,
+): Receipt {
+  if (
+    action.toolRef === GRIST_ADD &&
+    output instanceof ApprovalRefusedError &&
+    output.gristWrite === "blocked"
+  )
+    return { gristAdd: "blocked" };
   return receipt(action, confirmedAdditionIds(output));
 }
 
@@ -82,7 +92,8 @@ export function reviewedAddition(request: ApprovalRecord): Receipt {
     !verifiedAddScope(action)
   )
     return {};
-  if (result.gristAdd === "blocked" && result.error && !request.consumedAt)
+  // Le permis peut être consommé avant le dernier contrôle de service.
+  if (result.gristAdd === "blocked" && result.error && !result.gristAddedIds)
     return { gristAdd: "blocked" };
   if (
     result.gristAdd === "confirmed" &&
