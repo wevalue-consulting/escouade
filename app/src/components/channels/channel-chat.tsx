@@ -2308,7 +2308,9 @@ export function ChannelChat({
                 const check = draft.checkConfirmedAnswer ?? watch?.check;
                 // #1126 : le champ paraît vide, mais détient encore les mots
                 // à restituer si une lecture échoue avant le départ du tour.
-                const protect = !draft.messageId && !question;
+                // Une question affichée n'est pas forcément la destination
+                // du message. Seule la branche answerTo ci-dessous le sait.
+                const protect = draft.messageId === undefined;
                 if (protect) setPreparingMessage(true);
                 try {
                   check?.();
