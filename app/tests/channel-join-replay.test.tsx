@@ -216,7 +216,10 @@ beforeAll(() => {
       if (url.pathname === "/api/agents")
         return NativeResponse.json({ agents: [] });
       if (url.pathname === "/api/plugins/for/join-bot")
-        return NativeResponse.json({ skills: [], tools: [] });
+        return NativeResponse.json({
+          skills: [{ slug: "tally", title: "tally", summary: "Compter" }],
+          tools: [],
+        });
       if (url.pathname === "/api/agents/join-bot") {
         await attenteProfil;
         return NativeResponse.json({ agent: profile });
@@ -844,6 +847,71 @@ for (const reprise of [
     }
   });
 }
+
+for (const status of [403, 503]) {
+  test(`#1126 : la lecture échoue (${status}) pendant le contexte vocal d'un envoi ordinaire`, async () => {
+    const voice = Promise.withResolvers<void>();
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      voiceHeld = voice.promise;
+      queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+      await user.type(field, "Version confidentielle{Enter}");
+      await waitFor(() => expect(starts).toBe(1));
+      await masquer(status);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
+      if (status === 403) await reessayer();
+      voice.resolve();
+      await waitFor(() =>
+        expect(field.textContent).toBe("Version confidentielle"),
+      );
+      if (status !== 403) await reessayer();
+      expect([runs, activities]).toEqual([0, 0]);
+      expect(answers).toHaveLength(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Version confidentielle");
+    } finally {
+      voice.resolve();
+    }
+  });
+}
+
+test("#1126 : une commande reste un envoi ordinaire quand une question est visible", async () => {
+  question = Promise.resolve();
+  const voice = Promise.withResolvers<void>();
+  const rect = Object.getOwnPropertyDescriptor(
+    Range.prototype,
+    "getBoundingClientRect",
+  );
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    voiceHeld = voice.promise;
+    queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    // Happy DOM ne place pas le menu des compétences au niveau du curseur.
+    Range.prototype.getBoundingClientRect = () => new DOMRect(8, 8, 1, 16);
+    await user.click(field);
+    await user.keyboard("/tally");
+    await user.click(await view.findByRole("option", { name: /tally/ }));
+    await user.keyboard(" Mon envoi{Enter}");
+    await waitFor(() => expect(starts).toBe(1));
+    await masquer(403);
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    await reessayer();
+    voice.resolve();
+    await waitFor(() => expect(field.textContent).toContain("Mon envoi"));
+    expect([runs, activities, answers.length]).toEqual([0, 0, 0]);
+  } finally {
+    voice.resolve();
+    if (rect)
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", rect);
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  }
+});
 
 test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contexte vocal", async () => {
   const voice = Promise.withResolvers<void>();
