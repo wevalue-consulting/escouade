@@ -177,6 +177,52 @@ describe.skipIf(!asked)(
       ["sur bureau", 1440, 900],
       ["sur un téléphone", 390, 844],
     ] as const) {
+      test(`${name} : après un collage long, le titre de la réponse reste visible et la demande entière se déplie au clavier`, async () => {
+        const page = await open(width, height);
+        try {
+          const demande =
+            "Prépare le bulletin de la semaine.\n" +
+            "Le guichet des Aulnes ouvre le mardi matin.\n".repeat(38) +
+            "Dernière source.";
+          await page.evaluate((texte) => window.envoyer(texte), demande);
+          await where(page, "u1", '[data-testid="intro"]');
+          await page.evaluate(() =>
+            window.repondre(
+              `## Partial report\n\n${"Details.\n".repeat(60)}`,
+              false,
+            ),
+          );
+          const titre = page.getByRole("heading", { name: "Partial report" });
+          await titre.waitFor({ timeout: 8000 });
+          const position = await titre.boundingBox();
+          if (!position) throw new Error("Titre absent");
+          expect(position.y).toBeGreaterThanOrEqual(0);
+          expect(position.y + position.height).toBeLessThan(height);
+          const bouton = page.getByRole("button", {
+            name: "Show full message",
+          });
+          expect(await bouton.getAttribute("aria-expanded")).toBe("false");
+          const texte = page.locator(
+            ".conversation-person-message .whitespace-pre-wrap",
+          );
+          const apercu = await texte.evaluate((el) => el.clientHeight);
+          await bouton.press("Enter");
+          const reduire = page.getByRole("button", {
+            name: "Collapse message",
+          });
+          expect(await reduire.getAttribute("aria-expanded")).toBe("true");
+          expect(
+            await texte.evaluate((el) => el.getBoundingClientRect().height),
+          ).toBeGreaterThan(apercu);
+          expect(await texte.innerText()).toBe(demande);
+          await page.keyboard.press("Space");
+          await bouton.waitFor({ timeout: 3000 });
+          expect(await texte.evaluate((el) => el.clientHeight)).toBe(apercu);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
       test(`${name} : la réponse s'écrit dessous, et rien du tour d'avant ne dépasse`, async () => {
         const page = await open(width, height);
         try {
@@ -184,6 +230,11 @@ describe.skipIf(!asked)(
             window.envoyer("Draft a note on the grant request"),
           );
           const sent = await where(page, "u1", '[data-testid="intro"]');
+          expect(
+            await page
+              .getByRole("button", { name: "Show full message" })
+              .count(),
+          ).toBe(0);
           expect(sent.offset).toBeGreaterThanOrEqual(0);
           expect(sent.offset).toBeLessThanOrEqual(MARGE);
           // La carte de présentation est passée au-dessus, entière : pas un bout coupé.

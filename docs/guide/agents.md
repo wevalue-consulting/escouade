@@ -202,6 +202,10 @@ la place libre : vous lisez la question et la réponse ensemble, sans faire déf
 la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler
 vers le haut pour le relire (#530).
 
+Dans un échange avec un collègue IA, un long message envoyé apparaît en aperçu pour laisser
+voir le début de la réponse. **Afficher le message entier** permet de le relire et de le copier.
+**Réduire le message** revient à l'aperçu. Le collègue reçoit le même texte dans les deux cas.
+
 **Ce qu'une étape a rapporté** (un courriel lu, une liste de fichiers, une ligne de tableau) peut
 porter ce qu'une autre personne a écrit. Une adresse écrite en clair (`https://…`, `www.…`, un
 courriel) s'y lit en texte, sans s'ouvrir d'un clic : rien ne dit qui l'a écrite (#367). Les liens
