@@ -2002,8 +2002,12 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
   déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
-- **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues. Pour
-  créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
+- **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues.
+  Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
+  vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
+  droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
+  réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+  Pour créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
   invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
   la montre en entier : 20 invités au plus, un texte de 2 000 caractères au plus. Au-delà, il ne la
   propose pas. Un sujet, un lieu ou un texte qu'il reprend d'un événement ou d'un courriel s'y écrit

@@ -581,6 +581,137 @@ describe("chacun sa boîte, avec son propre jeton", () => {
     );
   });
 
+  test("#1044 : un 403 de Graph bloque seulement la même lecture, sur la même connexion et dans le même tour", async () => {
+    const ref = `${serverId}/list_events`;
+    const start = "2026-12-07T08:00:00Z";
+    const end = "2026-12-12T18:00:00Z";
+    let depenses = 0;
+    async function agendaDe(actorId: string) {
+      const outils = await grantedTools({
+        store,
+        botId,
+        actorId,
+        credentialActorFor: async () => actorId,
+        spendOneTimeConsent: async () => {
+          depenses++;
+        },
+      });
+      const lecture = outils.find((outil) => outil.ref === ref);
+      if (!lecture) throw new Error("Lecture de l'agenda absente");
+      return lecture;
+    }
+    const connecter = () =>
+      store.recordConnection({
+        serverId,
+        userId: camilleId,
+        refreshToken: fake.issueRefreshToken("camille"),
+        scope: "offline_access Calendars.ReadWrite",
+      });
+    await connecter();
+    const avant = (await trail()).length;
+    const graph = fake.requests.length;
+    const entra = fake.tokenRequests.length;
+    const agenda = await agendaDe(camilleId);
+    const contexte = inConversation("list_events", { start, end });
+    const lire = (args = { start, end }, runId = contexte.runId) =>
+      withApprovalContext(
+        { ...contexte, args, runId, toolCallId: randomUUID() },
+        () => agenda.execute(args),
+      );
+    const memePeriode = {
+      start: "2026-12-07T09:00:00+01:00",
+      end: "2026-12-12T13:00:00-05:00",
+    };
+    // Le texte peut faire croire à une panne. Seul le statut HTTP fait foi.
+    fake.answerCalendarWith({ status: 403, message: "Service Unavailable" });
+    try {
+      const [premier, second, simultane] = await Promise.all([
+        lire(),
+        lire({ end, start }),
+        lire(memePeriode),
+      ]);
+      expect(premier).toContain("(403)");
+      expect(second).toStartWith("Refused. Microsoft 365");
+      expect(second).not.toContain("Service Unavailable");
+      expect(simultane).toBe(second);
+      expect(await lire({ start: memePeriode.start, end })).toBe(second);
+      expect(await lire()).toBe(second);
+      expect(depenses).toBe(1);
+      expect(fake.requests.length).toBe(graph + 1);
+      expect(fake.tokenRequests.length).toBe(entra + 1);
+      const lignes = (await trail()).slice(avant);
+      expect(lignes.map((ligne) => ligne.eventType)).toEqual([
+        "mcp.call_failed",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+      ]);
+      for (const ligne of lignes.slice(1))
+        expect(ligne.payload).toMatchObject({
+          actor: camilleId,
+          tool: "list_events",
+          refusal: "calendar_access_denied",
+          decision: { carriedOut: false },
+        });
+      await store.revoke("mcp", ref, botId, aliceId);
+      try {
+        expect(await lire()).toContain("has not been given");
+      } finally {
+        await store.grant("mcp", ref, botId, aliceId);
+      }
+      expect(await lire()).toBe(second);
+      expect(await lire({ start, end: "2026-12-10T18:00:00Z" })).toContain(
+        "(403)",
+      );
+      expect(await lire({ start, end }, randomUUID())).toContain("(403)");
+      expect(await (await agendaDe(aliceId)).execute({ start, end })).toContain(
+        "(403)",
+      );
+      expect(fake.requests.length).toBe(graph + 4);
+      expect(fake.tokenRequests.length).toBe(entra + 4);
+      expect(depenses).toBe(4);
+    } finally {
+      fake.answerCalendarWith();
+    }
+    await connecter();
+    expect(await lire()).toContain("Bilan de Camille");
+    expect(fake.requests.length).toBe(graph + 5);
+    expect(fake.tokenRequests.length).toBe(entra + 5);
+    expect(depenses).toBe(5);
+    // Seul le refus de Graph est commun à ces deux formes. Un succès ne doit
+    // pas court-circuiter les droits d'une demande écrite autrement.
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await lire(memePeriode)).toContain("has not been given");
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await lire(memePeriode)).toContain("Bilan de Camille");
+    expect(await lire({ start: "invalide", end })).toContain(
+      "start and end must be ISO 8601",
+    );
+    expect(fake.requests.length).toBe(graph + 6);
+  });
+
+  test("#1044 : une erreur temporaire qui cite un 403 ne bloque pas la lecture suivante", async () => {
+    const outils = await grantedTools({ store, botId, actorId: aliceId });
+    const lecture = outils.find(
+      (outil) => outil.ref === `${serverId}/list_events`,
+    );
+    if (!lecture) throw new Error("Lecture de l'agenda absente");
+    const args = { start: "2026-12-07T08:00:00Z", end: "2026-12-12T18:00:00Z" };
+    const avant = fake.tokenRequests.length;
+    fake.answerCalendarWith({ status: 503, message: "Accès refusé (403)." });
+    try {
+      expect(await lecture.execute(args)).toContain("(503)");
+    } finally {
+      fake.answerCalendarWith();
+    }
+    expect(await lecture.execute(args)).toContain('source="connector result"');
+    expect(fake.tokenRequests.length).toBe(avant + 2);
+  });
+
   test("Alice lit sa boîte, avec son jeton, par l'annuaire configuré", async () => {
     const result = await call(aliceId, "list_recent_mail");
     expect(result.isError).toBe(false);
