@@ -890,7 +890,7 @@ test("a file the Bot saves shows its path and size, never its contents, beside a
   expect(read).toContain("Buy milk");
 });
 
-test("le fil résume la longue ligne du bilan, l’activité reste détaillée", async () => {
+test("le fil résume la longue ligne du bilan, l'activité reste détaillée", async () => {
   const output = JSON.stringify(
     Array.from({ length: 20 }, (_, index) => ({
       fiche: index + 1,
