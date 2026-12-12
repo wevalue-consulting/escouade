@@ -107,8 +107,11 @@ export function createServerApprovalService(deps: {
   return createApprovalService(
     {
       ...storedApprovals,
-      open: async (action) => {
-        const request = await storedApprovals.open(action);
+      open: async (action, replacesGristRequestId) => {
+        const request = await storedApprovals.open(
+          action,
+          replacesGristRequestId,
+        );
         if (request.status === "pending") {
           const forwarded = action.continuation?.forwardedProps;
           const signed =

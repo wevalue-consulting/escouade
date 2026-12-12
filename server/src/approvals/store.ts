@@ -1,3 +1,4 @@
+import { GRIST_UPDATE } from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
 import {
   and,
@@ -22,6 +23,9 @@ import {
   approvalTeamSettings,
 } from "../db/schema/approvals";
 import { channels, channelThreads } from "../db/schema/core";
+import { routineRuns } from "../db/schema/coworker";
+import { groupMessages } from "../db/schema/group";
+import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
 import { inCheckInTask } from "../tasks/check-in-thread";
@@ -89,6 +93,7 @@ export function createApprovalStore(
   options: {
     /** « Vigilance renforcée » pour qui n'a pas de ligne (`DeploymentConfig.askBeforeChangesDefault`). */
     askBeforeChangesDefault?: boolean;
+    servicesEnabled?: boolean;
   } = {},
 ): ApprovalStore {
   const askBeforeChanges = options.askBeforeChangesDefault === true;
@@ -167,7 +172,7 @@ export function createApprovalStore(
         .orderBy(desc(approvalRequests.createdAt))
         .limit(SERVED_LIKE_LIMIT);
     },
-    async open(action) {
+    async open(action, replacesGristRequestId) {
       return database.transaction(async (tx) => {
         // A request the policy gate opened was opened because something asked for the person; a
         // saved "always" rule was already weighed there and must not approve it behind that.
@@ -178,7 +183,7 @@ export function createApprovalStore(
               .from(approvalRules)
               .where(ruleScope(action))
               .limit(1);
-        await tx
+        const [opened] = await tx
           .insert(approvalRequests)
           .values({
             id: crypto.randomUUID(),
@@ -191,7 +196,10 @@ export function createApprovalStore(
             decision: rule ? "allow_always" : null,
             decidedAt: rule ? sql`now()` : null,
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ id: approvalRequests.id });
+        if (opened && replacesGristRequestId)
+          await replaceLegacyGristUpdate(tx, action, replacesGristRequestId);
         const [row] = await tx
           .select()
           .from(approvalRequests)
@@ -223,6 +231,16 @@ export function createApprovalStore(
         if (request.status !== "pending")
           throw new ApprovalRefusedError(
             personError("approval.already_decided"),
+          );
+        // Un onglet resté ouvert avant la mise à jour ne peut plus décider
+        // d'une proposition dont l'organisation est invérifiable.
+        if (
+          options.servicesEnabled &&
+          request.action.toolRef === GRIST_UPDATE &&
+          !request.action.gristOrganizationId
+        )
+          throw new ApprovalRefusedError(
+            personError("approval.no_longer_available"),
           );
         const handOff = request.action.policy?.behaviour === "hand_off";
         if (handOff && decision !== "handled" && decision !== "deny")
@@ -469,6 +487,102 @@ export function createApprovalStore(
       if (!rows.length) throw new ApprovalNotFoundError();
     },
   };
+}
+
+/**
+ * #1095 : ouvrir la nouvelle carte et fermer son ancienne attente dans la
+ * même transaction. Une décision ou un remplacement concurrent l'emporte.
+ * Ne jamais remettre l'ancien tour en file : sa continuation contient les
+ * valeurs proposées. Comme dans resume-sweep, clore ce qui l'attendait.
+ */
+async function replaceLegacyGristUpdate(
+  tx: ApprovalTransaction,
+  action: ApprovalAction,
+  id: string,
+) {
+  if (
+    action.toolRef !== GRIST_UPDATE ||
+    !action.gristOrganizationId ||
+    !action.equivalence
+  )
+    throw new ApprovalRefusedError(personError("approval.action_changed"));
+  const reason =
+    "La demande de modification Grist a été remplacée avant toute décision. Aucune modification n'a été envoyée.";
+  const [closed] = await tx
+    .update(approvalRequests)
+    .set({
+      status: "completed",
+      decidedAt: sql`now()`,
+      completedAt: sql`now()`,
+      result: { content: reason, error: reason },
+    })
+    .where(
+      and(
+        eq(approvalRequests.id, id),
+        eq(approvalRequests.ownerUserId, action.actorId),
+        eq(approvalRequests.status, "pending"),
+        isNull(approvalRequests.decision),
+        isNull(approvalRequests.result),
+        isNull(approvalRequests.consumedAt),
+        sql`${approvalRequests.action}->>'toolRef' = ${GRIST_UPDATE}`,
+        sql`${approvalRequests.action}->>'gristOrganizationId' IS NULL`,
+        sql`${approvalRequests.action}->>'threadId' = ${action.threadId}`,
+        sql`${approvalRequests.action}->>'equivalence' = ${action.equivalence}`,
+      ),
+    )
+    .returning({ action: approvalRequests.action });
+  if (!closed)
+    throw new ApprovalRefusedError(personError("approval.already_decided"));
+  const stopped = {
+    status: "skipped" as const,
+    error: reason,
+    waiting: null,
+    finishedAt: sql`now()`,
+  };
+  await tx
+    .update(routineRuns)
+    .set(stopped)
+    .where(
+      and(
+        eq(routineRuns.status, "waiting"),
+        sql`${routineRuns.waiting}->>'approvalId' = ${id}`,
+      ),
+    );
+  await tx
+    .update(responsibilityRuns)
+    .set({ ...stopped, continuation: null })
+    .where(
+      and(
+        eq(responsibilityRuns.status, "waiting"),
+        sql`${responsibilityRuns.waiting}->>'approvalId' = ${id}`,
+      ),
+    );
+  await tx
+    .update(groupMessages)
+    .set({
+      status: "failed",
+      text: "Cette demande de validation a été remplacée.",
+      details: {},
+    })
+    .where(
+      and(
+        eq(groupMessages.status, "waiting"),
+        eq(groupMessages.ownerUserId, action.actorId),
+        sql`${groupMessages.details}->>'approvalId' = ${id}`,
+      ),
+    );
+  await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+    eventType: "approval.withdrawn",
+    targetType: "approval",
+    targetId: id,
+    actorUserId: action.actorId,
+    payload: {
+      bot: closed.action.botId,
+      tool: GRIST_UPDATE,
+      reason,
+      ...chaineDe(closed.action),
+    },
+  });
 }
 
 /** A team rule as the trail records it: what it matches and does, without its bookkeeping. */

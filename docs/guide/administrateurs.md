@@ -3204,6 +3204,15 @@ sur ce collègue IA.
 organisations Grist de la personne du tour. Une tâche programmée utilise les services de la
 personne qui l'a créée. Un administrateur qui utilise le collègue IA suit la même règle.
 
+**Mise à jour des instances à services (#1095).** Avant la mise à jour, vérifiez les demandes de
+modification de ligne encore en attente dans **Validations**. Les anciennes cartes qui ne portent
+pas l'identifiant de leur organisation ne seront plus affichées ni acceptées après la mise à jour.
+Aucune demande n'est retirée au démarrage. Si la modification reste nécessaire, demandez une
+nouvelle proposition dans le même fil. Après vérification des droits, une proposition identique
+remplace l'ancienne attente et exige une nouvelle décision. Le registre signale le retrait de
+l'ancienne carte. Son tour ne reprend pas et aucune écriture ne part sur cette carte.
+Les décisions déjà enregistrées sont conservées.
+
 Installez Grist et créez une organisation par service, chacune avec son propre compte de service
 éditeur. Si vous déclarez une organisation commune, réservez-la aux documents lisibles par tous,
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la

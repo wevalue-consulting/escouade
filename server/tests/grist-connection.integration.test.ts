@@ -157,6 +157,7 @@ const store = createPluginStore(options);
 
 const environmentBefore: Record<string, string | undefined> = {};
 let serverExisted = false;
+const replaced: string[] = [];
 
 async function trail() {
   return database
@@ -330,9 +331,9 @@ afterAll(async () => {
    * personne ne les emporte (#327).
    */
   const tranchees = await demandesTranchees(database, [aliceId]);
-  // Un retrait met aussi une reprise en file, sans décision (#355) : le fichier n'en fait aucun.
+  // Les anciennes cartes Grist remplacées sont closes sans reprise du fil.
   const retirees = await demandesRetirees(database, [aliceId]);
-  const enFile = await reprisesEnFile(database, tranchees);
+  const enFile = await reprisesEnFile(database, [...tranchees, ...retirees]);
   await database
     .delete(workItems)
     .where(
@@ -365,7 +366,7 @@ afterAll(async () => {
     ).length,
   }).toEqual({
     decisions: true,
-    retirees: [],
+    retirees: replaced,
     enFile: tranchees,
     laissees: [],
     interdites: [],
@@ -1327,9 +1328,9 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     expect(fake.requests.slice(before)).toEqual([]);
   });
 
-  test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
+  const pilotage = () => {
     const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
-    const config = {
+    return {
       OPENBOT_SERVICES: "Pilotage",
       LASUITE_GRIST_SERVICES: JSON.stringify({
         services: [
@@ -1340,6 +1341,132 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       LASUITE_GRIST_ORG: "",
       LASUITE_GRIST_API_KEY: "",
     };
+  };
+
+  test("après mise à jour, la nouvelle proposition remplace uniquement l'ancienne attente Grist sans organisation", async () => {
+    const config = pilotage();
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    let legacy = true;
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => ["Pilotage"],
+      // Le magasin précédent ne transmettait pas l'organisation à la porte.
+      approvalGate: (candidate) =>
+        legacy
+          ? service.gate({ ...candidate, gristOrganizationId: undefined })
+          : upgraded.gate(candidate),
+    });
+    const upgraded = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: scoped.gristOrganizationsOf },
+    );
+    const first = inConversation("update_records", update);
+    const retry = () =>
+      inConversation("update_records", update, first.threadId);
+    const before = fake.requests.length;
+    try {
+      Object.assign(process.env, config);
+      expect((await settled(callIn(first, scoped))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [old] = await cardsFor(first);
+      if (!old) throw new Error("Ancienne carte absente");
+      expect(old.action.gristOrganizationId).toBeUndefined();
+      const different = inConversation("update_records", update);
+      expect((await settled(callIn(different, scoped))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [unrelated] = await cardsFor(different);
+      if (!unrelated) throw new Error("Carte de l'autre fil absente");
+      legacy = false;
+      const cards = async () =>
+        (await upgraded.inbox(aliceId)).requests.filter(
+          (r) => r.action.threadId === first.threadId,
+        );
+      expect(await cards()).toEqual([]);
+      const next = retry();
+      expect((await settled(callIn(next, scoped))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [fresh] = await cardsFor(next);
+      if (!fresh) throw new Error("Nouvelle carte absente");
+      replaced.push(old.id);
+      expect((await cards()).map((r) => r.id)).toEqual([fresh.id]);
+      expect(await approvals.get(aliceId, old.id)).toMatchObject({
+        status: "completed",
+        decision: null,
+        consumedAt: null,
+      });
+      expect((await approvals.get(aliceId, unrelated.id)).status).toBe(
+        "pending",
+      );
+      await expect(
+        upgraded.decide(aliceId, unrelated.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      await expect(
+        upgraded.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      await expect(callIn(retry(), scoped)).rejects.toThrow(
+        "identical request",
+      );
+      await expect(callIn(first, scoped)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      const unexpected = async (): Promise<never> => {
+        throw new Error(
+          "Une ancienne attente ne doit ni agir ni reprendre le fil",
+        );
+      };
+      await upgraded.resume(aliceId, old.id, {
+        validate: unexpected,
+        execute: unexpected,
+        continue: unexpected,
+      });
+      expect(writesSince(before)).toEqual([]);
+      expect((await approvals.get(aliceId, fresh.id)).status).toBe("pending");
+      await upgraded.decide(aliceId, fresh.id, "deny");
+
+      // Une ancienne réplique vient d'enregistrer un refus entre la lecture
+      // de l'attente et la création de la nouvelle carte. Sa décision prime.
+      const concurrent = inConversation(
+        "update_records",
+        update,
+        different.threadId,
+      );
+      const open = upgraded.store.open;
+      upgraded.store.open = async (action, replaces) => {
+        await service.decide(aliceId, unrelated.id, "deny");
+        return open(action, replaces);
+      };
+      await expect(callIn(concurrent, scoped)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      expect(await cardsFor(concurrent)).toEqual([]);
+      expect(await approvals.get(aliceId, unrelated.id)).toMatchObject({
+        status: "denied",
+        decision: "deny",
+      });
+      const withdrawals = (await trail()).filter(
+        (e) => e.eventType === "approval.withdrawn",
+      );
+      expect(withdrawals).toHaveLength(1);
+      expect(JSON.stringify(withdrawals)).not.toContain("Montant");
+      expect(writesSince(before)).toEqual([]);
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
+    const config = pilotage();
     const previous = Object.keys(config).map(
       (key) => [key, process.env[key]] as const,
     );

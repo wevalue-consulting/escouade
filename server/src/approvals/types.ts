@@ -530,7 +530,10 @@ export type ApprovalGate = (
 export type ApprovalStore = {
   enabled(ownerUserId: string): Promise<boolean>;
   setEnabled(ownerUserId: string, enabled: boolean): Promise<void>;
-  open(action: ApprovalAction): Promise<ApprovalRecord>;
+  open(
+    action: ApprovalAction,
+    replacesGristRequestId?: string,
+  ): Promise<ApprovalRecord>;
   get(ownerUserId: string, id: string): Promise<ApprovalRecord>;
   list(ownerUserId: string): Promise<ApprovalRecord[]>;
   decide(

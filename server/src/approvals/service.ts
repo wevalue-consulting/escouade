@@ -548,6 +548,7 @@ export function createApprovalService(
           ? equivalenceOf(candidate)
           : undefined;
       const userTurns = userTurnsOf(continuation);
+      let replacesGristRequestId: string | undefined;
       if (policy && equivalence && continuation) {
         const prior = await policy.findEquivalent({
           ownerUserId: candidate.actorId,
@@ -555,8 +556,18 @@ export function createApprovalService(
           equivalence,
           excludeToolCallId: continuation.toolCallId,
         });
-        if (prior?.status === "pending")
-          throw new ApprovalRefusedError(ALREADY_WAITING);
+        if (prior?.status === "pending") {
+          // #1095 : l'ancienne carte est devenue invisible en mode services.
+          // Seule une nouvelle proposition vérifiée peut prendre sa place.
+          if (
+            candidate.toolRef !== GRIST_UPDATE ||
+            !candidate.gristOrganizationId ||
+            prior.action.toolRef !== GRIST_UPDATE ||
+            prior.action.gristOrganizationId
+          )
+            throw new ApprovalRefusedError(ALREADY_WAITING);
+          replacesGristRequestId = prior.id;
+        }
         if (
           prior?.decision === "deny" &&
           (prior.action.userTurns ?? 0) >= userTurns
@@ -653,7 +664,7 @@ export function createApprovalService(
         ...(outcome ? { policy: outcome } : {}),
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
-      const request = await store.open(action);
+      const request = await store.open(action, replacesGristRequestId);
       if (request.decision === "handled")
         return { replay: HANDLED_BY_PERSON, complete: async () => undefined };
       if (request.result) {
