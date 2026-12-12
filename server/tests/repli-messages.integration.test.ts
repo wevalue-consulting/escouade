@@ -108,7 +108,7 @@ test("deux fils isolés après arrêt : confirmation requise et réponse reçue 
       confirmations: 1,
     });
   } finally {
-    await sql.close();
+    await database.$client.close();
   }
 });
 
