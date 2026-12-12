@@ -807,7 +807,7 @@ test("#1113 : une réponse encore en pause ne ferme pas la question sur un fil d
   }
 });
 
-test("#1113 : une réponse déjà en file sur le serveur ne repart pas au retour de l’accès", async () => {
+test("#1113 : une réponse déjà en file sur le serveur ne repart pas au retour de l'accès", async () => {
   const pending = Promise.withResolvers<void>();
   question = pending.promise;
   outcome = "queued";
@@ -873,7 +873,7 @@ test("#1113 : une réponse partie au retour du réseau reste en attente après u
   }
 });
 
-test("#1113 : quitter un sujet encore accessible n’interrompt pas la réponse", async () => {
+test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", async () => {
   const pending = Promise.withResolvers<void>();
   question = pending.promise;
   outcome = "continueHere";

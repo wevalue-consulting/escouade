@@ -1772,12 +1772,12 @@ export function ChannelChat({
     const error = detail?.error ?? detail?.fetchFailureReason;
     return error && "status" in error && error.status === 403
       ? t(
-          "La question est fermée. L’accès au fil a été refusé avant l’envoi de votre réponse au collègue IA.",
+          "La question est fermée. L'accès au fil a été refusé avant l'envoi de votre réponse au collègue IA.",
           "The question is closed. Conversation access was denied before your answer could be sent to the Bot.",
         )
       : error
         ? t(
-            "La question est fermée. Le fil n’a pas pu être chargé et votre réponse n’a pas été envoyée au collègue IA.",
+            "La question est fermée. Le fil n'a pas pu être chargé et votre réponse n'a pas été envoyée au collègue IA.",
             "The question is closed. The conversation couldn't be loaded and your answer wasn't sent to the Bot.",
           )
         : t(
