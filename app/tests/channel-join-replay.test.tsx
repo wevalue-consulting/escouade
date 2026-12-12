@@ -855,6 +855,9 @@ for (const status of [403, 503]) {
       await user.type(field, "Version confidentielle{Enter}");
       await waitFor(() => expect(starts).toBe(1));
       await masquer(status);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
       if (status === 403) await reessayer();
       voice.resolve();
       await waitFor(() =>

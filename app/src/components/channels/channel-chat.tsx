@@ -1811,6 +1811,7 @@ export function ChannelChat({
     heard: number;
   } | null>(null);
   const [closedAnswer, setClosedAnswer] = useState<string>();
+  const [preparingMessage, setPreparingMessage] = useState(false);
   const restoreQuestionnaire = useRef<(words: string) => void>(null);
   // Après un échec, garder le formulaire comme seule source tant qu'il
   // reste affiché. La tentative de lecture en cours peut encore le retirer.
@@ -2205,6 +2206,7 @@ export function ChannelChat({
               disabled={!writable}
               restoreQuestionnaire={restoreQuestionnaire}
               watchAnswer={watchAnswer}
+              preparingMessage={preparingMessage}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
@@ -2304,6 +2306,10 @@ export function ChannelChat({
                   ? undefined
                   : watchDelivery("message");
                 const check = draft.checkConfirmedAnswer ?? watch?.check;
+                // #1126 : le champ paraît vide, mais détient encore les mots
+                // à restituer si une lecture échoue avant le départ du tour.
+                const protect = !draft.messageId && !question;
+                if (protect) setPreparingMessage(true);
                 try {
                   check?.();
                   await runModel.beforeSend();
@@ -2336,6 +2342,7 @@ export function ChannelChat({
                   const queued = draft.messageId !== undefined;
                   check?.();
                   if (asked) {
+                    if (protect) setPreparingMessage(false);
                     await answerTo(draft.text, asked, draft.messageId);
                     return;
                   }
@@ -2358,10 +2365,14 @@ export function ChannelChat({
                         }
                       : undefined,
                     queued,
-                    check,
+                    () => {
+                      check?.();
+                      if (protect) setPreparingMessage(false);
+                    },
                   );
                 } finally {
                   watch?.unsubscribe();
+                  if (protect) setPreparingMessage(false);
                 }
               }}
               /**
