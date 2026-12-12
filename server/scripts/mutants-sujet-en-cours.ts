@@ -175,8 +175,8 @@ const MUTANTS: Mutant[] = [
     name: "une réponse à une question, prise dans la file, se rapporte comme écrite à l'instant",
     group: "geste de la personne",
     file: CHAT,
-    from: "                  await answerTo(draft.text, asked, draft.messageId);",
-    to: "                  await answerTo(draft.text, asked);",
+    from: "draft.messageId,\n                    undefined,\n                    draft.onQuestionClosed,",
+    to: "undefined,\n                    undefined,\n                    draft.onQuestionClosed,",
     suites: [APP_ECRAN],
   },
   {
