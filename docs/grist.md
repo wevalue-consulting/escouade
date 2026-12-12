@@ -381,6 +381,35 @@ d'un accord ou l'issue de l'écriture reste incertaine, laissez la bascule suspe
 du traitement avec l'exploitant **avant toute reprise** dans le mode initial. Une fois les cas
 réglés, refaites le contrôle à l'arrêt.
 
+#### Repérer les ajouts bloquants avant une mise à jour
+
+Dans les mêmes conditions d'arrêt, lancez le contrôle depuis la version à installer,
+avant de démarrer ses traitements. Utilisez la base principale et gardez le mode d'origine.
+
+```sh
+bun --no-env-file server/scripts/verifier-bascule-grist.ts --ajouts
+```
+
+Le rapport garde les mêmes compteurs et codes de sortie. Il ajoute un objet `ajouts` limité
+aux cartes qui bloquent la bascule. Les décisions déjà traitées sans reprise en file
+n'y figurent plus. **Seul le total général fait foi.** Par exemple, `ajouts.total` peut
+être à zéro alors qu'une modification reste à traiter.
+
+| Dans `ajouts` | Lecture |
+|---|---|
+| `total` | Nombre d'ajouts bloquants, chaque carte comptée une fois. |
+| `perimetreAControler` | Le champ `gristAddScope` existe, y compris si sa valeur est nulle ou invalide. Le diagnostic ne vérifie ni cette preuve ni les droits actuels. |
+| `sansPerimetre.attentes` | Ajouts en attente sans ce champ, sans décision, date de traitement, reçu ni trace de reprise dans la file. |
+| `sansPerimetre.decisions` | Ajouts sans ce champ avec une décision enregistrée, y compris un refus dont la reprise est en cours. |
+| `sansPerimetre.incertaines` | Autres ajouts sans ce champ, par exemple une attente avec trace de traitement. |
+| `sansPerimetre.reprises` | Parmi les décisions et les cas incertains, cartes avec reprise non terminée. Ne les additionnez pas une seconde fois. |
+
+Si une attente sans périmètre subsiste, suspendez la mise à jour. Avec la personne habilitée,
+vérifiez si elle peut encore la traiter dans la version et le contexte d'origine. Une fois la
+nouvelle version installée, cette carte peut ne plus être accessible pour un refus.
+Aucun de ces compteurs n'autorise une clôture. La commande de clôture des modifications
+ne couvre aucun ajout. En cas de doute, conservez la sauvegarde et les traitements à l'arrêt.
+
 #### Confirmer une seule fois le mode d'origine
 
 Uniquement si le serveur le demande ou avant son premier démarrage sur une base historique
