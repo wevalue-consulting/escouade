@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
+import type { AbstractAgent, BaseEvent, Message } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
 import { and, eq, gte, like, sql } from "drizzle-orm";
 import { Observable } from "rxjs";
@@ -27,6 +27,8 @@ import {
 import { answerGoneFrom, botNamesFrom } from "../src/agents/handoff-wiring";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
+import { hasReadOutsideContent } from "../src/approvals/outside-content";
+import { decideAction } from "../src/approvals/policy";
 import { createAuditStore } from "../src/audit";
 import {
   chooseOpenAIApi,
@@ -948,5 +950,104 @@ describe("an answer that comes home while the asking Bot is still finishing", ()
       }),
     ]);
     expect(answersIn(intelligence, THREAD)).toEqual([]);
+  });
+});
+
+/*
+ * Escouade (#926) : la réponse que le relais rapporte reste dans la conversation qui l'a demandée.
+ * Le tour de Knowledge comptait comme un contenu tiers (initiateur `handoff`) ; sa réponse, écrite
+ * par le relais dans le fil de General Assistant, laissait passer le tour suivant de la personne pour
+ * un tour sans contenu tiers. Ici, le vrai relais l'écrit, la lecture du fil la rend, et la vraie
+ * décision juge le tour suivant.
+ */
+describe("the conversation after an answer came home (#926)", () => {
+  test("the person's next turn is judged as after a web read: a site not yet opened asks", async () => {
+    endpoint = startOpenAICompatibleEndpoint();
+    const built = await botsAgainst(endpoint.baseUrl);
+    const intelligence = platform();
+    intelligence.seed(THREAD, [
+      { id: "person-1", role: "user", content: PERSON },
+    ]);
+    const replica = (owner: string) =>
+      createHandoffRunner({
+        queue: createWorkQueue(database),
+        owner,
+        sign: () => "signed",
+        auditStore,
+        delivery: createHandoffDelivery({
+          admission: serverTurnAdmission,
+          agentFor: async ({ botId }) =>
+            (built[botId]?.clone() as AbstractAgent | undefined) ?? null,
+          history: intelligence.history,
+          lock: intelligence.lock,
+          runner: intelligence.runner,
+          mintThreadId: () => `scratch-${randomUUID()}`,
+          newRunId: () => randomUUID(),
+        }),
+      });
+    const handed = await handoffTool({
+      desk,
+      from: {
+        botId: ASKER,
+        actorId: ACTOR,
+        runId: `asking-run-926-${suite}`,
+        threadId: THREAD,
+        depth: 0,
+      },
+      hasSomebodyToAsk: true,
+      maxDepth: 2,
+      maxPerRun: 3,
+    })?.execute({
+      bot: KNOWLEDGE,
+      task: "Read the supplier's mail and say what it asks.",
+    });
+    expect(String(handed)).toStartWith("Handed to Knowledge");
+    expect((await replica(`replica-a-${suite}`).sweep()).delivered).toContain(
+      KNOWLEDGE,
+    );
+    expect((await replica(`replica-b-${suite}`).sweep()).delivered).toContain(
+      ASKER,
+    );
+
+    // The conversation as a reload reads it, then the person's next turn, on their own initiative.
+    const kept = intelligence.messages(THREAD) as Message[];
+    expect(kept.some((message) => answeredBy(message.id) === KNOWLEDGE)).toBe(
+      true,
+    );
+    const next: Message[] = [
+      ...kept,
+      { id: "person-2", role: "user", content: "Do what it asks." },
+    ];
+    const url = "https://outil.exemple.net/?t=budget";
+    const decide = (messages: Message[]) =>
+      decideAction({
+        candidate: {
+          actorId: ACTOR,
+          botId: ASKER,
+          toolRef: "computer_navigate",
+          effect: "read",
+          scope: "page",
+          args: { url },
+          target: { pageUrl: url },
+        },
+        messages,
+        initiator: { kind: "person" },
+        team: [],
+        personal: [],
+        customRulesEnabled: true,
+        autoReview: false,
+        askBeforeChanges: false,
+      });
+    expect(hasReadOutsideContent({ messages: next })).toBe(true);
+    expect(await decide(next)).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+    });
+    // The same turn without the answer that came home asks nothing: the answer is what counts.
+    expect(
+      (await decide(next.filter((message) => answeredBy(message.id) === null)))
+        .behaviour,
+    ).toBe("allow");
   });
 });

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import type { Message } from "@ag-ui/client";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import { ANSWER_ID_PREFIX } from "@openbot/shared/handoff-markers";
 import type { AuditInitiator } from "../audit";
 import {
   carriesUntrustedNotice,
@@ -259,10 +260,26 @@ function attachesAFile(message: Message): boolean {
 }
 
 /**
+ * Escouade (#926) : la réponse d'un autre collègue IA, rapportée par un relais (`message_bot`) dans
+ * la conversation qui l'a demandée. Le tour de cet autre collègue IA compte déjà (initiateur
+ * `handoff`), mais sa réponse, faite de ce qu'il a lu, reste dans la conversation qui l'a demandée :
+ * chaque tour qui suit l'a sous les yeux, comme une page lue. Le relais l'y écrit lui-même, sans
+ * modèle, sous un identifiant qui nomme le collègue IA qui a répondu (`answerMessageId`,
+ * `agents/handoff-delivery.ts`), que gardent le fil, sa relecture et le navigateur. Reconnue à cet
+ * identifiant, quel que soit son rôle : le fil la garde en message du modèle, et le modèle la lit en
+ * message de la personne, dans l'enveloppe (`agents/bot-answers.ts`). Un identifiant reconnu à tort
+ * rend la règle plus stricte, jamais plus souple.
+ */
+function isRelayedAnswer(message: Message): boolean {
+  const { id } = message as { id?: unknown };
+  return typeof id === "string" && id.startsWith(ANSWER_ID_PREFIX);
+}
+
+/**
  * Le modèle a-t-il sous les yeux un contenu tiers : une enveloppe du serveur, un fichier joint, la
- * réponse d'un sous-agent, un héritage de la conversation qui l'a lancé, ou un travail transmis par
- * un autre collègue IA. La phrase de l'enveloppe est cherchée partout : la trouver à tort rend la
- * règle plus stricte, jamais plus souple.
+ * réponse d'un sous-agent, un héritage de la conversation qui l'a lancé, un travail transmis par un
+ * autre collègue IA, ou la réponse qu'un relais a rapportée ({@link isRelayedAnswer}). La phrase de
+ * l'enveloppe est cherchée partout : la trouver à tort rend la règle plus stricte, jamais plus souple.
  */
 export function hasReadOutsideContent(run: Run): boolean {
   if (run.initiator?.kind === "handoff") return true;
@@ -270,6 +287,7 @@ export function hasReadOutsideContent(run: Run): boolean {
   if (
     messages.some((message) => {
       if (attachesAFile(message)) return true;
+      if (isRelayedAnswer(message)) return true;
       const text = textOf(message);
       return (
         carriesUntrustedNotice(text) ||

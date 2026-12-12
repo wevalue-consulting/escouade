@@ -1342,7 +1342,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   argument `address`, prise pour un destinataire ; la saisie dans un formulaire de page ; la mémoire
   personnelle et les lectures sur son ordinateur, non comptées comme contenu tiers ; un appel d'outil
   qui arrive sans sa conversation (collègue IA externe). Un fichier joint à un message, image
-  comprise, compte comme contenu tiers. Détail :
+  comprise, compte comme contenu tiers, comme la réponse qu'un autre collègue IA rapporte par un
+  relais : elle compte pour toute la suite de la conversation qui l'a demandée, et non plus pour le
+  seul tour du relais (#926). Détail :
   [Validations](../approvals.md#lire-le-web-après-un-contenu-tiers).
 - **L'origine d'une page dans l'enveloppe** (#229) : l'enveloppe d'une page lue par l'ordinateur du
   collègue IA nomme son origine exacte (schéma, hôte, port), écrite par le serveur d'après l'adresse

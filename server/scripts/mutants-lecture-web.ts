@@ -222,6 +222,25 @@ const MUTANTS: Mutant[] = [
     from: "    (call) => call.name === SUBAGENT_TOOL && call.result !== undefined,",
     to: "    () => false,",
   },
+  // Escouade (#926) : la réponse qu'un relais rapporte, pour toute la suite de la conversation.
+  {
+    name: "la réponse qu'un relais rapporte ne compte pas comme contenu tiers",
+    file: RULE,
+    from: "      if (isRelayedAnswer(message)) return true;\n",
+    to: "",
+  },
+  {
+    name: "la règle cherche la réponse rapportée sous un autre identifiant que celui que le relais écrit",
+    file: RULE,
+    from: 'import { ANSWER_ID_PREFIX } from "@openbot/shared/handoff-markers";',
+    to: 'const ANSWER_ID_PREFIX = "bot-reply:";',
+  },
+  {
+    name: "la réponse rapportée n'est reconnue que telle que le modèle la lit, pas telle que le fil la garde",
+    file: RULE,
+    from: '  return typeof id === "string" && id.startsWith(ANSWER_ID_PREFIX);',
+    to: '  return message.role === "user" && typeof id === "string" && id.startsWith(ANSWER_ID_PREFIX);',
+  },
   {
     name: "le détecteur d'enveloppe prend la consigne du prompt pour du contenu tiers",
     file: ENVELOPE,
