@@ -1101,6 +1101,12 @@ un nom et décrivez ce qu'il fait. Une fois créé, sa tête vient au centre, so
 verte « a fini », puis sa page s'ouvre. Dans une nouvelle conversation, l'entrée **Nouveau collègue
 IA**, en haut de la liste des destinataires, porte le logo d'Escouade et ouvre la même création.
 
+**Routines** reste disponible pour chaque collègue IA. Créer un collègue ne programme
+aucune tâche. En équipe, décochez les applications facultatives que vous ne souhaitez
+pas lui donner. Si une application manque, vérifiez [Connexions](#connexions) après la
+création ou demandez l'accès à votre administrateur. Dans l'édition personnelle, tous
+les collègues IA peuvent utiliser les applications que vous activez dans **Connexions**.
+
 Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
