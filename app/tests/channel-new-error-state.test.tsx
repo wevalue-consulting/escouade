@@ -10,6 +10,7 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -18,7 +19,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as NewBotSheetModule from "@/components/agents/new-bot-sheet";
 import * as SidebarToggleModule from "@/components/layout/sidebar-toggle";
@@ -28,6 +35,7 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { listenBeforeRouter } from "@/lib/draft-navigation";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import {
   NewBotCreationStub,
@@ -204,10 +212,11 @@ const routeTree = rootRoute.addChildren([
 function renderChannelNew(
   queryClient: QueryClient,
   initialEntry = "/channel/new",
+  history = createMemoryHistory({ initialEntries: [initialEntry] }),
 ) {
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    history,
   });
   return Object.assign(
     render(
@@ -843,3 +852,166 @@ test("une réponse perdue garde le fichier, les mots et la clé de reprise du pr
     globalThis.fetch = original;
   }
 });
+
+function reloadWarns() {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function delayFirstFile() {
+  const original = globalThis.fetch;
+  const pending = Promise.withResolvers<Response>();
+  const sends: FormData[] = [];
+  globalThis.fetch = (async (input, init) => {
+    if (
+      String(input) === "/api/channels/first-message" &&
+      init?.method === "POST"
+    ) {
+      sends.push(init.body as FormData);
+      if (sends.length === 1) return pending.promise;
+      return NativeResponse.json({ channelId: "confirmed" });
+    }
+    return NativeResponse.json({}, { status: 404 });
+  }) as typeof fetch;
+  const query = queryClientWithEdition(SEVERAL_BOTS, "team");
+  query.setQueryData(authKeys.currentUser(), { id: "owner" });
+  // Donner une origine à l'historique pour que Retour change réellement de page.
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void };
+  };
+  const originalURL = window.location.href;
+  happyDOM.setURL("http://localhost/");
+  listenBeforeRouter();
+  const history = createBrowserHistory();
+  history.push("/channel/prior");
+  history.flush();
+  const entry = "/channel/new?agent=general-assistant";
+  history.push(entry, { newConversation: crypto.randomUUID() });
+  history.flush();
+  const view = renderChannelNew(query, entry, history);
+  const user = userEvent.setup({ document });
+  const send = async () =>
+    user.click(await view.findByRole("button", { name: "Send message" }));
+  const start = async (text: string) => {
+    if (text) await typeDraft(text, view);
+    await user.upload(
+      await view.findByLabelText("File to attach"),
+      new File(["Hello."], "meeting.txt", { type: "text/plain" }),
+    );
+    await view.findByText("meeting.txt");
+    expect(reloadWarns()).toBe(true);
+    await send();
+    await view.findByText(/Checking and sending your file/);
+  };
+  return {
+    query,
+    history,
+    view,
+    pending,
+    sends,
+    start,
+    send,
+    dispose: () => {
+      globalThis.fetch = original;
+      history.destroy();
+      happyDOM.setURL(originalURL);
+    },
+  };
+}
+
+for (const text of ["", "Summarise."]) {
+  test(`#1176 : pendant l'envoi de la pièce ${text ? "avec texte" : "seule"}, protéger le départ et reprendre après refus`, async () => {
+    const { view, history, pending, start, send, sends, dispose } =
+      delayFirstFile();
+    const confirm = spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      await start(text);
+      expect(reloadWarns()).toBe(true);
+      await act(async () => history.push("/channel/other"));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0]?.[0]).toContain("being prepared");
+      expect(history.location.pathname).toBe("/channel/new");
+      await act(async () => window.history.back());
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(window.location.pathname).toBe("/channel/new");
+      pending.resolve(NativeResponse.json({}, { status: 503 }));
+      await view.findByText(/Couldn't confirm/);
+      expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+        text,
+      );
+      expect(view.getByText("meeting.txt")).toBeTruthy();
+      expect(reloadWarns()).toBe(true);
+      await send();
+      await view.findByText("Topic opened");
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(reloadWarns()).toBe(false);
+      expect(history.location.pathname).toBe("/channel/confirmed");
+      expect(sends).toHaveLength(2);
+      expect(sends[0].get("requestId")).toBeTruthy();
+      expect(sends[1].get("requestId")).toBe(sends[0].get("requestId"));
+      expect(sends[1].get("text")).toBe(text);
+    } finally {
+      confirm.mockRestore();
+      dispose();
+    }
+  });
+}
+
+for (const status of [201, 503]) {
+  test(`#1176 : réponse ${status} après changement de compte, sans sujet ni brouillon repris`, async () => {
+    const { view, query, pending, start, history, sends, dispose } =
+      delayFirstFile();
+    try {
+      await start("Private.");
+      query.setQueryData(authKeys.currentUser(), { id: "other" });
+      await act(async () => {
+        pending.resolve(NativeResponse.json({ channelId: "old" }, { status }));
+        await pending.promise;
+      });
+      await waitFor(() =>
+        expect(view.queryByText(/Checking and sending your file/)).toBeNull(),
+      );
+      expect(history.location.pathname).toBe("/channel/new");
+      expect(view.queryByText("meeting.txt")).toBeNull();
+      expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+        "",
+      );
+      expect(reloadWarns()).toBe(false);
+      expect(sends).toHaveLength(1);
+      expect(sends[0].get("owner")).toBe("owner");
+    } finally {
+      dispose();
+    }
+  });
+}
+
+for (const leave of [false, true]) {
+  test(`#1176 : succès différé après décision de ${leave ? "quitter la page" : "rester sur la page"}`, async () => {
+    const { view, start, history, pending, dispose } = delayFirstFile();
+    const confirm = spyOn(window, "confirm").mockReturnValue(leave);
+    try {
+      await start("Summarise.");
+      await act(async () => history.push("/channel/other"));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(history.location.pathname).toBe(
+        leave ? "/channel/other" : "/channel/new",
+      );
+      await act(async () => {
+        pending.resolve(
+          NativeResponse.json({ channelId: "confirmed" }, { status: 201 }),
+        );
+        await pending.promise;
+      });
+      await view.findByText("Topic opened");
+      expect(history.location.pathname).toBe(
+        leave ? "/channel/other" : "/channel/confirmed",
+      );
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(reloadWarns()).toBe(false);
+    } finally {
+      confirm.mockRestore();
+      dispose();
+    }
+  });
+}
