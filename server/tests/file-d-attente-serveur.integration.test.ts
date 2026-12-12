@@ -1419,6 +1419,57 @@ describe("après un tour fini sur une question", () => {
         and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
       );
 
+  test("#1144 et #1131 : une panne juste avant la réponse attend la confirmation sans compter d’essai", async () => {
+    const c = await conversation();
+    const key = await question(c, { kind: "routine", id: "r1" });
+    const questions = createApprovalQuestions(database, async () => {});
+    const answers = answersFromQueue(questions);
+    let failNextRead = false;
+    const { file, turns, drain } = serveur({
+      ...answers,
+      openQuestion: async (thread) => {
+        const found = await answers.openQuestion(thread);
+        failNextRead = true;
+        return found;
+      },
+      ecart: async () => {
+        if (failNextRead) {
+          failNextRead = false;
+          throw new Error("Lecture des droits indisponible");
+        }
+        return null;
+      },
+    });
+    const row = await file.add(
+      c.userId,
+      c.channelId,
+      words(c.threadId, "Le second"),
+    );
+    await endedAgo(c.threadId, 31);
+    expect(await passe(drain)).toBe(1);
+    expect(failNextRead).toBe(false);
+    // Au retour de la lecture, le serveur reprend automatiquement un tour
+    // ordinaire. Une réponse exige toujours une confirmation, même dans l'onglet.
+    expect(await passe(drain)).toBe(0);
+    expect(turns).toEqual([]);
+    expect(await replies(key)).toEqual([]);
+    expect((await questions.list(c.userId)).map((q) => q.id)).toContain(key);
+    expect(await queued(c.threadId)).toMatchObject([
+      {
+        id: row.id,
+        state: "pending",
+        messageId: null,
+        requiresConfirmation: true,
+        serverAttempts: 0,
+      },
+    ]);
+    expect(await file.claim(c.userId, c.channelId)).toBeNull();
+    const { confirmation } = await file.list(c.userId, c.channelId);
+    expect(confirmation).toBeDefined();
+    const claim = await file.claim(c.userId, c.channelId, confirmation);
+    expect(claim?.messages).toMatchObject([{ id: row.id, text: "Le second" }]);
+  });
+
   for (const stop of ["resumed", "here", "history"] as const) {
     test(`#1131 : arrêt du processus avant nettoyage de la prise (${stop})`, async () => {
       const c = await conversation();
