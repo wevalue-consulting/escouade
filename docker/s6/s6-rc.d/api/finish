@@ -3,7 +3,7 @@
 # Copyright (c) 2026 WeValue Consulting
 #
 # Escouade (#198) : un seul serveur par base. s6 relance le serveur chaque fois qu'il sort ; sauf
-# quand il sort refusé parce qu'un autre serveur tient déjà le verrou d'instance de sa base (code 78,
+# quand un autre serveur tient le verrou d'instance ou que le contrôle Grist échoue (#1137, code 78,
 # `CODE_SORTIE_SERVEUR_DEJA_LANCE` dans server/src/verrou-instance.ts). Le relancer le ferait
 # refuser une fois par seconde, sans fin, dans un conteneur qui resterait « running » : sur ce code,
 # le conteneur s'arrête, avec ce même code. Toute autre sortie (verrou perdu, erreur, signal) garde

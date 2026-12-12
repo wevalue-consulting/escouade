@@ -27,6 +27,11 @@ docker run -p 3001:3001 --env-file .env \
   -e EMBEDDED_POSTGRES=on -v escouade-data:/var/lib/postgresql escouade
 ```
 
+**Accords Grist en cours.** Avant la première mise à jour ou une bascule entre
+`OPENBOT_SERVICES=instance` et des services nommés, suivez la
+[procédure Grist](grist.md#avant-de-passer-du-mode-services-au-mode-instance-ou-inversement).
+Si le serveur s'arrête avec `mode-grist-refuse`, vérifiez le mode d'origine avant de le relancer.
+
 **Ordinateur de l'image tout-en-un.** L'image fournit un seul poste (`AGENT_COMPUTER_URL`). Si
 `OPENBOT_SERVICES` nomme des services, configurez le superviseur (`COMPUTER_SUPERVISOR_URL`), ou
 pour démarrer sans ordinateur, passez `-e AGENT_COMPUTER_URL=` à `docker run`. Cela efface

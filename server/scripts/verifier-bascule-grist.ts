@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { compterCartesGrist } from "../src/approvals/bascule-grist";
 import { createDatabase, type Database } from "../src/db/client";
 
-// #1137 : les anciennes cartes ne portent pas toujours leur organisation.
-// Compter dans PostgreSQL, sans sortir de la base les demandes, leur contenu,
-// leur propriétaire ni les résultats. Même vérification dans les deux sens.
 export async function verifierBascule(client: Database["$client"]) {
   return client.begin(async (tx) => {
     await tx`set transaction read only`;
@@ -12,48 +10,7 @@ export async function verifierBascule(client: Database["$client"]) {
     // Si une politique de sécurité filtre les lignes pour ce rôle, PostgreSQL
     // doit refuser le SELECT. Ce réglage ne donne aucun droit supplémentaire.
     await tx`set local row_security = off`;
-    const [resultat] = await tx`
-      with reprises as (
-        select key, payload->>'approvalId' as demande
-        from work_items where kind = 'approval.resume' and finished_at is null
-      ), cartes as (
-        select a.status, a.result is not null as recu,
-               case when jsonb_typeof(a.action->'toolRef') = 'string'
-                    then nullif(btrim(a.action->>'toolRef'), '') end as outil,
-               r.id is not null as reprise
-        from approval_requests a
-        left join (
-          -- La file est indexée par la clé, la reprise lit le contenu.
-          -- Compter une seule fois la carte, même en cas de divergence.
-          select key as id from reprises union select demande from reprises
-        ) r on r.id = a.id
-        where a.status not in ('completed','denied') or r.id is not null
-      )
-      select pg_is_in_recovery() as replique,
-             count(*) filter (where outil is null)::int as illisibles,
-             count(*)::int as total,
-             count(*) filter (where status = 'pending')::int as attentes,
-             count(*) filter (where status = 'approved')::int as accords,
-             count(*) filter (where status = 'consumed' and not recu)::int as sans_recu,
-             count(*) filter (where recu)::int as avec_recu,
-             count(*) filter (where reprise)::int as reprises
-      from cartes
-      where outil in ('grist/update_records','grist/add_records') or outil is null
-    `;
-    if (
-      resultat?.replique !== false ||
-      resultat.illisibles !== 0 ||
-      !Number.isInteger(resultat.total)
-    )
-      throw new Error("Lecture complète de la base principale impossible.");
-    return {
-      total: Number(resultat.total),
-      attentes: Number(resultat.attentes),
-      accords: Number(resultat.accords),
-      sansRecu: Number(resultat.sans_recu),
-      avecRecu: Number(resultat.avec_recu),
-      reprises: Number(resultat.reprises),
-    };
+    return compterCartesGrist(tx);
   });
 }
 
