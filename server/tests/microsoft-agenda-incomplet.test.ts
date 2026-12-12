@@ -419,14 +419,34 @@ test("une liste incomplète garde le rang demandé de la personne en erreur, san
     { value: [refus], "@odata.count": 2 },
     { value: [refus, illisible] },
     { value: [illisible, refus] },
+    { value: [illisible, refus, refus] },
+    {
+      value: [illisible, { ...refus, scheduleId: "inconnu@atlas.test" }, refus],
+    },
   ]) {
     const result = await verifier(vide, reponse, [manquant, destinataire]);
     expect(result.isError).toBe(true);
     expect(result.text).toContain("attendee #2");
+    expect(result.text.match(/attendee #\d+/g)).toEqual(["attendee #2"]);
     expect(result.text).not.toContain("→");
     expect(result.text).not.toContain("@");
     expect(result.text).not.toContain("texte externe");
   }
+});
+
+test("deux erreurs pour le même invité ne le font apparaître qu'une fois", async () => {
+  const refus = {
+    scheduleId: destinataire,
+    error: { message: "texte externe" },
+  };
+  const result = await verifier(vide, { value: [refus, refus] }, [
+    destinataire,
+  ]);
+  expect(result.isError).toBe(true);
+  expect(result.text.match(/attendee #\d+/g)).toEqual(["attendee #1"]);
+  expect(result.text).not.toContain("texte externe");
+  expect(result.text).not.toContain("@");
+  expect(result.text).not.toContain("→");
 });
 
 test("une autre période ne prouve aucune disponibilité, un chevauchement reste valable", async () => {

@@ -102,12 +102,18 @@ const schedule = z.object({
 const reportedError = schedule.pick({ scheduleId: true, error: true });
 export function unavailableAttendees(response: unknown, requested: string[]) {
   const result = collection.safeParse(response);
-  if (!result.success || result.data.value.length > requested.length) return [];
+  if (!result.success) return [];
+  // Les doublons et les lignes étrangères invalident le calcul, sans
+  // effacer une erreur explicite sur une personne effectivement demandée.
+  const expected = new Set(requested.map((address) => address.toLowerCase()));
   const failed = new Set<string>();
   for (const raw of result.data.value) {
     const person = reportedError.safeParse(raw);
-    if (person.success && person.data.error)
-      failed.add(person.data.scheduleId.toLowerCase());
+    if (person.success && person.data.error) {
+      const id = person.data.scheduleId.toLowerCase();
+      if (expected.has(id)) failed.add(id);
+      if (failed.size === expected.size) break;
+    }
   }
   return requested.flatMap((address, i) =>
     failed.has(address.toLowerCase()) ? [i + 1] : [],
