@@ -187,7 +187,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
         type="button"
         onClick={() => void group.refetch()}
       >
-        {t("Réessayer", "Retry")}
+        {t("Recharger le fil", "Reload conversation")}
       </button>
     </div>
   ) : (

@@ -541,7 +541,10 @@ for (const status of [503, 403, 200])
     lecture = 200;
     readOnly = false;
     if (status === 200) await reload();
-    else await user.click(view.getByRole("button", { name: "Retry" }));
+    else
+      await user.click(
+        view.getByRole("button", { name: "Reload conversation" }),
+      );
     await waitFor(() =>
       expect(
         view
@@ -590,7 +593,9 @@ for (const question of [false, true])
           window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
         ).toBe(false);
         lecture = 200;
-        await user.click(view.getByRole("button", { name: "Retry" }));
+        await user.click(
+          view.getByRole("button", { name: "Reload conversation" }),
+        );
         const again = await view.findByRole("textbox", { name: "Message" });
         expect(again).toBe(field);
         expect(again.textContent).toBe([text, suite].filter(Boolean).join(" "));

@@ -321,7 +321,7 @@ function ChannelBody({
             type="button"
             onClick={() => void query.refetch()}
           >
-            {t("Réessayer", "Retry")}
+            {t("Recharger le fil", "Reload conversation")}
           </button>
         </div>
       ) : null}

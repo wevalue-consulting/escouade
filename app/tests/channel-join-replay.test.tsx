@@ -528,7 +528,7 @@ async function sujetOuvert() {
   };
   const reessayer = async () => {
     lecture = 200;
-    await user.click(view.getByRole("button", { name: "Retry" }));
+    await user.click(view.getByRole("button", { name: "Reload conversation" }));
     await view.findByText(precedent);
     return view.getByRole("textbox", { name: "Message" });
   };

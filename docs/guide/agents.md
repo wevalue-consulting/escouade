@@ -133,7 +133,8 @@ Elle ne fait pas partie du premier message. Les destinataires et le service rest
 pendant cette ouverture. Sur l’accueil et dans un nouveau sujet, les suggestions de tâches
 restent indisponibles tant que le champ contient un brouillon.
 
-Si la conversation ne se charge plus, restez sur la page et choisissez **Réessayer**.
+Si la conversation ne se charge plus, restez sur la page et choisissez **Recharger le fil**.
+Cette commande relit la conversation sans relancer le collègue IA.
 Le fil et la zone de saisie réapparaissent quand la conversation est de nouveau accessible.
 Dans un groupe, si le serveur refuse entre-temps votre message, son texte revient devant
 la suite que vous aviez commencée. Vérifiez le fil et relisez le texte avant de le renvoyer.
