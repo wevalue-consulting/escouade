@@ -19,7 +19,7 @@ export { OPENBOT_WAITING_METADATA };
 
 type NativeRun = {
   input: RunAgentInput;
-  messages: Message[];
+  messages(): Message[];
   state: unknown;
   waiting?: HeadlessToolSuspension;
   pending: Set<Promise<unknown>>;
@@ -80,7 +80,8 @@ export async function executeNativeApprovalTool<T>(
   if (run.waiting) throw run.waiting;
   await run.waitForCall(toolCallId);
   if (run.waiting) throw run.waiting;
-  const callMessage = run.messages.find(
+  const messages = run.messages();
+  const callMessage = messages.find(
     (message) =>
       message.role === "assistant" &&
       message.toolCalls?.some((call) => call.id === toolCallId),
@@ -95,7 +96,7 @@ export async function executeNativeApprovalTool<T>(
     toolCallId,
     toolName: name,
     args,
-    messages: run.messages,
+    messages,
     state: run.state,
     context: run.input.context,
     forwardedProps: run.input.forwardedProps,
@@ -141,18 +142,20 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
     return new Observable<BaseEvent>((subscriber) => {
       let subscription: Subscription | undefined;
       const captured = new Set<string>();
-      // #1128. AG-UI processes one event at a time. An approval can interrupt a neighbouring
-      // call between START and END. A synthetic END could make a downstream tool execute partial
-      // arguments. Keep streaming normally until a tool can suspend. While it can, publish
-      // overlapping calls together at their last real END, in the order received.
+      // #1128. An approval can interrupt a neighbouring call between START and END.
+      // Even the first START can belong to the slower call. Publish overlapping calls
+      // together in START order (click before typing), without delaying execution of a
+      // native tool past its own END. Never invent an END for incomplete arguments.
+      let messages = input.messages;
       const open = new Set<string>();
-      const held: { id: string; event: BaseEvent }[] = [];
+      let held: { id: string; event: BaseEvent }[] = [];
       const heldIds = new Set<string>();
-      const flush = (interrupted = false) => {
-        for (const { id, event } of held)
-          if (!interrupted || !open.has(id)) subscriber.next(event);
-        held.length = 0;
+      const flush = () => {
+        const parts = held;
+        held = [];
         heldIds.clear();
+        for (const { id, event } of parts)
+          if (!open.has(id)) subscriber.next(event);
       };
       const awaiting = new Map<
         string,
@@ -164,20 +167,34 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       >();
       const run: NativeRun = {
         input,
-        messages: input.messages,
+        messages() {
+          // A continuation must not retain an unfinished call that an interruption drops.
+          if (!open.size) return messages;
+          return messages.flatMap((message): Message[] => {
+            if (message.role !== "assistant" || !message.toolCalls?.length)
+              return [message];
+            const toolCalls = message.toolCalls.filter(
+              (call) => !open.has(call.id),
+            );
+            if (toolCalls.length === message.toolCalls.length) return [message];
+            if (!toolCalls.length && !message.content) return [];
+            return [{ ...message, toolCalls }];
+          });
+        },
         state: input.state,
         pending: new Set(),
-        abort: () => subscriber.complete(),
+        abort() {
+          flush();
+          subscriber.complete();
+        },
         waitForCall(id) {
-          if (captured.has(id) && !open.size) return Promise.resolve();
+          if (captured.has(id)) return Promise.resolve();
           return new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => {
               awaiting.delete(id);
               reject(
                 new Error(
-                  captured.has(id)
-                    ? "A parallel tool call is still open in AG-UI."
-                    : "The native tool call was not emitted through AG-UI.",
+                  "The native tool call was not emitted through AG-UI.",
                 ),
               );
             }, 2_000);
@@ -191,7 +208,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           subscription?.unsubscribe();
           await Promise.allSettled(run.pending);
           if (subscriber.closed) return;
-          flush(true);
+          flush();
           subscriber.next({
             type: EventType.CUSTOM,
             name: "openbot.headless.waiting",
@@ -233,9 +250,9 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       if (this.scope) this.scope.run = run;
       subscription = nativeRuns.run(run, () =>
         this.runNextWithState(input, next).subscribe({
-          next({ event, messages, state }) {
+          next({ event, messages: updated, state }) {
             if (run.waiting) return;
-            run.messages = messages;
+            messages = updated;
             run.state = state;
             const id =
               event.type === EventType.REASONING_ENCRYPTED_VALUE &&
@@ -247,33 +264,42 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
               typeof id === "string"
             ) {
               open.add(id);
-              if (run.pending.size || held.length) heldIds.add(id);
+              heldIds.add(id);
             }
+            const ended =
+              event.type === EventType.TOOL_CALL_END && typeof id === "string";
+            if (ended) open.delete(id);
+            // Non-tool events still pass immediately. A malformed successful finish must
+            // fail here, before a headless client could dispatch an incomplete call.
             if (
-              event.type === EventType.TOOL_CALL_END &&
-              typeof id === "string"
+              event.type === EventType.RUN_ERROR ||
+              event.type === EventType.RUN_FINISHED
             ) {
-              open.delete(id);
-              captured.add(id);
+              flush();
+              if (
+                open.size &&
+                event.type === EventType.RUN_FINISHED &&
+                (event.outcome as { type?: string } | undefined)?.type !==
+                  "cancelled"
+              ) {
+                subscriber.error(
+                  new Error(
+                    `Cannot send 'RUN_FINISHED' while tool calls are still active: ${[...open].join(", ")}`,
+                  ),
+                );
+                return;
+              }
             }
-            // Keep independent events (including earlier results) live. Only an interruption
-            // discards incomplete calls. Normal termination still goes through AG-UI checks.
-            if (event.type === EventType.RUN_ERROR) flush();
-            if (event.type === EventType.RUN_FINISHED)
-              flush(
-                (event.outcome as { type?: string } | undefined)?.type ===
-                  "cancelled",
-              );
             if (typeof id === "string" && heldIds.has(id)) {
               held.push({ id, event });
               if (!open.size) flush();
             } else subscriber.next(event);
-            // Do not admit a tool while a previously streamed neighbour is still open.
-            if (!open.size && event.type === EventType.TOOL_CALL_END) {
-              for (const [callId, pending] of awaiting) {
-                if (!captured.has(callId)) continue;
+            if (ended) {
+              captured.add(id);
+              const pending = awaiting.get(id);
+              if (pending) {
                 clearTimeout(pending.timer);
-                awaiting.delete(callId);
+                awaiting.delete(id);
                 pending.resolve();
               }
             }
