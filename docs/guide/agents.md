@@ -2174,6 +2174,9 @@ Pour vous exercer sur quatre dossiers fictifs, suivez le guide
 [Vérifier des remboursements avant de passer d’Excel à Grist](remboursements-grist.md).
 La première demande est en lecture seule.
 
+Pour préparer les relances de huit sites, essayez [le tableau de suivi avec Camille](suivi-parcs.md).
+Un accès refusé ou un envoi déjà enregistré écarte la relance.
+
 Les lectures se font sans vous déranger. Chaque ajout ou mise à jour s'arrête sur une carte qui
 montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'offre que **Autoriser
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux

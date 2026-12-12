@@ -1,0 +1,9 @@
+Campagne,Code,Parc,Contact,Attendus,Echeance,Derogation,Premier,Second,Preuve,Controle,Acces,Bilan,Annexe,Suite
+DEC26,P01,Aulnes,C01,Bilan,2026-12-11 18:00,Aucune,R1-01 B Y11,R2-01 B Y12 remplace Y11,R2-01,2026-12-14 10:00,Complet,Y12,Sans objet,À examiner
+DEC26,P02,Bouleaux,C02,Bilan et annexe,2026-12-16 18:00,Report D02 du 11 au 16 décembre,R1-02 B Y21,R2-02 B Y21 en double,R2-02,2026-12-14 10:00,Complet,Y21,Manquant,À examiner
+DEC26,P03,Cèdres,C03,Bilan,2026-12-10 12:00,Dispense D03,R1-03 vide,R2-03 vide,D03,2026-12-14 10:00,Complet,Sans objet,Sans objet,À examiner
+DEC26,P04,Dunes,C04,Bilan,2026-12-11 18:00,Aucune,R1-04 accès refusé,R2-04 accès refusé,R2-04,2026-12-14 10:00,Refusé,Inconnu,Sans objet,À examiner
+DEC26,P05,Étangs,C05,Bilan,2026-12-11 12:00,Aucune,R1-05 vide,R2-05 vide,R2-05,2026-12-14 10:00,Complet,Manquant,Sans objet,À examiner
+DEC26,P06,Futaie,C06,Bilan et annexe,2026-12-12 18:00,Aucune,R1-06 A Y61,R2-06 A Y61,R2-06,2026-12-14 10:00,Complet,Manquant,Y61,À examiner
+DEC26,P07,Grèves,C07,Bilan,2026-12-13 18:00,Aucune,R1-07 vide,R2-07 vide,R2-07,2026-12-14 10:00,Complet,Manquant,Sans objet,À examiner
+DEC26,P08,Hêtres,C08,Bilan et annexe,2026-12-14 09:00,Aucune,R1-08 vide,R2-08 B Y81,R2-08,2026-12-14 10:00,Complet,Y81,Manquant,À examiner
