@@ -1812,6 +1812,7 @@ export function ChannelChat({
   } | null>(null);
   const [closedAnswer, setClosedAnswer] = useState<string>();
   const [preparingMessage, setPreparingMessage] = useState(false);
+  const [preparingAnswers, setPreparingAnswers] = useState(0);
   const restoreQuestionnaire = useRef<(words: string) => void>(null);
   // Après un échec, garder le formulaire comme seule source tant qu'il
   // reste affiché. La tentative de lecture en cours peut encore le retirer.
@@ -1880,12 +1881,26 @@ export function ChannelChat({
     const heard = botLinesHeard;
     const {
       refused,
-      check: checkAnswer,
+      check: verifyAnswer,
       unsubscribe,
     } = watchAnswer(
       form ? () => restoreQuestionnaire.current?.(text) : undefined,
     );
     failedQuestionnaire.current = null;
+    // #1138 : tant que /respond ou la préparation du tour peut échouer,
+    // seule cette vue sait rendre la réponse à la personne. Une prise du
+    // serveur, elle, est déjà conservée en file.
+    let protectedAnswer = !queued;
+    if (protectedAnswer) setPreparingAnswers((count) => count + 1);
+    const release = () => {
+      if (!protectedAnswer) return;
+      protectedAnswer = false;
+      setPreparingAnswers((count) => count - 1);
+    };
+    const checkAnswer = () => {
+      verifyAnswer();
+      release();
+    };
     try {
       const continueHere = await answer
         .mutateAsync({
@@ -1914,9 +1929,10 @@ export function ChannelChat({
       }
       // /respond a fermé la question sans enregistrer le texte. Vérifier
       // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
-      checkAnswer();
+      verifyAnswer();
       await say(text, [], sent, queued, checkAnswer);
     } finally {
+      release();
       unsubscribe();
     }
   };
@@ -2207,6 +2223,7 @@ export function ChannelChat({
               restoreQuestionnaire={restoreQuestionnaire}
               watchAnswer={watchAnswer}
               preparingMessage={preparingMessage}
+              preparingAnswer={preparingAnswers > 0}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,

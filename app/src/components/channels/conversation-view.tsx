@@ -62,6 +62,7 @@ export function ConversationView({
   restoreQuestionnaire,
   watchAnswer,
   preparingMessage,
+  preparingAnswer,
   pending = false,
   autoFocus = false,
   stopped,
@@ -109,6 +110,7 @@ export function ConversationView({
   /** Dès le clic, avant même que le serveur ne rende la prise. */
   watchAnswer?: () => { check: () => void; unsubscribe: () => void };
   preparingMessage?: boolean;
+  preparingAnswer?: boolean;
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -932,6 +934,7 @@ export function ConversationView({
           {...(onDraftChange ? { onDraftChange } : {})}
           restoreQuestionnaire={restoreQuestionnaire}
           preparingMessage={preparingMessage}
+          preparingAnswer={preparingAnswer}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy
