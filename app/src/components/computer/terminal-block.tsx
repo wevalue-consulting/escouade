@@ -187,6 +187,7 @@ export function TerminalBlock({
           <Button
             aria-expanded={open}
             aria-label={t("Détails de la commande", "Command details")}
+            data-read-command={open ? undefined : ""}
             onClick={() => setOpen((was) => !was)}
             size="sm"
             type="button"

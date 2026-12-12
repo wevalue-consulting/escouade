@@ -920,9 +920,12 @@ test("le fil résume la longue ligne du bilan, l’activité reste détaillée",
   await waitFor(() => expect(entries(view)[0]).toContain(output));
   expect(activityOf(view).getByText(output).closest("[hidden]")).toBeNull();
   const user = userEvent.setup({ document: view.container.ownerDocument });
+  const viewport = button.closest("[data-following]");
+  expect(viewport?.getAttribute("data-following")).toBe("true");
   button.focus();
   await user.keyboard("{Enter}");
   expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(viewport?.getAttribute("data-following")).toBe("false");
   expect(section?.querySelector("pre")?.closest("[hidden]")).toBeNull();
   expect(section?.querySelector("pre")?.textContent).toBe(output);
   expect(section?.textContent).toContain("$bilan");
