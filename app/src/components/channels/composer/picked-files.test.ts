@@ -392,6 +392,7 @@ describe("transcriptions de réunion (#1048)", () => {
     for (const [name, type] of [
       ["comité.vtt", "text/vtt;charset=utf-8"],
       ["comité.srt", "application/x-subrip"],
+      ["comité.srt", "text/plain;charset=utf-8"],
       ["comité.srt", "text/srt"],
       ["comité.srt", "text/x-srt"],
       ["comité.VTT", ""],
