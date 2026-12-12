@@ -3204,15 +3204,24 @@ sur ce collègue IA.
 organisations Grist de la personne du tour. Une tâche programmée utilise les services de la
 personne qui l'a créée. Un administrateur qui utilise le collègue IA suit la même règle.
 
-**Mise à jour ou changement de mode (#1095).** Vérifiez d'abord les demandes de modification
-de ligne encore en attente dans **Validations**. En mode services, les anciennes cartes sans
-identifiant d'organisation ne sont plus affichées ni acceptées. Si vous repassez au mode
-historique, les cartes créées en mode services deviennent elles aussi indisponibles, même
-pour la même organisation. Un accord donné dans un autre mode ne déclenche pas d'écriture.
-Aucune demande n'est retirée au démarrage. Si la modification reste nécessaire, demandez une
-nouvelle proposition dans le même fil. Après vérification des droits, une proposition identique
-remplace l'ancienne attente et exige une nouvelle décision. Le registre signale le retrait de
-l'ancienne carte. Son tour ne reprend pas et aucune écriture ne part sur cette carte.
+**Avant de changer de mode (#1095, #1137).** Vérifiez les demandes de modification de ligne
+en attente dans **Validations**. Avec l'exploitant, vérifiez aussi les accords déjà donnés dont
+l'exécution ou la reprise reste en file. Contrôlez le résultat dans le registre et dans Grist.
+Si le sort d'un ancien accord reste inconnu, conservez le mode actuel et faites vérifier la
+file par l'exploitant avant toute bascule. Ne relancez pas la modification pour la vérifier.
+
+**Attention aux accords antérieurs à cette mise à jour.** Les anciennes cartes ne permettent
+pas de distinguer les deux modes. En mode services, une carte sans identifiant d'organisation
+reste masquée et ne peut pas être acceptée. En revenant au mode historique, elle peut redevenir
+utilisable. Un accord déjà donné peut alors déclencher une écriture dans Grist, même si la
+carte avait disparu des validations en mode services.
+
+**Pour les cartes créées à partir de cette mise à jour**, un changement de mode bloque
+l'exécution des accords de l'autre mode, même pour la même organisation. Le démarrage ne
+retire aucune demande. Si une demande sans décision reste nécessaire, demandez une nouvelle
+proposition dans le même fil. Après vérification des droits, une proposition identique peut
+remplacer l'ancienne attente et exige alors une nouvelle décision. Le registre signale le
+retrait de l'ancienne carte. Son tour ne reprend pas et aucune écriture ne part sur cette carte.
 Les décisions déjà enregistrées sont conservées.
 
 Installez Grist et créez une organisation par service, chacune avec son propre compte de service
