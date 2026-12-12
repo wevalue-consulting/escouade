@@ -153,19 +153,26 @@ test("le clic et la réponse libre restent propres à chaque carte sans date", a
 
 for (const ajout of [true, false]) {
   for (const clavier of [true, false]) {
-    test(`#1107 : la saisie reste active quand une question ${ajout ? "arrive" : "disparaît"} (clavier ${clavier})`, async () => {
-      const { answers, question, refund, thread } = gallery();
-      const view = render(ajout ? thread(refund) : thread(refund, question));
-      const user = userEvent.setup({ document });
-      const card = within(view.getByRole("group", { name: "Rembourser ?" }));
-      const box = card.getByRole("textbox");
-      await user.type(box, "Attendre 1 jour");
-      view.rerender(ajout ? thread(refund, question) : thread(refund));
-      expect(document.activeElement).toBe(box);
-      expect(answers).toEqual([]);
-      if (clavier) await user.keyboard("{Enter}");
-      else await user.click(view.getByRole("button", { name: "Send" }));
-      expect(answers).toEqual([{ decision: "other", note: "Attendre 1 jour" }]);
-    });
+    for (const bouton of [true, false]) {
+      test(`#1107 : la saisie reste active quand une question ${ajout ? "arrive" : "disparaît"} (clavier ${clavier}, bouton ${bouton})`, async () => {
+        const { answers, question, refund, thread } = gallery();
+        const view = render(ajout ? thread(refund) : thread(refund, question));
+        const user = userEvent.setup({ document });
+        const card = within(view.getByRole("group", { name: "Rembourser ?" }));
+        const box = card.getByRole("textbox");
+        await user.type(box, "Attendre 1 jour");
+        if (bouton) await user.tab();
+        const cible = bouton ? view.getByRole("button", { name: "Send" }) : box;
+        expect(document.activeElement).toBe(cible);
+        view.rerender(ajout ? thread(refund, question) : thread(refund));
+        expect(document.activeElement).toBe(cible);
+        expect(answers).toEqual([]);
+        if (clavier) await user.keyboard("{Enter}");
+        else await user.click(view.getByRole("button", { name: "Send" }));
+        expect(answers).toEqual([
+          { decision: "other", note: "Attendre 1 jour" },
+        ]);
+      });
+    }
   }
 }

@@ -147,7 +147,10 @@ export function DecisionCard({
     shortcutChoice.current = undefined;
     if (!pickFirst && (keyed || !newest))
       setPicked((choice) =>
-        choice === OTHER && field.current === document.activeElement
+        choice === OTHER &&
+        (field.current === document.activeElement ||
+          card.current?.querySelector("[data-decision-submit]") ===
+            document.activeElement)
           ? OTHER
           : undefined,
       );
