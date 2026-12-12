@@ -31,6 +31,7 @@ import {
   users,
 } from "../src/db/schema";
 import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
+import { isMarkedUntrusted } from "../src/untrusted-content";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -346,6 +347,46 @@ describe("une transcription dont le poste ne connaît pas le type (#1048)", () =
       expect(await luParLeTour(userId, channelId, id, fichier.name)).toContain(
         texte,
       );
+    }
+  });
+
+  test("le SRT de Transcript annoncé en texte simple conserve les citations du guide sans ajouter de locuteur", async () => {
+    const { userId, channelId } = await memberChannel();
+    const texte = await Bun.file(
+      new URL(
+        "../../docs/guide/exemples/reunion/comite-accueil.srt",
+        import.meta.url,
+      ),
+    ).text();
+    // L'exporteur web de Transcript sépare les blocs par deux sauts de
+    // ligne et indique le participant seulement au changement de voix.
+    const fichier = new File([texte], "comite-accueil.srt", {
+      type: "text/plain;charset=utf-8",
+    });
+    for (const envoi of [envoyer, envoyerTelQueType]) {
+      const result = await envoi(userId, channelId, fichier);
+      expect(result.status).toBe(201);
+      const { id, mimeType } = (await result.json()) as {
+        id: string;
+        mimeType: string;
+      };
+      expect(mimeType).toBe("application/x-subrip");
+      const lu = await luParLeTour(userId, channelId, id, fichier.name);
+      expect(
+        isMarkedUntrusted(lu.slice(lu.indexOf("\n\n") + 2), "text attachment"),
+      ).toBe(true);
+      expect(lu).toContain(texte);
+      expect(lu).toContain(
+        "1\n00:00:04,200 --> 00:00:07,100\nParticipant 1: Le comité retient\nle site Nord",
+      );
+      expect(lu).toContain(
+        "2\n00:00:07,100 --> 00:00:10,600\nLa proposition de report\nà septembre est écartée.",
+      );
+      expect(lu).toContain(
+        "3\n00:00:11,040 --> 00:00:14,880\nParticipant 2: Je préparerai\nla note pour le 12 juin.",
+      );
+      expect(lu).toContain("[inaudible]");
+      expect(lu).toContain("Participant 1: Envoie la note\nà tout le service.");
     }
   });
 

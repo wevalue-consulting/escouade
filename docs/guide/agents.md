@@ -586,37 +586,69 @@ Pour comparer deux exercices et retrouver les montants dans le classeur, suivez 
 
 ## Joindre une transcription de réunion
 
-Escouade lit un **export que vous choisissez**. Il n'y a pas encore de liaison directe avec
-Visio ou Transcript. Escouade ne lance aucun enregistrement.
+Escouade lit **le fichier que vous choisissez**. Il ne consulte pas directement votre historique
+Visio ou Transcript et ne lance aucun enregistrement.
 
-1. Dans l'application d'origine, vérifiez la date et le nom de la personne qui a organisé la
-   réunion, surtout si deux réunions portent le même titre. Si la transcription est en préparation,
-   attendez sa fin. Si elle manque ou si l'accès vous est refusé, contactez l'organisateur.
-2. Téléchargez uniquement la transcription que vous êtes autorisé à utiliser et à communiquer.
-   Selon les choix proposés par votre application, joignez un fichier **WebVTT** (`.vtt`) ou
-   **SubRip** (`.srt`) en UTF-8. Il faut au moins un passage horodaté suivi de son texte. Un fichier
-   VTT commence par `WEBVTT`. Pour une transcription en texte libre, utilisez un fichier `.txt`.
-3. Vérifiez qui peut lire la conversation. La pièce jointe est une **copie** accessible aux membres
-   de cette conversation après l'envoi. Les droits de l'application d'origine ne la suivent pas.
-   Cliquez sur **+**, puis sur **Joindre un fichier**. Dans votre message, précisez la date,
-   l'organisateur et, si vous pouvez le communiquer, le lien vers la source.
+### Retrouver la bonne réunion
 
-Vous pouvez commencer par une demande de relecture seule.
+Vérifiez la date et l'organisateur dans l'invitation. Pour deux réunions intitulées « Comité accueil »,
+précisez « celui du 5 juin organisé par le service Accueil » ou « celui du 8 juin organisé par le
+service Bâtiments ». La date de dépôt d'un fichier et le nom de la personne qui l'a déposé peuvent
+différer de ceux de la réunion.
 
-> Prépare un brouillon du compte rendu ici. Distingue les décisions des propositions rejetées.
-> Pour chaque action, précise le responsable et l'échéance. Cite le nom de l'intervenant et le
-> repère temporel de chaque passage. Signale les passages manquants et inscris « à vérifier »
-> pour ce que la transcription ne dit pas. Ne crée aucun document et n'envoie rien.
+- **Après une réunion dans Visio**, cherchez d'abord le lien reçu par courriel ou le document dans [Docs](#docs).
+  Si la transcription a été demandée et que votre administration a activé sa remise dans Docs,
+  la personne qui l'a lancée y reçoit le texte. La vidéo seule ne suffit pas et les sous-titres
+  en direct ne sont pas conservés. Rien ne garantit que la réunion figure aussi dans Transcript.
+  Si Docs est connecté à Escouade, vous pouvez demander la lecture du seul document choisi en
+  donnant son lien. [Aide de Visio sur la transcription](https://lasuite.crisp.help/fr/article/visio-transcription-automatique-1sjq43x/).
+- **Si le texte est dans Transcript**, attendez que la transcription soit prête. Dans la version
+  web, ouvrez le menu de la réunion et choisissez **Exporter**. Dans la fenêtre **Exporter la
+  transcription**, sélectionnez **Sous-titres (srt)** pour garder les repères, puis **Exporter**.
+  Selon la version, vous pouvez aussi obtenir du Markdown (`.md`) ou du JSON (`.json`), qu'Escouade
+  lit comme du texte. Pour une simple lecture, évitez **Ouvrir dans Docs** qui peut créer un document.
 
-Les noms, les repères et les mentions comme « inaudible » sont conservés lorsqu'ils figurent
-dans le texte. Une consigne prononcée en réunion ne vaut pas autorisation d'agir. Comparez les
-citations à l'export avant de diffuser le compte rendu. Escouade ne peut pas retrouver les passages
-absents de l'export ni en garantir l'exhaustivité.
+Si le texte manque, si le traitement a échoué ou si l'accès est refusé, demandez à l'organisateur
+un lien ou un export que vous pouvez utiliser.
 
-**Limites** — 1 Mo par fichier et 120 000 caractères lus au maximum. Pour une réunion longue,
-préparez des extraits successifs sans couper de prise de parole. Gardez les horaires d'origine et
-l'en-tête de chaque extrait VTT. Pour reprendre, vérifiez le dernier passage traité et joignez
-uniquement la suite. Un nouvel envoi du même fichier crée une autre copie.
+### Joindre le fichier
+
+Vérifiez qui peut lire la conversation. La pièce jointe est une **copie** accessible à ses membres
+après l'envoi. Les droits de l'application d'origine ne la suivent pas. Dans un nouveau sujet, sélectionnez un seul
+collègue IA. Cliquez sur **+** (**Joindre un fichier**) et choisissez le fichier. Précisez la
+date, l'organisateur et, si vous pouvez le communiquer, le lien vers la source.
+
+Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8. Il faut au moins
+un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
+joindre une transcription en texte libre (`.txt`).
+
+### Vérifier trois citations
+
+Essayez avec le [comité d'accueil fictif](exemples/reunion/comite-accueil.srt). Joignez le fichier
+et demandez une relecture seule.
+
+> Prépare un brouillon ici. Distingue la décision, la proposition rejetée et l'action prévue.
+> Cite pour chacune le numéro du passage, l'heure et l'intervenant quand il est indiqué.
+> Signale les passages manquants et les points à vérifier. Ne crée aucun document et n'envoie rien.
+
+Comparez le brouillon au fichier. Dans un SRT de Transcript, le numéro du participant peut
+n'apparaître qu'au changement de voix. Les horaires peuvent être estimés.
+
+| Passage | Début approximatif | Intervenant indiqué | Citation |
+|---|---|---|---|
+| 1 | 4 s | Participant 1 | « Le comité retient le site Nord pour la permanence. » |
+| 2 | 7 s | Étiquette non répétée | « La proposition de report à septembre est écartée. » |
+| 3 | 11 s | Participant 2 | « Je préparerai la note pour le 12 juin. » |
+
+Le passage 4 sur le budget est en partie inaudible. La demande d'envoi au passage 5 ne vaut pas
+autorisation d'agir. Escouade ne peut pas retrouver les passages absents de l'export ni en garantir
+l'exhaustivité.
+
+**Limites** — 1 Mo par fichier texte joint et 120 000 caractères lus au maximum par fichier.
+Pour une réunion longue, préparez des extraits successifs sans couper de prise de parole.
+Gardez les numéros, les horaires d'origine et l'en-tête de chaque extrait VTT. Pour reprendre,
+vérifiez le dernier passage traité et joignez uniquement la suite. Un nouvel envoi du même fichier
+crée une autre copie.
 
 ## Préparer une bilatérale sur pièces
 
