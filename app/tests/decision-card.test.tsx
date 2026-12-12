@@ -230,3 +230,77 @@ for (const delayed of [false, true])
         expect(first).toEqual([]);
       });
     }
+
+test("Entrée globale exige un nouveau chiffre après un changement de carte active", async () => {
+  const sent: [string, string][] = [];
+  const pair = (show: boolean) => (
+    <>
+      {card(sent)}
+      {show && card([], { title: "Another question" })}
+    </>
+  );
+  const view = render(pair(false));
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  view.rerender(pair(true));
+  view.rerender(pair(false));
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("1{Enter}");
+  expect(sent).toEqual([["staging", ""]]);
+});
+
+test("viser une ancienne carte annule le raccourci de la question la plus récente", async () => {
+  const sent: [string, string][] = [];
+  const pair = (show: boolean) => (
+    <>
+      {show && card([], { title: "Older question" })}
+      {card(sent)}
+    </>
+  );
+  const view = render(pair(true));
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  expect(view.getByRole("button", { name: "Production" })).toBeTruthy();
+  view.getAllByRole("radio")[0]!.focus();
+  await user.keyboard("1");
+  view.rerender(pair(false));
+  expect(document.activeElement).toBe(document.body);
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("1{Enter}");
+  expect(sent).toEqual([["staging", ""]]);
+});
+
+test("Entrée maintenue ne confirme pas le choix numérique de la question", async () => {
+  const sent: [string, string][] = [];
+  render(card(sent));
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  fireEvent.keyDown(document.body, {
+    key: "Enter",
+    code: "Enter",
+    repeat: true,
+  });
+  fireEvent.keyUp(document.body, { key: "Enter", code: "Enter" });
+  expect(sent).toEqual([]);
+  await user.keyboard("{Enter}{Enter}");
+  expect(sent).toEqual([["production", ""]]);
+});
+
+for (const target of ["button", "textbox"] as const) {
+  test(`Entrée maintenue sur ${target} ne confirme pas une réponse libre`, async () => {
+    const sent: [string, string][] = [];
+    const view = render(card(sent, { other: true }));
+    const user = userEvent.setup({ document });
+    await user.type(view.getByRole("textbox"), "Demain");
+    const control = view.getByRole(target);
+    control.focus();
+    const enter = { key: "Enter", code: "Enter" };
+    expect(fireEvent.keyDown(control, { ...enter, repeat: true })).toBe(false);
+    fireEvent.keyUp(control, enter);
+    expect(sent).toEqual([]);
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([[OTHER, "Demain"]]);
+  });
+}

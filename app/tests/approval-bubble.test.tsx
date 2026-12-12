@@ -41,7 +41,7 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-type Kind = "ordinary" | "closed" | "hand_off";
+type Kind = "ordinary" | "closed" | "hand_off" | "invitation";
 
 /** A pending request as `GET /api/approvals` returns it, of each kind of card. */
 const request = (id: string, kind: Kind) => ({
@@ -51,17 +51,23 @@ const request = (id: string, kind: Kind) => ({
   action: {
     actorId: "me",
     botId: "assistant",
-    toolRef: "computer_write_file",
+    toolRef:
+      kind === "invitation"
+        ? "microsoft-365/create_event"
+        : "computer_write_file",
     effect: "write",
-    scope: "workspace",
+    scope: kind === "invitation" ? "microsoft-365" : "workspace",
     threadId: `thread-${id}`,
     runId: `run-${id}`,
     toolCallId: `${id}-call`,
     actionDigest: `digest-${id}`,
-    args: { path: "notes.md" },
+    args:
+      kind === "invitation"
+        ? { subject: "Réunion", attendees: ["alice@example.test"] }
+        : { path: "notes.md" },
     target: null,
     policy:
-      kind === "closed"
+      kind === "closed" || kind === "invitation"
         ? {
             behaviour: "ask",
             source: "safety",
@@ -88,6 +94,7 @@ function serving(kinds: Kind[], explained = false) {
     explained,
     patches: [] as unknown[],
     decisions: [] as string[],
+    answers: [] as string[],
     pending: new Set(kinds.map((_, at) => `r${at}`)),
   };
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -131,6 +138,7 @@ function serving(kinds: Kind[], explained = false) {
       // Recorded, and left pending: the card stays on screen, answered, so what is checked is the
       // bubble leaving it, not the card folding away.
       state.decisions.push(decided[1] ?? "");
+      state.answers.push(JSON.parse(String(init?.body)).decision);
       return Response.json({ ok: true });
     }
     return Response.json({ error: "not served" }, { status: 404 });
@@ -347,17 +355,11 @@ for (const shiftKey of [true, false]) {
         serving(["closed", "ordinary"]);
         const baseFetch = global.fetch;
         const posts: string[] = [];
-        const first = request("invitation", "closed");
+        const first = request("invitation", "invitation");
         const second = request("commande", "ordinary");
         const invitation = {
           ...first,
-          action: {
-            ...first.action,
-            threadId: "thread",
-            toolRef: "microsoft-365/create_event",
-            scope: "microsoft-365",
-            args: { subject: "Réunion", attendees: ["alice@example.test"] },
-          },
+          action: { ...first.action, threadId: "thread" },
         };
         const command = {
           ...second,
@@ -447,4 +449,60 @@ for (const shiftKey of [true, false]) {
     await settleReactWork();
     expect(answers).toEqual([]);
   });
+}
+
+for (const shiftKey of [true, false]) {
+  for (const held of ["Enter", "1", "2", null]) {
+    test(`la disparition de l'invitation ne répond pas à la question (touche maintenue ${held ?? "aucune"}, Maj ${shiftKey})`, async () => {
+      const state = serving(["invitation"], true);
+      const answers: unknown[] = [];
+      const view = draw(
+        <>
+          <ApprovalCard
+            status="executing"
+            result={undefined}
+            args={{ title: "Rembourser ?", summary: "Confirmer." }}
+            respond={async (answer) => {
+              answers.push(answer);
+            }}
+          />
+          <ConversationApprovals threadId="thread-r0" />
+        </>,
+      );
+      const radio = await view.findByRole("radio", { name: "Allow once" });
+      radio.focus();
+      const key = held === "1" ? "1" : "2";
+      const digit = { key, code: `Digit${key}`, shiftKey };
+      const enter = { key: "Enter", code: "Enter" };
+      fireEvent.keyDown(radio, digit);
+      expect(document.activeElement).toBe(
+        view.getByRole("radio", {
+          name: key === "1" ? "Allow once" : "Deny",
+          checked: true,
+        }),
+      );
+      if (held !== key) fireEvent.keyUp(document.activeElement!, digit);
+      if (held === "Enter") {
+        fireEvent.keyDown(document.activeElement!, enter);
+        await waitFor(() => expect(state.answers).toEqual(["deny"]));
+      }
+      state.pending.clear();
+      await view.client.invalidateQueries({ queryKey: ["approvals"] });
+      await waitFor(() => expect(radio.isConnected).toBe(false));
+      expect(state.answers).toEqual(held === "Enter" ? ["deny"] : []);
+      expect(document.activeElement).toBe(document.body);
+      if (held === key) {
+        fireEvent.keyDown(document.body, { ...digit, repeat: true });
+        fireEvent.keyUp(document.body, digit);
+      }
+      fireEvent.keyDown(document.body, { ...enter, repeat: held === "Enter" });
+      fireEvent.keyUp(document.body, enter);
+      expect(answers).toEqual([]);
+      expect(
+        view.getByRole("radio", { name: "Approve", checked: true }),
+      ).toBeTruthy();
+      await userEvent.setup({ document }).keyboard("2{Enter}");
+      expect(answers).toEqual([{ decision: "declined" }]);
+    });
+  }
 }

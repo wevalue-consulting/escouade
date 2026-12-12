@@ -114,16 +114,20 @@ export function DecisionCard({
   // une autre carte dont le même chiffre peut autoriser une action.
   const newest = useNewestDecision(id, waiting, denyKey, createdAt);
   const keyed = waiting && !submitting && newest?.id === id;
-  // Si deux validations se côtoient, Entrée destinée à celle qui vient de
-  // disparaître ne doit pas confirmer un ancien choix sur celle qui reste.
+  // La première réponse d'une question peut être cochée par défaut. Depuis
+  // le document, Entrée ne confirme que le chiffre tapé sur cette carte,
+  // sans changement de focus ni de propriétaire des raccourcis entre-temps.
+  const shortcutChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (pickFirst) return;
-    if (keyed || !newest) setPicked(undefined);
+    shortcutChoice.current = undefined;
+    if (!pickFirst && (keyed || !newest)) setPicked(undefined);
     if (!keyed) return;
     // Le focus peut partir sur une carte plus ancienne puis retomber sur
     // le document si elle disparaît, sans que la plus récente ait changé.
     const clearOtherChoice = (event: FocusEvent) => {
+      shortcutChoice.current = undefined;
       if (
+        !pickFirst &&
         event.target instanceof Element &&
         event.target.closest('[data-slot="decision-card"]') &&
         !card.current?.contains(event.target)
@@ -143,6 +147,7 @@ export function DecisionCard({
     (picked !== OTHER || text.trim().length > 0);
   const send = () => {
     if (!canSend) return;
+    shortcutChoice.current = undefined;
     onSubmit(picked, picked === OTHER ? text.trim() : "");
     // Même en cas d'erreur immédiate, une nouvelle tentative exige un choix.
     if (!pickFirst) setPicked(undefined);
@@ -168,9 +173,10 @@ export function DecisionCard({
       focusChoice(denyIndex >= 0 ? denyIndex : 0);
     }
   };
-  const pickByNumber = (digit: string) => {
+  const pickByNumber = (digit: string, fromDocument = false) => {
     const index = Number(digit) - 1;
     const value = values[index];
+    shortcutChoice.current = fromDocument ? value : undefined;
     if (value === undefined) {
       cancelChoice();
       return;
@@ -188,6 +194,11 @@ export function DecisionCard({
       return;
     if (event.key !== "Enter" && !/^[0-9]$/.test(event.key)) return;
     const button = event.currentTarget instanceof HTMLButtonElement;
+    if (event.repeat) {
+      event.stopPropagation();
+      event.preventDefault();
+      return;
+    }
     if (button && event.key === "Enter") return;
     // Depuis un ancien bouton, seul un refus identique sur les deux cartes
     // peut passer au raccourci de la plus récente. Toute autorisation serait
@@ -203,14 +214,13 @@ export function DecisionCard({
     }
     event.stopPropagation();
     event.preventDefault();
-    if (submitting || !waiting || event.repeat) return;
+    if (submitting || !waiting) return;
     if (button && !keyed) {
       cancelChoice();
       return;
     }
     if (event.key === "Enter") {
       if (
-        !event.repeat &&
         event.currentTarget instanceof HTMLInputElement &&
         event.currentTarget.checked
       )
@@ -232,7 +242,7 @@ export function DecisionCard({
           callback: (event: globalThis.KeyboardEvent) => {
             if (
               event.key !== digit ||
-              (!pickFirst && event.repeat) ||
+              event.repeat ||
               event.isComposing ||
               event.keyCode === 229
             )
@@ -256,26 +266,21 @@ export function DecisionCard({
             )
               return;
             event.preventDefault();
-            pickByNumber(digit);
+            pickByNumber(digit, focus === document.body);
           },
           options: { preventDefault: false },
         }));
       }),
       {
         hotkey: "Enter" as RegisterableHotkey,
-        /*
-         * Only when nothing else has focus, or this card does. Enter on a focused link or button
-         * elsewhere is that control's, and must not answer a card the person is not looking at.
-         */
         callback: (event) => {
-          const focused = document.activeElement;
           if (
-            focused &&
-            focused !== document.body &&
-            (!card.current?.contains(focused) ||
-              focused.closest(
-                "a,button,input,textarea,select,[contenteditable=true]",
-              ))
+            event.repeat ||
+            event.isComposing ||
+            event.keyCode === 229 ||
+            document.activeElement !== document.body ||
+            shortcutChoice.current === undefined ||
+            shortcutChoice.current !== picked
           )
             return;
           event.preventDefault();
@@ -426,7 +431,7 @@ export function DecisionCard({
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !isComposing(event)) {
                         event.preventDefault();
-                        send();
+                        if (!event.repeat) send();
                       }
                     }}
                     placeholder={other.placeholder}
