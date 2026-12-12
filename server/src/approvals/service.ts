@@ -36,6 +36,7 @@ import {
   GRIST_RECEIPT_UNAVAILABLE,
   type GristOrganizationsOf,
   gristAccess,
+  gristModeChanged,
   isConfirmedUpdate,
   reviewedUpdate,
   updateResult,
@@ -557,14 +558,9 @@ export function createApprovalService(
           excludeToolCallId: continuation.toolCallId,
         });
         if (prior?.status === "pending") {
-          // #1095 : l'ancienne carte est devenue invisible en mode services.
-          // Seule une nouvelle proposition vérifiée peut prendre sa place.
-          if (
-            candidate.toolRef !== GRIST_UPDATE ||
-            !candidate.gristOrganizationId ||
-            prior.action.toolRef !== GRIST_UPDATE ||
-            prior.action.gristOrganizationId
-          )
+          // #1095 : seule une proposition vérifiée dans l'autre mode
+          // peut remplacer une attente devenue invisible.
+          if (!gristModeChanged(prior.action, candidate))
             throw new ApprovalRefusedError(ALREADY_WAITING);
           replacesGristRequestId = prior.id;
         }
@@ -737,6 +733,16 @@ export function createApprovalService(
         throw new ApprovalRefusedError(
           "Choose allow once, allow for this conversation, always allow, deny, or done.",
         );
+      // Un onglet ouvert peut encore porter une carte que la boîte ne
+      // remet plus. Relire le périmètre avant la transaction de décision.
+      if (options.gristOrganizationsOf) {
+        const { action } = await store.get(ownerUserId, id);
+        const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
+        if (!(await canRead(action)))
+          throw new ApprovalRefusedError(
+            personError("approval.no_longer_available"),
+          );
+      }
       return store.decide(ownerUserId, id, decision);
     },
     revoke: (ownerUserId: string, id: string) => store.revoke(ownerUserId, id),
@@ -1010,6 +1016,7 @@ export function createApprovalService(
             );
             if (
               current.actorId !== ownerUserId ||
+              gristModeChanged(request.action, current) ||
               current.actionDigest !== request.action.actionDigest
             )
               throw new ApprovalRefusedError(

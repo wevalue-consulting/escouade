@@ -366,7 +366,7 @@ afterAll(async () => {
     ).length,
   }).toEqual({
     decisions: true,
-    retirees: replaced,
+    retirees: replaced.sort(),
     enFile: tranchees,
     laissees: [],
     interdites: [],
@@ -1465,6 +1465,117 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   });
 
+  test("le retour au mode instance ferme les anciennes cartes de service sans les exécuter", async () => {
+    const config = pilotage();
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => ["Pilotage"],
+    });
+    const pilotageService = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: scoped.gristOrganizationsOf },
+    );
+    const instance = createApprovalService(
+      createApprovalStore(database),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: store.gristOrganizationsOf },
+    );
+    const first = inConversation("update_records", update);
+    const approved = inConversation("update_records", update);
+    const retry = () =>
+      inConversation("update_records", update, first.threadId);
+    const before = fake.requests.length;
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    try {
+      Object.assign(process.env, config);
+      for (const call of [first, approved])
+        expect((await settled(callIn(call, scoped))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+      const [old] = await cardsFor(first);
+      const [agreed] = await cardsFor(approved);
+      if (!old || !agreed) throw new Error("Ancienne carte absente");
+      expect(old.action.gristOrganizationId).toBeTruthy();
+      await pilotageService.decide(aliceId, agreed.id, "allow_once");
+
+      // Le nom du service est inchangé mais il ne donne plus accès à l'organisation.
+      process.env.LASUITE_GRIST_SERVICES =
+        config.LASUITE_GRIST_SERVICES.replace("escouade", "autre");
+      await expect(
+        pilotageService.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+
+      Object.assign(process.env, CONFIGURATION, {
+        OPENBOT_SERVICES: "instance",
+        LASUITE_GRIST_SERVICES: "",
+        LASUITE_GRIST_ORG: "autre",
+      });
+      const cards = async () =>
+        (await instance.inbox(aliceId)).requests.filter(
+          (r) => r.action.threadId === first.threadId,
+        );
+      expect(await cards()).toEqual([]);
+      // Un autre espace ne peut pas reprendre la carte de Pilotage.
+      expect((await settled(callIn(retry()))).error).toBeInstanceOf(
+        PluginRefusedError,
+      );
+      expect((await approvals.get(aliceId, old.id)).status).toBe("pending");
+
+      process.env.LASUITE_GRIST_ORG = "escouade";
+      expect(await cards()).toEqual([]);
+      await expect(
+        instance.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      await expect(
+        instance.store.decide(aliceId, old.id, "allow_once"),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      // Même origine et même ligne, mais la carte de service n'est plus lisible.
+      await expect(callIn(approved)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      await resume(agreed.id);
+      expect(await approvals.get(aliceId, agreed.id)).toMatchObject({
+        status: "completed",
+        decision: "allow_once",
+        consumedAt: null,
+      });
+      const next = retry();
+      expect((await settled(callIn(next))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [fresh] = await cardsFor(next);
+      if (!fresh) throw new Error("Nouvelle carte absente");
+      replaced.push(old.id);
+      expect((await cards()).map((r) => r.id)).toEqual([fresh.id]);
+      expect(await approvals.get(aliceId, old.id)).toMatchObject({
+        status: "completed",
+        decision: null,
+        consumedAt: null,
+      });
+      expect(writesSince(before)).toEqual([]);
+      expect(row.fields.Montant).toBe(30);
+      await instance.decide(aliceId, fresh.id, "allow_once");
+      await resume(fresh.id);
+      expect((await cards())[0]?.result).toEqual({ gristUpdate: "confirmed" });
+      expect(row.fields.Montant).toBe(35.25);
+      expect(writesSince(before).map((req) => req.method)).toEqual(["PUT"]);
+    } finally {
+      row.fields.Montant = 30;
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
     const config = pilotage();
     const previous = Object.keys(config).map(
@@ -1508,7 +1619,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       expect(request.action.args).not.toHaveProperty("organizationId");
       const reload = () =>
         createApprovalService(
-          createApprovalStore(database),
+          createApprovalStore(database, { servicesEnabled: true }),
           undefined,
           undefined,
           {
@@ -1522,7 +1633,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       const execute = executorFor(scoped);
       const validate = (action: typeof request.action) =>
         service.validateReentry(action, () => execute(action));
-      await service.decide(aliceId, request.id, "allow_once");
+      await reload().decide(aliceId, request.id, "allow_once");
       let firstDelivery: unknown;
       await expect(
         reload().resume(aliceId, request.id, {

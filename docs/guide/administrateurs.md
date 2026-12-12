@@ -3204,9 +3204,11 @@ sur ce collègue IA.
 organisations Grist de la personne du tour. Une tâche programmée utilise les services de la
 personne qui l'a créée. Un administrateur qui utilise le collègue IA suit la même règle.
 
-**Mise à jour des instances à services (#1095).** Avant la mise à jour, vérifiez les demandes de
-modification de ligne encore en attente dans **Validations**. Les anciennes cartes qui ne portent
-pas l'identifiant de leur organisation ne seront plus affichées ni acceptées après la mise à jour.
+**Mise à jour ou changement de mode (#1095).** Vérifiez d'abord les demandes de modification
+de ligne encore en attente dans **Validations**. En mode services, les anciennes cartes sans
+identifiant d'organisation ne sont plus affichées ni acceptées. Si vous repassez au mode
+historique, les cartes créées en mode services deviennent elles aussi indisponibles, même
+pour la même organisation. Un accord donné dans un autre mode ne déclenche pas d'écriture.
 Aucune demande n'est retirée au démarrage. Si la modification reste nécessaire, demandez une
 nouvelle proposition dans le même fil. Après vérification des droits, une proposition identique
 remplace l'ancienne attente et exige une nouvelle décision. Le registre signale le retrait de

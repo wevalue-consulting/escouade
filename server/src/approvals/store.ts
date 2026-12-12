@@ -29,6 +29,7 @@ import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
 import { inCheckInTask } from "../tasks/check-in-thread";
+import { gristModeChanged } from "./grist-update";
 import {
   type ApprovalAction,
   ApprovalNotFoundError,
@@ -212,7 +213,10 @@ export function createApprovalStore(
           )
           .limit(1);
         if (!row) throw new ApprovalNotFoundError();
-        if (row.actionDigest !== action.actionDigest)
+        if (
+          row.actionDigest !== action.actionDigest ||
+          gristModeChanged(row.action, action)
+        )
           throw new ApprovalRefusedError(
             personError("approval.action_changed"),
           );
@@ -235,9 +239,9 @@ export function createApprovalStore(
         // Un onglet resté ouvert avant la mise à jour ne peut plus décider
         // d'une proposition dont l'organisation est invérifiable.
         if (
-          options.servicesEnabled &&
           request.action.toolRef === GRIST_UPDATE &&
-          !request.action.gristOrganizationId
+          Boolean(options.servicesEnabled) !==
+            (request.action.gristOrganizationId !== undefined)
         )
           throw new ApprovalRefusedError(
             personError("approval.no_longer_available"),
@@ -500,11 +504,7 @@ async function replaceLegacyGristUpdate(
   action: ApprovalAction,
   id: string,
 ) {
-  if (
-    action.toolRef !== GRIST_UPDATE ||
-    !action.gristOrganizationId ||
-    !action.equivalence
-  )
+  if (action.toolRef !== GRIST_UPDATE || !action.equivalence)
     throw new ApprovalRefusedError(personError("approval.action_changed"));
   const reason =
     "La demande de modification Grist a été remplacée avant toute décision. Aucune modification n'a été envoyée.";
@@ -525,7 +525,9 @@ async function replaceLegacyGristUpdate(
         isNull(approvalRequests.result),
         isNull(approvalRequests.consumedAt),
         sql`${approvalRequests.action}->>'toolRef' = ${GRIST_UPDATE}`,
-        sql`${approvalRequests.action}->>'gristOrganizationId' IS NULL`,
+        action.gristOrganizationId === undefined
+          ? sql`${approvalRequests.action}->>'gristOrganizationId' IS NOT NULL`
+          : sql`${approvalRequests.action}->>'gristOrganizationId' IS NULL`,
         sql`${approvalRequests.action}->>'threadId' = ${action.threadId}`,
         sql`${approvalRequests.action}->>'equivalence' = ${action.equivalence}`,
       ),

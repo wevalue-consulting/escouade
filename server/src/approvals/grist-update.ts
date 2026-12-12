@@ -5,7 +5,11 @@ import {
   GRIST_UPDATE_TOOL,
   type GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
-import type { ApprovalAction, ApprovalRecord } from "./types";
+import type {
+  ApprovalAction,
+  ApprovalCandidate,
+  ApprovalRecord,
+} from "./types";
 
 export const GRIST_RECEIPT_UNAVAILABLE =
   "Le reçu Grist est indisponible. Ne relance pas la modification. Demande à la personne de vérifier la ligne dans Grist.";
@@ -14,6 +18,20 @@ export type GristOrganizationsOf = (
   ownerUserId: string,
   threadId: string,
 ) => Promise<readonly string[] | null>;
+
+// Même avec une origine et une organisation inchangées, la carte d'un
+// autre mode n'est plus vérifiable. Les identifiants sont fournis par le magasin.
+export function gristModeChanged(
+  previous: ApprovalAction,
+  current: ApprovalCandidate,
+) {
+  return (
+    previous.toolRef === GRIST_UPDATE &&
+    current.toolRef === GRIST_UPDATE &&
+    (previous.gristOrganizationId === undefined) !==
+      (current.gristOrganizationId === undefined)
+  );
+}
 
 // Le périmètre de la carte lie déjà l'organisation à l'action, mais son
 // empreinte seule ne permet pas de retrouver cette organisation à la lecture.
