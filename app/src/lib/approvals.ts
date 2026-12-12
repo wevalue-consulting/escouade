@@ -4,6 +4,7 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -416,7 +417,7 @@ export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
   });
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({
       id,
       response,

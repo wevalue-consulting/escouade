@@ -1754,16 +1754,23 @@ export function ChannelChat({
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
     queued = false,
   ) => {
-    if (!asked) return;
+    if (!asked || session !== outboxSession()) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     // Counted before it goes: a line the server writes once it has the answer comes after this.
     const heard = botLinesHeard;
-    const continueHere = await answer.mutateAsync({
-      id: asked.id,
-      response: text,
-      inConversation: idle,
-    });
+    const continueHere = await answer
+      .mutateAsync({
+        id: asked.id,
+        response: text,
+        inConversation: idle,
+      })
+      .catch((error) => {
+        // #1101 : ne pas rendre la réponse au champ après la déconnexion.
+        if (session !== outboxSession()) return;
+        throw error;
+      });
+    if (session !== outboxSession()) return;
     if (continueHere) {
       await say(text, [], sent, queued);
       return;

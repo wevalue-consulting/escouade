@@ -10,12 +10,19 @@ import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  MutationObserver,
+  onlineManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
+import { approvalsKey } from "@/lib/approvals";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   type AgentChannel,
@@ -95,6 +102,9 @@ let finishRun: (() => void) | null = null;
  * a goal asked, whatever the screen says about the conversation.
  */
 let serverCarriesOn = false;
+let signOutResponse: (() => Promise<Response>) | undefined;
+let answerResponse: Promise<Response> | undefined;
+let questionnaire = false;
 
 function frames(events: unknown[]) {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
@@ -216,6 +226,8 @@ beforeAll(() => {
       );
       const request = () =>
         input instanceof Request ? input : new Request(url, init);
+      if (url.pathname === "/api/auth/sign-out" && signOutResponse)
+        return signOutResponse();
       if (url.pathname === "/api/agents")
         return NativeResponse.json({ agents: [] });
       if (url.pathname === `/api/plugins/for/${BOT}`)
@@ -262,6 +274,9 @@ beforeAll(() => {
                   threadId: channel.threadId,
                   channelId: channel.id,
                   question: QUESTION,
+                  parts: questionnaire
+                    ? [{ header: "Ville", question: "Ville ?" }]
+                    : undefined,
                   createdAt: "2026-11-06T00:00:00.000Z",
                 },
               ]
@@ -274,6 +289,7 @@ beforeAll(() => {
       if (url.pathname === "/api/approvals/questions/q-1/respond") {
         const body = (await request().json()) as { inConversation?: boolean };
         answers.push(body);
+        if (answerResponse) return answerResponse;
         open = false;
         return NativeResponse.json(
           body.inConversation === true && !serverCarriesOn
@@ -336,6 +352,10 @@ afterEach(() => {
   stopRequests = [];
   finishRun = null;
   serverCarriesOn = false;
+  signOutResponse = undefined;
+  answerResponse = undefined;
+  questionnaire = false;
+  onlineManager.setOnline(true);
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -526,3 +546,111 @@ test("an answer the server carries on is read until the Bot says where it stands
   expect(runs).toHaveLength(0);
   expect(turns.at(-1)?.working).toBe(false);
 });
+
+// #1101 : l'application est encore affichée quand la déconnexion locale se termine.
+test.each([
+  [true, true],
+  [false, true],
+  [true, false],
+])(
+  "réponse individuelle en pause pendant la déconnexion (questionnaire : %s, réussite : %s)",
+  async (parts, accepted) => {
+    questionnaire = parts;
+    serverCarriesOn = true;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByText("Find weekend plans");
+    await user.type(
+      await view.findByRole("textbox", { name: parts ? /Ville/ : "Message" }),
+      "Testville",
+    );
+    const closing = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    signOutResponse = () => {
+      started.resolve();
+      return closing.promise;
+    };
+    let departed = false;
+    const ending = new MutationObserver(
+      queryClient,
+      signOutMutationOptions(
+        queryClient,
+        () => {
+          departed = true;
+        },
+        250,
+      ),
+    ).mutate();
+    await started.promise;
+    act(() => onlineManager.setOnline(false));
+    await user.click(
+      view.getByRole("button", {
+        name: parts ? "Send answer" : "Send message",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .some(
+            (m) =>
+              m.state.isPaused &&
+              (m.state.variables as { response?: string })?.response?.includes(
+                "Testville",
+              ),
+          ),
+      ).toBe(true),
+    );
+    if (accepted) {
+      closing.resolve(NativeResponse.json({ url: "https://sso.test/end" }));
+      await waitFor(() => expect(departed).toBe(true));
+    } else {
+      closing.resolve(NativeResponse.json({}, { status: 503 }));
+      await expect(ending).rejects.toThrow();
+    }
+    if (parts) view.unmount();
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+      if (accepted) await ending;
+    });
+    expect(answers).toEqual(
+      accepted ? [] : [{ response: "Ville: Testville", inConversation: true }],
+    );
+    expect(runs).toEqual([]);
+  },
+);
+
+test.each([true, false])(
+  "une réponse déjà envoyée revient après déconnexion (suite dans le fil : %s)",
+  async (continueHere) => {
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    await view.findByText("Find weekend plans");
+    const late = Promise.withResolvers<Response>();
+    answerResponse = late.promise;
+    await user.type(
+      await view.findByRole("textbox", { name: "Message" }),
+      "Testville",
+    );
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    signOutResponse = () =>
+      Promise.resolve(NativeResponse.json({ success: true }));
+    await act(async () => {
+      await new MutationObserver(
+        queryClient,
+        signOutMutationOptions(queryClient),
+      ).mutate();
+      late.resolve(NativeResponse.json({ id: "q-1", continueHere }));
+    });
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(answers).toHaveLength(1);
+    expect(queryClient.getQueryState(approvalsKey)?.isInvalidated).toBe(false);
+    expect(view.queryByText("Testville")).toBeNull();
+    expect(view.queryByText(/is reading your answer/)).toBeNull();
+    expect(runs).toEqual([]);
+  },
+);
