@@ -397,6 +397,8 @@ jobs:
             docker logs openbot-ci
             exit 1
           }
+      - name: pgvector sur une base neuve et un volume 0.6 (#1166)
+        run: bash scripts/ci-pgvector.sh openbot:ci
       # Escouade (#496) : avant de démarrer l'ordinateur, separate-workspaces.sh demande au serveur
       # s'il est à une personne ou à plusieurs (server/scripts/mode-une-personne.ts, sous apiuser). Les
       # tests le lancent hors de l'image, chemins remplacés ; ici, avec les vrais, comme le service

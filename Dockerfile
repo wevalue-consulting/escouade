@@ -111,6 +111,26 @@ ARG TENANT_PACKAGE_DIR=../examples/service-public
 RUN TENANT_PACKAGE_DIR="$TENANT_PACKAGE_DIR" bun run --cwd app build
 
 
+# Escouade (#1166) : Ubuntu 24.04 fournit pgvector 0.6. Compiler pour son PostgreSQL 16
+# et son LLVM, sans imposer les paquets du serveur PGDG ni livrer le compilateur.
+# Source v0.8.7, champ Checksums-Sha256 de noble-pgdg-archive/main/source/Sources
+# après vérification de la signature InRelease. OPTFLAGS vide comme dans le Dockerfile
+# de pgvector, pour ne pas dépendre du processeur de la machine de construction.
+FROM base AS pgvector
+RUN set -eu; \
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/vector.tar.gz \
+      https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgvector/pgvector_0.8.7.orig.tar.gz; \
+    echo "b028949dce65a39818cf2bccd64c0a2abc68262a2079f598b161de9c82c9510e  /tmp/vector.tar.gz" | sha256sum -c -; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends build-essential postgresql-server-dev-16; \
+    mkdir /tmp/vector; \
+    cd /tmp/vector; \
+    tar -xzf /tmp/vector.tar.gz --strip-components=1; \
+    make OPTFLAGS="" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config; \
+    make OPTFLAGS="" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config DESTDIR=/extension install; \
+    install -Dm644 LICENSE /extension/usr/share/doc/pgvector/LICENSE
+
+
 FROM base AS runtime
 
 # Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
@@ -228,10 +248,11 @@ COPY docker/s6 /etc/s6-overlay
 # a container lives and dies with that container unless /var/lib/postgresql is a mounted volume, and
 # the audit trail is the thing you would be losing.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      postgresql-16 postgresql-16-pgvector \
+      postgresql-16 \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /var/lib/postgresql/data /var/run/postgresql \
   && chown -R postgres:postgres /var/lib/postgresql /var/run/postgresql
+COPY --from=pgvector /extension/ /
 
 # A Bot can install what a task needs, and nothing else as root.
 #

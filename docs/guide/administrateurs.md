@@ -968,9 +968,11 @@ pas. Côté base, pgvector 0.8 ou plus : la migration `0105_rappel_par_sens` rec
 `vector`, ajoute deux colonnes vides à `personal_memories` et un index HNSW. Elle est sûre sur une
 instance qui a déjà des mémoires : aucune ligne n'est réécrite. Elle crée l'extension : si le rôle de
 `DATABASE_URL` n'est pas superutilisateur, un administrateur la crée avant la mise à jour
-([déploiement](../deployment.md)). Avec un pgvector plus ancien que 0.8, le rappel par sens tourne
-dégradé, avec un simple avertissement de Postgres : une personne peut retrouver moins de mémoires
-par le sens, jamais celles d'un autre.
+([déploiement](../deployment.md)). Une ancienne bibliothèque pgvector peut limiter le rappel
+aux mots ou réduire le nombre de résultats. L'image intégrée signale une version active
+insuffisante ou invérifiable par `pgvector-verification-required`. Après changement d'image,
+[contrôler le volume et la version de l'extension](../pgvector.md)
+avant de rouvrir le service.
 
 **Les réglages**, dans `.env` :
 
