@@ -133,6 +133,11 @@ Elle ne fait pas partie du premier message. Les destinataires et le service rest
 pendant cette ouverture. Sur l’accueil et dans un nouveau sujet, les suggestions de tâches
 restent indisponibles tant que le champ contient un brouillon.
 
+Si vous venez de répondre à une question en tête-à-tête et qu'Escouade vous
+avertit en quittant le sujet, choisissez **Annuler**. Vous pourrez ainsi
+récupérer votre réponse en cas d'échec, que vous ayez utilisé le formulaire
+ou le champ **Message**. Quitter la page n'annule pas une réponse déjà reçue.
+
 Si la conversation ne se charge plus, restez sur la page et choisissez **Recharger le fil**.
 Cette commande relit la conversation sans relancer le collègue IA.
 Le fil et la zone de saisie réapparaissent quand la conversation est de nouveau accessible.
