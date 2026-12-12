@@ -2049,11 +2049,25 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
-Pour une mise à jour, vérifiez le document, la table, la ligne et les deux valeurs de chaque
-colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour le montant. Si une
-autre personne inscrit 32 entre-temps, la proposition s'arrête et le montant reste à 32.
-Relisez la ligne dans Grist avant de demander une nouvelle proposition. Un accord donné pour
-l'ancienne valeur ne vaut pas pour la nouvelle.
+Sur la carte **Modifier une ligne dans Grist**, vérifiez le document, la table, la ligne et les
+valeurs de chaque colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour
+le montant. Une fois votre décision prise, le fil indique le résultat (#1095).
+
+- **Vous avez refusé la modification dans Grist**. Aucune modification n'est envoyée.
+- **Conflit dans Grist, modification non envoyée**. Si une autre personne a inscrit 32 avant le
+  dernier contrôle, le montant reste à 32. Si Grist constate la différence à réception, le fil
+  indique **Conflit dans Grist, modification non appliquée**. Relisez la ligne et demandez une
+  nouvelle proposition, cette fois de 32 à 35,25. Elle nécessite votre accord.
+- **Modification bloquée dans Grist**. Vérifiez la ligne et vos droits dans Grist.
+- **Modification confirmée dans Grist**. Grist a confirmé la modification et Escouade a retrouvé
+  les valeurs proposées en relisant la ligne. Elles ont pu changer depuis.
+- **Résultat à vérifier dans Grist**. La modification a pu avoir lieu. Ne la relancez pas.
+  Contrôlez la ligne dans Grist.
+
+Ouvrez l'étape avec un clic ou la touche Entrée pour relire la proposition initiale. Après
+rechargement, cette relecture reste disponible parmi vos 100 dernières demandes, si une seule
+carte correspond à cet appel dans cette conversation. Si la carte manque ou si un ancien
+résultat ne permet pas de confirmer la modification, vérifiez la ligne dans Grist.
 
 Une mise à jour concerne une seule ligne et jusqu'à 20 colonnes. Pour modifier plusieurs lignes
 ensemble, ou si Escouade ne peut pas vérifier une valeur, faites la modification dans Grist.

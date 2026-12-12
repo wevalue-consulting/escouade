@@ -3,8 +3,12 @@ import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
-import { PluginRefusedError } from "../plugins/store";
+import {
+  GristUpdateRefusal,
+  PluginRefusedError,
+} from "../plugins/plugin-store/model";
 import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
+import { confirmedUpdate, isConfirmedUpdate } from "./grist-update";
 import { approvalBeingCarriedOut, isApprovalRecheck } from "./service";
 import {
   type ApprovalAction,
@@ -231,11 +235,14 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
         threadId: action.threadId,
       });
     } catch (error) {
+      if (error instanceof GristUpdateRefusal)
+        throw new ApprovalRefusedError(error.message, error.outcome);
       if (error instanceof PluginRefusedError)
         throw new ApprovalRefusedError(error.message);
       throw error;
     }
     if (result.isError) throw new Error(result.text);
-    return deps.answer(result);
+    const content = deps.answer(result);
+    return isConfirmedUpdate(result) ? confirmedUpdate({ content }) : content;
   };
 }

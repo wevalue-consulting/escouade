@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import {
   createApprovalService,
   OUTCOME_UNKNOWN,
@@ -810,15 +811,147 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   }
 
+  // L'exécuteur de production transforme les réponses du magasin pour
+  // le modèle. La preuve du résultat ne doit jamais dépendre de ces textes.
+  const executeApproved = createApprovedActionExecutor({
+    sourceFor: async () => true,
+    gate: service.gate,
+    computerTools: async () => [],
+    hostTools: () => [],
+    callTool: (input) => store.callTool(input),
+    credentialActorFor: async (id) => id,
+    spendOneTimeConsent: async () => undefined,
+    coordinationCall: async () => null,
+    answer: vendorAnswer,
+    privateShareToolRef: "bot/private_share",
+    refusalMarker: "Refused.",
+    personInitiator: { kind: "person" },
+  });
+
   async function resume(id: string) {
     await service.resume(aliceId, id, {
       validate: (action) =>
-        service.validateReentry(action, () => execute(action.continuation)),
-      execute: (action) => execute(action.continuation),
-      continue: async () => undefined,
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: executeApproved,
+      continue: async ({ result }) => {
+        expect(result).not.toHaveProperty("gristUpdate");
+      },
     });
     return (await approvals.get(aliceId, id)).result;
   }
+
+  async function reviewed(id: string) {
+    const reloaded = createApprovalService(createApprovalStore(database));
+    const request = (await reloaded.inbox(aliceId)).requests.find(
+      (r) => r.id === id,
+    );
+    if (!request) throw new Error("Carte absente");
+    expect(request.status).toBe("completed");
+    return request;
+  }
+
+  test("le refus explicite garde la décision, sans résultat du fournisseur", async () => {
+    const continuation = inConversation("update_records", update);
+    expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("Carte absente");
+    await service.decide(aliceId, request.id, "deny");
+    const before = fake.requests.length;
+    await resume(request.id);
+    expect(await reviewed(request.id)).toMatchObject({
+      decision: "deny",
+      result: {},
+    });
+    expect(fake.requests.slice(before)).toEqual([]);
+  });
+
+  test("le reçu du PUT peut signaler une comparaison manquée, un refus ou un résultat incertain", async () => {
+    for (const [status, response, outcome] of [
+      [
+        200,
+        { recordIds: [[]], updateRecordIds: [], addRecordIds: [] },
+        "unmatched",
+      ],
+      [403, { message: "Updated 1 record" }, "blocked"],
+      [
+        200,
+        { gristUpdate: "confirmed", text: "Updated 1 record" },
+        "uncertain",
+      ],
+      // Le reçu seul ne suffit pas si les valeurs relues ne concordent pas.
+      [
+        200,
+        { recordIds: [[1]], updateRecordIds: [[1]], addRecordIds: [] },
+        "uncertain",
+      ],
+    ] as const) {
+      const { id } = await approve();
+      const before = fake.requests.length;
+      fake.answerFirst((request) =>
+        request.method === "PUT"
+          ? Response.json(response, { status })
+          : undefined,
+      );
+      try {
+        expect((await resume(id))?.error).toBeTruthy();
+        expect((await reviewed(id)).result).toEqual({ gristUpdate: outcome });
+        await resume(id);
+        expect(writesSince(before)).toHaveLength(1);
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
+  test("la forme ou le texte d'un reçu imité ne confirme jamais une écriture", async () => {
+    const { id } = await approve();
+    const before = fake.requests.length;
+    const forged = {
+      content: vendorAnswer({ text: "Updated 1 record", isError: false }),
+      gristUpdate: "confirmed",
+    };
+    await service.resume(aliceId, id, {
+      validate: (action) =>
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: async () => forged,
+      continue: async () => undefined,
+    });
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("une ancienne réponse est à vérifier, même si le texte annonce le succès", async () => {
+    const { id, action } = await approve();
+    expect(await approvals.consume(aliceId, id, action.actionDigest)).toBe(
+      true,
+    );
+    await approvals.saveResult(aliceId, id, {
+      content: vendorAnswer({ text: "Updated 1 record", isError: false }),
+    });
+    const before = fake.requests.length;
+    await resume(id);
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
+    expect(fake.requests.slice(before)).toEqual([]);
+  });
+
+  test("un appel direct confirmé garde son résultat et ne répète pas la modification", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id, action } = await approve();
+    const continuation = parseApprovalContinuation(action.continuation);
+    const before = fake.requests.length;
+    try {
+      const first = await callIn(continuation);
+      expect(first.isError).toBe(false);
+      expect((await reviewed(id)).result).toEqual({ gristUpdate: "confirmed" });
+      expect((await callIn(continuation)).text).toBe(first.text);
+      expect(writesSince(before)).toHaveLength(1);
+    } finally {
+      row.fields.Montant = 30;
+    }
+  });
 
   test("un changement depuis la carte bloque la reprise sans divulguer les valeurs au registre", async () => {
     const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
@@ -828,6 +961,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     row.fields.Montant = 32;
     try {
       expect((await resume(id))?.error).toContain("nouvel examen");
+      expect((await reviewed(id)).result).toEqual({ gristUpdate: "conflict" });
       expect(row.fields.Montant).toBe(32);
       expect(writesSince(before)).toEqual([]);
       const events = JSON.stringify(await trail());
@@ -940,6 +1074,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       row.fields.Montant = 30;
     }
     expect((await resume(id))?.error).toBe(OUTCOME_UNKNOWN);
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "uncertain" });
     await resume(id);
     expect(fake.requests.slice(before)).toEqual([]);
   });
@@ -1087,14 +1222,48 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     }
   });
 
+  test("une interruption après le reçu conserve la confirmation sans renvoyer la modification", async () => {
+    const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!row) throw new Error("Ligne absente");
+    const { id } = await approve();
+    const before = fake.requests.length;
+    try {
+      await expect(
+        service.resume(aliceId, id, {
+          validate: (action) =>
+            service.validateReentry(action, () => executeApproved(action)),
+          execute: executeApproved,
+          continue: async () => {
+            throw new Error("interruption du fil");
+          },
+        }),
+      ).rejects.toThrow("interruption du fil");
+      const during = (await service.inbox(aliceId)).requests.find(
+        (r) => r.id === id,
+      );
+      if (!during) throw new Error("Carte absente pendant la reprise");
+      expect(during.status).toBe("consumed");
+      expect(during.result).toEqual({ gristUpdate: "confirmed" });
+      expect(row.fields.Montant).toBe(35.25);
+      await resume(id);
+      expect((await reviewed(id)).result).toEqual(during.result);
+      expect(writesSince(before)).toHaveLength(1);
+    } finally {
+      row.fields.Montant = 30;
+    }
+  });
+
   test("un double accord suivi de deux reprises n'envoie qu'un seul PUT", async () => {
     const { id } = await approve();
     expect(
       (await settled(service.decide(aliceId, id, "allow_once"))).error,
     ).toBeInstanceOf(ApprovalRefusedError);
     const before = fake.requests.length;
+    const saved = await resume(id);
+    expect(saved?.content).toContain("Updated 1 record");
+    expect(saved?.content).not.toContain("gristUpdate");
     await resume(id);
-    await resume(id);
+    expect((await reviewed(id)).result).toEqual({ gristUpdate: "confirmed" });
     expect(writesSince(before)).toEqual([
       expect.objectContaining({
         method: "PUT",

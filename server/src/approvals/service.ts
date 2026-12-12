@@ -12,6 +12,10 @@ import {
   WITHDRAWN_APPROVALS_OFF,
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
+import {
+  GRIST_UPDATE,
+  type GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -27,6 +31,12 @@ import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
 } from "../proactive/private-share";
+import {
+  confirmedContent,
+  isConfirmedUpdate,
+  reviewedUpdate,
+  updateResult,
+} from "./grist-update";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -61,6 +71,7 @@ import {
   currentApprovalContext,
   type HostCommandPolicy,
   parseApprovalContinuation,
+  parseApprovalResult,
   WHOLE_TEXT_LIMITS,
   withApprovalContext,
 } from "./types";
@@ -649,7 +660,13 @@ export function createApprovalService(
               typeof output === "string" ? output : JSON.stringify(output);
             if (content === undefined)
               throw new ApprovalRefusedError(personError("approval.no_result"));
-            await store.saveResult(action.actorId, request.id, { content });
+            await store.saveResult(action.actorId, request.id, {
+              content,
+              ...updateResult(
+                action,
+                isConfirmedUpdate(output) ? "confirmed" : "uncertain",
+              ),
+            });
             await store.finish(action.actorId, request.id);
           },
         };
@@ -929,6 +946,7 @@ export function createApprovalService(
            */
           let current: ApprovalAction | undefined;
           let refusal: string | undefined;
+          let refusedUpdate: GristUpdateOutcome = "blocked";
           let retenue: { approvalId: string; digest: string } | undefined;
           try {
             current = await inSource(() =>
@@ -963,6 +981,8 @@ export function createApprovalService(
           } catch (error) {
             if (!(error instanceof ApprovalRefusedError) && !isPermanent(error))
               throw error;
+            if (error instanceof ApprovalRefusedError && error.gristUpdate)
+              refusedUpdate = error.gristUpdate;
             refusal = notDoneOnRecheck(
               error instanceof ApprovalRefusedError
                 ? error.message
@@ -971,7 +991,11 @@ export function createApprovalService(
           }
           if (refusal !== undefined || !current) {
             const reason = refusal ?? NOT_DONE;
-            result = { content: reason, error: reason };
+            result = {
+              content: reason,
+              error: reason,
+              ...updateResult(request.action, refusedUpdate),
+            };
           } else {
             const approved = current;
             try {
@@ -990,22 +1014,40 @@ export function createApprovalService(
                     ),
                 ),
               );
+              const verified = confirmedContent(output);
               const content =
-                typeof output === "string" ? output : JSON.stringify(output);
+                verified ??
+                (typeof output === "string" ? output : JSON.stringify(output));
               if (content === undefined)
                 throw new Error("The approved action returned no result.");
-              result = { content };
+              result = {
+                content,
+                ...updateResult(
+                  request.action,
+                  verified !== undefined ? "confirmed" : "uncertain",
+                ),
+              };
             } catch (error) {
               const reason =
                 error instanceof Error ? error.message : String(error);
-              result = { content: reason, error: reason };
+              result = {
+                content: reason,
+                error: reason,
+                ...updateResult(
+                  request.action,
+                  error instanceof ApprovalRefusedError && error.gristUpdate
+                    ? error.gristUpdate
+                    : "uncertain",
+                ),
+              };
             }
           }
         }
         // Saved by one process only: whichever saves the answer is the one that continues.
         if (!(await store.saveResult(ownerUserId, id, result))) return;
       }
-      const finalResult = result;
+      // Seul le texte destiné à la continuation quitte la validation.
+      const finalResult = parseApprovalResult(result);
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
@@ -1048,7 +1090,8 @@ export function createApprovalService(
           return;
         result = { content: text, error: text };
       }
-      const finalResult = result;
+      // Seul le texte destiné à la continuation quitte la validation.
+      const finalResult = parseApprovalResult(result);
       if (continuation)
         await inSource(() =>
           dependencies.continue({
@@ -1102,7 +1145,11 @@ function publicApproval(request: ApprovalRecord) {
   const { action, ...record } = request;
   return {
     ...record,
-    result: request.result ? { error: request.result.error } : null,
+    result: request.result
+      ? action.toolRef === GRIST_UPDATE
+        ? reviewedUpdate(request)
+        : { error: request.result.error }
+      : null,
     action: {
       botId: action.botId,
       toolRef: action.toolRef,

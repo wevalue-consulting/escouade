@@ -1,4 +1,5 @@
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import type { GristUpdateOutcome } from "@openbot/shared/grist-update";
 import {
   mutationOptions,
   type QueryClient,
@@ -68,6 +69,8 @@ export type ApprovalInboxData = {
     createdAt: string;
     /** When the person (or a rule) decided it; null while it waits. */
     decidedAt?: string | null;
+    decision?: ApprovalDecision | null;
+    result?: { gristUpdate?: GristUpdateOutcome } | null;
     action: {
       botId: string;
       toolRef: string;

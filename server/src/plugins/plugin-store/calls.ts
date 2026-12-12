@@ -18,6 +18,10 @@ import {
   notShownWholeRefusal,
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
+import {
+  confirmedUpdate,
+  isConfirmedUpdate,
+} from "../../approvals/grist-update";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
@@ -77,6 +81,7 @@ import type { StoreContext } from "./context";
 import {
   effectiveUrl,
   failureForTheTrail,
+  GristUpdateRefusal,
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
@@ -919,7 +924,10 @@ export function callMethods(context: StoreContext) {
         early = null;
       }
       if (early) {
-        const secret = typeof early === "string" ? null : early.inspection;
+        const secret =
+          typeof early !== "string" && "inspection" in early
+            ? early.inspection
+            : null;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -939,6 +947,7 @@ export function callMethods(context: StoreContext) {
               : { refusal: "before_approval" }),
           },
         });
+        if (early instanceof GristUpdateRefusal) throw early;
         throw new PluginRefusedError(
           typeof early === "string" ? early : early.message,
           null,
@@ -1725,7 +1734,7 @@ export function callMethods(context: StoreContext) {
           },
         });
         // Escouade (#651) : la note du connecteur suit, quand il en pose une (`McpCallResult.note`).
-        const answer = {
+        const response = {
           text: result.text,
           isError: result.isError,
           ...(result.note ? { note: result.note } : {}),
@@ -1733,6 +1742,13 @@ export function callMethods(context: StoreContext) {
             ? { gristOrganizations: result.gristOrganizations }
             : {}),
         };
+        const answer =
+          access.transport === "grist" &&
+          toolName === "update_records" &&
+          !result.isError &&
+          isConfirmedUpdate(result)
+            ? confirmedUpdate(response)
+            : response;
         await approval?.complete(answer);
         /*
          * The one answer that leaves this block without returning: see below the catch. Thrown

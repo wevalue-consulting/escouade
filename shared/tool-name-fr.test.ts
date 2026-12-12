@@ -289,6 +289,22 @@ describe("l'événement Microsoft 365 (#1087)", () => {
   });
 });
 
+test("seule la mise à jour Grist propose de modifier une ligne", () => {
+  const update = { toolRef: "grist/update_records", scope: "grist" };
+  expect(approvalPhrase(update, "fr")).toBe("modifier une ligne dans Grist");
+  expect(approvalPhrase(update, "en")).toBe("update a row in Grist");
+  expect(approvalWords(update, "fr")).toEqual({
+    action: "modifier une ligne",
+    place: "Grist",
+  });
+  expect(readToolName("mcp__autre__update_records", false, "fr").label).toBe(
+    "Update records",
+  );
+  expect(readToolName("mcp__grist__add_records", false, "fr").label).toBe(
+    "Add records",
+  );
+});
+
 test("Grist montre les valeurs contrôlées et proposées sur la ligne de chaque colonne", () => {
   const args = {
     docId: "Suivi1",

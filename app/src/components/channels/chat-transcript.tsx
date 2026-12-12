@@ -9,6 +9,7 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
@@ -36,6 +37,7 @@ import {
   useState,
 } from "react";
 import { Streamdown } from "streamdown";
+import { GristReview } from "@/components/approvals/grist-review";
 import {
   ApprovalScopeContext,
   InlineApproval,
@@ -1956,6 +1958,14 @@ export function ServerToolLine({
   const named = readToolName(name, running);
   const { label } = named;
   const folders = useContext(FolderNamesContext);
+  // #1095 : sans carte privée rattachée à cet appel, même une réponse
+  // qui affirme le succès ne le prouve pas. Ne pas afficher le texte technique.
+  if (name === GRIST_UPDATE_TOOL)
+    return running ? (
+      <ToolLine running label={label} detail={named.detail} />
+    ) : (
+      <GristReview />
+    );
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
   const detail =

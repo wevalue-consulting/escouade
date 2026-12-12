@@ -7,6 +7,7 @@ import {
 } from "@openbot/shared/approval-card-limits";
 import { isFixedOutcome } from "@openbot/shared/approval-outcomes";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import type { GristUpdateOutcome } from "@openbot/shared/grist-update";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
   failedRequest,
@@ -275,13 +276,18 @@ export type ApprovalAction = ApprovalCandidate & {
    */
   accordUtilisePar?: { runId: string; toolCallId: string };
 };
+export type ApprovalResult = {
+  content: string;
+  error?: string;
+  gristUpdate?: GristUpdateOutcome;
+};
 export type ApprovalRecord = {
   id: string;
   ownerUserId: string;
   action: ApprovalAction;
   status: "pending" | "approved" | "denied" | "consumed" | "completed";
   decision: ApprovalDecision | null;
-  result: { content: string; error?: string } | null;
+  result: ApprovalResult | null;
   createdAt: Date;
   decidedAt: Date | null;
   consumedAt: Date | null;
@@ -534,7 +540,7 @@ export type ApprovalStore = {
   saveResult(
     ownerUserId: string,
     id: string,
-    result: { content: string; error?: string },
+    result: ApprovalResult,
   ): Promise<boolean>;
   finish(ownerUserId: string, id: string): Promise<void>;
   rules(ownerUserId: string): Promise<ApprovalRule[]>;
@@ -598,7 +604,10 @@ export class ApprovalRefusedError extends Error {
    * l'interface n'envoie pas.
    */
   readonly body: PersonError;
-  constructor(refusal: string | PersonError) {
+  constructor(
+    refusal: string | PersonError,
+    readonly gristUpdate?: "conflict" | "unmatched" | "blocked",
+  ) {
     const body =
       typeof refusal === "string" ? invalidRequest(refusal) : refusal;
     super(body.error);
